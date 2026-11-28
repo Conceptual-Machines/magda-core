@@ -3,12 +3,10 @@
 
 // Media database browser content (issue #768 — Phase F2).
 //
-// Replaces the F1 placeholder when MediaExplorerContent's library icon is
-// active. Composes:
-//   - filter strip: family + shape + BPM range + tonal toggle + Index button
-//   - results list: rows from MediaDbQuery (path + family/shape pills +
-//     BPM + key + duration)
-//   - empty state: a hint to index a folder when there are no rows yet
+// Shows one kind of library row at a time (#3468). Samples, clips and
+// progressions get family, shape, key, BPM and tonal filters and columns;
+// presets get type, device and role filters and type, device and format
+// columns. Tags, the results table and the empty state are shared.
 //
 // Parent component (MediaExplorerContent) drives the search by calling
 // setQueryText() whenever the shared search box changes. Selection fires
@@ -23,6 +21,8 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
+#include <string>
 #include <vector>
 
 #include "../../../media_db/MediaDatabase.hpp"
@@ -39,7 +39,7 @@ class MediaDbBrowserContent : public juce::Component, private juce::Timer {
     // isPopOutInstance: true when this is the content of a detached pop-out
     // window (suppresses its own pop-out button and skips the empty-state hint
     // about indexing — the docked instance owns that path).
-    explicit MediaDbBrowserContent(bool isPopOutInstance = false);
+    explicit MediaDbBrowserContent(bool isPopOutInstance = false, std::string kind = "audio");
     ~MediaDbBrowserContent() override;
 
     // Push the current search box text. Triggers a query refresh.
@@ -57,9 +57,13 @@ class MediaDbBrowserContent : public juce::Component, private juce::Timer {
                                                   magda::media::MediaDbIndexer::Mode::Incremental);
     void requestStopIndexing();
 
-    // External kind selector hook. Pass "audio" / "clip" / "preset", or
-    // nullopt to clear the filter. Re-runs the search.
-    void setKindFilter(std::optional<std::string> kind);
+    /**
+     * @brief Shows one kind: "audio", "clip", "preset" or "progression".
+     *
+     * Presets get their own columns and filters; the other kinds share the sample ones. Re-runs
+     * the search, and passes the kind on to an open pop-out.
+     */
+    void setKindFilter(std::string kind);
 
     // Fired when the user clicks a result row OR selects a different row
     // via the keyboard. The parent uses this to drive audition / autoplay,
@@ -176,7 +180,15 @@ class MediaDbBrowserContent : public juce::Component, private juce::Timer {
     void runIndexing(const juce::File& dir, magda::media::MediaDbIndexer::Mode mode,
                      magda::media::MediaDbIndexer::ScanTagOptions tagOptions);
     void openPopOutWindow();
+    void passKindToPopOut(const std::string& kind);
     magda::media::QueryFilters currentFilters() const;
+    bool showingPresets() const {
+        return kindFilter_ == "preset";
+    }
+    /// Shows the columns and filters of the current kind.
+    void applyKindLayout();
+    /// Reloads the device filter's options from the library; re-runs the search if its pick went.
+    void refreshDeviceOptions();
     magda::media::QuerySort currentSort() const;
     void setSortOrder(int columnId, bool ascending);
     void timerCallback() override;
@@ -189,14 +201,16 @@ class MediaDbBrowserContent : public juce::Component, private juce::Timer {
     ToggleSwitch tonalSwitch_;
     juce::Label tonalLabel_;
     TagChipInput tagsFilter_;
+    FilterPill presetTypeFilter_;
+    FilterPill deviceFilter_;
+    FilterPill roleFilter_;
     std::unique_ptr<magda::SvgButton> popOutButton_;
     juce::Rectangle<int> headerBand_;  // filter strip, painted as one band
 
-    // Externally-driven kind filter. The DB browser doesn't own a kind
-    // selector of its own — MediaExplorerContent reuses the search-bar
-    // file-type icons for that, calling setKindFilter() to push the choice
-    // here. nullopt == "All kinds".
-    std::optional<std::string> kindFilter_;
+    // Set from the search-bar kind icons in MediaExplorerContent via setKindFilter().
+    std::string kindFilter_;
+    std::optional<bool> layoutShowsPresets_;  // the layout applyKindLayout last set
+    std::set<int> userHiddenColumns_;
 
     // Results
     std::unique_ptr<ResultsTableModel> resultsModel_;

@@ -6,10 +6,12 @@
 #include <BinaryData.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
+#include <span>
 #include <unordered_map>
 
 #include "../../../audio/AudioThumbnailManager.hpp"
@@ -45,7 +47,14 @@ enum ColumnId {
     kColDuration = 6,
     kColTags = 7,
     kColStatus = 8,  // file-integrity badge: missing / dirty / ok
+    kColType = 9,    // preset_kind
+    kColDevice = 10,
+    kColFormat = 11,
 };
+
+// Columns a kind's view shows; Status, Name and Tags are in both, Tags at the user's choice.
+constexpr std::array<int, 5> kSampleColumns{kColFamily, kColShape, kColBpm, kColKey, kColDuration};
+constexpr std::array<int, 3> kPresetColumns{kColType, kColDevice, kColFormat};
 
 // File-integrity classification for a row's backing file. Computed lazily
 // on the first paint of the Status cell and cached by file_id so we don't
@@ -77,6 +86,9 @@ const std::vector<juce::String> kShapes = {
 };
 
 // Matches AudioFeatures.cpp::kPitchClasses (PathRules normalises flats → sharps).
+const std::vector<juce::String> kPresetKinds = {"", "device", "rack", "chain"};
+const std::vector<juce::String> kRoles = {"", "instrument", "effect"};
+
 const std::vector<juce::String> kKeys = {
     "",  // id=1 sentinel
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
@@ -434,9 +446,15 @@ juce::String joinTags(const std::vector<std::string>& tags) {
 class MediaDbTableHeader : public juce::TableHeaderComponent {
   public:
     std::function<void()> onRemoveDuplicateRows;
+    /// Whether the column menu lists a column; the other kind's columns stay out of it.
+    std::function<bool(int columnId)> offersColumn;
 
     void addMenuItems(juce::PopupMenu& menu, int columnIdClicked) override {
-        juce::TableHeaderComponent::addMenuItems(menu, columnIdClicked);
+        juce::PopupMenu columns;
+        juce::TableHeaderComponent::addMenuItems(columns, columnIdClicked);
+        for (juce::PopupMenu::MenuItemIterator it(columns); it.next();)
+            if (!offersColumn || offersColumn(it.getItem().itemID))
+                menu.addItem(it.getItem());
         menu.addSeparator();
         menu.addItem(kRemoveDuplicateRowsId, "Remove duplicate file rows...");
     }
@@ -661,6 +679,23 @@ class MediaDbBrowserContent::ResultsTableModel : public juce::TableListBoxModel 
             case kColDuration:
                 drawValue(prettyDuration(r.durationS));
                 break;
+            case kColType:
+                g.setFont(uiFont);
+                g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
+                g.drawText(juce::String(r.presetKind), cell.reduced(6, 0),
+                           juce::Justification::centredLeft, true);
+                break;
+            case kColDevice:
+            case kColFormat: {
+                juce::StringArray values;
+                for (const auto& v : columnId == kColDevice ? r.devices : r.formats)
+                    values.add(juce::String::fromUTF8(v.c_str()));
+                g.setFont(uiFont);
+                g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
+                g.drawText(values.joinIntoString(", "), cell.reduced(6, 0),
+                           juce::Justification::centredLeft, true);
+                break;
+            }
             case kColTags: {
                 juce::StringArray tags;
                 for (const auto& t : r.tags)
@@ -1005,12 +1040,17 @@ class MediaDbBrowserContent::HeaderLookAndFeel : public juce::LookAndFeel_V4 {
 // MediaDbBrowserContent
 // ===========================================================================
 
-MediaDbBrowserContent::MediaDbBrowserContent(bool isPopOutInstance)
+MediaDbBrowserContent::MediaDbBrowserContent(bool isPopOutInstance, std::string kind)
     : familyFilter_("family", filterOptions(kFamilies, "all")),
       shapeFilter_("shape", filterOptions(kShapes, "any")),
       keyFilter_("key", filterOptions(kKeys, "any")),
+      presetTypeFilter_("type", filterOptions(kPresetKinds, "all")),
+      deviceFilter_("device", {"any"}),
+      roleFilter_("role", filterOptions(kRoles, "any")),
+      kindFilter_(std::move(kind)),
       isPopOutInstance_(isPopOutInstance) {
-    for (auto* pill : {&familyFilter_, &shapeFilter_, &keyFilter_}) {
+    for (auto* pill : {&familyFilter_, &shapeFilter_, &keyFilter_, &presetTypeFilter_,
+                       &deviceFilter_, &roleFilter_}) {
         pill->onChange = [this]() { restartSearch(); };
         addAndMakeVisible(*pill);
     }
@@ -1063,6 +1103,11 @@ MediaDbBrowserContent::MediaDbBrowserContent(bool isPopOutInstance)
     // See InternalFileDrag.hpp.
     auto tableHeader = std::make_unique<MediaDbTableHeader>();
     tableHeader->onRemoveDuplicateRows = [this]() { removeDuplicateFilePathsWithConfirmation(); };
+    tableHeader->offersColumn = [this](int columnId) {
+        const auto hidden = showingPresets() ? std::span<const int>(kSampleColumns)
+                                             : std::span<const int>(kPresetColumns);
+        return std::ranges::find(hidden, columnId) == hidden.end();
+    };
     resultsTable_.setHeader(std::move(tableHeader));
     resultsModel_ = std::make_unique<ResultsTableModel>(*this);
     resultsTable_.setModel(resultsModel_.get());
@@ -1125,6 +1170,9 @@ MediaDbBrowserContent::MediaDbBrowserContent(bool isPopOutInstance)
     header.addColumn("Key", kColKey, 62, 40, -1, flags);
     header.addColumn("Dur", kColDuration, 60, 40, -1, flags);
     header.addColumn("Tags", kColTags, 200, 80, -1, flags);
+    header.addColumn("Type", kColType, 70, 50, -1, flags);
+    header.addColumn("Device", kColDevice, 180, 80, -1, flags);
+    header.addColumn("Format", kColFormat, 80, 50, -1, flags);
 
     // Per-view default visibility: the docked browser stays compact, the
     // pop-out window (the "extended editor") shows tags. Users can override
@@ -1132,6 +1180,7 @@ MediaDbBrowserContent::MediaDbBrowserContent(bool isPopOutInstance)
     // the choice for the lifetime of the table instance.
     header.setColumnVisible(kColTags, isPopOutInstance_);
     header.setStretchToFitActive(true);  // expand columns to fill width
+    applyKindLayout();
 
     addAndMakeVisible(resultsTable_);
 
@@ -1254,15 +1303,22 @@ void MediaDbBrowserContent::resized() {
     auto band = headerBand_.reduced(kGap);
 
     auto row1 = band.removeFromTop(kRow);
-    for (auto* pill : {&familyFilter_, &shapeFilter_, &keyFilter_}) {
-        pill->setBounds(row1.removeFromLeft(juce::jmin(pill->getIdealWidth(), 130)));
-        row1.removeFromLeft(kGap);
+    if (showingPresets()) {
+        for (auto* pill : {&presetTypeFilter_, &deviceFilter_, &roleFilter_}) {
+            pill->setBounds(row1.removeFromLeft(juce::jmin(pill->getIdealWidth(), 200)));
+            row1.removeFromLeft(kGap);
+        }
+    } else {
+        for (auto* pill : {&familyFilter_, &shapeFilter_, &keyFilter_}) {
+            pill->setBounds(row1.removeFromLeft(juce::jmin(pill->getIdealWidth(), 130)));
+            row1.removeFromLeft(kGap);
+        }
+        bpmRange_.setBounds(row1.removeFromLeft(juce::jlimit(110, 160, row1.getWidth() - 90)));
+        row1.removeFromLeft(kGap + 4);
+        tonalSwitch_.setBounds(row1.removeFromLeft(ToggleSwitch::kWidth + 4));
+        row1.removeFromLeft(6);
+        tonalLabel_.setBounds(row1.removeFromLeft(48));
     }
-    bpmRange_.setBounds(row1.removeFromLeft(juce::jlimit(110, 160, row1.getWidth() - 90)));
-    row1.removeFromLeft(kGap + 4);
-    tonalSwitch_.setBounds(row1.removeFromLeft(ToggleSwitch::kWidth + 4));
-    row1.removeFromLeft(6);
-    tonalLabel_.setBounds(row1.removeFromLeft(48));
 
     band.removeFromTop(kGap);
     auto row2 = band.removeFromTop(kRow);
@@ -1334,6 +1390,8 @@ void MediaDbBrowserContent::timerCallback() {
     }
     observedMediaRevision_ = revision;
     if (isShowing()) {
+        if (showingPresets())
+            refreshDeviceOptions();
         runSearch();
     }
 }
@@ -1373,6 +1431,15 @@ void MediaDbBrowserContent::setSortOrder(int columnId, bool ascending) {
             break;
         case kColTags:
             field = QuerySortField::Tags;
+            break;
+        case kColType:
+            field = QuerySortField::PresetKind;
+            break;
+        case kColDevice:
+            field = QuerySortField::Device;
+            break;
+        case kColFormat:
+            field = QuerySortField::Format;
             break;
         default:
             field = QuerySortField::Default;
@@ -2079,18 +2146,21 @@ magda::media::QueryFilters MediaDbBrowserContent::currentFilters() const {
     // Family / shape / key are strict closed-set dropdowns — read by
     // selectedId so onChange always sees a coherent value (getText() can
     // briefly lag).
-    f.family = selectedString(familyFilter_, kFamilies);
-    f.shape = selectedString(shapeFilter_, kShapes);
-    f.keyRoot = selectedString(keyFilter_, kKeys);
-
-    if (kindFilter_) {
-        f.kind = *kindFilter_;
-    }
-
-    f.bpmMin = bpmRange_.getMin();
-    f.bpmMax = bpmRange_.getMax();
-    if (tonalSwitch_.isOn()) {
-        f.tonal = true;
+    f.kind = kindFilter_;
+    if (showingPresets()) {
+        f.presetKind = selectedString(presetTypeFilter_, kPresetKinds);
+        f.role = selectedString(roleFilter_, kRoles);
+        if (deviceFilter_.getSelectedIndex() > 0)
+            f.device = deviceFilter_.getOptions()[deviceFilter_.getSelectedIndex()].toStdString();
+    } else {
+        f.family = selectedString(familyFilter_, kFamilies);
+        f.shape = selectedString(shapeFilter_, kShapes);
+        f.keyRoot = selectedString(keyFilter_, kKeys);
+        f.bpmMin = bpmRange_.getMin();
+        f.bpmMax = bpmRange_.getMax();
+        if (tonalSwitch_.isOn()) {
+            f.tonal = true;
+        }
     }
     // Quoted so a tag like "lo-fi" stays one FTS5 phrase.
     juce::StringArray quoted;
@@ -2349,12 +2419,67 @@ void MediaDbBrowserContent::updatePager() {
     resized();
 }
 
-void MediaDbBrowserContent::setKindFilter(std::optional<std::string> kind) {
+void MediaDbBrowserContent::setKindFilter(std::string kind) {
+    passKindToPopOut(kind);
     if (kindFilter_ == kind) {
         return;
     }
     kindFilter_ = std::move(kind);
+    applyKindLayout();
     restartSearch();
+}
+
+void MediaDbBrowserContent::applyKindLayout() {
+    const bool presets = showingPresets();
+    auto& header = resultsTable_.getHeader();
+    if (layoutShowsPresets_ != presets) {
+        const auto leaving =
+            presets ? std::span<const int>(kSampleColumns) : std::span<const int>(kPresetColumns);
+        const auto entering =
+            presets ? std::span<const int>(kPresetColumns) : std::span<const int>(kSampleColumns);
+        // Columns the user hid in the view being left stay hidden when it comes back.
+        if (layoutShowsPresets_.has_value())
+            for (const int id : leaving)
+                if (!header.isColumnVisible(id))
+                    userHiddenColumns_.insert(id);
+                else
+                    userHiddenColumns_.erase(id);
+        for (const int id : leaving)
+            header.setColumnVisible(id, false);
+        for (const int id : entering)
+            header.setColumnVisible(id, !userHiddenColumns_.contains(id));
+        layoutShowsPresets_ = presets;
+    }
+
+    for (auto* c : std::initializer_list<juce::Component*>{
+             &familyFilter_, &shapeFilter_, &keyFilter_, &bpmRange_, &tonalSwitch_, &tonalLabel_})
+        c->setVisible(!presets);
+    for (auto* pill : {&presetTypeFilter_, &deviceFilter_, &roleFilter_})
+        pill->setVisible(presets);
+
+    // A sort on a column this kind hides would order rows by values the user cannot see.
+    const int sortColumn = header.getSortColumnId();
+    if (sortColumn != 0 && !header.isColumnVisible(sortColumn)) {
+        header.setSortColumnId(0, true);
+        sort_ = {};
+    }
+    if (presets)
+        refreshDeviceOptions();
+    resized();
+}
+
+void MediaDbBrowserContent::refreshDeviceOptions() {
+    auto& ctx = magda::media::MediaDbContext::getInstance();
+    if (!ctx.ensureInitialized())
+        return;
+    juce::StringArray options{"any"};
+    magda::media::MediaDbQuery query(ctx.db(), nullptr, nullptr);
+    for (const auto& name : query.presetDeviceNames())
+        options.add(juce::String::fromUTF8(name.c_str()));
+    const int before = deviceFilter_.getSelectedIndex();
+    deviceFilter_.setOptions(std::move(options));
+    if (before > 0 && deviceFilter_.getSelectedIndex() == 0)
+        restartSearch();
 }
 
 void MediaDbBrowserContent::visibilityChanged() {
@@ -2740,14 +2865,14 @@ void MediaDbBrowserContent::runIndexing(const juce::File& dir,
 
 class MediaDbBrowserContent::PopOutWindow : public juce::DocumentWindow {
   public:
-    PopOutWindow()
+    explicit PopOutWindow(const std::string& kind)
         : juce::DocumentWindow("MAGDA - Media Browser",
                                ActiveTheme::getColour(ActiveTheme::BACKGROUND),
                                juce::DocumentWindow::allButtons) {
         setUsingNativeTitleBar(true);
         setResizable(true, false);
         // setContentOwned takes ownership and deletes on window destruction.
-        setContentOwned(new MediaDbBrowserContent(/*isPopOutInstance=*/true), true);
+        setContentOwned(new MediaDbBrowserContent(/*isPopOutInstance=*/true, kind), true);
         centreWithSize(960, 640);
         setVisible(true);
     }
@@ -2778,8 +2903,15 @@ void MediaDbBrowserContent::openPopOutWindow() {
         popOutWindow_->toFront(true);
         return;
     }
-    auto* w = new PopOutWindow();
+    auto* w = new PopOutWindow(kindFilter_);
     popOutWindow_ = w;  // SafePointer; auto-clears when w is deleted.
+}
+
+void MediaDbBrowserContent::passKindToPopOut(const std::string& kind) {
+    if (popOutWindow_ == nullptr)
+        return;
+    if (auto* content = dynamic_cast<MediaDbBrowserContent*>(popOutWindow_->getContentComponent()))
+        content->setKindFilter(kind);
 }
 
 }  // namespace magda::daw::ui

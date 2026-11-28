@@ -1259,7 +1259,6 @@ void MediaExplorerContent::applyView(const ViewState& target) {
     if (target.mode == ViewState::Mode::Filesystem) {
         if (dbBrowser_) {
             dbBrowser_->setVisible(false);
-            dbBrowser_->setKindFilter(std::nullopt);
         }
         if (fileBrowser_) {
             fileBrowser_->setVisible(true);
@@ -1287,24 +1286,12 @@ void MediaExplorerContent::applyView(const ViewState& target) {
             fileBrowser_->setVisible(false);
         }
         if (dbBrowser_) {
-            dbBrowser_->setKindFilter(std::nullopt);
+            dbBrowser_->setKindFilter(libraryKind_);
             dbBrowser_->setVisible(true);
             dbBrowser_->setQueryText(searchTerm_);
             dbBrowser_->refresh();
         }
-        // All icons off — library-mode radio starts at "All kinds".
-        if (audioFilterButton_) {
-            audioFilterButton_->setToggleState(false, juce::dontSendNotification);
-        }
-        if (midiFilterButton_) {
-            midiFilterButton_->setToggleState(false, juce::dontSendNotification);
-        }
-        if (presetFilterButton_) {
-            presetFilterButton_->setToggleState(false, juce::dontSendNotification);
-        }
-        if (progressionFilterButton_) {
-            progressionFilterButton_->setToggleState(false, juce::dontSendNotification);
-        }
+        showLibraryKind();
     }
 
     currentView_ = target;
@@ -1321,6 +1308,20 @@ void MediaExplorerContent::applyView(const ViewState& target) {
     resized();
 }
 
+std::array<std::pair<std::string, magda::SvgButton*>, 4> MediaExplorerContent::libraryKindButtons()
+    const {
+    return {{{"audio", audioFilterButton_.get()},
+             {"clip", midiFilterButton_.get()},
+             {"preset", presetFilterButton_.get()},
+             {"progression", progressionFilterButton_.get()}}};
+}
+
+void MediaExplorerContent::showLibraryKind() {
+    for (const auto& [kind, button] : libraryKindButtons())
+        if (button != nullptr)
+            button->setToggleState(kind == libraryKind_, juce::dontSendNotification);
+}
+
 void MediaExplorerContent::onTypeIconClicked(magda::SvgButton* clicked) {
     if (!clicked) {
         return;
@@ -1328,28 +1329,13 @@ void MediaExplorerContent::onTypeIconClicked(magda::SvgButton* clicked) {
     const bool nowOn = clicked->getToggleState();  // setClickingTogglesState flipped it already
 
     if (inLibraryMode()) {
-        // Radio: when one activates, the others go off. All-off means
-        // "any kind" (no filter).
-        if (nowOn) {
-            for (auto* other : {audioFilterButton_.get(), midiFilterButton_.get(),
-                                presetFilterButton_.get(), progressionFilterButton_.get()}) {
-                if (other != clicked) {
-                    other->setToggleState(false, juce::dontSendNotification);
-                }
-            }
-        }
-        std::optional<std::string> kind;
-        if (audioFilterButton_ && audioFilterButton_->getToggleState()) {
-            kind = "audio";
-        } else if (midiFilterButton_ && midiFilterButton_->getToggleState()) {
-            kind = "clip";
-        } else if (presetFilterButton_ && presetFilterButton_->getToggleState()) {
-            kind = "preset";
-        } else if (progressionFilterButton_ && progressionFilterButton_->getToggleState()) {
-            kind = "progression";
-        }
+        // Radio with one kind always on: clicking the lit icon leaves it lit.
+        for (const auto& [kind, button] : libraryKindButtons())
+            if (button == clicked)
+                libraryKind_ = kind;
+        showLibraryKind();
         if (dbBrowser_) {
-            dbBrowser_->setKindFilter(kind);
+            dbBrowser_->setKindFilter(libraryKind_);
         }
         return;
     }

@@ -344,3 +344,107 @@ TEST_CASE("query: tagsWithPrefix ranks by use and escapes LIKE wildcards", "[med
     REQUIRE(q.tagsWithPrefix("dr", 1).size() == 1);
     REQUIRE(q.tagsWithPrefix("zz").empty());
 }
+
+namespace {
+
+std::int64_t insertRow(MediaDatabase& db, const std::string& path, const std::string& kind,
+                       const std::string& presetKind) {
+    sqlite3_stmt* stmt = nullptr;
+    sqlite3_prepare_v2(db.handle(),
+                       "INSERT INTO media_file (path, kind, format, size_bytes, mtime_ns, "
+                       "indexed_at, preset_kind) VALUES (?, ?, 'mps', 0, 0, 0, NULLIF(?, '')) "
+                       "RETURNING id",
+                       -1, &stmt, nullptr);
+    sqlite3_bind_text(stmt, 1, path.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, kind.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 3, presetKind.c_str(), -1, SQLITE_TRANSIENT);
+    REQUIRE(sqlite3_step(stmt) == SQLITE_ROW);
+    const auto id = sqlite3_column_int64(stmt, 0);
+    sqlite3_finalize(stmt);
+    return id;
+}
+
+void addDevice(MediaDatabase& db, std::int64_t fileId, const std::string& name,
+               const std::string& format, const std::string& role) {
+    db.execute("INSERT INTO media_preset_device (file_id, name, format, role) VALUES (" +
+               std::to_string(fileId) + ", '" + name + "', '" + format + "', '" + role + "')");
+}
+
+std::vector<std::string> pathsOf(const std::vector<QueryResult>& rows) {
+    std::vector<std::string> out;
+    for (const auto& r : rows)
+        out.push_back(r.path.string());
+    return out;
+}
+
+std::vector<std::string> sortedPaths(std::vector<QueryResult> rows) {
+    auto out = pathsOf(rows);
+    std::ranges::sort(out);
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("query: presets filter and sort by type, device and role (#3468)", "[media_db][query]") {
+    MediaDatabase db(":memory:");
+    const auto device = insertRow(db, "Bass.mps", "preset", "device");
+    addDevice(db, device, "Poly Synth", "MAGDA", "instrument");
+    const auto rack = insertRow(db, "Layer.mps", "preset", "rack");
+    addDevice(db, rack, "Diva", "VST3", "instrument");
+    addDevice(db, rack, "Reverb", "MAGDA", "effect");
+    const auto chain = insertRow(db, "Vocal.mps", "preset", "chain");
+    addDevice(db, chain, "Echo", "MAGDA", "effect");
+    addDevice(db, chain, "Pro-Q 3", "AU", "effect");
+    insertRow(db, "kick.wav", "audio", "");
+
+    MediaDbQuery query(db, nullptr, nullptr);
+    auto search = [&](QueryFilters f, QuerySort sort = {}) {
+        f.kind = "preset";
+        return query.search(std::nullopt, f, 50, 0, {}, sort);
+    };
+
+    REQUIRE(search({}).size() == 3);
+
+    QueryFilters racks;
+    racks.presetKind = "rack";
+    const auto rackRows = search(racks);
+    REQUIRE(pathsOf(rackRows) == std::vector<std::string>{"Layer.mps"});
+    REQUIRE(rackRows[0].presetKind == "rack");
+    REQUIRE(rackRows[0].devices == std::vector<std::string>{"Diva", "Reverb"});
+    REQUIRE(rackRows[0].formats.size() == 2);
+
+    QueryFilters reverb;
+    reverb.device = "Reverb";
+    REQUIRE(pathsOf(search(reverb)) == std::vector<std::string>{"Layer.mps"});
+
+    QueryFilters instruments;
+    instruments.role = "instrument";
+    REQUIRE(sortedPaths(search(instruments)) == std::vector<std::string>{"Bass.mps", "Layer.mps"});
+    QueryFilters effects;
+    effects.role = "effect";
+    REQUIRE(pathsOf(search(effects)) == std::vector<std::string>{"Vocal.mps"});
+
+    REQUIRE(pathsOf(search({}, {QuerySortField::Device, true})) ==
+            std::vector<std::string>{"Layer.mps", "Vocal.mps", "Bass.mps"});
+    REQUIRE(pathsOf(search({}, {QuerySortField::PresetKind, true})) ==
+            std::vector<std::string>{"Vocal.mps", "Bass.mps", "Layer.mps"});
+
+    REQUIRE(query.presetDeviceNames() ==
+            std::vector<std::string>{"Diva", "Echo", "Poly Synth", "Pro-Q 3", "Reverb"});
+}
+
+TEST_CASE("query: a tag filter combines with bpm and tonal filters", "[media_db][query]") {
+    MediaDatabase db(":memory:");
+    const auto id = insertRow(db, "loop.wav", "audio", "");
+    db.execute("UPDATE media_file SET bpm = 128, tonal = 1 WHERE id = " + std::to_string(id));
+    db.execute("INSERT INTO media_fts (rowid, path_text, tag_text) VALUES (" + std::to_string(id) +
+               ", 'loop wav', 'house')");
+
+    QueryFilters f;
+    f.bpmMin = 120.0;
+    f.tonal = true;
+    f.tags = "house";
+    MediaDbQuery query(db, nullptr, nullptr);
+    REQUIRE(pathsOf(query.search(std::nullopt, f, 10)) == std::vector<std::string>{"loop.wav"});
+    REQUIRE(query.countMatching(f) == 1);
+}
