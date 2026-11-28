@@ -846,10 +846,9 @@ class MediaDbBrowserContent::ResultsTableModel : public juce::TableListBoxModel 
     //
     // On macOS/Windows we run an OS-level drag so the payload reaches
     // FileDragAndDropTarget consumers (TrackContentPanel, SessionView,
-    // Finder, plugin file slots). Deferred via callAsync because
-    // performExternalDragDropOfFiles enters a modal native run loop and
-    // we're sitting inside ListBox's mouseDrag callback — bouncing
-    // through the message queue gets us out of that nested call.
+    // Finder, plugin file slots). Deferred via callAsync so it starts
+    // outside ListBox's mouseDrag callback; dragInProgress_ clears when
+    // JUCE reports the drag ended, since the call itself returns at once.
     //
     // On Linux we return a {type:"files",paths:[...]} description so JUCE
     // drives a non-modal internal drag instead. JUCE has no Wayland DnD
@@ -903,9 +902,10 @@ class MediaDbBrowserContent::ResultsTableModel : public juce::TableListBoxModel 
             if (src == nullptr) {
                 return;
             }
-            juce::DragAndDropContainer::performExternalDragDropOfFiles(paths,
-                                                                       /*canMoveFiles=*/false, src);
-            src->dragInProgress_ = false;
+            magda::dnd::performLoggedExternalFileDrag(src, paths, [src]() {
+                if (src != nullptr)
+                    src->dragInProgress_ = false;
+            });
         });
         return {};  // suppress JUCE's internal drag — we handle it ourselves
 #endif
