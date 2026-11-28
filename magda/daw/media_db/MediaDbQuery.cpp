@@ -18,6 +18,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #if defined(__APPLE__)
@@ -36,11 +37,14 @@ namespace {
 
 struct BuiltWhere {
     std::string clause;
-    // Bindings in order. Indices in `clause` are placeholders (?).
-    std::vector<std::pair<std::string, std::string>> textBinds;  // (?, value)
-    std::vector<std::pair<std::string, double>> doubleBinds;
-    std::vector<std::pair<std::string, int>> intBinds;
+    // One per `?` in `clause`, in the same order.
+    std::vector<std::variant<std::string, double, int>> binds;
 };
+
+// A preset is an instrument when any device it loads is one.
+constexpr const char* kLoadsInstrument =
+    "EXISTS (SELECT 1 FROM media_preset_device WHERE file_id = media_file.id "
+    "AND role = 'instrument')";
 
 BuiltWhere buildWhere(const QueryFilters& f) {
     BuiltWhere w;
@@ -50,13 +54,13 @@ BuiltWhere buildWhere(const QueryFilters& f) {
     auto addText = [&](const char* col, const std::optional<std::string>& v) {
         if (v) {
             clauses.emplace_back(std::string(col) + " = ?");
-            w.textBinds.emplace_back(col, *v);
+            w.binds.emplace_back(*v);
         }
     };
     auto addDouble = [&](const char* col, const char* op, std::optional<double> v) {
         if (v) {
             clauses.emplace_back(std::string(col) + " " + op + " ?");
-            w.doubleBinds.emplace_back(col, *v);
+            w.binds.emplace_back(*v);
         }
     };
 
@@ -66,19 +70,28 @@ BuiltWhere buildWhere(const QueryFilters& f) {
     addText("key_root", f.keyRoot);
     addText("key_scale", f.keyScale);
     addText("format", f.format);
+    addText("preset_kind", f.presetKind);
     addDouble("bpm", ">=", f.bpmMin);
     addDouble("bpm", "<=", f.bpmMax);
     if (f.tonal) {
         clauses.emplace_back("tonal = ?");
-        w.intBinds.emplace_back("tonal", *f.tonal ? 1 : 0);
+        w.binds.emplace_back(*f.tonal ? 1 : 0);
     }
-    // Tag filter — FTS5 column-scoped MATCH on tag_text. Multi-token
-    // input is implicit AND in FTS5 (e.g. "drum 808" matches rows whose
-    // tag_text contains both "drum" and "808"). Bound as text just like
-    // any column equality, so bindAll order stays valid.
+    // FTS5 treats "drum 808" as drum AND 808.
     if (f.tags && !f.tags->empty()) {
         clauses.emplace_back("id IN (SELECT rowid FROM media_fts WHERE tag_text MATCH ?)");
-        w.textBinds.emplace_back("tags", *f.tags);
+        w.binds.emplace_back(*f.tags);
+    }
+    if (f.device) {
+        clauses.emplace_back("id IN (SELECT file_id FROM media_preset_device WHERE name = ?)");
+        w.binds.emplace_back(*f.device);
+    }
+    if (f.role == "instrument") {
+        clauses.emplace_back(kLoadsInstrument);
+    } else if (f.role == "effect") {
+        clauses.emplace_back(std::string("NOT ") + kLoadsInstrument +
+                             " AND EXISTS (SELECT 1 FROM media_preset_device "
+                             "WHERE file_id = media_file.id)");
     }
 
     w.clause = clauses.front();
@@ -88,21 +101,18 @@ BuiltWhere buildWhere(const QueryFilters& f) {
     return w;
 }
 
-// Binds (text, double, int) in their original argument order, starting at
-// `nextIdx`. Returns the next free index after the last bind.
+// Binds `w` from `startIdx`; returns the next free index.
 int bindAll(sqlite3_stmt* stmt, int startIdx, const BuiltWhere& w) {
     int idx = startIdx;
-    // textBinds/doubleBinds/intBinds were appended in document order, so the
-    // overall sequence is text -> double -> int. The clause builder put them
-    // in the same SQL order, so this just works.
-    for (const auto& [_, v] : w.textBinds) {
-        sqlite3_bind_text(stmt, idx++, v.c_str(), -1, SQLITE_TRANSIENT);
-    }
-    for (const auto& [_, v] : w.doubleBinds) {
-        sqlite3_bind_double(stmt, idx++, v);
-    }
-    for (const auto& [_, v] : w.intBinds) {
-        sqlite3_bind_int(stmt, idx++, v);
+    for (const auto& bind : w.binds) {
+        if (const auto* text = std::get_if<std::string>(&bind)) {
+            sqlite3_bind_text(stmt, idx, text->c_str(), -1, SQLITE_TRANSIENT);
+        } else if (const auto* number = std::get_if<double>(&bind)) {
+            sqlite3_bind_double(stmt, idx, *number);
+        } else {
+            sqlite3_bind_int(stmt, idx, std::get<int>(bind));
+        }
+        ++idx;
     }
     return idx;
 }
@@ -284,6 +294,66 @@ std::optional<double> optDouble(sqlite3_stmt* stmt, int col) {
     return sqlite3_column_double(stmt, col);
 }
 
+// The columns readResult() reads, in its order.
+constexpr const char* kResultColumns =
+    "id, path, display_name, kind, family, shape, COALESCE(bpm_user, bpm) AS bpm, "
+    "COALESCE(key_root_user, key_root) AS key_root, "
+    "COALESCE(key_scale_user, key_scale) AS key_scale, duration_s, "
+    "(bpm_user IS NOT NULL OR key_root_user IS NOT NULL OR "
+    " key_scale_user IS NOT NULL OR total_beats_user IS NOT NULL OR "
+    " beat_mode_user IS NOT NULL OR warp_markers_json IS NOT NULL OR "
+    " labels_json IS NOT NULL OR "
+    " display_name IS NOT NULL OR EXISTS (SELECT 1 FROM media_tag "
+    " WHERE file_id = media_file.id AND source_model = 'user')) AS user_edited, "
+    "(SELECT GROUP_CONCAT(tag, ', ') FROM media_tag WHERE file_id = media_file.id) AS tags, "
+    "EXISTS (SELECT 1 FROM media_embedding WHERE file_id = media_file.id) AS tagged, "
+    "size_bytes, mtime_ns, preset_kind, "
+    "(SELECT GROUP_CONCAT(name, char(31)) FROM media_preset_device "
+    " WHERE file_id = media_file.id) AS devices, "
+    "(SELECT GROUP_CONCAT(DISTINCT format) FROM media_preset_device "
+    " WHERE file_id = media_file.id) AS formats";
+
+std::vector<std::string> splitList(const std::optional<std::string>& joined, char separator) {
+    std::vector<std::string> out;
+    if (!joined) {
+        return out;
+    }
+    std::stringstream in(*joined);
+    std::string item;
+    while (std::getline(in, item, separator)) {
+        while (!item.empty() && item.front() == ' ') {
+            item.erase(item.begin());
+        }
+        if (!item.empty()) {
+            out.push_back(item);
+        }
+    }
+    return out;
+}
+
+QueryResult readResult(sqlite3_stmt* stmt) {
+    QueryResult r;
+    r.fileId = sqlite3_column_int64(stmt, 0);
+    r.path = std::filesystem::path(reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1)));
+    r.displayName = optString(stmt, 2);
+    r.kind = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 3));
+    r.family = optString(stmt, 4).value_or("");
+    r.shape = optString(stmt, 5).value_or("");
+    r.bpm = optDouble(stmt, 6);
+    r.keyRoot = optString(stmt, 7);
+    r.keyScale = optString(stmt, 8);
+    r.durationS = optDouble(stmt, 9);
+    r.userEdited = sqlite3_column_int(stmt, 10) != 0;
+    r.tags = splitList(optString(stmt, 11), ',');
+    r.tagged = sqlite3_column_int(stmt, 12) != 0;
+    r.sizeBytes = sqlite3_column_int64(stmt, 13);
+    r.mtimeNs = sqlite3_column_int64(stmt, 14);
+    r.presetKind = optString(stmt, 15).value_or("");
+    r.devices = splitList(optString(stmt, 16), '\x1f');
+    r.formats = splitList(optString(stmt, 17), ',');
+    return r;
+}
+
 std::string tagsTextForSort(const QueryResult& r) {
     std::string out;
     for (const auto& tag : r.tags) {
@@ -331,6 +401,12 @@ bool hasSortValue(const QueryResult& r, QuerySortField field) {
             return r.durationS.has_value();
         case QuerySortField::Tags:
             return !r.tags.empty();
+        case QuerySortField::PresetKind:
+            return !r.presetKind.empty();
+        case QuerySortField::Device:
+            return !r.devices.empty();
+        case QuerySortField::Format:
+            return !r.formats.empty();
         default:
             return true;
     }
@@ -376,6 +452,15 @@ void sortResults(std::vector<QueryResult>& rows, QuerySort sort) {
             case QuerySortField::Tags:
                 cmp = tagsTextForSort(a).compare(tagsTextForSort(b));
                 break;
+            case QuerySortField::PresetKind:
+                cmp = a.presetKind.compare(b.presetKind);
+                break;
+            case QuerySortField::Device:
+                cmp = lowerForSort(a.devices.front()).compare(lowerForSort(b.devices.front()));
+                break;
+            case QuerySortField::Format:
+                cmp = a.formats.front().compare(b.formats.front());
+                break;
             case QuerySortField::Default:
                 break;
         }
@@ -413,6 +498,12 @@ std::string orderByFor(QuerySort sort) {
             return nullable("duration_s");
         case QuerySortField::Tags:
             return "tags IS NULL ASC, lower(tags) " + std::string(dir);
+        case QuerySortField::PresetKind:
+            return nullable("preset_kind");
+        case QuerySortField::Device:
+            return nullableLower("devices");
+        case QuerySortField::Format:
+            return nullable("formats");
         case QuerySortField::Default:
             return "indexed_at DESC";
     }
@@ -426,22 +517,7 @@ std::vector<QueryResult> hydrate(sqlite3* db,
         return out;
     }
     // Bulk-fetch with one IN-clause query, then re-order by the input vector.
-    std::string sql =
-        "SELECT id, path, display_name, kind, family, shape, COALESCE(bpm_user, bpm) AS bpm, "
-        "COALESCE(key_root_user, key_root) AS key_root, "
-        "COALESCE(key_scale_user, key_scale) AS key_scale, duration_s, "
-        "(bpm_user IS NOT NULL OR key_root_user IS NOT NULL OR "
-        " key_scale_user IS NOT NULL OR total_beats_user IS NOT NULL OR "
-        " beat_mode_user IS NOT NULL OR warp_markers_json IS NOT NULL OR "
-        " labels_json IS NOT NULL OR "
-        " display_name IS NOT NULL OR EXISTS (SELECT 1 FROM media_tag "
-        " WHERE file_id = media_file.id AND source_model = 'user')) AS user_edited, "
-        "       (SELECT GROUP_CONCAT(tag, ', ') FROM media_tag "
-        "        WHERE file_id = media_file.id) AS tags, "
-        "       EXISTS (SELECT 1 FROM media_embedding "
-        "               WHERE file_id = media_file.id) AS tagged, "
-        "       size_bytes, mtime_ns "
-        "FROM media_file WHERE id IN (";
+    std::string sql = std::string("SELECT ") + kResultColumns + " FROM media_file WHERE id IN (";
     for (size_t i = 0; i < scored.size(); ++i) {
         sql += (i == 0 ? "?" : ",?");
     }
@@ -457,38 +533,7 @@ std::vector<QueryResult> hydrate(sqlite3* db,
 
     std::unordered_map<std::int64_t, QueryResult> byId;
     while (sqlite3_step(stmt) == SQLITE_ROW) {
-        QueryResult r;
-        r.fileId = sqlite3_column_int64(stmt, 0);
-        r.path = std::filesystem::path(reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1)));
-        r.displayName = optString(stmt, 2);
-        r.kind = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 3));
-        if (auto t = optString(stmt, 4)) {
-            r.family = *t;
-        }
-        if (auto t = optString(stmt, 5)) {
-            r.shape = *t;
-        }
-        r.bpm = optDouble(stmt, 6);
-        r.keyRoot = optString(stmt, 7);
-        r.keyScale = optString(stmt, 8);
-        r.durationS = optDouble(stmt, 9);
-        r.userEdited = sqlite3_column_int(stmt, 10) != 0;
-        if (auto tagsCsv = optString(stmt, 11)) {
-            std::stringstream ts(*tagsCsv);
-            std::string tag;
-            while (std::getline(ts, tag, ',')) {
-                // GROUP_CONCAT joins with ", " — trim leading space.
-                while (!tag.empty() && tag.front() == ' ') {
-                    tag.erase(tag.begin());
-                }
-                if (!tag.empty()) {
-                    r.tags.push_back(tag);
-                }
-            }
-        }
-        r.tagged = sqlite3_column_int(stmt, 12) != 0;
-        r.sizeBytes = sqlite3_column_int64(stmt, 13);
-        r.mtimeNs = sqlite3_column_int64(stmt, 14);
+        auto r = readResult(stmt);
         byId.emplace(r.fileId, std::move(r));
     }
     sqlite3_finalize(stmt);
@@ -510,22 +555,8 @@ std::vector<QueryResult> hydrate(sqlite3* db,
 std::vector<QueryResult> filterOnly(sqlite3* db, const BuiltWhere& w, int limit, int offset,
                                     QuerySort sort) {
     std::string sql =
-        "SELECT id, path, display_name, kind, family, shape, COALESCE(bpm_user, bpm) AS bpm, "
-        "COALESCE(key_root_user, key_root) AS key_root, "
-        "COALESCE(key_scale_user, key_scale) AS key_scale, duration_s, "
-        "(bpm_user IS NOT NULL OR key_root_user IS NOT NULL OR "
-        " key_scale_user IS NOT NULL OR total_beats_user IS NOT NULL OR "
-        " beat_mode_user IS NOT NULL OR warp_markers_json IS NOT NULL OR "
-        " labels_json IS NOT NULL OR "
-        " display_name IS NOT NULL OR EXISTS (SELECT 1 FROM media_tag "
-        " WHERE file_id = media_file.id AND source_model = 'user')) AS user_edited, "
-        "       (SELECT GROUP_CONCAT(tag, ', ') FROM media_tag "
-        "        WHERE file_id = media_file.id) AS tags, "
-        "       EXISTS (SELECT 1 FROM media_embedding "
-        "               WHERE file_id = media_file.id) AS tagged, "
-        "       size_bytes, mtime_ns "
-        "FROM media_file WHERE " +
-        w.clause + " ORDER BY " +
+        std::string("SELECT ") + kResultColumns + " FROM media_file WHERE " + w.clause +
+        " ORDER BY " +
         (sort.field == QuerySortField::Default ? orderByFor(sort) : "indexed_at DESC");
     if (sort.field == QuerySortField::Default) {
         sql += " LIMIT ? OFFSET ?";
@@ -543,37 +574,7 @@ std::vector<QueryResult> filterOnly(sqlite3* db, const BuiltWhere& w, int limit,
 
     std::vector<QueryResult> out;
     while (sqlite3_step(stmt) == SQLITE_ROW) {
-        QueryResult r;
-        r.fileId = sqlite3_column_int64(stmt, 0);
-        r.path = std::filesystem::path(reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1)));
-        r.displayName = optString(stmt, 2);
-        r.kind = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 3));
-        if (auto t = optString(stmt, 4)) {
-            r.family = *t;
-        }
-        if (auto t = optString(stmt, 5)) {
-            r.shape = *t;
-        }
-        r.bpm = optDouble(stmt, 6);
-        r.keyRoot = optString(stmt, 7);
-        r.keyScale = optString(stmt, 8);
-        r.durationS = optDouble(stmt, 9);
-        r.userEdited = sqlite3_column_int(stmt, 10) != 0;
-        if (auto tagsCsv = optString(stmt, 11)) {
-            std::stringstream ts(*tagsCsv);
-            std::string tag;
-            while (std::getline(ts, tag, ',')) {
-                while (!tag.empty() && tag.front() == ' ') {
-                    tag.erase(tag.begin());
-                }
-                if (!tag.empty()) {
-                    r.tags.push_back(tag);
-                }
-            }
-        }
-        r.tagged = sqlite3_column_int(stmt, 12) != 0;
-        r.sizeBytes = sqlite3_column_int64(stmt, 13);
-        r.mtimeNs = sqlite3_column_int64(stmt, 14);
+        auto r = readResult(stmt);
         r.score = std::numeric_limits<float>::quiet_NaN();
         out.push_back(std::move(r));
     }
@@ -847,6 +848,21 @@ int MediaDbQuery::countMatching(const QueryFilters& filters) const {
     }
     sqlite3_finalize(stmt);
     return n;
+}
+
+std::vector<std::string> MediaDbQuery::presetDeviceNames() const {
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_.handle(),
+                           "SELECT DISTINCT name FROM media_preset_device ORDER BY lower(name)", -1,
+                           &stmt, nullptr) != SQLITE_OK) {
+        return {};
+    }
+    std::vector<std::string> out;
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        out.emplace_back(reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0)));
+    }
+    sqlite3_finalize(stmt);
+    return out;
 }
 
 std::vector<std::string> MediaDbQuery::tagsWithPrefix(const std::string& prefix, int limit) const {

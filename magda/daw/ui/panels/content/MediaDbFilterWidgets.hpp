@@ -21,6 +21,12 @@ class FilterPill : public juce::Component, public juce::SettableTooltipClient {
     }
     void setSelectedIndex(int index, juce::NotificationType notification);
 
+    /// Replaces the options, keeping the selected one by text; falls back to index 0 silently.
+    void setOptions(juce::StringArray options);
+    const juce::StringArray& getOptions() const {
+        return options_;
+    }
+
     /// Width that fits the label and the longest option.
     int getIdealWidth() const;
 

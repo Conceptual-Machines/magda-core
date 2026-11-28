@@ -64,6 +64,13 @@ void FilterPill::setSelectedIndex(int index, juce::NotificationType notification
         onChange();
 }
 
+void FilterPill::setOptions(juce::StringArray options) {
+    const auto current = options_[selected_];
+    options_ = std::move(options);
+    selected_ = juce::jmax(0, options_.indexOf(current));
+    repaint();
+}
+
 int FilterPill::getIdealWidth() const {
     const auto font = pillFont();
     float widest = 0.0f;
