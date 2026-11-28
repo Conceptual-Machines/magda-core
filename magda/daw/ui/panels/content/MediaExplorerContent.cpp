@@ -2282,7 +2282,6 @@ void MediaExplorerContent::fileClicked(const juce::File& file, const juce::Mouse
     // Store for potential drag (all media types are draggable)
     fileForDrag_ = file;
     mouseDownPosition_ = e.getScreenPosition();
-    isDraggingFile_ = false;
 }
 
 void MediaExplorerContent::fileDoubleClicked(const juce::File& file) {
@@ -2375,17 +2374,11 @@ void MediaExplorerContent::mouseDrag(const juce::MouseEvent& e) {
         }
 
         // Internal drag on Linux, OS drag elsewhere — see InternalFileDrag.hpp.
-        magda::dnd::startFilesDrag(this, paths, juce::ScaledImage(dragImg));
-
-#if JUCE_LINUX
-        // The internal route is non-blocking, so reset state immediately — the
-        // drag runs under JUCE's drag-image controller and the original
-        // component will not receive mouseUp. On the OS route the drag has
-        // fully finished by now and mouseUp still arrives, so leave it alone
-        // there: clearing early would let a second drag start from the same
-        // gesture.
-        isDraggingFile_ = false;
-#endif
+        const juce::Component::SafePointer<MediaExplorerContent> self(this);
+        magda::dnd::startFilesDrag(this, paths, juce::ScaledImage(dragImg), [self]() {
+            if (self != nullptr)
+                self->isDraggingFile_ = false;
+        });
 
         if (stickyRowSelection_.size() >= 2 && listComp != nullptr)
             listComp->setSelectedRows(stickyRowSelection_);
@@ -2393,8 +2386,7 @@ void MediaExplorerContent::mouseDrag(const juce::MouseEvent& e) {
 }
 
 void MediaExplorerContent::mouseUp(const juce::MouseEvent& /*e*/) {
-    // Reset drag state
-    isDraggingFile_ = false;
+    // isDraggingFile_ stays set until the drag itself reports it ended.
     fileForDrag_ = juce::File();
 }
 
@@ -2445,7 +2437,6 @@ void MediaExplorerContent::searchResultClicked(const juce::File& file, const juc
     // Mirror fileClicked's drag capture so results can drag to the arrangement.
     fileForDrag_ = file;
     mouseDownPosition_ = e.getScreenPosition();
-    isDraggingFile_ = false;
 }
 
 }  // namespace magda::daw::ui

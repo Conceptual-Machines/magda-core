@@ -3,6 +3,8 @@
 
 #include "ui/components/common/InternalFileDrag.hpp"
 
+#include <atomic>
+
 namespace magda::dnd {
 
 namespace {
@@ -22,8 +24,31 @@ juce::var makeFilesDragDescription(const juce::StringArray& paths) {
     return {obj};  // ref-counted from here, so no leak if it goes unused
 }
 
+void performLoggedExternalFileDrag(juce::Component* sourceComponent, const juce::StringArray& paths,
+                                   std::function<void()> onFinished) {
+    static std::atomic<int> nextDragId{1};
+    const int dragId = nextDragId++;
+    const auto startMs = juce::Time::getMillisecondCounter();
+    juce::Logger::writeToLog("FileDrag " + juce::String(dragId) + ": start, " +
+                             juce::String(paths.size()) + " file(s)");
+
+    auto finished = [dragId, startMs, onFinished = std::move(onFinished)]() {
+        juce::Logger::writeToLog("FileDrag " + juce::String(dragId) + ": end after " +
+                                 juce::String(juce::Time::getMillisecondCounter() - startMs) +
+                                 " ms");
+        if (onFinished)
+            onFinished();
+    };
+
+    if (!juce::DragAndDropContainer::performExternalDragDropOfFiles(paths, /*canMoveFiles=*/false,
+                                                                    sourceComponent, finished)) {
+        juce::Logger::writeToLog("FileDrag " + juce::String(dragId) + ": not started");
+        finished();
+    }
+}
+
 void startFilesDrag(juce::Component* sourceComponent, const juce::StringArray& paths,
-                    const juce::ScaledImage& dragImage) {
+                    const juce::ScaledImage& dragImage, std::function<void()> onFinished) {
     if (sourceComponent == nullptr || paths.isEmpty())
         return;
 
@@ -31,17 +56,16 @@ void startFilesDrag(juce::Component* sourceComponent, const juce::StringArray& p
     if (auto* container = juce::DragAndDropContainer::findParentDragContainerFor(sourceComponent)) {
         // The internal route returns immediately, so a caller sitting in
         // mouseDrag would start a fresh drag on every subsequent drag event.
-        // The OS route could not do this: it blocks on a modal native loop
-        // until the drop finishes.
         if (container->isDragAndDropActive())
             return;
 
         container->startDragging(makeFilesDragDescription(paths), sourceComponent, dragImage);
     }
+    if (onFinished)
+        onFinished();
 #else
     juce::ignoreUnused(dragImage);
-    juce::DragAndDropContainer::performExternalDragDropOfFiles(paths, /*canMoveFiles=*/false,
-                                                               sourceComponent);
+    performLoggedExternalFileDrag(sourceComponent, paths, std::move(onFinished));
 #endif
 }
 

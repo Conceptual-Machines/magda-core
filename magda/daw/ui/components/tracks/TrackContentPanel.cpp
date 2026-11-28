@@ -30,6 +30,8 @@
 #include "core/MidiChordMarkers.hpp"
 #include "core/MidiFileReader.hpp"
 #include "core/PasteTargetResolver.hpp"
+#include "core/PresetDrops.hpp"
+#include "core/PresetManager.hpp"
 #include "core/SelectionManager.hpp"
 #include "core/TempoUtils.hpp"
 #include "core/TrackCommands.hpp"
@@ -40,6 +42,13 @@
 namespace magda {
 
 namespace {
+
+// A preset dropped on the arrangement makes a track of its own, as a dropped device does.
+void addTracksFromPresets(const std::vector<PresetManager::PresetRef>& presets) {
+    for (const auto& failure : createTracksFromPresets(presets))
+        juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon, failure.errorTitle,
+                                               failure.error);
+}
 
 // Point the bottom panel at the right editor for a newly selected clip. It
 // deliberately never touches the panel's collapsed state: selecting a clip is
@@ -3443,7 +3452,7 @@ void TrackContentPanel::updateAutomationLanePositions() {
 
 bool TrackContentPanel::isInterestedInFileDrag(const juce::StringArray& files) {
     const auto isImportable = [](const auto& file) {
-        return isAudioFile(file) || isMidiFile(file);
+        return isAudioFile(file) || isMidiFile(file) || chainDropPreset(juce::File(file));
     };
     return std::ranges::any_of(files, isImportable);
 }
@@ -3540,6 +3549,9 @@ juce::StringArray TrackContentPanel::extractFilePathsFromDescription(const juce:
 }
 
 void TrackContentPanel::importFilesAtPosition(const juce::StringArray& files, int x, int y) {
+    if (const auto presets = chainDropPresets(files); !presets.empty())
+        addTracksFromPresets(presets);
+
     // Determine drop position (clamp to timeline start, snap if enabled)
     double dropTime = juce::jmax(0.0, pixelToTime(x));
     if (snapTimeToGrid) {
