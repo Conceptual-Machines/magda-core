@@ -682,6 +682,8 @@ bool rebuildFts(sqlite3* handle) {
     if (sqlite3_prepare_v2(handle,
                            "SELECT id, path, display_name, "
                            "(SELECT GROUP_CONCAT(tag, ' ') FROM media_tag "
+                           " WHERE file_id = media_file.id), "
+                           "(SELECT GROUP_CONCAT(name, ' ') FROM media_preset_device "
                            " WHERE file_id = media_file.id) "
                            "FROM media_file",
                            -1, &sel, nullptr) != SQLITE_OK) {
@@ -704,6 +706,10 @@ bool rebuildFts(sqlite3* handle) {
         if (const auto* display = sqlite3_column_text(sel, 2)) {
             pathText += ' ';
             pathText += pathTextFor(reinterpret_cast<const char*>(display));
+        }
+        if (const auto* devices = sqlite3_column_text(sel, 4)) {
+            pathText += ' ';
+            pathText += pathTextFor(reinterpret_cast<const char*>(devices));
         }
         std::string tagText;
         if (const auto* tags = sqlite3_column_text(sel, 3)) {
@@ -1478,7 +1484,10 @@ int moveFolderInLibrary(MediaDatabase& db, const std::filesystem::path& oldFolde
         newUpper.back() = static_cast<char>(static_cast<unsigned char>(newUpper.back()) + 1);
 
         sqlite3_stmt* selStmt = nullptr;
-        sqlite3_prepare_v2(handle, "SELECT id, path FROM media_file WHERE path >= ? AND path < ?",
+        sqlite3_prepare_v2(handle,
+                           "SELECT id, path, (SELECT GROUP_CONCAT(name, ' ') FROM "
+                           "media_preset_device WHERE file_id = media_file.id) "
+                           "FROM media_file WHERE path >= ? AND path < ?",
                            -1, &selStmt, nullptr);
         sqlite3_bind_text(selStmt, 1, newPrefix.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(selStmt, 2, newUpper.c_str(), -1, SQLITE_TRANSIENT);
@@ -1491,7 +1500,11 @@ int moveFolderInLibrary(MediaDatabase& db, const std::filesystem::path& oldFolde
             const auto id = sqlite3_column_int64(selStmt, 0);
             const std::string rawPath =
                 reinterpret_cast<const char*>(sqlite3_column_text(selStmt, 1));
-            const auto pathText = pathTextFor(rawPath);
+            auto pathText = pathTextFor(rawPath);
+            if (const auto* devices = sqlite3_column_text(selStmt, 2)) {
+                pathText += ' ';
+                pathText += pathTextFor(reinterpret_cast<const char*>(devices));
+            }
             sqlite3_bind_text(updStmt, 1, pathText.c_str(), -1, SQLITE_TRANSIENT);
             sqlite3_bind_int64(updStmt, 2, id);
             sqlite3_step(updStmt);

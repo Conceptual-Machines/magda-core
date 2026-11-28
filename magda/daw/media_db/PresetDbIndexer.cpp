@@ -3,16 +3,21 @@
 
 #include "PresetDbIndexer.hpp"
 
+#include <juce_core/juce_core.h>
 #include <sqlite3.h>
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <ctime>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <system_error>
 
+#include "../core/DeviceInfo.hpp"
 #include "MediaDatabase.hpp"
 #include "PathRules.hpp"
 
@@ -50,6 +55,112 @@ std::string presetKindFromPath(const std::filesystem::path& presetsRoot,
         return "curve";
     }
     return {};
+}
+
+std::string formatName(const juce::var& format) {
+    if (!format.isInt() && !format.isInt64() && !format.isDouble())
+        return {};
+    switch (static_cast<PluginFormat>(static_cast<int>(format))) {
+        case PluginFormat::VST3:
+            return "VST3";
+        case PluginFormat::AU:
+            return "AU";
+        case PluginFormat::LV2:
+            return "LV2";
+        case PluginFormat::Internal:
+            return "MAGDA";
+    }
+    return {};
+}
+
+std::string roleOf(const juce::DynamicObject& device) {
+    const bool instrument = static_cast<bool>(device.getProperty("isInstrument")) ||
+                            static_cast<int>(device.getProperty("deviceType")) ==
+                                static_cast<int>(DeviceType::Instrument);
+    return instrument ? "instrument" : "effect";
+}
+
+/// A serialized DeviceInfo, the one object that carries a pluginId.
+std::optional<PresetDevice> deviceFrom(const juce::var& value) {
+    const auto* object = value.getDynamicObject();
+    if (object == nullptr || !object->hasProperty("pluginId"))
+        return std::nullopt;
+    auto name = object->getProperty("name").toString().trim();
+    if (name.isEmpty())
+        name = object->getProperty("pluginId").toString().trim();
+    if (name.isEmpty())
+        return std::nullopt;
+    return PresetDevice{name.toStdString(), formatName(object->getProperty("format")),
+                        roleOf(*object)};
+}
+
+void addOnce(std::vector<PresetDevice>& out, PresetDevice device) {
+    if (std::find(out.begin(), out.end(), device) == out.end())
+        out.push_back(std::move(device));
+}
+
+// A chain preset carries its devices twice ("elements" and "track"), so addOnce dedupes.
+void collectDevices(const juce::var& value, std::vector<PresetDevice>& out) {
+    if (const auto* array = value.getArray()) {
+        for (const auto& item : *array)
+            collectDevices(item, out);
+        return;
+    }
+    const auto* object = value.getDynamicObject();
+    if (object == nullptr)
+        return;
+    if (auto device = deviceFrom(value))
+        addOnce(out, std::move(*device));
+    for (const auto& property : object->getProperties())
+        collectDevices(property.value, out);
+}
+
+// A magda.preset document (docs/preset.md); host.magda.device is MAGDA's own DeviceInfo record.
+PresetDevice envelopeDevice(const juce::var& root) {
+    const auto device = root["device"];
+    const auto saved = root["host"]["magda"]["device"];
+    PresetDevice out;
+    if (auto record = deviceFrom(saved))
+        out = std::move(*record);
+    else
+        out.name = root["deviceType"].toString().toStdString();
+    out.format = device["kind"].toString() == "magda" ? std::string("MAGDA")
+                                                      : device["format"].toString().toStdString();
+    return out;
+}
+
+std::string readText(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+void writeDevices(sqlite3* db, std::int64_t fileId, const std::vector<PresetDevice>& devices) {
+    sqlite3_stmt* del = nullptr;
+    sqlite3_prepare_v2(db, "DELETE FROM media_preset_device WHERE file_id = ?", -1, &del, nullptr);
+    sqlite3_bind_int64(del, 1, fileId);
+    sqlite3_step(del);
+    sqlite3_finalize(del);
+
+    sqlite3_stmt* ins = nullptr;
+    sqlite3_prepare_v2(db,
+                       "INSERT INTO media_preset_device (file_id, name, format, role) "
+                       "VALUES (?, ?, ?, ?)",
+                       -1, &ins, nullptr);
+    for (const auto& device : devices) {
+        sqlite3_bind_int64(ins, 1, fileId);
+        sqlite3_bind_text(ins, 2, device.name.c_str(), -1, SQLITE_TRANSIENT);
+        if (device.format.empty())
+            sqlite3_bind_null(ins, 3);
+        else
+            sqlite3_bind_text(ins, 3, device.format.c_str(), -1, SQLITE_TRANSIENT);
+        if (device.role.empty())
+            sqlite3_bind_null(ins, 4);
+        else
+            sqlite3_bind_text(ins, 4, device.role.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_step(ins);
+        sqlite3_reset(ins);
+    }
+    sqlite3_finalize(ins);
 }
 
 struct FileMeta {
@@ -105,8 +216,7 @@ std::optional<ExistingRow> lookupExisting(sqlite3* db, const std::string& path) 
 // Same tokenisation MediaDbIndexer uses for path_text — lowercase, replace
 // common separators with spaces. Gives FTS5's unicode61 tokenizer clean
 // tokens to index.
-std::string buildPathText(const std::filesystem::path& path) {
-    const std::string raw = path.string();
+std::string buildPathText(const std::string& raw) {
     std::string out;
     out.reserve(raw.size());
     for (char c : raw) {
@@ -114,6 +224,15 @@ std::string buildPathText(const std::filesystem::path& path) {
                            c == '(' || c == ')';
         out += isSep ? ' ' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
+    return out;
+}
+
+// Device names join the path so a search for a device finds the racks and chains using it.
+std::string buildSearchText(const std::filesystem::path& path,
+                            const std::vector<PresetDevice>& devices) {
+    std::string out = buildPathText(path.string());
+    for (const auto& device : devices)
+        out += ' ' + buildPathText(device.name);
     return out;
 }
 
@@ -181,7 +300,41 @@ std::int64_t upsertPresetRow(sqlite3* db, const std::filesystem::path& path,
     return id;
 }
 
+// Writes the row, its devices and its FTS entry. Returns false on failure.
+bool writePreset(sqlite3* db, const std::filesystem::path& path, const std::string& presetKind,
+                 const FileMeta& meta) {
+    const auto id = upsertPresetRow(db, path, presetKind, meta);
+    if (id < 0)
+        return false;
+    const auto devices = readPresetDevices(readText(path));
+    writeDevices(db, id, devices);
+    upsertFts(db, id, buildSearchText(path, devices));
+    return true;
+}
+
 }  // namespace
+
+std::vector<PresetDevice> readPresetDevices(const std::string& text) {
+    const auto root =
+        juce::JSON::parse(juce::String::fromUTF8(text.data(), static_cast<int>(text.size())));
+    if (!root.isObject())
+        return {};
+    if (root["format"].toString() == "magda.preset") {
+        auto device = envelopeDevice(root);
+        if (device.name.empty())
+            return {};
+        return {std::move(device)};
+    }
+    const auto payload = root["payload"];
+    if (root["kind"].toString() == "device") {
+        if (auto device = deviceFrom(payload))
+            return {std::move(*device)};
+        return {};
+    }
+    std::vector<PresetDevice> out;
+    collectDevices(payload, out);
+    return out;
+}
 
 PresetDbIndexer::PresetDbIndexer(MediaDatabase& db) : db_(db) {}
 
@@ -235,12 +388,10 @@ PresetDbIndexer::Stats PresetDbIndexer::indexAll(const std::filesystem::path& pr
                 continue;
             }
 
-            const auto id = upsertPresetRow(handle, path, presetKind, *meta);
-            if (id < 0) {
+            if (!writePreset(handle, path, presetKind, *meta)) {
                 ++stats.failed;
                 continue;
             }
-            upsertFts(handle, id, buildPathText(path));
             if (existing) {
                 ++stats.updated;
             } else {
@@ -267,11 +418,9 @@ bool PresetDbIndexer::upsertOne(const std::filesystem::path& presetsRoot,
 
     MediaDatabase::Transaction tx(db_);
     sqlite3* handle = db_.handle();
-    const auto id = upsertPresetRow(handle, path, presetKind, *meta);
-    if (id < 0) {
+    if (!writePreset(handle, path, presetKind, *meta)) {
         return false;
     }
-    upsertFts(handle, id, buildPathText(path));
     tx.commit();
     return true;
 }

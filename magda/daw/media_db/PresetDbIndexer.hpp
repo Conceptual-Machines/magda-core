@@ -7,17 +7,35 @@
 // per-save hooks in PresetManager (upsertOne / removeOne).
 //
 // No audio decoding, no CLAP, no embeddings. Presets are small JSON
-// files; the indexer parses the envelope's kind field cheaply and
-// writes path/mtime/size and a basenames-based FTS row.
+// files; the indexer writes path/mtime/size, the devices the preset loads
+// (media_preset_device, #3467) and an FTS row of the path and device names.
 
 #pragma once
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace magda::media {
 
 class MediaDatabase;
+
+/** @brief A device a preset loads, as the media library stores it. */
+struct PresetDevice {
+    std::string name;
+    /// "MAGDA" for a built-in device, else the plug-in format ("VST3", "AU", "LV2", ...).
+    std::string format;
+    /// "instrument" or "effect"; empty when the file does not say.
+    std::string role;
+
+    bool operator==(const PresetDevice&) const = default;
+};
+
+/**
+ * @brief The devices an .mps file loads: the one device of a device preset, or every device
+ * inside a rack or chain preset, each once.
+ */
+std::vector<PresetDevice> readPresetDevices(const std::string& text);
 
 class PresetDbIndexer {
   public:

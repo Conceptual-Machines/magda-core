@@ -111,6 +111,18 @@ CREATE TABLE IF NOT EXISTS media_metadata (
     PRIMARY KEY (file_id, key)
 );
 
+-- The devices a preset loads (#3467): one row for a device preset, one per
+-- device inside a rack or chain. format is 'MAGDA' for a built-in device.
+CREATE TABLE IF NOT EXISTS media_preset_device (
+    file_id         INTEGER NOT NULL REFERENCES media_file(id) ON DELETE CASCADE,
+    name            TEXT    NOT NULL,
+    format          TEXT,
+    role            TEXT CHECK (role IN ('instrument','effect'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_media_preset_device_file ON media_preset_device (file_id);
+CREATE INDEX IF NOT EXISTS idx_media_preset_device_name ON media_preset_device (name);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS media_fts USING fts5(
     path_text, tag_text,
     content='', tokenize='unicode61 remove_diacritics 2'

@@ -26,8 +26,8 @@ namespace magda::media {
 // History: v4 user-override columns, v5 warp markers, v6 display_name,
 // v7 total_beats/beat_mode, v8 preset_kind, v9 kind='progression' (extends
 // the kind CHECK via a table rebuild), v10 canonical paths (one row per file),
-// v11 label regions.
-inline constexpr int kSchemaVersion = 11;
+// v11 label regions, v12 preset devices.
+inline constexpr int kSchemaVersion = 12;
 
 using MediaDatabaseError = sqlite::Error;
 

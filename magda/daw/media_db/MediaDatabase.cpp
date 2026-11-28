@@ -233,6 +233,13 @@ void migrate(sqlite3* db, int fromVersion) {
         execOrThrow(db, "ALTER TABLE media_file ADD COLUMN labels_json TEXT",
                     "migrate v11 labels_json");
     }
+    // v12: kSchemaSql created media_preset_device; a zero mtime makes the next preset scan
+    // re-read every .mps row instead of skipping it as unchanged.
+    if (fromVersion < 12) {
+        execOrThrow(db,
+                    "UPDATE media_file SET mtime_ns = 0 WHERE kind = 'preset' AND format = 'mps'",
+                    "migrate v12 preset devices");
+    }
 }
 
 }  // namespace
