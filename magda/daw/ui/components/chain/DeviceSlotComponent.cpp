@@ -1744,13 +1744,14 @@ int DeviceSlotComponent::getPreferredWidth() const {
     else if (hasFaceplate() && faceplateStackedFraction() <= 0.0f)
         contentWidth =
             (paramsShown() ? contentWidth : 0) + (faceplateShown() ? faceplateWidth() : 0);
-    if (faustCustomView_ != nullptr) {
-        // Keeps the preset box at full width, with room for a short patch name.
-        constexpr int kMinWidth = 410;
+    // Keeps the preset box at full width, with room for a short name beside the header's buttons.
+    constexpr int kHeaderMinWidth = 410;
+    if (faustCustomView_ != nullptr)
         contentWidth = juce::jmax(
-            kMinWidth, (paramsShown() ? contentWidth : 0) +
-                           (device_.vizShown ? faustCustomView_->getPreferredWidth() : 0));
-    }
+            kHeaderMinWidth, (paramsShown() ? contentWidth : 0) +
+                                 (device_.vizShown ? faustCustomView_->getPreferredWidth() : 0));
+    else if (!isInternalDevice())
+        contentWidth = juce::jmax(kHeaderMinWidth, contentWidth);
     return getTotalWidth(contentWidth) + meterExtra;
 }
 
