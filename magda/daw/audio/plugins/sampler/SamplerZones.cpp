@@ -21,15 +21,11 @@ const juce::Identifier SamplerStateIDs::loopStart("loopStart");
 const juce::Identifier SamplerStateIDs::loopEnd("loopEnd");
 const juce::Identifier SamplerStateIDs::instrument("instrument");
 
-juce::AudioFormatManager& samplerAudioFormats() {
-    // The retired plugin read through its own basic-format manager; keeping that list keeps the
-    // device engine-neutral.
-    static juce::AudioFormatManager formats;
-    [[maybe_unused]] static const bool registered = [] {
-        formats.registerBasicFormats();
-        return true;
-    }();
-    return formats;
+std::unique_ptr<juce::AudioFormatReader> createSamplerReader(const juce::File& file) {
+    // One manager per read: a static one outlives JUCE's leak counters and trips the detector.
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    return std::unique_ptr<juce::AudioFormatReader>(formats.createReaderFor(file));
 }
 
 namespace {

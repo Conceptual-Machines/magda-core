@@ -155,7 +155,7 @@ std::shared_ptr<const SampleAudio> SamplerEngine::audioFor(const juce::String& p
         it != loaded_.end() && it->second.size == size && it->second.modifiedMs == modified)
         return it->second.audio;
 
-    std::unique_ptr<juce::AudioFormatReader> reader(samplerAudioFormats().createReaderFor(file));
+    auto reader = createSamplerReader(file);
     if (reader == nullptr || reader->sampleRate <= 0.0)
         return nullptr;
 

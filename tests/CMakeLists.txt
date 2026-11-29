@@ -116,6 +116,7 @@ set(TEST_SOURCES
     devices/test_device_parameter_pagination.cpp
     devices/test_mutable_clouds.cpp
     devices/test_mutable_resampler.cpp
+    devices/test_mutable_elements_retrigger.cpp
     devices/test_mutable_tails.cpp
     devices/test_mutable_rings_chord.cpp
     devices/test_arpeggiator_event_time.cpp

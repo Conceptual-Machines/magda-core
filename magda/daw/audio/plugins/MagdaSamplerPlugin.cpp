@@ -562,7 +562,7 @@ void MagdaSamplerPlugin::restoreRootZone(const sdk::StateNode& state) {
 
 //==============================================================================
 MagdaSamplerPlugin::SampleChoice MagdaSamplerPlugin::readSampleChoice(const juce::File& file) {
-    std::unique_ptr<juce::AudioFormatReader> reader(samplerAudioFormats().createReaderFor(file));
+    auto reader = createSamplerReader(file);
     if (reader == nullptr || reader->sampleRate <= 0.0)
         return {};
 
