@@ -9,6 +9,7 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 
 #include "ChainNodePath.hpp"
 #include "PresetManager.hpp"
@@ -50,5 +51,15 @@ PresetDropResult loadPresetIntoChain(const PresetManager::PresetRef& ref,
  */
 PresetDropResult dropPresetIntoChain(const PresetManager::PresetRef& ref,
                                      const ChainNodePath& chainPath, int insertIndex);
+
+/** @brief The presets among @p files that a chain takes, in order. */
+std::vector<PresetManager::PresetRef> chainDropPresets(const juce::StringArray& files);
+
+/**
+ * @brief Makes a new track from each preset, as a dropped device does. One undo step.
+ * @return The presets that failed to load.
+ */
+std::vector<PresetDropResult> createTracksFromPresets(
+    const std::vector<PresetManager::PresetRef>& presets);
 
 }  // namespace magda

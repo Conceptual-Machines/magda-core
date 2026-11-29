@@ -3,10 +3,12 @@
 
 #include "PresetDrops.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
 #include "PadCommands.hpp"
+#include "RackDevices.hpp"
 #include "TrackCommands.hpp"
 #include "TrackManager.hpp"
 #include "UndoManager.hpp"
@@ -138,6 +140,54 @@ PresetDropResult dropPresetIntoChain(const PresetManager::PresetRef& ref,
     if (!insertRackPreset(chainPath, std::move(rack), insertIndex))
         return failed("Load Rack Preset Failed", "Failed to add the rack to the chain.");
     return inserted(1);
+}
+
+std::vector<PresetManager::PresetRef> chainDropPresets(const juce::StringArray& files) {
+    std::vector<PresetManager::PresetRef> presets;
+    for (const auto& path : files)
+        if (auto ref = chainDropPreset(juce::File(path)))
+            presets.push_back(std::move(*ref));
+    return presets;
+}
+
+std::vector<PresetDropResult> createTracksFromPresets(
+    const std::vector<PresetManager::PresetRef>& presets) {
+    auto& pm = PresetManager::getInstance();
+    auto& undo = UndoManager::getInstance();
+    std::vector<PresetDropResult> failures;
+    CompoundOperationScope scope("Add Tracks from Presets");
+
+    for (const auto& ref : presets) {
+        const auto leaf = ref.name.fromLastOccurrenceOf("/", false, false);
+        if (ref.kind == Kind::Chain) {
+            const auto metadata = pm.getTrackPresetMetadata();
+            const auto found = std::ranges::find_if(metadata, [&ref](const auto& m) {
+                return (m.category.isEmpty() ? m.name : m.category + "/" + m.name) == ref.name;
+            });
+            PresetManager::TrackPreset preset;
+            if (found == metadata.end() || !pm.loadTrackPresetById(found->id, preset)) {
+                failures.push_back(failed("Load Track Preset Failed", pm.getLastError()));
+                continue;
+            }
+            undo.executeCommand(
+                std::make_unique<CreateTrackFromPresetCommand>(std::move(preset.track), leaf));
+        } else if (ref.kind == Kind::Rack) {
+            DeviceInfo rack;
+            rack.name = leaf;
+            rack.pluginId = rackPresetDeviceId(ref.name);
+            undo.executeCommand(
+                std::make_unique<CreateTrackWithDeviceCommand>(leaf, TrackType::Media, rack));
+        } else if (ref.kind == Kind::Device) {
+            DeviceInfo device;
+            if (!pm.loadDevicePreset(ref.pluginFolder, ref.name, device)) {
+                failures.push_back(failed("Load Device Preset Failed", pm.getLastError()));
+                continue;
+            }
+            undo.executeCommand(
+                std::make_unique<CreateTrackWithDeviceCommand>(leaf, TrackType::Media, device));
+        }
+    }
+    return failures;
 }
 
 }  // namespace magda

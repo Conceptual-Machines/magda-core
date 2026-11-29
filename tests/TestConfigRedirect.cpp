@@ -35,10 +35,25 @@ struct RedirectConfigFile {
         const auto path =
             dir.getChildFile("config-" + juce::Uuid().toDashedString() + ".json").getFullPathName();
 
+        setEnv("MAGDA_CONFIG_FILE", path);
+
+        // The data dir holds the media DB, which every preset save mirrors into. Left alone,
+        // tests on a self-hosted runner filled the runner user's library with their presets.
+        if (std::getenv("MAGDA_DATA_DIR") == nullptr) {
+            const auto dataDir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                     .getChildFile("magda-test-data")
+                                     .getChildFile(juce::Uuid().toDashedString())
+                                     .getChildFile("MAGDA");  // named as the real one is
+            dataDir.createDirectory();
+            setEnv("MAGDA_DATA_DIR", dataDir.getFullPathName());
+        }
+    }
+
+    static void setEnv(const char* name, const juce::String& value) {
 #if JUCE_WINDOWS
-        _putenv_s("MAGDA_CONFIG_FILE", path.toRawUTF8());
+        _putenv_s(name, value.toRawUTF8());
 #else
-        setenv("MAGDA_CONFIG_FILE", path.toRawUTF8(), 1);
+        setenv(name, value.toRawUTF8(), 1);
 #endif
     }
 };
