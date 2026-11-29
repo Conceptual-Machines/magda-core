@@ -1741,7 +1741,7 @@ TEST_CASE("Drum Grid pad discovery returns empty slots and addressable child dev
 
     const auto gridPath = ChainNodePath::topLevelDevice(1, 7);
     const auto slots = makePadDtos(grid, gridPath);
-    REQUIRE(slots.size() == 64);
+    REQUIRE(slots.size() == static_cast<size_t>(magda::kPadCount));
     REQUIRE(slots[0].populated);
     REQUIRE(slots[0].chainId == chainId);
     REQUIRE(toChainNodePath(*slots[0].chainPath) == ChainNodePath::padChain(1, 7, chainId));
@@ -1757,7 +1757,7 @@ TEST_CASE("Drum Grid pad discovery returns empty slots and addressable child dev
 
     const auto graph = makeDeviceGraphDto({track});
     REQUIRE(graph.devices.size() == 2);
-    REQUIRE(graph.pads.size() == 64);
+    REQUIRE(graph.pads.size() == static_cast<size_t>(magda::kPadCount));
     REQUIRE(graph.pads[0].gridPath == makeDevicePathDto(gridPath));
     requireRoundTrip(graph, deviceGraphFromJson);
     auto changed = track;

@@ -8,9 +8,9 @@ The Drum Grid is MAGDA's pad-based drum instrument. Each pad holds its own chain
 <span class="me-dhead">[:material-gauge:](../modulation/macros.md){ title="Macros" } [:material-sine-wave:](../modulation/modulators.md){ title="Modulators" } <span class="me-presets">Presets</span> :general-save: <b>Drum Grid</b></span>
 <span class="me-dbody">
 <span class="me-dside">[:trackchain-icon-padpanel-boldm:](#overview){ .me-ib .me-on title="Show the pad panel" }[:trackchain-icon-padchain-boldm:](#overview){ .me-ib .me-on title="Show the pad's chain" }<span class="me-gap"></span>[&#9664;&ensp;&#9654;](#overview){ .me-pagers title="Pages" }</span>
-[<span>C1</span><span>C#1</span><span>D1</span><span>D#1</span><span>G#0</span><span>A0</span><span>A#0</span><span>B0</span><span>E0</span><span>F0</span><span>F#0</span><span>G0</span><span class="me-pad me-sel" style="--c:#5b8fd0"><small>C0</small><b>Kick</b></span><span class="me-pad" style="--c:#57b06a"><small>C#0</small><b>Snare</b></span><span class="me-pad" style="--c:#c76b6b"><small>D0</small><b>Hat</b></span><span class="me-pad" style="--c:#9a6fd0"><small>D#0</small><b>Clap</b></span>](#pads){ .me-pgrid }
+[<span>G#1</span><span>A1</span><span>A#1</span><span>B1</span><span>E1</span><span>F1</span><span class="me-pad" style="--c:#c76b6b"><small>F#1</small><b>Hat</b></span><span>G1</span><span class="me-pad me-sel" style="--c:#5b8fd0"><small>C1</small><b>Kick</b></span><span>C#1</span><span class="me-pad" style="--c:#57b06a"><small>D1</small><b>Snare</b></span><span class="me-pad" style="--c:#9a6fd0"><small>D#1</small><b>Clap</b></span>](#pads){ .me-pgrid }
 <span class="me-ppanel">[<b>Kick</b>](#pad-channels)
-<code>C0</code>
+<code>C1</code>
 Gain
 <span class="me-bar me-gain">0.0 dB</span>
 Pan
@@ -38,7 +38,7 @@ Pan
 
 ## Overview
 
-The Drum Grid maps incoming MIDI notes to 64 pads, 16 to a page. The device shows three panels side by side: the pads, the selected pad's panel with its mix, and the selected pad's chain. The sidebar's **Show the pad panel** and **Show the pad's chain** toggles hide or show the last two, and its arrows turn the pages of pads. Like other devices, the Drum Grid has a side strip with a meter and gain fader.
+The Drum Grid maps incoming MIDI notes to 84 pads, one octave of 12 to a page. A new Drum Grid opens on the octave from C3. The grid keeps the page and the selected pad when you go to another device or view, and saves them with the project. The device shows three panels side by side: the pads, the selected pad's panel with its mix, and the selected pad's chain. The sidebar's **Show the pad panel** and **Show the pad's chain** toggles hide or show the last two, and its arrows turn the pages of pads. Like other devices, the Drum Grid has a side strip with a meter and gain fader.
 
 ## Pads
 
@@ -92,4 +92,4 @@ These envelope controls are full modulation targets. You can link them to the Dr
 
 ## MIDI Mapping
 
-The 64 pads run chromatically from C0 on the first pad, so the General MIDI drum notes land where drum maps expect them: kick on C1, snare on D1, and so on.
+The 84 pads run chromatically from C0 to B6, so the General MIDI drum notes land where drum maps expect them: kick on C1, snare on D1, and so on. MAGDA names middle C (MIDI note 60) C3. Some other apps name the same note C4 or C5, so the same pad can have a different name there.

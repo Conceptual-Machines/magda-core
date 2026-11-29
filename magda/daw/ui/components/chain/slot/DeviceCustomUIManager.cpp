@@ -1798,6 +1798,16 @@ bool DeviceCustomUIManager::createDrumGridUI(const magda::DeviceInfo& device,
         });
     };
 
+    // The grid is rebuilt with its slot, so its page lives on the model's device (#3482).
+    const int page = device.padPage.value_or(magda::kDefaultPadPage);
+    drumGridUI_->showView(page, device.selectedPad.value_or(page * magda::kPadsPerPage));
+    drumGridUI_->onViewChanged = [gridPath](int shownPage, int selectedPad) {
+        if (auto* live = magda::TrackManager::getInstance().getDeviceInChainByPath(gridPath())) {
+            live->padPage = shownPage;
+            live->selectedPad = selectedPad;
+        }
+    };
+
     parent.addAndMakeVisible(*drumGridUI_);
     update(device);
     return true;

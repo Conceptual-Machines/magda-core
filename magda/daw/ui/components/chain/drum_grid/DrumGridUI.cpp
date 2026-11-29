@@ -33,9 +33,11 @@ constexpr int kMaxPadsWidth = 396;
 
 /// The pads' width for a body this tall: a square grid within the spec's range.
 int padsWidthFor(int bodyHeight) {
-    const int cell = (bodyHeight - 2 * kPadPadding - 3 * kPadGap) / DrumGridUI::kGridRows;
+    constexpr int rowGaps = (DrumGridUI::kGridRows - 1) * kPadGap;
+    constexpr int colGaps = (DrumGridUI::kGridCols - 1) * kPadGap;
+    const int cell = (bodyHeight - 2 * kPadPadding - rowGaps) / DrumGridUI::kGridRows;
     return juce::jlimit(kMinPadsWidth, kMaxPadsWidth,
-                        DrumGridUI::kGridCols * cell + 3 * kPadGap + 2 * kPadPadding);
+                        DrumGridUI::kGridCols * cell + colGaps + 2 * kPadPadding);
 }
 }  // namespace
 
@@ -463,8 +465,18 @@ void DrumGridUI::setSelectedPad(int padIndex) {
     refreshPadChain();
 
     resized();
+    if (onViewChanged)
+        onViewChanged(currentPage_, selectedPad_);
     if (onLayoutChanged)
         onLayoutChanged();
+}
+
+void DrumGridUI::showView(int page, int padIndex) {
+    currentPage_ = juce::jlimit(0, kNumPages - 1, page);
+    const int pageStart = currentPage_ * kPadsPerPage;
+    selectedPad_ = juce::isPositiveAndBelow(padIndex, kTotalPads) ? padIndex : pageStart;
+    refreshPadButtons();
+    refreshDetailPanel();
 }
 
 // =============================================================================
@@ -652,8 +664,8 @@ void DrumGridUI::resized() {
     padsArea_ = area.removeFromLeft(padsWidthFor(area.getHeight() - headerInset_))
                     .withTrimmedTop(headerInset_);
     const auto grid = padsArea_.reduced(kPadPadding);
-    const int cellW = (grid.getWidth() - 3 * kPadGap) / kGridCols;
-    const int cellH = (grid.getHeight() - 3 * kPadGap) / kGridRows;
+    const int cellW = (grid.getWidth() - (kGridCols - 1) * kPadGap) / kGridCols;
+    const int cellH = (grid.getHeight() - (kGridRows - 1) * kPadGap) / kGridRows;
     for (int i = 0; i < kPadsPerPage; ++i) {
         // Lowest pads at the bottom, like a drum machine.
         const int row = (kGridRows - 1) - i / kGridCols;
@@ -959,6 +971,8 @@ void DrumGridUI::goToPrevPage() {
     if (currentPage_ > 0) {
         --currentPage_;
         refreshPadButtons();
+        if (onViewChanged)
+            onViewChanged(currentPage_, selectedPad_);
     }
 }
 
@@ -966,6 +980,8 @@ void DrumGridUI::goToNextPage() {
     if (currentPage_ < kNumPages - 1) {
         ++currentPage_;
         refreshPadButtons();
+        if (onViewChanged)
+            onViewChanged(currentPage_, selectedPad_);
     }
 }
 

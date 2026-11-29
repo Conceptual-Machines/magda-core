@@ -39,11 +39,12 @@ class DrumGridUI : public juce::Component,
                    public juce::DragAndDropTarget,
                    public juce::Timer {
   public:
-    static constexpr int kPadsPerPage = 16;
+    static constexpr int kPadsPerPage = magda::kPadsPerPage;
     static constexpr int kGridCols = 4;
-    static constexpr int kGridRows = 4;
-    static constexpr int kTotalPads = 64;
-    static constexpr int kNumPages = kTotalPads / kPadsPerPage;
+    static constexpr int kGridRows = 3;
+    static constexpr int kTotalPads = magda::kPadCount;
+    static constexpr int kNumPages = magda::kPadPageCount;
+    static_assert(kGridCols * kGridRows == kPadsPerPage);
     static constexpr int kPluginParamSlots = 16;
 
     static constexpr int kMinChainWidth = 264;
@@ -66,6 +67,13 @@ class DrumGridUI : public juce::Component,
     int getSelectedPad() const {
         return selectedPad_;
     }
+
+    /** @brief Shows @p page with @p padIndex selected, as the device last had them. No callbacks.
+     */
+    void showView(int page, int padIndex);
+
+    /** @brief The page or the selected pad changed from the grid, to keep on the device (#3482). */
+    std::function<void(int page, int selectedPad)> onViewChanged;
 
     //==============================================================================
     // Callbacks (wired by DeviceSlotComponent)
@@ -160,7 +168,7 @@ class DrumGridUI : public juce::Component,
         return chainArea_.isEmpty() ? getWidth() : chainArea_.getX();
     }
 
-    /** @brief The page of 16 pads shown; the device's sidebar turns it. */
+    /** @brief The page shown, one octave of pads; the device's sidebar turns it. */
     int getCurrentPage() const {
         return currentPage_;
     }
@@ -269,8 +277,8 @@ class DrumGridUI : public juce::Component,
     // one step (#2211).
     static std::atomic<int> nextFaderGesture_;
     int faderGesture_ = nextFaderGesture_.fetch_add(1);
-    int selectedPad_ = 0;
-    int currentPage_ = 0;
+    int currentPage_ = magda::kDefaultPadPage;
+    int selectedPad_ = magda::kDefaultPadPage * kPadsPerPage;
 
     // Pad grid
     std::array<PadButton, kPadsPerPage> padButtons_;
@@ -305,10 +313,10 @@ class DrumGridUI : public juce::Component,
     void endFaderGesture();
     void refreshDetailPanel();
 
-    /** Get MIDI note name for a pad index (pad 0 = note 36 = C2). */
+    /** Get MIDI note name for a pad index (pad 0 = note 24 = C0). */
     static juce::String getNoteName(int padIndex);
 
-    /** Find which pad button (0-15) a screen point falls on, or -1 if none. */
+    /** Find which pad button on the page a screen point falls on, or -1 if none. */
     int padButtonIndexAtPoint(juce::Point<int> point) const;
     /// The pad a drop at @p point goes to: the pad under it, or the selected pad over its
     /// mix panel or chain. -1 elsewhere.

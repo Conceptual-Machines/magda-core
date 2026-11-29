@@ -2041,7 +2041,7 @@ TEST_CASE("pads.list reads all slots without exposing sampler state", "[remote][
         run(service, "pads.list", object({{"gridPath", toJson(makeDevicePathDto(path))}}));
     REQUIRE(response.ok);
     REQUIRE(response.result.isArray());
-    REQUIRE(response.result.getArray()->size() == 64);
+    REQUIRE(response.result.getArray()->size() == magda::kPadCount);
     const auto& first = (*response.result.getArray())[0];
     REQUIRE(static_cast<bool>(first["populated"]));
     REQUIRE(first["devicePaths"].getArray()->size() == 1);

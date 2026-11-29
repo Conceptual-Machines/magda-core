@@ -411,6 +411,10 @@ juce::var ProjectSerializer::serializeDeviceInfo(const DeviceInfo& device) {
     obj->setProperty("mods", juce::var(modsArray));
 
     obj->setProperty("currentParameterPage", device.currentParameterPage);
+    if (device.padPage)
+        obj->setProperty("padPage", *device.padPage);
+    if (device.selectedPad)
+        obj->setProperty("selectedPad", *device.selectedPad);
 
     // Multi-output config
     if (device.multiOut.isMultiOut) {
@@ -606,6 +610,10 @@ void ProjectSerializer::read(const ser::ObjectReader& raw, DeviceInfo& outDevice
         });
     }
     in.optional("currentParameterPage", outDevice.currentParameterPage);
+    if (int padPage = 0; in.optional("padPage", padPage))
+        outDevice.padPage = padPage;
+    if (int selectedPad = 0; in.optional("selectedPad", selectedPad))
+        outDevice.selectedPad = selectedPad;
 
     if (const auto multiOut = in.optionalObject("multiOut")) {
         multiOut->required("isMultiOut", outDevice.multiOut.isMultiOut);

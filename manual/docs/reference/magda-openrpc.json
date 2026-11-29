@@ -6782,7 +6782,7 @@
                       "index": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 63
+                        "maximum": 83
                       },
                       "midiNote": {
                         "type": "integer",
@@ -7702,7 +7702,7 @@
                       "index": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 63
+                        "maximum": 83
                       },
                       "midiNote": {
                         "type": "integer",
@@ -26557,7 +26557,7 @@
                   "index": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 63
+                    "maximum": 83
                   },
                   "midiNote": {
                     "type": "integer",
@@ -26929,7 +26929,7 @@
               "index": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 63
+                "maximum": 83
               },
               "midiNote": {
                 "type": "integer",
@@ -27214,7 +27214,7 @@
           "schema": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 63
+            "maximum": 83
           }
         }
       ],
@@ -27299,7 +27299,7 @@
             "index": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 63
+              "maximum": 83
             },
             "midiNote": {
               "type": "integer",
@@ -27583,7 +27583,7 @@
           "schema": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 63
+            "maximum": 83
           }
         },
         {
@@ -27677,7 +27677,7 @@
             "index": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 63
+              "maximum": 83
             },
             "midiNote": {
               "type": "integer",
@@ -27961,7 +27961,7 @@
           "schema": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 63
+            "maximum": 83
           }
         },
         {
@@ -28055,7 +28055,7 @@
             "index": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 63
+              "maximum": 83
             },
             "midiNote": {
               "type": "integer",
@@ -28339,7 +28339,7 @@
           "schema": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 63
+            "maximum": 83
           }
         }
       ],
@@ -28476,7 +28476,7 @@
           "schema": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 63
+            "maximum": 83
           }
         },
         {
@@ -28485,7 +28485,7 @@
           "schema": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 63
+            "maximum": 83
           }
         }
       ],
@@ -28622,7 +28622,7 @@
           "schema": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 63
+            "maximum": 83
           }
         },
         {
@@ -28773,7 +28773,7 @@
             "index": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 63
+              "maximum": 83
             },
             "midiNote": {
               "type": "integer",
@@ -30067,7 +30067,7 @@
                       "index": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 63
+                        "maximum": 83
                       },
                       "midiNote": {
                         "type": "integer",
@@ -33062,7 +33062,7 @@
                       "index": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 63
+                        "maximum": 83
                       },
                       "midiNote": {
                         "type": "integer",

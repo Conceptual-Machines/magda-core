@@ -3145,6 +3145,8 @@ void buildDrumGridFromSlices(const std::vector<SliceRegion>& slices, const ClipI
     dgDevice.pluginId = "drumgrid";
     dgDevice.format = PluginFormat::Internal;
     dgDevice.isInstrument = true;
+    dgDevice.padPage = 0;  // The slices fill the pads from C0, so open where they start.
+    dgDevice.selectedPad = 0;
     DeviceId drumGridDeviceId = trackManager.addDeviceToTrack(newTrackId, dgDevice);
     if (drumGridDeviceId == INVALID_DEVICE_ID)
         return;

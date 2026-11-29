@@ -519,7 +519,9 @@ struct DeviceInfo {
     DeviceLoadState loadState = DeviceLoadState::Loaded;
 
     // UI state
-    int currentParameterPage = 0;  // Current parameter page (for multi-page param display)
+    int currentParameterPage = 0;    // Current parameter page (for multi-page param display)
+    std::optional<int> padPage;      ///< Drum Grid page shown; unset opens on kDefaultPadPage
+    std::optional<int> selectedPad;  ///< Drum Grid pad selected; unset is padPage's first pad
 
     // Resolve a paramIndex to the matching ParameterInfo in either bucket.
     // The argument is ALWAYS a slot index (ParameterInfo::paramIndex),

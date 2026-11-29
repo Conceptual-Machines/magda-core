@@ -640,6 +640,7 @@ DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
                                              refreshPageControls();
                                              repaint();
                                          }});
+        keepParameterPage();
     };
     addAndMakeVisible(*paramGrid_);
 
@@ -1556,7 +1557,7 @@ void DeviceSlotComponent::devicePropertyChanged(const magda::ChainNodePath& devi
         return;
 
     auto device = *live;
-    device.currentParameterPage = device_.currentParameterPage;  // Only the slot's copy has it.
+    device.currentParameterPage = device_.currentParameterPage;  // A learn jump moves only ours.
     updateFromDevice(device);
 }
 
@@ -2550,6 +2551,12 @@ void DeviceSlotComponent::goToPrevPage() {
                  refreshPageControls();
                  repaint();
              }});
+    keepParameterPage();
+}
+
+void DeviceSlotComponent::keepParameterPage() {
+    if (auto* live = magda::TrackManager::getInstance().getDeviceInChainByPath(nodePath_))
+        live->currentParameterPage = device_.currentParameterPage;
 }
 
 void DeviceSlotComponent::goToNextPage() {
@@ -2561,6 +2568,7 @@ void DeviceSlotComponent::goToNextPage() {
                                              refreshPageControls();
                                              repaint();
                                          }});
+    keepParameterPage();
 }
 
 // ============================================================================
