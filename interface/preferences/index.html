@@ -50,7 +50,19 @@
       
     
     
+      <link rel="stylesheet" href="../../css/print-site.css">
+    
+      <link rel="stylesheet" href="../../css/print-site-material.css">
+    
       <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/views.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/chain.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/editors.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -94,6 +106,9 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
+    <a class="md-header__button md-icon magda-header__pdf" href="../../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
+    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -3032,13 +3047,13 @@ Snapshots from other builds are available in the recovery menu without a startup
 Creation dates that were not recorded by older versions appear as <strong>Unknown</strong>.</p>
 <h3 id="engine">Engine<a class="headerlink" href="#engine" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>Render playback ahead of the audio device</strong> — Renders playback ahead of the audio device by the <strong>Look-Ahead</strong> time (5 to 200 ms, 20 by default). Off by default.</li>
 <li><strong>Keep what you play, so it can be captured afterwards</strong> — Turns on the capture buffer behind <strong>Transport &gt; Recent Capture</strong> (the <strong>MEM</strong> switch in the transport). See <a href="../../recording-comping/#capturing-what-you-just-heard">Capturing what you just heard</a>.<ul>
 <li><strong>Capture Buffer</strong> — How much is kept, shown with what it costs: 5 minutes by default, up to 4 hours. Anything past the first minute is kept on disk, in the <strong>Capture history</strong> folder under <a href="#paths">Paths</a>.</li>
 <li><strong>Capture Length</strong> — The most a capture selects for you, in bars (8 by default).</li>
 </ul>
 </li>
 <li><strong>Unload plugins when freezing, to free their memory</strong> — When you freeze a track, the plugins rendered into its frozen audio are unloaded. On by default. See <a href="../../tracks/#freezing-tracks">Freezing Tracks</a>.</li>
+<li><strong>Render-Ahead Time</strong> - How far ahead of the audio device MAGDA renders the tracks that you do not play live: 0 to 100 ms, in steps of 5 ms, 20 ms by default. <strong>Off</strong> (0 ms) renders every track when the audio device asks for it. See <a href="../../transport/#rendering-ahead">Rendering ahead</a>.</li>
 </ul>
 <h3 id="layout">Layout<a class="headerlink" href="#layout" title="Permanent link">&para;</a></h3>
 <ul>
@@ -3126,7 +3141,7 @@ Creation dates that were not recorded by older versions appear as <strong>Unknow
 <h3 id="controls">Controls<a class="headerlink" href="#controls" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Track colour</strong> — How track headers show the track's colour: <strong>Spine</strong>, a stripe on the outer edge, or <strong>Full bar</strong>, the header's top bar.</li>
-<li><strong>Mute / solo</strong> — Draw the track header's mute and solo buttons as <strong>Icons</strong> or as <strong>Letters (M / S)</strong>.</li>
+<li><strong>Mute / solo</strong> — Draw the mute and solo buttons as <strong>Icons</strong> or as <strong>Letters (M / S)</strong>.</li>
 </ul>
 <h3 id="new-project-track-palette">New-Project Track Palette<a class="headerlink" href="#new-project-track-palette" title="Permanent link">&para;</a></h3>
 <p>The swatches offered when you colour tracks and clips, up to 16. Click a swatch to edit its hex value and name below the grid, <strong>+ Add Colour</strong> to add one, and <strong>Remove</strong> to delete the selected one.</p>
@@ -3302,6 +3317,8 @@ Creation dates that were not recorded by older versions appear as <strong>Unknow
     
     
       <script src="../../assets/javascripts/bundle.c8b220af.min.js"></script>
+      
+        <script src="../../js/print-site.js"></script>
       
         <script src="../../javascripts/site-header.js"></script>
       

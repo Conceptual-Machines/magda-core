@@ -50,7 +50,19 @@
       
     
     
+      <link rel="stylesheet" href="../css/print-site.css">
+    
+      <link rel="stylesheet" href="../css/print-site-material.css">
+    
       <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/views.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/chain.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/editors.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -94,6 +106,9 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
+    <a class="md-header__button md-icon magda-header__pdf" href="../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
+    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -3148,7 +3163,6 @@
 <p>Showing it is a view setting, not an undo step. While it is shown, the clip's waveform dims and the envelope draws over it, both in the Waveform Editor and on the clip in the arrangement. An empty envelope is a flat 0 dB line. On the arrangement clip you edit it with the Waveform Editor's current envelope tool; the clip's trim edges and fade handles keep working, and right-clicking still opens the clip menu.</p>
 <h2 id="groove-time-bend">Groove &amp; Time Bend<a class="headerlink" href="#groove-time-bend" title="Permanent link">&para;</a></h2>
 <p>A MIDI clip can carry a time bend: a curve that moves when its notes play, without changing the notes as written. Grooves are ready-made bends. Open it in the Inspector's <strong>Time Bend</strong> section, or with the Time Bend button in the <a href="../panels/piano-roll/">Piano Roll</a> toolbar.</p>
-<p><img alt="Groove Inspector" src="../assets/images/panels/groove-inspector.png" width="300" /></p>
 <p>Above the curve:</p>
 <ul>
 <li><strong>GROOVE</strong> loads a groove at full strength, from the Swing, Push Swing, Pull Swing, Push Snare, Pull Snare, Timing and Random families, or your own under <strong>Custom</strong>. <strong>AMOUNT</strong> sets how much of it you hear, and <strong>None</strong> turns it off.</li>
@@ -3157,7 +3171,6 @@
 <p>See <a href="../time-bend/">Time Bend</a> for editing the curve itself.</p>
 <h3 id="creating-grooves-with-ai">Creating Grooves with AI<a class="headerlink" href="#creating-grooves-with-ai" title="Permanent link">&para;</a></h3>
 <p>You can create custom grooves using the <code>/groove</code> slash command in the AI Assistant:</p>
-<p><img alt="Groove via AI" src="../assets/images/panels/groove-ai.png" width="400" /></p>
 <div class="highlight"><pre><span></span><code>/groove funky 16th
 </code></pre></div>
 <p>The AI generates a groove from your description. Created grooves appear under <strong>Custom</strong> in the GROOVE menu.</p>
@@ -3277,6 +3290,8 @@ groove.set(template="Basic 8th Swing", strength=0.5)
     
     
       <script src="../assets/javascripts/bundle.c8b220af.min.js"></script>
+      
+        <script src="../js/print-site.js"></script>
       
         <script src="../javascripts/site-header.js"></script>
       
