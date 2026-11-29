@@ -37,8 +37,8 @@ struct SamplerStateIDs {
     static const juce::Identifier instrument;
 };
 
-/// The formats a sample can arrive in, as every sampler reads them. Message thread.
-juce::AudioFormatManager& samplerAudioFormats();
+/// A reader for a sample in any format every sampler takes, or null. Message thread.
+std::unique_ptr<juce::AudioFormatReader> createSamplerReader(const juce::File& file);
 
 /// One file's audio, read once and never written again. Zones share it.
 struct SampleAudio {
