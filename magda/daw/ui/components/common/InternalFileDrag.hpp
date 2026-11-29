@@ -56,7 +56,7 @@ juce::var makeFilesDragDescription(const juce::StringArray& paths);
 void startFilesDrag(juce::Component* sourceComponent, const juce::StringArray& paths,
                     const juce::ScaledImage& dragImage = {}, std::function<void()> onFinished = {});
 
-/** The OS file drag, logging when it starts and ends so a drag that never ends shows up. */
+/** The OS file drag. Debug builds log when it starts and ends, so a drag that never ends shows. */
 void performLoggedExternalFileDrag(juce::Component* sourceComponent, const juce::StringArray& paths,
                                    std::function<void()> onFinished = {});
 
