@@ -33,9 +33,15 @@ struct RackInfo;
  * load, on a project saved before the pads moved.
  */
 
-/// The pads a Drum Grid has, and the note its first one answers to.
-constexpr int kPadCount = 64;
+/// The pads a Drum Grid has, and the note its first one answers to: seven octaves from C0.
+constexpr int kPadCount = 84;
 constexpr int kPadBaseNote = 24;
+
+/// The grid shows one octave a page, and opens on the one from C3 until a page is chosen (#3482).
+constexpr int kPadsPerPage = 12;
+constexpr int kPadPageCount = kPadCount / kPadsPerPage;
+constexpr int kDefaultPadPage = (60 - kPadBaseNote) / kPadsPerPage;
+static_assert(kPadCount % kPadsPerPage == 0 && kPadBaseNote % kPadsPerPage == 0);
 
 /// The note a new pad sends its devices, whichever key triggers it: the root a Sampler
 /// has by default, so every layer on a pad plays at its own pitch (#3432).

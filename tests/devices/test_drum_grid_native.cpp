@@ -14,17 +14,22 @@
 // ============================================================================
 
 TEST_CASE("Native Drum Grid constants are consistent", "[drumgrid][constants]") {
-    REQUIRE(magda::kPadCount == 64);
+    REQUIRE(magda::kPadCount == 84);
     REQUIRE(magda::kPadBaseNote == 24);
+    REQUIRE(magda::kPadsPerPage == 12);
 
     SECTION("Pad 0 maps to MIDI note 24 (C0)") {
         int midiNote = magda::kPadBaseNote + 0;
         REQUIRE(midiNote == 24);
     }
 
-    SECTION("Last pad maps to MIDI note 87") {
+    SECTION("Last pad maps to MIDI note 107 (B6)") {
         int midiNote = magda::kPadBaseNote + (magda::kPadCount - 1);
-        REQUIRE(midiNote == 87);
+        REQUIRE(midiNote == 107);
+    }
+
+    SECTION("The default page starts on C3 (note 60)") {
+        REQUIRE(magda::kPadBaseNote + magda::kDefaultPadPage * magda::kPadsPerPage == 60);
     }
 }
 

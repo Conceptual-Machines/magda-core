@@ -55,6 +55,7 @@ class TextSlider : public juce::Component,
         addAndMakeVisible(valueControl_);
 
         updateLabel();
+        applyDragCursor();
     }
 
     ~TextSlider() override {
@@ -262,6 +263,7 @@ class TextSlider : public juce::Component,
     void setOrientation(Orientation o) {
         orientation_ = o;
         updateLabel();
+        applyDragCursor();
     }
 
     Orientation getOrientation() const {
@@ -289,6 +291,7 @@ class TextSlider : public juce::Component,
     /** A horizontal slider normally drags left-right; a knob drags upward. */
     void setDragsUpward(bool upward) {
         dragsUpward_ = upward;
+        applyDragCursor();
     }
 
     void setShiftDragStartValue(float value) {
@@ -830,6 +833,15 @@ class TextSlider : public juce::Component,
         }
 
         return text;
+    }
+
+    /** The cursor shows the axis mouseDrag reads. */
+    void applyDragCursor() {
+        const auto cursor = orientation_ == Orientation::Horizontal && !dragsUpward_
+                                ? juce::MouseCursor::LeftRightResizeCursor
+                                : juce::MouseCursor::UpDownResizeCursor;
+        setMouseCursor(cursor);
+        valueControl_.setMouseCursor(cursor);
     }
 
     void updateLabel() {

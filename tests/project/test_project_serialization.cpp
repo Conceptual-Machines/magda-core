@@ -1424,6 +1424,34 @@ TEST_CASE("A device's parameter selections are saved as slots", "[project][seria
     CHECK(restored.aiSoundDesignerParameters == std::vector<int>{5});
 }
 
+TEST_CASE("A Drum Grid keeps the page and pad it showed (#3482)", "[project][serialization]") {
+    using magda::DeviceInfo;
+    using magda::ProjectSerializer;
+
+    DeviceInfo device;
+    device.id = 1;
+    device.name = "Drum Grid";
+    device.pluginId = "drumgrid";
+
+    SECTION("A page never turned stays unset, so the grid opens on its default") {
+        DeviceInfo restored;
+        REQUIRE(ProjectSerializer::deserializeDeviceInfo(
+            ProjectSerializer::serializeDeviceInfo(device), restored));
+        CHECK_FALSE(restored.padPage.has_value());
+        CHECK_FALSE(restored.selectedPad.has_value());
+    }
+
+    SECTION("A turned page and a selected pad come back") {
+        device.padPage = 1;
+        device.selectedPad = 14;
+        DeviceInfo restored;
+        REQUIRE(ProjectSerializer::deserializeDeviceInfo(
+            ProjectSerializer::serializeDeviceInfo(device), restored));
+        CHECK(restored.padPage == 1);
+        CHECK(restored.selectedPad == 14);
+    }
+}
+
 TEST_CASE("An older project's parameter selections are read as positions",
           "[project][serialization]") {
     using magda::DeviceInfo;
