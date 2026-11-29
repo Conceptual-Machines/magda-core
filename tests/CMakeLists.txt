@@ -964,6 +964,8 @@ target_sources(magda_juce_tests PRIVATE
     clips/test_clip_drop_stack_order_juce.cpp
     # A .mid dropped on the chord track arrives as chords
     ui/test_chord_track_file_drop_juce.cpp
+    # Clips from dropped files land at the beat and on the track given (#3477)
+    ui/test_clip_file_import_juce.cpp
     # Mods and macros panels and folded inspector sections start hidden
     ui/test_panel_defaults_juce.cpp
     # Files dropped straight onto a Drum Grid track (#2172)
@@ -1039,6 +1041,7 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/clips/ClipEnvelopeOverlay.cpp
     ../magda/daw/ui/components/clips/ClipNotePainter.cpp
     ../magda/daw/ui/components/tracks/TrackContentPanel.cpp
+    ../magda/daw/ui/components/tracks/FileDropImport.cpp
     ../magda/daw/ui/components/tracks/TrackContentPanelClipDrag.cpp
     ../magda/daw/ui/components/automation/AutomationLaneComponent.cpp
     ../magda/daw/ui/components/automation/AutomationCurveEditor.cpp
