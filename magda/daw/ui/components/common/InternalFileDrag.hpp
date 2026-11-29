@@ -48,14 +48,17 @@ juce::var makeFilesDragDescription(const juce::StringArray& paths);
  * since the internal route does not block. Must be called from a mouseDown or
  * mouseDrag callback.
  *
- * Note the two routes differ in blocking behaviour: the OS drag runs a modal
- * native loop and returns once the drop finishes, while the internal drag
- * returns immediately and runs under JUCE's drag-image controller. Callers that
- * ghost their source component during the drag should restore it in mouseUp
- * rather than on the line after this call.
+ * Both routes return before the drop: JUCE runs the Windows OS drag on a
+ * single-job worker thread and the macOS one as a dragging session. onFinished
+ * runs on the message thread when the OS drag ends, or straight away on the
+ * internal route.
  */
 void startFilesDrag(juce::Component* sourceComponent, const juce::StringArray& paths,
-                    const juce::ScaledImage& dragImage = {});
+                    const juce::ScaledImage& dragImage = {}, std::function<void()> onFinished = {});
+
+/** The OS file drag, logging when it starts and ends so a drag that never ends shows up. */
+void performLoggedExternalFileDrag(juce::Component* sourceComponent, const juce::StringArray& paths,
+                                   std::function<void()> onFinished = {});
 
 // ---------------------------------------------------------------------------
 // Drop targets

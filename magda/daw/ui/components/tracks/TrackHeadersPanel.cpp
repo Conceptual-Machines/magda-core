@@ -17,6 +17,7 @@
 #include "../../../core/GestureRouter.hpp"
 #include "../../../core/ParameterUtils.hpp"
 #include "../../../core/PluginPreferences.hpp"
+#include "../../../core/PresetDrops.hpp"
 #include "../../../core/RackInfo.hpp"
 #include "../../../core/SelectionManager.hpp"
 #include "../../../core/StringTable.hpp"
@@ -36,6 +37,7 @@
 #include "../automation/AutomationLaneComponent.hpp"
 #include "../automation/AutomationMenu.hpp"
 #include "../chain/ChainNodePathDrag.hpp"
+#include "../common/InternalFileDrag.hpp"
 #include "../common/MasterSpeakerButton.hpp"
 #include "../common/MidiActivityLed.hpp"
 #include "../common/Toast.hpp"
@@ -3962,11 +3964,85 @@ bool TrackHeadersPanel::keyPressed(const juce::KeyPress& key) {
 // =============================================================================
 
 bool TrackHeadersPanel::isInterestedInDragSource(const SourceDetails& details) {
+    if (dnd::isFilesDrag(details.description))
+        return isInterestedInFileDrag(dnd::filesDragPaths(details.description));
     if (auto* obj = details.description.getDynamicObject()) {
         const auto type = obj->getProperty("type").toString();
         return type == "plugin" || type == "chainElement" || type == "chainElements";
     }
     return false;
+}
+
+bool TrackHeadersPanel::isInterestedInFileDrag(const juce::StringArray& files) {
+    return !chainDropPresets(files).empty();
+}
+
+void TrackHeadersPanel::fileDragEnter(const juce::StringArray& files, int x, int y) {
+    updatePresetDropFeedback(files, {x, y});
+}
+
+void TrackHeadersPanel::fileDragMove(const juce::StringArray& files, int x, int y) {
+    updatePresetDropFeedback(files, {x, y});
+}
+
+void TrackHeadersPanel::fileDragExit(const juce::StringArray& /*files*/) {
+    endPresetDropFeedback();
+}
+
+void TrackHeadersPanel::filesDropped(const juce::StringArray& files, int x, int y) {
+    endPresetDropFeedback();
+    dropPresetFiles(files, {x, y});
+}
+
+void TrackHeadersPanel::updatePresetDropFeedback(const juce::StringArray& files,
+                                                 juce::Point<int> point) {
+    pluginDragActive_ = true;
+    const int prev = pluginDropTrackIndex_;
+    pluginDropTrackIndex_ = droppableHeaderIndexAt(point);
+
+    juce::StringArray labels;
+    if (pluginDropTrackIndex_ < 0)
+        for (const auto& ref : chainDropPresets(files))
+            labels.add(ref.name.fromLastOccurrenceOf("/", false, false));
+    setGhostHeaders(labels);
+
+    if (pluginDropTrackIndex_ != prev)
+        repaint();
+}
+
+void TrackHeadersPanel::endPresetDropFeedback() {
+    pluginDragActive_ = false;
+    pluginDropTrackIndex_ = -1;
+    setGhostHeaders({});
+    repaint();
+}
+
+void TrackHeadersPanel::dropPresetFiles(const juce::StringArray& files, juce::Point<int> point) {
+    const auto presets = chainDropPresets(files);
+    const int targetIndex = droppableHeaderIndexAt(point);
+    const auto showError = [](const PresetDropResult& r) {
+        if (r.error.isNotEmpty() || r.errorTitle.isNotEmpty())
+            juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon, r.errorTitle,
+                                                   r.error);
+    };
+
+    if (targetIndex < 0 || targetIndex >= static_cast<int>(visibleTrackIds_.size())) {
+        for (const auto& failure : createTracksFromPresets(presets))
+            showError(failure);
+        return;
+    }
+
+    auto& tm = TrackManager::getInstance();
+    const TrackId trackId = visibleTrackIds_[static_cast<size_t>(targetIndex)];
+    const auto chainPath = ChainNodePath::trackLevel(trackId);
+    int insertIndex = static_cast<int>(tm.getChainElements(trackId).size());
+    for (const auto& ref : presets) {
+        const auto result = dropPresetIntoChain(ref, chainPath, insertIndex);
+        if (!result.applied)
+            showError(result);
+        insertIndex += result.elementsInserted;
+    }
+    tm.setSelectedTrack(trackId);
 }
 
 int TrackHeadersPanel::droppableHeaderIndexAt(juce::Point<int> point) const {
@@ -3981,6 +4057,10 @@ int TrackHeadersPanel::droppableHeaderIndexAt(juce::Point<int> point) const {
 }
 
 void TrackHeadersPanel::itemDragEnter(const SourceDetails& details) {
+    if (dnd::isFilesDrag(details.description)) {
+        updatePresetDropFeedback(dnd::filesDragPaths(details.description), details.localPosition);
+        return;
+    }
     pluginDragActive_ = true;
     pluginDropTrackIndex_ = droppableHeaderIndexAt(details.localPosition);
 
@@ -4000,6 +4080,10 @@ void TrackHeadersPanel::itemDragEnter(const SourceDetails& details) {
 }
 
 void TrackHeadersPanel::itemDragMove(const SourceDetails& details) {
+    if (dnd::isFilesDrag(details.description)) {
+        updatePresetDropFeedback(dnd::filesDragPaths(details.description), details.localPosition);
+        return;
+    }
     int prev = pluginDropTrackIndex_;
     pluginDropTrackIndex_ = droppableHeaderIndexAt(details.localPosition);
 
@@ -4026,6 +4110,11 @@ void TrackHeadersPanel::itemDragExit(const SourceDetails& /*details*/) {
 }
 
 void TrackHeadersPanel::itemDropped(const SourceDetails& details) {
+    if (dnd::isFilesDrag(details.description)) {
+        endPresetDropFeedback();
+        dropPresetFiles(dnd::filesDragPaths(details.description), details.localPosition);
+        return;
+    }
     pluginDragActive_ = false;
     setGhostHeaders({});
     auto* obj = details.description.getDynamicObject();

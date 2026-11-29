@@ -38,6 +38,7 @@ class AudioEngine;
 
 class TrackHeadersPanel : public juce::Component,
                           public juce::DragAndDropTarget,
+                          public juce::FileDragAndDropTarget,
                           public juce::Timer,
                           public TrackManagerListener,
                           public SelectionManagerListener,
@@ -97,6 +98,13 @@ class TrackHeadersPanel : public juce::Component,
     void itemDragMove(const SourceDetails& details) override;
     void itemDragExit(const SourceDetails& details) override;
     void itemDropped(const SourceDetails& details) override;
+
+    // FileDragAndDropTarget implementation (preset files from the OS-route browser drag)
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void fileDragEnter(const juce::StringArray& files, int x, int y) override;
+    void fileDragMove(const juce::StringArray& files, int x, int y) override;
+    void fileDragExit(const juce::StringArray& files) override;
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
 
     void paint(juce::Graphics& g) override;
     void paintOverChildren(juce::Graphics& g) override;
@@ -389,6 +397,10 @@ class TrackHeadersPanel : public juce::Component,
     juce::Rectangle<int> getResizeHandleArea(int trackIndex) const;
     /** @brief Non-master header under @p point, or -1; master drops make a new track. */
     int droppableHeaderIndexAt(juce::Point<int> point) const;
+    void updatePresetDropFeedback(const juce::StringArray& files, juce::Point<int> point);
+    void endPresetDropFeedback();
+    /** @brief On a header: into that track's chain. Elsewhere: a new track per preset. */
+    void dropPresetFiles(const juce::StringArray& files, juce::Point<int> point);
 
     bool isResizeHandleArea(const juce::Point<int>& point, int& trackIndex) const;
     void updateTrackHeaderLayout();

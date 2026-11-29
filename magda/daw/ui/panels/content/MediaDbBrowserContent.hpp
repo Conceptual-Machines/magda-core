@@ -253,8 +253,8 @@ class MediaDbBrowserContent : public juce::Component, private juce::Timer {
 
     // Drag-in-flight gate: ListBox can call getDragSourceDescription
     // repeatedly during a single drag gesture as the drag-threshold is
-    // probed. Without this flag we'd queue multiple
-    // performExternalDragDropOfFiles invocations.
+    // probed. Without this flag we'd queue multiple OS drags behind one
+    // another. Held until the drag's completion callback.
     bool dragInProgress_ = false;
 
     // Single-thread pool so indexing doesn't block the message thread. The
