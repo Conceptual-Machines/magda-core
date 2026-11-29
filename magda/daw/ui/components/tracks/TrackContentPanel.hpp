@@ -14,6 +14,7 @@
 #include "../../interaction/ArrangementHitTester.hpp"
 #include "../../layout/LayoutConfig.hpp"
 #include "../../state/TimelineController.hpp"
+#include "FileDropImport.hpp"
 #include "core/AutomationManager.hpp"
 #include "core/ClipManager.hpp"
 #include "core/ClipTypes.hpp"
@@ -30,11 +31,6 @@ namespace magda {
 class TimelineController;
 class ClipComponent;
 class AutomationLaneComponent;
-
-struct FileDropGhost {
-    juce::String name;
-    double durationSeconds = 4.0;
-};
 
 class TrackContentPanel : public juce::Component,
                           public juce::FileDragAndDropTarget,

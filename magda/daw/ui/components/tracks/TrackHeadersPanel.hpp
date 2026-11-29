@@ -99,7 +99,7 @@ class TrackHeadersPanel : public juce::Component,
     void itemDragExit(const SourceDetails& details) override;
     void itemDropped(const SourceDetails& details) override;
 
-    // FileDragAndDropTarget implementation (preset files from the OS-route browser drag)
+    // FileDragAndDropTarget implementation (presets, audio and MIDI files)
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void fileDragEnter(const juce::StringArray& files, int x, int y) override;
     void fileDragMove(const juce::StringArray& files, int x, int y) override;
@@ -350,6 +350,7 @@ class TrackHeadersPanel : public juce::Component,
     // Ghost-header preview (file/device drags that will spawn new tracks)
     juce::StringArray ghostHeaderLabels_;
     juce::StringArray ghostHeaderDetailLabels_;
+    juce::StringArray fileDropNewTrackLabels_;  ///< Read once per file drag, on enter
 
     // Routing device management
     void populateAudioInputOptions(RoutingSelector* selector, TrackId trackId = INVALID_TRACK_ID);
@@ -397,10 +398,14 @@ class TrackHeadersPanel : public juce::Component,
     juce::Rectangle<int> getResizeHandleArea(int trackIndex) const;
     /** @brief Non-master header under @p point, or -1; master drops make a new track. */
     int droppableHeaderIndexAt(juce::Point<int> point) const;
-    void updatePresetDropFeedback(const juce::StringArray& files, juce::Point<int> point);
-    void endPresetDropFeedback();
-    /** @brief On a header: into that track's chain. Elsewhere: a new track per preset. */
-    void dropPresetFiles(const juce::StringArray& files, juce::Point<int> point);
+    void beginFileDropFeedback(const juce::StringArray& files, juce::Point<int> point);
+    void updateFileDropFeedback(juce::Point<int> point);
+    void endFileDropFeedback();
+    /**
+     * @brief On a header: presets into that track's chain, clips onto it at the playhead.
+     *        Elsewhere: a new track per preset and per clip.
+     */
+    void dropFiles(const juce::StringArray& files, juce::Point<int> point);
 
     bool isResizeHandleArea(const juce::Point<int>& point, int& trackIndex) const;
     void updateTrackHeaderLayout();

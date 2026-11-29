@@ -3,8 +3,6 @@
 
 #include "TrackContentPanel.hpp"
 
-#include <juce_audio_formats/juce_audio_formats.h>
-
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -24,11 +22,8 @@
 #include "../common/InternalFileDrag.hpp"
 #include "TrackControlsPolicy.hpp"
 #include "core/AutomationCommands.hpp"
-#include "core/ChordProgressionConverter.hpp"
 #include "core/ClipCommands.hpp"
 #include "core/ClipPlacementPolicy.hpp"
-#include "core/MidiChordMarkers.hpp"
-#include "core/MidiFileReader.hpp"
 #include "core/PasteTargetResolver.hpp"
 #include "core/PresetDrops.hpp"
 #include "core/PresetManager.hpp"
@@ -66,43 +61,6 @@ void focusClipEditorTab(ClipId clipId) {
         daw::ui::PanelController::getInstance().setActiveTabByType(
             daw::ui::PanelLocation::Bottom, daw::ui::PanelContentType::WaveformEditor);
     }
-}
-
-std::vector<FileDropGhost> makeMidiDropGhosts(const juce::File& midiFile, double tempoBPM) {
-    std::vector<FileDropGhost> ghosts;
-
-    const double tempo = isValidBpm(tempoBPM) ? tempoBPM : DEFAULT_BPM;
-    const auto imported = daw::readMidiTracks(midiFile, tempo);
-    if (!imported || imported->tracks.empty()) {
-        ghosts.push_back({midiFile.getFileNameWithoutExtension(), 4.0});
-        return ghosts;
-    }
-
-    const double beatsPerBar = imported->beatsInBar;
-
-    for (int listIdx = 0; listIdx < static_cast<int>(imported->tracks.size()); ++listIdx) {
-        const auto* list = &imported->tracks[static_cast<size_t>(listIdx)];
-        double lengthBeats = imported->lengthBeats;
-        if (lengthBeats <= 0.0)
-            lengthBeats = list->endBeat;
-        if (lengthBeats <= 0.0)
-            lengthBeats = 4.0;
-
-        lengthBeats = std::ceil(lengthBeats / beatsPerBar) * beatsPerBar;
-
-        juce::String name = list->name;
-        if (name.isEmpty())
-            name = midiFile.getFileNameWithoutExtension();
-        if (static_cast<int>(imported->tracks.size()) > 1)
-            name += " " + juce::String(listIdx + 1);
-
-        ghosts.push_back({name, lengthBeats * 60.0 / tempo});
-    }
-
-    if (ghosts.empty())
-        ghosts.push_back({midiFile.getFileNameWithoutExtension(), 4.0});
-
-    return ghosts;
 }
 
 using DrawOrder = std::tuple<int, double, ClipId>;
@@ -3481,24 +3439,7 @@ void TrackContentPanel::beginFilesDropFeedback(const juce::StringArray& files, i
     }
     dropTargetTrackIndex_ = getTrackIndexAtY(y);
 
-    fileDropGhosts_.clear();
-    juce::AudioFormatManager formatMgr;
-    formatMgr.registerBasicFormats();
-    for (const auto& f : files) {
-        if (isAudioFile(f)) {
-            double duration = 4.0;
-            juce::File audioFile(f);
-            if (auto reader = std::unique_ptr<juce::AudioFormatReader>(
-                    formatMgr.createReaderFor(audioFile))) {
-                if (reader->sampleRate > 0.0)
-                    duration = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
-            }
-            fileDropGhosts_.push_back({audioFile.getFileNameWithoutExtension(), duration});
-        } else if (isMidiFile(f)) {
-            auto midiGhosts = makeMidiDropGhosts(juce::File(f), tempoBPM);
-            fileDropGhosts_.insert(fileDropGhosts_.end(), midiGhosts.begin(), midiGhosts.end());
-        }
-    }
+    fileDropGhosts_ = clipFileDropGhosts(files, tempoBPM);
 
     showDropIndicator_ = true;
 
@@ -3557,289 +3498,11 @@ void TrackContentPanel::importFilesAtPosition(const juce::StringArray& files, in
     if (snapTimeToGrid) {
         dropTime = snapTimeToGrid(dropTime);
     }
-    int trackIndex = getTrackIndexAtY(y);
-
-    TrackId targetTrackId = INVALID_TRACK_ID;
-
-    // Which kind each file is, worked out before the target is vetted: what a
-    // track accepts is per kind, so the check below needs to know what it has.
-    juce::StringArray audioFiles, midiFiles;
-    for (const auto& filePath : files) {
-        if (isMidiFile(filePath))
-            midiFiles.add(filePath);
-        else if (isAudioFile(filePath))
-            audioFiles.add(filePath);
-    }
-
-    if (trackIndex >= 0 && trackIndex < static_cast<int>(visibleTrackIds_.size())) {
-        // Dropped on an existing track
-        targetTrackId = visibleTrackIds_[trackIndex];
-        auto* track = TrackManager::getInstance().getTrack(targetTrackId);
-        if (!track)
-            return;
-
-        // What the target accepts, asked of the table every other path asks
-        // (TrackTypes.hpp). Nothing here is a question about the Drum Grid: a
-        // Media track is hybrid and takes both kinds, and a chain device used
-        // to refuse every dropped file here, which made the track likeliest to
-        // want a .mid the one that would not take one (#2172).
-        const auto refuse = [](const juce::String& why) {
-            juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon, "Drop Failed",
-                                                   why);
-        };
-
-        if (!audioFiles.isEmpty() && !track->acceptsUserClip(ClipType::Audio)) {
-            if (midiFiles.isEmpty()) {
-                refuse("Audio clips cannot be placed on this track.");
-                return;
-            }
-
-            // A mixed drop still imports what the track does take, and says
-            // what it left. Refusing all of it because one file was the wrong
-            // kind is the shape of the bug this replaces.
-            refuse("Audio clips cannot be placed on this track, so only the MIDI was imported.");
-            audioFiles.clear();
-        }
-
-        if (!midiFiles.isEmpty() && !track->acceptsUserClip(ClipType::MIDI)) {
-            if (audioFiles.isEmpty()) {
-                refuse("MIDI clips cannot be placed on this track.");
-                return;
-            }
-            refuse("MIDI clips cannot be placed on this track, so only the audio was imported.");
-            midiFiles.clear();
-        }
-
-        if (audioFiles.isEmpty() && midiFiles.isEmpty())
-            return;
-    }
-    // If targetTrackId is still INVALID, we'll create a new track below
-
-    int importedCount = 0;
-
-    // Import audio files.
-    // Drop target decides the mode:
-    //   * on existing track  → append clips sequentially to that track
-    //   * on empty area      → one new track per sample
-    if (!audioFiles.isEmpty()) {
-        juce::AudioFormatManager formatManager;
-        formatManager.registerBasicFormats();
-
-        const bool expand = (targetTrackId == INVALID_TRACK_ID);
-        CompoundOperationScope scope("Import Audio Files");
-
-        if (expand) {
-            TrackId insertAfter = INVALID_TRACK_ID;
-
-            for (const auto& filePath : audioFiles) {
-                juce::File audioFile(filePath);
-                if (!audioFile.existsAsFile())
-                    continue;
-
-                juce::String trackName = audioFile.getFileNameWithoutExtension();
-                auto createTrackCmd =
-                    std::make_unique<CreateTrackCommand>(TrackType::Media, trackName, insertAfter);
-                auto* createTrackPtr = createTrackCmd.get();
-                UndoManager::getInstance().executeCommand(std::move(createTrackCmd));
-                TrackId clipTrackId = createTrackPtr->getCreatedTrackId();
-                if (clipTrackId == INVALID_TRACK_ID)
-                    continue;
-                insertAfter = clipTrackId;
-
-                double fileDuration = 4.0;
-                if (auto reader = std::unique_ptr<juce::AudioFormatReader>(
-                        formatManager.createReaderFor(audioFile))) {
-                    fileDuration =
-                        static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
-                }
-
-                auto cmd = std::make_unique<CreateClipCommand>(
-                    ClipType::Audio, clipTrackId, BeatPosition{dropTime * tempoBPM / 60.0},
-                    BeatDuration{fileDuration * tempoBPM / 60.0}, filePath.toStdString(),
-                    ClipView::Arrangement);
-                UndoManager::getInstance().executeCommand(std::move(cmd));
-                importedCount++;
-            }
-
-            if (importedCount > 0 && insertAfter != INVALID_TRACK_ID)
-                TrackManager::getInstance().setSelectedTrack(insertAfter);
-        } else {
-            // Append to the hovered track: stack clips sequentially on the timeline.
-            double currentTime = dropTime;
-
-            for (const auto& filePath : audioFiles) {
-                juce::File audioFile(filePath);
-                if (!audioFile.existsAsFile())
-                    continue;
-
-                double fileDuration = 4.0;
-                if (auto reader = std::unique_ptr<juce::AudioFormatReader>(
-                        formatManager.createReaderFor(audioFile))) {
-                    fileDuration =
-                        static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
-                }
-
-                // Land exactly at the drop point: trim/replace whatever is
-                // beneath instead of shifting the new clip to the next gap.
-                auto cmd = std::make_unique<CreateClipCommand>(
-                    ClipType::Audio, targetTrackId, BeatPosition{currentTime * tempoBPM / 60.0},
-                    BeatDuration{fileDuration * tempoBPM / 60.0}, filePath.toStdString(),
-                    ClipView::Arrangement, ClipOverlapPolicy::ResolveOverlaps);
-                UndoManager::getInstance().executeCommand(std::move(cmd));
-
-                currentTime += fileDuration + 0.5;
-                importedCount++;
-            }
-        }
-    }
-
-    // Import MIDI files
-    if (!midiFiles.isEmpty()) {
-        double projectTempo = ProjectManager::getInstance().getCurrentProjectInfo().tempo;
-        if (projectTempo <= 0.0)
-            projectTempo = 120.0;
-
-        CompoundOperationScope scope("Import MIDI Files");
-
-        for (const auto& filePath : midiFiles) {
-            juce::File midiFile(filePath);
-            if (!midiFile.existsAsFile())
-                continue;
-
-            const auto imported = daw::readMidiTracks(midiFile, projectTempo);
-            if (!imported || imported->tracks.empty())
-                continue;
-
-            // A .mid carrying CHORD: markers is a chord progression. Dropped on
-            // empty area, it belongs on the (singleton) chord track rather than
-            // a fresh audio track — create the chord track on demand.
-            const bool isProgression = !magda::daw::readChordMarkers(midiFile).empty();
-
-            // For single-track files dropped on an existing track, reuse that track
-            // For multi-track files or drops on empty area, create new tracks
-            bool createNewTracks = (static_cast<int>(imported->tracks.size()) > 1) ||
-                                   (targetTrackId == INVALID_TRACK_ID);
-
-            for (int listIdx = 0; listIdx < static_cast<int>(imported->tracks.size()); ++listIdx) {
-                const auto* list = &imported->tracks[static_cast<size_t>(listIdx)];
-                // Compute clip length in beats, round up to next bar
-                double lengthBeats = imported->lengthBeats;
-                if (lengthBeats <= 0.0)
-                    lengthBeats = list->endBeat;
-                if (lengthBeats <= 0.0)
-                    lengthBeats = 4.0;
-
-                // Round up to whole bars
-                const double beatsPerBar = imported->beatsInBar;
-                double bars = std::ceil(lengthBeats / beatsPerBar);
-                lengthBeats = bars * beatsPerBar;
-
-                double clipDuration = (lengthBeats * 60.0) / projectTempo;
-
-                // Create track if needed
-                TrackId clipTrackId = targetTrackId;
-                if (isProgression && targetTrackId == INVALID_TRACK_ID) {
-                    // Progression dropped on empty area: route to the chord
-                    // track, creating it if the project doesn't have one yet.
-                    clipTrackId = ensureChordTrackWithSeparator();
-                    if (clipTrackId == INVALID_TRACK_ID)
-                        continue;
-                } else if (createNewTracks) {
-                    juce::String trackName = list->name;
-                    if (trackName.isEmpty())
-                        trackName = midiFile.getFileNameWithoutExtension();
-                    if (static_cast<int>(imported->tracks.size()) > 1)
-                        trackName += " " + juce::String(listIdx + 1);
-
-                    auto createTrackCmd =
-                        std::make_unique<CreateTrackCommand>(TrackType::Media, trackName);
-                    auto* createTrackPtr = createTrackCmd.get();
-                    UndoManager::getInstance().executeCommand(std::move(createTrackCmd));
-                    clipTrackId = createTrackPtr->getCreatedTrackId();
-                    if (clipTrackId == INVALID_TRACK_ID)
-                        continue;
-                }
-
-                // Create MIDI clip. Land at the drop point even over existing
-                // clips (no-op on freshly created tracks).
-                auto cmd = std::make_unique<CreateClipCommand>(
-                    ClipType::MIDI, clipTrackId, BeatPosition{dropTime * projectTempo / 60.0},
-                    BeatDuration{clipDuration * projectTempo / 60.0}, juce::String{},
-                    ClipView::Arrangement, ClipOverlapPolicy::ResolveOverlaps);
-                auto* cmdPtr = cmd.get();
-                UndoManager::getInstance().executeCommand(std::move(cmd));
-
-                ClipId clipId = cmdPtr->getCreatedClipId();
-                if (clipId == INVALID_CLIP_ID)
-                    continue;
-
-                auto* clip = ClipManager::getInstance().getClip(clipId);
-                if (!clip)
-                    continue;
-                clip->midi().sourceFilePath = midiFile.getFullPathName();
-
-                clip->midiNotes = list->notes;
-                clip->midiCCData = list->controllers;
-                clip->midiPitchBendData = list->pitchBends;
-                clip->midiProgramChangeData = list->programChanges;
-
-                // Set beat-based placement and name from MIDI track/file.
-                clip->setPlacementBeats((dropTime * projectTempo) / 60.0, lengthBeats);
-                auto clipName = list->name;
-                if (clipName.isEmpty())
-                    clipName = midiFile.getFileNameWithoutExtension();
-                clip->name = clipName;
-
-                // Pre-populate chord annotations from any embedded CHORD:
-                // markers (the reverse of MidiFileWriter's marker writing) and
-                // relink each chord's voicing notes by beat range, so a loaded
-                // progression behaves like one created in-app (chordGroup ties
-                // notes to their chord for editing and re-detection).
-                for (const auto& marker : magda::daw::readChordMarkers(midiFile)) {
-                    ClipInfo::ChordAnnotation ann;
-                    ann.beatPosition = marker.beatPosition;
-                    ann.lengthBeats = marker.lengthBeats;
-                    ann.chordName = marker.chordName;
-
-                    const int groupId = clip->nextChordGroupId++;
-                    bool linkedAny = false;
-                    for (auto& note : clip->midiNotes) {
-                        if (note.startBeat >= ann.beatPosition &&
-                            note.startBeat < ann.beatPosition + ann.lengthBeats) {
-                            note.chordGroup = groupId;
-                            linkedAny = true;
-                        }
-                    }
-                    ann.chordGroup = linkedAny ? groupId : 0;
-                    clip->chordAnnotations.push_back(ann);
-                }
-
-                // A .mid that carried no CHORD: markers still becomes chords
-                // when it lands on the chord track, because that is what the
-                // track is for and it is what a user dropping one there means.
-                // The same detection the piano roll's own button runs, from the
-                // same converter, so a dropped progression and a detected one
-                // are the same thing.
-                //
-                // Only on that track: detecting over every imported .mid would
-                // annotate parts that are not harmony and were never asked to
-                // be read as it.
-                if (clip->chordAnnotations.empty() && !clip->midiNotes.empty()) {
-                    if (const auto* clipTrack = TrackManager::getInstance().getTrack(clipTrackId);
-                        clipTrack != nullptr &&
-                        traitsOf(clipTrack->type).userClips == UserClipAcceptance::Progressions)
-                        annotateChordsFromNotes(*clip);
-                }
-
-                ClipManager::getInstance().forceNotifyClipPropertyChanged(clipId);
-                importedCount++;
-            }
-        }
-    }
-
-    if (importedCount > 0) {
-        DBG("TrackContentPanel: Imported " << importedCount << " files");
-    }
+    const int trackIndex = getTrackIndexAtY(y);
+    const bool onTrack = trackIndex >= 0 && trackIndex < static_cast<int>(visibleTrackIds_.size());
+    importClipFiles(files,
+                    onTrack ? visibleTrackIds_[static_cast<size_t>(trackIndex)] : INVALID_TRACK_ID,
+                    dropTime * tempoBPM / 60.0);
 }
 
 // =============================================================================
