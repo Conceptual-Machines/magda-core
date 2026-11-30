@@ -315,6 +315,15 @@ the active engine range together without changing whether looping is enabled.
 The operation is edit-scoped, undoable in one step, and revision-neutral when
 the requested range already matches the project.
 
+### Timeline markers
+
+`markers.list` returns the project's markers in position order. Each marker has
+an `id`, a `name`, a `beat` and a `colourArgb`. `markers.create`,
+`markers.update` and `markers.delete` are edit-scoped, one undo step each, and
+`batch.apply` accepts them (#3490). Two markers never share a beat: a create or
+move onto a taken position fails with `conflict`. An update that changes nothing
+is revision-neutral.
+
 ### Device preset discovery
 
 `devicePresets.list` takes the same `devicePath` used by the other device

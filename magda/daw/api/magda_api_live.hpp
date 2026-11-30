@@ -135,6 +135,10 @@ class MagdaApiLive : public MagdaApi {
     void setProjectLoopRangeDispatcher(std::function<void(double, double)> fn) {
         project_.setLoopRangeDispatcher(std::move(fn));
     }
+    void setProjectMarkersAccess(std::function<std::vector<ProjectTimelineMarker>()> read,
+                                 std::function<void(std::vector<ProjectTimelineMarker>)> write) {
+        project_.setMarkersAccess(std::move(read), std::move(write));
+    }
 
   private:
     SelectionApiLive selection_;

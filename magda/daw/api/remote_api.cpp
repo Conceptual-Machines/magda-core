@@ -3367,6 +3367,39 @@ OperationRegistry::OperationRegistry() {
         })json"),
         projectSchema());
 
+    const auto markerSchema = parseSchema(R"json({
+        "type":"object","properties":{
+            "id":{"type":"integer","minimum":1},"name":{"type":"string"},
+            "beat":{"type":"number","minimum":0},
+            "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295}
+        },"required":["id","name","beat","colourArgb"],"additionalProperties":false
+    })json");
+    add("markers.list", "List the project's timeline markers by position", OperationAccess::Read,
+        &handlers::markersList, emptyObjectSchema(), arraySchema(markerSchema));
+    add("markers.create", "Add a named timeline marker at a beat; one marker per position",
+        OperationAccess::Write, &handlers::markersCreate, operationInputSchema(R"json({
+            "type":"object","properties":{
+                "beat":{"type":"number","minimum":0},"name":{"type":"string","maxLength":256},
+                "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295}
+            },"required":["beat"],"additionalProperties":false
+        })json"),
+        markerSchema);
+    add("markers.update", "Rename, move or recolour a timeline marker", OperationAccess::Write,
+        &handlers::markersUpdate, operationInputSchema(R"json({
+            "type":"object","properties":{
+                "id":{"type":"integer","minimum":1},"name":{"type":"string","maxLength":256},
+                "beat":{"type":"number","minimum":0},
+                "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295}
+            },"required":["id"],"additionalProperties":false
+        })json"),
+        markerSchema);
+    add("markers.delete", "Delete a timeline marker", OperationAccess::Write,
+        &handlers::markersDelete, operationInputSchema(R"json({
+            "type":"object","properties":{"id":{"type":"integer","minimum":1}},
+            "required":["id"],"additionalProperties":false
+        })json"),
+        idResult);
+
     add("trackPresets.list", "List saved track-chain presets by opaque id", OperationAccess::Read,
         &handlers::trackPresetsList, emptyObjectSchema(), arraySchema(trackPresetSchema()));
 
@@ -5094,6 +5127,9 @@ OperationRegistry::OperationRegistry() {
         {"project.setTempo", Scope::Edit},
         {"project.setTimeSignature", Scope::Edit},
         {"project.setLoopRange", Scope::Edit},
+        {"markers.create", Scope::Edit},
+        {"markers.update", Scope::Edit},
+        {"markers.delete", Scope::Edit},
         {"project.new", Scope::Edit},
         {"project.close", Scope::Edit},
         {"project.open", Scope::Edit},
