@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "../core/ControlTarget.hpp"
 #include "remote_api.hpp"
 
 namespace magda {
@@ -18,6 +19,10 @@ namespace remote::handlers {
 HandlerResult batchApply(MagdaApi&, const juce::var&, const RequestContext&);
 /// The batch checks run before any step, for steps that will run later (#3488).
 std::optional<Error> checkBatchSteps(const juce::var& steps, const RequestContext& context);
+
+/// Conflict when the user holds the control behind @p target, so the agent retries later (#3489).
+std::optional<HandlerResult> refuseIfHeld(MagdaApi& api, const ControlTarget& target,
+                                          const juce::String& control);
 
 /**
  * @brief Implementations behind the operations declared in `OperationRegistry`.

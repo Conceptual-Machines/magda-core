@@ -2769,3 +2769,62 @@ TEST_CASE("Device mods and macros are discoverable and respect the parameter all
     REQUIRE(run(service, "mods.remove", object({{"devicePath", address}, {"modId", 0}})).ok);
     REQUIRE(api.devices_.devices[path].mods.empty());
 }
+
+TEST_CASE("An agent write skips a control the user is holding (#3489)", "[remote][service][held]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    TrackInfo track;
+    track.id = 7;
+    track.name = "Bass";
+    api.tracks_.tracks.push_back(track);
+    const auto path = ChainNodePath::topLevelDevice(7, 5);
+    api.devices_.devices[path] = makeFilterDevice();
+    RemoteApiService service(api);
+
+    const auto refusedAsHeld = [](const Response& response) {
+        return !response.ok && response.error.code == ErrorCode::Conflict &&
+               response.error.details["reason"] == juce::var("userHolding");
+    };
+
+    SECTION("a held fader leaves the whole patch unapplied") {
+        api.automation_.held.push_back(ControlTarget::trackVolume(7));
+        const auto response = run(service, "tracks.update",
+                                  object({{"trackId", 7}, {"name", "Sub"}, {"volume", 0.5}}));
+        REQUIRE(refusedAsHeld(response));
+        REQUIRE(api.undo_.commands.empty());
+        REQUIRE(service.currentRevision() == INITIAL_REVISION);
+
+        // The pan is not held, so it still moves.
+        REQUIRE(run(service, "tracks.update", object({{"trackId", 7}, {"pan", -0.25}})).ok);
+    }
+    SECTION("a held tempo") {
+        api.automation_.held.push_back(ControlTarget::tempo());
+        REQUIRE(refusedAsHeld(run(service, "project.setTempo", object({{"tempo", 90.0}}))));
+        REQUIRE(api.project_.info.tempo != 90.0);
+    }
+    SECTION("a held parameter refuses the write, and the whole set") {
+        api.automation_.held.push_back(ControlTarget::pluginParam(path, 0));
+        auto single = pathInput(path);
+        single.getDynamicObject()->setProperty("parameterIndex", 0);
+        single.getDynamicObject()->setProperty("value", 1200.0);
+        REQUIRE(refusedAsHeld(run(service, "devices.setParameter", single)));
+        REQUIRE(api.devices_.parameterWrites.empty());
+
+        const auto write = [&](int index, double value) {
+            auto entry = pathInput(path);
+            entry.getDynamicObject()->setProperty("parameterIndex", index);
+            entry.getDynamicObject()->setProperty("value", value);
+            return entry;
+        };
+        const auto set =
+            run(service, "devices.setParameters",
+                object({{"writes",
+                         juce::var(juce::Array<juce::var>{write(0, 1200.0), write(1, 10.0)})}}));
+        REQUIRE(refusedAsHeld(set));
+        REQUIRE(set.error.message.startsWith("writes[0]: "));
+        REQUIRE(api.devices_.parameterWrites.empty());
+    }
+    SECTION("nothing held, nothing refused") {
+        REQUIRE(run(service, "tracks.update", object({{"trackId", 7}, {"volume", 0.5}})).ok);
+    }
+}

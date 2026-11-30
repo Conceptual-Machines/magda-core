@@ -839,6 +839,10 @@ TrackSendMutationResult TrackApiLive::updateSend(const juce::String& sendId,
     auto after = before;
     auto& edited = after[sendIndex];
     const auto previous = edited;
+    if (patch.level && *patch.level != previous.level &&
+        AutomationManager::getInstance().isTargetUserTouched(
+            ControlTarget::sendLevel(sourceTrackId, previous.busIndex)))
+        return {TrackSendMutationStatus::Held, std::nullopt, {}};
 
     if (patch.destinationEndpointId) {
         const auto destination =

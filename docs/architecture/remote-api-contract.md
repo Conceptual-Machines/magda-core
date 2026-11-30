@@ -160,6 +160,16 @@ nothing to move they fail with `not_found`. Neither opens an undo step of its
 own. Ownership compares client names, so two connections that report the same
 name share their steps.
 
+### Held controls
+
+A write to a control the user is holding fails with `conflict` and
+`details.reason` of `userHolding`, so the agent can try again later (#3489).
+That covers track volume and pan in `tracks.update`, a send's level in
+`sends.update`, `devices.setParameter` and `devices.setParameters`,
+`macros.setValue` and `project.setTempo`. Holding means a fader, knob or value
+label is mid-drag. A refused patch applies none of its fields. Inside a batch it
+fails the step, and the batch rolls back.
+
 ### Proposals
 
 A proposal is a change an agent asks the user to approve (#3488).

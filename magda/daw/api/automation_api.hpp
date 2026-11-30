@@ -88,6 +88,9 @@ class AutomationApi {
     virtual void beginNotificationBatch() = 0;
     virtual void endNotificationBatch() = 0;
 
+    /// True while the user holds the control for @p target: a fader, knob or label mid-drag.
+    virtual bool isUserHolding(const AutomationTarget& target) const = 0;
+
     /// RAII helper that brackets a write batch on this AutomationApi.
     /// Replaces direct use of AutomationManager::BatchScope so callers
     /// don't reach back to the singleton.
