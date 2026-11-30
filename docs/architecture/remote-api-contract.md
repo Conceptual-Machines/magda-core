@@ -238,6 +238,20 @@ needs `edit`. It is refused while the app's own analysis, a render or a capture
 runs, a change to the project during the job fails it, and a result over 60 KiB
 fails it with a request to measure fewer tracks at once.
 
+`analysis.measurePass` measures what the user just heard (#3487): the latest
+pass the transport finished playing, read from the recent-audio buffer with no
+render and no transport stop. A pass ends at a stop, a loop wrap or a locate,
+so while a loop plays, the finished pass is the one before the current
+iteration. The result has the shape of a master-only `analysis.measure`, at
+the buffer's own rate, plus `passId` (the pass's first frame) and `cursor`: the
+buffer's frame count when the request ran, plus what render-ahead holds back.
+To compare before and after a change, an agent makes the change, measures, and
+later measures again with `after` set to that `cursor`; only a pass that began
+after it counts, so it holds no audio rendered before the change. With no such
+pass the request fails with `conflict` and the current `cursor` in
+`error.details`. It needs only `read` and runs as a job. Per-track figures wait
+on measurement taps in the native engine.
+
 `tracks.freeze` renders a track offline as a job, without the progress window
 the track menu shows, and on completion the track plays the render in place of
 its devices. An engine that cannot plan the freeze reports the job

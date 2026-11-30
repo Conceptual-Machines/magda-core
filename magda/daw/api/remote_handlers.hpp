@@ -111,6 +111,7 @@ HandlerResult clipsSplit(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsJoin(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAnalyzeSpeech(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult analysisMeasure(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult analysisMeasurePass(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult historyList(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult historyUndo(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult historyRedo(MagdaApi&, const juce::var&, const RequestContext&);

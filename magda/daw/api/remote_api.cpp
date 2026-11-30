@@ -3274,6 +3274,20 @@ OperationRegistry::OperationRegistry() {
             "required":["range"],"additionalProperties":false
         })json"),
         remoteJobSchema());
+    add("analysis.measurePass",
+        "Measure the latest pass the transport finished playing, from the recent-audio buffer: "
+        "loudness, peaks, dynamics, stereo image, tonal balance and 1/3-octave bands of the "
+        "master, and a timeline in beats. No render, no transport stop. Pass a cursor from an "
+        "earlier result as after to measure only a pass played after it; runs as a job",
+        OperationAccess::Control, &handlers::analysisMeasurePass, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "after":{"type":"integer","minimum":0},
+                "segments":{"type":"integer","minimum":1,"maximum":64}
+            },
+            "additionalProperties":false
+        })json"),
+        remoteJobSchema());
     add("engine.masterCapture.status", "Read master-capture capability and activity",
         OperationAccess::Read, &handlers::engineMasterCaptureStatus, emptyObjectSchema(),
         parseSchema(R"json({

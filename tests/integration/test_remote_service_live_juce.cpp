@@ -5,6 +5,7 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <memory>
 #include <thread>
@@ -174,6 +175,23 @@ class SampleWritingEngineJobs final : public EngineJobSource {
     }
     void shutdown() override {}
 
+    RecentPasses recentPasses() const override {
+        return passes;
+    }
+    bool readRecent(std::int64_t first, std::int64_t frames,
+                    juce::AudioBuffer<float>& out) const override {
+        if (recentGone || first < 0 || first + frames > recent.getNumSamples())
+            return false;
+        out.setSize(recent.getNumChannels(), static_cast<int>(frames));
+        for (int channel = 0; channel < recent.getNumChannels(); ++channel)
+            out.copyFrom(channel, 0, recent, channel, static_cast<int>(first),
+                         static_cast<int>(frames));
+        return true;
+    }
+
+    RecentPasses passes;
+    juce::AudioBuffer<float> recent;
+    bool recentGone = false;
     OfflineRenderRequest lastRequest;
     daw::audio::OfflineMixAnalysis::Request lastMeasure;
     MixAnalysisData measured;
@@ -1841,6 +1859,77 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             expect(!userRedo.ok && userRedo.error.code == ErrorCode::Conflict);
             expectEquals(undo.undoSteps().size(), static_cast<std::size_t>(1));
             expectEquals(undo.redoSteps().size(), static_cast<std::size_t>(1));
+        }
+
+        beginTest("analysis.measurePass measures the latest finished pass in the buffer (#3487)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            const auto engine = std::make_shared<SampleWritingEngineJobs>();
+            fixture.service.setEngineJobSource(engine);
+            auto owner = fullyGrantedContext();
+            owner.clientId = "pass-client";
+            const auto run = [&](juce::var input) {
+                return fixture.run("analysis.measurePass", std::move(input), owner);
+            };
+
+            const auto off = run(object({}));
+            expect(!off.ok && off.error.code == ErrorCode::Conflict);
+
+            // Two loop passes over beats 0 to 4, two seconds each; the second is louder.
+            constexpr double kRate = 48000.0;
+            constexpr int kPass = 96000;
+            engine->recent.setSize(2, 2 * kPass + 4000);
+            for (int i = 0; i < engine->recent.getNumSamples(); ++i) {
+                const auto gain = i < kPass ? 0.05f : 0.5f;
+                const auto value =
+                    gain * static_cast<float>(std::sin(2.0 * juce::MathConstants<double>::pi *
+                                                       1000.0 * i / kRate));
+                engine->recent.setSample(0, i, value);
+                engine->recent.setSample(1, i, value);
+            }
+            engine->passes = {.sampleRate = kRate,
+                              .writtenFrames = engine->recent.getNumSamples(),
+                              .passes = {{0, kPass, 0.0, 4.0}, {kPass, 2 * kPass, 0.0, 4.0}}};
+
+            const auto latest = run(object({{"segments", 4}}));
+            expect(latest.ok, latest.error.message);
+            expect(latest.result["state"].toString() == "completed",
+                   juce::JSON::toString(latest.result, true));
+            const auto& result = latest.result["result"];
+            expectEquals(static_cast<juce::int64>(result["passId"]),
+                         static_cast<juce::int64>(kPass));
+            expect(static_cast<juce::int64>(result["cursor"]) >=
+                   static_cast<juce::int64>(engine->recent.getNumSamples()));
+            expectWithinAbsoluteError(static_cast<double>(result["range"]["endBeat"]), 4.0, 1e-9);
+            expectEquals(static_cast<double>(result["sampleRate"]), kRate);
+            expectEquals(result["bandEdgesHz"].size(), 31);
+            expectEquals(result["tracks"].size(), 0);
+            const auto loud = static_cast<double>(result["master"]["integratedLufs"]);
+            expect(loud > -10.0 && loud < -4.0, juce::String(loud));
+            expectEquals(result["timeline"].size(), 4);
+            expect(static_cast<double>(result["timeline"][3]["endBeat"]) <= 4.0 + 1e-6);
+
+            const auto cursor = static_cast<juce::int64>(result["cursor"]);
+            const auto waiting = run(object({{"after", cursor}}));
+            expect(!waiting.ok && waiting.error.code == ErrorCode::Conflict);
+            expectEquals(static_cast<juce::int64>(waiting.error.details["cursor"]), cursor);
+
+            const auto since = run(object({{"after", static_cast<juce::int64>(kPass)}}));
+            expectEquals(static_cast<juce::int64>(since.result["result"]["passId"]),
+                         static_cast<juce::int64>(kPass));
+
+            engine->passes.passes.pop_back();
+            const auto earlier = run(object({}));
+            expectEquals(static_cast<juce::int64>(earlier.result["result"]["passId"]),
+                         static_cast<juce::int64>(0));
+            expect(static_cast<double>(earlier.result["result"]["master"]["integratedLufs"]) <
+                   loud - 15.0);
+
+            engine->recentGone = true;
+            const auto gone = run(object({}));
+            expect(!gone.ok && gone.error.code == ErrorCode::Conflict);
         }
 
         beginTest("analysis.measure returns the mix's measurements by track and beat (#3485)");

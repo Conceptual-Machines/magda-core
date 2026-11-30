@@ -53,6 +53,9 @@ struct CaptureMidiEvent {
 struct CaptureMarks {
     CaptureSpan pass;
     BeatRange passBeats;
+    bool passOpen = false;     ///< the transport is still playing the latest pass
+    CaptureSpan previousPass;  ///< the pass before it, which ended where it began or earlier
+    BeatRange previousPassBeats;
     CaptureSpan phrase;
 };
 
@@ -65,6 +68,12 @@ struct CaptureMeter {
     /// The latest stretch the transport played without a stop, wrap or locate.
     CaptureSpan pass;
     BeatRange passBeats;
+    bool passOpen = false;
+    bool passWhole = false;  ///< none of the latest pass has been overwritten
+
+    /// The pass before the latest, empty once any of it has been overwritten.
+    CaptureSpan previousPass;
+    BeatRange previousPassBeats;
 
     /// The latest sound heard with the transport stopped, back to a silence or a stop.
     CaptureSpan phrase;
@@ -145,6 +154,11 @@ class CaptureRing {
     std::atomic<std::int64_t> passEnd_{-1};
     std::atomic<double> passStartBeat_{0.0};
     std::atomic<double> passEndBeat_{0.0};
+    std::atomic<bool> passOpen_{false};
+    std::atomic<std::int64_t> previousStart_{-1};
+    std::atomic<std::int64_t> previousEnd_{-1};
+    std::atomic<double> previousStartBeat_{0.0};
+    std::atomic<double> previousEndBeat_{0.0};
     std::atomic<std::int64_t> phraseStart_{-1};
     std::atomic<std::int64_t> phraseEnd_{-1};
 

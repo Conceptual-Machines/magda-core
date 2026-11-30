@@ -141,6 +141,7 @@ class MagdaAudioEngine final : public AudioEngine,
     RecentCaptureResult importRecent(std::int64_t first, std::int64_t end, bool audio,
                                      bool midi) override;
     std::vector<float> recentPeaks(std::int64_t first, std::int64_t end, int slices) const override;
+    RecentPasses recentPasses() const override;
     bool readRecent(std::int64_t first, std::int64_t frames,
                     juce::AudioBuffer<float>& out) const override;
     void cancelMasterCapture() override;

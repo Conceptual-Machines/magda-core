@@ -571,6 +571,9 @@ std::vector<float> MagdaAudioEngine::recentPeaks(std::int64_t first, std::int64_
                                                  int slices) const {
     return host_ != nullptr ? host_->recentPeaks(first, end, slices) : std::vector<float>{};
 }
+RecentPasses MagdaAudioEngine::recentPasses() const {
+    return host_ != nullptr ? host_->recentPasses() : RecentPasses{};
+}
 bool MagdaAudioEngine::readRecent(std::int64_t first, std::int64_t frames,
                                   juce::AudioBuffer<float>& out) const {
     return host_ != nullptr && host_->readRecent(first, frames, out);
