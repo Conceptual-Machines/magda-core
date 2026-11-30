@@ -21,6 +21,7 @@ namespace magda {
 struct MixAnalysisData {
     /** One track's measurements. */
     struct Track {
+        int trackId = -1;  // the measured track, -1 for the master and references
         std::string name;
         std::string role;  // optional hint ("kick", "bass", "vocal", "bus", ...)
         float integratedLufs = -100.0f;
@@ -43,6 +44,8 @@ struct MixAnalysisData {
         inline static constexpr std::array<std::string_view, 6> tonalBandLabels = {
             "sub", "low", "low-mid", "mid", "high-mid", "high"};
         std::vector<float> tonalDb;
+        // 1/3-octave band energy in dB, the bands of maskingBandEdgeHz; empty when unmeasured.
+        std::vector<float> bandsDb;
         // Effect inserts on this track, in order. Empty means no processing.
         std::vector<std::string> chain;
     };
@@ -51,7 +54,8 @@ struct MixAnalysisData {
     struct MaskingPair {
         std::string a, b;
         float loHz = 0.0f, hiHz = 0.0f;
-        float severity = 0.0f;  // 0..1, worst band in the range
+        float severity = 0.0f;         // 0..1, worst band in the range
+        int indexA = -1, indexB = -1;  // a and b in `tracks`
     };
 
     /** One time slice of the mix for arrangement-level analysis. */

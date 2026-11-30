@@ -197,6 +197,26 @@ while the project is played and edited, so its revision is checked only at
 start. An existing target is replaceable
 only when the request says `replace`.
 
+`analysis.measure` renders an explicit beat or time `range` of the mix offline
+and measures it, as a job (#3485). It is the mixing analysis the app runs from
+the mixer. With `depth` `tracks` (the default) it renders the master and every
+audio track, or the tracks in `trackIds`, each before the master's effects;
+with `master` it renders the master only. Each track and the master carry
+integrated and short-term LUFS, LRA (null under 3 s), sample and true peak
+(true peak on the master and references only), PLR, PSR, correlation, width,
+spectral centroid, flatness and rolloff, six tonal bands, and `bandsDb`: the
+1/3-octave bands whose edges `bandEdgesHz` lists. The render runs at 22.05 kHz,
+so only the bands under 11 kHz are measured; `fullBandwidth` renders at
+44.1 kHz for all 30. Tracks also carry their `trackId` and effect chain.
+`masking` names pairs of tracks by `trackIdA` and `trackIdB`, with the
+frequency range and a severity from 0 to 1. `timeline` slices the master into
+`segments` (16) by `startBeat` and `endBeat`. Up to four absolute
+`references` paths are measured as master fingerprints at their own rate.
+The render stops playback while it runs, so the operation is control-access and
+needs `edit`. It is refused while the app's own analysis, a render or a capture
+runs, a change to the project during the job fails it, and a result over 60 KiB
+fails it with a request to measure fewer tracks at once.
+
 `tracks.freeze` renders a track offline as a job, without the progress window
 the track menu shows, and on completion the track plays the render in place of
 its devices. An engine that cannot plan the freeze reports the job

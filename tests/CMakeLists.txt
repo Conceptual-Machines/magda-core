@@ -427,6 +427,7 @@ set(TEST_SOURCES
     audio/test_band_spectrum.cpp
     # Loudness range in the mix analysis (#3079)
     audio/test_mix_analysis_loudness_range.cpp
+    audio/test_mix_analysis_bands.cpp
     # Spectrum Analyzer overlap, columns and note readout (#3185)
     audio/test_spectrum_analysis.cpp
     # Oscilloscope trigger, interpolation and envelope (#3186)

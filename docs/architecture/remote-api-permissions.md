@@ -83,6 +83,10 @@ user. Master-capture status requires only `read`; it withholds another
 connection's job id. Cancelling either job through `jobs.cancel` dynamically
 requires the job's captured `edit` scope as usual.
 
+`analysis.measure` changes no project content but requires `edit`: its offline
+render stops playback, and it reads the reference files at the absolute paths
+it is given.
+
 **`hardware-midi` gates `midi.send` and `midi.sendSysEx`** (#2297). The scope
 was declared before any operation required it, because grants are persisted: a
 word invented later would read as "not granted" on every existing client — the

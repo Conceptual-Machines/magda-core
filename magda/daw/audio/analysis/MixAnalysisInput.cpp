@@ -186,6 +186,7 @@ MixAnalysisData::Track measureToMix(const juce::AudioBuffer<float>& buf, double 
                                     bool truePeak, BandArray& bandsOut) {
     auto mix = snapshotToMix(name, role, measure(buf, sr, &bandsOut, truePeak));
     mix.tonalDb = collapseToMacro(bandsOut);
+    mix.bandsDb.assign(bandsOut.begin(), bandsOut.end());
     const auto sf = spectralFeatures(bandsOut);
     mix.spectralCentroidHz = sf.centroidHz;
     mix.spectralFlatness = sf.flatness;
@@ -238,7 +239,7 @@ MixAnalysisData MixAnalysisInput::build(double sr, const std::vector<Source>& tr
             measureToMix(*s.audio, sr, s.name, s.role, /*truePeak*/ false, bands));
 
         TrackBandEnergies be;
-        be.trackId = i;
+        be.trackId = static_cast<int>(measurements.tracks.size()) - 1;
         be.name = s.name;
         be.bandDb = bands;
         bandSet.push_back(std::move(be));
@@ -268,8 +269,8 @@ MixAnalysisData MixAnalysisInput::build(double sr, const std::vector<Source>& tr
 
     // Inter-track masking from the measured spectra.
     for (const auto& f : detectMasking(bandSet))
-        measurements.masking.push_back(
-            {f.nameA.toStdString(), f.nameB.toStdString(), f.loHz, f.hiHz, f.severity});
+        measurements.masking.push_back({f.nameA.toStdString(), f.nameB.toStdString(), f.loHz,
+                                        f.hiHz, f.severity, f.trackA, f.trackB});
 
     // Timeline: slice the master over time.
     if (master != nullptr) {

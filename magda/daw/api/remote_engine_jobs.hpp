@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 
+#include "../audio/analysis/OfflineMixAnalysis.hpp"
 #include "../engine/AudioEngine.hpp"
 
 namespace magda::remote {
@@ -16,6 +17,13 @@ enum class EngineJobResultStatus { Succeeded, Cancelled, Failed };
 
 struct EngineJobResult {
     EngineJobResultStatus status = EngineJobResultStatus::Failed;
+};
+
+/** @brief What a mix measurement left: the data, or why there is none. */
+struct MixMeasureOutcome {
+    EngineJobResultStatus status = EngineJobResultStatus::Failed;
+    MixAnalysisData data;
+    juce::String error;
 };
 
 struct MasterCaptureSnapshot {
@@ -45,6 +53,14 @@ class EngineJobSource {
                                              ProgressCallback onProgress,
                                              CompletionCallback onComplete,
                                              juce::String& refusal) = 0;
+    /// Render and measure the mix off the message thread; @p onComplete runs on it.
+    virtual EngineJobStartStatus measureMix(
+        daw::audio::OfflineMixAnalysis::Request /*request*/,
+        std::shared_ptr<std::atomic_bool> /*cancelled*/,
+        std::function<void(double, const juce::String&)> /*onProgress*/,
+        std::function<void(MixMeasureOutcome)> /*onComplete*/) {
+        return EngineJobStartStatus::Unsupported;
+    }
     virtual EngineJobStartStatus startMasterCapture(const juce::String& jobId,
                                                     const juce::String& ownerClientId,
                                                     const MasterCaptureRequest& request) = 0;

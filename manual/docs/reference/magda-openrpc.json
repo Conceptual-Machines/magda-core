@@ -2237,6 +2237,269 @@
       "x-transport-scoped": false
     },
     {
+      "name": "analysis.measure",
+      "summary": "Render a range of the mix offline and measure it: per track and for the master, loudness (LUFS, LRA), peaks, dynamics, stereo image, tonal balance and 1/3-octave bands; masking between tracks; a loudness timeline in beats; optional reference files. Stops playback while it renders; runs as a job",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "range",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "beats",
+                  "seconds"
+                ],
+                "maxLength": 16384
+              },
+              "start": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "end": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000000
+              }
+            },
+            "required": [
+              "unit",
+              "start",
+              "end"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "depth",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "tracks",
+              "master"
+            ],
+            "maxLength": 16384
+          }
+        },
+        {
+          "name": "trackIds",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          }
+        },
+        {
+          "name": "segments",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          }
+        },
+        {
+          "name": "fullBandwidth",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "references",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "minLength": 1
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "accepted",
+                "running",
+                "completed",
+                "cancelled",
+                "failed",
+                "unsupported"
+              ]
+            },
+            "progress": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "stage": {
+              "type": "string"
+            },
+            "cancellable": {
+              "type": "boolean"
+            },
+            "cancelRequested": {
+              "type": "boolean"
+            },
+            "projectBound": {
+              "type": "boolean"
+            },
+            "revisionPolicy": {
+              "type": "string",
+              "enum": [
+                "stable_until_completion",
+                "check_at_start_only"
+              ]
+            },
+            "acceptedRevision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "completionRevision": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "createdAtMs": {
+              "type": "number",
+              "minimum": 0
+            },
+            "startedAtMs": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "finishedAtMs": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "result": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "error": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "artifacts": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "mediaType": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "mediaType"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "state",
+            "progress",
+            "stage",
+            "cancellable",
+            "cancelRequested",
+            "projectBound",
+            "revisionPolicy",
+            "acceptedRevision",
+            "completionRevision",
+            "createdAtMs",
+            "startedAtMs",
+            "finishedAtMs",
+            "result",
+            "error",
+            "artifacts"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "write",
+      "x-required-scope": "edit",
+      "x-transport-scoped": false
+    },
+    {
       "name": "engine.masterCapture.status",
       "summary": "Read master-capture capability and activity",
       "paramStructure": "by-name",
