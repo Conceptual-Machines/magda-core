@@ -4454,6 +4454,52 @@ OperationRegistry::OperationRegistry() {
     operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
         "zones", chainZonesPatchSchema());
 
+    const auto historyStepSchema = R"json({
+        "type":"object","properties":{
+            "name":{"type":"string"},
+            "author":{"type":["string","null"]},
+            "mine":{"type":"boolean"},
+            "revision":{"type":"integer","minimum":0}
+        },
+        "required":["name","author","mine","revision"],"additionalProperties":false
+    })json";
+    const auto historyStep = parseSchema(historyStepSchema);
+    auto nullableStep = juce::var(new juce::DynamicObject());
+    nullableStep.getDynamicObject()->setProperty(
+        "oneOf", juce::Array<juce::var>{historyStep, parseSchema(R"json({"type":"null"})json")});
+    auto historyListOutput = parseSchema(R"json({
+        "type":"object","properties":{"steps":{},"undone":{},"nextUndo":{},"nextRedo":{}},
+        "required":["steps","undone","nextUndo","nextRedo"],"additionalProperties":false
+    })json");
+    if (auto* properties = historyListOutput["properties"].getDynamicObject()) {
+        properties->setProperty("steps", arraySchema(historyStep));
+        properties->setProperty("undone", arraySchema(historyStep));
+        properties->setProperty("nextUndo", nullableStep);
+        properties->setProperty("nextRedo", nullableStep);
+    }
+    auto historyMoveOutput = parseSchema(R"json({
+        "type":"object","properties":{"step":{}},
+        "required":["step"],"additionalProperties":false
+    })json");
+    historyMoveOutput["properties"].getDynamicObject()->setProperty("step", historyStep);
+    const auto historyMoveInput = R"json({
+        "type":"object","properties":{"anyAuthor":{"type":"boolean"}},
+        "additionalProperties":false
+    })json";
+    add("history.list",
+        "List undo steps committed or undone after sinceRevision, with who made each one",
+        OperationAccess::Read, &handlers::historyList, operationInputSchema(R"json({
+            "type":"object","properties":{"sinceRevision":{"type":"integer","minimum":0}},
+            "additionalProperties":false
+        })json"),
+        historyListOutput);
+    add("history.undo", "Undo the caller's last step; anyAuthor undoes another author's",
+        OperationAccess::Write, &handlers::historyUndo, operationInputSchema(historyMoveInput),
+        historyMoveOutput);
+    add("history.redo", "Redo the caller's last undone step; anyAuthor redoes another author's",
+        OperationAccess::Write, &handlers::historyRedo, operationInputSchema(historyMoveInput),
+        historyMoveOutput);
+
     add("selection.get", "Get the current selection", OperationAccess::Read,
         &handlers::selectionGet, emptyObjectSchema(), selectionSchema());
     add("selection.set", "Replace the current track, clip, or note selection",
@@ -5127,6 +5173,8 @@ OperationRegistry::OperationRegistry() {
         {"midi.send", Scope::HardwareMidi},
         {"midi.sendSysEx", Scope::HardwareMidi},
         {"batch.apply", Scope::Edit},
+        {"history.undo", Scope::Edit},
+        {"history.redo", Scope::Edit},
     };
 
     for (const auto& [name, scope] : kWriteScopes) {

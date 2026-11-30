@@ -117,8 +117,9 @@ class ScopedExecutingThread {
 /// even on the early-return paths inside a handler.
 class ScopedUndoStep {
   public:
-    ScopedUndoStep(UndoApi& undo, const juce::String& description) : undo_(undo) {
-        undo_.beginCompound(description);
+    ScopedUndoStep(UndoApi& undo, const juce::String& description, const juce::String& author)
+        : undo_(undo) {
+        undo_.beginCompound(description, author);
     }
     ~ScopedUndoStep() {
         undo_.endCompound();
@@ -382,6 +383,8 @@ Response RemoteApiService::executeFull(const OperationDescriptor& operation, con
     const bool isCommand = operation.access != OperationAccess::Read;
     const bool isProjectLifecycle =
         operation.name == "project.new" || operation.name == "project.close";
+    // Undo and redo move existing steps, so they must not open a step of their own.
+    const bool movesHistory = operation.name == "history.undo" || operation.name == "history.redo";
     const auto key = idempotencyKey(context);
 
     // Cache lookup must happen under the execution lock. An earlier lookup on
@@ -431,8 +434,8 @@ Response RemoteApiService::executeFull(const OperationDescriptor& operation, con
         // those re-entrant callbacks apart from a genuine concurrent UI edit,
         // so one request produces one revision instead of one per notification.
         const ScopedExecutingThread marker(executingThread_);
-        if (isWrite && !isProjectLifecycle) {
-            const ScopedUndoStep step(api_.undo(), operation.summary);
+        if (isWrite && !isProjectLifecycle && !movesHistory) {
+            const ScopedUndoStep step(api_.undo(), operation.summary, undoAuthor(context));
             result = operation.handler(api_, input, handlerContext);
         } else {
             result = operation.handler(api_, input, handlerContext);
@@ -596,6 +599,15 @@ void RemoteApiService::noteModelChanged(std::initializer_list<Topic> topics) {
     const auto revision = revision_->fetch_add(1, std::memory_order_acq_rel) + 1;
     for (const auto topic : topics)
         changes_.markChanged(topic, revision);
+}
+
+Revision RemoteApiService::noteUndoStep() {
+    // Inside a handler the dispatcher publishes the next revision when the write returns.
+    if (isExecutingOnThisThread())
+        return currentRevision() + 1;
+    if (shutdown_.load(std::memory_order_acquire))
+        return currentRevision();
+    return revision_->fetch_add(1, std::memory_order_acq_rel) + 1;
 }
 
 void RemoteApiService::noteModelActivity(Topic topic) {

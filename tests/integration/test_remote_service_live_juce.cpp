@@ -22,6 +22,7 @@
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/SelectionManager.hpp"
 #include "magda/daw/core/TempoMap.hpp"
+#include "magda/daw/core/TrackCommands.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/core/UndoManager.hpp"
 #include "magda/daw/project/ProjectManager.hpp"
@@ -1765,6 +1766,81 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
                 fixture.run("clips.analyzeSpeech", object({{"clipId", clipId}}), owner);
             expect(!looped.ok && looped.error.code == ErrorCode::Conflict);
             dir.deleteRecursively();
+        }
+
+        beginTest("history lists who made each undo step and guards undo by author (#3486)");
+        {
+            Fixture fixture;
+            auto& undo = UndoManager::getInstance();
+            auto agent = fullyGrantedContext();
+            agent.clientId = "mcp:a";
+            agent.clientName = "agent-a";
+            auto other = fullyGrantedContext();
+            other.clientId = "mcp:b";
+            other.clientName = "agent-b";
+
+            const auto made =
+                fixture.run("tracks.create", object({{"name", "Bass"}, {"type", "audio"}}), agent);
+            expect(made.ok);
+            expect(undo.getUndoDescription() == "agent-a: Create a track");
+
+            // The user's own edit after the agent's turn.
+            undo.executeCommand(std::make_unique<CreateTrackCommand>(TrackType::Media, "Keys"));
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()), 2);
+
+            const auto since = static_cast<juce::int64>(made.revision);
+            const auto listed =
+                fixture.run("history.list", object({{"sinceRevision", since}}), agent);
+            expect(listed.ok);
+            const auto* steps = listed.result["steps"].getArray();
+            expect(steps != nullptr && steps->size() == 1);
+            if (steps != nullptr && steps->size() == 1) {
+                expect(steps->getReference(0)["author"].isVoid());
+                expect(!static_cast<bool>(steps->getReference(0)["mine"]));
+                expect(static_cast<juce::int64>(steps->getReference(0)["revision"]) > since);
+                expect(static_cast<juce::int64>(steps->getReference(0)["revision"]) <=
+                       static_cast<juce::int64>(listed.revision));
+            }
+            const auto all = fixture.run("history.list", object({}), agent);
+            expectEquals(all.result["steps"].getArray()->size(), 2);
+            expect(all.result["steps"][0]["author"].toString() == "agent-a");
+            expect(static_cast<bool>(all.result["steps"][0]["mine"]));
+            expectEquals(static_cast<juce::int64>(all.result["steps"][0]["revision"]), since);
+
+            const auto refused = fixture.run("history.undo", object({}), agent);
+            expect(!refused.ok && refused.error.code == ErrorCode::Conflict);
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()), 2);
+
+            const auto forced = fixture.run("history.undo", object({{"anyAuthor", true}}), agent);
+            expect(forced.ok);
+            expect(forced.result["step"]["author"].isVoid());
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()), 1);
+            expectEquals(static_cast<juce::int64>(forced.result["step"]["revision"]),
+                         static_cast<juce::int64>(forced.revision));
+            expect(!undo.isInCompoundOperation());
+
+            const auto afterUndo =
+                fixture.run("history.list", object({{"sinceRevision", since}}), agent);
+            expectEquals(afterUndo.result["steps"].getArray()->size(), 0);
+            expectEquals(afterUndo.result["undone"].getArray()->size(), 1);
+            expect(afterUndo.result["nextUndo"]["author"].toString() == "agent-a");
+
+            const auto notTheirs = fixture.run("history.undo", object({}), other);
+            expect(!notTheirs.ok && notTheirs.error.code == ErrorCode::Conflict);
+            const auto own = fixture.run("history.undo", object({}), agent);
+            expect(own.ok);
+            expect(static_cast<bool>(own.result["step"]["mine"]));
+            expect(TrackManager::getInstance().getTracks().empty());
+            const auto empty = fixture.run("history.undo", object({}), agent);
+            expect(!empty.ok && empty.error.code == ErrorCode::NotFound);
+
+            const auto redone = fixture.run("history.redo", object({}), agent);
+            expect(redone.ok);
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()), 1);
+            const auto userRedo = fixture.run("history.redo", object({}), agent);
+            expect(!userRedo.ok && userRedo.error.code == ErrorCode::Conflict);
+            expectEquals(undo.undoSteps().size(), static_cast<std::size_t>(1));
+            expectEquals(undo.redoSteps().size(), static_cast<std::size_t>(1));
         }
 
         beginTest("analysis.measure returns the mix's measurements by track and beat (#3485)");

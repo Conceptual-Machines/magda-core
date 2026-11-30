@@ -178,10 +178,12 @@ class StubUndoApi : public UndoApi {
         ++executeCalls;
         commands.push_back(std::move(command));
     }
-    void beginCompound(const juce::String& description) override {
+    std::vector<juce::String> compoundAuthors;
+    void beginCompound(const juce::String& description, const juce::String& author) override {
         ++compoundDepth;
         maxCompoundDepth = std::max(maxCompoundDepth, compoundDepth);
         compoundDescriptions.push_back(description);
+        compoundAuthors.push_back(author);
     }
     void endCompound() override {
         --compoundDepth;
@@ -189,6 +191,33 @@ class StubUndoApi : public UndoApi {
     int rollbacks = 0;
     void rollbackCompound() override {
         ++rollbacks;
+    }
+
+    /// Seeded by tests; undo() and redo() move the top step between them.
+    std::vector<UndoStep> undoStack;  // oldest first
+    std::vector<UndoStep> redoStack;  // next redo last
+    std::uint64_t moveStamp = 0;
+    std::vector<UndoStep> undoSteps() const override {
+        return undoStack;
+    }
+    std::vector<UndoStep> redoSteps() const override {
+        return {redoStack.rbegin(), redoStack.rend()};
+    }
+    bool undo() override {
+        if (undoStack.empty())
+            return false;
+        redoStack.push_back(undoStack.back());
+        redoStack.back().revision = moveStamp;
+        undoStack.pop_back();
+        return true;
+    }
+    bool redo() override {
+        if (redoStack.empty())
+            return false;
+        undoStack.push_back(redoStack.back());
+        undoStack.back().revision = moveStamp;
+        redoStack.pop_back();
+        return true;
     }
 };
 

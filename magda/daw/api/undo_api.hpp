@@ -3,15 +3,22 @@
 
 #pragma once
 
-#include <memory>
+#include <juce_core/juce_core.h>
 
-namespace juce {
-class String;
-}
+#include <cstdint>
+#include <memory>
+#include <vector>
 
 namespace magda {
 
 class UndoableCommand;
+
+/** @brief An undo or redo step: its name, who made it, and the stamp of its last move. */
+struct UndoStep {
+    juce::String name;
+    juce::String author;  ///< empty when the user made it
+    std::uint64_t revision = 0;
+};
 
 /// Abstract view onto UndoManager — agent code only enqueues commands.
 class UndoApi {
@@ -32,10 +39,17 @@ class UndoApi {
 
     /// Group every command enqueued until endCompound() into one undo step.
     /// Nestable; the outermost begin/end pair forms the step.
-    virtual void beginCompound(const juce::String& description) = 0;
+    /// author names who made the step, empty for the user.
+    virtual void beginCompound(const juce::String& description, const juce::String& author) = 0;
     virtual void endCompound() = 0;
     /// Undo everything the open compound holds; its endCompound() then records nothing.
     virtual void rollbackCompound() = 0;
+
+    /// Undo stack oldest first; redo stack with the next redo first.
+    virtual std::vector<UndoStep> undoSteps() const = 0;
+    virtual std::vector<UndoStep> redoSteps() const = 0;
+    virtual bool undo() = 0;
+    virtual bool redo() = 0;
 };
 
 }  // namespace magda

@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -87,6 +88,14 @@ class UndoManagerListener {
  */
 class UndoManager {
   public:
+    /** @brief One step on the undo or redo stack, as history readers see it. */
+    struct StepView {
+        juce::String description;
+        juce::String author;  ///< empty when the user made the step
+        std::uint64_t stamp =
+            0;  ///< from the stamp source, at the step's last commit, undo or redo
+    };
+
     static UndoManager& getInstance();
 
     // Prevent copying
@@ -128,6 +137,7 @@ class UndoManager {
 
     /**
      * Get description of the command that would be undone.
+     * A step another author made reads "<author>: <description>".
      */
     juce::String getUndoDescription() const;
 
@@ -151,6 +161,9 @@ class UndoManager {
      * All commands executed until endCompoundOperation() are grouped.
      */
     void beginCompoundOperation(const juce::String& description);
+
+    /** As above, and the step is recorded as made by author (empty for the user). */
+    void beginCompoundOperation(const juce::String& description, const juce::String& author);
 
     /**
      * End a compound operation.
@@ -183,6 +196,14 @@ class UndoManager {
         return maxUndoSteps_;
     }
 
+    /// Undo stack, oldest first.
+    std::vector<StepView> undoSteps() const;
+    /// Redo stack, the next redo first.
+    std::vector<StepView> redoSteps() const;
+
+    /// Stamps a step each time it enters either stack; the Remote API stamps revisions.
+    void setStampSource(std::function<std::uint64_t()> source);
+
     // Listener management
     void addListener(UndoManagerListener* listener);
     void removeListener(UndoManagerListener* listener);
@@ -192,6 +213,8 @@ class UndoManager {
         std::unique_ptr<UndoableCommand> command;
         std::uint64_t beforeStateId = 0;
         std::uint64_t afterStateId = 0;
+        juce::String author;
+        std::uint64_t stamp = 0;
     };
 
     UndoManager();
@@ -200,6 +223,8 @@ class UndoManager {
     void notifyListeners();
     void trimUndoStack();
     void updateProjectDirtyState();
+    std::uint64_t nextStamp() const;
+    static StepView viewOf(const HistoryEntry& entry);
 
     std::deque<HistoryEntry> undoStack_;
     std::deque<HistoryEntry> redoStack_;
@@ -207,6 +232,7 @@ class UndoManager {
     // Compound operation support
     int compoundDepth_ = 0;
     juce::String compoundDescription_;
+    juce::String compoundAuthor_;
     std::vector<std::unique_ptr<UndoableCommand>> compoundCommands_;
     std::uint64_t compoundBeforeStateId_ = 0;
 
@@ -218,6 +244,7 @@ class UndoManager {
     std::uint64_t savedStateId_ = 0;
     std::uint64_t nextStateId_ = 1;
 
+    std::function<std::uint64_t()> stampSource_;
     std::vector<UndoManagerListener*> listeners_;
 };
 

@@ -87,6 +87,9 @@ requires the job's captured `edit` scope as usual.
 render stops playback, and it reads the reference files at the absolute paths
 it is given.
 
+`history.undo` and `history.redo` require `edit` because they change project
+content. `history.list` is a read.
+
 **`hardware-midi` gates `midi.send` and `midi.sendSysEx`** (#2297). The scope
 was declared before any operation required it, because grants are persisted: a
 word invented later would read as "not granted" on every existing client — the
