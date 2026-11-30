@@ -82,6 +82,9 @@ class ProjectApi {
     virtual void setTempo(double bpm) = 0;
     virtual void setTimeSignature(int numerator, int denominator) = 0;
     virtual void setLoopRange(double startBeats, double endBeats) = 0;
+    /// The timeline markers, ordered by position (#3490).
+    virtual std::vector<ProjectTimelineMarker> getMarkers() const = 0;
+    virtual void setMarkers(std::vector<ProjectTimelineMarker> markers) = 0;
 
     /// The project's tempo map; null until an engine is wired.
     virtual const TempoMap* tempoMap() const = 0;

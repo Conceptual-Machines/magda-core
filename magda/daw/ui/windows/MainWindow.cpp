@@ -1306,6 +1306,25 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
             mainView->getTimelineController().dispatch(
                 SetLoopRegionBeatsEvent{startBeats, endBeats, false});
         });
+        live->setProjectMarkersAccess(
+            [this] {
+                std::vector<ProjectTimelineMarker> markers;
+                for (const auto& marker : mainView->getTimelineController().getState().markers)
+                    markers.push_back(
+                        {marker.id, marker.positionBeats, marker.name, marker.colour.getARGB()});
+                return markers;
+            },
+            [this](std::vector<ProjectTimelineMarker> markers) {
+                auto& timeline = mainView->getTimelineController();
+                const double bpm = timeline.getState().tempo.bpm;
+                std::vector<TimelineMarker> placed;
+                for (const auto& marker : markers) {
+                    placed.emplace_back(marker.id, marker.positionBeats, marker.name,
+                                        juce::Colour(marker.colourArgb));
+                    placed.back().setFromBeats(marker.positionBeats, bpm);
+                }
+                timeline.dispatch(SetMarkersEvent{std::move(placed)});
+            });
     }
 
     // Wire transport callbacks - just dispatch events, TimelineController notifies audio engine

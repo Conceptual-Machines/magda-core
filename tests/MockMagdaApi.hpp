@@ -1354,6 +1354,13 @@ class MockProjectApi : public ProjectApi {
         info.loopStartBeats = startBeats;
         info.loopEndBeats = endBeats;
     }
+    std::vector<ProjectTimelineMarker> getMarkers() const override {
+        return info.markers;
+    }
+    void setMarkers(std::vector<ProjectTimelineMarker> markers) override {
+        std::ranges::sort(markers, {}, &ProjectTimelineMarker::positionBeats);
+        info.markers = std::move(markers);
+    }
 };
 
 class MockFocusedApi : public FocusedApi {

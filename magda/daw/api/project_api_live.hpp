@@ -28,6 +28,8 @@ class ProjectApiLive : public ProjectApi {
     void setTempo(double bpm) override;
     void setTimeSignature(int numerator, int denominator) override;
     void setLoopRange(double startBeats, double endBeats) override;
+    std::vector<ProjectTimelineMarker> getMarkers() const override;
+    void setMarkers(std::vector<ProjectTimelineMarker> markers) override;
     const TempoMap* tempoMap() const override;
 
     void setEngineTempoWriter(std::function<void(double)> writer);
@@ -37,6 +39,9 @@ class ProjectApiLive : public ProjectApi {
     /** Route loop-range writes through the timeline controller, which updates the engine too. */
     void setLoopRangeDispatcher(std::function<void(double, double)> dispatch);
     void setEngineTempoMap(std::function<const TempoMap*()> getter);
+    /// Read and write markers in the timeline controller, which holds them while a project is open.
+    void setMarkersAccess(std::function<std::vector<ProjectTimelineMarker>()> read,
+                          std::function<void(std::vector<ProjectTimelineMarker>)> write);
     /**
      * Route an opened, new or closed project's tempo, meter, loop and markers through the
      * timeline controller, which updates the engine too. Without it, open writes the engine alone.
@@ -53,6 +58,8 @@ class ProjectApiLive : public ProjectApi {
     std::function<void(double, double)> loopRangeDispatch_;
     std::function<void(const ProjectInfo&)> projectRestorer_;
     std::function<const TempoMap*()> engineTempoMap_;
+    std::function<std::vector<ProjectTimelineMarker>()> markersReader_;
+    std::function<void(std::vector<ProjectTimelineMarker>)> markersWriter_;
 };
 
 }  // namespace magda
