@@ -4211,6 +4211,23 @@ OperationRegistry::OperationRegistry() {
         arraySchema(deviceParameterSchema()));
     operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
         "devicePath", devicePathSchema());
+    add("devices.readTelemetry",
+        "Read what a device measures while it plays, such as a compressor's gain reduction; "
+        "the latest block's values, cheap enough to poll",
+        OperationAccess::Read, &handlers::devicesReadTelemetry, operationInputSchema(R"json({
+            "type":"object","properties":{"devicePath":{}},
+            "required":["devicePath"],"additionalProperties":false
+        })json"),
+        parseSchema(R"json({
+            "type":"object","properties":{
+                "rendering":{"type":"boolean"},
+                "readings":{"type":"array","maxItems":64,"items":{"type":"object","properties":{
+                    "name":{"type":"string"},"value":{"type":"number"},"unit":{"type":"string"}
+                },"required":["name","value","unit"],"additionalProperties":false}}
+            },"required":["rendering","readings"],"additionalProperties":false
+        })json"));
+    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
+        "devicePath", devicePathSchema());
     add("devices.setParameter", "Set one device parameter, in real units", OperationAccess::Write,
         &handlers::devicesSetParameter, operationInputSchema(R"json({
             "type":"object",

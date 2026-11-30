@@ -47,6 +47,8 @@ class DeviceApiLive : public DeviceApi {
     bool setDeviceParameterConfig(const ChainNodePath& devicePath,
                                   const DeviceParameterConfigUpdate& update) override;
     bool openDeviceEditor(const ChainNodePath& devicePath) override;
+    std::optional<std::vector<DeviceReading>> readDeviceTelemetry(
+        const ChainNodePath& devicePath) const override;
     std::vector<ModInfo> getDeviceMods(const ChainNodePath& devicePath) const override;
     std::vector<MacroInfo> getDeviceMacros(const ChainNodePath& devicePath) const override;
     ModId createDeviceMod(const ChainNodePath& devicePath, ModType type,

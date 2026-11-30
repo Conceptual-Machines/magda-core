@@ -162,4 +162,26 @@ HandlerResult devicesSetParameters(MagdaApi& api, const juce::var& input, const 
     return HandlerResult::ok(juce::var(written));
 }
 
+HandlerResult devicesReadTelemetry(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = toChainNodePath(devicePathFromJson(input["devicePath"]));
+    if (!path)
+        return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+    if (api.devices().getDevice(*path) == nullptr)
+        return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
+
+    const auto readings = api.devices().readDeviceTelemetry(*path);
+    juce::Array<juce::var> items;
+    for (const auto& reading : readings.value_or(std::vector<DeviceReading>{})) {
+        auto* item = new juce::DynamicObject();
+        item->setProperty("name", reading.name);
+        item->setProperty("value", reading.value);
+        item->setProperty("unit", reading.unit);
+        items.add(item);
+    }
+    auto* result = new juce::DynamicObject();
+    result->setProperty("rendering", readings.has_value());
+    result->setProperty("readings", items);
+    return HandlerResult::ok(juce::var(result));
+}
+
 }  // namespace magda::remote::handlers

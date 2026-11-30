@@ -166,6 +166,7 @@ HandlerResult devicesSetInsert(MagdaApi&, const juce::var&, const RequestContext
 HandlerResult devicesListParameters(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicesSetParameter(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicesSetParameters(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult devicesReadTelemetry(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicesSetParameterConfig(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicesOpenEditor(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult modsList(MagdaApi&, const juce::var&, const RequestContext&);

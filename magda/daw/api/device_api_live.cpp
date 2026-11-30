@@ -16,6 +16,7 @@
 #include "../audio/DeviceParameterList.hpp"
 #include "../audio/plugins/DeviceCatalogParameters.hpp"
 #include "../audio/plugins/InternalPluginRegistry.hpp"
+#include "../audio/plugins/MagdaDevice.hpp"
 #include "../audio/plugins/compiled/CompiledPluginRegistry.hpp"
 #include "../core/AutomationManager.hpp"
 #include "../core/ChainWalk.hpp"
@@ -35,6 +36,7 @@
 #include "../engine/AudioEngine.hpp"
 #include "../engine/PluginService.hpp"
 #include "../project/serialization/ProjectSerializer.hpp"
+#include "devices/DeviceReadings.hpp"
 #include "plugin_api_live.hpp"
 
 namespace magda {
@@ -1368,6 +1370,23 @@ bool DeviceApiLive::openDeviceEditor(const ChainNodePath& devicePath) {
     // nothing — so report what actually happened rather than that the request
     // was heard. Asked of whichever engine renders the instance (#2580).
     return engine->showDeviceEditor(devicePath);
+}
+
+std::optional<std::vector<DeviceReading>> DeviceApiLive::readDeviceTelemetry(
+    const ChainNodePath& devicePath) const {
+    auto* engine = TrackManager::getInstance().getAudioEngine();
+    const auto device = engine != nullptr ? engine->renderedDevice(devicePath) : nullptr;
+    if (device == nullptr)
+        return std::nullopt;
+
+    std::vector<DeviceReading> readings;
+    const auto* surface = dynamic_cast<const devices::ReadingsTelemetry*>(
+        std::as_const(*device).telemetry(devices::ReadingsTelemetry::kKey));
+    if (surface != nullptr)
+        for (const auto& reading : surface->readings())
+            readings.push_back({juce::String(std::string(reading.name)),
+                                juce::String(std::string(reading.unit)), reading.value});
+    return readings;
 }
 
 namespace {
