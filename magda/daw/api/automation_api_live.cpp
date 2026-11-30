@@ -136,4 +136,8 @@ void AutomationApiLive::endNotificationBatch() {
     AutomationManager::getInstance().endNotificationBatch();
 }
 
+bool AutomationApiLive::isUserHolding(const AutomationTarget& target) const {
+    return AutomationManager::getInstance().isTargetUserTouched(target);
+}
+
 }  // namespace magda

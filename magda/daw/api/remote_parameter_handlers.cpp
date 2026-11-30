@@ -88,6 +88,13 @@ std::optional<ParameterWrite> resolveParameterWrite(MagdaApi& api, const juce::v
                           " is not enabled for AI agent control; enable it under "
                           "Configure Parameters");
 
+    if (auto held = refuseIfHeld(api, ControlTarget::pluginParam(*path, parameterIndex),
+                                 "parameter " + juce::String(parameterIndex))) {
+        held->error->message = where + held->error->message;
+        failure = std::move(*held);
+        return std::nullopt;
+    }
+
     // Reject rather than clamp, for the same reason the facade does: a clamped
     // write reports success while setting a value the caller did not ask for.
     const auto value = static_cast<double>(write["value"]);

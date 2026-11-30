@@ -221,3 +221,32 @@ TEST_CASE("Destination changes remap durable send references and removal protect
     automation.deleteLane(laneId);
     CHECK(fixture.api.removeSend(sendId).status == TrackSendMutationStatus::Applied);
 }
+
+TEST_CASE("A send level the user is holding refuses an update (#3489)", "[routing][api][sends]") {
+    SendApiFixture fixture;
+    const auto source = fixture.add("Source");
+    const auto destination = fixture.add("Reverb");
+    TrackSendPatch create;
+    create.destinationEndpointId = SendApiFixture::endpoint(destination);
+    create.level = 0.4f;
+    const auto created = fixture.api.createSend(source, create);
+    REQUIRE(created.send.has_value());
+    const auto busIndex = fixture.tracks.getTrack(source)->sends.front().busIndex;
+
+    auto& automation = AutomationManager::getInstance();
+    const auto target = ControlTarget::sendLevel(source, busIndex);
+    automation.setTargetUserTouched(target, true);
+    TrackSendPatch level;
+    level.level = 0.8f;
+    CHECK(fixture.api.updateSend(created.send->id, level).status == TrackSendMutationStatus::Held);
+    CHECK(fixture.api.getSends(source).front().level == Catch::Approx(0.4f));
+
+    TrackSendPatch disable;
+    disable.enabled = false;
+    CHECK(fixture.api.updateSend(created.send->id, disable).status ==
+          TrackSendMutationStatus::Applied);
+
+    automation.setTargetUserTouched(target, false);
+    CHECK(fixture.api.updateSend(created.send->id, level).status ==
+          TrackSendMutationStatus::Applied);
+}

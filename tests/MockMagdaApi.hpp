@@ -145,6 +145,11 @@ class StubAutomationApi : public AutomationApi {
     void endNotificationBatch() override {
         std::abort();
     }
+
+    std::vector<AutomationTarget> held;
+    bool isUserHolding(const AutomationTarget& target) const override {
+        return std::ranges::find(held, target) != held.end();
+    }
 };
 
 class StubAliasApi : public AliasApi {

@@ -127,6 +127,7 @@ enum class TrackSendMutationStatus {
     FeedbackCycle,
     Referenced,
     ApplyFailed,
+    Held,  ///< the user holds the send's level control (#3489)
 };
 
 struct TrackSendMutationResult {
