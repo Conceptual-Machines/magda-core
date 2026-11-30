@@ -56,6 +56,9 @@ class FooterBar : public juce::Component,
     void setAbletonLink(bool on, std::size_t peers);
     std::function<void()> onAbletonLinkClicked;
 
+    /// The Remote API popover's link to Settings, Connections, Clients (#3488).
+    std::function<void()> onRemoteClientsClicked;
+
   private:
     static constexpr int NUM_MODES = 3;
     static constexpr int NUM_LOCAL_MODELS = 2;
@@ -91,6 +94,14 @@ class FooterBar : public juce::Component,
     void setupLocalModelButtons();
     void paintLocalModelDownload(juce::Graphics& g) const;
     void showLocalModelDownloadMenu();
+
+    // ----- Remote API icon, left of the local models (#3488) -----
+    enum class RemoteState { Off, Listening, Connected, Proposal };
+    std::unique_ptr<SvgButton> remoteButton_;
+    RemoteState remoteState_ = RemoteState::Off;
+    void setupRemoteButton();
+    bool refreshRemoteStatus();
+    void showRemotePopover();
 
     InfoLine infoLine_;
 

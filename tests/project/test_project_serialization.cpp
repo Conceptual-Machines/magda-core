@@ -484,7 +484,7 @@ TEST_CASE("Never-saved projects autosave and recover with their temp media",
 
     if (projects.isDirty())
         REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
-    REQUIRE(projects.newProject());
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
     projects.setTempo(137.0);
 
     const auto crashedMediaDirectory = projects.getMediaDirectory();
@@ -543,7 +543,7 @@ TEST_CASE("Clean shutdown removes the never-saved recovery slot", "[project][aut
     auto& projects = ProjectManager::getInstance();
     if (projects.isDirty())
         REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
-    REQUIRE(projects.newProject());
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
     projects.setTempo(129.0);
 
     const auto mediaDirectory = projects.getMediaDirectory();
@@ -910,7 +910,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
 
     SECTION("Save As serializes migrated media paths") {
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
 
@@ -947,7 +947,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
         // Stem splits nest one level below their root, and the pre-#2170
         // migration iterator was non-recursive, so they were left behind.
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
 
@@ -979,7 +979,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
 
     SECTION("A saved project declares exactly the three media roots") {
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto tempFile = fixture.createTempProjectFile(".mgd");
         REQUIRE(projectManager.saveProjectAs(tempFile));
@@ -995,7 +995,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
 
     SECTION("Loading folds the retired media roots and relinks the clips") {
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
 
@@ -1077,7 +1077,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
         // it before the migration would freeze the pre-move paths into the
         // .mgd, leaving those samples missing when the project is reopened.
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto sourceFile = projectManager.getImportedDirectory().getChildFile("sample.wav");
         REQUIRE(sourceFile.getParentDirectory().createDirectory());
@@ -1103,7 +1103,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
 
     SECTION("Folding leaves a colliding legacy file where it is") {
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
 
@@ -1147,7 +1147,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
         // then the next load has to learn where the file went from the record
         // the fold left behind.
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
 
@@ -1189,7 +1189,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
         // replacement root that happens to share its name is a different file,
         // and relinking to it would silently play unrelated audio.
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
 
@@ -2663,7 +2663,7 @@ TEST_CASE("Project Manager State", "[project][manager]") {
         auto& trackManager = TrackManager::getInstance();
 
         // Create new project (should be clean)
-        projectManager.newProject();
+        projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard);
         REQUIRE(projectManager.hasUnsavedChanges() == false);
 
         // Make a change
@@ -2697,7 +2697,7 @@ TEST_CASE("Project Manager State", "[project][manager]") {
         auto& projectManager = ProjectManager::getInstance();
 
         // Create new project - should be open even though clean and unsaved
-        projectManager.newProject();
+        projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard);
         REQUIRE(projectManager.hasOpenProject() == true);
         REQUIRE(projectManager.hasUnsavedChanges() == false);
 
@@ -2708,7 +2708,7 @@ TEST_CASE("Project Manager State", "[project][manager]") {
         REQUIRE(projectManager.hasOpenProject() == true);
 
         // Close project - should not be open
-        projectManager.closeProject();
+        projectManager.closeProject(ProjectManager::UnsavedChangesPolicy::Discard);
         REQUIRE(projectManager.hasOpenProject() == false);
 
         // Load project - should be open again
@@ -2716,7 +2716,7 @@ TEST_CASE("Project Manager State", "[project][manager]") {
         REQUIRE(projectManager.hasOpenProject() == true);
 
         // Close again
-        projectManager.closeProject();
+        projectManager.closeProject(ProjectManager::UnsavedChangesPolicy::Discard);
         REQUIRE(projectManager.hasOpenProject() == false);
 
         // Cleanup
@@ -2727,14 +2727,14 @@ TEST_CASE("Project Manager State", "[project][manager]") {
         ProjectBoundaryResetEngine engine;
         ScopedProjectAudioEngine scopedEngine(&engine);
 
-        REQUIRE(projectManager.newProject() == true);
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard) == true);
 
         auto tempFile = fixture.createTempProjectFile(".mgd");
         auto actualFile = ProjectTestFixture::wrappedPath(tempFile);
         REQUIRE(projectManager.saveProjectAs(tempFile) == true);
 
         REQUIRE(projectManager.loadProject(actualFile) == true);
-        REQUIRE(projectManager.closeProject() == true);
+        REQUIRE(projectManager.closeProject(ProjectManager::UnsavedChangesPolicy::Discard) == true);
 
         REQUIRE(engine.stopCalls == 3);
         REQUIRE(engine.deactivateCalls == 3);
@@ -3042,7 +3042,8 @@ TEST_CASE("A new project is seeded with the stored credit defaults",
         defaults[field.key] = std::string("default-") + field.key;
     config.setProjectMetadataDefaults(defaults);
 
-    REQUIRE(ProjectManager::getInstance().newProject());
+    REQUIRE(
+        ProjectManager::getInstance().newProject(ProjectManager::UnsavedChangesPolicy::Discard));
     const auto& metadata = ProjectManager::getInstance().getCurrentProjectInfo().metadata;
 
     for (const auto& field : kProjectMetadataFields) {
@@ -3058,7 +3059,8 @@ TEST_CASE("A new project is seeded with the stored credit defaults",
         }
     }
 
-    REQUIRE(ProjectManager::getInstance().closeProject());
+    REQUIRE(
+        ProjectManager::getInstance().closeProject(ProjectManager::UnsavedChangesPolicy::Discard));
     CHECK_FALSE(ProjectManager::getInstance().hasOpenProject());
     CHECK(ProjectManager::getInstance().getCurrentProjectInfo().metadata.isEmpty());
     CHECK(ProjectManager::getInstance().getCurrentProjectInfo().timelineLengthBars ==
@@ -3147,7 +3149,7 @@ TEST_CASE("Preferences palette changes reach an open project only when explicitl
     auto& projects = ProjectManager::getInstance();
     if (projects.isDirty())
         REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
-    REQUIRE(projects.newProject());
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
     auto& config = Config::getInstance();
     const auto previousPalette = config.getTrackColourPalette();
@@ -3166,7 +3168,7 @@ TEST_CASE("Preferences palette changes reach an open project only when explicitl
     CHECK(projects.isDirty());
 
     REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
-    REQUIRE(projects.closeProject());
+    REQUIRE(projects.closeProject(ProjectManager::UnsavedChangesPolicy::Discard));
 }
 
 TEST_CASE("DeviceInfo pluginState roundtrip", "[project][serialization][pluginState]") {

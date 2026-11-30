@@ -160,6 +160,28 @@ nothing to move they fail with `not_found`. Neither opens an undo step of its
 own. Ownership compares client names, so two connections that report the same
 name share their steps.
 
+### Proposals
+
+A proposal is a change an agent asks the user to approve (#3488).
+`proposals.propose` takes a `name` and `steps` in `batch.apply`'s form, checks
+them as `batch.apply` would, and changes nothing. One proposal waits at a time;
+a second gets `conflict`. The user applies or declines it in the app. Applying
+runs the steps through `batch.apply` under the proposer's identity and grant, as
+one undo step with the proposal's name and the proposer as author. A failed
+step undoes the others. Declining discards it, and so does replacing the project.
+
+`proposals.get` returns `pending` (`id`, `name`, `author`, step count) and
+`last`, the latest outcome: `applied`, `declined` or `failed` with its message.
+`proposals.propose` needs `edit`; `proposals.get` is a read.
+
+`batch.apply` also takes `devices.add`, `devices.setParameter` and
+`devices.setParameters`. A step can name a device an earlier step added with
+`{"$ref":"N.devicePath"}`; such a step is validated when it runs.
+
+Each `devices.setParameter` and `devices.setParameters` write is now one undo
+step, so `history.undo` takes back an agent's parameter change. A `sends.update`
+that changes only `level` sets the level without rebuilding the graph.
+
 ### Current-project save
 
 `project.get` reports `open`, `dirty`, `hasSaveTarget`, and the canonical

@@ -349,7 +349,27 @@
     "tooltip.model_downloading": "Local LLM: downloading, {0}",
     "tooltip.model_checking": "Local LLM: checking the download, {0}%",
     "menu.cancel_download": "Cancel download",
-    "menu.open_local_settings": "Open Local settings"
+    "menu.open_local_settings": "Open Local settings",
+    "tooltip.remote_off": "Remote API: off",
+    "tooltip.remote_listening": "Remote API: on, no clients are connected",
+    "tooltip.remote_one_client": "Remote API: 1 client is connected",
+    "tooltip.remote_many_clients": "Remote API: {0} clients are connected",
+    "tooltip.remote_proposal": "An agent proposes a change",
+    "remote.title": "Remote API",
+    "remote.off": "Off",
+    "remote.clients": "Connected clients",
+    "remote.no_clients": "No clients are connected",
+    "remote.open_clients": "Clients settings"
+  },
+  "proposal": {
+    "apply": "Apply",
+    "decline": "Decline",
+    "from_one": "From {0}, 1 change",
+    "from_many": "From {0}, {1} changes",
+    "failed": "Could not apply: {0}",
+    "none": "No proposal is waiting",
+    "tooltip.apply": "Make the changes as one undo step",
+    "tooltip.decline": "Discard the proposal without changes"
   },
   "model_download": {
     "button.download": "Download a model",

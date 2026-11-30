@@ -22,6 +22,8 @@ namespace magda::remote {
 /// a disconnect button that silently does nothing.
 inline constexpr const char* TRANSPORT_WEBSOCKET = "websocket";
 inline constexpr const char* TRANSPORT_MCP = "mcp";
+/// The connection id a sessionless MCP request is audited under; it has no live connection.
+inline constexpr const char* MCP_STATELESS_CONNECTION = "mcp:stateless";
 
 /// What a client was granted, and when it was last seen. Persisted.
 struct ClientGrant {

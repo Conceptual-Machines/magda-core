@@ -107,6 +107,10 @@ class RemoteApiService {
     Response dispatchSync(const juce::String& operationName, const juce::var& input,
                           const RequestContext& context);
 
+    /// Run the waiting proposal as one undo step under its author; message thread (#3488).
+    Response applyProposal();
+    void declineProposal();
+
     Revision currentRevision() const;
 
     /// Cancel queued work and stop accepting new requests.

@@ -16,6 +16,8 @@ const std::vector<juce::String>& batchStepOperations();
 namespace remote::handlers {
 
 HandlerResult batchApply(MagdaApi&, const juce::var&, const RequestContext&);
+/// The batch checks run before any step, for steps that will run later (#3488).
+std::optional<Error> checkBatchSteps(const juce::var& steps, const RequestContext& context);
 
 /**
  * @brief Implementations behind the operations declared in `OperationRegistry`.
@@ -115,6 +117,8 @@ HandlerResult analysisMeasurePass(MagdaApi&, const juce::var&, const RequestCont
 HandlerResult historyList(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult historyUndo(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult historyRedo(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult proposalsPropose(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult proposalsGet(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAddMidiNote(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsListMidiEvents(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAddMidiEvents(MagdaApi&, const juce::var&, const RequestContext&);

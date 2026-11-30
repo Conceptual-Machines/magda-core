@@ -34,6 +34,9 @@ const std::vector<juce::String>& batchStepOperations() {
         "sends.create",
         "sends.update",
         "project.setLoopRange",
+        "devices.add",
+        "devices.setParameter",
+        "devices.setParameters",
     };
     return names;
 }
@@ -114,35 +117,44 @@ juce::var walk(juce::var node, const juce::StringArray& path, bool schema) {
     return node;
 }
 
-HandlerResult stepFailure(int index, const juce::String& method, Error error) {
+Error stepError(int index, const juce::String& method, Error error) {
     error.message = "step " + juce::String(index) + " (" + method + "): " + error.message;
     for (auto& issue : error.issues)
         issue.path = "$.steps[" + juce::String(index) + "].params" + issue.path.substring(1);
-    return HandlerResult::fail(std::move(error));
+    return error;
 }
 
-}  // namespace
+HandlerResult stepFailure(int index, const juce::String& method, Error error) {
+    return HandlerResult::fail(stepError(index, method, std::move(error)));
+}
 
-HandlerResult batchApply(MagdaApi& api, const juce::var& input, const RequestContext& context) {
-    const auto& registry = OperationRegistry::instance();
-    const auto& steps = *input["steps"].getArray();
+struct BatchPlan {
     std::vector<const OperationDescriptor*> operations;
+    /// Steps that take an object from an earlier step, so are validated once it exists.
+    std::vector<bool> deferred;
+};
+
+/// Every step checked as if sent alone, before anything is applied.
+std::optional<Error> planBatch(const juce::var& stepsVar, const RequestContext& context,
+                               BatchPlan& plan) {
+    const auto& registry = OperationRegistry::instance();
+    const auto& steps = *stepsVar.getArray();
     int midiEvents = 0;
 
-    // Every step is checked as if sent alone before anything is applied.
     for (int index = 0; index < steps.size(); ++index) {
         const auto method = steps[index]["method"].toString();
         const auto* operation = registry.find(method);
         if (operation == nullptr || !std::ranges::contains(batchStepOperations(), method))
-            return stepFailure(index, method,
-                               {ErrorCode::ValidationFailed, "not allowed in a batch"});
+            return stepError(index, method,
+                             {ErrorCode::ValidationFailed, "not allowed in a batch"});
         if (!context.scopes.has(operation->requiredScope))
-            return stepFailure(index, method,
-                               {ErrorCode::PermissionDenied,
-                                "requires the '" + scopeName(operation->requiredScope) +
-                                    "' permission, which this client has not been granted"});
+            return stepError(index, method,
+                             {ErrorCode::PermissionDenied,
+                              "requires the '" + scopeName(operation->requiredScope) +
+                                  "' permission, which this client has not been granted"});
 
         std::optional<Error> referenceError;
+        bool deferred = false;
         auto placeholder = [&](const juce::String& text) -> juce::var {
             const auto reference = parseReference(text);
             if (!reference || reference->step >= index) {
@@ -151,33 +163,54 @@ HandlerResult batchApply(MagdaApi& api, const juce::var& input, const RequestCon
                           "reference '" + text + "' must name an earlier step's field"};
                 return {};
             }
-            const auto type =
-                walk(operations[static_cast<std::size_t>(reference->step)]->outputSchema,
-                     reference->path, true)["type"]
-                    .toString();
-            if (type == "integer")
+            const auto field =
+                walk(plan.operations[static_cast<std::size_t>(reference->step)]->outputSchema,
+                     reference->path, true);
+            if (field["type"].toString() == "integer")
                 return 0;
-            if (type == "string")
+            if (field["type"].toString() == "string")
                 return "ref";
+            if (field.getDynamicObject() != nullptr) {
+                deferred = true;
+                return juce::var(new juce::DynamicObject());
+            }
             referenceError = Error{ErrorCode::ValidationFailed,
-                                   "reference '" + text + "' names no id or string field"};
+                                   "reference '" + text + "' names no field of that step"};
             return {};
         };
         const auto params = substitute(steps[index]["params"], placeholder);
         if (referenceError)
-            return stepFailure(index, method, *referenceError);
-        if (auto error = validateOperationInput(*operation, params))
-            return stepFailure(index, method, *error);
+            return stepError(index, method, *referenceError);
+        if (!deferred)
+            if (auto error = validateOperationInput(*operation, params))
+                return stepError(index, method, *error);
 
         if (method.endsWith("MidiEvents") && params["events"].isArray())
             midiEvents += params["events"].getArray()->size();
         if (midiEvents > kMaxBatchMidiEvents)
-            return stepFailure(index, method,
-                               {ErrorCode::ValidationFailed, "the batch carries more than " +
-                                                                 juce::String(kMaxBatchMidiEvents) +
-                                                                 " MIDI events"});
-        operations.push_back(operation);
+            return stepError(index, method,
+                             {ErrorCode::ValidationFailed, "the batch carries more than " +
+                                                               juce::String(kMaxBatchMidiEvents) +
+                                                               " MIDI events"});
+        plan.operations.push_back(operation);
+        plan.deferred.push_back(deferred);
     }
+    return std::nullopt;
+}
+
+}  // namespace
+
+std::optional<Error> checkBatchSteps(const juce::var& steps, const RequestContext& context) {
+    BatchPlan plan;
+    return planBatch(steps, context, plan);
+}
+
+HandlerResult batchApply(MagdaApi& api, const juce::var& input, const RequestContext& context) {
+    const auto& steps = *input["steps"].getArray();
+    BatchPlan plan;
+    if (auto error = planBatch(input["steps"], context, plan))
+        return HandlerResult::fail(std::move(*error));
+    const auto& operations = plan.operations;
 
     std::vector<juce::var> results;
     bool mutated = false;
@@ -199,6 +232,10 @@ HandlerResult batchApply(MagdaApi& api, const juce::var& input, const RequestCon
         if (missing.isNotEmpty())
             return rollBack(index,
                             {ErrorCode::NotFound, "reference '" + missing + "' has no value"});
+        if (plan.deferred[static_cast<std::size_t>(index)])
+            if (auto error =
+                    validateOperationInput(*operations[static_cast<std::size_t>(index)], params))
+                return rollBack(index, *error);
 
         auto result = operations[static_cast<std::size_t>(index)]->handler(api, params, context);
         if (result.failed())

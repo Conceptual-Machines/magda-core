@@ -1111,7 +1111,7 @@ TEST_CASE("A batch that fails validation runs no step", "[remote][service][batch
     refuse(batch({step("clips.update", object({{"clipId", object({{"$ref", "0.id"}})}}))}),
            ErrorCode::ValidationFailed, "earlier step");
     refuse(batch({valid, step("clips.update", object({{"clipId", object({{"$ref", "0.nope"}})}}))}),
-           ErrorCode::ValidationFailed, "names no id");
+           ErrorCode::ValidationFailed, "names no field");
 
     juce::Array<juce::var> events;
     for (int index = 0; index < 4096; ++index)
@@ -1795,6 +1795,13 @@ TEST_CASE("devices.setParameter writes an allowed parameter and echoes the model
     REQUIRE(static_cast<double>(response.result["currentValue"]) == 1200.0);
     REQUIRE(api.devices_.parameterWrites.size() == 1);
     REQUIRE(std::get<2>(api.devices_.parameterWrites.front()) == 1200.0f);
+
+    // The write is one undo step: undo puts the earlier value back, redo the new one (#3488).
+    REQUIRE(api.undo_.commands.size() == 1);
+    api.undo_.commands.front()->undo();
+    REQUIRE(std::get<2>(api.devices_.parameterWrites.back()) == 800.0f);
+    api.undo_.commands.front()->execute();
+    REQUIRE(std::get<2>(api.devices_.parameterWrites.back()) == 1200.0f);
 }
 
 TEST_CASE("devices.setParameter refuses a parameter the user did not enable",

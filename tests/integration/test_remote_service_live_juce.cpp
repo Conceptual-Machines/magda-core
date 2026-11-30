@@ -16,6 +16,7 @@
 #include "magda/daw/api/magda_api_live.hpp"
 #include "magda/daw/api/remote_engine_jobs.hpp"
 #include "magda/daw/api/remote_model_bridge.hpp"
+#include "magda/daw/api/remote_proposals.hpp"
 #include "magda/daw/api/remote_service.hpp"
 #include "magda/daw/api/remote_speech_to_text.hpp"
 #include "magda/daw/audio/analysis/MaskingDetector.hpp"
@@ -1861,6 +1862,96 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             expectEquals(undo.redoSteps().size(), static_cast<std::size_t>(1));
         }
 
+        beginTest("A proposal changes nothing until the user applies it as one step (#3488)");
+        {
+            Fixture fixture;
+            auto& board = ProposalBoard::getInstance();
+            auto& undo = UndoManager::getInstance();
+            auto agent = fullyGrantedContext();
+            agent.clientId = "mcp:a";
+            agent.clientName = "agent-a";
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Bass"}, {"type", "audio"}}), agent)
+                    .result["id"]);
+            const auto steps = [](std::initializer_list<juce::var> items) {
+                return juce::var(juce::Array<juce::var>(items));
+            };
+            const auto step = [](const char* method, juce::var params) {
+                return object({{"method", method}, {"params", std::move(params)}});
+            };
+            const auto propose = [&](const char* name, juce::var list) {
+                return fixture.run("proposals.propose",
+                                   object({{"name", name}, {"steps", std::move(list)}}), agent);
+            };
+            const auto deviceCount = [&] {
+                return fixture.run("devices.list", object({{"trackId", trackId}}), agent)
+                    .result["devices"]
+                    .size();
+            };
+
+            const auto addCompressor = step(
+                "devices.add", object({{"trackId", trackId}, {"catalogId", "magda_compressor"}}));
+            const auto proposed =
+                propose("Compress the bass",
+                        steps({addCompressor,
+                               step("devices.setBypassed",
+                                    object({{"devicePath", object({{"$ref", "0.devicePath"}})},
+                                            {"bypassed", true}}))}));
+            expect(!proposed.ok && proposed.error.code == ErrorCode::ValidationFailed,
+                   "a step outside the batch set is refused when proposed");
+
+            const auto revision = fixture.service.currentRevision();
+            const auto undoSteps = undo.undoSteps().size();
+            const auto first = propose("Compress the bass", steps({addCompressor}));
+            expect(first.ok, first.error.message);
+            expect(first.result["pending"]["author"] == juce::var("agent-a"));
+            expectEquals(deviceCount(), 0);
+            expectEquals(undo.undoSteps().size(), undoSteps);
+            expectEquals(static_cast<juce::int64>(fixture.service.currentRevision()),
+                         static_cast<juce::int64>(revision));
+            const auto second = propose("Another", steps({addCompressor}));
+            expect(!second.ok && second.error.code == ErrorCode::Conflict);
+
+            const auto applied = fixture.service.applyProposal();
+            expect(applied.ok, applied.error.message);
+            expectEquals(deviceCount(), 1);
+            expectEquals(undo.undoSteps().size(), undoSteps + 1);
+            expect(undo.getUndoDescription() == "agent-a: Compress the bass");
+            expect(!board.pending().has_value());
+            expect(board.lastOutcome()->status == "applied");
+            const auto read = fixture.run("proposals.get", object({}), agent);
+            expect(read.result["pending"].isVoid());
+            expect(read.result["last"]["status"] == juce::var("applied"));
+            expect(fixture.run("history.undo", object({}), agent).ok);
+            expectEquals(deviceCount(), 0);
+
+            // A later step may name the device an earlier one added.
+            const auto chained =
+                propose("Compress and bypass",
+                        steps({addCompressor,
+                               step("devices.setParameter",
+                                    object({{"devicePath", object({{"$ref", "0.devicePath"}})},
+                                            {"parameterIndex", 0},
+                                            {"value", -1.0e9}}))}));
+            expect(chained.ok, chained.error.message);
+            const auto rejected = fixture.service.applyProposal();
+            expect(!rejected.ok, "an out-of-range value fails the apply");
+            expect(rejected.error.message.startsWith("step 1 (devices.setParameter)"),
+                   rejected.error.message);
+            expect(board.lastOutcome()->status == "failed");
+            expectEquals(deviceCount(), 0);
+            expectEquals(undo.undoSteps().size(), undoSteps);
+
+            expect(propose("Quieter", steps({step("tracks.update", object({{"trackId", trackId},
+                                                                           {"volume", 0.5}}))}))
+                       .ok);
+            fixture.service.declineProposal();
+            expectWithinAbsoluteError(TrackManager::getInstance().getTrack(trackId)->volume, 1.0f,
+                                      1e-6f);
+            expect(board.lastOutcome()->status == "declined");
+            expectEquals(undo.undoSteps().size(), undoSteps);
+        }
+
         beginTest("analysis.measurePass measures the latest finished pass in the buffer (#3487)");
         {
             Fixture fixture;
@@ -2926,6 +3017,7 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             TrackManager::getInstance().clearAllTracks();
             UndoManager::getInstance().clearHistory();
             SelectionManager::getInstance().clearSelection();
+            ProposalBoard::getInstance().clear();
         }
 
         Response run(const juce::String& name, const juce::var& input,

@@ -809,6 +809,9 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
         SettingsWindow::show(SettingsSectionId::Connections,
                              magda::technicalText(magda::TechnicalTextToken::AbletonLink));
     };
+    footerBar->onRemoteClientsClicked = [] {
+        SettingsWindow::show(SettingsSectionId::Connections, "Clients");
+    };
     addAndMakeVisible(*footerBar);
 
     // Create views (now audioEngine is valid - use externalEngine which points to either external

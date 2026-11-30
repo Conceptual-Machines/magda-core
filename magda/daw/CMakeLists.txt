@@ -216,6 +216,7 @@ juce_add_binary_data(MagdaAssets
     ../../assets/icons/footer/icon-session-boldm.svg
     ../../assets/icons/footer/icon-arrangement-boldm.svg
     ../../assets/icons/footer/icon-mix-boldm.svg
+    ../../assets/icons/footer/remote-api.svg
     # Legacy view mode icons (still used by the clip inspector view toggle)
     # Sidebar icons
     ../../assets/icons/sidebar/plug.svg
