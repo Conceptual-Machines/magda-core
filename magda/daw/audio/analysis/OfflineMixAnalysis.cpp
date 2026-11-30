@@ -21,9 +21,9 @@ namespace magda::daw::audio {
 
 namespace {
 
-// Load a rendered WAV into an in-memory buffer. Returns false on read failure.
-bool loadWav(juce::AudioFormatManager& fm, const juce::File& file, juce::AudioBuffer<float>& out,
-             double& sampleRateOut) {
+// Load an audio file into an in-memory buffer. Returns false on read failure.
+bool loadAudio(juce::AudioFormatManager& fm, const juce::File& file, juce::AudioBuffer<float>& out,
+               double& sampleRateOut) {
     std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(file.createInputStream()));
     if (reader == nullptr || reader->lengthInSamples <= 0)
         return false;
@@ -196,25 +196,21 @@ class AnalysisJob : public juce::Thread {
     // progress message is safe even if the job has already self-destructed.
     void postProgress(const juce::String& message) {
         auto cb = onProgress_;
-        juce::MessageManager::callAsync([cb, message]() {
+        juce::MessageManager::callAsync([cb, fraction = fraction_, message]() {
             if (cb)
-                cb(message);
+                cb(fraction, message);
         });
     }
 
     OfflineMixAnalysis::Result doWork() {
         OfflineMixAnalysis::Result err;
 
-        // Render at a reduced sample rate to speed up the N-pass deep render.
-        // Mix measurements (loudness, dynamics, stereo, tonal balance) don't need
-        // full bandwidth; 22.05 kHz keeps musically relevant HF (Nyquist ~11 kHz)
-        // while roughly halving render + measurement cost per pass. This is the
-        // cheap lever -- the structural win is a single-pass tap render.
-        constexpr double kAnalysisSampleRate = 22050.0;
-        const double sampleRate = kAnalysisSampleRate;
+        const double sampleRate = request_.sampleRate;
 
         BeatRange musicalRange{{0.0}, {engine_.getEditLengthBeats().value}};
-        if (request_.range == OfflineMixAnalysis::RangeMode::LoopRange) {
+        if (request_.beats) {
+            musicalRange = *request_.beats;
+        } else if (request_.range == OfflineMixAnalysis::RangeMode::LoopRange) {
             const auto loop = engine_.getLoopRegionBeats();
             if (loop.isValid())
                 musicalRange = loop;
@@ -284,6 +280,7 @@ class AnalysisJob : public juce::Thread {
                 return;  // throttle
             lastPct = pct;
             lastPost = now;
+            fraction_ = overall;
             juce::String msg;
             msg << phaseLabel << "  " << juce::roundToInt(pct) << "%";
             if (overall > 0.05) {
@@ -308,7 +305,7 @@ class AnalysisJob : public juce::Thread {
 
         juce::AudioBuffer<float> masterBuf;
         double masterSr = sampleRate;
-        const bool masterOk = loadWav(fm, masterFile, masterBuf, masterSr);
+        const bool masterOk = loadAudio(fm, masterFile, masterBuf, masterSr);
         masterFile.deleteFile();
         if (!masterOk) {
             err.hasError = true;
@@ -366,7 +363,7 @@ class AnalysisJob : public juce::Thread {
 
                 auto buf = std::make_unique<juce::AudioBuffer<float>>();
                 double stemSr = sampleRate;
-                const bool ok = loadWav(fm, stemFile, *buf, stemSr);
+                const bool ok = loadAudio(fm, stemFile, *buf, stemSr);
                 stemFile.deleteFile();
                 if (!ok) {
                     ++skipped;
@@ -398,12 +395,32 @@ class AnalysisJob : public juce::Thread {
             for (auto&& [measured, tid] : std::views::zip(measurements.tracks, sourceTrackIds)) {
                 if (tid == magda::INVALID_TRACK_ID)
                     continue;
+                measured.trackId = tid;
                 measured.role = tmgr.getPrimaryInstrument(tid) ? "MIDI" : "audio";
                 measured.chain = tmgr.getChainSummary(tid);
             }
 
             if (skipped > 0)
                 postProgress(juce::String(skipped) + " track(s) skipped (render/read failed).");
+        }
+
+        for (const auto& file : request_.references) {
+            if (cancel_->load()) {
+                err.hasError = true;
+                err.error = "Cancelled.";
+                return err;
+            }
+            postProgress("Measuring reference: " + file.getFileName());
+            juce::AudioBuffer<float> refBuf;
+            double refSr = 0.0;
+            if (!loadAudio(fm, file, refBuf, refSr)) {
+                err.hasError = true;
+                err.error =
+                    ("Could not read the reference " + file.getFullPathName()).toStdString();
+                return err;
+            }
+            measurements.references.push_back(MixAnalysisInput::fingerprint(
+                refBuf, refSr, file.getFileNameWithoutExtension(), "reference"));
         }
 
         // Song-level context.
@@ -428,6 +445,7 @@ class AnalysisJob : public juce::Thread {
     OfflineMixAnalysis::CompletionFn onComplete_;
     OfflineMixAnalysis::MeasuredFn onMeasured_;
     OfflineMixAnalysis::CancelToken cancel_;
+    double fraction_ = 0.0;  ///< background thread only
 };
 
 }  // namespace
@@ -435,7 +453,8 @@ class AnalysisJob : public juce::Thread {
 OfflineMixAnalysis::CancelToken OfflineMixAnalysis::start(AudioEngine& engine, Request request,
                                                           ProgressFn onProgress,
                                                           CompletionFn onComplete,
-                                                          MeasuredFn onMeasured) {
+                                                          MeasuredFn onMeasured,
+                                                          CancelToken cancel) {
     if (!engine.hasActiveEdit()) {
         Result r;
         r.hasError = true;
@@ -445,7 +464,8 @@ OfflineMixAnalysis::CancelToken OfflineMixAnalysis::start(AudioEngine& engine, R
         return nullptr;
     }
 
-    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    if (cancel == nullptr)
+        cancel = std::make_shared<std::atomic<bool>>(false);
     // Self-owning: deletes itself on the message thread when the work completes.
     [[maybe_unused]] auto* job =
         new AnalysisJob(engine, std::move(request), std::move(onProgress), std::move(onComplete),

@@ -17,6 +17,7 @@
 #include "magda/daw/api/remote_model_bridge.hpp"
 #include "magda/daw/api/remote_service.hpp"
 #include "magda/daw/api/remote_speech_to_text.hpp"
+#include "magda/daw/audio/analysis/MaskingDetector.hpp"
 #include "magda/daw/core/AutomationManager.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/SelectionManager.hpp"
@@ -160,9 +161,22 @@ class SampleWritingEngineJobs final : public EngineJobSource {
         onComplete();
         return EngineJobStartStatus::Started;
     }
+    EngineJobStartStatus measureMix(daw::audio::OfflineMixAnalysis::Request request,
+                                    std::shared_ptr<std::atomic_bool>,
+                                    std::function<void(double, const juce::String&)>,
+                                    std::function<void(MixMeasureOutcome)> onComplete) override {
+        lastMeasure = std::move(request);
+        if (measureStatus != EngineJobStartStatus::Started)
+            return measureStatus;
+        onComplete({EngineJobResultStatus::Succeeded, measured, {}});
+        return EngineJobStartStatus::Started;
+    }
     void shutdown() override {}
 
     OfflineRenderRequest lastRequest;
+    daw::audio::OfflineMixAnalysis::Request lastMeasure;
+    MixAnalysisData measured;
+    EngineJobStartStatus measureStatus = EngineJobStartStatus::Started;
     /// Holds a file task until the test runs it, as a long analysis keeps its job running.
     bool deferFileTasks = false;
     std::function<void()> pendingFileTask;
@@ -1751,6 +1765,97 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
                 fixture.run("clips.analyzeSpeech", object({{"clipId", clipId}}), owner);
             expect(!looped.ok && looped.error.code == ErrorCode::Conflict);
             dir.deleteRecursively();
+        }
+
+        beginTest("analysis.measure returns the mix's measurements by track and beat (#3485)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            const auto engine = std::make_shared<SampleWritingEngineJobs>();
+            fixture.service.setEngineJobSource(engine);
+            const auto trackOf = [&](const char* name) {
+                return static_cast<int>(
+                    fixture.run("tracks.create", object({{"name", name}, {"type", "audio"}}))
+                        .result["id"]);
+            };
+            const auto kick = trackOf("Kick");
+            const auto bass = trackOf("Bass");
+
+            const auto measuredTrack = [](int trackId, const char* name) {
+                MixAnalysisData::Track track;
+                track.trackId = trackId;
+                track.name = name;
+                track.integratedLufs = -18.04f;
+                track.tonalDb = {-30.0f, -20.0f, -25.0f, -28.0f, -35.0f, -40.0f};
+                track.bandsDb.assign(daw::audio::kNumMaskingBands, -50.0f);
+                return track;
+            };
+            engine->measured.tracks = {measuredTrack(kick, "Kick"), measuredTrack(bass, "Bass")};
+            engine->measured.master = measuredTrack(-1, "Master");
+            engine->measured.masking = {{"Kick", "Bass", 50.0f, 120.0f, 0.6f, 0, 1}};
+            engine->measured.timeline = {{"1/2", 0.0f, 1.0f, -14.0f, 900.0f, 0.2f, {-20.0f}}};
+
+            auto owner = fullyGrantedContext();
+            owner.clientId = "measure-client";
+            const auto range = object({{"unit", "beats"}, {"start", 4.0}, {"end", 12.0}});
+            const auto run = [&](juce::var input) {
+                return fixture.run("analysis.measure", std::move(input), owner);
+            };
+            const auto measured =
+                run(object({{"range", range},
+                            {"trackIds", juce::var(juce::Array<juce::var>{kick, bass, kick})}}));
+            expect(measured.ok, measured.error.message);
+            expect(measured.result["state"].toString() == "completed",
+                   juce::JSON::toString(measured.result, true));
+            expectWithinAbsoluteError(engine->lastMeasure.beats->start.value, 4.0, 1e-9);
+            expectWithinAbsoluteError(engine->lastMeasure.beats->end.value, 12.0, 1e-9);
+            expect(engine->lastMeasure.trackSet == std::vector<TrackId>{kick, bass});
+            expectEquals(engine->lastMeasure.sampleRate, 22050.0);
+
+            const auto& result = measured.result["result"];
+            // 22.05 kHz measures the bands up to its Nyquist: 27 of the 30.
+            expectEquals(result["bandEdgesHz"].size(), 28);
+            const auto& tracks = result["tracks"];
+            expectEquals(tracks.size(), 2);
+            expectEquals(static_cast<int>(tracks[0]["trackId"]), kick);
+            expectEquals(tracks[0]["bandsDb"].size(), 27);
+            expectWithinAbsoluteError(static_cast<double>(tracks[0]["integratedLufs"]), -18.0,
+                                      1e-9);
+            expectWithinAbsoluteError(static_cast<double>(tracks[0]["tonalDb"]["low"]), -20.0,
+                                      1e-9);
+            expect(result["master"]["trackId"].isVoid());
+            expectEquals(static_cast<int>(result["masking"][0]["trackIdA"]), kick);
+            expectEquals(static_cast<int>(result["masking"][0]["trackIdB"]), bass);
+            // One second from beat 4 at 120 BPM.
+            expectWithinAbsoluteError(static_cast<double>(result["timeline"][0]["startBeat"]), 4.0,
+                                      1e-9);
+            expectWithinAbsoluteError(static_cast<double>(result["timeline"][0]["endBeat"]), 6.0,
+                                      1e-9);
+
+            const auto wide = run(object({{"range", range}, {"fullBandwidth", true}}));
+            expectEquals(engine->lastMeasure.sampleRate, 44100.0);
+            expectEquals(wide.result["result"]["tracks"][0]["bandsDb"].size(), 30);
+
+            const auto missing = run(
+                object({{"range", range}, {"trackIds", juce::var(juce::Array<juce::var>{9999})}}));
+            expect(!missing.ok && missing.error.code == ErrorCode::NotFound);
+            const auto masterOnly =
+                run(object({{"range", range},
+                            {"depth", "master"},
+                            {"trackIds", juce::var(juce::Array<juce::var>{kick})}}));
+            expect(!masterOnly.ok && masterOnly.error.code == ErrorCode::ValidationFailed);
+            const auto noReference = run(object(
+                {{"range", range},
+                 {"references", juce::var(juce::Array<juce::var>{"/no/such/reference.wav"})}}));
+            expect(!noReference.ok && noReference.error.code == ErrorCode::NotFound);
+
+            engine->measureStatus = EngineJobStartStatus::Busy;
+            const auto busy = run(object({{"range", range}}));
+            expect(busy.ok);
+            expect(busy.result["state"].toString() == "failed");
+            expect(busy.result["error"]["code"].toString() == "conflict",
+                   juce::JSON::toString(busy.result, true));
         }
 
         beginTest("An agent's call that starts a job returns the finished job (#3445)");

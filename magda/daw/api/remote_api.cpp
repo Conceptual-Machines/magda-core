@@ -3250,6 +3250,30 @@ OperationRegistry::OperationRegistry() {
             },"required":["trackId","clipId","startBeat","lengthBeats","filePath"],
             "additionalProperties":false
         })json"));
+    add("analysis.measure",
+        "Render a range of the mix offline and measure it: per track and for the master, "
+        "loudness (LUFS, LRA), peaks, dynamics, stereo image, tonal balance and 1/3-octave "
+        "bands; masking between tracks; a loudness timeline in beats; optional reference files. "
+        "Stops playback while it renders; runs as a job",
+        OperationAccess::Control, &handlers::analysisMeasure, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "range":{"type":"object","properties":{
+                    "unit":{"type":"string","enum":["beats","seconds"]},
+                    "start":{"type":"number","minimum":0,"maximum":1000000},
+                    "end":{"type":"number","exclusiveMinimum":0,"maximum":1000000}
+                },"required":["unit","start","end"],"additionalProperties":false},
+                "depth":{"type":"string","enum":["tracks","master"]},
+                "trackIds":{"type":"array","maxItems":128,
+                            "items":{"type":"integer","minimum":0}},
+                "segments":{"type":"integer","minimum":1,"maximum":64},
+                "fullBandwidth":{"type":"boolean"},
+                "references":{"type":"array","maxItems":4,
+                              "items":{"type":"string","minLength":1,"maxLength":4096}}
+            },
+            "required":["range"],"additionalProperties":false
+        })json"),
+        remoteJobSchema());
     add("engine.masterCapture.status", "Read master-capture capability and activity",
         OperationAccess::Read, &handlers::engineMasterCaptureStatus, emptyObjectSchema(),
         parseSchema(R"json({
@@ -4978,6 +5002,7 @@ OperationRegistry::OperationRegistry() {
         {"engine.masterCapture.start", Scope::Edit},
         {"engine.masterCapture.stop", Scope::Edit},
         {"capture.recentMaster", Scope::Edit},
+        {"analysis.measure", Scope::Edit},
         {"chordTrack.ensure", Scope::Edit},
         {"chordTrack.replaceProgression", Scope::Edit},
         {"chordTrack.extract", Scope::Edit},

@@ -107,7 +107,7 @@ void MixAnalysisService::runOffline() {
         req.bpm = static_cast<float>(tempo);
     offlineCancel_ = mix::OfflineMixAnalysis::start(
         *engine, std::move(req),
-        [this, runId](const juce::String& msg) {
+        [this, runId](double, const juce::String& msg) {
             if (runId != runId_)
                 return;
             progressText_ = msg;

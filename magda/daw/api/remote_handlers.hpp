@@ -110,6 +110,7 @@ HandlerResult clipsSetCrossfade(MagdaApi&, const juce::var&, const RequestContex
 HandlerResult clipsSplit(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsJoin(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAnalyzeSpeech(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult analysisMeasure(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAddMidiNote(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsListMidiEvents(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAddMidiEvents(MagdaApi&, const juce::var&, const RequestContext&);

@@ -4,6 +4,7 @@
 #include "remote_engine_jobs.hpp"
 
 #include <mutex>
+#include <optional>
 #include <thread>
 
 namespace magda::remote {
@@ -201,7 +202,7 @@ class LiveEngineJobSource final : public EngineJobSource,
         const std::scoped_lock lock(mutex_);
         if (shutdown_)
             return EngineJobStartStatus::Unavailable;
-        if (render_ != nullptr || capture_.active)
+        if (render_ != nullptr || capture_.active || measure_ != nullptr)
             return EngineJobStartStatus::Busy;
         auto session = engine_.createOfflineRenderSession(false);
         if (session == nullptr)
@@ -252,7 +253,7 @@ class LiveEngineJobSource final : public EngineJobSource,
         const std::scoped_lock lock(mutex_);
         if (shutdown_)
             return EngineJobStartStatus::Unavailable;
-        if (capture_.active || render_ != nullptr)
+        if (capture_.active || render_ != nullptr || measure_ != nullptr)
             return EngineJobStartStatus::Busy;
         auto temporary = std::make_shared<juce::TemporaryFile>(request.destination);
         auto internalRequest = request;
@@ -279,6 +280,52 @@ class LiveEngineJobSource final : public EngineJobSource,
                 return EngineJobStartStatus::Failed;
         }
         return EngineJobStartStatus::Failed;
+    }
+
+    EngineJobStartStatus measureMix(daw::audio::OfflineMixAnalysis::Request request,
+                                    std::shared_ptr<std::atomic_bool> cancelled,
+                                    std::function<void(double, const juce::String&)> onProgress,
+                                    std::function<void(MixMeasureOutcome)> onComplete) override {
+        if (cancelled == nullptr)
+            cancelled = std::make_shared<std::atomic_bool>(false);
+        auto measure = std::make_shared<MixMeasure>();
+        measure->cancelled = cancelled;
+        measure->onComplete = std::move(onComplete);
+        {
+            const std::scoped_lock lock(mutex_);
+            if (shutdown_)
+                return EngineJobStartStatus::Unavailable;
+            if (render_ != nullptr || capture_.active || measure_ != nullptr)
+                return EngineJobStartStatus::Busy;
+            if (!engine_.hasActiveEdit())
+                return EngineJobStartStatus::Unavailable;
+            measure_ = measure;
+        }
+        // Outside the lock: start() reports a refusal synchronously, through the completion.
+        const std::weak_ptr<LiveEngineJobSource> weak = shared_from_this();
+        daw::audio::OfflineMixAnalysis::start(
+            engine_, std::move(request), std::move(onProgress),
+            [weak, measure, cancelled](const daw::audio::OfflineMixAnalysis::Result& result) {
+                MixMeasureOutcome outcome;
+                if (cancelled->load(std::memory_order_acquire))
+                    outcome.status = EngineJobResultStatus::Cancelled;
+                else if (result.hasError || !measure->data)
+                    outcome.error = result.error.empty() ? juce::String("the mix was not measured")
+                                                         : juce::String(result.error);
+                else
+                    outcome = {EngineJobResultStatus::Succeeded, std::move(*measure->data), {}};
+                std::function<void(MixMeasureOutcome)> complete;
+                if (const auto source = weak.lock()) {
+                    const std::scoped_lock lock(source->mutex_);
+                    if (source->measure_ == measure)
+                        source->measure_.reset();
+                    complete = std::move(measure->onComplete);
+                }
+                if (complete)
+                    complete(std::move(outcome));
+            },
+            [measure](MixAnalysisData data) { measure->data = std::move(data); }, cancelled);
+        return EngineJobStartStatus::Started;
     }
 
     MasterCaptureResult stopMasterCapture(const juce::String& jobId) override {
@@ -355,6 +402,11 @@ class LiveEngineJobSource final : public EngineJobSource,
             shutdown_ = true;
             render = render_;
             fileTasks.swap(fileTasks_);
+            // The analysis owns its thread; it stops at its next chunk and reports to no one.
+            if (measure_ != nullptr) {
+                measure_->cancelled->store(true, std::memory_order_release);
+                measure_->onComplete = {};
+            }
             if (capture_.active)
                 engine_.cancelMasterCapture();
             captureFile_.reset();
@@ -374,7 +426,15 @@ class LiveEngineJobSource final : public EngineJobSource,
     mutable std::mutex mutex_;
     static constexpr std::size_t kMaxFileTasks = 4;
 
+    /// The measurement running, from start until its completion runs on the message thread.
+    struct MixMeasure {
+        std::shared_ptr<std::atomic_bool> cancelled;
+        std::optional<MixAnalysisData> data;
+        std::function<void(MixMeasureOutcome)> onComplete;
+    };
+
     std::shared_ptr<RenderWork> render_;
+    std::shared_ptr<MixMeasure> measure_;
     std::vector<std::shared_ptr<FileTask>> fileTasks_;
     std::shared_ptr<juce::TemporaryFile> captureFile_;
     MasterCaptureRequest captureRequest_;
