@@ -50,9 +50,10 @@ bool UndoManager::executeCommand(std::unique_ptr<UndoableCommand> command) {
         undoStack_.back().command->canMergeWith(command.get())) {
         undoStack_.back().command->mergeWith(command.get());
         undoStack_.back().afterStateId = currentStateId_;
+        undoStack_.back().stamp = nextStamp();
     } else {
         // Add to undo stack
-        undoStack_.push_back({std::move(command), beforeStateId, currentStateId_});
+        undoStack_.push_back({std::move(command), beforeStateId, currentStateId_, {}, nextStamp()});
         trimUndoStack();
     }
 
@@ -80,6 +81,7 @@ bool UndoManager::undo() {
         entry.command->undo();
     }
     currentStateId_ = entry.beforeStateId;
+    entry.stamp = nextStamp();
 
     // Push to redo stack
     redoStack_.push_back(std::move(entry));
@@ -106,6 +108,7 @@ bool UndoManager::redo() {
         entry.command->execute();
     }
     currentStateId_ = entry.afterStateId;
+    entry.stamp = nextStamp();
 
     // Push to undo stack
     undoStack_.push_back(std::move(entry));
@@ -116,18 +119,54 @@ bool UndoManager::redo() {
     return true;
 }
 
+namespace {
+juce::String labelled(const juce::String& author, const juce::String& description) {
+    return author.isEmpty() ? description : author + ": " + description;
+}
+}  // namespace
+
 juce::String UndoManager::getUndoDescription() const {
     if (undoStack_.empty()) {
         return {};
     }
-    return undoStack_.back().command->getDescription();
+    const auto& entry = undoStack_.back();
+    return labelled(entry.author, entry.command->getDescription());
 }
 
 juce::String UndoManager::getRedoDescription() const {
     if (redoStack_.empty()) {
         return {};
     }
-    return redoStack_.back().command->getDescription();
+    const auto& entry = redoStack_.back();
+    return labelled(entry.author, entry.command->getDescription());
+}
+
+UndoManager::StepView UndoManager::viewOf(const HistoryEntry& entry) {
+    return {entry.command->getDescription(), entry.author, entry.stamp};
+}
+
+std::vector<UndoManager::StepView> UndoManager::undoSteps() const {
+    std::vector<StepView> steps;
+    steps.reserve(undoStack_.size());
+    for (const auto& entry : undoStack_)
+        steps.push_back(viewOf(entry));
+    return steps;
+}
+
+std::vector<UndoManager::StepView> UndoManager::redoSteps() const {
+    std::vector<StepView> steps;
+    steps.reserve(redoStack_.size());
+    for (const auto& entry : std::views::reverse(redoStack_))
+        steps.push_back(viewOf(entry));
+    return steps;
+}
+
+void UndoManager::setStampSource(std::function<std::uint64_t()> source) {
+    stampSource_ = std::move(source);
+}
+
+std::uint64_t UndoManager::nextStamp() const {
+    return stampSource_ ? stampSource_() : 0;
 }
 
 void UndoManager::clearHistory() {
@@ -148,8 +187,14 @@ void UndoManager::markCurrentStateSaved() {
 }
 
 void UndoManager::beginCompoundOperation(const juce::String& description) {
+    beginCompoundOperation(description, {});
+}
+
+void UndoManager::beginCompoundOperation(const juce::String& description,
+                                         const juce::String& author) {
     if (compoundDepth_ == 0) {
         compoundDescription_ = description;
+        compoundAuthor_ = author;
         compoundCommands_.clear();
         compoundBeforeStateId_ = currentStateId_;
     }
@@ -167,7 +212,8 @@ void UndoManager::endCompoundOperation() {
         // Create compound command and add to undo stack
         auto compound =
             std::make_unique<CompoundCommand>(compoundDescription_, std::move(compoundCommands_));
-        undoStack_.push_back({std::move(compound), compoundBeforeStateId_, currentStateId_});
+        undoStack_.push_back({std::move(compound), compoundBeforeStateId_, currentStateId_,
+                              compoundAuthor_, nextStamp()});
         trimUndoStack();
 
         // Clear redo stack

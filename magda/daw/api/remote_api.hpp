@@ -778,6 +778,11 @@ struct RequestContext {
     std::optional<std::chrono::steady_clock::time_point> deadline;
 };
 
+/// Who an undo step made by this caller is recorded under; empty means the user.
+inline juce::String undoAuthor(const RequestContext& context) {
+    return context.clientName.isNotEmpty() ? context.clientName : context.clientId;
+}
+
 /**
  * @brief What a handler returns: exactly one of a result value or an error.
  */

@@ -159,6 +159,9 @@ class RemoteApiService {
      */
     void noteModelActivity(Topic topic);
 
+    /// The revision an undo step is stamped with as it commits, is undone, or is redone.
+    Revision noteUndoStep();
+
     /**
      * @brief True when the calling thread is inside a handler right now.
      *

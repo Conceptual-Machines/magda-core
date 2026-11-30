@@ -5,6 +5,7 @@
 #include "../core/ClipManager.hpp"
 #include "../core/SelectionManager.hpp"
 #include "../core/TrackManager.hpp"
+#include "../core/UndoManager.hpp"
 #include "../project/ProjectManager.hpp"
 #include "remote_model_bridge.hpp"
 #include "remote_service.hpp"
@@ -50,6 +51,7 @@ class ModelChangeBridge::Impl final : public TrackManagerListener,
         ClipManager::getInstance().addListener(this);
         AutomationManager::getInstance().addListener(this);
         SelectionManager::getInstance().addListener(this);
+        UndoManager::getInstance().setStampSource([this] { return service_.noteUndoStep(); });
         if (transport_ != nullptr) {
             transportListener_ = transport_->addStateListener([this] {
                 service_.noteModelActivity(Topic::Transport);
@@ -65,6 +67,7 @@ class ModelChangeBridge::Impl final : public TrackManagerListener,
             ProjectManager::getInstance().removeListener(this);
         if (transport_ != nullptr && transportListener_ != 0)
             transport_->removeStateListener(transportListener_);
+        UndoManager::getInstance().setStampSource({});
         SelectionManager::getInstance().removeListener(this);
         AutomationManager::getInstance().removeListener(this);
         ClipManager::getInstance().removeListener(this);

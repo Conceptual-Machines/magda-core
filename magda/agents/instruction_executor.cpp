@@ -32,7 +32,7 @@ namespace {
 struct CompoundScope {
     UndoApi& undo;
     explicit CompoundScope(UndoApi& u, const juce::String& desc) : undo(u) {
-        undo.beginCompound(desc);
+        undo.beginCompound(desc, {});
     }
     ~CompoundScope() {
         undo.endCompound();

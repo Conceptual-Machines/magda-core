@@ -181,6 +181,8 @@ set(TEST_SOURCES
     project/test_curve_schema_roundtrip.cpp
     # Unsaved-changes tracking across the undo stack and project boundaries
     project/test_project_dirty_tracking.cpp
+    # Undo steps keep their author and a revision stamp (#3486)
+    project/test_undo_step_authors.cpp
     project/test_project_teardown.cpp
     clips/test_session_clip_playback.cpp
     clips/test_recorded_midi_clip_creation.cpp

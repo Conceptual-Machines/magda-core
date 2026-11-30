@@ -139,6 +139,27 @@ snapshot is `jobs.list`; updates send the owner's complete bounded list so a
 shared subscription baseline can never leak another connection's work. MCP also
 projects the same list as `magda://jobs`.
 
+### Undo history
+
+Every undo step records who made it: the user, or the remote client whose write
+created it, named by its client name (its connection id when it has none). The
+app's Undo menu shows a client's step as `<client>: <summary>`. Each step also
+carries the revision at which it last committed, was undone, or was redone.
+
+`history.list` returns `steps` (the undo stack, oldest first) and `undone` (the
+redo stack, the next redo first), each limited to the steps that moved after
+`sinceRevision` when it is given, plus `nextUndo` and `nextRedo` whatever their
+revision. Each step has `name`, `author` (`null` for the user), `mine`, and
+`revision`. An agent passes the revision of its last reply to see what the user
+changed or undid since its turn.
+
+`history.undo` and `history.redo` are edit-scoped and move the top step. They
+fail with `conflict` when that step is not the caller's own, so an agent cannot
+take back the user's edit by accident; `anyAuthor: true` overrides this. With
+nothing to move they fail with `not_found`. Neither opens an undo step of its
+own. Ownership compares client names, so two connections that report the same
+name share their steps.
+
 ### Current-project save
 
 `project.get` reports `open`, `dirty`, `hasSaveTarget`, and the canonical

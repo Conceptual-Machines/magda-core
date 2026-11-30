@@ -11,9 +11,13 @@ namespace magda {
 class UndoApiLive : public UndoApi {
   public:
     void executeCommand(std::unique_ptr<UndoableCommand> command) override;
-    void beginCompound(const juce::String& description) override;
+    void beginCompound(const juce::String& description, const juce::String& author) override;
     void endCompound() override;
     void rollbackCompound() override;
+    std::vector<UndoStep> undoSteps() const override;
+    std::vector<UndoStep> redoSteps() const override;
+    bool undo() override;
+    bool redo() override;
 };
 
 }  // namespace magda
