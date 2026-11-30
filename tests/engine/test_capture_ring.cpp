@@ -54,6 +54,38 @@ TEST_CASE("A pass is the latest stretch the transport played, back to a wrap",
     CHECK(meter.phrase.empty());
 }
 
+TEST_CASE("The ring keeps the pass before the latest and whether the latest is still playing",
+          "[engine][capture][3487]") {
+    CaptureRing ring(2, 1 << 20, kRate);
+    play(ring, 0.0, 4, 0.5f);  // beats 0-4
+    play(ring, 0.0, 4, 0.5f);  // a loop back to 0
+    play(ring, 0.0, 2, 0.5f);  // and again, halfway through
+
+    auto meter = ring.meter(1);
+    CHECK(meter.passOpen);
+    CHECK(meter.passWhole);
+    CHECK(meter.pass.start == 8 * kBlock);
+    CHECK(meter.previousPass.start == 4 * kBlock);
+    CHECK(meter.previousPass.end == 8 * kBlock);
+    CHECK(meter.previousPassBeats.start == 0.0);
+    CHECK(meter.previousPassBeats.end == 4.0);
+
+    stopped(ring, 1, 0.0f);
+    meter = ring.meter(1);
+    CHECK_FALSE(meter.passOpen);
+    CHECK(meter.pass.end == 10 * kBlock);
+    CHECK(meter.previousPass.end == 8 * kBlock);
+
+    SECTION("a previous pass the writer has lapped is dropped") {
+        CaptureRing small(2, 1 << 15, kRate);
+        play(small, 0.0, 4, 0.5f);
+        play(small, 0.0, 40, 0.5f);  // longer than the ring
+        const auto lapped = small.meter(1);
+        CHECK(lapped.previousPass.empty());
+        CHECK_FALSE(lapped.passWhole);
+    }
+}
+
 TEST_CASE("A phrase is the latest sound heard while stopped, back to a silence or a stop",
           "[engine][capture][2311]") {
     CaptureRing ring(2, 1 << 20, kRate);

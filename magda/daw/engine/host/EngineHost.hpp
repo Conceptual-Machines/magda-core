@@ -49,6 +49,7 @@ struct MasterCaptureRequest;
 struct MasterCaptureResult;
 struct RecentCaptureResult;
 struct RecentCaptureMeter;
+struct RecentPasses;
 struct MasterCaptureState;
 enum class MasterCaptureStartStatus;
 }  // namespace magda
@@ -475,6 +476,8 @@ class EngineHost {
     RecentCaptureMeter recentCaptureMeter(int slices, int bars, bool withNotes = false) const;
     RecentCaptureResult importRecent(std::int64_t first, std::int64_t end, bool audio, bool midi);
     std::vector<float> recentPeaks(std::int64_t first, std::int64_t end, int slices) const;
+    /// The finished passes the buffer still holds whole, oldest first (#3487). Message thread.
+    RecentPasses recentPasses() const;
     bool readRecent(std::int64_t first, std::int64_t frames, juce::AudioBuffer<float>& out) const;
     void cancelMasterCapture();
     MasterCaptureState masterCaptureState() const;

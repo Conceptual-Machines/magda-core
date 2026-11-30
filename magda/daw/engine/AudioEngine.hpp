@@ -194,6 +194,19 @@ struct RecentCaptureMeter {
     std::vector<Note> notes;
 };
 
+/** @brief The finished passes the recent-audio buffer still holds whole, for measuring (#3487). */
+struct RecentPasses {
+    struct Pass {
+        std::int64_t first = 0;  ///< frames of the buffer, half open
+        std::int64_t end = 0;
+        double startBeat = 0.0;
+        double endBeat = 0.0;
+    };
+    double sampleRate = 0.0;
+    std::int64_t writtenFrames = 0;  ///< frames written so far
+    std::vector<Pass> passes;        ///< oldest first, at most two
+};
+
 struct MasterCaptureState {
     bool supported = false;
     bool active = false;
@@ -537,6 +550,10 @@ class AudioEngine : public AudioEngineListener {
     /// Frames @p first to @p end of the buffer in @p slices peaks, for a zoomed view (#3053).
     virtual std::vector<float> recentPeaks(std::int64_t /*first*/, std::int64_t /*end*/,
                                            int /*slices*/) const {
+        return {};
+    }
+    /// The passes the buffer holds that the transport has finished playing.
+    virtual RecentPasses recentPasses() const {
         return {};
     }
     /// The buffer's audio from @p first, for previewing it; false when it has gone.

@@ -3,10 +3,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <set>
 
 #include "../audio/analysis/MaskingDetector.hpp"
+#include "../audio/analysis/MixAnalysisInput.hpp"
+#include "../core/Config.hpp"
 #include "../core/MixAnalysisService.hpp"
 #include "../core/TempoMap.hpp"
 #include "../core/TrackInfo.hpp"
@@ -291,6 +295,132 @@ HandlerResult analysisMeasure(MagdaApi& api, const juce::var& input,
                                         "fewer tracks at once with trackIds",
                                         {}},
                                        now));
+            jobs->complete(jobId, std::move(result), now);
+        });
+
+    if (started == EngineJobStartStatus::Started)
+        context.jobs->markRunning(jobId);
+    else
+        context.jobs->fail(jobId, startError(started), context.revision);
+    Error error;
+    const auto job = context.jobs->get(jobId, context.clientId, context.scopes, error);
+    return job ? HandlerResult::unchanged(toJson(*job)) : HandlerResult::fail(std::move(error));
+}
+
+namespace {
+
+struct PassWork {
+    juce::AudioBuffer<float> audio;
+    double sampleRate = 0.0;
+    int segments = 16;
+    MixAnalysisData data;
+    std::shared_ptr<std::atomic_bool> cancelled;
+};
+
+/// Frames past which audio was rendered after now: the ring plus what render-ahead holds back.
+std::int64_t cursorNow(const RecentPasses& passes) {
+    const auto ahead = Config::getInstance().getRenderAheadMs() * passes.sampleRate / 1000.0;
+    return passes.writtenFrames + static_cast<std::int64_t>(std::ceil(ahead));
+}
+
+HandlerResult noPass(const juce::String& message, std::int64_t cursor) {
+    auto* details = new juce::DynamicObject();
+    details->setProperty("cursor", static_cast<juce::int64>(cursor));
+    return HandlerResult::fail(Error{ErrorCode::Conflict, message, {}, juce::var(details)});
+}
+
+}  // namespace
+
+HandlerResult analysisMeasurePass(MagdaApi& api, const juce::var& input,
+                                  const RequestContext& context) {
+    if (context.jobs == nullptr || context.engineJobs == nullptr)
+        return HandlerResult::fail(ErrorCode::InternalError,
+                                   "engine render services are unavailable");
+    if (api.project().tempoMap() == nullptr)
+        return HandlerResult::fail(ErrorCode::Conflict, "the project tempo map is unavailable");
+
+    const auto passes = context.engineJobs->recentPasses();
+    if (passes.sampleRate <= 0.0)
+        return HandlerResult::fail(ErrorCode::Conflict,
+                                   "the recent-audio buffer is off; turn it on to measure what "
+                                   "was played");
+    const auto cursor = cursorNow(passes);
+
+    std::optional<std::int64_t> after;
+    if (input.hasProperty("after"))
+        after = static_cast<std::int64_t>(static_cast<juce::int64>(input["after"]));
+    const RecentPasses::Pass* chosen = nullptr;
+    for (const auto& pass : passes.passes)
+        if (!after || pass.first >= *after)
+            chosen = &pass;
+    if (chosen == nullptr)
+        return noPass(after ? "no pass has finished since that cursor; play the range through "
+                              "once more"
+                            : "no finished pass is in the buffer; play the range through, or stop "
+                              "the transport",
+                      cursor);
+
+    if (chosen->end - chosen->first > std::numeric_limits<int>::max())
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "the pass is too long for one buffer; measure it with "
+                                   "analysis.measure");
+
+    auto work = std::make_shared<PassWork>();
+    work->sampleRate = passes.sampleRate;
+    work->segments = static_cast<int>(input.getProperty("segments", 16));
+    work->cancelled = std::make_shared<std::atomic_bool>(false);
+    if (!context.engineJobs->readRecent(chosen->first, chosen->end - chosen->first, work->audio))
+        return noPass("the pass has left the buffer", cursor);
+
+    const auto jobId = context.jobs->accept(
+        {.kind = "analysis.measurePass",
+         .ownerClientId = context.clientId,
+         .requiredScope = Scope::Read,
+         .acceptedRevision = context.revision,
+         .revisionPolicy = JobRevisionPolicy::CheckAtStartOnly,
+         .projectBound = true,
+         .cancellable = true},
+        [cancelled = work->cancelled] { cancelled->store(true, std::memory_order_release); });
+    if (jobId.isEmpty())
+        return HandlerResult::fail(ErrorCode::InternalError, "measurement job was not accepted");
+
+    auto jobs = context.jobsOwner;
+    auto revision = context.revisionOwner;
+    const auto owner = context.clientId;
+    const MeasureShape shape{
+        .startBeat = chosen->startBeat, .endBeat = chosen->endBeat, .sampleRate = work->sampleRate};
+    const auto passId = chosen->first;
+    auto* live = &api;
+    const auto started = context.engineJobs->runFileTask(
+        [work] {
+            daw::audio::MixAnalysisInput::Options options;
+            options.numSegments = work->segments;
+            work->data = daw::audio::MixAnalysisInput::build(work->sampleRate, {}, &work->audio, {},
+                                                             options);
+        },
+        work->cancelled,
+        [work, jobs, revision, jobId, owner, shape, passId, cursor, live] {
+            if (!jobs)
+                return;
+            const auto now =
+                revision ? revision->load(std::memory_order_acquire) : INITIAL_REVISION;
+            Error lookup;
+            const auto job = jobs->get(jobId, owner, allScopes(), lookup);
+            if (!job ||
+                (job->state != RemoteJobState::Accepted && job->state != RemoteJobState::Running))
+                return;
+            if (work->cancelled->load(std::memory_order_acquire))
+                return void(jobs->fail(
+                    jobId, {ErrorCode::Cancelled, "measurement was cancelled", {}}, now));
+            const auto* tempo = live->project().tempoMap();
+            if (tempo == nullptr)
+                return void(jobs->fail(
+                    jobId, {ErrorCode::Conflict, "the project tempo map is unavailable", {}}, now));
+            auto result = resultJson(work->data, shape, tempo);
+            if (auto* object = result.getDynamicObject()) {
+                object->setProperty("passId", static_cast<juce::int64>(passId));
+                object->setProperty("cursor", static_cast<juce::int64>(cursor));
+            }
             jobs->complete(jobId, std::move(result), now);
         });
 

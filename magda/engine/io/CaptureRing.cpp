@@ -78,12 +78,23 @@ void CaptureRing::write(const juce::AudioBuffer<float>& block, BeatRange beats, 
     const auto start = written_.load(std::memory_order_relaxed);
     if (playing) {
         if (!lastPlaying_ || std::abs(lastBeatEnd_ - beats.start) >= kBeatTolerance) {
+            if (const auto ended = passEnd_.load(std::memory_order_relaxed); ended >= 0) {
+                previousStart_.store(passStart_.load(std::memory_order_relaxed),
+                                     std::memory_order_relaxed);
+                previousEnd_.store(ended, std::memory_order_relaxed);
+                previousStartBeat_.store(passStartBeat_.load(std::memory_order_relaxed),
+                                         std::memory_order_relaxed);
+                previousEndBeat_.store(passEndBeat_.load(std::memory_order_relaxed),
+                                       std::memory_order_relaxed);
+            }
             passStart_.store(start, std::memory_order_relaxed);
             passStartBeat_.store(beats.start, std::memory_order_relaxed);
         }
         passEnd_.store(start + frames, std::memory_order_relaxed);
         passEndBeat_.store(beats.end, std::memory_order_relaxed);
-    } else if (lastPlaying_) {
+    }
+    passOpen_.store(playing, std::memory_order_relaxed);
+    if (!playing && lastPlaying_) {
         // What still sounds past a stop is the pass's tail, not something played.
         stoppedAt_ = start;
         awaitingSilence_ = true;
@@ -182,6 +193,11 @@ CaptureMarks CaptureRing::marks() const {
                      passEnd_.load(std::memory_order_relaxed)},
             .passBeats = {passStartBeat_.load(std::memory_order_relaxed),
                           passEndBeat_.load(std::memory_order_relaxed)},
+            .passOpen = passOpen_.load(std::memory_order_relaxed),
+            .previousPass = {previousStart_.load(std::memory_order_relaxed),
+                             previousEnd_.load(std::memory_order_relaxed)},
+            .previousPassBeats = {previousStartBeat_.load(std::memory_order_relaxed),
+                                  previousEndBeat_.load(std::memory_order_relaxed)},
             .phrase = {phraseStart_.load(std::memory_order_relaxed),
                        phraseEnd_.load(std::memory_order_relaxed)}};
 }
@@ -217,6 +233,12 @@ void applyMarks(CaptureMeter& meter, const CaptureMarks& marks) {
     };
     meter.pass = clamp(marks.pass);
     meter.passBeats = marks.passBeats;
+    meter.passOpen = marks.passOpen;
+    meter.passWhole = !marks.pass.empty() && marks.pass.start >= meter.oldestReadable;
+    if (marks.previousPass.start >= meter.oldestReadable && !marks.previousPass.empty()) {
+        meter.previousPass = marks.previousPass;
+        meter.previousPassBeats = marks.previousPassBeats;
+    }
     meter.phrase = clamp(marks.phrase);
 }
 

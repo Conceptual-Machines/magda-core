@@ -359,6 +359,15 @@ class LiveEngineJobSource final : public EngineJobSource,
         return engine_.captureRecentMaster(bars);
     }
 
+    RecentPasses recentPasses() const override {
+        return engine_.recentPasses();
+    }
+
+    bool readRecent(std::int64_t first, std::int64_t frames,
+                    juce::AudioBuffer<float>& out) const override {
+        return engine_.readRecent(first, frames, out);
+    }
+
     EngineJobStartStatus runFileTask(std::function<void()> work,
                                      std::shared_ptr<std::atomic_bool> cancelled,
                                      std::function<void()> onComplete) override {

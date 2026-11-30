@@ -71,6 +71,14 @@ class EngineJobSource {
     virtual RecentCaptureResult captureRecentMaster(int /*bars*/) {
         return RecentCaptureResult::failed("Capturing recent audio is unsupported");
     }
+    /// The finished passes the recent-audio buffer holds, and a read of its frames (#3487).
+    virtual RecentPasses recentPasses() const {
+        return {};
+    }
+    virtual bool readRecent(std::int64_t /*first*/, std::int64_t /*frames*/,
+                            juce::AudioBuffer<float>& /*out*/) const {
+        return false;
+    }
     /// Run @p work on a worker thread, then @p onComplete on the message thread. Shutdown sets
     /// @p cancelled, joins the worker and drops @p onComplete.
     virtual EngineJobStartStatus runFileTask(std::function<void()> /*work*/,
