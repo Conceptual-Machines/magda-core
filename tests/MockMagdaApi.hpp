@@ -1946,6 +1946,16 @@ class MockDeviceApi : public DeviceApi {
         openedEditors.push_back(devicePath);
         return true;
     }
+
+    /// Absent means nothing renders at the path.
+    std::map<ChainNodePath, std::vector<DeviceReading>> telemetry;
+
+    std::optional<std::vector<DeviceReading>> readDeviceTelemetry(
+        const ChainNodePath& devicePath) const override {
+        const auto it = telemetry.find(devicePath);
+        return it == telemetry.end() ? std::nullopt
+                                     : std::optional<std::vector<DeviceReading>>(it->second);
+    }
 };
 
 class MockGrooveApi : public GrooveApi {

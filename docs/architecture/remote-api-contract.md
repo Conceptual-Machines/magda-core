@@ -324,6 +324,17 @@ an `id`, a `name`, a `beat` and a `colourArgb`. `markers.create`,
 move onto a taken position fails with `conflict`. An update that changes nothing
 is revision-neutral.
 
+### Device telemetry
+
+`devices.readTelemetry` takes a `devicePath` and returns what the device
+measures while it plays (#3491): `readings` is a list of `name`, `value` and
+`unit`, and `rendering` is false when nothing renders at the path, for example
+before the engine builds the device. The values are the latest block's, with no
+held peak, so the call is cheap enough to poll during playback. The Compressor
+reports `inputPeak`, `keyPeak`, `outputPeak` and `gainReduction`, the Limiter
+`inputPeak`, `outputPeak` and `gainReduction`, and the Clipper `inputPeak`, all
+in dB. Other devices return an empty list.
+
 ### Device preset discovery
 
 `devicePresets.list` takes the same `devicePath` used by the other device

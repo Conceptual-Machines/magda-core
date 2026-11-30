@@ -174,6 +174,13 @@ struct InsertUpdate {
     std::optional<std::vector<int>> ccKnobs;
 };
 
+/// One figure a device measures while it plays, such as its gain reduction (#3491).
+struct DeviceReading {
+    juce::String name;
+    juce::String unit;
+    float value = 0.0f;
+};
+
 enum class SidechainOwnerKind { Device, Rack };
 
 /** Capabilities are derived from the live owner and are safe to expose remotely. */
@@ -349,6 +356,10 @@ class DeviceApi {
      * the device has no native editor to show.
      */
     virtual bool openDeviceEditor(const ChainNodePath& devicePath) = 0;
+
+    /// What the device rendering at @p devicePath measures; nullopt when nothing renders there.
+    virtual std::optional<std::vector<DeviceReading>> readDeviceTelemetry(
+        const ChainNodePath& devicePath) const = 0;
 
     /** Device-owned modulation. Link targets are parameters on the same device.
      * External targets require the same AI opt-in as setDeviceParameter. */

@@ -394,6 +394,7 @@ set(TEST_SOURCES
     remote/test_remote_permission_conformance.cpp
     remote/test_remote_service.cpp
     remote/test_remote_markers.cpp
+    remote/test_remote_device_telemetry.cpp
     remote/test_remote_xruns.cpp
     remote/test_transport_api_engine_state.cpp
     remote/test_remote_jobs.cpp
@@ -698,6 +699,7 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES dsp/test_filter_spectrum_taps.cpp)
     list(APPEND TEST_SOURCES dsp/test_multiband_upward.cpp)
     list(APPEND TEST_SOURCES dsp/test_eq_slopes.cpp)
+    list(APPEND TEST_SOURCES dsp/test_device_readings.cpp)
     # The shared oversampling wrapper for compiled effects (#2276)
     list(APPEND TEST_SOURCES dsp/test_compiled_oversampling.cpp)
     list(APPEND TEST_SOURCES ui/test_magda_alert_window.cpp)
