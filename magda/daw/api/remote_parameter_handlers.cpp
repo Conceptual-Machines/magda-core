@@ -6,9 +6,11 @@
 #include <optional>
 #include <vector>
 
+#include "../core/UndoManager.hpp"
 #include "device_api.hpp"
 #include "magda_api.hpp"
 #include "remote_handlers.hpp"
+#include "undo_api.hpp"
 
 namespace magda::remote::handlers {
 
@@ -18,7 +20,41 @@ struct ParameterWrite {
     ChainNodePath path;
     int index = -1;
     float value = 0.0f;
+    float previous = 0.0f;
 };
+
+/**
+ * @brief An applied parameter write as an undo step, recorded once the write has landed.
+ *
+ * A hosted plugin's secondary changes are not restored
+ * (docs/specs/hosted-plugin-parameter-control.md §11).
+ */
+class SetDeviceParameterCommand final : public UndoableCommand {
+  public:
+    SetDeviceParameterCommand(DeviceApi& devices, const ParameterWrite& write)
+        : devices_(devices), write_(write) {}
+
+    void execute() override {
+        devices_.setDeviceParameter(write_.path, write_.index, write_.value);
+    }
+    void undo() override {
+        devices_.setDeviceParameter(write_.path, write_.index, write_.previous);
+    }
+    bool didMutate() const override {
+        return write_.value != write_.previous;
+    }
+    juce::String getDescription() const override {
+        return "Set Parameter";
+    }
+
+  private:
+    DeviceApi& devices_;
+    ParameterWrite write_;
+};
+
+void recordWrite(MagdaApi& api, const ParameterWrite& write) {
+    api.undo().executeCommand(std::make_unique<SetDeviceParameterCommand>(api.devices(), write));
+}
 
 /// One write checked by devices.setParameter's rules; a refusal's message starts with @p where.
 std::optional<ParameterWrite> resolveParameterWrite(MagdaApi& api, const juce::var& write,
@@ -60,7 +96,8 @@ std::optional<ParameterWrite> resolveParameterWrite(MagdaApi& api, const juce::v
                       "value " + juce::String(value) + " is outside [" +
                           juce::String(named->minValue) + ", " + juce::String(named->maxValue) +
                           "] " + named->unit);
-    return ParameterWrite{*path, parameterIndex, static_cast<float>(value)};
+    return ParameterWrite{*path, parameterIndex, static_cast<float>(value),
+                          static_cast<float>(named->currentValue)};
 }
 
 /// The parameter as the model now holds it, through the projection listParameters uses.
@@ -81,6 +118,7 @@ HandlerResult devicesSetParameter(MagdaApi& api, const juce::var& input, const R
         return failure;
     if (!api.devices().setDeviceParameter(write->path, write->index, write->value))
         return HandlerResult::fail(ErrorCode::Conflict, "parameter write was rejected");
+    recordWrite(api, *write);
     if (auto parameter = writtenParameter(api, *write))
         return HandlerResult::ok(std::move(*parameter));
     return HandlerResult::fail(ErrorCode::InternalError, "parameter vanished after write");
@@ -99,9 +137,11 @@ HandlerResult devicesSetParameters(MagdaApi& api, const juce::var& input, const 
     }
 
     // Checked whole above, so nothing is written unless every write can land (#3347).
-    for (const auto& write : writes)
+    for (const auto& write : writes) {
         if (!api.devices().setDeviceParameter(write.path, write.index, write.value))
             return HandlerResult::fail(ErrorCode::Conflict, "parameter write was rejected");
+        recordWrite(api, write);
+    }
     std::vector<juce::var> results;
     for (const auto& write : writes) {
         auto parameter = writtenParameter(api, write);

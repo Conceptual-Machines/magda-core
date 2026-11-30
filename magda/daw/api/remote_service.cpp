@@ -11,6 +11,7 @@
 #include "magda_api.hpp"
 #include "remote_diagnostics.hpp"
 #include "remote_engine_jobs.hpp"
+#include "remote_proposals.hpp"
 #include "remote_session_recordings.hpp"
 #include "undo_api.hpp"
 
@@ -364,6 +365,31 @@ Response RemoteApiService::dispatchSync(const juce::String& operationName, const
     return response;
 }
 
+Response RemoteApiService::applyProposal() {
+    auto& board = ProposalBoard::getInstance();
+    auto proposal = board.take();
+    if (!proposal)
+        return Response::failure(ErrorCode::NotFound, "no proposal is waiting", currentRevision());
+
+    auto* input = new juce::DynamicObject();
+    input->setProperty("steps", proposal->steps);
+    Response response;
+    {
+        // The batch's own step nests inside this one, so the proposal names it.
+        const ScopedUndoStep step(api_.undo(), proposal->name, undoAuthor(proposal->client));
+        response = dispatchSync("batch.apply", juce::var(input), proposal->client);
+    }
+    board.settle({proposal->id, proposal->name, response.ok ? "applied" : "failed",
+                  response.ok ? juce::String() : response.error.message});
+    return response;
+}
+
+void RemoteApiService::declineProposal() {
+    auto& board = ProposalBoard::getInstance();
+    if (auto proposal = board.take())
+        board.settle({proposal->id, proposal->name, "declined", {}});
+}
+
 Response RemoteApiService::execute(const OperationDescriptor& operation, const juce::var& input,
                                    const RequestContext& context) {
     // Shaped after the idempotency cache, which keeps the full reply, so a
@@ -521,6 +547,10 @@ void RemoteApiService::projectReplaced() {
     if (diagnostics_)
         diagnostics_->projectReplaced();
     jobs_->projectReplaced();
+    // Its steps name the outgoing project's tracks and devices.
+    if (auto stale = ProposalBoard::getInstance().take())
+        ProposalBoard::getInstance().settle(
+            {stale->id, stale->name, "declined", "the project it was for closed"});
 
     // Retire the outgoing state. Install the new one only after the revision,
     // notifications, and idempotency cache have crossed the boundary, so a

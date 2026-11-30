@@ -1355,7 +1355,7 @@ struct RemoteMcpServer::Impl {
         // the specification says not to authorise on, and which this does not:
         // admission was the bearer token, before any of this ran.
         call.clientId = resolution.sessionId.isNotEmpty() ? handleForSession(resolution.sessionId)
-                                                          : juce::String("mcp:stateless");
+                                                          : juce::String(MCP_STATELESS_CONNECTION);
         call.idempotencyScope = resolution.sessionId;
         // The client's own claim, kept separate from the id above, and used for
         // one thing: choosing which of the user's grants applies (#1860).

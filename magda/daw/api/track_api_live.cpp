@@ -22,6 +22,7 @@
 #include "../core/PresetManager.hpp"
 #include "../core/TrackCommands.hpp"
 #include "../core/TrackManager.hpp"
+#include "../core/TrackPropertyCommands.hpp"
 #include "../core/UndoManager.hpp"
 #include "../core/controllers/BindingRegistry.hpp"
 #include "../engine/AudioEngine.hpp"
@@ -862,6 +863,19 @@ TrackSendMutationResult TrackApiLive::updateSend(const juce::String& sendId,
     if (edited.destTrackId == previous.destTrackId && edited.level == previous.level &&
         edited.enabled == previous.enabled && edited.preFader == previous.preFader)
         return {TrackSendMutationStatus::Unchanged, makeSendView(sourceTrackId, previous), {}};
+    // A level alone is a value the render reads; replacing the sends rebuilds the graph.
+    const bool levelOnly = edited.destTrackId == previous.destTrackId &&
+                           edited.enabled == previous.enabled &&
+                           edited.preFader == previous.preFader && before == source->sends;
+    if (levelOnly) {
+        UndoManager::getInstance().executeCommand(
+            std::make_unique<SetSendLevelCommand>(sourceTrackId, previous.busIndex, edited.level));
+        const auto sends = getSends(sourceTrackId);
+        const auto result = std::ranges::find(sends, sendId, &TrackSendView::id);
+        if (result == sends.end())
+            return {TrackSendMutationStatus::ApplyFailed, std::nullopt, {}};
+        return {TrackSendMutationStatus::Applied, *result, {}};
+    }
     if (sendGraphHasCycle(tracks.getTracks(), sourceTrackId, after))
         return {TrackSendMutationStatus::FeedbackCycle, std::nullopt, {}};
 

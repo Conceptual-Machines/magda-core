@@ -16,6 +16,9 @@ namespace {
 using magda::ProjectManager;
 using magda::TrackManager;
 
+/// These tests watch the lifecycle, not the prompt, and must never raise it.
+constexpr auto kDiscard = ProjectManager::UnsavedChangesPolicy::Discard;
+
 /// What each listener callback was, in the order it arrived. The order is the
 /// point: a teardown after the restore would be a listener tearing down the
 /// project that just arrived.
@@ -98,11 +101,11 @@ TEST_CASE("A new project declares the previous one's teardown", "[project][teard
     ProjectFixture fixture;
     auto& projectManager = ProjectManager::getInstance();
 
-    projectManager.newProject();
+    projectManager.newProject(kDiscard);
     TrackManager::getInstance().createTrack("Instrument");
 
     LifecycleLog log;
-    REQUIRE(projectManager.newProject());
+    REQUIRE(projectManager.newProject(kDiscard));
 
     REQUIRE(log.events == std::vector<juce::String>{"teardown", "opened"});
     REQUIRE(log.tracksAtTeardown == std::vector<int>{1});
@@ -112,11 +115,11 @@ TEST_CASE("Closing a project declares its teardown", "[project][teardown]") {
     ProjectFixture fixture;
     auto& projectManager = ProjectManager::getInstance();
 
-    projectManager.newProject();
+    projectManager.newProject(kDiscard);
     TrackManager::getInstance().createTrack("Instrument");
 
     LifecycleLog log;
-    REQUIRE(projectManager.closeProject());
+    REQUIRE(projectManager.closeProject(kDiscard));
 
     REQUIRE(log.events == std::vector<juce::String>{"teardown", "closed"});
     REQUIRE(log.tracksAtTeardown == std::vector<int>{1});
@@ -126,14 +129,14 @@ TEST_CASE("Loading declares the teardown before the restore", "[project][teardow
     ProjectFixture fixture;
     auto& projectManager = ProjectManager::getInstance();
 
-    projectManager.newProject();
+    projectManager.newProject(kDiscard);
     TrackManager::getInstance().createTrack("Saved");
 
     const auto file = fixture.newTempProject();
     REQUIRE(projectManager.saveProjectAs(file));
 
     // A second project, so the load has something of its own to tear down.
-    projectManager.newProject();
+    projectManager.newProject(kDiscard);
     TrackManager::getInstance().createTrack("Outgoing");
     TrackManager::getInstance().createTrack("Also outgoing");
 
@@ -151,7 +154,7 @@ TEST_CASE("A load that never stages declares no teardown", "[project][teardown]"
     ProjectFixture fixture;
     auto& projectManager = ProjectManager::getInstance();
 
-    projectManager.newProject();
+    projectManager.newProject(kDiscard);
     TrackManager::getInstance().createTrack("Instrument");
 
     LifecycleLog log;

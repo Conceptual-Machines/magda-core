@@ -4514,6 +4514,49 @@ OperationRegistry::OperationRegistry() {
         OperationAccess::Write, &handlers::historyRedo, operationInputSchema(historyMoveInput),
         historyMoveOutput);
 
+    auto proposalBoard = parseSchema(R"json({
+        "type":"object","properties":{
+            "pending":{"oneOf":[{"type":"null"},{
+                "type":"object","properties":{
+                    "id":{"type":"integer","minimum":1},
+                    "name":{"type":"string"},
+                    "author":{"type":"string"},
+                    "steps":{"type":"integer","minimum":1}
+                },
+                "required":["id","name","author","steps"],"additionalProperties":false
+            }]},
+            "last":{"oneOf":[{"type":"null"},{
+                "type":"object","properties":{
+                    "id":{"type":"integer","minimum":1},
+                    "name":{"type":"string"},
+                    "status":{"type":"string","enum":["applied","declined","failed"]},
+                    "message":{"type":["string","null"]}
+                },
+                "required":["id","name","status","message"],"additionalProperties":false
+            }]}
+        },
+        "required":["pending","last"],"additionalProperties":false
+    })json");
+    add("proposals.propose",
+        "Propose batch.apply steps for the user to apply or decline; nothing changes until they "
+        "apply it, as one undo step under your name. One proposal waits at a time",
+        OperationAccess::Control, &handlers::proposalsPropose, operationInputSchema(R"json({
+            "type":"object","properties":{
+                "name":{"type":"string","minLength":1,"maxLength":120},
+                "steps":{"type":"array","minItems":1,"maxItems":1024,"items":{
+                    "type":"object","properties":{
+                        "method":{"type":"string","minLength":1,"maxLength":64},
+                        "params":{"type":"object"}
+                    },
+                    "required":["method","params"],"additionalProperties":false
+                }}
+            },
+            "required":["name","steps"],"additionalProperties":false
+        })json"),
+        proposalBoard);
+    add("proposals.get", "Get the proposal waiting for the user and how the last one ended",
+        OperationAccess::Read, &handlers::proposalsGet, emptyObjectSchema(), proposalBoard);
+
     add("selection.get", "Get the current selection", OperationAccess::Read,
         &handlers::selectionGet, emptyObjectSchema(), selectionSchema());
     add("selection.set", "Replace the current track, clip, or note selection",
@@ -4952,8 +4995,8 @@ OperationRegistry::OperationRegistry() {
 
     add("batch.apply",
         "Apply up to 1024 content edits as one undo step, or none if any fails; a step may use "
-        "an earlier step's id as {\"$ref\":\"N.id\"}, or an item of its list as "
-        "{\"$ref\":\"N.2.id\"}",
+        "an earlier step's id as {\"$ref\":\"N.id\"}, an item of its list as "
+        "{\"$ref\":\"N.2.id\"}, or a new device's path as {\"$ref\":\"N.devicePath\"}",
         OperationAccess::Write, &handlers::batchApply, operationInputSchema(R"json({
             "type":"object",
             "properties":{
@@ -5189,6 +5232,7 @@ OperationRegistry::OperationRegistry() {
         {"batch.apply", Scope::Edit},
         {"history.undo", Scope::Edit},
         {"history.redo", Scope::Edit},
+        {"proposals.propose", Scope::Edit},
     };
 
     for (const auto& [name, scope] : kWriteScopes) {

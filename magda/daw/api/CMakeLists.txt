@@ -24,6 +24,7 @@ target_sources(magda_daw PRIVATE
     remote_parameter_handlers.cpp
     remote_speech_analysis.cpp
     remote_history.cpp
+    remote_proposals.cpp
     remote_mix_analysis.cpp
     remote_speech_to_text.cpp
     remote_scopes.cpp

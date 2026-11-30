@@ -26,7 +26,9 @@ target_sources(magda_daw_app PRIVATE
     BarsBeatsTicksLabel.cpp
     InternalFileDrag.cpp
     PreviewStretchSource.cpp
+    ProposalControls.cpp
     NoteSlicePopup.hpp
+    ProposalControls.hpp
     InternalFileDrag.hpp
     MasterSpeakerButton.hpp
     SvgButton.hpp

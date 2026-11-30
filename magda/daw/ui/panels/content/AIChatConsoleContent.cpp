@@ -1106,6 +1106,13 @@ void AIChatConsoleContent::RequestThread::run() {
 AIChatConsoleContent::AIChatConsoleContent() {
     setName("AI Chat");
 
+    addChildComponent(proposalControls_);
+    proposalControls_.setVisible(proposalControls_.hasProposal());
+    proposalControls_.onPresenceChanged = [this] {
+        proposalControls_.setVisible(proposalControls_.hasProposal());
+        resized();
+    };
+
     auto monoFont = FontManager::getInstance().getMonoFont(13.0f);
     chatHistory_.setEmptyHint("Describe what you want to hear. MAGDA writes clips, edits "
                               "selections and arranges on the target track.");
@@ -1808,6 +1815,10 @@ void AIChatConsoleContent::resized() {
     contextIconBounds_ = chip.removeFromLeft(26);
     contextLabel_.setBounds(chip.withTrimmedRight(4));
     hintsBounds_ = controls.withTrimmedLeft(12);
+
+    if (proposalControls_.isVisible())
+        proposalControls_.setBounds(
+            bounds.removeFromBottom(proposalControls_.getIdealHeight()).reduced(12, 0));
 
     bounds.removeFromBottom(10);
     chatHistory_.setBounds(bounds);
