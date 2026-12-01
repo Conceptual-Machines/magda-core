@@ -50,19 +50,7 @@
       
     
     
-      <link rel="stylesheet" href="../css/print-site.css">
-    
-      <link rel="stylesheet" href="../css/print-site-material.css">
-    
       <link rel="stylesheet" href="../stylesheets/extra.css">
-    
-      <link rel="stylesheet" href="../stylesheets/drawings/views.css">
-    
-      <link rel="stylesheet" href="../stylesheets/drawings/chain.css">
-    
-      <link rel="stylesheet" href="../stylesheets/drawings/editors.css">
-    
-      <link rel="stylesheet" href="../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -106,9 +94,6 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
-    <a class="md-header__button md-icon magda-header__pdf" href="../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
-    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -2537,92 +2522,23 @@
 
 <h1 id="mixer-view">Mixer View<a class="headerlink" href="#mixer-view" title="Permanent link">&para;</a></h1>
 <p>The Mixer View provides a channel-strip interface for balancing levels, panning, routing, and applying effects. Switch to it by clicking <strong>Mix</strong> in the footer bar.</p>
+<p><img alt="Mixer View" src="../assets/images/mixer/mixer-view.png" /></p>
 <h2 id="layout">Layout<a class="headerlink" href="#layout" title="Permanent link">&para;</a></h2>
-<div class="magda-ui mv mv-mix">
-<span class="mv-rail"><a href="#toggle-rail" title="Toggle rail"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-
-  <path d="M6 9 L44 24 L6 39 L13 24 Z" fill="#B3B3B3"></path>
-</svg>
-</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8h2.5l1.5-3.5 2 9 2-11 2 8 1.5-2.5h2.5" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="2.5" y="8.5" width="2.5" height="5" rx=".75" fill="#B3B3B3"></rect><rect x="6.75" y="2.5" width="2.5" height="11" rx=".75" fill="#B3B3B3"></rect><rect x="11" y="6.5" width="2.5" height="7" rx=".75" fill="#B3B3B3"></rect></svg>
-</span><span class="mv-on"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-
-  <circle cx="9" cy="12" r="3.5" fill="#B3B3B3"></circle>
-  <rect x="16" y="10" width="27" height="4" rx="2" fill="#B3B3B3"></rect>
-  <circle cx="9" cy="24" r="3.5" fill="#B3B3B3"></circle>
-  <rect x="16" y="22" width="27" height="4" rx="2" fill="#B3B3B3"></rect>
-  <circle cx="9" cy="36" r="3.5" fill="#B3B3B3"></circle>
-  <rect x="16" y="34" width="27" height="4" rx="2" fill="#B3B3B3"></rect>
-</svg>
-</span></span></a><span class="mv-railgap"></span><a href="#mix-analysis" title="Analyze"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-
-  <circle cx="24" cy="24" r="18" stroke="#B3B3B3" stroke-width="4"></circle>
-  <rect x="13" y="18" width="5" height="12" rx="2.5" fill="#B3B3B3"></rect>
-  <rect x="21.5" y="13" width="5" height="22" rx="2.5" fill="#B3B3B3"></rect>
-  <rect x="30" y="18" width="5" height="12" rx="2.5" fill="#B3B3B3"></rect>
-</svg>
-</span></a><span class="mv-railgap"></span><a href="#toggle-rail" title="Toggle rail"><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-<circle cx="4.5" cy="12" r="3" fill="#B3B3B3"/>
-<circle cx="12" cy="12" r="3" fill="#B3B3B3"/>
-<circle cx="19.5" cy="12" r="3" fill="#B3B3B3"/>
-</svg>
-</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-<circle cx="6.5" cy="12" r="4.5" fill="#B3B3B3"/>
-<circle cx="17.5" cy="12" r="4.5" fill="#B3B3B3"/>
-</svg>
-</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-<circle cx="12" cy="12" r="7.5" fill="#B3B3B3"/>
-</svg>
-</span><span class="twemoji"><svg width="41" height="42" viewBox="0 0 41 42" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M9.40521 31.6882C9.18224 31.471 9.17984 31.1134 9.39987 30.8932L30.8096 9.46365C31.0258 9.24728 31.3757 9.24493 31.5948 9.45837C31.8178 9.67563 31.8202 10.0332 31.6001 10.2534L10.1904 31.683C9.97422 31.8993 9.62427 31.9017 9.40521 31.6882Z" fill="#B3B3B3"/>
-<g transform="translate(22.5 21.5)">
-<path d="M7 18.0733H3.66667C3.20833 18.0733 2.81597 17.9101 2.48958 17.5837C2.16319 17.2573 2 16.865 2 16.4066V10.5733C2 9.53164 2.19792 8.55594 2.59375 7.64622C2.98958 6.7365 3.52431 5.94483 4.19792 5.27122C4.87153 4.59761 5.66319 4.06289 6.57292 3.66705C7.48264 3.27122 8.45833 3.0733 9.5 3.0733C10.5417 3.0733 11.5174 3.27122 12.4271 3.66705C13.3368 4.06289 14.1285 4.59761 14.8021 5.27122C15.4757 5.94483 16.0104 6.7365 16.4062 7.64622C16.8021 8.55594 17 9.53164 17 10.5733V16.4066C17 16.865 16.8368 17.2573 16.5104 17.5837C16.184 17.9101 15.7917 18.0733 15.3333 18.0733H12V11.4066H15.3333V10.5733C15.3333 8.9483 14.7674 7.56983 13.6354 6.43789C12.5035 5.30594 11.125 4.73997 9.5 4.73997C7.875 4.73997 6.49653 5.30594 5.36458 6.43789C4.23264 7.56983 3.66667 8.9483 3.66667 10.5733V11.4066H7V18.0733ZM5.33333 13.0733H3.66667V16.4066H5.33333V13.0733ZM13.6667 13.0733V16.4066H15.3333V13.0733H13.6667Z" fill="#B3B3B3"/>
-</g>
-<g transform="translate(-22.5 -21.5)">
-<path d="M32 28.5733C30.068 28.5733 28.5 30.1413 28.5 32.0733C28.5 34.0053 30.068 35.5733 32 35.5733C33.932 35.5733 35.5 34.0053 35.5 32.0733C35.5 30.1413 33.932 28.5733 32 28.5733Z" fill="#B3B3B3"/>
-<path d="M32 25.0733C28.1325 25.0733 25 28.2058 25 32.0733C25 35.9408 28.1325 39.0733 32 39.0733C35.8675 39.0733 39 35.9408 39 32.0733C39 28.2058 35.8675 25.0733 32 25.0733ZM32 37.6733C28.906 37.6733 26.4 35.1673 26.4 32.0733C26.4 28.9793 28.906 26.4733 32 26.4733C35.094 26.4733 37.6 28.9793 37.6 32.0733C37.6 35.1673 35.094 37.6733 32 37.6733Z" fill="#B3B3B3"/>
-</g>
-</svg>
-</span><span class="mv-on"><span class="twemoji"><svg width="41" height="42" viewBox="0 0 41 42" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M9.40521 31.6882C9.18224 31.471 9.17984 31.1134 9.39987 30.8932L30.8096 9.46365C31.0258 9.24728 31.3757 9.24493 31.5948 9.45837C31.8178 9.67563 31.8202 10.0332 31.6001 10.2534L10.1904 31.683C9.97422 31.8993 9.62427 31.9017 9.40521 31.6882Z" fill="#B3B3B3"/>
-<path d="M10.4609 4C11.0132 4 11.4609 4.44772 11.4609 5V13.1818C11.4609 13.7341 11.0132 14.1818 10.4609 14.1818H10C9.44772 14.1818 9 13.7341 9 13.1818V5C9 4.44771 9.44772 4 10 4H10.4609Z" fill="#B3B3B3"/>
-<path d="M36.7195 32.2301C36.7195 33.3504 36.504 34.3 36.0732 35.0788C35.6423 35.8577 35.0589 36.4493 34.3232 36.8537C33.5907 37.2581 32.7687 37.4602 31.8572 37.4602C30.9425 37.4602 30.1188 37.2564 29.3864 36.8487C28.6539 36.4411 28.0722 35.8494 27.6413 35.0739C27.2138 34.295 27 33.3471 27 32.2301C27 31.1098 27.2138 30.1603 27.6413 29.3814C28.0722 28.6025 28.6539 28.0109 29.3864 27.6065C30.1188 27.2022 30.9425 27 31.8572 27C32.7687 27 33.5907 27.2022 34.3232 27.6065C35.0589 28.0109 35.6423 28.6025 36.0732 29.3814C36.504 30.1603 36.7195 31.1098 36.7195 32.2301ZM34.2038 32.2301C34.2038 31.5672 34.1094 31.0071 33.9205 30.5497C33.7348 30.0923 33.4664 29.746 33.1151 29.5107C32.767 29.2753 32.3478 29.1577 31.8572 29.1577C31.37 29.1577 30.9508 29.2753 30.5994 29.5107C30.2481 29.746 29.978 30.0923 29.7891 30.5497C29.6035 31.0071 29.5107 31.5672 29.5107 32.2301C29.5107 32.893 29.6035 33.4531 29.7891 33.9105C29.978 34.3679 30.2481 34.7143 30.5994 34.9496C30.9508 35.1849 31.37 35.3026 31.8572 35.3026C32.3478 35.3026 32.767 35.1849 33.1151 34.9496C33.4664 34.7143 33.7348 34.3679 33.9205 33.9105C34.1094 33.4531 34.2038 32.893 34.2038 32.2301Z" fill="#B3B3B3"/>
-</svg>
-</span></span></a></span>
-<span class="mv-strip mv-drums mv-sel"><a class="mv-head" href="#track-name-and-color"><span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M6 3L11 8L6 13" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-</span>Drums</a><a class="mv-fx" href="#mini-fx-chain"><span>Drum Grid</span><span>Compressor</span></a><a class="mv-fader" href="#volume-fader"><span class="mv-meters" style="--m:64%"></span><span class="mv-thumb" style="--y:30%"></span><span class="mv-scale"><i style="--y:0%">6</i><i style="--y:12.8%">3</i><i class="mv-zero" style="--y:24.7%">0</i><i style="--y:35.5%">3</i><i style="--y:45.4%">6</i><i style="--y:61.8%">12</i><i style="--y:74.4%">18</i><i style="--y:84.3%">24</i><i style="--y:95.7%">36</i><i style="--y:100%">48</i></span></a><a class="mv-peak" href="#level-meters">-2.1</a><a class="mv-io" href="#io-routing"><span>Al..</span><span>N..</span><span>N..</span><span>M..</span></a><a class="mv-pan" href="#pan">C</a><a class="mv-ms" href="#mute-solo-record"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
-</span></a></span>
-<span class="mv-strip mv-bass"><a class="mv-head" href="#track-name-and-color">Bass</a><a class="mv-fx" href="#mini-fx-chain"><span>FM0</span><span>Saturator</span></a><a class="mv-fader" href="#volume-fader"><span class="mv-meters" style="--m:44%"></span><span class="mv-thumb" style="--y:34%"></span><span class="mv-scale"><i style="--y:0%">6</i><i style="--y:12.8%">3</i><i class="mv-zero" style="--y:24.7%">0</i><i style="--y:35.5%">3</i><i style="--y:45.4%">6</i><i style="--y:61.8%">12</i><i style="--y:74.4%">18</i><i style="--y:84.3%">24</i><i style="--y:95.7%">36</i><i style="--y:100%">48</i></span></a><a class="mv-peak" href="#level-meters">-7.2</a><a class="mv-io" href="#io-routing"><span>Al..</span><span>N..</span><span>N..</span><span>M..</span></a><a class="mv-pan" href="#pan">C</a><a class="mv-ms" href="#mute-solo-record"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
-</span></a></span>
-<span class="mv-strip mv-keys"><a class="mv-head" href="#track-name-and-color">Keys</a><a class="mv-fx" href="#mini-fx-chain"><span>Poly Synth</span><span>Chorus</span></a><a class="mv-fader" href="#volume-fader"><span class="mv-meters" style="--m:40%;--r:27%"></span><span class="mv-thumb" style="--y:40.7%"></span><span class="mv-scale"><i style="--y:0%">6</i><i style="--y:12.8%">3</i><i class="mv-zero" style="--y:24.7%">0</i><i style="--y:35.5%">3</i><i style="--y:45.4%">6</i><i style="--y:61.8%">12</i><i style="--y:74.4%">18</i><i style="--y:84.3%">24</i><i style="--y:95.7%">36</i><i style="--y:100%">48</i></span></a><a class="mv-peak" href="#level-meters">-11.2</a><a class="mv-io" href="#io-routing"><span>Al..</span><span>N..</span><span>N..</span><span>M..</span></a><a class="mv-pan" href="#pan">20L</a><a class="mv-ms" href="#mute-solo-record"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
-</span></a></span>
-<span class="mv-strip mv-pluck"><a class="mv-head" href="#track-name-and-color">Pluck</a><a class="mv-fx" href="#mini-fx-chain"><span>Marimba</span><span>Delay</span></a><a class="mv-fader" href="#volume-fader"><span class="mv-meters" style="--m:6%;--r:12%"></span><span class="mv-thumb" style="--y:43%"></span><span class="mv-scale"><i style="--y:0%">6</i><i style="--y:12.8%">3</i><i class="mv-zero" style="--y:24.7%">0</i><i style="--y:35.5%">3</i><i style="--y:45.4%">6</i><i style="--y:61.8%">12</i><i style="--y:74.4%">18</i><i style="--y:84.3%">24</i><i style="--y:95.7%">36</i><i style="--y:100%">48</i></span></a><a class="mv-peak" href="#level-meters">-21.2</a><a class="mv-io" href="#io-routing"><span>Al..</span><span>N..</span><span>N..</span><span>M..</span></a><a class="mv-pan" href="#pan">35R</a><a class="mv-ms" href="#mute-solo-record"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
-</span></a></span>
-<span class="mv-strip mv-pad"><a class="mv-head" href="#track-name-and-color">Pad</a><a class="mv-fx" href="#mini-fx-chain"><span>Halo</span><span>Filter</span></a><a class="mv-fader" href="#volume-fader"><span class="mv-meters" style="--m:14%;--r:16%"></span><span class="mv-thumb" style="--y:45.6%"></span><span class="mv-scale"><i style="--y:0%">6</i><i style="--y:12.8%">3</i><i class="mv-zero" style="--y:24.7%">0</i><i style="--y:35.5%">3</i><i style="--y:45.4%">6</i><i style="--y:61.8%">12</i><i style="--y:74.4%">18</i><i style="--y:84.3%">24</i><i style="--y:95.7%">36</i><i style="--y:100%">48</i></span></a><a class="mv-peak" href="#level-meters">-13.8</a><a class="mv-io" href="#io-routing"><span>Al..</span><span>N..</span><span>N..</span><span>M..</span></a><a class="mv-pan" href="#pan">9L</a><a class="mv-ms" href="#mute-solo-record"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
-</span></a></span>
-<span class="mv-strip mv-arp"><a class="mv-head" href="#track-name-and-color">Arp</a><a class="mv-fx" href="#mini-fx-chain"><span>Arpeggiator</span><span>Poly Synth</span><span>Phaser</span></a><a class="mv-fader" href="#volume-fader"><span class="mv-meters" style="--m:21%;--r:30%"></span><span class="mv-thumb" style="--y:45.6%"></span><span class="mv-scale"><i style="--y:0%">6</i><i style="--y:12.8%">3</i><i class="mv-zero" style="--y:24.7%">0</i><i style="--y:35.5%">3</i><i style="--y:45.4%">6</i><i style="--y:61.8%">12</i><i style="--y:74.4%">18</i><i style="--y:84.3%">24</i><i style="--y:95.7%">36</i><i style="--y:100%">48</i></span></a><a class="mv-peak" href="#level-meters">-12.0</a><a class="mv-io" href="#io-routing"><span>Al..</span><span>N..</span><span>N..</span><span>M..</span></a><a class="mv-pan" href="#pan">25R</a><a class="mv-ms" href="#mute-solo-record"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
-</span></a></span>
-<span class="mv-strip mv-lead"><a class="mv-head" href="#track-name-and-color">Lead</a><a class="mv-fx" href="#mini-fx-chain"><span>Poly Synth</span><span>Grain Delay</span><span>EQ</span></a><a class="mv-fader" href="#volume-fader"><span class="mv-meters" style="--m:37%;--r:40%"></span><span class="mv-thumb" style="--y:36%"></span><span class="mv-scale"><i style="--y:0%">6</i><i style="--y:12.8%">3</i><i class="mv-zero" style="--y:24.7%">0</i><i style="--y:35.5%">3</i><i style="--y:45.4%">6</i><i style="--y:61.8%">12</i><i style="--y:74.4%">18</i><i style="--y:84.3%">24</i><i style="--y:95.7%">36</i><i style="--y:100%">48</i></span></a><a class="mv-peak" href="#level-meters">-11.2</a><a class="mv-io" href="#io-routing"><span>Al..</span><span>N..</span><span>N..</span><span>M..</span></a><a class="mv-pan" href="#pan">5R</a><a class="mv-ms" href="#mute-solo-record"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
-</span></a></span>
-<span class="mv-mixgap"></span>
-<span class="mv-strip mv-aux"><a class="mv-head" href="#track-name-and-color">Reverb</a><a class="mv-fx" href="#mini-fx-chain"><span>Reverb</span></a><a class="mv-fader" href="#volume-fader"><span class="mv-meters" style="--m:11%;--r:12%"></span><span class="mv-thumb" style="--y:36%"></span><span class="mv-scale"><i style="--y:0%">6</i><i style="--y:12.8%">3</i><i class="mv-zero" style="--y:24.7%">0</i><i style="--y:35.5%">3</i><i style="--y:45.4%">6</i><i style="--y:61.8%">12</i><i style="--y:74.4%">18</i><i style="--y:84.3%">24</i><i style="--y:95.7%">36</i><i style="--y:100%">48</i></span></a><a class="mv-peak" href="#level-meters">-23.9</a><a class="mv-io" href="#io-routing"><span>Al..</span><span>N..</span><span>N..</span><span>M..</span></a><a class="mv-pan" href="#pan">C</a><a class="mv-ms" href="#mute-solo-record"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
-</span></a></span>
-<span class="mv-strip mv-aux"><a class="mv-head" href="#track-name-and-color">Delay</a><a class="mv-fx" href="#mini-fx-chain"><span>Delay</span></a><a class="mv-fader" href="#volume-fader"><span class="mv-meters" style="--m:13%;--r:14%"></span><span class="mv-thumb" style="--y:36%"></span><span class="mv-scale"><i style="--y:0%">6</i><i style="--y:12.8%">3</i><i class="mv-zero" style="--y:24.7%">0</i><i style="--y:35.5%">3</i><i style="--y:45.4%">6</i><i style="--y:61.8%">12</i><i style="--y:74.4%">18</i><i style="--y:84.3%">24</i><i style="--y:95.7%">36</i><i style="--y:100%">48</i></span></a><a class="mv-peak" href="#level-meters">-22.7</a><a class="mv-io" href="#io-routing"><span>Al..</span><span>N..</span><span>N..</span><span>M..</span></a><a class="mv-pan" href="#pan">C</a><a class="mv-ms" href="#mute-solo-record"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
-</span></a></span>
-<span class="mv-strip mv-master"><a class="mv-head" href="#master-channel-strip">Master</a><a class="mv-fader" href="#master-channel-strip"><span class="mv-meters" style="--m:72%;--r:70%"></span><span class="mv-thumb" style="--y:24.7%"></span><span class="mv-scale"><i style="--y:0%">6</i><i style="--y:12.8%">3</i><i class="mv-zero" style="--y:24.7%">0</i><i style="--y:35.5%">3</i><i style="--y:45.4%">6</i><i style="--y:61.8%">12</i><i style="--y:74.4%">18</i><i style="--y:84.3%">24</i><i style="--y:95.7%">36</i><i style="--y:100%">48</i></span></a><a class="mv-peak" href="#level-meters">0.4</a><a class="mv-out" href="#io-routing"><span>Out 1 + Out 2</span></a><a class="mv-ms" href="#master-channel-strip"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span></a></span>
-</div>
+<div class="highlight"><pre><span></span><code>┌──────────┬──────────┬──────────┬──────────┬─────────┐
+│ Track 1  │ Track 2  │ Track 3  │ Aux 1    │ Master  │
+│          │          │          │          │         │
+│ [Routing]│ [Routing]│ [Routing]│          │         │
+│ [Sends]  │ [Sends]  │ [Sends]  │          │         │
+│          │          │          │          │         │
+│  ┃  ┃    │  ┃  ┃    │  ┃  ┃    │  ┃  ┃    │  ┃  ┃   │
+│  ┃██┃    │  ┃█ ┃    │  ┃  ┃    │  ┃█ ┃    │  ┃██┃   │
+│  ┃██┃    │  ┃██┃    │  ┃█ ┃    │  ┃██┃    │  ┃██┃   │
+│  ┃██┃    │  ┃██┃    │  ┃██┃    │  ┃██┃    │  ┃██┃   │
+│  [Pan]   │  [Pan]   │  [Pan]   │  [Pan]   │         │
+│  M S R   │  M S R   │  M S R   │  M S     │ [Mute]  │
+│ Track 1  │ Track 2  │ Track 3  │ Aux 1    │ Master  │
+└──────────┴──────────┴──────────┴──────────┴─────────┘
+</code></pre></div>
 <ul>
 <li><strong>Channel strips</strong> — One per track, scrollable horizontally</li>
 <li><strong>Chord channel strip</strong> — The <a href="../chord-track/">chord track</a>, always the first strip on the left</li>
@@ -2632,20 +2548,16 @@
 </ul>
 <p>Click a channel strip to select it. Drag plugins onto a channel strip to add them to the track's FX chain. Drag a strip by its name to move it: a line shows where it will land between strips, including inside or out of a group, and an outline shows a group it will join.</p>
 <h2 id="toggle-rail">Toggle Rail<a class="headerlink" href="#toggle-rail" title="Permanent link">&para;</a></h2>
-<p>A vertical rail of toggles runs down the left edge of the mixer. Each toggle shows or hides a row across every channel strip, so you can pare the mixer back to just the controls you need. The toggles at the top of the rail are:</p>
+<p>A vertical rail of toggles runs down the left edge of the mixer. Each button shows or hides a row across every channel strip, so you can pare the mixer back to just the controls you need:</p>
 <ul>
 <li><strong>Sends</strong> — the send section</li>
+<li><strong>I/O</strong> — input and output routing selectors</li>
+<li><strong>Monitor</strong> — the record-arm and input-monitoring row</li>
 <li><strong>Oscilloscope</strong> — a mini oscilloscope per strip</li>
 <li><strong>Spectrum</strong> — a mini spectrum analyzer per strip</li>
 <li><strong>FX Chain</strong> — the strip's mini FX chain</li>
 </ul>
-<p>The <strong>Analyze</strong> button is in the middle of the rail (see <a href="#mix-analysis">Mix Analysis</a>). The bottom of the rail has, from the top:</p>
-<ul>
-<li><strong>Narrow</strong>, <strong>Medium</strong> and <strong>Wide track width</strong> — set every channel strip to that width. Right-click one of them to edit the three widths</li>
-<li><strong>Monitor</strong> — the record-arm and input-monitoring row</li>
-<li><strong>I/O</strong> — input and output routing selectors</li>
-</ul>
-<p>The rail's on/off state is remembered between sessions.</p>
+<p>The rail's on/off state is remembered between sessions. Below the toggles sits the <strong>Analyze</strong> button — see <a href="#mix-analysis">Mix Analysis</a>.</p>
 <h2 id="channel-strip-controls">Channel Strip Controls<a class="headerlink" href="#channel-strip-controls" title="Permanent link">&para;</a></h2>
 <p>Each channel strip provides:</p>
 <h3 id="volume-fader">Volume Fader<a class="headerlink" href="#volume-fader" title="Permanent link">&para;</a></h3>
@@ -2656,24 +2568,24 @@
 <p>The pan control positions the track in the stereo field, from hard left to hard right.</p>
 <h3 id="mute-solo-record">Mute, Solo, Record<a class="headerlink" href="#mute-solo-record" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>Mute</strong> (speaker) — Silence the track output</li>
-<li><strong>Solo</strong> (ring) — Solo this track, muting all others</li>
-<li><strong>Record</strong> (dot) — Arm the track for recording</li>
+<li><strong>Mute</strong> (M) — Silence the track output</li>
+<li><strong>Solo</strong> (S) — Solo this track, muting all others</li>
+<li><strong>Record</strong> (R) — Arm the track for recording</li>
 <li><strong>Monitor</strong> — Enable input monitoring</li>
 </ul>
 <h3 id="track-name-and-color">Track Name and Color<a class="headerlink" href="#track-name-and-color" title="Permanent link">&para;</a></h3>
-<p>The track name is in the head at the top of each strip. The head shows the track color as a line across its top, or fills with the color when <strong>Track colour</strong> is set to <strong>Full bar</strong> in <strong>Settings &gt; Appearance</strong>. A color bar also runs along the bottom of the strip.</p>
+<p>The track name and color bar are displayed at the bottom of each strip for identification.</p>
 <h3 id="mini-fx-chain">Mini FX Chain<a class="headerlink" href="#mini-fx-chain" title="Permanent link">&para;</a></h3>
 <p>With the <strong>FX Chain</strong> toggle on, each strip shows a compact version of the track's FX chain, one row per device (a rack shows as one row with its name). Click a row's dot to bypass the device. Click its chevron to unfold up to three of its parameters as faders, so you can tweak an effect without leaving the mixer. Choose exactly which parameters appear per device from the <strong>Mini FX</strong> column in the <a href="../plugin-parameters/">Configure Parameters dialog</a> — if none are chosen, the row falls back to the device's first visible parameters. Third-party plugins also show a button to open their own window; native MAGDA devices do not. The same rows appear in the FX section of the track and master <a href="../panels/inspector/">inspectors</a>.</p>
 <h3 id="mini-analyzers">Mini Analyzers<a class="headerlink" href="#mini-analyzers" title="Permanent link">&para;</a></h3>
 <p>With the <strong>Oscilloscope</strong> or <strong>Spectrum</strong> toggle on, a mini <a href="../devices/analysis/">analyzer</a> appears on each strip that carries the matching device. Click the expand chevron to unfold its controls beneath the trace, or the pop-out button to open the full analyzer in its own floating window.</p>
 <h2 id="master-channel-strip">Master Channel Strip<a class="headerlink" href="#master-channel-strip" title="Permanent link">&para;</a></h2>
-<p>The master strip controls the final output level of the mix. It has its own volume fader and meters, and a speaker button that mutes the master. It has no pan control and no solo or record buttons. With the <strong>I/O</strong> toggle on, an output selector above the speaker button sets the hardware outputs the master plays through (for example <em>Out 1 + Out 2</em>).</p>
+<p>The master strip controls the final output level of the mix. It has its own volume fader and meters, and a speaker button that mutes the master. It has no pan control and no solo or record buttons.</p>
 <h2 id="mix-analysis">Mix Analysis<a class="headerlink" href="#mix-analysis" title="Permanent link">&para;</a></h2>
-<p>The <strong>Analyze</strong> button in the middle of the toggle rail runs a measured analysis of the mix and shows the findings in a small panel anchored to the button.</p>
+<p>The <strong>Analyze</strong> button at the bottom of the toggle rail runs a measured analysis of the mix and shows the findings in a small panel anchored to the button.</p>
 <ul>
 <li><strong>Scope</strong> — with no channels selected, the whole mix is analysed; select channel strips first to scope the measurement to just those tracks. The panel title shows the scope and the range (the loop region if one is active, otherwise the whole song).</li>
-<li><strong>Findings</strong> — a per-track table of measured values (integrated loudness, loudness range, peak, peak-to-loudness ratio, stereo correlation and width, with a row for the master) followed by any detected <strong>collisions</strong>: frequency ranges where two tracks mask each other, with a severity rating.</li>
+<li><strong>Findings</strong> — a per-track table of measured values (integrated loudness, peak, peak-to-loudness ratio, stereo correlation and width, with a row for the master) followed by any detected <strong>collisions</strong>: frequency ranges where two tracks mask each other, with a severity rating.</li>
 <li><strong>Re-run</strong> the analysis after changes, or <strong>Stop</strong> a run in progress.</li>
 </ul>
 <p>The same measurements feed the <a href="../panels/ai-assistant/#mixing-agent">mixing agent</a>: once an analysis exists, the AI console in the mixer view picks it up as context, so you can ask for mix feedback grounded in real numbers rather than guesswork.</p>
@@ -2786,8 +2698,6 @@
     
     
       <script src="../assets/javascripts/bundle.c8b220af.min.js"></script>
-      
-        <script src="../js/print-site.js"></script>
       
         <script src="../javascripts/site-header.js"></script>
       

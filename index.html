@@ -48,19 +48,7 @@
       
     
     
-      <link rel="stylesheet" href="css/print-site.css">
-    
-      <link rel="stylesheet" href="css/print-site-material.css">
-    
       <link rel="stylesheet" href="stylesheets/extra.css">
-    
-      <link rel="stylesheet" href="stylesheets/drawings/views.css">
-    
-      <link rel="stylesheet" href="stylesheets/drawings/chain.css">
-    
-      <link rel="stylesheet" href="stylesheets/drawings/editors.css">
-    
-      <link rel="stylesheet" href="stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL(".",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -104,9 +92,6 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
-    <a class="md-header__button md-icon magda-header__pdf" href="magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
-    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -2358,43 +2343,13 @@
 <p>MAGDA includes a built-in <strong>AI assistant</strong> — describe what you want in natural language ("add a MIDI track with a bass clip", "transpose the selected notes up an octave") and MAGDA translates your request into actions. See <a href="panels/ai-assistant/">AI Assistant</a> to learn more.</p>
 <h2 id="three-views-one-workflow">Three Views, One Workflow<a class="headerlink" href="#three-views-one-workflow" title="Permanent link">&para;</a></h2>
 <p>MAGDA is organized around three main views, each focused on a different stage of music production. Switch between them with the <strong>Session</strong>, <strong>Arrangement</strong> and <strong>Mix</strong> buttons in the footer bar.</p>
-<h3 id="session-view"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect x="0" y="0" width="48" height="48" fill="#808080" fill-opacity="0"></rect>
-  <rect x="4" y="4" width="12" height="18" fill="currentColor"></rect>
-  <rect x="18" y="4" width="12" height="18" fill="currentColor"></rect>
-  <rect x="32" y="4" width="12" height="18" fill="currentColor"></rect>
-  <rect x="4" y="26" width="12" height="18" fill="currentColor"></rect>
-  <rect x="18" y="26" width="12" height="18" fill="currentColor"></rect>
-  <rect x="32" y="26" width="12" height="18" fill="currentColor"></rect>
-</svg>
-</span> Session View<a class="headerlink" href="#session-view" title="Permanent link">&para;</a></h3>
+<h3 id="session-view"><img alt="Session" src="assets/images/icons/Session.svg" width="24" /> Session View<a class="headerlink" href="#session-view" title="Permanent link">&para;</a></h3>
 <p>A grid-based clip launcher for real-time performance and idea sketching. Trigger clips and scenes on a grid, with a mini mixer strip at the bottom of each track.</p>
 <p><a href="session-view/">Go to Session View →</a></p>
-<h3 id="arrangement-view"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect x="0" y="0" width="48" height="48" fill="#808080" fill-opacity="0"></rect>
-  <rect x="4" y="4" width="18" height="8" fill="currentColor"></rect>
-  <rect x="26" y="4" width="18" height="8" fill="currentColor"></rect>
-  <rect x="14" y="20" width="8" height="8" fill="currentColor"></rect>
-  <rect x="26" y="20" width="8" height="8" fill="currentColor"></rect>
-  <rect x="4" y="36" width="18" height="8" fill="currentColor"></rect>
-  <rect x="26" y="36" width="18" height="8" fill="currentColor"></rect>
-</svg>
-</span> Arrangement View<a class="headerlink" href="#arrangement-view" title="Permanent link">&para;</a></h3>
+<h3 id="arrangement-view"><img alt="Arrangement" src="assets/images/icons/Arrangement.svg" width="24" /> Arrangement View<a class="headerlink" href="#arrangement-view" title="Permanent link">&para;</a></h3>
 <p>A traditional timeline for composing, recording, and editing. Lay out clips on tracks along a horizontal timeline with full zoom, selection, and editing tools.</p>
 <p><a href="arrangement-view/">Go to Arrangement View →</a></p>
-<h3 id="mixer-view"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-
-
-  <rect x="10" y="6" width="6" height="6" fill="currentColor"></rect>
-  <rect x="10" y="16" width="6" height="26" fill="currentColor"></rect>
-
-  <rect x="21" y="6" width="6" height="24" fill="currentColor"></rect>
-  <rect x="21" y="34" width="6" height="8" fill="currentColor"></rect>
-
-  <rect x="32" y="6" width="6" height="15" fill="currentColor"></rect>
-  <rect x="32" y="25" width="6" height="17" fill="currentColor"></rect>
-</svg>
-</span> Mixer View<a class="headerlink" href="#mixer-view" title="Permanent link">&para;</a></h3>
+<h3 id="mixer-view"><img alt="Mix" src="assets/images/icons/Mix.svg" width="24" /> Mixer View<a class="headerlink" href="#mixer-view" title="Permanent link">&para;</a></h3>
 <p>A channel-strip mixer for balancing levels, panning, routing, and adding effects. Each track gets a full-height fader with metering, I/O routing, and send slots.</p>
 <p><a href="mixer-view/">Go to Mixer View →</a></p>
 <h2 id="key-concepts">Key Concepts<a class="headerlink" href="#key-concepts" title="Permanent link">&para;</a></h2>
@@ -2492,8 +2447,6 @@
     
     
       <script src="assets/javascripts/bundle.c8b220af.min.js"></script>
-      
-        <script src="js/print-site.js"></script>
       
         <script src="javascripts/site-header.js"></script>
       

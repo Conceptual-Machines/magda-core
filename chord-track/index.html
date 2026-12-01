@@ -50,19 +50,7 @@
       
     
     
-      <link rel="stylesheet" href="../css/print-site.css">
-    
-      <link rel="stylesheet" href="../css/print-site-material.css">
-    
       <link rel="stylesheet" href="../stylesheets/extra.css">
-    
-      <link rel="stylesheet" href="../stylesheets/drawings/views.css">
-    
-      <link rel="stylesheet" href="../stylesheets/drawings/chain.css">
-    
-      <link rel="stylesheet" href="../stylesheets/drawings/editors.css">
-    
-      <link rel="stylesheet" href="../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -106,9 +94,6 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
-    <a class="md-header__button md-icon magda-header__pdf" href="../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
-    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -2309,19 +2294,7 @@
 
 <h1 id="chord-track">Chord Track<a class="headerlink" href="#chord-track" title="Permanent link">&para;</a></h1>
 <p>The Chord Track lays out a chord progression that guides the harmony of your song. You sketch the progression as a row of named chord blocks — <em>A min7</em>, <em>D maj</em>, <em>G maj7 / B</em> — and each block carries the actual MIDI voicing underneath, which you can audition and refine.</p>
-<div class="magda-ui mq mq-roll mq-chordedit">
-<span class="mq-rollbody">
-<span class="mq-rh"><span class="mq-dim"><span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M3 6L8 11L13 6" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-</span></span></span>
-<span class="mq-ruler"><span class="bar" style="left:0.00%">1</span><span style="left:12.50%">1.3</span><span class="bar" style="left:25.00%">2</span><span style="left:37.50%">2.3</span><span class="bar" style="left:50.00%">3</span><span style="left:62.50%">3.3</span><span class="bar" style="left:75.00%">4</span><span style="left:87.50%">4.3</span></span>
-<span class="mq-rh"></span>
-<span class="mq-lane"><a href="#editing-chords"><span class="mq-cb on" style="left:0.00%;width:calc(25.00% - 3px)">A3 min7<small>ii7 &bull;&bull;&bull;</small></span></a><a href="#editing-chords"><span class="mq-cb" style="left:25.00%;width:calc(25.00% - 3px)">D3 maj<small>V &bull;&bull;&bull;</small></span></a><a href="#editing-chords"><span class="mq-cb" style="left:50.00%;width:calc(25.00% - 3px)">G4 maj7 / B<small>I7 &bull;&bull;&bull;</small></span></a><a href="#editing-chords"><span class="mq-cb" style="left:75.00%;width:calc(25.00% - 3px)">C5 maj7 / E<small>IV7 &bull;&bull;&bull;</small></span></a></span>
-<span class="mq-pkeys" style="--rows:27"><span class="w"></span><span class="b"></span><span class="w">C5</span><span class="w"></span><span class="b"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="b"></span><span class="w">C4</span><span class="w"></span><span class="b"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="b"></span><span class="w">C3</span></span>
-<span class="mq-grid" style="--rows:27"><span class="mq-rows"><span class="w"></span><span class="b"></span><span class="w"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="w"></span><span class="b"></span><span class="w"></span><span class="b"></span><span class="w"></span></span><a href="#editing-chords"><span class="mq-pn" style="left:0.00%;width:calc(25.00% - 2px);top:calc(17 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:0.00%;width:calc(25.00% - 2px);top:calc(14 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:0.00%;width:calc(25.00% - 2px);top:calc(10 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:0.00%;width:calc(25.00% - 2px);top:calc(7 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:25.00%;width:calc(25.00% - 2px);top:calc(24 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:25.00%;width:calc(25.00% - 2px);top:calc(20 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:25.00%;width:calc(25.00% - 2px);top:calc(17 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:50.00%;width:calc(25.00% - 2px);top:calc(15 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:50.00%;width:calc(25.00% - 2px);top:calc(12 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:50.00%;width:calc(25.00% - 2px);top:calc(8 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:50.00%;width:calc(25.00% - 2px);top:calc(7 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:75.00%;width:calc(25.00% - 2px);top:calc(10 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:75.00%;width:calc(25.00% - 2px);top:calc(7 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:75.00%;width:calc(25.00% - 2px);top:calc(3 * var(--row))"></span></a><a href="#editing-chords"><span class="mq-pn" style="left:75.00%;width:calc(25.00% - 2px);top:calc(2 * var(--row))"></span></a></span>
-</span>
-</div>
+<p><img alt="Chord Track" src="../assets/images/chord/chord-track.png" /></p>
 <p>A project has a single chord track. Once you have added it, the menu item that creates it is disabled.</p>
 <h2 id="creating-a-chord-track">Creating a Chord Track<a class="headerlink" href="#creating-a-chord-track" title="Permanent link">&para;</a></h2>
 <p>Choose <strong>Track → Add Chord Track</strong>. It takes the top row of the arrangement and the first column on the left in the Session View and the Mixer. A <a href="../tracks/#separators">separator</a> is added right after it, unless you turn off <em>Add a separator after a new chord track</em> in <strong>Settings &gt; General</strong>. In the Session View and the Mixer, click the chevron on its header to fold it to a narrow strip, and click the strip to unfold it. The chords keep playing while it is folded. The track appears with a simplified header:</p>
@@ -2467,8 +2440,6 @@
     
     
       <script src="../assets/javascripts/bundle.c8b220af.min.js"></script>
-      
-        <script src="../js/print-site.js"></script>
       
         <script src="../javascripts/site-header.js"></script>
       

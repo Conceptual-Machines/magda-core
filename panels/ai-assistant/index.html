@@ -50,19 +50,7 @@
       
     
     
-      <link rel="stylesheet" href="../../css/print-site.css">
-    
-      <link rel="stylesheet" href="../../css/print-site-material.css">
-    
       <link rel="stylesheet" href="../../stylesheets/extra.css">
-    
-      <link rel="stylesheet" href="../../stylesheets/drawings/views.css">
-    
-      <link rel="stylesheet" href="../../stylesheets/drawings/chain.css">
-    
-      <link rel="stylesheet" href="../../stylesheets/drawings/editors.css">
-    
-      <link rel="stylesheet" href="../../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -106,9 +94,6 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
-    <a class="md-header__button md-icon magda-header__pdf" href="../../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
-    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -2635,37 +2620,7 @@
 
 <h1 id="ai-assistant">AI Assistant<a class="headerlink" href="#ai-assistant" title="Permanent link">&para;</a></h1>
 <p>MAGDA includes a built-in AI chat assistant that lets you control the DAW using natural language. The same console runs <a href="../../reference/dsl/">DSL</a> code directly with the <code>/dsl</code> command.</p>
-<div class="magda-ui mq mq-chat">
-<span class="mq-chead"><span class="mq-mark">MAGDA</span><a href="#setup"><span class="mq-model">Advanced &middot; per-agent <span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M3 6L8 11L13 6" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-</span></span></a><a class="mq-push" href="#overview"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M14 42C12.9 42 11.9583 41.6083 11.175 40.825C10.3917 40.0417 10 39.1 10 38V12H8V8H18V6H30V8H40V12H38V38C38 39.1 37.6083 40.0417 36.825 40.825C36.0417 41.6083 35.1 42 34 42H14ZM34 12H14V38H34V12ZM18 34H22V16H18V34ZM26 34H30V16H26V34Z" fill="#B3B3B3"/>
-</svg>
-</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="5.5" y="1.5" width="9" height="10" rx="1.5" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></rect><path d="M3.5 5v7.5A1.5 1.5 0 0 0 5 14h6.5" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span></a></span>
-<span class="mq-conv">
-<a class="mq-you" href="#selection-context">YOU &rarr; <em>Track 1</em></a>
-<span class="mq-bubble">Add a MIDI track with a bass clip</span>
-<span class="mq-who">MAGDA</span>
-<span class="mq-reply">Created track 'Bass'<br>Set track: colour=#ff9c36<br>Created MIDI clip at bar 1, 4 bars<br>[2.4s agent, 2.6s total]</span>
-<a class="mq-you" href="#selection-context">YOU &rarr; <em>Bass</em></a>
-<span class="mq-bubble">Set the tempo to 120 BPM</span>
-<span class="mq-who">MAGDA</span>
-<span class="mq-reply">Set tempo to 120.00 BPM<br>[1.1s agent, 1.2s total]</span>
-</span>
-<a href="#making-requests"><span class="mq-prompt"></span></a>
-<span class="mq-ctrl"><a href="#selection-context"><span class="mq-target">on <b>Bass</b> <span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M3 6L8 11L13 6" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-</span></span></a><span class="mq-hint"><kbd>&#8679;&#8629;</kbd>newline</span><a href="#plugin-and-parameter-aliases"><span class="mq-hint"><kbd>@</kbd>plugin</span></a><a href="#slash-commands"><span class="mq-hint"><kbd>/</kbd>command</span></a><span class="mq-send"><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M9 18L3 12L9 6L10.4 7.4L6.8 11H19V7H21V13H6.8L10.4 16.6L9 18Z" fill="#B3B3B3"/>
-</svg>
-</span></span></span>
-<span class="mq-ptabs"><span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="14" height="14" rx="3.5"></rect><path d="M10 9.2v4.8"></path><circle cx="10" cy="6.4" r="1" fill="currentColor" stroke="none"></circle></svg>
-</span></span><a href="#overview"><span class="on"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="15" height="12" rx="2.5"></rect><path d="M6 8.2l2.4 1.8L6 11.8M10.5 12h3.5"></path></svg>
-</span></span></a></span>
-</div>
+<p><img alt="AI Assistant" src="../../assets/images/panels/ai-assistant.png" width="400" /></p>
 <h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">&para;</a></h2>
 <p>The AI Assistant is the <strong>AI Chat</strong> tab of the left panel. From top to bottom it has:</p>
 <ul>
@@ -2811,6 +2766,7 @@ groove.set(template="Basic 8th Swing", strength=0.5)
 <p>Which model powers <code>/theme</code> is set by the <strong>Theme</strong> row of the <a href="../../interface/ai-settings/#advanced-setup">Advanced setup</a> on <strong>Settings &gt; AI &gt; Assistant</strong>.</p>
 <h2 id="per-device-ai-panel">Per-Device AI Panel<a class="headerlink" href="#per-device-ai-panel" title="Permanent link">&para;</a></h2>
 <p>Sound design happens in the device chain. Every device with an AI agent behind it shows an <strong>AI</strong> icon in its header — click it to open a docked panel attached to that device.</p>
+<p><img alt="A synth with the AI panel docked on its left, showing a prompt echo, the model's preset description, an apply status, and a yellow &quot;starting point only&quot; disclaimer." src="../../assets/images/panels/4osc-ai-panel.png" /></p>
 <p>The panel has three rows:</p>
 <ul>
 <li><strong>Output area</strong> — streams the model's response token-by-token. On success the raw result is replaced by the preset's description, followed by a one-line apply status (<code>→ applied 14 params to Poly Synth</code>) and a yellow reminder that the result is a starting point to tweak by ear. The history persists across slot rebuilds (preset loads, plugin reloads, sidechain edits) — your last result stays put until you clear it.</li>
@@ -2945,8 +2901,6 @@ groove.set(template="Basic 8th Swing", strength=0.5)
     
     
       <script src="../../assets/javascripts/bundle.c8b220af.min.js"></script>
-      
-        <script src="../../js/print-site.js"></script>
       
         <script src="../../javascripts/site-header.js"></script>
       

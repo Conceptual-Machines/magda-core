@@ -50,19 +50,7 @@
       
     
     
-      <link rel="stylesheet" href="../css/print-site.css">
-    
-      <link rel="stylesheet" href="../css/print-site-material.css">
-    
       <link rel="stylesheet" href="../stylesheets/extra.css">
-    
-      <link rel="stylesheet" href="../stylesheets/drawings/views.css">
-    
-      <link rel="stylesheet" href="../stylesheets/drawings/chain.css">
-    
-      <link rel="stylesheet" href="../stylesheets/drawings/editors.css">
-    
-      <link rel="stylesheet" href="../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -106,9 +94,6 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
-    <a class="md-header__button md-icon magda-header__pdf" href="../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
-    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -2693,89 +2678,7 @@
 
 <h1 id="fx-chain-racks">FX Chain &amp; Racks<a class="headerlink" href="#fx-chain-racks" title="Permanent link">&para;</a></h1>
 <p>Each track has an <strong>FX chain</strong> — an ordered list of audio processors applied to the track's signal.</p>
-<div class="magda-ui mc mc-chain">
-<span class="mc-row mc-tchdr"><a href="../panels/track-chain/#header-controls"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M8 8L10.97 5.03" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8C3.5 3.5 5.5 3.5 8 8s4.5 4.5 6.5 0" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span></a><span class="mc-sep"></span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="13" height="9" rx="2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></rect><path d="M4 6.5h8M4 9.5h8" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="13" height="9" rx="2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></rect><path d="M5.85 6v4M10.15 6v4" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="2.5" y="1.5" width="4" height="13" rx="1.25" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></rect><rect x="9.5" y="1.5" width="4" height="13" rx="1.25" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></rect><rect x="3.75" y="8" width="1.5" height="5" rx=".5" fill="#B3B3B3"></rect><rect x="10.75" y="8" width="1.5" height="5" rx=".5" fill="#B3B3B3"></rect></svg>
-</span><span class="mc-sep"></span><a href="#track-chain-presets"><span class="mc-preset">Presets <span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M3 6L8 11L13 6" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-</span></span></a> <span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g clip-path="url(#clip0_44_216)">
-<path d="M42 14V38C42 39.1 41.6083 40.0417 40.825 40.825C40.0417 41.6083 39.1 42 38 42H10C8.9 42 7.95833 41.6083 7.175 40.825C6.39167 40.0417 6 39.1 6 38V10C6 8.9 6.39167 7.95833 7.175 7.175C7.95833 6.39167 8.9 6 10 6H34L42 14ZM38 15.7L32.3 10H10V38H38V15.7ZM24 36C25.6667 36 27.0833 35.4167 28.25 34.25C29.4167 33.0833 30 31.6667 30 30C30 28.3333 29.4167 26.9167 28.25 25.75C27.0833 24.5833 25.6667 24 24 24C22.3333 24 20.9167 24.5833 19.75 25.75C18.5833 26.9167 18 28.3333 18 30C18 31.6667 18.5833 33.0833 19.75 34.25C20.9167 35.4167 22.3333 36 24 36ZM12 20H30V12H12V20ZM10 15.7V38V10V15.7Z" fill="#B3B3B3"/>
-</g>
-<defs>
-<clipPath id="clip0_44_216">
-<rect width="48" height="48" fill="white"/>
-</clipPath>
-</defs>
-</svg>
-</span><span class="mc-sep"></span><span class="mc-name">7&ensp;Keys</span><span class="mc-push"></span><a href="#post-fx-section"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></rect><path d="M8 3.25h4a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1H8z" fill="#B3B3B3"></path></svg>
-</span></a> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8h2.5l1.5-3.5 2 9 2-11 2 8 1.5-2.5h2.5" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="2.5" y="8.5" width="2.5" height="5" rx=".75" fill="#B3B3B3"></rect><rect x="6.75" y="2.5" width="2.5" height="11" rx=".75" fill="#B3B3B3"></rect><rect x="11" y="6.5" width="2.5" height="7" rx=".75" fill="#B3B3B3"></rect></svg>
-</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 11A5.5 5.5 0 0 1 13.5 11" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path><path d="M8 11l3-4.5" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path><circle cx="8" cy="11" r="1.1" fill="#B3B3B3"></circle></svg>
-</span><span class="mc-sep"></span><span class="mc-led"></span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
-</span><span class="mc-sep"></span><span class="mc-mono">-4.4 dB</span> <span class="mc-mono">L20</span><span class="mc-sep"></span><span class="mc-power"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6M5.2 4.4A5.25 5.25 0 1 0 10.8 4.4" stroke="#E6E6E6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span></span> <span class="mc-fold"><span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M3 6L8 11L13 6" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-</span></span></span>
-<span class="mc-devices">
-<span class="mc-dev mc-grow">
-<span class="mc-row mc-dhdr"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M8 8L10.97 5.03" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8C3.5 3.5 5.5 3.5 8 8s4.5 4.5 6.5 0" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="mc-sep"></span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 6.5H6l2 6 2-6h4.5" stroke="#000000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path><rect x="7" y="1.5" width="2" height="3.5" rx="1" fill="#000000"></rect></svg>
-</span><span class="mc-sep"></span><a href="#presets"><span class="mc-preset">Presets <span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M3 6L8 11L13 6" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-</span></span></a> <span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g clip-path="url(#clip0_44_216)">
-<path d="M42 14V38C42 39.1 41.6083 40.0417 40.825 40.825C40.0417 41.6083 39.1 42 38 42H10C8.9 42 7.95833 41.6083 7.175 40.825C6.39167 40.0417 6 39.1 6 38V10C6 8.9 6.39167 7.95833 7.175 7.175C7.95833 6.39167 8.9 6 10 6H34L42 14ZM38 15.7L32.3 10H10V38H38V15.7ZM24 36C25.6667 36 27.0833 35.4167 28.25 34.25C29.4167 33.0833 30 31.6667 30 30C30 28.3333 29.4167 26.9167 28.25 25.75C27.0833 24.5833 25.6667 24 24 24C22.3333 24 20.9167 24.5833 19.75 25.75C18.5833 26.9167 18 28.3333 18 30C18 31.6667 18.5833 33.0833 19.75 34.25C20.9167 35.4167 22.3333 36 24 36ZM12 20H30V12H12V20ZM10 15.7V38V10V15.7Z" fill="#B3B3B3"/>
-</g>
-<defs>
-<clipPath id="clip0_44_216">
-<rect width="48" height="48" fill="white"/>
-</clipPath>
-</defs>
-</svg>
-</span><span class="mc-sep"></span><a href="#device-layout"><span class="mc-name">Compressor</span></a><span class="mc-led mc-push"></span></span>
-<span class="mc-dside"><span class="mc-on"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><path d="M12 8 V40 M24 8 V40 M36 8 V40" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round" opacity=".55"></path><path d="M7.5 30 H16.5 M19.5 16 H28.5 M31.5 24 H40.5" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round"></path></svg>
-</span></span><span class="mc-on"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><rect x="6" y="9" width="36" height="30" rx="5" stroke="#B3B3B3" stroke-width="3.4" stroke-linejoin="round"></rect><path d="M13 30 C18 30 19 19 24 19 C29 19 30 26 35 26" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" opacity=".55"></path></svg>
-</span></span></span>
-<span class="mc-dbody"><span class="mc-col"><span class="mc-tabs"><span class="mc-sel">Curve</span><span>Timing</span><span>Level</span></span><span class="mc-cells"><span class="mc-cell">Threshold<b>-18.0 dB</b></span><span class="mc-cell">Ratio<b>4.0</b></span><span class="mc-cell">Knee<b>+6.0 dB</b></span></span></span><span class="mc-graph"><svg viewBox="0 0 100 80" preserveAspectRatio="none"><path d="M0 20H100M0 40H100M0 60H100M25 0V80M50 0V80M75 0V80" stroke="#232a33" stroke-width="1" fill="none" vector-effect="non-scaling-stroke"/><path d="M62 0V80" stroke="#c98a4a" stroke-width="1" vector-effect="non-scaling-stroke"/><path d="M0 76L60 40Q66 37 74 36L100 32" stroke="#5fc27a" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/></svg></span></span>
-<span class="mc-strip"><a href="#device-power"><span class="mc-power"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6M5.2 4.4A5.25 5.25 0 1 0 10.8 4.4" stroke="#E6E6E6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span></span></a><span class="mc-mix"><span class="mc-caps">MIX</span>100</span><span class="mc-meter"><i></i><i></i></span><a href="#delta-solo"><span class="mc-delta">Δ</span></a></span>
-</span>
-<span class="mc-dev">
-<span class="mc-row mc-dhdr"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M8 8L10.97 5.03" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8C3.5 3.5 5.5 3.5 8 8s4.5 4.5 6.5 0" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="mc-sep"></span><span class="mc-preset">Presets <span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M3 6L8 11L13 6" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-</span></span> <span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g clip-path="url(#clip0_44_216)">
-<path d="M42 14V38C42 39.1 41.6083 40.0417 40.825 40.825C40.0417 41.6083 39.1 42 38 42H10C8.9 42 7.95833 41.6083 7.175 40.825C6.39167 40.0417 6 39.1 6 38V10C6 8.9 6.39167 7.95833 7.175 7.175C7.95833 6.39167 8.9 6 10 6H34L42 14ZM38 15.7L32.3 10H10V38H38V15.7ZM24 36C25.6667 36 27.0833 35.4167 28.25 34.25C29.4167 33.0833 30 31.6667 30 30C30 28.3333 29.4167 26.9167 28.25 25.75C27.0833 24.5833 25.6667 24 24 24C22.3333 24 20.9167 24.5833 19.75 25.75C18.5833 26.9167 18 28.3333 18 30C18 31.6667 18.5833 33.0833 19.75 34.25C20.9167 35.4167 22.3333 36 24 36ZM12 20H30V12H12V20ZM10 15.7V38V10V15.7Z" fill="#B3B3B3"/>
-</g>
-<defs>
-<clipPath id="clip0_44_216">
-<rect width="48" height="48" fill="white"/>
-</clipPath>
-</defs>
-</svg>
-</span><span class="mc-sep"></span><span class="mc-name">Reverb</span><span class="mc-led mc-push"></span></span>
-<span class="mc-dside"><span class="mc-on"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><path d="M12 8 V40 M24 8 V40 M36 8 V40" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round" opacity=".55"></path><path d="M7.5 30 H16.5 M19.5 16 H28.5 M31.5 24 H40.5" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round"></path></svg>
-</span></span><span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><rect x="6" y="9" width="36" height="30" rx="5" stroke="#B3B3B3" stroke-width="3.4" stroke-linejoin="round"></rect><path d="M13 30 C18 30 19 19 24 19 C29 19 30 26 35 26" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" opacity=".55"></path></svg>
-</span></span></span>
-<span class="mc-dbody"><span class="mc-cells" style="--mc-cols: 1"><span class="mc-cell">Predelay<b>20.0 ms</b></span><span class="mc-cell">Decay<b>50.0</b></span></span><span class="mc-graph" style="flex-basis: 5em"><svg viewBox="0 0 100 80" preserveAspectRatio="none"><path d="M70 0V80" stroke="#7c858d" stroke-width="1" stroke-dasharray="3 3" fill="none" vector-effect="non-scaling-stroke"/><path d="M4 76V8C10 40 24 66 50 73S90 76 100 76Z" fill="#5b8dd6" fill-opacity="0.85"/></svg></span></span>
-<span class="mc-strip"><span class="mc-power"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6M5.2 4.4A5.25 5.25 0 1 0 10.8 4.4" stroke="#E6E6E6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span></span><span class="mc-mix"><span class="mc-caps">MIX</span>30</span><span class="mc-meter"><i></i><i></i></span><span class="mc-delta">Δ</span></span>
-</span>
-<a class="mc-add" href="#working-with-devices">+</a>
-</span>
-</div>
+<p><img alt="Track Chain" src="../assets/images/panels/track-chain.png" /></p>
 <h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">&para;</a></h2>
 <p>The FX chain is displayed in the bottom panel when a track or device is selected. Signal flows left to right through the chain. The header above the chain holds the track's own controls and presets; see <a href="../panels/track-chain/">Track Chain</a> for each button.</p>
 <p>The chain can contain:</p>
@@ -2799,16 +2702,16 @@
 <h3 id="device-layout">Device Layout<a class="headerlink" href="#device-layout" title="Permanent link">&para;</a></h3>
 <p>Every device in the chain has the same height. Its parts:</p>
 <ul>
-<li><strong>Header</strong> — on the left, the <strong>Macros</strong> and <strong>Mods</strong> buttons that open the device's <a href="../modulation/macros/">macro</a> and <a href="../modulation/modulators/">modulator</a> panels. A third button follows on some devices: the <strong>AI</strong> icon on a device with an AI agent, such as Poly Synth (see <a href="../panels/ai-assistant/#per-device-ai-panel">Per-Device AI Panel</a>), or the <strong>Sidechain source</strong> button on a device that takes a sidechain, such as the Compressor. The Step Sequencer and Poly Sequencer also show <strong>Randomize pattern</strong> and <strong>Step record</strong>. Other routing buttons follow when the device has them (MIDI thru, multi-output routing). Then the <a href="#presets">preset box</a> and the device name. On the right, plugin devices carry <strong>Locate</strong> and a button that opens the plugin's own window. The Step Sequencer and Poly Sequencer carry a copy button: click it to copy the pattern, or drag it to the timeline. A small MIDI light flashes green when a note arrives on the track's MIDI input, but only while the track <a href="../tracks/#input-monitoring">monitors its input</a>. With monitoring off, incoming notes leave it dark.</li>
+<li><strong>Header</strong> — on the left, the <strong>Macros</strong> and <strong>Mods</strong> buttons that open the device's <a href="../modulation/macros/">macro</a> and <a href="../modulation/modulators/">modulator</a> panels, plus routing buttons when the device has them (MIDI thru, sidechain source, multi-output routing). Then the <a href="#presets">preset box</a> and the device name. On the right, plugin devices carry <strong>Locate</strong> and a button that opens the plugin's own window. A small MIDI light flashes green when a note arrives on the track's MIDI input, but only while the track <a href="../tracks/#input-monitoring">monitors its input</a>. With monitoring off, incoming notes leave it dark.</li>
 <li><strong>Sidebar</strong> — down the left edge of the body, the toggles for the device's panels (for example its parameters or its faceplate) and the arrows that page through its parameters.</li>
-<li><strong>Side strip</strong> — down the right edge, the device's power button at the top, then its peak meter with the gain fader over it. Effects with a dry/wet mix also show a <strong>Dry / Wet Mix</strong> knob. Effects and the Arpeggiator, Strum, Step Sequencer and Poly Sequencer carry the <strong>Δ</strong> <a href="#delta-solo">delta-solo</a> button at the bottom. Instruments, the Chord Engine and the Utility do not. MIDI devices show a strip of incoming notes in place of the meter.</li>
+<li><strong>Side strip</strong> — down the right edge, the device's power button at the top, then its peak meter with the gain fader over it. Effects with a dry/wet mix also show a <strong>Dry / Wet Mix</strong> knob, and effects carry the <strong>Δ</strong> <a href="#delta-solo">delta-solo</a> button at the bottom. MIDI devices show a strip of incoming notes in place of the meter.</li>
 </ul>
 <p>A plugin's parameter grid shows one row fewer when the plugin sits inside a rack or a Drum Grid pad, so each value still fits under its name.</p>
 <h3 id="device-power">Device Power<a class="headerlink" href="#device-power" title="Permanent link">&para;</a></h3>
 <p>The power button at the top of a device's side strip takes the device out of the signal path. A chain's power button does the same for every device in it. Both states are part of the project: they survive save and reload, and they are honoured when you render — a device that is powered off is powered off in an exported or bounced file too.</p>
 <p>The gain fader in a device's or rack's side strip ignores the scroll wheel until you click it. This keeps a stray trackpad gesture over a device scrolling the chain rather than changing its gain. Once you have clicked the fader the wheel adjusts it, until the pointer leaves.</p>
 <h3 id="delta-solo">Delta Solo<a class="headerlink" href="#delta-solo" title="Permanent link">&para;</a></h3>
-<p>The <strong>Δ</strong> button at the bottom of the side strip (tooltip <em>Delta Solo: processed signal minus dry input</em>) lets you hear only what that device changes: MAGDA subtracts the device's latency-aligned dry input from its processed output, so you audition the difference alone. It is the direct way to check exactly what a compressor, EQ, or saturator is doing to the signal.</p>
+<p>The <strong>Δ</strong> button at the bottom of an effect's side strip (tooltip <em>Delta Solo: processed signal minus dry input</em>) lets you hear only what that device changes: MAGDA subtracts the device's latency-aligned dry input from its processed output, so you audition the difference alone. It is the direct way to check exactly what a compressor, EQ, or saturator is doing to the signal.</p>
 <p>Delta solo and bypass are mutually exclusive: turning on delta solo powers the device on, and powering the device off clears delta solo. The button lights cyan while active.</p>
 <h2 id="presets">Presets<a class="headerlink" href="#presets" title="Permanent link">&para;</a></h2>
 <p>Every device, and the track chain header, shows a <strong>preset box</strong> naming the current preset, with a <strong>floppy disk</strong> beside it. On both headers the preset sits before the name, between separators. The name of the current preset is saved with the project, so the box still shows it after you switch tracks or reopen the project.</p>
@@ -2836,77 +2739,7 @@
 <h3 id="rack-presets">Rack Presets<a class="headerlink" href="#rack-presets" title="Permanent link">&para;</a></h3>
 <p>Racks keep a small chevron beside their name. Its menu lists your rack presets, followed by <strong>Save "<em>name</em>"</strong> (once a preset is loaded), <strong>Save as MAGDA Rack Preset...</strong> and <strong>Reveal in Finder</strong>.</p>
 <h2 id="racks">Racks<a class="headerlink" href="#racks" title="Permanent link">&para;</a></h2>
-<div class="magda-ui mc">
-<span class="mc-rack">
-<span class="mc-row mc-dhdr"><a href="#rack-controls"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M8 8L10.97 5.03" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8C3.5 3.5 5.5 3.5 8 8s4.5 4.5 6.5 0" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span></a><span class="mc-sep"></span><a href="#rack-controls"><span class="mc-name">Rack</span></a> <a href="#rack-presets"><span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M3 6L8 11L13 6" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-</span></a><span class="mc-led mc-push"></span></span>
-<span class="mc-dside"><span class="mc-on"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-<rect x="5" y="6" width="38" height="36" rx="4" stroke="#B3B3B3" stroke-width="3.6"></rect>
-<rect x="11" y="12" width="11" height="11" rx="1.8" fill="#B3B3B3"></rect>
-<path d="M11 30H37M11 36H29" stroke="#B3B3B3" stroke-width="3.2" stroke-linecap="round"></path>
-<circle cx="32" cy="30" r="3.4" fill="#B3B3B3"></circle>
-</svg>
-</span></span><span class="mc-on"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-<rect x="4" y="10" width="11" height="28" rx="2.5" fill="#B3B3B3"></rect>
-<rect x="19" y="10" width="11" height="28" rx="2.5" stroke="#B3B3B3" stroke-width="3.4"></rect>
-<rect x="34" y="10" width="11" height="28" rx="2.5" stroke="#B3B3B3" stroke-width="3.4"></rect>
-</svg>
-</span></span><a class="mc-field mc-foot mc-mono" href="#rack-controls">0</a></span>
-<span class="mc-rlist"><a href="#chains"><span class="mc-tabs"><span class="mc-sel mc-caps">MIX</span><span class="mc-caps">KEY</span><span class="mc-caps">VEL</span><span class="mc-caps">FADE</span></span></a>
-<span class="mc-crow"><span class="mc-dot" style="--mc-c: #5b9bd5"></span><span class="mc-name">Drive</span><span class="mc-vol">0.0 dB</span><span class="mc-pan">C</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M5 15.2V8.8H9.8L16.2 2.4V21.6L9.8 15.2H5ZM18.6 17.0333V6.9667C19.6222 7.38889 20.4111 8.06667 20.9667 9C21.5222 9.93333 21.8 10.9333 21.8 12C21.8 13.0667 21.5222 14.0611 20.9667 14.9833C20.4111 15.9056 19.6222 16.5889 18.6 17.0333ZM13.8 8.2L10.8 11.2H7.4V12.8H10.8L13.8 15.8V8.2Z" fill="#B3B3B3"/>
-</svg>
-</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
-</span><span class="mc-power"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6M5.2 4.4A5.25 5.25 0 1 0 10.8 4.4" stroke="#E6E6E6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span></span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-</span></span>
-<span class="mc-crow"><span class="mc-dot" style="--mc-c: #5fae6a"></span><span class="mc-name">Echo</span><span class="mc-vol">0.0 dB</span><span class="mc-pan">C</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M5 15.2V8.8H9.8L16.2 2.4V21.6L9.8 15.2H5ZM18.6 17.0333V6.9667C19.6222 7.38889 20.4111 8.06667 20.9667 9C21.5222 9.93333 21.8 10.9333 21.8 12C21.8 13.0667 21.5222 14.0611 20.9667 14.9833C20.4111 15.9056 19.6222 16.5889 18.6 17.0333ZM13.8 8.2L10.8 11.2H7.4V12.8H10.8L13.8 15.8V8.2Z" fill="#B3B3B3"/>
-</svg>
-</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
-</span><span class="mc-power"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6M5.2 4.4A5.25 5.25 0 1 0 10.8 4.4" stroke="#E6E6E6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span></span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-</span></span>
-<span class="mc-crow mc-sel"><span class="mc-dot" style="--mc-c: #d0675e"></span><span class="mc-name">Space</span><span class="mc-vol">0.0 dB</span><span class="mc-pan">C</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M5 15.2V8.8H9.8L16.2 2.4V21.6L9.8 15.2H5ZM18.6 17.0333V6.9667C19.6222 7.38889 20.4111 8.06667 20.9667 9C21.5222 9.93333 21.8 10.9333 21.8 12C21.8 13.0667 21.5222 14.0611 20.9667 14.9833C20.4111 15.9056 19.6222 16.5889 18.6 17.0333ZM13.8 8.2L10.8 11.2H7.4V12.8H10.8L13.8 15.8V8.2Z" fill="#B3B3B3"/>
-</svg>
-</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
-</span><span class="mc-power"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6M5.2 4.4A5.25 5.25 0 1 0 10.8 4.4" stroke="#E6E6E6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span></span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-</span></span>
-</span>
-<span class="mc-rchain"><span class="mc-dev">
-<span class="mc-row mc-dhdr"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M8 8L10.97 5.03" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8C3.5 3.5 5.5 3.5 8 8s4.5 4.5 6.5 0" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span><span class="mc-sep"></span><span class="mc-preset">Presets <span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M3 6L8 11L13 6" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-</span></span> <span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g clip-path="url(#clip0_44_216)">
-<path d="M42 14V38C42 39.1 41.6083 40.0417 40.825 40.825C40.0417 41.6083 39.1 42 38 42H10C8.9 42 7.95833 41.6083 7.175 40.825C6.39167 40.0417 6 39.1 6 38V10C6 8.9 6.39167 7.95833 7.175 7.175C7.95833 6.39167 8.9 6 10 6H34L42 14ZM38 15.7L32.3 10H10V38H38V15.7ZM24 36C25.6667 36 27.0833 35.4167 28.25 34.25C29.4167 33.0833 30 31.6667 30 30C30 28.3333 29.4167 26.9167 28.25 25.75C27.0833 24.5833 25.6667 24 24 24C22.3333 24 20.9167 24.5833 19.75 25.75C18.5833 26.9167 18 28.3333 18 30C18 31.6667 18.5833 33.0833 19.75 34.25C20.9167 35.4167 22.3333 36 24 36ZM12 20H30V12H12V20ZM10 15.7V38V10V15.7Z" fill="#B3B3B3"/>
-</g>
-<defs>
-<clipPath id="clip0_44_216">
-<rect width="48" height="48" fill="white"/>
-</clipPath>
-</defs>
-</svg>
-</span><span class="mc-sep"></span><span class="mc-name">Reverb</span><span class="mc-led mc-push"></span></span>
-<span class="mc-dside"><span class="mc-on"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><path d="M12 8 V40 M24 8 V40 M36 8 V40" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round" opacity=".55"></path><path d="M7.5 30 H16.5 M19.5 16 H28.5 M31.5 24 H40.5" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round"></path></svg>
-</span></span><span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><rect x="6" y="9" width="36" height="30" rx="5" stroke="#B3B3B3" stroke-width="3.4" stroke-linejoin="round"></rect><path d="M13 30 C18 30 19 19 24 19 C29 19 30 26 35 26" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" opacity=".55"></path></svg>
-</span></span></span>
-<span class="mc-dbody"><span class="mc-cells" style="--mc-cols: 1"><span class="mc-cell">Predelay<b>20.0 ms</b></span><span class="mc-cell">Decay<b>50.0</b></span></span><span class="mc-graph" style="flex-basis: 5em"><svg viewBox="0 0 100 80" preserveAspectRatio="none"><path d="M70 0V80" stroke="#7c858d" stroke-width="1" stroke-dasharray="3 3" fill="none" vector-effect="non-scaling-stroke"/><path d="M4 76V8C10 40 24 66 50 73S90 76 100 76Z" fill="#5b8dd6" fill-opacity="0.85"/></svg></span></span>
-<span class="mc-strip"><span class="mc-power"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6M5.2 4.4A5.25 5.25 0 1 0 10.8 4.4" stroke="#E6E6E6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span></span><span class="mc-mix"><span class="mc-caps">MIX</span>30</span><span class="mc-meter"><i></i><i></i></span><span class="mc-delta">Δ</span></span>
-</span><span class="mc-add">+</span></span>
-<span class="mc-strip"><a href="#rack-controls"><span class="mc-power"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6M5.2 4.4A5.25 5.25 0 1 0 10.8 4.4" stroke="#E6E6E6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
-</span></span></a><span class="mc-meter"><i></i><i></i></span></span>
-</span>
-</div>
+<p><img alt="Rack" src="../assets/images/devices/rack.png" /></p>
 <p>A rack is a container that holds one or more <strong>parallel chains</strong>. Signal flows into the rack, splits across chains, and mixes back together at the output.</p>
 <h3 id="creating-a-rack">Creating a Rack<a class="headerlink" href="#creating-a-rack" title="Permanent link">&para;</a></h3>
 <ul>
@@ -2918,7 +2751,7 @@
 <ul>
 <li><strong>Volume</strong> — Level control for the chain's output</li>
 <li><strong>Pan</strong> — Stereo positioning of the chain</li>
-<li><strong>Mute</strong> (speaker) / <strong>Solo</strong> (ring) — Mute or solo individual chains</li>
+<li><strong>Mute</strong> (M) / <strong>Solo</strong> (S) — Mute or solo individual chains</li>
 <li><strong>Power</strong> and <strong>remove</strong> buttons</li>
 </ul>
 <p>The <strong>KEY</strong>, <strong>VEL</strong> and <strong>FADE</strong> tabs show each chain's key range, velocity range, and range on the rack's <strong>Chain select</strong> control instead. The <strong>VEL</strong> tab also holds the round-robin switch. A rack inside a Drum Grid pad has no <strong>KEY</strong> tab, since the pad plays a single note.</p>
@@ -3117,8 +2950,6 @@
     
     
       <script src="../assets/javascripts/bundle.c8b220af.min.js"></script>
-      
-        <script src="../js/print-site.js"></script>
       
         <script src="../javascripts/site-header.js"></script>
       

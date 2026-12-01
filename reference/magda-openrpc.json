@@ -6282,6 +6282,7 @@
                             "type": "string",
                             "enum": [
                               "preFx",
+                              "postFx",
                               "postFader"
                             ]
                           },
@@ -7202,6 +7203,7 @@
                             "type": "string",
                             "enum": [
                               "preFx",
+                              "postFx",
                               "postFader"
                             ]
                           },
@@ -11341,6 +11343,7 @@
                   "type": "string",
                   "enum": [
                     "preFx",
+                    "postFx",
                     "postFader"
                   ]
                 }
@@ -11355,6 +11358,12 @@
                 "type": "number"
               },
               "supportsListen": {
+                "type": "boolean"
+              },
+              "supportsKeyFilter": {
+                "type": "boolean"
+              },
+              "supportsNoteRange": {
                 "type": "boolean"
               },
               "supportedChannelMappings": {
@@ -11384,6 +11393,7 @@
                 "type": "string",
                 "enum": [
                   "preFx",
+                  "postFx",
                   "postFader"
                 ]
               },
@@ -11395,6 +11405,28 @@
               },
               "listen": {
                 "type": "boolean"
+              },
+              "highPassEnabled": {
+                "type": "boolean"
+              },
+              "highPassHz": {
+                "type": "number"
+              },
+              "lowPassEnabled": {
+                "type": "boolean"
+              },
+              "lowPassHz": {
+                "type": "number"
+              },
+              "noteLow": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 127
+              },
+              "noteHigh": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 127
               },
               "channelMapping": {
                 "type": "string",
@@ -11413,6 +11445,8 @@
               "gainDbMin",
               "gainDbMax",
               "supportsListen",
+              "supportsKeyFilter",
+              "supportsNoteRange",
               "supportedChannelMappings",
               "sourceEndpointId",
               "type",
@@ -11420,6 +11454,12 @@
               "gainDb",
               "enabled",
               "listen",
+              "highPassEnabled",
+              "highPassHz",
+              "lowPassEnabled",
+              "lowPassHz",
+              "noteLow",
+              "noteHigh",
               "channelMapping"
             ],
             "additionalProperties": false
@@ -11645,6 +11685,7 @@
                 "type": "string",
                 "enum": [
                   "preFx",
+                  "postFx",
                   "postFader"
                 ]
               }
@@ -11659,6 +11700,12 @@
               "type": "number"
             },
             "supportsListen": {
+              "type": "boolean"
+            },
+            "supportsKeyFilter": {
+              "type": "boolean"
+            },
+            "supportsNoteRange": {
               "type": "boolean"
             },
             "supportedChannelMappings": {
@@ -11688,6 +11735,7 @@
               "type": "string",
               "enum": [
                 "preFx",
+                "postFx",
                 "postFader"
               ]
             },
@@ -11699,6 +11747,28 @@
             },
             "listen": {
               "type": "boolean"
+            },
+            "highPassEnabled": {
+              "type": "boolean"
+            },
+            "highPassHz": {
+              "type": "number"
+            },
+            "lowPassEnabled": {
+              "type": "boolean"
+            },
+            "lowPassHz": {
+              "type": "number"
+            },
+            "noteLow": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 127
+            },
+            "noteHigh": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 127
             },
             "channelMapping": {
               "type": "string",
@@ -11717,6 +11787,8 @@
             "gainDbMin",
             "gainDbMax",
             "supportsListen",
+            "supportsKeyFilter",
+            "supportsNoteRange",
             "supportedChannelMappings",
             "sourceEndpointId",
             "type",
@@ -11724,6 +11796,12 @@
             "gainDb",
             "enabled",
             "listen",
+            "highPassEnabled",
+            "highPassHz",
+            "lowPassEnabled",
+            "lowPassHz",
+            "noteLow",
+            "noteHigh",
             "channelMapping"
           ],
           "additionalProperties": false
@@ -11876,6 +11954,7 @@
             "type": "string",
             "enum": [
               "preFx",
+              "postFx",
               "postFader"
             ],
             "maxLength": 16384
@@ -11902,6 +11981,56 @@
           "required": false,
           "schema": {
             "type": "boolean"
+          }
+        },
+        {
+          "name": "highPassEnabled",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "highPassHz",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": 20,
+            "maximum": 20000
+          }
+        },
+        {
+          "name": "lowPassEnabled",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "lowPassHz",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": 20,
+            "maximum": 20000
+          }
+        },
+        {
+          "name": "noteLow",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 127
+          }
+        },
+        {
+          "name": "noteHigh",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 127
           }
         },
         {
@@ -12025,6 +12154,7 @@
                     "type": "string",
                     "enum": [
                       "preFx",
+                      "postFx",
                       "postFader"
                     ]
                   }
@@ -12039,6 +12169,12 @@
                   "type": "number"
                 },
                 "supportsListen": {
+                  "type": "boolean"
+                },
+                "supportsKeyFilter": {
+                  "type": "boolean"
+                },
+                "supportsNoteRange": {
                   "type": "boolean"
                 },
                 "supportedChannelMappings": {
@@ -12068,6 +12204,7 @@
                   "type": "string",
                   "enum": [
                     "preFx",
+                    "postFx",
                     "postFader"
                   ]
                 },
@@ -12079,6 +12216,28 @@
                 },
                 "listen": {
                   "type": "boolean"
+                },
+                "highPassEnabled": {
+                  "type": "boolean"
+                },
+                "highPassHz": {
+                  "type": "number"
+                },
+                "lowPassEnabled": {
+                  "type": "boolean"
+                },
+                "lowPassHz": {
+                  "type": "number"
+                },
+                "noteLow": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 127
+                },
+                "noteHigh": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 127
                 },
                 "channelMapping": {
                   "type": "string",
@@ -12097,6 +12256,8 @@
                 "gainDbMin",
                 "gainDbMax",
                 "supportsListen",
+                "supportsKeyFilter",
+                "supportsNoteRange",
                 "supportedChannelMappings",
                 "sourceEndpointId",
                 "type",
@@ -12104,6 +12265,12 @@
                 "gainDb",
                 "enabled",
                 "listen",
+                "highPassEnabled",
+                "highPassHz",
+                "lowPassEnabled",
+                "lowPassHz",
+                "noteLow",
+                "noteHigh",
                 "channelMapping"
               ],
               "additionalProperties": false
@@ -26057,6 +26224,7 @@
                         "type": "string",
                         "enum": [
                           "preFx",
+                          "postFx",
                           "postFader"
                         ]
                       },
@@ -29567,6 +29735,7 @@
                             "type": "string",
                             "enum": [
                               "preFx",
+                              "postFx",
                               "postFader"
                             ]
                           },
@@ -32562,6 +32731,7 @@
                             "type": "string",
                             "enum": [
                               "preFx",
+                              "postFx",
                               "postFader"
                             ]
                           },

@@ -50,19 +50,7 @@
       
     
     
-      <link rel="stylesheet" href="../../css/print-site.css">
-    
-      <link rel="stylesheet" href="../../css/print-site-material.css">
-    
       <link rel="stylesheet" href="../../stylesheets/extra.css">
-    
-      <link rel="stylesheet" href="../../stylesheets/drawings/views.css">
-    
-      <link rel="stylesheet" href="../../stylesheets/drawings/chain.css">
-    
-      <link rel="stylesheet" href="../../stylesheets/drawings/editors.css">
-    
-      <link rel="stylesheet" href="../../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -106,9 +94,6 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
-    <a class="md-header__button md-icon magda-header__pdf" href="../../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
-    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -2404,51 +2389,7 @@
 <p class="admonition-title">Chord Engine device</p>
 <p>The Chord Panel is the <a href="../../devices/chord-engine/">Chord Engine</a> device's view, docked beside the clip editors. Everything it does is described in full on the Chord Engine page; this page covers where the panel appears and how it differs.</p>
 </div>
-<div class="magda-ui mq mq-panel">
-<span class="mq-ce">
-<span class="mq-col">
-<span class="mq-sec"><a href="#chord-detection"><span class="mq-cap">Chord</span></a><span class="mq-btn">C</span></span>
-<span class="mq-chordbox"><span class="mq-chordtitle"><span class="mq-chordname">C4 maj</span><span class="mq-badge">I</span></span></span>
-<span class="mq-status">MIDI in &middot; play a chord or pick one</span>
-<span class="mq-sec"><a href="#chord-detection"><span class="mq-cap">History</span></a><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M14 42C12.9 42 11.9583 41.6083 11.175 40.825C10.3917 40.0417 10 39.1 10 38V12H8V8H18V6H30V8H40V12H38V38C38 39.1 37.6083 40.0417 36.825 40.825C36.0417 41.6083 35.1 42 34 42H14ZM34 12H14V38H34V12ZM18 34H22V16H18V34ZM26 34H30V16H26V34Z" fill="#B3B3B3"/>
-</svg>
-</span></span>
-<span class="mq-hist"><span class="mq-chip">G3 maj<small>V</small></span>&rarr;<span class="mq-chip">C4 maj<small>I</small></span></span>
-</span>
-<span class="mq-col">
-<span class="mq-tabs"><span class="mq-tab on"><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M6 22V17.7C5.05 16.8333 4.3125 15.8208 3.7875 14.6625C3.2625 13.5042 3 12.2833 3 11C3 8.5 3.875 6.375 5.625 4.625C7.375 2.875 9.5 2 12 2C14.0833 2 15.9292 2.6125 17.5375 3.8375C19.1458 5.0625 20.1917 6.65833 20.675 8.625L21.975 13.75C22.0583 14.0667 22 14.3542 21.8 14.6125C21.6 14.8708 21.3333 15 21 15H19V18C19 18.55 18.8042 19.0208 18.4125 19.4125C18.0208 19.8042 17.55 20 17 20H15V22H13V18H17V13H19.7L18.75 9.125C18.3667 7.60833 17.55 6.375 16.3 5.425C15.05 4.475 13.6167 4 12 4C10.0667 4 8.41667 4.675 7.05 6.025C5.68333 7.375 5 9.01667 5 10.95C5 11.95 5.20417 12.9 5.6125 13.8C6.02083 14.7 6.6 15.5 7.35 16.2L8 16.8V22H6ZM11 15H13L13.15 13.75C13.2833 13.7 13.4042 13.6417 13.5125 13.575C13.6208 13.5083 13.7167 13.4333 13.8 13.35L14.95 13.85L15.95 12.15L14.95 11.4C14.9833 11.2667 15 11.1333 15 11C15 10.8667 14.9833 10.7333 14.95 10.6L15.95 9.85L14.95 8.15L13.8 8.65C13.7167 8.56667 13.6208 8.49167 13.5125 8.425C13.4042 8.35833 13.2833 8.3 13.15 8.25L13 7H11L10.85 8.25C10.7167 8.3 10.5958 8.35833 10.4875 8.425C10.3792 8.49167 10.2833 8.56667 10.2 8.65L9.05 8.15L8.05 9.85L9.05 10.6C9.01667 10.7333 9 10.8667 9 11C9 11.1333 9.01667 11.2667 9.05 11.4L8.05 12.15L9.05 13.85L10.2 13.35C10.2833 13.4333 10.3792 13.5083 10.4875 13.575C10.5958 13.6417 10.7167 13.7 10.85 13.75L11 15ZM10.9375 12.0625C10.6458 11.7708 10.5 11.4167 10.5 11C10.5 10.5833 10.6458 10.2292 10.9375 9.9375C11.2292 9.64583 11.5833 9.5 12 9.5C12.4167 9.5 12.7708 9.64583 13.0625 9.9375C13.3542 10.2292 13.5 10.5833 13.5 11C13.5 11.4167 13.3542 11.7708 13.0625 12.0625C12.7708 12.3542 12.4167 12.5 12 12.5C11.5833 12.5 11.2292 12.3542 10.9375 12.0625Z" fill="#E3E3E3"/>
-</svg>
-</span></span><a href="#ai-mode"><span class="mq-tab"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M24 6 L27.5 20.5 L42 24 L27.5 27.5 L24 42 L20.5 27.5 L6 24 L20.5 20.5 Z" stroke="#B3B3B3" stroke-width="3.4" stroke-linejoin="round"/></svg>
-</span></span></a><span class="mq-sub">after C4 maj</span><span class="mq-legend mq-sub"><span class="mq-fn mq-t">tonic</span><span class="mq-fn mq-p">pre-dominant</span><span class="mq-fn mq-d">dominant</span></span></span>
-<span class="mq-group"><a href="#suggestions"><span class="mq-cap">Diatonic</span></a> <span class="mq-sub">in key</span></span>
-<span class="mq-tiles"><span class="mq-tile mq-t">C maj7<small>I7</small></span><span class="mq-tile mq-p">F maj7<small>IV7</small></span><span class="mq-tile mq-d">G maj7<small>V7</small></span><span class="mq-tile mq-t">A min7<small>vi7</small></span><span class="mq-tile mq-p">D min<small>ii</small></span><span class="mq-tile mq-t">E min<small>iii</small></span><span class="mq-tile mq-p">F maj<small>IV</small></span><span class="mq-tile mq-d">G maj<small>V</small></span></span>
-<span class="mq-group"><a href="#suggestions"><span class="mq-cap">Beyond the key</span></a> <span class="mq-sub">secondary, borrowed &amp; substitutes</span></span>
-<span class="mq-tiles"><span class="mq-tile mq-d">A 7<small>V/x</small></span><span class="mq-tile mq-d">B 7<small>V/x</small></span><span class="mq-tile mq-d">C 7<small>V/x</small></span><span class="mq-tile mq-d">D 7<small>V/x</small></span></span>
-</span>
-<span class="mq-col">
-<span class="mq-sec"><a href="#key-detection"><span class="mq-cap">Key</span></a><a href="#browse"><span class="twemoji"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M0 20V4C0 2.9 0.391667 1.95833 1.175 1.175C1.95833 0.391667 2.9 0 4 0H16V20H0ZM20 0H32C33.1 0 34.0417 0.391667 34.825 1.175C35.6083 1.95833 36 2.9 36 4V12H20V0ZM20 36V16H36V32C36 33.1 35.6083 34.0417 34.825 34.825C34.0417 35.6083 33.1 36 32 36H20ZM0 24H16V36H4C2.9 36 1.95833 35.6083 1.175 34.825C0.391667 34.0417 0 33.1 0 32V24ZM4 16H12V4H4V16ZM24 8H32V4H24V8ZM24 20V32H32V20H24ZM4 28V32H12V28H4Z" fill="#B3B3B3"/>
-</svg>
-</span></a></span>
-<span class="mq-keybox">C major</span>
-<span class="mq-sec" style="margin-top:0.8em"><a href="#scale-detection"><span class="mq-cap">Scales</span></a></span>
-<span class="mq-scale">C Major (Ionian)</span>
-<span class="mq-scale">C Mixolydian</span>
-<span class="mq-scale">C Lydian</span>
-<span class="mq-scale">C Major Pentatonic</span>
-<span class="mq-scale">G Major (Ionian)</span>
-</span>
-</span>
-<span class="mq-foot"><a href="#where-it-appears"><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M7.5 8V16L11.5 12L7.5 8ZM5 21C4.45 21 3.97917 20.8042 3.5875 20.4125C3.19583 20.0208 3 19.55 3 19V5C3 4.45 3.19583 3.97917 3.5875 3.5875C3.97917 3.19583 4.45 3 5 3H19C19.55 3 20.0208 3.19583 20.4125 3.5875C20.8042 3.97917 21 4.45 21 5V19C21 19.55 20.8042 20.0208 20.4125 20.4125C20.0208 20.8042 19.55 21 19 21H5ZM16 19H19V5H16V19ZM14 19V5H5V19H14Z" fill="#B3B3B3"/>
-</svg>
-</span></a><span class="mq-slider"></span><span class="mq-mono">30%</span><span class="mq-vsep"></span><a href="#footer-controls"><span class="mq-seg"><span class="on">7th</span><span>9th</span><span>11th</span><span>13th</span><span>Alt</span></span></a><a class="mq-push" href="#footer-controls"><span class="mq-filter"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M22 40C21.4334 40 20.9584 39.8083 20.575 39.425C20.1917 39.0417 20 38.5667 20 38V26L8.40004 11.2C7.90004 10.5333 7.82504 9.83333 8.17504 9.1C8.52504 8.36667 9.13337 8 10 8H38C38.8667 8 39.475 8.36667 39.825 9.1C40.175 9.83333 40.1 10.5333 39.6 11.2L28 26V38C28 38.5667 27.8084 39.0417 27.425 39.425C27.0417 39.8083 26.5667 40 26 40H22ZM24 24.6L33.9 12H14.1L24 24.6Z" fill="#B3B3B3"/>
-</svg>
-</span></span></a></span>
-</div>
+<p><img alt="Chord Panel — K&amp;S Mode" src="../../assets/images/devices/chord-engine-ks.png" /></p>
 <p>The Chord Panel is a real-time chord analysis and suggestion tool. It detects chords as you play, identifies the musical key, lists matching scales, and suggests what chord to play next.</p>
 <h2 id="where-it-appears">Where it appears<a class="headerlink" href="#where-it-appears" title="Permanent link">&para;</a></h2>
 <p>The panel opens on the right of the bottom panel when the clip you are editing is on a track with a Chord Engine:</p>
@@ -2525,6 +2466,7 @@
 <h2 id="browse">Browse<a class="headerlink" href="#browse" title="Permanent link">&para;</a></h2>
 <p>The browse button beside the key (<em>Browse scales</em>) swaps the suggestions for a list of every scale, with root-note buttons to narrow it to one key. The back arrow (<em>Back to suggestions</em>) returns to the suggestions.</p>
 <h2 id="ai-mode">AI Mode<a class="headerlink" href="#ai-mode" title="Permanent link">&para;</a></h2>
+<p><img alt="Chord Panel — AI Mode" src="../../assets/images/devices/chord-engine-ai.png" /></p>
 <p>Switch to the <strong>AI</strong> tab, with the icons at the top of the suggestions column, to generate chord progressions from text descriptions. Type a prompt describing the style or mood (e.g. "Soulful I-iv-V7", "Jazzy backdoor voicing") in the prompt at the foot of the panel and the AI returns labelled progressions as rows of chord buttons. Press a chord to audition it, or drag it onto the editor beside the panel.</p>
 <p>See <a href="../../devices/chord-engine/#ai-tab">Chord Engine — AI Tab</a> for full details.</p>
 
@@ -2608,8 +2550,6 @@
     
     
       <script src="../../assets/javascripts/bundle.c8b220af.min.js"></script>
-      
-        <script src="../../js/print-site.js"></script>
       
         <script src="../../javascripts/site-header.js"></script>
       
