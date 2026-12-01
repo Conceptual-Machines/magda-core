@@ -60,11 +60,13 @@ SidechainCapabilities sidechainCapabilities(const DeviceInfo& device) {
     SidechainCapabilities result;
     result.audio = device.sidechainPort.takesAudio();
     result.midi = supportsMidiSidechainSource(device);
+    result.noteRange = result.midi;
     result.audioChannels = result.audio ? device.sidechainPort.channels : 0;
     if (result.audio) {
-        result.tapPoints = {ModTapPoint::PreFx, ModTapPoint::PostFader};
+        result.tapPoints = {ModTapPoint::PreFx, ModTapPoint::PostFx, ModTapPoint::PostFader};
         result.gain = true;
         result.listen = true;
+        result.keyFilter = true;
         // The engine adapts the source width to the declared port, so that is the
         // one mapping advertised.
         result.channelMappings = {"automatic"};
@@ -93,6 +95,12 @@ SidechainView makeSidechainView(const ChainNodePath& ownerPath, SidechainOwnerKi
     result.gainDb = sidechain.gainDb;
     result.enabled = sidechain.enabled && sidechain.isConfigured();
     result.listen = sidechain.listen;
+    result.highPassEnabled = sidechain.highPassEnabled;
+    result.highPassHz = sidechain.highPassHz;
+    result.lowPassEnabled = sidechain.lowPassEnabled;
+    result.lowPassHz = sidechain.lowPassHz;
+    result.noteLow = sidechain.noteLow;
+    result.noteHigh = sidechain.noteHigh;
     return result;
 }
 
@@ -1170,7 +1178,8 @@ SetSidechainResult DeviceApiLive::setSidechain(const ChainNodePath& ownerPath,
 
     if (patch.sourceEndpointId && !*patch.sourceEndpointId) {
         const bool hasOtherFields = patch.type || patch.tapPoint || patch.gainDb || patch.enabled ||
-                                    patch.listen || patch.channelMapping;
+                                    patch.listen || patch.channelMapping || patch.shapesKey() ||
+                                    patch.shapesNotes();
         if (hasOtherFields)
             return {SetSidechainStatus::Incompatible, std::move(currentView), {}};
         after = {};
@@ -1185,12 +1194,26 @@ SetSidechainResult DeviceApiLive::setSidechain(const ChainNodePath& ownerPath,
             after.type = *patch.type;
         if (patch.tapPoint)
             after.tapPoint = *patch.tapPoint;
+        else if (!before.isConfigured() && after.isConfigured())
+            after.tapPoint = ModTapPoint::PostFx;  // as TrackManager::setSidechainSource
         if (patch.gainDb)
             after.gainDb = *patch.gainDb;
         if (patch.enabled)
             after.enabled = *patch.enabled;
         if (patch.listen)
             after.listen = *patch.listen;
+        if (patch.highPassEnabled)
+            after.highPassEnabled = *patch.highPassEnabled;
+        if (patch.highPassHz)
+            after.highPassHz = *patch.highPassHz;
+        if (patch.lowPassEnabled)
+            after.lowPassEnabled = *patch.lowPassEnabled;
+        if (patch.lowPassHz)
+            after.lowPassHz = *patch.lowPassHz;
+        if (patch.noteLow)
+            after.noteLow = *patch.noteLow;
+        if (patch.noteHigh)
+            after.noteHigh = *patch.noteHigh;
     }
 
     const auto& capabilities = currentView->capabilities;
@@ -1206,6 +1229,15 @@ SetSidechainResult DeviceApiLive::setSidechain(const ChainNodePath& ownerPath,
         return {SetSidechainStatus::Incompatible, std::move(currentView), {}};
     if (patch.listen && !capabilities.listen)
         return {SetSidechainStatus::Incompatible, std::move(currentView), {}};
+    const auto audibleCutoff = [](const std::optional<float>& hz) {
+        return !hz || (std::isfinite(*hz) && *hz >= 20.0f && *hz <= 20000.0f);
+    };
+    if (patch.shapesKey() && (!capabilities.keyFilter || !audibleCutoff(patch.highPassHz) ||
+                              !audibleCutoff(patch.lowPassHz)))
+        return {SetSidechainStatus::Incompatible, std::move(currentView), {}};
+    if (patch.shapesNotes() && (!capabilities.noteRange || after.noteLow < 0 ||
+                                after.noteHigh > 127 || after.noteLow > after.noteHigh))
+        return {SetSidechainStatus::Incompatible, std::move(currentView), {}};
 
     if (after.isConfigured()) {
         const auto* source = tracks.getTrack(after.sourceTrackId);
@@ -1219,7 +1251,8 @@ SetSidechainResult DeviceApiLive::setSidechain(const ChainNodePath& ownerPath,
             return {SetSidechainStatus::Incompatible, std::move(currentView), {}};
         if ((after.type == SidechainConfig::Type::Audio && source->type == TrackType::Chord) ||
             (after.type == SidechainConfig::Type::MIDI && source->type != TrackType::Media &&
-             source->type != TrackType::MultiOut && source->type != TrackType::Chord))
+             source->type != TrackType::MultiOut && source->type != TrackType::Chord &&
+             source->type != TrackType::Pad))
             return {SetSidechainStatus::Incompatible, std::move(currentView), {}};
     } else if (after.type != SidechainConfig::Type::None ||
                after.sourceTrackId != INVALID_TRACK_ID) {

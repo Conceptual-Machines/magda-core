@@ -772,6 +772,36 @@ TEST_CASE("A pre-FX key reads the source's trigger tap, not its fader",
     CHECK(inputOp(plan, device, 2) == sourceChainHead);
 }
 
+TEST_CASE("A post-FX key reads the source's chain output, before its fader",
+          "[engine][plan][compiler][sidechain]") {
+    auto compressor = makeEffect(7);
+    compressor.sidechainPort = magda::monoAudioSidechain;
+    compressor.sidechain.type = SidechainConfig::Type::Audio;
+    compressor.sidechain.sourceTrackId = 2;
+    compressor.sidechain.tapPoint = ModTapPoint::PostFx;
+
+    std::vector<TrackInfo> tracks{makeTrack(1), makeTrack(2)};
+    tracks[0].chain.fxChainElements.push_back(makeDeviceElement(compressor));
+    tracks[1].chain.fxChainElements.push_back(makeDeviceElement(makeEffect(9)));
+
+    const auto plan = magda::engine::compileRenderPlan(tracks, makeMaster());
+    requireWellFormed(plan);
+    CHECK(plan.diagnostics.empty());
+
+    magda::engine::OpId sourceFader = magda::engine::INVALID_OP_ID;
+    for (const auto op : opsWithRole(plan, OpRole::TrackFader))
+        if (plan.ops[static_cast<std::size_t>(op)].key.trackId == 2)
+            sourceFader = op;
+    REQUIRE(sourceFader != magda::engine::INVALID_OP_ID);
+
+    magda::engine::OpId device = magda::engine::INVALID_OP_ID;
+    for (const auto op : opsWithRole(plan, OpRole::DeviceProcess))
+        if (plan.ops[static_cast<std::size_t>(op)].key.deviceId == 7)
+            device = op;
+    REQUIRE(device != magda::engine::INVALID_OP_ID);
+    CHECK(inputOp(plan, device, 2) == inputOp(plan, sourceFader, 0));
+}
+
 TEST_CASE("A key's trim is its own op, so moving it is a value", "[engine][plan][compiler]") {
     auto compressor = makeEffect(7);
     compressor.sidechainPort = magda::monoAudioSidechain;
@@ -793,6 +823,80 @@ TEST_CASE("A key's trim is its own op, so moving it is a value", "[engine][plan]
     const auto cut = trimmed(-6.0f);
     CHECK(opsWithRole(flat, OpRole::DeviceSidechainGain).size() == 1);
     CHECK(magda::engine::planFingerprint(flat) == magda::engine::planFingerprint(cut));
+}
+
+TEST_CASE("A filtered key runs through its filter after the trim",
+          "[engine][plan][compiler][sidechain]") {
+    auto compressor = makeEffect(7);
+    compressor.sidechainPort = magda::monoAudioSidechain;
+    compressor.sidechain.type = SidechainConfig::Type::Audio;
+    compressor.sidechain.sourceTrackId = 2;
+
+    std::vector<TrackInfo> tracks{makeTrack(1), makeTrack(2)};
+    tracks[0].chain.fxChainElements.push_back(makeDeviceElement(compressor));
+
+    const auto compiled = [&](bool highPass, float cutoff) {
+        auto copy = tracks;
+        auto& sidechain = getDevice(copy[0].chain.fxChainElements[0]).sidechain;
+        sidechain.highPassEnabled = highPass;
+        sidechain.highPassHz = cutoff;
+        return magda::engine::compileRenderPlan(copy, makeMaster());
+    };
+
+    CHECK(opsWithRole(compiled(false, 100.0f), OpRole::DeviceSidechainFilter).empty());
+
+    const auto plan = compiled(true, 100.0f);
+    requireWellFormed(plan);
+    CHECK(plan.diagnostics.empty());
+    const auto filters = opsWithRole(plan, OpRole::DeviceSidechainFilter);
+    REQUIRE(filters.size() == 1);
+    CHECK(plan.ops[static_cast<std::size_t>(filters.front())].kind ==
+          magda::engine::OpKind::KeyFilter);
+    CHECK(rawInputOp(plan, filters.front(), 0) ==
+          opsWithRole(plan, OpRole::DeviceSidechainGain).front());
+    const auto device = opsWithRole(plan, OpRole::DeviceProcess).front();
+    CHECK(inputOp(plan, device, 2) == filters.front());
+
+    // A cutoff is a value: moving it compiles the same plan.
+    CHECK(magda::engine::planFingerprint(plan) ==
+          magda::engine::planFingerprint(compiled(true, 400.0f)));
+}
+
+TEST_CASE("A MIDI sidechain's note range gates what the device hears",
+          "[engine][plan][compiler][sidechain]") {
+    auto gate = makeEffect(7);
+    gate.canReceiveMidi = true;
+    gate.sidechain.type = SidechainConfig::Type::MIDI;
+    gate.sidechain.sourceTrackId = 2;
+
+    std::vector<TrackInfo> tracks{makeTrack(1), makeTrack(2)};
+    tracks[0].chain.fxChainElements.push_back(makeDeviceElement(gate));
+
+    CHECK(opsWithRole(magda::engine::compileRenderPlan(tracks, makeMaster()),
+                      OpRole::DeviceSidechainNoteGate)
+              .empty());
+
+    auto& sidechain = getDevice(tracks[0].chain.fxChainElements[0]).sidechain;
+    sidechain.noteLow = 36;
+    sidechain.noteHigh = 38;
+    const auto plan = magda::engine::compileRenderPlan(tracks, makeMaster());
+    requireWellFormed(plan);
+    CHECK(plan.diagnostics.empty());
+
+    const auto gates = opsWithRole(plan, OpRole::DeviceSidechainNoteGate);
+    REQUIRE(gates.size() == 1);
+    const auto& noteGate = plan.ops[static_cast<std::size_t>(gates.front())];
+    CHECK(noteGate.noteGateLow == 36);
+    CHECK(noteGate.noteGateHigh == 38);
+    CHECK(noteGate.noteGateTranspose == 0);
+
+    magda::engine::OpId sourceMidi = magda::engine::INVALID_OP_ID;
+    for (const auto op : opsWithRole(plan, OpRole::TrackMidiInput))
+        if (plan.ops[static_cast<std::size_t>(op)].key.trackId == 2)
+            sourceMidi = op;
+    CHECK(inputOp(plan, gates.front(), 0) == sourceMidi);
+    const auto device = opsWithRole(plan, OpRole::DeviceProcess).front();
+    CHECK(inputOp(plan, device, 1) == gates.front());
 }
 
 TEST_CASE("Liveness propagates downstream from a live input", "[engine][plan][compiler]") {

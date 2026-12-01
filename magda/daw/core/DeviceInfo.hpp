@@ -160,15 +160,25 @@ struct SidechainConfig {
     /// their historical behaviour.
     bool enabled = true;
 
-    /// Which point on the source track the key is taken at, the same two points
-    /// a modifier chooses between. PostFader is where the current engine's
-    /// sidechain send sits, so a project that predates the field sounds as it
-    /// always did.
+    /// Which point on the source track the key is taken at, the points a
+    /// modifier chooses between. PostFader is what a project that predates the
+    /// field was rendered against; a new source starts at PostFx.
     ModTapPoint tapPoint = ModTapPoint::PostFader;
 
     /// Trim on the key, applied on the edge feeding the device rather than
-    /// inside it. Filtering the key stays the device's own job.
+    /// inside it.
     float gainDb = 0.0f;
+
+    /// 12 dB/oct filters on the key after its trim. A cutoff is a value;
+    /// switching a filter in or out recompiles.
+    bool highPassEnabled = false;
+    float highPassHz = 100.0f;
+    bool lowPassEnabled = false;
+    float lowPassHz = 5000.0f;
+
+    /// The notes a MIDI source passes, inclusive.
+    int noteLow = 0;
+    int noteHigh = 127;
 
     /// Monitor the key instead of what the device made of its input. A value
     /// the plan reads per block, so turning it on rebuilds nothing.
@@ -191,8 +201,30 @@ struct SidechainConfig {
     bool listensToKey() const {
         return listen && isActive() && type == Type::Audio;
     }
+
+    bool filtersKey() const {
+        return type == Type::Audio && (highPassEnabled || lowPassEnabled);
+    }
+
+    bool filtersNotes() const {
+        return type == Type::MIDI && (noteLow > 0 || noteHigh < 127);
+    }
+
     bool operator==(const SidechainConfig&) const = default;
 };
+
+/// The Remote API's name for a sidechain type.
+inline const char* sidechainTypeName(SidechainConfig::Type type) {
+    switch (type) {
+        case SidechainConfig::Type::Audio:
+            return "audio";
+        case SidechainConfig::Type::MIDI:
+            return "midi";
+        case SidechainConfig::Type::None:
+            break;
+    }
+    return "none";
+}
 
 /**
  * @brief A hardware insert: what leaves the machine and what comes back (#2245).

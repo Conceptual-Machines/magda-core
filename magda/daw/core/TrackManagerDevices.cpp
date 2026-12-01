@@ -2645,6 +2645,8 @@ void TrackManager::editSidechain(DeviceId targetDevice,
 void TrackManager::setSidechainSource(DeviceId targetDevice, TrackId sourceTrack,
                                       SidechainConfig::Type type) {
     editSidechain(targetDevice, [&](SidechainConfig& sidechain) {
+        if (!sidechain.isConfigured())
+            sidechain.tapPoint = ModTapPoint::PostFx;
         sidechain.type = type;
         sidechain.sourceTrackId = sourceTrack;
         sidechain.enabled = true;
@@ -2661,6 +2663,27 @@ void TrackManager::setSidechainGainDb(DeviceId targetDevice, float gainDb) {
 
 void TrackManager::setSidechainListen(DeviceId targetDevice, bool listen) {
     editSidechain(targetDevice, [&](SidechainConfig& sidechain) { sidechain.listen = listen; });
+}
+
+void TrackManager::setSidechainHighPass(DeviceId targetDevice, bool enabled, float cutoffHz) {
+    editSidechain(targetDevice, [&](SidechainConfig& sidechain) {
+        sidechain.highPassEnabled = enabled;
+        sidechain.highPassHz = cutoffHz;
+    });
+}
+
+void TrackManager::setSidechainLowPass(DeviceId targetDevice, bool enabled, float cutoffHz) {
+    editSidechain(targetDevice, [&](SidechainConfig& sidechain) {
+        sidechain.lowPassEnabled = enabled;
+        sidechain.lowPassHz = cutoffHz;
+    });
+}
+
+void TrackManager::setSidechainNoteRange(DeviceId targetDevice, int lowNote, int highNote) {
+    editSidechain(targetDevice, [&](SidechainConfig& sidechain) {
+        sidechain.noteLow = std::clamp(std::min(lowNote, highNote), 0, 127);
+        sidechain.noteHigh = std::clamp(std::max(lowNote, highNote), 0, 127);
+    });
 }
 
 void TrackManager::clearSidechain(DeviceId targetDevice) {

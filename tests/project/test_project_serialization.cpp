@@ -3506,6 +3506,11 @@ TEST_CASE("A modelled sidechain source survives a roundtrip", "[project][seriali
     device.sidechain.gainDb = -4.5f;
     device.sidechain.listen = true;
     device.sidechain.enabled = false;
+    device.sidechain.highPassEnabled = true;
+    device.sidechain.highPassHz = 150.0f;
+    device.sidechain.lowPassHz = 8000.0f;
+    device.sidechain.noteLow = 36;
+    device.sidechain.noteHigh = 40;
 
     const auto json = ProjectSerializer::serializeDeviceInfo(device);
     REQUIRE(json.isObject());
@@ -3519,6 +3524,12 @@ TEST_CASE("A modelled sidechain source survives a roundtrip", "[project][seriali
     CHECK(loaded.sidechain.gainDb == Catch::Approx(-4.5f));
     CHECK(loaded.sidechain.listen);
     CHECK_FALSE(loaded.sidechain.enabled);
+    CHECK(loaded.sidechain.highPassEnabled);
+    CHECK(loaded.sidechain.highPassHz == Catch::Approx(150.0f));
+    CHECK_FALSE(loaded.sidechain.lowPassEnabled);
+    CHECK(loaded.sidechain.lowPassHz == Catch::Approx(8000.0f));
+    CHECK(loaded.sidechain.noteLow == 36);
+    CHECK(loaded.sidechain.noteHigh == 40);
     CHECK(loaded.sidechain.isConfigured());
     CHECK_FALSE(loaded.sidechain.isActive());
 }

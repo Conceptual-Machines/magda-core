@@ -23,6 +23,7 @@
 
 #include "exec/BandSplitter.hpp"
 #include "exec/HandoffRing.hpp"
+#include "exec/KeyFilter.hpp"
 #include "exec/PlanBindings.hpp"
 #include "exec/PlanLayout.hpp"
 #include "exec/PlanValues.hpp"
@@ -887,6 +888,9 @@ class PlanExecutor {
     /// Per BandSplit op, else null. Carried across a swap the way a delay line is, so a moved
     /// plan does not restart the filters from silence.
     std::vector<std::shared_ptr<BandSplitter>> bandSplitForOp_;
+
+    /// Per KeyFilter op, else null; carried across a swap like a band split.
+    std::vector<std::shared_ptr<KeyFilter>> keyFilterForOp_;
 
     /// Identity of the prepared plan; values not carrying the same one were
     /// resolved against something else and are not applied.

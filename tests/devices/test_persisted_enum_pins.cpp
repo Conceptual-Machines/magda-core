@@ -182,6 +182,7 @@ static_assert(static_cast<int>(LFOWaveform::Custom) == 5);
 // the other point: a follower would start keying off the head of the chain.
 static_assert(static_cast<int>(ModTapPoint::PreFx) == 0);
 static_assert(static_cast<int>(ModTapPoint::PostFader) == 1);
+static_assert(static_cast<int>(ModTapPoint::PostFx) == 2);
 
 static_assert(static_cast<int>(LFOTriggerMode::Free) == 0);
 static_assert(static_cast<int>(LFOTriggerMode::Transport) == 1);
@@ -356,6 +357,7 @@ std::vector<Pin> allPins() {
         PIN(ModType, Follower, 3),
         PIN(ModTapPoint, PreFx, 0),
         PIN(ModTapPoint, PostFader, 1),
+        PIN(ModTapPoint, PostFx, 2),
         PIN(LFOWaveform, Sine, 0),
         PIN(LFOWaveform, Triangle, 1),
         PIN(LFOWaveform, Square, 2),

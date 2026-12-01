@@ -516,6 +516,19 @@ juce::var ProjectSerializer::serializeDeviceInfo(const DeviceInfo& device) {
             scObj->setProperty("gainDb", device.sidechain.gainDb);
         if (device.sidechain.listen)
             scObj->setProperty("listen", true);
+        const SidechainConfig defaults;
+        if (device.sidechain.highPassEnabled)
+            scObj->setProperty("highPassEnabled", true);
+        if (device.sidechain.highPassHz != defaults.highPassHz)
+            scObj->setProperty("highPassHz", device.sidechain.highPassHz);
+        if (device.sidechain.lowPassEnabled)
+            scObj->setProperty("lowPassEnabled", true);
+        if (device.sidechain.lowPassHz != defaults.lowPassHz)
+            scObj->setProperty("lowPassHz", device.sidechain.lowPassHz);
+        if (device.sidechain.noteLow != defaults.noteLow)
+            scObj->setProperty("noteLow", device.sidechain.noteLow);
+        if (device.sidechain.noteHigh != defaults.noteHigh)
+            scObj->setProperty("noteHigh", device.sidechain.noteHigh);
         obj->setProperty("sidechain", juce::var(scObj));
     }
 
@@ -680,6 +693,12 @@ void ProjectSerializer::read(const ser::ObjectReader& raw, DeviceInfo& outDevice
         sidechain->optional("tapPoint", config.tapPoint);
         sidechain->optional("gainDb", config.gainDb);
         sidechain->optional("listen", config.listen);
+        sidechain->optional("highPassEnabled", config.highPassEnabled);
+        sidechain->optional("highPassHz", config.highPassHz);
+        sidechain->optional("lowPassEnabled", config.lowPassEnabled);
+        sidechain->optional("lowPassHz", config.lowPassHz);
+        sidechain->optional("noteLow", config.noteLow);
+        sidechain->optional("noteHigh", config.noteHigh);
     }
 
     project_migration::migrateDevice(outDevice);

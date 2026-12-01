@@ -43,6 +43,7 @@ int arityOf(OpKind kind) {
         case OpKind::MidiNoteGate:
         case OpKind::MidiZoneSplit:
         case OpKind::BandSplit:
+        case OpKind::KeyFilter:
             return 1;
         case OpKind::ModSource:
             return 2;  // the source's audio at this tap's point, the source's MIDI
@@ -115,6 +116,8 @@ const char* toString(OpKind kind) {
             return "MidiZoneSplit";
         case OpKind::BandSplit:
             return "BandSplit";
+        case OpKind::KeyFilter:
+            return "KeyFilter";
     }
     return "?";
 }
@@ -149,6 +152,10 @@ const char* toString(OpRole role) {
             return "deviceGain";
         case OpRole::DeviceSidechainGain:
             return "deviceSidechainGain";
+        case OpRole::DeviceSidechainFilter:
+            return "deviceSidechainFilter";
+        case OpRole::DeviceSidechainNoteGate:
+            return "deviceSidechainNoteGate";
         case OpRole::DeviceMeter:
             return "deviceMeter";
         case OpRole::ChainMidiMerge:

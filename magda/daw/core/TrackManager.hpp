@@ -952,6 +952,10 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void setSidechainGainDb(DeviceId targetDevice, float gainDb);
     /// Monitor the key in place of the device's own output.
     void setSidechainListen(DeviceId targetDevice, bool listen);
+    void setSidechainHighPass(DeviceId targetDevice, bool enabled, float cutoffHz);
+    void setSidechainLowPass(DeviceId targetDevice, bool enabled, float cutoffHz);
+    /// The notes a MIDI source passes, inclusive.
+    void setSidechainNoteRange(DeviceId targetDevice, int lowNote, int highNote);
     void clearSidechain(DeviceId targetDevice);
 
     /** Replace one device or rack sidechain by its unambiguous hierarchy path. */
