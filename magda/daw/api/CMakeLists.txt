@@ -22,6 +22,7 @@ target_sources(magda_daw PRIVATE
     remote_batch.cpp
     remote_handlers.cpp
     remote_parameter_handlers.cpp
+    remote_sidechain_handlers.cpp
     remote_speech_analysis.cpp
     remote_speech_to_text.cpp
     remote_scopes.cpp
@@ -72,6 +73,7 @@ target_sources(magda_daw PRIVATE
     groove_api_live.hpp
     remote_api.hpp
     remote_handlers.hpp
+    remote_handler_fields.hpp
     remote_scopes.hpp
     remote_clients.hpp
     remote_audit.hpp

@@ -1480,6 +1480,47 @@ TEST_CASE("An audio sidechain reaches the device that asked for it", "[engine][e
     CHECK(probe.sidechainLevel == approx(0.75f));
 }
 
+TEST_CASE("An audio key reaches the device at every tap point", "[engine][exec][sidechain]") {
+    class SidechainProbe final : public EngineDevice {
+      public:
+        void process(DeviceBlock& block) override {
+            sidechainLevel =
+                block.sidechain.getNumChannels() > 0 ? block.sidechain.getSample(0, 0) : 0.0f;
+            block.audio.clear();
+        }
+
+        float sidechainLevel = 0.0f;
+    };
+
+    const auto tapPoint = GENERATE(ModTapPoint::PreFx, ModTapPoint::PostFx, ModTapPoint::PostFader);
+    auto compressor = makeEffect(7);
+    compressor.sidechainPort = magda::monoAudioSidechain;
+    compressor.sidechain.type = SidechainConfig::Type::Audio;
+    compressor.sidechain.sourceTrackId = 2;
+    compressor.sidechain.tapPoint = tapPoint;
+
+    auto source = makeTrack(2);
+    source.chain.fxChainElements.push_back(makeDeviceElement(makeEffect(9)));
+    auto track = makeTrack(1);
+    track.chain.fxChainElements.push_back(makeDeviceElement(compressor));
+
+    Harness harness({source, track}, makeMaster());
+    ConstantSource key(0.75f);
+    ConstantSource main(1.0f);
+    SidechainProbe probe;
+    GainDevice unity(1.0f);
+    harness.bindings.clipAudio[2] = &key;
+    harness.bindings.clipAudio[1] = &main;
+    harness.bindings.devices[DeviceKey{7}] = &probe;
+    harness.bindings.devices[DeviceKey{9}] = &unity;
+
+    harness.prepareCleanly();
+    harness.render();
+
+    CAPTURE(static_cast<int>(tapPoint));
+    CHECK(probe.sidechainLevel == approx(0.75f));
+}
+
 TEST_CASE("The key's trim is applied on the edge, before the device sees it", "[engine][exec]") {
     class SidechainProbe final : public EngineDevice {
       public:
@@ -1514,6 +1555,53 @@ TEST_CASE("The key's trim is applied on the edge, before the device sees it", "[
 
     // -6 dB is half the amplitude, near enough: the trim is a plain multiply.
     CHECK(probe.sidechainLevel == approx(0.5011872f));
+}
+
+TEST_CASE("The key's filters shape what the device sees", "[engine][exec][sidechain]") {
+    class SidechainProbe final : public EngineDevice {
+      public:
+        void process(DeviceBlock& block) override {
+            const auto last = static_cast<int>(block.sidechain.getNumSamples()) - 1;
+            sidechainLevel = block.sidechain.getNumChannels() > 0 && last >= 0
+                                 ? block.sidechain.getSample(0, last)
+                                 : 0.0f;
+            block.audio.clear();
+        }
+
+        float sidechainLevel = 0.0f;
+    };
+
+    const auto lastKeySample = [](bool highPass, bool lowPass) {
+        auto compressor = makeEffect(7);
+        compressor.sidechainPort = magda::monoAudioSidechain;
+        compressor.sidechain.type = SidechainConfig::Type::Audio;
+        compressor.sidechain.sourceTrackId = 2;
+        compressor.sidechain.highPassEnabled = highPass;
+        compressor.sidechain.highPassHz = 1000.0f;
+        compressor.sidechain.lowPassEnabled = lowPass;
+        compressor.sidechain.lowPassHz = 1000.0f;
+
+        auto track = makeTrack(1);
+        track.chain.fxChainElements.push_back(makeDeviceElement(compressor));
+
+        Harness harness({makeTrack(2), track}, makeMaster());
+        ConstantSource key(1.0f);
+        ConstantSource main(1.0f);
+        SidechainProbe probe;
+        harness.bindings.clipAudio[2] = &key;
+        harness.bindings.clipAudio[1] = &main;
+        harness.bindings.devices[DeviceKey{7}] = &probe;
+
+        // Long enough for either filter to settle on the step the key starts with.
+        harness.prepareCleanly();
+        for (int block = 0; block < 32; ++block)
+            harness.render(kBlockSize, static_cast<std::int64_t>(block) * kBlockSize);
+        return probe.sidechainLevel;
+    };
+
+    // A constant key is all DC: a high-pass takes it out, a low-pass lets it through.
+    CHECK(std::abs(lastKeySample(true, false)) < 0.01f);
+    CHECK(lastKeySample(false, true) == approx(1.0f));
 }
 
 TEST_CASE("Listening puts the key out in place of the device's own output", "[engine][exec]") {

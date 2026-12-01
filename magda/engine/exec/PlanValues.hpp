@@ -79,6 +79,10 @@ struct OpValue {
     std::uint8_t crossoverCount = 0;
     std::array<float, kMaxCrossovers> crossoverHz{};
     std::array<CrossoverSlope, kMaxCrossovers> crossoverSlope{};
+
+    /// A KeyFilter's cutoffs; 0 switches that filter out.
+    float keyHighPassHz = 0.0f;
+    float keyLowPassHz = 0.0f;
 };
 
 /**

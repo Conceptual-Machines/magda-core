@@ -184,6 +184,8 @@ struct SidechainCapabilities {
     std::vector<ModTapPoint> tapPoints;
     bool gain = false;
     bool listen = false;
+    bool keyFilter = false;  ///< high-pass and low-pass on an audio key
+    bool noteRange = false;  ///< the notes a MIDI source passes
     std::vector<juce::String> channelMappings;
 };
 
@@ -198,6 +200,12 @@ struct SidechainView {
     float gainDb = 0.0f;
     bool enabled = false;
     bool listen = false;
+    bool highPassEnabled = false;
+    float highPassHz = 100.0f;
+    bool lowPassEnabled = false;
+    float lowPassHz = 5000.0f;
+    int noteLow = 0;
+    int noteHigh = 127;
     juce::String channelMapping = "automatic";
 };
 
@@ -212,7 +220,20 @@ struct SidechainPatch {
     std::optional<float> gainDb;
     std::optional<bool> enabled;
     std::optional<bool> listen;
+    std::optional<bool> highPassEnabled;
+    std::optional<float> highPassHz;
+    std::optional<bool> lowPassEnabled;
+    std::optional<float> lowPassHz;
+    std::optional<int> noteLow;
+    std::optional<int> noteHigh;
     std::optional<juce::String> channelMapping;
+
+    bool shapesKey() const {
+        return highPassEnabled || highPassHz || lowPassEnabled || lowPassHz;
+    }
+    bool shapesNotes() const {
+        return noteLow || noteHigh;
+    }
 };
 
 enum class SetSidechainStatus {

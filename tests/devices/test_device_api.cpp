@@ -95,6 +95,86 @@ TEST_CASE("Unknown catalog ids resolve to nothing", "[device-api][catalog]") {
     REQUIRE_FALSE(devices.findCatalogEntry("").has_value());
 }
 
+TEST_CASE("A new sidechain source taps post-FX unless it names a point",
+          "[device-api][sidechains]") {
+    auto& tracks = TrackManager::getInstance();
+    const auto targetTrack = freshTrack("Post-FX target");
+    const auto sourceTrack = tracks.createTrack("Post-FX source", TrackType::Media);
+
+    DeviceInfo device;
+    device.name = "Post-FX receiver";
+    device.sidechainPort = {.kind = SidechainPort::Kind::Audio, .channels = 2};
+    const auto deviceId = tracks.addDeviceToTrack(targetTrack, device);
+    REQUIRE(deviceId != INVALID_DEVICE_ID);
+    const auto path = ChainNodePath::topLevelDevice(targetTrack, deviceId);
+
+    DeviceApiLive api;
+    const auto initial = api.getSidechain(path);
+    REQUIRE(initial.has_value());
+    CHECK(std::ranges::contains(initial->capabilities.tapPoints, ModTapPoint::PostFx));
+
+    SidechainPatch configure;
+    configure.sourceEndpointId = std::optional<juce::String>{"track:" + juce::String(sourceTrack)};
+    configure.type = SidechainConfig::Type::Audio;
+    const auto applied = api.setSidechain(path, configure);
+    REQUIRE(applied.status == SetSidechainStatus::Applied);
+    REQUIRE(applied.sidechain.has_value());
+    CHECK(applied.sidechain->tapPoint == ModTapPoint::PostFx);
+
+    // A configured source keeps the point it has when only its trim moves.
+    SidechainPatch postFader;
+    postFader.tapPoint = ModTapPoint::PostFader;
+    REQUIRE(api.setSidechain(path, postFader).status == SetSidechainStatus::Applied);
+    SidechainPatch trim;
+    trim.gainDb = -3.0f;
+    const auto trimmed = api.setSidechain(path, trim);
+    REQUIRE(trimmed.sidechain.has_value());
+    CHECK(trimmed.sidechain->tapPoint == ModTapPoint::PostFader);
+
+    // The model's own setter gives a fresh source the same point.
+    tracks.clearSidechain(deviceId);
+    tracks.setSidechainSource(deviceId, sourceTrack, SidechainConfig::Type::Audio);
+    const auto* stored = tracks.getDeviceInChainByPath(path);
+    REQUIRE(stored != nullptr);
+    CHECK(stored->sidechain.tapPoint == ModTapPoint::PostFx);
+}
+
+TEST_CASE("A sidechain's key filter and note range go through the API",
+          "[device-api][sidechains]") {
+    auto& tracks = TrackManager::getInstance();
+    const auto targetTrack = freshTrack("Key filter target");
+    const auto sourceTrack = tracks.createTrack("Key filter source", TrackType::Media);
+
+    DeviceInfo device;
+    device.name = "Key filter receiver";
+    device.sidechainPort = {.kind = SidechainPort::Kind::Audio, .channels = 2};
+    const auto deviceId = tracks.addDeviceToTrack(targetTrack, device);
+    REQUIRE(deviceId != INVALID_DEVICE_ID);
+    const auto path = ChainNodePath::topLevelDevice(targetTrack, deviceId);
+
+    DeviceApiLive api;
+    SidechainPatch configure;
+    configure.sourceEndpointId = std::optional<juce::String>{"track:" + juce::String(sourceTrack)};
+    configure.type = SidechainConfig::Type::Audio;
+    configure.highPassEnabled = true;
+    configure.highPassHz = 120.0f;
+    const auto applied = api.setSidechain(path, configure);
+    REQUIRE(applied.status == SetSidechainStatus::Applied);
+    REQUIRE(applied.sidechain.has_value());
+    CHECK(applied.sidechain->capabilities.keyFilter);
+    CHECK(applied.sidechain->highPassEnabled);
+    CHECK(applied.sidechain->highPassHz == Catch::Approx(120.0f));
+
+    SidechainPatch inaudible;
+    inaudible.lowPassHz = 5.0f;
+    CHECK(api.setSidechain(path, inaudible).status == SetSidechainStatus::Incompatible);
+
+    // An audio-only device has no MIDI source to take a note range from.
+    SidechainPatch notes;
+    notes.noteLow = 36;
+    CHECK(api.setSidechain(path, notes).status == SetSidechainStatus::Incompatible);
+}
+
 TEST_CASE("Path-addressed sidechains validate, retain disabled sources, and undo atomically",
           "[device-api][sidechains][2838]") {
     auto& tracks = TrackManager::getInstance();

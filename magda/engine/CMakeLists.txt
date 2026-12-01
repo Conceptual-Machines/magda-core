@@ -79,6 +79,7 @@ add_library(magda_engine STATIC
     exec/PlanExecutor.hpp
     exec/PlanLayout.hpp
     exec/BandSplitter.hpp
+    exec/KeyFilter.hpp
     exec/PlanLayoutDump.hpp
     exec/PlanValues.hpp
     exec/PlanBindings.hpp

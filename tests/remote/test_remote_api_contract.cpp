@@ -272,12 +272,22 @@ TEST_CASE("Sidechain operations expose closed path and logical-source schemas",
                                                      {"listen", false},
                                                      {"channelMapping", "automatic"}}))
                     .has_value());
+    CHECK_FALSE(validateOperationInput(*set, object({{"ownerPath", owner}, {"tapPoint", "postFx"}}))
+                    .has_value());
     CHECK(validateOperationInput(*set, object({{"ownerPath", owner}, {"sourceTrackId", 2}}))
               .has_value());
     CHECK(validateOperationInput(*set,
                                  object({{"ownerPath", owner}, {"channelMapping", "left_only"}}))
               .has_value());
     CHECK(validateOperationInput(*set, object({{"ownerPath", owner}, {"gainDb", -61.0}}))
+              .has_value());
+    CHECK_FALSE(validateOperationInput(*set, object({{"ownerPath", owner},
+                                                     {"highPassEnabled", true},
+                                                     {"highPassHz", 80.0},
+                                                     {"noteLow", 36},
+                                                     {"noteHigh", 38}}))
+                    .has_value());
+    CHECK(validateOperationInput(*set, object({{"ownerPath", owner}, {"noteHigh", 128}}))
               .has_value());
 }
 

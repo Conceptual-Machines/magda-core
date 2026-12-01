@@ -409,7 +409,7 @@ struct DeviceSidechainDto {
     juce::String type = "none";
     /// The track the key is taken from; absent when nothing is routed.
     std::optional<TrackId> sourceTrackId;
-    /// Where on that track: "preFx" or "postFader".
+    /// Where on that track: "preFx", "postFx" or "postFader".
     juce::String tapPoint = "postFader";
     /// Trim on the key, on the edge feeding the device.
     double gainDb = 0.0;

@@ -394,6 +394,7 @@ void PlanExecutor::reset() {
     notePassing_.clear();
     zoneSplitForOp_.clear();
     bandSplitForOp_.clear();
+    keyFilterForOp_.clear();
     audioSlots_.clear();
     midiSlots_.clear();
     midiFractions_.clear();
@@ -1166,6 +1167,21 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
         bandSplitForOp_[i] = std::move(splitter);
     }
 
+    keyFilterForOp_.assign(numOps, nullptr);
+    for (std::size_t i = 0; i < numOps; ++i) {
+        if (plan.ops[i].kind != OpKind::KeyFilter)
+            continue;
+        if (const auto from = carriedFrom(i); from != INVALID_OP_ID)
+            if (const auto& adopted = previous->keyFilterForOp_[static_cast<std::size_t>(from)];
+                adopted != nullptr && adopted->hasConfiguration(context_.sampleRate)) {
+                keyFilterForOp_[i] = adopted;
+                continue;
+            }
+        auto filter = std::make_shared<KeyFilter>();
+        filter->prepare(context_.sampleRate);
+        keyFilterForOp_[i] = std::move(filter);
+    }
+
     // Crossfades, on the edges the pass that built this plan decided had moved.
     // A fade carried mid-ramp is shared with the executor it came from, exactly
     // as a delay line is: it is still running there until the swap, and the
@@ -1611,11 +1627,9 @@ void PlanExecutor::renderModSource(OpId id, const BlockInfo& block) {
     if (rising || falling)
         detector->open = rising;
 
-    // Which of a track's two taps this is. A listener reads the one it names,
-    // so a follower at the far end and a trigger at the near one on the same
-    // source each hear their own point rather than sharing whichever op ran.
-    const auto point =
-        op.key.index == 0 ? magda::ModTapPoint::PreFx : magda::ModTapPoint::PostFader;
+    // Which of a track's taps this is; the key's index is the point's ordinal.
+    // A listener reads the one it names rather than whichever op ran.
+    const auto point = static_cast<magda::ModTapPoint>(op.key.index);
 
     for (const auto index : modSourceForOp_[i]) {
         if (sideOfOp(static_cast<std::size_t>(id)).mods.listensFor(index, table) !=
@@ -2359,6 +2373,21 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
             splitter.process(std::span(inputs.data(), static_cast<std::size_t>(channels)),
                              std::span(outputs.data(), static_cast<std::size_t>(bands * channels)),
                              numSamples);
+            break;
+        }
+
+        case OpKind::KeyFilter: {
+            auto out = audioOut(id, 0, numSamples);
+            if (value.silent || !op.inputs[0].valid()) {
+                out.clear();
+                break;
+            }
+            if (!writesInPlace(i))
+                copyWithGain(out, audioIn(op.inputs[0], numSamples), kUnityValue, numSamples);
+            auto& filter = *keyFilterForOp_[i];
+            filter.setCutoffs(value.keyHighPassHz, value.keyLowPassHz);
+            for (std::size_t c = 0; c < out.getNumChannels(); ++c)
+                filter.process(out.getChannelPointer(c), static_cast<int>(c), numSamples);
             break;
         }
 
