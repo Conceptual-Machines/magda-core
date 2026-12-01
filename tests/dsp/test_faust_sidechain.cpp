@@ -5,6 +5,7 @@
 #include <array>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 
 #include "DeviceTestBlock.hpp"
 #include "core/DeviceState.hpp"
@@ -200,4 +201,61 @@ TEST_CASE("A recompile is visible on the device's parameter metadata", "[faust][
     CHECK(info.minValue == Approx(500.0f));
     CHECK(info.maxValue == Approx(9000.0f));
     CHECK(magda::ParameterUtils::normalizedToReal(0.5f, info) == Approx(4750.0f).margin(0.5f));
+}
+
+#include "magda/daw/audio/plugins/compiled/MagdaCompressorCompiledPlugin.hpp"
+
+namespace {
+
+using Compressor = magda::devices::faust::Compressor;
+
+/// The compressor's last block, fed a steady signal and a 300 Hz tone as its key: the
+/// detector's high-pass takes out anything constant.
+juce::AudioBuffer<float> compressed(float keyLevel, Compressor::CompressorEngine engine,
+                                    bool autogain) {
+    magda::daw::audio::compiled::MagdaCompressorCompiledPlugin compressor;
+    compressor.prepare({.sampleRate = kSampleRate, .maximumBlockSize = kBlockSize});
+    compressor.setParameterValue(Compressor::kEngineSlot, static_cast<float>(engine));
+    compressor.setParameterValue(Compressor::kThresholdSlot, 0.0f);
+    compressor.setParameterValue(Compressor::kRatioSlot, 1.0f);
+    compressor.setParameterValue(Compressor::kAutogainSlot, autogain ? 1.0f : 0.0f);
+
+    juce::AudioBuffer<float> audio(2, kBlockSize);
+    for (int block = 0; block < 200; ++block) {
+        juce::AudioBuffer<float> key(1, kBlockSize);
+        for (int channel = 0; channel < 2; ++channel)
+            juce::FloatVectorOperations::fill(audio.getWritePointer(channel), 0.1f, kBlockSize);
+        for (int i = 0; i < kBlockSize; ++i)
+            key.setSample(0, i,
+                          keyLevel * std::sin(2.0f * juce::MathConstants<float>::pi * 300.0f *
+                                              static_cast<float>(block * kBlockSize + i) /
+                                              static_cast<float>(kSampleRate)));
+        magda::test::DeviceTestBlock deviceBlock(audio);
+        deviceBlock.setSidechain(key);
+        compressor.process(deviceBlock.context);
+    }
+    return audio;
+}
+
+}  // namespace
+
+TEST_CASE("A loud key compresses the Clean compressor's input harder than a silent one",
+          "[faust][sidechain][compressor]") {
+    const auto silentKey =
+        compressed(0.0f, Compressor::CompressorEngine::Clean, false).getMagnitude(0, 0, kBlockSize);
+    const auto loudKey =
+        compressed(1.0f, Compressor::CompressorEngine::Clean, false).getMagnitude(0, 0, kBlockSize);
+    CAPTURE(silentKey, loudKey);
+    CHECK(loudKey < silentKey * 0.5f);
+}
+
+TEST_CASE("The Glue compressor ignores a key, autogain included",
+          "[faust][sidechain][compressor]") {
+    const auto silentKey = compressed(0.0f, Compressor::CompressorEngine::Glue, true);
+    const auto loudKey = compressed(1.0f, Compressor::CompressorEngine::Glue, true);
+    for (int channel = 0; channel < 2; ++channel) {
+        CAPTURE(channel);
+        CHECK(loudKey.getMagnitude(channel, 0, kBlockSize) ==
+              Catch::Approx(silentKey.getMagnitude(channel, 0, kBlockSize)));
+    }
 }

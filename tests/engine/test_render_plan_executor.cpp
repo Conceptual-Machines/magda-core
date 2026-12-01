@@ -1480,6 +1480,47 @@ TEST_CASE("An audio sidechain reaches the device that asked for it", "[engine][e
     CHECK(probe.sidechainLevel == approx(0.75f));
 }
 
+TEST_CASE("An audio key reaches the device at every tap point", "[engine][exec][sidechain]") {
+    class SidechainProbe final : public EngineDevice {
+      public:
+        void process(DeviceBlock& block) override {
+            sidechainLevel =
+                block.sidechain.getNumChannels() > 0 ? block.sidechain.getSample(0, 0) : 0.0f;
+            block.audio.clear();
+        }
+
+        float sidechainLevel = 0.0f;
+    };
+
+    const auto tapPoint = GENERATE(ModTapPoint::PreFx, ModTapPoint::PostFx, ModTapPoint::PostFader);
+    auto compressor = makeEffect(7);
+    compressor.sidechainPort = magda::monoAudioSidechain;
+    compressor.sidechain.type = SidechainConfig::Type::Audio;
+    compressor.sidechain.sourceTrackId = 2;
+    compressor.sidechain.tapPoint = tapPoint;
+
+    auto source = makeTrack(2);
+    source.chain.fxChainElements.push_back(makeDeviceElement(makeEffect(9)));
+    auto track = makeTrack(1);
+    track.chain.fxChainElements.push_back(makeDeviceElement(compressor));
+
+    Harness harness({source, track}, makeMaster());
+    ConstantSource key(0.75f);
+    ConstantSource main(1.0f);
+    SidechainProbe probe;
+    GainDevice unity(1.0f);
+    harness.bindings.clipAudio[2] = &key;
+    harness.bindings.clipAudio[1] = &main;
+    harness.bindings.devices[DeviceKey{7}] = &probe;
+    harness.bindings.devices[DeviceKey{9}] = &unity;
+
+    harness.prepareCleanly();
+    harness.render();
+
+    CAPTURE(static_cast<int>(tapPoint));
+    CHECK(probe.sidechainLevel == approx(0.75f));
+}
+
 TEST_CASE("The key's trim is applied on the edge, before the device sees it", "[engine][exec]") {
     class SidechainProbe final : public EngineDevice {
       public:
