@@ -396,7 +396,7 @@ class AnalysisJob : public juce::Thread {
                 if (tid == magda::INVALID_TRACK_ID)
                     continue;
                 measured.trackId = tid;
-                measured.role = tmgr.getPrimaryInstrument(tid) ? "MIDI" : "audio";
+                measured.role = tmgr.getMixRole(tid);
                 measured.chain = tmgr.getChainSummary(tid);
             }
 

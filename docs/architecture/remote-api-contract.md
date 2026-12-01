@@ -425,6 +425,10 @@ addition to its mixer and naming fields. Input monitoring uses the stable
 `off`, `in`, and `auto` values and does not expose a physical device identifier.
 The same value is projected by `tracks.get` and `tracks.list`.
 
+`role` says what the track holds ("kick", "bass DI", "lead vocal"), up to 64
+characters, trimmed; an empty string clears it. It is saved with the project, and
+the mix measurement reports it for each track in place of audio/MIDI.
+
 A multi-field patch is one undo action. Restating the current values is a
 revision-neutral no-op. Record-arm and input-monitor changes are rejected for
 track types that do not accept external input, before any other field in the

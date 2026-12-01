@@ -174,6 +174,7 @@ struct TrackDto {
     juce::String midiInputDevice;
     juce::String audioOutputDevice;
     juce::String midiOutputDevice;
+    juce::String role;
 
     bool operator==(const TrackDto&) const = default;
 };

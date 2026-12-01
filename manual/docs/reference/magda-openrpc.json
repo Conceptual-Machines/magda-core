@@ -1630,6 +1630,10 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "role": {
+              "type": "string",
+              "maxLength": 64
+            },
             "parentId": {
               "type": [
                 "integer",
@@ -1693,6 +1697,7 @@
             "type",
             "name",
             "colourArgb",
+            "role",
             "parentId",
             "childIds",
             "volume",
@@ -4630,6 +4635,10 @@
                       "minimum": 0,
                       "maximum": 4294967295
                     },
+                    "role": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
                     "parentId": {
                       "type": [
                         "integer",
@@ -4693,6 +4702,7 @@
                     "type",
                     "name",
                     "colourArgb",
+                    "role",
                     "parentId",
                     "childIds",
                     "volume",
@@ -4837,6 +4847,10 @@
                       "minimum": 0,
                       "maximum": 4294967295
                     },
+                    "role": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
                     "parentId": {
                       "type": [
                         "integer",
@@ -4900,6 +4914,7 @@
                     "type",
                     "name",
                     "colourArgb",
+                    "role",
                     "parentId",
                     "childIds",
                     "volume",
@@ -5124,6 +5139,10 @@
                       "minimum": 0,
                       "maximum": 4294967295
                     },
+                    "role": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
                     "parentId": {
                       "type": [
                         "integer",
@@ -5187,6 +5206,7 @@
                     "type",
                     "name",
                     "colourArgb",
+                    "role",
                     "parentId",
                     "childIds",
                     "volume",
@@ -5702,6 +5722,10 @@
                           "minimum": 0,
                           "maximum": 4294967295
                         },
+                        "role": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
                         "parentId": {
                           "type": [
                             "integer",
@@ -5765,6 +5789,7 @@
                         "type",
                         "name",
                         "colourArgb",
+                        "role",
                         "parentId",
                         "childIds",
                         "volume",
@@ -6510,6 +6535,10 @@
                 "minimum": 0,
                 "maximum": 4294967295
               },
+              "role": {
+                "type": "string",
+                "maxLength": 64
+              },
               "parentId": {
                 "type": [
                   "integer",
@@ -6573,6 +6602,7 @@
               "type",
               "name",
               "colourArgb",
+              "role",
               "parentId",
               "childIds",
               "volume",
@@ -6683,6 +6713,10 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "role": {
+              "type": "string",
+              "maxLength": 64
+            },
             "parentId": {
               "type": [
                 "integer",
@@ -6746,6 +6780,7 @@
             "type",
             "name",
             "colourArgb",
+            "role",
             "parentId",
             "childIds",
             "volume",
@@ -10632,7 +10667,7 @@
     },
     {
       "name": "tracks.update",
-      "summary": "Update track mixer, display, or input state",
+      "summary": "Update track mixer, display, role, or input state",
       "paramStructure": "by-name",
       "params": [
         {
@@ -10690,6 +10725,14 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 4294967295
+          }
+        },
+        {
+          "name": "role",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "maxLength": 64
           }
         },
         {
@@ -10751,6 +10794,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 4294967295
+            },
+            "role": {
+              "type": "string",
+              "maxLength": 64
             },
             "parentId": {
               "type": [
@@ -10815,6 +10862,7 @@
             "type",
             "name",
             "colourArgb",
+            "role",
             "parentId",
             "childIds",
             "volume",

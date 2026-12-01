@@ -74,6 +74,8 @@ struct TrackInfo {
     TrackType type = TrackType::Media;  // Track type
     juce::String name;                  // Track name
     juce::Colour colour;                // Track color
+    /// What the track holds ("kick", "bass DI", "lead vocal"); empty when unknown (#3497).
+    juce::String role;
 
     // Hierarchy
     TrackId parentId = INVALID_TRACK_ID;  // Parent track (for grouped tracks)
@@ -178,6 +180,7 @@ struct TrackInfo {
             type = other.type;
             name = other.name;
             colour = other.colour;
+            role = other.role;
             parentId = other.parentId;
             childIds = other.childIds;
             volume = other.volume;

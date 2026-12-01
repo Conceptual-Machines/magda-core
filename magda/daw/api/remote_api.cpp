@@ -263,6 +263,7 @@ const juce::var& trackSchema() {
             "type":{"type":"string","enum":["audio","group","aux","master","multi_out","chord","pad","separator"]},
             "name":{"type":"string"},
             "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295},
+            "role":{"type":"string","maxLength":64},
             "parentId":{"type":["integer","null"]},
             "childIds":{"type":"array","items":{"type":"integer","minimum":0}},
             "volume":{"type":"number","minimum":0},
@@ -277,7 +278,7 @@ const juce::var& trackSchema() {
             "audioOutputDevice":{"type":"string"},
             "midiOutputDevice":{"type":"string"}
         },
-        "required":["id","type","name","colourArgb","parentId","childIds","volume","pan",
+        "required":["id","type","name","colourArgb","role","parentId","childIds","volume","pan",
                     "muted","soloed","recordArmed","inputMonitor","frozen","audioInputDevice",
                     "midiInputDevice","audioOutputDevice","midiOutputDevice"],
         "additionalProperties":false
@@ -1961,6 +1962,7 @@ juce::var toJson(const TrackDto& dto) {
     object->setProperty("type", dto.type);
     object->setProperty("name", dto.name);
     object->setProperty("colourArgb", static_cast<juce::int64>(dto.colourArgb));
+    object->setProperty("role", dto.role);
     object->setProperty("parentId", nullableId(dto.parentId));
     object->setProperty("childIds", integerArray(dto.childIds));
     object->setProperty("volume", dto.volume);
@@ -2583,6 +2585,7 @@ std::optional<TrackDto> trackFromJson(const juce::var& json, Error& error) {
     dto.type = json["type"].toString();
     dto.name = json["name"].toString();
     dto.colourArgb = decodeBoundedInt<std::uint32_t>(json["colourArgb"]);
+    dto.role = json["role"].toString();
     dto.parentId = readNullableId<TrackId>(json, "parentId");
     dto.childIds = readIntegerArray<TrackId>(json["childIds"]);
     dto.volume = static_cast<double>(json["volume"]);
@@ -3543,8 +3546,8 @@ OperationRegistry::OperationRegistry() {
         "deviceGraph", deviceGraphSchema());
     operations_.back().outputSchema["properties"].getDynamicObject()->setProperty(
         "referenceImpact", referenceImpactResultSchema());
-    add("tracks.update", "Update track mixer, display, or input state", OperationAccess::Write,
-        &handlers::tracksUpdate, operationInputSchema(R"json({
+    add("tracks.update", "Update track mixer, display, role, or input state",
+        OperationAccess::Write, &handlers::tracksUpdate, operationInputSchema(R"json({
             "type":"object",
             "properties":{
                 "trackId":{"type":"integer","minimum":0},
@@ -3554,6 +3557,7 @@ OperationRegistry::OperationRegistry() {
                 "muted":{"type":"boolean"},
                 "soloed":{"type":"boolean"},
                 "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295},
+                "role":{"type":"string","maxLength":64},
                 "recordArmed":{"type":"boolean"},
                 "inputMonitor":{"type":"string","enum":["off","in","auto"]}
             },
