@@ -109,9 +109,9 @@ TEST_CASE("A new sidechain source taps post-FX unless it names a point",
     const auto path = ChainNodePath::topLevelDevice(targetTrack, deviceId);
 
     DeviceApiLive api;
-    REQUIRE(api.getSidechain(path).has_value());
-    CHECK(std::ranges::find(api.getSidechain(path)->capabilities.tapPoints, ModTapPoint::PostFx) !=
-          api.getSidechain(path)->capabilities.tapPoints.end());
+    const auto initial = api.getSidechain(path);
+    REQUIRE(initial.has_value());
+    CHECK(std::ranges::contains(initial->capabilities.tapPoints, ModTapPoint::PostFx));
 
     SidechainPatch configure;
     configure.sourceEndpointId = std::optional<juce::String>{"track:" + juce::String(sourceTrack)};
