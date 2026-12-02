@@ -466,6 +466,7 @@ void PlanExecutor::reset() {
     sessionScratch_.clear();
     midiSourceForOp_.clear();
     meterForOp_.clear();
+    measureForOp_.clear();
     boundMeterCount_ = 0;
     midiTapForOp_.clear();
     paramTaps_.clear();
@@ -549,6 +550,7 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
     sessionScratch_.resize(numOps);
     midiSourceForOp_.assign(numOps, nullptr);
     meterForOp_.assign(numOps, nullptr);
+    measureForOp_.assign(numOps, nullptr);
     midiTapForOp_.assign(numOps, nullptr);
     paramWindowForOp_.assign(numOps, ParamTable::DeviceWindow{});
     runSide_.assign(numOps, 0);
@@ -913,6 +915,9 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
                 // Reporting it would put a line per track and per device slot
                 // in front of every host that renders without a mixer, which is
                 // every offline render there is.
+                if (const auto measure = bindings.measureTaps.find(op.key);
+                    measure != bindings.measureTaps.end())
+                    measureForOp_[i] = measure->second;
                 const auto found = bindings.meters.find(op.key);
                 if (found == bindings.meters.end() || found->second == nullptr)
                     break;
@@ -2787,6 +2792,8 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
             // to report.
             if (auto* tap = meterForOp_[i]; tap != nullptr)
                 tap->write(audioOutView(id, 0, numSamples));
+            if (auto* measure = measureForOp_[i]; measure != nullptr)
+                measure->write(audioOutView(id, 0, numSamples), block);
             break;
         }
 

@@ -969,6 +969,7 @@ class PlanExecutor {
     /// Per op: where a Meter op publishes, or null for one nobody reads.
     /// Bound once here so the audio thread never looks a key up.
     std::vector<LevelTap*> meterForOp_;
+    std::vector<MeasureTap*> measureForOp_;
     int boundMeterCount_ = 0;
 
     /// Where a MergeMidi, MidiNoteGate or ModSource op publishes the MIDI it read, or

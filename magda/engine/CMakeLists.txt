@@ -108,6 +108,8 @@ add_library(magda_engine STATIC
     param/ModBridge.hpp
     param/ModSources.hpp
     param/ModRuntime.hpp
+    tap/MeasureTap.cpp
+    tap/MeasureTap.hpp
     tap/NoteOnTap.hpp
     tap/RecordTap.cpp
     tap/RecordTap.hpp

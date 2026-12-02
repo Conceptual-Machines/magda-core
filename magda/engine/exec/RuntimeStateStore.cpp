@@ -226,6 +226,12 @@ PlanBindings RuntimeStateStore::realise(const RenderPlan& plan, const RenderCont
                 // a device switch instead of dropping to silence.
                 if (auto* tap = realiseMeter(op.key))
                     bindings.meters[op.key] = tap;
+                if (op.key.role == OpRole::TrackMeter) {
+                    auto& measure = measureTaps_[op.key];
+                    if (measure == nullptr)
+                        measure = std::make_unique<MeasureTap>();
+                    bindings.measureTaps[op.key] = measure.get();
+                }
                 break;
 
             case OpKind::MergeMidi:
@@ -350,6 +356,9 @@ std::size_t RuntimeStateStore::releaseDeleted(const RenderPlan& livePlan,
 
     removed += std::erase_if(
         meters_, [&liveMeters](const auto& entry) { return !liveMeters.contains(entry.first); });
+    removed += std::erase_if(measureTaps_, [&liveMeters](const auto& entry) {
+        return !liveMeters.contains(entry.first);
+    });
     removed += std::erase_if(noteOnTaps_, [&liveMidiOps](const auto& entry) {
         return !liveMidiOps.contains(entry.first);
     });
@@ -581,6 +590,11 @@ RuntimeStateStore::ReleasedTake RuntimeStateStore::releaseTake(const TakeKey& ke
 ValueTap* RuntimeStateStore::valueTap(const ParamKey& key) const {
     const auto found = valueTaps_.find(key);
     return found == valueTaps_.end() ? nullptr : found->second.get();
+}
+
+MeasureTap* RuntimeStateStore::measureTap(const OpKey& key) const {
+    const auto found = measureTaps_.find(key);
+    return found == measureTaps_.end() ? nullptr : found->second.get();
 }
 
 LevelTap* RuntimeStateStore::meterTap(const OpKey& key) const {

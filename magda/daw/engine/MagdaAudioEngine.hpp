@@ -142,6 +142,9 @@ class MagdaAudioEngine final : public AudioEngine,
                                      bool midi) override;
     std::vector<float> recentPeaks(std::int64_t first, std::int64_t end, int slices) const override;
     RecentPasses recentPasses() const override;
+    daw::audio::TrackMeasurementTap* ensureTrackMeasurementTap(TrackId trackId) override;
+    daw::audio::TrackMeasurementTap* trackMeasurementTap(TrackId trackId) const override;
+    void removeTrackMeasurementTap(TrackId trackId) override;
     bool readRecent(std::int64_t first, std::int64_t frames,
                     juce::AudioBuffer<float>& out) const override;
     void cancelMasterCapture() override;

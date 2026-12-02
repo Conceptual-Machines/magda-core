@@ -67,6 +67,7 @@
 #include "HardwareInputMap.hpp"
 #include "HardwareMidiOutput.hpp"
 #include "HeldAuditions.hpp"
+#include "HostMeasurementTaps.hpp"
 #include "LiveMidiCollector.hpp"
 #include "LiveMidiQueue.hpp"
 #include "LiveMidiRouting.hpp"
@@ -4631,6 +4632,18 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     /// goes before the tempo map it reads; documents outlive it on the devices bound to them.
     std::unique_ptr<AraTrackEditing> araTracks_;
 
+    /// The app's measurement taps over the session's (#3502). After it, so they disarm into it.
+    HostMeasurementTaps measurementTaps_{
+        [this](TrackId trackId) {
+            return session_ != nullptr ? session_->measureTap(engine::trackMeterKey(trackId))
+                                       : nullptr;
+        },
+        [this] {
+            return audioRunning_.load(std::memory_order_acquire)
+                       ? rate_.load(std::memory_order_acquire)
+                       : 0.0;
+        }};
+
     /// Hot-plug, on the message thread. Last, so it is destroyed first and
     /// nothing calls back into a host that is already unwinding.
     juce::MidiDeviceListConnection deviceList_ =
@@ -5200,6 +5213,18 @@ std::vector<float> EngineHost::recentPeaks(std::int64_t first, std::int64_t end,
     return ring != nullptr ? ring->peaks(first, end, slices) : std::vector<float>{};
 }
 
+daw::audio::TrackMeasurementTap* EngineHost::ensureTrackMeasurementTap(TrackId trackId) {
+    return impl_->measurementTaps_.ensure(trackId);
+}
+
+daw::audio::TrackMeasurementTap* EngineHost::trackMeasurementTap(TrackId trackId) const {
+    return impl_->measurementTaps_.find(trackId);
+}
+
+void EngineHost::removeTrackMeasurementTap(TrackId trackId) {
+    impl_->measurementTaps_.remove(trackId);
+}
+
 RecentPasses EngineHost::recentPasses() const {
     const auto* ring = impl_->captureHistory_.get();
     const auto rate = impl_->captureRingRate_;
@@ -5211,10 +5236,11 @@ RecentPasses EngineHost::recentPasses() const {
     // The two marks are read apart, so a previous pass that overlaps the latest is torn.
     if (!meter.previousPass.empty() && (!latestKept || meter.previousPass.end <= meter.pass.start))
         out.passes.push_back({meter.previousPass.start, meter.previousPass.end,
-                              meter.previousPassBeats.start, meter.previousPassBeats.end});
+                              meter.previousPassBeats.start, meter.previousPassBeats.end,
+                              meter.previousPassClock});
     if (latestKept && !meter.passOpen)
-        out.passes.push_back(
-            {meter.pass.start, meter.pass.end, meter.passBeats.start, meter.passBeats.end});
+        out.passes.push_back({meter.pass.start, meter.pass.end, meter.passBeats.start,
+                              meter.passBeats.end, meter.passClock});
     return out;
 }
 

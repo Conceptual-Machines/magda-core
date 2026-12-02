@@ -429,6 +429,7 @@ set(TEST_SOURCES
     audio/test_lcg48_random.cpp
     # Mixing pt2 (issue #1390) - inter-track frequency masking detector
     audio/test_masking_detector.cpp
+    audio/test_track_measurement_leases.cpp
     # Mixing pt2 (issue #1390) - per-track band spectrum (FFT bin -> band mapping)
     audio/test_band_spectrum.cpp
     # Loudness range in the mix analysis (#3079)
@@ -614,6 +615,8 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES engine/test_live_insert.cpp)
     # The master's recent audio, taken back by bars (#2311).
     list(APPEND TEST_SOURCES engine/test_capture_ring.cpp)
+    # A track's loudness kept per pass the transport plays (#3502).
+    list(APPEND TEST_SOURCES engine/test_measure_tap.cpp)
     # Its history past the ring, in a rolling file (#3052).
     list(APPEND TEST_SOURCES engine/test_capture_history.cpp)
     # What an armed or monitoring track hears (#2459): the callback's own

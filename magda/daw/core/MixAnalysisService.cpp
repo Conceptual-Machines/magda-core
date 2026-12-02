@@ -3,6 +3,7 @@
 
 #include "MixAnalysisService.hpp"
 
+#include "../audio/analysis/MixAnalysisInput.hpp"
 #include "../audio/analysis/OfflineMixAnalysis.hpp"
 #include "../engine/AudioEngine.hpp"
 #include "../project/ProjectManager.hpp"
@@ -193,17 +194,7 @@ MixAnalysisData MixAnalysisService::buildLiveInput() {
         tm.name = trackName(id).toStdString();
         tm.role = tmgr.getMixRole(id);
         tm.chain = tmgr.getChainSummary(id);
-        tm.integratedLufs = snap.integratedLufs;
-        tm.shortTermLufs = snap.shortTermLufs;
-        tm.loudnessRange = snap.loudnessRange;
-        tm.loudnessRangeValid = snap.loudnessRangeValid;
-        tm.samplePeakDb = snap.samplePeakDb;
-        tm.truePeakDb = snap.truePeakDb;
-        tm.truePeakValid = snap.truePeakValid;
-        tm.plr = snap.plr;
-        tm.psr = snap.psr;
-        tm.correlation = snap.correlation;
-        tm.width = snap.width;
+        daw::audio::MixAnalysisInput::applyLevels(tm, snap);
         input.tracks.push_back(std::move(tm));
     }
     for (const auto& f : tmm.getMaskingFindings()) {

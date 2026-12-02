@@ -37,6 +37,8 @@ target_sources(magda_daw_app PRIVATE
         host/AraTrackEditing.hpp
         host/ClickSounds.cpp
         host/EngineHost.cpp
+        host/HostMeasurementTaps.cpp
+        host/HostMeasurementTaps.hpp
         host/EngineInsertCapture.cpp
         host/EngineOfflineRender.cpp
         host/EngineProject.cpp

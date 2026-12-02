@@ -534,6 +534,11 @@ class EngineSession {
         return store_.meterTap(key);
     }
 
+    /// The measurement beside a TrackMeter op (#3502).
+    MeasureTap* measureTap(const OpKey& key) const {
+        return store_.measureTap(key);
+    }
+
     /// Every device slot's meter, by the device it measures (#2570).
     template <typename Visit> void forEachDeviceMeter(Visit&& visit) const {
         store_.forEachDeviceMeter(std::forward<Visit>(visit));

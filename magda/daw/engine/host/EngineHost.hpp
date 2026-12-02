@@ -56,7 +56,8 @@ enum class MasterCaptureStartStatus;
 
 namespace magda::daw::audio {
 class MagdaDevice;
-}
+class TrackMeasurementTap;
+}  // namespace magda::daw::audio
 
 /**
  * @file EngineHost.hpp
@@ -478,6 +479,10 @@ class EngineHost {
     std::vector<float> recentPeaks(std::int64_t first, std::int64_t end, int slices) const;
     /// The finished passes the buffer still holds whole, oldest first (#3487). Message thread.
     RecentPasses recentPasses() const;
+    /// @p trackId's post-fader measurement, per pass (#3502). Message thread.
+    daw::audio::TrackMeasurementTap* ensureTrackMeasurementTap(TrackId trackId);
+    daw::audio::TrackMeasurementTap* trackMeasurementTap(TrackId trackId) const;
+    void removeTrackMeasurementTap(TrackId trackId);
     bool readRecent(std::int64_t first, std::int64_t frames, juce::AudioBuffer<float>& out) const;
     void cancelMasterCapture();
     MasterCaptureState masterCaptureState() const;

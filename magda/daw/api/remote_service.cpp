@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 
+#include "../core/TrackMeasurementManager.hpp"
 #include "magda_api.hpp"
 #include "remote_diagnostics.hpp"
 #include "remote_engine_jobs.hpp"
@@ -670,8 +671,12 @@ void RemoteApiService::pollSessionRecordings() {
 }
 
 void RemoteApiService::clientDisconnected(const juce::String& clientId) {
-    if (clientId.isNotEmpty())
-        jobs_->ownerDisconnected(clientId);
+    if (clientId.isEmpty())
+        return;
+    jobs_->ownerDisconnected(clientId);
+    // The transports report from their own threads; the measurement layer is the message thread's.
+    juce::MessageManager::callAsync(
+        [clientId] { TrackMeasurementManager::getInstance().releaseLease(clientId); });
 }
 
 void RemoteApiService::setAuditLog(std::shared_ptr<RemoteAuditLog> log) {

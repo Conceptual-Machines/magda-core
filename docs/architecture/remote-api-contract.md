@@ -274,15 +274,19 @@ fails it with a request to measure fewer tracks at once.
 pass the transport finished playing, read from the recent-audio buffer with no
 render and no transport stop. A pass ends at a stop, a loop wrap or a locate,
 so while a loop plays, the finished pass is the one before the current
-iteration. The result has the shape of a master-only `analysis.measure`, at
-the buffer's own rate, plus `passId` (the pass's first frame) and `cursor`: the
+iteration. The result has the shape of `analysis.measure`, at the buffer's own rate, plus `passId` (the pass's first frame) and `cursor`: the
 buffer's frame count when the request ran, plus what render-ahead holds back.
 To compare before and after a change, an agent makes the change, measures, and
 later measures again with `after` set to that `cursor`; only a pass that began
 after it counts, so it holds no audio rendered before the change. With no such
 pass the request fails with `conflict` and the current `cursor` in
-`error.details`. It needs only `read` and runs as a job. Per-track figures wait
-on measurement taps in the native engine.
+`error.details`. It needs only `read` and runs as a job.
+
+The first request also starts measuring every track, post-fader, for each pass
+from then on (#3502), until the client disconnects. Each track in `tracks` has
+the loudness, peaks, dynamics and stereo figures of that pass, and `bandsDb`
+averaged over it, and `masking` compares those bands. A track has no spectral
+or tonal figures, and a pass played before the first request has no tracks.
 
 `tracks.freeze` renders a track offline as a job, without the progress window
 the track menu shows, and on completion the track plays the render in place of

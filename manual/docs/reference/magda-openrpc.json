@@ -2514,7 +2514,7 @@
     },
     {
       "name": "analysis.measurePass",
-      "summary": "Measure the latest pass the transport finished playing, from the recent-audio buffer: loudness, peaks, dynamics, stereo image, tonal balance and 1/3-octave bands of the master, and a timeline in beats. No render, no transport stop. Pass a cursor from an earlier result as after to measure only a pass played after it; runs as a job",
+      "summary": "Measure the latest pass the transport finished playing, from the recent-audio buffer: loudness, peaks, dynamics, stereo image, tonal balance and 1/3-octave bands of the master, and a timeline in beats; each track's loudness, peaks, stereo image and bands, with masking, from the first request on. No render, no transport stop. Pass a cursor from an earlier result as after to measure only a pass played after it; runs as a job",
       "paramStructure": "by-name",
       "params": [
         {
