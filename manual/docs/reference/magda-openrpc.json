@@ -343,7 +343,7 @@
     },
     {
       "name": "meters.read",
-      "summary": "Read one bounded track and master peak snapshot",
+      "summary": "Read one bounded track and master level snapshot",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -388,6 +388,26 @@
                       "boolean",
                       "null"
                     ]
+                  },
+                  "momentaryLufs": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "shortTermLufs": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "correlation": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": -1,
+                    "maximum": 1
                   }
                 },
                 "required": [
@@ -395,7 +415,10 @@
                   "available",
                   "peakL",
                   "peakR",
-                  "clipped"
+                  "clipped",
+                  "momentaryLufs",
+                  "shortTermLufs",
+                  "correlation"
                 ],
                 "additionalProperties": false
               }
@@ -430,13 +453,36 @@
                     "boolean",
                     "null"
                   ]
+                },
+                "momentaryLufs": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "shortTermLufs": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "correlation": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": -1,
+                  "maximum": 1
                 }
               },
               "required": [
                 "available",
                 "peakL",
                 "peakR",
-                "clipped"
+                "clipped",
+                "momentaryLufs",
+                "shortTermLufs",
+                "correlation"
               ],
               "additionalProperties": false
             }

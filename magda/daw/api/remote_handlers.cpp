@@ -757,6 +757,8 @@ HandlerResult metersRead(MagdaApi& api, const juce::var&, const RequestContext& 
         entry->setProperty("peakL", juce::var());
         entry->setProperty("peakR", juce::var());
         entry->setProperty("clipped", juce::var());
+        for (const auto* field : {"momentaryLufs", "shortTermLufs", "correlation"})
+            entry->setProperty(field, juce::var());
         tracks.add(entry);
     }
     result->setProperty("tracks", tracks);
@@ -767,6 +769,8 @@ HandlerResult metersRead(MagdaApi& api, const juce::var&, const RequestContext& 
     master->setProperty("peakL", juce::var());
     master->setProperty("peakR", juce::var());
     master->setProperty("clipped", juce::var());
+    for (const auto* field : {"momentaryLufs", "shortTermLufs", "correlation"})
+        master->setProperty(field, juce::var());
     result->setProperty("master", master);
     return HandlerResult::ok(result);
 }
