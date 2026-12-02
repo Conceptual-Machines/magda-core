@@ -22902,6 +22902,197 @@
       "x-transport-scoped": false
     },
     {
+      "name": "clips.analyzeHealth",
+      "summary": "Report what audio clips hold that the mix cannot fix: clipping and where, DC offset, the noise floor, peak level, and a file rate other than the engine's; runs as a job",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "clipIds",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "minLength": 1
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "accepted",
+                "running",
+                "completed",
+                "cancelled",
+                "failed",
+                "unsupported"
+              ]
+            },
+            "progress": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "stage": {
+              "type": "string"
+            },
+            "cancellable": {
+              "type": "boolean"
+            },
+            "cancelRequested": {
+              "type": "boolean"
+            },
+            "projectBound": {
+              "type": "boolean"
+            },
+            "revisionPolicy": {
+              "type": "string",
+              "enum": [
+                "stable_until_completion",
+                "check_at_start_only"
+              ]
+            },
+            "acceptedRevision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "completionRevision": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "createdAtMs": {
+              "type": "number",
+              "minimum": 0
+            },
+            "startedAtMs": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "finishedAtMs": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "result": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "error": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "artifacts": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "mediaType": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "mediaType"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "state",
+            "progress",
+            "stage",
+            "cancellable",
+            "cancelRequested",
+            "projectBound",
+            "revisionPolicy",
+            "acceptedRevision",
+            "completionRevision",
+            "createdAtMs",
+            "startedAtMs",
+            "finishedAtMs",
+            "result",
+            "error",
+            "artifacts"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "read",
+      "x-required-scope": "read",
+      "x-transport-scoped": false
+    },
+    {
       "name": "clips.duplicate",
       "summary": "Duplicate a clip to an arrangement position or session slot",
       "paramStructure": "by-name",

@@ -702,6 +702,27 @@ minus the next-highest correlation peak over the one found: a steady tone,
 which matches itself every period, reads near 0, and so does a peak at the
 `maxOffsetMs` limit. A clip silent in the range fails the job.
 
+`clips.analyzeHealth` reports, for 1 to 16 arrangement audio clips, what the
+recording holds that the mix cannot fix (#3496). It is read-scoped and returns
+a job. Each clip reads the source audio its events play, before clip volume and
+gain; looped and reversed clips are refused. Per clip the result gives
+`peakDb`, `dcOffsetDb` (the largest channel mean), `noiseFloorDb` and the
+`sampleRates` of its files, then `findings`:
+
+- `clipping`: runs of three or more samples within 0.1% of full scale, with
+  `clippedSamples`, `regionCount` and up to 32 `regions` in timeline beats.
+  Runs under 50 ms apart are one region.
+- `dcOffset`: a DC offset above -60 dBFS, as `valueDb`.
+- `noise`: a noise floor above -60 dBFS, as `valueDb`. The floor is the level
+  of the quietest tenth of 50 ms frames, leaving out digital silence. It is
+  null when the take has no gaps at least 20 dB under its loud parts, since
+  the quiet parts of the playing are then not a floor.
+- `sampleRate`: a file whose `fileRate` differs from the `engineRate` the
+  audio device runs at. The result's `engineSampleRate` is null with no
+  device open, and then no clip gets this finding.
+
+A clip changed during the analysis fails the job.
+
 `clips.resize` takes `lengthBeats` and an `edge` of `start` or `end`. All three
 operations are edit-scoped and commit as one undo action. A move that restates
 the current destination and a resize that restates the current length are

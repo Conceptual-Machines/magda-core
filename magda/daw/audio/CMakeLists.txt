@@ -477,6 +477,7 @@ target_sources(magda_daw PRIVATE
     AudioThumbnailManager.cpp
     SpectrogramCache.cpp
     WaveformPeakCache.cpp
+    analysis/ClipHealth.cpp
     analysis/MixAnalysisInput.cpp
     analysis/OfflineMixAnalysis.cpp
     analysis/PhaseAlignment.cpp
