@@ -10,6 +10,8 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include <algorithm>
+#include <optional>
 #include <vector>
 
 #include "../core/ClipInfo.hpp"
@@ -53,6 +55,56 @@ inline double secondsAt(const ClipInfo& clip, const AudioEvent& event, double be
         (beatOf(clip, event, middle, bpm) < beat ? low : high) = middle;
     }
     return 0.5 * (low + high);
+}
+
+/// The part of one event a clip plays, as a stretch of its source file.
+struct PlayedSegment {
+    EventId eventId = INVALID_EVENT_ID;
+    juce::File file;
+    double sourceStart = 0.0;
+    double sourceEnd = 0.0;
+    double firstBeat = 0.0;
+    double lastBeat = 0.0;
+    bool left = true;
+    bool right = true;
+};
+
+/// What each event of an unlooped clip plays between @p rangeStart and @p rangeEnd.
+inline std::vector<PlayedSegment> playedSegments(const ClipInfo& clip, double rangeStart,
+                                                 double rangeEnd, double bpm) {
+    std::vector<PlayedSegment> segments;
+    for (const auto& event : clip.events()) {
+        const double duration = event.sourceDurationSeconds();
+        const double clipStart = clip.placement.startBeat;
+        const double firstBeat = std::max(rangeStart, clipStart + event.startBeat);
+        const double lastBeat =
+            std::min({rangeEnd, clipStart + event.endBeat(), beatOf(clip, event, duration, bpm)});
+        if (duration <= 0.0 || lastBeat <= firstBeat)
+            continue;
+        segments.push_back({
+            .eventId = event.id,
+            .file = juce::File(event.sourceFilePath()),
+            .sourceStart = secondsAt(clip, event, firstBeat, bpm, duration),
+            .sourceEnd = secondsAt(clip, event, lastBeat, bpm, duration),
+            .firstBeat = firstBeat,
+            .lastBeat = lastBeat,
+            .left = event.leftChannelActive,
+            .right = event.rightChannelActive,
+        });
+    }
+    return segments;
+}
+
+/// The timeline beat of @p seconds into @p segment, clamped to the beats it plays; empty when its
+/// event is gone.
+inline std::optional<double> segmentBeat(const ClipInfo& clip, const PlayedSegment& segment,
+                                         double seconds, double bpm) {
+    const auto& events = clip.events();
+    const auto event = std::ranges::find(events, segment.eventId, &AudioEvent::id);
+    if (event == events.end())
+        return std::nullopt;
+    return std::clamp(beatOf(clip, *event, segment.sourceStart + seconds, bpm), segment.firstBeat,
+                      segment.lastBeat);
 }
 
 /// The file channels an event plays: both when it mutes neither or both.

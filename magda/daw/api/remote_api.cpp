@@ -3837,6 +3837,18 @@ OperationRegistry::OperationRegistry() {
             "required":["clipId","referenceClipId"],"additionalProperties":false
         })json"),
         remoteJobSchema());
+    add("clips.analyzeHealth",
+        "Report what audio clips hold that the mix cannot fix: clipping and where, DC offset, the "
+        "noise floor, peak level, and a file rate other than the engine's; runs as a job",
+        OperationAccess::Read, &handlers::clipsAnalyzeHealth, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "clipIds":{"type":"array","minItems":1,"maxItems":16,"uniqueItems":true,
+                           "items":{"type":"integer","minimum":0}}
+            },
+            "required":["clipIds"],"additionalProperties":false
+        })json"),
+        remoteJobSchema());
     add("clips.duplicate", "Duplicate a clip to an arrangement position or session slot",
         OperationAccess::Write, &handlers::clipsDuplicate, operationInputSchema(R"json({
             "type":"object",

@@ -22,21 +22,9 @@ namespace {
 constexpr std::size_t kMaxResultBytes = 60 * 1024;
 constexpr int kReadBlock = 1 << 16;
 
-/// The part of one event the clip plays, as a stretch of its source file.
-struct SpeechSegment {
-    EventId eventId = INVALID_EVENT_ID;
-    juce::File file;
-    double sourceStart = 0.0;
-    double sourceEnd = 0.0;
-    double firstBeat = 0.0;
-    double lastBeat = 0.0;
-    bool left = true;
-    bool right = true;
-};
-
 /// Shared by the handler, the worker thread and the completion; the worker writes results.
 struct SpeechWork {
-    std::vector<SpeechSegment> segments;
+    std::vector<PlayedSegment> segments;
     audio::SpeechAnalysisOptions options;
     std::shared_ptr<std::atomic_bool> cancelled;
     std::vector<audio::SpeechAnalysisResult> results;
@@ -281,29 +269,12 @@ HandlerResult clipsAnalyzeSpeech(MagdaApi& api, const juce::var& input,
     const double bpm = bpmAt(api, *clip);
     if (!isValidBpm(bpm))
         return HandlerResult::fail(ErrorCode::Conflict, "the project has no tempo at the clip");
-    for (const auto& event : clip->events()) {
+    for (const auto& event : clip->events())
         if (event.reversed)
             return HandlerResult::fail(ErrorCode::Conflict,
                                        "a reversed clip plays its audio backwards; un-reverse it "
                                        "first");
-        const double duration = event.sourceDurationSeconds();
-        const double clipStart = clip->placement.startBeat;
-        const double firstBeat = std::max(rangeStart, clipStart + event.startBeat);
-        const double lastBeat =
-            std::min({rangeEnd, clipStart + event.endBeat(), beatOf(*clip, event, duration, bpm)});
-        if (duration <= 0.0 || lastBeat <= firstBeat)
-            continue;
-        work->segments.push_back({
-            .eventId = event.id,
-            .file = juce::File(event.sourceFilePath()),
-            .sourceStart = secondsAt(*clip, event, firstBeat, bpm, duration),
-            .sourceEnd = secondsAt(*clip, event, lastBeat, bpm, duration),
-            .firstBeat = firstBeat,
-            .lastBeat = lastBeat,
-            .left = event.leftChannelActive,
-            .right = event.rightChannelActive,
-        });
-    }
+    work->segments = playedSegments(*clip, rangeStart, rangeEnd, bpm);
     if (work->segments.empty())
         return HandlerResult::fail(ErrorCode::Conflict, "the clip plays no audio in that range");
 

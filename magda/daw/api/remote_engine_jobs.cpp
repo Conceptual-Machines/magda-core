@@ -7,6 +7,9 @@
 #include <optional>
 #include <thread>
 
+#include "../audio/io/AudioIOControl.hpp"
+#include "../engine/AudioEngine.hpp"
+
 namespace magda::remote {
 namespace {
 
@@ -366,6 +369,14 @@ class LiveEngineJobSource final : public EngineJobSource,
     bool readRecent(std::int64_t first, std::int64_t frames,
                     juce::AudioBuffer<float>& out) const override {
         return engine_.readRecent(first, frames, out);
+    }
+
+    double deviceSampleRate() const override {
+        auto* io = engine_.getAudioIO();
+        if (io == nullptr)
+            return 0.0;
+        const auto status = io->status();
+        return status.deviceOpen ? status.sampleRate : 0.0;
     }
 
     EngineJobStartStatus runFileTask(std::function<void()> work,

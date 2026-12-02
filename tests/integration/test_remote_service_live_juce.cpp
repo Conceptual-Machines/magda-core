@@ -142,6 +142,23 @@ juce::File writeMic(const juce::File& file, int delay, float gain) {
     return file;
 }
 
+/// Two seconds at 44.1 kHz: silence, then a tone clipped flat from 1 s to 1.5 s, then silence.
+juce::File writeClipped(const juce::File& file) {
+    file.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        wav.createWriterFor(new juce::FileOutputStream(file), 44100.0, 1, 24, {}, 0));
+    juce::AudioBuffer<float> buffer(1, 2 * 44100);
+    buffer.clear();
+    for (int i = 44100; i < 44100 + 22050; ++i) {
+        const double phase = 2.0 * juce::MathConstants<double>::pi * 220.0 * i / 44100.0;
+        buffer.setSample(0, i,
+                         juce::jlimit(-1.0f, 1.0f, static_cast<float>(1.5 * std::sin(phase))));
+    }
+    writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples());
+    return file;
+}
+
 /// Renders by writing a sample of the range's length, at once, so a render job finishes inline.
 class SampleWritingEngineJobs final : public EngineJobSource {
   public:
@@ -193,7 +210,12 @@ class SampleWritingEngineJobs final : public EngineJobSource {
         onComplete({EngineJobResultStatus::Succeeded, measured, {}});
         return EngineJobStartStatus::Started;
     }
+    double deviceSampleRate() const override {
+        return deviceRate;
+    }
     void shutdown() override {}
+
+    double deviceRate = 0.0;
 
     RecentPasses recentPasses() const override {
         return passes;
@@ -1870,6 +1892,75 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
                 object({{"clipId", kickOut}, {"referenceClipId", kickIn}, {"startBeat", 20.0}}),
                 owner);
             expect(!apart.ok && apart.error.code == ErrorCode::ValidationFailed);
+            dir.deleteRecursively();
+        }
+
+        beginTest(
+            "A health report finds a clip's clipping and a file rate unlike the engine's (#3496)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            auto engine = std::make_shared<SampleWritingEngineJobs>();
+            engine->deviceRate = 48000.0;
+            fixture.service.setEngineJobSource(engine);
+            const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                 .getChildFile("magda-health-analysis-test");
+            dir.createDirectory();
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Bass"}, {"type", "audio"}}))
+                    .result["id"]);
+            const auto clipId = static_cast<int>(
+                fixture
+                    .run("clips.loadSample",
+                         object({{"samplePath",
+                                  writeClipped(dir.getChildFile("hot.wav")).getFullPathName()},
+                                 {"placement", arrangementDestination(trackId, 4.0)}}))
+                    .result["id"]);
+
+            auto owner = fullyGrantedContext();
+            owner.clientId = "health-client";
+            const auto report =
+                fixture.run("clips.analyzeHealth",
+                            object({{"clipIds", juce::Array<juce::var>{clipId}}}), owner);
+            expect(report.ok, report.error.message);
+            const auto& result = report.result["result"];
+            expect(static_cast<double>(result["engineSampleRate"]) == 48000.0,
+                   juce::JSON::toString(report.result, true));
+            const auto& clip = result["clips"][0];
+            expectWithinAbsoluteError(static_cast<double>(clip["peakDb"]), 0.0, 0.1);
+            juce::var clipping;
+            juce::var rate;
+            if (const auto* findings = clip["findings"].getArray())
+                for (const auto& found : *findings) {
+                    if (found["kind"].toString() == "clipping")
+                        clipping = found;
+                    if (found["kind"].toString() == "sampleRate")
+                        rate = found;
+                }
+            expect(clipping.isObject(), juce::JSON::toString(clip, true));
+            const auto* regions = clipping["regions"].getArray();
+            expect(regions != nullptr && regions->size() == 1);
+            if (regions != nullptr && regions->size() == 1) {
+                // 1 s to 1.5 s of the file plays at beats 6 to 7 at 120 BPM.
+                expectWithinAbsoluteError(
+                    static_cast<double>(regions->getReference(0)["startBeat"]), 6.0, 0.02);
+                expectWithinAbsoluteError(static_cast<double>(regions->getReference(0)["endBeat"]),
+                                          7.0, 0.02);
+            }
+            expect(static_cast<double>(rate["fileRate"]) == 44100.0);
+            expect(static_cast<double>(rate["engineRate"]) == 48000.0);
+
+            const auto twice =
+                fixture.run("clips.analyzeHealth",
+                            object({{"clipIds", juce::Array<juce::var>{clipId, clipId}}}), owner);
+            expect(!twice.ok && twice.error.code == ErrorCode::ValidationFailed);
+            expect(fixture.run("clips.updateAudio", object({{"clipId", clipId}, {"looping", true}}))
+                       .ok);
+            const auto looped =
+                fixture.run("clips.analyzeHealth",
+                            object({{"clipIds", juce::Array<juce::var>{clipId}}}), owner);
+            expect(!looped.ok && looped.error.code == ErrorCode::Conflict);
             dir.deleteRecursively();
         }
 

@@ -86,6 +86,10 @@ class EngineJobSource {
                                              std::function<void()> /*onComplete*/) {
         return EngineJobStartStatus::Unsupported;
     }
+    /// The rate the open audio device runs at, or 0 when none is open (#3496).
+    virtual double deviceSampleRate() const {
+        return 0.0;
+    }
     virtual void shutdown() = 0;
 };
 
