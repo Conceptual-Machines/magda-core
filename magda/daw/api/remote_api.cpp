@@ -3822,6 +3822,21 @@ OperationRegistry::OperationRegistry() {
             "required":["clipId"],"additionalProperties":false
         })json"),
         remoteJobSchema());
+    add("clips.analyzePhase",
+        "Find the time offset and polarity of an audio clip against a reference clip that records "
+        "the same source, over the range both play; runs as a job",
+        OperationAccess::Read, &handlers::clipsAnalyzePhase, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "clipId":{"type":"integer","minimum":0},
+                "referenceClipId":{"type":"integer","minimum":0},
+                "startBeat":{"type":"number","minimum":0},
+                "endBeat":{"type":"number","minimum":0},
+                "maxOffsetMs":{"type":"number","minimum":0.1,"maximum":200}
+            },
+            "required":["clipId","referenceClipId"],"additionalProperties":false
+        })json"),
+        remoteJobSchema());
     add("clips.duplicate", "Duplicate a clip to an arrangement position or session slot",
         OperationAccess::Write, &handlers::clipsDuplicate, operationInputSchema(R"json({
             "type":"object",

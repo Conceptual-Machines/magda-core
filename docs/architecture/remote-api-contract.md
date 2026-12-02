@@ -685,6 +685,23 @@ The derived level sits halfway in dB between the take's floor and its loudest
 frames, and at least 6 dB under them, so a part that plays throughout is one
 region. `transcribe` is refused in this mode.
 
+`clips.analyzePhase` finds the time offset and polarity of an arrangement
+audio clip against a `referenceClipId` that records the same source, such as
+kick in and out, snare top and bottom, or a bass DI and its amp (#3495). It is
+read-scoped and returns a job. The range is where both clips play, narrowed by
+an optional `startBeat` and `endBeat`, and at most its first 30 s are
+analysed; the result reports the range it used. Each clip must play the range
+from one event, and both at the same speed; looped and reversed clips are
+refused. The job cross-correlates the two sources over lags up to
+`maxOffsetMs` (20). `offsetSamples`, `offsetMs` and `offsetBeats` are positive
+when the clip plays later than the reference, so moving the clip by
+`-offsetBeats` lines it up. `inverted` is true when the clip's polarity is
+flipped, which the Utility device's polarity switches undo. `correlation` is
+the normalised correlation at the offset, from -1 to 1. `confidence` is 1
+minus the next-highest correlation peak over the one found: a steady tone,
+which matches itself every period, reads near 0, and so does a peak at the
+`maxOffsetMs` limit. A clip silent in the range fails the job.
+
 `clips.resize` takes `lengthBeats` and an `edge` of `start` or `end`. All three
 operations are edit-scoped and commit as one undo action. A move that restates
 the current destination and a resize that restates the current length are

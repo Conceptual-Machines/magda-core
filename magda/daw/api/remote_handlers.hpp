@@ -123,6 +123,7 @@ HandlerResult clipsSetCrossfade(MagdaApi&, const juce::var&, const RequestContex
 HandlerResult clipsSplit(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsJoin(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAnalyzeSpeech(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult clipsAnalyzePhase(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult analysisMeasure(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult analysisMeasurePass(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult historyList(MagdaApi&, const juce::var&, const RequestContext&);
