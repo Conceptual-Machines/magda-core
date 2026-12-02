@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <tuple>
 
 #include "../audio/DeviceParameterList.hpp"
@@ -390,6 +391,10 @@ TrackDto makeTrackDto(const TrackInfo& track) {
         dto.parentId = track.parentId;
     dto.childIds = track.childIds;
     dto.volume = track.volume;
+    if (track.volume > 0.0f)
+        dto.volumeDb = 20.0 * std::log10(static_cast<double>(track.volume));
+    else
+        dto.volumeDb.reset();
     dto.pan = track.pan;
     dto.muted = track.muted;
     dto.soloed = track.soloed;
