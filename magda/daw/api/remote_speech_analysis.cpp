@@ -157,11 +157,13 @@ void analyse(SpeechWork& work,
     formats.registerBasicFormats();
     const double share = work.speechToText ? 0.5 : 1.0;
     const auto progress = [&](double value) { reportProgress(share * value, {}); };
+    const bool activity = work.options.mode == audio::SpeechAnalysisMode::Activity;
     double total = 0.0;
     for (const auto& segment : work.segments)
         total += segment.sourceEnd - segment.sourceStart;
     double done = 0.0;
-    reportProgress(0.0, "Finding phrases in " + juce::String(total, 1) + " s of audio");
+    reportProgress(0.0, juce::String(activity ? "Finding sounds" : "Finding phrases") + " in " +
+                            juce::String(total, 1) + " s of audio");
 
     for (const auto& segment : work.segments) {
         const std::unique_ptr<juce::AudioFormatReader> reader(
@@ -206,6 +208,9 @@ void analyse(SpeechWork& work,
     const auto count = [](std::size_t n, const char* one, const char* many) {
         return juce::String(n) + " " + (n == 1 ? one : many);
     };
+    if (activity)
+        return reportProgress(1.0, "Found " + count(phrases, "region", "regions") + " and " +
+                                       count(silences, "silence", "silences"));
     reportProgress(1.0, "Found " + count(phrases, "phrase", "phrases") + ", " +
                             count(breaths, "breath", "breaths") + " and " +
                             count(silences, "silence", "silences"));
@@ -261,14 +266,20 @@ juce::var resultJson(const ClipInfo& clip, const SpeechWork& work, double bpm,
         out->setProperty("targetLoudness", targetLoudness);
     if (work.transcriptionError.isNotEmpty())
         out->setProperty("transcriptionError", work.transcriptionError);
-    out->setProperty("phrases", phrases);
-    out->setProperty("breaths", breaths);
+    if (work.options.mode == audio::SpeechAnalysisMode::Activity) {
+        out->setProperty("regions", phrases);
+    } else {
+        out->setProperty("phrases", phrases);
+        out->setProperty("breaths", breaths);
+    }
     out->setProperty("silences", silences);
     return juce::var(out);
 }
 
 audio::SpeechAnalysisOptions optionsFrom(const juce::var& input) {
     audio::SpeechAnalysisOptions options;
+    if (input["mode"].toString() == "activity")
+        options.mode = audio::SpeechAnalysisMode::Activity;
     const auto read = [&](const char* key, double& field) {
         if (!input[key].isVoid())
             field = static_cast<double>(input[key]);
@@ -307,7 +318,7 @@ HandlerResult clipsAnalyzeSpeech(MagdaApi& api, const juce::var& input,
         return HandlerResult::fail(ErrorCode::NotFound,
                                    "clip " + juce::String(clipId) + " not found");
     if (!clip->isAudio())
-        return HandlerResult::fail(ErrorCode::ValidationFailed, "only an audio clip has speech");
+        return HandlerResult::fail(ErrorCode::ValidationFailed, "only an audio clip is analysed");
     if (clip->view != ClipView::Arrangement)
         return HandlerResult::fail(ErrorCode::Conflict, "only an arrangement clip is analysed");
     if (clip->loopEnabled)
@@ -363,6 +374,10 @@ HandlerResult clipsAnalyzeSpeech(MagdaApi& api, const juce::var& input,
         return HandlerResult::fail(ErrorCode::Conflict, "the clip plays no audio in that range");
 
     if (static_cast<bool>(input["transcribe"])) {
+        if (work->options.mode == audio::SpeechAnalysisMode::Activity)
+            return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                       "only speech is transcribed; drop transcribe or the "
+                                       "activity mode");
         work->speechToText = speechToText();
         if (!work->speechToText)
             return HandlerResult::fail(ErrorCode::Conflict,
@@ -422,7 +437,7 @@ HandlerResult clipsAnalyzeSpeech(MagdaApi& api, const juce::var& input,
             if (juce::JSON::toString(result, true).getNumBytesAsUTF8() > kMaxResultBytes)
                 return void(jobs->fail(jobId,
                                        {ErrorCode::ValidationFailed,
-                                        "the clip holds too many phrases for one result; analyse "
+                                        "the clip holds too many regions for one result; analyse "
                                         "it in parts with startBeat and endBeat",
                                         {}},
                                        now));

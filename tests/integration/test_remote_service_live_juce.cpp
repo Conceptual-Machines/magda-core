@@ -1775,6 +1775,22 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             const auto* kept = unnamed.result["result"]["phrases"].getArray();
             expect(kept != nullptr && kept->size() == 1 && kept->getReference(0)["text"].isVoid());
 
+            // Activity mode reports regions and no breaths, and does not transcribe (#3494).
+            const auto active = fixture.run(
+                "clips.analyzeSpeech", object({{"clipId", clipId}, {"mode", "activity"}}), owner);
+            const auto* regions = active.result["result"]["regions"].getArray();
+            expect(regions != nullptr && regions->size() == 1,
+                   juce::JSON::toString(active.result, true));
+            expect(active.result["result"]["phrases"].isVoid());
+            expect(active.result["result"]["breaths"].isVoid());
+            if (regions != nullptr && regions->size() == 1)
+                expectWithinAbsoluteError(
+                    static_cast<double>(regions->getReference(0)["startBeat"]), 6.0, 0.1);
+            const auto spokenActivity = fixture.run(
+                "clips.analyzeSpeech",
+                object({{"clipId", clipId}, {"mode", "activity"}, {"transcribe", true}}), owner);
+            expect(!spokenActivity.ok && spokenActivity.error.code == ErrorCode::ValidationFailed);
+
             setSpeechToText({});
             const auto missing = fixture.run(
                 "clips.analyzeSpeech", object({{"clipId", clipId}, {"transcribe", true}}), owner);

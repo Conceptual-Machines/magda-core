@@ -203,6 +203,15 @@ TEST_CASE("The Vocal Leveller MAGDA ships loads as /vocal (#3445)", "[agents][us
     CHECK(std::ranges::contains(leveller->tools, std::string("batch.apply")));
 }
 
+TEST_CASE("The Instrument Cleanup MAGDA ships loads as /cleanup (#3494)", "[agents][user-agents]") {
+    const auto loads = loadUserAgents(juce::File(MAGDA_REPO_ROOT).getChildFile("resources/agents"));
+    const auto* cleanup = findUserAgent(loads, "cleanup");
+    REQUIRE(cleanup != nullptr);
+    CHECK(cleanup->name == "Instrument Cleanup");
+    CHECK(std::ranges::contains(cleanup->tools, std::string("clips.analyzeSpeech")));
+    CHECK(std::ranges::contains(cleanup->tools, std::string("clips.delete")));
+}
+
 TEST_CASE("A user agent replaces the stock agent with its alias or folder name",
           "[agents][user-agents]") {
     AgentsDir stock;

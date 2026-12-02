@@ -22410,7 +22410,7 @@
     },
     {
       "name": "clips.analyzeSpeech",
-      "summary": "Find the phrases, breaths and silences of a vocal audio clip, in timeline beats, with each phrase's loudness and, with transcribe, its words; runs as a job",
+      "summary": "Find the phrases, breaths and silences of a vocal audio clip, in timeline beats, with each phrase's loudness and, with transcribe, its words; with mode activity, the regions where any instrument plays and the silences between them; runs as a job",
       "paramStructure": "by-name",
       "params": [
         {
@@ -22420,6 +22420,18 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 2147483647
+          }
+        },
+        {
+          "name": "mode",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "speech",
+              "activity"
+            ],
+            "maxLength": 16384
           }
         },
         {
