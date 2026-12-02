@@ -3802,11 +3802,13 @@ OperationRegistry::OperationRegistry() {
         clipOrJobSchema());
     add("clips.analyzeSpeech",
         "Find the phrases, breaths and silences of a vocal audio clip, in timeline beats, with "
-        "each phrase's loudness and, with transcribe, its words; runs as a job",
+        "each phrase's loudness and, with transcribe, its words; with mode activity, the regions "
+        "where any instrument plays and the silences between them; runs as a job",
         OperationAccess::Read, &handlers::clipsAnalyzeSpeech, operationInputSchema(R"json({
             "type":"object",
             "properties":{
                 "clipId":{"type":"integer","minimum":0},
+                "mode":{"type":"string","enum":["speech","activity"]},
                 "startBeat":{"type":"number","minimum":0},
                 "endBeat":{"type":"number","minimum":0},
                 "targetLoudness":{"type":"number","minimum":-70,"maximum":0},

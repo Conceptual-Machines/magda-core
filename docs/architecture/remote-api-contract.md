@@ -677,7 +677,13 @@ the job, and a result over 60 KiB fails it with a request to analyse the clip
 in parts. With `transcribe`, each phrase also carries its words as `text`,
 from the local speech model, with the track's name biasing its vocabulary (#3445, #3446). When the model cannot run, for example
 because it is not downloaded, the regions still come back, and the result
-carries the reason as `transcriptionError`.
+carries the reason as `transcriptionError`. With `mode` `activity` (#3494),
+the job finds where any instrument plays: every sound above the level is a
+region, voiced or not, listed as `regions` in place of `phrases`, with no
+breaths. A region's `loudness` is measured over its frames above the level.
+The derived level sits halfway in dB between the take's floor and its loudest
+frames, and at least 6 dB under them, so a part that plays throughout is one
+region. `transcribe` is refused in this mode.
 
 `clips.resize` takes `lengthBeats` and an `edge` of `start` or `end`. All three
 operations are edit-scoped and commit as one undo action. A move that restates

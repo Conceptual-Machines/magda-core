@@ -35,6 +35,10 @@ constexpr double kMinVoiceSeconds = 0.15;
 constexpr double kBreathMaxVoiced = 0.3;
 constexpr double kBreathMinFlatness = 0.1;
 constexpr double kBreathBelowVoiceDb = 8.0;
+// Activity: halfway in dB from the floor to the loudest frames, and never within 6 dB of them,
+// so a part that plays throughout is one sound.
+constexpr double kActivityLoudPercentile = 0.99;
+constexpr double kActivityBelowLoudDb = 6.0;
 
 struct Biquad {
     double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
@@ -163,10 +167,16 @@ struct SpeechAnalyser::Impl {
             hopLevel += mono * mono;
             if (++hopCount == hopSamples)
                 closeHop();
-            resample(static_cast<float>(mono));
+            if (speech())
+                resample(static_cast<float>(mono));
         }
         totalSamples += numSamples;
-        computeFeatures(false);
+        if (speech())
+            computeFeatures(false);
+    }
+
+    bool speech() const {
+        return options.mode == SpeechAnalysisMode::Speech;
     }
 
     void closeHop() {
@@ -256,7 +266,8 @@ struct SpeechAnalyser::Impl {
     SpeechAnalysisResult finish() {
         if (hopCount > 0)
             closeHop();
-        computeFeatures(true);
+        if (speech())
+            computeFeatures(true);
         return segment();
     }
 
@@ -280,6 +291,13 @@ struct SpeechAnalyser::Impl {
     Levels levelsOf(const std::vector<double>& levels) const {
         Levels out;
         out.floor = percentile(levels, 0.10);
+        if (!speech()) {
+            const double loud = percentile(levels, kActivityLoudPercentile);
+            out.threshold = options.thresholdDb.value_or(std::min(
+                out.floor + std::max(6.0, 0.5 * (loud - out.floor)), loud - kActivityBelowLoudDb));
+            out.voice = loud;
+            return out;
+        }
         const double speech = percentile(levels, 0.95);
         // Between the room and the voice, low enough to keep breaths, never inside the floor.
         out.threshold = options.thresholdDb.value_or(
@@ -316,6 +334,8 @@ struct SpeechAnalyser::Impl {
     }
 
     SoundKind kindOf(const Sound& sound, const Levels& levels) const {
+        if (!speech())
+            return SoundKind::Voice;
         std::size_t voicedFrames = 0;
         double flatness = 0.0;
         double power = 0.0;
@@ -338,14 +358,15 @@ struct SpeechAnalyser::Impl {
         return level > levels.voice - kConsonantBelowDb ? SoundKind::Consonant : SoundKind::Room;
     }
 
-    /// K-weighted loudness over the voiced frames, or every frame when none is voiced.
-    double loudnessOf(std::size_t first, std::size_t last, double floor) const {
+    /// K-weighted loudness over the voiced frames (Activity: those above the threshold), or
+    /// every frame when none counts.
+    double loudnessOf(std::size_t first, std::size_t last, const Levels& levels) const {
         double voicedPower = 0.0;
         double allPower = 0.0;
         std::size_t voicedFrames = 0;
         for (auto i = first; i <= last; ++i) {
             allPower += frames[i].kPower;
-            if (voicedAbove(i, floor)) {
+            if (speech() ? voicedAbove(i, levels.floor) : frames[i].levelDb > levels.threshold) {
                 voicedPower += frames[i].kPower;
                 ++voicedFrames;
             }
@@ -418,7 +439,7 @@ struct SpeechAnalyser::Impl {
                                static_cast<int>(result.phrases.size())});
             result.phrases.push_back({.start = regions.back().start,
                                       .end = regions.back().end,
-                                      .loudness = loudnessOf(range.first, range.last, room.floor)});
+                                      .loudness = loudnessOf(range.first, range.last, room)});
         }
         for (const auto& sound : sounds)
             if (sound.kind == SoundKind::Breath)
