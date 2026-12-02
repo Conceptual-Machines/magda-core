@@ -452,9 +452,12 @@ void PianoRollGridComponent::paintGrid(juce::Graphics& g, juce::Rectangle<int> a
     // The grid area starts after left padding
     auto gridArea = area.withTrimmedLeft(leftPadding_);
 
-    // Row shading: with a lit key, in-scale rows lift and root rows warm with a hairline;
-    // without one, white-key rows lift. Rows, not pitches, so a fold draws only what shows.
+    // Row shading: white-key rows lift, as on a piano. With a lit key, in-scale rows take the
+    // scale tint and root rows a warm one. Rows, not pitches, so a fold draws only what shows.
     const auto key = MidiEditorKeyState::getInstance().activeScale();
+    const auto liftColour = ActiveTheme::getColour(ActiveTheme::MIDI_ROW_IN);
+    const auto scaleTint = ActiveTheme::getColour(ActiveTheme::MIDI_SCALE).withAlpha(0.16f);
+    const auto rootTint = ActiveTheme::getColour(ActiveTheme::MIDI_PLAYHEAD).withAlpha(0.22f);
     const int rows = foldRowCount();
     for (int row = 0; row < rows; row++) {
         int y = row * noteHeight_;
@@ -464,15 +467,17 @@ void PianoRollGridComponent::paintGrid(juce::Graphics& g, juce::Rectangle<int> a
         }
 
         const int note = noteForRow(row);
-        const bool lifted = key.valid() ? key.contains(note) : !isBlackKey(note);
+        const juce::Rectangle<int> rowArea(gridArea.getX(), y, gridArea.getWidth(), noteHeight_);
+        if (!isBlackKey(note)) {
+            g.setColour(liftColour);
+            g.fillRect(rowArea);
+        }
         if (key.isRoot(note)) {
-            g.setColour(ActiveTheme::getColour(ActiveTheme::MIDI_ROW_ROOT));
-            g.fillRect(gridArea.getX(), y, gridArea.getWidth(), noteHeight_);
-            g.setColour(ActiveTheme::getColour(ActiveTheme::MIDI_PLAYHEAD).withAlpha(0.35f));
-            g.fillRect(gridArea.getX(), y + noteHeight_ - 1, gridArea.getWidth(), 1);
-        } else if (lifted) {
-            g.setColour(ActiveTheme::getColour(ActiveTheme::MIDI_ROW_IN));
-            g.fillRect(gridArea.getX(), y, gridArea.getWidth(), noteHeight_);
+            g.setColour(rootTint);
+            g.fillRect(rowArea);
+        } else if (key.valid() && key.contains(note)) {
+            g.setColour(scaleTint);
+            g.fillRect(rowArea);
         }
     }
 
@@ -496,8 +501,6 @@ void PianoRollGridComponent::paintGrid(juce::Graphics& g, juce::Rectangle<int> a
     // Row boundaries, one pixel above the next row to match the keyboard
     g.setColour(ActiveTheme::getColour(ActiveTheme::MIDI_ROW_LINE));
     for (int row = 0; row < rows; row++) {
-        if (key.isRoot(noteForRow(row)))
-            continue;
         int y = row * noteHeight_ + noteHeight_ - 1;
         if (y >= area.getY() && y <= area.getBottom()) {
             g.drawHorizontalLine(y, static_cast<float>(gridArea.getX()),
@@ -3419,7 +3422,7 @@ void PianoRollGridComponent::paintExpressionPointLabel(juce::Graphics& g, const 
     const int nearestNote = juce::jlimit(0, 127, static_cast<int>(std::round(totalPitch)));
     const int cents = static_cast<int>(std::round((totalPitch - nearestNote) * 100.0));
 
-    juce::String text = juce::MidiMessage::getMidiNoteName(nearestNote, true, true, 4);
+    juce::String text = juce::MidiMessage::getMidiNoteName(nearestNote, true, true, 3);
     if (cents != 0)
         text << (cents > 0 ? " +" : " ") << cents << "c";
 

@@ -81,7 +81,7 @@ void NoteComponent::paint(juce::Graphics& g) {
     // Note label
     auto labelFont = FontManager::getInstance().getUIFont(kNoteLabelFontSize);
     auto noteName =
-        juce::MidiMessage::getMidiNoteName(juce::jlimit(0, 127, noteNumber_), true, true, 4);
+        juce::MidiMessage::getMidiNoteName(juce::jlimit(0, 127, noteNumber_), true, true, 3);
     juce::GlyphArrangement labelGlyphs;
     labelGlyphs.addLineOfText(labelFont, noteName, 0.0f, 0.0f);
     float labelWidth = labelGlyphs.getBoundingBox(0, -1, true).getWidth();
@@ -277,6 +277,13 @@ void NoteComponent::mouseDrag(const juce::MouseEvent& /*e*/) {
 
             previewStartBeat_ = rawStartBeat;
             previewNoteNumber_ = rawNoteNumber;
+
+            // The audition follows the drag, so each new pitch is heard.
+            if (previewNoteActive_ && onNotePreview && previewNoteNumber_ != auditionNoteNumber_) {
+                onNotePreview(auditionNoteNumber_, 0, false);
+                auditionNoteNumber_ = previewNoteNumber_;
+                onNotePreview(auditionNoteNumber_, velocity_, true);
+            }
 
             double snappedBeatDelta = previewStartBeat_ - dragStartBeat_;
             int snappedNoteDelta = previewNoteNumber_ - dragStartNoteNumber_;
