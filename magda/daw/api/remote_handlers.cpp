@@ -2230,8 +2230,21 @@ HandlerResult tracksUpdate(MagdaApi& api, const juce::var& input, const RequestC
     if ((has(input, "recordArmed") || has(input, "inputMonitor")) && !current->takesExternalInput())
         return HandlerResult::fail(ErrorCode::Conflict,
                                    "track does not accept external input state");
+    // JSON null reads as void, so a null volumeDb (silence, #3493) is found by its key.
+    const bool hasVolumeDb = input.getDynamicObject()->hasProperty("volumeDb");
+    if (has(input, "volume") && hasVolumeDb)
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "give volume or volumeDb, not both");
+    std::optional<float> requestedVolume;
+    if (hasVolumeDb)
+        requestedVolume =
+            has(input, "volumeDb")
+                ? static_cast<float>(std::pow(10.0, readDouble(input, "volumeDb") / 20.0))
+                : 0.0f;
+    else if (has(input, "volume"))
+        requestedVolume = static_cast<float>(readDouble(input, "volume"));
     // Checked before any field lands, so a held control leaves the whole patch unapplied.
-    if (has(input, "volume") && current->volume != static_cast<float>(readDouble(input, "volume")))
+    if (requestedVolume && current->volume != *requestedVolume)
         if (auto held =
                 refuseIfHeld(api, ControlTarget::trackVolume(trackId), "this track's volume"))
             return *held;
@@ -2251,10 +2264,10 @@ HandlerResult tracksUpdate(MagdaApi& api, const juce::var& input, const RequestC
     applyIfChanged("name", current->name, input["name"].toString(), [&] {
         runCommand<SetTrackNameCommand>(api, trackId, input["name"].toString());
     });
-    applyIfChanged("volume", current->volume, static_cast<float>(readDouble(input, "volume")), [&] {
-        runCommand<SetTrackVolumeCommand>(api, trackId,
-                                          static_cast<float>(readDouble(input, "volume")));
-    });
+    if (requestedVolume && current->volume != *requestedVolume) {
+        runCommand<SetTrackVolumeCommand>(api, trackId, *requestedVolume);
+        mutated = true;
+    }
     applyIfChanged("pan", current->pan, static_cast<float>(readDouble(input, "pan")), [&] {
         runCommand<SetTrackPanCommand>(api, trackId, static_cast<float>(readDouble(input, "pan")));
     });

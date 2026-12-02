@@ -1654,6 +1654,13 @@
               "type": "number",
               "minimum": 0
             },
+            "volumeDb": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "maximum": 6.0206
+            },
             "pan": {
               "type": "number",
               "minimum": -1,
@@ -1701,6 +1708,7 @@
             "parentId",
             "childIds",
             "volume",
+            "volumeDb",
             "pan",
             "muted",
             "soloed",
@@ -4659,6 +4667,13 @@
                       "type": "number",
                       "minimum": 0
                     },
+                    "volumeDb": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "maximum": 6.0206
+                    },
                     "pan": {
                       "type": "number",
                       "minimum": -1,
@@ -4706,6 +4721,7 @@
                     "parentId",
                     "childIds",
                     "volume",
+                    "volumeDb",
                     "pan",
                     "muted",
                     "soloed",
@@ -4871,6 +4887,13 @@
                       "type": "number",
                       "minimum": 0
                     },
+                    "volumeDb": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "maximum": 6.0206
+                    },
                     "pan": {
                       "type": "number",
                       "minimum": -1,
@@ -4918,6 +4941,7 @@
                     "parentId",
                     "childIds",
                     "volume",
+                    "volumeDb",
                     "pan",
                     "muted",
                     "soloed",
@@ -5163,6 +5187,13 @@
                       "type": "number",
                       "minimum": 0
                     },
+                    "volumeDb": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "maximum": 6.0206
+                    },
                     "pan": {
                       "type": "number",
                       "minimum": -1,
@@ -5210,6 +5241,7 @@
                     "parentId",
                     "childIds",
                     "volume",
+                    "volumeDb",
                     "pan",
                     "muted",
                     "soloed",
@@ -5746,6 +5778,13 @@
                           "type": "number",
                           "minimum": 0
                         },
+                        "volumeDb": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "maximum": 6.0206
+                        },
                         "pan": {
                           "type": "number",
                           "minimum": -1,
@@ -5793,6 +5832,7 @@
                         "parentId",
                         "childIds",
                         "volume",
+                        "volumeDb",
                         "pan",
                         "muted",
                         "soloed",
@@ -6559,6 +6599,13 @@
                 "type": "number",
                 "minimum": 0
               },
+              "volumeDb": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "maximum": 6.0206
+              },
               "pan": {
                 "type": "number",
                 "minimum": -1,
@@ -6606,6 +6653,7 @@
               "parentId",
               "childIds",
               "volume",
+              "volumeDb",
               "pan",
               "muted",
               "soloed",
@@ -6737,6 +6785,13 @@
               "type": "number",
               "minimum": 0
             },
+            "volumeDb": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "maximum": 6.0206
+            },
             "pan": {
               "type": "number",
               "minimum": -1,
@@ -6784,6 +6839,7 @@
             "parentId",
             "childIds",
             "volume",
+            "volumeDb",
             "pan",
             "muted",
             "soloed",
@@ -10696,6 +10752,17 @@
           }
         },
         {
+          "name": "volumeDb",
+          "required": false,
+          "schema": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "maximum": 6.0206
+          }
+        },
+        {
           "name": "pan",
           "required": false,
           "schema": {
@@ -10819,6 +10886,13 @@
               "type": "number",
               "minimum": 0
             },
+            "volumeDb": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "maximum": 6.0206
+            },
             "pan": {
               "type": "number",
               "minimum": -1,
@@ -10866,6 +10940,7 @@
             "parentId",
             "childIds",
             "volume",
+            "volumeDb",
             "pan",
             "muted",
             "soloed",

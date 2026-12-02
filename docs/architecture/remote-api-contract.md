@@ -425,6 +425,10 @@ addition to its mixer and naming fields. Input monitoring uses the stable
 `off`, `in`, and `auto` values and does not expose a physical device identifier.
 The same value is projected by `tracks.get` and `tracks.list`.
 
+A track reports its fader as `volume` (linear gain, 0 to 2) and as `volumeDb`
+(up to +6.02 dB, null when silent). `tracks.update` takes either one, not both;
+a null `volumeDb` silences the track (#3493).
+
 `role` says what the track holds ("kick", "bass DI", "lead vocal"), up to 64
 characters, trimmed; an empty string clears it. It is saved with the project, and
 the mix measurement reports it for each track in place of audio/MIDI.

@@ -267,6 +267,7 @@ const juce::var& trackSchema() {
             "parentId":{"type":["integer","null"]},
             "childIds":{"type":"array","items":{"type":"integer","minimum":0}},
             "volume":{"type":"number","minimum":0},
+            "volumeDb":{"type":["number","null"],"maximum":6.0206},
             "pan":{"type":"number","minimum":-1,"maximum":1},
             "muted":{"type":"boolean"},
             "soloed":{"type":"boolean"},
@@ -278,7 +279,7 @@ const juce::var& trackSchema() {
             "audioOutputDevice":{"type":"string"},
             "midiOutputDevice":{"type":"string"}
         },
-        "required":["id","type","name","colourArgb","role","parentId","childIds","volume","pan",
+        "required":["id","type","name","colourArgb","role","parentId","childIds","volume","volumeDb","pan",
                     "muted","soloed","recordArmed","inputMonitor","frozen","audioInputDevice",
                     "midiInputDevice","audioOutputDevice","midiOutputDevice"],
         "additionalProperties":false
@@ -1966,6 +1967,7 @@ juce::var toJson(const TrackDto& dto) {
     object->setProperty("parentId", nullableId(dto.parentId));
     object->setProperty("childIds", integerArray(dto.childIds));
     object->setProperty("volume", dto.volume);
+    object->setProperty("volumeDb", dto.volumeDb ? juce::var(*dto.volumeDb) : juce::var());
     object->setProperty("pan", dto.pan);
     object->setProperty("muted", dto.muted);
     object->setProperty("soloed", dto.soloed);
@@ -2589,6 +2591,10 @@ std::optional<TrackDto> trackFromJson(const juce::var& json, Error& error) {
     dto.parentId = readNullableId<TrackId>(json, "parentId");
     dto.childIds = readIntegerArray<TrackId>(json["childIds"]);
     dto.volume = static_cast<double>(json["volume"]);
+    if (!json["volumeDb"].isVoid())
+        dto.volumeDb = static_cast<double>(json["volumeDb"]);
+    else
+        dto.volumeDb.reset();
     dto.pan = static_cast<double>(json["pan"]);
     dto.muted = static_cast<bool>(json["muted"]);
     dto.soloed = static_cast<bool>(json["soloed"]);
@@ -3553,6 +3559,7 @@ OperationRegistry::OperationRegistry() {
                 "trackId":{"type":"integer","minimum":0},
                 "name":{"type":"string"},
                 "volume":{"type":"number","minimum":0},
+                "volumeDb":{"type":["number","null"],"maximum":6.0206},
                 "pan":{"type":"number","minimum":-1,"maximum":1},
                 "muted":{"type":"boolean"},
                 "soloed":{"type":"boolean"},

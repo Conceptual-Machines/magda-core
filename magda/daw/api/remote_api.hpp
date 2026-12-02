@@ -164,6 +164,7 @@ struct TrackDto {
     std::optional<TrackId> parentId;
     std::vector<TrackId> childIds;
     double volume = 1.0;
+    std::optional<double> volumeDb = 0.0;  // null when the track is silent (#3493)
     double pan = 0.0;
     bool muted = false;
     bool soloed = false;
