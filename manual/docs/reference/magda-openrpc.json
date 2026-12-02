@@ -22683,6 +22683,225 @@
       "x-transport-scoped": false
     },
     {
+      "name": "clips.analyzePhase",
+      "summary": "Find the time offset and polarity of an audio clip against a reference clip that records the same source, over the range both play; runs as a job",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "clipId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        {
+          "name": "referenceClipId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        {
+          "name": "startBeat",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "endBeat",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "maxOffsetMs",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 200
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "minLength": 1
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "accepted",
+                "running",
+                "completed",
+                "cancelled",
+                "failed",
+                "unsupported"
+              ]
+            },
+            "progress": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "stage": {
+              "type": "string"
+            },
+            "cancellable": {
+              "type": "boolean"
+            },
+            "cancelRequested": {
+              "type": "boolean"
+            },
+            "projectBound": {
+              "type": "boolean"
+            },
+            "revisionPolicy": {
+              "type": "string",
+              "enum": [
+                "stable_until_completion",
+                "check_at_start_only"
+              ]
+            },
+            "acceptedRevision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "completionRevision": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "createdAtMs": {
+              "type": "number",
+              "minimum": 0
+            },
+            "startedAtMs": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "finishedAtMs": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "result": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "error": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "artifacts": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "mediaType": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "mediaType"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "state",
+            "progress",
+            "stage",
+            "cancellable",
+            "cancelRequested",
+            "projectBound",
+            "revisionPolicy",
+            "acceptedRevision",
+            "completionRevision",
+            "createdAtMs",
+            "startedAtMs",
+            "finishedAtMs",
+            "result",
+            "error",
+            "artifacts"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "read",
+      "x-required-scope": "read",
+      "x-transport-scoped": false
+    },
+    {
       "name": "clips.duplicate",
       "summary": "Duplicate a clip to an arrangement position or session slot",
       "paramStructure": "by-name",

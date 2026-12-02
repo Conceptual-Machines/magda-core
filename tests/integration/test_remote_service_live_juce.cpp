@@ -124,6 +124,24 @@ juce::File writeVoice(const juce::File& file) {
     return file;
 }
 
+/// Two seconds of one noise at 48 kHz, @p delay samples late and scaled by @p gain: a mic on it.
+juce::File writeMic(const juce::File& file, int delay, float gain) {
+    file.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        wav.createWriterFor(new juce::FileOutputStream(file), 48000.0, 1, 24, {}, 0));
+    juce::AudioBuffer<float> buffer(1, 2 * 48000);
+    buffer.clear();
+    juce::Random random(3495);
+    for (int i = 0; i < buffer.getNumSamples(); ++i) {
+        const float value = (random.nextFloat() - 0.5f) * 0.2f;
+        if (i + delay < buffer.getNumSamples())
+            buffer.setSample(0, i + delay, gain * value);
+    }
+    writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples());
+    return file;
+}
+
 /// Renders by writing a sample of the range's length, at once, so a render job finishes inline.
 class SampleWritingEngineJobs final : public EngineJobSource {
   public:
@@ -1801,6 +1819,57 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             const auto looped =
                 fixture.run("clips.analyzeSpeech", object({{"clipId", clipId}}), owner);
             expect(!looped.ok && looped.error.code == ErrorCode::Conflict);
+            dir.deleteRecursively();
+        }
+
+        beginTest("A late, inverted mic reads its offset and polarity against the other (#3495)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            fixture.service.setEngineJobSource(std::make_shared<SampleWritingEngineJobs>());
+            const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                 .getChildFile("magda-phase-analysis-test");
+            dir.createDirectory();
+            const auto load = [&](const juce::File& sample, const char* name) {
+                const auto trackId = static_cast<int>(
+                    fixture.run("tracks.create", object({{"name", name}, {"type", "audio"}}))
+                        .result["id"]);
+                return static_cast<int>(
+                    fixture
+                        .run("clips.loadSample",
+                             object({{"samplePath", sample.getFullPathName()},
+                                     {"placement", arrangementDestination(trackId, 4.0)}}))
+                        .result["id"]);
+            };
+            const auto kickIn = load(writeMic(dir.getChildFile("in.wav"), 0, 1.0f), "Kick In");
+            const auto kickOut = load(writeMic(dir.getChildFile("out.wav"), 24, -0.7f), "Kick Out");
+
+            auto owner = fullyGrantedContext();
+            owner.clientId = "phase-client";
+            const auto found =
+                fixture.run("clips.analyzePhase",
+                            object({{"clipId", kickOut}, {"referenceClipId", kickIn}}), owner);
+            expect(found.ok, found.error.message);
+            const auto& result = found.result["result"];
+            expect(found.result["state"].toString() == "completed",
+                   juce::JSON::toString(found.result, true));
+            expectWithinAbsoluteError(static_cast<double>(result["offsetSamples"]), 24.0, 0.1);
+            expectWithinAbsoluteError(static_cast<double>(result["offsetBeats"]), 0.001, 1.0e-5);
+            expect(static_cast<bool>(result["inverted"]));
+            expect(static_cast<double>(result["correlation"]) < -0.9);
+            expect(static_cast<double>(result["confidence"]) > 0.3);
+            expectWithinAbsoluteError(static_cast<double>(result["startBeat"]), 4.0, 1.0e-6);
+
+            const auto same =
+                fixture.run("clips.analyzePhase",
+                            object({{"clipId", kickIn}, {"referenceClipId", kickIn}}), owner);
+            expect(!same.ok && same.error.code == ErrorCode::ValidationFailed);
+            const auto apart = fixture.run(
+                "clips.analyzePhase",
+                object({{"clipId", kickOut}, {"referenceClipId", kickIn}, {"startBeat", 20.0}}),
+                owner);
+            expect(!apart.ok && apart.error.code == ErrorCode::ValidationFailed);
             dir.deleteRecursively();
         }
 

@@ -479,6 +479,7 @@ target_sources(magda_daw PRIVATE
     WaveformPeakCache.cpp
     analysis/MixAnalysisInput.cpp
     analysis/OfflineMixAnalysis.cpp
+    analysis/PhaseAlignment.cpp
     analysis/SpeechAnalysis.cpp
     MidiBridge.cpp
     midi/ActiveMidiInputs.cpp

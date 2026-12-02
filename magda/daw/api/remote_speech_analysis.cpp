@@ -10,14 +10,8 @@
 #include <vector>
 
 #include "../audio/analysis/SpeechAnalysis.hpp"
-#include "../core/ClipInfo.hpp"
-#include "../core/TempoMap.hpp"
-#include "clip_api.hpp"
-#include "magda_api.hpp"
-#include "project_api.hpp"
-#include "remote_engine_jobs.hpp"
+#include "remote_clip_audio.hpp"
 #include "remote_handlers.hpp"
-#include "remote_jobs.hpp"
 #include "remote_speech_to_text.hpp"
 #include "track_api.hpp"
 
@@ -53,55 +47,10 @@ struct SpeechWork {
     juce::String prompt;  ///< The track's name, for its vocabulary (#3446).
 };
 
-double bpmAt(MagdaApi& api, const ClipInfo& clip) {
-    const auto* tempo = api.project().tempoMap();
-    return tempo != nullptr ? tempo->bpmAt(clip.placement.startBeat) : 0.0;
-}
-
-juce::var clipJson(MagdaApi& api, const ClipInfo& clip) {
-    return toJson(makeClipDto(clip, api.project().tempoMap()));
-}
-
-/// The timeline beat that plays @p seconds of @p event in an unlooped clip.
-double beatOf(const ClipInfo& clip, const AudioEvent& event, double seconds, double bpm) {
-    return clip.placement.startBeat + event.startBeat +
-           event.sourceInstantToTimelineBeats(seconds, bpm) -
-           event.sourceInstantToTimelineBeats(event.anchorSeconds(), bpm);
-}
-
-/// The source second heard at @p beat; beatOf rises with the source, so bisection finds it.
-double secondsAt(const ClipInfo& clip, const AudioEvent& event, double beat, double bpm,
-                 double duration) {
-    double low = 0.0;
-    double high = duration;
-    if (beatOf(clip, event, low, bpm) >= beat)
-        return low;
-    if (beatOf(clip, event, high, bpm) <= beat)
-        return high;
-    for (int i = 0; i < 60; ++i) {
-        const double middle = 0.5 * (low + high);
-        (beatOf(clip, event, middle, bpm) < beat ? low : high) = middle;
-    }
-    return 0.5 * (low + high);
-}
-
 /// Rounded to @p places decimals; dividing by the power of ten keeps the printed value short.
 double rounded(double value, int places) {
     const double scale = std::pow(10.0, places);
     return std::round(value * scale) / scale;
-}
-
-std::vector<int> channelsOf(const SpeechSegment& segment, const juce::AudioFormatReader& reader) {
-    if (reader.numChannels < 2)
-        return {0};
-    std::vector<int> channels;
-    if (segment.left)
-        channels.push_back(0);
-    if (segment.right)
-        channels.push_back(1);
-    if (channels.empty())
-        channels = {0, 1};
-    return channels;
 }
 
 /// Each phrase's words; a failing transcriber stops the pass and leaves the regions whole.
@@ -120,7 +69,7 @@ void transcribe(SpeechWork& work, juce::AudioFormatManager& formats,
         if (reader == nullptr)
             return;
         const auto rate = reader->sampleRate;
-        const auto channels = channelsOf(segment, *reader);
+        const auto channels = playedChannels(segment.left, segment.right, *reader);
         for (const auto& phrase : work.results[i].phrases) {
             if (work.cancelled->load(std::memory_order_acquire))
                 return;
@@ -173,7 +122,7 @@ void analyse(SpeechWork& work,
             return;
         }
         const auto rate = reader->sampleRate;
-        const auto channels = channelsOf(segment, *reader);
+        const auto channels = playedChannels(segment.left, segment.right, *reader);
 
         audio::SpeechAnalyser analyser(rate, static_cast<int>(channels.size()), work.options);
         juce::AudioBuffer<float> buffer(static_cast<int>(reader->numChannels), kReadBlock);
@@ -291,21 +240,6 @@ audio::SpeechAnalysisOptions optionsFrom(const juce::var& input) {
     if (!input["thresholdDb"].isVoid())
         options.thresholdDb = static_cast<double>(input["thresholdDb"]);
     return options;
-}
-
-Error startError(EngineJobStartStatus status) {
-    switch (status) {
-        case EngineJobStartStatus::Busy:
-            return {ErrorCode::Conflict, "too many analyses are running; try again shortly", {}};
-        case EngineJobStartStatus::Unsupported:
-            return {ErrorCode::ValidationFailed, "this engine does not analyse audio files", {}};
-        case EngineJobStartStatus::Unavailable:
-            return {ErrorCode::Conflict, "the audio engine is unavailable", {}};
-        case EngineJobStartStatus::Failed:
-        case EngineJobStartStatus::Started:
-            break;
-    }
-    return {ErrorCode::InternalError, "the analysis could not start", {}};
 }
 
 }  // namespace
@@ -447,7 +381,7 @@ HandlerResult clipsAnalyzeSpeech(MagdaApi& api, const juce::var& input,
     if (started == EngineJobStartStatus::Started)
         context.jobs->markRunning(jobId);
     else
-        context.jobs->fail(jobId, startError(started), context.revision);
+        context.jobs->fail(jobId, analysisStartError(started), context.revision);
     Error error;
     const auto job = context.jobs->get(jobId, context.clientId, context.scopes, error);
     return job ? HandlerResult::unchanged(toJson(*job)) : HandlerResult::fail(std::move(error));
