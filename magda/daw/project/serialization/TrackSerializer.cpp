@@ -164,6 +164,8 @@ juce::var ProjectSerializer::serializeTrackInfo(const TrackInfo& track) {
 
     if (track.chainPresetName.isNotEmpty())
         obj->setProperty("chainPresetName", track.chainPresetName);
+    if (track.role.isNotEmpty())
+        obj->setProperty("role", track.role);
 
     // Track-level panel UI state
     obj->setProperty("globalModsPanelOpen", track.globalModsPanelOpen);
@@ -291,6 +293,7 @@ void ProjectSerializer::read(const ser::ObjectReader& in, TrackInfo& outTrack) {
     }
 
     in.optional("chainPresetName", outTrack.chainPresetName);
+    in.optional("role", outTrack.role);
     in.optional("globalModsPanelOpen", outTrack.globalModsPanelOpen);
     in.optional("globalMacrosPanelOpen", outTrack.globalMacrosPanelOpen);
     in.optional("selectedGlobalModIndex", outTrack.selectedGlobalModIndex);

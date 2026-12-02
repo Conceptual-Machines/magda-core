@@ -466,6 +466,7 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     // Track property setters (notify listeners)
     void setTrackName(TrackId trackId, const juce::String& name);
     void setTrackColour(TrackId trackId, juce::Colour colour);
+    void setTrackRole(TrackId trackId, const juce::String& role);
     void setTrackVolume(TrackId trackId, float volume, bool fromAutomation = false);
     void setTrackPan(TrackId trackId, float pan, bool fromAutomation = false);
     void setTrackMuted(TrackId trackId, bool muted);
@@ -533,6 +534,8 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     /// analysis devices. Empty = no processing yet. Used as the mixing agent's
     /// raw-vs-worked signal (#886).
     std::vector<std::string> getChainSummary(TrackId trackId) const;
+    /// The role a mix measurement shows: the stored one, else whether the track plays MIDI.
+    std::string getMixRole(TrackId trackId) const;
 
     /// Routing owned by an External Instrument insert on a track. When such a
     /// device is present it owns the track's MIDI send and audio return, so the

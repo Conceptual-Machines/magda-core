@@ -572,6 +572,32 @@ class SetTrackNameCommand : public UndoableCommand {
 };
 
 /**
+ * @brief Command for setting what a track holds (#3497)
+ */
+class SetTrackRoleCommand : public UndoableCommand {
+  public:
+    SetTrackRoleCommand(TrackId trackId, juce::String newRole)
+        : trackId_(trackId), newRole_(std::move(newRole)) {
+        if (const auto* track = TrackManager::getInstance().getTrack(trackId))
+            oldRole_ = track->role;
+    }
+
+    void execute() override {
+        TrackManager::getInstance().setTrackRole(trackId_, newRole_);
+    }
+    void undo() override {
+        TrackManager::getInstance().setTrackRole(trackId_, oldRole_);
+    }
+    juce::String getDescription() const override {
+        return "Set Track Role";
+    }
+
+  private:
+    TrackId trackId_;
+    juce::String oldRole_, newRole_;
+};
+
+/**
  * @brief Command for setting send level (supports merging for slider drags)
  */
 class SetSendLevelCommand : public UndoableCommand {

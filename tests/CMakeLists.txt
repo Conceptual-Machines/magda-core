@@ -394,6 +394,7 @@ set(TEST_SOURCES
     remote/test_remote_permission_conformance.cpp
     remote/test_remote_service.cpp
     remote/test_remote_markers.cpp
+    remote/test_remote_track_roles.cpp
     remote/test_remote_device_telemetry.cpp
     remote/test_remote_xruns.cpp
     remote/test_transport_api_engine_state.cpp

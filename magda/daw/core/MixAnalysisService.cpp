@@ -191,7 +191,7 @@ MixAnalysisData MixAnalysisService::buildLiveInput() {
     for (const auto& [id, snap] : tmm.getAllSnapshots()) {
         MixAnalysisData::Track tm;
         tm.name = trackName(id).toStdString();
-        tm.role = tmgr.getPrimaryInstrument(id) ? "MIDI" : "audio";
+        tm.role = tmgr.getMixRole(id);
         tm.chain = tmgr.getChainSummary(id);
         tm.integratedLufs = snap.integratedLufs;
         tm.shortTermLufs = snap.shortTermLufs;

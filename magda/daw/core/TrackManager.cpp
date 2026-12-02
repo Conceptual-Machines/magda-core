@@ -1537,6 +1537,13 @@ void TrackManager::setTrackColour(TrackId trackId, juce::Colour colour) {
     }
 }
 
+void TrackManager::setTrackRole(TrackId trackId, const juce::String& role) {
+    if (auto* track = getTrack(trackId)) {
+        track->role = role.trim();
+        notifyTrackPropertyChanged(trackId);
+    }
+}
+
 void TrackManager::setTrackVolume(TrackId trackId, float volume, bool fromAutomation) {
     // The master is authoritative in masterChannel_; route track-level writes to
     // the master setter so every observer (inspector, mixer, headers) stays in sync.
@@ -2113,6 +2120,12 @@ const std::vector<ChainElement>& TrackManager::getChainElements(TrackId trackId)
         return track->chain.fxChainElements;
     }
     return empty;
+}
+
+std::string TrackManager::getMixRole(TrackId trackId) const {
+    if (const auto* track = getTrack(trackId); track != nullptr && track->role.isNotEmpty())
+        return track->role.toStdString();
+    return getPrimaryInstrument(trackId) ? "MIDI" : "audio";
 }
 
 std::vector<std::string> TrackManager::getChainSummary(TrackId trackId) const {
