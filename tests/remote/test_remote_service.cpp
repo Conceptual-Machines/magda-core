@@ -88,12 +88,18 @@ TEST_CASE("Diagnostic reads are bounded, schema-valid, and revision neutral",
                                                                      {"available", true},
                                                                      {"peakL", 0.5},
                                                                      {"peakR", 0.4},
-                                                                     {"clipped", false}})}},
+                                                                     {"clipped", false},
+                                                                     {"momentaryLufs", -14.0},
+                                                                     {"shortTermLufs", -15.5},
+                                                                     {"correlation", 0.8}})}},
                            {"truncatedTrackCount", 0},
                            {"master", object({{"available", false},
                                               {"peakL", juce::var()},
                                               {"peakR", juce::var()},
-                                              {"clipped", juce::var()}})}});
+                                              {"clipped", juce::var()},
+                                              {"momentaryLufs", juce::var()},
+                                              {"shortTermLufs", juce::var()},
+                                              {"correlation", juce::var()}})}});
         }
         void projectReplaced() override {
             ++resets;
@@ -144,6 +150,8 @@ TEST_CASE("Diagnostic reads report unavailable metrics without an engine",
     REQUIRE(meters.result["tracks"].getArray()->size() == 128);
     REQUIRE(static_cast<int>(meters.result["truncatedTrackCount"]) == 2);
     REQUIRE_FALSE(static_cast<bool>(meters.result["master"]["available"]));
+    REQUIRE(meters.result["master"]["momentaryLufs"].isVoid());
+    REQUIRE(meters.result["tracks"][0]["correlation"].isVoid());
     REQUIRE(
         validateJson(meters.result, OperationRegistry::instance().find("meters.read")->outputSchema)
             .empty());

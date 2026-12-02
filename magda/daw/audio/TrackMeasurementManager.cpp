@@ -62,6 +62,8 @@ void TrackMeasurementManager::reconcile() {
         for (const auto& track : TrackManager::getInstance().getTracks())
             if (track.id != INVALID_TRACK_ID && traitsOf(track.type).isRendered)
                 wanted.insert(track.id);
+    if (isLeased())
+        wanted.insert(MASTER_TRACK_ID);
 
     auto* engine = renderingEngine();
     for (TrackId trackId : armed_) {
@@ -79,7 +81,7 @@ void TrackMeasurementManager::reconcile() {
         for (TrackId trackId : wanted)
             if (auto* tap = engine->ensureTrackMeasurementTap(trackId)) {
                 tap->setMeasurementEnabled(true);
-                tap->setSpectrumCaptureEnabled(capture);
+                tap->setSpectrumCaptureEnabled(capture && trackId != MASTER_TRACK_ID);
                 armed_.insert(trackId);
             }
     }
@@ -143,6 +145,17 @@ std::optional<sdk::LevelsSnapshot> TrackMeasurementManager::getPassSnapshot(Trac
     auto* engine = renderingEngine();
     const auto* tap = engine != nullptr ? engine->trackMeasurementTap(trackId) : nullptr;
     return tap != nullptr ? tap->getPassSnapshot(clock) : std::nullopt;
+}
+
+std::optional<sdk::LevelsSnapshot> TrackMeasurementManager::getLiveSnapshot(TrackId trackId) const {
+    auto* engine = renderingEngine();
+    const auto* tap = engine != nullptr && armed_.count(trackId) > 0
+                          ? engine->trackMeasurementTap(trackId)
+                          : nullptr;
+    if (tap == nullptr || !tap->currentPassClock())
+        return std::nullopt;
+    const auto levels = tap->getSnapshot();
+    return levels.valid ? std::optional{levels} : std::nullopt;
 }
 
 std::optional<std::array<float, daw::audio::kNumMaskingBands>>

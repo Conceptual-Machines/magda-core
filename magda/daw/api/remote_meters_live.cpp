@@ -7,6 +7,7 @@
 
 #include "../audio/TrackMeters.hpp"
 #include "../audio/io/AudioIOControl.hpp"
+#include "../core/TrackMeasurementManager.hpp"
 #include "../engine/AudioEngine.hpp"
 #include "remote_diagnostics.hpp"
 #include "remote_subscriptions.hpp"
@@ -66,6 +67,18 @@ class LiveMeterSource final : public MeterSource {
 
 juce::var object() {
     return new juce::DynamicObject();
+}
+
+juce::var finiteOrNull(float value) {
+    return std::isfinite(value) ? juce::var(value) : juce::var();
+}
+
+/// Loudness and correlation where a tap measures @p trackId and the transport plays it (#3492).
+void setLoudness(juce::DynamicObject& entry, TrackId trackId) {
+    const auto levels = TrackMeasurementManager::getInstance().getLiveSnapshot(trackId);
+    entry.setProperty("momentaryLufs", levels ? finiteOrNull(levels->momentaryLufs) : juce::var());
+    entry.setProperty("shortTermLufs", levels ? finiteOrNull(levels->shortTermLufs) : juce::var());
+    entry.setProperty("correlation", levels ? finiteOrNull(levels->correlation) : juce::var());
 }
 
 class LiveDiagnosticsSource final : public DiagnosticsSource {
@@ -177,6 +190,7 @@ class LiveDiagnosticsSource final : public DiagnosticsSource {
                               found != sampled.end() ? juce::var(found->peakR) : juce::var());
             item->setProperty("clipped",
                               found != sampled.end() ? juce::var(found->clipped) : juce::var());
+            setLoudness(*item, trackId);
             tracks.add(entry);
         }
         obj->setProperty("tracks", tracks);
@@ -194,6 +208,7 @@ class LiveDiagnosticsSource final : public DiagnosticsSource {
                                found != sampled.end() ? juce::var(found->peakR) : juce::var());
         masterObj->setProperty("clipped",
                                found != sampled.end() ? juce::var(found->clipped) : juce::var());
+        setLoudness(*masterObj, MASTER_TRACK_ID);
         obj->setProperty("master", master);
         return result;
     }

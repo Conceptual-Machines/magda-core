@@ -59,7 +59,7 @@ class TrackMeasurementManager : private juce::Timer {
     }
 
     // --- Leases (#3502) -----------------------------------------------------
-    /// While held, every track measures, whatever the switch says. One per @p owner.
+    /// While held, every track and the master measure, whatever the switch says. One per @p owner.
     void acquireLease(const juce::String& owner);
     void releaseLease(const juce::String& owner);
     bool isLeased() const {
@@ -75,6 +75,8 @@ class TrackMeasurementManager : private juce::Timer {
     // --- Snapshots ----------------------------------------------------------
     /// Latest measurement for a track. `valid == false` if none yet / not enabled.
     sdk::LevelsSnapshot getSnapshot(TrackId trackId) const;
+    /// The reading of a measured track while the transport plays it; empty when stopped (#3492).
+    std::optional<sdk::LevelsSnapshot> getLiveSnapshot(TrackId trackId) const;
     /// All currently-held snapshots (enabled tracks with data), for the agent.
     std::vector<std::pair<TrackId, sdk::LevelsSnapshot>> getAllSnapshots() const;
 

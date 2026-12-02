@@ -25,13 +25,13 @@ class FakeTap final : public daw::audio::TrackMeasurementTap {
         measuring = shouldMeasure;
     }
     sdk::LevelsSnapshot getSnapshot() const override {
-        return {};
+        return levels;
     }
     std::optional<sdk::LevelsSnapshot> getPassSnapshot(double) const override {
         return std::nullopt;
     }
     std::optional<double> currentPassClock() const override {
-        return std::nullopt;
+        return passClock;
     }
     void setSpectrumCaptureEnabled(bool shouldCapture) noexcept override {
         capturing = shouldCapture;
@@ -51,6 +51,8 @@ class FakeTap final : public daw::audio::TrackMeasurementTap {
 
     bool measuring = false;
     bool capturing = false;
+    std::optional<double> passClock;
+    sdk::LevelsSnapshot levels;
 };
 
 class TapEngine final : public test::TestAudioEngine {
@@ -109,11 +111,14 @@ TEST_CASE("A measurement lease arms every track and its capture until released",
     auto& measurement = TrackMeasurementManager::getInstance();
 
     measurement.acquireLease("agent");
-    REQUIRE(engine.taps.size() == 2);
+    REQUIRE(engine.taps.size() == 3);
     REQUIRE(engine.taps.count(kick) == 1);
     REQUIRE(engine.taps.count(bass) == 1);
+    REQUIRE(engine.taps.count(MASTER_TRACK_ID) == 1);
     CHECK(engine.taps[kick]->measuring);
     CHECK(engine.taps[kick]->capturing);
+    CHECK(engine.taps[MASTER_TRACK_ID]->measuring);
+    CHECK_FALSE(engine.taps[MASTER_TRACK_ID]->capturing);
 
     SECTION("a consumer's track stays armed after the lease goes") {
         measurement.setGlobalEnabled(true);
@@ -128,13 +133,39 @@ TEST_CASE("A measurement lease arms every track and its capture until released",
     SECTION("the last lease released drops every tap") {
         measurement.acquireLease("other");
         measurement.releaseLease("agent");
-        CHECK(engine.taps.size() == 2);
+        CHECK(engine.taps.size() == 3);
         measurement.releaseLease("other");
         CHECK(engine.taps.empty());
         CHECK_FALSE(measurement.isLeased());
     }
 
     measurement.releaseLease("agent");
+    tracks.clearAllTracks();
+    tracks.setAudioEngine(nullptr);
+}
+
+TEST_CASE("A measured track reads live only while its pass plays", "[analysis][measure-tap]") {
+    auto& tracks = TrackManager::getInstance();
+    tracks.clearAllTracks();
+    const auto kick = tracks.createTrack("Kick", TrackType::Aux);
+    TapEngine engine;
+    tracks.setAudioEngine(&engine);
+    auto& measurement = TrackMeasurementManager::getInstance();
+    CHECK_FALSE(measurement.getLiveSnapshot(kick).has_value());
+
+    measurement.acquireLease("agent");
+    auto& tap = *engine.taps[kick];
+    tap.levels.valid = true;
+    tap.levels.momentaryLufs = -14.0f;
+    CHECK_FALSE(measurement.getLiveSnapshot(kick).has_value());
+
+    tap.passClock = 3.0;
+    const auto live = measurement.getLiveSnapshot(kick);
+    REQUIRE(live.has_value());
+    CHECK(live->momentaryLufs == -14.0f);
+
+    measurement.releaseLease("agent");
+    CHECK_FALSE(measurement.getLiveSnapshot(kick).has_value());
     tracks.clearAllTracks();
     tracks.setAudioEngine(nullptr);
 }

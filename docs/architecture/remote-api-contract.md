@@ -108,6 +108,11 @@ one-shot reads share the same latest-value snapshot, so neither consumes data
 needed by the other. A sample older than one second is unavailable rather than
 presented as a current level.
 
+Each entry also carries `momentaryLufs`, `shortTermLufs` and `correlation` from
+the track's measurement tap while the transport plays. They are `null` while the
+transport is stopped, and for a track no tap measures. A client's first
+`analysis.measurePass` measures every track and the master until it disconnects.
+
 ### Asynchronous jobs
 
 Long-running project, render, capture, and plugin-heavy work shares one job
