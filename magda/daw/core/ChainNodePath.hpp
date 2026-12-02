@@ -114,6 +114,15 @@ struct ChainNodePath {
         return getType() != ChainNodeType::None;
     }
 
+    /// At most one of isTrackLevel, topLevelDeviceId and steps says where the path points.
+    /// getType() picks between them by precedence, so a path with two has accessors that disagree.
+    bool hasSingleRepresentation() const {
+        const int representations = (isTrackLevel ? 1 : 0) +
+                                    (topLevelDeviceId != INVALID_DEVICE_ID ? 1 : 0) +
+                                    (steps.empty() ? 0 : 1);
+        return representations <= 1;
+    }
+
     // True when this path descends into the track's post-fader FX list. Post-fx
     // is flat, so such a path is always Segment(PostFx) followed by a Device step.
     bool isPostFx() const {
