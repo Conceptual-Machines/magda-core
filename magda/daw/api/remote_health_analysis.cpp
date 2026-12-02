@@ -95,7 +95,7 @@ juce::var clipResultJson(const ClipInfo& clip, const HealthClip& health, double 
     double peak = -120.0;
     double dc = -120.0;
     std::optional<double> floor;
-    std::int64_t clippedSamples = 0;
+    juce::int64 clippedSamples = 0;
     std::set<double> rates;
     juce::Array<juce::var> regions;
     int regionCount = 0;
