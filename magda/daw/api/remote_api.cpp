@@ -596,6 +596,7 @@ const juce::var& clipDestinationSchema() {
     return value;
 }
 
+// The oneOf admits one scope per path: track level, a top-level device, or a stepped route (#3509).
 const juce::var& devicePathSchema() {
     static const auto value = parseSchema(R"json({
         "type":"object",
@@ -616,6 +617,13 @@ const juce::var& devicePathSchema() {
             }}
         },
         "required":["trackId","section","trackLevel","topLevelDeviceId","steps"],
+        "oneOf":[
+            {"properties":{"trackLevel":{"const":true},"section":{"const":"fx"},
+                           "topLevelDeviceId":{"type":"null"},"steps":{"maxItems":0}}},
+            {"properties":{"trackLevel":{"const":false},"section":{"const":"fx"},
+                           "topLevelDeviceId":{"type":"integer"},"steps":{"maxItems":0}}},
+            {"properties":{"trackLevel":{"const":false},"topLevelDeviceId":{"type":"null"}}}
+        ],
         "additionalProperties":false
     })json");
     return value;

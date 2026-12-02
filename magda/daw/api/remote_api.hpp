@@ -1049,7 +1049,8 @@ DevicePathDto makeDevicePathDto(const ChainNodePath& path);
 /**
  * @brief Rebuild an internal path from its public form.
  *
- * Returns nullopt on an unrecognised `section` or step `type`. Round-trips
+ * Returns nullopt on an unrecognised `section` or step `type`, or a DTO that
+ * names more than one of track level, top-level device and steps. Round-trips
  * with `makeDevicePathDto` for every path the `ChainNodePath` factories
  * produce — including which of the three per-section `DeviceId` spaces the
  * leaf belongs to. An explicit leading `Segment(Fx)` step normalizes to the

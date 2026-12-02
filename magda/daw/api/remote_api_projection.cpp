@@ -972,6 +972,11 @@ std::optional<ChainNodePath> toChainNodePath(const DevicePathDto& dto) {
             return std::nullopt;
     }
 
+    // The project loader refuses a path with two representations, so accepting
+    // one here writes a project that cannot reopen (#3509).
+    if (!path.hasSingleRepresentation())
+        return std::nullopt;
+
     return path;
 }
 
