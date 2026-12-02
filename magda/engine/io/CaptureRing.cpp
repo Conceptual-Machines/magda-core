@@ -70,7 +70,8 @@ void CaptureRing::notePhrase(std::int64_t chunkStart, std::int64_t chunkEnd) {
     phraseEnd_.store(chunkEnd, std::memory_order_relaxed);
 }
 
-void CaptureRing::write(const juce::AudioBuffer<float>& block, BeatRange beats, bool playing) {
+void CaptureRing::write(const juce::AudioBuffer<float>& block, BeatRange beats, bool playing,
+                        double clock) {
     const auto frames = block.getNumSamples();
     if (frames <= 0 || block.getNumChannels() <= 0 || paused_.load(std::memory_order_relaxed))
         return;
@@ -86,9 +87,12 @@ void CaptureRing::write(const juce::AudioBuffer<float>& block, BeatRange beats, 
                                          std::memory_order_relaxed);
                 previousEndBeat_.store(passEndBeat_.load(std::memory_order_relaxed),
                                        std::memory_order_relaxed);
+                previousClock_.store(passClock_.load(std::memory_order_relaxed),
+                                     std::memory_order_relaxed);
             }
             passStart_.store(start, std::memory_order_relaxed);
             passStartBeat_.store(beats.start, std::memory_order_relaxed);
+            passClock_.store(clock, std::memory_order_relaxed);
         }
         passEnd_.store(start + frames, std::memory_order_relaxed);
         passEndBeat_.store(beats.end, std::memory_order_relaxed);
@@ -194,10 +198,12 @@ CaptureMarks CaptureRing::marks() const {
             .passBeats = {passStartBeat_.load(std::memory_order_relaxed),
                           passEndBeat_.load(std::memory_order_relaxed)},
             .passOpen = passOpen_.load(std::memory_order_relaxed),
+            .passClock = passClock_.load(std::memory_order_relaxed),
             .previousPass = {previousStart_.load(std::memory_order_relaxed),
                              previousEnd_.load(std::memory_order_relaxed)},
             .previousPassBeats = {previousStartBeat_.load(std::memory_order_relaxed),
                                   previousEndBeat_.load(std::memory_order_relaxed)},
+            .previousPassClock = previousClock_.load(std::memory_order_relaxed),
             .phrase = {phraseStart_.load(std::memory_order_relaxed),
                        phraseEnd_.load(std::memory_order_relaxed)}};
 }
@@ -234,10 +240,12 @@ void applyMarks(CaptureMeter& meter, const CaptureMarks& marks) {
     meter.pass = clamp(marks.pass);
     meter.passBeats = marks.passBeats;
     meter.passOpen = marks.passOpen;
+    meter.passClock = marks.passClock;
     meter.passWhole = !marks.pass.empty() && marks.pass.start >= meter.oldestReadable;
     if (marks.previousPass.start >= meter.oldestReadable && !marks.previousPass.empty()) {
         meter.previousPass = marks.previousPass;
         meter.previousPassBeats = marks.previousPassBeats;
+        meter.previousPassClock = marks.previousPassClock;
     }
     meter.phrase = clamp(marks.phrase);
 }

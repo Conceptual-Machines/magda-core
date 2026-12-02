@@ -14,6 +14,7 @@
 #include "exec/EngineDevice.hpp"
 #include "param/ParamKey.hpp"
 #include "plan/RenderPlan.hpp"
+#include "tap/MeasureTap.hpp"
 #include "tap/MidiTap.hpp"
 
 namespace magda::engine {
@@ -105,6 +106,10 @@ struct PlanBindings {
      * what is.
      */
     std::map<OpKey, LevelTap*> meters;
+
+    /// Each track's loudness per pass, beside its TrackMeter op's level (#3502). Optional like a
+    /// meter, and dormant until armed.
+    std::map<OpKey, MeasureTap*> measureTaps;
 
     /**
      * @brief Where a merged-MIDI op publishes what reached it.

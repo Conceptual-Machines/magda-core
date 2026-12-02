@@ -703,7 +703,8 @@ void EngineSession::process(int numSamples, juce::AudioBuffer<float>& output,
 
         if (captureRing_ != nullptr) {
             captureRing_->writeMidi(input.midi, segment.startSample, segment.block.numSamples);
-            captureRing_->write(segmentMaster, segment.block.beats, segment.block.playing);
+            captureRing_->write(segmentMaster, segment.block.beats, segment.block.playing,
+                                segment.block.monotonicSeconds.start);
         }
 
         // After the plan and outside it. The metronome is not in the graph: it

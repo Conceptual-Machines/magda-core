@@ -571,6 +571,19 @@ std::vector<float> MagdaAudioEngine::recentPeaks(std::int64_t first, std::int64_
                                                  int slices) const {
     return host_ != nullptr ? host_->recentPeaks(first, end, slices) : std::vector<float>{};
 }
+daw::audio::TrackMeasurementTap* MagdaAudioEngine::ensureTrackMeasurementTap(TrackId trackId) {
+    return host_ != nullptr ? host_->ensureTrackMeasurementTap(trackId) : nullptr;
+}
+
+daw::audio::TrackMeasurementTap* MagdaAudioEngine::trackMeasurementTap(TrackId trackId) const {
+    return host_ != nullptr ? host_->trackMeasurementTap(trackId) : nullptr;
+}
+
+void MagdaAudioEngine::removeTrackMeasurementTap(TrackId trackId) {
+    if (host_ != nullptr)
+        host_->removeTrackMeasurementTap(trackId);
+}
+
 RecentPasses MagdaAudioEngine::recentPasses() const {
     return host_ != nullptr ? host_->recentPasses() : RecentPasses{};
 }

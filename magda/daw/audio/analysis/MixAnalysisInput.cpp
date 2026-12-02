@@ -306,4 +306,19 @@ MixAnalysisData MixAnalysisInput::build(double sr, const std::vector<Source>& tr
     return measurements;
 }
 
+void MixAnalysisInput::applyLevels(MixAnalysisData::Track& track,
+                                   const sdk::LevelsSnapshot& levels) {
+    track.integratedLufs = levels.integratedLufs;
+    track.shortTermLufs = levels.shortTermLufs;
+    track.loudnessRange = levels.loudnessRange;
+    track.loudnessRangeValid = levels.loudnessRangeValid;
+    track.samplePeakDb = levels.samplePeakDb;
+    track.truePeakDb = levels.truePeakDb;
+    track.truePeakValid = levels.truePeakValid;
+    track.plr = levels.plr;
+    track.psr = levels.psr;
+    track.correlation = levels.correlation;
+    track.width = levels.width;
+}
+
 }  // namespace magda::daw::audio

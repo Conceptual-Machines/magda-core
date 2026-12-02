@@ -86,6 +86,17 @@ TEST_CASE("The ring keeps the pass before the latest and whether the latest is s
     }
 }
 
+TEST_CASE("Each pass carries where it began on the block clock", "[engine][capture][3502]") {
+    CaptureRing ring(2, 1 << 20, kRate);
+    ring.write(blockOf(0.5f), {0.0, 1.0}, true, 100.0);
+    ring.write(blockOf(0.5f), {1.0, 2.0}, true, 101.0);
+    ring.write(blockOf(0.5f), {0.0, 1.0}, true, 102.0);  // the loop wraps
+
+    const auto meter = ring.meter(1);
+    CHECK(meter.passClock == 102.0);
+    CHECK(meter.previousPassClock == 100.0);
+}
+
 TEST_CASE("A phrase is the latest sound heard while stopped, back to a silence or a stop",
           "[engine][capture][2311]") {
     CaptureRing ring(2, 1 << 20, kRate);

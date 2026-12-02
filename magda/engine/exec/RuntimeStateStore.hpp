@@ -307,6 +307,10 @@ class RuntimeStateStore {
      */
     LevelTap* meterTap(const OpKey& key) const;
 
+    /// The measurement beside the TrackMeter op at @p key, or nullptr (#3502). Good until the
+    /// next publish.
+    MeasureTap* measureTap(const OpKey& key) const;
+
     /**
      * @brief Every device-slot meter the store holds, with the device each
      *        measures (#2570).
@@ -534,6 +538,7 @@ class RuntimeStateStore {
     /// binding whose identity is the whole op rather than a DeviceKey or a
     /// TrackId, and the one whose retention therefore reads the plan.
     std::map<OpKey, std::unique_ptr<LevelTap>> meters_;
+    std::map<OpKey, std::unique_ptr<MeasureTap>> measureTaps_;
 
     /// Keyed and retained the way meters_ is, for the same reason (#2669).
     std::map<OpKey, std::unique_ptr<NoteOnTap>> noteOnTaps_;

@@ -14,6 +14,8 @@
 #include "../core/MixAnalysisService.hpp"
 #include "../core/TempoMap.hpp"
 #include "../core/TrackInfo.hpp"
+#include "../core/TrackManager.hpp"
+#include "../core/TrackMeasurementManager.hpp"
 #include "magda_api.hpp"
 #include "project_api.hpp"
 #include "remote_engine_jobs.hpp"
@@ -314,8 +316,38 @@ struct PassWork {
     double sampleRate = 0.0;
     int segments = 16;
     MixAnalysisData data;
+    std::vector<MixAnalysisData::Track> tracks;
+    std::vector<MixAnalysisData::MaskingPair> masking;
     std::shared_ptr<std::atomic_bool> cancelled;
 };
+
+/// Each track's reading for the pass that began at @p clock, and the masking between them (#3502).
+void measurePassTracks(MagdaApi& api, double clock, PassWork& work) {
+    const auto& measurement = TrackMeasurementManager::getInstance();
+    const auto& model = TrackManager::getInstance();
+    std::vector<daw::audio::TrackBandEnergies> bands;
+    for (const auto& info : api.tracks().getTracks()) {
+        if (info.id == MASTER_TRACK_ID || !traitsOf(info.type).isRendered)
+            continue;
+        const auto levels = measurement.getPassSnapshot(info.id, clock);
+        if (!levels || !levels->valid)
+            continue;
+        MixAnalysisData::Track track;
+        track.trackId = info.id;
+        track.name = info.name.toStdString();
+        track.role = model.getMixRole(info.id);
+        track.chain = model.getChainSummary(info.id);
+        daw::audio::MixAnalysisInput::applyLevels(track, *levels);
+        if (const auto passBands = measurement.getPassMaskingBands(info.id, clock)) {
+            track.bandsDb.assign(passBands->begin(), passBands->end());
+            bands.push_back({static_cast<int>(work.tracks.size()), info.name, *passBands});
+        }
+        work.tracks.push_back(std::move(track));
+    }
+    for (const auto& f : daw::audio::detectMasking(bands))
+        work.masking.push_back({f.nameA.toStdString(), f.nameB.toStdString(), f.loHz, f.hiHz,
+                                f.severity, f.trackA, f.trackB});
+}
 
 /// Frames past which audio was rendered after now: the ring plus what render-ahead holds back.
 std::int64_t cursorNow(const RecentPasses& passes) {
@@ -345,6 +377,8 @@ HandlerResult analysisMeasurePass(MagdaApi& api, const juce::var& input,
                                    "the recent-audio buffer is off; turn it on to measure what "
                                    "was played");
     const auto cursor = cursorNow(passes);
+    // Tracks measure from the next pass on, until this client disconnects.
+    TrackMeasurementManager::getInstance().acquireLease(context.clientId);
 
     std::optional<std::int64_t> after;
     if (input.hasProperty("after"))
@@ -371,6 +405,7 @@ HandlerResult analysisMeasurePass(MagdaApi& api, const juce::var& input,
     work->cancelled = std::make_shared<std::atomic_bool>(false);
     if (!context.engineJobs->readRecent(chosen->first, chosen->end - chosen->first, work->audio))
         return noPass("the pass has left the buffer", cursor);
+    measurePassTracks(api, chosen->clock, *work);
 
     const auto jobId = context.jobs->accept(
         {.kind = "analysis.measurePass",
@@ -397,6 +432,8 @@ HandlerResult analysisMeasurePass(MagdaApi& api, const juce::var& input,
             options.numSegments = work->segments;
             work->data = daw::audio::MixAnalysisInput::build(work->sampleRate, {}, &work->audio, {},
                                                              options);
+            work->data.tracks = std::move(work->tracks);
+            work->data.masking = std::move(work->masking);
         },
         work->cancelled,
         [work, jobs, revision, jobId, owner, shape, passId, cursor, live] {

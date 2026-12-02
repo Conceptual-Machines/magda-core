@@ -26,6 +26,7 @@
 #include "magda/daw/core/TempoMap.hpp"
 #include "magda/daw/core/TrackCommands.hpp"
 #include "magda/daw/core/TrackManager.hpp"
+#include "magda/daw/core/TrackMeasurementManager.hpp"
 #include "magda/daw/core/UndoManager.hpp"
 #include "magda/daw/project/ProjectManager.hpp"
 #include "magda/daw/project/serialization/ProjectSerializer.hpp"
@@ -2021,6 +2022,12 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             engine->recentGone = true;
             const auto gone = run(object({}));
             expect(!gone.ok && gone.error.code == ErrorCode::Conflict);
+
+            // Each request armed every track from the next pass on (#3502).
+            auto& measurement = TrackMeasurementManager::getInstance();
+            expect(measurement.isLeased());
+            measurement.releaseLease("pass-client");
+            expect(!measurement.isLeased());
         }
 
         beginTest("analysis.measure returns the mix's measurements by track and beat (#3485)");

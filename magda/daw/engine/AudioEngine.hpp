@@ -201,6 +201,7 @@ struct RecentPasses {
         std::int64_t end = 0;
         double startBeat = 0.0;
         double endBeat = 0.0;
+        double clock = 0.0;  ///< where it began on the block clock, as MeasureTap names it
     };
     double sampleRate = 0.0;
     std::int64_t writtenFrames = 0;  ///< frames written so far
