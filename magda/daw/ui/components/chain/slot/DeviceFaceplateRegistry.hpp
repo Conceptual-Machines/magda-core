@@ -20,14 +20,20 @@ class LinkableTextSlider;
  * @brief A device's own faceplate, built by a factory registered for its plugin id (#3535).
  *
  * It reads the parameters as DeviceInfo carries them and writes one back through
- * onParameterChanged, in the same value convention. The sliders getLinkableSliders() returns
- * take mod, macro, automation and MIDI Learn links as a built-in faceplate's do.
+ * onParameterChanged, in the same value convention. What parameters cannot hold (a drawn
+ * curve, a table) it keeps in the device's saved settings: updateFromSettings() hands it what
+ * they hold, and onSettingsChanged writes some back, which saves them and gives them to the
+ * running device. The sliders getLinkableSliders() returns take mod, macro, automation and
+ * MIDI Learn links as a built-in faceplate's do.
  */
 class DeviceFaceplate : public juce::Component {
   public:
     std::function<void(int paramIndex, float value)> onParameterChanged;
+    std::function<void(const juce::NamedValueSet& settings)> onSettingsChanged;
 
     virtual void updateFromParameters(const std::vector<magda::ParameterInfo>& parameters) = 0;
+    /// The root settings of the device's saved state; empty when it has none.
+    virtual void updateFromSettings(const juce::NamedValueSet&) {}
     virtual int preferredWidth() const = 0;
     /// The height it is designed for when it gains from more room; 0 when it does not.
     virtual int preferredHeight() const {

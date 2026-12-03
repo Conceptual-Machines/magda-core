@@ -37,6 +37,7 @@
 #include "audio/sampling/SamplerModelEdits.hpp"
 #include "compiled/CompiledPluginPresentation.hpp"
 #include "core/ChainWalk.hpp"
+#include "core/DeviceState.hpp"
 #include "core/DeviceStateCommands.hpp"
 #include "core/DrumGridPads.hpp"
 #include "core/MidiFileWriter.hpp"
@@ -1190,6 +1191,9 @@ bool DeviceCustomUIManager::createRegisteredFaceplate(const magda::DeviceInfo& d
     if (faceplate_ == nullptr)
         return false;
     forwardParameterChanges(*faceplate_, callbacks);
+    faceplate_->onSettingsChanged = [this](const juce::NamedValueSet& settings) {
+        writeDeviceSettings(devicePath_, settings);
+    };
     parent.addAndMakeVisible(*faceplate_);
     update(device);
     return true;
@@ -2237,8 +2241,11 @@ void DeviceCustomUIManager::update(const magda::DeviceInfo& device) {
         materiaUI_->updateFromParameters(device.parameters);
     }
 
-    if (faceplate_)
+    if (faceplate_) {
         faceplate_->updateFromParameters(device.parameters);
+        const auto doc = device_state::decode(device.pluginState);
+        faceplate_->updateFromSettings(doc ? doc->root.props : juce::NamedValueSet{});
+    }
 
     if (nimbusUI_ && device.pluginId.equalsIgnoreCase("magda_clouds")) {
         nimbusUI_->updateFromParameters(device.parameters);

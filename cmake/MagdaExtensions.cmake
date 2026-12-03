@@ -6,8 +6,8 @@ function(magda_add_extension target)
     set_property(GLOBAL APPEND PROPERTY MAGDA_EXTENSION_TARGETS ${target})
 endfunction()
 
-# Links target whole into the app alone: for UI, such as a device faceplate (#3535), that calls
-# app code the test binary does not build.
+# Links target whole into the app alone, with the app's include paths: for UI, such as a device
+# faceplate (#3535), that calls app code the test binary does not build.
 function(magda_add_extension_ui target)
     set_property(GLOBAL APPEND PROPERTY MAGDA_EXTENSION_UI_TARGETS ${target})
 endfunction()
@@ -42,5 +42,12 @@ function(magda_add_extension_dirs)
     get_property(ui_targets GLOBAL PROPERTY MAGDA_EXTENSION_UI_TARGETS)
     foreach(target IN LISTS targets ui_targets)
         target_link_libraries(magda_daw_app PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${target}>")
+    endforeach()
+    # The app's headers include each other by its own search paths.
+    foreach(target IN LISTS ui_targets)
+        target_include_directories(${target}
+            PRIVATE $<TARGET_PROPERTY:magda_daw_app,INCLUDE_DIRECTORIES>)
+        target_compile_definitions(${target}
+            PRIVATE $<TARGET_PROPERTY:magda_daw_app,COMPILE_DEFINITIONS>)
     endforeach()
 endfunction()
