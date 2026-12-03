@@ -44,6 +44,13 @@ class DeviceFaceplate : public juce::Component {
     }
     /// The panels the slot's sidebar shows or hides (#3201).
     virtual void setPanelsShown(const magda::DeviceInfo&) {}
+    /// What expanding into the arrangement lends: a part of the faceplate, the rest staying
+    /// in the slot, or null for the whole faceplate.
+    virtual juce::Component* expandablePart() {
+        return nullptr;
+    }
+    /// The part expandablePart() lent is back: the faceplate takes it in again.
+    virtual void expandablePartReturned() {}
 };
 
 using DeviceFaceplateFactory =

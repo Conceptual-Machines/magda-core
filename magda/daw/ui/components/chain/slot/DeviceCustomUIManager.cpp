@@ -566,6 +566,10 @@ std::vector<juce::Component*> DeviceCustomUIManager::getHeaderControls() const {
 }
 
 juce::Component* DeviceCustomUIManager::getExpandableUI() const {
+    if (faceplate_) {
+        auto* part = faceplate_->expandablePart();
+        return part != nullptr ? part : faceplate_.get();
+    }
     // The sequencers lend their steps or their time bend, whichever is out.
     if (stepSequencerUI_) {
         auto* lent = stepSequencerUI_->lentPart();
@@ -579,6 +583,12 @@ juce::Component* DeviceCustomUIManager::getExpandableUI() const {
 }
 
 bool DeviceCustomUIManager::expandablePartReturned() {
+    if (faceplate_) {
+        if (faceplate_->expandablePart() == nullptr)
+            return false;
+        faceplate_->expandablePartReturned();
+        return true;
+    }
     if (stepSequencerUI_)
         stepSequencerUI_->expandablePartReturned();
     else if (polyStepSequencerUI_)
