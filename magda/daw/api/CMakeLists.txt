@@ -39,6 +39,7 @@ target_sources(magda_daw PRIVATE
     remote_engine_jobs.cpp
     remote_service.cpp
     remote_changes.cpp
+    remote_edit_stream.cpp
     remote_model_bridge_live.cpp
     remote_subscriptions.cpp
     remote_meters_live.cpp
@@ -78,6 +79,8 @@ target_sources(magda_daw PRIVATE
     groove_api.hpp
     groove_api_live.hpp
     remote_api.hpp
+    remote_edit_stream.hpp
+    remote_history_schemas.hpp
     remote_handlers.hpp
     remote_scopes.hpp
     remote_clients.hpp

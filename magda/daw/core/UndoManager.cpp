@@ -50,10 +50,12 @@ bool UndoManager::executeCommand(std::unique_ptr<UndoableCommand> command) {
         undoStack_.back().command->canMergeWith(command.get())) {
         undoStack_.back().command->mergeWith(command.get());
         undoStack_.back().afterStateId = currentStateId_;
-        undoStack_.back().stamp = nextStamp();
+        const auto previousStamp = std::exchange(undoStack_.back().stamp, nextStamp());
+        report(HistoryEvent::Kind::Merge, undoStack_.back(), previousStamp);
     } else {
         // Add to undo stack
         undoStack_.push_back({std::move(command), beforeStateId, currentStateId_, {}, nextStamp()});
+        report(HistoryEvent::Kind::Commit, undoStack_.back());
         trimUndoStack();
     }
 
@@ -81,10 +83,11 @@ bool UndoManager::undo() {
         entry.command->undo();
     }
     currentStateId_ = entry.beforeStateId;
-    entry.stamp = nextStamp();
+    const auto previousStamp = std::exchange(entry.stamp, nextStamp());
 
     // Push to redo stack
     redoStack_.push_back(std::move(entry));
+    report(HistoryEvent::Kind::Undo, redoStack_.back(), previousStamp);
 
     updateProjectDirtyState();
     notifyListeners();
@@ -108,10 +111,11 @@ bool UndoManager::redo() {
         entry.command->execute();
     }
     currentStateId_ = entry.afterStateId;
-    entry.stamp = nextStamp();
+    const auto previousStamp = std::exchange(entry.stamp, nextStamp());
 
     // Push to undo stack
     undoStack_.push_back(std::move(entry));
+    report(HistoryEvent::Kind::Redo, undoStack_.back(), previousStamp);
 
     updateProjectDirtyState();
     notifyListeners();
@@ -169,6 +173,18 @@ std::uint64_t UndoManager::nextStamp() const {
     return stampSource_ ? stampSource_() : 0;
 }
 
+void UndoManager::setHistoryObserver(std::function<void(const HistoryEvent&)> observer) {
+    historyObserver_ = std::move(observer);
+}
+
+void UndoManager::report(HistoryEvent::Kind kind, const HistoryEntry& entry,
+                         std::uint64_t previousStamp) const {
+    if (historyObserver_)
+        historyObserver_({kind, entry.command->getDescription(), entry.author, entry.stamp,
+                          previousStamp, entry.command->editForm(),
+                          entry.command->canMergeWith(entry.command.get())});
+}
+
 void UndoManager::clearHistory() {
     // The state ids deliberately survive this. Dropping the stacks removes the
     // route back to the saved state but not the fact that current state differs
@@ -178,6 +194,8 @@ void UndoManager::clearHistory() {
     redoStack_.clear();
     compoundCommands_.clear();
     compoundDepth_ = 0;
+    if (historyObserver_)
+        historyObserver_({HistoryEvent::Kind::Clear, {}, {}, 0, 0, std::nullopt, false});
     notifyListeners();
 }
 
@@ -214,6 +232,7 @@ void UndoManager::endCompoundOperation() {
             std::make_unique<CompoundCommand>(compoundDescription_, std::move(compoundCommands_));
         undoStack_.push_back({std::move(compound), compoundBeforeStateId_, currentStateId_,
                               compoundAuthor_, nextStamp()});
+        report(HistoryEvent::Kind::Commit, undoStack_.back());
         trimUndoStack();
 
         // Clear redo stack
@@ -279,6 +298,17 @@ void CompoundCommand::execute() {
     for (auto& cmd : commands_) {
         cmd->execute();
     }
+}
+
+std::optional<EditForm> CompoundCommand::editForm() const {
+    EditForm form;
+    for (const auto& command : commands_) {
+        auto part = command->editForm();
+        if (!part)
+            return std::nullopt;
+        form.append(std::move(*part));
+    }
+    return form;
 }
 
 void CompoundCommand::undo() {

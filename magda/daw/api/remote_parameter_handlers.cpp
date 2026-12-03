@@ -46,6 +46,14 @@ class SetDeviceParameterCommand final : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Parameter";
     }
+    std::optional<EditForm> editForm() const override {
+        const auto params = [this](float value) {
+            return editParams({{"devicePath", toJson(makeDevicePathDto(write_.path))},
+                               {"parameterIndex", write_.index},
+                               {"value", static_cast<double>(value)}});
+        };
+        return setterForm("devices.setParameter", params(write_.value), params(write_.previous));
+    }
 
   private:
     DeviceApi& devices_;

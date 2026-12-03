@@ -171,6 +171,14 @@ class SetProjectLoopRangeCommand final : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Project Loop Range";
     }
+    /// Empty when there was no loop range before: the call cannot clear one.
+    std::optional<EditForm> editForm() const override {
+        if (!(oldEndBeats_ > oldStartBeats_ && oldStartBeats_ >= 0.0))
+            return std::nullopt;
+        return setterForm("project.setLoopRange",
+                          editParams({{"startBeat", newStartBeats_}, {"endBeat", newEndBeats_}}),
+                          editParams({{"startBeat", oldStartBeats_}, {"endBeat", oldEndBeats_}}));
+    }
 
   private:
     ProjectApi& project_;
@@ -1559,9 +1567,20 @@ HandlerResult tracksCreate(MagdaApi& api, const juce::var& input, const RequestC
     // mutate the managers directly, so the dispatcher's compound would close
     // with nothing recorded and the mutation would not be undoable at all —
     // `UndoApi::executeCommand` is the path that actually reaches the stack.
+    // An id from another copy's history.edits step, so both copies name the track alike.
+    const auto requestedId =
+        has(input, "trackId") ? static_cast<TrackId>(readInt(input, "trackId")) : INVALID_TRACK_ID;
+    if (requestedId != INVALID_TRACK_ID && api.tracks().getTrack(requestedId) != nullptr)
+        return HandlerResult::fail(ErrorCode::Conflict,
+                                   "track id " + juce::String(requestedId) + " is in use");
+    const auto afterId = has(input, "afterTrackId")
+                             ? static_cast<TrackId>(readInt(input, "afterTrackId"))
+                             : INVALID_TRACK_ID;
+    if (afterId != INVALID_TRACK_ID && api.tracks().getTrack(afterId) == nullptr)
+        return notFound("track", afterId);
     const auto id = runCommandAndRead<CreateTrackCommand>(
         api, [](const CreateTrackCommand& command) { return command.getCreatedTrackId(); }, *type,
-        input["name"].toString());
+        input["name"].toString(), afterId, requestedId);
     if (id == INVALID_TRACK_ID)
         return HandlerResult::fail(ErrorCode::InternalError, "track creation failed");
     return HandlerResult::ok(idResult(id));

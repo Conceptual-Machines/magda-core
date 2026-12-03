@@ -311,7 +311,7 @@ TrackId TrackManager::createTrackWithPlugin(const juce::DynamicObject& pluginObj
 // Track Operations
 // ============================================================================
 
-TrackId TrackManager::createTrack(const juce::String& name, TrackType type) {
+TrackId TrackManager::createTrack(const juce::String& name, TrackType type, TrackId id) {
     // The chord track is project-wide state, not a repeatable track kind. Keep
     // the invariant at the model boundary so UI, command, and remote callers
     // cannot accidentally materialise a second one through a lower-level path.
@@ -320,8 +320,12 @@ TrackId TrackManager::createTrack(const juce::String& name, TrackType type) {
             return existing;
     }
 
+    if (id != INVALID_TRACK_ID && getTrack(id) != nullptr)
+        return INVALID_TRACK_ID;
+
     TrackInfo track;
-    track.id = nextTrackId_++;
+    track.id = id != INVALID_TRACK_ID ? id : nextTrackId_;
+    nextTrackId_ = std::max(nextTrackId_, track.id + 1);
     track.type = type;
 
     // Allocate an aux return's stable bus number before deriving its default
@@ -421,9 +425,9 @@ TrackId TrackManager::createTrack(const juce::String& name, TrackType type) {
     return trackId;
 }
 
-TrackId TrackManager::createGroupTrack(const juce::String& name) {
+TrackId TrackManager::createGroupTrack(const juce::String& name, TrackId id) {
     juce::String groupName = name.isEmpty() ? "Group" : name;
-    return createTrack(groupName, TrackType::Group);
+    return createTrack(groupName, TrackType::Group, id);
 }
 
 TrackId TrackManager::getChordTrackId() const {

@@ -27,6 +27,7 @@
 #include "magda/daw/core/TrackCommands.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/core/TrackMeasurementManager.hpp"
+#include "magda/daw/core/TrackPropertyCommands.hpp"
 #include "magda/daw/core/UndoManager.hpp"
 #include "magda/daw/project/ProjectManager.hpp"
 #include "magda/daw/project/serialization/ProjectSerializer.hpp"
@@ -2037,6 +2038,96 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             expect(!userRedo.ok && userRedo.error.code == ErrorCode::Conflict);
             expectEquals(undo.undoSteps().size(), static_cast<std::size_t>(1));
             expectEquals(undo.redoSteps().size(), static_cast<std::size_t>(1));
+        }
+
+        beginTest("Edit steps replay on a fresh copy, keep their ids and fail whole (#3511)");
+        {
+            Fixture fixture;
+            auto& undo = UndoManager::getInstance();
+            auto& tracks = TrackManager::getInstance();
+            auto agent = fullyGrantedContext();
+            agent.clientId = "mcp:a";
+            agent.clientName = "agent-a";
+
+            // A decoy first, so the replayed track's id is not the one a fresh copy would pick.
+            undo.executeCommand(std::make_unique<CreateTrackCommand>(TrackType::Media, "Decoy"));
+            const auto decoy = tracks.getTracks().front().id;
+            undo.executeCommand(std::make_unique<CreateTrackCommand>(TrackType::Media, "Bass"));
+            const auto bass = tracks.getTracks().back().id;
+            for (const float volume : {0.9f, 0.7f, 0.5f})
+                undo.executeCommand(std::make_unique<SetTrackVolumeCommand>(bass, volume));
+            fixture.service.edits().settle();
+            expect(
+                fixture.run("tracks.update", object({{"trackId", bass}, {"name", "Lead"}}), agent)
+                    .ok);
+
+            const auto edits = fixture.run("history.edits", object({}), agent);
+            expect(edits.ok);
+            const auto* steps = edits.result["steps"].getArray();
+            expect(steps != nullptr && steps->size() == 4);
+            if (steps == nullptr || steps->size() != 4)
+                return;
+            for (const auto& step : *steps)
+                expect(static_cast<bool>(step["reproducible"]));
+            const auto& volumeStep = steps->getReference(2);
+            expectEquals(volumeStep["operations"].getArray()->size(), 1);
+            expectWithinAbsoluteError(
+                static_cast<double>(volumeStep["operations"][0]["params"]["volume"]), 0.5, 1e-6);
+            expect(steps->getReference(3)["author"].toString() == "agent-a");
+            expect(static_cast<bool>(steps->getReference(3)["mine"]));
+
+            // The copy starts from the state before the first step; the decoy is not replayed.
+            Fixture::reset();
+            const auto apply = [&](const juce::var& step) {
+                return fixture.run(
+                    "history.applyStep",
+                    object({{"name", step["name"]}, {"operations", step["operations"]}}), agent);
+            };
+            for (int index = 1; index < steps->size(); ++index)
+                expect(apply(steps->getReference(index)).ok);
+            expectEquals(static_cast<int>(tracks.getTracks().size()), 1);
+            const auto* replayed = tracks.getTrack(bass);
+            expect(replayed != nullptr && bass != decoy);
+            if (replayed != nullptr) {
+                expect(replayed->name == "Lead");
+                expectWithinAbsoluteError(replayed->volume, 0.5f, 1e-6f);
+            }
+            expectEquals(undo.undoSteps().size(), static_cast<std::size_t>(3));
+            expect(undo.getUndoDescription() ==
+                   "agent-a: " + steps->getReference(3)["name"].toString());
+
+            const auto collision = apply(steps->getReference(1));
+            expect(!collision.ok && collision.error.code == ErrorCode::Conflict);
+            expectEquals(static_cast<int>(tracks.getTracks().size()), 1);
+
+            const auto ops = juce::Array<juce::var>{
+                object({{"method", "tracks.update"},
+                        {"params", object({{"trackId", bass}, {"muted", true}})}}),
+                object({{"method", "tracks.update"},
+                        {"params", object({{"trackId", bass + 100}, {"muted", true}})}})};
+            const auto failed = fixture.run("history.applyStep",
+                                            object({{"name", "Mute"}, {"operations", ops}}), agent);
+            expect(!failed.ok && failed.error.code == ErrorCode::NotFound);
+            expect(failed.error.message.startsWith("operation 1 (tracks.update)"));
+            expect(!tracks.getTrack(bass)->muted);
+            expectEquals(undo.undoSteps().size(), static_cast<std::size_t>(3));
+
+            // Undo publishes the inverse; replaying it puts the old name back.
+            const auto before = static_cast<juce::int64>(failed.revision);
+            expect(fixture.run("history.undo", object({}), agent).ok);
+            const auto undone =
+                fixture.run("history.edits", object({{"sinceRevision", before}}), agent);
+            const auto& undoStep = undone.result["steps"][0];
+            expect(undoStep["kind"].toString() == "undo");
+            expect(undoStep["operations"][0]["params"]["name"].toString() == "Bass");
+            expect(!undoStep["moves"].isVoid());
+
+            // A command with no operation form still publishes its step.
+            undo.executeCommand(std::make_unique<SetTrackEnabledCommand>(bass, false));
+            const auto formless = fixture.run("history.edits", object({}), agent);
+            const auto* latest = formless.result["steps"].getArray();
+            expect(!static_cast<bool>(latest->getLast()["reproducible"]));
+            expectEquals(latest->getLast()["operations"].getArray()->size(), 0);
         }
 
         beginTest("A proposal changes nothing until the user applies it as one step (#3488)");

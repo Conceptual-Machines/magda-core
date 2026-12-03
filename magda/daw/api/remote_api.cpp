@@ -10,6 +10,7 @@
 #include "../core/PluginParameterConfigStore.hpp"
 #include "remote_diagnostics_schemas.hpp"
 #include "remote_handlers.hpp"
+#include "remote_history_schemas.hpp"
 
 namespace magda::remote {
 namespace {
@@ -3435,12 +3436,15 @@ OperationRegistry::OperationRegistry() {
             "required":["trackId"],"additionalProperties":false
         })json"),
         trackSchema());
+    // The summary names the undo step; trackId and afterTrackId are in the contract (#3511).
     add("tracks.create", "Create a track", OperationAccess::Write, &handlers::tracksCreate,
         operationInputSchema(R"json({
             "type":"object",
             "properties":{
                 "name":{"type":"string"},
-                "type":{"type":"string","enum":["audio","group","aux","chord"]}
+                "type":{"type":"string","enum":["audio","group","aux","chord"]},
+                "trackId":{"type":"integer","minimum":0},
+                "afterTrackId":{"type":"integer","minimum":0}
             },
             "required":["name","type"],"additionalProperties":false
         })json"),
@@ -4533,6 +4537,28 @@ OperationRegistry::OperationRegistry() {
         OperationAccess::Write, &handlers::historyRedo, operationInputSchema(historyMoveInput),
         historyMoveOutput);
 
+    const auto editStep = parseSchema(kEditStepSchema);
+    auto nullableEditStep = juce::var(new juce::DynamicObject());
+    nullableEditStep.getDynamicObject()->setProperty(
+        "oneOf", juce::Array<juce::var>{editStep, parseSchema(R"json({"type":"null"})json")});
+    auto historyEditsOutput = parseSchema(R"json({
+        "type":"object","properties":{"steps":{},"open":{}},
+        "required":["steps","open"],"additionalProperties":false
+    })json");
+    historyEditsOutput["properties"].getDynamicObject()->setProperty("steps",
+                                                                     arraySchema(editStep));
+    historyEditsOutput["properties"].getDynamicObject()->setProperty("open", nullableEditStep);
+    add("history.edits",
+        "List steps made, undone or redone after sinceRevision as operations another copy of the "
+        "project can apply with history.applyStep; open is a step a drag is still changing",
+        OperationAccess::Read, &handlers::historyEdits, parseSchema(kHistoryEditsInputSchema),
+        historyEditsOutput);
+    add("history.applyStep",
+        "Apply a step's operations from history.edits as one undo step under your name, or none "
+        "of them if one fails",
+        OperationAccess::Write, &handlers::historyApplyStep,
+        parseSchema(kHistoryApplyStepInputSchema), parseSchema(kHistoryApplyStepOutputSchema));
+
     auto proposalBoard = parseSchema(R"json({
         "type":"object","properties":{
             "pending":{"oneOf":[{"type":"null"},{
@@ -5254,6 +5280,7 @@ OperationRegistry::OperationRegistry() {
         {"batch.apply", Scope::Edit},
         {"history.undo", Scope::Edit},
         {"history.redo", Scope::Edit},
+        {"history.applyStep", Scope::Edit},
         {"proposals.propose", Scope::Edit},
     };
 

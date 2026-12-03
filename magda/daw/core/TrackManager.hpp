@@ -297,8 +297,10 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     static TrackId createTrackWithPlugin(const juce::DynamicObject& pluginObj);
 
     // Track operations
-    TrackId createTrack(const juce::String& name = "", TrackType type = TrackType::Media);
-    TrackId createGroupTrack(const juce::String& name = "");
+    /// @p id, when given, is the new track's id; INVALID_TRACK_ID comes back if it is taken.
+    TrackId createTrack(const juce::String& name = "", TrackType type = TrackType::Media,
+                        TrackId id = INVALID_TRACK_ID);
+    TrackId createGroupTrack(const juce::String& name = "", TrackId id = INVALID_TRACK_ID);
 
     /**
      * Materialise a saved track-chain preset as a new media track. All runtime

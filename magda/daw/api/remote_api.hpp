@@ -724,6 +724,8 @@ struct RequestContext {
     std::shared_ptr<class RemoteSessionRecordings> sessionRecordingsOwner;
     class EngineJobSource* engineJobs = nullptr;
     std::shared_ptr<class EngineJobSource> engineJobsOwner;
+    /// Installed by RemoteApiService for history.edits (#3511).
+    class EditStream* edits = nullptr;
     // The validated project revision at handler entry. Future job-producing
     // handlers capture this as RemoteJobSpec::acceptedRevision; client values
     // are overwritten alongside the two service pointers above.
