@@ -231,10 +231,9 @@ constexpr ActiveTheme::Palette darkPalette{
     0xFF3F4854,  // MIDI_TOOL_ACTIVE_BORDER
     0xFF161920,  // MIDI_ROW_OUT
     0xFF20242D,  // MIDI_ROW_IN
-    0xFF29282B,  // MIDI_ROW_ROOT
+    0xFF3FA79A,  // MIDI_SCALE
     0xFF0E1215,  // MIDI_ROW_LINE
     0xFFF0F4F7,  // MIDI_KEY_WHITE
-    0xFFA9AFB6,  // MIDI_KEY_WHITE_OUT
     0xFF181B20,  // MIDI_KEY_BLACK
     0xFFE08529,  // MIDI_PLAYHEAD
     0xFF5F8CC2,  // MIDI_NOTE
@@ -538,10 +537,9 @@ constexpr ActiveTheme::Palette lightPalette = [] {
     set(ColourRole::MIDI_TOOL_ACTIVE_BORDER, 0xFFAAB4BE);
     set(ColourRole::MIDI_ROW_OUT, 0xFFDDE2E7);
     set(ColourRole::MIDI_ROW_IN, 0xFFEEF1F4);
-    set(ColourRole::MIDI_ROW_ROOT, 0xFFF3ECE2);
+    set(ColourRole::MIDI_SCALE, 0xFF2E8C80);
     set(ColourRole::MIDI_ROW_LINE, 0xFFCFD5DB);
     set(ColourRole::MIDI_KEY_WHITE, 0xFFFFFFFF);
-    set(ColourRole::MIDI_KEY_WHITE_OUT, 0xFFC9CED4);
     set(ColourRole::MIDI_KEY_BLACK, 0xFF2A2F36);
     set(ColourRole::MIDI_PLAYHEAD, 0xFFD0731A);
     set(ColourRole::MIDI_NOTE, 0xFF4A78B0);
@@ -825,10 +823,9 @@ constexpr ActiveTheme::Palette highContrastPalette = [] {
     palette[colourRoleIndex(ColourRole::MIDI_TOOL_ACTIVE_BORDER)] = 0xFFB0B0B0;
     palette[colourRoleIndex(ColourRole::MIDI_ROW_OUT)] = 0xFF000000;
     palette[colourRoleIndex(ColourRole::MIDI_ROW_IN)] = 0xFF141414;
-    palette[colourRoleIndex(ColourRole::MIDI_ROW_ROOT)] = 0xFF2A2016;
+    palette[colourRoleIndex(ColourRole::MIDI_SCALE)] = 0xFF4FD1C0;
     palette[colourRoleIndex(ColourRole::MIDI_ROW_LINE)] = 0xFF404040;
     palette[colourRoleIndex(ColourRole::MIDI_KEY_WHITE)] = 0xFFFFFFFF;
-    palette[colourRoleIndex(ColourRole::MIDI_KEY_WHITE_OUT)] = 0xFF8A8A8A;
     palette[colourRoleIndex(ColourRole::MIDI_KEY_BLACK)] = 0xFF000000;
     palette[colourRoleIndex(ColourRole::MIDI_PLAYHEAD)] = 0xFFFFA24A;
     palette[colourRoleIndex(ColourRole::MIDI_NOTE)] = 0xFF7AB8FF;
