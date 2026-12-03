@@ -17,13 +17,16 @@ namespace magda {
  */
 class CreateTrackCommand : public UndoableCommand {
   public:
+    /// @p trackId, when given, is the new track's id; a taken id creates nothing.
     explicit CreateTrackCommand(TrackType type = TrackType::Media,
                                 juce::String name = juce::String(),
-                                TrackId afterTrackId = INVALID_TRACK_ID);
+                                TrackId afterTrackId = INVALID_TRACK_ID,
+                                TrackId trackId = INVALID_TRACK_ID);
 
     void execute() override;
     void undo() override;
     juce::String getDescription() const override;
+    std::optional<EditForm> editForm() const override;
 
     TrackId getCreatedTrackId() const {
         return createdTrackId_;
@@ -33,7 +36,9 @@ class CreateTrackCommand : public UndoableCommand {
     TrackType type_;
     juce::String name_;
     TrackId afterTrackId_ = INVALID_TRACK_ID;
+    TrackId requestedTrackId_ = INVALID_TRACK_ID;
     TrackId createdTrackId_ = INVALID_TRACK_ID;
+    juce::String createdName_;
     bool executed_ = false;
 };
 

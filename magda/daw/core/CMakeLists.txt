@@ -131,6 +131,7 @@ target_sources(magda_daw PRIVATE
     LinkModeManager.hpp
     GainStagingManager.hpp
     UndoManager.hpp
+    EditOperation.hpp
     ClipCommands.hpp
     ClipPropertyCommands.hpp
     WarpMarkerCommands.hpp

@@ -32,6 +32,25 @@ inline TrackId siblingAfterInGroup(TrackId trackId) {
     return *std::next(it);
 }
 
+/// A tracks.update form that sets @p field to @p after and back to @p before.
+inline EditForm trackUpdateForm(TrackId trackId, const char* field, juce::var after,
+                                juce::var before) {
+    return setterForm("tracks.update", editParams({{"trackId", trackId}, {field, after}}),
+                      editParams({{"trackId", trackId}, {field, before}}));
+}
+
+inline const char* inputMonitorName(InputMonitorMode mode) {
+    switch (mode) {
+        case InputMonitorMode::In:
+            return "in";
+        case InputMonitorMode::Auto:
+            return "auto";
+        case InputMonitorMode::Off:
+            break;
+    }
+    return "off";
+}
+
 /**
  * @brief Command for setting track volume (supports merging for slider drags)
  */
@@ -52,6 +71,10 @@ class SetTrackVolumeCommand : public UndoableCommand {
     }
     juce::String getDescription() const override {
         return "Set Track Volume";
+    }
+    std::optional<EditForm> editForm() const override {
+        return trackUpdateForm(trackId_, "volume", static_cast<double>(newVolume_),
+                               static_cast<double>(oldVolume_));
     }
 
     bool canMergeWith(const UndoableCommand* other) const override {
@@ -89,6 +112,10 @@ class SetTrackPanCommand : public UndoableCommand {
     }
     juce::String getDescription() const override {
         return "Set Track Pan";
+    }
+    std::optional<EditForm> editForm() const override {
+        return trackUpdateForm(trackId_, "pan", static_cast<double>(newPan_),
+                               static_cast<double>(oldPan_));
     }
 
     bool canMergeWith(const UndoableCommand* other) const override {
@@ -195,6 +222,9 @@ class SetTrackMuteCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Track Mute";
     }
+    std::optional<EditForm> editForm() const override {
+        return trackUpdateForm(trackId_, "muted", newMuted_, oldMuted_);
+    }
 
   private:
     TrackId trackId_;
@@ -253,6 +283,9 @@ class SetTrackSoloCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Track Solo";
     }
+    std::optional<EditForm> editForm() const override {
+        return trackUpdateForm(trackId_, "soloed", newSoloed_, oldSoloed_);
+    }
 
   private:
     TrackId trackId_;
@@ -280,6 +313,9 @@ class SetTrackRecordArmedCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Track Record Arm";
     }
+    std::optional<EditForm> editForm() const override {
+        return trackUpdateForm(trackId_, "recordArmed", newArmed_, oldArmed_);
+    }
 
   private:
     TrackId trackId_;
@@ -306,6 +342,10 @@ class SetTrackInputMonitorCommand : public UndoableCommand {
     }
     juce::String getDescription() const override {
         return "Set Track Input Monitor";
+    }
+    std::optional<EditForm> editForm() const override {
+        return trackUpdateForm(trackId_, "inputMonitor", inputMonitorName(newMode_),
+                               inputMonitorName(oldMode_));
     }
 
   private:
@@ -565,6 +605,9 @@ class SetTrackNameCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Track Name";
     }
+    std::optional<EditForm> editForm() const override {
+        return trackUpdateForm(trackId_, "name", newName_, oldName_);
+    }
 
   private:
     TrackId trackId_;
@@ -590,6 +633,9 @@ class SetTrackRoleCommand : public UndoableCommand {
     }
     juce::String getDescription() const override {
         return "Set Track Role";
+    }
+    std::optional<EditForm> editForm() const override {
+        return trackUpdateForm(trackId_, "role", newRole_, oldRole_);
     }
 
   private:
@@ -819,6 +865,11 @@ class SetTrackColourCommand : public UndoableCommand {
     }
     juce::String getDescription() const override {
         return "Set Track Colour";
+    }
+    std::optional<EditForm> editForm() const override {
+        return trackUpdateForm(trackId_, "colourArgb",
+                               static_cast<juce::int64>(newColour_.getARGB()),
+                               static_cast<juce::int64>(oldColour_.getARGB()));
     }
 
   private:

@@ -165,6 +165,33 @@ nothing to move they fail with `not_found`. Neither opens an undo step of its
 own. Ownership compares client names, so two connections that report the same
 name share their steps.
 
+### Edit stream
+
+`history.edits` lists each step made, undone or redone after `sinceRevision` as
+operations another open copy of the same project can apply (#3511). A step has
+`revision`, `kind` (`do`, `undo` or `redo`), `name`, `author`, `mine`,
+`operations` and `inverse` (each a list of `{method, params}`, the shape
+`batch.apply` takes), `amends`, `moves` and `open`. The operations hold absolute
+values, so a copy in the same state reaches the same result. An undo lists the
+step's inverse as its operations; `moves` is the revision the step had before.
+
+A step whose commands do not all have an operation form has `reproducible:
+false` and empty lists. Today the forms cover track creation, the
+`tracks.update` fields, clip names, `devices.setParameter` and
+`project.setLoopRange`; other commands follow.
+
+A drag publishes once. A step that can take merges stays `open` until a
+different step, an undo or redo, or a quarter second without a merge. The open
+step comes back in `open`, not in `steps`. A merge into a step already
+published comes as a new step whose `amends` names the one it replaces.
+
+`history.applyStep` runs `operations` as one undo step named `name`, made by
+the caller, and changes nothing if one fails: the error starts with
+`operation N (method)`. `tracks.create` takes `trackId`, which must be free, so
+a replayed track keeps its id; a taken id fails with `conflict`.
+`afterTrackId` places the new track after another. The application keeps up to
+1024 published steps.
+
 ### Held controls
 
 A write to a control the user is holding fails with `conflict` and

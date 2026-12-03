@@ -15,6 +15,7 @@
 #include "remote_api.hpp"
 #include "remote_audit.hpp"
 #include "remote_changes.hpp"
+#include "remote_edit_stream.hpp"
 #include "remote_jobs.hpp"
 
 namespace magda {
@@ -111,6 +112,10 @@ class RemoteApiService {
     Response applyProposal();
     void declineProposal();
 
+    /// Run @p operations as one undo step under @p author, or none of them if one fails (#3511).
+    Response applyEditStep(const juce::String& name, const std::vector<EditOperation>& operations,
+                           const juce::String& author);
+
     Revision currentRevision() const;
 
     /// Cancel queued work and stop accepting new requests.
@@ -179,6 +184,9 @@ class RemoteApiService {
 
     ChangeSource& changes();
     const ChangeSource& changes() const;
+
+    EditStream& edits();
+    const EditStream& edits() const;
 
     RemoteJobManager& jobs();
     const RemoteJobManager& jobs() const;
@@ -279,6 +287,7 @@ class RemoteApiService {
 
     MagdaApi& api_;
     ChangeSource changes_;
+    EditStream edits_;
     std::shared_ptr<RemoteJobManager> jobs_ = std::make_shared<RemoteJobManager>();
     std::shared_ptr<class RemoteSessionRecordings> sessionRecordings_;
     std::shared_ptr<std::atomic<Revision>> revision_ =

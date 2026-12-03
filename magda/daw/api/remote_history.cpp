@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "magda_api.hpp"
+#include "remote_edit_stream.hpp"
 #include "remote_handlers.hpp"
 #include "undo_api.hpp"
 
@@ -85,6 +86,43 @@ HandlerResult historyUndo(MagdaApi& api, const juce::var& input, const RequestCo
 
 HandlerResult historyRedo(MagdaApi& api, const juce::var& input, const RequestContext& context) {
     return moveTopStep(api, input, context, false);
+}
+
+HandlerResult historyEdits(MagdaApi&, const juce::var& input, const RequestContext& context) {
+    const auto since = input.hasProperty("sinceRevision")
+                           ? static_cast<Revision>(static_cast<juce::int64>(input["sinceRevision"]))
+                           : INITIAL_REVISION;
+    const auto caller = undoAuthor(context);
+    juce::Array<juce::var> steps;
+    juce::var open;
+    if (context.edits != nullptr) {
+        for (const auto& step : context.edits->stepsSince(since))
+            steps.add(toJson(step, caller));
+        if (const auto step = context.edits->openStep())
+            open = toJson(*step, caller);
+    }
+    auto* object = new juce::DynamicObject();
+    object->setProperty("steps", steps);
+    object->setProperty("open", open);
+    return HandlerResult::ok(juce::var(object));
+}
+
+HandlerResult historyApplyStep(MagdaApi& api, const juce::var& input,
+                               const RequestContext& context) {
+    auto* batch = new juce::DynamicObject();
+    batch->setProperty("steps", input["operations"]);
+    api.undo().beginCompound(input["name"].toString(), undoAuthor(context));
+    auto result = batchApply(api, juce::var(batch), context);
+    api.undo().endCompound();
+    // The batch names its steps; here they are the step's operations.
+    if (result.error) {
+        auto& error = *result.error;
+        if (error.message.startsWith("step "))
+            error.message = "operation " + error.message.substring(5);
+        for (auto& issue : error.issues)
+            issue.path = issue.path.replace("$.steps[", "$.operations[");
+    }
+    return result;
 }
 
 }  // namespace magda::remote::handlers

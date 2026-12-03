@@ -88,7 +88,7 @@ render stops playback, and it reads the reference files at the absolute paths
 it is given.
 
 `history.undo` and `history.redo` require `edit` because they change project
-content. `history.list` is a read. `proposals.propose` needs `edit`, since its steps run under
+content, as does `history.applyStep`. `history.list` and `history.edits` are reads. `proposals.propose` needs `edit`, since its steps run under
 the proposer's grant once the user applies them; `proposals.get` is a read.
 
 **`hardware-midi` gates `midi.send` and `midi.sendSysEx`** (#2297). The scope

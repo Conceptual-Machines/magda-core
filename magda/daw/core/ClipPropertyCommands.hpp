@@ -33,6 +33,10 @@ class SetClipNameCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Clip Name";
     }
+    std::optional<EditForm> editForm() const override {
+        return setterForm("clips.update", editParams({{"clipId", clipId_}, {"name", newName_}}),
+                          editParams({{"clipId", clipId_}, {"name", oldName_}}));
+    }
 
   private:
     ClipId clipId_;

@@ -81,12 +81,15 @@ std::vector<Topic> topicsFor(const juce::String& operationName) {
     return {Topic::Project};
 }
 
-/// A batch publishes each topic its steps touch, once.
+/// A batch or an applied step publishes each topic its operations touch, once.
 std::vector<Topic> topicsFor(const juce::String& operationName, const juce::var& input) {
-    if (operationName != "batch.apply")
+    const auto* listKey = operationName == "batch.apply"         ? "steps"
+                          : operationName == "history.applyStep" ? "operations"
+                                                                 : nullptr;
+    if (listKey == nullptr)
         return topicsFor(operationName);
     std::vector<Topic> topics;
-    for (const auto& step : *input["steps"].getArray())
+    for (const auto& step : *input[listKey].getArray())
         for (const auto topic : topicsFor(step["method"].toString()))
             if (!std::ranges::contains(topics, topic))
                 topics.push_back(topic);
@@ -385,6 +388,19 @@ Response RemoteApiService::applyProposal() {
     return response;
 }
 
+Response RemoteApiService::applyEditStep(const juce::String& name,
+                                         const std::vector<EditOperation>& operations,
+                                         const juce::String& author) {
+    RequestContext context;
+    context.clientName = author;
+    context.transport = "local";
+    context.scopes = allScopes();
+    auto* input = new juce::DynamicObject();
+    input->setProperty("name", name);
+    input->setProperty("operations", toJson(operations));
+    return dispatchSync("history.applyStep", juce::var(input), context);
+}
+
 void RemoteApiService::declineProposal() {
     auto& board = ProposalBoard::getInstance();
     if (auto proposal = board.take())
@@ -410,8 +426,10 @@ Response RemoteApiService::executeFull(const OperationDescriptor& operation, con
     const bool isCommand = operation.access != OperationAccess::Read;
     const bool isProjectLifecycle =
         operation.name == "project.new" || operation.name == "project.close";
-    // Undo and redo move existing steps, so they must not open a step of their own.
-    const bool movesHistory = operation.name == "history.undo" || operation.name == "history.redo";
+    // Undo and redo move existing steps, and applyStep names its own.
+    const bool movesHistory = operation.name == "history.undo" ||
+                              operation.name == "history.redo" ||
+                              operation.name == "history.applyStep";
     const auto key = idempotencyKey(context);
 
     // Cache lookup must happen under the execution lock. An earlier lookup on
@@ -452,6 +470,7 @@ Response RemoteApiService::executeFull(const OperationDescriptor& operation, con
     handlerContext.sessionRecordingsOwner = sessionRecordings_;
     handlerContext.engineJobs = engineJobs_.get();
     handlerContext.engineJobsOwner = engineJobs_;
+    handlerContext.edits = &edits_;
     handlerContext.revision = revision;
     handlerContext.revisionOwner = revision_;
     HandlerResult result;
@@ -548,6 +567,7 @@ void RemoteApiService::projectReplaced() {
     if (diagnostics_)
         diagnostics_->projectReplaced();
     jobs_->projectReplaced();
+    edits_.reset();
     // Its steps name the outgoing project's tracks and devices.
     if (auto stale = ProposalBoard::getInstance().take())
         ProposalBoard::getInstance().settle(
@@ -647,6 +667,14 @@ void RemoteApiService::noteModelActivity(Topic topic) {
     if (projectReplacementInProgress_.load(std::memory_order_acquire))
         return;
     changes_.markChanged(topic, currentRevision());
+}
+
+EditStream& RemoteApiService::edits() {
+    return edits_;
+}
+
+const EditStream& RemoteApiService::edits() const {
+    return edits_;
 }
 
 ChangeSource& RemoteApiService::changes() {

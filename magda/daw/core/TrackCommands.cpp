@@ -447,8 +447,12 @@ void SetTrackSendsCommand::undo() {
 // CreateTrackCommand
 // ============================================================================
 
-CreateTrackCommand::CreateTrackCommand(TrackType type, juce::String name, TrackId afterTrackId)
-    : type_(type), name_(std::move(name)), afterTrackId_(afterTrackId) {}
+CreateTrackCommand::CreateTrackCommand(TrackType type, juce::String name, TrackId afterTrackId,
+                                       TrackId trackId)
+    : type_(type),
+      name_(std::move(name)),
+      afterTrackId_(afterTrackId),
+      requestedTrackId_(trackId) {}
 
 void CreateTrackCommand::execute() {
     auto& trackManager = TrackManager::getInstance();
@@ -464,11 +468,19 @@ void CreateTrackCommand::execute() {
         }
     }
 
+    // A redo takes the id the first run got, so later steps that name the track still find it.
+    const auto id = createdTrackId_ != INVALID_TRACK_ID ? createdTrackId_ : requestedTrackId_;
     if (type_ == TrackType::Group) {
-        createdTrackId_ = trackManager.createGroupTrack(name_);
+        createdTrackId_ = trackManager.createGroupTrack(name_, id);
     } else {
-        createdTrackId_ = trackManager.createTrack(name_, type_);
+        createdTrackId_ = trackManager.createTrack(name_, type_, id);
     }
+    if (createdTrackId_ == INVALID_TRACK_ID) {
+        executed_ = false;
+        return;
+    }
+    if (const auto* created = trackManager.getTrack(createdTrackId_))
+        createdName_ = created->name;
 
     // Move next to the specified track if provided
     if (afterTrackId_ != INVALID_TRACK_ID && createdTrackId_ != INVALID_TRACK_ID) {
@@ -496,6 +508,21 @@ void CreateTrackCommand::undo() {
 
     TrackManager::getInstance().deleteTrack(createdTrackId_);
     DBG("UNDO: Undid create track " << createdTrackId_);
+}
+
+std::optional<EditForm> CreateTrackCommand::editForm() const {
+    const char* type = type_ == TrackType::Media   ? "audio"
+                       : type_ == TrackType::Group ? "group"
+                       : type_ == TrackType::Aux   ? "aux"
+                                                   : nullptr;
+    if (type == nullptr || createdTrackId_ == INVALID_TRACK_ID)
+        return std::nullopt;
+    auto create =
+        editParams({{"name", createdName_}, {"type", type}, {"trackId", createdTrackId_}});
+    if (afterTrackId_ != INVALID_TRACK_ID)
+        create.getDynamicObject()->setProperty("afterTrackId", afterTrackId_);
+    return EditForm{{{"tracks.create", create}},
+                    {{"tracks.delete", editParams({{"trackId", createdTrackId_}})}}};
 }
 
 juce::String CreateTrackCommand::getDescription() const {
