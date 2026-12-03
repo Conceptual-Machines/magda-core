@@ -177,8 +177,18 @@ step's inverse as its operations; `moves` is the revision the step had before.
 
 A step whose commands do not all have an operation form has `reproducible:
 false` and empty lists. Today the forms cover track creation, the
-`tracks.update` fields, clip names, `devices.setParameter` and
+`tracks.update` fields, clip edits, `devices.setParameter` and
 `project.setLoopRange`; other commands follow.
+
+A clip edit comes as `clips.applyStates` (#3522). It takes `states`, clips as a
+project file writes them, and `remove`, clip ids. Each state replaces its clip
+or creates it with its id, and each removed clip is deleted. The states include
+every clip the edit changed: the clip, the new clip a split makes, neighbours a
+move trims or deletes, and the clip's link-group siblings. The call fails with
+`validation_failed` and changes nothing when a state names a missing track, a
+track that does not take the clip, an unpooled source, or a taken session
+slot, or when one id is both set and removed. MIDI note edits are not covered
+yet.
 
 A drag publishes once. A step that can take merges stays `open` until a
 different step, an undo or redo, or a quarter second without a merge. The open

@@ -286,6 +286,9 @@ class AtomicClipPlacementCommand final : public UndoableCommand {
     bool didMutate() const override {
         return mutated_;
     }
+    std::optional<EditForm> editForm() const override {
+        return mutated_ ? clipStatesForm(before_, after_) : EditForm{};
+    }
     juce::String getDescription() const override {
         return description_;
     }

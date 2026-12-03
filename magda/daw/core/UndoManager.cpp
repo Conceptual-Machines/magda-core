@@ -181,7 +181,7 @@ void UndoManager::report(HistoryEvent::Kind kind, const HistoryEntry& entry,
                          std::uint64_t previousStamp) const {
     if (historyObserver_)
         historyObserver_({kind, entry.command->getDescription(), entry.author, entry.stamp,
-                          previousStamp, entry.command->editForm(),
+                          previousStamp, entry.command.get(),
                           entry.command->canMergeWith(entry.command.get())});
 }
 
@@ -190,12 +190,13 @@ void UndoManager::clearHistory() {
     // route back to the saved state but not the fact that current state differs
     // from it, so undoHistoryDirty_ stays correct and a later save still clears
     // it through markCurrentStateSaved().
+    // Reported first: an open step still reads its command's form.
+    if (historyObserver_)
+        historyObserver_({HistoryEvent::Kind::Clear, {}, {}, 0, 0, nullptr, false});
     undoStack_.clear();
     redoStack_.clear();
     compoundCommands_.clear();
     compoundDepth_ = 0;
-    if (historyObserver_)
-        historyObserver_({HistoryEvent::Kind::Clear, {}, {}, 0, 0, std::nullopt, false});
     notifyListeners();
 }
 

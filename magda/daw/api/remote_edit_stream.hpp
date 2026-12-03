@@ -97,6 +97,8 @@ class EditStream {
     void updatePump();
 
     std::optional<EditStep> open_;
+    /// The open step's command, alive while it is the top of the undo stack.
+    const UndoableCommand* openCommand_ = nullptr;
     double openChangedMs_ = 0.0;
 
     std::deque<EditStep> published_;

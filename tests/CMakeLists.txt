@@ -153,6 +153,7 @@ set(TEST_SOURCES
     clips/test_clip_batch_edit.cpp
     clips/test_slice_to_drum_grid.cpp
     clips/test_clip_commands.cpp
+    clips/test_clip_state_capture.cpp
     clips/test_warp_marker_commands.cpp
     clips/test_clip_gain_envelope.cpp
     clips/test_clip_crossfades.cpp

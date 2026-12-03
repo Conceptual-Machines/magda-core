@@ -11,6 +11,7 @@
 
 #include "ClipInfo.hpp"
 #include "ClipManager.hpp"
+#include "ClipStateCapture.hpp"
 #include "CommandPattern.hpp"
 #include "TimeTypes.hpp"
 
@@ -116,6 +117,7 @@ class SplitClipCommand : public SnapshotCommand<ClipInfo> {
     ClipId getRightClipId() const {
         return rightClipId_;
     }
+    std::optional<EditForm> editForm() const override;
 
   protected:
     ClipInfo captureState() override;
@@ -128,6 +130,7 @@ class SplitClipCommand : public SnapshotCommand<ClipInfo> {
     double splitBeat_;
     double tempo_;
     ClipId rightClipId_ = INVALID_CLIP_ID;
+    ClipStateCapture states_;
 };
 
 /**
@@ -148,12 +151,14 @@ class MoveClipCommand : public ValidatedCommand {
 
     bool canMergeWith(const UndoableCommand* other) const override;
     void mergeWith(const UndoableCommand* other) override;
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipId clipId_;
     double newStartBeat_;
     double tempo_;
     std::vector<ClipInfo> arrangementSnapshot_;
+    ClipStateCapture states_;
 };
 
 /**
@@ -172,6 +177,7 @@ class MoveSessionClipCommand : public ValidatedCommand {
     bool canExecute() const override;
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipId clipId_;
@@ -179,6 +185,7 @@ class MoveSessionClipCommand : public ValidatedCommand {
     int targetSceneIndex_;
     TrackId originalTrackId_ = INVALID_TRACK_ID;
     int originalSceneIndex_ = -1;
+    ClipStateCapture states_;
 };
 
 /**
@@ -195,11 +202,13 @@ class MoveClipToTrackCommand : public ValidatedCommand {
     bool canExecute() const override;
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipId clipId_;
     TrackId newTrackId_;
     std::vector<ClipInfo> arrangementSnapshot_;
+    ClipStateCapture states_;
 };
 
 /**
@@ -218,6 +227,7 @@ class ResizeClipCommand : public SnapshotCommand<ClipInfo> {
 
     bool canMergeWith(const UndoableCommand* other) const override;
     void mergeWith(const UndoableCommand* other) override;
+    std::optional<EditForm> editForm() const override;
 
   protected:
     ClipInfo captureState() override;
@@ -229,6 +239,7 @@ class ResizeClipCommand : public SnapshotCommand<ClipInfo> {
     double newLengthBeats_;
     bool fromStart_;
     double tempo_;
+    ClipStateCapture states_;
 };
 
 /**
@@ -243,6 +254,7 @@ class DeleteClipCommand : public SnapshotCommand<ClipInfo> {
     juce::String getDescription() const override {
         return "Delete Clip";
     }
+    std::optional<EditForm> editForm() const override;
 
   protected:
     ClipInfo captureState() override;
@@ -252,6 +264,7 @@ class DeleteClipCommand : public SnapshotCommand<ClipInfo> {
 
   private:
     ClipId clipId_;
+    ClipStateCapture states_;
 };
 
 /**
@@ -279,6 +292,7 @@ class CreateClipCommand : public ValidatedCommand {
     ClipId getCreatedClipId() const {
         return createdClipId_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipType type_;
@@ -291,6 +305,7 @@ class CreateClipCommand : public ValidatedCommand {
     int sceneIndex_;
     ClipId createdClipId_ = INVALID_CLIP_ID;
     std::vector<ClipInfo> arrangementSnapshot_;
+    ClipStateCapture states_;
 };
 
 /**
@@ -319,6 +334,7 @@ class DuplicateClipCommand : public ValidatedCommand {
     ClipId getSourceClipId() const {
         return sourceClipId_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipId sourceClipId_;
@@ -330,6 +346,7 @@ class DuplicateClipCommand : public ValidatedCommand {
     bool asGhost_ = false;            // copy joins the source's link group (ghost clip)
     bool sourceWasUnlinked_ = false;  // execute created the source's link group
     ClipId duplicatedClipId_ = INVALID_CLIP_ID;
+    ClipStateCapture states_;
 };
 
 std::vector<std::unique_ptr<DuplicateClipCommand>> createArrangementBlockDuplicateCommands(
@@ -488,6 +505,7 @@ class StretchClipCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipId clipId_;
@@ -513,6 +531,7 @@ class SetFadeCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipId clipId_;
@@ -556,6 +575,10 @@ class SetCrossfadeCommand : public UndoableCommand {
         startBeat_ = o->startBeat_;
         endBeat_ = o->endBeat_;
         tempo_ = o->tempo_;
+        states_.adoptAfter(o->states_);
+    }
+    std::optional<EditForm> editForm() const override {
+        return captured_ ? states_.form() : EditForm{};
     }
 
   private:
@@ -568,6 +591,7 @@ class SetCrossfadeCommand : public UndoableCommand {
     ClipInfo rightBefore_;
     bool captured_ = false;
     bool succeeded_ = false;
+    ClipStateCapture states_;
 };
 
 /**
@@ -588,6 +612,7 @@ class SetVolumeCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipId clipId_;

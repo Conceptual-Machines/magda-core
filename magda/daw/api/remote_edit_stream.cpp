@@ -21,13 +21,20 @@ EditStep stepFrom(EditStep::Kind kind, const UndoManager::HistoryEvent& event) {
     step.kind = kind;
     step.name = event.description;
     step.author = event.author;
-    step.reproducible = event.form.has_value();
-    if (event.form) {
-        const bool undoing = kind == EditStep::Kind::Undo;
-        step.operations = undoing ? event.form->inverse : event.form->forward;
-        step.inverse = undoing ? event.form->forward : event.form->inverse;
-    }
     return step;
+}
+
+/// Reads the command's form now; an undo runs the form backwards.
+void fillOperations(EditStep& step, const UndoableCommand& command) {
+    const auto form = command.editForm();
+    step.reproducible = form.has_value();
+    step.operations.clear();
+    step.inverse.clear();
+    if (form) {
+        const bool undoing = step.kind == EditStep::Kind::Undo;
+        step.operations = undoing ? form->inverse : form->forward;
+        step.inverse = undoing ? form->forward : form->inverse;
+    }
 }
 
 }  // namespace
@@ -109,8 +116,10 @@ void EditStream::record(const UndoManager::HistoryEvent& event) {
             if (event.canMerge) {
                 step.open = true;
                 open_ = std::move(step);
+                openCommand_ = event.command;
                 openChangedMs_ = nowMs();
             } else {
+                fillOperations(step, *event.command);
                 publish(std::move(step));
             }
             break;
@@ -127,6 +136,7 @@ void EditStream::record(const UndoManager::HistoryEvent& event) {
                 merged.open = true;
                 open_ = std::move(merged);
             }
+            openCommand_ = event.command;
             openChangedMs_ = nowMs();
             break;
         }
@@ -136,6 +146,7 @@ void EditStream::record(const UndoManager::HistoryEvent& event) {
             auto step = stepFrom(
                 event.kind == Kind::Undo ? EditStep::Kind::Undo : EditStep::Kind::Redo, event);
             step.moves = event.previousStamp;
+            fillOperations(step, *event.command);
             publish(std::move(step));
             break;
         }
@@ -172,7 +183,11 @@ std::vector<EditStep> EditStream::stepsSince(Revision since) const {
 }
 
 std::optional<EditStep> EditStream::openStep() const {
-    return open_;
+    if (!open_)
+        return std::nullopt;
+    auto step = *open_;
+    fillOperations(step, *openCommand_);
+    return step;
 }
 
 void EditStream::setSettleMs(int settleMs) {
@@ -181,6 +196,7 @@ void EditStream::setSettleMs(int settleMs) {
 
 void EditStream::reset() {
     open_.reset();
+    openCommand_ = nullptr;
     published_.clear();
     undelivered_.clear();
     updatePump();
@@ -191,18 +207,21 @@ void EditStream::tick() {
     if (open_ && now - openChangedMs_ >= settleMs_)
         closeOpen();
     if (open_) {
-        const auto step = *open_;
+        const auto revision = open_->revision;
         std::vector<Listener> due;
         for (auto& subscriber : subscribers_) {
-            if (subscriber.openIntervalMs <= 0 || subscriber.lastOpenRevision == step.revision ||
+            if (subscriber.openIntervalMs <= 0 || subscriber.lastOpenRevision == revision ||
                 now - subscriber.lastOpenMs < subscriber.openIntervalMs)
                 continue;
             subscriber.lastOpenMs = now;
-            subscriber.lastOpenRevision = step.revision;
+            subscriber.lastOpenRevision = revision;
             due.push_back(subscriber.listener);
         }
-        for (const auto& listener : due)
-            listener(step);
+        if (!due.empty()) {
+            const auto step = *openStep();
+            for (const auto& listener : due)
+                listener(step);
+        }
     }
     deliver();
     updatePump();
@@ -214,6 +233,7 @@ void EditStream::closeOpen() {
     auto step = std::move(*open_);
     open_.reset();
     step.open = false;
+    fillOperations(step, *std::exchange(openCommand_, nullptr));
     publish(std::move(step));
 }
 
