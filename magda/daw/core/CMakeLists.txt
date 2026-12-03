@@ -31,6 +31,7 @@ target_sources(magda_daw PRIVATE
     ModulatorEngine.cpp
     ClipManager.cpp
     ClipStateCapture.cpp
+    RestoreCommands.cpp
     SourcePool.cpp
     ChordProgressionConverter.cpp
     SessionLaunchService.cpp
@@ -125,6 +126,7 @@ target_sources(magda_daw PRIVATE
     ClipBatchEdit.hpp
     ClipManager.hpp
     ClipStateCapture.hpp
+    RestoreCommands.hpp
     SessionLaunchService.hpp
     MidiFileReader.hpp
     MidiFileWriter.hpp

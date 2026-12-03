@@ -28,6 +28,7 @@ target_sources(magda_daw PRIVATE
     remote_phase_analysis.cpp
     remote_health_analysis.cpp
     remote_history.cpp
+    remote_edit_operations.cpp
     remote_proposals.cpp
     remote_mix_analysis.cpp
     remote_speech_to_text.cpp
@@ -80,7 +81,7 @@ target_sources(magda_daw PRIVATE
     groove_api_live.hpp
     remote_api.hpp
     remote_edit_stream.hpp
-    remote_history_schemas.hpp
+    remote_edit_operations.hpp
     remote_handlers.hpp
     remote_scopes.hpp
     remote_clients.hpp

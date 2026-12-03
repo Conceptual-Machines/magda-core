@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 
+#include "../core/RestoreCommands.hpp"
 #include "../core/TrackMeasurementManager.hpp"
 #include "magda_api.hpp"
 #include "remote_diagnostics.hpp"
@@ -179,6 +180,8 @@ RemoteApiService::RemoteApiService(MagdaApi& api)
     state_->service = this;
     sessionRecordings_ = std::make_shared<RemoteSessionRecordings>(api_, jobs_, revision_);
     jobs_->setChangeCallback([this] { changes_.markChanged(Topic::Jobs, currentRevision()); });
+    // Edit steps name devices in the wire form (#3524).
+    setDevicePathWriter([](const ChainNodePath& path) { return toJson(makeDevicePathDto(path)); });
 }
 
 RemoteApiService::~RemoteApiService() {

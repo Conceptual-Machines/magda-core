@@ -2290,6 +2290,82 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             expect(!repeated.ok && repeated.error.code == ErrorCode::ValidationFailed);
         }
 
+        beginTest("Deleted tracks and devices come back whole on a copy (#3524)");
+        {
+            Fixture fixture;
+            auto& tracks = TrackManager::getInstance();
+            const auto snapshot = [&tracks] {
+                juce::StringArray out;
+                for (const auto& track : tracks.getTracks())
+                    out.add(
+                        juce::JSON::toString(ProjectSerializer::serializeTrackInfo(track), true));
+                for (const auto& clip : ClipManager::getInstance().getClips())
+                    out.add(juce::JSON::toString(ProjectSerializer::serializeClipInfo(clip), true));
+                return out.joinIntoString("\n");
+            };
+            const auto create = [&](const char* name) {
+                return static_cast<TrackId>(static_cast<int>(
+                    fixture.run("tracks.create", object({{"name", name}, {"type", "audio"}}))
+                        .result["id"]));
+            };
+            const auto source = create("Vocal");
+            const auto doomed = create("Bus");
+            tracks.addSend(source, doomed);
+            expect(fixture
+                       .run("clips.createMidi",
+                            object({{"lengthBeats", 4.0},
+                                    {"placement", arrangementDestination(doomed, 0.0)}}))
+                       .ok);
+            const auto added = fixture.run(
+                "devices.add", object({{"trackId", doomed}, {"catalogId", "magda_compressor"}}));
+            expect(added.ok);
+            const auto devicePath = added.result["devicePath"];
+            expect(fixture
+                       .run("devices.add",
+                            object({{"trackId", doomed}, {"catalogId", "magda_compressor"}}))
+                       .ok);
+            const auto before = snapshot();
+
+            const auto mark = static_cast<juce::int64>(fixture.service.currentRevision());
+            expect(fixture.run("devices.remove", object({{"devicePath", devicePath}})).ok);
+            expect(fixture.run("tracks.delete", object({{"trackId", doomed}})).ok);
+            expect(tracks.getTrack(doomed) == nullptr);
+            expect(tracks.getTrack(source)->sends.empty());
+            fixture.service.edits().settle();
+            const auto after = snapshot();
+
+            const auto edits = fixture.run("history.edits", object({{"sinceRevision", mark}}));
+            const auto* steps = edits.result["steps"].getArray();
+            expect(steps != nullptr && steps->size() == 2);
+            if (steps == nullptr || steps->size() != 2)
+                return;
+            const auto& removal = steps->getReference(0);
+            const auto& deletion = steps->getReference(1);
+            expect(static_cast<bool>(removal["reproducible"]) &&
+                   static_cast<bool>(deletion["reproducible"]));
+            expect(deletion["inverse"][0]["method"].toString() == "tracks.restore");
+            expect(removal["inverse"][0]["method"].toString() == "devices.restore");
+
+            // This project is a copy in the state after both steps: their inverses undo them.
+            const auto apply = [&](const juce::var& step, const char* list) {
+                return fixture.run("history.applyStep",
+                                   object({{"name", step["name"]}, {"operations", step[list]}}));
+            };
+            expect(apply(deletion, "inverse").ok);
+            expect(apply(removal, "inverse").ok);
+            expect(snapshot() == before, "restoring did not give back the track and device");
+            expect(tracks.getTrack(source)->sends.size() == 1);
+
+            const auto taken = apply(deletion, "inverse");
+            expect(!taken.ok && taken.error.code == ErrorCode::Conflict);
+            const auto takenDevice = apply(removal, "inverse");
+            expect(!takenDevice.ok && takenDevice.error.code == ErrorCode::Conflict);
+
+            expect(apply(removal, "operations").ok);
+            expect(apply(deletion, "operations").ok);
+            expect(snapshot() == after);
+        }
+
         beginTest("A proposal changes nothing until the user applies it as one step (#3488)");
         {
             Fixture fixture;

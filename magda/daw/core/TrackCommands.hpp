@@ -7,6 +7,7 @@
 
 #include "ClipInfo.hpp"
 #include "ReferenceImpact.hpp"
+#include "RestoreCommands.hpp"
 #include "TrackManager.hpp"
 #include "UndoManager.hpp"
 
@@ -121,6 +122,8 @@ class CreateTrackFromPresetCommand : public UndoableCommand {
     TrackId getCreatedTrackId() const {
         return createdTrackId_;
     }
+    /// The track it made, restored whole on a copy (#3524).
+    std::optional<EditForm> editForm() const override;
 
   private:
     TrackInfo presetTrack_;
@@ -172,34 +175,14 @@ class DeleteTrackCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Delete Track";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
-    /// One deleted track, with everything needed to put it back as it was.
-    struct DeletedTrack {
-        TrackInfo track;
-        /// Where it stood -- in the project and among its group's children --
-        /// so undo puts it back there rather than at the end of either.
-        TrackRestorePosition position;
-        std::vector<ClipInfo> clips;
-    };
-
-    /// @p trackId and everything under it, each with where it stood and what
-    /// it held, ordered by their places in the project.
-    static std::vector<DeletedTrack> collectSubtree(TrackId trackId);
-
     TrackId trackId_;
-    /// The whole subtree, in the order it stood in the project.
-    ///
-    /// Deleting a group deletes its children with it, so storing only the track
-    /// the user named restored the group alone: its tracks, their devices and
-    /// their clips were gone for good, and the restored group listed children
-    /// that no longer existed (#2229).
-    std::vector<DeletedTrack> storedTracks_;
-    /// What the deletion cleared on the tracks that outlived it: their sends
-    /// into the subtree, their inputs listening to it, their sidechains on it.
-    /// None of that is inside the subtree, so restoring the subtree alone left
-    /// a project that had permanently lost them (#2229).
-    ExternalTrackRouting storedRouting_;
+    /// The whole subtree, in the order it stood in the project, and what the deletion cleared
+    /// on the tracks that outlived it: their sends into the subtree, their inputs listening to
+    /// it, their sidechains on it (#2229).
+    TrackRestore stored_;
     bool executed_ = false;
 };
 
@@ -815,6 +798,7 @@ class RemoveDeviceByPathCommand : public UndoableCommand {
     bool didRemove() const {
         return executed_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath devicePath_;

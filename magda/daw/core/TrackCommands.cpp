@@ -591,45 +591,21 @@ void CreateTrackFromPresetCommand::undo() {
     executed_ = false;
 }
 
+std::optional<EditForm> CreateTrackFromPresetCommand::editForm() const {
+    if (!hasMaterialisedTrack_)
+        return EditForm{};
+    TrackRestore restore;
+    restore.rootId = createdTrackId_;
+    restore.tracks.push_back({materialisedTrack_, materialisedPosition_, {}});
+    return EditForm{{tracksRestoreOperation(restore)},
+                    {{"tracks.delete", editParams({{"trackId", createdTrackId_}})}}};
+}
+
 // ============================================================================
 // DeleteTrackCommand
 // ============================================================================
 
 DeleteTrackCommand::DeleteTrackCommand(TrackId trackId) : trackId_(trackId) {}
-
-std::vector<DeleteTrackCommand::DeletedTrack> DeleteTrackCommand::collectSubtree(TrackId trackId) {
-    auto& tm = TrackManager::getInstance();
-    std::vector<DeletedTrack> records;
-
-    const std::function<void(TrackId)> descend = [&](TrackId id) {
-        const auto* track = tm.getTrack(id);
-        if (track == nullptr)
-            return;
-
-        DeletedTrack record;
-        record.track = *track;
-        record.position = tm.restorePositionOf(id);
-
-        auto& clipManager = ClipManager::getInstance();
-        for (auto clipId : clipManager.getClipsOnTrack(id))
-            if (const auto* clip = clipManager.getClip(clipId))
-                record.clips.push_back(*clip);
-
-        records.push_back(std::move(record));
-
-        for (auto childId : track->childIds)
-            descend(childId);
-    };
-
-    descend(trackId);
-
-    // By where each stood, so refilling the list left to right lands every one
-    // of them on its own index.
-    std::stable_sort(records.begin(), records.end(), [](const auto& a, const auto& b) {
-        return a.position.trackIndex < b.position.trackIndex;
-    });
-    return records;
-}
 
 void DeleteTrackCommand::execute() {
     // The master track is permanent. Bail before touching clips or storing undo
@@ -648,50 +624,37 @@ void DeleteTrackCommand::execute() {
     // The whole subtree, because deleteTrack() cascades into the children and
     // takes their devices and clips with them (only on first execute).
     if (!executed_) {
-        storedTracks_ = collectSubtree(trackId_);
+        stored_.rootId = trackId_;
+        stored_.tracks = collectTrackSubtree(trackId_);
 
         // And what it will clear on everything that outlives it.
         std::vector<TrackId> doomed;
-        doomed.reserve(storedTracks_.size());
-        for (const auto& record : storedTracks_)
+        doomed.reserve(stored_.tracks.size());
+        for (const auto& record : stored_.tracks)
             doomed.push_back(record.track.id);
-        storedRouting_ = trackManager.externalRoutingInto(doomed);
+        stored_.routing = trackManager.externalRoutingInto(doomed);
     }
 
     // deleteTrack() deletes each track's clips as it goes, children included.
     trackManager.deleteTrack(trackId_);
     executed_ = true;
 
-    DBG("UNDO: Deleted track " << trackId_ << " and " << (int)storedTracks_.size() - 1
+    DBG("UNDO: Deleted track " << trackId_ << " and " << (int)stored_.tracks.size() - 1
                                << " descendant(s)");
 }
 
 void DeleteTrackCommand::undo() {
-    if (!executed_) {
+    if (!executed_)
         return;
-    }
-
-    auto& trackManager = TrackManager::getInstance();
-    auto& clipManager = ClipManager::getInstance();
-
-    // In one batch, so a grid's pad channels are back before anything syncs
-    // them against its pads (#3010).
-    TrackManager::BatchScope batch;
-
-    // Ascending by where each stood, so the list refills left to right. A child
-    // restored before its parent finds no parent to rejoin, and needs none: the
-    // parent's own stored childIds still names it.
-    for (const auto& record : storedTracks_) {
-        trackManager.restoreTrack(record.track, record.position);
-        for (const auto& clip : record.clips)
-            clipManager.restoreClip(clip);
-    }
-
-    // After the tracks are back, so a send, an input or a sidechain naming one
-    // of them names something that exists again.
-    trackManager.restoreExternalRouting(storedRouting_);
-
+    restoreTracks(stored_);
     DBG("UNDO: Restored track " << trackId_ << " and its descendants");
+}
+
+std::optional<EditForm> DeleteTrackCommand::editForm() const {
+    if (!executed_)
+        return EditForm{};
+    return EditForm{{{"tracks.delete", editParams({{"trackId", trackId_}})}},
+                    {tracksRestoreOperation(stored_)}};
 }
 
 void deleteTracks(const std::vector<TrackId>& trackIds) {
@@ -2032,31 +1995,15 @@ void RemoveDeviceByPathCommand::execute() {
 void RemoveDeviceByPathCommand::undo() {
     if (!executed_)
         return;
-
-    auto& tm = TrackManager::getInstance();
-
-    // The two flat sections hold bare devices in their own list, which the
-    // chain-element insert cannot address.
-    if (devicePath_.isPostFx() || devicePath_.isMixerAnalysis()) {
-        tm.insertFlatSectionDeviceByPath(devicePath_, savedDevice_, savedIndex_);
-        DBG("UNDO: Restored flat-section device " << savedDevice_.name << " at index "
-                                                  << savedIndex_);
-        return;
-    }
-
-    // Re-insert with ids preserved. The ordinary add path runs the device
-    // through prepareNewDevice, which stamps a fresh DeviceId — undo would then
-    // restore the device under a different id, leaving every automation lane,
-    // macro link, and alias that targeted it pointing at nothing.
-    // ChainElement holds a unique_ptr, so build the vector by move rather than
-    // from an initializer list.
-    std::vector<ChainElement> elements;
-    elements.push_back(makeDeviceElement(savedDevice_));
-    tm.insertChainElementsByPath(parentPath_, std::move(elements), savedIndex_,
-                                 /*reassignIds=*/false);
-
+    restoreDeviceAt(devicePath_, savedDevice_, savedIndex_);
     DBG("UNDO: Restored device " << savedDevice_.name << " (id=" << savedDevice_.id << ") at index "
                                  << savedIndex_);
+}
+
+std::optional<EditForm> RemoveDeviceByPathCommand::editForm() const {
+    if (!executed_)
+        return EditForm{};
+    return deviceRemovalForm(devicePath_, savedIndex_, savedDevice_);
 }
 
 RemoveRackByPathCommand::RemoveRackByPathCommand(const ChainNodePath& rackPath)

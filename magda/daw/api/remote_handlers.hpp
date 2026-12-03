@@ -133,6 +133,8 @@ HandlerResult historyEdits(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult historyApplyStep(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsApplyStates(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsSetMidiEvents(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult tracksRestore(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult devicesRestore(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult historyRedo(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult proposalsPropose(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult proposalsGet(MagdaApi&, const juce::var&, const RequestContext&);

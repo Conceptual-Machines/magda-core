@@ -511,22 +511,8 @@ juce::var ProjectSerializer::serializeDeviceInfo(const DeviceInfo& device) {
         obj->setProperty("insert", juce::var(insertObj));
     }
 
-    if (device.sidechain.isConfigured()) {
-        auto* scObj = new juce::DynamicObject();
-        scObj->setProperty("type", static_cast<int>(device.sidechain.type));
-        scObj->setProperty("sourceTrackId", device.sidechain.sourceTrackId);
-        if (!device.sidechain.enabled)
-            scObj->setProperty("enabled", false);
-        // Only when they are not the defaults a project that predates them
-        // reads back as: post-fader, no trim, not listening (#2329).
-        if (device.sidechain.tapPoint != ModTapPoint::PostFader)
-            scObj->setProperty("tapPoint", static_cast<int>(device.sidechain.tapPoint));
-        if (device.sidechain.gainDb != 0.0f)
-            scObj->setProperty("gainDb", device.sidechain.gainDb);
-        if (device.sidechain.listen)
-            scObj->setProperty("listen", true);
-        obj->setProperty("sidechain", juce::var(scObj));
-    }
+    if (device.sidechain.isConfigured())
+        obj->setProperty("sidechain", serializeSidechainConfig(device.sidechain));
 
     // A pad-per-chain device's pads. Saved as the rack they are, so what the
     // model holds is what the project carries: nothing re-reads them out of
@@ -685,16 +671,8 @@ void ProjectSerializer::read(const ser::ObjectReader& raw, DeviceInfo& outDevice
         });
     }
 
-    if (const auto sidechain = in.optionalObject("sidechain")) {
-        auto& config = outDevice.sidechain;
-        sidechain->required("type", config.type);
-        sidechain->required("sourceTrackId", config.sourceTrackId);
-        // Absent in a project that predates them: post-fader, no trim, not listening.
-        sidechain->optional("enabled", config.enabled);
-        sidechain->optional("tapPoint", config.tapPoint);
-        sidechain->optional("gainDb", config.gainDb);
-        sidechain->optional("listen", config.listen);
-    }
+    if (const auto sidechain = in.optionalObject("sidechain"))
+        read(*sidechain, outDevice.sidechain);
 
     project_migration::migrateDevice(outDevice);
     applyCachedCapabilitiesToDevice(outDevice);
@@ -942,6 +920,46 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ChainInfo& outChain) {
             outChain.elements.push_back(std::move(element));
         });
     }
+}
+
+juce::var ProjectSerializer::serializeSidechainConfig(const SidechainConfig& config) {
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty("type", static_cast<int>(config.type));
+    obj->setProperty("sourceTrackId", config.sourceTrackId);
+    if (!config.enabled)
+        obj->setProperty("enabled", false);
+    // Only when they are not the defaults a project that predates them
+    // reads back as: post-fader, no trim, not listening (#2329).
+    if (config.tapPoint != ModTapPoint::PostFader)
+        obj->setProperty("tapPoint", static_cast<int>(config.tapPoint));
+    if (config.gainDb != 0.0f)
+        obj->setProperty("gainDb", config.gainDb);
+    if (config.listen)
+        obj->setProperty("listen", true);
+    return juce::var(obj);
+}
+
+void ProjectSerializer::read(const ser::ObjectReader& in, SidechainConfig& config) {
+    in.required("type", config.type);
+    in.required("sourceTrackId", config.sourceTrackId);
+    // Absent in a project that predates them: post-fader, no trim, not listening.
+    in.optional("enabled", config.enabled);
+    in.optional("tapPoint", config.tapPoint);
+    in.optional("gainDb", config.gainDb);
+    in.optional("listen", config.listen);
+}
+
+bool ProjectSerializer::deserializeSidechainConfig(const juce::var& json,
+                                                   SidechainConfig& outConfig) {
+    outConfig = {};
+    return ser::decodeDocument(json, "sidechain", lastError_,
+                               [&outConfig](const ser::ObjectReader& in) { read(in, outConfig); });
+}
+
+bool ProjectSerializer::deserializeSendInfo(const juce::var& json, SendInfo& outSend) {
+    outSend = {};
+    return ser::decodeDocument(json, "send", lastError_,
+                               [&outSend](const ser::ObjectReader& in) { read(in, outSend); });
 }
 
 juce::var ProjectSerializer::serializeSendInfo(const SendInfo& data) {
