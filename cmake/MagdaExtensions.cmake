@@ -6,6 +6,12 @@ function(magda_add_extension target)
     set_property(GLOBAL APPEND PROPERTY MAGDA_EXTENSION_TARGETS ${target})
 endfunction()
 
+# Links target whole into the app alone: for UI, such as a device faceplate (#3535), that calls
+# app code the test binary does not build.
+function(magda_add_extension_ui target)
+    set_property(GLOBAL APPEND PROPERTY MAGDA_EXTENSION_UI_TARGETS ${target})
+endfunction()
+
 # Compiles the sources into magda_tests, beside core's own.
 function(magda_add_extension_tests)
     foreach(source IN LISTS ARGN)
@@ -33,7 +39,8 @@ function(magda_add_extension_dirs)
     endforeach()
 
     get_property(targets GLOBAL PROPERTY MAGDA_EXTENSION_TARGETS)
-    foreach(target IN LISTS targets)
+    get_property(ui_targets GLOBAL PROPERTY MAGDA_EXTENSION_UI_TARGETS)
+    foreach(target IN LISTS targets ui_targets)
         target_link_libraries(magda_daw_app PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${target}>")
     endforeach()
 endfunction()

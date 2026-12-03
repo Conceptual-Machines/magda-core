@@ -42,6 +42,9 @@ set(TEST_SOURCES
     devices/test_nested_racks.cpp
     extensions/test_exclusive_view_modes.cpp
     extensions/test_extensions.cpp
+    # An extension's device faceplates (#3535)
+    ui/test_device_faceplate_registry.cpp
+    ../magda/daw/ui/components/chain/slot/DeviceFaceplateRegistry.cpp
     devices/test_rack_audio.cpp
     automation/test_modulation.cpp
     controllers/test_control_target.cpp
