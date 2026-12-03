@@ -112,6 +112,55 @@ EditForm clipStatesForm(const std::vector<ClipInfo>& beforeClips,
     return form;
 }
 
+void MidiEventCapture::watch(ClipId clipId) {
+    if (clipId != INVALID_CLIP_ID && !std::ranges::contains(clipIds_, clipId))
+        clipIds_.push_back(clipId);
+}
+
+MidiEventCapture::States MidiEventCapture::read() const {
+    States states;
+    for (const auto id : clipIds_)
+        if (const auto* clip = ClipManager::getInstance().getClip(id); clip && clip->isMidi())
+            states.emplace_back(id, clip->midiEventState());
+    return states;
+}
+
+void MidiEventCapture::captureBefore() {
+    if (!before_)
+        before_ = read();
+}
+
+void MidiEventCapture::captureAfter() {
+    after_ = read();
+}
+
+void MidiEventCapture::adoptAfter(const MidiEventCapture& later) {
+    after_ = later.after_;
+}
+
+std::optional<EditForm> MidiEventCapture::form() const {
+    if (!before_)
+        return std::nullopt;
+    EditForm form;
+    for (const auto& [id, after] : after_) {
+        const auto before = std::ranges::find(*before_, id, &States::value_type::first);
+        if (before == before_->end() || before->second == after)
+            continue;
+        // Undo keeps ids allocated, so the inverse does not lower the counter.
+        auto restored = before->second;
+        restored.nextEventId = std::max(restored.nextEventId, after.nextEventId);
+        form.forward.push_back(setMidiEventsOperation(id, after));
+        form.inverse.insert(form.inverse.begin(), setMidiEventsOperation(id, restored));
+    }
+    return form;
+}
+
+EditOperation setMidiEventsOperation(ClipId clipId, const MidiEventState& state) {
+    return {"clips.setMidiEvents",
+            editParams({{"clipId", clipId},
+                        {"events", ProjectSerializer::serializeMidiEventState(state)}})};
+}
+
 void applyClipStates(const std::vector<ClipInfo>& states, const std::vector<ClipId>& remove) {
     auto& manager = ClipManager::getInstance();
     // A clip that changes slot or group is deleted and restored, the rest replaced in place.

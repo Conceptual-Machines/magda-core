@@ -197,6 +197,10 @@ class ProjectSerializer {
     static SourceId stageLegacySource(std::vector<Source>& legacySources,
                                       const juce::String& filePath, double fallbackDuration);
 
+    /// One clip's MIDI events with their ids, under a take's keys, and its nextEventId (#3523).
+    static juce::var serializeMidiEventState(const MidiEventState& state);
+    static bool deserializeMidiEventState(const juce::var& json, MidiEventState& outState);
+
     /// @param legacySources when non-null, a v1 clip's source is staged into it
     ///        under a provisional id instead of being pooled. Project loading
     ///        passes one; the migration tests drive a single clip and do not.
@@ -371,6 +375,12 @@ class ProjectSerializer {
     // Writers
     // ========================================================================
 
+    static juce::DynamicObject* writeMidiEvents(
+        const std::vector<MidiNote>& notes, const std::vector<MidiCCData>& cc,
+        const std::vector<MidiPitchBendData>& pitchBend,
+        const std::vector<MidiChannelPressureData>& pressure,
+        const std::vector<MidiPolyAftertouchData>& aftertouch,
+        const std::vector<MidiProgramChangeData>& programChanges);
     static juce::var serializeMidiNote(const MidiNote& data);
     static juce::var serializeMidiCCData(const MidiCCData& data);
     static juce::var serializeMidiPitchBendData(const MidiPitchBendData& data);

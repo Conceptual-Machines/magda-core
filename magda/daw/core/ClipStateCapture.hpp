@@ -86,6 +86,66 @@ class ClipEditCommand : public UndoableCommand {
     ClipStateCapture states_;
 };
 
+/**
+ * @brief The MIDI events of the clips a command edits, before it and after it.
+ *
+ * Its form is one clips.setMidiEvents call per clip that changed, events keeping their ids
+ * (#3523). Link-group siblings follow their clip on both copies, so they are not watched.
+ */
+class MidiEventCapture {
+  public:
+    void watch(ClipId clipId);
+    /// The first call records the events; later ones, on redo, keep that record.
+    void captureBefore();
+    void captureAfter();
+    void adoptAfter(const MidiEventCapture& later);
+    /// Empty until captureBefore() ran.
+    std::optional<EditForm> form() const;
+
+  private:
+    using States = std::vector<std::pair<ClipId, MidiEventState>>;
+    States read() const;
+
+    std::vector<ClipId> clipIds_;
+    std::optional<States> before_;
+    States after_;
+};
+
+/// The clips.setMidiEvents call that gives @p clipId the events of @p state.
+EditOperation setMidiEventsOperation(ClipId clipId, const MidiEventState& state);
+
+/** @brief A MIDI event edit whose form is its clip's events before and after (#3523). */
+class MidiEditCommand : public UndoableCommand {
+  public:
+    void execute() final {
+        events_.captureBefore();
+        apply();
+        events_.captureAfter();
+    }
+    void mergeWith(const UndoableCommand* other) final {
+        mergeFrom(other);
+        events_.adoptAfter(static_cast<const MidiEditCommand*>(other)->events_);
+    }
+    std::optional<EditForm> editForm() const override {
+        return events_.form();
+    }
+
+  protected:
+    explicit MidiEditCommand(ClipId clipId) {
+        events_.watch(clipId);
+    }
+
+    virtual void apply() = 0;
+    virtual void mergeFrom(const UndoableCommand* /*other*/) {}
+
+    MidiEventCapture& events() {
+        return events_;
+    }
+
+  private:
+    MidiEventCapture events_;
+};
+
 /** @brief Sets clips to given states and deletes others, as one undo step (#3522). */
 class ApplyClipStatesCommand : public UndoableCommand {
   public:

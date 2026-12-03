@@ -8,6 +8,7 @@
 #include "../core/ClipManager.hpp"
 #include "../core/ClipPlacementPolicy.hpp"
 #include "../core/ClipStateCapture.hpp"
+#include "../core/MidiNoteCommands.hpp"
 #include "../core/SourcePool.hpp"
 #include "../project/serialization/ProjectSerializer.hpp"
 #include "clip_api.hpp"
@@ -150,6 +151,48 @@ HandlerResult clipsApplyStates(MagdaApi& api, const juce::var& input, const Requ
     auto* object = new juce::DynamicObject();
     object->setProperty("clipIds", clipIds);
     object->setProperty("removed", removed);
+    return HandlerResult::ok(juce::var(object));
+}
+
+HandlerResult clipsSetMidiEvents(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto clipId = static_cast<ClipId>(static_cast<int>(input["clipId"]));
+    const auto* clip = api.clips().getClip(clipId);
+    if (clip == nullptr)
+        return HandlerResult::fail(ErrorCode::NotFound,
+                                   "clip " + juce::String(clipId) + " not found");
+    if (!clip->isMidi())
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "clip " + juce::String(clipId) + " is not a MIDI clip");
+
+    MidiEventState state;
+    if (!ProjectSerializer::deserializeMidiEventState(input["events"], state))
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "events: " + ProjectSerializer::getLastError());
+    // Ids are what later steps name events by, so each must be set, unique and allocated.
+    std::set<EventId> ids;
+    const auto refuseId = [&](EventId id) -> std::optional<HandlerResult> {
+        if (id == INVALID_EVENT_ID || id >= state.nextEventId || !ids.insert(id).second)
+            return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                       "events: id " + juce::String(id) +
+                                           " is missing, repeated or not below nextEventId");
+        return std::nullopt;
+    };
+    const auto checkAll = [&](const auto& events) -> std::optional<HandlerResult> {
+        for (const auto& event : events)
+            if (auto refusal = refuseId(event.id))
+                return refusal;
+        return std::nullopt;
+    };
+    for (auto refusal : {checkAll(state.notes), checkAll(state.cc), checkAll(state.pitchBend),
+                         checkAll(state.channelPressure), checkAll(state.polyAftertouch),
+                         checkAll(state.programChanges)})
+        if (refusal)
+            return std::move(*refusal);
+
+    api.undo().executeCommand(std::make_unique<SetMidiEventStateCommand>(
+        clipId, clip->midiEventState(), std::move(state), "Set MIDI Events"));
+    auto* object = new juce::DynamicObject();
+    object->setProperty("clipId", clipId);
     return HandlerResult::ok(juce::var(object));
 }
 

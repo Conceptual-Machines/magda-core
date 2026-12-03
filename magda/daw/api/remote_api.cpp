@@ -4562,6 +4562,9 @@ OperationRegistry::OperationRegistry() {
         "Set clips to the states history.edits gives, creating missing ones, and remove others",
         OperationAccess::Write, &handlers::clipsApplyStates,
         parseSchema(kClipsApplyStatesInputSchema), parseSchema(kClipsApplyStatesOutputSchema));
+    add("clips.setMidiEvents", "Set a MIDI clip's events with the ids history.edits gives them",
+        OperationAccess::Write, &handlers::clipsSetMidiEvents,
+        parseSchema(kClipsSetMidiEventsInputSchema), parseSchema(kClipsSetMidiEventsOutputSchema));
 
     auto proposalBoard = parseSchema(R"json({
         "type":"object","properties":{
@@ -5191,6 +5194,7 @@ OperationRegistry::OperationRegistry() {
         {"clips.duplicate", Scope::Edit},
         {"clips.update", Scope::Edit},
         {"clips.applyStates", Scope::Edit},
+        {"clips.setMidiEvents", Scope::Edit},
         {"clips.transpose", Scope::Edit},
         {"clips.quantize", Scope::Edit},
         {"clips.sliceNotes", Scope::Edit},

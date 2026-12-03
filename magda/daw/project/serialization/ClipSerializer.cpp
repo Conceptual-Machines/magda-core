@@ -326,31 +326,9 @@ juce::var ProjectSerializer::serializeClipInfo(const ClipInfo& clip) {
             if (!midi.takes.empty()) {
                 juce::Array<juce::var> takesArray;
                 for (const auto& take : midi.takes) {
-                    auto* takeObj = new juce::DynamicObject();
-                    juce::Array<juce::var> notes;
-                    for (const auto& n : take.notes)
-                        notes.add(serializeMidiNote(n));
-                    juce::Array<juce::var> ccs;
-                    for (const auto& cc : take.cc)
-                        ccs.add(serializeMidiCCData(cc));
-                    juce::Array<juce::var> pbs;
-                    for (const auto& pb : take.pitchBend)
-                        pbs.add(serializeMidiPitchBendData(pb));
-                    juce::Array<juce::var> pressure;
-                    for (const auto& event : take.channelPressure)
-                        pressure.add(serializeMidiChannelPressureData(event));
-                    juce::Array<juce::var> polyAftertouch;
-                    for (const auto& event : take.polyAftertouch)
-                        polyAftertouch.add(serializeMidiPolyAftertouchData(event));
-                    juce::Array<juce::var> programChanges;
-                    for (const auto& event : take.programChanges)
-                        programChanges.add(serializeMidiProgramChangeData(event));
-                    takeObj->setProperty("notes", juce::var(notes));
-                    takeObj->setProperty("cc", juce::var(ccs));
-                    takeObj->setProperty("pitchBend", juce::var(pbs));
-                    takeObj->setProperty("channelPressure", juce::var(pressure));
-                    takeObj->setProperty("polyAftertouch", juce::var(polyAftertouch));
-                    takeObj->setProperty("programChanges", juce::var(programChanges));
+                    auto* takeObj =
+                        writeMidiEvents(take.notes, take.cc, take.pitchBend, take.channelPressure,
+                                        take.polyAftertouch, take.programChanges);
                     takesArray.add(juce::var(takeObj));
                 }
                 midiObj->setProperty("takes", juce::var(takesArray));
@@ -711,6 +689,46 @@ std::vector<MidiNoteExpressionPoint> readNoteExpression(const ser::ObjectReader&
 }
 
 }  // namespace
+
+juce::DynamicObject* ProjectSerializer::writeMidiEvents(
+    const std::vector<MidiNote>& notes, const std::vector<MidiCCData>& cc,
+    const std::vector<MidiPitchBendData>& pitchBend,
+    const std::vector<MidiChannelPressureData>& pressure,
+    const std::vector<MidiPolyAftertouchData>& aftertouch,
+    const std::vector<MidiProgramChangeData>& programChanges) {
+    const auto list = [](const auto& events, auto write) {
+        juce::Array<juce::var> out;
+        for (const auto& event : events)
+            out.add(write(event));
+        return juce::var(out);
+    };
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty("notes", list(notes, &serializeMidiNote));
+    obj->setProperty("cc", list(cc, &serializeMidiCCData));
+    obj->setProperty("pitchBend", list(pitchBend, &serializeMidiPitchBendData));
+    obj->setProperty("channelPressure", list(pressure, &serializeMidiChannelPressureData));
+    obj->setProperty("polyAftertouch", list(aftertouch, &serializeMidiPolyAftertouchData));
+    obj->setProperty("programChanges", list(programChanges, &serializeMidiProgramChangeData));
+    return obj;
+}
+
+juce::var ProjectSerializer::serializeMidiEventState(const MidiEventState& state) {
+    auto* obj = writeMidiEvents(state.notes, state.cc, state.pitchBend, state.channelPressure,
+                                state.polyAftertouch, state.programChanges);
+    obj->setProperty("nextEventId", static_cast<juce::int64>(state.nextEventId));
+    return juce::var(obj);
+}
+
+bool ProjectSerializer::deserializeMidiEventState(const juce::var& json, MidiEventState& outState) {
+    outState = {};
+    return ser::decodeDocument(json, "MIDI events", lastError_, [&](const ser::ObjectReader& in) {
+        readMidiEvents(
+            in, outState.notes, outState.cc, outState.pitchBend, outState.channelPressure,
+            outState.polyAftertouch, outState.programChanges,
+            {"notes", "cc", "pitchBend", "channelPressure", "polyAftertouch", "programChanges"});
+        in.required("nextEventId", outState.nextEventId);
+    });
+}
 
 juce::var ProjectSerializer::serializeMidiNote(const MidiNote& data) {
     auto* obj = new juce::DynamicObject();

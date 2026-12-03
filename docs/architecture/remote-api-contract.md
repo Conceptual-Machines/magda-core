@@ -187,8 +187,16 @@ every clip the edit changed: the clip, the new clip a split makes, neighbours a
 move trims or deletes, and the clip's link-group siblings. The call fails with
 `validation_failed` and changes nothing when a state names a missing track, a
 track that does not take the clip, an unpooled source, or a taken session
-slot, or when one id is both set and removed. MIDI note edits are not covered
-yet.
+slot, or when one id is both set and removed.
+
+A MIDI event edit comes as `clips.setMidiEvents` (#3523), one call per clip it
+changed. It takes `clipId` and `events`: `notes`, `cc`, `pitchBend`,
+`channelPressure`, `polyAftertouch` and `programChanges` as a project file
+writes a take, each event with its `id`, and `nextEventId`. The events keep
+their ids, so a later step that names an event by id finds it on the copy. An id
+that is missing, repeated or not below `nextEventId` fails with
+`validation_failed`. Undo keeps ids allocated: an inverse restores the events
+but not a lower `nextEventId`.
 
 A drag publishes once. A step that can take merges stays `open` until a
 different step, an undo or redo, or a quarter second without a merge. The open
