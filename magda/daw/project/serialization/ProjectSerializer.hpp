@@ -272,6 +272,12 @@ class ProjectSerializer {
     static juce::var serializeDeviceInfo(const DeviceInfo& device);
     static bool deserializeDeviceInfo(const juce::var& json, DeviceInfo& outDevice);
 
+    /// A send and a sidechain as a device or track writes them, for restore operations (#3524).
+    static juce::var serializeSendInfo(const SendInfo& data);
+    static bool deserializeSendInfo(const juce::var& json, SendInfo& outSend);
+    static juce::var serializeSidechainConfig(const SidechainConfig& config);
+    static bool deserializeSidechainConfig(const juce::var& json, SidechainConfig& outConfig);
+
     static juce::var serializeRackInfo(const RackInfo& rack);
     static bool deserializeRackInfo(const juce::var& json, RackInfo& outRack);
 
@@ -334,6 +340,7 @@ class ProjectSerializer {
     static void read(const ser::ObjectReader& in, RackInfo& out);
     static void read(const ser::ObjectReader& in, ChainInfo& out);
     static void read(const ser::ObjectReader& in, SendInfo& out);
+    static void read(const ser::ObjectReader& in, SidechainConfig& out);
     static void read(const ser::ObjectReader& in, ClipInfo& out, double projectTempo,
                      std::vector<Source>* legacySources);
     /// The keys one set of MIDI events sits under: a clip's and a take's differ.
@@ -387,7 +394,6 @@ class ProjectSerializer {
     static juce::var serializeMidiChannelPressureData(const MidiChannelPressureData& data);
     static juce::var serializeMidiPolyAftertouchData(const MidiPolyAftertouchData& data);
     static juce::var serializeMidiProgramChangeData(const MidiProgramChangeData& data);
-    static juce::var serializeSendInfo(const SendInfo& data);
     static juce::var serializeMacroLink(const MacroLink& data);
     static juce::var serializeModLink(const ModLink& data);
     static juce::var serializeAutomationTarget(const AutomationTarget& target);

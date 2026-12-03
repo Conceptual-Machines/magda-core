@@ -176,9 +176,9 @@ values, so a copy in the same state reaches the same result. An undo lists the
 step's inverse as its operations; `moves` is the revision the step had before.
 
 A step whose commands do not all have an operation form has `reproducible:
-false` and empty lists. Today the forms cover track creation, the
-`tracks.update` fields, clip edits, `devices.setParameter` and
-`project.setLoopRange`; other commands follow.
+false` and empty lists. Today the forms cover track creation and deletion,
+the `tracks.update` fields, clip edits, MIDI event edits, device removal,
+`devices.setParameter` and `project.setLoopRange`; other commands follow.
 
 A clip edit comes as `clips.applyStates` (#3522). It takes `states`, clips as a
 project file writes them, and `remove`, clip ids. Each state replaces its clip
@@ -197,6 +197,17 @@ their ids, so a later step that names an event by id finds it on the copy. An id
 that is missing, repeated or not below `nextEventId` fails with
 `validation_failed`. Undo keeps ids allocated: an inverse restores the events
 but not a lower `nextEventId`.
+
+Deletes undo through restore operations (#3524). `tracks.restore` is the
+inverse of `tracks.delete`. It takes `trackId`, the track the delete named;
+`tracks`, each deleted track as a project file writes it with `trackIndex`,
+`siblingIndex` and its `clips`; and `routing`, the sends, inputs and sidechains
+on surviving tracks that the delete cleared. A group comes back with its
+children. `devices.restore` is the inverse of `devices.remove`. It takes the
+device's `devicePath`, its `index` in its chain and the `device` as a project
+file writes it, plugin state included. Both keep ids, and a taken id fails with
+`conflict`. A track created from a preset is published as a `tracks.restore` of
+the track it made.
 
 A drag publishes once. A step that can take merges stays `open` until a
 different step, an undo or redo, or a quarter second without a merge. The open

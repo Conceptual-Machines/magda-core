@@ -9,8 +9,8 @@
 
 #include "../core/PluginParameterConfigStore.hpp"
 #include "remote_diagnostics_schemas.hpp"
+#include "remote_edit_operations.hpp"
 #include "remote_handlers.hpp"
-#include "remote_history_schemas.hpp"
 
 namespace magda::remote {
 namespace {
@@ -4537,34 +4537,7 @@ OperationRegistry::OperationRegistry() {
         OperationAccess::Write, &handlers::historyRedo, operationInputSchema(historyMoveInput),
         historyMoveOutput);
 
-    const auto editStep = parseSchema(kEditStepSchema);
-    auto nullableEditStep = juce::var(new juce::DynamicObject());
-    nullableEditStep.getDynamicObject()->setProperty(
-        "oneOf", juce::Array<juce::var>{editStep, parseSchema(R"json({"type":"null"})json")});
-    auto historyEditsOutput = parseSchema(R"json({
-        "type":"object","properties":{"steps":{},"open":{}},
-        "required":["steps","open"],"additionalProperties":false
-    })json");
-    historyEditsOutput["properties"].getDynamicObject()->setProperty("steps",
-                                                                     arraySchema(editStep));
-    historyEditsOutput["properties"].getDynamicObject()->setProperty("open", nullableEditStep);
-    add("history.edits",
-        "List steps made, undone or redone after sinceRevision as operations another copy of the "
-        "project can apply with history.applyStep; open is a step a drag is still changing",
-        OperationAccess::Read, &handlers::historyEdits, parseSchema(kHistoryEditsInputSchema),
-        historyEditsOutput);
-    add("history.applyStep",
-        "Apply a step's operations from history.edits as one undo step under your name, or none "
-        "of them if one fails",
-        OperationAccess::Write, &handlers::historyApplyStep,
-        parseSchema(kHistoryApplyStepInputSchema), parseSchema(kHistoryApplyStepOutputSchema));
-    add("clips.applyStates",
-        "Set clips to the states history.edits gives, creating missing ones, and remove others",
-        OperationAccess::Write, &handlers::clipsApplyStates,
-        parseSchema(kClipsApplyStatesInputSchema), parseSchema(kClipsApplyStatesOutputSchema));
-    add("clips.setMidiEvents", "Set a MIDI clip's events with the ids history.edits gives them",
-        OperationAccess::Write, &handlers::clipsSetMidiEvents,
-        parseSchema(kClipsSetMidiEventsInputSchema), parseSchema(kClipsSetMidiEventsOutputSchema));
+    addEditStreamOperations({add, &parseSchema, &arraySchema});
 
     auto proposalBoard = parseSchema(R"json({
         "type":"object","properties":{
@@ -5195,6 +5168,8 @@ OperationRegistry::OperationRegistry() {
         {"clips.update", Scope::Edit},
         {"clips.applyStates", Scope::Edit},
         {"clips.setMidiEvents", Scope::Edit},
+        {"tracks.restore", Scope::Edit},
+        {"devices.restore", Scope::Edit},
         {"clips.transpose", Scope::Edit},
         {"clips.quantize", Scope::Edit},
         {"clips.sliceNotes", Scope::Edit},
