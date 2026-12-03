@@ -7,17 +7,18 @@
 
 #include "ClipInfo.hpp"
 #include "ClipManager.hpp"
+#include "ClipStateCapture.hpp"
 #include "UndoManager.hpp"
 
 namespace magda {
 
 /** Atomically replace the editable MIDI-event state of one clip. */
-class SetMidiEventStateCommand : public UndoableCommand {
+class SetMidiEventStateCommand : public MidiEditCommand {
   public:
     SetMidiEventStateCommand(ClipId clipId, MidiEventState before, MidiEventState after,
                              juce::String description);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return description_;
@@ -63,12 +64,12 @@ std::optional<MidiEventState> glueMidiNoteToNext(const MidiEventState& state, si
 /**
  * @brief Command for adding a MIDI note to a clip
  */
-class AddMidiNoteCommand : public UndoableCommand {
+class AddMidiNoteCommand : public MidiEditCommand {
   public:
     AddMidiNoteCommand(ClipId clipId, double startBeat, int noteNumber, double lengthBeats,
                        int velocity);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Add MIDI Note";
@@ -84,18 +85,18 @@ class AddMidiNoteCommand : public UndoableCommand {
 /**
  * @brief Command for moving a MIDI note (change start beat and/or note number)
  */
-class MoveMidiNoteCommand : public UndoableCommand {
+class MoveMidiNoteCommand : public MidiEditCommand {
   public:
     MoveMidiNoteCommand(ClipId clipId, size_t noteIndex, double newStartBeat, int newNoteNumber);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Move MIDI Note";
     }
 
     bool canMergeWith(const UndoableCommand* other) const override;
-    void mergeWith(const UndoableCommand* other) override;
+    void mergeFrom(const UndoableCommand* other) override;
 
   private:
     ClipId clipId_;
@@ -110,18 +111,18 @@ class MoveMidiNoteCommand : public UndoableCommand {
 /**
  * @brief Command for resizing a MIDI note (change length)
  */
-class ResizeMidiNoteCommand : public UndoableCommand {
+class ResizeMidiNoteCommand : public MidiEditCommand {
   public:
     ResizeMidiNoteCommand(ClipId clipId, size_t noteIndex, double newLengthBeats);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Resize MIDI Note";
     }
 
     bool canMergeWith(const UndoableCommand* other) const override;
-    void mergeWith(const UndoableCommand* other) override;
+    void mergeFrom(const UndoableCommand* other) override;
 
   private:
     ClipId clipId_;
@@ -134,11 +135,11 @@ class ResizeMidiNoteCommand : public UndoableCommand {
 /**
  * @brief Command for deleting a MIDI note
  */
-class DeleteMidiNoteCommand : public UndoableCommand {
+class DeleteMidiNoteCommand : public MidiEditCommand {
   public:
     DeleteMidiNoteCommand(ClipId clipId, size_t noteIndex);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Delete MIDI Note";
@@ -154,18 +155,18 @@ class DeleteMidiNoteCommand : public UndoableCommand {
 /**
  * @brief Command for setting velocity of a MIDI note
  */
-class SetMidiNoteVelocityCommand : public UndoableCommand {
+class SetMidiNoteVelocityCommand : public MidiEditCommand {
   public:
     SetMidiNoteVelocityCommand(ClipId clipId, size_t noteIndex, int newVelocity);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Set Note Velocity";
     }
 
     bool canMergeWith(const UndoableCommand* other) const override;
-    void mergeWith(const UndoableCommand* other) override;
+    void mergeFrom(const UndoableCommand* other) override;
 
   private:
     ClipId clipId_;
@@ -180,7 +181,7 @@ class SetMidiNoteVelocityCommand : public UndoableCommand {
  *        single undo step (#1706). Consecutive edits to the same note set merge,
  *        so a whole mouse-wheel spin collapses into one undoable change.
  */
-class SetMultipleMidiNoteVelocitiesCommand : public UndoableCommand {
+class SetMultipleMidiNoteVelocitiesCommand : public MidiEditCommand {
   public:
     struct Entry {
         size_t noteIndex;
@@ -189,14 +190,14 @@ class SetMultipleMidiNoteVelocitiesCommand : public UndoableCommand {
 
     SetMultipleMidiNoteVelocitiesCommand(ClipId clipId, const std::vector<Entry>& entries);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Set Note Velocity";
     }
 
     bool canMergeWith(const UndoableCommand* other) const override;
-    void mergeWith(const UndoableCommand* other) override;
+    void mergeFrom(const UndoableCommand* other) override;
 
   private:
     struct Applied {
@@ -220,12 +221,12 @@ void adjustMidiNoteVelocities(ClipId clipId, const std::vector<size_t>& noteIndi
 /**
  * @brief Command for replacing a note's pitch glide (MPE pitch expression) points
  */
-class SetNotePitchExpressionCommand : public UndoableCommand {
+class SetNotePitchExpressionCommand : public MidiEditCommand {
   public:
     SetNotePitchExpressionCommand(ClipId clipId, size_t noteIndex,
                                   std::vector<MidiPitchExpressionPoint> newPoints);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Edit Pitch Glide";
@@ -240,12 +241,12 @@ class SetNotePitchExpressionCommand : public UndoableCommand {
 };
 
 /** @brief Command for replacing a note's MPE timbre or pressure points (#1571). */
-class SetNoteExpressionCommand : public UndoableCommand {
+class SetNoteExpressionCommand : public MidiEditCommand {
   public:
     SetNoteExpressionCommand(ClipId clipId, size_t noteIndex, NoteExpression dimension,
                              std::vector<MidiNoteExpressionPoint> newPoints);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return dimension_ == NoteExpression::Timbre ? "Edit Slide" : "Edit Pressure";
@@ -263,12 +264,12 @@ class SetNoteExpressionCommand : public UndoableCommand {
 /**
  * @brief Command for setting velocities of multiple MIDI notes at once
  */
-class SetMultipleNoteVelocitiesCommand : public UndoableCommand {
+class SetMultipleNoteVelocitiesCommand : public MidiEditCommand {
   public:
     SetMultipleNoteVelocitiesCommand(ClipId clipId,
                                      std::vector<std::pair<size_t, int>> noteVelocities);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Set Note Velocities";
@@ -284,7 +285,7 @@ class SetMultipleNoteVelocitiesCommand : public UndoableCommand {
 /**
  * @brief Command for moving multiple MIDI notes at once (single undo step)
  */
-class MoveMultipleMidiNotesCommand : public UndoableCommand {
+class MoveMultipleMidiNotesCommand : public MidiEditCommand {
   public:
     struct NoteMove {
         size_t noteIndex;
@@ -294,7 +295,7 @@ class MoveMultipleMidiNotesCommand : public UndoableCommand {
 
     MoveMultipleMidiNotesCommand(ClipId clipId, std::vector<NoteMove> moves);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Move MIDI Notes";
@@ -315,12 +316,12 @@ class MoveMultipleMidiNotesCommand : public UndoableCommand {
 /**
  * @brief Command for resizing multiple MIDI notes at once (single undo step)
  */
-class ResizeMultipleMidiNotesCommand : public UndoableCommand {
+class ResizeMultipleMidiNotesCommand : public MidiEditCommand {
   public:
     ResizeMultipleMidiNotesCommand(ClipId clipId,
                                    std::vector<std::pair<size_t, double>> noteLengths);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Resize MIDI Notes";
@@ -337,12 +338,12 @@ class ResizeMultipleMidiNotesCommand : public UndoableCommand {
  * @brief Command for moving a MIDI note between clips
  * Removes note from source clip and adds it to destination clip
  */
-class MoveMidiNoteBetweenClipsCommand : public UndoableCommand {
+class MoveMidiNoteBetweenClipsCommand : public MidiEditCommand {
   public:
     MoveMidiNoteBetweenClipsCommand(ClipId sourceClipId, size_t noteIndex, ClipId destClipId,
                                     double newStartBeat, int newNoteNumber);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Move Note Between Clips";
@@ -362,12 +363,12 @@ class MoveMidiNoteBetweenClipsCommand : public UndoableCommand {
 /**
  * @brief Command for quantizing multiple MIDI notes to grid
  */
-class QuantizeMidiNotesCommand : public UndoableCommand {
+class QuantizeMidiNotesCommand : public MidiEditCommand {
   public:
     QuantizeMidiNotesCommand(ClipId clipId, std::vector<size_t> noteIndices, double gridResolution,
                              QuantizeMode mode);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Quantize MIDI Notes";
@@ -391,11 +392,11 @@ class QuantizeMidiNotesCommand : public UndoableCommand {
 /**
  * @brief Command for deleting multiple MIDI notes at once
  */
-class DeleteMultipleMidiNotesCommand : public UndoableCommand {
+class DeleteMultipleMidiNotesCommand : public MidiEditCommand {
   public:
     DeleteMultipleMidiNotesCommand(ClipId clipId, std::vector<size_t> noteIndices);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Delete MIDI Notes";
@@ -411,12 +412,12 @@ class DeleteMultipleMidiNotesCommand : public UndoableCommand {
 /**
  * @brief Command for adding multiple MIDI notes at once (used by paste/duplicate)
  */
-class AddMultipleMidiNotesCommand : public UndoableCommand {
+class AddMultipleMidiNotesCommand : public MidiEditCommand {
   public:
     AddMultipleMidiNotesCommand(ClipId clipId, std::vector<MidiNote> notes,
                                 juce::String description);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return description_;
@@ -437,11 +438,11 @@ class AddMultipleMidiNotesCommand : public UndoableCommand {
 /**
  * @brief Command for slicing selected MIDI notes into equal subdivisions.
  */
-class SliceMidiNotesCommand : public UndoableCommand {
+class SliceMidiNotesCommand : public MidiEditCommand {
   public:
     SliceMidiNotesCommand(ClipId clipId, std::vector<size_t> noteIndices, int subdivisions);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Slice MIDI Notes";
@@ -463,18 +464,18 @@ class SliceMidiNotesCommand : public UndoableCommand {
 /**
  * @brief Command for transposing all notes in a MIDI clip by a given number of semitones
  */
-class TransposeMidiClipCommand : public UndoableCommand {
+class TransposeMidiClipCommand : public MidiEditCommand {
   public:
     TransposeMidiClipCommand(ClipId clipId, int semitones);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Transpose MIDI Clip";
     }
 
     bool canMergeWith(const UndoableCommand* other) const override;
-    void mergeWith(const UndoableCommand* other) override;
+    void mergeFrom(const UndoableCommand* other) override;
 
   private:
     ClipId clipId_;
@@ -490,11 +491,11 @@ class TransposeMidiClipCommand : public UndoableCommand {
 /**
  * @brief Command for adding a MIDI CC event to a clip
  */
-class AddMidiCCEventCommand : public UndoableCommand {
+class AddMidiCCEventCommand : public MidiEditCommand {
   public:
     AddMidiCCEventCommand(ClipId clipId, MidiCCData event);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Add MIDI CC Event";
@@ -509,18 +510,18 @@ class AddMidiCCEventCommand : public UndoableCommand {
 /**
  * @brief Command for editing a MIDI CC event value
  */
-class EditMidiCCEventCommand : public UndoableCommand {
+class EditMidiCCEventCommand : public MidiEditCommand {
   public:
     EditMidiCCEventCommand(ClipId clipId, size_t eventIndex, int newValue);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Edit MIDI CC Event";
     }
 
     bool canMergeWith(const UndoableCommand* other) const override;
-    void mergeWith(const UndoableCommand* other) override;
+    void mergeFrom(const UndoableCommand* other) override;
 
   private:
     ClipId clipId_;
@@ -533,11 +534,11 @@ class EditMidiCCEventCommand : public UndoableCommand {
 /**
  * @brief Command for deleting a MIDI CC event
  */
-class DeleteMidiCCEventCommand : public UndoableCommand {
+class DeleteMidiCCEventCommand : public MidiEditCommand {
   public:
     DeleteMidiCCEventCommand(ClipId clipId, size_t eventIndex);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Delete MIDI CC Event";
@@ -553,11 +554,11 @@ class DeleteMidiCCEventCommand : public UndoableCommand {
 /**
  * @brief Command for batch-adding MIDI CC events (freehand draw)
  */
-class DrawMidiCCEventsCommand : public UndoableCommand {
+class DrawMidiCCEventsCommand : public MidiEditCommand {
   public:
     DrawMidiCCEventsCommand(ClipId clipId, std::vector<MidiCCData> events);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Draw MIDI CC Events";
@@ -573,18 +574,18 @@ class DrawMidiCCEventsCommand : public UndoableCommand {
 /**
  * @brief Command for moving a MIDI CC event (change beat position and/or value)
  */
-class MoveMidiCCEventCommand : public UndoableCommand {
+class MoveMidiCCEventCommand : public MidiEditCommand {
   public:
     MoveMidiCCEventCommand(ClipId clipId, size_t eventIndex, double newBeatPosition, int newValue);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Move MIDI CC Event";
     }
 
     bool canMergeWith(const UndoableCommand* other) const override;
-    void mergeWith(const UndoableCommand* other) override;
+    void mergeFrom(const UndoableCommand* other) override;
 
   private:
     ClipId clipId_;
@@ -599,19 +600,19 @@ class MoveMidiCCEventCommand : public UndoableCommand {
 /**
  * @brief Command for moving a MIDI pitch bend event (change beat position and/or value)
  */
-class MoveMidiPitchBendEventCommand : public UndoableCommand {
+class MoveMidiPitchBendEventCommand : public MidiEditCommand {
   public:
     MoveMidiPitchBendEventCommand(ClipId clipId, size_t eventIndex, double newBeatPosition,
                                   int newValue);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Move Pitch Bend Event";
     }
 
     bool canMergeWith(const UndoableCommand* other) const override;
-    void mergeWith(const UndoableCommand* other) override;
+    void mergeFrom(const UndoableCommand* other) override;
 
   private:
     ClipId clipId_;
@@ -626,11 +627,11 @@ class MoveMidiPitchBendEventCommand : public UndoableCommand {
 /**
  * @brief Command for deleting multiple MIDI CC events at once
  */
-class DeleteMultipleMidiCCEventsCommand : public UndoableCommand {
+class DeleteMultipleMidiCCEventsCommand : public MidiEditCommand {
   public:
     DeleteMultipleMidiCCEventsCommand(ClipId clipId, std::vector<size_t> eventIndices);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Delete MIDI CC Events";
@@ -650,11 +651,11 @@ class DeleteMultipleMidiCCEventsCommand : public UndoableCommand {
 /**
  * @brief Command for adding a MIDI pitch bend event to a clip
  */
-class AddMidiPitchBendEventCommand : public UndoableCommand {
+class AddMidiPitchBendEventCommand : public MidiEditCommand {
   public:
     AddMidiPitchBendEventCommand(ClipId clipId, MidiPitchBendData event);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Add Pitch Bend Event";
@@ -669,18 +670,18 @@ class AddMidiPitchBendEventCommand : public UndoableCommand {
 /**
  * @brief Command for editing a MIDI pitch bend event value
  */
-class EditMidiPitchBendEventCommand : public UndoableCommand {
+class EditMidiPitchBendEventCommand : public MidiEditCommand {
   public:
     EditMidiPitchBendEventCommand(ClipId clipId, size_t eventIndex, int newValue);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Edit Pitch Bend Event";
     }
 
     bool canMergeWith(const UndoableCommand* other) const override;
-    void mergeWith(const UndoableCommand* other) override;
+    void mergeFrom(const UndoableCommand* other) override;
 
   private:
     ClipId clipId_;
@@ -693,11 +694,11 @@ class EditMidiPitchBendEventCommand : public UndoableCommand {
 /**
  * @brief Command for deleting a MIDI pitch bend event
  */
-class DeleteMidiPitchBendEventCommand : public UndoableCommand {
+class DeleteMidiPitchBendEventCommand : public MidiEditCommand {
   public:
     DeleteMidiPitchBendEventCommand(ClipId clipId, size_t eventIndex);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Delete Pitch Bend Event";
@@ -713,11 +714,11 @@ class DeleteMidiPitchBendEventCommand : public UndoableCommand {
 /**
  * @brief Command for batch-adding MIDI pitch bend events (freehand draw)
  */
-class DrawMidiPitchBendEventsCommand : public UndoableCommand {
+class DrawMidiPitchBendEventsCommand : public MidiEditCommand {
   public:
     DrawMidiPitchBendEventsCommand(ClipId clipId, std::vector<MidiPitchBendData> events);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Draw Pitch Bend Events";
@@ -733,11 +734,11 @@ class DrawMidiPitchBendEventsCommand : public UndoableCommand {
 /**
  * @brief Command for deleting multiple MIDI pitch bend events at once
  */
-class DeleteMultipleMidiPitchBendEventsCommand : public UndoableCommand {
+class DeleteMultipleMidiPitchBendEventsCommand : public MidiEditCommand {
   public:
     DeleteMultipleMidiPitchBendEventsCommand(ClipId clipId, std::vector<size_t> eventIndices);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Delete Pitch Bend Events";
@@ -757,18 +758,18 @@ class DeleteMultipleMidiPitchBendEventsCommand : public UndoableCommand {
 /**
  * @brief Command for setting tension on a MIDI CC event
  */
-class SetMidiCCEventTensionCommand : public UndoableCommand {
+class SetMidiCCEventTensionCommand : public MidiEditCommand {
   public:
     SetMidiCCEventTensionCommand(ClipId clipId, size_t eventIndex, double tension);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Set CC Event Tension";
     }
 
     bool canMergeWith(const UndoableCommand* other) const override;
-    void mergeWith(const UndoableCommand* other) override;
+    void mergeFrom(const UndoableCommand* other) override;
 
   private:
     ClipId clipId_;
@@ -781,12 +782,12 @@ class SetMidiCCEventTensionCommand : public UndoableCommand {
 /**
  * @brief Command for setting bezier handles on a MIDI CC event
  */
-class SetMidiCCEventHandlesCommand : public UndoableCommand {
+class SetMidiCCEventHandlesCommand : public MidiEditCommand {
   public:
     SetMidiCCEventHandlesCommand(ClipId clipId, size_t eventIndex, MidiCurveHandle inHandle,
                                  MidiCurveHandle outHandle);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Set CC Event Handles";
@@ -805,18 +806,18 @@ class SetMidiCCEventHandlesCommand : public UndoableCommand {
 /**
  * @brief Command for setting tension on a MIDI pitch bend event
  */
-class SetMidiPitchBendEventTensionCommand : public UndoableCommand {
+class SetMidiPitchBendEventTensionCommand : public MidiEditCommand {
   public:
     SetMidiPitchBendEventTensionCommand(ClipId clipId, size_t eventIndex, double tension);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Set Pitch Bend Tension";
     }
 
     bool canMergeWith(const UndoableCommand* other) const override;
-    void mergeWith(const UndoableCommand* other) override;
+    void mergeFrom(const UndoableCommand* other) override;
 
   private:
     ClipId clipId_;
@@ -829,12 +830,12 @@ class SetMidiPitchBendEventTensionCommand : public UndoableCommand {
 /**
  * @brief Command for setting bezier handles on a MIDI pitch bend event
  */
-class SetMidiPitchBendEventHandlesCommand : public UndoableCommand {
+class SetMidiPitchBendEventHandlesCommand : public MidiEditCommand {
   public:
     SetMidiPitchBendEventHandlesCommand(ClipId clipId, size_t eventIndex, MidiCurveHandle inHandle,
                                         MidiCurveHandle outHandle);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Set Pitch Bend Handles";
@@ -853,12 +854,12 @@ class SetMidiPitchBendEventHandlesCommand : public UndoableCommand {
 /**
  * @brief Command for setting chordGroup IDs on multiple notes (used by chord detection)
  */
-class SetNoteChordGroupsCommand : public UndoableCommand {
+class SetNoteChordGroupsCommand : public MidiEditCommand {
   public:
     SetNoteChordGroupsCommand(ClipId clipId, std::vector<std::pair<size_t, int>> noteGroups)
-        : clipId_(clipId), newGroups_(std::move(noteGroups)) {}
+        : MidiEditCommand(clipId), clipId_(clipId), newGroups_(std::move(noteGroups)) {}
 
-    void execute() override {
+    void apply() override {
         auto* clip = ClipManager::getInstance().getClip(clipId_);
         if (!clip)
             return;
@@ -900,11 +901,11 @@ class SetNoteChordGroupsCommand : public UndoableCommand {
 /**
  * @brief Writes what a clip's time bend plays into its notes and turns the bend off; one step.
  */
-class BakeClipTimeBendCommand : public UndoableCommand {
+class BakeClipTimeBendCommand : public ClipEditCommand {
   public:
     BakeClipTimeBendCommand(ClipId clipId, double beatsPerBar);
 
-    void execute() override;
+    void apply() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Bake Time Bend";

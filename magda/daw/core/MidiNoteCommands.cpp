@@ -46,19 +46,25 @@ void joinLane(std::vector<Point>& lane, const std::vector<Point>& follower, doub
 
 SetMidiEventStateCommand::SetMidiEventStateCommand(ClipId clipId, MidiEventState before,
                                                    MidiEventState after, juce::String description)
-    : clipId_(clipId),
+    : MidiEditCommand(clipId),
+      clipId_(clipId),
       before_(std::move(before)),
       after_(std::move(after)),
       description_(std::move(description)) {}
 
-void SetMidiEventStateCommand::execute() {
+void SetMidiEventStateCommand::apply() {
     executed_ = ClipManager::getInstance().replaceMidiEventState(clipId_, after_);
 }
 
 void SetMidiEventStateCommand::undo() {
     if (!executed_)
         return;
-    ClipManager::getInstance().replaceMidiEventState(clipId_, before_);
+    // Ids stay allocated after an undo, as the note commands leave them (#3523).
+    auto& clipManager = ClipManager::getInstance();
+    auto restored = before_;
+    if (const auto* clip = clipManager.getClip(clipId_))
+        restored.nextEventId = std::max(restored.nextEventId, clip->midiEventState().nextEventId);
+    clipManager.replaceMidiEventState(clipId_, restored);
     executed_ = false;
 }
 
@@ -168,14 +174,14 @@ std::vector<std::pair<size_t, double>> computeLegatoNoteLengths(
 
 AddMidiNoteCommand::AddMidiNoteCommand(ClipId clipId, double startBeat, int noteNumber,
                                        double lengthBeats, int velocity)
-    : clipId_(clipId) {
+    : MidiEditCommand(clipId), clipId_(clipId) {
     note_.startBeat = startBeat;
     note_.noteNumber = noteNumber;
     note_.lengthBeats = lengthBeats;
     note_.velocity = velocity;
 }
 
-void AddMidiNoteCommand::execute() {
+void AddMidiNoteCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
 
@@ -213,7 +219,8 @@ void AddMidiNoteCommand::undo() {
 
 MoveMidiNoteCommand::MoveMidiNoteCommand(ClipId clipId, size_t noteIndex, double newStartBeat,
                                          int newNoteNumber)
-    : clipId_(clipId),
+    : MidiEditCommand(clipId),
+      clipId_(clipId),
       noteIndex_(noteIndex),
       newStartBeat_(newStartBeat),
       newNoteNumber_(newNoteNumber) {
@@ -225,7 +232,7 @@ MoveMidiNoteCommand::MoveMidiNoteCommand(ClipId clipId, size_t noteIndex, double
     }
 }
 
-void MoveMidiNoteCommand::execute() {
+void MoveMidiNoteCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
 
@@ -268,7 +275,7 @@ bool MoveMidiNoteCommand::canMergeWith(const UndoableCommand* other) const {
     return otherMove && otherMove->clipId_ == clipId_ && otherMove->noteIndex_ == noteIndex_;
 }
 
-void MoveMidiNoteCommand::mergeWith(const UndoableCommand* other) {
+void MoveMidiNoteCommand::mergeFrom(const UndoableCommand* other) {
     const auto* otherMove = dynamic_cast<const MoveMidiNoteCommand*>(other);
     if (otherMove) {
         newStartBeat_ = otherMove->newStartBeat_;
@@ -281,7 +288,10 @@ void MoveMidiNoteCommand::mergeWith(const UndoableCommand* other) {
 // ============================================================================
 
 ResizeMidiNoteCommand::ResizeMidiNoteCommand(ClipId clipId, size_t noteIndex, double newLengthBeats)
-    : clipId_(clipId), noteIndex_(noteIndex), newLengthBeats_(newLengthBeats) {
+    : MidiEditCommand(clipId),
+      clipId_(clipId),
+      noteIndex_(noteIndex),
+      newLengthBeats_(newLengthBeats) {
     // Capture old value
     const auto* clip = ClipManager::getInstance().getClip(clipId_);
     if (clip && noteIndex_ < clip->midiNotes.size()) {
@@ -289,7 +299,7 @@ ResizeMidiNoteCommand::ResizeMidiNoteCommand(ClipId clipId, size_t noteIndex, do
     }
 }
 
-void ResizeMidiNoteCommand::execute() {
+void ResizeMidiNoteCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
 
@@ -330,7 +340,7 @@ bool ResizeMidiNoteCommand::canMergeWith(const UndoableCommand* other) const {
     return otherResize && otherResize->clipId_ == clipId_ && otherResize->noteIndex_ == noteIndex_;
 }
 
-void ResizeMidiNoteCommand::mergeWith(const UndoableCommand* other) {
+void ResizeMidiNoteCommand::mergeFrom(const UndoableCommand* other) {
     const auto* otherResize = dynamic_cast<const ResizeMidiNoteCommand*>(other);
     if (otherResize) {
         newLengthBeats_ = otherResize->newLengthBeats_;
@@ -342,7 +352,7 @@ void ResizeMidiNoteCommand::mergeWith(const UndoableCommand* other) {
 // ============================================================================
 
 DeleteMidiNoteCommand::DeleteMidiNoteCommand(ClipId clipId, size_t noteIndex)
-    : clipId_(clipId), noteIndex_(noteIndex) {
+    : MidiEditCommand(clipId), clipId_(clipId), noteIndex_(noteIndex) {
     // Capture note data for undo
     const auto* clip = ClipManager::getInstance().getClip(clipId_);
     if (clip && noteIndex_ < clip->midiNotes.size()) {
@@ -350,7 +360,7 @@ DeleteMidiNoteCommand::DeleteMidiNoteCommand(ClipId clipId, size_t noteIndex)
     }
 }
 
-void DeleteMidiNoteCommand::execute() {
+void DeleteMidiNoteCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi() || noteIndex_ >= clip->midiNotes.size()) {
@@ -389,7 +399,7 @@ void DeleteMidiNoteCommand::undo() {
 
 SetMidiNoteVelocityCommand::SetMidiNoteVelocityCommand(ClipId clipId, size_t noteIndex,
                                                        int newVelocity)
-    : clipId_(clipId), noteIndex_(noteIndex), newVelocity_(newVelocity) {
+    : MidiEditCommand(clipId), clipId_(clipId), noteIndex_(noteIndex), newVelocity_(newVelocity) {
     // Capture old value
     const auto* clip = ClipManager::getInstance().getClip(clipId_);
     if (clip && noteIndex_ < clip->midiNotes.size()) {
@@ -397,7 +407,7 @@ SetMidiNoteVelocityCommand::SetMidiNoteVelocityCommand(ClipId clipId, size_t not
     }
 }
 
-void SetMidiNoteVelocityCommand::execute() {
+void SetMidiNoteVelocityCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
 
@@ -434,7 +444,7 @@ bool SetMidiNoteVelocityCommand::canMergeWith(const UndoableCommand* other) cons
            otherVelocity->noteIndex_ == noteIndex_;
 }
 
-void SetMidiNoteVelocityCommand::mergeWith(const UndoableCommand* other) {
+void SetMidiNoteVelocityCommand::mergeFrom(const UndoableCommand* other) {
     const auto* otherVelocity = dynamic_cast<const SetMidiNoteVelocityCommand*>(other);
     if (otherVelocity) {
         newVelocity_ = otherVelocity->newVelocity_;
@@ -447,7 +457,7 @@ void SetMidiNoteVelocityCommand::mergeWith(const UndoableCommand* other) {
 
 SetMultipleMidiNoteVelocitiesCommand::SetMultipleMidiNoteVelocitiesCommand(
     ClipId clipId, const std::vector<Entry>& entries)
-    : clipId_(clipId) {
+    : MidiEditCommand(clipId), clipId_(clipId) {
     const auto* clip = ClipManager::getInstance().getClip(clipId_);
     for (const auto& e : entries) {
         int oldVelocity = 100;
@@ -457,7 +467,7 @@ SetMultipleMidiNoteVelocitiesCommand::SetMultipleMidiNoteVelocitiesCommand(
     }
 }
 
-void SetMultipleMidiNoteVelocitiesCommand::execute() {
+void SetMultipleMidiNoteVelocitiesCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi())
@@ -495,7 +505,7 @@ bool SetMultipleMidiNoteVelocitiesCommand::canMergeWith(const UndoableCommand* o
     return std::ranges::equal(entries_, o->entries_, {}, &Applied::noteIndex, &Applied::noteIndex);
 }
 
-void SetMultipleMidiNoteVelocitiesCommand::mergeWith(const UndoableCommand* other) {
+void SetMultipleMidiNoteVelocitiesCommand::mergeFrom(const UndoableCommand* other) {
     const auto* o = dynamic_cast<const SetMultipleMidiNoteVelocitiesCommand*>(other);
     if (!o || o->entries_.size() != entries_.size())
         return;
@@ -531,9 +541,12 @@ void adjustMidiNoteVelocities(ClipId clipId, const std::vector<size_t>& noteIndi
 
 SetNotePitchExpressionCommand::SetNotePitchExpressionCommand(
     ClipId clipId, size_t noteIndex, std::vector<MidiPitchExpressionPoint> newPoints)
-    : clipId_(clipId), noteIndex_(noteIndex), newPoints_(std::move(newPoints)) {}
+    : MidiEditCommand(clipId),
+      clipId_(clipId),
+      noteIndex_(noteIndex),
+      newPoints_(std::move(newPoints)) {}
 
-void SetNotePitchExpressionCommand::execute() {
+void SetNotePitchExpressionCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi() || noteIndex_ >= clip->midiNotes.size())
@@ -560,12 +573,13 @@ void SetNotePitchExpressionCommand::undo() {
 SetNoteExpressionCommand::SetNoteExpressionCommand(ClipId clipId, size_t noteIndex,
                                                    NoteExpression dimension,
                                                    std::vector<MidiNoteExpressionPoint> newPoints)
-    : clipId_(clipId),
+    : MidiEditCommand(clipId),
+      clipId_(clipId),
       noteIndex_(noteIndex),
       dimension_(dimension),
       newPoints_(std::move(newPoints)) {}
 
-void SetNoteExpressionCommand::execute() {
+void SetNoteExpressionCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi() || noteIndex_ >= clip->midiNotes.size())
@@ -591,9 +605,9 @@ void SetNoteExpressionCommand::undo() {
 
 SetMultipleNoteVelocitiesCommand::SetMultipleNoteVelocitiesCommand(
     ClipId clipId, std::vector<std::pair<size_t, int>> noteVelocities)
-    : clipId_(clipId), newVelocities_(std::move(noteVelocities)) {}
+    : MidiEditCommand(clipId), clipId_(clipId), newVelocities_(std::move(noteVelocities)) {}
 
-void SetMultipleNoteVelocitiesCommand::execute() {
+void SetMultipleNoteVelocitiesCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
 
@@ -651,9 +665,9 @@ void SetMultipleNoteVelocitiesCommand::undo() {
 
 MoveMultipleMidiNotesCommand::MoveMultipleMidiNotesCommand(ClipId clipId,
                                                            std::vector<NoteMove> moves)
-    : clipId_(clipId), moves_(std::move(moves)) {}
+    : MidiEditCommand(clipId), clipId_(clipId), moves_(std::move(moves)) {}
 
-void MoveMultipleMidiNotesCommand::execute() {
+void MoveMultipleMidiNotesCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
 
@@ -718,9 +732,9 @@ void MoveMultipleMidiNotesCommand::undo() {
 
 ResizeMultipleMidiNotesCommand::ResizeMultipleMidiNotesCommand(
     ClipId clipId, std::vector<std::pair<size_t, double>> noteLengths)
-    : clipId_(clipId), newLengths_(std::move(noteLengths)) {}
+    : MidiEditCommand(clipId), clipId_(clipId), newLengths_(std::move(noteLengths)) {}
 
-void ResizeMultipleMidiNotesCommand::execute() {
+void ResizeMultipleMidiNotesCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
 
@@ -784,11 +798,13 @@ MoveMidiNoteBetweenClipsCommand::MoveMidiNoteBetweenClipsCommand(ClipId sourceCl
                                                                  ClipId destClipId,
                                                                  double newStartBeat,
                                                                  int newNoteNumber)
-    : sourceClipId_(sourceClipId),
+    : MidiEditCommand(sourceClipId),
+      sourceClipId_(sourceClipId),
       destClipId_(destClipId),
       sourceNoteIndex_(noteIndex),
       newStartBeat_(newStartBeat),
       newNoteNumber_(newNoteNumber) {
+    events().watch(destClipId_);
     // Capture the note being moved
     const auto* sourceClip = ClipManager::getInstance().getClip(sourceClipId_);
     if (sourceClip && sourceNoteIndex_ < sourceClip->midiNotes.size()) {
@@ -796,7 +812,7 @@ MoveMidiNoteBetweenClipsCommand::MoveMidiNoteBetweenClipsCommand(ClipId sourceCl
     }
 }
 
-void MoveMidiNoteBetweenClipsCommand::execute() {
+void MoveMidiNoteBetweenClipsCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
 
     // Get source clip
@@ -866,12 +882,13 @@ void MoveMidiNoteBetweenClipsCommand::undo() {
 
 QuantizeMidiNotesCommand::QuantizeMidiNotesCommand(ClipId clipId, std::vector<size_t> noteIndices,
                                                    double gridResolution, QuantizeMode mode)
-    : clipId_(clipId),
+    : MidiEditCommand(clipId),
+      clipId_(clipId),
       noteIndices_(std::move(noteIndices)),
       gridResolution_(gridResolution),
       mode_(mode) {}
 
-void QuantizeMidiNotesCommand::execute() {
+void QuantizeMidiNotesCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
 
@@ -944,7 +961,7 @@ void QuantizeMidiNotesCommand::undo() {
 
 DeleteMultipleMidiNotesCommand::DeleteMultipleMidiNotesCommand(ClipId clipId,
                                                                std::vector<size_t> noteIndices)
-    : clipId_(clipId), noteIndices_(std::move(noteIndices)) {
+    : MidiEditCommand(clipId), clipId_(clipId), noteIndices_(std::move(noteIndices)) {
     // Sort descending so we remove from the end first (avoids index shifting)
     std::sort(noteIndices_.begin(), noteIndices_.end(), std::greater<size_t>());
 
@@ -959,7 +976,7 @@ DeleteMultipleMidiNotesCommand::DeleteMultipleMidiNotesCommand(ClipId clipId,
     }
 }
 
-void DeleteMultipleMidiNotesCommand::execute() {
+void DeleteMultipleMidiNotesCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
 
@@ -1006,9 +1023,12 @@ void DeleteMultipleMidiNotesCommand::undo() {
 
 AddMultipleMidiNotesCommand::AddMultipleMidiNotesCommand(ClipId clipId, std::vector<MidiNote> notes,
                                                          juce::String description)
-    : clipId_(clipId), notes_(std::move(notes)), description_(std::move(description)) {}
+    : MidiEditCommand(clipId),
+      clipId_(clipId),
+      notes_(std::move(notes)),
+      description_(std::move(description)) {}
 
-void AddMultipleMidiNotesCommand::execute() {
+void AddMultipleMidiNotesCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
 
@@ -1069,11 +1089,12 @@ void AddMultipleMidiNotesCommand::undo() {
 
 SliceMidiNotesCommand::SliceMidiNotesCommand(ClipId clipId, std::vector<size_t> noteIndices,
                                              int subdivisions)
-    : clipId_(clipId),
+    : MidiEditCommand(clipId),
+      clipId_(clipId),
       noteIndices_(std::move(noteIndices)),
       subdivisions_(std::max(2, subdivisions)) {}
 
-void SliceMidiNotesCommand::execute() {
+void SliceMidiNotesCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
 
@@ -1137,9 +1158,9 @@ void SliceMidiNotesCommand::undo() {
 // ============================================================================
 
 TransposeMidiClipCommand::TransposeMidiClipCommand(ClipId clipId, int semitones)
-    : clipId_(clipId), semitones_(semitones) {}
+    : MidiEditCommand(clipId), clipId_(clipId), semitones_(semitones) {}
 
-void TransposeMidiClipCommand::execute() {
+void TransposeMidiClipCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
 
@@ -1190,7 +1211,7 @@ bool TransposeMidiClipCommand::canMergeWith(const UndoableCommand* other) const 
     return otherTranspose && otherTranspose->clipId_ == clipId_;
 }
 
-void TransposeMidiClipCommand::mergeWith(const UndoableCommand* other) {
+void TransposeMidiClipCommand::mergeFrom(const UndoableCommand* other) {
     const auto* otherTranspose = dynamic_cast<const TransposeMidiClipCommand*>(other);
     if (otherTranspose) {
         semitones_ += otherTranspose->semitones_;
@@ -1202,9 +1223,9 @@ void TransposeMidiClipCommand::mergeWith(const UndoableCommand* other) {
 // ============================================================================
 
 AddMidiCCEventCommand::AddMidiCCEventCommand(ClipId clipId, MidiCCData event)
-    : clipId_(clipId), event_(event) {}
+    : MidiEditCommand(clipId), clipId_(clipId), event_(event) {}
 
-void AddMidiCCEventCommand::execute() {
+void AddMidiCCEventCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi())
@@ -1234,14 +1255,14 @@ void AddMidiCCEventCommand::undo() {
 // ============================================================================
 
 EditMidiCCEventCommand::EditMidiCCEventCommand(ClipId clipId, size_t eventIndex, int newValue)
-    : clipId_(clipId), eventIndex_(eventIndex), newValue_(newValue) {
+    : MidiEditCommand(clipId), clipId_(clipId), eventIndex_(eventIndex), newValue_(newValue) {
     const auto* clip = ClipManager::getInstance().getClip(clipId_);
     if (clip && eventIndex_ < clip->midiCCData.size()) {
         oldValue_ = clip->midiCCData[eventIndex_].value;
     }
 }
 
-void EditMidiCCEventCommand::execute() {
+void EditMidiCCEventCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi() || eventIndex_ >= clip->midiCCData.size())
@@ -1269,7 +1290,7 @@ bool EditMidiCCEventCommand::canMergeWith(const UndoableCommand* other) const {
     return o && o->clipId_ == clipId_ && o->eventIndex_ == eventIndex_;
 }
 
-void EditMidiCCEventCommand::mergeWith(const UndoableCommand* other) {
+void EditMidiCCEventCommand::mergeFrom(const UndoableCommand* other) {
     const auto* o = dynamic_cast<const EditMidiCCEventCommand*>(other);
     if (o)
         newValue_ = o->newValue_;
@@ -1280,14 +1301,14 @@ void EditMidiCCEventCommand::mergeWith(const UndoableCommand* other) {
 // ============================================================================
 
 DeleteMidiCCEventCommand::DeleteMidiCCEventCommand(ClipId clipId, size_t eventIndex)
-    : clipId_(clipId), eventIndex_(eventIndex) {
+    : MidiEditCommand(clipId), clipId_(clipId), eventIndex_(eventIndex) {
     const auto* clip = ClipManager::getInstance().getClip(clipId_);
     if (clip && eventIndex_ < clip->midiCCData.size()) {
         deletedEvent_ = clip->midiCCData[eventIndex_];
     }
 }
 
-void DeleteMidiCCEventCommand::execute() {
+void DeleteMidiCCEventCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi() || eventIndex_ >= clip->midiCCData.size())
@@ -1317,9 +1338,9 @@ void DeleteMidiCCEventCommand::undo() {
 // ============================================================================
 
 DrawMidiCCEventsCommand::DrawMidiCCEventsCommand(ClipId clipId, std::vector<MidiCCData> events)
-    : clipId_(clipId), events_(std::move(events)) {}
+    : MidiEditCommand(clipId), clipId_(clipId), events_(std::move(events)) {}
 
-void DrawMidiCCEventsCommand::execute() {
+void DrawMidiCCEventsCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi())
@@ -1357,7 +1378,8 @@ void DrawMidiCCEventsCommand::undo() {
 
 MoveMidiCCEventCommand::MoveMidiCCEventCommand(ClipId clipId, size_t eventIndex,
                                                double newBeatPosition, int newValue)
-    : clipId_(clipId),
+    : MidiEditCommand(clipId),
+      clipId_(clipId),
       eventIndex_(eventIndex),
       newBeatPosition_(newBeatPosition),
       newValue_(newValue) {
@@ -1368,7 +1390,7 @@ MoveMidiCCEventCommand::MoveMidiCCEventCommand(ClipId clipId, size_t eventIndex,
     }
 }
 
-void MoveMidiCCEventCommand::execute() {
+void MoveMidiCCEventCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi() || eventIndex_ >= clip->midiCCData.size())
@@ -1398,7 +1420,7 @@ bool MoveMidiCCEventCommand::canMergeWith(const UndoableCommand* other) const {
     return o && o->clipId_ == clipId_ && o->eventIndex_ == eventIndex_;
 }
 
-void MoveMidiCCEventCommand::mergeWith(const UndoableCommand* other) {
+void MoveMidiCCEventCommand::mergeFrom(const UndoableCommand* other) {
     const auto* o = dynamic_cast<const MoveMidiCCEventCommand*>(other);
     if (o) {
         newBeatPosition_ = o->newBeatPosition_;
@@ -1412,7 +1434,8 @@ void MoveMidiCCEventCommand::mergeWith(const UndoableCommand* other) {
 
 MoveMidiPitchBendEventCommand::MoveMidiPitchBendEventCommand(ClipId clipId, size_t eventIndex,
                                                              double newBeatPosition, int newValue)
-    : clipId_(clipId),
+    : MidiEditCommand(clipId),
+      clipId_(clipId),
       eventIndex_(eventIndex),
       newBeatPosition_(newBeatPosition),
       newValue_(newValue) {
@@ -1423,7 +1446,7 @@ MoveMidiPitchBendEventCommand::MoveMidiPitchBendEventCommand(ClipId clipId, size
     }
 }
 
-void MoveMidiPitchBendEventCommand::execute() {
+void MoveMidiPitchBendEventCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi() || eventIndex_ >= clip->midiPitchBendData.size())
@@ -1453,7 +1476,7 @@ bool MoveMidiPitchBendEventCommand::canMergeWith(const UndoableCommand* other) c
     return o && o->clipId_ == clipId_ && o->eventIndex_ == eventIndex_;
 }
 
-void MoveMidiPitchBendEventCommand::mergeWith(const UndoableCommand* other) {
+void MoveMidiPitchBendEventCommand::mergeFrom(const UndoableCommand* other) {
     const auto* o = dynamic_cast<const MoveMidiPitchBendEventCommand*>(other);
     if (o) {
         newBeatPosition_ = o->newBeatPosition_;
@@ -1467,7 +1490,7 @@ void MoveMidiPitchBendEventCommand::mergeWith(const UndoableCommand* other) {
 
 DeleteMultipleMidiCCEventsCommand::DeleteMultipleMidiCCEventsCommand(
     ClipId clipId, std::vector<size_t> eventIndices)
-    : clipId_(clipId), eventIndices_(std::move(eventIndices)) {
+    : MidiEditCommand(clipId), clipId_(clipId), eventIndices_(std::move(eventIndices)) {
     // Sort descending so we remove from the end first
     std::sort(eventIndices_.begin(), eventIndices_.end(), std::greater<size_t>());
 
@@ -1482,7 +1505,7 @@ DeleteMultipleMidiCCEventsCommand::DeleteMultipleMidiCCEventsCommand(
     }
 }
 
-void DeleteMultipleMidiCCEventsCommand::execute() {
+void DeleteMultipleMidiCCEventsCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi())
@@ -1521,9 +1544,9 @@ void DeleteMultipleMidiCCEventsCommand::undo() {
 // ============================================================================
 
 AddMidiPitchBendEventCommand::AddMidiPitchBendEventCommand(ClipId clipId, MidiPitchBendData event)
-    : clipId_(clipId), event_(event) {}
+    : MidiEditCommand(clipId), clipId_(clipId), event_(event) {}
 
-void AddMidiPitchBendEventCommand::execute() {
+void AddMidiPitchBendEventCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi())
@@ -1554,14 +1577,14 @@ void AddMidiPitchBendEventCommand::undo() {
 
 EditMidiPitchBendEventCommand::EditMidiPitchBendEventCommand(ClipId clipId, size_t eventIndex,
                                                              int newValue)
-    : clipId_(clipId), eventIndex_(eventIndex), newValue_(newValue) {
+    : MidiEditCommand(clipId), clipId_(clipId), eventIndex_(eventIndex), newValue_(newValue) {
     const auto* clip = ClipManager::getInstance().getClip(clipId_);
     if (clip && eventIndex_ < clip->midiPitchBendData.size()) {
         oldValue_ = clip->midiPitchBendData[eventIndex_].value;
     }
 }
 
-void EditMidiPitchBendEventCommand::execute() {
+void EditMidiPitchBendEventCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi() || eventIndex_ >= clip->midiPitchBendData.size())
@@ -1589,7 +1612,7 @@ bool EditMidiPitchBendEventCommand::canMergeWith(const UndoableCommand* other) c
     return o && o->clipId_ == clipId_ && o->eventIndex_ == eventIndex_;
 }
 
-void EditMidiPitchBendEventCommand::mergeWith(const UndoableCommand* other) {
+void EditMidiPitchBendEventCommand::mergeFrom(const UndoableCommand* other) {
     const auto* o = dynamic_cast<const EditMidiPitchBendEventCommand*>(other);
     if (o)
         newValue_ = o->newValue_;
@@ -1600,14 +1623,14 @@ void EditMidiPitchBendEventCommand::mergeWith(const UndoableCommand* other) {
 // ============================================================================
 
 DeleteMidiPitchBendEventCommand::DeleteMidiPitchBendEventCommand(ClipId clipId, size_t eventIndex)
-    : clipId_(clipId), eventIndex_(eventIndex) {
+    : MidiEditCommand(clipId), clipId_(clipId), eventIndex_(eventIndex) {
     const auto* clip = ClipManager::getInstance().getClip(clipId_);
     if (clip && eventIndex_ < clip->midiPitchBendData.size()) {
         deletedEvent_ = clip->midiPitchBendData[eventIndex_];
     }
 }
 
-void DeleteMidiPitchBendEventCommand::execute() {
+void DeleteMidiPitchBendEventCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi() || eventIndex_ >= clip->midiPitchBendData.size())
@@ -1639,9 +1662,9 @@ void DeleteMidiPitchBendEventCommand::undo() {
 
 DrawMidiPitchBendEventsCommand::DrawMidiPitchBendEventsCommand(
     ClipId clipId, std::vector<MidiPitchBendData> events)
-    : clipId_(clipId), events_(std::move(events)) {}
+    : MidiEditCommand(clipId), clipId_(clipId), events_(std::move(events)) {}
 
-void DrawMidiPitchBendEventsCommand::execute() {
+void DrawMidiPitchBendEventsCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi())
@@ -1679,7 +1702,7 @@ void DrawMidiPitchBendEventsCommand::undo() {
 
 DeleteMultipleMidiPitchBendEventsCommand::DeleteMultipleMidiPitchBendEventsCommand(
     ClipId clipId, std::vector<size_t> eventIndices)
-    : clipId_(clipId), eventIndices_(std::move(eventIndices)) {
+    : MidiEditCommand(clipId), clipId_(clipId), eventIndices_(std::move(eventIndices)) {
     // Sort descending so we remove from the end first
     std::sort(eventIndices_.begin(), eventIndices_.end(), std::greater<size_t>());
 
@@ -1694,7 +1717,7 @@ DeleteMultipleMidiPitchBendEventsCommand::DeleteMultipleMidiPitchBendEventsComma
     }
 }
 
-void DeleteMultipleMidiPitchBendEventsCommand::execute() {
+void DeleteMultipleMidiPitchBendEventsCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi())
@@ -1735,9 +1758,9 @@ void DeleteMultipleMidiPitchBendEventsCommand::undo() {
 
 SetMidiCCEventTensionCommand::SetMidiCCEventTensionCommand(ClipId clipId, size_t eventIndex,
                                                            double tension)
-    : clipId_(clipId), eventIndex_(eventIndex), newTension_(tension) {}
+    : MidiEditCommand(clipId), clipId_(clipId), eventIndex_(eventIndex), newTension_(tension) {}
 
-void SetMidiCCEventTensionCommand::execute() {
+void SetMidiCCEventTensionCommand::apply() {
     auto* clip = ClipManager::getInstance().getClip(clipId_);
     if (!clip || eventIndex_ >= clip->midiCCData.size())
         return;
@@ -1761,7 +1784,7 @@ bool SetMidiCCEventTensionCommand::canMergeWith(const UndoableCommand* other) co
     return o && o->clipId_ == clipId_ && o->eventIndex_ == eventIndex_;
 }
 
-void SetMidiCCEventTensionCommand::mergeWith(const UndoableCommand* other) {
+void SetMidiCCEventTensionCommand::mergeFrom(const UndoableCommand* other) {
     const auto* o = dynamic_cast<const SetMidiCCEventTensionCommand*>(other);
     if (o)
         newTension_ = o->newTension_;
@@ -1774,9 +1797,13 @@ void SetMidiCCEventTensionCommand::mergeWith(const UndoableCommand* other) {
 SetMidiCCEventHandlesCommand::SetMidiCCEventHandlesCommand(ClipId clipId, size_t eventIndex,
                                                            MidiCurveHandle inHandle,
                                                            MidiCurveHandle outHandle)
-    : clipId_(clipId), eventIndex_(eventIndex), newInHandle_(inHandle), newOutHandle_(outHandle) {}
+    : MidiEditCommand(clipId),
+      clipId_(clipId),
+      eventIndex_(eventIndex),
+      newInHandle_(inHandle),
+      newOutHandle_(outHandle) {}
 
-void SetMidiCCEventHandlesCommand::execute() {
+void SetMidiCCEventHandlesCommand::apply() {
     auto* clip = ClipManager::getInstance().getClip(clipId_);
     if (!clip || eventIndex_ >= clip->midiCCData.size())
         return;
@@ -1806,9 +1833,9 @@ void SetMidiCCEventHandlesCommand::undo() {
 SetMidiPitchBendEventTensionCommand::SetMidiPitchBendEventTensionCommand(ClipId clipId,
                                                                          size_t eventIndex,
                                                                          double tension)
-    : clipId_(clipId), eventIndex_(eventIndex), newTension_(tension) {}
+    : MidiEditCommand(clipId), clipId_(clipId), eventIndex_(eventIndex), newTension_(tension) {}
 
-void SetMidiPitchBendEventTensionCommand::execute() {
+void SetMidiPitchBendEventTensionCommand::apply() {
     auto* clip = ClipManager::getInstance().getClip(clipId_);
     if (!clip || eventIndex_ >= clip->midiPitchBendData.size())
         return;
@@ -1832,7 +1859,7 @@ bool SetMidiPitchBendEventTensionCommand::canMergeWith(const UndoableCommand* ot
     return o && o->clipId_ == clipId_ && o->eventIndex_ == eventIndex_;
 }
 
-void SetMidiPitchBendEventTensionCommand::mergeWith(const UndoableCommand* other) {
+void SetMidiPitchBendEventTensionCommand::mergeFrom(const UndoableCommand* other) {
     const auto* o = dynamic_cast<const SetMidiPitchBendEventTensionCommand*>(other);
     if (o)
         newTension_ = o->newTension_;
@@ -1846,9 +1873,13 @@ SetMidiPitchBendEventHandlesCommand::SetMidiPitchBendEventHandlesCommand(ClipId 
                                                                          size_t eventIndex,
                                                                          MidiCurveHandle inHandle,
                                                                          MidiCurveHandle outHandle)
-    : clipId_(clipId), eventIndex_(eventIndex), newInHandle_(inHandle), newOutHandle_(outHandle) {}
+    : MidiEditCommand(clipId),
+      clipId_(clipId),
+      eventIndex_(eventIndex),
+      newInHandle_(inHandle),
+      newOutHandle_(outHandle) {}
 
-void SetMidiPitchBendEventHandlesCommand::execute() {
+void SetMidiPitchBendEventHandlesCommand::apply() {
     auto* clip = ClipManager::getInstance().getClip(clipId_);
     if (!clip || eventIndex_ >= clip->midiPitchBendData.size())
         return;
@@ -1876,9 +1907,9 @@ void SetMidiPitchBendEventHandlesCommand::undo() {
 // ============================================================================
 
 BakeClipTimeBendCommand::BakeClipTimeBendCommand(ClipId clipId, double beatsPerBar)
-    : clipId_(clipId), beatsPerBar_(beatsPerBar) {}
+    : ClipEditCommand(clipId), clipId_(clipId), beatsPerBar_(beatsPerBar) {}
 
-void BakeClipTimeBendCommand::execute() {
+void BakeClipTimeBendCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (clip == nullptr || !clip->isMidi())

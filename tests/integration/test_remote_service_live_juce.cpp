@@ -2210,6 +2210,86 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             expect(clips.getClip(clipId)->trackId == trackId);
         }
 
+        beginTest("MIDI event edits replay on a fresh copy and keep their ids (#3523)");
+        {
+            Fixture fixture;
+            auto& clips = ClipManager::getInstance();
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Keys"}, {"type", "audio"}}))
+                    .result["id"]);
+            const auto clipId = static_cast<int>(
+                fixture
+                    .run("clips.createMidi",
+                         object({{"lengthBeats", 4.0},
+                                 {"placement", arrangementDestination(trackId, 0.0)}}))
+                    .result["id"]);
+            juce::Array<juce::var> additions;
+            additions.add(object({{"type", "note"},
+                                  {"note", 60},
+                                  {"velocity", 100},
+                                  {"beat", 0.0},
+                                  {"lengthBeats", 1.0}}));
+            additions.add(object(
+                {{"type", "controlChange"}, {"controller", 74}, {"value", 96}, {"beat", 0.5}}));
+            const auto added = fixture.run("clips.addMidiEvents",
+                                           object({{"clipId", clipId}, {"events", additions}}));
+            expect(added.ok);
+            const auto noteId = static_cast<int>(added.result["midiEvents"][0]["id"]);
+            const auto ccId = static_cast<int>(added.result["midiEvents"][1]["id"]);
+            expect(fixture
+                       .run("clips.updateMidiEvents",
+                            object({{"clipId", clipId},
+                                    {"events",
+                                     juce::Array<juce::var>{object({{"id", noteId},
+                                                                    {"type", "note"},
+                                                                    {"note", 62},
+                                                                    {"velocity", 90},
+                                                                    {"beat", 1.0},
+                                                                    {"lengthBeats", 0.5},
+                                                                    {"keyswitch", false}})}}}))
+                       .ok);
+            expect(fixture
+                       .run("clips.deleteMidiEvents",
+                            object({{"clipId", clipId},
+                                    {"eventIds", juce::Array<juce::var>{juce::var(ccId)}}}))
+                       .ok);
+            fixture.service.edits().settle();
+            const auto expected = clips.getClip(static_cast<ClipId>(clipId))->midiEventState();
+
+            const auto edits = fixture.run("history.edits", object({}));
+            const auto* steps = edits.result["steps"].getArray();
+            expect(steps != nullptr && steps->size() == 5);
+            if (steps == nullptr)
+                return;
+            for (const auto& step : *steps)
+                expect(static_cast<bool>(step["reproducible"]),
+                       "not reproducible: " + step["name"].toString());
+
+            Fixture::reset();
+            for (const auto& step : *steps)
+                expect(fixture
+                           .run("history.applyStep", object({{"name", step["name"]},
+                                                             {"operations", step["operations"]}}))
+                           .ok,
+                       "replay failed: " + step["name"].toString());
+            const auto* replayed = clips.getClip(static_cast<ClipId>(clipId));
+            expect(replayed != nullptr && replayed->midiEventState() == expected);
+
+            // A later step that names the note by id finds it on the copy.
+            expect(fixture
+                       .run("clips.deleteMidiEvents",
+                            object({{"clipId", clipId},
+                                    {"eventIds", juce::Array<juce::var>{juce::var(noteId)}}}))
+                       .ok);
+
+            auto events = ProjectSerializer::serializeMidiEventState(expected);
+            const juce::var copy = events["notes"][0];
+            events["notes"].getArray()->add(copy);
+            const auto repeated = fixture.run("clips.setMidiEvents",
+                                              object({{"clipId", clipId}, {"events", events}}));
+            expect(!repeated.ok && repeated.error.code == ErrorCode::ValidationFailed);
+        }
+
         beginTest("A proposal changes nothing until the user applies it as one step (#3488)");
         {
             Fixture fixture;

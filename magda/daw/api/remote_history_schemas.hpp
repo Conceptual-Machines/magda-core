@@ -71,4 +71,26 @@ inline constexpr const char* kClipsApplyStatesOutputSchema = R"json({
     "required":["clipIds","removed"],"additionalProperties":false
 })json";
 
+/// A clip's MIDI events as a take writes them, with ids and nextEventId (#3523).
+inline constexpr const char* kClipsSetMidiEventsInputSchema = R"json({
+    "type":"object","properties":{
+        "clipId":{"type":"integer","minimum":0},
+        "events":{"type":"object","properties":{
+            "notes":{"type":"array","maxItems":16384,"items":{"type":"object"}},
+            "cc":{"type":"array","maxItems":16384,"items":{"type":"object"}},
+            "pitchBend":{"type":"array","maxItems":16384,"items":{"type":"object"}},
+            "channelPressure":{"type":"array","maxItems":16384,"items":{"type":"object"}},
+            "polyAftertouch":{"type":"array","maxItems":16384,"items":{"type":"object"}},
+            "programChanges":{"type":"array","maxItems":16384,"items":{"type":"object"}},
+            "nextEventId":{"type":"integer","minimum":1}
+        },"required":["nextEventId"]}
+    },
+    "required":["clipId","events"],"additionalProperties":false
+})json";
+
+inline constexpr const char* kClipsSetMidiEventsOutputSchema = R"json({
+    "type":"object","properties":{"clipId":{"type":"integer","minimum":0}},
+    "required":["clipId"],"additionalProperties":false
+})json";
+
 }  // namespace magda::remote
