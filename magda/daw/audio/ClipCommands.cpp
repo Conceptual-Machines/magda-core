@@ -366,7 +366,15 @@ void SplitClipCommand::restoreState(const ClipInfo& state) {
 }
 
 void SplitClipCommand::performAction() {
+    states_.watchClip(clipId_);
+    states_.captureBefore();
     rightClipId_ = ClipManager::getInstance().splitClipAtBeat(clipId_, splitBeat_, tempo_);
+    states_.watchClip(rightClipId_);
+    states_.captureAfter();
+}
+
+std::optional<EditForm> SplitClipCommand::editForm() const {
+    return wasExecuted() ? states_.form() : EditForm{};
 }
 
 bool SplitClipCommand::validateState() const {
@@ -422,7 +430,13 @@ void MoveClipCommand::execute() {
         arrangementSnapshot_ = clipManager.getArrangementClips();
     }
 
+    // The track, since resolving overlaps trims or deletes its other clips.
+    states_.watchClip(clipId_);
+    if (const auto* clip = clipManager.getClip(clipId_))
+        states_.watchTrack(clip->trackId);
+    states_.captureBefore();
     clipManager.moveClipBeats(clipId_, newStartBeat_, tempo_);
+    states_.captureAfter();
     executed_ = true;
 }
 
@@ -456,7 +470,12 @@ void MoveClipCommand::mergeWith(const UndoableCommand* other) {
     if (otherMove) {
         // Keep our original snapshot, just update the target position
         newStartBeat_ = otherMove->newStartBeat_;
+        states_.adoptAfter(otherMove->states_);
     }
+}
+
+std::optional<EditForm> MoveClipCommand::editForm() const {
+    return executed_ ? states_.form() : EditForm{};
 }
 
 // ============================================================================
@@ -490,11 +509,19 @@ void MoveSessionClipCommand::execute() {
         originalSceneIndex_ = clip->sceneIndex;
     }
 
+    states_.watchClip(clipId_);
+    states_.watchTrack(targetTrackId_);
+    states_.captureBefore();
     if (clip->trackId != targetTrackId_)
         clipManager.moveClipToTrack(clipId_, targetTrackId_);
 
     clipManager.setClipSceneIndex(clipId_, targetSceneIndex_);
+    states_.captureAfter();
     executed_ = true;
+}
+
+std::optional<EditForm> MoveSessionClipCommand::editForm() const {
+    return executed_ ? states_.form() : EditForm{};
 }
 
 void MoveSessionClipCommand::undo() {
@@ -540,8 +567,18 @@ void MoveClipToTrackCommand::execute() {
         arrangementSnapshot_ = clipManager.getArrangementClips();
     }
 
+    states_.watchClip(clipId_);
+    if (const auto* clip = clipManager.getClip(clipId_))
+        states_.watchTrack(clip->trackId);
+    states_.watchTrack(newTrackId_);
+    states_.captureBefore();
     clipManager.moveClipToTrack(clipId_, newTrackId_);
+    states_.captureAfter();
     executed_ = true;
+}
+
+std::optional<EditForm> MoveClipToTrackCommand::editForm() const {
+    return executed_ ? states_.form() : EditForm{};
 }
 
 void MoveClipToTrackCommand::undo() {
@@ -584,7 +621,17 @@ void ResizeClipCommand::restoreState(const ClipInfo& state) {
 }
 
 void ResizeClipCommand::performAction() {
-    ClipManager::getInstance().resizeClipBeats(clipId_, newLengthBeats_, fromStart_, tempo_);
+    auto& clipManager = ClipManager::getInstance();
+    states_.watchClip(clipId_);
+    if (const auto* clip = clipManager.getClip(clipId_))
+        states_.watchTrack(clip->trackId);
+    states_.captureBefore();
+    clipManager.resizeClipBeats(clipId_, newLengthBeats_, fromStart_, tempo_);
+    states_.captureAfter();
+}
+
+std::optional<EditForm> ResizeClipCommand::editForm() const {
+    return wasExecuted() ? states_.form() : EditForm{};
 }
 
 bool ResizeClipCommand::canMergeWith(const UndoableCommand* other) const {
@@ -598,6 +645,7 @@ void ResizeClipCommand::mergeWith(const UndoableCommand* other) {
     if (otherResize) {
         // Update to their new length
         newLengthBeats_ = otherResize->newLengthBeats_;
+        states_.adoptAfter(otherResize->states_);
     }
 }
 
@@ -617,7 +665,14 @@ void DeleteClipCommand::restoreState(const ClipInfo& state) {
 }
 
 void DeleteClipCommand::performAction() {
+    states_.watchClip(clipId_);
+    states_.captureBefore();
     ClipManager::getInstance().deleteClip(clipId_);
+    states_.captureAfter();
+}
+
+std::optional<EditForm> DeleteClipCommand::editForm() const {
+    return wasExecuted() ? states_.form() : EditForm{};
 }
 
 bool DeleteClipCommand::validateState() const {
@@ -664,6 +719,8 @@ void CreateClipCommand::execute() {
         arrangementSnapshot_ = clipManager.getArrangementClips();
     }
 
+    states_.watchTrack(trackId_);
+    states_.captureBefore();
     if (type_ == ClipType::Audio) {
         createdClipId_ = clipManager.createAudioClipBeats(trackId_, startBeat_, lengthBeats_,
                                                           audioFilePath_, view_, overlapPolicy_);
@@ -674,7 +731,12 @@ void CreateClipCommand::execute() {
     if (view_ == ClipView::Session && createdClipId_ != INVALID_CLIP_ID)
         clipManager.setClipSceneIndex(createdClipId_, sceneIndex_);
 
+    states_.captureAfter();
     executed_ = true;
+}
+
+std::optional<EditForm> CreateClipCommand::editForm() const {
+    return executed_ ? states_.form() : EditForm{};
 }
 
 void CreateClipCommand::undo() {
@@ -748,6 +810,11 @@ void DuplicateClipCommand::execute() {
 
     auto& clipManager = ClipManager::getInstance();
 
+    states_.watchClip(sourceClipId_);
+    if (const auto* source = clipManager.getClip(sourceClipId_))
+        states_.watchTrack(source->trackId);
+    states_.watchTrack(targetTrackId_);
+    states_.captureBefore();
     if (asGhost_) {
         const auto* source = clipManager.getClip(sourceClipId_);
         sourceWasUnlinked_ = source != nullptr && source->linkGroupId == 0;
@@ -771,7 +838,13 @@ void DuplicateClipCommand::execute() {
             clipManager.setClipSceneIndex(duplicatedClipId_, targetSceneIndex_);
     }
 
+    states_.watchClip(duplicatedClipId_);
+    states_.captureAfter();
     executed_ = true;
+}
+
+std::optional<EditForm> DuplicateClipCommand::editForm() const {
+    return executed_ ? states_.form() : EditForm{};
 }
 
 void DuplicateClipCommand::undo() {
@@ -1316,6 +1389,12 @@ void StretchClipCommand::execute() {
     }
 }
 
+std::optional<EditForm> StretchClipCommand::editForm() const {
+    if (afterState_.id == INVALID_CLIP_ID)
+        return EditForm{};
+    return clipStatesForm({beforeState_}, {afterState_});
+}
+
 void StretchClipCommand::undo() {
     auto& clipManager = ClipManager::getInstance();
     if (auto* clip = clipManager.getClip(clipId_)) {
@@ -1348,6 +1427,12 @@ void SetFadeCommand::execute() {
     }
 }
 
+std::optional<EditForm> SetFadeCommand::editForm() const {
+    if (afterState_.id == INVALID_CLIP_ID)
+        return EditForm{};
+    return clipStatesForm({beforeState_}, {afterState_});
+}
+
 void SetFadeCommand::undo() {
     auto& clipManager = ClipManager::getInstance();
     if (auto* clip = clipManager.getClip(clipId_)) {
@@ -1376,8 +1461,12 @@ SetCrossfadeCommand::SetCrossfadeCommand(ClipId leftId, ClipId rightId, double s
 void SetCrossfadeCommand::execute() {
     if (!captured_)
         return;
+    states_.watchClip(leftId_);
+    states_.watchClip(rightId_);
+    states_.captureBefore();
     succeeded_ = ClipManager::getInstance().setCrossfadeRegionBeats(leftId_, rightId_, startBeat_,
                                                                     endBeat_, tempo_);
+    states_.captureAfter();
 }
 
 void SetCrossfadeCommand::undo() {
@@ -1413,6 +1502,12 @@ void SetVolumeCommand::execute() {
         *clip = afterState_;
         clipManager.forceNotifyClipsChanged();
     }
+}
+
+std::optional<EditForm> SetVolumeCommand::editForm() const {
+    if (afterState_.id == INVALID_CLIP_ID)
+        return EditForm{};
+    return clipStatesForm({beforeState_}, {afterState_});
 }
 
 void SetVolumeCommand::undo() {

@@ -25,6 +25,7 @@ const std::vector<juce::String>& batchStepOperations() {
         "clips.updateMidiEvents",
         "clips.deleteMidiEvents",
         "clips.update",
+        "clips.applyStates",
         "clips.duplicate",
         "clips.transpose",
         "clips.move",

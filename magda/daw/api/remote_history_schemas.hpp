@@ -54,4 +54,21 @@ inline constexpr const char* kHistoryApplyStepOutputSchema = R"json({
     "required":["revision","results"],"additionalProperties":false
 })json";
 
+/// Clip states as a project file writes them (#3522).
+inline constexpr const char* kClipsApplyStatesInputSchema = R"json({
+    "type":"object","properties":{
+        "states":{"type":"array","maxItems":4096,"items":{"type":"object"}},
+        "remove":{"type":"array","maxItems":4096,"items":{"type":"integer","minimum":0}}
+    },
+    "required":["states","remove"],"additionalProperties":false
+})json";
+
+inline constexpr const char* kClipsApplyStatesOutputSchema = R"json({
+    "type":"object","properties":{
+        "clipIds":{"type":"array","items":{"type":"integer","minimum":0}},
+        "removed":{"type":"array","items":{"type":"integer","minimum":0}}
+    },
+    "required":["clipIds","removed"],"additionalProperties":false
+})json";
+
 }  // namespace magda::remote

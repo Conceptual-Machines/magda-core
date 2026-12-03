@@ -1,11 +1,21 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
 #include <optional>
+#include <set>
 
+#include "../core/ClipManager.hpp"
+#include "../core/ClipPlacementPolicy.hpp"
+#include "../core/ClipStateCapture.hpp"
+#include "../core/SourcePool.hpp"
+#include "../project/serialization/ProjectSerializer.hpp"
+#include "clip_api.hpp"
 #include "magda_api.hpp"
+#include "project_api.hpp"
 #include "remote_edit_stream.hpp"
 #include "remote_handlers.hpp"
+#include "track_api.hpp"
 #include "undo_api.hpp"
 
 namespace magda::remote::handlers {
@@ -59,7 +69,89 @@ HandlerResult moveTopStep(MagdaApi& api, const juce::var& input, const RequestCo
     return HandlerResult::ok(juce::var(object));
 }
 
+HandlerResult invalidState(int index, const juce::String& message) {
+    return HandlerResult::fail(ErrorCode::ValidationFailed,
+                               "states[" + juce::String(index) + "]: " + message);
+}
+
+/// Refuses a state the project cannot hold, before anything changes.
+std::optional<HandlerResult> refuseState(MagdaApi& api, const ClipInfo& clip, int index,
+                                         const std::set<ClipId>& rewritten) {
+    const auto* track = api.tracks().getTrack(clip.trackId);
+    if (track == nullptr)
+        return invalidState(index, "track " + juce::String(clip.trackId) + " not found");
+    if (!trackAcceptsClip(*track, clip))
+        return invalidState(index, "track " + juce::String(clip.trackId) + " does not take it");
+    if (clip.isAudio())
+        for (const auto& event : clip.audio().events)
+            if (event.sourceId != INVALID_SOURCE_ID &&
+                SourcePool::getInstance().get(event.sourceId) == nullptr)
+                return invalidState(index,
+                                    "source " + juce::String(event.sourceId) + " is not pooled");
+    if (clip.view == ClipView::Session && clip.sceneIndex >= 0) {
+        const auto occupant =
+            ClipManager::getInstance().getClipInSlot(clip.trackId, clip.sceneIndex);
+        if (occupant != INVALID_CLIP_ID && !rewritten.contains(occupant))
+            return invalidState(index, "its slot holds clip " + juce::String(occupant));
+    }
+    return std::nullopt;
+}
+
 }  // namespace
+
+HandlerResult clipsApplyStates(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto tempo = api.project().getCurrentProjectInfo().tempo;
+    std::vector<ClipInfo> states;
+    std::set<ClipId> rewritten;
+    std::set<std::pair<TrackId, int>> slots;
+    const auto* stateList = input["states"].getArray();
+    for (int index = 0; stateList != nullptr && index < stateList->size(); ++index) {
+        ClipInfo clip;
+        if (!ProjectSerializer::deserializeClipInfo(stateList->getReference(index), clip, tempo))
+            return invalidState(index, ProjectSerializer::getLastError());
+        if (!rewritten.insert(clip.id).second)
+            return invalidState(index, "clip " + juce::String(clip.id) + " appears twice");
+        if (clip.view == ClipView::Session && clip.sceneIndex >= 0 &&
+            !slots.insert({clip.trackId, clip.sceneIndex}).second)
+            return invalidState(index, "another state takes the same slot");
+        states.push_back(std::move(clip));
+    }
+
+    std::vector<ClipId> remove;
+    if (const auto* removeList = input["remove"].getArray()) {
+        for (const auto& value : *removeList) {
+            const auto id = static_cast<ClipId>(static_cast<int>(value));
+            if (rewritten.contains(id) || std::ranges::contains(remove, id))
+                return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                           "clip " + juce::String(id) +
+                                               " is both set and removed, or removed twice");
+            if (api.clips().getClip(id) == nullptr)
+                return HandlerResult::fail(ErrorCode::NotFound,
+                                           "clip " + juce::String(id) + " not found");
+            remove.push_back(id);
+        }
+    }
+
+    auto freed = rewritten;
+    freed.insert(remove.begin(), remove.end());
+    for (int index = 0; index < static_cast<int>(states.size()); ++index)
+        if (auto refusal = refuseState(api, states[static_cast<std::size_t>(index)], index, freed))
+            return std::move(*refusal);
+
+    juce::Array<juce::var> clipIds;
+    for (const auto& clip : states)
+        clipIds.add(clip.id);
+    juce::Array<juce::var> removed;
+    for (const auto id : remove)
+        removed.add(id);
+    api.undo().executeCommand(
+        std::make_unique<ApplyClipStatesCommand>(std::move(states), std::move(remove)));
+
+    auto* object = new juce::DynamicObject();
+    object->setProperty("clipIds", clipIds);
+    object->setProperty("removed", removed);
+    return HandlerResult::ok(juce::var(object));
+}
 
 HandlerResult historyList(MagdaApi& api, const juce::var& input, const RequestContext& context) {
     std::optional<std::uint64_t> since;

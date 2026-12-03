@@ -118,8 +118,9 @@ class UndoManager {
         juce::String author;
         std::uint64_t stamp = 0;
         std::uint64_t previousStamp = 0;  ///< the step's stamp before a merge, undo or redo
-        std::optional<EditForm> form;     ///< the whole step's form, as it now stands
-        bool canMerge = false;            ///< a later command of the same kind could merge in
+        /// The step's command, valid until the next event; its editForm() is the step's form.
+        const UndoableCommand* command = nullptr;
+        bool canMerge = false;  ///< a later command of the same kind could merge in
     };
 
     static UndoManager& getInstance();

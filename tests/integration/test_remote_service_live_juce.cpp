@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -2128,6 +2129,85 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             const auto* latest = formless.result["steps"].getArray();
             expect(!static_cast<bool>(latest->getLast()["reproducible"]));
             expectEquals(latest->getLast()["operations"].getArray()->size(), 0);
+        }
+
+        beginTest("Clip edits replay on a fresh copy as clip states (#3522)");
+        {
+            Fixture fixture;
+            auto& clips = ClipManager::getInstance();
+            const auto snapshot = [&clips] {
+                std::map<ClipId, juce::String> out;
+                for (const auto& clip : clips.getClips())
+                    out[clip.id] =
+                        juce::JSON::toString(ProjectSerializer::serializeClipInfo(clip), true);
+                return out;
+            };
+
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Keys"}, {"type", "audio"}}))
+                    .result["id"]);
+            const auto clipId = static_cast<int>(
+                fixture
+                    .run("clips.createMidi",
+                         object({{"lengthBeats", 8.0},
+                                 {"placement", arrangementDestination(trackId, 0.0)}}))
+                    .result["id"]);
+            expect(
+                fixture.run("clips.update", object({{"clipId", clipId}, {"enabled", false}})).ok);
+            expect(fixture
+                       .run("clips.resize",
+                            object({{"clipId", clipId}, {"lengthBeats", 6.0}, {"edge", "end"}}))
+                       .ok);
+            const auto split = fixture.run(
+                "clips.split",
+                object({{"clipId", clipId}, {"beats", juce::Array<juce::var>{juce::var(2.0)}}}));
+            expect(split.ok);
+            expect(fixture
+                       .run("clips.move",
+                            object({{"clipId", clipId},
+                                    {"destination", arrangementDestination(trackId, 12.0)}}))
+                       .ok);
+            fixture.service.edits().settle();
+            const auto expected = snapshot();
+            expectEquals(static_cast<int>(expected.size()), 2);
+
+            const auto edits = fixture.run("history.edits", object({}));
+            const auto* steps = edits.result["steps"].getArray();
+            expect(steps != nullptr && steps->size() == 6);
+            if (steps == nullptr)
+                return;
+            for (const auto& step : *steps)
+                expect(static_cast<bool>(step["reproducible"]),
+                       "not reproducible: " + step["name"].toString());
+
+            Fixture::reset();
+            for (const auto& step : *steps)
+                expect(fixture
+                           .run("history.applyStep", object({{"name", step["name"]},
+                                                             {"operations", step["operations"]}}))
+                           .ok,
+                       "replay failed: " + step["name"].toString());
+            expect(snapshot() == expected);
+
+            // Undoing the replayed move and split returns the copy to one clip.
+            expect(fixture.run("history.undo", object({{"anyAuthor", true}})).ok);
+            expect(fixture.run("history.undo", object({{"anyAuthor", true}})).ok);
+            expectEquals(static_cast<int>(clips.getClips().size()), 1);
+
+            const auto badTrack = juce::Array<juce::var>{object(
+                {{"method", "clips.applyStates"},
+                 {"params",
+                  object(
+                      {{"states", juce::Array<juce::var>{ProjectSerializer::serializeClipInfo([&] {
+                            auto clip = *clips.getClip(clipId);
+                            clip.trackId = trackId + 100;
+                            return clip;
+                        }())}},
+                       {"remove", juce::Array<juce::var>{}}})}})};
+            const auto refused = fixture.run("history.applyStep",
+                                             object({{"name", "Bad"}, {"operations", badTrack}}));
+            expect(!refused.ok && refused.error.code == ErrorCode::ValidationFailed);
+            expect(clips.getClip(clipId)->trackId == trackId);
         }
 
         beginTest("A proposal changes nothing until the user applies it as one step (#3488)");

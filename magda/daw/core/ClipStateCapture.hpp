@@ -1,0 +1,111 @@
+// SPDX-FileCopyrightText: Conceptual Machines
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <optional>
+#include <vector>
+
+#include "ClipInfo.hpp"
+#include "EditOperation.hpp"
+#include "UndoManager.hpp"
+
+namespace magda {
+
+/**
+ * @brief The clips a command can touch, as they were before it and after it.
+ *
+ * Its form is one clips.applyStates call each way: the clips that changed or appeared at their
+ * new state and the ones that went away removed, and the reverse (#3522). A watched clip brings
+ * its link-group siblings, which share its content.
+ */
+class ClipStateCapture {
+  public:
+    ClipStateCapture() = default;
+    explicit ClipStateCapture(ClipId clipId);
+
+    void watchClip(ClipId clipId);
+    /// Every clip on the track, so a clip that a move trims, splits off or deletes is seen.
+    void watchTrack(TrackId trackId);
+
+    /// The first call records the clips; later ones, on redo, keep that record.
+    void captureBefore();
+    void captureAfter();
+    /// A merged command's after-state replaces this one's.
+    void adoptAfter(const ClipStateCapture& later);
+
+    /// Empty until captureBefore() ran.
+    std::optional<EditForm> form() const;
+
+  private:
+    std::vector<ClipInfo> read() const;
+
+    std::vector<ClipId> clipIds_;
+    std::vector<TrackId> trackIds_;
+    std::optional<std::vector<ClipInfo>> before_;
+    std::vector<ClipInfo> after_;
+};
+
+/// The clips.applyStates calls taking @p before to @p after and back.
+EditForm clipStatesForm(const std::vector<ClipInfo>& before, const std::vector<ClipInfo>& after);
+
+/// Set each of @p states as its clip, creating the ones missing, and delete @p remove.
+void applyClipStates(const std::vector<ClipInfo>& states, const std::vector<ClipId>& remove);
+
+/**
+ * @brief A clip edit whose form is the state of its clip before and after.
+ *
+ * Subclasses implement apply() and mergeFrom() in place of execute() and mergeWith().
+ */
+class ClipEditCommand : public UndoableCommand {
+  public:
+    void execute() final {
+        states_.captureBefore();
+        apply();
+        states_.captureAfter();
+    }
+    void mergeWith(const UndoableCommand* other) final {
+        mergeFrom(other);
+        states_.adoptAfter(static_cast<const ClipEditCommand*>(other)->states_);
+    }
+    std::optional<EditForm> editForm() const override {
+        return states_.form();
+    }
+
+  protected:
+    explicit ClipEditCommand(ClipId clipId) : states_(clipId) {}
+
+    virtual void apply() = 0;
+    virtual void mergeFrom(const UndoableCommand* /*other*/) {}
+
+    ClipStateCapture& states() {
+        return states_;
+    }
+
+  private:
+    ClipStateCapture states_;
+};
+
+/** @brief Sets clips to given states and deletes others, as one undo step (#3522). */
+class ApplyClipStatesCommand : public UndoableCommand {
+  public:
+    ApplyClipStatesCommand(std::vector<ClipInfo> states, std::vector<ClipId> remove);
+
+    void execute() override;
+    void undo() override;
+    juce::String getDescription() const override {
+        return "Apply Clip States";
+    }
+    std::optional<EditForm> editForm() const override {
+        return capture_.form();
+    }
+
+  private:
+    std::vector<ClipInfo> states_;
+    std::vector<ClipId> remove_;
+    std::vector<ClipInfo> before_;
+    std::vector<ClipId> created_;
+    ClipStateCapture capture_;
+};
+
+}  // namespace magda
