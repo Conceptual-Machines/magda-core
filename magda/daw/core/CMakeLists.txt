@@ -33,6 +33,7 @@ target_sources(magda_daw PRIVATE
     ClipManager.cpp
     AutomationStateCapture.cpp
     ClipStateCapture.cpp
+    SourceRestore.cpp
     RestoreCommands.cpp
     TrackLayoutCapture.cpp
     SourcePool.cpp

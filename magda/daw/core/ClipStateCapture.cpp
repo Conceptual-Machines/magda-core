@@ -8,6 +8,7 @@
 
 #include "../project/serialization/ProjectSerializer.hpp"
 #include "ClipManager.hpp"
+#include "SourceRestore.hpp"
 
 namespace magda {
 
@@ -109,20 +110,40 @@ void ClipStateCapture::captureAfter() {
     afterCaptured_ = true;
 }
 
-void ClipStateCapture::restoreAfter() const {
-    const auto before = serialize(*before_);
-    std::vector<ClipInfo> states;
-    for (const auto& clip : after_)
-        if (const auto found = before.find(clip.id);
-            found == before.end() ||
+namespace {
+
+/// The clips of @p to that are new or differ from @p from.
+std::vector<ClipInfo> changedClips(const std::vector<ClipInfo>& from,
+                                   const std::vector<ClipInfo>& to) {
+    const auto previous = serialize(from);
+    std::vector<ClipInfo> changed;
+    for (const auto& clip : to)
+        if (const auto found = previous.find(clip.id);
+            found == previous.end() ||
             found->second.text !=
                 juce::JSON::toString(ProjectSerializer::serializeClipInfo(clip), true))
-            states.push_back(clip);
+            changed.push_back(clip);
+    return changed;
+}
+
+/// Set the clips of @p to that differ from @p from, and delete the ones @p to lacks.
+void restoreClips(const std::vector<ClipInfo>& from, const std::vector<ClipInfo>& to) {
+    const auto states = changedClips(from, to);
     std::vector<ClipId> remove;
-    for (const auto& clip : *before_)
-        if (!std::ranges::contains(after_, clip.id, &ClipInfo::id))
+    for (const auto& clip : from)
+        if (!std::ranges::contains(to, clip.id, &ClipInfo::id))
             remove.push_back(clip.id);
     applyClipStates(states, remove);
+}
+
+}  // namespace
+
+void ClipStateCapture::restoreBefore() const {
+    restoreClips(after_, *before_);
+}
+
+void ClipStateCapture::restoreAfter() const {
+    restoreClips(*before_, after_);
 }
 
 void ClipStateCapture::adoptAfter(const ClipStateCapture& later) {
@@ -138,6 +159,24 @@ std::optional<EditForm> ClipStateCapture::form() const {
     if (!before_)
         return std::nullopt;
     return clipStatesForm(*before_, after_);
+}
+
+std::optional<EditForm> ClipStateCapture::formWithSources() const {
+    if (!before_)
+        return std::nullopt;
+    return clipStatesWithSourcesForm(*before_, after_);
+}
+
+EditForm clipStatesWithSourcesForm(const std::vector<ClipInfo>& before,
+                                   const std::vector<ClipInfo>& after) {
+    auto states = clipStatesForm(before, after);
+    if (states.forward.empty())
+        return states;
+    EditForm form;
+    if (auto pooled = sourcesRestoreOperation(changedClips(before, after)))
+        form.forward.push_back(std::move(*pooled));
+    form.append(std::move(states));
+    return form;
 }
 
 EditForm clipStatesForm(const std::vector<ClipInfo>& beforeClips,

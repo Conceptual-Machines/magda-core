@@ -46021,6 +46021,111 @@
       "x-transport-scoped": false
     },
     {
+      "name": "sources.restore",
+      "summary": "Pool media files under the source ids history.edits gives them",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "sources",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4096,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                },
+                "filePath": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16384
+                },
+                "durationSeconds": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "sampleRate": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "detectedBpm": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "detectedKeyRoot": {
+                  "type": "string",
+                  "maxLength": 16384
+                },
+                "detectedKeyScale": {
+                  "type": "string",
+                  "maxLength": 16384
+                }
+              },
+              "required": [
+                "id",
+                "filePath",
+                "durationSeconds",
+                "sampleRate",
+                "detectedBpm",
+                "detectedKeyRoot",
+                "detectedKeyScale"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "accepted": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "accepted"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "write",
+      "x-required-scope": "edit",
+      "x-transport-scoped": false
+    },
+    {
       "name": "session.setScenes",
       "summary": "Set the session scenes, with their ids",
       "paramStructure": "by-name",
@@ -55843,7 +55948,8 @@
                     "devices.setPads",
                     "pads.setFader",
                     "devices.setOutputGain",
-                    "session.setScenes"
+                    "session.setScenes",
+                    "sources.restore"
                   ]
                 },
                 "params": {

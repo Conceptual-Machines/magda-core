@@ -44,8 +44,11 @@ class ClipStateCapture {
     bool hasAfter() const {
         return before_.has_value() && afterCaptured_;
     }
-    /// Put the clips back as captureAfter() found them, ids included, for a redo.
+    /// Put the clips back as captureBefore() or captureAfter() found them, ids included.
+    void restoreBefore() const;
     void restoreAfter() const;
+    /// form(), led by sources.restore for the files the clips after it play (#3543).
+    std::optional<EditForm> formWithSources() const;
 
   private:
     std::vector<ClipInfo> read() const;
@@ -60,6 +63,9 @@ class ClipStateCapture {
 
 /// The clips.applyStates calls taking @p before to @p after and back.
 EditForm clipStatesForm(const std::vector<ClipInfo>& before, const std::vector<ClipInfo>& after);
+/// clipStatesForm(), led by sources.restore for the files the changed clips play (#3543).
+EditForm clipStatesWithSourcesForm(const std::vector<ClipInfo>& before,
+                                   const std::vector<ClipInfo>& after);
 
 /// Set each of @p states as its clip, creating the ones missing, and delete @p remove.
 void applyClipStates(const std::vector<ClipInfo>& states, const std::vector<ClipId>& remove);

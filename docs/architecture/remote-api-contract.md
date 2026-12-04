@@ -181,8 +181,8 @@ the `tracks.update` fields, clip edits, MIDI event edits, device-chain and
 mixer-routing edits, timeline clip edits, automation, markers, tempo and time
 signature, the track tree, track switches, mixer strips and the master channel,
 chords, warp markers, step patterns, impulse responses, Drum Grid pads, gain
-staging, session scenes and clip launch settings, `devices.setParameter` and
-`project.setLoopRange`; renders and recordings follow.
+staging, session scenes and clip launch settings, renders, bounces and
+recordings, `devices.setParameter` and `project.setLoopRange`.
 
 A clip edit comes as `clips.applyStates` (#3522). It takes `states`, clips as a
 project file writes them, and `remove`, clip ids. Each state replaces its clip
@@ -211,6 +211,17 @@ each pad channel by `trackId`. A pad fader comes as `pads.setFader`, with
 as one `devices.setOutputGain` per device it moved, with `gainDb`. A scene edit
 comes as `session.setScenes`, with `scenes` (`id`, `name`, `colour`) and
 `nextSceneId`, then `clips.applyStates` for the session clips it changed.
+
+A render, bounce or recording comes as `sources.restore`, then the clip states,
+or `tracks.restore` for a track a bounce made (#3543). `sources.restore` takes
+`sources`: each file's `id`, absolute `filePath`, `durationSeconds`,
+`sampleRate`, `detectedBpm`, `detectedKeyRoot` and `detectedKeyScale`. It pools
+each file under its id, so the clips find it. The file is named by its path and
+not sent: a copy that cannot reach the path gets the clip with its media
+missing, as a project opened without its media folder does. An entry already
+pooled the same way changes nothing; an id or a file pooled otherwise fails
+with `conflict`. Undoing one of these edits keeps the file it made, and redo
+restores the published states without rendering again.
 
 A MIDI event edit comes as `clips.setMidiEvents` (#3523), one call per clip it
 changed. It takes `clipId` and `events`: `notes`, `cc`, `pitchBend`,

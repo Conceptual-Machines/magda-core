@@ -970,6 +970,7 @@ target_sources(magda_juce_tests PRIVATE
     integration/test_edit_stream_devices_juce.cpp
     integration/test_edit_stream_timeline_clips_juce.cpp
     integration/test_edit_stream_content_juce.cpp
+    integration/test_edit_stream_media_juce.cpp
     integration/test_edit_stream_tracks_juce.cpp
     integration/test_remote_service_live_juce.cpp
     # Path-addressed racks/chains against the real TrackManager (issue #1993)
