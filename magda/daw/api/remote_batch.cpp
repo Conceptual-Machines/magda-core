@@ -79,6 +79,7 @@ const std::vector<juce::String>& batchStepOperations() {
         "pads.setFader",
         "devices.setOutputGain",
         "session.setScenes",
+        "sources.restore",
     };
     return names;
 }

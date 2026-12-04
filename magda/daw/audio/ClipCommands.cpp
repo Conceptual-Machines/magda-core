@@ -28,6 +28,7 @@
 #include "core/Config.hpp"
 #include "core/ControlTarget.hpp"
 #include "core/DrumGridPads.hpp"
+#include "core/SourceRestore.hpp"
 #include "core/TrackManager.hpp"
 #include "core/WarpMarkerCommands.hpp"
 
@@ -1116,7 +1117,7 @@ ReplaceWithRenderedClipCommand::ReplaceWithRenderedClipCommand(std::vector<ClipI
                                                                juce::File rendered)
     : clipIds_(std::move(clipIds)), rendered_(std::move(rendered)) {}
 
-void ReplaceWithRenderedClipCommand::execute() {
+void ReplaceWithRenderedClipCommand::join() {
     auto& clipManager = ClipManager::getInstance();
     originals_.clear();
     for (const auto id : clipIds_)
@@ -1143,15 +1144,25 @@ void ReplaceWithRenderedClipCommand::execute() {
     clipManager.forceNotifyClipsChanged();
 }
 
-void ReplaceWithRenderedClipCommand::undo() {
-    auto& clipManager = ClipManager::getInstance();
-    if (joinedId_ != INVALID_CLIP_ID) {
-        clipManager.deleteClip(joinedId_);
-        joinedId_ = INVALID_CLIP_ID;
+void ReplaceWithRenderedClipCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
     }
-    for (const auto& clip : originals_)
-        clipManager.restoreClip(clip);
-    clipManager.forceNotifyClipsChanged();
+    states_.watchAll();
+    states_.captureBefore();
+    join();
+    states_.captureAfter();
+}
+
+void ReplaceWithRenderedClipCommand::undo() {
+    // The rendered file stays: a redo or a copy that applied the step plays it.
+    states_.restoreBefore();
+}
+
+std::optional<EditForm> ReplaceWithRenderedClipCommand::editForm() const {
+    return states_.formWithSources();
 }
 
 namespace {
@@ -1573,7 +1584,7 @@ void SetVolumeCommand::undo() {
 RenderClipCommand::RenderClipCommand(ClipId clipId, AudioEngine* engine)
     : clipId_(clipId), engine_(engine) {}
 
-void RenderClipCommand::execute() {
+void RenderClipCommand::render() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isAudio() || !engine_) {
@@ -1658,27 +1669,27 @@ void RenderClipCommand::execute() {
     success_ = true;
 }
 
-void RenderClipCommand::undo() {
-    if (!success_)
+void RenderClipCommand::execute() {
+    // A redo puts back what the first run made, ids included, and renders nothing.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        success_ = true;
         return;
-
-    auto& clipManager = ClipManager::getInstance();
-
-    // Delete the replacement clip
-    if (newClipId_ != INVALID_CLIP_ID) {
-        clipManager.deleteClip(newClipId_);
-        newClipId_ = INVALID_CLIP_ID;
     }
+    states_.watchAll();
+    states_.captureBefore();
+    render();
+    states_.captureAfter();
+}
 
-    // Restore original clip from snapshot
-    clipManager.restoreClip(originalClipSnapshot_);
-
-    // Delete the rendered file
-    if (renderedFile_.existsAsFile()) {
-        renderedFile_.deleteFile();
-    }
-
+void RenderClipCommand::undo() {
+    // The rendered file stays: a redo or a copy that applied the step plays it.
+    states_.restoreBefore();
     success_ = false;
+}
+
+std::optional<EditForm> RenderClipCommand::editForm() const {
+    return states_.formWithSources();
 }
 
 // ============================================================================
@@ -1690,7 +1701,7 @@ RenderTimeSelectionCommand::RenderTimeSelectionCommand(double startTime, double 
                                                        AudioEngine* engine)
     : startTime_(startTime), endTime_(endTime), trackIds_(trackIds), engine_(engine) {}
 
-void RenderTimeSelectionCommand::execute() {
+void RenderTimeSelectionCommand::render() {
     if (!engine_ || startTime_ >= endTime_ || trackIds_.empty()) {
         DBG("RenderTimeSelectionCommand: invalid inputs");
         return;
@@ -1819,33 +1830,27 @@ void RenderTimeSelectionCommand::execute() {
     }
 }
 
-void RenderTimeSelectionCommand::undo() {
-    if (!success_)
+void RenderTimeSelectionCommand::execute() {
+    // A redo puts back what the first run made, ids included, and renders nothing.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        success_ = true;
         return;
-
-    auto& clipManager = ClipManager::getInstance();
-
-    for (auto& trackState : trackStates_) {
-        // Delete the new rendered clip
-        if (trackState.newClipId != INVALID_CLIP_ID) {
-            clipManager.deleteClip(trackState.newClipId);
-            trackState.newClipId = INVALID_CLIP_ID;
-        }
-
-        // Restore all original clips
-        for (const auto& originalClip : trackState.originalClips) {
-            clipManager.restoreClip(originalClip);
-        }
-
-        // Delete rendered file
-        if (trackState.renderedFile.existsAsFile()) {
-            trackState.renderedFile.deleteFile();
-        }
     }
+    states_.watchAll();
+    states_.captureBefore();
+    render();
+    states_.captureAfter();
+}
 
-    clipManager.forceNotifyClipsChanged();
-    newClipIds_.clear();
+void RenderTimeSelectionCommand::undo() {
+    // The rendered file stays: a redo or a copy that applied the step plays it.
+    states_.restoreBefore();
     success_ = false;
+}
+
+std::optional<EditForm> RenderTimeSelectionCommand::editForm() const {
+    return states_.formWithSources();
 }
 
 // ============================================================================
@@ -2440,7 +2445,7 @@ void RippleDeleteRangeCommand::undo() {
 BounceInPlaceCommand::BounceInPlaceCommand(ClipId clipId, AudioEngine* engine, BounceRange range)
     : clipId_(clipId), engine_(engine), range_(range) {}
 
-void BounceInPlaceCommand::execute() {
+void BounceInPlaceCommand::render() {
     // Reset per-run so a stale failure message can't leak into a later
     // success/cancel (redo re-invokes execute() on the same object).
     errorMessage_.clear();
@@ -2598,20 +2603,27 @@ void BounceInPlaceCommand::execute() {
     success_ = true;
 }
 
-void BounceInPlaceCommand::undo() {
-    if (!success_)
+void BounceInPlaceCommand::execute() {
+    // A redo puts back what the first run made, ids included, and renders nothing.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        success_ = true;
         return;
-
-    auto& clipManager = ClipManager::getInstance();
-
-    replacement_.undo(clipManager);
-
-    // Delete the rendered file
-    if (renderedFile_.existsAsFile()) {
-        renderedFile_.deleteFile();
     }
+    states_.watchAll();
+    states_.captureBefore();
+    render();
+    states_.captureAfter();
+}
 
+void BounceInPlaceCommand::undo() {
+    // The rendered file stays: a redo or a copy that applied the step plays it.
+    states_.restoreBefore();
     success_ = false;
+}
+
+std::optional<EditForm> BounceInPlaceCommand::editForm() const {
+    return states_.formWithSources();
 }
 
 // ============================================================================
@@ -2622,7 +2634,7 @@ BounceToNewTrackCommand::BounceToNewTrackCommand(ClipId clipId, AudioEngine* eng
                                                  BounceRange range)
     : clipId_(clipId), engine_(engine), range_(range) {}
 
-void BounceToNewTrackCommand::execute() {
+void BounceToNewTrackCommand::render() {
     // Reset per-run so a stale failure message can't leak into a later
     // success/cancel (redo re-invokes execute() on the same object).
     errorMessage_.clear();
@@ -2764,30 +2776,34 @@ void BounceToNewTrackCommand::execute() {
     success_ = true;
 }
 
+void BounceToNewTrackCommand::execute() {
+    // A redo puts back the track the first run made, ids included, and renders nothing.
+    if (made_) {
+        restoreTracks(*made_);
+        success_ = true;
+        return;
+    }
+    render();
+    if (success_)
+        made_ = TrackRestore{newTrackId_, collectTrackSubtree(newTrackId_), {}};
+}
+
 void BounceToNewTrackCommand::undo() {
     if (!success_)
         return;
-
-    auto& clipManager = ClipManager::getInstance();
-
-    // Delete the new audio clip
-    if (newClipId_ != INVALID_CLIP_ID) {
-        clipManager.deleteClip(newClipId_);
-        newClipId_ = INVALID_CLIP_ID;
-    }
-
-    // Delete the new track
-    if (newTrackId_ != INVALID_TRACK_ID) {
-        TrackManager::getInstance().deleteTrack(newTrackId_);
-        newTrackId_ = INVALID_TRACK_ID;
-    }
-
-    // Delete the rendered file
-    if (renderedFile_.existsAsFile()) {
-        renderedFile_.deleteFile();
-    }
-
+    // The rendered file stays: a redo or a copy that applied the step plays it.
+    TrackManager::getInstance().deleteTrack(made_->rootId);
     success_ = false;
+}
+
+std::optional<EditForm> BounceToNewTrackCommand::editForm() const {
+    if (!made_)
+        return EditForm{};
+    EditForm form;
+    if (auto pooled = sourcesRestoreOperation(made_->tracks.front().clips))
+        form.forward.push_back(std::move(*pooled));
+    form.append(trackCreationForm(*made_));
+    return form;
 }
 
 // ============================================================================

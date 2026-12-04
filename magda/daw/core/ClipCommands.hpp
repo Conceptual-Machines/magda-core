@@ -13,6 +13,7 @@
 #include "ClipManager.hpp"
 #include "ClipStateCapture.hpp"
 #include "CommandPattern.hpp"
+#include "RestoreCommands.hpp"
 #include "TimeTypes.hpp"
 
 namespace magda {
@@ -477,6 +478,10 @@ class ReplaceWithRenderedClipCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     ClipId getJoinedClipId() const {
         return joinedId_;
@@ -490,10 +495,13 @@ class ReplaceWithRenderedClipCommand : public UndoableCommand {
     static bool fillRender(OfflineRenderRequest& request, const std::vector<ClipId>& clipIds);
 
   private:
+    void join();
+
     std::vector<ClipId> clipIds_;
     juce::File rendered_;
     std::vector<ClipInfo> originals_;
     ClipId joinedId_ = INVALID_CLIP_ID;
+    ClipStateCapture states_;
 };
 
 /**
@@ -655,6 +663,10 @@ class RenderClipCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     bool wasSuccessful() const {
         return success_;
@@ -665,12 +677,15 @@ class RenderClipCommand : public UndoableCommand {
     }
 
   private:
+    void render();
+
     ClipId clipId_;
     AudioEngine* engine_;
     ClipInfo originalClipSnapshot_;
     ClipId newClipId_ = INVALID_CLIP_ID;
     juce::File renderedFile_;
     bool success_ = false;
+    ClipStateCapture states_;
 };
 
 /**
@@ -701,6 +716,10 @@ class RenderTimeSelectionCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     bool wasSuccessful() const {
         return success_;
@@ -718,6 +737,8 @@ class RenderTimeSelectionCommand : public UndoableCommand {
     std::vector<RenderTrackState> trackStates_;
     std::vector<ClipId> newClipIds_;
     bool success_ = false;
+    void render();
+    ClipStateCapture states_;
 };
 
 /**
@@ -881,6 +902,10 @@ class BounceInPlaceCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     bool wasSuccessful() const {
         return success_;
@@ -898,6 +923,8 @@ class BounceInPlaceCommand : public UndoableCommand {
     juce::File renderedFile_;
     bool success_ = false;
     juce::String errorMessage_;
+    void render();
+    ClipStateCapture states_;
 
   public:
     // Non-empty when the bounce failed for a reason worth showing the user
@@ -925,6 +952,10 @@ class BounceToNewTrackCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return made_.has_value();
+    }
 
     bool wasSuccessful() const {
         return success_;
@@ -943,6 +974,9 @@ class BounceToNewTrackCommand : public UndoableCommand {
     juce::File renderedFile_;
     bool success_ = false;
     juce::String errorMessage_;
+    void render();
+    /// The track the bounce made, with its clip, which redo puts back.
+    std::optional<TrackRestore> made_;
 
   public:
     // Non-empty when the bounce failed for a reason worth showing the user
@@ -1040,6 +1074,9 @@ class RecordSessionToArrangementCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override {
+        return clipStatesWithSourcesForm(preRecordSnapshot_, postRecordSnapshot_);
+    }
 
   private:
     std::vector<ClipInfo> preRecordSnapshot_;  // Arrangement state before recording
@@ -1064,6 +1101,9 @@ class RecordTakeCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override {
+        return clipStatesWithSourcesForm(before_, after_);
+    }
 
     /// The track's clips in @p view, for the snapshot taken before a take lands.
     static std::vector<ClipInfo> snapshot(TrackId trackId, ClipView view);

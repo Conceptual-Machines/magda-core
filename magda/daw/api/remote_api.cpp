@@ -5198,6 +5198,7 @@ OperationRegistry::OperationRegistry() {
         {"pads.setFader", Scope::Edit},
         {"devices.setOutputGain", Scope::Edit},
         {"session.setScenes", Scope::Edit},
+        {"sources.restore", Scope::Edit},
         {"clips.transpose", Scope::Edit},
         {"clips.quantize", Scope::Edit},
         {"clips.sliceNotes", Scope::Edit},

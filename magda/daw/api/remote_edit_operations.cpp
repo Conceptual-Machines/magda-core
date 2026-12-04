@@ -10,6 +10,7 @@
 #include "../core/PadCommands.hpp"
 #include "../core/RackInfo.hpp"
 #include "../core/RestoreCommands.hpp"
+#include "../core/SourceRestore.hpp"
 #include "../core/TrackCommands.hpp"
 #include "../core/TrackLayoutCapture.hpp"
 #include "../core/TrackPropertyCommands.hpp"
@@ -415,6 +416,23 @@ constexpr const char* kSessionSetScenesInputSchema = R"json({
         "nextSceneId":{"type":"integer","minimum":1}
     },
     "required":["scenes","nextSceneId"],"additionalProperties":false
+})json";
+
+constexpr const char* kSourcesRestoreInputSchema = R"json({
+    "type":"object","properties":{
+        "sources":{"type":"array","minItems":1,"maxItems":4096,"items":{"type":"object",
+            "properties":{
+                "id":{"type":"integer","minimum":0},"filePath":{"type":"string","minLength":1},
+                "durationSeconds":{"type":"number","minimum":0},
+                "sampleRate":{"type":"number","minimum":0},
+                "detectedBpm":{"type":"number","minimum":0},
+                "detectedKeyRoot":{"type":"string"},"detectedKeyScale":{"type":"string"}
+            },
+            "required":["id","filePath","durationSeconds","sampleRate","detectedBpm",
+                        "detectedKeyRoot","detectedKeyScale"],
+            "additionalProperties":false}}
+    },
+    "required":["sources"],"additionalProperties":false
 })json";
 
 HandlerResult fail(ErrorCode code, const juce::String& message) {
@@ -930,6 +948,16 @@ HandlerResult devicesSetOutputGain(MagdaApi& api, const juce::var& input, const 
     return accepted();
 }
 
+HandlerResult sourcesRestore(MagdaApi&, const juce::var& input, const RequestContext&) {
+    juce::String error;
+    const auto sources = readSourcesRestore(input, error);
+    if (!sources)
+        return fail(ErrorCode::ValidationFailed, error);
+    if (const auto refusal = poolSources(*sources))
+        return fail(ErrorCode::Conflict, *refusal);
+    return accepted();
+}
+
 HandlerResult sessionSetScenes(MagdaApi& api, const juce::var& input, const RequestContext&) {
     juce::String error;
     auto scenes = readSessionScenes(input, error);
@@ -1209,6 +1237,8 @@ void addEditStreamOperations(const EditOperationRegistrar& registrar) {
             kPadsSetFaderInputSchema);
     addEdit("devices.setOutputGain", "Set a device's output gain in dB", &devicesSetOutputGain,
             kDevicesSetOutputGainInputSchema);
+    addEdit("sources.restore", "Pool media files under the source ids history.edits gives them",
+            &sourcesRestore, kSourcesRestoreInputSchema);
     addEdit("session.setScenes", "Set the session scenes, with their ids", &sessionSetScenes,
             kSessionSetScenesInputSchema);
     addEdit("markers.setAll", "Set the timeline markers, with their ids", &handlers::markersSetAll,
