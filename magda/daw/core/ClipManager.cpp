@@ -18,6 +18,7 @@
 #include "ChordProgressionConverter.hpp"
 #include "ClipOperations.hpp"
 #include "ClipPlacementPolicy.hpp"
+#include "ClipStateCapture.hpp"
 #include "CompSectionMath.hpp"
 #include "Config.hpp"
 #include "GridDivision.hpp"
@@ -783,6 +784,9 @@ class ClipStateSnapshotCommand : public UndoableCommand {
     }
     juce::String getDescription() const override {
         return desc_;
+    }
+    std::optional<EditForm> editForm() const override {
+        return clipStatesForm({before_}, {after_});
     }
 
   private:

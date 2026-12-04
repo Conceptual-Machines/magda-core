@@ -366,10 +366,16 @@ class MakeClipUniqueCommand : public ValidatedCommand {
     bool canExecute() const override;
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
   private:
     ClipId clipId_;
     int prevLinkGroupId_ = 0;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -388,6 +394,10 @@ class PasteClipCommand : public ValidatedCommand {
     bool canExecute() const override;
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     const std::vector<ClipId>& getPastedClipIds() const {
         return pastedClipIds_;
@@ -402,6 +412,8 @@ class PasteClipCommand : public ValidatedCommand {
     std::vector<ClipId> pastedClipIds_;
     std::vector<ClipInfo> arrangementSnapshot_;
     std::vector<ClipInfo> sessionSnapshot_;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -437,11 +449,17 @@ class JoinClipsCommand : public SnapshotCommand<JoinClipsState> {
     void restoreState(const JoinClipsState& state) override;
     void performAction() override;
     bool validateState() const override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return wasExecuted() && states_.changed();
+    }
 
   private:
     ClipId leftClipId_;
     ClipId rightClipId_;
     double tempo_;
+    void join();
+    ClipStateCapture states_;
 };
 
 /**
@@ -719,6 +737,10 @@ class DeleteTimeSelectionCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
   private:
     double startTime_;
@@ -727,6 +749,8 @@ class DeleteTimeSelectionCommand : public UndoableCommand {
     double tempo_;
     std::vector<ClipInfo> snapshot_;
     bool executed_ = false;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -749,6 +773,10 @@ class InsertTimeCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
   private:
     double insertBeat_;
@@ -757,6 +785,8 @@ class InsertTimeCommand : public UndoableCommand {
     double tempo_;
     std::vector<ClipInfo> snapshot_;  // Full arrangement clips snapshot for undo
     bool executed_ = false;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -778,6 +808,10 @@ class SplitClipsAtBeatCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     // IDs of the right-hand clips created by the splits (valid after execute()).
     const std::vector<ClipId>& getCreatedClipIds() const {
@@ -791,6 +825,8 @@ class SplitClipsAtBeatCommand : public UndoableCommand {
     std::vector<ClipInfo> snapshot_;  // Full arrangement clips snapshot for undo
     std::vector<ClipId> createdClipIds_;
     bool executed_ = false;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -813,6 +849,10 @@ class RippleDeleteRangeCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
   private:
     double startBeat_;
@@ -821,6 +861,8 @@ class RippleDeleteRangeCommand : public UndoableCommand {
     double tempo_;
     std::vector<ClipInfo> snapshot_;  // Full arrangement clips snapshot for undo
     bool executed_ = false;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -928,11 +970,17 @@ class FlattenMidiClipCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
   private:
     ClipId clipId_;
     ClipInfo beforeSnapshot_;
     bool executed_ = false;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -957,6 +1005,10 @@ class FlattenClipStackCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     /// Every MIDI clip overlapping `anchorClipId` on its track, the anchor
     /// included, walked transitively so a chain of overlaps flattens in one go.
@@ -967,6 +1019,8 @@ class FlattenClipStackCommand : public UndoableCommand {
     ClipId anchorId_;
     std::vector<ClipInfo> arrangementSnapshot_;
     bool executed_ = false;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**

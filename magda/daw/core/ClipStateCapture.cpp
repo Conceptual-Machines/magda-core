@@ -62,9 +62,23 @@ void ClipStateCapture::watchTrack(TrackId trackId) {
         trackIds_.push_back(trackId);
 }
 
+void ClipStateCapture::watchTracks(const std::vector<TrackId>& trackIds) {
+    if (trackIds.empty())
+        watchAll();
+    for (const auto trackId : trackIds)
+        watchTrack(trackId);
+}
+
+void ClipStateCapture::watchAll() {
+    all_ = true;
+}
+
 std::vector<ClipInfo> ClipStateCapture::read() const {
     auto& manager = ClipManager::getInstance();
     std::vector<ClipId> ids = clipIds_;
+    if (all_)
+        for (const auto& clip : manager.getClips())
+            ids.push_back(clip.id);
     for (const auto trackId : trackIds_)
         for (const auto id : manager.getClipsOnTrack(trackId))
             ids.push_back(id);
@@ -82,16 +96,42 @@ std::vector<ClipInfo> ClipStateCapture::read() const {
 }
 
 void ClipStateCapture::captureBefore() {
-    if (!before_)
-        before_ = read();
+    if (before_)
+        return;
+    before_ = read();
+    // A sibling that leaves the group stays watched, so it is not taken for deleted.
+    for (const auto& clip : *before_)
+        watchClip(clip.id);
 }
 
 void ClipStateCapture::captureAfter() {
     after_ = read();
+    afterCaptured_ = true;
+}
+
+void ClipStateCapture::restoreAfter() const {
+    const auto before = serialize(*before_);
+    std::vector<ClipInfo> states;
+    for (const auto& clip : after_)
+        if (const auto found = before.find(clip.id);
+            found == before.end() ||
+            found->second.text !=
+                juce::JSON::toString(ProjectSerializer::serializeClipInfo(clip), true))
+            states.push_back(clip);
+    std::vector<ClipId> remove;
+    for (const auto& clip : *before_)
+        if (!std::ranges::contains(after_, clip.id, &ClipInfo::id))
+            remove.push_back(clip.id);
+    applyClipStates(states, remove);
 }
 
 void ClipStateCapture::adoptAfter(const ClipStateCapture& later) {
     after_ = later.after_;
+}
+
+bool ClipStateCapture::changed() const {
+    const auto edit = form();
+    return edit && !edit->forward.empty();
 }
 
 std::optional<EditForm> ClipStateCapture::form() const {
