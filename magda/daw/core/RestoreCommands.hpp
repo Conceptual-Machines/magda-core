@@ -70,6 +70,80 @@ bool restoreDeviceAt(const ChainNodePath& devicePath, const DeviceInfo& device, 
 std::optional<EditForm> deviceRemovalForm(const ChainNodePath& devicePath, int index,
                                           const DeviceInfo& device);
 
+/// Put @p rack back as element @p index of its parent chain, under its own ids.
+bool restoreRackAt(const ChainNodePath& rackPath, const RackInfo& rack, int index);
+
+/// @p form with its two directions swapped.
+std::optional<EditForm> reversedForm(std::optional<EditForm> form);
+
+/// racks.remove at @p rackPath, and the racks.restore that undoes it (#3525).
+std::optional<EditForm> rackRemovalForm(const ChainNodePath& rackPath, int index,
+                                        const RackInfo& rack);
+/// chains.remove at @p chainPath, and the chains.restore that undoes it with @p crossovers.
+std::optional<EditForm> chainRemovalForm(const ChainNodePath& chainPath, int index,
+                                         const ChainInfo& chain,
+                                         const std::vector<Crossover>& crossovers);
+
+/// The path of @p element as an element of @p chainPath.
+ChainNodePath elementPathIn(const ChainNodePath& chainPath, const ChainElement& element);
+/// The restore that puts @p element back as element @p index of @p chainPath.
+std::optional<EditOperation> elementRestoreOperation(const ChainNodePath& chainPath,
+                                                     const ChainElement& element, int index);
+/// The removal of the device or rack at @p elementPath.
+std::optional<EditOperation> elementRemovalOperation(const ChainNodePath& elementPath);
+/// chains.placeElement: the element at @p elementPath to @p index of @p chainPath.
+std::optional<EditOperation> placeElementOperation(const ChainNodePath& elementPath,
+                                                   const ChainNodePath& chainPath, int index);
+/// racks.setState with only @p crossovers, for an edit that changed a rack's bands.
+std::optional<EditOperation> crossoversOperation(const ChainNodePath& rackPath,
+                                                 const std::vector<Crossover>& crossovers);
+
+/** @brief Recreates a removed rack with its ids and contents, as one undo step (#3525). */
+class RestoreRackCommand : public UndoableCommand {
+  public:
+    RestoreRackCommand(ChainNodePath rackPath, RackInfo rack, int index);
+
+    void execute() override;
+    void undo() override;
+    juce::String getDescription() const override {
+        return "Restore Rack";
+    }
+    std::optional<EditForm> editForm() const override;
+
+  private:
+    ChainNodePath rackPath_;
+    RackInfo rack_;
+    int index_;
+    bool executed_ = false;
+};
+
+/**
+ * @brief Recreates a removed rack chain with its ids, as one undo step (#3525).
+ *
+ * @p crossovers, when given, are the rack's bands once the chain is back; undo puts back the
+ * ones it had.
+ */
+class RestoreChainCommand : public UndoableCommand {
+  public:
+    RestoreChainCommand(ChainNodePath chainPath, ChainInfo chain, int index,
+                        std::optional<std::vector<Crossover>> crossovers);
+
+    void execute() override;
+    void undo() override;
+    juce::String getDescription() const override {
+        return "Restore Chain";
+    }
+    std::optional<EditForm> editForm() const override;
+
+  private:
+    ChainNodePath chainPath_;
+    ChainInfo chain_;
+    int index_;
+    std::optional<std::vector<Crossover>> crossovers_;
+    std::vector<Crossover> previousCrossovers_;
+    bool executed_ = false;
+};
+
 /** @brief Recreates a removed device with its id and state, as one undo step (#3524). */
 class RestoreDeviceCommand : public UndoableCommand {
   public:

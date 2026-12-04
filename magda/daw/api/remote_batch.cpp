@@ -44,6 +44,25 @@ const std::vector<juce::String>& batchStepOperations() {
         "devices.add",
         "devices.remove",
         "devices.restore",
+        "racks.restore",
+        "chains.restore",
+        "racks.wrap",
+        "chains.placeElement",
+        "devices.setBypassState",
+        "racks.setState",
+        "devices.applyState",
+        "devices.setInsertState",
+        "devices.replaceWith",
+        "tracks.applyChainState",
+        "mods.setName",
+        "macros.setName",
+        "mods.setCurve",
+        "sidechains.setConfig",
+        "sends.setAll",
+        "routing.setStates",
+        "racks.remove",
+        "chains.remove",
+        "chains.update",
         "devices.setParameter",
         "devices.setParameters",
     };
@@ -82,17 +101,22 @@ std::optional<Reference> parseReference(const juce::String& text) {
 }
 
 /// A copy of @p value with every reference replaced by what @p resolve answers;
-/// an empty var from @p resolve stops the walk and the copy is void.
-template <typename Resolve> juce::var substitute(const juce::var& value, Resolve& resolve) {
-    if (const auto text = referenceText(value))
-        return resolve(*text);
+/// nothing once @p resolve answers an empty var. A null in @p value is kept.
+template <typename Resolve>
+std::optional<juce::var> substitute(const juce::var& value, Resolve& resolve) {
+    if (const auto text = referenceText(value)) {
+        auto resolved = resolve(*text);
+        if (resolved.isVoid())
+            return std::nullopt;
+        return resolved;
+    }
     if (const auto* items = value.getArray()) {
         juce::Array<juce::var> copy;
         for (const auto& item : *items) {
             auto replaced = substitute(item, resolve);
-            if (replaced.isVoid())
-                return {};
-            copy.add(replaced);
+            if (!replaced)
+                return std::nullopt;
+            copy.add(*replaced);
         }
         return copy;
     }
@@ -101,9 +125,9 @@ template <typename Resolve> juce::var substitute(const juce::var& value, Resolve
         const juce::var owner(copy);
         for (const auto& property : object->getProperties()) {
             auto replaced = substitute(property.value, resolve);
-            if (replaced.isVoid())
-                return {};
-            copy->setProperty(property.name, replaced);
+            if (!replaced)
+                return std::nullopt;
+            copy->setProperty(property.name, *replaced);
         }
         return owner;
     }
@@ -187,7 +211,7 @@ std::optional<Error> planBatch(const juce::var& stepsVar, const RequestContext& 
                                    "reference '" + text + "' names no field of that step"};
             return {};
         };
-        const auto params = substitute(steps[index]["params"], placeholder);
+        const auto params = substitute(steps[index]["params"], placeholder).value_or(juce::var());
         if (referenceError)
             return stepError(index, method, *referenceError);
         if (!deferred)
@@ -237,7 +261,7 @@ HandlerResult batchApply(MagdaApi& api, const juce::var& input, const RequestCon
                 missing = text;
             return value;
         };
-        const auto params = substitute(steps[index]["params"], resolve);
+        const auto params = substitute(steps[index]["params"], resolve).value_or(juce::var());
         if (missing.isNotEmpty())
             return rollBack(index,
                             {ErrorCode::NotFound, "reference '" + missing + "' has no value"});

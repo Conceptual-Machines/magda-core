@@ -54,6 +54,7 @@ class SetTrackRoutingCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Track Routing";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didApply() const {
         return applied_;
@@ -76,6 +77,7 @@ class SetTrackSendsCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Track Sends";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didApply() const {
         return applied_;
@@ -240,6 +242,7 @@ class AddDeviceToTrackCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Add Device to Track";
     }
+    std::optional<EditForm> editForm() const override;
 
     DeviceId getCreatedDeviceId() const {
         return createdDeviceId_;
@@ -251,6 +254,9 @@ class AddDeviceToTrackCommand : public UndoableCommand {
     DeviceId createdDeviceId_ = INVALID_DEVICE_ID;
     /// Set instead of createdDeviceId_ when device_ is a rack device.
     RackId createdRackId_ = INVALID_RACK_ID;
+    /// What the add made and where, published as its restore (#3525).
+    ChainElement materialised_;
+    int index_ = -1;
     bool executed_ = false;
 };
 
@@ -267,6 +273,7 @@ class MoveChainElementCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Move Chain Element";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didMove() const {
         return executed_;
@@ -274,6 +281,9 @@ class MoveChainElementCommand : public UndoableCommand {
 
   private:
     ChainNodePath buildMovedPath(const ChainNodePath& destinationChainPath) const;
+
+    /// Where undo puts the element, taken while the model is as the move left it.
+    int undoDropIndex_ = -1;
 
     ChainNodePath sourceElementPath_;
     ChainNodePath destinationChainPath_;
@@ -299,6 +309,8 @@ class MoveChainElementsCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Move Chain Elements";
     }
+    /// Each move in turn; the inverse undoes them last to first.
+    std::optional<EditForm> editForm() const override;
 
     bool didMove() const {
         return executed_;
@@ -331,6 +343,7 @@ class PasteChainElementsCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Paste Chain Elements";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didPaste() const {
         return executed_;
@@ -348,19 +361,25 @@ class PasteChainElementsCommand : public UndoableCommand {
     std::vector<ChainElement> materialised_;
     std::vector<ChainNodePath> insertedPaths_;
     int insertIndex_ = 0;
+    /// The index the elements actually went in at.
+    int insertedAt_ = 0;
     bool executed_ = false;
 };
 
 class WrapChainElementsInRackCommand : public UndoableCommand {
   public:
+    /// @p rackId and @p chainId, when valid, are the new rack's and its chain's ids.
     explicit WrapChainElementsInRackCommand(std::vector<ChainNodePath> sourceElementPaths,
-                                            juce::String rackName = "Rack");
+                                            juce::String rackName = "Rack",
+                                            RackId rackId = INVALID_RACK_ID,
+                                            ChainId chainId = INVALID_CHAIN_ID);
 
     void execute() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Add Devices to New Rack";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didWrap() const {
         return executed_;
@@ -379,6 +398,8 @@ class WrapChainElementsInRackCommand : public UndoableCommand {
     /// reinserting everything from there closed the gaps, so wrapping the first
     /// and third of three and undoing reordered the chain (#2221).
     std::vector<int> sourceIndices_;
+    /// What undo does, as operations: each child back to its index, then the rack removed.
+    std::optional<std::vector<EditOperation>> unwrap_;
     bool executed_ = false;
 };
 
@@ -391,6 +412,7 @@ class SetMacroNameCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Rename Macro";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     void applyName(const juce::String& name);
@@ -402,6 +424,30 @@ class SetMacroNameCommand : public UndoableCommand {
     bool valid_ = false;
 };
 
+/** @brief A modulator's curve, put back as it was on undo. */
+class SetModCurveCommand : public UndoableCommand {
+  public:
+    SetModCurveCommand(ChainNodePath ownerPath, int modIndex, CurvePreset beforePreset,
+                       std::vector<CurvePointData> beforePoints, CurvePreset afterPreset,
+                       std::vector<CurvePointData> afterPoints, juce::String description);
+
+    void execute() override;
+    void undo() override;
+    juce::String getDescription() const override {
+        return description_;
+    }
+    std::optional<EditForm> editForm() const override;
+
+  private:
+    ChainNodePath ownerPath_;
+    int modIndex_ = -1;
+    CurvePreset beforePreset_ = CurvePreset::Custom;
+    std::vector<CurvePointData> beforePoints_;
+    CurvePreset afterPreset_ = CurvePreset::Custom;
+    std::vector<CurvePointData> afterPoints_;
+    juce::String description_;
+};
+
 class SetModNameCommand : public UndoableCommand {
   public:
     SetModNameCommand(ChainNodePath path, int modIndex, juce::String newName);
@@ -411,6 +457,7 @@ class SetModNameCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Rename Modulator";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     void applyName(const juce::String& name);
@@ -466,6 +513,7 @@ class AddDeviceByPathCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Add Device";
     }
+    std::optional<EditForm> editForm() const override;
 
     DeviceId getCreatedDeviceId() const {
         return createdDeviceId_;
@@ -507,10 +555,17 @@ class ReplaceDeviceByPathCommand : public UndoableCommand {
     bool didMutate() const override {
         return executed_;
     }
+    std::optional<EditForm> editForm() const override;
 
     const ChainNodePath& getReplacementPath() const {
         return replacementPath_;
     }
+
+    /// Puts @p replacement, as it was materialised, at @p replacementPath in place of the
+    /// device at @p devicePath, with @p referenceRemaps already naming it (#3525).
+    static std::unique_ptr<ReplaceDeviceByPathCommand> replaying(
+        ChainNodePath devicePath, ChainNodePath replacementPath, DeviceInfo replacement, int index,
+        std::vector<ReferenceTargetMapping> referenceRemaps);
 
   private:
     ChainNodePath devicePath_;
@@ -524,19 +579,24 @@ class ReplaceDeviceByPathCommand : public UndoableCommand {
     std::optional<juce::File> pluginPresetFile_;
     int insertIndex_ = -1;
     bool captured_ = false;
+    /// A replay takes the replaced device's state when it first runs.
+    bool needsPrevious_ = false;
     bool executed_ = false;
 };
 
 /** Set one device's bypass state while preserving delta-solo across undo. */
 class SetDeviceBypassedCommand : public UndoableCommand {
   public:
-    SetDeviceBypassedCommand(ChainNodePath devicePath, bool bypassed);
+    /// @p deltaSolo, when given, is set after the bypass, which clears it.
+    SetDeviceBypassedCommand(ChainNodePath devicePath, bool bypassed,
+                             std::optional<bool> deltaSolo = std::nullopt);
 
     void execute() override;
     void undo() override;
     juce::String getDescription() const override {
         return bypassed_ ? "Bypass Device" : "Enable Device";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didSet() const {
         return executed_;
@@ -545,6 +605,8 @@ class SetDeviceBypassedCommand : public UndoableCommand {
   private:
     ChainNodePath devicePath_;
     bool bypassed_ = false;
+    std::optional<bool> deltaSolo_;
+    bool deltaSoloAfter_ = false;
     bool previousBypassed_ = false;
     bool previousDeltaSolo_ = false;
     bool captured_ = false;
@@ -564,6 +626,7 @@ class SetSidechainConfigCommand : public UndoableCommand {
     bool didMutate() const override {
         return executed_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath ownerPath_;
@@ -584,6 +647,7 @@ class ApplyDevicePresetCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Apply Device Preset";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didApply() const {
         return executed_;
@@ -595,6 +659,7 @@ class ApplyDevicePresetCommand : public UndoableCommand {
     DeviceInfo previousState_;
     std::vector<std::pair<int, int>> parameterRemaps_;
     bool captured_ = false;
+    bool applied_ = false;
     bool executed_ = false;
 };
 
@@ -610,6 +675,7 @@ class EditInsertCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return description_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     void apply(const DeviceInfo& state);
@@ -634,6 +700,7 @@ class ApplyTrackPresetCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Apply Track Preset";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didApply() const {
         return executed_;
@@ -645,6 +712,7 @@ class ApplyTrackPresetCommand : public UndoableCommand {
     TrackInfo previousState_;
     std::vector<ReferenceTargetMapping> referenceRemaps_;
     bool captured_ = false;
+    bool applied_ = false;
     bool executed_ = false;
 };
 
@@ -658,6 +726,7 @@ class AddRackByPathCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Add Rack";
     }
+    std::optional<EditForm> editForm() const override;
 
     RackId getCreatedRackId() const {
         return createdRackId_;
@@ -684,6 +753,7 @@ class AddChainByPathCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Add Rack Chain";
     }
+    std::optional<EditForm> editForm() const override;
 
     ChainId getCreatedChainId() const {
         return createdChainId_;
@@ -697,6 +767,9 @@ class AddChainByPathCommand : public UndoableCommand {
     ChainInfo materialisedChain_;
     int insertIndex_ = -1;
     bool hasMaterialisedChain_ = false;
+    /// The rack's bands before and after, which a chain added to a multiband rack splits.
+    std::vector<Crossover> crossoversBefore_;
+    std::vector<Crossover> crossoversAfter_;
     bool executed_ = false;
 };
 
@@ -710,17 +783,22 @@ class SplitRackBandCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Split Band";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath rackPath_;
     int band_ = 0;
     ChainInfo createdChain_;
     bool hasCreatedChain_ = false;
+    std::vector<Crossover> crossoversBefore_;
+    std::vector<Crossover> crossoversAfter_;
     bool executed_ = false;
 };
 
 struct RackPropertyPatch {
     std::optional<bool> bypassed;
+    /// Set after bypassed, which clears it.
+    std::optional<bool> deltaSolo;
     std::optional<float> volumeDb;
     std::optional<float> chainSelector;
     std::optional<std::vector<Crossover>> crossovers;
@@ -736,10 +814,12 @@ class SetRackPropertiesByPathCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Update Rack";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath rackPath_;
     RackPropertyPatch patch_;
+    bool deltaSoloAfter_ = false;
     bool previousBypassed_ = false;
     bool previousDeltaSolo_ = false;
     float previousVolumeDb_ = 0.0f;
@@ -770,6 +850,7 @@ class SetChainPropertiesByPathCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Update Rack Chain";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath chainPath_;
@@ -833,6 +914,7 @@ class RemoveRackByPathCommand : public UndoableCommand {
     bool didRemove() const {
         return executed_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath rackPath_;
@@ -861,6 +943,7 @@ class RemoveChainByPathCommand : public UndoableCommand {
     bool didRemove() const {
         return executed_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath chainPath_;

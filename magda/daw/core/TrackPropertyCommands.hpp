@@ -643,23 +643,16 @@ class SetTrackRoleCommand : public UndoableCommand {
     juce::String oldRole_, newRole_;
 };
 
+/// sends.setAll on @p trackId, setting @p after and back to @p before (#3525).
+EditForm trackSendsForm(TrackId trackId, const std::vector<SendInfo>& before,
+                        const std::vector<SendInfo>& after);
+
 /**
  * @brief Command for setting send level (supports merging for slider drags)
  */
 class SetSendLevelCommand : public UndoableCommand {
   public:
-    SetSendLevelCommand(TrackId trackId, int busIndex, float newLevel)
-        : trackId_(trackId), busIndex_(busIndex), newLevel_(newLevel) {
-        auto* track = TrackManager::getInstance().getTrack(trackId);
-        if (track) {
-            for (const auto& send : track->sends) {
-                if (send.busIndex == busIndex) {
-                    oldLevel_ = send.level;
-                    break;
-                }
-            }
-        }
-    }
+    SetSendLevelCommand(TrackId trackId, int busIndex, float newLevel);
 
     void execute() override {
         TrackManager::getInstance().setSendLevel(trackId_, busIndex_, newLevel_);
@@ -670,6 +663,7 @@ class SetSendLevelCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Send Level";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool canMergeWith(const UndoableCommand* other) const override {
         if (const auto* o = dynamic_cast<const SetSendLevelCommand*>(other))
@@ -684,31 +678,18 @@ class SetSendLevelCommand : public UndoableCommand {
     TrackId trackId_;
     int busIndex_;
     float oldLevel_ = 1.0f, newLevel_;
+    std::vector<SendInfo> before_;
 };
 
 /**
- * @brief Command for adding a send from one track to another (aux bus).
+ * @brief Command for adding a send
  */
 class AddSendCommand : public UndoableCommand {
   public:
     AddSendCommand(TrackId sourceTrackId, TrackId destTrackId)
         : sourceTrackId_(sourceTrackId), destTrackId_(destTrackId) {}
 
-    void execute() override {
-        auto& tm = TrackManager::getInstance();
-        tm.addSend(sourceTrackId_, destTrackId_);
-        // Capture the bus index that addSend assigned so undo can remove exactly
-        // this send (addSend auto-allocates the dest's aux bus index).
-        busIndex_ = -1;
-        if (const auto* source = tm.getTrack(sourceTrackId_)) {
-            for (const auto& send : source->sends) {
-                if (send.destTrackId == destTrackId_) {
-                    busIndex_ = send.busIndex;
-                    break;
-                }
-            }
-        }
-    }
+    void execute() override;
     void undo() override {
         if (busIndex_ >= 0)
             TrackManager::getInstance().removeSend(sourceTrackId_, busIndex_);
@@ -716,50 +697,36 @@ class AddSendCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Add Send";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     TrackId sourceTrackId_;
     TrackId destTrackId_;
     int busIndex_ = -1;
+    std::vector<SendInfo> before_;
+    std::vector<SendInfo> after_;
 };
 
 /**
- * @brief Command for removing a send. Restores level on undo.
+ * @brief Command for removing a send; undo puts the track's sends back as they were.
  */
 class RemoveSendCommand : public UndoableCommand {
   public:
-    RemoveSendCommand(TrackId sourceTrackId, int busIndex)
-        : sourceTrackId_(sourceTrackId), busIndex_(busIndex) {
-        if (const auto* source = TrackManager::getInstance().getTrack(sourceTrackId)) {
-            for (const auto& send : source->sends) {
-                if (send.busIndex == busIndex) {
-                    saved_ = send;
-                    hasSaved_ = true;
-                    break;
-                }
-            }
-        }
-    }
+    RemoveSendCommand(TrackId sourceTrackId, int busIndex);
 
-    void execute() override {
-        TrackManager::getInstance().removeSend(sourceTrackId_, busIndex_);
-    }
-    void undo() override {
-        if (!hasSaved_)
-            return;
-        auto& tm = TrackManager::getInstance();
-        tm.addSend(sourceTrackId_, saved_.destTrackId);
-        tm.setSendLevel(sourceTrackId_, saved_.busIndex, saved_.level);
-    }
+    void execute() override;
+    void undo() override;
     juce::String getDescription() const override {
         return "Remove Send";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     TrackId sourceTrackId_;
     int busIndex_;
-    SendInfo saved_;
     bool hasSaved_ = false;
+    std::vector<SendInfo> before_;
+    std::vector<SendInfo> after_;
 };
 
 /**

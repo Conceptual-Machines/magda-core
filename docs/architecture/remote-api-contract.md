@@ -177,8 +177,9 @@ step's inverse as its operations; `moves` is the revision the step had before.
 
 A step whose commands do not all have an operation form has `reproducible:
 false` and empty lists. Today the forms cover track creation and deletion,
-the `tracks.update` fields, clip edits, MIDI event edits, device removal,
-`devices.setParameter` and `project.setLoopRange`; other commands follow.
+the `tracks.update` fields, clip edits, MIDI event edits, device-chain and
+mixer-routing edits, `devices.setParameter` and `project.setLoopRange`; other
+commands follow.
 
 A clip edit comes as `clips.applyStates` (#3522). It takes `states`, clips as a
 project file writes them, and `remove`, clip ids. Each state replaces its clip
@@ -208,6 +209,25 @@ device's `devicePath`, its `index` in its chain and the `device` as a project
 file writes it, plugin state included. Both keep ids, and a taken id fails with
 `conflict`. A track created from a preset is published as a `tracks.restore` of
 the track it made.
+
+Device-chain and mixer-routing edits keep ids and carry whole states (#3525).
+`racks.restore` and `chains.restore` put back a rack or chain with its ids at
+`index`, as a project file writes it; `chains.restore` also takes the rack's
+`crossovers` when a band split changed them. Adding a device, rack or chain is
+published as its restore, and the inverse is its remove. `chains.placeElement`
+moves `elementPath` to `index` of any `chainPath`. `racks.wrap` moves
+`elementPaths` into a new rack with the given `rackId` and `chainId`.
+`devices.replaceWith` swaps the device at `devicePath` for `device`, which
+must have the id `replacementPath` names, at `index`, with `referenceRemaps`
+for the macros, mods and automation that pointed at the old device.
+`devices.applyState` and `tracks.applyChainState` apply a preset as the state
+it produced. `devices.setBypassState` and `racks.setState` set the bypass with
+the delta solo it clears. `sends.setAll` sets a track's whole send list and
+`routing.setStates` the inputs and outputs of each track it names. The others
+set one value: `devices.setInsertState`, `sidechains.setConfig`,
+`mods.setName`, `mods.setCurve` and `macros.setName`. Mod and macro values and
+links are not undoable, so they make no step. Undo keeps a destination's aux
+bus once a send has made it one.
 
 A drag publishes once. A step that can take merges stays `open` until a
 different step, an undo or redo, or a quarter second without a merge. The open
