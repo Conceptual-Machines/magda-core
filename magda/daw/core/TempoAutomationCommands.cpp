@@ -17,28 +17,34 @@ void replacePoints(AutomationLaneId laneId, const std::vector<AutomationPoint>& 
 }
 }  // namespace
 
-void RippleTempoAutomationCommand::execute() {
+namespace {
+const AutomationLaneInfo* tempoLane() {
+    for (const auto& lane : AutomationManager::getInstance().getLanes())
+        if (lane.target.kind == ControlTarget::Kind::Tempo && lane.isAbsolute())
+            return &lane;
+    return nullptr;
+}
+}  // namespace
+
+void RippleTempoAutomationCommand::watch(AutomationStateCapture& states) {
+    if (const auto* lane = tempoLane())
+        states.watchLane(lane->id);
+}
+
+void RippleTempoAutomationCommand::apply() {
     const double duration = endBeat_ - startBeat_;
     if (!std::isfinite(startBeat_) || !std::isfinite(endBeat_) || startBeat_ < 0.0 ||
         duration <= 0.0)
         return;
-    auto& manager = AutomationManager::getInstance();
-    if (laneId_ != INVALID_AUTOMATION_LANE_ID) {
-        replacePoints(laneId_, after_);
+    const auto* lane = tempoLane();
+    if (lane == nullptr)
         return;
-    }
-    for (const auto& lane : manager.getLanes()) {
-        if (lane.target.kind == ControlTarget::Kind::Tempo && lane.isAbsolute()) {
-            laneId_ = lane.id;
-            before_ = lane.absolutePoints;
-            break;
-        }
-    }
-    if (laneId_ == INVALID_AUTOMATION_LANE_ID)
-        return;
+    const auto laneId = lane->id;
+    const auto before = lane->absolutePoints;
+    std::vector<AutomationPoint> after;
 
     constexpr double epsilon = 1.0e-9;
-    for (auto point : before_) {
+    for (auto point : before) {
         const auto beat = point.beatPosition;
         const bool anchor = std::abs(beat) <= epsilon;
         const bool inRange = beat >= startBeat_ - epsilon && beat < endBeat_ - epsilon;
@@ -46,7 +52,7 @@ void RippleTempoAutomationCommand::execute() {
             auto copy = point;
             copy.id = INVALID_AUTOMATION_POINT_ID;
             copy.beatPosition += duration;
-            after_.push_back(copy);
+            after.push_back(copy);
         }
         if (!anchor) {
             if (mode_ == Mode::Delete && inRange)
@@ -58,24 +64,18 @@ void RippleTempoAutomationCommand::execute() {
             else if (mode_ == Mode::Duplicate && beat >= endBeat_ - epsilon)
                 point.beatPosition += duration;
         }
-        after_.push_back(point);
+        after.push_back(point);
     }
-    std::stable_sort(after_.begin(), after_.end(),
+    std::stable_sort(after.begin(), after.end(),
                      [](const auto& a, const auto& b) { return a.beatPosition < b.beatPosition; });
     // A delete from zero can bring its end point onto the initial anchor.
     std::vector<AutomationPoint> unique;
-    for (const auto& point : after_) {
+    for (const auto& point : after) {
         if (!unique.empty() && std::abs(unique.back().beatPosition - point.beatPosition) <= epsilon)
             unique.back() = point;
         else
             unique.push_back(point);
     }
-    replacePoints(laneId_, unique);
-    after_ = manager.getLane(laneId_)->absolutePoints;
-}
-
-void RippleTempoAutomationCommand::undo() {
-    if (laneId_ != INVALID_AUTOMATION_LANE_ID)
-        replacePoints(laneId_, before_);
+    replacePoints(laneId, unique);
 }
 }  // namespace magda

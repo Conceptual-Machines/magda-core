@@ -3,11 +3,13 @@
 
 #include "remote_edit_operations.hpp"
 
+#include "../core/AutomationCommands.hpp"
 #include "../core/ClipManager.hpp"
 #include "../core/RestoreCommands.hpp"
 #include "../core/TrackCommands.hpp"
 #include "../core/TrackPropertyCommands.hpp"
 #include "../project/serialization/ProjectSerializer.hpp"
+#include "automation_api.hpp"
 #include "device_api.hpp"
 #include "magda_api.hpp"
 #include "remote_handlers.hpp"
@@ -282,6 +284,48 @@ constexpr const char* kRoutingSetStatesInputSchema = R"json({
             "additionalProperties":false}}
     },
     "required":["states"],"additionalProperties":false
+})json";
+
+constexpr const char* kAutomationApplyStatesInputSchema = R"json({
+    "type":"object","properties":{
+        "lanes":{"type":"array","maxItems":4096,"items":{"type":"object",
+            "properties":{
+                "index":{"type":"integer","minimum":0},
+                "lane":{"type":"object"},
+                "clips":{"type":"array","maxItems":4096,"items":{"type":"object"}}
+            },
+            "required":["index","lane","clips"],"additionalProperties":false}},
+        "remove":{"type":"array","maxItems":4096,"items":{"type":"integer","minimum":1}}
+    },
+    "required":["lanes","remove"],"additionalProperties":false
+})json";
+
+constexpr const char* kModsSetLinksEnabledInputSchema = R"json({
+    "type":"object","properties":{
+        "links":{"type":"array","minItems":1,"maxItems":1024,"items":{"type":"object",
+            "properties":{
+                "ownerPath":{"type":"object"},
+                "modIndex":{"type":"integer","minimum":0},
+                "target":{"type":"object"}
+            },
+            "required":["ownerPath","modIndex","target"],"additionalProperties":false}},
+        "enabled":{"type":"boolean"}
+    },
+    "required":["links","enabled"],"additionalProperties":false
+})json";
+
+constexpr const char* kMarkersSetAllInputSchema = R"json({
+    "type":"object","properties":{
+        "markers":{"type":"array","maxItems":4096,"items":{"type":"object",
+            "properties":{
+                "id":{"type":"integer","minimum":1},
+                "name":{"type":"string"},
+                "beat":{"type":"number","minimum":0},
+                "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295}
+            },
+            "required":["id","name","beat","colourArgb"],"additionalProperties":false}}
+    },
+    "required":["markers"],"additionalProperties":false
 })json";
 
 HandlerResult fail(ErrorCode code, const juce::String& message) {
@@ -685,6 +729,101 @@ HandlerResult routingSetStates(MagdaApi& api, const juce::var& input, const Requ
     return accepted();
 }
 
+/// One lane of automation.applyStates, checked against the lanes it does not replace.
+std::optional<AutomationLaneState> readLaneState(const juce::var& item, juce::String& error) {
+    AutomationLaneState state;
+    state.index = static_cast<int>(item["index"]);
+    if (!ProjectSerializer::deserializeAutomationLaneInfo(item["lane"], state.lane)) {
+        error = "lane: " + ProjectSerializer::getLastError();
+        return std::nullopt;
+    }
+    for (const auto& json : *item["clips"].getArray())
+        if (!ProjectSerializer::deserializeAutomationClipInfo(json, state.clips.emplace_back())) {
+            error = "clip: " + ProjectSerializer::getLastError();
+            return std::nullopt;
+        }
+    auto listed = state.lane.clipIds;
+    std::ranges::sort(listed);
+    std::vector<AutomationClipId> given;
+    for (const auto& clip : state.clips) {
+        if (clip.laneId != state.lane.id) {
+            error = "clip " + juce::String(clip.id) + " is on another lane";
+            return std::nullopt;
+        }
+        given.push_back(clip.id);
+    }
+    std::ranges::sort(given);
+    if (listed != given || std::ranges::adjacent_find(given) != given.end()) {
+        error = "lane " + juce::String(state.lane.id) + " lists other clips than it carries";
+        return std::nullopt;
+    }
+    return state;
+}
+
+HandlerResult automationApplyStates(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    std::vector<AutomationLaneId> remove;
+    for (const auto& id : *input["remove"].getArray()) {
+        remove.push_back(static_cast<AutomationLaneId>(static_cast<int>(id)));
+        if (api.automation().getLane(remove.back()) == nullptr)
+            return fail(ErrorCode::NotFound, "lane " + id.toString() + " not found");
+    }
+    std::vector<AutomationLaneState> lanes;
+    juce::String error;
+    for (const auto& item : *input["lanes"].getArray()) {
+        auto state = readLaneState(item, error);
+        if (!state)
+            return fail(ErrorCode::ValidationFailed, error);
+        const auto id = state->lane.id;
+        if (std::ranges::contains(remove, id) ||
+            std::ranges::contains(lanes, id, [](const auto& lane) { return lane.lane.id; }))
+            return fail(ErrorCode::ValidationFailed,
+                        "lane " + juce::String(id) + " is listed twice");
+        lanes.push_back(std::move(*state));
+    }
+    // A lane keeps its target, and a clip its id, against every lane the call leaves alone.
+    const auto replaced = [&](AutomationLaneId id) {
+        return std::ranges::contains(remove, id) ||
+               std::ranges::contains(lanes, id, [](const auto& lane) { return lane.lane.id; });
+    };
+    for (const auto& state : lanes) {
+        if (const auto other = api.automation().getLaneForTarget(state.lane.target);
+            other != INVALID_AUTOMATION_LANE_ID && other != state.lane.id && !replaced(other))
+            return fail(ErrorCode::Conflict,
+                        "lane " + juce::String(other) + " already automates that target");
+        for (const auto& clip : state.clips)
+            if (const auto* taken = api.automation().getClip(clip.id);
+                taken != nullptr && taken->laneId != state.lane.id && !replaced(taken->laneId))
+                return fail(ErrorCode::Conflict,
+                            "automation clip " + juce::String(clip.id) + " is taken");
+    }
+    api.undo().executeCommand(
+        std::make_unique<ApplyAutomationStatesCommand>(std::move(lanes), std::move(remove)));
+    return accepted();
+}
+
+HandlerResult modsSetLinksEnabled(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    std::vector<SetModLinksEnabledCommand::ModLinkRef> links;
+    const auto& tracks = TrackManager::getInstance();
+    for (const auto& item : *input["links"].getArray()) {
+        auto& link = links.emplace_back();
+        const auto path = pathAt(item, "ownerPath");
+        if (!path)
+            return fail(ErrorCode::ValidationFailed, "ownerPath is not a device path");
+        link.path = *path;
+        link.modIndex = static_cast<int>(item["modIndex"]);
+        if (!ProjectSerializer::deserializeAutomationTarget(item["target"], link.target))
+            return fail(ErrorCode::ValidationFailed,
+                        "target: " + ProjectSerializer::getLastError());
+        const auto node = tracks.resolveChainNode(link.path);
+        if (!node.valid() || link.modIndex >= static_cast<int>(node.mods->size()) ||
+            (*node.mods)[static_cast<size_t>(link.modIndex)].getLink(link.target) == nullptr)
+            return fail(ErrorCode::NotFound, "no such modulator link");
+    }
+    api.undo().executeCommand(
+        std::make_unique<SetModLinksEnabledCommand>(std::move(links), bool(input["enabled"])));
+    return accepted();
+}
+
 }  // namespace
 
 namespace handlers {
@@ -828,6 +967,14 @@ void addEditStreamOperations(const EditOperationRegistrar& registrar) {
             &sendsSetAll, kSendsSetAllInputSchema);
     addEdit("routing.setStates", "Set tracks' inputs, outputs and MIDI channels", &routingSetStates,
             kRoutingSetStatesInputSchema);
+    addEdit("automation.applyStates",
+            "Set automation lanes to the states history.edits gives, with their clips, points and "
+            "ids, creating missing ones, and remove others",
+            &automationApplyStates, kAutomationApplyStatesInputSchema);
+    addEdit("mods.setLinksEnabled", "Turn modulator links on or off", &modsSetLinksEnabled,
+            kModsSetLinksEnabledInputSchema);
+    addEdit("markers.setAll", "Set the timeline markers, with their ids", &handlers::markersSetAll,
+            kMarkersSetAllInputSchema);
 }
 
 }  // namespace magda::remote

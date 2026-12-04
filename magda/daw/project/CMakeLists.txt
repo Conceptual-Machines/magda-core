@@ -15,6 +15,7 @@ target_sources(magda_daw PRIVATE
     serialization/JsonReader.cpp
     serialization/ProjectMigration.cpp
     # Headers (listed for IDE visibility)
+    MarkerEditForm.hpp
     ProjectInfo.hpp
     ProjectManager.hpp
     MediaCollector.hpp

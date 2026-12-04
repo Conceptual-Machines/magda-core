@@ -125,6 +125,11 @@ class AutomationManager : public TrackManagerListener {
     void restoreLaneState(const AutomationLaneInfo& laneState,
                           const std::vector<AutomationClipInfo>& clips);
 
+    /// Set a lane's whole state with its ids, creating it at @p index when missing (#3526).
+    /// @p clips replace the lane's clips; the id counters stay above every id it holds.
+    void setLaneState(AutomationLaneInfo laneState, const std::vector<AutomationClipInfo>& clips,
+                      size_t index);
+
     /**
      * @brief Delete an automation lane
      */

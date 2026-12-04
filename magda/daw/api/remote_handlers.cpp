@@ -50,6 +50,7 @@
 #include "remote_diagnostics.hpp"
 #include "remote_engine_jobs.hpp"
 #include "remote_jobs.hpp"
+#include "remote_project_commands.hpp"
 #include "remote_session_recordings.hpp"
 #include "selection_api.hpp"
 #include "session_api.hpp"
@@ -1495,14 +1496,18 @@ std::optional<HandlerResult> refuseIfHeld(MagdaApi& api, const ControlTarget& ta
 HandlerResult projectSetTempo(MagdaApi& api, const juce::var& input, const RequestContext&) {
     if (auto held = refuseIfHeld(api, ControlTarget::tempo(), "the tempo"))
         return *held;
-    api.project().setTempo(static_cast<double>(input["tempo"]));
+    auto meter = SetProjectMeterCommand::read(api.project());
+    meter.tempo = static_cast<double>(input["tempo"]);
+    runCommand<SetProjectMeterCommand>(api, api.project(), meter);
     return HandlerResult::ok(projectStatus(api.project()));
 }
 
 HandlerResult projectSetTimeSignature(MagdaApi& api, const juce::var& input,
                                       const RequestContext&) {
-    api.project().setTimeSignature(static_cast<int>(input["numerator"]),
-                                   static_cast<int>(input["denominator"]));
+    auto meter = SetProjectMeterCommand::read(api.project());
+    meter.numerator = static_cast<int>(input["numerator"]);
+    meter.denominator = static_cast<int>(input["denominator"]);
+    runCommand<SetProjectMeterCommand>(api, api.project(), meter);
     return HandlerResult::ok(projectStatus(api.project()));
 }
 

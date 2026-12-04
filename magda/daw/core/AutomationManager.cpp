@@ -394,6 +394,44 @@ void AutomationManager::restoreLaneState(const AutomationLaneInfo& laneState,
     notifyClipsChanged(laneState.id);
 }
 
+void AutomationManager::setLaneState(AutomationLaneInfo state,
+                                     const std::vector<AutomationClipInfo>& clips, size_t index) {
+    const auto laneId = state.id;
+    auto* lane = getLane(laneId);
+    // A lane keeps its gesture state unless the step changes the state a project saves.
+    const auto saved = automationAuthorityForPersistence(state.authorityState);
+    state.authorityState =
+        lane != nullptr && automationAuthorityForPersistence(lane->authorityState) == saved
+            ? lane->authorityState
+            : saved;
+    if (lane != nullptr)
+        *lane = std::move(state);
+    else
+        lanes_.insert(lanes_.begin() + static_cast<std::ptrdiff_t>(std::min(index, lanes_.size())),
+                      std::move(state));
+
+    std::erase_if(clips_, [&](const AutomationClipInfo& clip) {
+        return clip.laneId == laneId &&
+               !std::ranges::contains(clips, clip.id, &AutomationClipInfo::id);
+    });
+    for (const auto& clip : clips) {
+        if (auto* existing = getClip(clip.id))
+            *existing = clip;
+        else
+            clips_.push_back(clip);
+    }
+
+    const auto lanesBefore = nextLaneId_, clipsBefore = nextClipId_, pointsBefore = nextPointId_;
+    refreshIdCountersFromLanes();
+    nextLaneId_ = std::max(nextLaneId_, lanesBefore);
+    nextClipId_ = std::max(nextClipId_, clipsBefore);
+    nextPointId_ = std::max(nextPointId_, pointsBefore);
+
+    notifyLanesChanged();
+    notifyClipsChanged(laneId);
+    notifyPointsChanged(laneId);
+}
+
 void AutomationManager::deleteLane(AutomationLaneId laneId) {
     auto* lane = getLane(laneId);
     if (!lane)

@@ -30,6 +30,7 @@ target_sources(magda_daw PRIVATE
     TrackAvailability.cpp
     ModulatorEngine.cpp
     ClipManager.cpp
+    AutomationStateCapture.cpp
     ClipStateCapture.cpp
     RestoreCommands.cpp
     SourcePool.cpp
@@ -125,6 +126,7 @@ target_sources(magda_daw PRIVATE
     ClipInfo.hpp
     ClipBatchEdit.hpp
     ClipManager.hpp
+    AutomationStateCapture.hpp
     ClipStateCapture.hpp
     RestoreCommands.hpp
     SessionLaunchService.hpp
