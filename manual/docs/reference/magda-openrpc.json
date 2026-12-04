@@ -45194,6 +45194,282 @@
       "x-transport-scoped": false
     },
     {
+      "name": "automation.applyStates",
+      "summary": "Set automation lanes to the states history.edits gives, with their clips, points and ids, creating missing ones, and remove others",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "lanes",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "maxItems": 4096,
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                },
+                "lane": {
+                  "type": "object"
+                },
+                "clips": {
+                  "type": "array",
+                  "maxItems": 4096,
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              },
+              "required": [
+                "index",
+                "lane",
+                "clips"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "name": "remove",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "maxItems": 4096,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "accepted": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "accepted"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "write",
+      "x-required-scope": "edit",
+      "x-transport-scoped": false
+    },
+    {
+      "name": "mods.setLinksEnabled",
+      "summary": "Turn modulator links on or off",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "links",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1024,
+            "items": {
+              "type": "object",
+              "properties": {
+                "ownerPath": {
+                  "type": "object"
+                },
+                "modIndex": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                },
+                "target": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "ownerPath",
+                "modIndex",
+                "target"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "name": "enabled",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "accepted": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "accepted"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "write",
+      "x-required-scope": "edit",
+      "x-transport-scoped": false
+    },
+    {
+      "name": "markers.setAll",
+      "summary": "Set the timeline markers, with their ids",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "markers",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "maxItems": 4096,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 16384
+                },
+                "beat": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "colourArgb": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "beat",
+                "colourArgb"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "accepted": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "accepted"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "write",
+      "x-required-scope": "edit",
+      "x-transport-scoped": false
+    },
+    {
       "name": "proposals.propose",
       "summary": "Propose batch.apply steps for the user to apply or decline; nothing changes until they apply it, as one undo step under your name. One proposal waits at a time",
       "paramStructure": "by-name",
@@ -54816,6 +55092,11 @@
                     "sidechains.setConfig",
                     "sends.setAll",
                     "routing.setStates",
+                    "automation.applyStates",
+                    "mods.setLinksEnabled",
+                    "markers.setAll",
+                    "project.setTempo",
+                    "project.setTimeSignature",
                     "racks.remove",
                     "chains.remove",
                     "chains.update",

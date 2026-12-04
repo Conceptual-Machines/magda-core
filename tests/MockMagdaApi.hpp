@@ -50,6 +50,7 @@
 // takes std::unique_ptr<UndoableCommand> by value — MSVC instantiates
 // ~unique_ptr eagerly when parsing the inline body, and the default
 // deleter static_asserts on a complete type.
+#include "magda/daw/api/remote_project_commands.hpp"
 #include "magda/daw/core/UndoManager.hpp"
 #include "magda/daw/project/ProjectInfo.hpp"
 
@@ -181,6 +182,9 @@ class StubUndoApi : public UndoApi {
 
     void executeCommand(std::unique_ptr<UndoableCommand> command) override {
         ++executeCalls;
+        // The meter command acts on the mock's project facade alone, so it can run.
+        if (dynamic_cast<remote::SetProjectMeterCommand*>(command.get()) != nullptr)
+            command->execute();
         commands.push_back(std::move(command));
     }
     std::vector<juce::String> compoundAuthors;

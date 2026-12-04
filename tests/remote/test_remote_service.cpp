@@ -1111,8 +1111,7 @@ TEST_CASE("A batch that fails validation runs no step", "[remote][service][batch
     };
 
     // Excluded operations, including nesting and anything not undoable.
-    refuse(batch({valid, step("project.setTempo", object({{"tempo", 90.0}}))}),
-           ErrorCode::ValidationFailed, "");
+    refuse(batch({valid, step("transport.play", emptyInput())}), ErrorCode::ValidationFailed, "");
     refuse(batch({valid, step("batch.apply", batch({valid}))}), ErrorCode::ValidationFailed, "");
     refuse(batch({valid, step("clips.update", object({{"clipId", 50}, {"bogus", true}}))}),
            ErrorCode::ValidationFailed, "step 1 (clips.update)");

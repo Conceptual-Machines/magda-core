@@ -178,8 +178,8 @@ step's inverse as its operations; `moves` is the revision the step had before.
 A step whose commands do not all have an operation form has `reproducible:
 false` and empty lists. Today the forms cover track creation and deletion,
 the `tracks.update` fields, clip edits, MIDI event edits, device-chain and
-mixer-routing edits, `devices.setParameter` and `project.setLoopRange`; other
-commands follow.
+mixer-routing edits, automation, markers, tempo and time signature,
+`devices.setParameter` and `project.setLoopRange`; other commands follow.
 
 A clip edit comes as `clips.applyStates` (#3522). It takes `states`, clips as a
 project file writes them, and `remove`, clip ids. Each state replaces its clip
@@ -226,8 +226,27 @@ the delta solo it clears. `sends.setAll` sets a track's whole send list and
 `routing.setStates` the inputs and outputs of each track it names. The others
 set one value: `devices.setInsertState`, `sidechains.setConfig`,
 `mods.setName`, `mods.setCurve` and `macros.setName`. Mod and macro values and
-links are not undoable, so they make no step. Undo keeps a destination's aux
+links set through the API are not undoable, so they make no step. Undo keeps a destination's aux
 bus once a send has made it one.
+
+An automation edit comes as `automation.applyStates` (#3526). It takes `lanes`,
+each with `lane` and `clips` as a project file writes them and `index`, the
+lane's place, and `remove`, lane ids. Each state replaces its lane or creates
+it with its id, its points and its clips with their ids, and each removed lane
+is deleted with its clips. Undo and redo of an automation edit restore the
+same states, so the ids match the published ones. The call fails with
+`validation_failed` when a lane is listed twice, a clip names another lane, or
+a lane's `clipIds` differ from its `clips`; with `conflict` when another lane
+automates the target or holds a clip id; and with `not_found` when a removed
+lane is missing. A bake also publishes `mods.setLinksEnabled`, which takes
+`links`, each with `ownerPath`, `modIndex` and `target`, and `enabled`.
+
+A marker edit comes as `markers.setAll`, the whole marker list with each
+marker's `id`, `name`, `beat` and `colourArgb`. A repeated id fails with
+`validation_failed` and two markers at one beat with `conflict`.
+`project.setTempo` and `project.setTimeSignature` are undo steps and publish
+themselves. Creating an automation lane through `automation.createLane` is an
+undo step too.
 
 A drag publishes once. A step that can take merges stays `open` until a
 different step, an undo or redo, or a quarter second without a merge. The open

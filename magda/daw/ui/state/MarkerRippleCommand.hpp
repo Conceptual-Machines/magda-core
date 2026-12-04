@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../../core/CommandPattern.hpp"
+#include "../../project/MarkerEditForm.hpp"
 #include "TimelineController.hpp"
 #include "TimelineEvents.hpp"
 
@@ -89,7 +90,14 @@ class RippleMarkersCommand : public UndoableCommand {
             m.setFromBeats(m.positionBeats, bpm);
 
         applied_ = true;
+        if (!published_) {
+            published_ = markersForm(projectMarkers(snapshot_), projectMarkers(result));
+        }
         tc->dispatch(SetMarkersEvent{std::move(result)});
+    }
+
+    std::optional<EditForm> editForm() const override {
+        return published_.has_value() ? published_ : std::optional<EditForm>(EditForm{});
     }
 
     void undo() override {
@@ -101,11 +109,20 @@ class RippleMarkersCommand : public UndoableCommand {
     }
 
   private:
+    static std::vector<ProjectTimelineMarker> projectMarkers(
+        const std::vector<TimelineMarker>& markers) {
+        std::vector<ProjectTimelineMarker> out;
+        for (const auto& marker : markers)
+            out.push_back({marker.id, marker.positionBeats, marker.name, marker.colour.getARGB()});
+        return out;
+    }
+
     Mode mode_;
     double startBeat_;
     double endBeat_;
     std::vector<TimelineMarker> snapshot_;
     bool applied_ = false;
+    std::optional<EditForm> published_;
 };
 
 }  // namespace magda

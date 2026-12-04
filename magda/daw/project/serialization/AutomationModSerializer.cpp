@@ -222,6 +222,13 @@ juce::var ProjectSerializer::serializeAutomationTarget(const AutomationTarget& t
     return {obj};
 }
 
+bool ProjectSerializer::deserializeAutomationTarget(const juce::var& json,
+                                                    AutomationTarget& outTarget) {
+    outTarget = {};
+    return ser::decodeDocument(json, "target", lastError_,
+                               [&outTarget](const ser::ObjectReader& in) { read(in, outTarget); });
+}
+
 void ProjectSerializer::read(const ser::ObjectReader& raw, AutomationTarget& outTarget) {
     const auto in = project_migration::upgradeAutomationTarget(raw);
     in.required("type", outTarget.kind);

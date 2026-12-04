@@ -83,6 +83,7 @@ target_sources(magda_daw PRIVATE
     remote_edit_stream.hpp
     remote_edit_operations.hpp
     remote_handlers.hpp
+    remote_project_commands.hpp
     remote_scopes.hpp
     remote_clients.hpp
     remote_audit.hpp

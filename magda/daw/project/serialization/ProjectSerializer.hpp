@@ -303,6 +303,9 @@ class ProjectSerializer {
     static juce::var serializeAutomationPoint(const AutomationPoint& point);
     static bool deserializeAutomationPoint(const juce::var& json, AutomationPoint& outPoint);
 
+    static juce::var serializeAutomationTarget(const AutomationTarget& target);
+    static bool deserializeAutomationTarget(const juce::var& json, AutomationTarget& outTarget);
+
   private:
     /**
      * @brief Parse, version-check, decode and migrate a project document (#2323).
@@ -401,7 +404,6 @@ class ProjectSerializer {
     static juce::var serializeMidiProgramChangeData(const MidiProgramChangeData& data);
     static juce::var serializeMacroLink(const MacroLink& data);
     static juce::var serializeModLink(const ModLink& data);
-    static juce::var serializeAutomationTarget(const AutomationTarget& target);
     static juce::var serializeBezierHandle(const BezierHandle& handle);
     static juce::var serializeChainNodePath(const ChainNodePath& path);
     static juce::var serializeMacroInfo(const MacroInfo& macro);

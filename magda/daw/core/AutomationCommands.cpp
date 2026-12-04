@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <ranges>
 
+#include "../project/serialization/ProjectSerializer.hpp"
 #include "LinkModeManager.hpp"
+#include "RestoreCommands.hpp"
 #include "TrackManager.hpp"
 
 namespace magda {
@@ -17,39 +19,15 @@ bool pointIsInDuplicateRange(double beatPosition, double startBeat, double endBe
     return beatPosition >= startBeat - epsilon && beatPosition <= endBeat + epsilon;
 }
 
-// ============================================================================
-// Helper: find a point in a lane or clip
-// ============================================================================
-
-const AutomationPoint* findPointInLane(AutomationLaneId laneId, AutomationPointId pointId) {
-    auto* lane = AutomationManager::getInstance().getLane(laneId);
-    if (!lane)
-        return nullptr;
-    const auto matchesPointId = [pointId](const AutomationPoint& p) { return p.id == pointId; };
-    const auto found = std::ranges::find_if(lane->absolutePoints, matchesPointId);
-    return found == lane->absolutePoints.end() ? nullptr : &(*found);
-}
-
-const AutomationPoint* findPointInClip(AutomationClipId clipId, AutomationPointId pointId) {
-    auto* clip = AutomationManager::getInstance().getClip(clipId);
-    if (!clip)
-        return nullptr;
-    const auto matchesPointId = [pointId](const AutomationPoint& p) { return p.id == pointId; };
-    const auto found = std::ranges::find_if(clip->points, matchesPointId);
-    return found == clip->points.end() ? nullptr : &(*found);
-}
-
-const AutomationPoint* findPoint(bool isClip, AutomationLaneId laneId, AutomationClipId clipId,
-                                 AutomationPointId pointId) {
-    return isClip ? findPointInClip(clipId, pointId) : findPointInLane(laneId, pointId);
-}
 }  // namespace
 
-// ============================================================================
-// AddAutomationPointCommand
-// ============================================================================
+void AddAutomationPointCommand::watch(AutomationStateCapture& states) {
+    states.watchLane(laneId_);
+    if (isClip_)
+        states.watchClipLane(clipId_);
+}
 
-void AddAutomationPointCommand::execute() {
+void AddAutomationPointCommand::apply() {
     auto& mgr = AutomationManager::getInstance();
     if (isClip_)
         addedPointId_ = mgr.addPointToClip(clipId_, beatPosition_, value_, curveType_);
@@ -57,27 +35,13 @@ void AddAutomationPointCommand::execute() {
         addedPointId_ = mgr.addPoint(laneId_, beatPosition_, value_, curveType_);
 }
 
-void AddAutomationPointCommand::undo() {
-    auto& mgr = AutomationManager::getInstance();
-    if (addedPointId_ != INVALID_AUTOMATION_POINT_ID) {
-        if (isClip_)
-            mgr.deletePointFromClip(clipId_, addedPointId_);
-        else
-            mgr.deletePoint(laneId_, addedPointId_);
-    }
+void AutomationPointCommand::watch(AutomationStateCapture& states) {
+    states.watchLane(laneId_);
+    if (isClip_)
+        states.watchClipLane(clipId_);
 }
 
-// ============================================================================
-// DeleteAutomationPointCommand
-// ============================================================================
-
-void DeleteAutomationPointCommand::capturePoint() {
-    const auto* pt = findPoint(isClip_, laneId_, clipId_, pointId_);
-    if (pt)
-        storedPoint_ = *pt;
-}
-
-void DeleteAutomationPointCommand::execute() {
+void DeleteAutomationPointCommand::apply() {
     auto& mgr = AutomationManager::getInstance();
     if (isClip_)
         mgr.deletePointFromClip(clipId_, pointId_);
@@ -85,42 +49,7 @@ void DeleteAutomationPointCommand::execute() {
         mgr.deletePoint(laneId_, pointId_);
 }
 
-void DeleteAutomationPointCommand::undo() {
-    auto& mgr = AutomationManager::getInstance();
-    if (isClip_) {
-        AutomationPointId newId = mgr.addPointToClip(clipId_, storedPoint_.beatPosition,
-                                                     storedPoint_.value, storedPoint_.curveType);
-        // Restore tension and handles on the re-created point
-        if (newId != INVALID_AUTOMATION_POINT_ID) {
-            mgr.setPointTensionInClip(clipId_, newId, storedPoint_.tension);
-            mgr.setPointHandlesInClip(clipId_, newId, storedPoint_.inHandle,
-                                      storedPoint_.outHandle);
-            pointId_ = newId;  // Update for potential redo
-        }
-    } else {
-        AutomationPointId newId = mgr.addPoint(laneId_, storedPoint_.beatPosition,
-                                               storedPoint_.value, storedPoint_.curveType);
-        if (newId != INVALID_AUTOMATION_POINT_ID) {
-            mgr.setPointTension(laneId_, newId, storedPoint_.tension);
-            mgr.setPointHandles(laneId_, newId, storedPoint_.inHandle, storedPoint_.outHandle);
-            pointId_ = newId;
-        }
-    }
-}
-
-// ============================================================================
-// MoveAutomationPointCommand
-// ============================================================================
-
-void MoveAutomationPointCommand::captureOldPosition() {
-    const auto* pt = findPoint(isClip_, laneId_, clipId_, pointId_);
-    if (pt) {
-        oldBeatPosition_ = pt->beatPosition;
-        oldValue_ = pt->value;
-    }
-}
-
-void MoveAutomationPointCommand::execute() {
+void MoveAutomationPointCommand::apply() {
     auto& mgr = AutomationManager::getInstance();
     if (isClip_)
         mgr.movePointInClip(clipId_, pointId_, newBeatPosition_, newValue_);
@@ -128,25 +57,7 @@ void MoveAutomationPointCommand::execute() {
         mgr.movePoint(laneId_, pointId_, newBeatPosition_, newValue_);
 }
 
-void MoveAutomationPointCommand::undo() {
-    auto& mgr = AutomationManager::getInstance();
-    if (isClip_)
-        mgr.movePointInClip(clipId_, pointId_, oldBeatPosition_, oldValue_);
-    else
-        mgr.movePoint(laneId_, pointId_, oldBeatPosition_, oldValue_);
-}
-
-// ============================================================================
-// SetAutomationPointTensionCommand
-// ============================================================================
-
-void SetAutomationPointTensionCommand::captureOldTension() {
-    const auto* pt = findPoint(isClip_, laneId_, clipId_, pointId_);
-    if (pt)
-        oldTension_ = pt->tension;
-}
-
-void SetAutomationPointTensionCommand::execute() {
+void SetAutomationPointTensionCommand::apply() {
     auto& mgr = AutomationManager::getInstance();
     if (isClip_)
         mgr.setPointTensionInClip(clipId_, pointId_, newTension_);
@@ -154,27 +65,7 @@ void SetAutomationPointTensionCommand::execute() {
         mgr.setPointTension(laneId_, pointId_, newTension_);
 }
 
-void SetAutomationPointTensionCommand::undo() {
-    auto& mgr = AutomationManager::getInstance();
-    if (isClip_)
-        mgr.setPointTensionInClip(clipId_, pointId_, oldTension_);
-    else
-        mgr.setPointTension(laneId_, pointId_, oldTension_);
-}
-
-// ============================================================================
-// SetAutomationPointHandlesCommand
-// ============================================================================
-
-void SetAutomationPointHandlesCommand::captureOldHandles() {
-    const auto* pt = findPoint(isClip_, laneId_, clipId_, pointId_);
-    if (pt) {
-        oldInHandle_ = pt->inHandle;
-        oldOutHandle_ = pt->outHandle;
-    }
-}
-
-void SetAutomationPointHandlesCommand::execute() {
+void SetAutomationPointHandlesCommand::apply() {
     auto& mgr = AutomationManager::getInstance();
     if (isClip_)
         mgr.setPointHandlesInClip(clipId_, pointId_, newInHandle_, newOutHandle_);
@@ -182,25 +73,7 @@ void SetAutomationPointHandlesCommand::execute() {
         mgr.setPointHandles(laneId_, pointId_, newInHandle_, newOutHandle_);
 }
 
-void SetAutomationPointHandlesCommand::undo() {
-    auto& mgr = AutomationManager::getInstance();
-    if (isClip_)
-        mgr.setPointHandlesInClip(clipId_, pointId_, oldInHandle_, oldOutHandle_);
-    else
-        mgr.setPointHandles(laneId_, pointId_, oldInHandle_, oldOutHandle_);
-}
-
-// ============================================================================
-// SetAutomationPointCurveTypeCommand
-// ============================================================================
-
-void SetAutomationPointCurveTypeCommand::captureOldCurveType() {
-    const auto* pt = findPoint(isClip_, laneId_, clipId_, pointId_);
-    if (pt)
-        oldCurveType_ = pt->curveType;
-}
-
-void SetAutomationPointCurveTypeCommand::execute() {
+void SetAutomationPointCurveTypeCommand::apply() {
     auto& mgr = AutomationManager::getInstance();
     if (isClip_)
         mgr.setPointCurveTypeInClip(clipId_, pointId_, newCurveType_);
@@ -208,112 +81,47 @@ void SetAutomationPointCurveTypeCommand::execute() {
         mgr.setPointCurveType(laneId_, pointId_, newCurveType_);
 }
 
-void SetAutomationPointCurveTypeCommand::undo() {
-    auto& mgr = AutomationManager::getInstance();
-    if (isClip_)
-        mgr.setPointCurveTypeInClip(clipId_, pointId_, oldCurveType_);
-    else
-        mgr.setPointCurveType(laneId_, pointId_, oldCurveType_);
+void CreateAutomationLaneCommand::apply() {
+    createdLaneId_ = AutomationManager::getInstance().createLane(target_, type_);
+    states().watchLane(createdLaneId_);
 }
 
-// ============================================================================
-// DeleteAutomationLaneCommand
-// ============================================================================
-
-void DeleteAutomationLaneCommand::captureLane() {
-    auto& mgr = AutomationManager::getInstance();
-    const auto& lanes = mgr.getLanes();
-    for (size_t i = 0; i < lanes.size(); ++i) {
-        if (lanes[i].id != laneId_)
-            continue;
-        storedLane_ = lanes[i];
-        storedIndex_ = i;
-        if (storedLane_.isClipBased()) {
-            for (auto clipId : storedLane_.clipIds) {
-                if (const auto* clip = mgr.getClip(clipId))
-                    storedClips_.push_back(*clip);
-            }
-        }
-        captured_ = true;
-        return;
-    }
+void DeleteAutomationLaneCommand::watch(AutomationStateCapture& states) {
+    states.watchLane(laneId_);
 }
 
-void DeleteAutomationLaneCommand::execute() {
+void DeleteAutomationLaneCommand::apply() {
     AutomationManager::getInstance().deleteLane(laneId_);
 }
 
-void DeleteAutomationLaneCommand::undo() {
-    if (!captured_)
-        return;
-    auto& mgr = AutomationManager::getInstance();
-    AutomationLaneInfo laneCopy = storedLane_;
-    mgr.insertLaneAt(laneCopy, storedIndex_);
-    for (const auto& clip : storedClips_) {
-        AutomationClipInfo clipCopy = clip;
-        mgr.restoreClip(clipCopy);
+ConvertAutomationLaneTypeCommand::ConvertAutomationLaneTypeCommand(AutomationLaneId laneId,
+                                                                   double clipMinLengthBeats)
+    : laneId_(laneId), clipMinLengthBeats_(clipMinLengthBeats) {
+    if (const auto* lane = AutomationManager::getInstance().getLane(laneId_)) {
+        exists_ = true;
+        toClips_ = lane->isAbsolute();
     }
 }
 
-// ============================================================================
-// DuplicateAutomationTimeSelectionCommand
-// ============================================================================
-
-bool DuplicateAutomationTimeSelectionCommand::shouldDuplicateLane(
-    const AutomationLaneInfo& lane) const {
-    if (!lane.visible || !lane.isAbsolute())
-        return false;
-    // Global tempo ripple is handled separately from track-scoped automation.
-    if (lane.target.kind == ControlTarget::Kind::Tempo && laneIds_.empty())
-        return false;
-    if (!laneIds_.empty()) {
-        return std::ranges::find(laneIds_, lane.id) != laneIds_.end();
-    }
-    if (trackIds_.empty())
-        return true;
-    return std::ranges::find(trackIds_, lane.target.devicePath.trackId) != trackIds_.end();
+void ConvertAutomationLaneTypeCommand::watch(AutomationStateCapture& states) {
+    states.watchLane(laneId_);
 }
 
-// ============================================================================
-// ConvertAutomationLaneTypeCommand
-// ============================================================================
-
-void ConvertAutomationLaneTypeCommand::captureLane() {
-    auto& mgr = AutomationManager::getInstance();
-    const auto* lane = mgr.getLane(laneId_);
-    if (!lane)
-        return;
-
-    storedLane_ = *lane;
-    storedClips_.clear();
-    for (auto clipId : lane->clipIds) {
-        if (const auto* clip = mgr.getClip(clipId))
-            storedClips_.push_back(*clip);
-    }
-    captured_ = true;
-}
-
-void ConvertAutomationLaneTypeCommand::execute() {
-    if (!captured_)
+void ConvertAutomationLaneTypeCommand::apply() {
+    if (!exists_)
         return;
     auto& mgr = AutomationManager::getInstance();
-    if (storedLane_.isAbsolute())
+    if (toClips_)
         mgr.convertLaneToClipBased(laneId_, clipMinLengthBeats_);
     else
         mgr.convertLaneToAbsolute(laneId_);
 }
 
-void ConvertAutomationLaneTypeCommand::undo() {
-    if (!captured_)
-        return;
-    AutomationManager::getInstance().restoreLaneState(storedLane_, storedClips_);
+void CreateAutomationClipCommand::watch(AutomationStateCapture& states) {
+    states.watchLane(laneId_);
 }
 
-// ============================================================================
-// Clip commands
-// ============================================================================
-
-void CreateAutomationClipCommand::execute() {
+void CreateAutomationClipCommand::apply() {
     auto& mgr = AutomationManager::getInstance();
     createdClipId_ = mgr.createClip(laneId_, startBeats_, lengthBeats_);
     if (createdClipId_ == INVALID_AUTOMATION_CLIP_ID)
@@ -331,106 +139,34 @@ void CreateAutomationClipCommand::execute() {
     mgr.addPointToClip(createdClipId_, lengthBeats_, seedValue);
 }
 
-void CreateAutomationClipCommand::undo() {
-    if (createdClipId_ != INVALID_AUTOMATION_CLIP_ID)
-        AutomationManager::getInstance().deleteClip(createdClipId_);
+void DeleteAutomationClipCommand::apply() {
+    AutomationManager::getInstance().deleteClip(clipId_);
 }
 
-void DeleteAutomationClipCommand::captureClip() {
-    if (const auto* clip = AutomationManager::getInstance().getClip(clipId_)) {
-        storedClip_ = *clip;
-        captured_ = true;
-    }
-}
-
-void DeleteAutomationClipCommand::execute() {
-    if (captured_)
-        AutomationManager::getInstance().deleteClip(clipId_);
-}
-
-void DeleteAutomationClipCommand::undo() {
-    if (!captured_)
-        return;
-    AutomationClipInfo clipCopy = storedClip_;
-    AutomationManager::getInstance().restoreClip(clipCopy);
-}
-
-void MoveAutomationClipCommand::captureOldStart() {
-    if (const auto* clip = AutomationManager::getInstance().getClip(clipId_))
-        oldStartBeats_ = clip->startBeats;
-}
-
-void MoveAutomationClipCommand::execute() {
+void MoveAutomationClipCommand::apply() {
     AutomationManager::getInstance().moveClip(clipId_, newStartBeats_);
 }
 
-void MoveAutomationClipCommand::undo() {
-    AutomationManager::getInstance().moveClip(clipId_, oldStartBeats_);
-}
-
-void RenameAutomationClipCommand::captureOldName() {
-    if (const auto* clip = AutomationManager::getInstance().getClip(clipId_))
-        oldName_ = clip->name;
-}
-
-void RenameAutomationClipCommand::execute() {
+void RenameAutomationClipCommand::apply() {
     AutomationManager::getInstance().setClipName(clipId_, newName_);
 }
 
-void RenameAutomationClipCommand::undo() {
-    AutomationManager::getInstance().setClipName(clipId_, oldName_);
-}
-
-void SetAutomationClipColourCommand::captureOldColour() {
-    if (const auto* clip = AutomationManager::getInstance().getClip(clipId_))
-        oldColour_ = clip->colour;
-}
-
-void SetAutomationClipColourCommand::execute() {
+void SetAutomationClipColourCommand::apply() {
     AutomationManager::getInstance().setClipColour(clipId_, newColour_);
 }
 
-void SetAutomationClipColourCommand::undo() {
-    AutomationManager::getInstance().setClipColour(clipId_, oldColour_);
-}
-
-void ResizeAutomationClipCommand::captureOldBounds() {
-    if (const auto* clip = AutomationManager::getInstance().getClip(clipId_)) {
-        oldStartBeats_ = clip->startBeats;
-        oldLengthBeats_ = clip->lengthBeats;
-    }
-}
-
-void ResizeAutomationClipCommand::execute() {
+void ResizeAutomationClipCommand::apply() {
     AutomationManager::getInstance().resizeClip(clipId_, newLengthBeats_, fromStart_);
 }
 
-void ResizeAutomationClipCommand::undo() {
-    // Restore both bounds: a fromStart resize moved the start too.
-    auto& mgr = AutomationManager::getInstance();
-    mgr.moveClip(clipId_, oldStartBeats_);
-    mgr.resizeClip(clipId_, oldLengthBeats_, false);
+void DuplicateAutomationClipCommand::apply() {
+    createdClipId_ = AutomationManager::getInstance().duplicateClip(clipId_);
 }
 
-void DuplicateAutomationClipCommand::execute() {
-    createdClipId_ = AutomationManager::getInstance().duplicateClip(sourceClipId_);
-}
-
-void DuplicateAutomationClipCommand::undo() {
-    if (createdClipId_ != INVALID_AUTOMATION_CLIP_ID)
-        AutomationManager::getInstance().deleteClip(createdClipId_);
-}
-
-void UpdateAutomationClipCommand::execute() {
-    if (!captured_)
-        return;
-
+void UpdateAutomationClipCommand::apply() {
     auto& manager = AutomationManager::getInstance();
-    if (applied_) {
-        manager.restoreClipState(desired_);
+    if (manager.getClip(clipId_) == nullptr)
         return;
-    }
-
     AutomationManager::BatchScope batch;
     manager.setClipName(clipId_, desired_.name);
     manager.setClipColour(clipId_, desired_.colour);
@@ -438,16 +174,22 @@ void UpdateAutomationClipCommand::execute() {
     manager.setClipLoopLength(clipId_, desired_.loopLengthBeats);
     if (replacePoints_)
         manager.setClipPoints(clipId_, desired_.points);
-
-    if (const auto* updated = manager.getClip(clipId_)) {
-        desired_ = *updated;
-        applied_ = true;
-    }
+    applied_ = true;
 }
 
-void UpdateAutomationClipCommand::undo() {
-    if (applied_)
-        AutomationManager::getInstance().restoreClipState(original_);
+bool DuplicateAutomationTimeSelectionCommand::shouldDuplicateLane(
+    const AutomationLaneInfo& lane) const {
+    if (!lane.visible || !lane.isAbsolute())
+        return false;
+    // Global tempo ripple is handled separately from track-scoped automation.
+    if (lane.target.kind == ControlTarget::Kind::Tempo && laneIds_.empty())
+        return false;
+    if (!laneIds_.empty()) {
+        return std::ranges::find(laneIds_, lane.id) != laneIds_.end();
+    }
+    if (trackIds_.empty())
+        return true;
+    return std::ranges::find(trackIds_, lane.target.devicePath.trackId) != trackIds_.end();
 }
 
 // ============================================================================
@@ -578,7 +320,52 @@ void restoreBakeAutomationLaneState(AutomationLaneId preparedLaneId,
         AutomationManager::getInstance().deleteLane(preparedLaneId);
 }
 
-void BakeModulationCommand::execute() {
+namespace {
+
+/// Set the links of @p links on or off, as one mods.setLinksEnabled call (#3526).
+EditOperation linksOperation(const std::vector<BakeModulationCommand::ModLinkRef>& links,
+                             bool enabled) {
+    juce::Array<juce::var> items;
+    for (const auto& link : links)
+        items.add(
+            editParams({{"ownerPath", devicePathParam(link.path)},
+                        {"modIndex", link.modIndex},
+                        {"target", ProjectSerializer::serializeAutomationTarget(link.target)}}));
+    return {"mods.setLinksEnabled", editParams({{"links", items}, {"enabled", enabled}})};
+}
+
+/// A bake's lane before it ran, when the bake prepared or created the lane first.
+void watchBakeLane(AutomationStateCapture& states, AutomationLaneId laneId,
+                   const BakeAutomationLaneState& previous) {
+    states.watchLane(laneId);
+    if (!previous.captured)
+        return;
+    std::vector<AutomationLaneState> before;
+    if (previous.laneExisted) {
+        const auto now = readAutomationLane(laneId);
+        before.push_back({previous.lane, previous.clips, now ? now->index : 0});
+    }
+    states.setBefore(std::move(before));
+}
+
+std::optional<EditForm> withLinks(std::optional<EditForm> form,
+                                  const std::vector<BakeModulationCommand::ModLinkRef>& links) {
+    if (form && !links.empty())
+        form->append({{linksOperation(links, false)}, {linksOperation(links, true)}});
+    return form;
+}
+
+}  // namespace
+
+void BakeModulationCommand::watch(AutomationStateCapture& states) {
+    watchBakeLane(states, laneId_, previousLaneState_);
+}
+
+std::optional<EditForm> BakeModulationCommand::editForm() const {
+    return withLinks(AutomationEditCommand::editForm(), bakedLinks_);
+}
+
+void BakeModulationCommand::apply() {
     auto& autoMgr = AutomationManager::getInstance();
     if (!prepareBakeLaneForExecute(laneId_, AutomationLaneType::Absolute, previousLaneState_,
                                    preparedLaneState_))
@@ -596,12 +383,14 @@ void BakeModulationCommand::execute() {
     LinkModeManager::getInstance().exitAllLinkModes();
     removedPoints_ = autoMgr.replacePointsInRange(laneId_, startBeat_, endBeat_, bakedPoints_);
     disabledLinks_ = disableModLinks(linksToDisable_);
+    if (bakedLinks_.empty())
+        bakedLinks_ = disabledLinks_;
     // A bake replaces the source modulation with automation, so the resulting
     // lane must enter Reading even if it was explicitly disabled beforehand.
     activateBakedLane(laneId_);
 }
 
-void BakeModulationCommand::undo() {
+void BakeModulationCommand::revert() {
     if (previousLaneState_.captured) {
         restoreBakeAutomationLaneState(laneId_, previousLaneState_);
     } else {
@@ -614,7 +403,15 @@ void BakeModulationCommand::undo() {
     disabledLinks_.clear();
 }
 
-void BakeModulationToClipCommand::execute() {
+void BakeModulationToClipCommand::watch(AutomationStateCapture& states) {
+    watchBakeLane(states, laneId_, previousLaneState_);
+}
+
+std::optional<EditForm> BakeModulationToClipCommand::editForm() const {
+    return withLinks(AutomationEditCommand::editForm(), bakedLinks_);
+}
+
+void BakeModulationToClipCommand::apply() {
     auto& autoMgr = AutomationManager::getInstance();
     if (endBeat_ <= startBeat_ ||
         !prepareBakeLaneForExecute(laneId_, AutomationLaneType::ClipBased, previousLaneState_,
@@ -646,10 +443,12 @@ void BakeModulationToClipCommand::execute() {
     autoMgr.moveClipToFront(createdClipId_);
 
     disabledLinks_ = disableModLinks(linksToDisable_);
+    if (bakedLinks_.empty())
+        bakedLinks_ = disabledLinks_;
     activateBakedLane(laneId_);
 }
 
-void BakeModulationToClipCommand::undo() {
+void BakeModulationToClipCommand::revert() {
     if (previousLaneState_.captured) {
         restoreBakeAutomationLaneState(laneId_, previousLaneState_);
         createdClipId_ = INVALID_AUTOMATION_CLIP_ID;
@@ -679,9 +478,13 @@ bool DuplicateAutomationTimeSelectionCommand::canDuplicatePoints() const {
     return std::ranges::any_of(mgr.getLanes(), laneHasPointInRange);
 }
 
-void DuplicateAutomationTimeSelectionCommand::execute() {
-    insertedPoints_.clear();
+void DuplicateAutomationTimeSelectionCommand::watch(AutomationStateCapture& states) {
+    for (const auto& lane : AutomationManager::getInstance().getLanes())
+        if (shouldDuplicateLane(lane))
+            states.watchLane(lane.id);
+}
 
+void DuplicateAutomationTimeSelectionCommand::apply() {
     const double duration = endBeat_ - startBeat_;
     if (duration <= 0.0)
         return;
@@ -704,7 +507,6 @@ void DuplicateAutomationTimeSelectionCommand::execute() {
         return;
 
     AutomationManager::BatchScope batch;
-    insertedPoints_.reserve(pointsToDuplicate.size());
 
     for (auto [laneId, point] : pointsToDuplicate) {
         const double newBeat = destinationStartBeat_ + (point.beatPosition - startBeat_);
@@ -714,20 +516,8 @@ void DuplicateAutomationTimeSelectionCommand::execute() {
 
         mgr.setPointTension(laneId, newId, point.tension);
         mgr.setPointHandles(laneId, newId, point.inHandle, point.outHandle);
-        insertedPoints_.push_back({laneId, newId});
+        duplicated_ = true;
     }
-}
-
-void DuplicateAutomationTimeSelectionCommand::undo() {
-    if (insertedPoints_.empty())
-        return;
-
-    auto& mgr = AutomationManager::getInstance();
-    AutomationManager::BatchScope batch;
-    for (auto& insertedPoint : std::views::reverse(insertedPoints_)) {
-        mgr.deletePoint(insertedPoint.laneId, insertedPoint.pointId);
-    }
-    insertedPoints_.clear();
 }
 
 // ============================================================================
@@ -765,79 +555,91 @@ bool InsertTimeAutomationCommand::canShiftPoints() const {
     return std::ranges::any_of(mgr.getLanes(), laneHasPointToShift);
 }
 
-void InsertTimeAutomationCommand::execute() {
-    shiftedPoints_.clear();
+void InsertTimeAutomationCommand::watch(AutomationStateCapture& states) {
+    for (const auto& lane : AutomationManager::getInstance().getLanes())
+        if (shouldShiftLane(lane))
+            states.watchLane(lane.id);
+}
 
+void InsertTimeAutomationCommand::apply() {
     if (durationBeats_ <= 0.0)
         return;
 
     constexpr double epsilon = 1.0e-9;
     auto& mgr = AutomationManager::getInstance();
 
+    struct Shift {
+        AutomationLaneId laneId;
+        AutomationPointId pointId;
+        double beat;
+        double value;
+    };
+    std::vector<Shift> shifts;
     for (const auto& lane : mgr.getLanes()) {
         if (!shouldShiftLane(lane))
             continue;
         for (const auto& point : lane.absolutePoints) {
             if (point.beatPosition >= insertBeat_ - epsilon)
-                shiftedPoints_.push_back({lane.id, point.id, point.beatPosition, point.value});
+                shifts.push_back({lane.id, point.id, point.beatPosition, point.value});
         }
     }
-
-    if (shiftedPoints_.empty())
+    if (shifts.empty())
         return;
 
-    // Move the rightmost points first so each destination beat is always empty
-    // (every shifted point moves right by the same amount).
-    std::sort(shiftedPoints_.begin(), shiftedPoints_.end(),
-              [](const ShiftedPoint& a, const ShiftedPoint& b) { return a.oldBeat > b.oldBeat; });
-
+    // Rightmost first, so each destination beat is empty when its point arrives.
+    std::ranges::sort(shifts, std::ranges::greater{}, &Shift::beat);
     AutomationManager::BatchScope batch;
-    for (const auto& sp : shiftedPoints_) {
-        mgr.movePoint(sp.laneId, sp.pointId, sp.oldBeat + durationBeats_, sp.value);
-    }
+    for (const auto& shift : shifts)
+        mgr.movePoint(shift.laneId, shift.pointId, shift.beat + durationBeats_, shift.value);
 }
 
-void InsertTimeAutomationCommand::undo() {
-    if (shiftedPoints_.empty())
-        return;
+void ApplyAutomationStatesCommand::watch(AutomationStateCapture& states) {
+    for (const auto& lane : lanes_)
+        states.watchLane(lane.lane.id);
+    for (const auto id : remove_)
+        states.watchLane(id);
+}
 
-    auto& mgr = AutomationManager::getInstance();
-    AutomationManager::BatchScope batch;
-    // Move leftmost first so each original beat is empty as we restore it.
-    for (auto& shiftedPoint : std::views::reverse(shiftedPoints_)) {
-        mgr.movePoint(shiftedPoint.laneId, shiftedPoint.pointId, shiftedPoint.oldBeat,
-                      shiftedPoint.value);
-    }
-    shiftedPoints_.clear();
+void ApplyAutomationStatesCommand::apply() {
+    applyAutomationStates(lanes_, remove_);
+}
+
+void SetModLinksEnabledCommand::execute() {
+    auto& tracks = TrackManager::getInstance();
+    const auto& constTracks = tracks;
+    if (changed_.empty())
+        for (const auto& ref : links_)
+            if (const auto node = constTracks.resolveChainNode(ref.path);
+                node.valid() && ref.modIndex >= 0 &&
+                ref.modIndex < static_cast<int>(node.mods->size()))
+                if (const auto* link =
+                        (*node.mods)[static_cast<size_t>(ref.modIndex)].getLink(ref.target);
+                    link != nullptr && link->enabled != enabled_)
+                    changed_.push_back(ref);
+    for (const auto& ref : changed_)
+        tracks.setModLinkEnabled(ref.path, ref.modIndex, ref.target, enabled_);
+}
+
+void SetModLinksEnabledCommand::undo() {
+    for (const auto& ref : changed_)
+        TrackManager::getInstance().setModLinkEnabled(ref.path, ref.modIndex, ref.target,
+                                                      !enabled_);
+}
+
+std::optional<EditForm> SetModLinksEnabledCommand::editForm() const {
+    if (changed_.empty())
+        return EditForm{};
+    return EditForm{{linksOperation(changed_, enabled_)}, {linksOperation(changed_, !enabled_)}};
 }
 
 // ============================================================================
 // SetAutomationLanePointsCommand
 // ============================================================================
 
-SetAutomationLanePointsCommand::SetAutomationLanePointsCommand(AutomationLaneId laneId,
-                                                               std::vector<AutomationPoint> points)
-    : laneId_(laneId), points_(std::move(points)) {
+void SetAutomationLanePointsCommand::apply() {
     auto& mgr = AutomationManager::getInstance();
     const auto* lane = mgr.getLane(laneId_);
     if (lane == nullptr || !lane->isAbsolute())
-        return;
-
-    storedLane_ = *lane;
-    for (auto clipId : lane->clipIds) {
-        if (const auto* clip = mgr.getClip(clipId))
-            storedClips_.push_back(*clip);
-    }
-    captured_ = true;
-}
-
-void SetAutomationLanePointsCommand::execute() {
-    if (!captured_)
-        return;
-
-    auto& mgr = AutomationManager::getInstance();
-    auto* lane = mgr.getLane(laneId_);
-    if (lane == nullptr)
         return;
 
     // One batch so listeners see the replacement as a single change rather than
@@ -848,12 +650,6 @@ void SetAutomationLanePointsCommand::execute() {
         mgr.addPoint(laneId_, point.beatPosition, point.value, point.curveType);
 
     applied_ = true;
-}
-
-void SetAutomationLanePointsCommand::undo() {
-    if (!applied_)
-        return;
-    AutomationManager::getInstance().restoreLaneState(storedLane_, storedClips_);
 }
 
 }  // namespace magda

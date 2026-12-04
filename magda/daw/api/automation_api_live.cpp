@@ -13,7 +13,10 @@ namespace magda {
 
 AutomationLaneId AutomationApiLive::createLane(const AutomationTarget& target,
                                                AutomationLaneType type) {
-    return AutomationManager::getInstance().createLane(target, type);
+    auto command = std::make_unique<CreateAutomationLaneCommand>(target, type);
+    const auto* created = command.get();
+    UndoManager::getInstance().executeCommand(std::move(command));
+    return created->getCreatedLaneId();
 }
 
 AutomationLaneId AutomationApiLive::getLaneForTarget(const AutomationTarget& target) const {

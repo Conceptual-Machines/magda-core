@@ -74,6 +74,7 @@ HandlerResult markersList(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult markersCreate(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult markersUpdate(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult markersDelete(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult markersSetAll(MagdaApi&, const juce::var&, const RequestContext&);
 
 // Saved track-chain presets
 HandlerResult trackPresetsList(MagdaApi&, const juce::var&, const RequestContext&);

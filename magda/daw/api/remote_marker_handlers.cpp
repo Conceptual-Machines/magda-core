@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../core/UndoManager.hpp"
+#include "../project/MarkerEditForm.hpp"
 #include "magda_api.hpp"
 #include "project_api.hpp"
 #include "remote_handlers.hpp"
@@ -38,6 +39,9 @@ class SetMarkersCommand final : public UndoableCommand {
     }
     juce::String getDescription() const override {
         return description_;
+    }
+    std::optional<EditForm> editForm() const override {
+        return markersForm(before_, after_);
     }
 
   private:
@@ -133,6 +137,28 @@ HandlerResult markersUpdate(MagdaApi& api, const juce::var& input, const Request
     std::ranges::sort(markers, {}, &ProjectTimelineMarker::positionBeats);
     commit(api, std::move(markers), "Update Marker");
     return HandlerResult::ok(markerJson(updated));
+}
+
+HandlerResult markersSetAll(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    Markers markers;
+    for (const auto& item : *input["markers"].getArray()) {
+        ProjectTimelineMarker marker;
+        marker.id = static_cast<int>(item["id"]);
+        marker.positionBeats = static_cast<double>(item["beat"]);
+        marker.name = item["name"].toString();
+        marker.colourArgb = readColour(item, kDefaultMarkerColour);
+        if (std::ranges::contains(markers, marker.id, &ProjectTimelineMarker::id))
+            return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                       "marker " + juce::String(marker.id) + " is listed twice");
+        if (positionTaken(markers, marker.positionBeats, marker.id))
+            return positionConflict(marker.positionBeats);
+        markers.push_back(std::move(marker));
+    }
+    std::ranges::sort(markers, {}, &ProjectTimelineMarker::positionBeats);
+    commit(api, std::move(markers), "Set Markers");
+    auto* result = new juce::DynamicObject();
+    result->setProperty("accepted", true);
+    return HandlerResult::ok(result);
 }
 
 HandlerResult markersDelete(MagdaApi& api, const juce::var& input, const RequestContext&) {
