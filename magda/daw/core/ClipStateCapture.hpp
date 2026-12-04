@@ -93,6 +93,9 @@ class ClipEditCommand : public UndoableCommand {
     ClipStateCapture& states() {
         return states_;
     }
+    bool changedClips() const {
+        return states_.changed();
+    }
 
   private:
     ClipStateCapture states_;

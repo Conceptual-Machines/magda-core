@@ -21,6 +21,7 @@ target_sources(magda_daw PRIVATE
     remote_api_projection.cpp
     remote_batch.cpp
     remote_handlers.cpp
+    remote_content_commands.cpp
     remote_parameter_handlers.cpp
     remote_control_handlers.cpp
     remote_marker_handlers.cpp

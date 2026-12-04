@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "ClipInfo.hpp"
-#include "UndoManager.hpp"
+#include "ClipStateCapture.hpp"
 
 namespace magda {
 
@@ -26,7 +26,7 @@ void clearWarpMarkers(ClipId clipId);
 /**
  * @brief Command for adding a warp marker
  */
-class AddWarpMarkerCommand : public UndoableCommand {
+class AddWarpMarkerCommand : public ClipEditCommand {
   public:
     AddWarpMarkerCommand(ClipId clipId, double sourceTime, double warpTime);
 
@@ -34,14 +34,17 @@ class AddWarpMarkerCommand : public UndoableCommand {
         return "Add Warp Marker";
     }
 
-    void execute() override;
     void undo() override;
+    bool didMutate() const override {
+        return changedClips();
+    }
 
     int getAddedMarkerIndex() const {
         return addedIndex_;
     }
 
   private:
+    void apply() override;
     std::optional<std::vector<WarpMarker>> oldMarkers_;
     ClipId clipId_;
     double sourceTime_;
@@ -52,7 +55,7 @@ class AddWarpMarkerCommand : public UndoableCommand {
 /**
  * @brief Command for moving a warp marker
  */
-class MoveWarpMarkerCommand : public UndoableCommand {
+class MoveWarpMarkerCommand : public ClipEditCommand {
   public:
     MoveWarpMarkerCommand(ClipId clipId, int index, double newWarpTime);
 
@@ -60,13 +63,16 @@ class MoveWarpMarkerCommand : public UndoableCommand {
         return "Move Warp Marker";
     }
 
-    void execute() override;
     void undo() override;
+    bool didMutate() const override {
+        return changedClips();
+    }
 
     bool canMergeWith(const UndoableCommand* other) const override;
-    void mergeWith(const UndoableCommand* other) override;
 
   private:
+    void apply() override;
+    void mergeFrom(const UndoableCommand* other) override;
     std::optional<std::vector<WarpMarker>> oldMarkers_;
     ClipId clipId_;
     int index_;
@@ -76,7 +82,7 @@ class MoveWarpMarkerCommand : public UndoableCommand {
 /**
  * @brief Command for removing a warp marker
  */
-class RemoveWarpMarkerCommand : public UndoableCommand {
+class RemoveWarpMarkerCommand : public ClipEditCommand {
   public:
     RemoveWarpMarkerCommand(ClipId clipId, int index);
 
@@ -84,10 +90,13 @@ class RemoveWarpMarkerCommand : public UndoableCommand {
         return "Remove Warp Marker";
     }
 
-    void execute() override;
     void undo() override;
+    bool didMutate() const override {
+        return changedClips();
+    }
 
   private:
+    void apply() override;
     std::optional<std::vector<WarpMarker>> oldMarkers_;
     ClipId clipId_;
     int index_;

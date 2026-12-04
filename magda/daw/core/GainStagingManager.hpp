@@ -6,6 +6,7 @@
 #include <juce_events/juce_events.h>
 
 #include <map>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -75,6 +76,13 @@ struct DeviceGainStageInfo {
 };
 
 /** Listener interface, mirroring LinkModeManagerListener. */
+class UndoableCommand;
+
+/// Set a device's output gain: the Utility's Gain param, or the device's gain fader.
+void setDeviceOutputGainDb(const ChainNodePath& path, float gainDb);
+/// Sets a device's output gain as one undo step, as history.edits gives it (#3542).
+std::unique_ptr<UndoableCommand> makeSetOutputGainCommand(const ChainNodePath& path, float gainDb);
+
 class GainStagingListener {
   public:
     virtual ~GainStagingListener() = default;

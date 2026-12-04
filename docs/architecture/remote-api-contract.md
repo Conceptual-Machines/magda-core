@@ -180,7 +180,9 @@ false` and empty lists. Today the forms cover track creation and deletion,
 the `tracks.update` fields, clip edits, MIDI event edits, device-chain and
 mixer-routing edits, timeline clip edits, automation, markers, tempo and time
 signature, the track tree, track switches, mixer strips and the master channel,
-`devices.setParameter` and `project.setLoopRange`; other commands follow.
+chords, warp markers, step patterns, impulse responses, Drum Grid pads, gain
+staging, session scenes and clip launch settings, `devices.setParameter` and
+`project.setLoopRange`; renders and recordings follow.
 
 A clip edit comes as `clips.applyStates` (#3522). It takes `states`, clips as a
 project file writes them, and `remove`, clip ids. Each state replaces its clip
@@ -196,6 +198,19 @@ at a beat, insert time, delete a time selection or range, make unique, the two
 flattens and the take and comp edits. The states cover every clip on the tracks
 the edit spans, every clip when it spans them all. Redo of these edits restores
 the published states, so the clips a split or paste makes keep their ids.
+
+Chord annotations, warp markers and session clip launch settings come as
+`clips.applyStates` (#3542). A chord progression written to the chord track
+comes as `tracks.restore` for a chord track it made, then `clips.applyStates`.
+A step pattern or an impulse response comes as `devices.setAuthoredState`,
+with `devicePath` and `state`, the device's whole state document. A Drum Grid
+pad edit comes as `devices.setPads`, with `devicePath`, `pads` as a project
+file writes a rack, or null, and `channels`, the volume, pan, mute and solo of
+each pad channel by `trackId`. A pad fader comes as `pads.setFader`, with
+`padIndex`, `target` (`volume` in dB or `pan`) and `value`. Gain staging comes
+as one `devices.setOutputGain` per device it moved, with `gainDb`. A scene edit
+comes as `session.setScenes`, with `scenes` (`id`, `name`, `colour`) and
+`nextSceneId`, then `clips.applyStates` for the session clips it changed.
 
 A MIDI event edit comes as `clips.setMidiEvents` (#3523), one call per clip it
 changed. It takes `clipId` and `events`: `notes`, `cc`, `pitchBend`,

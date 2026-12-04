@@ -9,15 +9,54 @@
 #include "../engine/AudioEngine.hpp"
 #include "DeviceState.hpp"
 #include "ProjectManager.hpp"
+#include "RestoreCommands.hpp"
 #include "TrackManager.hpp"
 #include "audio/plugins/DeviceStateDocument.hpp"
 
 namespace magda {
 
+AuthoredStateCommand::AuthoredStateCommand(ChainNodePath devicePath)
+    : devicePath_(std::move(devicePath)) {}
+
+std::optional<EditForm> AuthoredStateCommand::editForm() const {
+    if (!didMutate())
+        return EditForm{};
+    const auto path = devicePathParam(devicePath_);
+    if (path.isVoid())
+        return std::nullopt;
+    return setterForm("devices.setAuthoredState",
+                      editParams({{"devicePath", path}, {"state", afterState()}}),
+                      editParams({{"devicePath", path}, {"state", beforeState()}}));
+}
+
+juce::String AuthoredStateCommand::captureState() {
+    const auto* device = TrackManager::getInstance().getDeviceInChainByPath(devicePath_);
+    return device != nullptr ? device->pluginState : juce::String();
+}
+
+void AuthoredStateCommand::restoreState(const juce::String& state) {
+    TrackManager::getInstance().setDeviceAuthoredState(devicePath_, state);
+    ProjectManager::getInstance().markDirty();
+}
+
+SetDeviceAuthoredStateCommand::SetDeviceAuthoredStateCommand(ChainNodePath devicePath,
+                                                             juce::String state)
+    : AuthoredStateCommand(std::move(devicePath)), state_(std::move(state)) {}
+
+bool SetDeviceAuthoredStateCommand::canExecute() const {
+    return TrackManager::getInstance().getDeviceInChainByPath(devicePath_) != nullptr;
+}
+
+void SetDeviceAuthoredStateCommand::performAction() {
+    restoreState(state_);
+}
+
 LoadImpulseResponseCommand::LoadImpulseResponseCommand(ChainNodePath devicePath,
                                                        juce::String irName,
                                                        juce::MemoryBlock irData)
-    : devicePath_(std::move(devicePath)), irName_(std::move(irName)), irData_(std::move(irData)) {}
+    : AuthoredStateCommand(std::move(devicePath)),
+      irName_(std::move(irName)),
+      irData_(std::move(irData)) {}
 
 juce::String LoadImpulseResponseCommand::getDescription() const {
     return "Load Impulse Response";
@@ -36,16 +75,6 @@ bool LoadImpulseResponseCommand::canExecute() const {
     if (device->format != PluginFormat::Internal || device->pluginId != "magda_convolution")
         return false;
     return !device_state::isFutureDeviceState(device->pluginState);
-}
-
-juce::String LoadImpulseResponseCommand::captureState() {
-    const auto* device = TrackManager::getInstance().getDeviceInChainByPath(devicePath_);
-    return device != nullptr ? device->pluginState : juce::String();
-}
-
-void LoadImpulseResponseCommand::restoreState(const juce::String& state) {
-    TrackManager::getInstance().setDeviceAuthoredState(devicePath_, state);
-    ProjectManager::getInstance().markDirty();
 }
 
 void LoadImpulseResponseCommand::performAction() {

@@ -13,6 +13,7 @@
 #include "../engine/AudioEngine.hpp"
 #include "ChainWalk.hpp"
 #include "DeviceInfo.hpp"
+#include "RestoreCommands.hpp"
 #include "TrackInfo.hpp"
 #include "TrackManager.hpp"
 #include "UndoManager.hpp"
@@ -63,13 +64,14 @@ float outputGainDb(const DeviceInfo& device) {
                                   : device.gainDb;
 }
 
-void setOutputGainDb(const ChainNodePath& path, float gainDb) {
-    auto& tm = TrackManager::getInstance();
-    const auto* device = tm.getDeviceInChainByPath(path);
-    if (device != nullptr && ownsOutputGain(*device))
-        tm.setDeviceParameterValue(path, kUtilityGainSlot, gainDb);
-    else
-        tm.setDeviceGainDb(path, gainDb);
+/// devices.setOutputGain at @p gainDb forward and @p previousDb back (#3542).
+std::optional<EditForm> outputGainForm(const ChainNodePath& path, float gainDb, float previousDb) {
+    const auto param = devicePathParam(path);
+    if (param.isVoid())
+        return std::nullopt;
+    return setterForm("devices.setOutputGain",
+                      editParams({{"devicePath", param}, {"gainDb", gainDb}}),
+                      editParams({{"devicePath", param}, {"gainDb", previousDb}}));
 }
 
 // One device's output-volume move, captured so the whole pass is a single
@@ -87,7 +89,7 @@ class GainStageCommand : public UndoableCommand {
 
     void execute() override {
         for (const auto& move : moves_) {
-            setOutputGainDb(move.path, move.newGainDb);
+            setDeviceOutputGainDb(move.path, move.newGainDb);
             GainStagingManager::getInstance().markApplied(move.path,
                                                           move.newGainDb - move.oldGainDb);
         }
@@ -95,7 +97,7 @@ class GainStageCommand : public UndoableCommand {
 
     void undo() override {
         for (const auto& move : moves_) {
-            setOutputGainDb(move.path, move.oldGainDb);
+            setDeviceOutputGainDb(move.path, move.oldGainDb);
             GainStagingManager::getInstance().clearApplied(move.path);
         }
     }
@@ -103,12 +105,70 @@ class GainStageCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Gain Staging";
     }
+    std::optional<EditForm> editForm() const override {
+        EditForm form;
+        for (const auto& move : moves_) {
+            auto step = outputGainForm(move.path, move.newGainDb, move.oldGainDb);
+            if (!step)
+                return std::nullopt;
+            form.append(std::move(*step));
+        }
+        return form;
+    }
 
   private:
     std::vector<GainStageMove> moves_;
 };
 
+class SetOutputGainCommand final : public UndoableCommand {
+  public:
+    SetOutputGainCommand(ChainNodePath path, float gainDb)
+        : path_(std::move(path)), gainDb_(gainDb) {}
+
+    void execute() override {
+        const auto* device = TrackManager::getInstance().getDeviceInChainByPath(path_);
+        if (device == nullptr)
+            return;
+        if (!applied_)
+            previousDb_ = outputGainDb(*device);
+        applied_ = true;
+        setDeviceOutputGainDb(path_, gainDb_);
+    }
+    void undo() override {
+        if (applied_)
+            setDeviceOutputGainDb(path_, previousDb_);
+    }
+    bool didMutate() const override {
+        return applied_ && previousDb_ != gainDb_;
+    }
+    juce::String getDescription() const override {
+        return "Set Output Gain";
+    }
+    std::optional<EditForm> editForm() const override {
+        return outputGainForm(path_, gainDb_, previousDb_);
+    }
+
+  private:
+    ChainNodePath path_;
+    float gainDb_;
+    float previousDb_ = 0.0f;
+    bool applied_ = false;
+};
+
 }  // namespace
+
+void setDeviceOutputGainDb(const ChainNodePath& path, float gainDb) {
+    auto& tm = TrackManager::getInstance();
+    const auto* device = tm.getDeviceInChainByPath(path);
+    if (device != nullptr && ownsOutputGain(*device))
+        tm.setDeviceParameterValue(path, kUtilityGainSlot, gainDb);
+    else
+        tm.setDeviceGainDb(path, gainDb);
+}
+
+std::unique_ptr<UndoableCommand> makeSetOutputGainCommand(const ChainNodePath& path, float gainDb) {
+    return std::make_unique<SetOutputGainCommand>(path, gainDb);
+}
 
 GainStagingManager& GainStagingManager::getInstance() {
     static GainStagingManager instance;

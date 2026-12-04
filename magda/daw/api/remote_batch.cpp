@@ -74,6 +74,11 @@ const std::vector<juce::String>& batchStepOperations() {
         "chains.update",
         "devices.setParameter",
         "devices.setParameters",
+        "devices.setAuthoredState",
+        "devices.setPads",
+        "pads.setFader",
+        "devices.setOutputGain",
+        "session.setScenes",
     };
     return names;
 }

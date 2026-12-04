@@ -5,6 +5,8 @@
 
 #include <juce_core/juce_core.h>
 
+#include <optional>
+
 #include "ChainNodePath.hpp"
 #include "CommandPattern.hpp"
 
@@ -28,6 +30,43 @@ class AudioEngine;
  */
 
 /**
+ * @brief An edit of a device's state document, published as the whole document before and
+ * after it (#3542).
+ */
+class AuthoredStateCommand : public SnapshotCommand<juce::String> {
+  public:
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return beforeState() != afterState();
+    }
+
+  protected:
+    explicit AuthoredStateCommand(ChainNodePath devicePath);
+
+    juce::String captureState() override;
+    void restoreState(const juce::String& state) override;
+
+    ChainNodePath devicePath_;
+};
+
+/** @brief Sets a device's state document as history.edits gives it (#3542). */
+class SetDeviceAuthoredStateCommand final : public AuthoredStateCommand {
+  public:
+    SetDeviceAuthoredStateCommand(ChainNodePath devicePath, juce::String state);
+
+    juce::String getDescription() const override {
+        return "Set Device State";
+    }
+    bool canExecute() const override;
+
+  protected:
+    void performAction() override;
+
+  private:
+    juce::String state_;
+};
+
+/**
  * @brief Load an impulse response into a convolution device.
  *
  * The file's bytes and display name are written into the device's state
@@ -35,7 +74,7 @@ class AudioEngine;
  * same route a project load takes. Undo restores the previous document (and
  * with it the previous IR, when there was one).
  */
-class LoadImpulseResponseCommand : public SnapshotCommand<juce::String> {
+class LoadImpulseResponseCommand : public AuthoredStateCommand {
   public:
     LoadImpulseResponseCommand(ChainNodePath devicePath, juce::String irName,
                                juce::MemoryBlock irData);
@@ -44,12 +83,9 @@ class LoadImpulseResponseCommand : public SnapshotCommand<juce::String> {
     bool canExecute() const override;
 
   protected:
-    juce::String captureState() override;
-    void restoreState(const juce::String& state) override;
     void performAction() override;
 
   private:
-    ChainNodePath devicePath_;
     juce::String irName_;
     juce::MemoryBlock irData_;
 };

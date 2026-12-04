@@ -5,6 +5,10 @@
 
 #include "../core/AutomationCommands.hpp"
 #include "../core/ClipManager.hpp"
+#include "../core/DeviceStateCommands.hpp"
+#include "../core/GainStagingManager.hpp"
+#include "../core/PadCommands.hpp"
+#include "../core/RackInfo.hpp"
 #include "../core/RestoreCommands.hpp"
 #include "../core/TrackCommands.hpp"
 #include "../core/TrackLayoutCapture.hpp"
@@ -13,7 +17,9 @@
 #include "automation_api.hpp"
 #include "device_api.hpp"
 #include "magda_api.hpp"
+#include "remote_content_commands.hpp"
 #include "remote_handlers.hpp"
+#include "session_api.hpp"
 #include "track_api.hpp"
 #include "undo_api.hpp"
 
@@ -367,6 +373,48 @@ constexpr const char* kMasterUpdateInputSchema = R"json({
         "muted":{"type":"boolean"}
     },
     "additionalProperties":false
+})json";
+
+constexpr const char* kDevicesSetAuthoredStateInputSchema = R"json({
+    "type":"object","properties":{"devicePath":{"type":"object"},"state":{"type":"string"}},
+    "required":["devicePath","state"],"additionalProperties":false
+})json";
+
+constexpr const char* kDevicesSetPadsInputSchema = R"json({
+    "type":"object","properties":{
+        "devicePath":{"type":"object"},
+        "pads":{"type":["object","null"]},
+        "channels":{"type":"array","maxItems":1024,"items":{"type":"object","properties":{
+            "trackId":{"type":"integer","minimum":0},"volume":{"type":"number","minimum":0},
+            "pan":{"type":"number","minimum":-1,"maximum":1},"muted":{"type":"boolean"},
+            "soloed":{"type":"boolean"}},
+            "required":["trackId","volume","pan","muted","soloed"],"additionalProperties":false}}
+    },
+    "required":["devicePath","pads","channels"],"additionalProperties":false
+})json";
+
+constexpr const char* kPadsSetFaderInputSchema = R"json({
+    "type":"object","properties":{
+        "devicePath":{"type":"object"},"padIndex":{"type":"integer","minimum":0},
+        "target":{"type":"string","enum":["volume","pan"]},"value":{"type":"number"}
+    },
+    "required":["devicePath","padIndex","target","value"],"additionalProperties":false
+})json";
+
+constexpr const char* kDevicesSetOutputGainInputSchema = R"json({
+    "type":"object","properties":{"devicePath":{"type":"object"},"gainDb":{"type":"number"}},
+    "required":["devicePath","gainDb"],"additionalProperties":false
+})json";
+
+constexpr const char* kSessionSetScenesInputSchema = R"json({
+    "type":"object","properties":{
+        "scenes":{"type":"array","maxItems":4096,"items":{"type":"object","properties":{
+            "id":{"type":"integer","minimum":1},"name":{"type":"string"},
+            "colour":{"type":"integer","minimum":0,"maximum":4294967295}},
+            "required":["id","name","colour"],"additionalProperties":false}},
+        "nextSceneId":{"type":"integer","minimum":1}
+    },
+    "required":["scenes","nextSceneId"],"additionalProperties":false
 })json";
 
 HandlerResult fail(ErrorCode code, const juce::String& message) {
@@ -820,6 +868,86 @@ HandlerResult masterUpdate(MagdaApi& api, const juce::var& input, const RequestC
     return accepted();
 }
 
+HandlerResult devicesSetAuthoredState(MagdaApi& api, const juce::var& input,
+                                      const RequestContext&) {
+    const auto path = pathAt(input, "devicePath");
+    if (!path)
+        return fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+    if (api.devices().getDevice(*path) == nullptr)
+        return fail(ErrorCode::NotFound, "no device at devicePath");
+    const auto state = input["state"].toString();
+    api.undo().executeCommand(std::make_unique<SetDeviceAuthoredStateCommand>(*path, state));
+    if (TrackManager::getInstance().getDeviceInChainByPath(*path)->pluginState != state)
+        return fail(ErrorCode::Conflict, "the device does not take this state");
+    return accepted();
+}
+
+HandlerResult devicesSetPads(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = pathAt(input, "devicePath");
+    if (!path)
+        return fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+    if (api.devices().getDevice(*path) == nullptr)
+        return fail(ErrorCode::NotFound, "no device at devicePath");
+    PadRack pads;
+    if (input["pads"].isObject()) {
+        auto rack = std::make_unique<RackInfo>();
+        if (!ProjectSerializer::deserializeRackInfo(input["pads"], *rack))
+            return fail(ErrorCode::ValidationFailed, "pads: " + ProjectSerializer::getLastError());
+        pads.reset(std::move(rack));
+    }
+    std::vector<EditPadsCommand::ChannelMix> mixes;
+    for (const auto& item : *input["channels"].getArray())
+        mixes.push_back({static_cast<TrackId>(static_cast<int>(item["trackId"])),
+                         static_cast<float>(item["volume"]), static_cast<float>(item["pan"]),
+                         static_cast<bool>(item["muted"]), static_cast<bool>(item["soloed"])});
+    editPads(*path, "Set Pads", [gridPath = *path, pads = std::move(pads), mixes]() {
+        setPadsState(gridPath, pads, mixes);
+    });
+    return accepted();
+}
+
+HandlerResult padsSetFader(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = pathAt(input, "devicePath");
+    if (!path)
+        return fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+    const auto padIndex = static_cast<int>(input["padIndex"]);
+    if (TrackManager::getInstance().getPad(*path, padIndex) == nullptr)
+        return fail(ErrorCode::NotFound, "no pad " + juce::String(padIndex) + " at devicePath");
+    const auto target = input["target"].toString() == "volume" ? SetPadFaderCommand::Target::Volume
+                                                               : SetPadFaderCommand::Target::Pan;
+    api.undo().executeCommand(std::make_unique<SetPadFaderCommand>(
+        *path, padIndex, target, static_cast<float>(input["value"]), 0));
+    return accepted();
+}
+
+HandlerResult devicesSetOutputGain(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = pathAt(input, "devicePath");
+    if (!path)
+        return fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+    if (api.devices().getDevice(*path) == nullptr)
+        return fail(ErrorCode::NotFound, "no device at devicePath");
+    api.undo().executeCommand(makeSetOutputGainCommand(*path, static_cast<float>(input["gainDb"])));
+    return accepted();
+}
+
+HandlerResult sessionSetScenes(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    juce::String error;
+    auto scenes = readSessionScenes(input, error);
+    if (!scenes)
+        return fail(ErrorCode::ValidationFailed, error);
+    api.undo().executeCommand(std::make_unique<SessionSceneCommand>(
+        api.session(),
+        [scenes = std::move(*scenes)](SessionApi& session) {
+            auto state = session.captureSceneState();
+            state.scenes = scenes.scenes;
+            state.nextSceneId = scenes.nextSceneId;
+            session.restoreSceneState(state);
+            return true;
+        },
+        "Set Scenes"));
+    return accepted();
+}
+
 /// One lane of automation.applyStates, checked against the lanes it does not replace.
 std::optional<AutomationLaneState> readLaneState(const juce::var& item, juce::String& error) {
     AutomationLaneState state;
@@ -1073,6 +1201,16 @@ void addEditStreamOperations(const EditOperationRegistrar& registrar) {
             &tracksSetMixerStrip, kTracksSetMixerStripInputSchema);
     addEdit("master.update", "Set the master track's volume, pan or mute", &masterUpdate,
             kMasterUpdateInputSchema);
+    addEdit("devices.setAuthoredState", "Set a device's state document as history.edits gives it",
+            &devicesSetAuthoredState, kDevicesSetAuthoredStateInputSchema);
+    addEdit("devices.setPads", "Set a Drum Grid's pads and the mix of their channels",
+            &devicesSetPads, kDevicesSetPadsInputSchema);
+    addEdit("pads.setFader", "Set a pad's level in dB or its pan", &padsSetFader,
+            kPadsSetFaderInputSchema);
+    addEdit("devices.setOutputGain", "Set a device's output gain in dB", &devicesSetOutputGain,
+            kDevicesSetOutputGainInputSchema);
+    addEdit("session.setScenes", "Set the session scenes, with their ids", &sessionSetScenes,
+            kSessionSetScenesInputSchema);
     addEdit("markers.setAll", "Set the timeline markers, with their ids", &handlers::markersSetAll,
             kMarkersSetAllInputSchema);
 }
