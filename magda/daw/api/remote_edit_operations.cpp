@@ -5,6 +5,8 @@
 
 #include "../core/ClipManager.hpp"
 #include "../core/RestoreCommands.hpp"
+#include "../core/TrackCommands.hpp"
+#include "../core/TrackPropertyCommands.hpp"
 #include "../project/serialization/ProjectSerializer.hpp"
 #include "device_api.hpp"
 #include "magda_api.hpp"
@@ -143,8 +145,544 @@ constexpr const char* kAcceptedOutputSchema = R"json({
     "required":["accepted"],"additionalProperties":false
 })json";
 
+/// The device and chain edits that history.edits gives exactly, with their ids (#3525).
+constexpr const char* kRacksRestoreInputSchema = R"json({
+    "type":"object","properties":{
+        "rackPath":{"type":"object"},"index":{"type":"integer","minimum":0},
+        "rack":{"type":"object"}
+    },
+    "required":["rackPath","index","rack"],"additionalProperties":false
+})json";
+
+constexpr const char* kChainsRestoreInputSchema = R"json({
+    "type":"object","properties":{
+        "chainPath":{"type":"object"},"index":{"type":"integer","minimum":0},
+        "chain":{"type":"object"},
+        "crossovers":{"type":"array","maxItems":7,"items":{"type":"object"}}
+    },
+    "required":["chainPath","index","chain"],"additionalProperties":false
+})json";
+
+constexpr const char* kRacksWrapInputSchema = R"json({
+    "type":"object","properties":{
+        "elementPaths":{"type":"array","minItems":1,"maxItems":1024,"items":{"type":"object"}},
+        "name":{"type":"string"},
+        "rackId":{"type":"integer","minimum":0},"chainId":{"type":"integer","minimum":0}
+    },
+    "required":["elementPaths","name","rackId","chainId"],"additionalProperties":false
+})json";
+
+constexpr const char* kChainsPlaceElementInputSchema = R"json({
+    "type":"object","properties":{
+        "elementPath":{"type":"object"},"chainPath":{"type":"object"},
+        "index":{"type":"integer","minimum":0}
+    },
+    "required":["elementPath","chainPath","index"],"additionalProperties":false
+})json";
+
+constexpr const char* kDevicesSetBypassStateInputSchema = R"json({
+    "type":"object","properties":{
+        "devicePath":{"type":"object"},"bypassed":{"type":"boolean"},"deltaSolo":{"type":"boolean"}
+    },
+    "required":["devicePath","bypassed","deltaSolo"],"additionalProperties":false
+})json";
+
+constexpr const char* kRacksSetStateInputSchema = R"json({
+    "type":"object","properties":{
+        "rackPath":{"type":"object"},"bypassed":{"type":"boolean"},
+        "deltaSolo":{"type":"boolean"},"volumeDb":{"type":"number"},
+        "chainSelector":{"type":"number","minimum":0,"maximum":127},
+        "crossovers":{"type":"array","maxItems":7,"items":{"type":"object"}}
+    },
+    "required":["rackPath"],"additionalProperties":false
+})json";
+
+constexpr const char* kDevicesApplyStateInputSchema = R"json({
+    "type":"object","properties":{
+        "devicePath":{"type":"object"},"device":{"type":"object"},
+        "parameterRemaps":{"type":"array","maxItems":16384,"items":{"type":"array",
+            "items":{"type":"integer","minimum":0},"minItems":2,"maxItems":2}}
+    },
+    "required":["devicePath","device","parameterRemaps"],"additionalProperties":false
+})json";
+
+constexpr const char* kDevicesSetInsertStateInputSchema = R"json({
+    "type":"object","properties":{"devicePath":{"type":"object"},"device":{"type":"object"}},
+    "required":["devicePath","device"],"additionalProperties":false
+})json";
+
+constexpr const char* kDevicesReplaceWithInputSchema = R"json({
+    "type":"object","properties":{
+        "devicePath":{"type":"object"},"replacementPath":{"type":"object"},
+        "index":{"type":"integer","minimum":0},"device":{"type":"object"},
+        "referenceRemaps":{"type":"array","maxItems":16384,"items":{"type":"object"}}
+    },
+    "required":["devicePath","replacementPath","index","device","referenceRemaps"],
+    "additionalProperties":false
+})json";
+
+constexpr const char* kTracksApplyChainStateInputSchema = R"json({
+    "type":"object","properties":{
+        "trackId":{"type":"integer","minimum":0},"track":{"type":"object"},
+        "referenceRemaps":{"type":"array","maxItems":16384,"items":{"type":"object"}}
+    },
+    "required":["trackId","track","referenceRemaps"],"additionalProperties":false
+})json";
+
+constexpr const char* kModsSetNameInputSchema = R"json({
+    "type":"object","properties":{
+        "devicePath":{"type":"object"},"modIndex":{"type":"integer","minimum":0},
+        "name":{"type":"string"}
+    },
+    "required":["devicePath","modIndex","name"],"additionalProperties":false
+})json";
+
+constexpr const char* kMacrosSetNameInputSchema = R"json({
+    "type":"object","properties":{
+        "devicePath":{"type":"object"},"macroIndex":{"type":"integer","minimum":0},
+        "name":{"type":"string"}
+    },
+    "required":["devicePath","macroIndex","name"],"additionalProperties":false
+})json";
+
+constexpr const char* kModsSetCurveInputSchema = R"json({
+    "type":"object","properties":{
+        "devicePath":{"type":"object"},"modIndex":{"type":"integer","minimum":0},
+        "preset":{"type":"integer","minimum":0},
+        "points":{"type":"array","maxItems":4096,"items":{"type":"object"}}
+    },
+    "required":["devicePath","modIndex","preset","points"],"additionalProperties":false
+})json";
+
+constexpr const char* kSidechainsSetConfigInputSchema = R"json({
+    "type":"object","properties":{"ownerPath":{"type":"object"},"config":{"type":"object"}},
+    "required":["ownerPath","config"],"additionalProperties":false
+})json";
+
+constexpr const char* kSendsSetAllInputSchema = R"json({
+    "type":"object","properties":{
+        "trackId":{"type":"integer","minimum":0},
+        "sends":{"type":"array","maxItems":64,"items":{"type":"object"}}
+    },
+    "required":["trackId","sends"],"additionalProperties":false
+})json";
+
+constexpr const char* kRoutingSetStatesInputSchema = R"json({
+    "type":"object","properties":{
+        "states":{"type":"array","minItems":1,"maxItems":1024,"items":{"type":"object",
+            "properties":{
+                "trackId":{"type":"integer","minimum":0},
+                "audioInput":{"type":"string"},"midiInput":{"type":"string"},
+                "audioOutput":{"type":"string"},"midiOutput":{"type":"string"},
+                "midiInputChannel":{"type":"integer","minimum":0,"maximum":16},
+                "midiOutputChannel":{"type":"integer","minimum":0,"maximum":16}
+            },
+            "required":["trackId","audioInput","midiInput","audioOutput","midiOutput",
+                        "midiInputChannel","midiOutputChannel"],
+            "additionalProperties":false}}
+    },
+    "required":["states"],"additionalProperties":false
+})json";
+
 HandlerResult fail(ErrorCode code, const juce::String& message) {
     return HandlerResult::fail(code, message);
+}
+
+HandlerResult accepted() {
+    auto* object = new juce::DynamicObject();
+    object->setProperty("accepted", true);
+    return HandlerResult::ok(juce::var(object));
+}
+
+std::optional<ChainNodePath> pathAt(const juce::var& input, const char* name) {
+    return toChainNodePath(devicePathFromJson(input[name]));
+}
+
+/// The chain @p chainPath names exists: a track's main chain or a rack chain.
+bool chainExists(MagdaApi& api, const ChainNodePath& chainPath) {
+    if (api.tracks().getTrack(chainPath.trackId) == nullptr)
+        return false;
+    return chainPath.steps.empty() || api.tracks().getChainByPath(chainPath) != nullptr;
+}
+
+bool elementExists(MagdaApi& api, const ChainNodePath& path) {
+    return path.getType() == ChainNodeType::Rack ? api.tracks().getRackByPath(path) != nullptr
+                                                 : api.devices().getDevice(path) != nullptr;
+}
+
+std::optional<ReferenceAddress> readReferenceAddress(const juce::var& json) {
+    if (json.getDynamicObject() == nullptr)
+        return std::nullopt;
+    ReferenceAddress address;
+    address.kind = static_cast<ReferenceAddressKind>(static_cast<int>(json["kind"]));
+    if (json.hasProperty("devicePath")) {
+        auto path = pathAt(json, "devicePath");
+        if (!path)
+            return std::nullopt;
+        address.devicePath = *path;
+    }
+    if (json.hasProperty("parameterIndex"))
+        address.parameterIndex = static_cast<int>(json["parameterIndex"]);
+    if (json.hasProperty("macroId"))
+        address.macroId = static_cast<MacroId>(static_cast<int>(json["macroId"]));
+    if (json.hasProperty("modId"))
+        address.modId = static_cast<ModId>(static_cast<int>(json["modId"]));
+    return address;
+}
+
+std::optional<std::vector<ReferenceTargetMapping>> readReferenceRemaps(const juce::var& json) {
+    std::vector<ReferenceTargetMapping> mappings;
+    const auto* items = json.getArray();
+    if (items == nullptr)
+        return std::nullopt;
+    for (const auto& item : *items) {
+        auto from = readReferenceAddress(item["from"]);
+        auto to = readReferenceAddress(item["to"]);
+        if (!from || !to)
+            return std::nullopt;
+        mappings.push_back({std::move(*from), std::move(*to),
+                            item["sourceStableIdentity"].toString(),
+                            item["targetStableIdentity"].toString()});
+    }
+    return mappings;
+}
+
+/// A device in project-file form, or the failure that names what did not decode.
+std::optional<DeviceInfo> readDevice(const juce::var& json, juce::String& error) {
+    DeviceInfo device;
+    if (ProjectSerializer::deserializeDeviceInfo(json, device))
+        return device;
+    error = "device: " + ProjectSerializer::getLastError();
+    return std::nullopt;
+}
+
+HandlerResult racksRestore(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = pathAt(input, "rackPath");
+    if (!path || path->getType() != ChainNodeType::Rack || path->isPadOwned())
+        return fail(ErrorCode::ValidationFailed, "rackPath must address a rack");
+    RackInfo rack;
+    if (!ProjectSerializer::deserializeRackInfo(input["rack"], rack))
+        return fail(ErrorCode::ValidationFailed, "rack: " + ProjectSerializer::getLastError());
+    if (rack.id != path->steps.back().id)
+        return fail(ErrorCode::ValidationFailed, "rack id does not match rackPath");
+    if (!chainExists(api, path->parentChain()))
+        return fail(ErrorCode::NotFound, "rackPath's chain does not exist");
+    if (api.tracks().getRackByPath(*path) != nullptr)
+        return fail(ErrorCode::Conflict, "a rack is already at rackPath");
+    api.undo().executeCommand(std::make_unique<RestoreRackCommand>(
+        *path, std::move(rack), static_cast<int>(input["index"])));
+    if (api.tracks().getRackByPath(*path) == nullptr)
+        return fail(ErrorCode::InternalError, "the rack was not restored");
+    return accepted();
+}
+
+HandlerResult chainsRestore(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = pathAt(input, "chainPath");
+    if (!path || path->getType() != ChainNodeType::Chain || path->isPadOwned())
+        return fail(ErrorCode::ValidationFailed, "chainPath must address a rack chain");
+    ChainInfo chain;
+    if (!ProjectSerializer::deserializeChainInfo(input["chain"], chain))
+        return fail(ErrorCode::ValidationFailed, "chain: " + ProjectSerializer::getLastError());
+    if (chain.id != path->steps.back().id)
+        return fail(ErrorCode::ValidationFailed, "chain id does not match chainPath");
+    std::optional<std::vector<Crossover>> crossovers;
+    if (input.hasProperty("crossovers") &&
+        !ProjectSerializer::deserializeCrossovers(input["crossovers"], crossovers.emplace()))
+        return fail(ErrorCode::ValidationFailed, ProjectSerializer::getLastError());
+    if (api.tracks().getRackByPath(path->parent()) == nullptr)
+        return fail(ErrorCode::NotFound, "chainPath's rack does not exist");
+    if (api.tracks().getChainByPath(*path) != nullptr)
+        return fail(ErrorCode::Conflict, "a chain is already at chainPath");
+    api.undo().executeCommand(std::make_unique<RestoreChainCommand>(
+        *path, std::move(chain), static_cast<int>(input["index"]), std::move(crossovers)));
+    if (api.tracks().getChainByPath(*path) == nullptr)
+        return fail(ErrorCode::InternalError, "the chain was not restored");
+    return accepted();
+}
+
+HandlerResult racksWrap(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    std::vector<ChainNodePath> paths;
+    for (const auto& json : *input["elementPaths"].getArray()) {
+        auto path = toChainNodePath(devicePathFromJson(json));
+        if (!path || path->isPadOwned())
+            return fail(ErrorCode::ValidationFailed, "an element path does not resolve");
+        if (!elementExists(api, *path))
+            return fail(ErrorCode::NotFound, "no device or rack at an element path");
+        if (!paths.empty() && path->parentChain() != paths.front().parentChain())
+            return fail(ErrorCode::ValidationFailed, "the elements are not in one chain");
+        paths.push_back(std::move(*path));
+    }
+    const auto rackId = static_cast<RackId>(static_cast<int>(input["rackId"]));
+    const auto rackPath = paths.front().parentChain().withRack(rackId);
+    if (api.tracks().getRackByPath(rackPath) != nullptr)
+        return fail(ErrorCode::Conflict, "rack id " + juce::String(rackId) + " is in use");
+    api.undo().executeCommand(std::make_unique<WrapChainElementsInRackCommand>(
+        std::move(paths), input["name"].toString(), rackId,
+        static_cast<ChainId>(static_cast<int>(input["chainId"]))));
+    if (api.tracks().getRackByPath(rackPath) == nullptr)
+        return fail(ErrorCode::Conflict, "the elements could not be wrapped");
+    return accepted();
+}
+
+HandlerResult chainsPlaceElement(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto element = pathAt(input, "elementPath");
+    const auto chain = pathAt(input, "chainPath");
+    if (!element || !chain || element->isPadOwned() || chain->isPadOwned())
+        return fail(ErrorCode::ValidationFailed, "elementPath and chainPath must resolve");
+    if (!elementExists(api, *element))
+        return fail(ErrorCode::NotFound, "no device or rack at elementPath");
+    if (!chainExists(api, *chain))
+        return fail(ErrorCode::NotFound, "chainPath's chain does not exist");
+    auto command = std::make_unique<MoveChainElementCommand>(*element, *chain,
+                                                             static_cast<int>(input["index"]));
+    const auto* raw = command.get();
+    api.undo().executeCommand(std::move(command));
+    if (!raw->didMove())
+        return fail(ErrorCode::Conflict, "the element could not be moved");
+    return accepted();
+}
+
+HandlerResult devicesSetBypassState(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = pathAt(input, "devicePath");
+    if (!path)
+        return fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+    if (api.devices().getDevice(*path) == nullptr)
+        return fail(ErrorCode::NotFound, "no device at devicePath");
+    api.undo().executeCommand(std::make_unique<SetDeviceBypassedCommand>(
+        *path, static_cast<bool>(input["bypassed"]), static_cast<bool>(input["deltaSolo"])));
+    return accepted();
+}
+
+HandlerResult racksSetState(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = pathAt(input, "rackPath");
+    if (!path || path->getType() != ChainNodeType::Rack)
+        return fail(ErrorCode::ValidationFailed, "rackPath must address a rack");
+    if (api.tracks().getRackByPath(*path) == nullptr)
+        return fail(ErrorCode::NotFound, "rack not found");
+    RackPropertyPatch patch;
+    if (input.hasProperty("bypassed"))
+        patch.bypassed = static_cast<bool>(input["bypassed"]);
+    if (input.hasProperty("deltaSolo"))
+        patch.deltaSolo = static_cast<bool>(input["deltaSolo"]);
+    if (input.hasProperty("volumeDb"))
+        patch.volumeDb = static_cast<float>(static_cast<double>(input["volumeDb"]));
+    if (input.hasProperty("chainSelector"))
+        patch.chainSelector = static_cast<float>(static_cast<double>(input["chainSelector"]));
+    if (input.hasProperty("crossovers") &&
+        !ProjectSerializer::deserializeCrossovers(input["crossovers"], patch.crossovers.emplace()))
+        return fail(ErrorCode::ValidationFailed, ProjectSerializer::getLastError());
+    api.undo().executeCommand(
+        std::make_unique<SetRackPropertiesByPathCommand>(*path, std::move(patch)));
+    return accepted();
+}
+
+HandlerResult devicesApplyState(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = pathAt(input, "devicePath");
+    if (!path)
+        return fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+    if (api.devices().getDevice(*path) == nullptr)
+        return fail(ErrorCode::NotFound, "no device at devicePath");
+    juce::String error;
+    auto device = readDevice(input["device"], error);
+    if (!device)
+        return fail(ErrorCode::ValidationFailed, error);
+    std::vector<std::pair<int, int>> remaps;
+    for (const auto& pair : *input["parameterRemaps"].getArray())
+        remaps.emplace_back(static_cast<int>(pair[0]), static_cast<int>(pair[1]));
+    auto command =
+        std::make_unique<ApplyDevicePresetCommand>(*path, std::move(*device), std::move(remaps));
+    const auto* raw = command.get();
+    api.undo().executeCommand(std::move(command));
+    if (!raw->didApply())
+        return fail(ErrorCode::Conflict, "the device state was not applied");
+    return accepted();
+}
+
+HandlerResult devicesSetInsertState(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = pathAt(input, "devicePath");
+    if (!path)
+        return fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+    if (api.devices().getDevice(*path) == nullptr)
+        return fail(ErrorCode::NotFound, "no device at devicePath");
+    juce::String error;
+    auto device = readDevice(input["device"], error);
+    if (!device)
+        return fail(ErrorCode::ValidationFailed, error);
+    api.undo().executeCommand(std::make_unique<EditInsertCommand>(
+        *path, "Edit Insert", [state = std::move(*device)](DeviceInfo& live) {
+            live.parameters = state.parameters;
+            live.insert = state.insert;
+        }));
+    return accepted();
+}
+
+HandlerResult devicesReplaceWith(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = pathAt(input, "devicePath");
+    const auto replacementPath = pathAt(input, "replacementPath");
+    if (!path || !replacementPath || path->isPadOwned() || replacementPath->isPadOwned())
+        return fail(ErrorCode::ValidationFailed, "devicePath and replacementPath must resolve");
+    if (api.devices().getDevice(*path) == nullptr)
+        return fail(ErrorCode::NotFound, "no device at devicePath");
+    if (api.devices().getDevice(*replacementPath) != nullptr)
+        return fail(ErrorCode::Conflict, "a device is already at replacementPath");
+    juce::String error;
+    auto device = readDevice(input["device"], error);
+    if (!device)
+        return fail(ErrorCode::ValidationFailed, error);
+    if (device->id != replacementPath->getDeviceId())
+        return fail(ErrorCode::ValidationFailed, "device id does not match replacementPath");
+    auto remaps = readReferenceRemaps(input["referenceRemaps"]);
+    if (!remaps)
+        return fail(ErrorCode::ValidationFailed, "referenceRemaps do not decode");
+    api.undo().executeCommand(ReplaceDeviceByPathCommand::replaying(
+        *path, *replacementPath, std::move(*device), static_cast<int>(input["index"]),
+        std::move(*remaps)));
+    if (api.devices().getDevice(*replacementPath) == nullptr ||
+        api.devices().getDevice(*path) != nullptr)
+        return fail(ErrorCode::Conflict, "the device could not be replaced");
+    return accepted();
+}
+
+HandlerResult tracksApplyChainState(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto trackId = static_cast<TrackId>(static_cast<int>(input["trackId"]));
+    if (api.tracks().getTrack(trackId) == nullptr)
+        return fail(ErrorCode::NotFound, "track " + juce::String(trackId) + " not found");
+    TrackInfo track;
+    if (!ProjectSerializer::deserializeTrackInfo(input["track"], track))
+        return fail(ErrorCode::ValidationFailed, "track: " + ProjectSerializer::getLastError());
+    auto remaps = readReferenceRemaps(input["referenceRemaps"]);
+    if (!remaps)
+        return fail(ErrorCode::ValidationFailed, "referenceRemaps do not decode");
+    auto command =
+        std::make_unique<ApplyTrackPresetCommand>(trackId, std::move(track), std::move(*remaps));
+    const auto* raw = command.get();
+    api.undo().executeCommand(std::move(command));
+    if (!raw->didApply())
+        return fail(ErrorCode::Conflict, "the chain state was not applied");
+    return accepted();
+}
+
+/// The macros or mods at @p input's devicePath, or the failure.
+std::optional<ConstChainNode> modulationNode(const juce::var& input, HandlerResult& failure) {
+    const auto path = pathAt(input, "devicePath");
+    if (!path) {
+        failure = fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+        return std::nullopt;
+    }
+    const auto& tracks = TrackManager::getInstance();
+    auto node = tracks.resolveChainNode(*path);
+    if (!node.valid()) {
+        failure = fail(ErrorCode::NotFound, "nothing with modulation at devicePath");
+        return std::nullopt;
+    }
+    return node;
+}
+
+HandlerResult modsSetName(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    HandlerResult failure = accepted();
+    const auto node = modulationNode(input, failure);
+    if (!node)
+        return failure;
+    const auto index = static_cast<int>(input["modIndex"]);
+    if (index >= static_cast<int>(node->mods->size()))
+        return fail(ErrorCode::NotFound, "mod " + juce::String(index) + " not found");
+    api.undo().executeCommand(std::make_unique<SetModNameCommand>(*pathAt(input, "devicePath"),
+                                                                  index, input["name"].toString()));
+    return accepted();
+}
+
+HandlerResult macrosSetName(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    HandlerResult failure = accepted();
+    const auto node = modulationNode(input, failure);
+    if (!node)
+        return failure;
+    const auto index = static_cast<int>(input["macroIndex"]);
+    if (index >= static_cast<int>(node->macros->size()))
+        return fail(ErrorCode::NotFound, "macro " + juce::String(index) + " not found");
+    api.undo().executeCommand(std::make_unique<SetMacroNameCommand>(
+        *pathAt(input, "devicePath"), index, input["name"].toString()));
+    return accepted();
+}
+
+HandlerResult modsSetCurve(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    HandlerResult failure = accepted();
+    const auto node = modulationNode(input, failure);
+    if (!node)
+        return failure;
+    const auto index = static_cast<int>(input["modIndex"]);
+    if (index >= static_cast<int>(node->mods->size()))
+        return fail(ErrorCode::NotFound, "mod " + juce::String(index) + " not found");
+    std::vector<CurvePointData> points;
+    for (const auto& json : *input["points"].getArray())
+        if (!ProjectSerializer::deserializeCurvePointData(json, points.emplace_back()))
+            return fail(ErrorCode::ValidationFailed, "point: " + ProjectSerializer::getLastError());
+    const auto& mod = (*node->mods)[static_cast<std::size_t>(index)];
+    api.undo().executeCommand(std::make_unique<SetModCurveCommand>(
+        *pathAt(input, "devicePath"), index, mod.curvePreset, mod.curvePoints,
+        static_cast<CurvePreset>(static_cast<int>(input["preset"])), std::move(points),
+        "Set Curve"));
+    return accepted();
+}
+
+HandlerResult sidechainsSetConfig(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = pathAt(input, "ownerPath");
+    if (!path)
+        return fail(ErrorCode::ValidationFailed, "ownerPath does not resolve");
+    if (!elementExists(api, *path))
+        return fail(ErrorCode::NotFound, "no device or rack at ownerPath");
+    SidechainConfig config;
+    if (!ProjectSerializer::deserializeSidechainConfig(input["config"], config))
+        return fail(ErrorCode::ValidationFailed, "config: " + ProjectSerializer::getLastError());
+    if (config.sourceTrackId != INVALID_TRACK_ID &&
+        api.tracks().getTrack(config.sourceTrackId) == nullptr)
+        return fail(ErrorCode::NotFound,
+                    "source track " + juce::String(config.sourceTrackId) + " not found");
+    api.undo().executeCommand(std::make_unique<SetSidechainConfigCommand>(*path, config));
+    return accepted();
+}
+
+HandlerResult sendsSetAll(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto trackId = static_cast<TrackId>(static_cast<int>(input["trackId"]));
+    const auto* track = api.tracks().getTrack(trackId);
+    if (track == nullptr)
+        return fail(ErrorCode::NotFound, "track " + juce::String(trackId) + " not found");
+    std::vector<SendInfo> sends;
+    for (const auto& json : *input["sends"].getArray())
+        if (!ProjectSerializer::deserializeSendInfo(json, sends.emplace_back()))
+            return fail(ErrorCode::ValidationFailed, "send: " + ProjectSerializer::getLastError());
+    auto command = std::make_unique<SetTrackSendsCommand>(trackId, track->sends, std::move(sends));
+    const auto* raw = command.get();
+    api.undo().executeCommand(std::move(command));
+    if (!raw->didApply())
+        return fail(ErrorCode::ValidationFailed,
+                    "the sends name a missing or repeated destination");
+    return accepted();
+}
+
+HandlerResult routingSetStates(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    std::vector<TrackRoutingState> before;
+    std::vector<TrackRoutingState> after;
+    for (const auto& json : *input["states"].getArray()) {
+        TrackRoutingState state;
+        state.trackId = static_cast<TrackId>(static_cast<int>(json["trackId"]));
+        const auto* track = api.tracks().getTrack(state.trackId);
+        if (track == nullptr)
+            return fail(ErrorCode::NotFound, "track " + juce::String(state.trackId) + " not found");
+        state.audioInput = json["audioInput"].toString();
+        state.midiInput = json["midiInput"].toString();
+        state.audioOutput = json["audioOutput"].toString();
+        state.midiOutput = json["midiOutput"].toString();
+        state.midiInputChannel = static_cast<int>(json["midiInputChannel"]);
+        state.midiOutputChannel = static_cast<int>(json["midiOutputChannel"]);
+        before.push_back(track->routingState());
+        after.push_back(std::move(state));
+    }
+    auto command = std::make_unique<SetTrackRoutingCommand>(std::move(before), std::move(after));
+    const auto* raw = command.get();
+    api.undo().executeCommand(std::move(command));
+    if (!raw->didApply())
+        return fail(ErrorCode::Conflict, "the routing could not be applied");
+    return accepted();
 }
 
 }  // namespace
@@ -254,6 +792,42 @@ void addEditStreamOperations(const EditOperationRegistrar& registrar) {
     add("devices.restore", "Recreate a removed device with its id and state at its place",
         OperationAccess::Write, &handlers::devicesRestore, parseSchema(kDevicesRestoreInputSchema),
         parseSchema(kAcceptedOutputSchema));
+
+    const auto addEdit = [&](const char* name, const char* summary, OperationHandler handler,
+                             const char* input) {
+        add(name, summary, OperationAccess::Write, handler, parseSchema(input),
+            parseSchema(kAcceptedOutputSchema));
+    };
+    addEdit("racks.restore", "Recreate a removed rack with its ids and contents at its place",
+            &racksRestore, kRacksRestoreInputSchema);
+    addEdit("chains.restore", "Recreate a removed rack chain with its ids, and the rack's bands",
+            &chainsRestore, kChainsRestoreInputSchema);
+    addEdit("racks.wrap", "Move devices and racks of one chain into a new rack with given ids",
+            &racksWrap, kRacksWrapInputSchema);
+    addEdit("chains.placeElement", "Move a device or rack to an index of any chain",
+            &chainsPlaceElement, kChainsPlaceElementInputSchema);
+    addEdit("devices.setBypassState", "Set a device's bypass and delta solo",
+            &devicesSetBypassState, kDevicesSetBypassStateInputSchema);
+    addEdit("racks.setState", "Set a rack's bypass, delta solo, volume, selector and bands",
+            &racksSetState, kRacksSetStateInputSchema);
+    addEdit("devices.applyState", "Apply a device state as history.edits gives it",
+            &devicesApplyState, kDevicesApplyStateInputSchema);
+    addEdit("devices.setInsertState", "Set an External Insert's routing and knobs from a state",
+            &devicesSetInsertState, kDevicesSetInsertStateInputSchema);
+    addEdit("devices.replaceWith", "Replace a device with a given one and retarget references",
+            &devicesReplaceWith, kDevicesReplaceWithInputSchema);
+    addEdit("tracks.applyChainState", "Apply a track chain state as history.edits gives it",
+            &tracksApplyChainState, kTracksApplyChainStateInputSchema);
+    addEdit("mods.setName", "Rename a modulator by index", &modsSetName, kModsSetNameInputSchema);
+    addEdit("macros.setName", "Rename a macro by index", &macrosSetName, kMacrosSetNameInputSchema);
+    addEdit("mods.setCurve", "Set a modulator's curve preset and points", &modsSetCurve,
+            kModsSetCurveInputSchema);
+    addEdit("sidechains.setConfig", "Set a device or rack sidechain as a project file writes it",
+            &sidechainsSetConfig, kSidechainsSetConfigInputSchema);
+    addEdit("sends.setAll", "Set a track's sends, with their ids, as a project file writes them",
+            &sendsSetAll, kSendsSetAllInputSchema);
+    addEdit("routing.setStates", "Set tracks' inputs, outputs and MIDI channels", &routingSetStates,
+            kRoutingSetStatesInputSchema);
 }
 
 }  // namespace magda::remote

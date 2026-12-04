@@ -222,13 +222,172 @@ bool restoreDeviceAt(const ChainNodePath& devicePath, const DeviceInfo& device, 
 std::optional<EditForm> deviceRemovalForm(const ChainNodePath& devicePath, int index,
                                           const DeviceInfo& device) {
     const auto path = devicePathParam(devicePath);
-    if (path.isVoid())
+    if (path.isVoid() || devicePath.isPadOwned())
         return std::nullopt;
     return EditForm{{{"devices.remove", editParams({{"devicePath", path}})}},
                     {{"devices.restore",
                       editParams({{"devicePath", path},
                                   {"index", index},
                                   {"device", ProjectSerializer::serializeDeviceInfo(device)}})}}};
+}
+
+bool restoreRackAt(const ChainNodePath& rackPath, const RackInfo& rack, int index) {
+    std::vector<ChainElement> elements;
+    elements.push_back(makeRackElement(rack));
+    return TrackManager::getInstance().insertChainElementsByPath(
+        rackPath.parentChain(), std::move(elements), index, /*reassignIds=*/false);
+}
+
+std::optional<EditForm> reversedForm(std::optional<EditForm> form) {
+    if (form)
+        std::swap(form->forward, form->inverse);
+    return form;
+}
+
+std::optional<EditForm> rackRemovalForm(const ChainNodePath& rackPath, int index,
+                                        const RackInfo& rack) {
+    const auto path = devicePathParam(rackPath);
+    if (path.isVoid() || rackPath.isPadOwned())
+        return std::nullopt;
+    return EditForm{
+        {{"racks.remove", editParams({{"rackPath", path}})}},
+        {{"racks.restore", editParams({{"rackPath", path},
+                                       {"index", index},
+                                       {"rack", ProjectSerializer::serializeRackInfo(rack)}})}}};
+}
+
+std::optional<EditForm> chainRemovalForm(const ChainNodePath& chainPath, int index,
+                                         const ChainInfo& chain,
+                                         const std::vector<Crossover>& crossovers) {
+    const auto path = devicePathParam(chainPath);
+    if (path.isVoid() || chainPath.isPadOwned())
+        return std::nullopt;
+    return EditForm{
+        {{"chains.remove", editParams({{"chainPath", path}})}},
+        {{"chains.restore",
+          editParams({{"chainPath", path},
+                      {"index", index},
+                      {"chain", ProjectSerializer::serializeChainInfo(chain)},
+                      {"crossovers", ProjectSerializer::serializeCrossovers(crossovers)}})}}};
+}
+
+ChainNodePath elementPathIn(const ChainNodePath& chainPath, const ChainElement& element) {
+    if (isRack(element))
+        return chainPath.withRack(getRack(element).id);
+    const auto deviceId = getDevice(element).id;
+    return chainPath.steps.empty() ? ChainNodePath::topLevelDevice(chainPath.trackId, deviceId)
+                                   : chainPath.withDevice(deviceId);
+}
+
+std::optional<EditOperation> elementRestoreOperation(const ChainNodePath& chainPath,
+                                                     const ChainElement& element, int index) {
+    const auto elementPath = elementPathIn(chainPath, element);
+    const auto path = devicePathParam(elementPath);
+    if (path.isVoid() || elementPath.isPadOwned())
+        return std::nullopt;
+    if (isRack(element))
+        return EditOperation{
+            "racks.restore",
+            editParams({{"rackPath", path},
+                        {"index", index},
+                        {"rack", ProjectSerializer::serializeRackInfo(getRack(element))}})};
+    return EditOperation{
+        "devices.restore",
+        editParams({{"devicePath", path},
+                    {"index", index},
+                    {"device", ProjectSerializer::serializeDeviceInfo(getDevice(element))}})};
+}
+
+std::optional<EditOperation> elementRemovalOperation(const ChainNodePath& elementPath) {
+    const auto path = devicePathParam(elementPath);
+    if (path.isVoid() || elementPath.isPadOwned())
+        return std::nullopt;
+    if (elementPath.getType() == ChainNodeType::Rack)
+        return EditOperation{"racks.remove", editParams({{"rackPath", path}})};
+    return EditOperation{"devices.remove", editParams({{"devicePath", path}})};
+}
+
+std::optional<EditOperation> placeElementOperation(const ChainNodePath& elementPath,
+                                                   const ChainNodePath& chainPath, int index) {
+    const auto element = devicePathParam(elementPath);
+    const auto chain = devicePathParam(chainPath);
+    if (element.isVoid() || chain.isVoid() || elementPath.isPadOwned() || chainPath.isPadOwned())
+        return std::nullopt;
+    return EditOperation{
+        "chains.placeElement",
+        editParams({{"elementPath", element}, {"chainPath", chain}, {"index", index}})};
+}
+
+std::optional<EditOperation> crossoversOperation(const ChainNodePath& rackPath,
+                                                 const std::vector<Crossover>& crossovers) {
+    const auto path = devicePathParam(rackPath);
+    if (path.isVoid())
+        return std::nullopt;
+    return EditOperation{
+        "racks.setState",
+        editParams({{"rackPath", path},
+                    {"crossovers", ProjectSerializer::serializeCrossovers(crossovers)}})};
+}
+
+RestoreRackCommand::RestoreRackCommand(ChainNodePath rackPath, RackInfo rack, int index)
+    : rackPath_(std::move(rackPath)), rack_(std::move(rack)), index_(index) {}
+
+void RestoreRackCommand::execute() {
+    executed_ = restoreRackAt(rackPath_, rack_, index_) &&
+                TrackManager::getInstance().getRackByPath(rackPath_) != nullptr;
+}
+
+void RestoreRackCommand::undo() {
+    if (!executed_)
+        return;
+    TrackManager::getInstance().removeRackFromChainByPath(rackPath_);
+    executed_ = false;
+}
+
+std::optional<EditForm> RestoreRackCommand::editForm() const {
+    return reversedForm(rackRemovalForm(rackPath_, index_, rack_));
+}
+
+RestoreChainCommand::RestoreChainCommand(ChainNodePath chainPath, ChainInfo chain, int index,
+                                         std::optional<std::vector<Crossover>> crossovers)
+    : chainPath_(std::move(chainPath)),
+      chain_(std::move(chain)),
+      index_(index),
+      crossovers_(std::move(crossovers)) {}
+
+void RestoreChainCommand::execute() {
+    auto& tm = TrackManager::getInstance();
+    const auto rackPath = chainPath_.parent();
+    const auto* rack = tm.getRackByPath(rackPath);
+    if (rack == nullptr || tm.getChainByPath(chainPath_) != nullptr)
+        return;
+    previousCrossovers_ = rack->crossovers;
+    if (!tm.insertChainIntoRackByPath(rackPath, chain_, index_))
+        return;
+    if (crossovers_)
+        tm.setRackCrossovers(rackPath, *crossovers_);
+    executed_ = tm.getChainByPath(chainPath_) != nullptr;
+}
+
+void RestoreChainCommand::undo() {
+    if (!executed_)
+        return;
+    auto& tm = TrackManager::getInstance();
+    tm.removeChainByPath(chainPath_);
+    tm.setRackCrossovers(chainPath_.parent(), previousCrossovers_);
+    executed_ = false;
+}
+
+std::optional<EditForm> RestoreChainCommand::editForm() const {
+    auto form = reversedForm(
+        chainRemovalForm(chainPath_, index_, chain_, crossovers_.value_or(previousCrossovers_)));
+    if (!form)
+        return std::nullopt;
+    if (!crossovers_)
+        form->forward[0].params.getDynamicObject()->removeProperty("crossovers");
+    if (auto bands = crossoversOperation(chainPath_.parent(), previousCrossovers_))
+        form->inverse.push_back(std::move(*bands));
+    return form;
 }
 
 RestoreDeviceCommand::RestoreDeviceCommand(ChainNodePath devicePath, DeviceInfo device, int index)

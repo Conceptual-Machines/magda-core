@@ -278,6 +278,10 @@ class ProjectSerializer {
     static juce::var serializeSidechainConfig(const SidechainConfig& config);
     static bool deserializeSidechainConfig(const juce::var& json, SidechainConfig& outConfig);
 
+    /// A multiband rack's crossovers as a rack writes them, for chain restores (#3525).
+    static juce::var serializeCrossovers(const std::vector<Crossover>& crossovers);
+    static bool deserializeCrossovers(const juce::var& json, std::vector<Crossover>& outCrossovers);
+
     static juce::var serializeRackInfo(const RackInfo& rack);
     static bool deserializeRackInfo(const juce::var& json, RackInfo& outRack);
 
@@ -341,6 +345,7 @@ class ProjectSerializer {
     static void read(const ser::ObjectReader& in, ChainInfo& out);
     static void read(const ser::ObjectReader& in, SendInfo& out);
     static void read(const ser::ObjectReader& in, SidechainConfig& out);
+    static void read(const ser::ObjectReader& in, Crossover& out);
     static void read(const ser::ObjectReader& in, ClipInfo& out, double projectTempo,
                      std::vector<Source>* legacySources);
     /// The keys one set of MIDI events sits under: a clip's and a take's differ.

@@ -1133,6 +1133,18 @@ TEST_CASE("A batch that fails validation runs no step", "[remote][service][batch
         heavy.add(step("clips.addMidiEvents", object({{"clipId", 50}, {"events", events}})));
     refuse(batch(heavy), ErrorCode::ValidationFailed, "16384");
 
+    // A null field is a value, not an unresolved reference (#3525).
+    const auto rackPath =
+        object({{"trackId", 7},
+                {"section", "fx"},
+                {"trackLevel", false},
+                {"topLevelDeviceId", juce::var()},
+                {"steps", juce::Array<juce::var>{object({{"type", "rack"}, {"id", 3}})}}});
+    const auto nulls =
+        run(service, "batch.apply",
+            batch({step("racks.setState", object({{"rackPath", rackPath}, {"volumeDb", -3.0}}))}));
+    CHECK(nulls.error.code != ErrorCode::ValidationFailed);
+
     auto readOnly = fullyGrantedContext();
     readOnly.scopes = ScopeSet{Scope::Read};
     const auto denied = run(service, "batch.apply", batch({valid}), readOnly);

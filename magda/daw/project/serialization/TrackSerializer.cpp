@@ -695,14 +695,7 @@ juce::var ProjectSerializer::serializeRackInfo(const RackInfo& rack) {
     obj->setProperty("chainSelector", rack.chainSelector);
     if (rack.multiband) {
         obj->setProperty("multiband", true);
-        juce::Array<juce::var> crossovers;
-        for (const auto& crossover : rack.crossovers) {
-            auto* item = new juce::DynamicObject();
-            item->setProperty("frequencyHz", crossover.frequencyHz);
-            item->setProperty("slope", slopeDbPerOctave(crossover.slope));
-            crossovers.add(juce::var(item));
-        }
-        obj->setProperty("crossovers", juce::var(crossovers));
+        obj->setProperty("crossovers", serializeCrossovers(rack.crossovers));
         obj->setProperty("faceplateShown", rack.faceplateShown);
     }
     obj->setProperty("bandsShown", rack.bandsShown);
@@ -791,13 +784,7 @@ void ProjectSerializer::read(const ser::ObjectReader& in, RackInfo& outRack) {
     in.optional("multiband", outRack.multiband);
     outRack.crossovers.clear();
     in.forEachObject("crossovers", [&outRack](const ser::ObjectReader& item) {
-        float frequencyHz = 1000.0f;
-        int slope = 24;
-        item.optional("frequencyHz", frequencyHz);
-        item.optional("slope", slope);
-        outRack.crossovers.push_back({frequencyHz, slope == 12   ? CrossoverSlope::Db12
-                                                   : slope == 48 ? CrossoverSlope::Db48
-                                                                 : CrossoverSlope::Db24});
+        read(item, outRack.crossovers.emplace_back());
     });
     outRack.faceplateShown = true;
     in.optional("faceplateShown", outRack.faceplateShown);
@@ -947,6 +934,42 @@ void ProjectSerializer::read(const ser::ObjectReader& in, SidechainConfig& confi
     in.optional("tapPoint", config.tapPoint);
     in.optional("gainDb", config.gainDb);
     in.optional("listen", config.listen);
+}
+
+juce::var ProjectSerializer::serializeCrossovers(const std::vector<Crossover>& crossovers) {
+    juce::Array<juce::var> out;
+    for (const auto& crossover : crossovers) {
+        auto* item = new juce::DynamicObject();
+        item->setProperty("frequencyHz", crossover.frequencyHz);
+        item->setProperty("slope", slopeDbPerOctave(crossover.slope));
+        out.add(juce::var(item));
+    }
+    return out;
+}
+
+void ProjectSerializer::read(const ser::ObjectReader& in, Crossover& out) {
+    int slope = 24;
+    in.optional("frequencyHz", out.frequencyHz);
+    in.optional("slope", slope);
+    out.slope = slope == 12   ? CrossoverSlope::Db12
+                : slope == 48 ? CrossoverSlope::Db48
+                              : CrossoverSlope::Db24;
+}
+
+bool ProjectSerializer::deserializeCrossovers(const juce::var& json,
+                                              std::vector<Crossover>& outCrossovers) {
+    outCrossovers.clear();
+    const auto* items = json.getArray();
+    if (items == nullptr) {
+        lastError_ = "crossovers: expected an array";
+        return false;
+    }
+    for (const auto& item : *items)
+        if (!ser::decodeDocument(item, "crossover", lastError_, [&](const ser::ObjectReader& in) {
+                read(in, outCrossovers.emplace_back());
+            }))
+            return false;
+    return true;
 }
 
 bool ProjectSerializer::deserializeSidechainConfig(const juce::var& json,
