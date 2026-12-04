@@ -37,6 +37,7 @@
 #include "audio/sampling/SamplerModelEdits.hpp"
 #include "compiled/CompiledPluginPresentation.hpp"
 #include "core/ChainWalk.hpp"
+#include "core/DeviceState.hpp"
 #include "core/DeviceStateCommands.hpp"
 #include "core/DrumGridPads.hpp"
 #include "core/MidiFileWriter.hpp"
@@ -72,6 +73,7 @@
 #include "media_db/MediaDbContext.hpp"
 #include "media_db/RobertaTokenizer.hpp"
 #include "project/ProjectManager.hpp"
+#include "slot/DeviceFaceplateRegistry.hpp"
 #include "slot/StepSequencerClipExport.hpp"
 #include "ui/components/common/LinkableTextSlider.hpp"
 #include "ui/components/common/Toast.hpp"
@@ -440,6 +442,8 @@ DeviceCustomUIManager::~DeviceCustomUIManager() {
 // =============================================================================
 
 juce::Component* DeviceCustomUIManager::getActiveUI() const {
+    if (faceplate_)
+        return faceplate_.get();
     if (samplerUI_)
         return samplerUI_.get();
     if (drumGridUI_)
@@ -450,8 +454,6 @@ juce::Component* DeviceCustomUIManager::getActiveUI() const {
         return fmUI_.get();
     if (materiaUI_)
         return materiaUI_.get();
-    if (haloUI_)
-        return haloUI_.get();
     if (nimbusUI_)
         return nimbusUI_.get();
     if (struckUI_)
@@ -478,14 +480,14 @@ juce::Component* DeviceCustomUIManager::getActiveUI() const {
 }
 
 std::vector<LinkableTextSlider*> DeviceCustomUIManager::getLinkableSliders() const {
+    if (faceplate_)
+        return faceplate_->getLinkableSliders();
     if (polySynthUI_)
         return polySynthUI_->getLinkableSliders();
     if (fmUI_)
         return fmUI_->getLinkableSliders();
     if (materiaUI_)
         return materiaUI_->getLinkableSliders();
-    if (haloUI_)
-        return haloUI_->getLinkableSliders();
     if (nimbusUI_)
         return nimbusUI_->getLinkableSliders();
     if (struckUI_)
@@ -506,21 +508,25 @@ std::vector<LinkableTextSlider*> DeviceCustomUIManager::getLinkableSliders() con
 }
 
 bool DeviceCustomUIManager::hasAnyUI() const {
-    return samplerUI_ || drumGridUI_ || polySynthUI_ || fmUI_ || materiaUI_ || haloUI_ ||
+    return faceplate_ || samplerUI_ || drumGridUI_ || polySynthUI_ || fmUI_ || materiaUI_ ||
            nimbusUI_ || struckUI_ || impulseResponseUI_ || sidechainUI_ || spectralFxUI_ ||
            chordEngineUI_ || stepSequencerUI_ || polyStepSequencerUI_ || oscilloscopeUI_ ||
            spectrumAnalyzerUI_ || levelsUI_;
 }
 
+bool DeviceCustomUIManager::hasHaloUI() const {
+    return dynamic_cast<const HaloUI*>(faceplate_.get()) != nullptr;
+}
+
 int DeviceCustomUIManager::getPreferredContentWidth(int drumGridFallback) const {
+    if (faceplate_)
+        return faceplate_->preferredWidth();
     if (polySynthUI_)
         return polySynthUI_->preferredWidth();
     if (fmUI_)
         return fmUI_->preferredWidth();
     if (materiaUI_)
         return materiaUI_->preferredWidth();
-    if (haloUI_)
-        return haloUI_->preferredWidth();
     if (nimbusUI_)
         return nimbusUI_->preferredWidth();
     if (struckUI_)
@@ -560,6 +566,10 @@ std::vector<juce::Component*> DeviceCustomUIManager::getHeaderControls() const {
 }
 
 juce::Component* DeviceCustomUIManager::getExpandableUI() const {
+    if (faceplate_) {
+        auto* part = faceplate_->expandablePart();
+        return part != nullptr ? part : faceplate_.get();
+    }
     // The sequencers lend their steps or their time bend, whichever is out.
     if (stepSequencerUI_) {
         auto* lent = stepSequencerUI_->lentPart();
@@ -573,6 +583,12 @@ juce::Component* DeviceCustomUIManager::getExpandableUI() const {
 }
 
 bool DeviceCustomUIManager::expandablePartReturned() {
+    if (faceplate_) {
+        if (faceplate_->expandablePart() == nullptr)
+            return false;
+        faceplate_->expandablePartReturned();
+        return true;
+    }
     if (stepSequencerUI_)
         stepSequencerUI_->expandablePartReturned();
     else if (polyStepSequencerUI_)
@@ -583,6 +599,8 @@ bool DeviceCustomUIManager::expandablePartReturned() {
 }
 
 int DeviceCustomUIManager::getPreferredContentHeight() const {
+    if (faceplate_)
+        return faceplate_->preferredHeight();
     if (stepSequencerUI_)
         return StepSequencerUI::preferredHeight();
     if (polyStepSequencerUI_)
@@ -827,6 +845,8 @@ void DeviceCustomUIManager::updateSamplerUI(const magda::DeviceInfo& device) {
 }
 
 void DeviceCustomUIManager::refreshParameterValues(const magda::DeviceInfo& device) {
+    if (faceplate_)
+        faceplate_->updateFromParameters(device.parameters);
     if (samplerUI_ &&
         device.pluginId.containsIgnoreCase(daw::audio::MagdaSamplerPlugin::xmlTypeName))
         updateSamplerUI(device);
@@ -838,8 +858,6 @@ void DeviceCustomUIManager::refreshParameterValues(const magda::DeviceInfo& devi
         fmUI_->updateFromParameters(device.parameters);
     if (materiaUI_ && device.pluginId.equalsIgnoreCase("magda_elements"))
         materiaUI_->updateFromParameters(device.parameters);
-    if (haloUI_ && device.pluginId.equalsIgnoreCase("magda_rings"))
-        haloUI_->updateFromParameters(device.parameters);
     if (nimbusUI_ && device.pluginId.equalsIgnoreCase("magda_clouds"))
         nimbusUI_->updateFromParameters(device.parameters);
     if (sidechainUI_ && device.pluginId.equalsIgnoreCase(daw::audio::SidechainPlugin::xmlTypeName))
@@ -870,14 +888,14 @@ void DeviceCustomUIManager::setSamplerZonesShown(bool shown) {
 }
 
 void DeviceCustomUIManager::setFaceplatePanelsShown(const magda::DeviceInfo& device) {
+    if (faceplate_)
+        faceplate_->setPanelsShown(device);
     if (fmUI_)
         fmUI_->setPanelsShown(device.oscPanelShown, device.matrixShown);
     if (polySynthUI_)
         polySynthUI_->setOscPanelShown(device.oscPanelShown);
     if (materiaUI_)
         materiaUI_->setPanelsShown(device.oscPanelShown, device.vizShown);
-    if (haloUI_)
-        haloUI_->setSpectrumShown(device.vizShown);
     if (nimbusUI_)
         nimbusUI_->setCloudShown(device.vizShown);
     if (impulseResponseUI_)
@@ -1161,6 +1179,36 @@ bool DeviceCustomUIManager::createMidiUtilityUI(const magda::DeviceInfo& device,
     return false;
 }
 
+namespace {
+
+// Core's own faceplates that are built the way an extension's are (#3535).
+void registerBuiltInFaceplates() {
+    static const bool registered = [] {
+        registerDeviceFaceplate(
+            HaloUI::kPluginId, [](const magda::DeviceInfo&) { return std::make_unique<HaloUI>(); });
+        return true;
+    }();
+    juce::ignoreUnused(registered);
+}
+
+}  // namespace
+
+bool DeviceCustomUIManager::createRegisteredFaceplate(const magda::DeviceInfo& device,
+                                                      juce::Component& parent,
+                                                      const Callbacks& callbacks) {
+    registerBuiltInFaceplates();
+    faceplate_ = createDeviceFaceplate(device);
+    if (faceplate_ == nullptr)
+        return false;
+    forwardParameterChanges(*faceplate_, callbacks);
+    faceplate_->onSettingsChanged = [this](const juce::NamedValueSet& settings) {
+        writeDeviceSettings(devicePath_, settings);
+    };
+    parent.addAndMakeVisible(*faceplate_);
+    update(device);
+    return true;
+}
+
 bool DeviceCustomUIManager::createCustomInstrumentUI(const magda::DeviceInfo& device,
                                                      juce::Component& parent,
                                                      const Callbacks& callbacks) {
@@ -1185,14 +1233,6 @@ bool DeviceCustomUIManager::createCustomInstrumentUI(const magda::DeviceInfo& de
         materiaUI_ = std::make_unique<MateriaUI>();
         forwardParameterChanges(*materiaUI_, callbacks);
         parent.addAndMakeVisible(*materiaUI_);
-        update(device);
-        return true;
-    }
-
-    if (device.pluginId.equalsIgnoreCase("magda_rings")) {
-        haloUI_ = std::make_unique<HaloUI>();
-        forwardParameterChanges(*haloUI_, callbacks);
-        parent.addAndMakeVisible(*haloUI_);
         update(device);
         return true;
     }
@@ -1954,7 +1994,9 @@ void DeviceCustomUIManager::create(const magda::DeviceInfo& device, juce::Compon
     auto uiCallbacks = callbacks;
     uiCallbacks.deviceUiContext = deviceUiContext_;
 
-    if (createSamplerUI(device, *parent, uiCallbacks)) {
+    if (createRegisteredFaceplate(device, *parent, uiCallbacks)) {
+        // handled by helper
+    } else if (createSamplerUI(device, *parent, uiCallbacks)) {
         // handled by helper
     } else if (createDrumGridUI(device, *parent, uiCallbacks)) {
         // handled by helper
@@ -2209,8 +2251,10 @@ void DeviceCustomUIManager::update(const magda::DeviceInfo& device) {
         materiaUI_->updateFromParameters(device.parameters);
     }
 
-    if (haloUI_ && device.pluginId.equalsIgnoreCase("magda_rings")) {
-        haloUI_->updateFromParameters(device.parameters);
+    if (faceplate_) {
+        faceplate_->updateFromParameters(device.parameters);
+        const auto doc = device_state::decode(device.pluginState);
+        faceplate_->updateFromSettings(doc ? doc->root.props : juce::NamedValueSet{});
     }
 
     if (nimbusUI_ && device.pluginId.equalsIgnoreCase("magda_clouds")) {

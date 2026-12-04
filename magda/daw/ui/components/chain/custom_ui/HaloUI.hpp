@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/ParameterInfo.hpp"
+#include "ui/components/chain/slot/DeviceFaceplateRegistry.hpp"
 #include "ui/components/common/LinkableTextSlider.hpp"
 
 namespace magda::daw::ui {
@@ -27,20 +28,23 @@ namespace magda::daw::ui {
  * mod/macro/automation/MIDI-Learn linking is wired by the standard
  * DeviceSlotComponent path. Model and polyphony are discrete and drawn as
  * clickable segments that write their param directly via onParameterChanged.
+ *
+ * Built through the faceplate registry (#3535), as an extension's faceplate is.
  */
-class HaloUI : public juce::Component {
+class HaloUI : public DeviceFaceplate {
   public:
+    static constexpr const char* kPluginId = "magda_rings";
+
     HaloUI();
     ~HaloUI() override;
 
-    void updateFromParameters(const std::vector<magda::ParameterInfo>& params);
-    std::vector<LinkableTextSlider*> getLinkableSliders();
-
-    std::function<void(int paramIndex, float value)> onParameterChanged;
+    void updateFromParameters(const std::vector<magda::ParameterInfo>& params) override;
+    std::vector<LinkableTextSlider*> getLinkableSliders() override;
 
     /// Show or hide the RESONATOR spectrum; the device's width follows preferredWidth().
     void setSpectrumShown(bool shown);
-    int preferredWidth() const;
+    void setPanelsShown(const magda::DeviceInfo& device) override;
+    int preferredWidth() const override;
 
     void paint(juce::Graphics& g) override;
     void resized() override;
