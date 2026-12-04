@@ -9,8 +9,10 @@
 #include <utility>
 
 #include "../engine/PluginService.hpp"
+#include "../project/serialization/ProjectSerializer.hpp"
 #include "DrumGridPads.hpp"
 #include "RackInfo.hpp"
+#include "RestoreCommands.hpp"
 
 namespace magda {
 
@@ -48,6 +50,21 @@ void restoreChannelMix(const std::vector<EditPadsCommand::ChannelMix>& mixes) {
         if (track->soloed != mix.soloed)
             tm.setTrackSoloed(mix.trackId, mix.soloed);
     }
+}
+
+juce::var padsStateParams(const juce::var& path, const PadRack& pads,
+                          const std::vector<EditPadsCommand::ChannelMix>& mixes) {
+    juce::Array<juce::var> channels;
+    for (const auto& mix : mixes)
+        channels.add(editParams({{"trackId", mix.trackId},
+                                 {"volume", mix.volume},
+                                 {"pan", mix.pan},
+                                 {"muted", mix.muted},
+                                 {"soloed", mix.soloed}}));
+    return editParams(
+        {{"devicePath", path},
+         {"pads", pads ? ProjectSerializer::serializeRackInfo(*pads.get()) : juce::var()},
+         {"channels", channels}});
 }
 
 /// A pad's level in dB or its pan, from its channel once it has one.
@@ -108,6 +125,22 @@ void EditPadsCommand::undo() {
     restoreChannelMix(mixBefore_);
 }
 
+std::optional<EditForm> EditPadsCommand::editForm() const {
+    if (!executed_)
+        return EditForm{};
+    const auto path = devicePathParam(gridPath_);
+    if (path.isVoid())
+        return std::nullopt;
+    return setterForm("devices.setPads", padsStateParams(path, padsAfter_, mixAfter_),
+                      padsStateParams(path, padsBefore_, mixBefore_));
+}
+
+void setPadsState(const ChainNodePath& gridPath, const PadRack& pads,
+                  const std::vector<EditPadsCommand::ChannelMix>& mixes) {
+    TrackManager::getInstance().setPads(gridPath, pads);
+    restoreChannelMix(mixes);
+}
+
 void editPads(const ChainNodePath& gridPath, const juce::String& description,
               std::function<void()> edit) {
     UndoManager::getInstance().executeCommand(
@@ -165,6 +198,21 @@ void SetPadFaderCommand::mergeWith(const UndoableCommand* other) {
     // gesture started, which is the point of merging.
     if (const auto* otherFader = dynamic_cast<const SetPadFaderCommand*>(other))
         newValue_ = otherFader->newValue_;
+}
+
+std::optional<EditForm> SetPadFaderCommand::editForm() const {
+    if (!valid_)
+        return EditForm{};
+    const auto path = devicePathParam(gridPath_);
+    if (path.isVoid())
+        return std::nullopt;
+    const auto params = [&](float value) {
+        return editParams({{"devicePath", path},
+                           {"padIndex", padIndex_},
+                           {"target", target_ == Target::Volume ? "volume" : "pan"},
+                           {"value", value}});
+    };
+    return setterForm("pads.setFader", params(newValue_), params(oldValue_));
 }
 
 void setPadFader(const ChainNodePath& gridPath, int padIndex, SetPadFaderCommand::Target target,

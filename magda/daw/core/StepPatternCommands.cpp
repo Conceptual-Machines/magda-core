@@ -37,16 +37,6 @@ const DeviceInfo* editableSequencer(const ChainNodePath& path, const char* devic
     return device;
 }
 
-juce::String capturedState(const ChainNodePath& path) {
-    const auto* device = TrackManager::getInstance().getDeviceInChainByPath(path);
-    return device != nullptr ? device->pluginState : juce::String();
-}
-
-void restoreCapturedState(const ChainNodePath& path, const juce::String& state) {
-    TrackManager::getInstance().setDeviceAuthoredState(path, state);
-    ProjectManager::getInstance().markDirty();
-}
-
 }  // namespace
 
 step_pattern::MonoPattern currentMonoPattern(const ChainNodePath& devicePath) {
@@ -71,7 +61,7 @@ SetMonoStepPatternCommand::SetMonoStepPatternCommand(ChainNodePath devicePath,
                                                      step_pattern::MonoPattern pattern,
                                                      juce::String description,
                                                      StepPatternGesture gesture, int gestureId)
-    : devicePath_(std::move(devicePath)),
+    : AuthoredStateCommand(std::move(devicePath)),
       pattern_(pattern),
       description_(std::move(description)),
       gesture_(gesture),
@@ -98,16 +88,10 @@ bool SetMonoStepPatternCommand::canMergeWith(const UndoableCommand* other) const
 void SetMonoStepPatternCommand::mergeWith(const UndoableCommand* other) {
     // The state to undo BACK to is this command's, captured before the gesture
     // began; what the gesture ended on is the newer command's pattern.
-    if (const auto* next = dynamic_cast<const SetMonoStepPatternCommand*>(other))
+    if (const auto* next = dynamic_cast<const SetMonoStepPatternCommand*>(other)) {
         pattern_ = next->pattern_;
-}
-
-juce::String SetMonoStepPatternCommand::captureState() {
-    return capturedState(devicePath_);
-}
-
-void SetMonoStepPatternCommand::restoreState(const juce::String& state) {
-    restoreCapturedState(devicePath_, state);
+        adoptAfterState(*next);
+    }
 }
 
 void SetMonoStepPatternCommand::performAction() {
@@ -124,7 +108,7 @@ SetPolyStepPatternCommand::SetPolyStepPatternCommand(ChainNodePath devicePath,
                                                      step_pattern::PolyPattern pattern,
                                                      juce::String description,
                                                      StepPatternGesture gesture, int gestureId)
-    : devicePath_(std::move(devicePath)),
+    : AuthoredStateCommand(std::move(devicePath)),
       pattern_(pattern),
       description_(std::move(description)),
       gesture_(gesture),
@@ -147,16 +131,10 @@ bool SetPolyStepPatternCommand::canMergeWith(const UndoableCommand* other) const
 }
 
 void SetPolyStepPatternCommand::mergeWith(const UndoableCommand* other) {
-    if (const auto* next = dynamic_cast<const SetPolyStepPatternCommand*>(other))
+    if (const auto* next = dynamic_cast<const SetPolyStepPatternCommand*>(other)) {
         pattern_ = next->pattern_;
-}
-
-juce::String SetPolyStepPatternCommand::captureState() {
-    return capturedState(devicePath_);
-}
-
-void SetPolyStepPatternCommand::restoreState(const juce::String& state) {
-    restoreCapturedState(devicePath_, state);
+        adoptAfterState(*next);
+    }
 }
 
 void SetPolyStepPatternCommand::performAction() {

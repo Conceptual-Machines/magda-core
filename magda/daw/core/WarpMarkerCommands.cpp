@@ -95,9 +95,9 @@ void clearWarpMarkers(ClipId clipId) {
 // =============================================================================
 
 AddWarpMarkerCommand::AddWarpMarkerCommand(ClipId clipId, double sourceTime, double warpTime)
-    : clipId_(clipId), sourceTime_(sourceTime), warpTime_(warpTime) {}
+    : ClipEditCommand(clipId), clipId_(clipId), sourceTime_(sourceTime), warpTime_(warpTime) {}
 
-void AddWarpMarkerCommand::execute() {
+void AddWarpMarkerCommand::apply() {
     auto* event = primaryEventOf(ClipManager::getInstance().getClip(clipId_));
     if (!event || !std::isfinite(sourceTime_) || !std::isfinite(warpTime_))
         return;
@@ -127,9 +127,9 @@ void AddWarpMarkerCommand::undo() {
 // =============================================================================
 
 MoveWarpMarkerCommand::MoveWarpMarkerCommand(ClipId clipId, int index, double newWarpTime)
-    : clipId_(clipId), index_(index), newWarpTime_(newWarpTime) {}
+    : ClipEditCommand(clipId), clipId_(clipId), index_(index), newWarpTime_(newWarpTime) {}
 
-void MoveWarpMarkerCommand::execute() {
+void MoveWarpMarkerCommand::apply() {
     auto* event = primaryEventOf(ClipManager::getInstance().getClip(clipId_));
     auto markers = getClipWarpMarkers(clipId_);
     if (!event || !std::isfinite(newWarpTime_) || index_ < 0 ||
@@ -156,7 +156,7 @@ bool MoveWarpMarkerCommand::canMergeWith(const UndoableCommand* other) const {
     return clipId_ == otherMove->clipId_ && index_ == otherMove->index_;
 }
 
-void MoveWarpMarkerCommand::mergeWith(const UndoableCommand* other) {
+void MoveWarpMarkerCommand::mergeFrom(const UndoableCommand* other) {
     if (const auto* otherMove = dynamic_cast<const MoveWarpMarkerCommand*>(other))
         newWarpTime_ = otherMove->newWarpTime_;
 }
@@ -166,9 +166,9 @@ void MoveWarpMarkerCommand::mergeWith(const UndoableCommand* other) {
 // =============================================================================
 
 RemoveWarpMarkerCommand::RemoveWarpMarkerCommand(ClipId clipId, int index)
-    : clipId_(clipId), index_(index) {}
+    : ClipEditCommand(clipId), clipId_(clipId), index_(index) {}
 
-void RemoveWarpMarkerCommand::execute() {
+void RemoveWarpMarkerCommand::apply() {
     auto* event = primaryEventOf(ClipManager::getInstance().getClip(clipId_));
     auto markers = getClipWarpMarkers(clipId_);
     if (!event || index_ < 0 || index_ >= static_cast<int>(markers.size()))

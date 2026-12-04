@@ -135,6 +135,17 @@ template <typename StateT> class SnapshotCommand : public ValidatedCommand {
      */
     virtual void performAction() = 0;
 
+    const StateT& beforeState() const {
+        return beforeState_;
+    }
+    const StateT& afterState() const {
+        return afterState_;
+    }
+    /// A merged command's after-state replaces this one's.
+    void adoptAfterState(const SnapshotCommand& later) {
+        afterState_ = later.afterState_;
+    }
+
   private:
     StateT beforeState_;
     StateT afterState_;
