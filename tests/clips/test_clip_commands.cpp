@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <set>
 #include <unordered_set>
 
 #include "AudioClipTestHelpers.hpp"
@@ -2318,6 +2319,13 @@ TEST_CASE("FlattenClipStackCommand - commits what the stack plays into one clip"
         REQUIRE(merged->midiNotes.size() == 4);
         CHECK(merged->midiNotes[1].startBeat == Catch::Approx(7.0));
         CHECK(merged->midiNotes[2].startBeat == Catch::Approx(8.0));
+
+        // Each member numbered its notes from 1, and the merged clip keeps them apart (#3541).
+        std::set<EventId> ids;
+        for (const auto& note : merged->midiNotes)
+            ids.insert(note.id);
+        CHECK(ids.size() == merged->midiNotes.size());
+        CHECK(*ids.rbegin() < merged->midi().nextEventId);
     }
 }
 

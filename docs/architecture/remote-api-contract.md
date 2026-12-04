@@ -178,8 +178,8 @@ step's inverse as its operations; `moves` is the revision the step had before.
 A step whose commands do not all have an operation form has `reproducible:
 false` and empty lists. Today the forms cover track creation and deletion,
 the `tracks.update` fields, clip edits, MIDI event edits, device-chain and
-mixer-routing edits, automation, markers, tempo and time signature, the track
-tree, track switches, mixer strips and the master channel,
+mixer-routing edits, timeline clip edits, automation, markers, tempo and time
+signature, the track tree, track switches, mixer strips and the master channel,
 `devices.setParameter` and `project.setLoopRange`; other commands follow.
 
 A clip edit comes as `clips.applyStates` (#3522). It takes `states`, clips as a
@@ -190,6 +190,12 @@ move trims or deletes, and the clip's link-group siblings. The call fails with
 `validation_failed` and changes nothing when a state names a missing track, a
 track that does not take the clip, an unpooled source, or a taken session
 slot, or when one id is both set and removed.
+
+Timeline clip edits come as `clips.applyStates` too (#3541): paste, join, split
+at a beat, insert time, delete a time selection or range, make unique, the two
+flattens and the take and comp edits. The states cover every clip on the tracks
+the edit spans, every clip when it spans them all. Redo of these edits restores
+the published states, so the clips a split or paste makes keep their ids.
 
 A MIDI event edit comes as `clips.setMidiEvents` (#3523), one call per clip it
 changed. It takes `clipId` and `events`: `notes`, `cc`, `pitchBend`,

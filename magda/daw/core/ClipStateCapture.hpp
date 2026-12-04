@@ -27,6 +27,9 @@ class ClipStateCapture {
     void watchClip(ClipId clipId);
     /// Every clip on the track, so a clip that a move trims, splits off or deletes is seen.
     void watchTrack(TrackId trackId);
+    /// The clips on @p trackIds, or every clip when it is empty, as a timeline edit takes them.
+    void watchTracks(const std::vector<TrackId>& trackIds);
+    void watchAll();
 
     /// The first call records the clips; later ones, on redo, keep that record.
     void captureBefore();
@@ -36,14 +39,23 @@ class ClipStateCapture {
 
     /// Empty until captureBefore() ran.
     std::optional<EditForm> form() const;
+    /// Whether the clips differ between the two captures.
+    bool changed() const;
+    bool hasAfter() const {
+        return before_.has_value() && afterCaptured_;
+    }
+    /// Put the clips back as captureAfter() found them, ids included, for a redo.
+    void restoreAfter() const;
 
   private:
     std::vector<ClipInfo> read() const;
 
     std::vector<ClipId> clipIds_;
     std::vector<TrackId> trackIds_;
+    bool all_ = false;
     std::optional<std::vector<ClipInfo>> before_;
     std::vector<ClipInfo> after_;
+    bool afterCaptured_ = false;
 };
 
 /// The clips.applyStates calls taking @p before to @p after and back.

@@ -877,6 +877,22 @@ bool MakeClipUniqueCommand::canExecute() const {
 }
 
 void MakeClipUniqueCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchClip(clipId_);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> MakeClipUniqueCommand::editForm() const {
+    return states_.form();
+}
+
+void MakeClipUniqueCommand::run() {
     if (!canExecute())
         return;
     auto& clipManager = ClipManager::getInstance();
@@ -983,6 +999,22 @@ bool PasteClipCommand::canExecute() const {
 }
 
 void PasteClipCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchAll();
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> PasteClipCommand::editForm() const {
+    return states_.form();
+}
+
+void PasteClipCommand::run() {
     if (!canExecute())
         return;
 
@@ -1265,6 +1297,22 @@ void JoinClipsCommand::restoreState(const JoinClipsState& state) {
 }
 
 void JoinClipsCommand::performAction() {
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchClip(leftClipId_);
+    states_.watchClip(rightClipId_);
+    states_.captureBefore();
+    join();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> JoinClipsCommand::editForm() const {
+    return wasExecuted() ? states_.form() : EditForm{};
+}
+
+void JoinClipsCommand::join() {
     auto& clipManager = ClipManager::getInstance();
     auto* left = clipManager.getClip(leftClipId_);
     auto* right = clipManager.getClip(rightClipId_);
@@ -1871,6 +1919,22 @@ DeleteTimeSelectionCommand::DeleteTimeSelectionCommand(double startTime, double 
     : startTime_(startTime), endTime_(endTime), trackIds_(trackIds), tempo_(tempo) {}
 
 void DeleteTimeSelectionCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchTracks(trackIds_);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> DeleteTimeSelectionCommand::editForm() const {
+    return states_.form();
+}
+
+void DeleteTimeSelectionCommand::run() {
     auto& clipManager = ClipManager::getInstance();
 
     // Snapshot all arrangement clips for reliable undo
@@ -1990,6 +2054,22 @@ InsertTimeCommand::InsertTimeCommand(double insertBeat, double durationBeats,
     : insertBeat_(insertBeat), durationBeats_(durationBeats), trackIds_(trackIds), tempo_(tempo) {}
 
 void InsertTimeCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchTracks(trackIds_);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> InsertTimeCommand::editForm() const {
+    return states_.form();
+}
+
+void InsertTimeCommand::run() {
     auto& clipManager = ClipManager::getInstance();
 
     // Snapshot all arrangement clips for reliable undo
@@ -2103,6 +2183,22 @@ SplitClipsAtBeatCommand::SplitClipsAtBeatCommand(double splitBeat,
     : splitBeat_(splitBeat), trackIds_(trackIds), tempo_(tempo) {}
 
 void SplitClipsAtBeatCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchTracks(trackIds_);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> SplitClipsAtBeatCommand::editForm() const {
+    return states_.form();
+}
+
+void SplitClipsAtBeatCommand::run() {
     auto& clipManager = ClipManager::getInstance();
 
     // Snapshot all arrangement clips for reliable undo
@@ -2175,6 +2271,22 @@ RippleDeleteRangeCommand::RippleDeleteRangeCommand(double startBeat, double endB
     : startBeat_(startBeat), endBeat_(endBeat), trackIds_(trackIds), tempo_(tempo) {}
 
 void RippleDeleteRangeCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchTracks(trackIds_);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> RippleDeleteRangeCommand::editForm() const {
+    return states_.form();
+}
+
+void RippleDeleteRangeCommand::run() {
     auto& clipManager = ClipManager::getInstance();
 
     snapshot_ = clipManager.getArrangementClips();
@@ -2685,6 +2797,22 @@ void BounceToNewTrackCommand::undo() {
 FlattenMidiClipCommand::FlattenMidiClipCommand(ClipId clipId) : clipId_(clipId) {}
 
 void FlattenMidiClipCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchClip(clipId_);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> FlattenMidiClipCommand::editForm() const {
+    return states_.form();
+}
+
+void FlattenMidiClipCommand::run() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi())
@@ -2789,6 +2917,23 @@ std::vector<ClipId> FlattenClipStackCommand::collectStack(ClipId anchorClipId) {
 }
 
 void FlattenClipStackCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    if (const auto* anchor = ClipManager::getInstance().getClip(anchorId_))
+        states_.watchTrack(anchor->trackId);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> FlattenClipStackCommand::editForm() const {
+    return states_.form();
+}
+
+void FlattenClipStackCommand::run() {
     auto& clipManager = ClipManager::getInstance();
 
     const auto stack = collectStack(anchorId_);
@@ -2921,6 +3066,8 @@ void FlattenClipStackCommand::execute() {
     target->midiChannelPressureData = std::move(mergedChannelPressure);
     target->midiPolyAftertouchData = std::move(mergedPolyAftertouch);
     target->midiProgramChangeData = std::move(mergedProgramChanges);
+    // The members numbered their events apart, so the merged set repeats ids.
+    target->ensureMidiEventIds();
     target->loopEnabled = false;
     target->midiOffset = 0.0;
     target->midiTrimOffset = 0.0;
