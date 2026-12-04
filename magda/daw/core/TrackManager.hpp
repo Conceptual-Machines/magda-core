@@ -183,6 +183,16 @@ struct TrackRestorePosition {
     int siblingIndex = -1;
 };
 
+/** @brief A track's place in the tree: its parent, its children in order and its output. */
+struct TrackLayoutEntry {
+    TrackId trackId = INVALID_TRACK_ID;
+    TrackId parentId = INVALID_TRACK_ID;
+    std::vector<TrackId> childIds;
+    juce::String audioOutput;
+
+    bool operator==(const TrackLayoutEntry&) const = default;
+};
+
 /**
  * @brief What a track deletion clears on the tracks that outlive it.
  *
@@ -346,6 +356,12 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     /// Put back what @p routing recorded.
     void restoreExternalRouting(const ExternalTrackRouting& routing);
     void moveTrack(TrackId trackId, int newIndex);
+
+    /// Every track's place, in project order (#3540).
+    std::vector<TrackLayoutEntry> getLayout() const;
+    /// Put the tracks in @p layout's order and places; false, changing nothing, unless it
+    /// names every track once.
+    bool applyLayout(const std::vector<TrackLayoutEntry>& layout);
 
     // Hierarchy operations
     void addTrackToGroup(TrackId trackId, TrackId groupId);

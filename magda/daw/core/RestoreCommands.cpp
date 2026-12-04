@@ -199,9 +199,13 @@ void RestoreTracksCommand::undo() {
     executed_ = false;
 }
 
+EditForm trackCreationForm(const TrackRestore& restore) {
+    return EditForm{{tracksRestoreOperation(restore)},
+                    {{"tracks.delete", editParams({{"trackId", restore.rootId}})}}};
+}
+
 std::optional<EditForm> RestoreTracksCommand::editForm() const {
-    return EditForm{{tracksRestoreOperation(restore_)},
-                    {{"tracks.delete", editParams({{"trackId", restore_.rootId}})}}};
+    return trackCreationForm(restore_);
 }
 
 bool restoreDeviceAt(const ChainNodePath& devicePath, const DeviceInfo& device, int index) {
