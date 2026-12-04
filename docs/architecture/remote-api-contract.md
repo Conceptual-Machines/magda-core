@@ -178,7 +178,8 @@ step's inverse as its operations; `moves` is the revision the step had before.
 A step whose commands do not all have an operation form has `reproducible:
 false` and empty lists. Today the forms cover track creation and deletion,
 the `tracks.update` fields, clip edits, MIDI event edits, device-chain and
-mixer-routing edits, automation, markers, tempo and time signature,
+mixer-routing edits, automation, markers, tempo and time signature, the track
+tree, track switches, mixer strips and the master channel,
 `devices.setParameter` and `project.setLoopRange`; other commands follow.
 
 A clip edit comes as `clips.applyStates` (#3522). It takes `states`, clips as a
@@ -247,6 +248,22 @@ marker's `id`, `name`, `beat` and `colourArgb`. A repeated id fails with
 `project.setTempo` and `project.setTimeSignature` are undo steps and publish
 themselves. Creating an automation lane through `automation.createLane` is an
 undo step too.
+
+A track-tree edit comes as `tracks.setLayout` (#3540). It takes `tracks`, every
+track in project order with its `parentId`, its `childIds` in order and its
+`audioOutput`. A move, a group change or a reorder in a group sets the whole
+layout. Grouping also restores the new group track with `tracks.restore` first,
+and ungrouping deletes the group with `tracks.delete` after. Undo and redo
+restore the same layout and tracks, so a group keeps its id. The call fails
+with `validation_failed` when the layout misses or repeats a track, a parent is
+not a group, a parent's `childIds` and its children's `parentId` disagree, or a
+track is its own ancestor. Duplicating a track, creating a track with a device
+and adding the chord track publish the `tracks.restore` of what they made.
+
+`tracks.setEnabled` switches a track on or off by `trackId` and `enabled`;
+switching on a track that holds a device this build cannot load fails with
+`conflict`. `tracks.setMixerStrip` sets a track's `channelWidth` or
+`faderTopInset`, and `master.update` the master's `volume`, `pan` or `muted`.
 
 A drag publishes once. A step that can take merges stays `open` until a
 different step, an undo or redo, or a quarter second without a merge. The open

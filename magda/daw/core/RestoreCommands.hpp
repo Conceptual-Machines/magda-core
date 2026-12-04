@@ -42,6 +42,8 @@ void restoreTracks(const TrackRestore& restore);
 
 /// The tracks.restore call that puts @p restore back.
 EditOperation tracksRestoreOperation(const TrackRestore& restore);
+/// Restore @p restore forward, delete its root back: the form of an edit that made the tracks.
+EditForm trackCreationForm(const TrackRestore& restore);
 /// Reads tracks.restore params; nullopt with @p error set when a part does not decode.
 std::optional<TrackRestore> readTrackRestore(const juce::var& params, juce::String& error);
 

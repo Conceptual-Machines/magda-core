@@ -655,9 +655,16 @@ juce::String CreateTrackCommand::getDescription() const {
 
 void EnsureChordTrackCommand::execute() {
     auto& tracks = TrackManager::getInstance();
+    if (made_) {
+        restoreTracks(*made_);
+        created_ = true;
+        return;
+    }
     const auto existing = tracks.getChordTrackId();
     chordTrackId_ = tracks.ensureChordTrack();
     created_ = existing == INVALID_TRACK_ID && chordTrackId_ != INVALID_TRACK_ID;
+    if (created_)
+        made_ = TrackRestore{chordTrackId_, collectTrackSubtree(chordTrackId_), {}};
 }
 
 void EnsureChordTrackCommand::undo() {
@@ -665,6 +672,10 @@ void EnsureChordTrackCommand::undo() {
         return;
     TrackManager::getInstance().deleteTrack(chordTrackId_);
     created_ = false;
+}
+
+std::optional<EditForm> EnsureChordTrackCommand::editForm() const {
+    return made_ ? trackCreationForm(*made_) : EditForm{};
 }
 
 // ============================================================================
@@ -928,6 +939,13 @@ void DuplicateTrackCommand::undo() {
 
     TrackManager::getInstance().deleteTrack(duplicatedTrackId_);
     DBG("UNDO: Undid duplicate track " << duplicatedTrackId_);
+}
+
+std::optional<EditForm> DuplicateTrackCommand::editForm() const {
+    if (!executed_ || duplicatedTrackId_ == INVALID_TRACK_ID)
+        return EditForm{};
+    return trackCreationForm(
+        {duplicatedTrackId_, {{storedTrack_, storedPosition_, storedClips_}}, {}});
 }
 
 // ============================================================================
@@ -1575,6 +1593,11 @@ CreateTrackWithDeviceCommand::CreateTrackWithDeviceCommand(juce::String trackNam
 
 void CreateTrackWithDeviceCommand::execute() {
     auto& trackManager = TrackManager::getInstance();
+    if (made_) {
+        restoreTracks(*made_);
+        executed_ = true;
+        return;
+    }
 
     createdTrackId_ = trackManager.createTrack(trackName_, type_);
     if (createdTrackId_ == INVALID_TRACK_ID) {
@@ -1591,6 +1614,7 @@ void CreateTrackWithDeviceCommand::execute() {
     trackManager.notifyTracksChanged();
 
     executed_ = true;
+    made_ = TrackRestore{createdTrackId_, collectTrackSubtree(createdTrackId_), {}};
     DBG("UNDO: Created track " << createdTrackId_ << " with device " << createdDeviceId_);
 }
 
@@ -1613,6 +1637,10 @@ void CreateTrackWithDeviceCommand::undo() {
 
     TrackManager::getInstance().deleteTrack(createdTrackId_);
     DBG("UNDO: Undid create track with device " << createdTrackId_);
+}
+
+std::optional<EditForm> CreateTrackWithDeviceCommand::editForm() const {
+    return made_ ? trackCreationForm(*made_) : EditForm{};
 }
 
 // ============================================================================

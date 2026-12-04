@@ -22,6 +22,7 @@
 #include "magda/daw/api/remote_speech_to_text.hpp"
 #include "magda/daw/audio/analysis/MaskingDetector.hpp"
 #include "magda/daw/core/AutomationManager.hpp"
+#include "magda/daw/core/ChordAnnotationCommands.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/SelectionManager.hpp"
 #include "magda/daw/core/TempoMap.hpp"
@@ -2124,7 +2125,7 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             expect(!undoStep["moves"].isVoid());
 
             // A command with no operation form still publishes its step.
-            undo.executeCommand(std::make_unique<SetTrackEnabledCommand>(bass, false));
+            undo.executeCommand(std::make_unique<ClearChordAnnotationsCommand>(ClipId{9999}));
             const auto formless = fixture.run("history.edits", object({}), agent);
             const auto* latest = formless.result["steps"].getArray();
             expect(!static_cast<bool>(latest->getLast()["reproducible"]));

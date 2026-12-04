@@ -26,6 +26,7 @@ target_sources(magda_daw PRIVATE
     TrackManager.cpp
     TrackManagerModulation.cpp
     TrackManagerDevices.cpp
+    TrackManagerLayout.cpp
     TrackManagerPads.cpp
     TrackAvailability.cpp
     ModulatorEngine.cpp
@@ -33,6 +34,7 @@ target_sources(magda_daw PRIVATE
     AutomationStateCapture.cpp
     ClipStateCapture.cpp
     RestoreCommands.cpp
+    TrackLayoutCapture.cpp
     SourcePool.cpp
     ChordProgressionConverter.cpp
     SessionLaunchService.cpp

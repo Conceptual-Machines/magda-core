@@ -104,10 +104,13 @@ class EnsureChordTrackCommand : public UndoableCommand {
     TrackId getChordTrackId() const {
         return chordTrackId_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     TrackId chordTrackId_ = INVALID_TRACK_ID;
     bool created_ = false;
+    /// The track the first run made, so a redo restores it with its id (#3540).
+    std::optional<TrackRestore> made_;
 };
 
 /** Create and fully populate one track from a saved track-chain preset. */
@@ -211,6 +214,7 @@ class DuplicateTrackCommand : public UndoableCommand {
     TrackId getDuplicatedTrackId() const {
         return duplicatedTrackId_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     TrackId sourceTrackId_;
@@ -485,6 +489,7 @@ class CreateTrackWithDeviceCommand : public UndoableCommand {
     TrackId getCreatedTrackId() const {
         return createdTrackId_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     juce::String trackName_;
@@ -493,6 +498,8 @@ class CreateTrackWithDeviceCommand : public UndoableCommand {
     TrackId createdTrackId_ = INVALID_TRACK_ID;
     DeviceId createdDeviceId_ = INVALID_DEVICE_ID;
     bool executed_ = false;
+    /// The track the first run made, so a redo restores it with its ids (#3540).
+    std::optional<TrackRestore> made_;
 };
 
 /**

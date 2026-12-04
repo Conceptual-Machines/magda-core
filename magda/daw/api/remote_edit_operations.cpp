@@ -7,6 +7,7 @@
 #include "../core/ClipManager.hpp"
 #include "../core/RestoreCommands.hpp"
 #include "../core/TrackCommands.hpp"
+#include "../core/TrackLayoutCapture.hpp"
 #include "../core/TrackPropertyCommands.hpp"
 #include "../project/serialization/ProjectSerializer.hpp"
 #include "automation_api.hpp"
@@ -326,6 +327,46 @@ constexpr const char* kMarkersSetAllInputSchema = R"json({
             "required":["id","name","beat","colourArgb"],"additionalProperties":false}}
     },
     "required":["markers"],"additionalProperties":false
+})json";
+
+constexpr const char* kTracksSetLayoutInputSchema = R"json({
+    "type":"object","properties":{
+        "tracks":{"type":"array","maxItems":4096,"items":{"type":"object",
+            "properties":{
+                "trackId":{"type":"integer","minimum":0},
+                "parentId":{"type":"integer","minimum":-1},
+                "childIds":{"type":"array","maxItems":4096,"items":{"type":"integer","minimum":0}},
+                "audioOutput":{"type":"string"}
+            },
+            "required":["trackId","parentId","childIds","audioOutput"],
+            "additionalProperties":false}}
+    },
+    "required":["tracks"],"additionalProperties":false
+})json";
+
+constexpr const char* kTracksSetEnabledInputSchema = R"json({
+    "type":"object","properties":{
+        "trackId":{"type":"integer","minimum":0},"enabled":{"type":"boolean"}
+    },
+    "required":["trackId","enabled"],"additionalProperties":false
+})json";
+
+constexpr const char* kTracksSetMixerStripInputSchema = R"json({
+    "type":"object","properties":{
+        "trackId":{"type":"integer","minimum":0},
+        "channelWidth":{"type":"integer","minimum":0,"maximum":4096},
+        "faderTopInset":{"type":"integer","minimum":0,"maximum":4096}
+    },
+    "required":["trackId"],"additionalProperties":false
+})json";
+
+constexpr const char* kMasterUpdateInputSchema = R"json({
+    "type":"object","properties":{
+        "volume":{"type":"number","minimum":0},
+        "pan":{"type":"number","minimum":-1,"maximum":1},
+        "muted":{"type":"boolean"}
+    },
+    "additionalProperties":false
 })json";
 
 HandlerResult fail(ErrorCode code, const juce::String& message) {
@@ -729,6 +770,56 @@ HandlerResult routingSetStates(MagdaApi& api, const juce::var& input, const Requ
     return accepted();
 }
 
+HandlerResult tracksSetLayout(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    juce::String error;
+    auto layout = readTrackLayout(input, error);
+    if (layout && (error = trackLayoutError(*layout)).isEmpty()) {
+        api.undo().executeCommand(std::make_unique<SetTrackLayoutCommand>(std::move(*layout)));
+        return accepted();
+    }
+    return fail(ErrorCode::ValidationFailed, error);
+}
+
+HandlerResult tracksSetEnabled(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto trackId = static_cast<TrackId>(static_cast<int>(input["trackId"]));
+    const bool enabled = input["enabled"];
+    if (api.tracks().getTrack(trackId) == nullptr)
+        return fail(ErrorCode::NotFound, "track " + juce::String(trackId) + " not found");
+    if (enabled && !TrackManager::getInstance().getUnavailableDeviceNames(trackId).isEmpty())
+        return fail(ErrorCode::Conflict, "the track holds a device this build cannot load");
+    api.undo().executeCommand(std::make_unique<SetTrackEnabledCommand>(trackId, enabled));
+    return accepted();
+}
+
+HandlerResult tracksSetMixerStrip(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto trackId = static_cast<TrackId>(static_cast<int>(input["trackId"]));
+    if (api.tracks().getTrack(trackId) == nullptr)
+        return fail(ErrorCode::NotFound, "track " + juce::String(trackId) + " not found");
+    if (!input.hasProperty("channelWidth") && !input.hasProperty("faderTopInset"))
+        return fail(ErrorCode::ValidationFailed, "give channelWidth or faderTopInset");
+    if (input.hasProperty("channelWidth"))
+        api.undo().executeCommand(std::make_unique<SetTrackMixerChannelWidthCommand>(
+            trackId, static_cast<int>(input["channelWidth"])));
+    if (input.hasProperty("faderTopInset"))
+        api.undo().executeCommand(std::make_unique<SetTrackMixerFaderTopInsetCommand>(
+            trackId, static_cast<int>(input["faderTopInset"])));
+    return accepted();
+}
+
+HandlerResult masterUpdate(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    if (input.getDynamicObject() == nullptr || input.getDynamicObject()->getProperties().isEmpty())
+        return fail(ErrorCode::ValidationFailed, "give volume, pan or muted");
+    if (input.hasProperty("volume"))
+        api.undo().executeCommand(
+            std::make_unique<SetMasterVolumeCommand>(static_cast<float>(input["volume"])));
+    if (input.hasProperty("pan"))
+        api.undo().executeCommand(
+            std::make_unique<SetMasterPanCommand>(static_cast<float>(input["pan"])));
+    if (input.hasProperty("muted"))
+        api.undo().executeCommand(std::make_unique<SetMasterMuteCommand>(bool(input["muted"])));
+    return accepted();
+}
+
 /// One lane of automation.applyStates, checked against the lanes it does not replace.
 std::optional<AutomationLaneState> readLaneState(const juce::var& item, juce::String& error) {
     AutomationLaneState state;
@@ -973,6 +1064,15 @@ void addEditStreamOperations(const EditOperationRegistrar& registrar) {
             &automationApplyStates, kAutomationApplyStatesInputSchema);
     addEdit("mods.setLinksEnabled", "Turn modulator links on or off", &modsSetLinksEnabled,
             kModsSetLinksEnabledInputSchema);
+    addEdit("tracks.setLayout",
+            "Set the track order and tree: each track's parent, children and output",
+            &tracksSetLayout, kTracksSetLayoutInputSchema);
+    addEdit("tracks.setEnabled", "Switch a track on or off", &tracksSetEnabled,
+            kTracksSetEnabledInputSchema);
+    addEdit("tracks.setMixerStrip", "Set a track's mixer channel width or fader inset",
+            &tracksSetMixerStrip, kTracksSetMixerStripInputSchema);
+    addEdit("master.update", "Set the master track's volume, pan or mute", &masterUpdate,
+            kMasterUpdateInputSchema);
     addEdit("markers.setAll", "Set the timeline markers, with their ids", &handlers::markersSetAll,
             kMarkersSetAllInputSchema);
 }

@@ -6,37 +6,22 @@
 #include <algorithm>
 #include <utility>
 
+#include "TrackLayoutCapture.hpp"
 #include "TrackManager.hpp"
 #include "UndoManager.hpp"
 
 namespace magda {
-
-/**
- * @brief The child that currently follows @p trackId in its parent group's
- * childIds list, or INVALID_TRACK_ID if it is the last child / not grouped.
- *
- * Captured before a reorder so undo can re-insert the track at the same spot
- * via moveChildWithinGroup(trackId, sibling).
- */
-inline TrackId siblingAfterInGroup(TrackId trackId) {
-    const auto* track = TrackManager::getInstance().getTrack(trackId);
-    if (!track || !track->hasParent())
-        return INVALID_TRACK_ID;
-    const auto* parent = TrackManager::getInstance().getTrack(track->parentId);
-    if (!parent)
-        return INVALID_TRACK_ID;
-    const auto& children = parent->childIds;
-    auto it = std::find(children.begin(), children.end(), trackId);
-    if (it == children.end() || std::next(it) == children.end())
-        return INVALID_TRACK_ID;
-    return *std::next(it);
-}
 
 /// A tracks.update form that sets @p field to @p after and back to @p before.
 inline EditForm trackUpdateForm(TrackId trackId, const char* field, juce::var after,
                                 juce::var before) {
     return setterForm("tracks.update", editParams({{"trackId", trackId}, {field, after}}),
                       editParams({{"trackId", trackId}, {field, before}}));
+}
+
+/// A master.update form that sets @p field to @p after and back to @p before (#3540).
+inline EditForm masterUpdateForm(const char* field, juce::var after, juce::var before) {
+    return setterForm("master.update", editParams({{field, after}}), editParams({{field, before}}));
 }
 
 inline const char* inputMonitorName(InputMonitorMode mode) {
@@ -151,6 +136,11 @@ class SetTrackMixerChannelWidthCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Mixer Channel Width";
     }
+    std::optional<EditForm> editForm() const override {
+        return setterForm("tracks.setMixerStrip",
+                          editParams({{"trackId", trackId_}, {"channelWidth", newWidth_}}),
+                          editParams({{"trackId", trackId_}, {"channelWidth", oldWidth_}}));
+    }
 
     bool canMergeWith(const UndoableCommand* other) const override {
         if (const auto* o = dynamic_cast<const SetTrackMixerChannelWidthCommand*>(other))
@@ -185,6 +175,11 @@ class SetTrackMixerFaderTopInsetCommand : public UndoableCommand {
     }
     juce::String getDescription() const override {
         return "Set Mixer Fader Height";
+    }
+    std::optional<EditForm> editForm() const override {
+        return setterForm("tracks.setMixerStrip",
+                          editParams({{"trackId", trackId_}, {"faderTopInset", newInset_}}),
+                          editParams({{"trackId", trackId_}, {"faderTopInset", oldInset_}}));
     }
 
     bool canMergeWith(const UndoableCommand* other) const override {
@@ -251,6 +246,11 @@ class SetTrackEnabledCommand : public UndoableCommand {
     }
     juce::String getDescription() const override {
         return newEnabled_ ? "Enable Track" : "Disable Track";
+    }
+    std::optional<EditForm> editForm() const override {
+        return setterForm("tracks.setEnabled",
+                          editParams({{"trackId", trackId_}, {"enabled", newEnabled_}}),
+                          editParams({{"trackId", trackId_}, {"enabled", oldEnabled_}}));
     }
 
   private:
@@ -353,55 +353,31 @@ class SetTrackInputMonitorCommand : public UndoableCommand {
     InputMonitorMode oldMode_ = InputMonitorMode::Off, newMode_;
 };
 
-/**
- * @brief Command for moving a track to a 1-based position among its siblings.
- *
- * Undo restores the track's original sibling position (captured at construction),
- * which round-trips a stable reorder.
- */
-class MoveTrackCommand : public UndoableCommand {
+/** @brief Move a track to a 1-based position among its siblings. */
+class MoveTrackCommand : public TrackLayoutCommand {
   public:
     MoveTrackCommand(TrackId trackId, int newPosition)
-        : trackId_(trackId), newPosition_(newPosition) {
-        oldPosition_ = TrackManager::getInstance().getTrackSiblingPosition(trackId);
-    }
+        : trackId_(trackId), newPosition_(newPosition) {}
 
-    void execute() override {
-        TrackManager::getInstance().moveTrackToPosition(trackId_, newPosition_);
-    }
-    void undo() override {
-        if (oldPosition_ > 0)
-            TrackManager::getInstance().moveTrackToPosition(trackId_, oldPosition_);
-    }
     juce::String getDescription() const override {
         return "Move Track";
     }
 
   private:
+    void apply() override {
+        TrackManager::getInstance().moveTrackToPosition(trackId_, newPosition_);
+    }
+
     TrackId trackId_;
     int newPosition_;
-    int oldPosition_ = 0;
 };
 
-/**
- * @brief Command for grouping tracks. Undo dissolves the created group.
- *
- * Faithful for the common case of grouping contiguous tracks; ungroup returns
- * the children to the parent level at the group's position. Redo re-groups the
- * same (still-existing) tracks.
- */
-class GroupTracksCommand : public UndoableCommand {
+/** @brief Group tracks under a new group track. */
+class GroupTracksCommand : public TrackLayoutCommand {
   public:
     GroupTracksCommand(std::vector<TrackId> trackIds, juce::String name)
         : trackIds_(std::move(trackIds)), name_(std::move(name)) {}
 
-    void execute() override {
-        groupId_ = TrackManager::getInstance().groupTracks(trackIds_, name_);
-    }
-    void undo() override {
-        if (groupId_ != INVALID_TRACK_ID)
-            TrackManager::getInstance().ungroupTrack(groupId_);
-    }
     juce::String getDescription() const override {
         return "Group Tracks";
     }
@@ -410,32 +386,23 @@ class GroupTracksCommand : public UndoableCommand {
     }
 
   private:
+    void apply() override {
+        groupId_ = TrackManager::getInstance().groupTracks(trackIds_, name_);
+    }
+
     std::vector<TrackId> trackIds_;
     juce::String name_;
     TrackId groupId_ = INVALID_TRACK_ID;
 };
 
-/**
- * @brief Command for ungrouping a group track. Undo re-groups the children.
- */
-class UngroupTrackCommand : public UndoableCommand {
+/** @brief Ungroup a group track: its children take its place and it is deleted. */
+class UngroupTrackCommand : public TrackLayoutCommand {
   public:
-    explicit UngroupTrackCommand(TrackId groupId) : ungroupTarget_(groupId) {
-        if (const auto* group = TrackManager::getInstance().getTrack(groupId)) {
-            name_ = group->name;
+    explicit UngroupTrackCommand(TrackId groupId) : groupId_(groupId) {
+        if (const auto* group = TrackManager::getInstance().getTrack(groupId))
             children_ = group->childIds;
-        }
     }
 
-    void execute() override {
-        TrackManager::getInstance().ungroupTrack(ungroupTarget_);
-    }
-    void undo() override {
-        if (children_.size() >= 2) {
-            // Re-group the children; track the new group so redo ungroups it.
-            ungroupTarget_ = TrackManager::getInstance().groupTracks(children_, name_);
-        }
-    }
     juce::String getDescription() const override {
         return "Ungroup Track";
     }
@@ -446,142 +413,89 @@ class UngroupTrackCommand : public UndoableCommand {
     }
 
   private:
-    TrackId ungroupTarget_;
-    juce::String name_;
+    void apply() override {
+        TrackManager::getInstance().ungroupTrack(groupId_);
+    }
+    std::vector<TrackId> mayRemove() const override {
+        return {groupId_};
+    }
+
+    TrackId groupId_;
     std::vector<TrackId> children_;
 };
 
-/**
- * @brief Command for moving a track to a flat index in the track list.
- *
- * Mirrors TrackManager::moveTrack (0-based flat-vector reorder, used by the
- * drag-reorder gesture). Captures the track's index before the move and
- * restores it on undo.
- */
-class MoveTrackToIndexCommand : public UndoableCommand {
+/** @brief Move a track to a 0-based index of the flat track list, as a drag-reorder does. */
+class MoveTrackToIndexCommand : public TrackLayoutCommand {
   public:
     MoveTrackToIndexCommand(TrackId trackId, int newIndex)
         : trackId_(trackId), newIndex_(newIndex) {}
 
-    void execute() override {
-        auto& tm = TrackManager::getInstance();
-        oldIndex_ = tm.getTrackIndex(trackId_);
-        tm.moveTrack(trackId_, newIndex_);
-    }
-    void undo() override {
-        if (oldIndex_ >= 0)
-            TrackManager::getInstance().moveTrack(trackId_, oldIndex_);
-    }
     juce::String getDescription() const override {
         return "Move Track";
     }
 
   private:
+    void apply() override {
+        TrackManager::getInstance().moveTrack(trackId_, newIndex_);
+    }
+
     TrackId trackId_;
     int newIndex_;
-    int oldIndex_ = -1;
 };
 
-/**
- * @brief Command for reordering a track within its parent group's children.
- *
- * Mirrors TrackManager::moveChildWithinGroup. Captures the following sibling so
- * undo re-inserts the track at its original position.
- */
-class MoveChildWithinGroupCommand : public UndoableCommand {
+/** @brief Move a track before another child of its group, or to the group's end. */
+class MoveChildWithinGroupCommand : public TrackLayoutCommand {
   public:
     MoveChildWithinGroupCommand(TrackId childId, TrackId beforeChildId)
         : childId_(childId), beforeChildId_(beforeChildId) {}
 
-    void execute() override {
-        oldBeforeChildId_ = siblingAfterInGroup(childId_);
-        TrackManager::getInstance().moveChildWithinGroup(childId_, beforeChildId_);
-    }
-    void undo() override {
-        TrackManager::getInstance().moveChildWithinGroup(childId_, oldBeforeChildId_);
-    }
     juce::String getDescription() const override {
         return "Move Track in Group";
     }
 
   private:
+    void apply() override {
+        TrackManager::getInstance().moveChildWithinGroup(childId_, beforeChildId_);
+    }
+
     TrackId childId_;
     TrackId beforeChildId_;
-    TrackId oldBeforeChildId_ = INVALID_TRACK_ID;
 };
 
-/**
- * @brief Command for adding a track to a group. Undo restores the track's
- * previous parent (and position within it) or returns it to the top level,
- * along with its audio output routing.
- */
-class AddTrackToGroupCommand : public UndoableCommand {
+/** @brief Add a track to a group, routing its output to the group. */
+class AddTrackToGroupCommand : public TrackLayoutCommand {
   public:
     AddTrackToGroupCommand(TrackId trackId, TrackId groupId)
         : trackId_(trackId), groupId_(groupId) {}
 
-    void execute() override {
-        auto& tm = TrackManager::getInstance();
-        const auto* track = tm.getTrack(trackId_);
-        oldParentId_ = track ? track->parentId : INVALID_TRACK_ID;
-        oldBeforeChildId_ = siblingAfterInGroup(trackId_);
-        oldAudioOutput_ = track ? track->audioOutputDevice : juce::String();
-        tm.addTrackToGroup(trackId_, groupId_);
-    }
-    void undo() override {
-        auto& tm = TrackManager::getInstance();
-        tm.removeTrackFromGroup(trackId_);
-        if (oldParentId_ != INVALID_TRACK_ID) {
-            tm.addTrackToGroup(trackId_, oldParentId_);
-            tm.moveChildWithinGroup(trackId_, oldBeforeChildId_);
-        }
-        tm.setTrackAudioOutput(trackId_, oldAudioOutput_);
-    }
     juce::String getDescription() const override {
         return "Add Track to Group";
     }
 
   private:
+    void apply() override {
+        TrackManager::getInstance().addTrackToGroup(trackId_, groupId_);
+    }
+
     TrackId trackId_;
     TrackId groupId_;
-    TrackId oldParentId_ = INVALID_TRACK_ID;
-    TrackId oldBeforeChildId_ = INVALID_TRACK_ID;
-    juce::String oldAudioOutput_;
 };
 
-/**
- * @brief Command for removing a track from its group. Undo re-adds it to its
- * previous parent at its original position and restores its audio output.
- */
-class RemoveTrackFromGroupCommand : public UndoableCommand {
+/** @brief Take a track out of its group, routing its output to the master. */
+class RemoveTrackFromGroupCommand : public TrackLayoutCommand {
   public:
     explicit RemoveTrackFromGroupCommand(TrackId trackId) : trackId_(trackId) {}
 
-    void execute() override {
-        auto& tm = TrackManager::getInstance();
-        const auto* track = tm.getTrack(trackId_);
-        oldParentId_ = track ? track->parentId : INVALID_TRACK_ID;
-        oldBeforeChildId_ = siblingAfterInGroup(trackId_);
-        oldAudioOutput_ = track ? track->audioOutputDevice : juce::String();
-        tm.removeTrackFromGroup(trackId_);
-    }
-    void undo() override {
-        if (oldParentId_ == INVALID_TRACK_ID)
-            return;
-        auto& tm = TrackManager::getInstance();
-        tm.addTrackToGroup(trackId_, oldParentId_);
-        tm.moveChildWithinGroup(trackId_, oldBeforeChildId_);
-        tm.setTrackAudioOutput(trackId_, oldAudioOutput_);
-    }
     juce::String getDescription() const override {
         return "Remove Track from Group";
     }
 
   private:
+    void apply() override {
+        TrackManager::getInstance().removeTrackFromGroup(trackId_);
+    }
+
     TrackId trackId_;
-    TrackId oldParentId_ = INVALID_TRACK_ID;
-    TrackId oldBeforeChildId_ = INVALID_TRACK_ID;
-    juce::String oldAudioOutput_;
 };
 
 /**
@@ -747,6 +661,10 @@ class SetMasterVolumeCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Master Volume";
     }
+    std::optional<EditForm> editForm() const override {
+        return masterUpdateForm("volume", static_cast<double>(newVolume_),
+                                static_cast<double>(oldVolume_));
+    }
 
     bool canMergeWith(const UndoableCommand* other) const override {
         return dynamic_cast<const SetMasterVolumeCommand*>(other) != nullptr;
@@ -778,6 +696,9 @@ class SetMasterPanCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Master Pan";
     }
+    std::optional<EditForm> editForm() const override {
+        return masterUpdateForm("pan", static_cast<double>(newPan_), static_cast<double>(oldPan_));
+    }
 
     bool canMergeWith(const UndoableCommand* other) const override {
         return dynamic_cast<const SetMasterPanCommand*>(other) != nullptr;
@@ -807,6 +728,9 @@ class SetMasterMuteCommand : public UndoableCommand {
     }
     juce::String getDescription() const override {
         return "Set Master Mute";
+    }
+    std::optional<EditForm> editForm() const override {
+        return masterUpdateForm("muted", newMuted_, oldMuted_);
     }
 
   private:

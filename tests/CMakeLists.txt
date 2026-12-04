@@ -968,6 +968,7 @@ target_sources(magda_juce_tests PRIVATE
     midi/test_midi_bridge_note_events_juce.cpp
     integration/test_edit_stream_automation_juce.cpp
     integration/test_edit_stream_devices_juce.cpp
+    integration/test_edit_stream_tracks_juce.cpp
     integration/test_remote_service_live_juce.cpp
     # Path-addressed racks/chains against the real TrackManager (issue #1993)
     integration/test_track_api_nested_racks_live_juce.cpp
