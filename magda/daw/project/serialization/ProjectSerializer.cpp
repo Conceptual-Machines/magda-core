@@ -30,6 +30,7 @@
 #include "JsonReader.hpp"
 #include "NativeProjectDocumentAdapter.hpp"
 #include "ProjectMigration.hpp"
+#include "ProjectStore.hpp"
 #include "core/SamplerDevices.hpp"
 
 namespace magda {
@@ -132,41 +133,12 @@ bool ProjectSerializer::saveToFile(const juce::File& file, const ProjectInfo& in
             return false;
         }
 
-        // Serialize to JSON
-        auto json = serializeProject(info, file);
-
-        // Convert to pretty-printed string
-        juce::String jsonString = juce::JSON::toString(json, true);
-
-        // Use temporary file for atomic/crash-safe writing
-        // Write to temp file first, then atomically replace destination
-        juce::TemporaryFile tempFile(file);
-
-        // Scope the output streams so file handles are closed before the rename.
-        // Windows does not allow moving/renaming a file with an open handle.
-        {
-            juce::FileOutputStream outputStream(tempFile.getFile());
-            if (!outputStream.openedOk()) {
-                lastError_ = "Failed to open temporary file for writing: " +
-                             tempFile.getFile().getFullPathName();
-                return false;
-            }
-
-            juce::GZIPCompressorOutputStream gzipStream(outputStream, 9);  // Max compression
-            // Write plain UTF-8 JSON text (no JUCE binary length prefix)
-            gzipStream.writeText(jsonString, false, false, nullptr);
-            gzipStream.flush();
-            outputStream.flush();
-        }
-
-        // Atomically replace destination with temp file
-        // This ensures the original file is only replaced if write succeeds completely
-        if (!tempFile.overwriteTargetFileWithTemporary()) {
-            lastError_ = "Failed to replace target file with temporary file";
-            return false;
-        }
-
-        return true;
+        const auto json = serializeProject(info, file);
+        // A versioned project saves through its store; any other stays one plain document.
+        ProjectStore store(file);
+        return store.exists()
+                   ? store.save(json, lastError_)
+                   : writeCompressedText(file, juce::JSON::toString(json, true), lastError_);
     } catch (const std::exception& e) {
         lastError_ = "Exception while saving: " + juce::String(e.what());
         return false;
@@ -174,6 +146,13 @@ bool ProjectSerializer::saveToFile(const juce::File& file, const ProjectInfo& in
         lastError_ = "Unknown exception while saving";
         return false;
     }
+}
+
+bool ProjectSerializer::convertToStore(const juce::File& file) {
+    juce::var json;
+    if (!readCompressedJson(file, json, lastError_))
+        return false;
+    return ProjectStore::isManifest(json) || ProjectStore(file).save(json, lastError_);
 }
 
 bool ProjectSerializer::loadFromFile(const juce::File& file, ProjectInfo& outInfo) {
@@ -333,19 +312,14 @@ bool ProjectSerializer::loadAndStage(const juce::File& file, StagedProjectData& 
             return false;
         }
 
-        juce::FileInputStream inputStream(file);
-        if (!inputStream.openedOk()) {
-            lastError_ = "Failed to open file for reading: " + file.getFullPathName();
-            return false;
-        }
-
-        juce::GZIPDecompressorInputStream gzipStream(inputStream);
-        const auto jsonString = gzipStream.readEntireStreamAsString();
-
         juce::var json;
-        if (const auto parsed = juce::JSON::parse(jsonString, json); parsed.failed()) {
-            lastError_ = "Not valid JSON: " + parsed.getErrorMessage();
+        if (!readCompressedJson(file, json, lastError_))
             return false;
+        if (ProjectStore::isManifest(json)) {
+            auto document = ProjectStore(file).resolve(json, lastError_);
+            if (!document)
+                return false;
+            json = std::move(*document);
         }
 
         return stageProject(json, file, creationSettings, outData);

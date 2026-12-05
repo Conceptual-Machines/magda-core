@@ -89,6 +89,10 @@ class ProjectSerializer {
      */
     static bool saveToFile(const juce::File& file, const ProjectInfo& info);
 
+    /** @brief Turns a plain project file into a versioned one, whose saves go through its
+     *  ProjectStore (#3130). A versioned file is left as it is. */
+    static bool convertToStore(const juce::File& file);
+
     /**
      * @brief Load entire project from .mgd file
      * @param file Source file path
