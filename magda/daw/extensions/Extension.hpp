@@ -23,6 +23,10 @@ class AudioEngine;
 class MainWindow;
 }  // namespace magda
 
+namespace magda::remote {
+class RemoteApiService;
+}  // namespace magda::remote
+
 namespace magda::extensions {
 
 /** @brief The product name shown in the title bar, splash and About box. */
@@ -36,14 +40,15 @@ struct Edition {
 struct AppContext {
     AudioEngine& engine;
     MainWindow& mainWindow;
+    /// Edit stream and operations; there whether or not a transport is listening.
+    remote::RemoteApiService& remoteApi;
 };
 
 /**
  * @brief A part of the app built outside this repository.
  *
  * Created before the splash, so edition() is read for it. onStartup() runs once the
- * main window exists and onShutdown() before it is destroyed, so UI an extension
- * attached is gone before the window it hangs off.
+ * main window and Remote API exist and onShutdown() before either is destroyed.
  */
 class Extension {
   public:

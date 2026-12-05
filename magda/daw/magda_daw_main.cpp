@@ -385,9 +385,6 @@ class MagdaDAWApplication : public JUCEApplication {
         mainWindow_ = std::make_unique<magda::MainWindow>(daw_engine_.get());
         juce::Logger::writeToLog("MainWindow created");
 
-        magda::extensions::AppContext extensionContext{*daw_engine_, *mainWindow_};
-        magda::extensions::startExtensions(extensionContext);
-
         // 4b. Remote API (#1856). Off unless configuration says otherwise, and
         // it opens nothing at all when disabled. After the window, because the
         // model bridge attaches to managers the engine has finished setting up.
@@ -413,6 +410,10 @@ class MagdaDAWApplication : public JUCEApplication {
             juce::Logger::writeToLog("Remote API token written to " +
                                      magda::remote::redactedFileName(remoteApi_->tokenFile()));
         }
+
+        magda::extensions::AppContext extensionContext{*daw_engine_, *mainWindow_,
+                                                       remoteApi_->service()};
+        magda::extensions::startExtensions(extensionContext);
 
         // 4c. OSC control surfaces (#1757). Also off unless configuration says
         // otherwise. Parameter control goes through the engine-neutral model
@@ -599,7 +600,11 @@ class MagdaDAWApplication : public JUCEApplication {
         // Keeps what has downloaded; Settings offers to resume it next launch (#1830).
         magda::ModelDownloadManager::getInstance().shutdown();
 
-        // Feedback first of all: it holds a tap on the OSC router, a listener
+        // Extensions hold the Remote API and UI attached to the window, so they go first.
+        DBG("[0] Destroying extensions...");
+        magda::extensions::destroyExtensions();
+
+        // Then feedback: it holds a tap on the OSC router, a listener
         // on the remote API's change source and a sink on the controller
         // router, and every one of those outlives it below.
         DBG("[0] OSC feedback shutdown...");
@@ -631,10 +636,6 @@ class MagdaDAWApplication : public JUCEApplication {
         // are still intact. Component destructors trigger removeChildComponent() →
         // repaint() chains that need valid heap state. If singletons are cleared
         // first, freed data + dangling listener references cause heap corruption.
-        // Extensions may hold UI attached to the window, so they go first.
-        DBG("[3] Destroying extensions...");
-        magda::extensions::destroyExtensions();
-
         DBG("[3a] Destroying MainWindow...");
         mainWindow_.reset();
         magda::daw::ui::SpeechModel::getInstance().shutdown();
