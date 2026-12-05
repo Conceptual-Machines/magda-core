@@ -35,6 +35,8 @@ juce::String getContentTypeName(PanelContentType type) {
             return tr("panels.drum_grid");
         case PanelContentType::AudioClipProperties:
             return tr("panels.properties");
+        case PanelContentType::Versions:
+            return tr("panels.versions");
     }
     return "Unknown";
 }
@@ -65,6 +67,8 @@ juce::String getContentTypeIcon(PanelContentType type) {
             return "DrumGrid";
         case PanelContentType::AudioClipProperties:
             return "Properties";
+        case PanelContentType::Versions:
+            return "Versions";
     }
     return "Unknown";
 }
@@ -106,6 +110,8 @@ juce::String getContentTypeId(PanelContentType type) {
             return "automationClipEditor";
         case PanelContentType::AudioClipProperties:
             return "audioClipProperties";
+        case PanelContentType::Versions:
+            return "versions";
     }
     return {};
 }
@@ -127,7 +133,7 @@ std::optional<PanelContentType> contentTypeFromId(const juce::String& id) {
     return std::nullopt;
 }
 
-std::array<PanelContentType, 14> allContentTypes() {
+std::array<PanelContentType, 15> allContentTypes() {
     return {PanelContentType::Empty,
             PanelContentType::PluginBrowser,
             PanelContentType::MediaExplorer,
@@ -141,7 +147,8 @@ std::array<PanelContentType, 14> allContentTypes() {
             PanelContentType::DrumGridClipView,
             PanelContentType::ChordClipView,
             PanelContentType::AutomationClipEditor,
-            PanelContentType::AudioClipProperties};
+            PanelContentType::AudioClipProperties,
+            PanelContentType::Versions};
 }
 
 }  // namespace magda::daw::ui

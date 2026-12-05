@@ -154,7 +154,8 @@
     "piano_roll": "Piano Roll",
     "waveform": "Waveform",
     "drum_grid": "Drum Grid",
-    "properties": "Properties"
+    "properties": "Properties",
+    "versions": "Versions"
   },
   "inspector": {
     "routing": "Routing",
@@ -443,7 +444,25 @@
     "commit.prompt": "Describe this version.",
     "commit.button": "Commit",
     "alert.save_first": "Save the project before you commit a version.",
-    "alert.commit_failed": "The version could not be committed."
+    "alert.commit_failed": "The version could not be committed.",
+    "alert.restore_failed": "The version could not be restored.",
+    "placeholder": "Describe this version",
+    "working": "Working state",
+    "working.none": "No versions yet",
+    "working.since": "Uncommitted changes since v{0}",
+    "working.matches": "Same as v{0}",
+    "no_message": "No description",
+    "before_restoring": "Before restoring v{0}",
+    "from": "from v{0}",
+    "automatic": "automatic",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "restore.button": "Restore",
+    "restore.title": "Restore v{0}?",
+    "restore.goes_back": "The project goes back to \"{0}\".",
+    "restore.goes_back_plain": "The project goes back to v{0}.",
+    "restore.saved_first": "Its current state is saved first as v{0}, so you can return to it.",
+    "restore.undo_cleared": "Undo history is cleared."
   },
   "collect": {
     "title": "Collect Files",

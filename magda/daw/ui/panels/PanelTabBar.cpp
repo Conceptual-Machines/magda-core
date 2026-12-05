@@ -41,6 +41,8 @@ SvgIconData getSvgForContentType(PanelContentType type) {
             return {BinaryData::iconchordtrackboldm_svg, BinaryData::iconchordtrackboldm_svgSize};
         case PanelContentType::AudioClipProperties:
             return {BinaryData::knob_svg, BinaryData::knob_svgSize};
+        case PanelContentType::Versions:
+            return {BinaryData::iconversionsboldm_svg, BinaryData::iconversionsboldm_svgSize};
         case PanelContentType::Empty:
             break;
     }

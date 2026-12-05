@@ -15,6 +15,7 @@
 #include "PresetBrowserContent.hpp"
 #include "ScriptingConsoleContent.hpp"
 #include "TrackChainContent.hpp"
+#include "VersionsContent.hpp"
 #include "WaveformEditorContent.hpp"
 #include "inspector/InspectorContainer.hpp"
 
@@ -67,6 +68,9 @@ void PanelContentFactory::registerBuiltinTypes() {
 
     registerContentType(PanelContentType::ChordClipView,
                         []() { return std::make_unique<ChordClipContent>(); });
+
+    registerContentType(PanelContentType::Versions,
+                        []() { return std::make_unique<VersionsContent>(); });
 }
 
 void PanelContentFactory::registerContentType(PanelContentType type, ContentCreator creator) {

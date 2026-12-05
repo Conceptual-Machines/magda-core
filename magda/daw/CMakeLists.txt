@@ -261,6 +261,7 @@ juce_add_binary_data(MagdaAssets
     ../../assets/icons/panels/icon-browser-boldm.svg
     ../../assets/icons/panels/icon-console-boldm.svg
     ../../assets/icons/panels/icon-inspector-boldm.svg
+    ../../assets/icons/panels/icon-versions-boldm.svg
     ../../assets/icons/panels/icon-plugins-boldm.svg
 
     # Fontaudio waveform icons

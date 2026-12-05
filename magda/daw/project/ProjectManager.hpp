@@ -68,6 +68,9 @@ class ProjectManagerListener {
     /// Tempo, time signature, loop settings, or another persisted project
     /// property changed without replacing the project.
     virtual void projectPropertiesChanged() {}
+
+    /// A version was committed; a restore reports through projectOpened instead.
+    virtual void projectVersionsChanged() {}
 };
 
 /**
@@ -186,6 +189,15 @@ class ProjectManager {
 
     /// The open project's versions, oldest first; empty when it is not versioned.
     std::vector<ProjectVersion> getVersions() const;
+
+    /** @brief Where the open state stands against the versions (#3132). */
+    struct WorkingVersionState {
+        /// The version holding the open state; 0 when it is unsaved or none holds it.
+        int matches = 0;
+        /// The version it descends from: the one restored, else the latest; 0 when none.
+        int since = 0;
+    };
+    WorkingVersionState getWorkingVersionState() const;
 
     /**
      * @brief Load project from file (synchronous)
@@ -578,6 +590,7 @@ class ProjectManager {
     void notifyProjectSaved();
     void notifyProjectClosed();
     void notifyDirtyStateChanged();
+    void notifyVersionsChanged();
 
     /**
      * @brief Create a temp media directory for unsaved projects

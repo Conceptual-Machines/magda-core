@@ -102,9 +102,10 @@ inline AllPanelStates getDefaultPanelStates() {
     states.leftPanel.activeTabIndex = 0;
     states.leftPanel.collapsed = false;
 
-    // Right Panel: Inspector, AI Chat
+    // Right Panel: Inspector, AI Chat, Versions
     states.rightPanel.location = PanelLocation::Right;
-    states.rightPanel.tabs = {PanelContentType::Inspector, PanelContentType::AIChatConsole};
+    states.rightPanel.tabs = {PanelContentType::Inspector, PanelContentType::AIChatConsole,
+                              PanelContentType::Versions};
     states.rightPanel.activeTabIndex = 0;
     states.rightPanel.collapsed = false;
 

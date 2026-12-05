@@ -509,8 +509,7 @@ std::optional<ProjectVersion> ProjectStore::commit(const juce::String& message, 
     }
     const auto existing = versions();
     ProjectVersion version{existing.empty() ? 1 : existing.back().number + 1, message,
-                           juce::Time::getCurrentTime(),
-                           restoredFromFile().loadFileAsString().getIntValue(), beforeRestoring};
+                           juce::Time::getCurrentTime(), restoredFrom(), beforeRestoring};
     auto* fields = new juce::DynamicObject();
     fields->setProperty("number", version.number);
     fields->setProperty("message", version.message);
@@ -527,7 +526,7 @@ std::optional<ProjectVersion> ProjectStore::commit(const juce::String& message, 
     return version;
 }
 
-bool ProjectStore::versionHoldsTip() const {
+int ProjectStore::versionHoldingTip() const {
     // A manifest's content is everything but its save time and version fields.
     const auto content = [](const juce::var& manifest) {
         auto copy = manifest.clone();
@@ -538,10 +537,16 @@ bool ProjectStore::versionHoldsTip() const {
     juce::var tip;
     juce::String error;
     if (!readCompressedJson(projectFile_, tip, error) || !isManifest(tip))
-        return false;
+        return 0;
     const auto held = content(tip);
-    return std::ranges::any_of(frozen(),
-                               [&](const auto& entry) { return content(entry.second) == held; });
+    for (const auto& [file, manifest] : frozen())
+        if (content(manifest) == held)
+            return static_cast<int>(manifest["version"]["number"]);
+    return 0;
+}
+
+int ProjectStore::restoredFrom() const {
+    return restoredFromFile().loadFileAsString().getIntValue();
 }
 
 bool ProjectStore::restore(int number, juce::String& error) {
