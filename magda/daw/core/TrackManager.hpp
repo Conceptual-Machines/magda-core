@@ -18,6 +18,7 @@
 #include "ChainPlacement.hpp"
 #include "DeviceState.hpp"
 #include "HostedParameterEdit.hpp"
+#include "IdAllocator.hpp"
 #include "PadChannels.hpp"
 #include "SelectionManager.hpp"
 #include "TrackInfo.hpp"
@@ -243,26 +244,35 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     TrackManager(const TrackManager&) = delete;
     TrackManager& operator=(const TrackManager&) = delete;
 
-    // Allocate an FX-section DeviceId (used by DrumGrid for per-pad chain plugins)
+    // Allocate an FX-section DeviceId (used by DrumGrid for per-pad chain plugins).
+    // Each returns the kind's INVALID id when its ranges are spent.
     DeviceId allocateDeviceId() override {
-        return nextFxDeviceId_++;
+        return ids_.fxDevices.take();
     }
     RackId allocateRackId() {
-        return nextRackId_++;
+        return ids_.racks.take();
     }
     ChainId allocateChainId() {
-        return nextChainId_++;
+        return ids_.chains.take();
     }
     // Ensure restored DrumGrid pad/plugin IDs do not collide with FX-section IDs.
     void ensureDeviceIdAbove(DeviceId id) override {
-        nextFxDeviceId_ = std::max(nextFxDeviceId_, id + 1);
+        ids_.fxDevices.note(id);
     }
     void ensurePostFxDeviceIdAbove(DeviceId id) {
-        nextPostFxDeviceId_ = std::max(nextPostFxDeviceId_, id + 1);
+        ids_.postFxDevices.note(id);
     }
     void ensureMixerAnalysisDeviceIdAbove(DeviceId id) {
-        nextMixerAnalysisDeviceId_ = std::max(nextMixerAnalysisDeviceId_, id + 1);
+        ids_.mixerAnalysisDevices.note(id);
     }
+
+    /// The allocator for @p kind, or null for a kind another manager owns.
+    IdAllocator* idAllocator(IdKind kind);
+    /// Notes every id in the project, so a range just added skips the ones in use.
+    void noteIdsInUse();
+
+    // Track ids index fixed per-track arrays, so every one stays below this.
+    static constexpr int kMaxBusTracks = 512;
 
     /**
      * @brief Set the audio engine reference for routing operations
@@ -651,12 +661,11 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
                                    const ChainNodePath& devicePath);
 
     // Common prep for the FX-chain and rack-chain add paths: assign a fresh
-    // DeviceId from nextFxDeviceId_, re-key and retarget its pads, stamp the
+    // FX-section DeviceId, re-key and retarget its pads, stamp the
     // default kit, and tag analysis devices. Returns the prepared copy; callers
     // insert it into @p trackId, then fire notifyDeviceAdded. Centralised so
     // these steps can't drift per call site. Post-fx and mixer-analysis keep
-    // their own ID spaces (nextPostFxDeviceId_, nextMixerAnalysisDeviceId_) and
-    // so do their own prep.
+    // their own ID spaces and so do their own prep.
     //
     // The track is taken because a pad path is rooted at one: a link inside a
     // Drum Grid's pads names the track the grid is on, and the copy is about to
@@ -1488,12 +1497,18 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
                                 DeviceInfo device, const juce::String& rackName);
 
     AudioEngine* audioEngine_ = nullptr;  // Non-owning pointer for routing operations
-    int nextTrackId_ = 1;
-    int nextFxDeviceId_ = 1;
-    int nextPostFxDeviceId_ = 1;
-    int nextMixerAnalysisDeviceId_ = 1;
-    int nextRackId_ = 1;
-    int nextChainId_ = 1;
+
+    // Copied before a creation that takes several ids, and put back if it runs out.
+    struct IdCounters {
+        IdAllocator tracks, fxDevices, postFxDevices, mixerAnalysisDevices, racks, chains;
+        int misses() const {
+            return tracks.misses() + fxDevices.misses() + postFxDevices.misses() +
+                   mixerAnalysisDevices.misses() + racks.misses() + chains.misses();
+        }
+    };
+    IdCounters ids_;
+    // True, with the counters put back to @p saved, when a take since then failed.
+    bool ranOutOfIds(const IdCounters& saved);
     int nextAuxBusIndex_ = 0;
 
     std::vector<TrackId> withChordTrackFirst(std::vector<TrackId> trackIds) const;
@@ -1532,7 +1547,6 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
 
     // SidechainTriggerBus counter tracking (read from mod timer, compared to detect new events)
     // Fixed-size arrays indexed by TrackId to avoid heap allocation on the mod timer path.
-    static constexpr int kMaxBusTracks = 512;
     std::array<uint64_t, kMaxBusTracks> lastBusNoteOn_{};
     std::array<uint64_t, kMaxBusTracks> lastBusNoteOff_{};
 

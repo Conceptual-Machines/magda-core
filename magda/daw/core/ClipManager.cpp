@@ -325,7 +325,9 @@ ClipId ClipManager::createAudioClipBeats(TrackId trackId, double startBeats, dou
     }
 
     ClipInfo clip;
-    clip.id = nextClipId_++;
+    clip.id = clipIds_.take();
+    if (clip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     clip.trackId = trackId;
     clip.setAudioContent();
     clip.view = view;
@@ -468,7 +470,9 @@ ClipId ClipManager::createRecordedAudioClip(TrackId trackId, RecordedAudioClipDa
     }
 
     ClipInfo clip;
-    clip.id = nextClipId_++;
+    clip.id = clipIds_.take();
+    if (clip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     clip.trackId = trackId;
     clip.setAudioContent();
     clip.view = view;
@@ -523,7 +527,9 @@ ClipId ClipManager::createMidiClipBeats(TrackId trackId, double startBeats, doub
     }
 
     ClipInfo clip;
-    clip.id = nextClipId_++;
+    clip.id = clipIds_.take();
+    if (clip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     clip.trackId = trackId;
     clip.setMidiContent();
     clip.view = view;
@@ -578,7 +584,9 @@ ClipId ClipManager::createRecordedMidiClip(TrackId trackId, RecordedMidiClipData
     }
 
     ClipInfo clip;
-    clip.id = nextClipId_++;
+    clip.id = clipIds_.take();
+    if (clip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     clip.trackId = trackId;
     clip.setMidiContent();
     clip.view = view;
@@ -640,7 +648,9 @@ ClipId ClipManager::createCapturedSessionClip(const ClipInfo& source, double sta
     normalisedSource.setPlacementBeats(0.0, source.sessionCycleBeats(bpm));
 
     ClipInfo captured = normalisedSource;
-    captured.id = nextClipId_++;
+    captured.id = clipIds_.take();
+    if (captured.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     captured.view = ClipView::Arrangement;
     captured.linkGroupId = 0;
     captured.stackOrder = 0;
@@ -727,19 +737,15 @@ void ClipManager::restoreClip(const ClipInfo& clipInfo) {
     addToSessionSlotIndex(clips_[clipInfo.id]);
     indexClipGroup(clipInfo.id, clipInfo.linkGroupId);
 
-    // Ensure nextClipId_ is beyond any restored clip IDs
-    if (clipInfo.id >= nextClipId_) {
-        nextClipId_ = clipInfo.id + 1;
-    }
+    clipIds_.note(clipInfo.id);
     // Same for the stacking counter, so a clip placed after a project loads
     // lands on top of everything the project already had.
     if (clipInfo.stackOrder >= nextStackOrder_) {
         nextStackOrder_ = clipInfo.stackOrder + 1;
     }
     // Same for link groups (project load and delete-undo both land here).
-    if (clipInfo.linkGroupId >= nextLinkGroupId_) {
-        nextLinkGroupId_ = clipInfo.linkGroupId + 1;
-    }
+    if (clipInfo.linkGroupId != 0)
+        linkGroupIds_.note(clipInfo.linkGroupId);
 
     // A restored group member's snapshot may be stale: delete ghost B, edit
     // sibling A, undo the delete — B would rejoin with pre-delete content and
@@ -1182,7 +1188,9 @@ ClipId ClipManager::duplicateClip(ClipId clipId) {
     }
 
     ClipInfo newClip = *original;
-    newClip.id = nextClipId_++;
+    newClip.id = clipIds_.take();
+    if (newClip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     // Link-group members share their name (the UI adds a per-instance #index),
     // so only unlinked duplicates get the " Copy" suffix.
     newClip.name = original->linkGroupId != 0 ? original->name : original->name + " Copy";
@@ -1225,7 +1233,9 @@ ClipId ClipManager::duplicateClipAtBeats(ClipId clipId, double startBeat, TrackI
     }
 
     ClipInfo newClip = *original;
-    newClip.id = nextClipId_++;
+    newClip.id = clipIds_.take();
+    if (newClip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     newClip.name = original->linkGroupId != 0 ? original->name : original->name + " Copy";
 
     // Use specified track or keep same track
@@ -1269,7 +1279,10 @@ ClipId ClipManager::duplicateClipAt(ClipId clipId, double startTime, TrackId tra
 
 int ClipManager::ensureLinkGroup(ClipInfo& clip) {
     if (clip.linkGroupId == 0) {
-        clip.linkGroupId = nextLinkGroupId_++;
+        const int group = linkGroupIds_.take();
+        if (group == IdAllocator::kNone)
+            return 0;
+        clip.linkGroupId = group;
         indexClipGroup(clip.id, clip.linkGroupId);
     }
     return clip.linkGroupId;
@@ -1285,7 +1298,8 @@ ClipId ClipManager::duplicateClipAsGhost(ClipId clipId) {
     // next property notification would make a per-instance edit look like a
     // content edit and spuriously notify the sibling.
     original->ensureMidiEventIds();
-    ensureLinkGroup(*original);
+    if (!clipIds_.canTake(1) || ensureLinkGroup(*original) == 0)
+        return INVALID_CLIP_ID;
     // duplicateClip is a full struct copy, so the copy inherits linkGroupId
     // (and, being grouped, keeps the shared name instead of " Copy").
     return duplicateClip(clipId);
@@ -1297,7 +1311,8 @@ ClipId ClipManager::duplicateClipAsGhostAtBeats(ClipId clipId, double startBeat,
     if (original == nullptr)
         return INVALID_CLIP_ID;
     original->ensureMidiEventIds();
-    ensureLinkGroup(*original);
+    if (!clipIds_.canTake(1) || ensureLinkGroup(*original) == 0)
+        return INVALID_CLIP_ID;
     return duplicateClipAtBeats(clipId, startBeat, trackId, tempo);
 }
 
@@ -1546,7 +1561,9 @@ ClipId ClipManager::splitClipAtBeat(ClipId clipId, double splitBeat, double temp
 
     // Create right half as new clip; both halves keep the clip's name (#3339).
     ClipInfo rightClip = *clip;
-    rightClip.id = nextClipId_++;
+    rightClip.id = clipIds_.take();
+    if (rightClip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     ClipOperations::setBeatPlacement(rightClip, clip->placement.startBeat + leftLengthBeats,
                                      rightLengthBeats, bpm);
 
@@ -3245,6 +3262,25 @@ std::vector<ClipInfo> ClipManager::getClips() const {
     return clips_ | std::views::values | toStd<std::vector<ClipInfo>>();
 }
 
+void ClipManager::noteIdsInUse() {
+    for (const auto& [id, clip] : clips_) {
+        clipIds_.note(id);
+        if (clip.linkGroupId != 0)
+            linkGroupIds_.note(clip.linkGroupId);
+    }
+}
+
+IdAllocator* ClipManager::idAllocator(IdKind kind) {
+    switch (kind) {
+        case IdKind::Clip:
+            return &clipIds_;
+        case IdKind::LinkGroup:
+            return &linkGroupIds_;
+        default:
+            return nullptr;
+    }
+}
+
 void ClipManager::restoreClipCollection(const std::vector<ClipInfo>& clips) {
     BatchScope notificationBatch;
     clips_.clear();
@@ -3256,8 +3292,9 @@ void ClipManager::restoreClipCollection(const std::vector<ClipInfo>& clips) {
         clips_[clip.id] = clip;
         addToSessionSlotIndex(clips_[clip.id]);
         indexClipGroup(clip.id, clip.linkGroupId);
-        nextClipId_ = std::max(nextClipId_, clip.id + 1);
-        nextLinkGroupId_ = std::max(nextLinkGroupId_, clip.linkGroupId + 1);
+        clipIds_.note(clip.id);
+        if (clip.linkGroupId != 0)
+            linkGroupIds_.note(clip.linkGroupId);
         nextStackOrder_ = std::max(nextStackOrder_, clip.stackOrder + 1);
     }
 
@@ -3429,8 +3466,8 @@ void ClipManager::clearAllClips() {
     clips_.clear();
     sessionSlotIndex_.clear();
     selectedClipId_ = INVALID_CLIP_ID;
-    nextClipId_ = 1;
-    nextLinkGroupId_ = 1;
+    clipIds_.restart();
+    linkGroupIds_.restart();
     // The clipboard survives project switches, but link-group ids are
     // project-scoped: a stale id pasted into the next project could collide
     // with an unrelated group and get overwritten by its propagation. Ghosts

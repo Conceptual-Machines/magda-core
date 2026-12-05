@@ -20,13 +20,6 @@ namespace magda {
 
 namespace {
 
-/// The highest id in a range, or 0 when it is empty: ids count from 1, so the
-/// counters below still land on 1 for a project with nothing in it.
-int highestId(std::ranges::input_range auto&& ids) {
-    const auto larger = [](int a, int b) { return std::max(a, b); };
-    return std::ranges::fold_left(ids, 0, larger);
-}
-
 auto baselineFor(const AutomationTarget& target) {
     return [&target](const std::pair<AutomationTarget, double>& entry) {
         return entry.first == target;
@@ -278,8 +271,11 @@ AutomationLaneId AutomationManager::createLane(const AutomationTarget& target,
     if (auto existing = getLaneForTarget(target); existing != INVALID_AUTOMATION_LANE_ID)
         return existing;
 
+    if (!laneIds_.canTake(1) || (type == AutomationLaneType::Absolute && !pointIds_.canTake(1)))
+        return INVALID_AUTOMATION_LANE_ID;
+
     AutomationLaneInfo lane;
-    lane.id = nextLaneId_++;
+    lane.id = laneIds_.take();
     lane.target = target;
     lane.type = type;
     if (isTargetUserTouched(target)) {
@@ -291,7 +287,7 @@ AutomationLaneId AutomationManager::createLane(const AutomationTarget& target,
     if (type == AutomationLaneType::Absolute) {
         double initialValue = getCurrentTargetValueImpl(target).value_or(0.5);
         AutomationPoint point;
-        point.id = nextPointId_++;
+        point.id = pointIds_.take();
         point.beatPosition = 0.0;
         point.value = initialValue;
         point.curveType = AutomationCurveType::Linear;
@@ -316,7 +312,7 @@ AutomationLaneId AutomationManager::getOrCreateLane(const AutomationTarget& targ
 AutomationClipId AutomationManager::convertLaneToClipBased(AutomationLaneId laneId,
                                                            double minLengthBeats) {
     auto* lane = getLane(laneId);
-    if (!lane || !lane->isAbsolute())
+    if (!lane || !lane->isAbsolute() || !clipIds_.canTake(1))
         return INVALID_AUTOMATION_CLIP_ID;
 
     if (lane->absolutePoints.empty()) {
@@ -332,7 +328,7 @@ AutomationClipId AutomationManager::convertLaneToClipBased(AutomationLaneId lane
                                      juce::jmax(minLengthBeats, 0.1));
 
     AutomationClipInfo clip;
-    clip.id = nextClipId_++;
+    clip.id = clipIds_.take();
     clip.laneId = laneId;
     clip.startBeats = start;
     clip.lengthBeats = length;
@@ -362,6 +358,8 @@ void AutomationManager::convertLaneToAbsolute(AutomationLaneId laneId) {
     auto flattened = flattenClipLane(
         *lane, [this](AutomationClipId clipId) { return getClip(clipId); },
         [this, laneId](double beat) { return getValueAtBeat(laneId, beat); });
+    if (!pointIds_.canTake(static_cast<int>(flattened.size())))
+        return;
 
     std::erase_if(clips_, [laneId](const AutomationClipInfo& c) { return c.laneId == laneId; });
     lane->clipIds.clear();
@@ -369,7 +367,7 @@ void AutomationManager::convertLaneToAbsolute(AutomationLaneId laneId) {
     lane->absolutePoints.clear();
     lane->absolutePoints.reserve(flattened.size());
     for (auto point : flattened) {
-        point.id = nextPointId_++;
+        point.id = pointIds_.take();
         lane->absolutePoints.push_back(point);
     }
 
@@ -421,11 +419,7 @@ void AutomationManager::setLaneState(AutomationLaneInfo state,
             clips_.push_back(clip);
     }
 
-    const auto lanesBefore = nextLaneId_, clipsBefore = nextClipId_, pointsBefore = nextPointId_;
-    refreshIdCountersFromLanes();
-    nextLaneId_ = std::max(nextLaneId_, lanesBefore);
-    nextClipId_ = std::max(nextClipId_, clipsBefore);
-    nextPointId_ = std::max(nextPointId_, pointsBefore);
+    noteIdsInUse();
 
     notifyLanesChanged();
     notifyClipsChanged(laneId);
@@ -663,7 +657,9 @@ AutomationClipId AutomationManager::createClip(AutomationLaneId laneId, double s
         return INVALID_AUTOMATION_CLIP_ID;
 
     AutomationClipInfo clip;
-    clip.id = nextClipId_++;
+    clip.id = clipIds_.take();
+    if (clip.id == INVALID_AUTOMATION_CLIP_ID)
+        return INVALID_AUTOMATION_CLIP_ID;
     clip.laneId = laneId;
     clip.startBeats = startBeats;
     clip.lengthBeats = lengthBeats;
@@ -740,17 +736,18 @@ void AutomationManager::resizeClip(AutomationClipId clipId, double newLength, bo
 
 AutomationClipId AutomationManager::duplicateClip(AutomationClipId clipId) {
     auto* sourceClip = getClip(clipId);
-    if (!sourceClip)
+    if (!sourceClip || !clipIds_.canTake(1) ||
+        !pointIds_.canTake(static_cast<int>(sourceClip->points.size())))
         return INVALID_AUTOMATION_CLIP_ID;
 
     AutomationClipInfo newClip = *sourceClip;
-    newClip.id = nextClipId_++;
+    newClip.id = clipIds_.take();
     newClip.startBeats = sourceClip->getEndBeats();
     newClip.name = sourceClip->name + " copy";
 
     // Generate new point IDs
     for (auto& point : newClip.points) {
-        point.id = nextPointId_++;
+        point.id = pointIds_.take();
     }
 
     clips_.push_back(newClip);
@@ -829,13 +826,13 @@ void AutomationManager::setClipSnapY(AutomationClipId clipId, bool enabled, int 
 void AutomationManager::setClipPoints(AutomationClipId clipId,
                                       std::vector<AutomationPoint> points) {
     auto* clip = getClip(clipId);
-    if (clip == nullptr)
+    if (clip == nullptr || !pointIds_.canTake(static_cast<int>(points.size())))
         return;
     std::sort(points.begin(), points.end(), [](const AutomationPoint& a, const AutomationPoint& b) {
         return a.beatPosition < b.beatPosition;
     });
     for (auto& point : points)
-        point.id = nextPointId_++;
+        point.id = pointIds_.take();
     clip->points = std::move(points);
     notifyClipsChanged(clip->laneId);
 }
@@ -880,7 +877,9 @@ AutomationPointId AutomationManager::addPoint(AutomationLaneId laneId, double be
         return INVALID_AUTOMATION_POINT_ID;
 
     AutomationPoint point;
-    point.id = nextPointId_++;
+    point.id = pointIds_.take();
+    if (point.id == INVALID_AUTOMATION_POINT_ID)
+        return INVALID_AUTOMATION_POINT_ID;
     point.beatPosition = juce::jmax(0.0, beatPosition);
     point.value = juce::jlimit(0.0, 1.0, value);
     point.curveType = curveType;
@@ -900,7 +899,9 @@ AutomationPointId AutomationManager::addPointToClip(AutomationClipId clipId,
         return INVALID_AUTOMATION_POINT_ID;
 
     AutomationPoint point;
-    point.id = nextPointId_++;
+    point.id = pointIds_.take();
+    if (point.id == INVALID_AUTOMATION_POINT_ID)
+        return INVALID_AUTOMATION_POINT_ID;
     point.beatPosition = juce::jlimit(0.0, clip->lengthBeats, localBeatPosition);
     point.value = juce::jlimit(0.0, 1.0, value);
     point.curveType = curveType;
@@ -935,13 +936,13 @@ void AutomationManager::clearLanePoints(AutomationLaneId laneId) {
 void AutomationManager::replaceLanePoints(AutomationLaneId laneId,
                                           const std::vector<AutomationPoint>& points) {
     auto* lane = getLane(laneId);
-    if (!lane || !lane->isAbsolute())
+    if (!lane || !lane->isAbsolute() || !pointIds_.canTake(static_cast<int>(points.size())))
         return;
 
     lane->absolutePoints.clear();
     lane->absolutePoints.reserve(points.size());
     for (auto p : points) {
-        p.id = nextPointId_++;
+        p.id = pointIds_.take();
         p.beatPosition = juce::jmax(0.0, p.beatPosition);
         p.value = juce::jlimit(0.0, 1.0, p.value);
         lane->absolutePoints.push_back(p);
@@ -954,7 +955,9 @@ std::vector<AutomationPoint> AutomationManager::replacePointsInRange(
     AutomationLaneId laneId, double startBeat, double endBeat,
     const std::vector<AutomationPoint>& points) {
     auto* lane = getLane(laneId);
-    if (!lane || !lane->isAbsolute())
+    const auto fresh =
+        std::ranges::count(points, INVALID_AUTOMATION_POINT_ID, &AutomationPoint::id);
+    if (!lane || !lane->isAbsolute() || !pointIds_.canTake(static_cast<int>(fresh)))
         return {};
 
     auto& lanePoints = lane->absolutePoints;
@@ -969,7 +972,7 @@ std::vector<AutomationPoint> AutomationManager::replacePointsInRange(
     lanePoints.reserve(lanePoints.size() + points.size());
     for (auto p : points) {
         if (p.id == INVALID_AUTOMATION_POINT_ID)
-            p.id = nextPointId_++;
+            p.id = pointIds_.take();
         p.beatPosition = juce::jmax(0.0, p.beatPosition);
         p.value = juce::jlimit(0.0, 1.0, p.value);
         lanePoints.push_back(p);
@@ -1199,9 +1202,9 @@ void AutomationManager::clearAll() {
     clips_.clear();
     userTouchedTargets_.clear();
     touchBaselines_.clear();
-    nextLaneId_ = 1;
-    nextClipId_ = 1;
-    nextPointId_ = 1;
+    laneIds_.restart();
+    clipIds_.restart();
+    pointIds_.restart();
     notifyLanesChanged();
 }
 
@@ -1217,6 +1220,7 @@ void AutomationManager::restoreLane(AutomationLaneInfo& lane) {
     if (getLaneForTarget(lane.target) != INVALID_AUTOMATION_LANE_ID)
         return;
     lane.authorityState = automationAuthorityForPersistence(lane.authorityState);
+    noteLaneIds(lane);
     lanes_.push_back(std::move(lane));
     notifyLanesChanged();
 }
@@ -1224,6 +1228,7 @@ void AutomationManager::restoreLane(AutomationLaneInfo& lane) {
 void AutomationManager::insertLaneAt(AutomationLaneInfo& lane, size_t index) {
     index = std::min(index, lanes_.size());
     lane.authorityState = automationAuthorityForPersistence(lane.authorityState);
+    noteLaneIds(lane);
     lanes_.insert(lanes_.begin() + static_cast<std::ptrdiff_t>(index), std::move(lane));
     notifyLanesChanged();
 }
@@ -1231,6 +1236,7 @@ void AutomationManager::insertLaneAt(AutomationLaneInfo& lane, size_t index) {
 void AutomationManager::restoreClip(AutomationClipInfo& clip) {
     const AutomationClipId clipId = clip.id;
     const AutomationLaneId laneId = clip.laneId;
+    noteClipIds(clip);
     clips_.push_back(std::move(clip));
 
     // Re-link into the owning lane when missing: a single-clip delete undo
@@ -1255,18 +1261,44 @@ bool AutomationManager::restoreClipState(const AutomationClipInfo& state) {
 }
 
 void AutomationManager::refreshIdCountersFromLanes() {
-    auto laneIds = lanes_ | std::views::transform(&AutomationLaneInfo::id);
-    auto lanePointIds = lanes_ | std::views::transform(&AutomationLaneInfo::absolutePoints) |
-                        std::views::join | std::views::transform(&AutomationPoint::id);
-    auto laneClipIds =
-        lanes_ | std::views::transform(&AutomationLaneInfo::clipIds) | std::views::join;
-    auto clipIds = clips_ | std::views::transform(&AutomationClipInfo::id);
-    auto clipPointIds = clips_ | std::views::transform(&AutomationClipInfo::points) |
-                        std::views::join | std::views::transform(&AutomationPoint::id);
+    laneIds_.restart();
+    clipIds_.restart();
+    pointIds_.restart();
+    noteIdsInUse();
+}
 
-    nextLaneId_ = highestId(laneIds) + 1;
-    nextClipId_ = std::max(highestId(laneClipIds), highestId(clipIds)) + 1;
-    nextPointId_ = std::max(highestId(lanePointIds), highestId(clipPointIds)) + 1;
+void AutomationManager::noteIdsInUse() {
+    for (const auto& lane : lanes_)
+        noteLaneIds(lane);
+    for (const auto& clip : clips_)
+        noteClipIds(clip);
+}
+
+void AutomationManager::noteLaneIds(const AutomationLaneInfo& lane) {
+    laneIds_.note(lane.id);
+    for (const auto clipId : lane.clipIds)
+        clipIds_.note(clipId);
+    for (const auto& point : lane.absolutePoints)
+        pointIds_.note(point.id);
+}
+
+void AutomationManager::noteClipIds(const AutomationClipInfo& clip) {
+    clipIds_.note(clip.id);
+    for (const auto& point : clip.points)
+        pointIds_.note(point.id);
+}
+
+IdAllocator* AutomationManager::idAllocator(IdKind kind) {
+    switch (kind) {
+        case IdKind::AutomationLane:
+            return &laneIds_;
+        case IdKind::AutomationClip:
+            return &clipIds_;
+        case IdKind::AutomationPoint:
+            return &pointIds_;
+        default:
+            return nullptr;
+    }
 }
 
 // ============================================================================

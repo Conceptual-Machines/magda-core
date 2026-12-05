@@ -204,9 +204,12 @@ DeviceId TrackManager::addDeviceToPad(const ChainNodePath& gridPath, ChainId pad
         track != nullptr && !track->canHostInstrument() && device.isInstrument)
         return INVALID_DEVICE_ID;
 
+    const auto savedIds = ids_;
     auto newDevice = prepareNewDevice(gridPath.trackId, device);
     const auto devicePath = padChainPath(gridPath, padChainId).withDevice(newDevice.id);
     adoptDefaultPresetIfFresh(device, newDevice, devicePath);
+    if (ranOutOfIds(savedIds))
+        return INVALID_DEVICE_ID;
     seedSidechainModIfMissing(newDevice, devicePath);
 
     const auto at = insertIndex < 0
@@ -401,7 +404,7 @@ bool TrackManager::reconcilePadChannels() {
         return false;
     }
     const juce::ScopedValueSetter<bool> guard(syncingPadChannels_, true);
-    if (!pad_channels::sync(tracks_, nextTrackId_, &padChannelStash_))
+    if (!pad_channels::sync(tracks_, ids_.tracks, &padChannelStash_))
         return false;
 
     // A channel that went may still be selected.

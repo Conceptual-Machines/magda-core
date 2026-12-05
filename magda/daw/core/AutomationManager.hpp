@@ -13,6 +13,7 @@
 
 #include "AutomationInfo.hpp"
 #include "AutomationTypes.hpp"
+#include "IdAllocator.hpp"
 #include "TrackManager.hpp"
 #include "TypeIds.hpp"
 
@@ -532,6 +533,11 @@ class AutomationManager : public TrackManagerListener {
      */
     void refreshIdCountersFromLanes();
 
+    /// The allocator for @p kind, or null for a kind another manager owns.
+    IdAllocator* idAllocator(IdKind kind);
+    /// Notes every lane, clip and point id, so a range just added skips the ones in use.
+    void noteIdsInUse();
+
     // ========================================================================
     // TrackManagerListener - Updates automation when faders move
     // ========================================================================
@@ -601,9 +607,11 @@ class AutomationManager : public TrackManagerListener {
 
     AuthorityStateListener authorityStateListener_;
 
-    int nextLaneId_ = 1;
-    int nextClipId_ = 1;
-    int nextPointId_ = 1;
+    IdAllocator laneIds_;
+    IdAllocator clipIds_;
+    IdAllocator pointIds_;
+    void noteLaneIds(const AutomationLaneInfo& lane);
+    void noteClipIds(const AutomationClipInfo& clip);
 
     int notificationBatchDepth_ = 0;
     std::vector<AutomationLaneId> pendingPointsChangedLanes_;
