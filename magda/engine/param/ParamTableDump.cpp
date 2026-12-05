@@ -230,7 +230,7 @@ std::string dumpParamTable(const ParamTable& table) {
             // both sides rather than only from the plan's.
             if (modifier.source != magda::INVALID_TRACK_ID)
                 line << " source=track[" << modifier.source << "]"
-                     << (modifier.tap == magda::ModTapPoint::PreFx ? " prefx" : " postfader");
+                     << " " << juce::String(magda::modTapPointName(modifier.tap)).toLowerCase();
 
             if (modifier.rate != INVALID_PARAM_ID)
                 line << " rate=param[" << modifier.rate << "]";

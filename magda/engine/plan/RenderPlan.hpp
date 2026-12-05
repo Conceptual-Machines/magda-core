@@ -178,6 +178,8 @@ enum class OpKind : std::uint8_t {
     MidiZoneSplit,
     /// A multiband rack's input split into its bands, one audio output per band, low to high.
     BandSplit,
+    /// A sidechain key's high-pass and low-pass; the cutoffs are values.
+    KeyFilter,
 };
 
 /// The most audition sources an OutputSelect carries beside the master path (#3081).
@@ -194,42 +196,44 @@ constexpr std::size_t kMaxZoneRoutes = 64;
  * second half of the differ's identity key.
  */
 enum class OpRole : std::uint8_t {
-    ClipAudio,            ///< the track's audio clips, arrangement and session
-    ClipMidi,             ///< the track's MIDI clip source
-    LiveAudioInput,       ///< the track's live audio input
-    LiveInputMeter,       ///< the live audio input's level tap, ahead of the monitor gate
-    LiveMidiInput,        ///< the track's live MIDI input
-    LiveInputGate,        ///< whether the track hears its live audio input
-    SessionMidi,          ///< the track's session MIDI
-    TrackAudioInput,      ///< sum of everything feeding the track's chain head
-    TrackMidiInput,       ///< merge of everything feeding the track's chain head
-    DeviceProcess,        ///< the device itself
-    DeviceInject,         ///< an instrument's output summing into the bus flowing past it
-    DeviceDelta,          ///< the device's output minus the dry input it was handed
-    DeviceGain,           ///< the device slot's gain trim
-    DeviceSidechainGain,  ///< the trim on the key feeding the device's sidechain slot
-    DeviceMeter,          ///< the device slot's level tap
-    ChainMidiMerge,       ///< raw chain MIDI merged with a device's MIDI output
-    PadNoteGate,          ///< one pad chain's note range and transposition
-    RackChainFader,       ///< one rack chain's volume + pan
-    RackMix,              ///< sum of a rack's chains
-    RackMidiMix,          ///< merge of a rack's chain MIDI outputs
-    RackFader,            ///< the rack's output volume + pan
-    RackDelta,            ///< the rack's output minus the dry input it was handed
-    RackMeter,            ///< the rack's own level tap, at what leaves it
-    TrackFader,           ///< the track fader
-    TrackMeter,           ///< the track's post-fader, pre-mute level tap
-    TrackMute,            ///< mute and solo, applied after the meter and sidechain tap
-    SendTap,              ///< one send slot
-    ModulationTap,        ///< one track's signal, read by the modifiers listening to it
-    HardwareOutput,       ///< one track or master hardware output
-    OutputSelect,         ///< the master's output select (#3081)
-    OutputMeter,          ///< the level of what the output select lets through
-    InsertSend,           ///< one insert's send
-    InsertReturn,         ///< one insert's return
-    TrackMidiOut,         ///< a track's MIDI to its hardware MIDI Out, an InsertSend (#3048)
-    MidiOutChannel,       ///< the channel a track's hardware MIDI Out sends on (#2209)
-    MidiOutRoute,         ///< a track's MIDI Out to another track, keyed to the sender (#2209)
+    ClipAudio,                ///< the track's audio clips, arrangement and session
+    ClipMidi,                 ///< the track's MIDI clip source
+    LiveAudioInput,           ///< the track's live audio input
+    LiveInputMeter,           ///< the live audio input's level tap, ahead of the monitor gate
+    LiveMidiInput,            ///< the track's live MIDI input
+    LiveInputGate,            ///< whether the track hears its live audio input
+    SessionMidi,              ///< the track's session MIDI
+    TrackAudioInput,          ///< sum of everything feeding the track's chain head
+    TrackMidiInput,           ///< merge of everything feeding the track's chain head
+    DeviceProcess,            ///< the device itself
+    DeviceInject,             ///< an instrument's output summing into the bus flowing past it
+    DeviceDelta,              ///< the device's output minus the dry input it was handed
+    DeviceGain,               ///< the device slot's gain trim
+    DeviceSidechainGain,      ///< the trim on the key feeding the device's sidechain slot
+    DeviceSidechainFilter,    ///< the key's high-pass and low-pass, after its trim
+    DeviceSidechainNoteGate,  ///< the notes a MIDI sidechain source passes to the device
+    DeviceMeter,              ///< the device slot's level tap
+    ChainMidiMerge,           ///< raw chain MIDI merged with a device's MIDI output
+    PadNoteGate,              ///< one pad chain's note range and transposition
+    RackChainFader,           ///< one rack chain's volume + pan
+    RackMix,                  ///< sum of a rack's chains
+    RackMidiMix,              ///< merge of a rack's chain MIDI outputs
+    RackFader,                ///< the rack's output volume + pan
+    RackDelta,                ///< the rack's output minus the dry input it was handed
+    RackMeter,                ///< the rack's own level tap, at what leaves it
+    TrackFader,               ///< the track fader
+    TrackMeter,               ///< the track's post-fader, pre-mute level tap
+    TrackMute,                ///< mute and solo, applied after the meter and sidechain tap
+    SendTap,                  ///< one send slot
+    ModulationTap,            ///< one track's signal, read by the modifiers listening to it
+    HardwareOutput,           ///< one track or master hardware output
+    OutputSelect,             ///< the master's output select (#3081)
+    OutputMeter,              ///< the level of what the output select lets through
+    InsertSend,               ///< one insert's send
+    InsertReturn,             ///< one insert's return
+    TrackMidiOut,             ///< a track's MIDI to its hardware MIDI Out, an InsertSend (#3048)
+    MidiOutChannel,           ///< the channel a track's hardware MIDI Out sends on (#2209)
+    MidiOutRoute,             ///< a track's MIDI Out to another track, keyed to the sender (#2209)
 
     // Both halves of a cut input route, keyed to the track that reads it, with
     // OpKey::index naming the track it reads from. The source is in the

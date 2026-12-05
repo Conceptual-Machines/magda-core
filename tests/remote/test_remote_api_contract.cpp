@@ -272,12 +272,22 @@ TEST_CASE("Sidechain operations expose closed path and logical-source schemas",
                                                      {"listen", false},
                                                      {"channelMapping", "automatic"}}))
                     .has_value());
+    CHECK_FALSE(validateOperationInput(*set, object({{"ownerPath", owner}, {"tapPoint", "postFx"}}))
+                    .has_value());
     CHECK(validateOperationInput(*set, object({{"ownerPath", owner}, {"sourceTrackId", 2}}))
               .has_value());
     CHECK(validateOperationInput(*set,
                                  object({{"ownerPath", owner}, {"channelMapping", "left_only"}}))
               .has_value());
     CHECK(validateOperationInput(*set, object({{"ownerPath", owner}, {"gainDb", -61.0}}))
+              .has_value());
+    CHECK_FALSE(validateOperationInput(*set, object({{"ownerPath", owner},
+                                                     {"highPassEnabled", true},
+                                                     {"highPassHz", 80.0},
+                                                     {"noteLow", 36},
+                                                     {"noteHigh", 38}}))
+                    .has_value());
+    CHECK(validateOperationInput(*set, object({{"ownerPath", owner}, {"noteHigh", 128}}))
               .has_value());
 }
 
@@ -1895,6 +1905,46 @@ TEST_CASE("Automation targets carry a full device path through JSON",
     AutomationLaneDto fxLane = lane;
     fxLane.target.devicePath = makeDevicePathDto(ChainNodePath::topLevelDevice(1, 3));
     REQUIRE_FALSE(toJson(lane).toString() == toJson(fxLane).toString());
+}
+
+TEST_CASE("A device path that names two scopes is refused before it reaches a project (#3509)",
+          "[remote-api][contract][device-path]") {
+    const auto* createLane = OperationRegistry::instance().find("automation.createLane");
+    REQUIRE(createLane != nullptr);
+    const auto inputWith = [](const DevicePathDto& path) {
+        return juce::JSON::parse(R"({"type":"absolute","target":{"kind":"track_volume",)"
+                                 R"("devicePath":)" +
+                                 juce::JSON::toString(toJson(path), true) +
+                                 R"(,"parameterIndex":-1,"modId":-1,"modParameterIndex":-1,)"
+                                 R"("sendBusIndex":-1}})");
+    };
+    const auto refused = [&](const DevicePathDto& path) {
+        CHECK_FALSE(toChainNodePath(path).has_value());
+        CHECK_FALSE(validateJson(inputWith(path), createLane->inputSchema).empty());
+    };
+
+    const auto trackLevel = makeDevicePathDto(ChainNodePath::trackLevel(3));
+    REQUIRE(validateJson(inputWith(trackLevel), createLane->inputSchema).empty());
+
+    auto postFxSection = trackLevel;
+    postFxSection.section = "post_fx";
+    refused(postFxSection);
+
+    auto analysisSection = trackLevel;
+    analysisSection.section = "mixer_analysis";
+    refused(analysisSection);
+
+    auto trackLevelSteps = makeDevicePathDto(ChainNodePath::chainDevice(3, 4, 5, 6));
+    trackLevelSteps.trackLevel = true;
+    refused(trackLevelSteps);
+
+    auto deviceAndSteps = makeDevicePathDto(ChainNodePath::chainDevice(3, 4, 5, 6));
+    deviceAndSteps.topLevelDeviceId = 7;
+    refused(deviceAndSteps);
+
+    auto deviceAndSection = makeDevicePathDto(ChainNodePath::topLevelDevice(3, 7));
+    deviceAndSection.section = "post_fx";
+    refused(deviceAndSection);
 }
 
 TEST_CASE("Edit-scoped automation targets carry no device path",

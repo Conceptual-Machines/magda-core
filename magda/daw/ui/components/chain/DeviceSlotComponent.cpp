@@ -2846,7 +2846,7 @@ int DeviceSlotComponent::getDynamicSlotWidth() const {
 
 void DeviceSlotComponent::showSidechainMenu() {
     auto safeThis = juce::Component::SafePointer(this);
-    showDeviceSlotSidechainMenu(device_, nodePath_, scButton_.get(), [safeThis]() {
+    showDeviceSlotSidechainPanel(device_, nodePath_, scButton_.get(), [safeThis]() {
         if (safeThis == nullptr)
             return;
 

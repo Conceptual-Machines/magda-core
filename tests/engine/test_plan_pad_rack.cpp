@@ -687,3 +687,80 @@ TEST_CASE("A disabled pad channel takes its pad out of the grid's mix",
     CHECK(std::ranges::none_of(devices, [](const auto* op) { return op->key.deviceId == 101; }));
     CHECK(std::ranges::any_of(devices, [](const auto* op) { return op->key.deviceId == 102; }));
 }
+
+namespace {
+
+/// A grid on track 1 whose pad 0 (note 36) has channel 2, and track 3 keyed off that channel.
+RenderPlan compileKeyedOffPadChannel(SidechainConfig::Type type, ModTapPoint tap) {
+    auto grid = makeTrack(1);
+    grid.chain.fxChainElements.push_back(
+        makeDrumGrid(10, {makePad(0, 36, 36, 60, 101), makePad(1, 38, 38, 60, 102)}));
+    grid.childIds = {2};
+    const auto channel = makePadChannel(2, 1, 10, 0);
+
+    DeviceInfo keyed;
+    keyed.id = 30;
+    keyed.name = "Keyed";
+    keyed.deviceType = DeviceType::Effect;
+    keyed.format = PluginFormat::Internal;
+    keyed.canReceiveMidi = type == SidechainConfig::Type::MIDI;
+    keyed.sidechainPort = monoAudioSidechain;
+    keyed.sidechain.type = type;
+    keyed.sidechain.sourceTrackId = 2;
+    keyed.sidechain.tapPoint = tap;
+    auto target = makeTrack(3);
+    target.chain.fxChainElements.push_back(keyed);
+
+    // The keyed track comes first, so only the sidechain edge can order it after the grid.
+    return magda::engine::compileRenderPlan({target, grid, channel}, makeMaster(), {});
+}
+
+const magda::engine::PlanOp& producerOf(const RenderPlan& plan, const magda::engine::PlanOp& op,
+                                        std::size_t slot) {
+    auto source = op.inputs[slot].op;
+    while (plan.ops[static_cast<std::size_t>(source)].key.role == OpRole::DeviceSidechainGain ||
+           plan.ops[static_cast<std::size_t>(source)].kind == OpKind::Delay)
+        source = plan.ops[static_cast<std::size_t>(source)].inputs.front().op;
+    return plan.ops[static_cast<std::size_t>(source)];
+}
+
+}  // namespace
+
+TEST_CASE("A pad channel is an audio sidechain source at every tap point",
+          "[engine][plan][padrack][sidechain]") {
+    for (const auto tap : {ModTapPoint::PreFx, ModTapPoint::PostFx, ModTapPoint::PostFader}) {
+        const auto plan = compileKeyedOffPadChannel(SidechainConfig::Type::Audio, tap);
+        CHECK(plan.diagnostics.empty());
+        CHECK(magda::engine::validatePlan(plan).empty());
+
+        const auto* device = findOp(plan, OpRole::DeviceProcess, 3);
+        REQUIRE(device != nullptr);
+        const auto& key = producerOf(plan, *device, 2);
+        CHECK(key.key.trackId == 2);
+        if (tap == ModTapPoint::PreFx)
+            CHECK(key.key.role == OpRole::TrackAudioInput);
+    }
+}
+
+TEST_CASE("A pad channel is a MIDI sidechain source with its pad's notes as played",
+          "[engine][plan][padrack][sidechain]") {
+    const auto plan = compileKeyedOffPadChannel(SidechainConfig::Type::MIDI, ModTapPoint::PostFx);
+    CHECK(plan.diagnostics.empty());
+    CHECK(magda::engine::validatePlan(plan).empty());
+
+    const auto* device = findOp(plan, OpRole::DeviceProcess, 3);
+    REQUIRE(device != nullptr);
+    const auto& notes = producerOf(plan, *device, 1);
+    CHECK(notes.kind == OpKind::MidiNoteGate);
+    CHECK(notes.key.role == OpRole::PadNoteGate);
+    CHECK(notes.key.chainId == 0);
+    CHECK(notes.noteGateLow == 36);
+    CHECK(notes.noteGateHigh == 36);
+    CHECK(notes.noteGateTranspose == 0);
+}
+
+TEST_CASE("A pad channel nothing reads as MIDI adds no gate",
+          "[engine][plan][padrack][sidechain]") {
+    const auto plan = compileKeyedOffPadChannel(SidechainConfig::Type::Audio, ModTapPoint::PostFx);
+    CHECK(opsOfKind(plan, OpKind::MidiNoteGate).size() == 2);
+}

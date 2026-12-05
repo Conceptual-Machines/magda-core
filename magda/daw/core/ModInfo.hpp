@@ -198,7 +198,33 @@ enum class ModTapPoint : int {
     /// follower tracks, so riding the source fader moves the modulation, and
     /// before the mute so a muted source still ducks what it is ducking.
     PostFader = 1,
+
+    /// After the whole chain and before the fader, so the key is the processed
+    /// track whatever its fader does.
+    PostFx = 2,
 };
+
+/// The point's name on the Remote API.
+inline const char* modTapPointName(ModTapPoint point) {
+    switch (point) {
+        case ModTapPoint::PreFx:
+            return "preFx";
+        case ModTapPoint::PostFx:
+            return "postFx";
+        case ModTapPoint::PostFader:
+            break;
+    }
+    return "postFader";
+}
+
+/// A name the Remote API does not know reads as post-fader, the field's default.
+inline ModTapPoint modTapPointFromName(const juce::String& name) {
+    if (name == "preFx")
+        return ModTapPoint::PreFx;
+    if (name == "postFx")
+        return ModTapPoint::PostFx;
+    return ModTapPoint::PostFader;
+}
 
 /**
  * @brief Where a modifier of this type listens unless it says otherwise.

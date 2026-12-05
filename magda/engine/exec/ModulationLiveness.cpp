@@ -83,8 +83,7 @@ std::vector<int> listenersOf(const PlanOp& op, const ParamTable& table) {
         if (mod.source != op.key.trackId)
             continue;
         const auto listen = ModRuntime::listensFor(modifier, table);
-        const auto index = listen == ModListen::Audio
-                               ? (mod.tap == magda::ModTapPoint::PostFader ? 1 : 0)
+        const auto index = listen == ModListen::Audio  ? static_cast<int>(mod.tap)
                            : listen == ModListen::Midi ? 0
                                                        : -1;
         if (index == op.key.index)

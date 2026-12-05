@@ -50,6 +50,7 @@
 #include "remote_content_commands.hpp"
 #include "remote_diagnostics.hpp"
 #include "remote_engine_jobs.hpp"
+#include "remote_handler_fields.hpp"
 #include "remote_jobs.hpp"
 #include "remote_project_commands.hpp"
 #include "remote_session_recordings.hpp"
@@ -61,31 +62,6 @@
 
 namespace magda::remote::handlers {
 namespace {
-
-// ---------------------------------------------------------------------------
-// Field readers
-//
-// Input has already passed schema validation, so a required field is known to
-// be present and of the declared type. These readers exist for the *optional*
-// fields, where absent and null both have to collapse to "not supplied" —
-// JUCE parses a JSON null to a void var, so one check covers both.
-// ---------------------------------------------------------------------------
-
-bool has(const juce::var& input, const char* key) {
-    return !input[key].isVoid();
-}
-
-int readInt(const juce::var& input, const char* key, int fallback = 0) {
-    return has(input, key) ? static_cast<int>(input[key]) : fallback;
-}
-
-double readDouble(const juce::var& input, const char* key, double fallback = 0.0) {
-    return has(input, key) ? static_cast<double>(input[key]) : fallback;
-}
-
-bool readBool(const juce::var& input, const char* key, bool fallback = false) {
-    return has(input, key) ? static_cast<bool>(input[key]) : fallback;
-}
 
 juce::var clipJson(MagdaApi& api, const ClipInfo& clip) {
     return toJson(makeClipDto(clip, api.project().tempoMap()));
@@ -252,8 +228,6 @@ struct ResolvedClipPlacement {
     SlotOccupiedPolicy occupiedPolicy = SlotOccupiedPolicy::Fail;
 };
 
-HandlerResult notFound(const juce::String& what, int id);
-
 SlotOccupiedPolicy slotOccupiedPolicy(const juce::var& placement) {
     const auto value = placement["occupiedPolicy"].toString();
     if (value == "swap")
@@ -301,13 +275,6 @@ juce::var acceptedResult() {
     return object;
 }
 
-juce::var toJsonArray(const std::vector<juce::var>& items) {
-    juce::Array<juce::var> array;
-    for (const auto& item : items)
-        array.add(item);
-    return array;
-}
-
 /// The `offset`/`limit` window of a filtered read list; absent means everything (#3383).
 juce::var pagedJsonArray(const std::vector<juce::var>& items, const juce::var& input) {
     const auto size = static_cast<int>(items.size());
@@ -318,10 +285,6 @@ juce::var pagedJsonArray(const std::vector<juce::var>& items, const juce::var& i
     for (int i = first; i < first + count; ++i)
         array.add(items[static_cast<size_t>(i)]);
     return array;
-}
-
-HandlerResult notFound(const juce::String& what, int id) {
-    return HandlerResult::fail(ErrorCode::NotFound, what + " " + juce::String(id) + " not found");
 }
 
 MidiEventDto midiEventInput(const juce::var& value, bool hasId) {
@@ -2116,148 +2079,6 @@ HandlerResult routingSet(MagdaApi& api, const juce::var& input, const RequestCon
     payload->setProperty("droppedConnections", dropped);
     return result.status == SetTrackRoutingStatus::Unchanged ? HandlerResult::unchanged(payload)
                                                              : HandlerResult::ok(payload);
-}
-
-namespace {
-const char* sidechainTypeName(SidechainConfig::Type type) {
-    switch (type) {
-        case SidechainConfig::Type::Audio:
-            return "audio";
-        case SidechainConfig::Type::MIDI:
-            return "midi";
-        case SidechainConfig::Type::None:
-            return "none";
-    }
-    return "none";
-}
-
-juce::var sidechainViewJson(const SidechainView& view) {
-    auto* object = new juce::DynamicObject();
-    object->setProperty("ownerPath", toJson(makeDevicePathDto(view.ownerPath)));
-    object->setProperty("ownerType",
-                        view.ownerKind == SidechainOwnerKind::Device ? "device" : "rack");
-    juce::Array<juce::var> supportedTypes;
-    if (view.capabilities.audio)
-        supportedTypes.add("audio");
-    if (view.capabilities.midi)
-        supportedTypes.add("midi");
-    object->setProperty("supportedTypes", supportedTypes);
-    object->setProperty("audioChannels", view.capabilities.audioChannels);
-    juce::Array<juce::var> tapPoints;
-    for (const auto tapPoint : view.capabilities.tapPoints)
-        tapPoints.add(tapPoint == ModTapPoint::PreFx ? "preFx" : "postFader");
-    object->setProperty("supportedTapPoints", tapPoints);
-    object->setProperty("supportsGain", view.capabilities.gain);
-    object->setProperty("gainDbMin", -60.0);
-    object->setProperty("gainDbMax", 24.0);
-    object->setProperty("supportsListen", view.capabilities.listen);
-    juce::Array<juce::var> mappings;
-    for (const auto& mapping : view.capabilities.channelMappings)
-        mappings.add(mapping);
-    object->setProperty("supportedChannelMappings", mappings);
-    object->setProperty("sourceEndpointId",
-                        view.sourceEndpointId ? juce::var(*view.sourceEndpointId) : juce::var());
-    object->setProperty("type", sidechainTypeName(view.type));
-    object->setProperty("tapPoint", view.tapPoint == ModTapPoint::PreFx ? "preFx" : "postFader");
-    object->setProperty("gainDb", view.gainDb);
-    object->setProperty("enabled", view.enabled);
-    object->setProperty("listen", view.listen);
-    object->setProperty("channelMapping", view.channelMapping);
-    return object;
-}
-
-std::optional<ChainNodePath> sidechainOwnerPath(const juce::var& input) {
-    return toChainNodePath(devicePathFromJson(input["ownerPath"]));
-}
-}  // namespace
-
-HandlerResult sidechainsList(MagdaApi& api, const juce::var& input, const RequestContext&) {
-    std::optional<TrackId> trackId;
-    if (has(input, "trackId")) {
-        trackId = static_cast<TrackId>(readInt(input, "trackId"));
-        if (api.tracks().getTrack(*trackId) == nullptr)
-            return notFound("track", *trackId);
-    }
-    std::vector<juce::var> items;
-    for (const auto& sidechain : api.devices().getSidechains(trackId))
-        items.push_back(sidechainViewJson(sidechain));
-    return HandlerResult::ok(toJsonArray(items));
-}
-
-HandlerResult sidechainsGet(MagdaApi& api, const juce::var& input, const RequestContext&) {
-    const auto path = sidechainOwnerPath(input);
-    if (!path || (path->getType() != ChainNodeType::Device &&
-                  path->getType() != ChainNodeType::TopLevelDevice &&
-                  path->getType() != ChainNodeType::Rack))
-        return HandlerResult::fail(ErrorCode::ValidationFailed,
-                                   "ownerPath must address a device or rack");
-    const auto sidechain = api.devices().getSidechain(*path);
-    if (!sidechain)
-        return HandlerResult::fail(ErrorCode::NotFound, "no device or rack at ownerPath");
-    return HandlerResult::ok(sidechainViewJson(*sidechain));
-}
-
-HandlerResult sidechainsSet(MagdaApi& api, const juce::var& input, const RequestContext&) {
-    const auto path = sidechainOwnerPath(input);
-    if (!path || (path->getType() != ChainNodeType::Device &&
-                  path->getType() != ChainNodeType::TopLevelDevice &&
-                  path->getType() != ChainNodeType::Rack))
-        return HandlerResult::fail(ErrorCode::ValidationFailed,
-                                   "ownerPath must address a device or rack");
-
-    SidechainPatch patch;
-    if (const auto* object = input.getDynamicObject();
-        object != nullptr && object->hasProperty("sourceEndpointId")) {
-        if (input["sourceEndpointId"].isVoid())
-            patch.sourceEndpointId.emplace(std::nullopt);
-        else
-            patch.sourceEndpointId.emplace(input["sourceEndpointId"].toString());
-    }
-    if (has(input, "type"))
-        patch.type = input["type"].toString() == "audio" ? SidechainConfig::Type::Audio
-                                                         : SidechainConfig::Type::MIDI;
-    if (has(input, "tapPoint"))
-        patch.tapPoint =
-            input["tapPoint"].toString() == "preFx" ? ModTapPoint::PreFx : ModTapPoint::PostFader;
-    if (has(input, "gainDb"))
-        patch.gainDb = static_cast<float>(readDouble(input, "gainDb"));
-    if (has(input, "enabled"))
-        patch.enabled = readBool(input, "enabled");
-    if (has(input, "listen"))
-        patch.listen = readBool(input, "listen");
-    if (has(input, "channelMapping"))
-        patch.channelMapping = input["channelMapping"].toString();
-
-    auto result = api.devices().setSidechain(*path, patch);
-    switch (result.status) {
-        case SetSidechainStatus::OwnerNotFound:
-            return HandlerResult::fail(ErrorCode::NotFound, "no device or rack at ownerPath");
-        case SetSidechainStatus::EndpointNotFound:
-            return HandlerResult::fail(ErrorCode::NotFound,
-                                       "sidechain source endpoint is unavailable");
-        case SetSidechainStatus::Incompatible:
-            return HandlerResult::fail(
-                ErrorCode::Conflict, "sidechain fields are incompatible with the owner or source");
-        case SetSidechainStatus::FeedbackCycle:
-            return HandlerResult::fail(ErrorCode::Conflict,
-                                       "sidechain change would create a feedback cycle");
-        case SetSidechainStatus::ApplyFailed:
-            return HandlerResult::fail(ErrorCode::InternalError,
-                                       "sidechain change could not be committed");
-        case SetSidechainStatus::Applied:
-        case SetSidechainStatus::Unchanged:
-            break;
-    }
-    if (!result.sidechain)
-        return HandlerResult::fail(ErrorCode::InternalError,
-                                   "updated sidechain state is unavailable");
-
-    auto* payload = new juce::DynamicObject();
-    payload->setProperty("sidechain", sidechainViewJson(*result.sidechain));
-    payload->setProperty("referenceImpact",
-                         toJson(makeReferenceImpactResultDto(result.referenceImpact)));
-    return result.status == SetSidechainStatus::Unchanged ? HandlerResult::unchanged(payload)
-                                                          : HandlerResult::ok(payload);
 }
 
 // ===========================================================================

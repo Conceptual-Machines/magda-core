@@ -338,6 +338,17 @@ TEST_CASE("ChainNodePath - the three representations are mutually exclusive",
         REQUIRE_FALSE(fromVar(path, out));
     }
 
+    SECTION("a track-level path's bare segment step is dropped, not refused (#3509)") {
+        auto path = rawPath(1, {{SEGMENT_STEP, POST_FX}});
+        path.getDynamicObject()->setProperty("isTrackLevel", true);
+        REQUIRE(fromVar(path, out));
+        REQUIRE(out == ChainNodePath::trackLevel(1));
+
+        auto withDevice = rawPath(1, {{SEGMENT_STEP, POST_FX}, {DEVICE_STEP, 3}});
+        withDevice.getDynamicObject()->setProperty("isTrackLevel", true);
+        REQUIRE_FALSE(fromVar(withDevice, out));
+    }
+
     SECTION("each representation alone still parses") {
         REQUIRE(fromVar(toVar(ChainNodePath::trackLevel(1)), out));
         REQUIRE(fromVar(toVar(ChainNodePath::topLevelDevice(1, 5)), out));

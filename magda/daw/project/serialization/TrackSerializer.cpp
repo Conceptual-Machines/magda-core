@@ -923,6 +923,19 @@ juce::var ProjectSerializer::serializeSidechainConfig(const SidechainConfig& con
         obj->setProperty("gainDb", config.gainDb);
     if (config.listen)
         obj->setProperty("listen", true);
+    const SidechainConfig defaults;
+    if (config.highPassEnabled)
+        obj->setProperty("highPassEnabled", true);
+    if (config.highPassHz != defaults.highPassHz)
+        obj->setProperty("highPassHz", config.highPassHz);
+    if (config.lowPassEnabled)
+        obj->setProperty("lowPassEnabled", true);
+    if (config.lowPassHz != defaults.lowPassHz)
+        obj->setProperty("lowPassHz", config.lowPassHz);
+    if (config.noteLow != defaults.noteLow)
+        obj->setProperty("noteLow", config.noteLow);
+    if (config.noteHigh != defaults.noteHigh)
+        obj->setProperty("noteHigh", config.noteHigh);
     return juce::var(obj);
 }
 
@@ -934,6 +947,12 @@ void ProjectSerializer::read(const ser::ObjectReader& in, SidechainConfig& confi
     in.optional("tapPoint", config.tapPoint);
     in.optional("gainDb", config.gainDb);
     in.optional("listen", config.listen);
+    in.optional("highPassEnabled", config.highPassEnabled);
+    in.optional("highPassHz", config.highPassHz);
+    in.optional("lowPassEnabled", config.lowPassEnabled);
+    in.optional("lowPassHz", config.lowPassHz);
+    in.optional("noteLow", config.noteLow);
+    in.optional("noteHigh", config.noteHigh);
 }
 
 juce::var ProjectSerializer::serializeCrossovers(const std::vector<Crossover>& crossovers) {

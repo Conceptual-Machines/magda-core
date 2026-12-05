@@ -13,9 +13,9 @@
 
 namespace magda::daw::ui {
 
-void showDeviceSlotSidechainMenu(const magda::DeviceInfo& device,
-                                 const magda::ChainNodePath& nodePath, juce::Button* targetButton,
-                                 std::function<void()> onSidechainChanged);
+void showDeviceSlotSidechainPanel(const magda::DeviceInfo& device,
+                                  const magda::ChainNodePath& nodePath, juce::Button* targetButton,
+                                  std::function<void()> onSidechainChanged);
 
 void updateDeviceSlotSidechainButtonState(magda::SvgButton* button,
                                           const magda::SidechainConfig& sidechain);

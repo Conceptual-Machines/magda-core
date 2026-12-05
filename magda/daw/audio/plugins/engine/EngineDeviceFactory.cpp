@@ -194,6 +194,17 @@ magda::MultiOutConfig describeMultiOut(juce::AudioPluginInstance& instance) {
     return config;
 }
 
+/// The inputs past the main bus, which EngineExternalDevice feeds the sidechain into.
+magda::SidechainPort describeSidechainPort(juce::AudioPluginInstance& instance) {
+    const auto totalInputs = instance.getTotalNumInputChannels();
+    const auto* mainBus = instance.getBus(true, 0);
+    const auto mainInputs = mainBus != nullptr ? mainBus->getNumberOfChannels() : totalInputs;
+    const auto keyInputs = totalInputs - mainInputs;
+    if (keyInputs <= 0)
+        return {};
+    return {.kind = magda::SidechainPort::Kind::Audio, .channels = std::min(keyInputs, 2)};
+}
+
 }  // namespace
 
 /// enableAllBuses first: a plugin with a disabled sidechain or second output
@@ -227,6 +238,7 @@ ExternalDeviceResult adaptExternalPluginInstance(
     auto resolvedDevice = device;
     resolvedDevice.audioInputChannels = instance->getTotalNumInputChannels();
     resolvedDevice.audioOutputChannels = instance->getTotalNumOutputChannels();
+    resolvedDevice.sidechainPort = describeSidechainPort(*instance);
 
     // A hosted instrument with more than one stereo pair is multi-out: its pairs
     // come from its output buses, and the device opens one port per extra pair.
