@@ -12,6 +12,7 @@ target_sources(magda_daw_app PRIVATE
     DeviceSlotComponent.cpp
     ai/AIPanelComponent.cpp
     slot/DeviceCustomUIManager.cpp
+    slot/DeviceFaceplateRegistry.cpp
     slot/ExternalInsertUI.cpp
     slot/DeviceSlotAnalyzerContextActions.cpp
     slot/DeviceSlotAutomationControls.cpp
@@ -131,6 +132,7 @@ target_sources(magda_daw_app PRIVATE
     DeviceSlotComponent.hpp
     ai/AIPanelComponent.hpp
     slot/DeviceCustomUIManager.hpp
+    slot/DeviceFaceplateRegistry.hpp
     slot/ExternalInsertLayout.hpp
     slot/ExternalInsertUI.hpp
     slot/DeviceSlotAnalyzerContextActions.hpp

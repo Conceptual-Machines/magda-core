@@ -437,6 +437,19 @@ void Resolver::resolveOp(OpId id, OpValue& value) {
             break;
         }
 
+        case OpRole::DeviceSidechainFilter: {
+            const auto* device = findDevice(*track, key);
+            if (device == nullptr) {
+                report(id, "no device " + std::to_string(key.deviceId) +
+                               " in the model, leaving its key unfiltered");
+                break;
+            }
+            const auto& sidechain = device->sidechain;
+            value.keyHighPassHz = sidechain.highPassEnabled ? sidechain.highPassHz : 0.0f;
+            value.keyLowPassHz = sidechain.lowPassEnabled ? sidechain.lowPassHz : 0.0f;
+            break;
+        }
+
         case OpRole::DeviceProcess: {
             const auto* device = findDevice(*track, key);
             if (device == nullptr) {
@@ -565,6 +578,7 @@ void Resolver::resolveOp(OpId id, OpValue& value) {
         // for a chain taken out of the mix, so a muted pad passes no notes
         // rather than passing them to a silenced fader.
         case OpRole::PadNoteGate:
+        case OpRole::DeviceSidechainNoteGate:
         case OpRole::RackChainSplit:
         case OpRole::DeviceInject:
         case OpRole::RackMix:

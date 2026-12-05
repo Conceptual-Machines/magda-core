@@ -361,6 +361,21 @@ class Compiler {
      */
     std::map<TrackId, PortRef> trackTriggerTap_;
 
+    /// The fader's input: the processed track before its fader moves it.
+    std::map<TrackId, PortRef> trackPostFxTap_;
+
+    const std::map<TrackId, PortRef>& tapsAt(ModTapPoint point) const {
+        switch (point) {
+            case ModTapPoint::PreFx:
+                return trackTriggerTap_;
+            case ModTapPoint::PostFx:
+                return trackPostFxTap_;
+            case ModTapPoint::PostFader:
+                break;
+        }
+        return trackSidechainTap_;
+    }
+
     /// The rack instances open around the point emission has reached. The model
     /// is a tree of owned values, so the loop is in the ids rather than the
     /// pointers, and an id is only a repeat relative to what it sits inside.
@@ -1227,9 +1242,26 @@ ChainSignal Compiler::emitDevice(const DeviceInfo& device, const ChainSite& site
     PortRef midiIn;
     if (node.usesExternalMidiSidechain()) {
         const auto source = trackMidiInput_.find(node.midiSidechainSourceTrackId);
-        if (source != trackMidiInput_.end())
+        if (source != trackMidiInput_.end()) {
             midiIn = source->second;
-        else
+            if (device.sidechain.filtersNotes()) {
+                const OpKey gateKey{site.trackId,
+                                    site.rackId,
+                                    site.chainId,
+                                    device.id,
+                                    OpRole::DeviceSidechainNoteGate,
+                                    0,
+                                    site.segment};
+                const auto gateOp =
+                    addOp(OpKind::MidiNoteGate, gateKey, {midiIn}, {SignalKind::Midi});
+                auto& gate = plan_.ops[static_cast<std::size_t>(gateOp)];
+                gate.noteGateLow =
+                    static_cast<std::uint8_t>(std::clamp(device.sidechain.noteLow, 0, 127));
+                gate.noteGateHigh =
+                    static_cast<std::uint8_t>(std::clamp(device.sidechain.noteHigh, 0, 127));
+                midiIn = PortRef{gateOp, 0};
+            }
+        } else
             diagnose("device " + std::to_string(device.id) + " on track " +
                      std::to_string(site.trackId) + ": MIDI sidechain source track " +
                      std::to_string(node.midiSidechainSourceTrackId) + " produces no MIDI");
@@ -1239,12 +1271,9 @@ ChainSignal Compiler::emitDevice(const DeviceInfo& device, const ChainSite& site
 
     PortRef sidechainIn;
     if (device.sidechain.type == SidechainConfig::Type::Audio && device.sidechain.isActive()) {
-        // Two points on the source track, the same two a modifier chooses
-        // between: pre-FX is what the track played, post-fader is what it
-        // sends, and riding the source fader is the whole difference. The
-        // compiler keeps them apart already (#2329).
-        const auto preFx = device.sidechain.tapPoint == ModTapPoint::PreFx;
-        const auto& points = preFx ? trackTriggerTap_ : trackSidechainTap_;
+        // The points a modifier chooses between (#2329): what the track played,
+        // what its chain made of it, and what it sends after its fader.
+        const auto& points = tapsAt(device.sidechain.tapPoint);
         const auto source = points.find(device.sidechain.sourceTrackId);
         if (source != points.end()) {
             // The key's trim, on the edge rather than inside the device.
@@ -1255,6 +1284,17 @@ ChainSignal Compiler::emitDevice(const DeviceInfo& device, const ChainSite& site
                 site.segment};
             sidechainIn =
                 PortRef{addOp(OpKind::Gain, gainKey, {source->second}, {SignalKind::Audio}), 0};
+            if (device.sidechain.filtersKey()) {
+                const OpKey filterKey{site.trackId,
+                                      site.rackId,
+                                      site.chainId,
+                                      device.id,
+                                      OpRole::DeviceSidechainFilter,
+                                      0,
+                                      site.segment};
+                sidechainIn = PortRef{
+                    addOp(OpKind::KeyFilter, filterKey, {sidechainIn}, {SignalKind::Audio}), 0};
+            }
         } else {
             diagnose("device " + std::to_string(device.id) + " on track " +
                      std::to_string(site.trackId) + ": audio sidechain source track " +
@@ -1689,7 +1729,28 @@ ChainSignal Compiler::emitPadRack(const DeviceInfo& device, const ChainSite& sit
             }
             const OpKey inputKey{channel->id,       INVALID_RACK_ID,         INVALID_CHAIN_ID,
                                  INVALID_DEVICE_ID, OpRole::TrackAudioInput, 0};
-            padOutput = emitStrip(*channel, ChainSignal{emitMix(inputKey, sources), noInput()});
+            const auto channelInput = emitMix(inputKey, sources);
+
+            // A pad channel is a sidechain and modulation source like any track:
+            // its pad's audio before its chain, and the notes as the grid played them.
+            trackTriggerTap_[channel->id] = channelInput;
+            if (signal.midi.valid() && midiSourceTracks_.contains(channel->id)) {
+                PortRef played = signal.midi;
+                if (!pad.answersToEveryNote()) {
+                    const OpKey playedKey{site.trackId,        pads.id, pad.id,      device.id,
+                                          OpRole::PadNoteGate, 1,       site.segment};
+                    const auto gateOp =
+                        addOp(OpKind::MidiNoteGate, playedKey, {signal.midi}, {SignalKind::Midi});
+                    auto& gate = plan_.ops[static_cast<std::size_t>(gateOp)];
+                    gate.noteGateLow = static_cast<std::uint8_t>(std::clamp(pad.lowNote, 0, 127));
+                    gate.noteGateHigh = static_cast<std::uint8_t>(std::clamp(pad.highNote, 0, 127));
+                    played = PortRef{gateOp, 0};
+                }
+                trackMidiInput_[channel->id] = played;
+                trackNoteTap_[channel->id] = played;
+            }
+
+            padOutput = emitStrip(*channel, ChainSignal{channelInput, noInput()});
             if (resolveAudioDestination(*channel) != site.trackId) {
                 routeOutput(*channel, padOutput);
                 continue;
@@ -2053,6 +2114,7 @@ PortRef Compiler::emitStrip(const TrackInfo& track, ChainSignal signal) {
     };
 
     emitSends(true, signal.audio);
+    trackPostFxTap_[track.id] = signal.audio;
 
     const OpKey faderKey{track.id,          INVALID_RACK_ID,    INVALID_CHAIN_ID,
                          INVALID_DEVICE_ID, OpRole::TrackFader, 0};
@@ -2190,13 +2252,9 @@ void Compiler::emitModulationTaps() {
     for (const auto& tap : modulationTaps_) {
         const auto preFx = tap.point == ModTapPoint::PreFx;
 
-        // Two points, and the tap reads the one it is for. Pre-FX is after
-        // whatever makes the track's sound and before its effects, which is
-        // where triggers key off; post-fader is the far end, before the muting
-        // node, which is where followers read. A plan reading one point for
-        // both would lose what the source fader does, which is the whole of the
-        // difference.
-        const auto& points = preFx ? trackTriggerTap_ : trackSidechainTap_;
+        // The tap reads the point it is for: triggers key off pre-FX, followers
+        // read post-fader, and a plan reading one point for all would lose the chain or the fader.
+        const auto& points = tapsAt(tap.point);
 
         PortRef audio;
         if (const auto found = points.find(tap.track); found != points.end())
@@ -2222,7 +2280,7 @@ void Compiler::emitModulationTaps() {
         // The point is part of the identity, because a track read at both is
         // two ops and the differ hash-joins on the key.
         const OpKey key{tap.track,         INVALID_RACK_ID,       INVALID_CHAIN_ID,
-                        INVALID_DEVICE_ID, OpRole::ModulationTap, preFx ? 0 : 1,
+                        INVALID_DEVICE_ID, OpRole::ModulationTap, static_cast<int>(tap.point),
                         ChainSegment::Fx};
 
         // No delay alignment. The two inputs are read for what they are rather

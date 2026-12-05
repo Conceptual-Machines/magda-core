@@ -104,7 +104,8 @@ compress(l, r, sc) = internalWetL(l, r) * (1.0 - useSidechain)
 // Autogain compensates for compression-induced loss assuming peak signal
 // at 0 dBFS: makeup = -(threshold * (1 - 1/ratio)). Added on top of the
 // user's Makeup so the manual knob still works.
-autogainDb = autogain * (-(thresholdDb * (1.0 - (1.0 / max(1.0, ratio)))));
+// 0 - x, never -(x): Faust reads -(x) as _ - x, an input that took the key's place.
+autogainDb = autogain * (0.0 - thresholdDb * (1.0 - (1.0 / max(1.0, ratio))));
 
 // Output is smoothed as a linear gain so its pow() sits at control rate.
 // Makeup is deliberately left alone: the same treatment there moved the

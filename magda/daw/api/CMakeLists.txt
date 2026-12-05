@@ -25,6 +25,7 @@ target_sources(magda_daw PRIVATE
     remote_parameter_handlers.cpp
     remote_control_handlers.cpp
     remote_marker_handlers.cpp
+    remote_sidechain_handlers.cpp
     remote_speech_analysis.cpp
     remote_phase_analysis.cpp
     remote_health_analysis.cpp
@@ -85,6 +86,7 @@ target_sources(magda_daw PRIVATE
     remote_edit_operations.hpp
     remote_handlers.hpp
     remote_project_commands.hpp
+    remote_handler_fields.hpp
     remote_scopes.hpp
     remote_clients.hpp
     remote_audit.hpp

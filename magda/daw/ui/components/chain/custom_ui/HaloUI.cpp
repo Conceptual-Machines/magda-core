@@ -283,6 +283,10 @@ void HaloUI::setSpectrumShown(bool shown) {
     repaint();
 }
 
+void HaloUI::setPanelsShown(const magda::DeviceInfo& device) {
+    setSpectrumShown(device.vizShown);
+}
+
 int HaloUI::preferredWidth() const {
     return 2 * kPanelGap + kParamsPanelW + kPanelGap + kModelPanelW +
            (spectrumShown_ ? kPanelGap + kResonatorPanelW : 0);

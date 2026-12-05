@@ -182,18 +182,6 @@ juce::String curveName(AutomationCurveType curve) {
     return "linear";
 }
 
-const char* sidechainKindName(SidechainConfig::Type type) {
-    switch (type) {
-        case SidechainConfig::Type::Audio:
-            return "audio";
-        case SidechainConfig::Type::MIDI:
-            return "midi";
-        case SidechainConfig::Type::None:
-            break;
-    }
-    return "none";
-}
-
 const char* sidechainPortName(SidechainPort::Kind kind) {
     switch (kind) {
         case SidechainPort::Kind::Audio:
@@ -210,10 +198,10 @@ DeviceSidechainDto makeSidechainDto(const DeviceInfo& device) {
     DeviceSidechainDto dto;
     dto.port = sidechainPortName(device.sidechainPort.kind);
     dto.portChannels = device.sidechainPort.channels;
-    dto.type = sidechainKindName(device.sidechain.type);
+    dto.type = sidechainTypeName(device.sidechain.type);
     if (device.sidechain.isActive())
         dto.sourceTrackId = device.sidechain.sourceTrackId;
-    dto.tapPoint = device.sidechain.tapPoint == ModTapPoint::PreFx ? "preFx" : "postFader";
+    dto.tapPoint = modTapPointName(device.sidechain.tapPoint);
     dto.gainDb = device.sidechain.gainDb;
     dto.listen = device.sidechain.listen;
     return dto;
@@ -989,6 +977,11 @@ std::optional<ChainNodePath> toChainNodePath(const DevicePathDto& dto) {
         else
             return std::nullopt;
     }
+
+    // The project loader refuses a path with two representations, so accepting
+    // one here writes a project that cannot reopen (#3509).
+    if (!path.hasSingleRepresentation())
+        return std::nullopt;
 
     return path;
 }

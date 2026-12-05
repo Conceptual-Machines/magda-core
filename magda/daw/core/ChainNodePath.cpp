@@ -149,17 +149,15 @@ bool fromVar(const juce::var& v, ChainNodePath& out) {
         path.isTrackLevel = true;
     }
 
-    // Track-level, legacy top-level-device, and stepped routes are three
-    // different ways to say where a path points, and getType() picks between
-    // them by precedence. A path carrying more than one passes isValid() while
-    // its accessors disagree — getDeviceId() prefers topLevelDeviceId, but
-    // isPostFx() reads steps.front() — so the same path resolves to different
-    // devices depending on which accessor the caller reaches for. No factory
-    // builds that combination; only corrupt data does.
-    const int representations = (path.isTrackLevel ? 1 : 0) +
-                                (path.topLevelDeviceId != INVALID_DEVICE_ID ? 1 : 0) +
-                                (path.steps.empty() ? 0 : 1);
-    if (representations > 1)
+    // The Remote API used to save track-level lanes with a leading Segment step
+    // as well (#3509). A bare segment addresses nothing, so the flag is the intent.
+    if (path.isTrackLevel && path.topLevelDeviceId == INVALID_DEVICE_ID && path.steps.size() == 1 &&
+        path.steps.front().type == ChainStepType::Segment)
+        path.steps.clear();
+
+    // getDeviceId() prefers topLevelDeviceId but isPostFx() reads steps.front(),
+    // so a path with two representations resolves to different devices per accessor.
+    if (!path.hasSingleRepresentation())
         return false;
 
     out = std::move(path);

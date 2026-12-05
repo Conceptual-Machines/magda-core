@@ -11,6 +11,7 @@
 #include "remote_diagnostics_schemas.hpp"
 #include "remote_edit_operations.hpp"
 #include "remote_handlers.hpp"
+#include "remote_sidechain_schemas.hpp"
 
 namespace magda::remote {
 namespace {
@@ -600,6 +601,7 @@ const juce::var& clipDestinationSchema() {
     return value;
 }
 
+// The oneOf admits one scope per path: track level, a top-level device, or a stepped route (#3509).
 const juce::var& devicePathSchema() {
     static const auto value = parseSchema(R"json({
         "type":"object",
@@ -620,6 +622,13 @@ const juce::var& devicePathSchema() {
             }}
         },
         "required":["trackId","section","trackLevel","topLevelDeviceId","steps"],
+        "oneOf":[
+            {"properties":{"trackLevel":{"const":true},"section":{"const":"fx"},
+                           "topLevelDeviceId":{"type":"null"},"steps":{"maxItems":0}}},
+            {"properties":{"trackLevel":{"const":false},"section":{"const":"fx"},
+                           "topLevelDeviceId":{"type":"integer"},"steps":{"maxItems":0}}},
+            {"properties":{"trackLevel":{"const":false},"topLevelDeviceId":{"type":"null"}}}
+        ],
         "additionalProperties":false
     })json");
     return value;
@@ -627,33 +636,7 @@ const juce::var& devicePathSchema() {
 
 const juce::var& sidechainViewSchema() {
     static auto value = [] {
-        auto schema = parseSchema(R"json({
-            "type":"object",
-            "properties":{
-                "ownerPath":{},
-                "ownerType":{"type":"string","enum":["device","rack"]},
-                "supportedTypes":{"type":"array","items":{"type":"string","enum":["audio","midi"]}},
-                "audioChannels":{"type":"integer","minimum":0},
-                "supportedTapPoints":{"type":"array","items":{"type":"string","enum":["preFx","postFader"]}},
-                "supportsGain":{"type":"boolean"},
-                "gainDbMin":{"type":"number"},
-                "gainDbMax":{"type":"number"},
-                "supportsListen":{"type":"boolean"},
-                "supportedChannelMappings":{"type":"array","items":{"type":"string","enum":["automatic"]}},
-                "sourceEndpointId":{"type":["string","null"]},
-                "type":{"type":"string","enum":["none","audio","midi"]},
-                "tapPoint":{"type":"string","enum":["preFx","postFader"]},
-                "gainDb":{"type":"number"},
-                "enabled":{"type":"boolean"},
-                "listen":{"type":"boolean"},
-                "channelMapping":{"type":"string","enum":["automatic"]}
-            },
-            "required":["ownerPath","ownerType","supportedTypes","audioChannels",
-                        "supportedTapPoints","supportsGain","gainDbMin","gainDbMax",
-                        "supportsListen","supportedChannelMappings","sourceEndpointId","type",
-                        "tapPoint","gainDb","enabled","listen","channelMapping"],
-            "additionalProperties":false
-        })json");
+        auto schema = parseSchema(kSidechainViewSchema);
         schema["properties"].getDynamicObject()->setProperty("ownerPath", devicePathSchema());
         return schema;
     }();
@@ -794,7 +777,7 @@ const juce::var& deviceSchema() {
                         "portChannels":{"type":"integer","minimum":0},
                         "type":{"type":"string","enum":["none","audio","midi"]},
                         "sourceTrackId":{"type":["integer","null"]},
-                        "tapPoint":{"type":"string","enum":["preFx","postFader"]},
+                        "tapPoint":{"type":"string","enum":["preFx","postFx","postFader"]},
                         "gainDb":{"type":"number"},
                         "listen":{"type":"boolean"}
                     },
@@ -3650,10 +3633,16 @@ OperationRegistry::OperationRegistry() {
                 "ownerPath":{},
                 "sourceEndpointId":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},
                 "type":{"type":"string","enum":["audio","midi"]},
-                "tapPoint":{"type":"string","enum":["preFx","postFader"]},
+                "tapPoint":{"type":"string","enum":["preFx","postFx","postFader"]},
                 "gainDb":{"type":"number","minimum":-60,"maximum":24},
                 "enabled":{"type":"boolean"},
                 "listen":{"type":"boolean"},
+                "highPassEnabled":{"type":"boolean"},
+                "highPassHz":{"type":"number","minimum":20,"maximum":20000},
+                "lowPassEnabled":{"type":"boolean"},
+                "lowPassHz":{"type":"number","minimum":20,"maximum":20000},
+                "noteLow":{"type":"integer","minimum":0,"maximum":127},
+                "noteHigh":{"type":"integer","minimum":0,"maximum":127},
                 "channelMapping":{"type":"string","enum":["automatic"]}
             },
             "required":["ownerPath"],"additionalProperties":false

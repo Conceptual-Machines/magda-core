@@ -1810,6 +1810,33 @@ TEST_CASE("A pair the plugin does not have stays silent", "[engine][external]") 
     CHECK(pairBuffers[1].getSample(1, 0) == Catch::Approx(0.0f));
 }
 
+TEST_CASE("A plugin with a sidechain bus declares an audio sidechain port",
+          "[engine][external][sidechain]") {
+    const auto mono = adapter::adaptExternalPluginInstance(std::make_unique<StubPlugin>(2, 2, 1),
+                                                           externalDevice());
+    REQUIRE(mono.resolvedDevice.has_value());
+    CHECK(mono.resolvedDevice->sidechainPort.kind == magda::SidechainPort::Kind::Audio);
+    CHECK(mono.resolvedDevice->sidechainPort.channels == 1);
+
+    const auto stereo = adapter::adaptExternalPluginInstance(std::make_unique<StubPlugin>(2, 2, 2),
+                                                             externalDevice());
+    REQUIRE(stereo.resolvedDevice.has_value());
+    CHECK(stereo.resolvedDevice->sidechainPort.takesAudio());
+    CHECK(stereo.resolvedDevice->sidechainPort.channels == 2);
+}
+
+TEST_CASE("A plugin with only a main input declares no sidechain port",
+          "[engine][external][sidechain]") {
+    // A port saved by an older build is dropped when the instance has no bus for it.
+    auto model = externalDevice();
+    model.sidechainPort = magda::monoAudioSidechain;
+
+    const auto result =
+        adapter::adaptExternalPluginInstance(std::make_unique<StubPlugin>(2, 2, 0), model);
+    REQUIRE(result.resolvedDevice.has_value());
+    CHECK_FALSE(result.resolvedDevice->sidechainPort.takesAudio());
+}
+
 TEST_CASE("A project's saved plugin state reaches the plugin", "[engine][external]") {
     // The chunk carries what the parameter array cannot. Here that is the value
     // of a parameter no host may automate, which stands for a sampler's loaded
