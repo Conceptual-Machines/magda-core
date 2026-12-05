@@ -8,6 +8,7 @@
 
 #include "AutomationManager.hpp"
 #include "ClipManager.hpp"
+#include "SourcePool.hpp"
 #include "TrackManager.hpp"
 
 namespace magda::id_ranges {
@@ -26,6 +27,7 @@ constexpr std::array kNames{
     std::pair{IdKind::AutomationLane, "automationLane"},
     std::pair{IdKind::AutomationClip, "automationClip"},
     std::pair{IdKind::AutomationPoint, "automationPoint"},
+    std::pair{IdKind::Source, "source"},
 };
 
 void noteIdsInUse(IdKind kind) {
@@ -39,6 +41,9 @@ void noteIdsInUse(IdKind kind) {
         case IdKind::AutomationPoint:
             AutomationManager::getInstance().noteIdsInUse();
             return;
+        case IdKind::Source:
+            SourcePool::getInstance().noteIdsInUse();
+            return;
         default:
             TrackManager::getInstance().noteIdsInUse();
             return;
@@ -48,6 +53,8 @@ void noteIdsInUse(IdKind kind) {
 }  // namespace
 
 IdAllocator& allocator(IdKind kind) {
+    if (kind == IdKind::Source)
+        return SourcePool::getInstance().idAllocator();
     if (auto* ids = TrackManager::getInstance().idAllocator(kind))
         return *ids;
     if (auto* ids = ClipManager::getInstance().idAllocator(kind))

@@ -9,6 +9,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "IdAllocator.hpp"
 #include "Source.hpp"
 
 namespace magda {
@@ -38,9 +39,12 @@ class SourcePool {
      * @brief Pooled id for a file path, creating the Source if new.
      *
      * Probes the file for its facts on first sight. Returns INVALID_SOURCE_ID
-     * only for an empty path.
+     * for an empty path, or for a new file when the source id ranges are spent.
      */
     SourceId acquire(const juce::String& filePath);
+
+    /// False only when @p filePath is new and the source id ranges are spent.
+    bool canAcquire(const juce::String& filePath) const;
 
     /** @brief On-disk duration of an audio file in seconds, 0 when it is not readable audio; pools
      * nothing. */
@@ -61,7 +65,7 @@ class SourcePool {
     /**
      * @brief Insert a Source with its id preserved (deserialization).
      *
-     * Keeps nextId_ ahead of every inserted id. If the path is already pooled
+     * Notes the id as in use. If the path is already pooled
      * under a different id, the existing entry wins and its id is returned so a
      * hand-edited project file cannot create two sources for one file.
      */
@@ -111,11 +115,18 @@ class SourcePool {
      */
     SourceId relink(SourceId id, const juce::String& newFilePath);
 
-    /// Id the next created source will take. Serialization restores this.
+    /// Id the next created source will take, or INVALID_SOURCE_ID when its ranges are spent.
     int getNextId() const {
-        return nextId_;
+        return ids_.peek();
     }
     void setNextId(int nextId);
+
+    /// Where source ids come from; ranges confine them per copy (#3556).
+    IdAllocator& idAllocator() {
+        return ids_;
+    }
+    /// Notes every pooled id, so a range just added skips the ones in use.
+    void noteIdsInUse();
 
     /**
      * @brief Test seam: pretend @p filePath has these facts without touching disk.
@@ -146,7 +157,7 @@ class SourcePool {
 
     std::unordered_map<SourceId, Source> sources_;
     std::map<juce::String, SourceId> idByPathKey_;
-    int nextId_ = 1;
+    IdAllocator ids_;
 
     struct SeededFacts {
         double durationSeconds = 0.0;

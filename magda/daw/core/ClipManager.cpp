@@ -320,6 +320,8 @@ double ClipManager::findNonOverlappingStartBeats(TrackId trackId, double desired
 ClipId ClipManager::createAudioClipBeats(TrackId trackId, double startBeats, double lengthBeats,
                                          const juce::String& audioFilePath, ClipView view,
                                          ClipOverlapPolicy overlapPolicy) {
+    if (!SourcePool::getInstance().canAcquire(audioFilePath))
+        return INVALID_CLIP_ID;
     if (overlapPolicy == ClipOverlapPolicy::PreserveExisting) {
         startBeats = findNonOverlappingStartBeats(trackId, startBeats, lengthBeats, view);
     }
@@ -464,6 +466,8 @@ ClipId ClipManager::createAudioClip(TrackId trackId, double startTime, double le
 ClipId ClipManager::createRecordedAudioClip(TrackId trackId, RecordedAudioClipData recording,
                                             ClipOverlapPolicy overlapPolicy, ClipView view,
                                             int sceneIndex) {
+    if (!SourcePool::getInstance().canAcquire(recording.filePath))
+        return INVALID_CLIP_ID;
     if (view == ClipView::Arrangement && overlapPolicy == ClipOverlapPolicy::PreserveExisting) {
         recording.startBeat = findNonOverlappingStartBeats(
             trackId, recording.startBeat, recording.lengthBeats, ClipView::Arrangement);
@@ -870,6 +874,8 @@ void ClipManager::setAudioClipCurrentTake(ClipId clipId, int takeIndex) {
         return;
     if (takeIndex == a.currentTakeIndex && !a.compActive)
         return;
+    if (!SourcePool::getInstance().canAcquire(a.takes[static_cast<size_t>(takeIndex)].filePath))
+        return;
     ClipInfo before = *clip;
     a.compActive = false;
     a.comp.clear();
@@ -1034,6 +1040,11 @@ void ClipManager::deleteClipTake(ClipId clipId, int takeIndex) {
         const int n = static_cast<int>(a.takes.size());
         if (n <= 1 || takeIndex < 0 || takeIndex >= n)
             return;
+        // The take that becomes current, by its index before the erase.
+        const int next = activeAfterDelete(a.currentTakeIndex, takeIndex, n - 1);
+        const auto& nextTake = a.takes[static_cast<size_t>(next < takeIndex ? next : next + 1)];
+        if (!SourcePool::getInstance().canAcquire(nextTake.filePath))
+            return;
         ClipInfo before = *clip;
         a.takes.erase(a.takes.begin() + takeIndex);
         const int newSize = static_cast<int>(a.takes.size());
@@ -1146,6 +1157,11 @@ bool ClipManager::editAudioClipSourceInExternalEditor(ClipId clipId, juce::Strin
     const juce::File sourceFile(event->sourceFilePath());
     if (!sourceFile.existsAsFile()) {
         errorMessage = "The clip source file could not be found.";
+        return false;
+    }
+
+    if (!SourcePool::getInstance().idAllocator().canTake(1)) {
+        errorMessage = "No source ids are left for the edited copy.";
         return false;
     }
 

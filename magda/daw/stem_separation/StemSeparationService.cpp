@@ -393,75 +393,86 @@ void StemSeparationService::splitClipIntoStems(ClipId sourceClipId, Engine engin
                 stemFiles.emplace_back(stem.name, file);
             }
 
-            juce::MessageManager::callAsync(
-                [sourceClipId, sourceTrackId, startBeat, sceneIndex, bpm, stemTrackIds, groupId,
-                 stemFiles = std::move(stemFiles), report, failAndCleanup]() mutable {
-                    // The source clip may have been deleted while we were separating;
-                    // its placement is gone with it, so bail rather than guess.
-                    if (magda::ClipManager::getInstance().getClip(sourceClipId) == nullptr) {
-                        failAndCleanup("Source clip no longer exists");
+            juce::MessageManager::callAsync([sourceClipId, sourceTrackId, startBeat, sceneIndex,
+                                             bpm, stemTrackIds, groupId,
+                                             stemFiles = std::move(stemFiles), report,
+                                             failAndCleanup]() mutable {
+                // The source clip may have been deleted while we were separating;
+                // its placement is gone with it, so bail rather than guess.
+                if (magda::ClipManager::getInstance().getClip(sourceClipId) == nullptr) {
+                    failAndCleanup("Source clip no longer exists");
+                    return;
+                }
+
+                // The user may have deleted the pre-created tracks mid-split.
+                for (const TrackId trackId : stemTrackIds) {
+                    if (magda::TrackManager::getInstance().getTrack(trackId) == nullptr) {
+                        failAndCleanup("Stem tracks were deleted");
+                        return;
+                    }
+                }
+
+                // Each stem file becomes a source, so the source ids have to cover them all.
+                auto& pool = SourcePool::getInstance();
+                const auto newStems = std::ranges::count_if(stemFiles, [&pool](const auto& stem) {
+                    return pool.findByPath(stem.second.getFullPathName()) == INVALID_SOURCE_ID;
+                });
+                if (!pool.idAllocator().canTake(static_cast<int>(newStems))) {
+                    failAndCleanup("No source ids are left for the stems");
+                    return;
+                }
+
+                // Phase 2: land the clips on the tracks created in phase 1.
+                magda::CompoundOperationScope scope("Add Stem Clips");
+                auto& undo = magda::UndoManager::getInstance();
+
+                for (size_t i = 0; i < stemFiles.size() && i < stemTrackIds.size(); ++i) {
+                    const auto& [stemName, file] = stemFiles[i];
+                    const TrackId trackId = stemTrackIds[i];
+
+                    std::unique_ptr<magda::DuplicateClipCommand> dupCmd;
+                    if (sceneIndex >= 0)
+                        dupCmd = magda::DuplicateClipCommand::forSessionSlot(sourceClipId, trackId,
+                                                                             sceneIndex);
+                    else
+                        dupCmd = std::make_unique<magda::DuplicateClipCommand>(
+                            sourceClipId, BeatPosition{startBeat}, trackId, bpm);
+                    auto* dupPtr = dupCmd.get();
+                    undo.executeCommand(std::move(dupCmd));
+                    const ClipId stemClipId = dupPtr->getDuplicatedClipId();
+                    if (stemClipId == INVALID_CLIP_ID) {
+                        failAndCleanup("Could not create stem clip");
                         return;
                     }
 
-                    // The user may have deleted the pre-created tracks mid-split.
-                    for (const TrackId trackId : stemTrackIds) {
-                        if (magda::TrackManager::getInstance().getTrack(trackId) == nullptr) {
-                            failAndCleanup("Stem tracks were deleted");
-                            return;
-                        }
-                    }
+                    // Point the duplicate at the stem render. Takes/comp state
+                    // belongs to the original recording, not the stem.
+                    const juce::String path = file.getFullPathName();
+                    undo.executeCommand(std::make_unique<magda::SetClipPropertyCommand>(
+                        stemClipId, "Set Stem Source",
+                        [path, stemName](magda::ClipManager& manager, ClipId id) {
+                            if (auto* c = manager.getClip(id)) {
+                                c->name = stemName;
+                                auto& a = c->audio();
+                                if (auto* event = a.primaryEvent())
+                                    event->sourceId = SourcePool::getInstance().acquire(path);
+                                a.takes.clear();
+                                a.currentTakeIndex = 0;
+                                a.comp.clear();
+                                a.compActive = false;
+                                manager.forceNotifyClipPropertyChanged(id);
+                            }
+                        }));
+                }
 
-                    // Phase 2: land the clips on the tracks created in phase 1.
-                    magda::CompoundOperationScope scope("Add Stem Clips");
-                    auto& undo = magda::UndoManager::getInstance();
+                // Mute the source track so the stems don't double it; undoing
+                // the split restores it with the same step.
+                if (magda::TrackManager::getInstance().getTrack(sourceTrackId) != nullptr)
+                    undo.executeCommand(
+                        std::make_unique<magda::SetTrackMuteCommand>(sourceTrackId, true));
 
-                    for (size_t i = 0; i < stemFiles.size() && i < stemTrackIds.size(); ++i) {
-                        const auto& [stemName, file] = stemFiles[i];
-                        const TrackId trackId = stemTrackIds[i];
-
-                        std::unique_ptr<magda::DuplicateClipCommand> dupCmd;
-                        if (sceneIndex >= 0)
-                            dupCmd = magda::DuplicateClipCommand::forSessionSlot(
-                                sourceClipId, trackId, sceneIndex);
-                        else
-                            dupCmd = std::make_unique<magda::DuplicateClipCommand>(
-                                sourceClipId, BeatPosition{startBeat}, trackId, bpm);
-                        auto* dupPtr = dupCmd.get();
-                        undo.executeCommand(std::move(dupCmd));
-                        const ClipId stemClipId = dupPtr->getDuplicatedClipId();
-                        if (stemClipId == INVALID_CLIP_ID) {
-                            failAndCleanup("Could not create stem clip");
-                            return;
-                        }
-
-                        // Point the duplicate at the stem render. Takes/comp state
-                        // belongs to the original recording, not the stem.
-                        const juce::String path = file.getFullPathName();
-                        undo.executeCommand(std::make_unique<magda::SetClipPropertyCommand>(
-                            stemClipId, "Set Stem Source",
-                            [path, stemName](magda::ClipManager& manager, ClipId id) {
-                                if (auto* c = manager.getClip(id)) {
-                                    c->name = stemName;
-                                    auto& a = c->audio();
-                                    if (auto* event = a.primaryEvent())
-                                        event->sourceId = SourcePool::getInstance().acquire(path);
-                                    a.takes.clear();
-                                    a.currentTakeIndex = 0;
-                                    a.comp.clear();
-                                    a.compActive = false;
-                                    manager.forceNotifyClipPropertyChanged(id);
-                                }
-                            }));
-                    }
-
-                    // Mute the source track so the stems don't double it; undoing
-                    // the split restores it with the same step.
-                    if (magda::TrackManager::getInstance().getTrack(sourceTrackId) != nullptr)
-                        undo.executeCommand(
-                            std::make_unique<magda::SetTrackMuteCommand>(sourceTrackId, true));
-
-                    report(groupId, {});
-                });
+                report(groupId, {});
+            });
         } catch (const std::exception& error) {
             failAndCleanup("Separation failed: " + juce::String(error.what()));
         } catch (...) {

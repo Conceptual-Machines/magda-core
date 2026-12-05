@@ -23,6 +23,7 @@ enum class IdKind {
     AutomationLane,
     AutomationClip,
     AutomationPoint,
+    Source,
 };
 
 /**

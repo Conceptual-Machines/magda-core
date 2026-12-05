@@ -2341,7 +2341,8 @@ HandlerResult clipsLoadSample(MagdaApi& api, const juce::var& input, const Reque
         },
         "Load Sample");
     if (id == INVALID_CLIP_ID)
-        return creationFailed({IdKind::Clip}, ErrorCode::InternalError, "clip creation failed");
+        return creationFailed({IdKind::Clip, IdKind::Source}, ErrorCode::InternalError,
+                              "clip creation failed");
     return HandlerResult::ok(idResult(id));
 }
 

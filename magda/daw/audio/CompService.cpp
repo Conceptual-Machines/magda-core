@@ -225,11 +225,14 @@ void CompService::clearComp(ClipId clipId) {
     auto& audio = clip->audio();
     if (!audio.compActive && audio.comp.empty())
         return;
+    const int idx = juce::jlimit(0, juce::jmax(0, static_cast<int>(audio.takes.size()) - 1),
+                                 audio.currentTakeIndex);
+    if (idx < static_cast<int>(audio.takes.size()) &&
+        !SourcePool::getInstance().canAcquire(audio.takes[idx].filePath))
+        return;
     ClipInfo before = *clip;
     audio.comp.clear();
     audio.compActive = false;
-    const int idx = juce::jlimit(0, juce::jmax(0, static_cast<int>(audio.takes.size()) - 1),
-                                 audio.currentTakeIndex);
     if (idx < static_cast<int>(audio.takes.size())) {
         if (auto* event = audio.primaryEvent())
             event->sourceId = SourcePool::getInstance().acquire(audio.takes[idx].filePath);
@@ -271,7 +274,7 @@ void CompService::renderComp(ClipId clipId) {
             if (!clip || !clip->isAudio() || !clip->audio().compActive)
                 return;
             auto* event = clip->primaryEvent();
-            if (event == nullptr)
+            if (event == nullptr || !SourcePool::getInstance().canAcquire(path))
                 return;
             event->sourceId = SourcePool::getInstance().acquire(path);
             if (auto* source = SourcePool::getInstance().getMutable(event->sourceId))

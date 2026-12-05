@@ -7,6 +7,7 @@
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/IdRanges.hpp"
 #include "magda/daw/core/SelectionManager.hpp"
+#include "magda/daw/core/SourcePool.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/core/UndoManager.hpp"
 
@@ -26,6 +27,7 @@ constexpr IdKind kAllKinds[] = {
     IdKind::AutomationLane,
     IdKind::AutomationClip,
     IdKind::AutomationPoint,
+    IdKind::Source,
 };
 
 // Ranges live on the singletons, so each test starts and ends without any.
@@ -44,6 +46,8 @@ struct Fresh {
         TrackManager::getInstance().clearAllTracks();
         UndoManager::getInstance().clearHistory();
         SelectionManager::getInstance().clearSelection();
+        SourcePool::getInstance().clear();
+        SourcePool::getInstance().clearSeededFactsForTesting();
     }
 };
 
@@ -224,4 +228,39 @@ TEST_CASE("Point replacements that would run out change nothing", "[id-ranges]")
     automation.replaceLanePoints(lane, points);
     REQUIRE(automation.getLane(lane)->absolutePoints.size() == 2);
     CHECK(automation.getLane(lane)->absolutePoints[1].id == 902);
+}
+
+TEST_CASE("Sources take ids from the range, and a file already pooled needs none", "[id-ranges]") {
+    Fresh fresh;
+    auto& pool = SourcePool::getInstance();
+    REQUIRE(id_ranges::add(IdKind::Source, 40, 40).isEmpty());
+
+    CHECK(pool.acquire("/media/a.wav") == 40);
+    CHECK(pool.acquire("/media/a.wav") == 40);
+    CHECK(pool.canAcquire("/media/a.wav"));
+    CHECK_FALSE(pool.canAcquire("/media/b.wav"));
+    CHECK(pool.acquire("/media/b.wav") == INVALID_SOURCE_ID);
+    CHECK(id_ranges::spentReason(IdKind::Source).isNotEmpty());
+
+    // Another copy's file arrives under its own id.
+    Source theirs;
+    theirs.id = 7;
+    theirs.filePath = "/media/theirs.wav";
+    CHECK(pool.insert(theirs) == 7);
+}
+
+TEST_CASE("An audio clip whose file would need a source id it cannot have is not made",
+          "[id-ranges]") {
+    Fresh fresh;
+    auto& clips = ClipManager::getInstance();
+    const auto track = TrackManager::getInstance().createTrack("T");
+    SourcePool::getInstance().seedFactsForTesting("/media/a.wav", 4.0, 48000.0);
+    SourcePool::getInstance().seedFactsForTesting("/media/b.wav", 4.0, 48000.0);
+    REQUIRE(id_ranges::add(IdKind::Source, 40, 40).isEmpty());
+    REQUIRE(id_ranges::add(IdKind::Clip, 60, 70).isEmpty());
+
+    CHECK(clips.createAudioClipBeats(track, 0.0, 4.0, "/media/a.wav") == 60);
+    CHECK(clips.createAudioClipBeats(track, 8.0, 4.0, "/media/b.wav") == INVALID_CLIP_ID);
+    CHECK(id_ranges::allocator(IdKind::Clip).peek() == 61);
+    CHECK(clips.createAudioClipBeats(track, 8.0, 4.0, "/media/a.wav") == 61);
 }

@@ -81,13 +81,19 @@ SourceId SourcePool::acquire(const juce::String& filePath) {
         return it->second;
 
     Source source;
-    source.id = nextId_++;
+    source.id = ids_.take();
+    if (source.id == INVALID_SOURCE_ID)
+        return INVALID_SOURCE_ID;
     source.filePath = filePath;
     probe(source);
 
     idByPathKey_[key] = source.id;
     sources_[source.id] = std::move(source);
     return idByPathKey_[key];
+}
+
+bool SourcePool::canAcquire(const juce::String& filePath) const {
+    return filePath.isEmpty() || findByPath(filePath) != INVALID_SOURCE_ID || ids_.canTake(1);
 }
 
 double SourcePool::probeDurationSeconds(const juce::String& filePath) const {
@@ -124,7 +130,7 @@ SourceId SourcePool::insert(const Source& source) {
 
     sources_[source.id] = source;
     idByPathKey_[key] = source.id;
-    nextId_ = std::max(nextId_, source.id + 1);
+    ids_.note(source.id);
     return source.id;
 }
 
@@ -140,7 +146,7 @@ std::vector<Source> SourcePool::snapshot() const {
 void SourcePool::clear() {
     sources_.clear();
     idByPathKey_.clear();
-    nextId_ = 1;
+    ids_.restart();
 }
 
 void SourcePool::setRateChangeHandler(RateChangeHandler handler) {
@@ -198,8 +204,13 @@ SourceId SourcePool::relink(SourceId id, const juce::String& newFilePath) {
     return id;
 }
 
+void SourcePool::noteIdsInUse() {
+    for (const auto& [id, source] : sources_)
+        ids_.note(id);
+}
+
 void SourcePool::setNextId(int nextId) {
-    nextId_ = std::max(1, nextId);
+    ids_.restart(std::max(1, nextId));
 }
 
 void SourcePool::seedFactsForTesting(const juce::String& filePath, double durationSeconds,
