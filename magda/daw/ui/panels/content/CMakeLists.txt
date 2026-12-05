@@ -24,6 +24,7 @@ target_sources(magda_daw_app PRIVATE
     AudioClipPropertiesContent.cpp
     ChordPanelContent.cpp
     PostFxPanelContent.cpp
+    VersionsContent.cpp
     PanelContent.hpp
     PanelContentFactory.hpp
     PluginBrowserContent.hpp
@@ -38,6 +39,7 @@ target_sources(magda_daw_app PRIVATE
     TrackChainHeaderParts.hpp
     PianoRollContent.hpp
     WaveformEditorContent.hpp
+    VersionsContent.hpp
 )
 
 add_subdirectory(inspector)

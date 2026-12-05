@@ -66,6 +66,7 @@ class MenuManager : public juce::MenuBarModel, public UndoManagerListener {
         std::function<void()> onSaveProject;
         std::function<void()> onSaveProjectAs;
         std::function<void()> onCommitVersion;
+        std::function<void(int)> onRestoreVersion;
         std::function<void()> onProjectSettings;
         std::function<void()> onCollectFiles;
         std::function<void()> onExportAudio;
@@ -168,6 +169,12 @@ class MenuManager : public juce::MenuBarModel, public UndoManagerListener {
     // menu click. Returns false when the command is not handled. A missing
     // callback for a known command is a programming error.
     bool invokeApplicationCommand(juce::CommandID commandID);
+
+    /** @brief Reopens the project as version @p number, the way File > Open loads one (#3132). */
+    void restoreVersion(int number) {
+        if (callbacks_.onRestoreVersion)
+            callbacks_.onRestoreVersion(number);
+    }
 
     // Source of truth for menu shortcut hints (#1352). When set, menu items
     // render the command's current key from the mapping set instead of a

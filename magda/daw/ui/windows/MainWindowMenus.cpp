@@ -816,6 +816,30 @@ void MainWindow::setupMenuCallbacks() {
             false);
     };
 
+    callbacks.onRestoreVersion = [this](int number) {
+        auto& projects = ProjectManager::getInstance();
+        auto safeThis = juce::Component::SafePointer<MainWindow>(this);
+        const bool restored = projects.restoreVersion(number, [safeThis](const ProjectInfo& info) {
+            if (!safeThis || !safeThis->mainComponent || !safeThis->mainComponent->mainView)
+                return;
+            auto& tc = safeThis->mainComponent->mainView->getTimelineController();
+            tc.restoreProjectState(info.tempo, info.timeSignatureNumerator,
+                                   info.timeSignatureDenominator, info.loopEnabled,
+                                   info.loopStartBeats, info.loopEndBeats, info.markers,
+                                   info.timelineLengthBars);
+            safeThis->mainComponent->mainView->applyInitialZoomForProject(info);
+        });
+        if (!restored) {
+            juce::AlertWindow::showMessageBoxAsync(
+                juce::AlertWindow::WarningIcon, tr("versions.restore.button"),
+                tr("versions.alert.restore_failed") + " " + projects.getLastError());
+            return;
+        }
+        SelectionManager::getInstance().clearSelection();
+        if (mainComponent && mainComponent->mainView)
+            mainComponent->mainView->getTimelineController().dispatch(ClearTimeSelectionEvent{});
+    };
+
     callbacks.onCollectFiles = [this]() {
         auto* engine = mainComponent->getAudioEngine();
         if (!engine || !engine->hasActiveEdit()) {

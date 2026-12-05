@@ -539,6 +539,7 @@ bool ProjectManager::freezeVersion(const juce::String& message, int beforeRestor
         lastError_ = error;
         return false;
     }
+    notifyVersionsChanged();
     return true;
 }
 
@@ -554,7 +555,7 @@ bool ProjectManager::restoreVersion(int number,
     if (!saveProject())
         return false;
     juce::String error;
-    if (!store.versionHoldsTip() && !store.commit({}, number, error)) {
+    if (store.versionHoldingTip() == 0 && !store.commit({}, number, error)) {
         lastError_ = error;
         return false;
     }
@@ -569,6 +570,16 @@ std::vector<ProjectVersion> ProjectManager::getVersions() const {
     if (!isProjectOpen_ || currentFile_ == juce::File())
         return {};
     return ProjectStore(currentFile_).versions();
+}
+
+ProjectManager::WorkingVersionState ProjectManager::getWorkingVersionState() const {
+    const auto versions = getVersions();
+    if (versions.empty())
+        return {};
+    const ProjectStore store(currentFile_);
+    const int restored = store.restoredFrom();
+    return {isDirty_ ? 0 : store.versionHoldingTip(),
+            restored != 0 ? restored : versions.back().number};
 }
 
 bool ProjectManager::saveProjectAs(const juce::File& file, MediaTransfer transfer) {
@@ -1265,6 +1276,11 @@ void ProjectManager::notifyDirtyStateChanged() {
     for (auto* listener : listeners_) {
         listener->projectDirtyStateChanged(isDirty_);
     }
+}
+
+void ProjectManager::notifyVersionsChanged() {
+    for (auto* listener : listeners_)
+        listener->projectVersionsChanged();
 }
 
 // ============================================================================

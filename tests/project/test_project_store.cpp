@@ -240,25 +240,28 @@ TEST_CASE("Commits are numbered and record what was restored", "[project][store]
     ProjectStore store(project.file);
     juce::String error;
     REQUIRE(store.save(document(), error));
-    CHECK_FALSE(store.versionHoldsTip());
+    CHECK(store.versionHoldingTip() == 0);
 
     const auto first = store.commit("first", 0, error);
     REQUIRE(first.has_value());
     CHECK(first->number == 1);
-    CHECK(store.versionHoldsTip());
+    CHECK(store.versionHoldingTip() == 1);
 
     auto next = document();
     next["tracks"][1].getDynamicObject()->setProperty("name", "Percussion");
     REQUIRE(store.save(next, error));
-    CHECK_FALSE(store.versionHoldsTip());
+    CHECK(store.versionHoldingTip() == 0);
     REQUIRE(store.commit({}, 1, error).has_value());
 
     REQUIRE(store.restore(1, error));
+    CHECK(store.restoredFrom() == 1);
+    CHECK(store.versionHoldingTip() == 1);
     CHECK(ProjectStore::canonical(resolved(project, project.onDisk())) ==
           ProjectStore::canonical(document()));
     const auto after = store.commit("after", 0, error);
     REQUIRE(after.has_value());
     CHECK(after->restoredFrom == 1);
+    CHECK(store.restoredFrom() == 0);
     CHECK(store.commit("again", 0, error)->restoredFrom == 0);
 
     const auto versions = store.versions();
@@ -302,10 +305,24 @@ juce::String sessionState() {
     return out.joinIntoString("\n");
 }
 
+struct VersionsListener : ProjectManagerListener {
+    int commits = 0;
+    VersionsListener() {
+        ProjectManager::getInstance().addListener(this);
+    }
+    ~VersionsListener() override {
+        ProjectManager::getInstance().removeListener(this);
+    }
+    void projectVersionsChanged() override {
+        ++commits;
+    }
+};
+
 }  // namespace
 
 TEST_CASE("Versions commit, restore exactly and survive a reopen", "[project][store][3131]") {
     auto& projects = ProjectManager::getInstance();
+    VersionsListener listener;
     auto& tracks = TrackManager::getInstance();
     REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
     CHECK_FALSE(projects.commitVersion("unsaved"));
@@ -316,8 +333,10 @@ TEST_CASE("Versions commit, restore exactly and survive a reopen", "[project][st
     REQUIRE(projects.saveProjectAs(project.file));
     const auto file = projects.getCurrentProjectFile();
     REQUIRE_FALSE(ProjectStore(file).exists());
+    CHECK(projects.getWorkingVersionState().since == 0);
 
     REQUIRE(projects.commitVersion("one track"));
+    CHECK(listener.commits == 1);
     juce::var tip;
     juce::String error;
     REQUIRE(readCompressedJson(file, tip, error));
@@ -326,13 +345,21 @@ TEST_CASE("Versions commit, restore exactly and survive a reopen", "[project][st
 
     tracks.createTrack("Bass", TrackType::Media);
     REQUIRE(projects.commitVersion("two tracks"));
+    CHECK(projects.getWorkingVersionState().matches == 2);
     tracks.createTrack("Drums", TrackType::Media);
+    projects.setTempo(131.0);
     const auto unsaved = sessionState();
+    CHECK(projects.getWorkingVersionState().matches == 0);
+    CHECK(projects.getWorkingVersionState().since == 2);
 
     REQUIRE(projects.restoreVersion(1));
     CHECK(sessionState() == one);
     CHECK_FALSE(projects.isDirty());
+    CHECK(projects.getWorkingVersionState().matches == 1);
+    CHECK(projects.getWorkingVersionState().since == 1);
     REQUIRE(projects.commitVersion("from one"));
+    CHECK(projects.getWorkingVersionState().since == 4);
+    CHECK(listener.commits == 3);
 
     auto versions = projects.getVersions();
     REQUIRE(versions.size() == 4);

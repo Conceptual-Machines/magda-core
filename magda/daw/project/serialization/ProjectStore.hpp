@@ -52,7 +52,9 @@ class ProjectStore {
     /// Freezes the tip on disk as the next version, then clears the restored-from mark.
     std::optional<ProjectVersion> commit(const juce::String& message, int beforeRestoring,
                                          juce::String& error);
-    bool versionHoldsTip() const;
+    /// The version holding the tip, and the one restored since the last commit; 0 for none.
+    int versionHoldingTip() const;
+    int restoredFrom() const;
     /// Makes version @p number the tip and marks the session as restored from it.
     bool restore(int number, juce::String& error);
 

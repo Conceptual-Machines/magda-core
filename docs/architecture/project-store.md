@@ -75,5 +75,10 @@ one numbered line.
 A restore is a project open, so it clears undo history. The commit that the restore made
 first is the way back.
 
+The Versions tab in the right panel lists the versions newest first and has a message field
+to commit (#3132). A pinned row shows whether the working state differs from every version.
+Each row has a Restore action, which confirms first. `ProjectManagerListener::projectVersionsChanged`
+fires after a commit. A restore reports through `projectOpened`.
+
 There is no media cleanup for saved projects, so a version's media cannot be deleted from
 under it. Blobs are pinned by the frozen manifests.
