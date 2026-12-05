@@ -10,10 +10,11 @@
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/core/UndoManager.hpp"
+#include "magda/daw/project/ProjectManager.hpp"
 #include "magda/daw/project/serialization/ProjectSerializer.hpp"
 #include "magda/daw/project/serialization/ProjectStore.hpp"
 
-// The content-addressed project store (#3130).
+// The content-addressed project store (#3130) and its versions (#3131).
 
 using namespace magda;
 
@@ -151,7 +152,7 @@ TEST_CASE("Garbage collection drops unreferenced blobs and keeps referenced ones
     juce::String error;
     REQUIRE(store.save(document(), error));
     const auto frozen = project.onDisk();
-    const auto frozenFile = store.manifestsDirectory().getChildFile("first");
+    const auto frozenFile = store.manifestsDirectory().getChildFile("v1");
     REQUIRE(store.manifestsDirectory().createDirectory());
     REQUIRE(writeCompressedText(frozenFile, juce::JSON::toString(frozen, true), error));
 
@@ -232,4 +233,119 @@ TEST_CASE("A plain project converts to the store and saves through it", "[projec
 
     TrackManager::getInstance().clearAllTracks();
     ClipManager::getInstance().clearAllClips();
+}
+
+TEST_CASE("Commits are numbered and record what was restored", "[project][store][3131]") {
+    ScratchProject project;
+    ProjectStore store(project.file);
+    juce::String error;
+    REQUIRE(store.save(document(), error));
+    CHECK_FALSE(store.versionHoldsTip());
+
+    const auto first = store.commit("first", 0, error);
+    REQUIRE(first.has_value());
+    CHECK(first->number == 1);
+    CHECK(store.versionHoldsTip());
+
+    auto next = document();
+    next["tracks"][1].getDynamicObject()->setProperty("name", "Percussion");
+    REQUIRE(store.save(next, error));
+    CHECK_FALSE(store.versionHoldsTip());
+    REQUIRE(store.commit({}, 1, error).has_value());
+
+    REQUIRE(store.restore(1, error));
+    CHECK(ProjectStore::canonical(resolved(project, project.onDisk())) ==
+          ProjectStore::canonical(document()));
+    const auto after = store.commit("after", 0, error);
+    REQUIRE(after.has_value());
+    CHECK(after->restoredFrom == 1);
+    CHECK(store.commit("again", 0, error)->restoredFrom == 0);
+
+    const auto versions = store.versions();
+    REQUIRE(versions.size() == 4);
+    CHECK(versions[0].message == "first");
+    CHECK(versions[1].beforeRestoring == 1);
+    CHECK(versions[2].number == 3);
+    CHECK_FALSE(store.restore(9, error));
+}
+
+TEST_CASE("A crashed commit's temporary file neither blocks GC nor counts as a version",
+          "[project][store][3131]") {
+    ScratchProject project;
+    ProjectStore store(project.file);
+    juce::String error;
+    REQUIRE(store.save(document(), error));
+    REQUIRE(store.manifestsDirectory().createDirectory());
+    REQUIRE(store.manifestsDirectory().getChildFile("v1_temp1234").replaceWithText("partial"));
+
+    auto next = document();
+    next["tracks"][1].getDynamicObject()->setProperty("name", "Percussion");
+    REQUIRE(store.save(next, error));
+    CHECK(store.versions().empty());
+    std::set<juce::String> named;
+    const auto tip = project.onDisk();
+    for (const auto& hash : *tip["objects"].getArray())
+        named.insert(hash.toString());
+    CHECK(project.blobs() == named);
+}
+
+namespace {
+
+juce::String sessionState() {
+    juce::StringArray out;
+    for (const auto& track : TrackManager::getInstance().getTracks())
+        out.add(juce::JSON::toString(ProjectSerializer::serializeTrackInfo(track)));
+    auto clips = ClipManager::getInstance().getClips();
+    std::ranges::sort(clips, {}, &ClipInfo::id);
+    for (const auto& clip : clips)
+        out.add(juce::JSON::toString(ProjectSerializer::serializeClipInfo(clip)));
+    return out.joinIntoString("\n");
+}
+
+}  // namespace
+
+TEST_CASE("Versions commit, restore exactly and survive a reopen", "[project][store][3131]") {
+    auto& projects = ProjectManager::getInstance();
+    auto& tracks = TrackManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    CHECK_FALSE(projects.commitVersion("unsaved"));
+
+    ScratchProject project;
+    const auto synth = tracks.createTrack("Synth", TrackType::Media);
+    ClipManager::getInstance().createMidiClipBeats(synth, 0.0, 4.0);
+    REQUIRE(projects.saveProjectAs(project.file));
+    const auto file = projects.getCurrentProjectFile();
+    REQUIRE_FALSE(ProjectStore(file).exists());
+
+    REQUIRE(projects.commitVersion("one track"));
+    juce::var tip;
+    juce::String error;
+    REQUIRE(readCompressedJson(file, tip, error));
+    CHECK(ProjectStore::isManifest(tip));
+    const auto one = sessionState();
+
+    tracks.createTrack("Bass", TrackType::Media);
+    REQUIRE(projects.commitVersion("two tracks"));
+    tracks.createTrack("Drums", TrackType::Media);
+    const auto unsaved = sessionState();
+
+    REQUIRE(projects.restoreVersion(1));
+    CHECK(sessionState() == one);
+    CHECK_FALSE(projects.isDirty());
+    REQUIRE(projects.commitVersion("from one"));
+
+    auto versions = projects.getVersions();
+    REQUIRE(versions.size() == 4);
+    CHECK(versions[1].message == "two tracks");
+    CHECK(versions[2].beforeRestoring == 1);
+    CHECK(versions[3].restoredFrom == 1);
+
+    REQUIRE(projects.closeProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    REQUIRE(projects.loadProject(file));
+    CHECK(projects.getVersions().size() == 4);
+    REQUIRE(projects.restoreVersion(3));
+    CHECK(sessionState() == unsaved);
+    CHECK(projects.getVersions().size() == 4);
+
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 }

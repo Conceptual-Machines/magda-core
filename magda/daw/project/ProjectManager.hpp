@@ -14,6 +14,7 @@
 
 #include "ProjectInfo.hpp"
 #include "RecoverySession.hpp"
+#include "serialization/ProjectStore.hpp"
 
 namespace magda {
 
@@ -173,6 +174,18 @@ class ProjectManager {
 
     /** Resolve the on-disk .mgd written by Save As, including its wrapper folder. */
     static juce::File saveTargetFor(const juce::File& file);
+
+    /** @brief Saves the project and freezes it as the next version (#3131).
+     *  The first commit converts the project to its store. A never-saved project fails. */
+    bool commitVersion(const juce::String& message);
+
+    /** @brief Reopens the project as version @p number, committing the open state first unless a
+     *  version holds it. Like an open, it clears undo history; that commit is the way back. */
+    bool restoreVersion(int number,
+                        const std::function<void(const ProjectInfo&)>& onBeforeCommit = nullptr);
+
+    /// The open project's versions, oldest first; empty when it is not versioned.
+    std::vector<ProjectVersion> getVersions() const;
 
     /**
      * @brief Load project from file (synchronous)
@@ -517,6 +530,8 @@ class ProjectManager {
     ~ProjectManager();
 
     void joinBackgroundThread();
+    /// commitVersion, marking the commit a restore makes first with the version it goes to.
+    bool freezeVersion(const juce::String& message, int beforeRestoring);
     void startAutoSaveTimer(int intervalMs);
     void autoSaveTick();
     void deleteAutosaveFile();

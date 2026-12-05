@@ -172,6 +172,7 @@ void MainWindow::MainComponent::getAllCommands(juce::Array<juce::CommandID>& com
         // File menu
         newProject, openProject, saveProject, saveProjectAs, exportAudio, closeProject,
         projectSettings, collectFiles, exportMidi, importDawProject, exportDawProject,
+        commitVersion,
         // Transport
         play, stop, record, goToStart, goToEnd, addMarker, goToPreviousMarker, goToNextMarker,
         goToLoopStart, goToLoopEnd, goToSelectionStart, goToSelectionEnd, captureRecentAudio,
@@ -449,6 +450,11 @@ void MainWindow::MainComponent::getCommandInfo(juce::CommandID commandID,
             result.setInfo("Save As", "Save the project with a new name", "File", 0);
             result.addDefaultKeypress('s', juce::ModifierKeys::commandModifier |
                                                juce::ModifierKeys::shiftModifier);
+            break;
+        case commitVersion:
+            result.setInfo("Commit Version", "Save the project as a new version", "File", 0);
+            result.addDefaultKeypress('s', juce::ModifierKeys::commandModifier |
+                                               juce::ModifierKeys::altModifier);
             break;
         case exportAudio:
             result.setInfo("Export Audio", "Export project to audio file", "File", 0);

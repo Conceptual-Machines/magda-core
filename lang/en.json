@@ -20,6 +20,7 @@
     "file.close_project": "Close Project",
     "file.save_project": "Save Project",
     "file.save_project_as": "Save Project As",
+    "file.commit_version": "Commit Version",
     "file.project_settings": "Project Settings",
     "file.collect_files": "Collect Files",
     "file.export_audio": "Export Audio",
@@ -436,6 +437,13 @@
   },
   "mix_analysis": {
     "cleanup_failed": "Cleaning up after mix analysis failed."
+  },
+  "versions": {
+    "commit.title": "Commit Version",
+    "commit.prompt": "Describe this version.",
+    "commit.button": "Commit",
+    "alert.save_first": "Save the project before you commit a version.",
+    "alert.commit_failed": "The version could not be committed."
   },
   "collect": {
     "title": "Collect Files",
