@@ -46,11 +46,11 @@ namespace {
 
 /// Every pad holding a device gets its channel, numbered after the staged ids.
 void migratePadChannels(std::vector<TrackInfo>& tracks) {
-    TrackId nextTrackId = 1;
+    IdAllocator trackIds;
     for (const auto& track : tracks)
-        nextTrackId = std::max(nextTrackId, track.id + 1);
+        trackIds.note(track.id);
     pad_channels::adoptChannelNames(tracks);
-    pad_channels::sync(tracks, nextTrackId);
+    pad_channels::sync(tracks, trackIds);
 }
 
 /// Written relative by this project, not an absolute path from another platform: a

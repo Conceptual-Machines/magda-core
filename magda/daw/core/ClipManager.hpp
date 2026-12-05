@@ -13,6 +13,7 @@
 #include "ClipInfo.hpp"
 #include "ClipOperations.hpp"
 #include "ClipTypes.hpp"
+#include "IdAllocator.hpp"
 #include "TrackTypes.hpp"
 
 namespace magda {
@@ -761,6 +762,11 @@ class ClipManager {
      */
     void restoreClipCollection(const std::vector<ClipInfo>& clips);
 
+    /// The allocator for @p kind, or null for a kind another manager owns.
+    IdAllocator* idAllocator(IdKind kind);
+    /// Notes every clip and link group id, so a range just added skips the ones in use.
+    void noteIdsInUse();
+
     ClipInfo* getClip(ClipId clipId);
     const ClipInfo* getClip(ClipId clipId) const;
 
@@ -1105,8 +1111,8 @@ class ClipManager {
     std::vector<ClipId> batchedClipIds_;  // kept in insertion order, deduped
     bool batchedStructuralChange_ = false;
 
-    int nextClipId_ = 1;
-    int nextLinkGroupId_ = 1;
+    IdAllocator clipIds_;
+    IdAllocator linkGroupIds_;
     int nextStackOrder_ = 1;
     ClipId selectedClipId_ = INVALID_CLIP_ID;
     ClipId lastTriggeredSessionClipId_ = INVALID_CLIP_ID;
@@ -1117,7 +1123,8 @@ class ClipManager {
     /// the span it landed on.
     void bringToFrontOfStack(ClipInfo& clip);
 
-    /// Assign a fresh link group to the clip if it has none. Returns the group id.
+    /// Assign a fresh link group to the clip if it has none. Returns the group id, 0 when
+    /// the link group ranges are spent.
     int ensureLinkGroup(ClipInfo& clip);
 
     /// Mirror the clip's shared content to all link-group siblings (no-op when

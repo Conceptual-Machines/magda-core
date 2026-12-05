@@ -301,7 +301,7 @@ TEST_CASE("A bus carrying one pad becomes that pad's channel", "[drumgrid][pads]
     std::vector<TrackInfo> tracks{legacyGridTrack(1, 10, {{0, 0}, {1, 1}}),
                                   legacyBusTrack(2, 1, 10, 1)};
     tracks[1].volume = 0.5f;
-    TrackId nextTrackId = 3;
+    IdAllocator nextTrackId(3);
 
     REQUIRE(pad_channels::sync(tracks, nextTrackId));
 
@@ -333,7 +333,7 @@ TEST_CASE("A bus carrying several pads becomes a group their channels route into
           "[drumgrid][pads][channels]") {
     std::vector<TrackInfo> tracks{legacyGridTrack(1, 10, {{0, 1}, {1, 1}, {2, 0}}),
                                   legacyBusTrack(2, 1, 10, 1), legacyBusTrack(3, 1, 10, 2)};
-    TrackId nextTrackId = 4;
+    IdAllocator nextTrackId(4);
 
     REQUIRE(pad_channels::sync(tracks, nextTrackId));
 

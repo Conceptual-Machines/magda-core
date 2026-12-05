@@ -533,14 +533,10 @@ jobs:
         echo "- ✅ Dangerous pattern scan" >> $GITHUB_STEP_SUMMARY
         echo "- ✅ Binary file verification" >> $GITHUB_STEP_SUMMARY
 
-  # Prefer the two local Apple Silicon runners, alternating between them when
-  # both are idle, but never leave a CI run queued behind one that is already
-  # building. The runner API is the only process-independent availability
-  # signal GitHub exposes: busy=true covers a Ninja build as well as the short
-  # configure/test parts of the same job.
-  #
-  # Both runners have unique labels so a round-robin choice cannot be claimed
-  # by the other otherwise-compatible runner.
+  # Prefer the local Apple Silicon runner, but never leave a CI run queued
+  # behind it while it is already building. The runner API is the only
+  # process-independent availability signal GitHub exposes: busy=true covers a
+  # Ninja build as well as the short configure/test parts of the same job.
   pick-macos-runner:
     needs: release-pr-gate
     runs-on: ubuntu-latest
@@ -568,29 +564,20 @@ jobs:
             hosted "No RUNNER_STATUS_PAT available in this context; falling back to macos-15"
           fi
 
-          # The Mac runners are registered on the org, not the repo.
+          # The Mac runner is registered on the org, not the repo.
           runners=$(gh api "orgs/${{ github.repository_owner }}/actions/runners" 2>&1) \
             || hosted "Could not read org runner status ($runners); falling back to macos-15"
 
-          primary=$(printf '%s' "$runners" | jq -r '
-            .runners[]
-            | select(any(.labels[]; .name == "LRomagnoli-UKMAC25"))
-            | [.status, .busy] | @tsv' | head -n1)
-          secondary=$(printf '%s' "$runners" | jq -r '
+          mac=$(printf '%s' "$runners" | jq -r '
             .runners[]
             | select(any(.labels[]; .name == "magda-macos-secondary"))
             | [.status, .busy] | @tsv' | head -n1)
+          mac_status=$(printf '%s' "$mac" | cut -f1)
+          mac_busy=$(printf '%s' "$mac" | cut -f2)
 
-          primary_status=$(printf '%s' "$primary" | cut -f1)
-          primary_busy=$(printf '%s' "$primary" | cut -f2)
-          secondary_status=$(printf '%s' "$secondary" | cut -f1)
-          secondary_busy=$(printf '%s' "$secondary" | cut -f2)
-
-          # busy=true is not set until GitHub has assigned a queued job. Reserve
-          # one local runner for every older selector or queued macOS build so
-          # simultaneous runs choose first, second, then hosted instead of all
-          # observing the first runner as idle. Run IDs are monotonic, which
-          # gives simultaneous selectors a stable order.
+          # busy=true is not set until GitHub has assigned a queued job. An
+          # older selector or queued macOS build owns the runner first, so
+          # simultaneous runs do not all observe it as idle.
           reservations=0
           run_ids=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?per_page=100" \
             --jq '[.workflow_runs[]
@@ -615,48 +602,15 @@ jobs:
             reservations=$((reservations + count))
           done
 
-          primary_available=false
-          secondary_available=false
-          [ "$primary_status" = "online" ] && [ "$primary_busy" != "true" ] \
-            && primary_available=true
-          [ "$secondary_status" = "online" ] && [ "$secondary_busy" != "true" ] \
-            && secondary_available=true
-
-          available=0
-          [ "$primary_available" = true ] && available=$((available + 1))
-          [ "$secondary_available" = true ] && available=$((available + 1))
-
-          # Earlier selectors/queued jobs own the available local slots first.
-          # With two simultaneous idle selections, consecutive run numbers give
-          # them opposite round-robin preferences. A third goes hosted.
-          if [ "$available" -gt 0 ] && [ "$reservations" -ge "$available" ]; then
-            hosted "Falling back to macos-15 (all $available available local runner(s) already reserved)"
-          fi
-
-          choose_primary() {
-            echo 'labels=["self-hosted","macOS","ARM64","LRomagnoli-UKMAC25"]' >> "$GITHUB_OUTPUT"
-            echo "Using local runner: LRomagnoli-UKMAC25"
-            exit 0
-          }
-
-          choose_secondary() {
+          if [ "$mac_status" = "online" ] && [ "$mac_busy" != "true" ]; then
+            [ "$reservations" -gt 0 ] \
+              && hosted "Falling back to macos-15 (macOS-ARM64 already reserved by an earlier run)"
             echo 'labels=["self-hosted","macOS","ARM64","magda-macos-secondary"]' >> "$GITHUB_OUTPUT"
             echo "Using local runner: macOS-ARM64"
             exit 0
-          }
-
-          if [ "$primary_available" = true ] && [ "$secondary_available" = true ]; then
-            if [ $(( ${{ github.run_number }} % 2 )) -eq 0 ]; then
-              choose_primary
-            else
-              choose_secondary
-            fi
           fi
 
-          [ "$primary_available" = true ] && choose_primary
-          [ "$secondary_available" = true ] && choose_secondary
-
-          hosted "Falling back to macos-15 (LRomagnoli-UKMAC25: ${primary_status:-not-found}/${primary_busy:-unknown}; macOS-ARM64: ${secondary_status:-not-found}/${secondary_busy:-unknown}; earlier reservations: $reservations)"
+          hosted "Falling back to macos-15 (macOS-ARM64: ${mac_status:-not-found}/${mac_busy:-unknown})"
 
   build-and-test-macos:
     needs: pick-macos-runner

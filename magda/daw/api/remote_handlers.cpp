@@ -27,6 +27,7 @@
 #include "../core/ControlTarget.hpp"
 #include "../core/DeviceInfo.hpp"
 #include "../core/DrumGridPads.hpp"
+#include "../core/IdRanges.hpp"
 #include "../core/MidiNoteCommands.hpp"
 #include "../core/ParameterUtils.hpp"
 #include "../core/PluginParameterConfigStore.hpp"
@@ -62,6 +63,15 @@
 
 namespace magda::remote::handlers {
 namespace {
+
+// A creation that failed, saying so when it ran out of ids in the ranges given (#3556).
+HandlerResult creationFailed(std::initializer_list<IdKind> kinds, ErrorCode code,
+                             const juce::String& message) {
+    for (const auto kind : kinds)
+        if (const auto spent = id_ranges::spentReason(kind); spent.isNotEmpty())
+            return HandlerResult::fail(ErrorCode::Conflict, spent);
+    return HandlerResult::fail(code, message);
+}
 
 juce::var clipJson(MagdaApi& api, const ClipInfo& clip) {
     return toJson(makeClipDto(clip, api.project().tempoMap()));
@@ -1487,7 +1497,8 @@ HandlerResult tracksCreate(MagdaApi& api, const juce::var& input, const RequestC
         api, [](const CreateTrackCommand& command) { return command.getCreatedTrackId(); }, *type,
         input["name"].toString(), afterId, requestedId);
     if (id == INVALID_TRACK_ID)
-        return HandlerResult::fail(ErrorCode::InternalError, "track creation failed");
+        return creationFailed({IdKind::Track, IdKind::Device}, ErrorCode::InternalError,
+                              "track creation failed");
     return HandlerResult::ok(idResult(id));
 }
 
@@ -2265,7 +2276,7 @@ HandlerResult clipsCreateMidi(MagdaApi& api, const juce::var& input, const Reque
         },
         "Create MIDI Clip");
     if (id == INVALID_CLIP_ID)
-        return HandlerResult::fail(ErrorCode::InternalError, "clip creation failed");
+        return creationFailed({IdKind::Clip}, ErrorCode::InternalError, "clip creation failed");
     return HandlerResult::ok(idResult(id));
 }
 
@@ -2330,7 +2341,8 @@ HandlerResult clipsLoadSample(MagdaApi& api, const juce::var& input, const Reque
         },
         "Load Sample");
     if (id == INVALID_CLIP_ID)
-        return HandlerResult::fail(ErrorCode::InternalError, "clip creation failed");
+        return creationFailed({IdKind::Clip, IdKind::Source}, ErrorCode::InternalError,
+                              "clip creation failed");
     return HandlerResult::ok(idResult(id));
 }
 
@@ -2994,7 +3006,8 @@ HandlerResult devicesAdd(MagdaApi& api, const juce::var& input, const RequestCon
 
     const auto id = api.devices().addDevice(parent, catalogId, readInt(input, "index", -1));
     if (id == INVALID_DEVICE_ID)
-        return HandlerResult::fail(ErrorCode::Conflict, "device could not be added");
+        return creationFailed({IdKind::Device, IdKind::PostFxDevice, IdKind::Rack, IdKind::Chain},
+                              ErrorCode::Conflict, "device could not be added");
 
     // The new device's address: a top-level id lives on the path root rather
     // than as a step; a chain-hosted or post-fx one extends its parent.
@@ -3638,7 +3651,8 @@ HandlerResult racksCreate(MagdaApi& api, const juce::var& input, const RequestCo
         api, [](const auto& command) { return command.getCreatedRackId(); }, parentPath,
         input["name"].toString());
     if (id == INVALID_RACK_ID)
-        return HandlerResult::fail(ErrorCode::InternalError, "rack creation failed");
+        return creationFailed({IdKind::Rack, IdKind::Chain}, ErrorCode::InternalError,
+                              "rack creation failed");
     return HandlerResult::ok(idResult(id));
 }
 
@@ -3716,7 +3730,7 @@ HandlerResult chainsCreate(MagdaApi& api, const juce::var& input, const RequestC
         api, [](const auto& command) { return command.getCreatedChainId(); }, *rackPath,
         input["name"].toString());
     if (id == INVALID_CHAIN_ID)
-        return HandlerResult::fail(ErrorCode::InternalError, "chain creation failed");
+        return creationFailed({IdKind::Chain}, ErrorCode::InternalError, "chain creation failed");
     return HandlerResult::ok(idResult(id));
 }
 
@@ -4334,7 +4348,8 @@ HandlerResult automationCreateLane(MagdaApi& api, const juce::var& input, const 
 
     const auto id = api.automation().createLane(*target, *type);
     if (id == INVALID_AUTOMATION_LANE_ID)
-        return HandlerResult::fail(ErrorCode::InternalError, "lane creation failed");
+        return creationFailed({IdKind::AutomationLane, IdKind::AutomationPoint},
+                              ErrorCode::InternalError, "lane creation failed");
     return HandlerResult::ok(idResult(id));
 }
 
@@ -4489,7 +4504,8 @@ HandlerResult automationCreateClip(MagdaApi& api, const juce::var& input, const 
         laneId, readDouble(input, "startBeat"), readDouble(input, "lengthBeats"));
     const auto* clip = api.automation().getClip(clipId);
     if (clip == nullptr)
-        return HandlerResult::fail(ErrorCode::Conflict, "automation clip creation failed");
+        return creationFailed({IdKind::AutomationClip}, ErrorCode::Conflict,
+                              "automation clip creation failed");
     return HandlerResult::ok(automationClipJson(api, *clip));
 }
 

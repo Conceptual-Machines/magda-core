@@ -37,6 +37,7 @@ target_sources(magda_daw PRIVATE
     RestoreCommands.cpp
     TrackLayoutCapture.cpp
     SourcePool.cpp
+    IdRanges.cpp
     ChordProgressionConverter.cpp
     SessionLaunchService.cpp
     MidiChordMarkers.cpp
