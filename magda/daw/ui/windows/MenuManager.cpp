@@ -59,6 +59,9 @@ bool MenuManager::invokeApplicationCommand(juce::CommandID commandID) {
         case CommandIDs::saveProjectAs:
             callback = &callbacks_.onSaveProjectAs;
             break;
+        case CommandIDs::commitVersion:
+            callback = &callbacks_.onCommitVersion;
+            break;
         case CommandIDs::exportAudio:
             callback = &callbacks_.onExportAudio;
             break;
@@ -379,6 +382,10 @@ void MenuManager::addBuiltInItems(juce::PopupMenu& menu, int builtIn) {
                          trEllipsis("menu.file.save_project_as") +
                              keyHint(CommandIDs::saveProjectAs),
                          true, false);
+            menu.addItem(CommitVersion,
+                         trEllipsis("menu.file.commit_version") +
+                             keyHint(CommandIDs::commitVersion),
+                         true, false);
             menu.addSeparator();
             menu.addItem(ProjectSettings,
                          trEllipsis("menu.file.project_settings") +
@@ -664,6 +671,9 @@ void MenuManager::menuItemSelected(int menuItemID, int topLevelMenuIndex) {
             break;
         case SaveProjectAs:
             invokeApplicationCommand(CommandIDs::saveProjectAs);
+            break;
+        case CommitVersion:
+            invokeApplicationCommand(CommandIDs::commitVersion);
             break;
         case ProjectSettings:
             invokeApplicationCommand(CommandIDs::projectSettings);

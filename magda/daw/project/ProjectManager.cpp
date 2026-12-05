@@ -513,6 +513,64 @@ bool ProjectManager::saveProject() {
     return saveProjectAs(currentFile_);
 }
 
+bool ProjectManager::commitVersion(const juce::String& message) {
+    return freezeVersion(message, 0);
+}
+
+bool ProjectManager::freezeVersion(const juce::String& message, int beforeRestoring) {
+    if (!isProjectOpen_ || !currentFile_.existsAsFile()) {
+        lastError_ = "Save the project before committing a version.";
+        return false;
+    }
+    ProjectStore store(currentFile_);
+    const bool converting = !store.exists();
+    // With the store folder in place the save goes through the store, which converts it.
+    if (!store.directory().createDirectory()) {
+        lastError_ = "Failed to create " + store.directory().getFullPathName();
+        return false;
+    }
+    if (!saveProject()) {
+        if (converting)
+            store.directory().deleteRecursively();
+        return false;
+    }
+    juce::String error;
+    if (!store.commit(message, beforeRestoring, error)) {
+        lastError_ = error;
+        return false;
+    }
+    return true;
+}
+
+bool ProjectManager::restoreVersion(int number,
+                                    const std::function<void(const ProjectInfo&)>& onBeforeCommit) {
+    const auto versions = getVersions();
+    if (std::ranges::none_of(versions, [number](const auto& v) { return v.number == number; })) {
+        lastError_ = "There is no version " + juce::String(number) + " to restore.";
+        return false;
+    }
+    const auto file = currentFile_;
+    ProjectStore store(file);
+    if (!saveProject())
+        return false;
+    juce::String error;
+    if (!store.versionHoldsTip() && !store.commit({}, number, error)) {
+        lastError_ = error;
+        return false;
+    }
+    if (!store.restore(number, error)) {
+        lastError_ = error;
+        return false;
+    }
+    return loadProject(file, onBeforeCommit);
+}
+
+std::vector<ProjectVersion> ProjectManager::getVersions() const {
+    if (!isProjectOpen_ || currentFile_ == juce::File())
+        return {};
+    return ProjectStore(currentFile_).versions();
+}
+
 bool ProjectManager::saveProjectAs(const juce::File& file, MediaTransfer transfer) {
     // Ensure the .mgd file lives inside a wrapper folder named after the project.
     // If the user picked /path/to/MyProject.mgd, wrap it as /path/to/MyProject/MyProject.mgd.

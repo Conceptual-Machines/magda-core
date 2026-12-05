@@ -120,6 +120,13 @@ std::optional<juce::Array<juce::var>> interleave(
     return out;
 }
 
+/// A frozen manifest's file, `v<number>`; a crashed write's temporary file is not one.
+bool isVersionFile(const juce::File& file) {
+    const auto name = file.getFileName();
+    return name.startsWith("v") && name.length() > 1 &&
+           name.substring(1).containsOnly("0123456789");
+}
+
 bool isAutomation(const juce::var& value) {
     const auto* object = value.getDynamicObject();
     return object != nullptr && object->getProperties().size() == 2 && value["lanes"].isArray() &&
@@ -437,6 +444,8 @@ int ProjectStore::collectGarbage(const juce::var& tip) {
         return 0;
     keepObjects(tip);
     for (const auto& file : manifestsDirectory().findChildFiles(juce::File::findFiles, false)) {
+        if (!isVersionFile(file))
+            continue;
         juce::var frozen;
         juce::String error;
         // A frozen manifest that cannot be read might name any blob: keep them all.
@@ -455,6 +464,96 @@ int ProjectStore::collectGarbage(const juce::var& tip) {
         if (folder.getNumberOfChildFiles(juce::File::findFilesAndDirectories) == 0)
             folder.deleteFile();
     return removed;
+}
+
+juce::File ProjectStore::restoredFromFile() const {
+    return directory().getChildFile("restoredFrom");
+}
+
+std::vector<std::pair<juce::File, juce::var>> ProjectStore::frozen() const {
+    std::vector<std::pair<juce::File, juce::var>> out;
+    for (const auto& file : manifestsDirectory().findChildFiles(juce::File::findFiles, false)) {
+        if (!isVersionFile(file))
+            continue;
+        juce::var manifest;
+        juce::String error;
+        if (readCompressedJson(file, manifest, error) && isManifest(manifest))
+            out.emplace_back(file, manifest);
+    }
+    std::ranges::sort(out, {}, [](const auto& entry) {
+        return static_cast<int>(entry.second["version"]["number"]);
+    });
+    return out;
+}
+
+std::vector<ProjectVersion> ProjectStore::versions() const {
+    std::vector<ProjectVersion> out;
+    for (const auto& [file, manifest] : frozen()) {
+        const auto& version = manifest["version"];
+        out.push_back({static_cast<int>(version["number"]), version["message"].toString(),
+                       juce::Time::fromISO8601(version["time"].toString()),
+                       static_cast<int>(version["restoredFrom"]),
+                       static_cast<int>(version["beforeRestoring"])});
+    }
+    return out;
+}
+
+std::optional<ProjectVersion> ProjectStore::commit(const juce::String& message, int beforeRestoring,
+                                                   juce::String& error) {
+    juce::var tip;
+    if (!readCompressedJson(projectFile_, tip, error))
+        return std::nullopt;
+    if (!isManifest(tip)) {
+        error = "The project file is not versioned";
+        return std::nullopt;
+    }
+    const auto existing = versions();
+    ProjectVersion version{existing.empty() ? 1 : existing.back().number + 1, message,
+                           juce::Time::getCurrentTime(),
+                           restoredFromFile().loadFileAsString().getIntValue(), beforeRestoring};
+    auto* fields = new juce::DynamicObject();
+    fields->setProperty("number", version.number);
+    fields->setProperty("message", version.message);
+    fields->setProperty("time", version.time.toISO8601(true));
+    fields->setProperty("restoredFrom", version.restoredFrom);
+    fields->setProperty("beforeRestoring", version.beforeRestoring);
+    tip.getDynamicObject()->setProperty("version", juce::var(fields));
+
+    const auto file = manifestsDirectory().getChildFile("v" + juce::String(version.number));
+    if (!manifestsDirectory().createDirectory() ||
+        !writeCompressedText(file, juce::JSON::toString(tip, true), error))
+        return std::nullopt;
+    restoredFromFile().deleteFile();
+    return version;
+}
+
+bool ProjectStore::versionHoldsTip() const {
+    // A manifest's content is everything but its save time and version fields.
+    const auto content = [](const juce::var& manifest) {
+        auto copy = manifest.clone();
+        copy.getDynamicObject()->removeProperty("head");
+        copy.getDynamicObject()->removeProperty("version");
+        return canonical(copy);
+    };
+    juce::var tip;
+    juce::String error;
+    if (!readCompressedJson(projectFile_, tip, error) || !isManifest(tip))
+        return false;
+    const auto held = content(tip);
+    return std::ranges::any_of(frozen(),
+                               [&](const auto& entry) { return content(entry.second) == held; });
+}
+
+bool ProjectStore::restore(int number, juce::String& error) {
+    for (const auto& [file, manifest] : frozen()) {
+        if (static_cast<int>(manifest["version"]["number"]) != number)
+            continue;
+        auto tip = manifest.clone();
+        tip.getDynamicObject()->removeProperty("version");
+        return swapManifest(tip, error) && restoredFromFile().replaceWithText(juce::String(number));
+    }
+    error = "There is no version " + juce::String(number);
+    return false;
 }
 
 bool readCompressedJson(const juce::File& file, juce::var& out, juce::String& error) {

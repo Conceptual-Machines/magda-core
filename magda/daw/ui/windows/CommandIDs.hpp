@@ -18,6 +18,7 @@ enum {
     exportMidi = 0x0009,
     importDawProject = 0x000A,
     exportDawProject = 0x000B,
+    commitVersion = 0x000C,
 
     // Edit menu
     undo = 0x1000,

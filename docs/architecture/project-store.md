@@ -11,7 +11,8 @@ Song/
   Song_Media/         media, unchanged
   Song_Versions/
     objects/ab/cdef…  one gzip-compressed slice per file, named by the SHA-256 of its text
-    manifests/        frozen manifests; their blobs are kept alive
+    manifests/v<n>    frozen manifests, one per version; their blobs are kept alive
+    restoredFrom      the version the session was last restored from, until the next commit
 ```
 
 The store sits beside `_Media`, not inside it, because Save As moves the media folder.
@@ -56,3 +57,23 @@ names, nested plugin states included, so garbage collection reads only manifests
   no blob is deleted.
 - **Save As** to a new location writes a plain document. The history stays with the
   original.
+
+## Versions
+
+A version is a frozen manifest: the tip plus a `version` field with its number, message, time
+and provenance (#3131). `ProjectManager::commitVersion` saves the project and then freezes the
+tip. The blobs already exist from that save, so a commit writes only the small manifest. The
+first commit creates the `_Versions` folder, so its save converts the project. File > Commit
+Version (++cmd+alt+s++) asks for a message and commits.
+
+`ProjectManager::restoreVersion` saves the open state. If no version holds that content, it
+commits it, with `beforeRestoring` set to the version that the restore goes to. Then it makes
+the chosen version the tip and reopens the project. The next commit records the version in
+`restoredFrom`. There are no branches: the working session is always the tip, and history is
+one numbered line.
+
+A restore is a project open, so it clears undo history. The commit that the restore made
+first is the way back.
+
+There is no media cleanup for saved projects, so a version's media cannot be deleted from
+under it. Blobs are pinned by the frozen manifests.

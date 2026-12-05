@@ -9,6 +9,7 @@
 #include "../../core/ClipCommands.hpp"
 #include "../../core/ClipManager.hpp"
 #include "../../core/UpdateChecker.hpp"
+#include "../components/common/MagdaAlertWindow.hpp"
 #include "../dialogs/AboutDialog.hpp"
 #include "../dialogs/ExportAudioDialog.hpp"
 #include "../dialogs/ExportMidiDialog.hpp"
@@ -786,6 +787,33 @@ void MainWindow::setupMenuCallbacks() {
                 MenuManager::getInstance().menuItemsChanged();
             }
         });
+    };
+
+    callbacks.onCommitVersion = [this]() {
+        auto& projects = ProjectManager::getInstance();
+        if (!projects.hasOpenProject() || !projects.getCurrentProjectFile().existsAsFile()) {
+            juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon,
+                                                   tr("versions.commit.title"),
+                                                   tr("versions.alert.save_first"));
+            return;
+        }
+        auto* prompt =
+            new MagdaAlertWindow(tr("versions.commit.title"), tr("versions.commit.prompt"),
+                                 juce::MessageBoxIconType::NoIcon, this);
+        prompt->addTextEditor("message", {});
+        prompt->addButton(tr("versions.commit.button"), 1);
+        prompt->addButton(tr("dialogs.cancel"), 0);
+        prompt->enterModalState(
+            true, juce::ModalCallbackFunction::create([prompt](int result) {
+                const auto message = prompt->getTextEditorContents("message").trim();
+                delete prompt;
+                auto& manager = ProjectManager::getInstance();
+                if (result == 1 && !manager.commitVersion(message))
+                    juce::AlertWindow::showMessageBoxAsync(
+                        juce::AlertWindow::WarningIcon, tr("versions.commit.title"),
+                        tr("versions.alert.commit_failed") + " " + manager.getLastError());
+            }),
+            false);
     };
 
     callbacks.onCollectFiles = [this]() {
