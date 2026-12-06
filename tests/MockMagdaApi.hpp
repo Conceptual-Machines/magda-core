@@ -201,6 +201,13 @@ class StubUndoApi : public UndoApi {
     void rollbackCompound() override {
         ++rollbacks;
     }
+    void beginUnrecorded() override {
+        ++compoundDepth;
+    }
+    std::optional<std::vector<EditOperation>> endUnrecorded() override {
+        --compoundDepth;
+        return std::vector<EditOperation>{};
+    }
 
     /// Seeded by tests; undo() and redo() move the top step between them.
     std::vector<UndoStep> undoStack;  // oldest first

@@ -23,6 +23,14 @@ void UndoApiLive::rollbackCompound() {
     UndoManager::getInstance().rollbackCompoundOperation();
 }
 
+void UndoApiLive::beginUnrecorded() {
+    UndoManager::getInstance().beginUnrecordedOperation();
+}
+
+std::optional<std::vector<EditOperation>> UndoApiLive::endUnrecorded() {
+    return UndoManager::getInstance().endUnrecordedOperation();
+}
+
 namespace {
 std::vector<UndoStep> toSteps(const std::vector<UndoManager::StepView>& views) {
     std::vector<UndoStep> steps;

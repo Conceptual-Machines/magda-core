@@ -404,6 +404,17 @@ Response RemoteApiService::applyEditStep(const juce::String& name,
     return dispatchSync("history.applyStep", juce::var(input), context);
 }
 
+Response RemoteApiService::applyEditStepUnrecorded(const juce::String& name,
+                                                   const std::vector<EditOperation>& operations,
+                                                   const juce::String& author) {
+    api_.undo().beginUnrecorded();
+    auto response = applyEditStep(name, operations, author);
+    const auto inverse = api_.undo().endUnrecorded();
+    if (auto* result = response.ok ? response.result.getDynamicObject() : nullptr)
+        result->setProperty("inverse", inverse ? toJson(*inverse) : juce::var());
+    return response;
+}
+
 void RemoteApiService::declineProposal() {
     auto& board = ProposalBoard::getInstance();
     if (auto proposal = board.take())

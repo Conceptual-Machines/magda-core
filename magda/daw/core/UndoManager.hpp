@@ -201,6 +201,17 @@ class UndoManager {
     /// first. The compound stays open, so its end records nothing.
     void rollbackCompoundOperation();
 
+    /// Open a compound whose commands are applied but never recorded, as for another copy's
+    /// step (#3559). Outermost only.
+    void beginUnrecordedOperation();
+
+    /**
+     * Close it. The stacks stay as they were, the next command starts a new step, and the
+     * project is unsaved until the next save. Returns the operations that reverse the commands,
+     * or nullopt when one has no form.
+     */
+    std::optional<std::vector<EditOperation>> endUnrecordedOperation();
+
     /**
      * Check if currently in a compound operation.
      */
@@ -257,6 +268,7 @@ class UndoManager {
     static StepView viewOf(const HistoryEntry& entry);
     void report(HistoryEvent::Kind kind, const HistoryEntry& entry,
                 std::uint64_t previousStamp = 0) const;
+    std::optional<std::vector<EditOperation>> finishUnrecorded();
 
     std::deque<HistoryEntry> undoStack_;
     std::deque<HistoryEntry> redoStack_;
@@ -267,6 +279,9 @@ class UndoManager {
     juce::String compoundAuthor_;
     std::vector<std::unique_ptr<UndoableCommand>> compoundCommands_;
     std::uint64_t compoundBeforeStateId_ = 0;
+    bool compoundUnrecorded_ = false;
+    /// Set by an unrecorded operation; the next command must not merge into the top step.
+    bool mergeBarrier_ = false;
 
     size_t maxUndoSteps_ = 100;
 
@@ -275,6 +290,8 @@ class UndoManager {
     std::uint64_t currentStateId_ = 0;
     std::uint64_t savedStateId_ = 0;
     std::uint64_t nextStateId_ = 1;
+    /// No state reaches the saved one: an unrecorded change survives every undo.
+    static constexpr std::uint64_t kSavedStateGone = UINT64_MAX;
 
     std::function<std::uint64_t()> stampSource_;
     std::function<void(const HistoryEvent&)> historyObserver_;

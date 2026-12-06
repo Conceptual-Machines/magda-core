@@ -212,3 +212,62 @@ TEST_CASE("A rolled-back compound publishes nothing (#3511)", "[remote][edits]")
     CHECK(fixture.stream.stepsSince(0).empty());
     CHECK_FALSE(fixture.stream.openStep());
 }
+
+TEST_CASE("An unrecorded step leaves both stacks alone and publishes nothing (#3559)",
+          "[remote][edits]") {
+    StreamFixture fixture;
+    auto& undo = UndoManager::getInstance();
+    int mine = 1;
+    int theirs = 1;
+    undo.executeCommand(std::make_unique<SetValueCommand>(mine, 2));
+    undo.executeCommand(std::make_unique<SetValueCommand>(mine, 3));
+    REQUIRE(undo.undo());
+    fixture.stream.settle();
+    const auto published = fixture.stream.stepsSince(0).size();
+
+    undo.beginUnrecordedOperation();
+    undo.executeCommand(std::make_unique<SetValueCommand>(theirs, 5));
+    const auto inverse = undo.endUnrecordedOperation();
+    fixture.stream.settle();
+
+    CHECK(theirs == 5);
+    CHECK(undo.undoSteps().size() == 1);
+    CHECK(undo.redoSteps().size() == 1);
+    CHECK(fixture.stream.stepsSince(0).size() == published);
+    REQUIRE(inverse.has_value());
+    REQUIRE(inverse->size() == 1);
+    CHECK(static_cast<int>(inverse->front().params["value"]) == 1);
+
+    REQUIRE(undo.undo());
+    CHECK(mine == 1);
+    CHECK(theirs == 5);
+}
+
+TEST_CASE("A command after an unrecorded step does not merge into the step before it (#3559)",
+          "[remote][edits]") {
+    StreamFixture fixture;
+    auto& undo = UndoManager::getInstance();
+    int mine = 1;
+    int theirs = 1;
+    undo.executeCommand(std::make_unique<SetValueCommand>(mine, 2, true));
+    undo.beginUnrecordedOperation();
+    undo.executeCommand(std::make_unique<SetValueCommand>(theirs, 5));
+    undo.endUnrecordedOperation();
+    undo.executeCommand(std::make_unique<SetValueCommand>(mine, 3, true));
+    undo.executeCommand(std::make_unique<SetValueCommand>(mine, 4, true));
+
+    CHECK(undo.undoSteps().size() == 2);
+    REQUIRE(undo.undo());
+    CHECK(mine == 2);
+}
+
+TEST_CASE("An unrecorded step with a command that has no form returns no inverse (#3559)",
+          "[remote][edits]") {
+    StreamFixture fixture;
+    auto& undo = UndoManager::getInstance();
+    int theirs = 1;
+    undo.beginUnrecordedOperation();
+    undo.executeCommand(std::make_unique<SetValueCommand>(theirs, 5, false, false));
+    CHECK_FALSE(undo.endUnrecordedOperation().has_value());
+    CHECK(theirs == 5);
+}
