@@ -68,6 +68,7 @@ class AddMidiNoteCommand : public MidiEditCommand {
   public:
     AddMidiNoteCommand(ClipId clipId, double startBeat, int noteNumber, double lengthBeats,
                        int velocity);
+    AddMidiNoteCommand(ClipId clipId, MidiNote note);
 
     void apply() override;
     void undo() override;

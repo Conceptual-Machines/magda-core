@@ -36,8 +36,17 @@ class ClipApi {
     virtual void setClipEnabled(ClipId clipId, bool enabled) = 0;
     virtual void setTimeBend(ClipId clipId, const sdk::sequencer::TimeBend& bend) = 0;
 
-    virtual bool addMidiNote(ClipId clipId, double startBeat, int noteNumber, double lengthBeats,
-                             int velocity) = 0;
+    /// Adds the note with its MPE lanes sorted; refuses a point outside the note (#3465).
+    virtual bool addMidiNote(ClipId clipId, const MidiNote& note) = 0;
+    bool addMidiNote(ClipId clipId, double startBeat, int noteNumber, double lengthBeats,
+                     int velocity) {
+        MidiNote note;
+        note.startBeat = startBeat;
+        note.noteNumber = noteNumber;
+        note.lengthBeats = lengthBeats;
+        note.velocity = velocity;
+        return addMidiNote(clipId, note);
+    }
     virtual bool quantizeMidiNotes(ClipId clipId, const std::vector<size_t>& noteIndices,
                                    double gridResolution, MidiNoteQuantizeMode mode) = 0;
     virtual bool sliceMidiNotes(ClipId clipId, const std::vector<size_t>& noteIndices,

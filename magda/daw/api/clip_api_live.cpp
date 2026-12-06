@@ -64,13 +64,14 @@ void ClipApiLive::setTimeBend(ClipId clipId, const sdk::sequencer::TimeBend& ben
     ClipManager::getInstance().setTimeBend(clipId, bend);
 }
 
-bool ClipApiLive::addMidiNote(ClipId clipId, double startBeat, int noteNumber, double lengthBeats,
-                              int velocity) {
-    if (!isMidiClip(clipId) || lengthBeats <= 0.0)
+bool ClipApiLive::addMidiNote(ClipId clipId, const MidiNote& note) {
+    if (!isMidiClip(clipId) || note.lengthBeats <= 0.0 || !expressionWithinNote(note))
         return false;
 
+    auto sorted = note;
+    sortExpression(sorted);
     UndoManager::getInstance().executeCommand(
-        std::make_unique<AddMidiNoteCommand>(clipId, startBeat, noteNumber, lengthBeats, velocity));
+        std::make_unique<AddMidiNoteCommand>(clipId, std::move(sorted)));
     return true;
 }
 

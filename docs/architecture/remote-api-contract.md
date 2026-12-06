@@ -923,6 +923,14 @@ control changes, pitch bend, channel pressure, and polyphonic aftertouch.
 Keyswitches use the `note` event shape with `"keyswitch": true`; they remain
 ordinary notes on the MIDI wire while retaining their authored role.
 
+A `note` event may carry the note's MPE lanes: `pitchExpression` as
+`{beat, semitones, tension}` points, and `timbreExpression` and
+`pressureExpression` as `{beat, value, tension}` points. `beat` is relative to
+the note's start and must lie in 0..`lengthBeats`, `semitones` is -48..+48,
+`value` is 0..1 (the 7-bit wire value over 127), and `tension` is -3..+3. Points
+are sorted by beat on write. Reads include a lane only when it has points. An
+update that omits a lane keeps the note's points; an empty array clears them.
+
 - `clips.listMidiEvents` reads the complete typed event list.
 - `clips.addMidiEvents` atomically appends one or more events and assigns IDs.
 - `clips.updateMidiEvents` atomically replaces the events named by `id`. An event
