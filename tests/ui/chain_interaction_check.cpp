@@ -26,6 +26,7 @@
 #include "ui/components/chain/custom_ui/FaustMeterPanel.hpp"
 #include "ui/components/chain/custom_ui/FaustUI.hpp"
 #include "ui/components/chain/custom_ui/SamplerUI.hpp"
+#include "ui/components/chain/custom_ui/StepSequencerUI.hpp"
 #include "ui/components/chain/layout/CompiledFaustDeviceLayout.hpp"
 #include "ui/components/chain/layout/FaceplateBelowGeometry.hpp"
 #include "ui/components/chain/layout/FaustDeviceLayout.hpp"
@@ -75,11 +76,11 @@ void press(juce::Button& target) {
         target.setToggleState(!target.getToggleState(), juce::dontSendNotification);
     target.onClick();
 }
-SamplerUI* findSamplerUI(juce::Component& root) {
+template <typename UI> UI* findUI(juce::Component& root) {
     for (auto* child : root.getChildren()) {
-        if (auto* sampler = dynamic_cast<SamplerUI*>(child))
-            return sampler;
-        if (auto* nested = findSamplerUI(*child))
+        if (auto* found = dynamic_cast<UI*>(child))
+            return found;
+        if (auto* nested = findUI<UI>(*child))
             return nested;
     }
     return nullptr;
@@ -758,7 +759,7 @@ int main() {
             slot->setNodePath(samplerPath);
             slot->setVisible(true);
             slot->setSize(1400, 400);
-            auto* sampler = findSamplerUI(*slot);
+            auto* sampler = findUI<SamplerUI>(*slot);
             check(sampler != nullptr, "the Sampler slot has no faceplate");
             auto& waveform = sampler->expandablePart();
             auto& waveformExpand = button(*sampler, "Expand");
@@ -805,6 +806,46 @@ int main() {
             check(expanded.faceplate() == nullptr, "a deleted Sampler left its waveform out");
             juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
             check(!expanded.isActive(), "a deleted Sampler's expansion never ended");
+        }
+        {
+            // A rebuilt slot lends out the part that was out, not its default one (#3208).
+            DeviceInfo sequencerModel;
+            sequencerModel.name = "Step Sequencer";
+            sequencerModel.pluginId = "stepsequencer";
+            sequencerModel.format = PluginFormat::Internal;
+            sequencerModel.loadState = DeviceLoadState::Loaded;
+            const auto sequencerPath = ChainNodePath::topLevelDevice(
+                track, tracks.addDeviceToTrack(track, sequencerModel));
+            auto& expanded = ExpandedFaceplate::getInstance();
+            ExpandedFaceplateHost host;
+            host.setSize(1200, 800);
+            const auto build = [&] {
+                auto slot = std::make_unique<DeviceSlotComponent>(
+                    *tracks.getDeviceInChainByPath(sequencerPath));
+                slot->setNodePath(sequencerPath);
+                slot->setVisible(true);
+                slot->setSize(1400, 400);
+                return slot;
+            };
+            auto slot = build();
+            auto* sequencer = findUI<StepSequencerUI>(*slot);
+            check(sequencer != nullptr && sequencer->onExpandClicked != nullptr,
+                  "the Step Sequencer slot has no faceplate");
+            auto* bend = sequencer->findChildWithID("timeBend");
+            check(bend != nullptr, "the Step Sequencer has no Time Bend");
+            sequencer->onExpandClicked(*bend);
+            check(expanded.holds(*bend), "the Time Bend did not go out");
+
+            slot.reset();
+            slot = build();
+            sequencer = findUI<StepSequencerUI>(*slot);
+            check(expanded.faceplate() != nullptr &&
+                      expanded.faceplate()->getComponentID() == "timeBend",
+                  "the rebuilt slot did not lend its Time Bend again");
+            check(!expanded.holds(sequencer->expandablePart()),
+                  "the rebuilt slot lent its steps instead");
+            expanded.collapse();
+            check(!expanded.isActive(), "the Time Bend did not come back");
         }
         {
             // A stereo file draws in two lanes, as audio clips do: only the left lane lights up

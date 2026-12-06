@@ -530,6 +530,7 @@ SamplerUI::SamplerUI() {
         if (onLoadSampleRequested)
             onLoadSampleRequested();
     };
+    waveformPane_.setComponentID("waveform");
     addAndMakeVisible(waveformPane_);
     waveformExpandButton_ = sequencer_faceplate::makeExpandButton();
     waveformExpandButton_->onClick = [this] {

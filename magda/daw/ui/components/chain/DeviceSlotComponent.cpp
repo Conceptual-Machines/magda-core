@@ -207,6 +207,18 @@ magda::DeviceInfo shownDevice(const magda::DeviceInfo& device) {
     return shown;
 }
 
+juce::Component* findDescendant(juce::Component& root, const juce::String& id) {
+    if (id.isEmpty())
+        return nullptr;
+    for (auto* child : root.getChildren()) {
+        if (child->getComponentID() == id)
+            return child;
+        if (auto* found = findDescendant(*child, id))
+            return found;
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
@@ -1327,9 +1339,12 @@ void DeviceSlotComponent::faceplateReturned() {
 }
 
 void DeviceSlotComponent::reclaimExpandedFaceplate() {
-    if (nodePath_.isValid() && expandableUI() != nullptr && !expandableLent() &&
-        magda::ExpandedFaceplate::getInstance().isPendingFor(nodePath_))
-        lendFaceplate();
+    const auto& expanded = magda::ExpandedFaceplate::getInstance();
+    if (!nodePath_.isValid() || !expanded.isPendingFor(nodePath_) || expandableLent())
+        return;
+    auto* part = findDescendant(*this, expanded.pendingPart());
+    if (part != nullptr || expandableUI() != nullptr)
+        lendFaceplate(part);
 }
 
 void DeviceSlotComponent::refreshVoiceModeChoice() {
