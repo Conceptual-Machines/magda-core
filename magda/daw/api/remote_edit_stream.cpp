@@ -37,6 +37,12 @@ void fillOperations(EditStep& step, const UndoableCommand& command) {
     }
 }
 
+/// Reads the scope while the objects the command touched are still in the project.
+EditScope scopeOf(const UndoableCommand& command) {
+    const auto form = command.editForm();
+    return form ? editScope(form->forward, form->inverse) : EditScope{};
+}
+
 }  // namespace
 
 const char* toString(EditStep::Kind kind) {
@@ -75,6 +81,11 @@ juce::var toJson(const EditStep& step, const juce::String& caller) {
     object->setProperty("reproducible", step.reproducible);
     object->setProperty("operations", toJson(step.operations));
     object->setProperty("inverse", toJson(step.inverse));
+    juce::Array<juce::var> tracks;
+    for (const auto track : step.scope.tracks)
+        tracks.add(track);
+    object->setProperty("tracks", tracks);
+    object->setProperty("projectWide", step.scope.projectWide);
     object->setProperty("amends", revision(step.amends));
     object->setProperty("moves", revision(step.moves));
     object->setProperty("open", step.open);
@@ -115,11 +126,13 @@ void EditStream::record(const UndoManager::HistoryEvent& event) {
             auto step = stepFrom(EditStep::Kind::Do, event);
             if (event.canMerge) {
                 step.open = true;
+                step.scope = scopeOf(*event.command);
                 open_ = std::move(step);
                 openCommand_ = event.command;
                 openChangedMs_ = nowMs();
             } else {
                 fillOperations(step, *event.command);
+                step.scope = editScope(step.operations, step.inverse);
                 publish(std::move(step));
             }
             break;
@@ -136,6 +149,7 @@ void EditStream::record(const UndoManager::HistoryEvent& event) {
                 merged.open = true;
                 open_ = std::move(merged);
             }
+            open_->scope = scopeOf(*event.command);
             openCommand_ = event.command;
             openChangedMs_ = nowMs();
             break;
@@ -147,6 +161,7 @@ void EditStream::record(const UndoManager::HistoryEvent& event) {
                 event.kind == Kind::Undo ? EditStep::Kind::Undo : EditStep::Kind::Redo, event);
             step.moves = event.previousStamp;
             fillOperations(step, *event.command);
+            step.scope = editScope(step.operations, step.inverse);
             publish(std::move(step));
             break;
         }

@@ -43,11 +43,13 @@ constexpr const char* kEditStepSchema = R"json({
             "properties":{"method":{"type":"string"},"params":{"type":"object"}},
             "required":["method","params"],"additionalProperties":false}},
         "amends":{"type":["integer","null"],"minimum":0},
+        "tracks":{"type":"array","items":{"type":"integer","minimum":0}},
+        "projectWide":{"type":"boolean"},
         "moves":{"type":["integer","null"],"minimum":0},
         "open":{"type":"boolean"}
     },
     "required":["revision","kind","name","author","mine","reproducible","operations","inverse",
-                "amends","moves","open"],
+                "tracks","projectWide","amends","moves","open"],
     "additionalProperties":false
 })json";
 
