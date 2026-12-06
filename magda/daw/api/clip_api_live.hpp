@@ -22,8 +22,8 @@ class ClipApiLive : public ClipApi {
     void setClipEnabled(ClipId clipId, bool enabled) override;
     void setTimeBend(ClipId clipId, const sdk::sequencer::TimeBend& bend) override;
 
-    bool addMidiNote(ClipId clipId, double startBeat, int noteNumber, double lengthBeats,
-                     int velocity) override;
+    using ClipApi::addMidiNote;
+    bool addMidiNote(ClipId clipId, const MidiNote& note) override;
     bool quantizeMidiNotes(ClipId clipId, const std::vector<size_t>& noteIndices,
                            double gridResolution, MidiNoteQuantizeMode mode) override;
     bool sliceMidiNotes(ClipId clipId, const std::vector<size_t>& noteIndices,

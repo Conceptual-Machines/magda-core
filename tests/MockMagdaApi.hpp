@@ -1001,17 +1001,15 @@ class MockClipApi : public ClipApi {
     void setTimeBend(ClipId id, const sdk::sequencer::TimeBend& bend) override {
         timeBendWrites.push_back({id, bend});
     }
-    bool addMidiNote(ClipId id, double startBeat, int noteNumber, double lengthBeats,
-                     int velocity) override {
+    using ClipApi::addMidiNote;
+    bool addMidiNote(ClipId id, const MidiNote& added) override {
         auto* clip = getClip(id);
-        if (clip == nullptr || !clip->isMidi() || lengthBeats <= 0.0)
+        if (clip == nullptr || !clip->isMidi() || added.lengthBeats <= 0.0 ||
+            !expressionWithinNote(added))
             return false;
 
-        MidiNote note;
-        note.startBeat = startBeat;
-        note.noteNumber = noteNumber;
-        note.lengthBeats = lengthBeats;
-        note.velocity = velocity;
+        auto note = added;
+        sortExpression(note);
         noteAdds.push_back({id, note});
         clip->midiNotes.push_back(note);
         return true;

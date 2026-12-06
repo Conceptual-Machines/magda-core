@@ -608,14 +608,40 @@ ClipDto makeClipDto(const ClipInfo& clip, const TempoMap* tempo) {
     return dto;
 }
 
+namespace {
+
+template <typename Point, typename Value>
+MidiExpressionLaneDto expressionLaneDto(const std::vector<Point>& lane, Value Point::*value) {
+    if (lane.empty())
+        return std::nullopt;
+    std::vector<MidiExpressionPointDto> result;
+    result.reserve(lane.size());
+    for (const auto& point : lane)
+        result.push_back({point.beat, point.*value, point.tension});
+    return result;
+}
+
+MidiEventDto noteEventDto(const MidiNote& note) {
+    MidiEventDto dto{note.id, "note",         note.noteNumber,  note.velocity, 0,
+                     0,       note.startBeat, note.lengthBeats, note.keyswitch};
+    dto.pitchExpression =
+        expressionLaneDto(note.pitchExpression, &MidiPitchExpressionPoint::semitones);
+    dto.timbreExpression =
+        expressionLaneDto(note.timbreExpression, &MidiNoteExpressionPoint::value);
+    dto.pressureExpression =
+        expressionLaneDto(note.pressureExpression, &MidiNoteExpressionPoint::value);
+    return dto;
+}
+
+}  // namespace
+
 std::vector<MidiEventDto> makeMidiEventDtos(const ClipInfo& clip) {
     std::vector<MidiEventDto> result;
     result.reserve(clip.midiNotes.size() + clip.midiCCData.size() + clip.midiPitchBendData.size() +
                    clip.midiChannelPressureData.size() + clip.midiPolyAftertouchData.size());
 
     for (const auto& note : clip.midiNotes)
-        result.push_back({note.id, "note", note.noteNumber, note.velocity, 0, 0, note.startBeat,
-                          note.lengthBeats, note.keyswitch});
+        result.push_back(noteEventDto(note));
     for (const auto& cc : clip.midiCCData)
         result.push_back({cc.id, "controlChange", 0, 0, cc.controller, cc.value, cc.beatPosition});
     for (const auto& bend : clip.midiPitchBendData)

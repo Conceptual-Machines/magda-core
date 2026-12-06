@@ -181,6 +181,9 @@ AddMidiNoteCommand::AddMidiNoteCommand(ClipId clipId, double startBeat, int note
     note_.velocity = velocity;
 }
 
+AddMidiNoteCommand::AddMidiNoteCommand(ClipId clipId, MidiNote note)
+    : MidiEditCommand(clipId), clipId_(clipId), note_(std::move(note)) {}
+
 void AddMidiNoteCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);

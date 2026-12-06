@@ -11,6 +11,7 @@
 #include "remote_diagnostics_schemas.hpp"
 #include "remote_edit_operations.hpp"
 #include "remote_handlers.hpp"
+#include "remote_midi_expression.hpp"
 #include "remote_sidechain_schemas.hpp"
 
 namespace magda::remote {
@@ -132,8 +133,17 @@ const juce::var& midiNoteSchema() {
     return value;
 }
 
+/// Adds the optional MPE lanes (#3465) to the `note` branch, which is the first of the `oneOf`.
+juce::var withNoteExpression(juce::var eventSchema) {
+    auto* properties = eventSchema["oneOf"][0]["properties"].getDynamicObject();
+    properties->setProperty("pitchExpression", parseSchema(kPitchExpressionLaneSchema));
+    properties->setProperty("timbreExpression", parseSchema(kValueExpressionLaneSchema));
+    properties->setProperty("pressureExpression", parseSchema(kValueExpressionLaneSchema));
+    return eventSchema;
+}
+
 const juce::var& midiEventSchema() {
-    static const auto value = parseSchema(R"json({"oneOf":[
+    static const auto value = withNoteExpression(parseSchema(R"json({"oneOf":[
         {"type":"object","properties":{
             "id":{"type":"integer","minimum":1},
             "type":{"type":"string","const":"note"},
@@ -171,12 +181,12 @@ const juce::var& midiEventSchema() {
             "value":{"type":"integer","minimum":0,"maximum":127},
             "beat":{"type":"number","minimum":0}},
          "required":["id","type","note","value","beat"],"additionalProperties":false}
-    ]})json");
+    ]})json"));
     return value;
 }
 
 const juce::var& midiEventCreateSchema() {
-    static const auto value = parseSchema(R"json({"oneOf":[
+    static const auto value = withNoteExpression(parseSchema(R"json({"oneOf":[
         {"type":"object","properties":{
             "type":{"type":"string","const":"note"},
             "note":{"type":"integer","minimum":0,"maximum":127},
@@ -209,7 +219,7 @@ const juce::var& midiEventCreateSchema() {
             "value":{"type":"integer","minimum":0,"maximum":127},
             "beat":{"type":"number","minimum":0}},
          "required":["type","note","value","beat"],"additionalProperties":false}
-    ]})json");
+    ]})json"));
     return value;
 }
 
@@ -1907,6 +1917,9 @@ juce::var toJson(const MidiEventDto& dto) {
         object->setProperty("beat", dto.beat);
         object->setProperty("lengthBeats", dto.lengthBeats);
         object->setProperty("keyswitch", dto.keyswitch);
+        writeExpressionLane(*object, "pitchExpression", "semitones", dto.pitchExpression);
+        writeExpressionLane(*object, "timbreExpression", "value", dto.timbreExpression);
+        writeExpressionLane(*object, "pressureExpression", "value", dto.pressureExpression);
     } else if (dto.type == "controlChange") {
         object->setProperty("controller", dto.controller);
         object->setProperty("value", dto.value);
@@ -2526,6 +2539,9 @@ std::optional<MidiEventDto> midiEventFromJson(const juce::var& json, Error& erro
         dto.beat = static_cast<double>(json["beat"]);
         dto.lengthBeats = static_cast<double>(json["lengthBeats"]);
         dto.keyswitch = static_cast<bool>(json["keyswitch"]);
+        dto.pitchExpression = midiExpressionLaneFromJson(json["pitchExpression"], "semitones");
+        dto.timbreExpression = midiExpressionLaneFromJson(json["timbreExpression"], "value");
+        dto.pressureExpression = midiExpressionLaneFromJson(json["pressureExpression"], "value");
     } else if (dto.type == "controlChange") {
         dto.controller = readInt(json, "controller");
         dto.value = readInt(json, "value");

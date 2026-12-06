@@ -53,6 +53,7 @@
 #include "remote_engine_jobs.hpp"
 #include "remote_handler_fields.hpp"
 #include "remote_jobs.hpp"
+#include "remote_midi_expression.hpp"
 #include "remote_project_commands.hpp"
 #include "remote_session_recordings.hpp"
 #include "selection_api.hpp"
@@ -307,6 +308,9 @@ MidiEventDto midiEventInput(const juce::var& value, bool hasId) {
         event.beat = readDouble(value, "beat");
         event.lengthBeats = readDouble(value, "lengthBeats");
         event.keyswitch = readBool(value, "keyswitch");
+        event.pitchExpression = midiExpressionLaneFromJson(value["pitchExpression"], "semitones");
+        event.timbreExpression = midiExpressionLaneFromJson(value["timbreExpression"], "value");
+        event.pressureExpression = midiExpressionLaneFromJson(value["pressureExpression"], "value");
     } else if (event.type == "controlChange") {
         event.controller = readInt(value, "controller");
         event.value = readInt(value, "value");
@@ -324,9 +328,17 @@ MidiEventDto midiEventInput(const juce::var& value, bool hasId) {
 
 std::optional<juce::String> validateMidiEventBounds(const MidiEventDto& event, double clipLength) {
     constexpr double epsilon = 1e-9;
+    const auto outsideNote = [&](const MidiExpressionLaneDto& lane) {
+        return lane && std::ranges::any_of(*lane, [&](const MidiExpressionPointDto& point) {
+                   return point.beat < 0.0 || point.beat > event.lengthBeats + epsilon;
+               });
+    };
     if (event.type == "note") {
         if (event.beat + event.lengthBeats > clipLength + epsilon)
             return "MIDI note extends beyond the clip";
+        if (outsideNote(event.pitchExpression) || outsideNote(event.timbreExpression) ||
+            outsideNote(event.pressureExpression))
+            return "MPE expression point is outside its note";
     } else if (event.beat > clipLength + epsilon) {
         return "MIDI event is beyond the clip";
     }
@@ -355,6 +367,30 @@ void eraseEventId(MidiEventState& state, EventId id) {
     eraseEventId(state.polyAftertouch, id);
 }
 
+template <typename Point, typename Value>
+void assignExpressionLane(std::vector<Point>& lane, const MidiExpressionLaneDto& dto,
+                          Value Point::*value) {
+    if (!dto)
+        return;
+    lane.clear();
+    for (const auto& point : *dto) {
+        Point& added = lane.emplace_back();
+        added.beat = point.beat;
+        added.*value = point.value;
+        added.tension = point.tension;
+    }
+}
+
+void assignNoteExpression(MidiNote& note, const MidiEventDto& dto) {
+    assignExpressionLane(note.pitchExpression, dto.pitchExpression,
+                         &MidiPitchExpressionPoint::semitones);
+    assignExpressionLane(note.timbreExpression, dto.timbreExpression,
+                         &MidiNoteExpressionPoint::value);
+    assignExpressionLane(note.pressureExpression, dto.pressureExpression,
+                         &MidiNoteExpressionPoint::value);
+    sortExpression(note);
+}
+
 void appendMidiEvent(MidiEventState& state, const MidiEventDto& dto, EventId id) {
     if (dto.type == "note") {
         MidiNote note;
@@ -364,6 +400,7 @@ void appendMidiEvent(MidiEventState& state, const MidiEventDto& dto, EventId id)
         note.startBeat = dto.beat;
         note.lengthBeats = dto.lengthBeats;
         note.keyswitch = dto.keyswitch;
+        assignNoteExpression(note, dto);
         state.notes.push_back(std::move(note));
     } else if (dto.type == "controlChange") {
         MidiCCData cc;
@@ -406,6 +443,7 @@ void updateMidiEvent(MidiEventState& state, const MidiEventDto& dto) {
             note.startBeat = dto.beat;
             note.lengthBeats = dto.lengthBeats;
             note.keyswitch = dto.keyswitch;
+            assignNoteExpression(note, dto);
             return note;
         });
     } else if (dto.type == "controlChange") {

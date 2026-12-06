@@ -128,6 +128,25 @@ inline const std::vector<MidiNoteExpressionPoint>& expressionLane(const MidiNote
     return dimension == NoteExpression::Timbre ? note.timbreExpression : note.pressureExpression;
 }
 
+/// True when every MPE point of the note lies within 0..lengthBeats (#3465).
+inline bool expressionWithinNote(const MidiNote& note) {
+    constexpr double epsilon = 1e-9;
+    const auto within = [&](const auto& lane) {
+        return std::ranges::all_of(lane, [&](const auto& point) {
+            return point.beat >= 0.0 && point.beat <= note.lengthBeats + epsilon;
+        });
+    };
+    return within(note.pitchExpression) && within(note.timbreExpression) &&
+           within(note.pressureExpression);
+}
+
+/// Sorts each of the note's MPE lanes by beat, keeping the order of points that share one.
+inline void sortExpression(MidiNote& note) {
+    std::ranges::stable_sort(note.pitchExpression, {}, &MidiPitchExpressionPoint::beat);
+    std::ranges::stable_sort(note.timbreExpression, {}, &MidiNoteExpressionPoint::beat);
+    std::ranges::stable_sort(note.pressureExpression, {}, &MidiNoteExpressionPoint::beat);
+}
+
 /**
  * @brief Curve interpolation type for CC/PitchBend events
  */

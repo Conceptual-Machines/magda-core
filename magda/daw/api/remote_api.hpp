@@ -121,6 +121,17 @@ struct MidiNoteDto {
     bool operator==(const MidiNoteDto&) const = default;
 };
 
+/** One point of a note's MPE lane; `value` is semitones for pitch and 0..1 otherwise. */
+struct MidiExpressionPointDto {
+    double beat = 0.0;
+    double value = 0.0;
+    double tension = 0.0;
+
+    bool operator==(const MidiExpressionPointDto&) const = default;
+};
+
+using MidiExpressionLaneDto = std::optional<std::vector<MidiExpressionPointDto>>;
+
 /** One typed MIDI event in the public Remote API representation. */
 struct MidiEventDto {
     EventId id = INVALID_EVENT_ID;
@@ -132,6 +143,10 @@ struct MidiEventDto {
     double beat = 0.0;
     double lengthBeats = 0.0;
     bool keyswitch = false;
+    // A note's MPE lanes (#3465). Absent on read means empty; absent on update keeps the note's.
+    MidiExpressionLaneDto pitchExpression;
+    MidiExpressionLaneDto timbreExpression;
+    MidiExpressionLaneDto pressureExpression;
 
     bool operator==(const MidiEventDto&) const = default;
 };

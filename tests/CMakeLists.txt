@@ -398,6 +398,7 @@ set(TEST_SOURCES
     remote/test_remote_permissions.cpp
     remote/test_remote_permission_conformance.cpp
     remote/test_remote_service.cpp
+    remote/test_remote_mpe_expression.cpp
     remote/test_remote_markers.cpp
     remote/test_remote_track_roles.cpp
     remote/test_remote_track_volume_db.cpp

@@ -6214,6 +6214,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -16930,6 +17014,90 @@
                         },
                         "keyswitch": {
                           "type": "boolean"
+                        },
+                        "pitchExpression": {
+                          "type": "array",
+                          "maxItems": 4096,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "beat": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "semitones": {
+                                "type": "number",
+                                "minimum": -48,
+                                "maximum": 48
+                              },
+                              "tension": {
+                                "type": "number",
+                                "minimum": -3,
+                                "maximum": 3
+                              }
+                            },
+                            "required": [
+                              "beat",
+                              "semitones"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "timbreExpression": {
+                          "type": "array",
+                          "maxItems": 4096,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "beat": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "value": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "tension": {
+                                "type": "number",
+                                "minimum": -3,
+                                "maximum": 3
+                              }
+                            },
+                            "required": [
+                              "beat",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "pressureExpression": {
+                          "type": "array",
+                          "maxItems": 4096,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "beat": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "value": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "tension": {
+                                "type": "number",
+                                "minimum": -3,
+                                "maximum": 3
+                              }
+                            },
+                            "required": [
+                              "beat",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
@@ -17476,6 +17644,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -18312,6 +18564,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -18726,6 +19062,90 @@
                   },
                   "keyswitch": {
                     "type": "boolean"
+                  },
+                  "pitchExpression": {
+                    "type": "array",
+                    "maxItems": 4096,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "beat": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "semitones": {
+                          "type": "number",
+                          "minimum": -48,
+                          "maximum": 48
+                        },
+                        "tension": {
+                          "type": "number",
+                          "minimum": -3,
+                          "maximum": 3
+                        }
+                      },
+                      "required": [
+                        "beat",
+                        "semitones"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "timbreExpression": {
+                    "type": "array",
+                    "maxItems": 4096,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "beat": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "value": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "tension": {
+                          "type": "number",
+                          "minimum": -3,
+                          "maximum": 3
+                        }
+                      },
+                      "required": [
+                        "beat",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "pressureExpression": {
+                    "type": "array",
+                    "maxItems": 4096,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "beat": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "value": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "tension": {
+                          "type": "number",
+                          "minimum": -3,
+                          "maximum": 3
+                        }
+                      },
+                      "required": [
+                        "beat",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
                 "required": [
@@ -18955,6 +19375,90 @@
                     },
                     "keyswitch": {
                       "type": "boolean"
+                    },
+                    "pitchExpression": {
+                      "type": "array",
+                      "maxItems": 4096,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "beat": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "semitones": {
+                            "type": "number",
+                            "minimum": -48,
+                            "maximum": 48
+                          },
+                          "tension": {
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "required": [
+                          "beat",
+                          "semitones"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "timbreExpression": {
+                      "type": "array",
+                      "maxItems": 4096,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "beat": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "value": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "tension": {
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "required": [
+                          "beat",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "pressureExpression": {
+                      "type": "array",
+                      "maxItems": 4096,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "beat": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "value": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "tension": {
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "required": [
+                          "beat",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -19253,6 +19757,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -19669,6 +20257,90 @@
                     },
                     "keyswitch": {
                       "type": "boolean"
+                    },
+                    "pitchExpression": {
+                      "type": "array",
+                      "maxItems": 4096,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "beat": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "semitones": {
+                            "type": "number",
+                            "minimum": -48,
+                            "maximum": 48
+                          },
+                          "tension": {
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "required": [
+                          "beat",
+                          "semitones"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "timbreExpression": {
+                      "type": "array",
+                      "maxItems": 4096,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "beat": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "value": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "tension": {
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "required": [
+                          "beat",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "pressureExpression": {
+                      "type": "array",
+                      "maxItems": 4096,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "beat": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "value": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "tension": {
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "required": [
+                          "beat",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -19993,6 +20665,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -20404,6 +21160,90 @@
                     },
                     "keyswitch": {
                       "type": "boolean"
+                    },
+                    "pitchExpression": {
+                      "type": "array",
+                      "maxItems": 4096,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "beat": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "semitones": {
+                            "type": "number",
+                            "minimum": -48,
+                            "maximum": 48
+                          },
+                          "tension": {
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "required": [
+                          "beat",
+                          "semitones"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "timbreExpression": {
+                      "type": "array",
+                      "maxItems": 4096,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "beat": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "value": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "tension": {
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "required": [
+                          "beat",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "pressureExpression": {
+                      "type": "array",
+                      "maxItems": 4096,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "beat": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "value": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "tension": {
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "required": [
+                          "beat",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -20701,6 +21541,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -21260,6 +22184,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -21932,6 +22940,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -22497,6 +23589,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -23057,6 +24233,90 @@
                         },
                         "keyswitch": {
                           "type": "boolean"
+                        },
+                        "pitchExpression": {
+                          "type": "array",
+                          "maxItems": 4096,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "beat": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "semitones": {
+                                "type": "number",
+                                "minimum": -48,
+                                "maximum": 48
+                              },
+                              "tension": {
+                                "type": "number",
+                                "minimum": -3,
+                                "maximum": 3
+                              }
+                            },
+                            "required": [
+                              "beat",
+                              "semitones"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "timbreExpression": {
+                          "type": "array",
+                          "maxItems": 4096,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "beat": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "value": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "tension": {
+                                "type": "number",
+                                "minimum": -3,
+                                "maximum": 3
+                              }
+                            },
+                            "required": [
+                              "beat",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "pressureExpression": {
+                          "type": "array",
+                          "maxItems": 4096,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "beat": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "value": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "tension": {
+                                "type": "number",
+                                "minimum": -3,
+                                "maximum": 3
+                              }
+                            },
+                            "required": [
+                              "beat",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
@@ -23611,6 +24871,90 @@
                           },
                           "keyswitch": {
                             "type": "boolean"
+                          },
+                          "pitchExpression": {
+                            "type": "array",
+                            "maxItems": 4096,
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "beat": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "semitones": {
+                                  "type": "number",
+                                  "minimum": -48,
+                                  "maximum": 48
+                                },
+                                "tension": {
+                                  "type": "number",
+                                  "minimum": -3,
+                                  "maximum": 3
+                                }
+                              },
+                              "required": [
+                                "beat",
+                                "semitones"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "timbreExpression": {
+                            "type": "array",
+                            "maxItems": 4096,
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "beat": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "value": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "tension": {
+                                  "type": "number",
+                                  "minimum": -3,
+                                  "maximum": 3
+                                }
+                              },
+                              "required": [
+                                "beat",
+                                "value"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "pressureExpression": {
+                            "type": "array",
+                            "maxItems": 4096,
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "beat": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "value": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "tension": {
+                                  "type": "number",
+                                  "minimum": -3,
+                                  "maximum": 3
+                                }
+                              },
+                              "required": [
+                                "beat",
+                                "value"
+                              ],
+                              "additionalProperties": false
+                            }
                           }
                         },
                         "required": [
@@ -25046,6 +26390,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -25614,6 +27042,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -26310,6 +27822,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -26882,6 +28478,90 @@
                         },
                         "keyswitch": {
                           "type": "boolean"
+                        },
+                        "pitchExpression": {
+                          "type": "array",
+                          "maxItems": 4096,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "beat": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "semitones": {
+                                "type": "number",
+                                "minimum": -48,
+                                "maximum": 48
+                              },
+                              "tension": {
+                                "type": "number",
+                                "minimum": -3,
+                                "maximum": 3
+                              }
+                            },
+                            "required": [
+                              "beat",
+                              "semitones"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "timbreExpression": {
+                          "type": "array",
+                          "maxItems": 4096,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "beat": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "value": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "tension": {
+                                "type": "number",
+                                "minimum": -3,
+                                "maximum": 3
+                              }
+                            },
+                            "required": [
+                              "beat",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "pressureExpression": {
+                          "type": "array",
+                          "maxItems": 4096,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "beat": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "value": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "tension": {
+                                "type": "number",
+                                "minimum": -3,
+                                "maximum": 3
+                              }
+                            },
+                            "required": [
+                              "beat",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
@@ -27437,6 +29117,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -28017,6 +29781,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -28584,6 +30432,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -56404,6 +58336,90 @@
                       },
                       "keyswitch": {
                         "type": "boolean"
+                      },
+                      "pitchExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "semitones": {
+                              "type": "number",
+                              "minimum": -48,
+                              "maximum": 48
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "semitones"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "timbreExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pressureExpression": {
+                        "type": "array",
+                        "maxItems": 4096,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "tension": {
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
