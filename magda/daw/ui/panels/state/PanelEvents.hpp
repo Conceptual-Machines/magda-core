@@ -74,6 +74,16 @@ struct ReorderTabsEvent {
 };
 
 /**
+ * @brief Event to move a tab from one side panel to the other
+ */
+struct MoveTabEvent {
+    PanelLocation from;
+    PanelLocation to;
+    PanelContentType contentType;
+    int insertIndex = -1;  // -1 = append at end
+};
+
+/**
  * @brief Event to reset all panels to default configuration
  */
 struct ResetPanelsToDefaultEvent {};
@@ -84,6 +94,6 @@ struct ResetPanelsToDefaultEvent {};
 using PanelEvent =
     std::variant<SetActiveTabEvent, SetActiveTabByTypeEvent, TogglePanelCollapsedEvent,
                  SetPanelCollapsedEvent, SetPanelSizeEvent, AddTabEvent, RemoveTabEvent,
-                 ReorderTabsEvent, ResetPanelsToDefaultEvent>;
+                 ReorderTabsEvent, MoveTabEvent, ResetPanelsToDefaultEvent>;
 
 }  // namespace magda::daw::ui

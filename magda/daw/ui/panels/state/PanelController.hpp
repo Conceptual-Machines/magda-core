@@ -59,6 +59,26 @@ void applyPersistedTabOrder(PanelState& panel, const std::vector<std::string>& s
 void applyPersistedActiveTab(PanelState& panel, const std::string& savedActiveTab);
 
 /**
+ * @brief Restore both side panels from their persisted tab lists.
+ *
+ * A tab can live in either side panel, so the two lists are resolved together.
+ * Unknown ids, ids that are not side-panel tabs, a second mention of a tab and
+ * anything past kMaxPanelTabs are dropped; a tab neither list names goes back
+ * to its default panel. A result that would leave a panel empty is not applied.
+ */
+void applyPersistedSideLayout(PanelState& left, PanelState& right,
+                              const std::vector<std::string>& savedLeft,
+                              const std::vector<std::string>& savedRight);
+
+/**
+ * @brief Move a tab from one panel to another, where it becomes the front tab.
+ *
+ * Refused, returning false, when `from` does not have the tab, `to` is full,
+ * or `from` would be left with no tabs.
+ */
+bool moveTab(PanelState& from, PanelState& to, PanelContentType type, int insertIndex = -1);
+
+/**
  * @brief Singleton controller for managing panel state
  *
  * Follows the ViewModeController pattern. Manages the state of all panels,
@@ -119,6 +139,12 @@ class PanelController {
     void setCollapsed(PanelLocation panel, bool collapsed);
 
     /**
+     * @brief Move a tab to the other side panel; see moveTab for when it is refused
+     */
+    void moveTab(PanelLocation from, PanelLocation to, PanelContentType contentType,
+                 int insertIndex = -1);
+
+    /**
      * @brief Reset all panels to default configuration
      */
     void resetToDefaults();
@@ -164,6 +190,7 @@ class PanelController {
     void handleAddTab(const AddTabEvent& event);
     void handleRemoveTab(const RemoveTabEvent& event);
     void handleReorderTabs(const ReorderTabsEvent& event);
+    void handleMoveTab(const MoveTabEvent& event);
     void handleResetToDefaults(const ResetPanelsToDefaultEvent& event);
 };
 
