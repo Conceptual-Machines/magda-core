@@ -116,6 +116,12 @@ class RemoteApiService {
     Response applyEditStep(const juce::String& name, const std::vector<EditOperation>& operations,
                            const juce::String& author);
 
+    /// The same without touching the undo history, for another copy's step (#3559). The result
+    /// adds `inverse`, the operations that reverse it, null when one has no form.
+    Response applyEditStepUnrecorded(const juce::String& name,
+                                     const std::vector<EditOperation>& operations,
+                                     const juce::String& author);
+
     Revision currentRevision() const;
 
     /// Cancel queued work and stop accepting new requests.

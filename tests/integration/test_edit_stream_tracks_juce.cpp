@@ -19,6 +19,7 @@
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/core/TrackPropertyCommands.hpp"
 #include "magda/daw/core/UndoManager.hpp"
+#include "magda/daw/project/ProjectManager.hpp"
 #include "magda/daw/project/serialization/ProjectSerializer.hpp"
 
 // Track-tree, track-switch, mixer-strip and master steps replayed through their forms (#3540).
@@ -146,6 +147,43 @@ class EditStreamTracksTest final : public juce::UnitTest {
             const auto partial = object({{"tracks", onlyA}});
             expect(!fixture.run("tracks.setLayout", partial).ok, "B is missing");
             expect(fixture.run("tracks.setLayout", layout(INVALID_TRACK_ID)).ok);
+        }
+
+        beginTest("A step applied without undo leaves the history alone and returns its inverse "
+                  "(#3559)");
+        {
+            Fixture fixture;
+            auto& tm = TrackManager::getInstance();
+            auto& undo = UndoManager::getInstance();
+            expect(fixture.run("master.update", object({{"pan", -0.25}})).ok);
+            fixture.service.edits().settle();
+            const auto mark = static_cast<juce::int64>(fixture.service.currentRevision());
+            const auto undoCount = undo.undoSteps().size();
+
+            const auto response = fixture.service.applyEditStepUnrecorded(
+                "Master Volume", {{"master.update", object({{"volume", 0.5}})}}, "peer");
+            expect(response.ok, response.error.message);
+            expectEquals(tm.getMasterChannel().volume, 0.5f);
+            expectEquals(undo.undoSteps().size(), undoCount);
+            expect(ProjectManager::getInstance().isDirty());
+            fixture.service.edits().settle();
+            const auto edits = fixture.run("history.edits", object({{"sinceRevision", mark}}));
+            expectEquals(edits.result["steps"].size(), 0);
+            expect(edits.result["open"].isVoid());
+
+            // Undo reaches the user's own step only.
+            expect(undo.undo());
+            expectEquals(tm.getMasterChannel().pan, 0.0f);
+            expectEquals(tm.getMasterChannel().volume, 0.5f);
+
+            std::vector<EditOperation> inverse;
+            if (const auto* list = response.result["inverse"].getArray())
+                for (const auto& operation : *list)
+                    inverse.push_back({operation["method"].toString(), operation["params"]});
+            expect(!inverse.empty());
+            expect(fixture.service.applyEditStepUnrecorded("Master Volume", inverse, "peer").ok);
+            expectEquals(tm.getMasterChannel().volume, 1.0f);
+            expect(undo.redoSteps().size() == 1);
         }
     }
 

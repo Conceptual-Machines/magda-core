@@ -14,6 +14,8 @@ class UndoApiLive : public UndoApi {
     void beginCompound(const juce::String& description, const juce::String& author) override;
     void endCompound() override;
     void rollbackCompound() override;
+    void beginUnrecorded() override;
+    std::optional<std::vector<EditOperation>> endUnrecorded() override;
     std::vector<UndoStep> undoSteps() const override;
     std::vector<UndoStep> redoSteps() const override;
     bool undo() override;

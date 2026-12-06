@@ -7,7 +7,10 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
+
+#include "../core/EditOperation.hpp"
 
 namespace magda {
 
@@ -44,6 +47,11 @@ class UndoApi {
     virtual void endCompound() = 0;
     /// Undo everything the open compound holds; its endCompound() then records nothing.
     virtual void rollbackCompound() = 0;
+
+    /// Apply every command enqueued until endUnrecorded() without recording it (#3559).
+    virtual void beginUnrecorded() = 0;
+    /// The operations that reverse what it applied, or nullopt when a command has no form.
+    virtual std::optional<std::vector<EditOperation>> endUnrecorded() = 0;
 
     /// Undo stack oldest first; redo stack with the next redo first.
     virtual std::vector<UndoStep> undoSteps() const = 0;
