@@ -175,6 +175,15 @@ operations another open copy of the same project can apply (#3511). A step has
 values, so a copy in the same state reaches the same result. An undo lists the
 step's inverse as its operations; `moves` is the revision the step had before.
 
+A step also has `tracks`, the ids of the tracks it changes, and `projectWide`
+(#3561). A clip, device, rack, chain, lane or automation point counts for the
+track that holds it, and a clip move lists both tracks. A deleted track or
+object still counts, because the ids are read when the step is made. Tempo,
+time signature, the loop range, markers, scenes, the master, sends, routing,
+sidechains and the track tree have no track, so they make the step
+`projectWide: true`. An operation that names no track makes it project-wide
+too. An undo or redo lists the same tracks as the step it moves.
+
 A step whose commands do not all have an operation form has `reproducible:
 false` and empty lists. Today the forms cover track creation and deletion,
 the `tracks.update` fields, clip edits, MIDI event edits, device-chain and

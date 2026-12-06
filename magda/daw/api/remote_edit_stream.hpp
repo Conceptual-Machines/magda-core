@@ -14,6 +14,7 @@
 #include "../core/EditOperation.hpp"
 #include "../core/UndoManager.hpp"
 #include "remote_api.hpp"
+#include "remote_edit_scope.hpp"
 
 namespace magda::remote {
 
@@ -29,6 +30,8 @@ struct EditStep {
     bool reproducible = false;
     std::vector<EditOperation> operations;
     std::vector<EditOperation> inverse;
+    /// The tracks the step changes, read when it is made, so a deleted object's track is known.
+    EditScope scope;
     /// A merge into a step already published: this one replaces the step at that revision.
     std::optional<Revision> amends;
     /// An undo or redo: the revision the moved step had before.

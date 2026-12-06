@@ -409,6 +409,7 @@ set(TEST_SOURCES
     remote/test_remote_engine_jobs.cpp
     remote/test_remote_changes.cpp
     remote/test_remote_edit_stream.cpp
+    remote/test_remote_edit_scope.cpp
     remote/test_remote_subscriptions.cpp
     remote/test_remote_model_bridge.cpp
     remote/test_remote_mcp.cpp

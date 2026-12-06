@@ -48997,6 +48997,17 @@
                     "minimum": 0,
                     "maximum": 2147483647
                   },
+                  "tracks": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "projectWide": {
+                    "type": "boolean"
+                  },
                   "moves": {
                     "type": [
                       "integer",
@@ -49018,6 +49029,8 @@
                   "reproducible",
                   "operations",
                   "inverse",
+                  "tracks",
+                  "projectWide",
                   "amends",
                   "moves",
                   "open"
@@ -49104,6 +49117,17 @@
                       "minimum": 0,
                       "maximum": 2147483647
                     },
+                    "tracks": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "projectWide": {
+                      "type": "boolean"
+                    },
                     "moves": {
                       "type": [
                         "integer",
@@ -49125,6 +49149,8 @@
                     "reproducible",
                     "operations",
                     "inverse",
+                    "tracks",
+                    "projectWide",
                     "amends",
                     "moves",
                     "open"
