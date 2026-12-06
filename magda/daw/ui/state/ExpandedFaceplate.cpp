@@ -21,6 +21,7 @@ void ExpandedFaceplate::expand(const ChainNodePath& device, juce::Component& fac
     device_ = device;
     faceplate_ = &faceplate;
     title_ = title;
+    part_ = faceplate.getComponentID();
     giveBack_ = std::move(giveBack);
     pending_ = false;
     ++generation_;
@@ -58,6 +59,7 @@ void ExpandedFaceplate::clear() {
     device_ = {};
     faceplate_ = nullptr;
     title_.clear();
+    part_.clear();
     giveBack_ = {};
     pending_ = false;
     ++generation_;

@@ -17,7 +17,8 @@ namespace magda {
  *
  * A slot lends its faceplate and has it given back on collapse. Lending another gives the current
  * one back first, so only one is ever out. A slot rebuilt while its faceplate is out lends the new
- * one again (isPendingFor); if none does by the next message-loop pass, the expansion ends.
+ * one again (isPendingFor); if none does by the next message-loop pass, the expansion ends. A part
+ * with a component id is lent again by that id (pendingPart), not as the slot's default (#3208).
  * Message thread only; broadcasts synchronously on every change.
  */
 class ExpandedFaceplate : public juce::ChangeBroadcaster {
@@ -47,6 +48,10 @@ class ExpandedFaceplate : public juce::ChangeBroadcaster {
     bool isPendingFor(const ChainNodePath& device) const {
         return pending_ && device_ == device;
     }
+    /// The component id of the part a pending slot lends again; empty for the slot's default.
+    const juce::String& pendingPart() const {
+        return part_;
+    }
 
   private:
     void clear();
@@ -54,6 +59,7 @@ class ExpandedFaceplate : public juce::ChangeBroadcaster {
     ChainNodePath device_;
     juce::Component::SafePointer<juce::Component> faceplate_;
     juce::String title_;
+    juce::String part_;
     std::function<void()> giveBack_;
     bool pending_ = false;
     /// Bumped by every change, so a stale pending check leaves a newer loan alone.
