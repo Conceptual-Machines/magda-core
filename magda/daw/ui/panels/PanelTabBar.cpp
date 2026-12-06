@@ -191,9 +191,10 @@ void PanelTabBar::showAddMenu() {
 
     juce::PopupMenu menu;
     std::vector<PanelContentType> offered;
-    for (auto type : here.tabs)
-        menu.addItem(static_cast<int>(offered.size()) + 1, getContentTypeName(type), false, true);
-    offered = here.tabs;
+    for (auto type : here.tabs) {
+        offered.push_back(type);
+        menu.addItem(static_cast<int>(offered.size()), getContentTypeName(type), false, true);
+    }
 
     const bool canMove =
         static_cast<int>(here.tabs.size()) < kMaxPanelTabs && there.tabs.size() > 1;
