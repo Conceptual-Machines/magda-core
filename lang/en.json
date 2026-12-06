@@ -155,7 +155,11 @@
     "waveform": "Waveform",
     "drum_grid": "Drum Grid",
     "properties": "Properties",
-    "versions": "Versions"
+    "versions": "Versions",
+    "add_tab": "Show a tab in this panel",
+    "lock_tabs": "Done",
+    "tab_in_left_panel": "{0} (left panel)",
+    "tab_in_right_panel": "{0} (right panel)"
   },
   "inspector": {
     "routing": "Routing",

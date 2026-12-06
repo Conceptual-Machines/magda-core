@@ -13,9 +13,12 @@
 
 using magda::daw::ui::allContentTypes;
 using magda::daw::ui::applyPersistedActiveTab;
+using magda::daw::ui::applyPersistedSideLayout;
 using magda::daw::ui::applyPersistedTabOrder;
 using magda::daw::ui::contentTypeFromId;
 using magda::daw::ui::getContentTypeId;
+using magda::daw::ui::getDefaultPanelStates;
+using magda::daw::ui::moveTab;
 using magda::daw::ui::PanelContentType;
 using magda::daw::ui::PanelState;
 
@@ -173,4 +176,145 @@ TEST_CASE("A front tab the panel does not offer leaves the default in front", "[
     applyPersistedActiveTab(panel, "pianoRoll");
 
     CHECK(panel.getActiveContentType() == PanelContentType::PluginBrowser);
+}
+
+// Moving tabs between the side panels (#3550). In state terms leftPanel holds
+// Plugins and Samples, rightPanel Inspector, AI Chat and Versions; on screen they swap.
+
+TEST_CASE("A moved tab leaves its panel and is in front in the other", "[panels]") {
+    auto states = getDefaultPanelStates();
+
+    REQUIRE(moveTab(states.rightPanel, states.leftPanel, PanelContentType::AIChatConsole));
+
+    CHECK(idsOf(states.leftPanel) ==
+          std::vector<std::string>{"pluginBrowser", "mediaExplorer", "aiChatConsole"});
+    CHECK(idsOf(states.rightPanel) == std::vector<std::string>{"inspector", "versions"});
+    CHECK(states.leftPanel.getActiveContentType() == PanelContentType::AIChatConsole);
+    CHECK(states.rightPanel.getActiveContentType() == PanelContentType::Inspector);
+}
+
+TEST_CASE("A move lands at the index it was dropped on", "[panels]") {
+    auto states = getDefaultPanelStates();
+
+    REQUIRE(moveTab(states.rightPanel, states.leftPanel, PanelContentType::Versions, 1));
+
+    CHECK(idsOf(states.leftPanel) ==
+          std::vector<std::string>{"pluginBrowser", "versions", "mediaExplorer"});
+    CHECK(states.leftPanel.activeTabIndex == 1);
+}
+
+TEST_CASE("Moving the front tab away puts a neighbour in front", "[panels]") {
+    auto states = getDefaultPanelStates();
+    states.rightPanel.activeTabIndex = 2;  // Versions in front
+
+    REQUIRE(moveTab(states.rightPanel, states.leftPanel, PanelContentType::Versions));
+
+    CHECK(states.rightPanel.getActiveContentType() == PanelContentType::AIChatConsole);
+}
+
+TEST_CASE("The source keeps its front tab when another tab moves out", "[panels]") {
+    auto states = getDefaultPanelStates();
+    states.rightPanel.activeTabIndex = 2;  // Versions in front
+
+    REQUIRE(moveTab(states.rightPanel, states.leftPanel, PanelContentType::Inspector));
+
+    CHECK(states.rightPanel.getActiveContentType() == PanelContentType::Versions);
+}
+
+TEST_CASE("A move into a full panel is refused", "[panels]") {
+    // Five side tabs cannot fill one panel and leave two in the other, so build the panels.
+    PanelState full;
+    full.tabs = {PanelContentType::PluginBrowser, PanelContentType::MediaExplorer,
+                 PanelContentType::Inspector, PanelContentType::AIChatConsole};
+    PanelState source;
+    source.tabs = {PanelContentType::Versions, PanelContentType::PresetBrowser};
+
+    CHECK_FALSE(moveTab(source, full, PanelContentType::Versions));
+    CHECK(full.tabs.size() == 4);
+    CHECK(source.tabs.size() == 2);
+}
+
+TEST_CASE("A move that would empty a panel is refused", "[panels]") {
+    auto states = getDefaultPanelStates();
+    REQUIRE(moveTab(states.leftPanel, states.rightPanel, PanelContentType::PluginBrowser));
+
+    CHECK_FALSE(moveTab(states.leftPanel, states.rightPanel, PanelContentType::MediaExplorer));
+    CHECK(idsOf(states.leftPanel) == std::vector<std::string>{"mediaExplorer"});
+}
+
+TEST_CASE("A tab the source panel does not have is not moved", "[panels]") {
+    auto states = getDefaultPanelStates();
+
+    CHECK_FALSE(moveTab(states.leftPanel, states.rightPanel, PanelContentType::Inspector));
+    CHECK(idsOf(states.rightPanel) ==
+          std::vector<std::string>{"inspector", "aiChatConsole", "versions"});
+}
+
+TEST_CASE("A saved side layout restores a moved tab in the other panel", "[panels]") {
+    auto states = getDefaultPanelStates();
+
+    applyPersistedSideLayout(states.leftPanel, states.rightPanel,
+                             {"aiChatConsole", "pluginBrowser", "mediaExplorer"},
+                             {"versions", "inspector"});
+
+    CHECK(idsOf(states.leftPanel) ==
+          std::vector<std::string>{"aiChatConsole", "pluginBrowser", "mediaExplorer"});
+    CHECK(idsOf(states.rightPanel) == std::vector<std::string>{"versions", "inspector"});
+}
+
+TEST_CASE("A tab saved in both side panels stays in the first one only", "[panels]") {
+    auto states = getDefaultPanelStates();
+
+    applyPersistedSideLayout(states.leftPanel, states.rightPanel, {"pluginBrowser", "inspector"},
+                             {"inspector", "aiChatConsole", "mediaExplorer", "versions"});
+
+    CHECK(idsOf(states.leftPanel) == std::vector<std::string>{"pluginBrowser", "inspector"});
+    CHECK(idsOf(states.rightPanel) ==
+          std::vector<std::string>{"aiChatConsole", "mediaExplorer", "versions"});
+}
+
+TEST_CASE("A side tab neither saved list names goes back to its default panel", "[panels]") {
+    auto states = getDefaultPanelStates();
+
+    // Written before Versions existed, with Inspector moved left.
+    applyPersistedSideLayout(states.leftPanel, states.rightPanel,
+                             {"pluginBrowser", "mediaExplorer", "inspector"}, {"aiChatConsole"});
+
+    CHECK(idsOf(states.leftPanel) ==
+          std::vector<std::string>{"pluginBrowser", "mediaExplorer", "inspector"});
+    CHECK(idsOf(states.rightPanel) == std::vector<std::string>{"aiChatConsole", "versions"});
+}
+
+TEST_CASE("Unknown and bottom-panel ids in a side layout are dropped", "[panels]") {
+    auto states = getDefaultPanelStates();
+
+    applyPersistedSideLayout(states.leftPanel, states.rightPanel,
+                             {"somethingFromAnotherBuild", "pianoRoll", "mediaExplorer"},
+                             {"versions", "trackChain"});
+
+    CHECK(idsOf(states.leftPanel) == std::vector<std::string>{"mediaExplorer", "pluginBrowser"});
+    CHECK(idsOf(states.rightPanel) ==
+          std::vector<std::string>{"versions", "inspector", "aiChatConsole"});
+}
+
+TEST_CASE("A side layout never puts more than four tabs in a panel", "[panels]") {
+    auto states = getDefaultPanelStates();
+
+    applyPersistedSideLayout(
+        states.leftPanel, states.rightPanel,
+        {"pluginBrowser", "mediaExplorer", "inspector", "aiChatConsole", "versions"}, {});
+
+    CHECK(idsOf(states.leftPanel) ==
+          std::vector<std::string>{"pluginBrowser", "mediaExplorer", "inspector", "aiChatConsole"});
+    CHECK(idsOf(states.rightPanel) == std::vector<std::string>{"versions"});
+}
+
+TEST_CASE("A side layout keeps each panel's front tab by type", "[panels]") {
+    auto states = getDefaultPanelStates();
+    states.rightPanel.activeTabIndex = 1;  // AI Chat in front
+
+    applyPersistedSideLayout(states.leftPanel, states.rightPanel, {},
+                             {"versions", "aiChatConsole", "inspector"});
+
+    CHECK(states.rightPanel.getActiveContentType() == PanelContentType::AIChatConsole);
 }

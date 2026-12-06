@@ -15,12 +15,15 @@ namespace magda::daw::ui {
  */
 enum class PanelLocation { Left, Right, Bottom };
 
+/// A panel shows at most this many tabs; PanelTabBar has a button for each.
+inline constexpr int kMaxPanelTabs = 4;
+
 /**
  * @brief State for a single panel
  */
 struct PanelState {
     PanelLocation location;
-    std::vector<PanelContentType> tabs;  // Ordered list of tabs (max 4)
+    std::vector<PanelContentType> tabs;  // Ordered list of tabs (max kMaxPanelTabs)
     int activeTabIndex = 0;              // Index of currently active tab
     bool collapsed = false;
     int size = 0;  // Width for left/right, height for bottom (0 = default)
