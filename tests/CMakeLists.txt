@@ -41,6 +41,7 @@ set(TEST_SOURCES
     clips/test_pianoroll_shown_content.cpp
     devices/test_nested_racks.cpp
     extensions/test_exclusive_view_modes.cpp
+    extensions/test_mode_content_row_height.cpp
     extensions/test_extensions.cpp
     # An extension's device faceplates (#3535)
     ui/test_device_faceplate_registry.cpp
