@@ -284,6 +284,7 @@ void TrackContentPanel::setController(TimelineController* controller) {
         const auto& state = timelineController->getState();
         timelineLength = state.timelineLength;
         currentZoom = state.zoom.horizontalZoom;
+        scrollX_ = state.zoom.scrollX;
         displayMode = state.display.timeDisplayMode;
         tempoBPM = state.tempo.bpm;
         timeSignatureNumerator = state.tempo.timeSignatureNumerator;
@@ -302,6 +303,11 @@ void TrackContentPanel::timelineStateChanged(const TimelineState& state, ChangeF
     // Zoom/scroll changes
     if (hasFlag(changes, ChangeFlags::Zoom) || hasFlag(changes, ChangeFlags::Scroll)) {
         currentZoom = state.zoom.horizontalZoom;
+        // A drag under a held button sees the scroll only on its next drag event.
+        if (scrollX_ != state.zoom.scrollX &&
+            juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown())
+            juce::Desktop::getInstance().getMainMouseSource().triggerFakeMove();
+        scrollX_ = state.zoom.scrollX;
         needsRepaint = true;
     }
 
@@ -540,20 +546,10 @@ void TrackContentPanel::paintOverChildren(juce::Graphics& g) {
 }
 
 void TrackContentPanel::resized() {
-    // Size the panel to match its content exactly. Using jmax(contentHeight,
-    // getHeight()) here would be monotonic — when lanes shrink or hide the
-    // panel would stay inflated, producing phantom scrollbar space in the
-    // outer viewport and stale pixels revealed by scrolling into the empty
-    // area. The outer viewport already handles "content smaller than
-    // viewport" by showing the component at its natural size with no
-    // scrollbar.
-    double beats = timelineLength * tempoBPM / 60.0;
-    int timelineWidth =
-        static_cast<int>(std::round(beats * currentZoom)) + LayoutConfig::TIMELINE_LEFT_PADDING;
-    int contentWidth = juce::jmax(timelineWidth, minWidth_);
-    int contentHeight = arrangement_viewport::panelHeight(getTotalTracksHeight(), minHeight_);
-
-    setSize(contentWidth, contentHeight);
+    // As wide as the view (#3569); the height matches the content exactly, since
+    // jmax with getHeight() would never shrink and leave phantom scroll space.
+    const int contentHeight = arrangement_viewport::panelHeight(getTotalTracksHeight(), minHeight_);
+    setSize(viewWidth_ > 0 ? viewWidth_ : getWidth(), contentHeight);
 
     // Re-position lane viewports with the current (possibly updated) width.
     // This is needed because lane viewports are sized to getWidth() which may
@@ -1064,13 +1060,11 @@ double TrackContentPanel::pixelToTime(int pixel) const {
 }
 
 int TrackContentPanel::beatsToPixel(double beats) const {
-    return static_cast<int>(std::round(beats * currentZoom)) + LayoutConfig::TIMELINE_LEFT_PADDING;
+    return mapping().beatToBoundsX(beats);
 }
 
 double TrackContentPanel::pixelToBeats(int pixel) const {
-    if (currentZoom > 0)
-        return static_cast<double>(pixel - LayoutConfig::TIMELINE_LEFT_PADDING) / currentZoom;
-    return 0.0;
+    return mapping().xToBeat(pixel);
 }
 
 double TrackContentPanel::secondsToBeats(double timeInSeconds) const {
@@ -2311,6 +2305,7 @@ interaction::PanelSnapshot TrackContentPanel::makePanelHitSnapshot(int x, int y)
 
     s.pixelsPerBeat = currentZoom;
     s.leftPadding = LayoutConfig::TIMELINE_LEFT_PADDING;
+    s.scrollX = scrollX_;
 
     // Lane hit bands mirror getTrackIndexAtY: a track's own height only,
     // advancing past its automation lanes.
@@ -2710,13 +2705,8 @@ void TrackContentPanel::rebuildClipComponents() {
 }
 
 void TrackContentPanel::updateClipComponentPositions() {
-    // Get visible horizontal range from parent viewport for culling
-    int visibleLeft = 0;
-    int visibleRight = getWidth();
-    if (auto* viewport = findParentComponentOfClass<juce::Viewport>()) {
-        visibleLeft = viewport->getViewPositionX();
-        visibleRight = visibleLeft + viewport->getViewWidth();
-    }
+    const int visibleLeft = 0;
+    const int visibleRight = getWidth();
 
     // Which stretch of each clip has another clip playing with it (#2003). It
     // takes a whole lane to work out, so it is resolved here once per track
@@ -2764,7 +2754,7 @@ void TrackContentPanel::updateClipComponentPositions() {
                                ? clip->placement.lengthBeats
                                : clip->getTimelineLength(tempoBPM) * tempoBPM / 60.0;
         int clipX = beatsToPixel(startBeats);
-        int clipWidth = static_cast<int>(std::round(clipBeats * currentZoom));
+        int clipWidth = beatsToPixel(startBeats + clipBeats) - clipX;
 
         // Cull clips entirely outside the visible viewport area
         if (clipX + clipWidth < visibleLeft || clipX > visibleRight) {
@@ -3331,6 +3321,7 @@ void TrackContentPanel::rebuildAutomationLaneComponents() {
             entry.laneId = laneId;
             entry.component = std::make_unique<AutomationLaneComponent>(laneId);
             entry.component->setPixelsPerBeat(currentZoom);
+            entry.component->setScrollX(scrollX_);
             entry.component->setTempoBPM(tempoBPM);
             entry.component->snapBeatToGrid = snapBeatsToGrid;
             entry.component->getGridSpacingBeats = getGridSpacingBeats;
@@ -3394,6 +3385,7 @@ void TrackContentPanel::updateAutomationLanePositions() {
                 if (entry.trackId == trackId && entry.laneId == laneId) {
                     entry.component->setBounds(0, y, getWidth(), height);
                     entry.component->setPixelsPerBeat(currentZoom);
+                    entry.component->setScrollX(scrollX_);
                     entry.component->setTempoBPM(tempoBPM);
                     break;
                 }

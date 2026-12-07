@@ -175,6 +175,7 @@ class ClipComponent : public juce::Component,
 
     // Drag state
     juce::Point<int> dragStartPos_;
+    double dragStartScrollX_ = 0.0;        // The panel scrolls under a drag; deltas add it back
     juce::Point<int> dragStartBoundsPos_;  // Original bounds position at drag start
     double dragStartTime_ = 0.0;
     double dragStartLength_ = 0.0;

@@ -184,6 +184,15 @@ TEST_CASE("Panel: panelHit exposes the raw facts gesture code branches on", "[hi
     REQUIRE_FALSE(outside.selectable);
 }
 
+TEST_CASE("Panel: a scrolled panel hits the selection where it is drawn", "[hit-tester]") {
+    auto s = makePanelWithSelection(1100.0, 1300.0);
+    s.scrollX = 1000.0;
+
+    REQUIRE(panelZone(200, 20, s) == PanelZone::SelectionBody);
+    REQUIRE(panelZone(103, 20, s) == PanelZone::SelectionEdgeLeft);
+    REQUIRE(panelZone(500, 20, s) == PanelZone::EmptyLaneUpper);
+}
+
 TEST_CASE("Panel: selection needs a lane hit band, automation gaps miss", "[hit-tester]") {
     // Lane hit band is the track's own height only; y below it (e.g. an
     // automation lane) must not report the selection.

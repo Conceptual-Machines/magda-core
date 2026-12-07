@@ -101,6 +101,7 @@ struct PanelSnapshot {
     // Beat <-> pixel mapping (TrackContentPanel::pixelToBeats/beatsToPixel).
     double pixelsPerBeat = 0.0;  // currentZoom; <= 0 degrades like the panel
     int leftPadding = 0;         // LayoutConfig::TIMELINE_LEFT_PADDING
+    double scrollX = 0.0;        // Whole content pixels left of the panel's x = 0
 
     /** One visible lane. hitTop/hitHeight is the track's own vertical hit
      *  band (excludes its automation lanes, like getTrackIndexAtY); area is

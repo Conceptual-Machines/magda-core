@@ -193,15 +193,16 @@ void AutomationCurveEditor::setPixelsPerBeat(double ppb) {
 }
 
 double AutomationCurveEditor::pixelToX(int px) const {
-    return (static_cast<double>(px - edgeInsetPx_) / pixelsPerBeat_) + clipOffset_;
+    return ((px - edgeInsetPx_ + viewScrollPx_) / pixelsPerBeat_) + clipOffset_;
 }
 
 int AutomationCurveEditor::xToPixel(double x) const {
-    return static_cast<int>(std::round((x - clipOffset_) * pixelsPerBeat_)) + edgeInsetPx_;
+    return static_cast<int>(std::round((x - clipOffset_) * pixelsPerBeat_ - viewScrollPx_)) +
+           edgeInsetPx_;
 }
 
 double AutomationCurveEditor::xToPixelF(double x) const {
-    return (x - clipOffset_) * pixelsPerBeat_ + edgeInsetPx_;
+    return (x - clipOffset_) * pixelsPerBeat_ - viewScrollPx_ + edgeInsetPx_;
 }
 
 void AutomationCurveEditor::paintGrid(juce::Graphics& g) {

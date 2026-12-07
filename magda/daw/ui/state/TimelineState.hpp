@@ -204,9 +204,20 @@ struct HorizontalMapping {
      * scrolls, and clamps to the margin so a far off-screen beat stays in int range.
      */
     int beatToPixel(double beats, int width) const {
-        const double x = std::floor(beats * pixelsPerBeat + 0.5) + leftPadding - scrollX;
         return static_cast<int>(juce::jlimit(static_cast<double>(-offscreenMargin),
-                                             static_cast<double>(width + offscreenMargin), x));
+                                             static_cast<double>(width + offscreenMargin),
+                                             column(beats)));
+    }
+
+    /** @brief The column of @p beats for a child's bounds, which keep their true extent. */
+    int beatToBoundsX(double beats) const {
+        constexpr double limit = (1 << 30) - 1;  // two edges still subtract inside int
+        return static_cast<int>(juce::jlimit(-limit, limit, column(beats)));
+    }
+
+    /** @brief The unclamped column of @p beats, rounded before the scroll. */
+    double column(double beats) const {
+        return std::floor(beats * pixelsPerBeat + 0.5) + leftPadding - scrollX;
     }
 };
 
@@ -762,16 +773,6 @@ struct TimelineState {
             return juce::String(bar) + "." + juce::String(beatInBar) + "." +
                    juce::String(subdivision);
         }
-    }
-
-    /**
-     * Calculate content width based on zoom and timeline length
-     */
-    int getContentWidth() const {
-        int baseWidth = static_cast<int>(std::round(timelineLengthBeats * zoom.horizontalZoom)) +
-                        LayoutConfig::TIMELINE_LEFT_PADDING;
-        int minWidth = zoom.viewportWidth + (zoom.viewportWidth / 2);
-        return juce::jmax(baseWidth, minWidth);
     }
 
     /**

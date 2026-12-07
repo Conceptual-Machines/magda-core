@@ -1730,6 +1730,7 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
     // is stable when we move the component via setBounds()
     if (parentPanel_) {
         dragStartPos_ = e.getEventRelativeTo(parentPanel_).getPosition();
+        dragStartScrollX_ = parentPanel_->getScrollX();
     } else {
         dragStartPos_ = e.getPosition();
     }
@@ -2055,7 +2056,8 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
     // Use parent's coordinate space for stable delta calculation
     // (component position changes during drag, but parent doesn't move)
     auto parentPos = e.getEventRelativeTo(parentPanel_).getPosition();
-    int deltaX = parentPos.x - dragStartPos_.x;
+    const int deltaX = parentPos.x - dragStartPos_.x +
+                       static_cast<int>(parentPanel_->getScrollX() - dragStartScrollX_);
     // deltaX / ppb = deltaBeats, then convert to seconds
     double deltaBeats = deltaX / pixelsPerBeat;
     double deltaTime = deltaBeats * 60.0 / tempoBPM;

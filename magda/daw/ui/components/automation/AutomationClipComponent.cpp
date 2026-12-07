@@ -254,10 +254,8 @@ void AutomationClipComponent::mouseDrag(const juce::MouseEvent& e) {
                 break;
             }
 
-            // Update position visually
-            int newX = AutomationLaneComponent::SCALE_LABEL_WIDTH +
-                       static_cast<int>(previewStartBeat_ * pixelsPerBeat_);
-            setBounds(newX, getY(), getWidth(), getHeight());
+            if (auto* lane = getLane())
+                setBounds(lane->beatToBoundsX(previewStartBeat_), getY(), getWidth(), getHeight());
             break;
         }
 
@@ -273,10 +271,11 @@ void AutomationClipComponent::mouseDrag(const juce::MouseEvent& e) {
                 previewStartBeat_ = newStartBeat;
                 previewLengthBeats_ = newLength;
 
-                int newX = AutomationLaneComponent::SCALE_LABEL_WIDTH +
-                           static_cast<int>(previewStartBeat_ * pixelsPerBeat_);
-                int newWidth = static_cast<int>(previewLengthBeats_ * pixelsPerBeat_);
-                setBounds(newX, getY(), juce::jmax(10, newWidth), getHeight());
+                if (auto* lane = getLane()) {
+                    const int newX = lane->beatToBoundsX(previewStartBeat_);
+                    const int newWidth = lane->beatToBoundsX(endBeat) - newX;
+                    setBounds(newX, getY(), juce::jmax(10, newWidth), getHeight());
+                }
             }
             break;
         }
@@ -289,8 +288,11 @@ void AutomationClipComponent::mouseDrag(const juce::MouseEvent& e) {
             }
             previewLengthBeats_ = newLength;
 
-            int newWidth = static_cast<int>(previewLengthBeats_ * pixelsPerBeat_);
-            setBounds(getX(), getY(), juce::jmax(10, newWidth), getHeight());
+            if (auto* lane = getLane()) {
+                const int newWidth =
+                    lane->beatToBoundsX(dragStartBeat_ + previewLengthBeats_) - getX();
+                setBounds(getX(), getY(), juce::jmax(10, newWidth), getHeight());
+            }
             break;
         }
 

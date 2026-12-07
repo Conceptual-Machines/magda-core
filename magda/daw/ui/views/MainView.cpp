@@ -312,8 +312,8 @@ void MainView::setupComponents() {
     addAndMakeVisible(*scrollContainer_);
     const auto forwardArrangementWheel = [this](const juce::MouseEvent& event,
                                                 const juce::MouseWheelDetails& wheel) {
-        trackContentViewport->mouseWheelMove(event.getEventRelativeTo(trackContentViewport.get()),
-                                             wheel);
+        juce::Component* panel = trackContentPanel.get();
+        panel->mouseWheelMove(event.getEventRelativeTo(panel), wheel);
     };
     scrollContainer_->setWheelCallback(MainViewScrollContainer::Axis::Horizontal,
                                        forwardArrangementWheel);
@@ -386,8 +386,7 @@ void MainView::setupComponents() {
                 trackContentPanel->setSize(contentWidth, panelHeight);
                 trackHeadersPanel->setSize(headerColumnWidth(), panelHeight);
 
-                trackContentViewport->setViewPosition(trackContentViewport->getViewPositionX(),
-                                                      scrollY);
+                trackContentViewport->setViewPosition(0, scrollY);
                 trackHeadersViewport->setViewPosition(0, scrollY);
                 playheadComponent->repaint();
 
@@ -559,8 +558,7 @@ void MainView::setupComponents() {
             ViewModeController::getInstance().getViewMode(), !masterVisible_);
     };
 
-    // Set up scroll synchronization
-    trackContentViewport->getHorizontalScrollBar().addListener(this);
+    // The track viewport scrolls only vertically; horizontal scroll lives in the controller.
     trackContentViewport->getVerticalScrollBar().addListener(this);
 
     // Set up track synchronization between headers and content
@@ -586,10 +584,7 @@ void MainView::setupCallbacks() {
         dispatchArrangementGesture(g);
     };
     trackContentPanel->onArrangementGesture = [this](const ResolvedGesture& g) {
-        // The track panel still scrolls inside its viewport: its anchor is content-space.
-        auto viewportGesture = g;
-        viewportGesture.anchor.x -= trackContentViewport->getViewPositionX();
-        dispatchArrangementGesture(viewportGesture);
+        dispatchArrangementGesture(g);
     };
 
     // Dragging the ruler strip beneath the loop marker area selects a time
@@ -769,14 +764,8 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
         // off the tracks when zooming in near the right edge.
         updateContentSizes();
 
-        // The controller keeps scrollX whole, so the viewports below match the ruler's columns.
-        const int scrollX = static_cast<int>(state.zoom.scrollX);
-        if (masterAutomationViewport)
-            masterAutomationViewport->setViewPosition(scrollX, 0);
-        // Preserve current vertical scroll — state.zoom.scrollY may be stale
-        // since vertical scrolling doesn't always dispatch to the controller
-        int currentScrollY = trackContentViewport->getViewPositionY();
-        trackContentViewport->setViewPosition(scrollX, currentScrollY);
+        if (masterAutomationContentPanel)
+            masterAutomationContentPanel->setScrollX(state.zoom.scrollX);
 
         updateHorizontalZoomScrollBar();
         updateVerticalZoomScrollBar();
@@ -1249,8 +1238,8 @@ void MainView::resized() {
         masterAutomationContentPanel->setVerticalZoom(verticalZoom);
         masterAutomationContentPanel->setPixelsPerBeat(horizontalZoom);
         masterAutomationContentPanel->setTempoBPM(trackContentPanel->getTempo());
-        masterAutomationContentPanel->setTimelineWidth(trackContentPanel->getWidth());
-        masterAutomationViewport->setViewPosition(trackContentViewport->getViewPositionX(), 0);
+        masterAutomationContentPanel->setTimelineWidth(masterAutomationViewport->getWidth());
+        masterAutomationContentPanel->setScrollX(timelineController->getState().zoom.scrollX);
     }
 
     if (auxVisible_) {
@@ -1434,7 +1423,7 @@ void MainView::setVerticalZoom(double zoomFactor) {
 void MainView::scrollToTrack(int trackIndex) {
     if (trackIndex >= 0 && trackIndex < trackHeadersPanel->getNumTracks()) {
         int yPosition = trackHeadersPanel->getTrackYPosition(trackIndex);
-        trackContentViewport->setViewPosition(trackContentViewport->getViewPositionX(), yPosition);
+        trackContentViewport->setViewPosition(0, yPosition);
         trackHeadersViewport->setViewPosition(0, yPosition);
     }
 }
@@ -1606,10 +1595,8 @@ bool MainView::keyPressed(const juce::KeyPress& key) {
 }
 
 void MainView::updateContentSizes() {
-    // Use the controller's width calculation for every horizontal surface so
-    // the ruler, track content, and scroll limits agree exactly.
-    const auto& st = timelineController->getState();
-    auto contentWidth = st.getContentWidth();
+    // Every horizontal surface is as wide as the view and draws from the controller's scroll.
+    const int contentWidth = trackContentViewport->getMaximumVisibleWidth();
 
     // getTotalTracksHeight already applies verticalZoom per track, so do NOT
     // multiply again.
@@ -1626,7 +1613,7 @@ void MainView::updateContentSizes() {
     // Tell the content panel the minimum height so its own resized() (which
     // re-computes content size from zoom/timeline) doesn't shrink below the
     // viewport — needed for DnD to work in the empty region below tracks.
-    trackContentPanel->setMinWidth(contentWidth);
+    trackContentPanel->setViewWidth(contentWidth);
     trackContentPanel->setMinHeight(viewportFloor);
 
     // Update track content and headers with same height
@@ -1635,39 +1622,17 @@ void MainView::updateContentSizes() {
     trackHeadersPanel->setSize(headerColumnWidth(), contentHeight);
     trackHeadersPanel->setVerticalZoom(verticalZoom);
 
-    // Keep the master automation band in step with the arrangement's horizontal
-    // zoom/width so its curves rescale and scroll with the timeline (resized()
-    // only runs on a relayout, not on every zoom/scroll change).
+    // resized() only runs on a relayout, so the band takes every zoom change here.
     if (masterAutomationContentPanel) {
         masterAutomationContentPanel->setPixelsPerBeat(horizontalZoom);
-        masterAutomationContentPanel->setTimelineWidth(contentWidth);
+        masterAutomationContentPanel->setTimelineWidth(masterAutomationViewport->getWidth());
     }
 
     // Update both zoom scroll bars
     updateVerticalZoomScrollBar();
 }
 
-void MainView::scrollBarMoved(juce::ScrollBar* scrollBarThatHasMoved, double newRangeStart) {
-    // Sync timeline viewport when track content viewport scrolls horizontally
-    if (scrollBarThatHasMoved == &trackContentViewport->getHorizontalScrollBar()) {
-        revealHorizontalArrangementScrollbar();
-
-        int scrollX = static_cast<int>(newRangeStart);
-        int scrollY = trackContentViewport->getViewPositionY();
-
-        // Update controller state
-        timelineController->dispatch(SetScrollPositionEvent{static_cast<double>(scrollX), scrollY});
-
-        if (masterAutomationViewport)
-            masterAutomationViewport->setViewPosition(scrollX, 0);
-
-        // Update zoom scroll bar
-        updateHorizontalZoomScrollBar();
-
-        playheadComponent->repaint();
-        selectionOverlay->repaint();
-    }
-
+void MainView::scrollBarMoved(juce::ScrollBar* scrollBarThatHasMoved, double /*newRangeStart*/) {
     // Sync track headers viewport and update zoom scroll bar when scrolling vertically
     if (scrollBarThatHasMoved == &trackContentViewport->getVerticalScrollBar()) {
         // Sync track headers viewport to same vertical position. Ensure the
@@ -1790,7 +1755,7 @@ void MainView::updateVerticalZoomScrollBar() {
                                     layout.verticalScrollBarArea, needsScrollBar);
 
     if (!needsScrollBar) {
-        trackContentViewport->setViewPosition(trackContentViewport->getViewPositionX(), 0);
+        trackContentViewport->setViewPosition(0, 0);
         trackHeadersViewport->setViewPosition(0, 0);
         scrollContainer_->setVisibleRange(MainViewScrollContainer::Axis::Vertical, 0.0, 1.0);
         return;
