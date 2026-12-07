@@ -233,7 +233,7 @@ struct ProjectInfo {
     // Zoom/scroll state
     double horizontalZoom = -1.0;  // Pixels per beat (-1 = use default)
     double verticalZoom = 1.0;     // Track height multiplier
-    int scrollX = 0;               // Horizontal scroll position
+    double scrollX = 0.0;          // Horizontal scroll position
     int scrollY = 0;               // Vertical scroll position
 
     // Active view (0=Live/Session, 1=Arrange, 2=Mix, 3=Master)

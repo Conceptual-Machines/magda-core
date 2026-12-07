@@ -61,15 +61,6 @@ class GridOverlayComponent : public juce::Component, public TimelineStateListene
         return leftPadding;
     }
 
-    // Scroll offset (for drawing grid lines in viewport-relative coordinates)
-    void setScrollOffset(int offset) {
-        scrollOffset = offset;
-        repaint();
-    }
-    int getScrollOffset() const {
-        return scrollOffset;
-    }
-
     // TimelineStateListener implementation
     void timelineStateChanged(const TimelineState& state, ChangeFlags changes) override;
 
@@ -86,7 +77,9 @@ class GridOverlayComponent : public juce::Component, public TimelineStateListene
     int timeSignatureDenominator = DEFAULT_TIME_SIGNATURE_DENOMINATOR;
     GridQuantize gridQuantize;
     int leftPadding = LayoutConfig::TIMELINE_LEFT_PADDING;  // Default to match timeline
-    int scrollOffset = 0;  // Horizontal scroll offset for viewport-relative drawing
+    double scrollX_ = 0.0;  // From the controller: the overlay is viewport-wide
+
+    HorizontalMapping mapping() const;
 
     // Grid drawing methods
     void drawTimeGrid(juce::Graphics& g, juce::Rectangle<int> area);

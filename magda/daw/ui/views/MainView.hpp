@@ -56,7 +56,6 @@ class MainView : public juce::Component,
     void setHorizontalZoom(double zoomFactor);
     void setVerticalZoom(double zoomFactor);
     void applyInitialZoomForProject(const ProjectInfo& info);
-    void scrollToPosition(double timePosition);
     void scrollToTrack(int trackIndex);
 
     // Track management
@@ -159,10 +158,8 @@ class MainView : public juce::Component,
     // so it is destroyed AFTER them (C++ reverse destruction order).
     std::unique_ptr<TimelineController> timelineController;
 
-    // Timeline viewport (horizontal scroll only)
-    std::unique_ptr<juce::Viewport> markerLaneViewport;
+    // Viewport-wide: they draw at the controller's scroll position (#3569).
     std::unique_ptr<MarkerLaneComponent> markerLane;
-    std::unique_ptr<juce::Viewport> timelineViewport;
     std::unique_ptr<TimelineComponent> timeline;
 
     // Track headers viewport (vertical scroll synced with track content)

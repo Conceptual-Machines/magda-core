@@ -13,14 +13,12 @@ int getTimelinePaintHeight() {
     return layout.chordRowHeight + layout.arrangementBarHeight + layout.timeRulerHeight + 48;
 }
 
-void paintVisibleSlice(magda::TimelineComponent& timeline, int scrollX) {
-    constexpr int imageWidth = 1280;
-    const int imageHeight = timeline.getHeight();
+constexpr int kViewportWidth = 1280;
 
-    juce::Image image{juce::Image::ARGB, imageWidth, imageHeight, true};
+void paintAtScroll(magda::TimelineComponent& timeline, double scrollX) {
+    timeline.setScrollX(scrollX);
+    juce::Image image{juce::Image::ARGB, kViewportWidth, timeline.getHeight(), true};
     juce::Graphics graphics{image};
-    graphics.addTransform(juce::AffineTransform::translation(static_cast<float>(-scrollX), 0.0f));
-
     timeline.paint(graphics);
 }
 
@@ -31,21 +29,23 @@ class TimelineExtremeZoomPaintTest final : public juce::UnitTest {
     TimelineExtremeZoomPaintTest() : juce::UnitTest("Timeline Extreme Zoom Paint Tests", "magda") {}
 
     void runTest() override {
-        beginTest("Paint visible slices of a very wide zoomed timeline");
+        beginTest("Paint a viewport-wide ruler scrolled deep into a zoomed timeline");
 
         magda::TimelineComponent timeline;
         timeline.setTempo(120.0);
         timeline.setTimelineLength(600.0);
         timeline.setZoom(10000.0);
-        timeline.setSize(10000000, getTimelinePaintHeight());
+        timeline.setSize(kViewportWidth, getTimelinePaintHeight());
         timeline.addSectionBeats("Long section", 0.0, 1200.0, juce::Colours::blue);
         timeline.setLoopRegionBeats(0.0, 1200.0);
         timeline.setTimeSelectionBeats(120.0, 1080.0);
 
-        paintVisibleSlice(timeline, 0);
-        paintVisibleSlice(timeline, 5000000);
+        // The whole timeline is 12M px; the ruler stays one viewport wide at any scroll.
+        paintAtScroll(timeline, 0.0);
+        paintAtScroll(timeline, 5000000.0);
+        paintAtScroll(timeline, 12000000.0 - kViewportWidth);
 
-        expectGreaterThan(timeline.getWidth(), 1000000);
+        expectEquals(timeline.getWidth(), kViewportWidth);
     }
 };
 

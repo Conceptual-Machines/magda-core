@@ -38,6 +38,7 @@ void MarkerLaneComponent::setController(TimelineController* controller) {
     const auto& state = controller->getState();
     markers_ = state.markers;
     pixelsPerBeat_ = state.zoom.horizontalZoom;
+    scrollX_ = state.zoom.scrollX;
     timelineLengthBeats_ = state.timelineLengthBeats;
     selectedMarkerId_ = state.selectedMarkerId;
     repaint();
@@ -76,7 +77,10 @@ void MarkerLaneComponent::paint(juce::Graphics& g) {
         g.strokePath(flag, juce::PathStrokeType(selected ? 1.4f : 1.0f));
 
         const int labelX = x + 8;
-        const int labelW = juce::jmax(0, getWidth() - labelX - 4);
+        const int contentRight = static_cast<int>(
+            juce::jmin(static_cast<double>(getWidth() + HorizontalMapping::offscreenMargin),
+                       mapping().contentRightX(timelineLengthBeats_, getWidth())));
+        const int labelW = juce::jmax(0, contentRight - labelX - 4);
         if (labelW > 20) {
             auto labelColour = ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY);
             if (selected || hovered)
@@ -89,12 +93,8 @@ void MarkerLaneComponent::paint(juce::Graphics& g) {
 
     // When the active section's marker has scrolled off the left edge, watermark
     // its name pinned at the left so the current section stays identifiable.
-    int visibleLeft = 0;
-    int visibleRight = getWidth();
-    if (auto* vp = findParentComponentOfClass<juce::Viewport>()) {
-        visibleLeft = vp->getViewPositionX();
-        visibleRight = visibleLeft + vp->getViewWidth();
-    }
+    const int visibleLeft = 0;
+    const int visibleRight = getWidth();
 
     const TimelineMarker* active = nullptr;
     for (const auto& marker : markers_) {
@@ -171,20 +171,25 @@ void MarkerLaneComponent::mouseExit(const juce::MouseEvent& /*event*/) {
 
 void MarkerLaneComponent::timelineStateChanged(const TimelineState& state, ChangeFlags changes) {
     if (!hasFlag(changes, ChangeFlags::Markers) && !hasFlag(changes, ChangeFlags::Zoom) &&
-        !hasFlag(changes, ChangeFlags::Timeline) && !hasFlag(changes, ChangeFlags::Tempo)) {
+        !hasFlag(changes, ChangeFlags::Scroll) && !hasFlag(changes, ChangeFlags::Timeline) &&
+        !hasFlag(changes, ChangeFlags::Tempo)) {
         return;
     }
 
     markers_ = state.markers;
     pixelsPerBeat_ = state.zoom.horizontalZoom;
+    scrollX_ = state.zoom.scrollX;
     timelineLengthBeats_ = state.timelineLengthBeats;
     selectedMarkerId_ = state.selectedMarkerId;
     repaint();
 }
 
+HorizontalMapping MarkerLaneComponent::mapping() const {
+    return {pixelsPerBeat_, scrollX_, LayoutConfig::TIMELINE_LEFT_PADDING};
+}
+
 int MarkerLaneComponent::markerToX(const TimelineMarker& marker) const {
-    return static_cast<int>(std::round(marker.positionBeats * pixelsPerBeat_)) +
-           LayoutConfig::TIMELINE_LEFT_PADDING;
+    return mapping().beatToPixel(marker.positionBeats, getWidth());
 }
 
 int MarkerLaneComponent::markerAt(juce::Point<int> point) const {

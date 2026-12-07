@@ -93,13 +93,11 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
     const SetZoomCenteredBeatsEvent& e) {
     double newZoom = clampZoom(e.pixelsPerBeat);
 
-    int viewportCenter = state.zoom.viewportWidth / 2;
-    int timeContentX =
-        static_cast<int>(e.centerBeats * newZoom) + LayoutConfig::TIMELINE_LEFT_PADDING;
-    int newScrollX = timeContentX - viewportCenter;
+    const int viewportCenter = state.zoom.viewportWidth / 2;
+    const double timeContentX = e.centerBeats * newZoom + LayoutConfig::TIMELINE_LEFT_PADDING;
 
     state.zoom.horizontalZoom = newZoom;
-    state.zoom.scrollX = newScrollX;
+    state.zoom.scrollX = timeContentX - viewportCenter;
     clampScrollPosition();
 
     return ChangeFlags::Zoom | ChangeFlags::Scroll;
@@ -114,12 +112,10 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
     const SetZoomAnchoredBeatsEvent& e) {
     double newZoom = clampZoom(e.pixelsPerBeat);
 
-    int anchorPixelPos =
-        static_cast<int>(e.anchorBeats * newZoom) + LayoutConfig::TIMELINE_LEFT_PADDING;
-    int newScrollX = anchorPixelPos - e.anchorScreenX;
+    const double anchorPixelPos = e.anchorBeats * newZoom + LayoutConfig::TIMELINE_LEFT_PADDING;
 
     state.zoom.horizontalZoom = newZoom;
-    state.zoom.scrollX = newScrollX;
+    state.zoom.scrollX = anchorPixelPos - e.anchorScreenX;
     clampScrollPosition();
 
     return ChangeFlags::Zoom | ChangeFlags::Scroll;
@@ -144,8 +140,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const ZoomToFitB
 
     // Calculate scroll to show the start (with padding)
     double startBeats = e.startBeats - paddingBeats;
-    int scrollX = static_cast<int>(startBeats * state.zoom.horizontalZoom);
-    state.zoom.scrollX = juce::jmax(0, scrollX);
+    state.zoom.scrollX = juce::jmax(0.0, startBeats * state.zoom.horizontalZoom);
     clampScrollPosition();
 
     return ChangeFlags::Zoom | ChangeFlags::Scroll;
@@ -168,7 +163,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const ResetZoomE
     double fitZoom = (beats > 0) ? static_cast<double>(availableWidth) / beats : 1.0;
 
     state.zoom.horizontalZoom = clampZoom(fitZoom);
-    state.zoom.scrollX = 0;
+    state.zoom.scrollX = 0.0;
 
     return ChangeFlags::Zoom | ChangeFlags::Scroll;
 }
@@ -178,9 +173,9 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const ZoomStepEv
     if (currentZoom <= 0.0)
         return ChangeFlags::None;
 
+    const auto mapping = state.horizontalMapping();
     const auto screenX = [&](double beats) {
-        return static_cast<int>(std::round(beats * currentZoom)) +
-               LayoutConfig::TIMELINE_LEFT_PADDING - state.zoom.scrollX;
+        return mapping.beatToPixel(beats, state.zoom.viewportWidth);
     };
     const auto isOnScreen = [&](double beats) {
         const int x = screenX(beats);
@@ -191,9 +186,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const ZoomStepEv
     if (!isOnScreen(anchorBeats))
         anchorBeats = state.editCursorBeats;
     if (!isOnScreen(anchorBeats)) {
-        const int centreContentX = state.zoom.scrollX + state.zoom.viewportWidth / 2;
-        anchorBeats =
-            juce::jmax(0.0, (centreContentX - LayoutConfig::TIMELINE_LEFT_PADDING) / currentZoom);
+        anchorBeats = juce::jmax(0.0, mapping.xToBeat(state.zoom.viewportWidth / 2));
     }
 
     return handleEvent(
@@ -232,8 +225,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const ScrollByDe
 }
 
 TimelineController::ChangeFlags TimelineController::handleEvent(const ScrollToBeatEvent& e) {
-    int targetX =
-        static_cast<int>(e.beat * state.zoom.horizontalZoom) + LayoutConfig::TIMELINE_LEFT_PADDING;
+    double targetX = e.beat * state.zoom.horizontalZoom + LayoutConfig::TIMELINE_LEFT_PADDING;
 
     if (e.center) {
         targetX -= state.zoom.viewportWidth / 2;
@@ -1412,8 +1404,8 @@ void TimelineController::notifyListeners(ChangeFlags changes) {
 // ===== Helper Methods =====
 
 void TimelineController::clampScrollPosition() {
-    int maxX = state.getMaxScrollX();
-    state.zoom.scrollX = juce::jlimit(0, maxX, state.zoom.scrollX);
+    // Whole pixels, so every surface and the track viewport land on the same columns.
+    state.zoom.scrollX = std::round(juce::jlimit(0.0, state.getMaxScrollX(), state.zoom.scrollX));
     state.zoom.scrollY = juce::jmax(0, state.zoom.scrollY);
 }
 

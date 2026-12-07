@@ -65,6 +65,7 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
     void setPlayheadPosition(double position);
     void setPlayheadPositionBeats(double positionBeats);
     void setZoom(double pixelsPerBeat);
+    void setScrollX(double scrollX);   // Content pixels left of x = 0, for use without a controller
     void setViewportWidth(int width);  // For calculating minimum zoom
 
     // Time display mode
@@ -181,6 +182,7 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
     double timelineLength = 300.0;  // 5 minutes
     double playheadPositionBeats = 0.0;
     double pixelsPerBeat = 1.0;  // Horizontal zoom
+    double scrollX_ = 0.0;       // The ruler is viewport-wide; this is the content offset
     int viewportWidth = 1500;    // Default viewport width for minimum zoom calculation
 
     // Time display mode and tempo
@@ -228,8 +230,10 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
     static constexpr int DRAG_THRESHOLD = 5;  // Pixels of movement before it's a drag
 
     // Helper methods — beats are the native domain
-    int beatsToPixel(double beats) const;
+    HorizontalMapping mapping() const;
+    int beatToX(double beats) const;
     double pixelToBeats(int pixel) const;
+    bool isTickInView(int x) const;
 
     // True if x (component-local) is on a time-selection endpoint handle; sets
     // isEndEdge to which edge (true = end, false = start).

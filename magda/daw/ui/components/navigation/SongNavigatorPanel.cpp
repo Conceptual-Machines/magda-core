@@ -341,8 +341,8 @@ void SongNavigatorPanel::panToStartBeat(double startBeats) {
     }
     const auto& zoom = controller_->getState().zoom;
     const double clampedStart = juce::jmax(0.0, startBeats);
-    const int scrollX = static_cast<int>(std::round(clampedStart * zoom.horizontalZoom)) +
-                        LayoutConfig::TIMELINE_LEFT_PADDING;
+    const double scrollX =
+        std::round(clampedStart * zoom.horizontalZoom) + LayoutConfig::TIMELINE_LEFT_PADDING;
     controller_->dispatch(SetScrollPositionEvent{scrollX, -1});
 }
 

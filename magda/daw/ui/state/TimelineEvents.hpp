@@ -95,7 +95,7 @@ struct ZoomStepEvent {
  * @brief Set scroll position directly
  */
 struct SetScrollPositionEvent {
-    int scrollX;
+    double scrollX;
     int scrollY = -1;  // -1 means don't change
 };
 
