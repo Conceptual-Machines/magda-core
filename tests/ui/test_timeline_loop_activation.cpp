@@ -392,8 +392,7 @@ TEST_CASE("Anchored beat zoom preserves the selected beat's screen position",
 namespace {
 
 int beatScreenX(const magda::TimelineState& state, double beats) {
-    return static_cast<int>(std::round(beats * state.zoom.horizontalZoom)) +
-           magda::LayoutConfig::TIMELINE_LEFT_PADDING - state.zoom.scrollX;
+    return state.horizontalMapping().beatToPixel(beats, state.zoom.viewportWidth);
 }
 
 // 512 beats at 20 px/beat in a 1000 px viewport scrolled to beat ~100.
@@ -458,7 +457,7 @@ TEST_CASE("Zoom-to-fit beat range is independent of tempo", "[timeline][zoom][be
 
     const auto& state = controller.getState();
     const double zoomBeforeTempoChange = state.zoom.horizontalZoom;
-    const int scrollBeforeTempoChange = state.zoom.scrollX;
+    const double scrollBeforeTempoChange = state.zoom.scrollX;
 
     controller.dispatch(magda::SetTempoEvent{83.0});
 

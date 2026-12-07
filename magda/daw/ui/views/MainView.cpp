@@ -198,21 +198,14 @@ void MainView::syncStateFromController() {
 }
 
 void MainView::setupComponents() {
-    // Create marker lane viewport
-    markerLaneViewport = std::make_unique<juce::Viewport>();
+    // The marker lane and the ruler are viewport-wide and scroll by drawing from the state.
     markerLane = std::make_unique<MarkerLaneComponent>();
     markerLane->setController(timelineController.get());
-    markerLaneViewport->setViewedComponent(markerLane.get(), false);
-    markerLaneViewport->setScrollBarsShown(false, false);
-    addAndMakeVisible(*markerLaneViewport);
+    addAndMakeVisible(*markerLane);
 
-    // Create timeline viewport
-    timelineViewport = std::make_unique<juce::Viewport>();
     timeline = std::make_unique<TimelineComponent>();
     timeline->setController(timelineController.get());  // Connect to centralized state
-    timelineViewport->setViewedComponent(timeline.get(), false);
-    timelineViewport->setScrollBarsShown(false, false);
-    addAndMakeVisible(*timelineViewport);
+    addAndMakeVisible(*timeline);
 
     // Create track headers viewport and panel (vertical scroll synced with content viewport)
     trackHeadersViewport = std::make_unique<juce::Viewport>();
@@ -343,7 +336,7 @@ void MainView::setupComponents() {
 
                 // Calculate scroll position (in beats, then to pixels)
                 double scrollBeats = start * totalBeats;
-                int scrollX = static_cast<int>(scrollBeats * newZoom);
+                const double scrollX = scrollBeats * newZoom;
 
                 // Dispatch to TimelineController
                 timelineController->dispatch(SetZoomEvent{newZoom});
@@ -443,7 +436,7 @@ void MainView::setupComponents() {
         markerLaneVisible_ = markerLaneToggleButton->getToggleState();
         markerLaneToggleButton->setTooltip(markerLaneVisible_ ? "Hide marker lane"
                                                               : "Show marker lane");
-        markerLaneViewport->setVisible(markerLaneShown());
+        markerLane->setVisible(markerLaneShown());
         timeline->setMarkerLaneVisible(markerLaneVisible_);
         resized();
     };
@@ -593,7 +586,10 @@ void MainView::setupCallbacks() {
         dispatchArrangementGesture(g);
     };
     trackContentPanel->onArrangementGesture = [this](const ResolvedGesture& g) {
-        dispatchArrangementGesture(g);
+        // The track panel still scrolls inside its viewport: its anchor is content-space.
+        auto viewportGesture = g;
+        viewportGesture.anchor.x -= trackContentViewport->getViewPositionX();
+        dispatchArrangementGesture(viewportGesture);
     };
 
     // Dragging the ruler strip beneath the loop marker area selects a time
@@ -654,14 +650,11 @@ void MainView::dispatchArrangementGesture(const ResolvedGesture& gesture) {
             auto& config = magda::Config::getInstance();
             newZoom = juce::jlimit(config.getMinZoomLevel(), config.getMaxZoomLevel(), newZoom);
 
-            // Keep the beat under the cursor pinned. anchor.x is content-space
-            // (the panels are the viewed components), so the beat comes from the
-            // current zoom and the viewport-relative X is anchor.x - scrollX.
-            const double anchorBeats = juce::jlimit(
-                0.0, state.timelineLengthBeats,
-                static_cast<double>(gesture.anchor.x - LayoutConfig::TIMELINE_LEFT_PADDING) /
-                    currentZoom);
-            const int anchorViewportX = gesture.anchor.x - state.zoom.scrollX;
+            // Keep the beat under the cursor pinned; anchor.x is viewport-relative.
+            const double anchorBeats =
+                juce::jlimit(0.0, state.timelineLengthBeats,
+                             state.horizontalMapping().xToBeat(gesture.anchor.x));
+            const int anchorViewportX = gesture.anchor.x;
 
             timelineController->dispatch(
                 SetZoomAnchoredBeatsEvent{newZoom, anchorBeats, anchorViewportX});
@@ -745,7 +738,7 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
         markerLaneVisible_ = hasMarkers;
         markerLaneToggleButton->setToggleState(hasMarkers, juce::dontSendNotification);
         markerLaneToggleButton->setTooltip(hasMarkers ? "Hide marker lane" : "Show marker lane");
-        markerLaneViewport->setVisible(markerLaneShown());
+        markerLane->setVisible(markerLaneShown());
         timeline->setMarkerLaneVisible(markerLaneVisible_);
         resized();
     }
@@ -776,14 +769,14 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
         // off the tracks when zooming in near the right edge.
         updateContentSizes();
 
-        markerLaneViewport->setViewPosition(state.zoom.scrollX, 0);
-        timelineViewport->setViewPosition(state.zoom.scrollX, 0);
+        // The controller keeps scrollX whole, so the viewports below match the ruler's columns.
+        const int scrollX = static_cast<int>(state.zoom.scrollX);
         if (masterAutomationViewport)
-            masterAutomationViewport->setViewPosition(state.zoom.scrollX, 0);
+            masterAutomationViewport->setViewPosition(scrollX, 0);
         // Preserve current vertical scroll — state.zoom.scrollY may be stale
         // since vertical scrolling doesn't always dispatch to the controller
         int currentScrollY = trackContentViewport->getViewPositionY();
-        trackContentViewport->setViewPosition(state.zoom.scrollX, currentScrollY);
+        trackContentViewport->setViewPosition(scrollX, currentScrollY);
 
         updateHorizontalZoomScrollBar();
         updateVerticalZoomScrollBar();
@@ -824,12 +817,14 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
             !userZoomDragActive) {
             const int viewW = state.zoom.viewportWidth;
             if (viewW > 0) {
-                const int playX = state.timeToPixelLocal(playheadPosition);
-                const int scrollX = state.zoom.scrollX;
+                const double playX =
+                    state.secondsToBeats(playheadPosition) * state.zoom.horizontalZoom +
+                    LayoutConfig::TIMELINE_LEFT_PADDING;
+                const double scrollX = state.zoom.scrollX;
                 const int margin = 48;
                 if (playX > scrollX + viewW - margin || playX < scrollX) {
                     timelineController->dispatch(
-                        SetScrollPositionEvent{juce::jmax(0, playX - margin), -1});
+                        SetScrollPositionEvent{juce::jmax(0.0, playX - margin), -1});
                 }
             }
         }
@@ -1350,9 +1345,9 @@ void MainView::resized() {
         repaint(ioLabelsStrip);
     }
 
-    markerLaneViewport->setVisible(markerLaneShown());
-    markerLaneViewport->setBounds(arrangementLayout.markerLaneArea);
-    timelineViewport->setBounds(arrangementLayout.timelineArea);
+    markerLane->setVisible(markerLaneShown());
+    markerLane->setBounds(arrangementLayout.markerLaneArea);
+    timeline->setBounds(arrangementLayout.timelineArea);
     trackHeadersViewport->setBounds(arrangementLayout.trackHeadersArea);
     trackHeadersPanel->refreshHeaderSideLayout();
     trackContentViewport->setBounds(arrangementLayout.trackContentArea);
@@ -1378,7 +1373,6 @@ void MainView::resized() {
     if (!arrangementLayout.masterAutomationContentArea.isEmpty())
         gridArea.setBottom(arrangementLayout.masterAutomationContentArea.getBottom());
     gridOverlay->setBounds(gridArea);
-    gridOverlay->setScrollOffset(trackContentViewport->getViewPositionX());
 
     // Selection overlay (above grid)
     selectionOverlay->setBounds(arrangementLayout.overlayArea);
@@ -1387,7 +1381,7 @@ void MainView::resized() {
     playheadComponent->setBounds(arrangementLayout.playheadArea);
 
     // Notify controller about viewport resize
-    auto viewportWidth = timelineViewport->getWidth();
+    auto viewportWidth = timeline->getWidth();
     auto viewportHeight = trackContentViewport->getHeight();
     if (viewportWidth > 0) {
         // Dispatch viewport resize event to controller
@@ -1410,10 +1404,10 @@ void MainView::applyInitialZoomForProject(const ProjectInfo& info) {
     }
 
     initialZoomSet = false;
-    if (!timelineViewport || !timelineController)
+    if (!timeline || !timelineController)
         return;
 
-    const int availableWidth = timelineViewport->getWidth() - LayoutConfig::TIMELINE_LEFT_PADDING;
+    const int availableWidth = timeline->getWidth() - LayoutConfig::TIMELINE_LEFT_PADDING;
     if (availableWidth <= 0)
         return;
 
@@ -1435,16 +1429,6 @@ void MainView::setVerticalZoom(double zoomFactor) {
     // TODO: Move to TimelineController when vertical zoom events are added
     verticalZoom = juce::jmax(0.5, juce::jmin(3.0, zoomFactor));
     updateContentSizes();
-}
-
-void MainView::scrollToPosition(double timePosition) {
-    const auto& state = timelineController->getState();
-    auto pixelPosition = state.timeDurationToPixels(timePosition);
-    markerLaneViewport->setViewPosition(pixelPosition, 0);
-    timelineViewport->setViewPosition(pixelPosition, 0);
-    if (masterAutomationViewport)
-        masterAutomationViewport->setViewPosition(pixelPosition, 0);
-    trackContentViewport->setViewPosition(pixelPosition, trackContentViewport->getViewPositionY());
 }
 
 void MainView::scrollToTrack(int trackIndex) {
@@ -1645,10 +1629,6 @@ void MainView::updateContentSizes() {
     trackContentPanel->setMinWidth(contentWidth);
     trackContentPanel->setMinHeight(viewportFloor);
 
-    // Update timeline size with enhanced content width
-    markerLane->setSize(contentWidth, getMarkerLaneHeight());
-    timeline->setSize(contentWidth, LayoutConfig::getInstance().getTimelineBodyHeight());
-
     // Update track content and headers with same height
     trackContentPanel->setSize(contentWidth, contentHeight);
     trackContentPanel->setVerticalZoom(verticalZoom);
@@ -1676,19 +1656,14 @@ void MainView::scrollBarMoved(juce::ScrollBar* scrollBarThatHasMoved, double new
         int scrollY = trackContentViewport->getViewPositionY();
 
         // Update controller state
-        timelineController->dispatch(SetScrollPositionEvent{scrollX, scrollY});
+        timelineController->dispatch(SetScrollPositionEvent{static_cast<double>(scrollX), scrollY});
 
-        // Sync timeline viewport
-        markerLaneViewport->setViewPosition(scrollX, 0);
-        timelineViewport->setViewPosition(scrollX, 0);
         if (masterAutomationViewport)
             masterAutomationViewport->setViewPosition(scrollX, 0);
 
         // Update zoom scroll bar
         updateHorizontalZoomScrollBar();
 
-        // Update grid overlay scroll offset and repaint overlays
-        gridOverlay->setScrollOffset(scrollX);
         playheadComponent->repaint();
         selectionOverlay->repaint();
     }
@@ -1786,12 +1761,12 @@ void MainView::updateHorizontalZoomScrollBar() {
         return;
 
     int viewportWidth = trackContentViewport->getWidth();
-    int scrollX = trackContentViewport->getViewPositionX();
+    const double scrollX = st.zoom.scrollX;
 
     // Calculate visible range as fraction of total timeline
     double visibleBeats =
         (horizontalZoom > 0) ? static_cast<double>(viewportWidth) / horizontalZoom : 0;
-    double scrollBeats = (horizontalZoom > 0) ? static_cast<double>(scrollX) / horizontalZoom : 0;
+    double scrollBeats = (horizontalZoom > 0) ? scrollX / horizontalZoom : 0;
 
     double visibleStart = scrollBeats / totalBeats;
     double visibleEnd = (scrollBeats + visibleBeats) / totalBeats;
@@ -1861,17 +1836,16 @@ void MainView::revealVerticalArrangementScrollbar() {
 
 void MainView::setupTimelineCallbacks() {
     // Set up timeline zoom callback - dispatches to TimelineController
-    timeline->onZoomChanged = [this](double newZoom, double anchorBeats, int anchorContentX) {
+    timeline->onZoomChanged = [this](double newZoom, double anchorBeats, int anchorViewportX) {
         revealHorizontalArrangementScrollbar();
 
         // Set crosshair cursor during zoom operations
         setMouseCursor(juce::MouseCursor::CrosshairCursor);
 
-        // On first zoom callback, capture the viewport-relative position
+        // The ruler is viewport-wide, so its anchor is already viewport-relative.
         if (!isZoomActive) {
             isZoomActive = true;
-            int currentScrollX = trackContentViewport->getViewPositionX();
-            zoomAnchorViewportX = anchorContentX - currentScrollX;
+            zoomAnchorViewportX = anchorViewportX;
         }
 
         // Dispatch to controller with anchor information
@@ -1909,12 +1883,8 @@ MainView::PlayheadComponent::~PlayheadComponent() = default;
 
 MainView::PlayheadComponent::Cursors MainView::PlayheadComponent::currentCursors() const {
     const auto& state = owner.timelineController->getState();
-    const int scrollOffset = owner.trackContentViewport->getViewPositionX();
-    // Rounded as TimeRuler rounds, so the cursors align with the ruler ticks.
-    const auto columnOf = [&](double beats) {
-        return static_cast<int>(std::round(beats * owner.horizontalZoom)) +
-               LayoutConfig::TIMELINE_LEFT_PADDING - scrollOffset;
-    };
+    const auto mapping = state.horizontalMapping();
+    const auto columnOf = [&](double beats) { return mapping.beatToPixel(beats, getWidth()); };
 
     Cursors cursors;
     cursors.editX = columnOf(state.playhead.editPositionBeats);
@@ -1990,13 +1960,7 @@ void MainView::PlayheadComponent::mouseDown(const juce::MouseEvent& e) {
     double editPos = state.playhead.editPosition;
     double editBeats = state.playhead.editPositionBeats;
 
-    // Calculate edit cursor (triangle) position in pixels
-    int editX = static_cast<int>(std::round(editBeats * owner.horizontalZoom)) +
-                LayoutConfig::TIMELINE_LEFT_PADDING;
-
-    // Adjust for horizontal scroll offset
-    int scrollOffset = owner.trackContentViewport->getViewPositionX();
-    editX -= scrollOffset;
+    const int editX = state.horizontalMapping().beatToPixel(editBeats, getWidth());
 
     // Check if click is near the edit cursor triangle (within 10 pixels)
     if (std::abs(e.x - editX) <= 10) {
@@ -2041,13 +2005,7 @@ void MainView::PlayheadComponent::mouseMove(const juce::MouseEvent& event) {
     const auto& state = owner.timelineController->getState();
     double editBeats = state.playhead.editPositionBeats;
 
-    // Calculate edit cursor (triangle) position in pixels
-    int editX = static_cast<int>(std::round(editBeats * owner.horizontalZoom)) +
-                LayoutConfig::TIMELINE_LEFT_PADDING;
-
-    // Adjust for horizontal scroll offset
-    int scrollOffset = owner.trackContentViewport->getViewPositionX();
-    editX -= scrollOffset;
+    const int editX = state.horizontalMapping().beatToPixel(editBeats, getWidth());
 
     // Change cursor when over edit cursor triangle
     if (std::abs(event.x - editX) <= 10) {
@@ -2443,16 +2401,9 @@ void MainView::SelectionOverlayComponent::drawTimeSelection(juce::Graphics& g) {
     // Calculate pixel positions from authoritative beat state.
     double startBeats = state.selection.startBeats;
     double endBeats = state.selection.endBeats;
-    // Add LEFT_PADDING to align with timeline markers; round to match TimeRuler.
-    int startX = static_cast<int>(std::round(startBeats * state.zoom.horizontalZoom)) +
-                 LayoutConfig::TIMELINE_LEFT_PADDING;
-    int endX = static_cast<int>(std::round(endBeats * state.zoom.horizontalZoom)) +
-               LayoutConfig::TIMELINE_LEFT_PADDING;
-
-    // Adjust for scroll offset
-    int scrollOffset = owner.trackContentViewport->getViewPositionX();
-    startX -= scrollOffset;
-    endX -= scrollOffset;
+    const auto mapping = state.horizontalMapping();
+    int startX = mapping.beatToPixel(startBeats, getWidth());
+    int endX = mapping.beatToPixel(endBeats, getWidth());
 
     // Skip if out of view horizontally. Returning here (rather than clamping to
     // an empty range) is important for the spotlight model below: if the
@@ -2553,18 +2504,10 @@ void MainView::SelectionOverlayComponent::drawLoopRegion(juce::Graphics& g) {
     // Calculate pixel positions from authoritative beat state.
     double loopStartBeats = state.loop.startBeats;
     double loopEndBeats = state.loop.endBeats;
-    // std::round so the loop edges sit on the same column as the ruler flags
-    // and the bar/beat ticks; truncation here was the source of the visible
-    // 1-pixel misalignment between the ruler loop strip and the overlay line.
-    int startX = static_cast<int>(std::round(loopStartBeats * state.zoom.horizontalZoom)) +
-                 LayoutConfig::TIMELINE_LEFT_PADDING;
-    int endX = static_cast<int>(std::round(loopEndBeats * state.zoom.horizontalZoom)) +
-               LayoutConfig::TIMELINE_LEFT_PADDING;
-
-    // Adjust for scroll offset
-    int scrollOffset = owner.trackContentViewport->getViewPositionX();
-    startX -= scrollOffset;
-    endX -= scrollOffset;
+    // The ruler's rounding, so the loop edges sit on the same column as its flags and ticks.
+    const auto mapping = state.horizontalMapping();
+    int startX = mapping.beatToPixel(loopStartBeats, getWidth());
+    int endX = mapping.beatToPixel(loopEndBeats, getWidth());
 
     // Skip if out of view
     if (endX < 0 || startX > getWidth()) {
@@ -2603,15 +2546,9 @@ void MainView::SelectionOverlayComponent::drawRecordingRegion(juce::Graphics& g)
         return;
     }
 
-    int startX = static_cast<int>(std::round(recordStartBeats * state.zoom.horizontalZoom)) +
-                 LayoutConfig::TIMELINE_LEFT_PADDING;
-    int endX = static_cast<int>(std::round(recordEndBeats * state.zoom.horizontalZoom)) +
-               LayoutConfig::TIMELINE_LEFT_PADDING;
-
-    // Adjust for scroll offset
-    int scrollOffset = owner.trackContentViewport->getViewPositionX();
-    startX -= scrollOffset;
-    endX -= scrollOffset;
+    const auto mapping = state.horizontalMapping();
+    int startX = mapping.beatToPixel(recordStartBeats, getWidth());
+    int endX = mapping.beatToPixel(recordEndBeats, getWidth());
 
     // Skip if out of view
     if (endX < 0 || startX > getWidth()) {

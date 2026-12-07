@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <utility>
 #include <vector>
@@ -167,12 +168,55 @@ struct GridConstants {
 };
 
 /**
+ * @brief Beats to x on a viewport-wide arrangement surface, in double (#3569).
+ *
+ * A surface as wide as the whole timeline cannot hold sample-level zoom: JUCE draws and
+ * hit-tests in local float coordinates, which lose whole pixels above 2^24.
+ */
+struct HorizontalMapping {
+    /// How far a pixel column may sit outside the surface before beatToPixel clamps it.
+    static constexpr int offscreenMargin = 4096;
+
+    double pixelsPerBeat = 10.0;
+    double scrollX = 0.0;  ///< Whole content pixels left of the surface's x = 0.
+    int leftPadding = LayoutConfig::TIMELINE_LEFT_PADDING;
+
+    double beatToX(double beats) const {
+        return beats * pixelsPerBeat + leftPadding - scrollX;
+    }
+
+    double xToBeat(double x) const {
+        return pixelsPerBeat > 0.0 ? (x + scrollX - leftPadding) / pixelsPerBeat : 0.0;
+    }
+
+    /** @brief Where the scrollable content ends on a surface @p width wide (at least 1.5 widths).
+     */
+    double contentRightX(double timelineLengthBeats, int width) const {
+        const double contentWidth =
+            std::max(std::round(timelineLengthBeats * pixelsPerBeat) + leftPadding, width * 1.5);
+        return contentWidth - scrollX;
+    }
+
+    /**
+     * @brief The pixel column of @p beats on a surface @p width wide.
+     *
+     * Rounds the content position before the scroll so a column does not move as the view
+     * scrolls, and clamps to the margin so a far off-screen beat stays in int range.
+     */
+    int beatToPixel(double beats, int width) const {
+        const double x = std::floor(beats * pixelsPerBeat + 0.5) + leftPadding - scrollX;
+        return static_cast<int>(juce::jlimit(static_cast<double>(-offscreenMargin),
+                                             static_cast<double>(width + offscreenMargin), x));
+    }
+};
+
+/**
  * @brief Zoom state for the timeline
  */
 struct ZoomState {
     double horizontalZoom = 10.0;  // Pixels per beat
     double verticalZoom = 1.0;     // Track height multiplier
-    int scrollX = 0;               // Horizontal scroll position in pixels
+    double scrollX = 0.0;          // Horizontal scroll in whole content pixels
     int scrollY = 0;               // Vertical scroll position in pixels
     int viewportWidth = 800;       // Current viewport width
     int viewportHeight = 600;      // Current viewport height
@@ -562,11 +606,8 @@ struct TimelineState {
      * Convert a pixel position to time (accounting for scroll and padding)
      */
     double pixelToTime(int pixel) const {
-        if (zoom.horizontalZoom > 0) {
-            double beats =
-                (pixel + zoom.scrollX - LayoutConfig::TIMELINE_LEFT_PADDING) / zoom.horizontalZoom;
-            return beatsToSeconds(beats);
-        }
+        if (zoom.horizontalZoom > 0)
+            return beatsToSeconds(horizontalMapping().xToBeat(pixel));
         return 0.0;
     }
 
@@ -581,18 +622,9 @@ struct TimelineState {
         return 0.0;
     }
 
-    /**
-     * Convert time to pixel position (accounting for scroll and padding)
-     *
-     * Uses std::round to match TimeRuler::timeToPixel and
-     * TimelineComponent::beatsToPixel — truncation here would cause sub-pixel
-     * misalignment between the loop/selection markers in the ruler and the
-     * vertical lines drawn over the track area.
-     */
+    /** @brief The viewport column of @p time, rounded as the ruler rounds its ticks. */
     int timeToPixel(double time) const {
-        double beats = secondsToBeats(time);
-        return static_cast<int>(std::round(beats * zoom.horizontalZoom)) +
-               LayoutConfig::TIMELINE_LEFT_PADDING - zoom.scrollX;
+        return horizontalMapping().beatToPixel(secondsToBeats(time), zoom.viewportWidth);
     }
 
     /**
@@ -745,11 +777,15 @@ struct TimelineState {
     /**
      * Calculate maximum scroll position
      */
-    int getMaxScrollX() const {
-        int timelineWidth =
-            static_cast<int>(std::round(timelineLengthBeats * zoom.horizontalZoom)) +
-            LayoutConfig::TIMELINE_LEFT_PADDING;
-        return juce::jmax(0, timelineWidth - zoom.viewportWidth);
+    double getMaxScrollX() const {
+        const double timelineWidth = std::round(timelineLengthBeats * zoom.horizontalZoom) +
+                                     LayoutConfig::TIMELINE_LEFT_PADDING;
+        return juce::jmax(0.0, timelineWidth - zoom.viewportWidth);
+    }
+
+    /** @brief The beat mapping every viewport-wide arrangement surface draws with. */
+    HorizontalMapping horizontalMapping() const {
+        return {zoom.horizontalZoom, zoom.scrollX, LayoutConfig::TIMELINE_LEFT_PADDING};
     }
 
     /**
