@@ -5,12 +5,13 @@
 
 #include <algorithm>
 
+#include "ClipComponent.hpp"
 #include "core/ClipManager.hpp"
 #include "ui/components/tracks/TrackContentPanel.hpp"
 
 namespace magda {
 
-ClipEnvelopeOverlay::ClipEnvelopeOverlay(ClipId clipId, juce::Component& clip,
+ClipEnvelopeOverlay::ClipEnvelopeOverlay(ClipId clipId, ClipComponent& clip,
                                          TrackContentPanel* panel, Hooks hooks)
     : clipId_(clipId), clipComponent_(clip), panel_(panel), hooks_(std::move(hooks)) {
     editor_ = std::make_unique<daw::ui::GainEnvelopeEditor>(
@@ -39,15 +40,15 @@ void ClipEnvelopeOverlay::layout(juce::Rectangle<int> body) {
 }
 
 double ClipEnvelopeOverlay::pixelsPerX() const {
-    return lengthBeats_ > 0.0 ? clipComponent_.getWidth() / lengthBeats_ : 1.0;
+    return lengthBeats_ > 0.0 ? clipComponent_.extentBounds().getWidth() / lengthBeats_ : 1.0;
 }
 
 double ClipEnvelopeOverlay::xToPixel(double x) const {
-    return (x * pixelsPerX()) - editor_->getX();
+    return (x * pixelsPerX()) + clipComponent_.extentBounds().getX() - editor_->getX();
 }
 
 double ClipEnvelopeOverlay::pixelToX(double px) const {
-    return (px + editor_->getX()) / pixelsPerX();
+    return (px + editor_->getX() - clipComponent_.extentBounds().getX()) / pixelsPerX();
 }
 
 double ClipEnvelopeOverlay::sourceAt(double x) const {
@@ -58,7 +59,9 @@ std::vector<double> ClipEnvelopeOverlay::xsOf(double sourceSeconds) const {
     if (!map_)
         return {};
     const auto [from, to] = xRange();
-    return map_->clipBeatsOf(sourceSeconds, from, to, std::max(64, clipComponent_.getWidth()));
+    // About one step per pixel, capped so a clip far wider than the view stays cheap.
+    const int steps = std::clamp(clipComponent_.extentBounds().getWidth(), 64, 1 << 16);
+    return map_->clipBeatsOf(sourceSeconds, from, to, steps);
 }
 
 std::pair<double, double> ClipEnvelopeOverlay::xRange() const {

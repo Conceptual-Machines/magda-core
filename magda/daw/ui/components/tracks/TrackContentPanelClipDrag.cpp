@@ -406,9 +406,10 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
 
             const auto* clip = ClipManager::getInstance().getClip(dragInfo.clipId);
             if (clip) {
-                int ghostX = beatsToPixel(newStartTime * tempoBPM / 60.0);
+                const double ghostStart = newStartTime * tempoBPM / 60.0;
+                int ghostX = beatsToPixel(ghostStart);
                 double ghostBeats = clipTimelineLengthBeats(*clip, tempoBPM);
-                int ghostWidth = static_cast<int>(std::round(ghostBeats * currentZoom));
+                int ghostWidth = beatsToPixel(ghostStart + ghostBeats) - ghostX;
                 auto trackArea = getTrackLaneArea(targetTrackIdx);
                 setClipGhost(dragInfo.clipId,
                              {ghostX, trackArea.getY() + 2, juce::jmax(10, ghostWidth),
@@ -424,9 +425,10 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
                 ghostLaneFor(dragInfo.originalTrackId, dragInfo.originalTrackIndex);
             const auto* clip = ClipManager::getInstance().getClip(dragInfo.clipId);
             if (clip) {
-                int ghostX = beatsToPixel(newStartTime * tempoBPM / 60.0);
+                const double ghostStart = newStartTime * tempoBPM / 60.0;
+                int ghostX = beatsToPixel(ghostStart);
                 double ghostBeats = clipTimelineLengthBeats(*clip, tempoBPM);
-                int ghostWidth = static_cast<int>(std::round(ghostBeats * currentZoom));
+                int ghostWidth = beatsToPixel(ghostStart + ghostBeats) - ghostX;
                 auto trackArea = getTrackLaneArea(targetTrackIdx);
                 setClipGhost(dragInfo.clipId,
                              {ghostX, trackArea.getY() + 2, juce::jmax(10, ghostWidth),
@@ -443,7 +445,7 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
             for (auto& clipComp : clipComponents_) {
                 if (clipComp->getClipId() == dragInfo.clipId) {
                     int newX = beatsToPixel(newStartTime * tempoBPM / 60.0);
-                    clipComp->setTopLeftPosition(newX, clipComp->getY());
+                    clipComp->setExtent(clipComp->getExtentInParent().withX(newX));
                     break;
                 }
             }
@@ -927,11 +929,12 @@ void TrackContentPanel::moveClipsWithTimeSelection(double deltaTime) {
             if (clipComp->getClipId() == info.clipId) {
                 const auto* clip = ClipManager::getInstance().getClip(info.clipId);
                 if (clip) {
-                    int newX = beatsToPixel(newStartTime * tempoBPM / 60.0);
+                    const double startBeats = newStartTime * tempoBPM / 60.0;
+                    int newX = beatsToPixel(startBeats);
                     double clipBts = clipTimelineLengthBeats(*clip, tempoBPM);
-                    int clipWidth = static_cast<int>(std::round(clipBts * currentZoom));
-                    clipComp->setBounds(newX, clipComp->getY(), juce::jmax(10, clipWidth),
-                                        clipComp->getHeight());
+                    int clipWidth = beatsToPixel(startBeats + clipBts) - newX;
+                    clipComp->setExtent(
+                        {newX, clipComp->getY(), juce::jmax(10, clipWidth), clipComp->getHeight()});
                 }
                 break;
             }
@@ -1054,10 +1057,14 @@ void paintGhostContent(juce::Graphics& g, ClipId clipId, juce::Rectangle<int> gh
     // The whole clip's extent at the ghost's position; a slice ghost shows only its part.
     const double pixelsPerSecond = pixelsPerBeat * tempo / 60.0;
     const double lengthSeconds = clip->getTimelineLength(tempo);
-    const juce::Rectangle<int> content(
-        ghostBounds.getX() - juce::roundToInt(contentOffsetSeconds * pixelsPerSecond),
-        ghostBounds.getY(), juce::roundToInt(lengthSeconds * pixelsPerSecond),
-        ghostBounds.getHeight());
+    // Clamped like a clip's bounds, so a long clip at deep zoom stays inside int.
+    const auto toPixels = [pixelsPerSecond](double seconds) {
+        constexpr double limit = (1 << 30) - 1;
+        return static_cast<int>(juce::jlimit(-limit, limit, std::round(seconds * pixelsPerSecond)));
+    };
+    const juce::Rectangle<int> content(ghostBounds.getX() - toPixels(contentOffsetSeconds),
+                                       ghostBounds.getY(), toPixels(lengthSeconds),
+                                       ghostBounds.getHeight());
     const int headerHeight = interaction::ClipMetrics::headerHeightFor(content.getHeight());
     const auto ink = deriveClipInk(clip->colour).withAlpha(0.5f);
 
@@ -1142,19 +1149,24 @@ void TrackContentPanel::paintClipGhosts(juce::Graphics& g) {
     }
 
     for (const auto& ghost : clipGhosts_) {
+        // Cut to the panel, as a clip component is, so dash loops stay small too.
+        const auto shape = cutToView(ghost.bounds);
+        if (shape.isEmpty())
+            continue;
+
         // Draw ghost clip with semi-transparent fill
         g.setColour(ghost.colour.withAlpha(0.3f));
-        g.fillRoundedRectangle(ghost.bounds.toFloat(), 4.0f);
+        g.fillRoundedRectangle(shape.toFloat(), 4.0f);
         paintGhostContent(g, ghost.clipId, ghost.bounds, ghost.contentOffsetSeconds, getTempo(),
                           currentZoom);
 
         // Draw solid border
         g.setColour(ghost.colour.withAlpha(0.6f));
-        g.drawRoundedRectangle(ghost.bounds.toFloat(), 4.0f, 1.5f);
+        g.drawRoundedRectangle(shape.toFloat(), 4.0f, 1.5f);
 
         // Draw inner dotted border to indicate it's a ghost/duplicate
         g.setColour(juce::Colours::white.withAlpha(0.4f));
-        auto innerBounds = ghost.bounds.toFloat().reduced(3.0f);
+        auto innerBounds = shape.toFloat().reduced(3.0f);
 
         // Draw simple dotted effect manually
         float dashLength = 4.0f;

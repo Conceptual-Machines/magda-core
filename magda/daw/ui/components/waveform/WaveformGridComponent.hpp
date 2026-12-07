@@ -384,11 +384,6 @@ class WaveformGridComponent : public juce::Component,
     int takeSwipeCurrentX_ = 0;
     bool takeSwiping_ = false;
 
-    // Interaction tracking — when true, paint uses fast thumbnail path
-    bool interactionActive_ = false;
-    juce::int64 lastInteractionTime_ = 0;
-    static constexpr int INTERACTION_SETTLE_MS = 200;
-
     // Pre/post loop visibility
     bool showPreLoop_ = true;
     bool showPostLoop_ = true;

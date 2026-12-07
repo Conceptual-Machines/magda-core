@@ -45,6 +45,24 @@ class ClipComponent : public juce::Component,
         return clipId_;
     }
 
+    /**
+     * @brief Place the whole clip at @p extent, in the panel's coordinates.
+     *
+     * The component covers only the part within a margin of the panel (#3569), so its local
+     * coordinates stay small however far the clip runs off screen.
+     */
+    void setExtent(juce::Rectangle<int> extent);
+
+    /** @brief The whole clip in local coordinates; x < 0 where its start is cut off. */
+    juce::Rectangle<int> extentBounds() const {
+        return {-cutLeft_, 0, extentWidth_ > 0 ? extentWidth_ : getWidth(), getHeight()};
+    }
+
+    /** @brief The whole clip in the panel's coordinates. */
+    juce::Rectangle<int> getExtentInParent() const {
+        return extentBounds() + getPosition();
+    }
+
     // Component overrides
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -252,6 +270,16 @@ class ClipComponent : public juce::Component,
     // tester so zone math can never drift from the paint metrics, #1719)
     static constexpr int RESIZE_HANDLE_WIDTH = interaction::ClipMetrics::RESIZE_HANDLE_WIDTH;
     static constexpr int CORNER_RADIUS = 0;  // clips are square-cornered
+
+    /// How far a cut edge sits past the component, so no stroke on it shows.
+    static constexpr int CUT_BLEED = 8;
+    int cutLeft_ = 0;      ///< Extent pixels left of the component's x = 0
+    int extentWidth_ = 0;  ///< The whole clip's width; 0 until setExtent
+
+    /** @brief @p r cut to what can show, so float shapes and pixel loops stay small. */
+    juce::Rectangle<int> shapeOf(juce::Rectangle<int> r) const {
+        return r.getIntersection(getLocalBounds().expanded(CUT_BLEED, 0));
+    }
     static constexpr int HEADER_HEIGHT = interaction::ClipMetrics::HEADER_HEIGHT;
     static constexpr int MIN_WIDTH_FOR_NAME = 40;
     /// HEADER_HEIGHT, or 0 on a compact lane.
@@ -318,7 +346,7 @@ class ClipComponent : public juce::Component,
     void commitGainDrag();
 
     // Interaction helpers
-    static bool isOnLeftEdge(int x);
+    bool isOnLeftEdge(int x) const;
     bool isOnRightEdge(int x) const;
     bool isOnFadeInHandle(int x, int y) const;
     bool isOnFadeOutHandle(int x, int y) const;

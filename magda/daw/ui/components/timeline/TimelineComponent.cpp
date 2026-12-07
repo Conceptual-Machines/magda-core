@@ -1045,26 +1045,27 @@ void TimelineComponent::drawTimeMarkers(juce::Graphics& g) {
         double visibleStartTime = juce::jmax(0.0, beatsToSeconds(pixelToBeats(clipBounds.getX())));
         double visibleEndTime =
             juce::jmin(timelineLength, beatsToSeconds(pixelToBeats(clipBounds.getRight())));
-        double startTime = std::floor(visibleStartTime / markerInterval) * markerInterval;
         double endTime = juce::jmin(timelineLength, visibleEndTime + markerInterval);
 
+        // Majors every 1s, 0.1s, 10ms or 1ms, counted in steps: fmod on decimals misses them.
+        const double majorStep = markerInterval >= 1.0     ? markerInterval
+                                 : markerInterval >= 0.1   ? 1.0
+                                 : markerInterval >= 0.01  ? 0.1
+                                 : markerInterval >= 0.001 ? 0.01
+                                                           : 0.001;
+        const auto majorEvery = std::max<long long>(1, std::llround(majorStep / markerInterval));
+        const int decimals =
+            majorStep >= 1.0 ? 0 : static_cast<int>(std::lround(-std::log10(majorStep)));
+
         // Draw ticks and labels
-        for (double time = startTime; time <= endTime; time += markerInterval) {
+        for (auto step = static_cast<long long>(std::floor(visibleStartTime / markerInterval));;
+             ++step) {
+            const double time = step * markerInterval;
+            if (time > endTime)
+                break;
             int x = beatToX(secondsToBeats(time));
             if (isTickInView(x)) {
-                bool isMajor = false;
-                if (markerInterval >= 1.0) {
-                    isMajor = true;
-                } else if (markerInterval >= 0.1) {
-                    isMajor = std::fmod(time, 1.0) < 0.0001;
-                } else if (markerInterval >= 0.01) {
-                    isMajor = std::fmod(time, 0.1) < 0.0001;
-                } else if (markerInterval >= 0.001) {
-                    isMajor = std::fmod(time, 0.01) < 0.0001;
-                } else {
-                    isMajor = std::fmod(time, 0.001) < 0.00001;
-                }
-
+                const bool isMajor = step % majorEvery == 0;
                 int tickHeight = isMajor ? majorTickHeight : minorTickHeight;
 
                 g.setColour(ActiveTheme::getColour(isMajor ? ActiveTheme::TEXT_SECONDARY
@@ -1074,31 +1075,19 @@ void TimelineComponent::drawTimeMarkers(juce::Graphics& g) {
 
                 if (isMajor) {
                     juce::String timeStr;
-                    if (time >= 60.0) {
-                        // Minutes:seconds format
-                        int minutes = static_cast<int>(time) / 60;
-                        int seconds = static_cast<int>(time) % 60;
-                        timeStr = juce::String::formatted("%d:%02d", minutes, seconds);
-                    } else if (markerInterval >= 1.0 || time >= 1.0) {
-                        // Seconds with appropriate precision
-                        if (markerInterval >= 1.0) {
-                            timeStr = juce::String(static_cast<int>(time)) + "s";
-                        } else {
-                            timeStr = juce::String(time, 1) + "s";
-                        }
-                    } else if (markerInterval >= 0.01 || time >= 0.01) {
-                        // Milliseconds (show as Xms)
-                        int ms = static_cast<int>(time * 1000);
-                        timeStr = juce::String(ms) + "ms";
+                    if (decimals == 0) {
+                        const auto whole = static_cast<int>(std::llround(time));
+                        timeStr = whole >= 60
+                                      ? juce::String::formatted("%d:%02d", whole / 60, whole % 60)
+                                      : juce::String(whole) + "s";
+                    } else if (time >= 60.0) {
+                        const int minutes = static_cast<int>(time / 60.0);
+                        const juce::String ss(time - minutes * 60.0, decimals);
+                        timeStr = juce::String(minutes) + ":" + ss.paddedLeft('0', decimals + 3);
+                    } else if (time >= 1.0) {
+                        timeStr = juce::String(time, decimals) + "s";
                     } else {
-                        // Sub-millisecond (show as X.Xms or Xμs)
-                        double ms = time * 1000.0;
-                        if (ms >= 0.1) {
-                            timeStr = juce::String(ms, 1) + "ms";
-                        } else {
-                            int us = static_cast<int>(time * 1000000);
-                            timeStr = juce::String(us) + juce::String::fromUTF8("μs");
-                        }
+                        timeStr = juce::String(static_cast<int>(std::lround(time * 1000.0))) + "ms";
                     }
 
                     g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
@@ -1203,12 +1192,13 @@ void TimelineComponent::drawTimeMarkers(juce::Graphics& g) {
                 double totalBeats = beat;
                 double beatInBarFractional = std::fmod(totalBeats, barLengthBeats);
 
+                const double eps = GridConstants::toleranceFor(markerIntervalBeats);
                 auto [isBarStart, isBeatStart] = GridConstants::classifyBeatPosition(
-                    beatInBarFractional, barLengthBeats, sigBeat);
+                    beatInBarFractional, barLengthBeats, sigBeat, eps);
 
                 int bar = static_cast<int>(totalBeats / barLengthBeats) + 1;
                 int beatInBar = static_cast<int>(beatInBarFractional / sigBeat) + 1;
-                if (beatInBarFractional > (barLengthBeats - 0.001)) {
+                if (beatInBarFractional > (barLengthBeats - eps)) {
                     bar += 1;
                     beatInBar = 1;
                 }
@@ -1232,13 +1222,12 @@ void TimelineComponent::drawTimeMarkers(juce::Graphics& g) {
                 // Labels: bar.beat.16th — fixed 16th-note resolution
                 // Only bars, beats, and 16th notes get labels. Finer ticks = no label.
                 constexpr double k16th = 0.25;
-                constexpr double eps = 0.001;
                 double subdivInBeat = std::fmod(beatInBarFractional, sigBeat);
 
                 // Check if this tick falls on a 16th-note boundary
                 double pos16th = subdivInBeat / k16th;
                 int sixteenth = static_cast<int>(std::round(pos16th));
-                bool isOn16th = std::abs(pos16th - sixteenth) < eps && sixteenth > 0;
+                bool isOn16th = std::abs(pos16th - sixteenth) < eps / k16th && sixteenth > 0;
 
                 if (isBarStart && (bar - 1) % barLabelInterval == 0) {
                     drawBarNumberLabel(g, juce::String(bar), x, labelY, labelHeight,

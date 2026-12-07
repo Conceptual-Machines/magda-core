@@ -197,7 +197,8 @@ struct ClipHit {
  *  the *effective* fades (crossfade-aware, ClipComponent::computeEffectiveFades)
  *  and the clip's timeline length at the current tempo. */
 struct ClipSnapshot {
-    int width = 0;
+    int left = 0;   ///< The clip's start in local x; negative when the component is cut (#3569)
+    int width = 0;  ///< The whole clip's width, not the component's
     int height = 0;
     bool selected = false;
     bool isAudio = false;

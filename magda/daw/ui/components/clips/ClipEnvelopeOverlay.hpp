@@ -13,6 +13,7 @@
 namespace magda {
 
 class TrackContentPanel;
+class ClipComponent;
 
 /**
  * @brief An arrangement clip's gain envelope, drawn and edited on its body (#3064).
@@ -28,8 +29,7 @@ class ClipEnvelopeOverlay : private daw::ui::GainEnvelopeHost {
         std::function<void()> showContextMenu;
     };
 
-    ClipEnvelopeOverlay(ClipId clipId, juce::Component& clip, TrackContentPanel* panel,
-                        Hooks hooks);
+    ClipEnvelopeOverlay(ClipId clipId, ClipComponent& clip, TrackContentPanel* panel, Hooks hooks);
     ~ClipEnvelopeOverlay() override;
 
     /// Over @p body, in the clip's pixels; re-reads the clip and its points.
@@ -55,7 +55,7 @@ class ClipEnvelopeOverlay : private daw::ui::GainEnvelopeHost {
     const ClipInfo* clip() const;
 
     ClipId clipId_;
-    juce::Component& clipComponent_;
+    ClipComponent& clipComponent_;
     TrackContentPanel* panel_;
     Hooks hooks_;
     std::optional<ClipSourceMap> map_;

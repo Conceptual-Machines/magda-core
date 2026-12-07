@@ -53,6 +53,7 @@ void paintClipMidiNotes(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle
     const int maxNote = minNote + span;
     const int noteRange = span;
     double beatRange = juce::jmax(1.0, clipLengthInBeats);
+    const auto visible = g.getClipBounds();
     // Brightness follows velocity.
     auto setNoteColour = [&g, noteColour](const MidiNote& note) {
         const float v = static_cast<float>(juce::jlimit(1, 127, note.velocity)) / 127.0f;
@@ -93,13 +94,13 @@ void paintClipMidiNotes(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle
                                                     (noteRange + 1) * noteArea.getHeight();
                 float noteHeight =
                     juce::jmax(2.0f, static_cast<float>(noteArea.getHeight()) / (noteRange + 1));
-                float noteX = noteArea.getX() +
-                              static_cast<float>(visibleStart / beatRange) * noteArea.getWidth();
-                float noteWidth = juce::jmax(2.0f, static_cast<float>(visibleLength / beatRange) *
-                                                       noteArea.getWidth());
+                const auto span = visibleSpan(noteArea, visibleStart, visibleStart + visibleLength,
+                                              beatRange, visible, 2.0);
+                if (span.isEmpty())
+                    continue;
 
                 setNoteColour(note);
-                g.fillRoundedRectangle(noteX, noteY, noteWidth, noteHeight, 1.0f);
+                g.fillRoundedRectangle(span.getStart(), noteY, span.getLength(), noteHeight, 1.0f);
             }
         }
     } else {
@@ -118,13 +119,13 @@ void paintClipMidiNotes(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle
                                                 (noteRange + 1) * noteArea.getHeight();
             float noteHeight =
                 juce::jmax(2.0f, static_cast<float>(noteArea.getHeight()) / (noteRange + 1));
-            float noteX = noteArea.getX() +
-                          static_cast<float>(visibleStart / beatRange) * noteArea.getWidth();
-            float noteWidth = juce::jmax(2.0f, static_cast<float>(visibleLength / beatRange) *
-                                                   noteArea.getWidth());
+            const auto span = visibleSpan(noteArea, visibleStart, visibleStart + visibleLength,
+                                          beatRange, visible, 2.0);
+            if (span.isEmpty())
+                continue;
 
             setNoteColour(note);
-            g.fillRoundedRectangle(noteX, noteY, noteWidth, noteHeight, 1.0f);
+            g.fillRoundedRectangle(span.getStart(), noteY, span.getLength(), noteHeight, 1.0f);
         }
     }
 }

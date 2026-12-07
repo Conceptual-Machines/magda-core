@@ -18,6 +18,7 @@
 #include "../../views/ArrangementViewportPolicy.hpp"
 #include "../automation/AutomationLaneComponent.hpp"
 #include "../clips/ClipComponent.hpp"
+#include "../clips/ClipNotePainter.hpp"
 #include "../common/EditTool.hpp"
 #include "../common/InternalFileDrag.hpp"
 #include "TrackControlsPolicy.hpp"
@@ -517,7 +518,7 @@ void TrackContentPanel::paintOverChildren(juce::Graphics& g) {
                 int clipEndX = timeToPixel(dropInsertTime_ + duration);
                 int clipW = juce::jmax(4, clipEndX - dropX);
 
-                juce::Rectangle<int> clipRect(dropX, y0 + 2, clipW, ghostHeight - 4);
+                const auto clipRect = cutToView({dropX, y0 + 2, clipW, ghostHeight - 4});
                 g.setColour(tint.withAlpha(0.25f));
                 g.fillRect(clipRect);
                 g.setColour(tint.withAlpha(0.9f));
@@ -752,8 +753,8 @@ void TrackContentPanel::paintTrackLane(juce::Graphics& g, const TrackLane& /*lan
             if (hasClips && latest > earliest) {
                 int x1 = timeToPixel(earliest);
                 int x2 = timeToPixel(latest);
-                auto extentArea =
-                    juce::Rectangle<int>(x1, area.getY() + 2, x2 - x1, area.getHeight() - 4);
+                auto extentArea = cutToView(
+                    juce::Rectangle<int>(x1, area.getY() + 2, x2 - x1, area.getHeight() - 4));
                 if (!extentArea.intersects(g.getClipBounds()))
                     return;
 
@@ -813,6 +814,9 @@ void TrackContentPanel::paintRecordingPreviews(juce::Graphics& g) {
         int trackH = getTrackHeight(trackIndex);
 
         juce::Rectangle<int> bounds(clipX, trackY, clipW, trackH);
+        const auto shape = cutToView(bounds);
+        if (shape.isEmpty())
+            continue;
 
         // Use the same colour the final clip will get (based on current clip count)
         juce::Colour baseColour = juce::Colour(projectDefaults.colourForIndex(
@@ -820,7 +824,7 @@ void TrackContentPanel::paintRecordingPreviews(juce::Graphics& g) {
 
         // Background fill, in the tint and ink the finished clip will have
         g.setColour(deriveClipTint(baseColour));
-        g.fillRoundedRectangle(bounds.toFloat(), CORNER_RADIUS);
+        g.fillRoundedRectangle(shape.toFloat(), CORNER_RADIUS);
         const auto ink = deriveTrackAccent(baseColour);
 
         // Note area (below header)
@@ -835,9 +839,10 @@ void TrackContentPanel::paintRecordingPreviews(juce::Graphics& g) {
             const float laneHeight = static_cast<float>(noteArea.getHeight()) / lanes;
             int numPeaks = static_cast<int>(preview.audioPeaks.size());
 
-            for (int px = noteArea.getX(); px < noteArea.getRight(); ++px) {
-                float frac = static_cast<float>(px - noteArea.getX()) /
-                             static_cast<float>(noteArea.getWidth());
+            // Only the columns being painted: the take can run far past the view.
+            const auto columns = noteArea.getIntersection(g.getClipBounds());
+            for (int px = columns.getX(); px < columns.getRight(); ++px) {
+                const double frac = static_cast<double>(px - noteArea.getX()) / noteArea.getWidth();
                 int peakIdx = juce::jlimit(0, numPeaks - 1, static_cast<int>(frac * numPeaks));
                 const auto& sample = preview.audioPeaks[static_cast<size_t>(peakIdx)];
 
@@ -884,24 +889,25 @@ void TrackContentPanel::paintRecordingPreviews(juce::Graphics& g) {
                         static_cast<float>(MIDI_RANGE + 1);
                 float noteHeight =
                     juce::jmax(1.5f, static_cast<float>(noteArea.getHeight()) / (MIDI_RANGE + 1));
-                float noteX = noteArea.getX() +
-                              static_cast<float>(visibleStart / beatRange) * noteArea.getWidth();
-                float noteWidth = juce::jmax(2.0f, static_cast<float>(visibleLength / beatRange) *
-                                                       noteArea.getWidth());
-
-                g.fillRoundedRectangle(noteX, noteY, noteWidth, noteHeight, 1.0f);
+                const auto span =
+                    daw::ui::visibleSpan(noteArea, visibleStart, visibleStart + visibleLength,
+                                         beatRange, g.getClipBounds(), 2.0);
+                if (!span.isEmpty())
+                    g.fillRoundedRectangle(span.getStart(), noteY, span.getLength(), noteHeight,
+                                           1.0f);
             }
         }
 
         // Border
         g.setColour(deriveTrackSwatch(baseColour, 0.9f));
-        g.drawRoundedRectangle(bounds.toFloat(), CORNER_RADIUS, 1.0f);
+        g.drawRoundedRectangle(shape.toFloat(), CORNER_RADIUS, 1.0f);
 
         // Header with "Recording..." label
         auto headerArea = bounds.withHeight(HEADER_HEIGHT);
         const bool fullBar = Config::getInstance().getTrackColourStyle() == "full";
-        const auto headerFill =
-            headerArea.toFloat().withBottom(static_cast<float>(headerArea.getBottom() + 2));
+        const auto headerFill = shape.withHeight(HEADER_HEIGHT)
+                                    .toFloat()
+                                    .withBottom(static_cast<float>(headerArea.getBottom() + 2));
         if (fullBar)
             g.setGradientFill(deriveTrackHeadGradient(baseColour, 0.0f, headerFill));
         else
@@ -1983,8 +1989,7 @@ void TrackContentPanel::paintClipDrawPreview(juce::Graphics& g) {
     const int x = beatsToPixel(start);
     const int right = beatsToPixel(end);
     const int width = juce::jmax(10, right - x);
-    const auto rect =
-        juce::Rectangle<int>(x, trackArea.getY() + 2, width, trackArea.getHeight() - 4);
+    const auto rect = cutToView({x, trackArea.getY() + 2, width, trackArea.getHeight() - 4});
 
     const auto colour = juce::Colour(projectDefaults.colourForIndex(drawingClipTrackIndex_));
     g.setColour(colour.withAlpha(0.28f));
@@ -2767,9 +2772,7 @@ void TrackContentPanel::updateClipComponentPositions() {
         int clipHeight = trackArea.getHeight() - 4;
         int finalWidth = juce::jmax(10, clipWidth);
 
-        auto newBounds = juce::Rectangle<int>(clipX, clipY, finalWidth, clipHeight);
-        if (clipComp->getBounds() != newBounds)
-            clipComp->setBounds(newBounds);
+        clipComp->setExtent({clipX, clipY, finalWidth, clipHeight});
         clipComp->setVisible(true);
     }
 }

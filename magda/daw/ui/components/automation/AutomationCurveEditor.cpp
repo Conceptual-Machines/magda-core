@@ -197,8 +197,10 @@ double AutomationCurveEditor::pixelToX(int px) const {
 }
 
 int AutomationCurveEditor::xToPixel(double x) const {
-    return static_cast<int>(std::round((x - clipOffset_) * pixelsPerBeat_ - viewScrollPx_)) +
-           edgeInsetPx_;
+    // Clamped so two far-off points still subtract inside int at deep zoom (#3569).
+    constexpr double limit = (1 << 30) - 1;
+    const double px = std::round((x - clipOffset_) * pixelsPerBeat_ - viewScrollPx_) + edgeInsetPx_;
+    return static_cast<int>(juce::jlimit(-limit, limit, px));
 }
 
 double AutomationCurveEditor::xToPixelF(double x) const {
