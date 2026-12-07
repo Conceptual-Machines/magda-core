@@ -197,8 +197,7 @@ class MainView : public juce::Component,
     std::unique_ptr<SongNavigatorPanel> masterContentPanel;
 
     // A registered mode's content in place of the track area (ModeContent.hpp, #3077).
-    std::unique_ptr<ModeContentComponent> modeContent_;
-    ViewMode modeContentMode_ = ViewMode::Arrange;
+    ModeContentSlot modeContent_;
     // A device faceplate lent to the track area; it covers a mode's content too.
     std::unique_ptr<ExpandedFaceplateHost> faceplateHost_;
     void updateModeContent();

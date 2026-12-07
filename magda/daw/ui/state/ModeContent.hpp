@@ -36,6 +36,11 @@ class ModeContentComponent : public juce::Component {
     virtual void setTrackAreaLayout(juce::Rectangle<int> headers, juce::Rectangle<int> lanes) {
         juce::ignoreUnused(headers, lanes);
     }
+
+    /** @brief A track height preset was chosen; content with rows of its own may take it. */
+    virtual void setRowHeight(int height) {
+        juce::ignoreUnused(height);
+    }
 };
 
 /** @brief A registered mode: its footer entry and the component that fills the track area. */
@@ -58,6 +63,7 @@ class ModeContentRegistry : public juce::ChangeBroadcaster {
     static ModeContentRegistry& getInstance();
 
     void add(ViewMode mode, ModeContent content);
+    void remove(ViewMode mode);
     const ModeContent* find(ViewMode mode) const;
     const std::map<ViewMode, ModeContent>& all() const {
         return contents_;
@@ -65,6 +71,24 @@ class ModeContentRegistry : public juce::ChangeBroadcaster {
 
   private:
     std::map<ViewMode, ModeContent> contents_;
+};
+
+/** @brief The content a MainView shows: made from the registry, dropped when its mode leaves. */
+class ModeContentSlot {
+  public:
+    /** @brief Makes or drops the content for @p mode; true when a new component was made. */
+    bool update(ViewMode mode, ModeContentContext& context);
+
+    ModeContentComponent* get() const {
+        return content_.get();
+    }
+
+    /** @brief Passes a chosen track height preset to the content, when there is one. */
+    void setRowHeight(int height);
+
+  private:
+    std::unique_ptr<ModeContentComponent> content_;
+    ViewMode mode_ = ViewMode::Arrange;
 };
 
 }  // namespace magda

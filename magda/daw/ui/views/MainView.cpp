@@ -985,25 +985,16 @@ void MainView::visibilityChanged() {
 }
 
 void MainView::updateModeContent() {
-    const auto* content = ModeContentRegistry::getInstance().find(currentViewMode_);
-    if (modeContent_ && (content == nullptr || modeContentMode_ != currentViewMode_)) {
-        removeChildComponent(modeContent_.get());
-        modeContent_.reset();
-    }
-    if (content != nullptr && !modeContent_) {
-        ModeContentContext context{*timelineController};
-        modeContent_ = content->create(context);
-        modeContentMode_ = currentViewMode_;
-        // Under the grid, so bar lines draw over it as they do over the lanes.
-        if (modeContent_)
-            addChildComponent(*modeContent_, getIndexOfChildComponent(gridOverlay.get()));
-    }
+    ModeContentContext context{*timelineController};
+    // Under the grid, so bar lines draw over it as they do over the lanes.
+    if (modeContent_.update(currentViewMode_, context))
+        addChildComponent(*modeContent_.get(), getIndexOfChildComponent(gridOverlay.get()));
 
     const bool faceplate = faceplateHost_ != nullptr && faceplateHost_->isShowing();
     if (faceplateHost_ != nullptr)
         faceplateHost_->setVisible(faceplate);
-    if (modeContent_)
-        modeContent_->setVisible(!faceplate);
+    if (auto* content = modeContent_.get())
+        content->setVisible(!faceplate);
     const bool replaced = trackAreaReplaced();
     trackHeadersViewport->setVisible(!replaced);
     trackContentViewport->setVisible(!replaced);
@@ -1020,7 +1011,8 @@ void MainView::updateModeContent() {
 }
 
 bool MainView::trackAreaReplaced() const {
-    return modeContent_ != nullptr || (faceplateHost_ != nullptr && faceplateHost_->isShowing());
+    return modeContent_.get() != nullptr ||
+           (faceplateHost_ != nullptr && faceplateHost_->isShowing());
 }
 
 juce::Rectangle<int> MainView::trackAreaBounds(const ArrangementLayout& layout) const {
@@ -1369,10 +1361,10 @@ void MainView::resized() {
         faceplateHost_->setBounds(getLocalBounds());
         faceplateHost_->toFront(false);
     }
-    if (modeContent_) {
+    if (auto* content = modeContent_.get()) {
         const auto area = trackAreaBounds(arrangementLayout);
-        modeContent_->setBounds(area);
-        modeContent_->setTrackAreaLayout(
+        content->setBounds(area);
+        content->setTrackAreaLayout(
             arrangementLayout.trackHeadersArea.translated(-area.getX(), -area.getY()),
             arrangementLayout.trackContentArea.withBottom(area.getBottom())
                 .translated(-area.getX(), -area.getY()));
@@ -2260,6 +2252,7 @@ void MainView::setAllTrackHeights(int height) {
         trackHeadersPanel->setTrackHeight(i, height);
         trackContentPanel->setTrackHeight(i, height);
     }
+    modeContent_.setRowHeight(height);
     updateContentSizes();
     updateVerticalZoomScrollBar();
 }
