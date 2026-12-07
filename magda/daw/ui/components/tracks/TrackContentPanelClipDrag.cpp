@@ -314,6 +314,7 @@ void TrackContentPanel::startMultiClipDrag(ClipId anchorClipId, const juce::Poin
         isMultiClipDuplicating_ = true;
     anchorClipId_ = anchorClipId;
     multiClipDragStartPos_ = startPos;
+    multiClipDragStartScrollX_ = scrollX_;
     multiClipDragDeltaTime_ = 0.0;
     multiClipDragSlotDelta_ = 0;
 
@@ -360,7 +361,8 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
         return;
     }
 
-    int deltaX = currentPos.x - multiClipDragStartPos_.x;
+    const int deltaX = currentPos.x - multiClipDragStartPos_.x +
+                       static_cast<int>(scrollX_ - multiClipDragStartScrollX_);
     double deltaBeats = deltaX / currentZoom;
     double deltaTime = deltaBeats * 60.0 / tempoBPM;
 

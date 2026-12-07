@@ -17,13 +17,13 @@ namespace {
 // TrackContentPanel::pixelToBeats — <= 0 zoom degrades to beat 0.
 double pixelToBeats(int pixel, const PanelSnapshot& s) {
     if (s.pixelsPerBeat > 0)
-        return static_cast<double>(pixel - s.leftPadding) / s.pixelsPerBeat;
+        return (pixel + s.scrollX - s.leftPadding) / s.pixelsPerBeat;
     return 0.0;
 }
 
 // TrackContentPanel::beatsToPixel.
 int beatsToPixel(double beats, const PanelSnapshot& s) {
-    return static_cast<int>(std::round(beats * s.pixelsPerBeat)) + s.leftPadding;
+    return static_cast<int>(std::round(beats * s.pixelsPerBeat) + s.leftPadding - s.scrollX);
 }
 
 bool selectionIncludesLane(int laneIndex, const PanelSnapshot& s) {

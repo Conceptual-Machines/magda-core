@@ -130,6 +130,10 @@ class TrackContentPanel : public juce::Component,
     double getZoom() const {
         return currentZoom;
     }
+    /** @brief The controller's horizontal scroll, in whole content pixels. */
+    double getScrollX() const {
+        return scrollX_;
+    }
     void setVerticalZoom(double zoom);
     double getVerticalZoom() const {
         return verticalZoom;
@@ -173,7 +177,11 @@ class TrackContentPanel : public juce::Component,
     bool getAutomationLaneBounds(AutomationLaneId laneId, juce::Rectangle<int>& bounds) const;
     int getTrackTotalHeight(int trackIndex) const;  // Track + visible automation lanes
 
-    // Beat/pixel conversion (native domain — zoom is ppb)
+    HorizontalMapping mapping() const {
+        return {currentZoom, scrollX_, LayoutConfig::TIMELINE_LEFT_PADDING};
+    }
+
+    // Beat/pixel conversion (native domain — zoom is ppb). beatsToPixel keeps a clip's true extent.
     int beatsToPixel(double beats) const;
     double pixelToBeats(int pixel) const;
     double secondsToBeats(double timeInSeconds) const;
@@ -346,6 +354,7 @@ class TrackContentPanel : public juce::Component,
     std::vector<TrackId> visibleTrackIds_;  // Track IDs in display order
     int selectedTrackIndex = -1;
     double currentZoom = 1.0;     // horizontal zoom in pixels per beat
+    double scrollX_ = 0.0;        // the controller's horizontal scroll, whole pixels
     double verticalZoom = 1.0;    // track height multiplier
     double timelineLength = 0.0;  // Will be loaded from config
     ViewMode currentViewMode_ = ViewMode::Arrange;
@@ -546,6 +555,7 @@ class TrackContentPanel : public juce::Component,
     };
     std::vector<ClipDragInfo> multiClipDragInfos_;
     juce::Point<int> multiClipDragStartPos_;
+    double multiClipDragStartScrollX_ = 0.0;
     double multiClipDragStartTime_ = 0.0;
     double multiClipDragDeltaTime_ =
         0.0;  // Stored during drag, used at commit — no pixel round-trip
@@ -595,12 +605,12 @@ class TrackContentPanel : public juce::Component,
     // ========================================================================
     bool showPluginDropOverlay_ = false;
     int pluginDropTrackIndex_ = -1;  // -1 = empty area (new track)
-    int minWidth_ = 0;               // Floor set by MainView so ruler/content widths match
+    int viewWidth_ = 0;              // Set by MainView: the panel is as wide as the view
     int minHeight_ = 0;              // Floor set by MainView so DnD works below last track
 
   public:
-    void setMinWidth(int w) {
-        minWidth_ = w;
+    void setViewWidth(int w) {
+        viewWidth_ = w;
     }
 
     void setMinHeight(int h) {

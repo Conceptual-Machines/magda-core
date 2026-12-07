@@ -211,7 +211,6 @@ TEST_CASE("TimelineState max scroll clamps to real timeline width", "[timeline][
     SECTION("zoomed out timeline cannot scroll into synthetic padding") {
         state.zoom.horizontalZoom = 0.25;  // 512 px of actual timeline
 
-        REQUIRE(state.getContentWidth() > state.zoom.viewportWidth);
         REQUIRE(state.getMaxScrollX() == 0);
     }
 

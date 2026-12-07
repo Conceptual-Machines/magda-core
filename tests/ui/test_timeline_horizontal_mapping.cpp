@@ -45,6 +45,16 @@ TEST_CASE("Horizontal mapping clamps far off-screen beats to the margin", "[time
     REQUIRE(mapping.beatToPixel(1.0e9, width) == width + margin);
 }
 
+TEST_CASE("Horizontal mapping keeps a child's true extent off screen", "[timeline][zoom]") {
+    const magda::HorizontalMapping mapping{100.0, 50000.0, kPad};
+
+    const int left = mapping.beatToBoundsX(100.0);
+    const int right = mapping.beatToBoundsX(600.0);
+    REQUIRE(left == 100 * 100 + kPad - 50000);
+    REQUIRE(right - left == 50000);
+    REQUIRE(mapping.beatToBoundsX(1.0e12) - mapping.beatToBoundsX(-1.0e12) > 0);
+}
+
 TEST_CASE("Horizontal mapping columns move by exactly the scroll", "[timeline][zoom]") {
     const magda::HorizontalMapping before{37.3, 5000.0, kPad};
     const magda::HorizontalMapping after{37.3, 5123.0, kPad};

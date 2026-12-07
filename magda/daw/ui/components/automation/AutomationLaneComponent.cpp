@@ -79,8 +79,8 @@ void AutomationLaneComponent::paint(juce::Graphics& g) {
         const int contentY = headerTop() + HEADER_HEIGHT;
         const int contentHeight =
             getHeight() - contentY - (resizeHandleAtTop_ ? 0 : RESIZE_HANDLE_HEIGHT);
-        const int x0 = SCALE_LABEL_WIDTH + static_cast<int>(drawClipStartBeat_ * pixelsPerBeat_);
-        const int x1 = SCALE_LABEL_WIDTH + static_cast<int>(drawClipEndBeat_ * pixelsPerBeat_);
+        const int x0 = mapping().beatToPixel(drawClipStartBeat_, getWidth());
+        const int x1 = mapping().beatToPixel(drawClipEndBeat_, getWidth());
         const auto rect = juce::Rectangle<int>(x0, contentY, juce::jmax(2, x1 - x0),
                                                juce::jmax(1, contentHeight));
         g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_BRIGHT).withAlpha(0.15f));
@@ -112,8 +112,9 @@ void AutomationLaneComponent::paintOverChildren(juce::Graphics& g) {
         const int contentY = headerTop() + HEADER_HEIGHT;
         const int contentHeight =
             getHeight() - contentY - (resizeHandleAtTop_ ? 0 : RESIZE_HANDLE_HEIGHT);
-        const int x0 = SCALE_LABEL_WIDTH + static_cast<int>(copyGhostStartBeat_ * pixelsPerBeat_);
-        const int width = static_cast<int>(copyGhostLengthBeats_ * pixelsPerBeat_);
+        const int x0 = mapping().beatToPixel(copyGhostStartBeat_, getWidth());
+        const int width =
+            mapping().beatToPixel(copyGhostStartBeat_ + copyGhostLengthBeats_, getWidth()) - x0;
         const auto rect =
             juce::Rectangle<int>(x0, contentY, juce::jmax(2, width), juce::jmax(1, contentHeight));
         g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_BRIGHT).withAlpha(0.15f));
@@ -128,7 +129,11 @@ void AutomationLaneComponent::paintOverChildren(juce::Graphics& g) {
     if (!resizeHandleAtTop_)
         scaleBounds.removeFromBottom(RESIZE_HANDLE_HEIGHT);
     scaleBounds.setWidth(SCALE_LABEL_WIDTH);
-    paintScaleLabels(g, scaleBounds);
+    if (scaleLabelVisibleWidth() > 0) {
+        juce::Graphics::ScopedSaveState saved(g);
+        g.setOrigin(scaleLabelVisibleWidth() - SCALE_LABEL_WIDTH, 0);
+        paintScaleLabels(g, scaleBounds);
+    }
 }
 
 void AutomationLaneComponent::resized() {
@@ -147,8 +152,9 @@ void AutomationLaneComponent::resized() {
     // Curve editor starts after scale labels
     if (curveEditor_) {
         auto curveArea = contentBounds;
-        curveArea.removeFromLeft(SCALE_LABEL_WIDTH);
+        curveArea.removeFromLeft(scaleLabelVisibleWidth());
         curveEditor_->setBounds(curveArea);
+        curveEditor_->setViewScrollPx(std::max(0.0, scrollX_ - SCALE_LABEL_WIDTH));
     }
 
     updateClipPositions();
@@ -212,7 +218,7 @@ void AutomationLaneComponent::mouseDoubleClick(const juce::MouseEvent& e) {
     const auto* lane = getLaneInfo();
     if (!lane || !lane->isClipBased())
         return;
-    if (e.y < headerTop() + HEADER_HEIGHT || isInResizeArea(e.y) || e.x < SCALE_LABEL_WIDTH)
+    if (e.y < headerTop() + HEADER_HEIGHT || isInResizeArea(e.y) || e.x < scaleLabelVisibleWidth())
         return;
 
     double beat = xToBeat(e.x);
@@ -344,7 +350,7 @@ bool AutomationLaneComponent::canDrawClipAt(int x, int y) const {
     const auto* lane = getLaneInfo();
     if (lane == nullptr || !lane->isClipBased())
         return false;
-    if (y < headerTop() + HEADER_HEIGHT || isInResizeArea(y) || x < SCALE_LABEL_WIDTH)
+    if (y < headerTop() + HEADER_HEIGHT || isInResizeArea(y) || x < scaleLabelVisibleWidth())
         return false;
     // Clip components own their own area; this only sees the empty lane —
     // but guard against overlaps anyway.
@@ -361,13 +367,13 @@ bool AutomationLaneComponent::isInResizeArea(int y) const {
 }
 
 bool AutomationLaneComponent::isInTimeSelectionStrip(int x, int y) const {
-    return y >= headerTop() && y < headerTop() + HEADER_HEIGHT && x >= SCALE_LABEL_WIDTH;
+    return y >= headerTop() && y < headerTop() + HEADER_HEIGHT && x >= scaleLabelVisibleWidth();
 }
 
 double AutomationLaneComponent::xToBeat(int x) const {
     if (pixelsPerBeat_ <= 0.0)
         return 0.0;
-    return juce::jmax(0.0, static_cast<double>(x - SCALE_LABEL_WIDTH) / pixelsPerBeat_);
+    return juce::jmax(0.0, mapping().xToBeat(x));
 }
 
 bool AutomationLaneComponent::hitTest(int x, int y) {
@@ -438,6 +444,14 @@ void AutomationLaneComponent::setPixelsPerBeat(double ppb) {
     for (auto& cc : clipComponents_)
         cc->setPixelsPerBeat(ppb);
     updateClipPositions();
+}
+
+void AutomationLaneComponent::setScrollX(double scrollX) {
+    if (scrollX_ == scrollX)
+        return;
+    scrollX_ = scrollX;
+    resized();
+    repaint();
 }
 
 void AutomationLaneComponent::setTempoBPM(double bpm) {
@@ -543,8 +557,8 @@ void AutomationLaneComponent::updateClipPositions() {
         if (!clip)
             continue;
 
-        int x = SCALE_LABEL_WIDTH + static_cast<int>(clip->startBeats * pixelsPerBeat_);
-        int width = static_cast<int>(clip->lengthBeats * pixelsPerBeat_);
+        const int x = beatToBoundsX(clip->startBeats);
+        const int width = beatToBoundsX(clip->startBeats + clip->lengthBeats) - x;
         cc->setBounds(x, contentY, juce::jmax(10, width), juce::jmax(10, contentHeight));
     }
 }
