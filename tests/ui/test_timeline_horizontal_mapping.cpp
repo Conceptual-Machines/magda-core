@@ -5,8 +5,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include <climits>
 #include <cmath>
+#include <vector>
 
 #include "magda/daw/core/Config.hpp"
+#include "magda/daw/ui/components/clips/ClipNotePainter.hpp"
+#include "magda/daw/ui/components/common/curve/ClippedPen.hpp"
 #include "magda/daw/ui/layout/LayoutConfig.hpp"
 #include "magda/daw/ui/state/TimelineController.hpp"
 
@@ -16,6 +19,13 @@ constexpr int kPad = magda::LayoutConfig::TIMELINE_LEFT_PADDING;
 
 // 120 BPM at 48 kHz: one beat is 24000 samples.
 constexpr double kSamplesPerBeat = 24000.0;
+
+std::vector<juce::Point<float>> verticesOf(const juce::Path& path) {
+    std::vector<juce::Point<float>> out;
+    for (juce::Path::Iterator it(path); it.next();)
+        out.push_back({it.x1, it.y1});
+    return out;
+}
 
 }  // namespace
 
@@ -101,4 +111,75 @@ TEST_CASE("Timeline scroll reaches beyond the int range", "[timeline][zoom][scro
     REQUIRE(state.getMaxScrollX() > static_cast<double>(INT_MAX));
     REQUIRE(state.zoom.scrollX == beat * maxZoom + kPad);
     REQUIRE(state.horizontalMapping().beatToPixel(beat, 1000) == 0);
+}
+
+TEST_CASE("Clipped pen keeps a far-off line's visible part exact", "[timeline][zoom][curve]") {
+    juce::Path path;
+    magda::ClippedPen pen{path, -64.0, 1064.0};
+    pen.moveTo(-1.0e9, 0.0);
+    pen.lineTo(1.0e9, 100.0);
+
+    const auto yAt = [](double x) { return static_cast<float>(100.0 * (x + 1.0e9) / 2.0e9); };
+    const auto vertices = verticesOf(path);
+    REQUIRE(vertices.size() == 4);
+    for (const auto& v : vertices)
+        REQUIRE((v.x >= -64.0f && v.x <= 1064.0f));
+    REQUIRE(vertices[1].x == -64.0f);
+    REQUIRE(vertices[1].y == Catch::Approx(yAt(-64.0)));
+    REQUIRE(vertices[2].x == 1064.0f);
+    REQUIRE(vertices[2].y == Catch::Approx(yAt(1064.0)));
+    // Past the window it runs along the edge to the true end, out of sight.
+    REQUIRE(vertices[3] == juce::Point<float>(1064.0f, 100.0f));
+}
+
+TEST_CASE("Clipped pen runs along the edge for a piece outside the window",
+          "[timeline][zoom][curve]") {
+    juce::Path path;
+    magda::ClippedPen pen{path, -64.0, 1064.0};
+    pen.moveTo(-3.0e9, 10.0);
+    pen.lineTo(-2.0e9, 20.0);
+    pen.lineTo(500.0, 30.0);
+
+    const auto vertices = verticesOf(path);
+    REQUIRE(vertices[1] == juce::Point<float>(-64.0f, 20.0f));
+    REQUIRE(vertices.back() == juce::Point<float>(500.0f, 30.0f));
+}
+
+TEST_CASE("Clipped pen draws a piece inside the window untouched", "[timeline][zoom][curve]") {
+    juce::Path path;
+    magda::ClippedPen pen{path, -64.0, 1064.0};
+    pen.moveTo(10.0, 10.0);
+    pen.lineTo(900.0, 40.0);
+
+    const auto vertices = verticesOf(path);
+    REQUIRE(vertices.size() == 2);
+    REQUIRE(vertices[1] == juce::Point<float>(900.0f, 40.0f));
+}
+
+TEST_CASE("A note far into a cut clip lands on its own pixels", "[timeline][zoom][clip]") {
+    // A 2e9 px clip starting 1e9 px left of the view, 1000 beats long.
+    const juce::Rectangle<int> area(-1000000000, 0, 2000000000, 60);
+    const juce::Rectangle<int> visible(0, 0, 1200, 60);
+
+    const auto span = magda::daw::ui::visibleSpan(area, 500.0, 500.0003, 1000.0, visible, 2.0);
+    REQUIRE(span.getStart() == Catch::Approx(0.0));
+    REQUIRE(span.getEnd() == Catch::Approx(600.0).margin(0.01));
+
+    REQUIRE(magda::daw::ui::visibleSpan(area, 10.0, 11.0, 1000.0, visible, 2.0).isEmpty());
+}
+
+TEST_CASE("The grid keeps lines apart at the deepest zoom", "[timeline][zoom][grid]") {
+    const double maxZoom = magda::Config::getInstance().getMaxZoomLevel();
+    magda::GridQuantize autoGrid;
+    autoGrid.autoGrid = true;
+    const double interval =
+        magda::GridConstants::computeGridInterval(autoGrid, maxZoom, 4.0, 1.0, 50);
+
+    REQUIRE(interval * maxZoom >= 50.0);
+    REQUIRE(interval * maxZoom < 100.0);
+
+    // The tolerance stays under the step, so the line after a bar is not a bar.
+    const double eps = magda::GridConstants::toleranceFor(interval);
+    REQUIRE(magda::GridConstants::classifyBeatPosition(4.0, 4.0, 1.0, eps).isBar);
+    REQUIRE_FALSE(magda::GridConstants::classifyBeatPosition(4.0 + interval, 4.0, 1.0, eps).isBeat);
 }

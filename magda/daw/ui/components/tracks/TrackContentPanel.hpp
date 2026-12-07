@@ -191,6 +191,12 @@ class TrackContentPanel : public juce::Component,
     double pixelToTime(int pixel) const;
     int timeToPixel(double time) const;
 
+    /** @brief @p r cut to the panel plus a bleed, so float shapes stay exact at deep zoom (#3569).
+     */
+    juce::Rectangle<int> cutToView(juce::Rectangle<int> r) const {
+        return r.getIntersection(getLocalBounds().expanded(8, 0));
+    }
+
     // Callbacks
     std::function<void(int)> onTrackSelected;
 

@@ -224,8 +224,8 @@ void GridOverlayComponent::drawBarsBeatsGrid(juce::Graphics& g, juce::Rectangle<
 
         if (alignsWithBars && alignsWithBeats) {
             // Grid aligns with musical structure — classify normally
-            auto [isBarLine, isBeatLine] =
-                GridConstants::classifyBeatPosition(beat, barLengthBeats, sigBeat);
+            auto [isBarLine, isBeatLine] = GridConstants::classifyBeatPosition(
+                beat, barLengthBeats, sigBeat, GridConstants::toleranceFor(markerIntervalBeats));
 
             if (isBarLine) {
                 g.setColour(ActiveTheme::getColour(ActiveTheme::GRID_LINE).brighter(0.4f));

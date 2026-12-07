@@ -55,8 +55,12 @@ inline void drawWarpedWaveform(juce::Graphics& g, magda::AudioThumbnailManager& 
 
     std::ranges::sort(markers, {}, &magda::WarpMarker::warpTime);
 
-    const double leftX = spec.clipArea.getX();
-    const double rightX = spec.clipArea.getRight();
+    // Only the painted part: a clip's area can reach far past the window at deep zoom (#3569).
+    const auto area = spec.clipArea.getIntersection(g.getClipBounds());
+    if (area.isEmpty())
+        return;
+    const double leftX = area.getX();
+    const double rightX = area.getRight();
     const int areaY = spec.clipArea.getY();
     const int areaH = spec.clipArea.getHeight();
 

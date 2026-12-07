@@ -21,9 +21,11 @@ double pixelToBeats(int pixel, const PanelSnapshot& s) {
     return 0.0;
 }
 
-// TrackContentPanel::beatsToPixel.
+// TrackContentPanel::beatsToPixel (HorizontalMapping::beatToBoundsX), clamped the same way.
 int beatsToPixel(double beats, const PanelSnapshot& s) {
-    return static_cast<int>(std::round(beats * s.pixelsPerBeat) + s.leftPadding - s.scrollX);
+    constexpr double limit = (1 << 30) - 1;
+    const double column = std::floor(beats * s.pixelsPerBeat + 0.5) + s.leftPadding - s.scrollX;
+    return static_cast<int>(std::clamp(column, -limit, limit));
 }
 
 bool selectionIncludesLane(int laneIndex, const PanelSnapshot& s) {
@@ -151,9 +153,9 @@ CursorKind panelCursor(const PanelHit& hit, const ModifierSnapshot& mods) {
 
 namespace {
 
-// ClipComponent's waveform area: getLocalBounds().reduced(2, headerHeight() + 2).
+// ClipComponent's waveform area: extentBounds().reduced(2, headerHeight() + 2).
 juce::Rectangle<int> waveformArea(const ClipSnapshot& s) {
-    return juce::Rectangle<int>(0, 0, s.width, s.height)
+    return juce::Rectangle<int>(s.left, 0, s.width, s.height)
         .reduced(2, ClipMetrics::headerHeightFor(s.height) + 2);
 }
 
@@ -176,11 +178,9 @@ bool onFadeHandle(int x, int y, const ClipSnapshot& s, bool fadeIn) {
     if (pps <= 0.0)
         return false;
 
-    const float handleX =
-        fadeIn ? static_cast<float>(area.getX()) + static_cast<float>(s.fadeInSeconds * pps)
-               : static_cast<float>(area.getRight()) - static_cast<float>(s.fadeOutSeconds * pps);
-    return std::abs(static_cast<float>(x) - handleX) <=
-           static_cast<float>(ClipMetrics::FADE_HANDLE_HIT_WIDTH) * 0.5f;
+    const double handleX =
+        fadeIn ? area.getX() + s.fadeInSeconds * pps : area.getRight() - s.fadeOutSeconds * pps;
+    return std::abs(x - handleX) <= ClipMetrics::FADE_HANDLE_HIT_WIDTH * 0.5;
 }
 
 bool onVolumeHandle(int x, int y, const ClipSnapshot& s) {
@@ -207,21 +207,25 @@ juce::Rectangle<float> clipVolumeHandleBounds(const ClipSnapshot& s) {
     if (!s.isAudio || !s.volumeLineShown || !s.mixHandles)
         return {};
 
-    const auto area = waveformArea(s).toFloat();
+    const auto area = waveformArea(s);
     constexpr float size = ClipMetrics::VOLUME_HANDLE_SIZE;
     if (area.getWidth() < size || area.getHeight() < size)
         return {};
 
+    // The centre in int: a cut clip's edges are too far apart for float.
+    const auto centreX = static_cast<float>(area.getX() + area.getWidth() / 2);
+    const auto top0 = static_cast<float>(area.getY());
+    const auto height = static_cast<float>(area.getHeight());
     const float gain = juce::jlimit(0.0f, 1.0f, s.volumeGainLinear);
-    const float lineY = area.getY() + (1.0f - gain) * area.getHeight();
-    const float top = juce::jlimit(area.getY(), area.getBottom() - size, lineY - size * 0.5f);
-    return {area.getCentreX() - size * 0.5f, top, size, size};
+    const float lineY = top0 + (1.0f - gain) * height;
+    const float top = juce::jlimit(top0, top0 + height - size, lineY - size * 0.5f);
+    return {centreX - size * 0.5f, top, size, size};
 }
 
 ClipHit clipHit(int x, int y, const ClipSnapshot& s) {
     ClipHit hit;
-    hit.onLeftEdge = x < ClipMetrics::RESIZE_HANDLE_WIDTH;
-    hit.onRightEdge = x > s.width - ClipMetrics::RESIZE_HANDLE_WIDTH;
+    hit.onLeftEdge = x < s.left + ClipMetrics::RESIZE_HANDLE_WIDTH;
+    hit.onRightEdge = x > s.left + s.width - ClipMetrics::RESIZE_HANDLE_WIDTH;
 
     const bool onEdge = hit.onLeftEdge || hit.onRightEdge;
 

@@ -11,6 +11,7 @@
 #include <map>
 #include <set>
 
+#include "ClippedPen.hpp"
 #include "CurveRenderOrder.hpp"
 #include "core/UndoManager.hpp"
 #include "magda/daw/ui/themes/CursorManager.hpp"
@@ -140,8 +141,9 @@ void CurveEditorBase::paintCurve(juce::Graphics& g) {
 
     const auto renderPoints = getRenderOrderedPoints();
 
-    // Create path for curve
+    // Create path for curve; the pen keeps far-off vertices out of it at deep zoom (#3569).
     juce::Path curvePath;
+    ClippedPen pen{curvePath, -kCurveMargin, getWidth() + kCurveMargin};
     bool pathStarted = false;
     float pathStartX = 0.0f;  // where the fill's left edge closes (kept vertical)
 
@@ -151,22 +153,20 @@ void CurveEditorBase::paintCurve(juce::Graphics& g) {
         // Just start at the first point - no extra wrap segment needed
         if (!renderPoints.empty()) {
             auto [firstX, firstY] = getEffectivePosition(*renderPoints.front());
-            auto firstPixelX = static_cast<float>(xToPixelF(firstX));
-            auto firstPixelY = static_cast<float>(yToPixelF(firstY));
-            curvePath.startNewSubPath(firstPixelX, firstPixelY);
+            pen.moveTo(xToPixelF(firstX), yToPixelF(firstY));
             pathStarted = true;
-            pathStartX = firstPixelX;
+            pathStartX = static_cast<float>(pen.clampX(pen.x));
         }
     } else {
         // For non-looping (automation): Extend from left edge at first point's value
         if (!renderPoints.empty()) {
             auto [firstX, firstY] = getEffectivePosition(*renderPoints.front());
-            auto firstPixelX = static_cast<float>(xToPixelF(firstX));
-            auto firstPixelY = static_cast<float>(yToPixelF(firstY));
+            const double firstPixelX = xToPixelF(firstX);
+            const double firstPixelY = yToPixelF(firstY);
 
-            if (firstPixelX > 0.0f) {
-                curvePath.startNewSubPath(0.0f, firstPixelY);
-                curvePath.lineTo(firstPixelX, firstPixelY);
+            if (firstPixelX > 0.0) {
+                pen.moveTo(0.0, firstPixelY);
+                pen.lineTo(firstPixelX, firstPixelY);
                 pathStarted = true;
                 pathStartX = 0.0f;
             }
@@ -177,13 +177,11 @@ void CurveEditorBase::paintCurve(juce::Graphics& g) {
     for (size_t i = 0; i < renderPoints.size(); ++i) {
         const auto& p = *renderPoints[i];
         auto [x, y] = getEffectivePosition(p);
-        auto pixelX = static_cast<float>(xToPixelF(x));
-        auto pixelY = static_cast<float>(yToPixelF(y));
 
         if (!pathStarted) {
-            curvePath.startNewSubPath(pixelX, pixelY);
+            pen.moveTo(xToPixelF(x), yToPixelF(y));
             pathStarted = true;
-            pathStartX = pixelX;
+            pathStartX = static_cast<float>(pen.clampX(pen.x));
         } else if (i > 0) {
             const auto& prevP = *renderPoints[i - 1];
 
@@ -194,7 +192,7 @@ void CurveEditorBase::paintCurve(juce::Graphics& g) {
                 effectiveTension = tensionPreviewValue_;
             }
 
-            renderCurveSegment(curvePath, prevP, p, effectiveTension);
+            renderCurveSegment(pen, prevP, p, effectiveTension);
         }
     }
 
@@ -207,9 +205,7 @@ void CurveEditorBase::paintCurve(juce::Graphics& g) {
         if (!renderPoints.empty()) {
             auto [lastX, lastY] = getEffectivePosition(*renderPoints.back());
             juce::ignoreUnused(lastX);
-            auto lastPixelY = static_cast<float>(yToPixelF(lastY));
-            auto width = static_cast<float>(getWidth());
-            curvePath.lineTo(width, lastPixelY);
+            pen.lineTo(getWidth(), yToPixelF(lastY));
         }
     }
 
@@ -241,16 +237,16 @@ void CurveEditorBase::paintCurve(juce::Graphics& g) {
     g.fillPath(fillPath);
 }
 
-void CurveEditorBase::renderCurveSegment(juce::Path& path, const CurvePoint& p1,
+void CurveEditorBase::renderCurveSegment(ClippedPen& pen, const CurvePoint& p1,
                                          const CurvePoint& p2, double effectiveTension) {
     auto [x1, y1] = getEffectivePosition(p1);
     auto [x2, y2] = getEffectivePosition(p2);
 
-    // Float-precision pixel coords for rendering (no int truncation)
-    auto pixelX1 = static_cast<float>(xToPixelF(x1));
-    auto pixelY1 = static_cast<float>(yToPixelF(y1));
-    auto pixelX2 = static_cast<float>(xToPixelF(x2));
-    auto pixelY2 = static_cast<float>(yToPixelF(y2));
+    const double pixelX1 = xToPixelF(x1);
+    const double pixelY1 = yToPixelF(y1);
+    const double pixelX2 = xToPixelF(x2);
+    const double pixelY2 = yToPixelF(y2);
+    const bool inView = pen.inWindow(pixelX1) && pen.inWindow(pixelX2);
 
     switch (p1.curveType) {
         case CurveType::Linear: {
@@ -262,51 +258,85 @@ void CurveEditorBase::renderCurveSegment(juce::Path& path, const CurvePoint& p1,
                                          shaperPreviewPointId_ == p1.id;
             if (std::abs(effectiveTension) < 0.001 && !hasStoredShaper) {
                 // Pure linear
-                path.lineTo(pixelX2, pixelY2);
+                pen.lineTo(pixelX2, pixelY2);
             } else {
                 // Sample the shared segment evaluator (magda/sdk/curve/CurveMath.hpp) so the
                 // drawn curve is byte-for-byte what the modulator engine outputs.
                 const auto [cx, cy] = getSegmentShaperPosition(p1, p2, effectiveTension);
                 juce::ignoreUnused(cx);
-                // Scale samples with the segment's on-screen width so a strong
-                // (near-vertical) bend stays smooth instead of looking faceted.
-                const int kSamples =
-                    juce::jlimit(64, 256, static_cast<int>(std::abs(pixelX2 - pixelX1) * 0.5f));
-                for (int s = 1; s <= kSamples; ++s) {
-                    const double t = static_cast<double>(s) / kSamples;
-                    const double xx = x1 + (x2 - x1) * t;
+                // Only the part in the window is sampled: x is linear in t here.
+                double t0 = 0.0;
+                double t1 = 1.0;
+                if (!inView && pixelX2 != pixelX1) {
+                    const double ta = (pen.lo - pixelX1) / (pixelX2 - pixelX1);
+                    const double tb = (pen.hi - pixelX1) / (pixelX2 - pixelX1);
+                    t0 = std::clamp(std::min(ta, tb), 0.0, 1.0);
+                    t1 = std::clamp(std::max(ta, tb), 0.0, 1.0);
+                }
+                const auto pointAt = [&](double t) {
                     const double yy = magda::sdk::curvemath::evalSegment(
                         static_cast<float>(y1), static_cast<float>(y2), static_cast<float>(cy),
                         static_cast<float>(effectiveTension), hasStoredShaper,
                         static_cast<float>(t));
-                    path.lineTo(static_cast<float>(xToPixelF(xx)),
-                                static_cast<float>(yToPixelF(yy)));
+                    return std::pair{xToPixelF(x1 + (x2 - x1) * t), yToPixelF(yy)};
+                };
+                // Scale samples with the segment's on-screen width so a strong
+                // (near-vertical) bend stays smooth instead of looking faceted.
+                const int kSamples = juce::jlimit(
+                    64, 256, static_cast<int>(std::abs(pixelX2 - pixelX1) * (t1 - t0) * 0.5));
+                if (t0 > 0.0) {
+                    const auto [px, py] = pointAt(t0);
+                    pen.lineTo(px, py);
                 }
+                for (int s = 1; s <= kSamples; ++s) {
+                    const auto [px, py] = pointAt(t0 + (t1 - t0) * s / kSamples);
+                    pen.lineTo(px, py);
+                }
+                if (t1 < 1.0)
+                    pen.lineTo(pixelX2, pixelY2);
             }
             break;
         }
 
         case CurveType::Bezier: {
-            // Control points in float pixel space
-            float cp1X = pixelX1 + static_cast<float>(p1.outHandle.x * getPixelsPerX());
-            float cp1Y = pixelY1 - static_cast<float>(p1.outHandle.y * getPixelsPerY());
-            float cp2X = pixelX2 + static_cast<float>(p2.inHandle.x * getPixelsPerX());
-            float cp2Y = pixelY2 - static_cast<float>(p2.inHandle.y * getPixelsPerY());
+            const double cp1X = pixelX1 + p1.outHandle.x * getPixelsPerX();
+            const double cp1Y = pixelY1 - p1.outHandle.y * getPixelsPerY();
+            const double cp2X = pixelX2 + p2.inHandle.x * getPixelsPerX();
+            const double cp2Y = pixelY2 - p2.inHandle.y * getPixelsPerY();
 
-            path.cubicTo(cp1X, cp1Y, cp2X, cp2Y, pixelX2, pixelY2);
+            if (inView) {
+                pen.path.cubicTo(static_cast<float>(cp1X), static_cast<float>(cp1Y),
+                                 static_cast<float>(cp2X), static_cast<float>(cp2Y),
+                                 static_cast<float>(pixelX2), static_cast<float>(pixelY2));
+                pen.x = pixelX2;
+                pen.y = pixelY2;
+                break;
+            }
+            // Flattened in double: past the window a span this long is straight to the eye.
+            constexpr int kSteps = 256;
+            for (int s = 1; s <= kSteps; ++s) {
+                const double t = static_cast<double>(s) / kSteps;
+                const double u = 1.0 - t;
+                const double a = u * u * u;
+                const double b = 3.0 * u * u * t;
+                const double c = 3.0 * u * t * t;
+                const double d = t * t * t;
+                pen.lineTo(a * pixelX1 + b * cp1X + c * cp2X + d * pixelX2,
+                           a * pixelY1 + b * cp1Y + c * cp2Y + d * pixelY2);
+            }
             break;
         }
 
         case CurveType::Step:
             // Step: horizontal then vertical
-            path.lineTo(pixelX2, path.getCurrentPosition().y);
-            path.lineTo(pixelX2, pixelY2);
+            pen.lineTo(pixelX2, pen.y);
+            pen.lineTo(pixelX2, pixelY2);
             break;
 
         case CurveType::HardCorner: {
             auto [midX, midY] = getSegmentShaperPosition(p1, p2, effectiveTension);
-            path.lineTo(static_cast<float>(xToPixelF(midX)), static_cast<float>(yToPixelF(midY)));
-            path.lineTo(pixelX2, pixelY2);
+            pen.lineTo(xToPixelF(midX), yToPixelF(midY));
+            pen.lineTo(pixelX2, pixelY2);
             break;
         }
     }

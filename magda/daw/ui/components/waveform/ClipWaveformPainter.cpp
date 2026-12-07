@@ -80,9 +80,13 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
 
     const bool mirrored = audioEventRef(clip).reversed && !spec.raw;
     if (mirrored) {
+        // Mirror about the visible window, not the area's centre: a cut clip's centre is too far
+        // out for a float transform. The area moves to where that mirror reverses it (#3569).
+        const auto pivot = static_cast<juce::int64>(visLeft) + visRight;
+        waveformArea.setX(static_cast<int>(pivot - waveformArea.getRight()));
         g.saveState();
-        g.addTransform(juce::AffineTransform::scale(-1.0f, 1.0f, waveformArea.getCentreX(),
-                                                    waveformArea.getCentreY()));
+        g.addTransform(
+            juce::AffineTransform(-1.0f, 0.0f, static_cast<float>(pivot), 0.0f, 1.0f, 0.0f));
     }
 
     const double tempo = spec.tempo;

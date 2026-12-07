@@ -64,8 +64,8 @@ class EnvelopeMask {
             const float from = juce::jmax(left, 0.0f);
 
             // Coverage ramps over the rows an edge crosses within the column.
-            const auto [topLo, topHi] = std::minmax(edgeAt(top, from), edgeAt(top, right));
-            const auto [botLo, botHi] = std::minmax(edgeAt(bottom, from), edgeAt(bottom, right));
+            const auto [topLo, topHi] = std::minmax({edgeAt(top, from), edgeAt(top, right)});
+            const auto [botLo, botHi] = std::minmax({edgeAt(bottom, from), edgeAt(bottom, right)});
             const float topSlope = 1.0f / (topHi - topLo + 1.0f);
             const float botSlope = 1.0f / (botHi - botLo + 1.0f);
 
@@ -426,18 +426,20 @@ void AudioThumbnailManager::drawWaveformFromSamples(
 
     const double sampleRate = reader->sampleRate;
     const juce::int64 totalFileLength = reader->lengthInSamples;
-    const auto startSample = juce::jlimit<juce::int64>(
-        0, totalFileLength, static_cast<juce::int64>(startTime * sampleRate));
-    const auto endSample = juce::jlimit<juce::int64>(
-        startSample, totalFileLength, static_cast<juce::int64>(endTime * sampleRate));
-    const juce::int64 totalSamples = endSample - startSample;
-
-    if (totalSamples <= 0)
+    const double startPos = std::max(0.0, startTime * sampleRate);
+    const double endPos = std::min(static_cast<double>(totalFileLength), endTime * sampleRate);
+    if (endPos <= startPos)
         return;
+
+    const auto startSample =
+        juce::jlimit<juce::int64>(0, totalFileLength, static_cast<juce::int64>(startPos));
+    const auto endSample =
+        juce::jlimit<juce::int64>(startSample, totalFileLength, static_cast<juce::int64>(endPos));
+    const juce::int64 totalSamples = endSample - startSample;
 
     const auto midY = static_cast<float>(bounds.getCentreY());
     const float halfHeight = static_cast<float>(height) * 0.5f * verticalZoom;
-    const double samplesPerPixel = static_cast<double>(totalSamples) / width;
+    const double samplesPerPixel = (endPos - startPos) / width;
 
     g.setColour(colour);
 
@@ -448,14 +450,13 @@ void AudioThumbnailManager::drawWaveformFromSamples(
         // LINE MODE: more pixels than samples — draw a smooth interpolated line per channel.
         // Read samples with 1 extra on each side for interpolation at edges.
         const juce::int64 readStart = std::max<juce::int64>(0, startSample - 1);
-        const juce::int64 readEnd = std::min(endSample + 1, totalFileLength);
+        const juce::int64 readEnd = std::min(endSample + 2, totalFileLength);
         const int readCount = static_cast<int>(readEnd - readStart);
+        if (readCount <= 0)
+            return;
 
         juce::AudioBuffer<float> buffer(numChannels, readCount);
         reader->read(&buffer, 0, readCount, readStart, true, true);
-
-        // Offset into buffer where our startSample begins
-        const int bufferOffset = static_cast<int>(startSample - readStart);
 
         for (int ch = 0; ch < numChannels; ++ch) {
             const float* samples = buffer.getReadPointer(ch);
@@ -472,11 +473,11 @@ void AudioThumbnailManager::drawWaveformFromSamples(
             juce::Path path;
 
             for (int x = 0; x < width; ++x) {
-                double samplePos = static_cast<double>(x) * totalSamples / width;
-                int idx = static_cast<int>(samplePos);
-                double frac = samplePos - idx;
+                // Fractional: at deep zoom a sample spans many pixels (#3569).
+                const double samplePos = startPos + x * samplesPerPixel - readStart;
+                const auto bufIdx = static_cast<int>(std::floor(samplePos));
+                const double frac = samplePos - bufIdx;
 
-                int bufIdx = bufferOffset + idx;
                 float s0 = samples[juce::jlimit(0, readCount - 1, bufIdx)];
                 float s1 = samples[juce::jlimit(0, readCount - 1, bufIdx + 1)];
                 float val = s0 + static_cast<float>(frac) * (s1 - s0);

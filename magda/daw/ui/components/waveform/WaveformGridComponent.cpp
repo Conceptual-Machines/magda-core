@@ -109,27 +109,6 @@ void WaveformGridComponent::paint(juce::Graphics& g) {
     if (bounds.getWidth() <= 0 || bounds.getHeight() <= 0)
         return;
 
-    // Check if interaction has settled — if so, clear flag and we'll render high-res.
-    // If still active, schedule a deferred repaint for when it settles.
-    if (interactionActive_) {
-        juce::int64 now = juce::Time::currentTimeMillis();
-        if (now - lastInteractionTime_ >= INTERACTION_SETTLE_MS) {
-            interactionActive_ = false;
-        } else {
-            // Schedule a repaint after settle time to render high-res
-            juce::Timer::callAfterDelay(
-                INTERACTION_SETTLE_MS, [safeThis = juce::Component::SafePointer(this)] {
-                    if (safeThis != nullptr && safeThis->interactionActive_) {
-                        juce::int64 now = juce::Time::currentTimeMillis();
-                        if (now - safeThis->lastInteractionTime_ >= INTERACTION_SETTLE_MS) {
-                            safeThis->interactionActive_ = false;
-                            safeThis->repaint();
-                        }
-                    }
-                });
-        }
-    }
-
     // Background
     g.fillAll(ActiveTheme::getColour(ActiveTheme::MIDI_RAIL));
 
@@ -258,10 +237,9 @@ void WaveformGridComponent::paintWaveformThumbnail(juce::Graphics& g, const magd
     float gainLinear = juce::Decibels::decibelsToGain(clip.volumeDB + clip.gainDB);
     auto vertZoom = static_cast<float>(verticalZoom_) * gainLinear;
 
-    // During active interaction (zoom/drag/scroll), use fast thumbnail path
-    // to avoid blocking the message thread with raw sample disk reads.
-    // Full resolution renders after interaction settles.
-    bool useHighRes = !interactionActive_;
+    // Always the smooth renderer, as in the arrangement: the coarse thumbnail during a zoom
+    // read as a quality drop, and peaks keep it cheap.
+    constexpr bool useHighRes = true;
 
     g.saveState();
     if (g.reduceClipRegion(visibleRect)) {
@@ -420,7 +398,7 @@ void WaveformGridComponent::paintTakeLanes(juce::Graphics& g, const magda::ClipI
 
     auto& thumbnailManager = magda::AudioThumbnailManager::getInstance();
     updateWaveformLoadListener(audioEventRef(clip).sourceFilePath());
-    const bool useHighRes = !interactionActive_;
+    constexpr bool useHighRes = true;
     const float gainLinear = juce::Decibels::decibelsToGain(clip.volumeDB + clip.gainDB);
     const auto vertZoom = static_cast<float>(verticalZoom_) * gainLinear;
 
@@ -974,8 +952,6 @@ void WaveformGridComponent::setRelativeMode(bool relative) {
 void WaveformGridComponent::setHorizontalZoom(double pixelsPerSecond) {
     if (horizontalZoom_ != pixelsPerSecond) {
         horizontalZoom_ = pixelsPerSecond;
-        interactionActive_ = true;
-        lastInteractionTime_ = juce::Time::currentTimeMillis();
         updateGridSize();
         repaint();
     }
@@ -1106,8 +1082,6 @@ void WaveformGridComponent::setScrollOffset(int x, int y) {
     if (scrollOffsetX_ != x || scrollOffsetY_ != y) {
         scrollOffsetX_ = x;
         scrollOffsetY_ = y;
-        interactionActive_ = true;
-        lastInteractionTime_ = juce::Time::currentTimeMillis();
         layoutGainEnvelope();
         repaint();
     }
@@ -1752,10 +1726,6 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
         clipLength_ = facadeTimelineLength(*clip, bpm);
         clipStartTime_ = facadeTimelineStart(*clip, bpm);
     }
-
-    // Use fast paint during drag
-    interactionActive_ = true;
-    lastInteractionTime_ = juce::Time::currentTimeMillis();
 
     // Repaint locally for immediate feedback
     repaint();

@@ -382,11 +382,11 @@ void ClipComponent::paint(juce::Graphics& g) {
         return;
     }
 
-    auto bounds = getLocalBounds();
-    // The damaged region decides whether to paint, never what to paint: a
-    // rounded rect built from it gets its corners at the damage edge instead of
-    // at the clip's, so a partial repaint left the real corners stale (#2026).
-    // Geometry below is always the full bounds; the context does the clipping.
+    // Time maps across the whole clip (extent); shapes use the part that can show (bounds).
+    // The damaged region decides whether to paint, never what to paint: a rounded rect
+    // built from it gets its corners at the damage edge instead of at the clip's (#2026).
+    const auto extent = extentBounds();
+    const auto bounds = shapeOf(extent);
     if (!bounds.intersects(g.getClipBounds()))
         return;
 
@@ -394,15 +394,15 @@ void ClipComponent::paint(juce::Graphics& g) {
 
     // Draw based on clip type
     if (isChordClip(*clip)) {
-        paintChordClip(g, *clip, bounds);
+        paintChordClip(g, *clip, extent);
     } else if (clip->isAudio()) {
-        paintAudioClip(g, *clip, bounds, overlaps.showThrough);
+        paintAudioClip(g, *clip, extent, overlaps.showThrough);
     } else {
-        paintMidiClip(g, *clip, bounds, overlaps.showThrough);
+        paintMidiClip(g, *clip, extent, overlaps.showThrough);
     }
 
     // Draw header (name)
-    paintClipHeader(g, *clip, bounds);
+    paintClipHeader(g, *clip, extent);
 
     const double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
 
@@ -422,7 +422,8 @@ void ClipComponent::paint(juce::Graphics& g) {
     }
 
     if (loopCutLengthBeats > 0.0) {
-        auto clipBounds = getLocalBounds();
+        const auto clipBounds = extent;
+        const auto visibleColumns = g.getClipBounds().getHorizontalRange();
         double beatsPerSecond = beatsPerSecondForLoop;
         // During resize drag, use preview length so boundaries stay fixed
         double displayLength =
@@ -459,6 +460,8 @@ void ClipComponent::paint(juce::Graphics& g) {
 
             // A dashed divider through the body in the clip's ink, fading towards the bottom.
             // The body starts where the header fill (2px past the header) ends.
+            if (!visibleColumns.contains(clipBounds.getX() + bx))
+                continue;
             const auto lineX = static_cast<float>(clipBounds.getX() + bx);
             const auto lineTop = static_cast<float>(clipBounds.getY() + headerHeight() +
                                                     (headerHeight() > 0 ? 2 : 0));
@@ -513,7 +516,7 @@ void ClipComponent::paint(juce::Graphics& g) {
 
     // Draw resize handles if selected
     if (isSelected_) {
-        paintResizeHandles(g, bounds);
+        paintResizeHandles(g, extent);
     }
 
     // A clip an ARA plugin plays raw has no fades or volume of MAGDA's to show (#1579).
@@ -521,7 +524,7 @@ void ClipComponent::paint(juce::Graphics& g) {
 
     // Draw fade handles (selected audio clips only)
     if (isSelected_ && mixHandles) {
-        paintFadeHandles(g, *clip, getLocalBounds());
+        paintFadeHandles(g, *clip, extent);
     }
 
     // Draw volume line (audio clips with non-zero volume, or when hovering/dragging) and, on a
@@ -530,7 +533,7 @@ void ClipComponent::paint(juce::Graphics& g) {
         if (std::abs(clip->volumeDB) > 0.01f || hoverVolumeHandle_ ||
             dragMode_ == DragMode::VolumeDrag) {
             auto wfArea =
-                bounds.reduced(2, 0).withTrimmedTop(headerHeight() + 2).withTrimmedBottom(2);
+                extent.reduced(2, 0).withTrimmedTop(headerHeight() + 2).withTrimmedBottom(2);
             paintVolumeLine(g, *clip, wfArea);
         }
         if (isSelected_)
@@ -665,7 +668,7 @@ void ClipComponent::paintAudioClip(juce::Graphics& g, const ClipInfo& clip,
     // members read as mirrors of shared content.
     const bool ghosted = ClipManager::getInstance().isGhostClip(clipId_);
     const auto colour = displayColour(clip);
-    paintClipBody(g, bounds, bodyColour(clip), showThrough);
+    paintClipBody(g, shapeOf(bounds), bodyColour(clip), showThrough);
 
     // A shown gain envelope dims the waveform under it, as the audio editor does (#3064), and
     // so does an ARA plugin playing the clip raw, whose MAGDA settings are off (#1579).
@@ -684,11 +687,12 @@ void ClipComponent::paintAudioClip(juce::Graphics& g, const ClipInfo& clip,
         const float laneH =
             static_cast<float>(waveformArea.getHeight()) / static_cast<float>(lanes);
         g.setColour(waveColour.withMultipliedAlpha(0.3f));
+        const auto centreLines = shapeOf(waveformArea);
         for (int lane = 0; lane < lanes; ++lane)
-            g.fillRect(static_cast<float>(waveformArea.getX()),
+            g.fillRect(static_cast<float>(centreLines.getX()),
                        static_cast<float>(waveformArea.getY()) +
                            laneH * (static_cast<float>(lane) + 0.5f),
-                       static_cast<float>(waveformArea.getWidth()), 1.0f);
+                       static_cast<float>(centreLines.getWidth()), 1.0f);
 
         // Headroom: peaks stop short of the lane edges.
         const auto peaks = waveformArea.reduced(0, juce::jmax(1, waveformArea.getHeight() / 14));
@@ -696,7 +700,7 @@ void ClipComponent::paintAudioClip(juce::Graphics& g, const ClipInfo& clip,
     }
 
     g.setColour(deriveTrackSwatch(colour, 0.9f));
-    g.drawRect(bounds, 1);
+    g.drawRect(shapeOf(bounds), 1);
 
     // Fade overlays (crossfaded edges show the overlap-derived fade, #1499)
     const auto fades = computeEffectiveFades(clip);
@@ -811,14 +815,14 @@ void ClipComponent::paintMidiClip(juce::Graphics& g, const ClipInfo& clip,
     // Ghost clips paint a translucent body + dimmed notes (see paintAudioClip).
     const bool ghosted = ClipManager::getInstance().isGhostClip(clipId_);
     const auto colour = displayColour(clip);
-    paintClipBody(g, bounds, bodyColour(clip), showThrough);
+    paintClipBody(g, shapeOf(bounds), bodyColour(clip), showThrough);
 
     auto noteArea = bounds.withTrimmedTop(headerHeight() + 3).withTrimmedBottom(3).reduced(1, 0);
     const auto ink = deriveClipInk(colour);
     paintMidiNotes(g, clip, noteArea, ghosted ? ink.withAlpha(0.5f) : ink);
 
     g.setColour(deriveTrackSwatch(colour, 0.9f));
-    g.drawRect(bounds, 1);
+    g.drawRect(shapeOf(bounds), 1);
 }
 
 void ClipComponent::paintMidiNotes(juce::Graphics& g, const ClipInfo& clip,
@@ -853,7 +857,7 @@ void ClipComponent::paintChordClip(juce::Graphics& g, const ClipInfo& clip,
     // colour while keeping the black selected header separate.
     auto bgColour = deriveTrackSwatch(clip.colour, selected ? 0.24f : 0.16f);
     g.setColour(bgColour);
-    g.fillRoundedRectangle(bounds.toFloat(), CORNER_RADIUS);
+    g.fillRoundedRectangle(shapeOf(bounds).toFloat(), CORNER_RADIUS);
 
     auto blockArea = bounds.withTrimmedTop(headerHeight() + 2).withTrimmedBottom(2).reduced(2, 0);
     if (!clip.chordAnnotations.empty() && blockArea.getHeight() > 5 && blockArea.getWidth() > 2) {
@@ -875,14 +879,14 @@ void ClipComponent::paintChordClip(juce::Graphics& g, const ClipInfo& clip,
         auto drawBlock = [&](const juce::String& name, double startBeat, double lengthBeats) {
             const double visibleStart = juce::jmax(0.0, startBeat);
             const double visibleEnd = juce::jmin(beatRange, startBeat + lengthBeats);
-            const double visibleLength = visibleEnd - visibleStart;
-            if (visibleLength <= 0.0)
+            if (visibleEnd - visibleStart <= 0.0)
                 return;
-            const float x = blockArea.getX() +
-                            static_cast<float>(visibleStart / beatRange) * blockArea.getWidth();
-            const float w = juce::jmax(2.0f, static_cast<float>(visibleLength / beatRange) *
-                                                 blockArea.getWidth());
-            juce::Rectangle<float> block(x, static_cast<float>(blockArea.getY()), w,
+            const auto span = daw::ui::visibleSpan(blockArea, visibleStart, visibleEnd, beatRange,
+                                                   g.getClipBounds(), 2.0);
+            if (span.isEmpty())
+                return;
+            const float w = span.getLength();
+            juce::Rectangle<float> block(span.getStart(), static_cast<float>(blockArea.getY()), w,
                                          static_cast<float>(blockArea.getHeight()));
             auto inner = block.reduced(1.0f, 0.0f);
             // Glassy translucent block: a soft vertical gradient instead of a
@@ -929,7 +933,7 @@ void ClipComponent::paintChordClip(juce::Graphics& g, const ClipInfo& clip,
     }
 
     g.setColour(deriveTrackSwatch(clip.colour, 0.45f));
-    g.drawRoundedRectangle(bounds.toFloat(), CORNER_RADIUS, 1.0f);
+    g.drawRoundedRectangle(shapeOf(bounds).toFloat(), CORNER_RADIUS, 1.0f);
 }
 
 juce::Colour ClipComponent::displayColour(const ClipInfo& clip) const {
@@ -1005,7 +1009,7 @@ void ClipComponent::paintClipHeader(juce::Graphics& g, const ClipInfo& clip,
     const bool fullBar = Config::getInstance().getTrackColourStyle() == "full";
     if (!compact) {
         // 2px past its bottom, where the body's content area starts.
-        const auto fill = headerArea.withBottom(headerArea.getBottom() + 2);
+        const auto fill = shapeOf(headerArea.withBottom(headerArea.getBottom() + 2));
         if (fullBar)
             g.setGradientFill(deriveTrackHeadGradient(colour, 0.0f, fill.toFloat().getBottomLeft(),
                                                       fill.toFloat().getTopLeft()));
@@ -1465,8 +1469,8 @@ void ClipComponent::syncGainEnvelope() {
     }
 
     // The waveform's own area (paintAudioClip).
-    gainEnvelope_->layout(
-        getLocalBounds().reduced(2, 0).withTrimmedTop(headerHeight() + 2).withTrimmedBottom(2));
+    gainEnvelope_->layout(shapeOf(
+        extentBounds().reduced(2, 0).withTrimmedTop(headerHeight() + 2).withTrimmedBottom(2)));
 }
 
 bool ClipComponent::hitTest(int x, int y) {
@@ -2088,7 +2092,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                     double finalBeats = finalTime * tempoBPM / 60.0;
                     int ghostX = parentPanel_->beatsToPixel(finalBeats);
                     double lengthBeats = dragStartLength_ * tempoBPM / 60.0;
-                    int ghostWidth = static_cast<int>(std::round(lengthBeats * pixelsPerBeat));
+                    int ghostWidth = parentPanel_->beatsToPixel(finalBeats + lengthBeats) - ghostX;
 
                     // Follow the mouse vertically so the ghost lands on whatever
                     // track the copy will drop onto (matches the mouseUp target).
@@ -2113,8 +2117,8 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                 double finalBeats = finalTime * tempoBPM / 60.0;
                 int newX = parentPanel_->beatsToPixel(finalBeats);
                 double lengthBeats = dragStartLength_ * tempoBPM / 60.0;
-                int newWidth = static_cast<int>(std::round(lengthBeats * pixelsPerBeat));
-                setBounds(newX, getY(), juce::jmax(10, newWidth), getHeight());
+                int newWidth = parentPanel_->beatsToPixel(finalBeats + lengthBeats) - newX;
+                setExtent({newX, getY(), juce::jmax(10, newWidth), getHeight()});
 
                 // Show ghost on the track the drop will actually use, which is
                 // the nearest lane that can hold this clip rather than whichever
@@ -2245,8 +2249,8 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
 
             // Position using beats domain (matches updateClipComponentPositions)
             int newX = parentPanel_->beatsToPixel(finalStartBeats);
-            int newWidth = static_cast<int>(std::round(finalLenBeats * pixelsPerBeat));
-            setBounds(newX, getY(), juce::jmax(10, newWidth), getHeight());
+            int newWidth = parentPanel_->beatsToPixel(finalStartBeats + finalLenBeats) - newX;
+            setExtent({newX, getY(), juce::jmax(10, newWidth), getHeight()});
             break;
         }
 
@@ -2311,8 +2315,8 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             double startBeats = dragStartTime_ * tempoBPM / 60.0;
             int newX = parentPanel_->beatsToPixel(startBeats);
             double finalLengthBeats = finalLength * tempoBPM / 60.0;
-            int newWidth = static_cast<int>(std::round(finalLengthBeats * pixelsPerBeat));
-            setBounds(newX, getY(), juce::jmax(10, newWidth), getHeight());
+            int newWidth = parentPanel_->beatsToPixel(startBeats + finalLengthBeats) - newX;
+            setExtent({newX, getY(), juce::jmax(10, newWidth), getHeight()});
             break;
         }
 
@@ -2345,8 +2349,8 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             double startBeatsStrR = dragStartTime_ * tempoBPM / 60.0;
             int newX = parentPanel_->beatsToPixel(startBeatsStrR);
             double finalLengthBeats = finalLength * tempoBPM / 60.0;
-            int newWidth = static_cast<int>(std::round(finalLengthBeats * pixelsPerBeat));
-            setBounds(newX, getY(), juce::jmax(10, newWidth), getHeight());
+            int newWidth = parentPanel_->beatsToPixel(startBeatsStrR + finalLengthBeats) - newX;
+            setExtent({newX, getY(), juce::jmax(10, newWidth), getHeight()});
 
             // Throttled live update
             if (stretchThrottle_.check()) {
@@ -2369,7 +2373,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
         }
 
         case DragMode::FadeIn: {
-            auto wfArea = getLocalBounds().reduced(2, headerHeight() + 2);
+            auto wfArea = extentBounds().reduced(2, headerHeight() + 2);
             double pps = (dragStartLength_ > 0.0)
                              ? static_cast<double>(wfArea.getWidth()) / dragStartLength_
                              : 0.0;
@@ -2401,7 +2405,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
         }
 
         case DragMode::FadeOut: {
-            auto wfArea = getLocalBounds().reduced(2, headerHeight() + 2);
+            auto wfArea = extentBounds().reduced(2, headerHeight() + 2);
             double pps = (dragStartLength_ > 0.0)
                              ? static_cast<double>(wfArea.getWidth()) / dragStartLength_
                              : 0.0;
@@ -2435,7 +2439,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
         case DragMode::CrossfadeIn: {
             // This clip's geometry is fixed; the handle moves the previous
             // clip's end (the overlap end). Overlap start = our start.
-            auto wfArea = getLocalBounds().reduced(2, headerHeight() + 2);
+            auto wfArea = extentBounds().reduced(2, headerHeight() + 2);
             double pps = (dragStartLength_ > 0.0)
                              ? static_cast<double>(wfArea.getWidth()) / dragStartLength_
                              : 0.0;
@@ -2453,7 +2457,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
         case DragMode::CrossfadeOut: {
             // The handle moves the next clip's start (the overlap start).
             // Overlap end = our end.
-            auto wfArea = getLocalBounds().reduced(2, headerHeight() + 2);
+            auto wfArea = extentBounds().reduced(2, headerHeight() + 2);
             double pps = (dragStartLength_ > 0.0)
                              ? static_cast<double>(wfArea.getWidth()) / dragStartLength_
                              : 0.0;
@@ -2524,8 +2528,9 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             double finalStartBeatsStrL = finalStartTime * tempoBPM / 60.0;
             int newX = parentPanel_->beatsToPixel(finalStartBeatsStrL);
             double finalLengthBeats = finalLength * tempoBPM / 60.0;
-            int newWidth = static_cast<int>(std::round(finalLengthBeats * pixelsPerBeat));
-            setBounds(newX, getY(), juce::jmax(10, newWidth), getHeight());
+            int newWidth =
+                parentPanel_->beatsToPixel(finalStartBeatsStrL + finalLengthBeats) - newX;
+            setExtent({newX, getY(), juce::jmax(10, newWidth), getHeight()});
 
             // Throttled live update
             if (stretchThrottle_.check()) {
@@ -2793,7 +2798,7 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                 // Capture final fade value before restoring
                 double finalFadeIn = 0.0;
                 {
-                    auto wfArea = getLocalBounds().reduced(2, headerHeight() + 2);
+                    auto wfArea = extentBounds().reduced(2, headerHeight() + 2);
                     double pps = (dragStartLength_ > 0.0)
                                      ? static_cast<double>(wfArea.getWidth()) / dragStartLength_
                                      : 0.0;
@@ -2853,7 +2858,7 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                 // Capture final fade value before restoring
                 double finalFadeOut = 0.0;
                 {
-                    auto wfArea = getLocalBounds().reduced(2, headerHeight() + 2);
+                    auto wfArea = extentBounds().reduced(2, headerHeight() + 2);
                     double pps = (dragStartLength_ > 0.0)
                                      ? static_cast<double>(wfArea.getWidth()) / dragStartLength_
                                      : 0.0;
@@ -2915,7 +2920,7 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                 // Capture the final overlap region from the mouse position
                 double finalStart = crossfadeDragPair_.startBeat;
                 double finalEnd = crossfadeDragPair_.endBeat;
-                auto wfArea = getLocalBounds().reduced(2, headerHeight() + 2);
+                auto wfArea = extentBounds().reduced(2, headerHeight() + 2);
                 double pps = (dragStartLength_ > 0.0)
                                  ? static_cast<double>(wfArea.getWidth()) / dragStartLength_
                                  : 0.0;
@@ -3241,6 +3246,27 @@ void ClipComponent::clipSelectionChanged(ClipId clipId) {
 // Selection
 // ============================================================================
 
+void ClipComponent::setExtent(juce::Rectangle<int> extent) {
+    constexpr int margin = HorizontalMapping::offscreenMargin;
+    const int parentWidth = getParentComponent() != nullptr ? getParentWidth() : extent.getRight();
+    const int left = juce::jlimit(-margin, parentWidth + margin, extent.getX());
+    const int right = juce::jlimit(left + 1, parentWidth + margin + 1, extent.getRight());
+
+    const int cut = left - extent.getX();
+    const bool extentChanged = cut != cutLeft_ || extent.getWidth() != extentWidth_;
+    cutLeft_ = cut;
+    extentWidth_ = extent.getWidth();
+
+    const juce::Rectangle<int> visible(left, extent.getY(), right - left, extent.getHeight());
+    if (visible != getBounds()) {
+        setBounds(visible);
+    } else if (extentChanged) {
+        // Same window over a different part of the clip: nothing else repaints it.
+        syncGainEnvelope();
+        repaint();
+    }
+}
+
 juce::Rectangle<int> ClipComponent::coveringRangeBounds(const BeatRange& range,
                                                         juce::Rectangle<int> bounds) const {
     if (parentPanel_ == nullptr)
@@ -3309,12 +3335,12 @@ bool ClipComponent::isPartOfMultiSelection() const {
 // Helpers
 // ============================================================================
 
-bool ClipComponent::isOnLeftEdge(int x) {
-    return x < RESIZE_HANDLE_WIDTH;
+bool ClipComponent::isOnLeftEdge(int x) const {
+    return x < extentBounds().getX() + RESIZE_HANDLE_WIDTH;
 }
 
 bool ClipComponent::isOnRightEdge(int x) const {
-    return x > getWidth() - RESIZE_HANDLE_WIDTH;
+    return x > extentBounds().getRight() - RESIZE_HANDLE_WIDTH;
 }
 
 // The fade/volume handle geometry lives in the shared hit tester (#1721);
@@ -3331,7 +3357,8 @@ bool ClipComponent::isOnFadeOutHandle(int x, int y) const {
 
 interaction::ClipSnapshot ClipComponent::makeHitSnapshot() const {
     interaction::ClipSnapshot s;
-    s.width = getWidth();
+    s.left = extentBounds().getX();
+    s.width = extentBounds().getWidth();
     s.height = getHeight();
     s.selected = isSelected_;
 

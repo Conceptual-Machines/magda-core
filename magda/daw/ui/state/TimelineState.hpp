@@ -48,15 +48,15 @@ struct GridQuantize {
  * computed as powers of 2, so the grid scales to any zoom level.
  *
  * Beat fractions: 2^n for n = minBeatPow..maxBeatPow (fractions of a beat).
- *   e.g. 2^-6 = 1/64 beat = 1/256 note, 2^0 = 1 beat = 1/4 note, 2^1 = 2 beats = 1/2 note.
+ *   e.g. 2^-2 = 1/4 beat = 1/16 note, 2^0 = 1 beat = 1/4 note, 2^1 = 2 beats = 1/2 note.
  *
  * Display: denominator = 4 / beatFraction (whole-note relative).
  *   e.g. beatFraction=0.25 -> 1/16, beatFraction=1.0 -> 1/4, beatFraction=2.0 -> 1/2.
  */
 struct GridConstants {
     // Range of beat fraction powers: 2^minBeatPow .. 2^maxBeatPow
-    static constexpr int minBeatPow = -6;  // 2^-6 = 1/64 beat = 1/256 note
-    static constexpr int maxBeatPow = 1;   // 2^1  = 2 beats  = 1/2 note
+    static constexpr int minBeatPow = -16;  // 2^-16 beat: lines stay 50px apart at 1e6 ppb (#3569)
+    static constexpr int maxBeatPow = 1;    // 2^1  = 2 beats  = 1/2 note
 
     // Max bar multiple power: 2^0 .. 2^maxBarPow bars
     static constexpr int maxBarPow = 5;  // 2^5 = 32 bars
@@ -138,14 +138,25 @@ struct GridConstants {
         bool isBeat;
     };
 
-    /** Classify a beat position as bar start, beat start, or subdivision. */
+    /**
+     * @brief Classify a beat position as bar start, beat start, or subdivision.
+     *
+     * @p tolerance must stay under half the grid step, or the lines next to a bar read as bars.
+     */
     static BeatClassification classifyBeatPosition(double beatPosition, double barLengthBeats,
-                                                   double beatLength = 1.0) {
+                                                   double beatLength = 1.0,
+                                                   double tolerance = 0.001) {
         double barRemainder = std::fmod(beatPosition, barLengthBeats);
-        bool isBar = barRemainder < 0.001 || barRemainder > (barLengthBeats - 0.001);
+        bool isBar = barRemainder < tolerance || barRemainder > (barLengthBeats - tolerance);
         double beatRemainder = std::fmod(beatPosition, beatLength);
-        bool isBeat = isBar || beatRemainder < 0.001 || beatRemainder > (beatLength - 0.001);
+        bool isBeat =
+            isBar || beatRemainder < tolerance || beatRemainder > (beatLength - tolerance);
         return {isBar, isBeat};
+    }
+
+    /** @brief The classification tolerance for a grid @p intervalBeats apart. */
+    static double toleranceFor(double intervalBeats) {
+        return std::min(0.001, intervalBeats * 0.25);
     }
 
     /**
