@@ -11,6 +11,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "../../state/TrackRowExtensions.hpp"
 #include "../../themes/MixerLookAndFeel.hpp"
 #include "../../utils/TrackNamesSnapshot.hpp"
 #include "../automation/AutomationLaneHeader.hpp"
@@ -46,7 +47,8 @@ class TrackHeadersPanel : public juce::Component,
                           public AutomationManagerListener,
                           public MidiBridge::Listener,
                           private HardwareChannels::Listener,
-                          private ConfigListener {
+                          private ConfigListener,
+                          private juce::ChangeListener {
   public:
     static constexpr int TRACK_HEADER_WIDTH = 200;
     static constexpr int DEFAULT_TRACK_HEIGHT = 83;
@@ -212,6 +214,7 @@ class TrackHeadersPanel : public juce::Component,
         float volume = 0.8f;
         float pan = 0.0f;
         int height = DEFAULT_TRACK_HEIGHT;
+        int accessoryHeight = 0;  // Extension accessories below the controls (#3577)
 
         // Routing enables (for right-click menu)
         bool audioInEnabled = true;
@@ -271,6 +274,7 @@ class TrackHeadersPanel : public juce::Component,
     };
 
     std::vector<std::unique_ptr<TrackHeader>> trackHeaders;
+    TrackRowParts<TrackHeaderAccessory> accessories_;
     std::vector<TrackId> visibleTrackIds_;  // Track IDs in display order
     std::unordered_map<TrackId, std::vector<AutomationLaneId>> visibleAutomationLanes_;
 
@@ -427,7 +431,18 @@ class TrackHeadersPanel : public juce::Component,
     // the shared track_controls layout.
     static track_controls::MixControls mixControlsFor(TrackHeader& header);
 
+    /** @brief Extension accessories were registered, shown or resized (#3577). */
+    void changeListenerCallback(juce::ChangeBroadcaster* source) override;
+    void syncAccessories();
+    void layoutAccessories();
+    bool isFromAccessory(const juce::MouseEvent& event) const;
+    /** @brief The strip below a track's controls its accessories share, above the resize handle.
+     */
+    juce::Rectangle<int> getAccessoryArea(int trackIndex) const;
+
     // Automation lane height helpers
+    /** @brief A track's row without its automation lanes: controls, accessories, resize handle. */
+    int getTrackRowHeight(int trackIndex) const;
     int getTrackTotalHeight(int trackIndex) const;
     int getVisibleAutomationLanesHeight(TrackId trackId) const;
     void syncAutomationLaneVisibility();
