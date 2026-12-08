@@ -10,6 +10,8 @@ target_sources(magda_daw PRIVATE
     KeyMappingStore.hpp
     ModeContent.cpp
     ModeContent.hpp
+    TrackRowExtensions.cpp
+    TrackRowExtensions.hpp
     ExpandedFaceplate.cpp
     ExpandedFaceplate.hpp
 )

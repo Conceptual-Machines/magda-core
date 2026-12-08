@@ -43,6 +43,7 @@ set(TEST_SOURCES
     extensions/test_exclusive_view_modes.cpp
     extensions/test_mode_content_row_height.cpp
     extensions/test_extensions.cpp
+    extensions/test_track_row_extensions.cpp
     # An extension's device faceplates (#3535)
     ui/test_device_faceplate_registry.cpp
     ../magda/daw/ui/components/chain/slot/DeviceFaceplateRegistry.cpp
@@ -1100,6 +1101,7 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/common/MagdaAlertWindow.cpp
     ui/test_arrangement_row_alignment_juce.cpp
     ui/test_view_mode_rebuild_juce.cpp
+    ui/test_track_row_extensions_juce.cpp
     ui/test_gain_envelope_editor_juce.cpp
     ../magda/daw/ui/components/waveform/WaveformGridComponent.cpp
     ../magda/daw/ui/components/waveform/WaveformGridLabels.cpp

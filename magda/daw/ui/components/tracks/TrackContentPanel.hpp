@@ -14,6 +14,7 @@
 #include "../../interaction/ArrangementHitTester.hpp"
 #include "../../layout/LayoutConfig.hpp"
 #include "../../state/TimelineController.hpp"
+#include "../../state/TrackRowExtensions.hpp"
 #include "FileDropImport.hpp"
 #include "core/AutomationManager.hpp"
 #include "core/ClipManager.hpp"
@@ -351,12 +352,14 @@ class TrackContentPanel : public juce::Component,
     struct TrackLane {
         bool selected = false;
         int height = DEFAULT_TRACK_HEIGHT;
+        int accessoryHeight = 0;  // Matches the header's extension accessories (#3577)
 
         TrackLane() = default;
         ~TrackLane() = default;
     };
 
     std::vector<std::unique_ptr<TrackLane>> trackLanes;
+    TrackRowParts<TrackLaneOverlay> overlays_;
     std::vector<TrackId> visibleTrackIds_;  // Track IDs in display order
     int selectedTrackIndex = -1;
     double currentZoom = 1.0;     // horizontal zoom in pixels per beat
@@ -383,6 +386,13 @@ class TrackContentPanel : public juce::Component,
     void paintMarkerGuides(juce::Graphics& g);
     void paintRecordingPreviews(juce::Graphics& g);
     juce::Rectangle<int> getTrackLaneArea(int trackIndex) const;
+    /** @brief Below the lane, level with the header's extension accessories. */
+    juce::Rectangle<int> getAccessoryStripArea(int trackIndex) const;
+    /** @brief The lane and its accessory strip, without automation lanes. */
+    int getTrackRowHeight(int trackIndex) const;
+    void syncOverlays();
+    void layoutOverlays();
+    void extensionsChanged();
 
     // Mouse handling
     void mouseDown(const juce::MouseEvent& event) override;

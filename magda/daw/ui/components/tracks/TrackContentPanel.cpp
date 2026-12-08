@@ -108,6 +108,7 @@ TrackContentPanel::TrackContentPanel() {
     AutomationManager::getInstance().addListener(this);
 
     EditToolState::arrangement().addChangeListener(this);
+    TrackRowExtensions::getInstance().addChangeListener(this);
 
     // Build tracks from TrackManager
     tracksChanged();
@@ -137,6 +138,7 @@ TrackContentPanel::~TrackContentPanel() {
     AutomationManager::getInstance().removeListener(this);
 
     EditToolState::arrangement().removeChangeListener(this);
+    TrackRowExtensions::getInstance().removeChangeListener(this);
 
     // Unregister from controller if we have one
     if (timelineController) {
@@ -243,6 +245,7 @@ void TrackContentPanel::tracksChanged() {
         auto lane = std::make_unique<TrackLane>();
         // Use height from view settings
         lane->height = track->viewSettings.getHeight(currentViewMode_);
+        lane->accessoryHeight = TrackRowExtensions::getInstance().accessoryHeight(trackId);
         trackLanes.push_back(std::move(lane));
 
         // Add children if group is not collapsed
@@ -258,6 +261,7 @@ void TrackContentPanel::tracksChanged() {
         addTrackRecursive(trackId, 0);
     }
 
+    syncOverlays();
     resized();
     // The visible-track set just changed (track add/remove/reorder, group
     // collapse/expand). rebuildClipComponents only creates components for clips
@@ -443,6 +447,13 @@ void TrackContentPanel::paint(juce::Graphics& g) {
                 i < visibleTrackIds_.size() && sel.isTrackSelected(visibleTrackIds_[i]);
             paintTrackLane(g, *trackLanes[i], laneArea, laneSelected, static_cast<int>(i));
         }
+        if (const auto strip = getAccessoryStripArea(static_cast<int>(i));
+            strip.intersects(g.getClipBounds())) {
+            g.setColour(ActiveTheme::getColour(ActiveTheme::TRACK_BACKGROUND).withAlpha(0.7f));
+            g.fillRect(strip.getIntersection(g.getClipBounds()));
+            g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER));
+            g.drawRect(strip, 1);
+        }
     }
 }
 
@@ -556,6 +567,7 @@ void TrackContentPanel::resized() {
     // This is needed because lane viewports are sized to getWidth() which may
     // change when the panel is first laid out or when the window is resized.
     updateAutomationLanePositions();
+    layoutOverlays();
 }
 
 void TrackContentPanel::selectTrack(int index) {
@@ -590,7 +602,8 @@ void TrackContentPanel::trackSelectionChanged(TrackId trackId) {
         repaintVisiblePortion(getTrackLaneArea(selectedTrackIndex));
 }
 
-void TrackContentPanel::trackPropertyChanged(int /*trackId*/) {
+void TrackContentPanel::trackPropertyChanged(int trackId) {
+    overlays_.trackChanged(trackId);
     // Repaint when track properties change (e.g. playback mode switching
     // between Arrangement and Session) to update visual overlays.
     repaintVisible();
@@ -1051,6 +1064,57 @@ juce::Rectangle<int> TrackContentPanel::getTrackLaneArea(int trackIndex) const {
     int height = static_cast<int>(trackLanes[trackIndex]->height * verticalZoom);
 
     return {0, yPosition, getWidth(), height};
+}
+
+juce::Rectangle<int> TrackContentPanel::getAccessoryStripArea(int trackIndex) const {
+    const auto lane = getTrackLaneArea(trackIndex);
+    if (lane.isEmpty())
+        return {};
+    return lane.withY(lane.getBottom()).withHeight(trackLanes[trackIndex]->accessoryHeight);
+}
+
+int TrackContentPanel::getTrackRowHeight(int trackIndex) const {
+    if (trackIndex < 0 || trackIndex >= static_cast<int>(trackLanes.size()))
+        return 0;
+    const auto& lane = *trackLanes[static_cast<size_t>(trackIndex)];
+    return static_cast<int>(lane.height * verticalZoom) + lane.accessoryHeight;
+}
+
+void TrackContentPanel::syncOverlays() {
+    const auto exists = [](TrackId id) {
+        return TrackManager::getInstance().getTrack(id) != nullptr;
+    };
+    for (auto* overlay : overlays_.sync(TrackRowExtensions::getInstance().overlaySources(),
+                                        visibleTrackIds_, exists)) {
+        overlay->setAlwaysOnTop(true);  // Clips added later stay under it.
+        addAndMakeVisible(overlay);
+    }
+}
+
+void TrackContentPanel::layoutOverlays() {
+    std::unordered_map<TrackId, int> rowOf;
+    for (size_t i = 0; i < visibleTrackIds_.size(); ++i)
+        rowOf[visibleTrackIds_[i]] = static_cast<int>(i);
+
+    const auto timeMapping = mapping();
+    for (const auto& [key, placed] : overlays_.all()) {
+        const auto row = rowOf.find(key.second);
+        if (row == rowOf.end())
+            continue;
+        placed.component->setBounds(getTrackLaneArea(row->second));
+        placed.component->setTimeMapping(timeMapping);
+    }
+}
+
+void TrackContentPanel::extensionsChanged() {
+    const auto& extensions = TrackRowExtensions::getInstance();
+    for (size_t i = 0; i < trackLanes.size() && i < visibleTrackIds_.size(); ++i)
+        trackLanes[i]->accessoryHeight = extensions.accessoryHeight(visibleTrackIds_[i]);
+    syncOverlays();
+    updateClipComponentPositions();
+    updateAutomationLanePositions();
+    resized();
+    repaintVisible();
 }
 
 bool TrackContentPanel::isInSelectableArea(int x, int y) const {
@@ -2434,7 +2498,11 @@ void TrackContentPanel::eraseClipAt(int x, int y) {
     }
 }
 
-void TrackContentPanel::changeListenerCallback(juce::ChangeBroadcaster*) {
+void TrackContentPanel::changeListenerCallback(juce::ChangeBroadcaster* source) {
+    if (source == &TrackRowExtensions::getInstance()) {
+        extensionsChanged();
+        return;
+    }
     refreshCursorFromMouse();
 }
 
@@ -3262,8 +3330,7 @@ int TrackContentPanel::getTrackTotalHeight(int trackIndex) const {
         return 0;
     }
 
-    // Base track height
-    int totalHeight = static_cast<int>(trackLanes[trackIndex]->height * verticalZoom);
+    int totalHeight = getTrackRowHeight(trackIndex);
 
     // Add visible automation lanes
     if (trackIndex < static_cast<int>(visibleTrackIds_.size())) {
@@ -3367,8 +3434,7 @@ void TrackContentPanel::updateAutomationLanePositions() {
     for (size_t i = 0; i < visibleTrackIds_.size(); ++i) {
         TrackId trackId = visibleTrackIds_[i];
         int trackIndex = static_cast<int>(i);
-        int y = getTrackYPosition(trackIndex) +
-                static_cast<int>(trackLanes[trackIndex]->height * verticalZoom);
+        int y = getTrackYPosition(trackIndex) + getTrackRowHeight(trackIndex);
 
         auto laneIt = visibleAutomationLanes_.find(trackId);
         if (laneIt == visibleAutomationLanes_.end())
