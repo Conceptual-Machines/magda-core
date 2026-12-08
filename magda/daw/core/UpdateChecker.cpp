@@ -9,6 +9,7 @@
 #include <regex>
 
 #include "Config.hpp"
+#include "extensions/Extension.hpp"
 #include "magda.hpp"
 
 namespace magda {
@@ -70,52 +71,35 @@ int compareIdentifiers(const juce::String& a, const juce::String& b) {
 
 class CheckThread : public juce::Thread {
   public:
-    explicit CheckThread(UpdateChecker::ResultCallback cb)
-        : juce::Thread("MAGDA UpdateChecker"), callback_(std::move(cb)) {}
+    CheckThread(UpdateChecker::Source source, UpdateChecker::ResultCallback cb)
+        : juce::Thread("MAGDA UpdateChecker"),
+          source_(std::move(source)),
+          callback_(std::move(cb)) {}
 
     void run() override {
-        UpdateChecker::Result result;
-        result.currentVersion = MAGDA_VERSION;
-
-        juce::URL url(UpdateChecker::isPreRelease(result.currentVersion) ? kAllReleasesUrl
-                                                                         : kLatestReleaseUrl);
         juce::StringPairArray responseHeaders;
         int statusCode = 0;
-
         auto options = juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
                            .withConnectionTimeoutMs(10000)
-                           .withExtraHeaders(juce::String("Accept: application/vnd.github+json\r\n"
-                                                          "User-Agent: MAGDA/") +
-                                             MAGDA_VERSION)
+                           .withExtraHeaders(UpdateChecker::requestHeaders(source_))
                            .withResponseHeaders(&responseHeaders)
                            .withStatusCode(&statusCode);
 
-        auto stream = url.createInputStream(options);
+        UpdateChecker::Result failure;
+        failure.currentVersion = source_.currentVersion;
+        auto stream = source_.url.createInputStream(options);
         if (stream == nullptr) {
-            result.errorMessage = "Network error (no response).";
-            dispatch(result);
+            failure.errorMessage = "Network error (no response).";
+            dispatch(failure);
             return;
         }
-
         if (statusCode < 200 || statusCode >= 300) {
-            result.errorMessage = "GitHub returned HTTP " + juce::String(statusCode) + ".";
-            dispatch(result);
+            failure.errorMessage = juce::String(source_.isFeed ? "The update feed" : "GitHub") +
+                                   " returned HTTP " + juce::String(statusCode) + ".";
+            dispatch(failure);
             return;
         }
-
-        auto newest = UpdateChecker::newestRelease(stream->readEntireStreamAsString());
-        if (newest.version.isEmpty()) {
-            result.errorMessage = "Could not parse latest release tag.";
-            dispatch(result);
-            return;
-        }
-
-        result.success = true;
-        result.latestVersion = newest.version;
-        result.releaseUrl = newest.url;
-        result.updateAvailable =
-            UpdateChecker::compareVersions(result.currentVersion, result.latestVersion) < 0;
-        dispatch(result);
+        dispatch(UpdateChecker::evaluate(source_, stream->readEntireStreamAsString()));
     }
 
   private:
@@ -127,6 +111,7 @@ class CheckThread : public juce::Thread {
         });
     }
 
+    UpdateChecker::Source source_;
     UpdateChecker::ResultCallback callback_;
 };
 
@@ -148,7 +133,8 @@ void pruneFinishedThreads() {
 
 void UpdateChecker::checkAsync(ResultCallback onResult) {
     pruneFinishedThreads();
-    auto thread = std::make_unique<CheckThread>(std::move(onResult));
+    auto thread =
+        std::make_unique<CheckThread>(sourceFor(extensions::currentEdition()), std::move(onResult));
     thread->startThread();
     const juce::ScopedLock sl(g_threadsLock);
     g_activeThreads.push_back(std::move(thread));
@@ -209,6 +195,70 @@ UpdateChecker::Release UpdateChecker::newestRelease(const juce::String& json) {
             newest = {version, obj->getProperty("html_url").toString()};
     }
     return newest;
+}
+
+UpdateChecker::Release UpdateChecker::newestFeedRelease(const juce::String& json,
+                                                        bool includePreRelease) {
+    const auto parsed = juce::JSON::parse(json);
+    auto releaseAt = [&parsed](const char* key) -> Release {
+        const auto entry = parsed.getProperty(key, {});
+        return {withoutLeadingV(entry.getProperty("version", {}).toString()),
+                entry.getProperty("url", {}).toString()};
+    };
+
+    auto newest = releaseAt("latest");
+    if (includePreRelease) {
+        auto pre = releaseAt("prerelease");
+        if (pre.version.isNotEmpty() &&
+            (newest.version.isEmpty() || compareVersions(newest.version, pre.version) < 0))
+            newest = pre;
+    }
+    return newest;
+}
+
+UpdateChecker::Source UpdateChecker::sourceFor(const extensions::Edition& edition) {
+    Source source;
+    source.currentVersion = edition.displayVersion();
+    if (!edition.updateFeed.isEmpty()) {
+        source.url = edition.updateFeed;
+        source.isFeed = true;
+        source.addHeaders = edition.addFeedHeaders;
+    } else {
+        source.url =
+            juce::URL(isPreRelease(source.currentVersion) ? kAllReleasesUrl : kLatestReleaseUrl);
+    }
+    return source;
+}
+
+juce::String UpdateChecker::requestHeaders(const Source& source) {
+    juce::StringPairArray headers;
+    headers.set("Accept", source.isFeed ? "application/json" : "application/vnd.github+json");
+    headers.set("User-Agent", juce::String("MAGDA/") + MAGDA_VERSION);
+    if (source.addHeaders)
+        source.addHeaders(headers);
+
+    juce::String out;
+    for (const auto& key : headers.getAllKeys())
+        out << key << ": " << headers[key] << "\r\n";
+    return out;
+}
+
+UpdateChecker::Result UpdateChecker::evaluate(const Source& source, const juce::String& body) {
+    Result result;
+    result.currentVersion = source.currentVersion;
+    const auto newest = source.isFeed ? newestFeedRelease(body, isPreRelease(source.currentVersion))
+                                      : newestRelease(body);
+    if (newest.version.isEmpty()) {
+        result.errorMessage = source.isFeed ? "Could not read the update feed."
+                                            : "Could not parse latest release tag.";
+        return result;
+    }
+
+    result.success = true;
+    result.latestVersion = newest.version;
+    result.releaseUrl = newest.url;
+    result.updateAvailable = compareVersions(result.currentVersion, result.latestVersion) < 0;
+    return result;
 }
 
 }  // namespace magda

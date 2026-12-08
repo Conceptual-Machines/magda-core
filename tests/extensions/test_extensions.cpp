@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "magda/daw/extensions/Extension.hpp"
+#include "version.hpp"
 
 namespace ext = magda::extensions;
 
@@ -23,4 +24,11 @@ TEST_CASE("Extensions are created and destroyed without being started", "[extens
 
 TEST_CASE("A null factory is refused", "[extensions]") {
     CHECK_FALSE(ext::registerExtension(nullptr));
+}
+
+TEST_CASE("An edition shows its own version, or core's when it names none", "[extensions]") {
+    ext::Edition edition;
+    CHECK(edition.displayVersion() == MAGDA_VERSION);
+    edition.version = "2.1.0";
+    CHECK(edition.displayVersion() == "2.1.0");
 }

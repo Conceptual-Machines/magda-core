@@ -224,7 +224,8 @@
     "done": "Done"
   },
   "about": {
-    "version_prefix": "Version "
+    "version_prefix": "Version ",
+    "built_on": "built on {0} {1}"
   },
   "splash": {
     "version_prefix": "Version "
