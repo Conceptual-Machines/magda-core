@@ -3,6 +3,8 @@
 
 #include "extensions/Extension.hpp"
 
+#include "project/VersionHistory.hpp"
+
 namespace magda::extensions {
 
 namespace {
@@ -62,6 +64,7 @@ void startExtensions(AppContext& context) {
 
 void destroyExtensions() {
     auto& reg = registry();
+    VersionHistory::getInstance().clearSource();
     if (reg.started)
         for (auto it = reg.instances.rbegin(); it != reg.instances.rend(); ++it)
             (*it)->onShutdown();
@@ -81,6 +84,14 @@ std::vector<juce::String> loadedExtensionIds() {
 const Edition& currentEdition() {
     const auto& reg = registry();
     return reg.edition ? *reg.edition : defaultEdition();
+}
+
+bool setVersionHistorySource(std::shared_ptr<VersionHistorySource> source) {
+    return VersionHistory::getInstance().setSource(std::move(source));
+}
+
+void clearVersionHistorySource() {
+    VersionHistory::getInstance().clearSource();
 }
 
 }  // namespace magda::extensions

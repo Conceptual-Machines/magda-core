@@ -34,6 +34,7 @@
 #include "core/ViewModeController.hpp"
 #include "project/MediaCollector.hpp"
 #include "project/ProjectManager.hpp"
+#include "project/VersionHistory.hpp"
 
 namespace magda {
 
@@ -807,19 +808,21 @@ void MainWindow::setupMenuCallbacks() {
             true, juce::ModalCallbackFunction::create([prompt](int result) {
                 const auto message = prompt->getTextEditorContents("message").trim();
                 delete prompt;
-                auto& manager = ProjectManager::getInstance();
-                if (result == 1 && !manager.commitVersion(message))
+                if (result != 1)
+                    return;
+                const auto committed = VersionHistory::getInstance().active()->commit(message);
+                if (committed.failed())
                     juce::AlertWindow::showMessageBoxAsync(
                         juce::AlertWindow::WarningIcon, tr("versions.commit.title"),
-                        tr("versions.alert.commit_failed") + " " + manager.getLastError());
+                        tr("versions.alert.commit_failed") + " " + committed.getErrorMessage());
             }),
             false);
     };
 
-    callbacks.onRestoreVersion = [this](int number) {
-        auto& projects = ProjectManager::getInstance();
+    callbacks.onRestoreVersion = [this](const VersionHistoryEntry& entry) {
         auto safeThis = juce::Component::SafePointer<MainWindow>(this);
-        const bool restored = projects.restoreVersion(number, [safeThis](const ProjectInfo& info) {
+        const auto source = VersionHistory::getInstance().active();
+        const auto restored = source->restore(entry, [safeThis](const ProjectInfo& info) {
             if (!safeThis || !safeThis->mainComponent || !safeThis->mainComponent->mainView)
                 return;
             auto& tc = safeThis->mainComponent->mainView->getTimelineController();
@@ -829,10 +832,10 @@ void MainWindow::setupMenuCallbacks() {
                                    info.timelineLengthBars);
             safeThis->mainComponent->mainView->applyInitialZoomForProject(info);
         });
-        if (!restored) {
+        if (restored.failed()) {
             juce::AlertWindow::showMessageBoxAsync(
                 juce::AlertWindow::WarningIcon, tr("versions.restore.button"),
-                tr("versions.alert.restore_failed") + " " + projects.getLastError());
+                tr("versions.alert.restore_failed") + " " + restored.getErrorMessage());
             return;
         }
         SelectionManager::getInstance().clearSelection();

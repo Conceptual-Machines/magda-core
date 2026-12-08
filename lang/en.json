@@ -466,7 +466,10 @@
     "restore.goes_back": "The project goes back to \"{0}\".",
     "restore.goes_back_plain": "The project goes back to v{0}.",
     "restore.saved_first": "Its current state is saved first as v{0}, so you can return to it.",
-    "restore.undo_cleared": "Undo history is cleared."
+    "restore.undo_cleared": "Undo history is cleared.",
+    "filter.everyone": "Everyone",
+    "filter.all": "All",
+    "filter.named": "Named"
   },
   "collect": {
     "title": "Collect Files",

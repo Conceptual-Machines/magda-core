@@ -169,6 +169,7 @@ set(TEST_SOURCES
     clips/test_looped_waveform_tile.cpp
     project/test_project_serialization.cpp
     project/test_project_store.cpp
+    project/test_version_history.cpp
     project/test_project_decode.cpp
     project/test_recovery_session.cpp
     project/test_track_chain_presets.cpp
