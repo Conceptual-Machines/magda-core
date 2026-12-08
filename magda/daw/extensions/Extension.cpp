@@ -4,6 +4,7 @@
 #include "extensions/Extension.hpp"
 
 #include "project/VersionHistory.hpp"
+#include "version.hpp"
 
 namespace magda::extensions {
 
@@ -29,6 +30,10 @@ const Edition& defaultEdition() {
 
 }  // namespace
 
+juce::String Edition::displayVersion() const {
+    return version.isNotEmpty() ? version : juce::String(MAGDA_VERSION);
+}
+
 bool registerExtension(ExtensionFactory factory) {
     if (factory == nullptr)
         return false;
@@ -49,7 +54,6 @@ void createExtensions() {
             if (!reg.edition)
                 reg.edition = std::move(edition);
         }
-        juce::Logger::writeToLog(juce::String("[extensions] Loaded ") + extension->id());
         reg.instances.push_back(std::move(extension));
     }
 }

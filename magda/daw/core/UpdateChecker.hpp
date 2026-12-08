@@ -7,14 +7,18 @@
 
 #include <functional>
 
+namespace magda::extensions {
+struct Edition;
+}
+
 namespace magda {
 
 /**
- * @brief Check GitHub for a newer MAGDA release.
+ * @brief Check for a newer release: core's on GitHub, or an edition's on its own feed (#3575).
  *
- * A stable build asks for the latest stable release; a pre-release build lists
- * every release, pre-releases included (#3219). The check runs on a background
- * thread, unauthenticated: 60 req/hour per IP covers one check per 24h.
+ * A stable build asks for the latest stable release; a pre-release build also
+ * considers pre-releases (#3219). The check runs on a background thread. GitHub
+ * is asked unauthenticated: 60 req/hour per IP covers one check per 24h.
  */
 class UpdateChecker {
   public:
@@ -32,6 +36,14 @@ class UpdateChecker {
     struct Release {
         juce::String version;  ///< Tag without its leading "v"; empty when none was found.
         juce::String url;      ///< The release's html_url.
+    };
+
+    /** @brief Where a check asks, and the version it compares against. */
+    struct Source {
+        juce::String currentVersion;
+        juce::URL url;
+        bool isFeed = false;  ///< An edition's update feed, else core's GitHub releases.
+        std::function<void(juce::StringPairArray&)> addHeaders;
     };
 
     using ResultCallback = std::function<void(const Result&)>;
@@ -64,6 +76,18 @@ class UpdateChecker {
 
     /** @brief The highest-versioned release in a GitHub response: one release or a list. */
     static Release newestRelease(const juce::String& json);
+
+    /** @brief A feed's "latest", or its "prerelease" when @p includePreRelease and newer. */
+    static Release newestFeedRelease(const juce::String& json, bool includePreRelease);
+
+    /** @brief The edition's version and feed where it names them, else MAGDA_VERSION and GitHub. */
+    static Source sourceFor(const extensions::Edition& edition);
+
+    /** @brief The request headers for @p source, the edition's own included. */
+    static juce::String requestHeaders(const Source& source);
+
+    /** @brief The outcome of a check whose answer from @p source is @p body. */
+    static Result evaluate(const Source& source, const juce::String& body);
 };
 
 }  // namespace magda

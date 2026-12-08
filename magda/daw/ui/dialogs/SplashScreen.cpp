@@ -77,7 +77,8 @@ class SplashScreen::ContentComponent : public juce::Component {
         // Version, and the engine beside it once there is one and it is not the
         // default: a report from the native engine says so from the first
         // thing on screen, and every other splash reads as it always did.
-        auto versionText = tr("splash.version_prefix") + MAGDA_VERSION;
+        auto versionText =
+            tr("splash.version_prefix") + extensions::currentEdition().displayVersion();
         if (engineName_.isNotEmpty())
             versionText << " (" << engineName_ << ")";
 

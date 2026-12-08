@@ -89,7 +89,13 @@ class AboutDialog::ContentComponent : public juce::Component {
         // Version, and the engine beside it only where it is not the default
         // one: a report from somebody running the native engine says which, and
         // every other about box reads as it always did (#2559).
-        auto versionText = tr("about.version_prefix") + MAGDA_VERSION;
+        const auto& edition = extensions::currentEdition();
+        auto versionText = tr("about.version_prefix") + edition.displayVersion();
+        if (edition.version.isNotEmpty())
+            versionText << ", "
+                        << tr("about.built_on")
+                               .replace("{0}", technicalText(TechnicalTextToken::Magda))
+                               .replace("{1}", MAGDA_VERSION);
         if (engineName_.isNotEmpty())
             versionText << " (" << engineName_ << ")";
 

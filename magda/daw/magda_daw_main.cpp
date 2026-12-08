@@ -222,6 +222,18 @@ class MagdaDAWApplication : public JUCEApplication {
         //    path overrides.
         magda::paths::resolve();
 
+        // The configured language, before the first window that shows text.
+        if (const auto lang = juce::String(magda::Config::getInstance().getLanguage());
+            lang != "en")
+            magda::StringTable::getInstance().loadLanguage(lang);
+
+        // Extensions before the log header and the splash, which name the edition.
+        magda::extensions::createExtensions();
+        const auto& edition = magda::extensions::currentEdition();
+        auto editionVersion = edition.productName + " " + edition.displayVersion();
+        if (edition.version.isNotEmpty())
+            editionVersion << " (MAGDA " << MAGDA_VERSION << ")";
+
         // 2. File logger — set up only NOW so it lands in the configured
         //    data dir / Logs. The 4-5 ms of pre-logger init below this
         //    runs without logging, which is fine; nothing of substance
@@ -233,10 +245,13 @@ class MagdaDAWApplication : public JUCEApplication {
             logDir.createDirectory();
         }
         fileLogger_ = std::make_unique<juce::FileLogger>(
-            logDir.getChildFile("magda.log"), "MAGDA v" + getApplicationVersion(), 1024 * 512);
+            logDir.getChildFile("magda.log"), edition.productName + " v" + edition.displayVersion(),
+            1024 * 512);
         juce::Logger::setCurrentLogger(fileLogger_.get());
         removeRetiredDebugLogs(magda::paths::logsDir());
-        juce::Logger::writeToLog("=== MAGDA " + getApplicationVersion() + " starting ===");
+        juce::Logger::writeToLog("=== " + editionVersion + " starting ===");
+        for (const auto& id : magda::extensions::loadedExtensionIds())
+            juce::Logger::writeToLog("[extensions] Loaded " + id);
         juce::Logger::writeToLog("OS: " + juce::SystemStats::getOperatingSystemName());
         juce::Logger::writeToLog("Command line: " + commandLine);
         juce::Logger::writeToLog(
@@ -285,14 +300,6 @@ class MagdaDAWApplication : public JUCEApplication {
         const double uiScale = magda::resolveStartupScale();
         juce::Desktop::getInstance().setGlobalScaleFactor(static_cast<float>(uiScale));
         juce::Logger::writeToLog("UI scale: " + juce::String(uiScale, 2) + "x");
-
-        // The configured language, before the first window that shows text.
-        if (const auto lang = juce::String(magda::Config::getInstance().getLanguage());
-            lang != "en")
-            magda::StringTable::getInstance().loadLanguage(lang);
-
-        // 2b. Extensions before the splash, which shows the edition they name.
-        magda::extensions::createExtensions();
 
         // 2c. Show splash screen
         splashScreen_ = magda::SplashScreen::create();
@@ -557,7 +564,7 @@ class MagdaDAWApplication : public JUCEApplication {
 
         juce::Logger::writeToLog("=== MAGDA is ready! ===");
 
-        // Silent GitHub release check. Rate-limited to once per 24h via
+        // Silent release check, on GitHub or the edition's feed. Rate-limited to once per 24h via
         // Config; never blocks startup and only surfaces UI when an update
         // is actually available.
         if (magda::UpdateChecker::shouldAutoCheck()) {
@@ -569,9 +576,10 @@ class MagdaDAWApplication : public JUCEApplication {
                 magda::UpdateChecker::markChecked();
                 if (!r.updateAvailable)
                     return;
+                const auto product = magda::extensions::currentEdition().productName;
                 juce::AlertWindow::showOkCancelBox(
-                    juce::AlertWindow::InfoIcon, "MAGDA " + r.latestVersion + " available",
-                    "A new version of MAGDA is available (" + r.latestVersion +
+                    juce::AlertWindow::InfoIcon, product + " " + r.latestVersion + " available",
+                    "A new version of " + product + " is available (" + r.latestVersion +
                         "). You're running " + r.currentVersion + ".",
                     "View release", "Later", nullptr,
                     juce::ModalCallbackFunction::create([url = r.releaseUrl](int result) {
