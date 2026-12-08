@@ -15,6 +15,7 @@
 namespace magda {
 
 class MenuManager;
+struct VersionHistoryEntry;
 
 /** @brief The menu bar's built-in menus, in bar order. */
 enum class Menu { File, Edit, View, Transport, Track, Window, Help };
@@ -66,7 +67,7 @@ class MenuManager : public juce::MenuBarModel, public UndoManagerListener {
         std::function<void()> onSaveProject;
         std::function<void()> onSaveProjectAs;
         std::function<void()> onCommitVersion;
-        std::function<void(int)> onRestoreVersion;
+        std::function<void(const VersionHistoryEntry&)> onRestoreVersion;
         std::function<void()> onProjectSettings;
         std::function<void()> onCollectFiles;
         std::function<void()> onExportAudio;
@@ -170,10 +171,10 @@ class MenuManager : public juce::MenuBarModel, public UndoManagerListener {
     // callback for a known command is a programming error.
     bool invokeApplicationCommand(juce::CommandID commandID);
 
-    /** @brief Reopens the project as version @p number, the way File > Open loads one (#3132). */
-    void restoreVersion(int number) {
+    /** @brief Reopens the project as @p entry, the way File > Open loads one (#3132). */
+    void restoreVersion(const VersionHistoryEntry& entry) {
         if (callbacks_.onRestoreVersion)
-            callbacks_.onRestoreVersion(number);
+            callbacks_.onRestoreVersion(entry);
     }
 
     // Source of truth for menu shortcut hints (#1352). When set, menu items

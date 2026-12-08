@@ -21,6 +21,7 @@
 namespace magda {
 class AudioEngine;
 class MainWindow;
+class VersionHistorySource;
 }  // namespace magda
 
 namespace magda::remote {
@@ -81,5 +82,12 @@ std::vector<juce::String> loadedExtensionIds();
 
 /** @brief The edition an extension supplies, or the default when none does. */
 const Edition& currentEdition();
+
+/** @brief Has the Versions tab show @p source for the open project, until it closes or another
+ *  opens (#3573). False when no project is open. */
+bool setVersionHistorySource(std::shared_ptr<VersionHistorySource> source);
+
+/** @brief Returns the Versions tab to the project's local store. */
+void clearVersionHistorySource();
 
 }  // namespace magda::extensions

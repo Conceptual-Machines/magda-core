@@ -4,6 +4,7 @@ target_sources(magda_daw PRIVATE
     ProjectManager.cpp
     RecoverySession.cpp
     MediaCollector.cpp
+    VersionHistory.cpp
     serialization/ProjectSerializer.cpp
     serialization/ProjectStore.cpp
     serialization/NativeProjectDocumentAdapter.cpp
@@ -20,6 +21,7 @@ target_sources(magda_daw PRIVATE
     ProjectInfo.hpp
     ProjectManager.hpp
     MediaCollector.hpp
+    VersionHistory.hpp
     serialization/ProjectSerializer.hpp
     serialization/ProjectStore.hpp
     serialization/ProjectDocument.hpp
