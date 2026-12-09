@@ -10,6 +10,7 @@
 #include <magda/sdk/mod/ModTypes.hpp>
 #include <vector>
 
+#include "ChainNoteDelay.hpp"
 #include "ControlTarget.hpp"
 #include "TypeIds.hpp"
 
@@ -280,6 +281,10 @@ struct ModInfo {
     bool triggered = false;                             // Set true when trigger fires (for UI dot)
     uint32_t triggerCount = 0;  // Monotonic counter incremented on each trigger
     bool running = false;       // Whether LFO is actively running (for triggered modes)
+
+    /// How long after its note a note-triggered modifier starts (#3531). A note-off before then
+    /// cancels the start.
+    ChainNoteDelay startDelay;
 
     // Loop/One-shot mode
     bool oneShot = false;          // If true, play once and hold at end value

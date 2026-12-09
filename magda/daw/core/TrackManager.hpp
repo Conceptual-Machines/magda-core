@@ -1217,6 +1217,7 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void setModTempoSync(const ChainNodePath& path, int modIndex, bool tempoSync);
     void setModSyncDivision(const ChainNodePath& path, int modIndex, SyncDivision division);
     void setModOneShot(const ChainNodePath& path, int modIndex, bool oneShot);
+    void setModStartDelay(const ChainNodePath& path, int modIndex, const ChainNoteDelay& delay);
     void setModTriggerMode(const ChainNodePath& path, int modIndex, LFOTriggerMode mode);
 
     /// Where in the source track's chain this modifier listens. Only means

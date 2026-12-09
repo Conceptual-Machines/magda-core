@@ -328,6 +328,15 @@ juce::var ProjectSerializer::serializeModInfo(const ModInfo& mod) {
     SER(audioReleaseMs);
     SER(curvePreset);
 
+    if (!(mod.startDelay == ChainNoteDelay{})) {
+        auto* delay = new juce::DynamicObject();
+        delay->setProperty("mode",
+                           mod.startDelay.mode == ChainNoteDelay::Mode::Synced ? "synced" : "time");
+        delay->setProperty("ms", mod.startDelay.ms);
+        delay->setProperty("noteValue", mod.startDelay.noteValue);
+        obj->setProperty("startDelay", juce::var(delay));
+    }
+
     // ADSR envelope generator (type == Envelope)
     SER(envAttackMs);
     SER(envDecayMs);
@@ -400,6 +409,17 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ModInfo& data) {
     DESER(audioAttackMs);
     DESER(audioReleaseMs);
     DESER(curvePreset);
+
+    if (const auto delay = in.optionalObject("startDelay")) {
+        auto& d = data.startDelay;
+        juce::String mode;
+        if (delay->optional("mode", mode))
+            d.mode = mode == "synced" ? ChainNoteDelay::Mode::Synced : ChainNoteDelay::Mode::Time;
+        if (delay->optional("ms", d.ms))
+            d.ms = ChainNoteDelay::clampMs(d.ms);
+        if (delay->optional("noteValue", d.noteValue))
+            d.noteValue = ChainNoteDelay::clampedNoteValue(d.noteValue);
+    }
 
     // Each type's own fields arrived after the mod itself did.
     DESER_OPT(envAttackMs);

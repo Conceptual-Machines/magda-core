@@ -15,7 +15,8 @@
 
 /**
  * @file test_mod_note_timing.cpp
- * @brief Note-triggered modifiers take effect at the note's sample (#3530).
+ * @brief Note-triggered modifiers take effect at the note's sample (#3530), or a start delay
+ *        after it (#3531).
  */
 
 using namespace magda;
@@ -69,7 +70,7 @@ DeviceInfo makeDevice(DeviceId id) {
 
 /// A note-triggered modifier of @p type on track 1, linked at full depth to its device's level.
 /// The envelope's stages are 480 samples each, linear, with a sustain of a half.
-TrackInfo trackWith(ModType type) {
+TrackInfo trackWith(ModType type, ChainNoteDelay startDelay = {}) {
     auto track = makeTrack(1);
     track.chain.fxChainElements.push_back(makeDeviceElement(makeDevice(7)));
     track.mods = createDefaultMods(1);
@@ -80,6 +81,7 @@ TrackInfo trackWith(ModType type) {
     track.mods[0].envDecayMs = 10.0f;
     track.mods[0].envSustain = 0.5f;
     track.mods[0].envReleaseMs = 10.0f;
+    track.mods[0].startDelay = startDelay;
     track.mods[0].links.push_back(ModLink{
         ControlTarget::pluginParam(ChainNodePath::topLevelDevice(1, 7), 0), 1.0f, false, true});
     return track;
@@ -141,9 +143,9 @@ std::vector<float> render(const ParamTable& table, int blockSize, int total, int
     for (int start = 0; start < total; start += blockSize) {
         const int numSamples = std::min(blockSize, total - start);
         if (on >= start && on < start + numSamples)
-            harness.mods.queueNote(0, on - start, ModNote::On);
+            harness.mods.queueNote(0, table, blockOf(512), on - start, ModNote::On);
         if (off >= start && off < start + numSamples)
-            harness.mods.queueNote(0, off - start, ModNote::Off);
+            harness.mods.queueNote(0, table, blockOf(512), off - start, ModNote::Off);
 
         harness.run(table, numSamples);
         const auto values = harness.values[harness.param];
@@ -159,7 +161,7 @@ TEST_CASE("A note-triggered envelope opens at its note's sample", "[engine][mod]
     const auto table = tableFor(trackWith(ModType::Envelope), true);
     Harness harness(table);
 
-    harness.mods.queueNote(0, 300, ModNote::On);
+    harness.mods.queueNote(0, table, blockOf(512), 300, ModNote::On);
     harness.run(table, 512);
 
     const auto values = harness.values[harness.param];
@@ -181,7 +183,7 @@ TEST_CASE("A parameter read once per block keeps one value for it", "[engine][mo
     const auto table = tableFor(trackWith(ModType::Envelope), false);
     Harness harness(table);
 
-    harness.mods.queueNote(0, 300, ModNote::On);
+    harness.mods.queueNote(0, table, blockOf(512), 300, ModNote::On);
     harness.run(table, 512);
 
     const auto values = harness.values[harness.param];
@@ -223,7 +225,7 @@ TEST_CASE("A note-triggered LFO restarts at its note's sample", "[engine][mod][3
         quiet.run(table, 512);
     }
 
-    noted.mods.queueNote(0, 300, ModNote::On);
+    noted.mods.queueNote(0, table, blockOf(512), 300, ModNote::On);
     noted.run(table, 512);
     quiet.run(table, 512);
 
@@ -241,8 +243,8 @@ TEST_CASE("A burst of notes too dense to queue leaves no note held", "[engine][m
     Harness harness(table);
 
     for (int i = 0; i < 40; ++i) {
-        harness.mods.queueNote(0, i * 10, ModNote::On);
-        harness.mods.queueNote(0, i * 10 + 5, ModNote::Off);
+        harness.mods.queueNote(0, table, blockOf(512), i * 10, ModNote::On);
+        harness.mods.queueNote(0, table, blockOf(512), i * 10 + 5, ModNote::Off);
     }
     harness.run(table, 512);
 
@@ -250,4 +252,94 @@ TEST_CASE("A burst of notes too dense to queue leaves no note held", "[engine][m
     REQUIRE(state != nullptr);
     CHECK(state->adsr.heldNotes == 0);
     CHECK(state->adsr.gated);
+}
+
+namespace {
+
+ChainNoteDelay delayMs(double ms) {
+    ChainNoteDelay delay;
+    delay.ms = ms;
+    return delay;
+}
+
+constexpr int kKey = 60;
+
+}  // namespace
+
+TEST_CASE("A start delay opens the gate that long after the note, across blocks",
+          "[engine][mod][3531]") {
+    const auto table = tableFor(trackWith(ModType::Envelope, delayMs(5.0)), true);
+    Harness harness(table);
+
+    // 5 ms at 48 kHz is 240 samples: a note at 400 starts at 640, sample 128 of the next block.
+    harness.mods.queueNote(0, table, blockOf(512), 400, ModNote::On, kKey);
+    harness.run(table, 512);
+    CHECK(harness.values[harness.param].valueAt(511) == approx(0.0f));
+
+    harness.run(table, 512);
+    const auto shape = harness.mods.shape(0);
+    REQUIRE(shape.size() >= 2);
+    CHECK(shape[1].startSample == 128);
+
+    const auto values = harness.values[harness.param];
+    CHECK(values.valueAt(127) == approx(0.0f));
+    CHECK(values.valueAt(128 + 120) == approx(0.25f));
+}
+
+TEST_CASE("A note-off before the start delay ends cancels the start", "[engine][mod][3531]") {
+    const auto table = tableFor(trackWith(ModType::Envelope, delayMs(5.0)), true);
+    Harness harness(table);
+
+    harness.mods.queueNote(0, table, blockOf(512), 100, ModNote::On, kKey);
+    harness.mods.queueNote(0, table, blockOf(512), 200, ModNote::Off, kKey);
+    for (int i = 0; i < 4; ++i) {
+        harness.run(table, 512);
+        CHECK(harness.values[harness.param].valueAt(511) == approx(0.0f));
+    }
+    CHECK(harness.mods.state(0)->adsr.heldNotes == 0);
+
+    SECTION("but not another note's start") {
+        harness.mods.queueNote(0, table, blockOf(512), 100, ModNote::On, kKey);
+        harness.mods.queueNote(0, table, blockOf(512), 200, ModNote::Off, kKey + 1);
+        harness.run(table, 512);
+        CHECK(harness.mods.state(0)->adsr.heldNotes == 1);
+    }
+}
+
+TEST_CASE("A note-off after the start releases the envelope", "[engine][mod][3531]") {
+    const auto table = tableFor(trackWith(ModType::Envelope, delayMs(5.0)), true);
+    Harness harness(table);
+
+    harness.mods.queueNote(0, table, blockOf(512), 0, ModNote::On, kKey);
+    harness.mods.queueNote(0, table, blockOf(512), 400, ModNote::Off, kKey);
+    harness.run(table, 512);
+
+    // Started at 240 and held until 400: a third of the way up, then releasing from there.
+    const auto values = harness.values[harness.param];
+    CHECK(values.valueAt(400) == approx(160.0f / 480.0f));
+    CHECK(values.valueAt(511) < values.valueAt(400));
+    CHECK(harness.mods.state(0)->adsr.heldNotes == 0);
+}
+
+TEST_CASE("A synced start delay is a note value at the tempo", "[engine][mod][3531]") {
+    ChainNoteDelay delay;
+    delay.mode = ChainNoteDelay::Mode::Synced;
+    delay.noteValue = 6;  // 1/16
+    REQUIRE(ChainNoteDelay::kNoteValues[6].beats == 0.25);
+
+    const auto table = tableFor(trackWith(ModType::Envelope, delay), true);
+    Harness harness(table);
+
+    // A sixteenth at the default tempo: a quarter beat is 6000 samples at 120 BPM and 48 kHz,
+    // so the start lands at sample 368 of the twelfth block.
+    REQUIRE(DEFAULT_BPM == 120.0);
+    harness.mods.queueNote(0, table, blockOf(512), 0, ModNote::On, kKey);
+    for (int i = 0; i < 11; ++i)
+        harness.run(table, 512);
+    CHECK(harness.values[harness.param].valueAt(511) == approx(0.0f));
+
+    harness.run(table, 512);
+    const auto shape = harness.mods.shape(0);
+    REQUIRE(shape.size() >= 2);
+    CHECK(shape[1].startSample == 368);
 }

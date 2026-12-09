@@ -835,6 +835,31 @@ TEST_CASE("Device modulation reads and writes declare their scopes",
     }
 }
 
+TEST_CASE("A modulator's start delay is read and written through mods", "[remote-api][3531]") {
+    const auto& registry = OperationRegistry::instance();
+    const auto* update = registry.find("mods.update");
+    REQUIRE(update != nullptr);
+
+    const auto path = object({{"trackId", 1},
+                              {"section", "fx"},
+                              {"trackLevel", false},
+                              {"topLevelDeviceId", 2},
+                              {"steps", juce::Array<juce::var>{}}});
+    const auto withDelay = [&](juce::var delay) {
+        return object({{"devicePath", path}, {"modId", 0}, {"startDelay", delay}});
+    };
+    CHECK_FALSE(validateOperationInput(*update, withDelay(object({{"ms", 20.0}}))).has_value());
+    CHECK_FALSE(
+        validateOperationInput(*update, withDelay(object({{"mode", "synced"}, {"noteValue", 6}})))
+            .has_value());
+    CHECK(validateOperationInput(*update, withDelay(object({{"mode", "swing"}}))).has_value());
+
+    const auto* list = registry.find("mods.list");
+    REQUIRE(list != nullptr);
+    const auto& mod = list->outputSchema["items"];
+    CHECK(mod["properties"].hasProperty("startDelay"));
+}
+
 TEST_CASE("Project loop range uses a closed edit-scoped beat contract",
           "[remote-api][contract][project]") {
     const auto* operation = OperationRegistry::instance().find("project.setLoopRange");

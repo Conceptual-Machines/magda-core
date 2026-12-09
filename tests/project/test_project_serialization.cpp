@@ -4221,6 +4221,28 @@ TEST_CASE("A chain's note delay roundtrips and is clamped on load",
     CHECK_FALSE(plainJson["chains"][0].hasProperty("noteDelay"));
 }
 
+TEST_CASE("A modifier's start delay roundtrips and is clamped on load",
+          "[project][serialization][3531]") {
+    ModInfo mod(0);
+    mod.startDelay.mode = ChainNoteDelay::Mode::Synced;
+    mod.startDelay.ms = 12.0;
+    mod.startDelay.noteValue = 9;
+
+    ModInfo loaded;
+    REQUIRE(
+        ProjectSerializer::deserializeModInfo(ProjectSerializer::serializeModInfo(mod), loaded));
+    CHECK(loaded.startDelay == mod.startDelay);
+
+    auto json = ProjectSerializer::serializeModInfo(mod);
+    json["startDelay"].getDynamicObject()->setProperty("ms", -5.0);
+    json["startDelay"].getDynamicObject()->setProperty("noteValue", 99);
+    REQUIRE(ProjectSerializer::deserializeModInfo(json, loaded));
+    CHECK(loaded.startDelay.ms == 0.0);
+    CHECK(loaded.startDelay.noteValue == static_cast<int>(ChainNoteDelay::kNoteValues.size()) - 1);
+
+    CHECK_FALSE(ProjectSerializer::serializeModInfo(ModInfo(0)).hasProperty("startDelay"));
+}
+
 TEST_CASE("A multiband rack's crossovers roundtrip and repair", "[project][serialization][rack]") {
     RackInfo rack;
     rack.id = 3;

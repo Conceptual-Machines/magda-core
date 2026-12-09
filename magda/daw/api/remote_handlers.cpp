@@ -3353,6 +3353,7 @@ juce::var modJson(const ModInfo& mod) {
     object->setProperty("decayMs", mod.envDecayMs);
     object->setProperty("sustain", mod.envSustain);
     object->setProperty("releaseMs", mod.envReleaseMs);
+    object->setProperty("startDelay", toJson(mod.startDelay));
     juce::Array<juce::var> links;
     for (const auto& link : mod.links) {
         auto* item = new juce::DynamicObject();
@@ -3383,7 +3384,7 @@ juce::var macroJson(const MacroInfo& macro) {
     return object;
 }
 
-DeviceModUpdate modUpdateFrom(const juce::var& input) {
+DeviceModUpdate modUpdateFrom(const juce::var& input, const ModInfo& current = {}) {
     DeviceModUpdate update;
     if (has(input, "name"))
         update.name = input["name"].toString();
@@ -3409,6 +3410,8 @@ DeviceModUpdate modUpdateFrom(const juce::var& input) {
         update.sustain = static_cast<float>(readDouble(input, "sustain"));
     if (has(input, "releaseMs"))
         update.releaseMs = static_cast<float>(readDouble(input, "releaseMs"));
+    if (has(input, "startDelay"))
+        update.startDelay = noteDelayFromJson(input["startDelay"], current.startDelay);
     return update;
 }
 
@@ -3511,12 +3514,12 @@ HandlerResult modsUpdate(MagdaApi& api, const juce::var& input, const RequestCon
     const auto mods = api.devices().getDeviceMods(*path);
     if (id < 0 || id >= static_cast<int>(mods.size()))
         return notFound("mod", id);
-    const auto update = modUpdateFrom(input);
+    const auto update = modUpdateFrom(input, mods[static_cast<std::size_t>(id)]);
     if (!validModUpdate(update))
         return HandlerResult::fail(ErrorCode::ValidationFailed, "mod settings are out of range");
     if (!update.name && !update.type && !update.waveform && !update.rate && !update.enabled &&
         !update.tempoSync && !update.syncDivision && !update.oneShot && !update.attackMs &&
-        !update.decayMs && !update.sustain && !update.releaseMs)
+        !update.decayMs && !update.sustain && !update.releaseMs && !update.startDelay)
         return HandlerResult::fail(ErrorCode::ValidationFailed, "no mod settings to update");
     if (!api.devices().updateDeviceMod(*path, id, update))
         return HandlerResult::fail(ErrorCode::Conflict, "mod update was rejected");
