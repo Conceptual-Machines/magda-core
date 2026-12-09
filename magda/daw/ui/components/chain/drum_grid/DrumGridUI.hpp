@@ -58,7 +58,7 @@ class DrumGridUI : public juce::Component,
     /** Update cached info for a single pad. Called from DeviceSlotComponent::updateCustomUI. */
     void updatePadInfo(int padIndex, const juce::String& sampleName, bool mute, bool solo,
                        float levelDb, float pan, int chainIndex = -1, bool bypassed = false,
-                       int rootNote = magda::kPadRootNote);
+                       int rootNote = magda::kPadRootNote, int chokeGroup = 0);
 
     /** Set which pad is selected and populate the detail panel. */
     void setSelectedPad(int padIndex);
@@ -141,6 +141,8 @@ class DrumGridUI : public juce::Component,
     std::function<void(int padIndex, bool mute, bool solo, bool bypassed)> onPadSwitchesChanged;
     /// The note a pad sends its devices (#3432).
     std::function<void(int padIndex, int rootNote)> onPadRootChanged;
+    /// A pad's choke group, 0 for none (#3534).
+    std::function<void(int padIndex, int group)> onPadChokeChanged;
 
     /** Called by the add slot of a pad with no chain yet. (padIndex) */
     std::function<void(int)> onAddDeviceRequested;
@@ -265,6 +267,7 @@ class DrumGridUI : public juce::Component,
         float pan = 0.0f;
         int chainIndex = -1;  // Index of the chain covering this pad, or -1 if empty
         int rootNote = magda::kPadRootNote;
+        int chokeGroup = 0;
     };
 
     std::array<PadInfo, kTotalPads> padInfos_;

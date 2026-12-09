@@ -128,6 +128,11 @@ SamplerZoneSettings SamplerEngine::zoneFromState(const sdk::StateNode& node) {
     zone.region.loop = node.getBool(stateKey(IDs::loopEnabled), false);
     zone.region.loopStart = node.getDouble(stateKey(IDs::loopStart), 0.0);
     zone.region.loopEnd = node.getDouble(stateKey(IDs::loopEnd), 0.0);
+    constexpr auto kChokeMask = (1u << kSamplerChokeGroups) - 1u;
+    zone.chokeGroups =
+        static_cast<std::uint32_t>(node.getInt(stateKey(IDs::chokeGroups), 0)) & kChokeMask;
+    zone.chokedBy =
+        static_cast<std::uint32_t>(node.getInt(stateKey(IDs::chokedBy), 0)) & kChokeMask;
     return zone;
 }
 

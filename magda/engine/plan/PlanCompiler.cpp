@@ -4,6 +4,8 @@
 #include "plan/PlanCompiler.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bitset>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -1712,6 +1714,21 @@ ChainSignal Compiler::emitPadRack(const DeviceInfo& device, const ChainSite& sit
     // What reaches the device's own output and flows on down the chain.
     std::vector<PortRef> mainAudio;
 
+    // The notes each choke group's playing pads answer to (#3534).
+    const auto notesOf = [](const ChainInfo& pad) {
+        std::bitset<128> notes;
+        if (pad.answersToEveryNote())
+            return notes.set();
+        for (int note = std::clamp(pad.lowNote, 0, 127); note <= std::clamp(pad.highNote, 0, 127);
+             ++note)
+            notes.set(static_cast<std::size_t>(note));
+        return notes;
+    };
+    std::array<std::bitset<128>, ChainInfo::kMaxChokeGroup + 1> groupNotes;
+    for (const auto& pad : pads.chains)
+        if (!pad.bypassed && pad.chokeGroup > 0 && pad.chokeGroup <= ChainInfo::kMaxChokeGroup)
+            groupNotes[static_cast<std::size_t>(pad.chokeGroup)] |= notesOf(pad);
+
     for (const auto& pad : pads.chains) {
         if (pad.bypassed)
             continue;
@@ -1762,9 +1779,21 @@ ChainSignal Compiler::emitPadRack(const DeviceInfo& device, const ChainSite& sit
         // never collide.
         const OpKey faderKey{site.trackId,           pads.id, pad.id,      device.id,
                              OpRole::RackChainFader, 0,       site.segment};
+        std::bitset<128> own, chokedBy;
+        if (pad.chokeGroup > 0 && pad.chokeGroup <= ChainInfo::kMaxChokeGroup &&
+            signal.midi.valid()) {
+            own = notesOf(pad);
+            chokedBy = groupNotes[static_cast<std::size_t>(pad.chokeGroup)] & ~own;
+        }
+        const auto chokeMidi = chokedBy.any() ? signal.midi : noInput();
         const auto faderOp = addOp(OpKind::Fader, faderKey,
-                                   alignInputs(faderKey, OpKind::Fader, {padOut.audio, noInput()}),
+                                   alignInputs(faderKey, OpKind::Fader, {padOut.audio, chokeMidi}),
                                    {SignalKind::Audio});
+        if (chokedBy.any()) {
+            auto& fader = plan_.ops[static_cast<std::size_t>(faderOp)];
+            fader.chokeOwn = own;
+            fader.chokedBy = chokedBy;
+        }
 
         // A pad's level and pan are the Drum Grid's own parameters, so a lane, a
         // macro or a modifier over them has to reach this fader.

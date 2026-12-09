@@ -413,6 +413,9 @@ std::uint64_t planFingerprint(const RenderPlan& plan) {
         mix(static_cast<std::uint64_t>(op.noteGateHigh));
         mix(static_cast<std::uint64_t>(static_cast<std::uint8_t>(op.noteGateTranspose)));
         mix(static_cast<std::uint64_t>(op.noteGateChannel));
+        for (const auto* notes : {&op.chokeOwn, &op.chokedBy})
+            for (std::size_t word = 0; word < 2; ++word)
+                mix(((*notes >> (word * 64)) & std::bitset<128>(~0ULL)).to_ullong());
         mix(static_cast<std::uint64_t>(op.hardwareOutput.leftChannel));
         mix(static_cast<std::uint64_t>(op.hardwareOutput.rightChannel));
     }

@@ -334,6 +334,11 @@ DrumGridUI::DrumGridUI() {
         if (onPadRootChanged)
             onPadRootChanged(selectedPad_, rootNote);
     };
+    padMixPanel_.onChokeChanged = [this](int group) {
+        padInfos_[static_cast<size_t>(selectedPad_)].chokeGroup = group;
+        if (onPadChokeChanged)
+            onPadChokeChanged(selectedPad_, group);
+    };
     addAndMakeVisible(padMixPanel_);
 
     refreshPadButtons();
@@ -409,7 +414,7 @@ void DrumGridUI::timerCallback() {
 
 void DrumGridUI::updatePadInfo(int padIndex, const juce::String& sampleName, bool mute, bool solo,
                                float levelDb, float pan, int chainIndex, bool bypassed,
-                               int rootNote) {
+                               int rootNote, int chokeGroup) {
     if (padIndex < 0 || padIndex >= kTotalPads)
         return;
 
@@ -422,6 +427,7 @@ void DrumGridUI::updatePadInfo(int padIndex, const juce::String& sampleName, boo
     info.pan = pan;
     info.chainIndex = chainIndex;
     info.rootNote = rootNote;
+    info.chokeGroup = chokeGroup;
 
     // Update visible pad buttons if this pad is on the current page
     int pageStart = currentPage_ * kPadsPerPage;
@@ -953,6 +959,7 @@ void DrumGridUI::refreshPadRow() {
     padMixPanel_.setPad({.name = info.sampleName,
                          .note = getNoteName(selectedPad_),
                          .rootNote = info.rootNote,
+                         .chokeGroup = info.chokeGroup,
                          .colourIndex = juce::jmax(0, info.chainIndex),
                          .volume = info.level,
                          .pan = info.pan,

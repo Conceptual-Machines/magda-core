@@ -487,6 +487,15 @@ void TrackManager::setPadBypassed(const ChainNodePath& gridPath, int padIndex, b
     }
 }
 
+void TrackManager::setPadChokeGroup(const ChainNodePath& gridPath, int padIndex, int group) {
+    auto* pad = mutablePad(gridPath, padIndex);
+    const auto clamped = juce::jlimit(0, ChainInfo::kMaxChokeGroup, group);
+    if (pad == nullptr || pad->chokeGroup == clamped)
+        return;
+    pad->chokeGroup = clamped;
+    notifyTrackDevicesChanged(gridPath.trackId);
+}
+
 bool TrackManager::padNoteRangeIsFree(const ChainNodePath& gridPath, int padIndex, int lowNote,
                                       int highNote) const {
     const auto* pads = getPads(gridPath);

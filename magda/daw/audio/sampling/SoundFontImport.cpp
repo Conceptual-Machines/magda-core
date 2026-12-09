@@ -463,8 +463,6 @@ void applyParameters(Builder& builder, const Voice& voice) {
     if (value(kKeyToVolEnvHold) != 0 || value(kKeyToVolEnvDecay) != 0 ||
         value(kKeyToModEnvHold) != 0 || value(kKeyToModEnvDecay) != 0)
         builder.drop("envelopes scaled by key");
-    if (own(kExclusiveClass) != 0)
-        builder.drop("choke groups");
     if (own(kScaleTuning) != 100)
         builder.drop("scale tuning");
     if (own(kKeynum) >= 0 || own(kVelocity) >= 0)
@@ -574,6 +572,11 @@ Instrument importSoundFont(const juce::File& file, int preset, const juce::File&
                                own(kLoopStartOffset) + 32768 * own(kLoopStartCoarse);
             region.loopEnd = static_cast<juce::int64>(sample.loopEnd) - base + own(kLoopEndOffset) +
                              32768 * own(kLoopEndCoarse);
+            // Zones of one exclusive class stop each other.
+            if (const auto exclusive = own(kExclusiveClass); exclusive != 0) {
+                region.chokeGroups.add(juce::String(exclusive));
+                region.chokedBy.add(juce::String(exclusive));
+            }
             builder.add(region);
             voices.push_back({zone, presetZone, right.has_value(), region.zones});
         }

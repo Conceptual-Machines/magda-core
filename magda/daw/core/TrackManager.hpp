@@ -769,6 +769,8 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void setPadMuted(const ChainNodePath& gridPath, int padIndex, bool muted);
     void setPadSolo(const ChainNodePath& gridPath, int padIndex, bool solo);
     void setPadBypassed(const ChainNodePath& gridPath, int padIndex, bool bypassed);
+    /// 0 for none, or 1 to ChainInfo::kMaxChokeGroup (#3534).
+    void setPadChokeGroup(const ChainNodePath& gridPath, int padIndex, int group);
 
     /// The mixer channel pad @p padIndex plays through, or null while it holds
     /// nothing (#3010). Its fader, pan and switches are the pad's.

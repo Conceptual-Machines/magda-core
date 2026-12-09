@@ -95,6 +95,11 @@ struct ChainInfo {
         return lowNote > highNote;
     }
 
+    /// A Drum Grid pad's choke group, 0 for none (#3534): a note on one pad in a group fades
+    /// out the others.
+    static constexpr int kMaxChokeGroup = 8;
+    int chokeGroup = 0;
+
     ChainZones zones;
     /// The chain hears its MIDI this much later; its audio is not delayed (#3578).
     ChainNoteDelay noteDelay;
@@ -271,6 +276,7 @@ inline ChainInfo::ChainInfo(const ChainInfo& other)
       lowNote(other.lowNote),
       highNote(other.highNote),
       rootNote(other.rootNote),
+      chokeGroup(other.chokeGroup),
       zones(other.zones),
       noteDelay(other.noteDelay),
       expanded(other.expanded) {
@@ -293,6 +299,7 @@ inline ChainInfo& ChainInfo::operator=(const ChainInfo& other) {
         lowNote = other.lowNote;
         highNote = other.highNote;
         rootNote = other.rootNote;
+        chokeGroup = other.chokeGroup;
         zones = other.zones;
         noteDelay = other.noteDelay;
         expanded = other.expanded;

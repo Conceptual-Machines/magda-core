@@ -187,6 +187,9 @@ class SamplerVoice : public juce::SynthesiserVoice {
     void startNote(int midiNoteNumber, float velocity, juce::SynthesiserSound*,
                    int currentPitchWheelPosition) override;
     void stopNote(float velocity, bool allowTailOff) override;
+    /// Fades the note out over kChokeSeconds and ends it (#3534).
+    void choke();
+    static constexpr double kChokeSeconds = 0.005;
     void renderNextBlock(juce::AudioBuffer<float>& outputBuffer, int startSample,
                          int numSamples) override;
 
@@ -251,6 +254,8 @@ class SamplerVoice : public juce::SynthesiserVoice {
     bool glidePrimed = false;  // false until the first note; first note jumps (no glide)
 
     float zoneGain = 1.0f;
+    float chokeGain = 1.0f;
+    float chokeStep = 0.0f;
     const SamplerSynth* synth_ = nullptr;
 };
 
