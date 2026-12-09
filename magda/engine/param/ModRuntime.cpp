@@ -4,6 +4,8 @@
 #include "param/ModRuntime.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <unordered_map>
 
 #include "param/ParamTable.hpp"
@@ -101,11 +103,46 @@ void applyGate(ModState& state, const ParamModifier& modifier, bool gated) {
     }
 }
 
+/// The stretch [@p from, @p to) of @p whole, with the bars shared out by length.
+sdk::ModBlock subBlock(const sdk::ModBlock& whole, int from, int to, double sampleRate) {
+    const double share = whole.numSamples > 0 ? 1.0 / whole.numSamples : 0.0;
+
+    auto out = whole;
+    out.numSamples = to - from;
+    out.secondsStart = whole.secondsStart + from / sampleRate;
+    out.barPosition = whole.barPosition + whole.barsElapsed * from * share;
+    out.barsElapsed = whole.barsElapsed * (to - from) * share;
+    return out;
+}
+
+void addNote(ModNoteEvent& event, ModNote note) {
+    constexpr auto most = std::numeric_limits<std::uint16_t>::max();
+    switch (note) {
+        case ModNote::On:
+            event.ons = static_cast<std::uint16_t>(std::min<int>(event.ons + 1, most));
+            break;
+        case ModNote::Off:
+            event.offs = static_cast<std::uint16_t>(std::min<int>(event.offs + 1, most));
+            break;
+        case ModNote::AllOff:
+            // Everything before it at this sample is ended by it.
+            event.ons = 0;
+            event.offs = 0;
+            event.allOff = true;
+            break;
+        case ModNote::Trigger:
+            event.trigger = true;
+            break;
+    }
+}
+
 }  // namespace
 
 void ModRuntime::reset() {
     states_.clear();
     values_.clear();
+    shapes_.clear();
+    shapeCounts_.clear();
     keys_.clear();
     kinds_.clear();
     listened_.clear();
@@ -174,6 +211,9 @@ void ModRuntime::prepare(const ParamTable& table, const RenderContext& context,
         keys_.push_back(modifier.key);
         kinds_.push_back(modifier.kind);
     }
+
+    shapes_.assign(count * static_cast<std::size_t>(kMaxShapeSegments), ParamSegment{});
+    shapeCounts_.assign(count, 0);
 
     buildListenerRouting(table);
 
@@ -266,46 +306,174 @@ void ModRuntime::advance(int index, const ParamTable& table, const LfoRate& rate
         return;
 
     const auto& modifier = table.modifiers[static_cast<std::size_t>(index)];
+    shapeCounts_[static_cast<std::size_t>(index)] = 0;
 
     // A modifier the model has switched off is not a modifier that outputs
     // nothing: it is a modifier that is not there. Its links are not carried
     // (ParamTableCompiler), so what this publishes is only ever read by the
     // taps, and zero is what an absent modifier reads as.
     if (!modifier.enabled) {
+        drainNotes(index, table);
         values_[static_cast<std::size_t>(index)] = 0.0f;
         return;
     }
 
     auto& out = values_[static_cast<std::size_t>(index)];
 
+    if (listensFor(index, table) == ModListen::Midi && modBlock_.numSamples > 0) {
+        out = advanceShaped(index, table, modifier, rate);
+        return;
+    }
+
+    drainNotes(index, table);
+    out = advanceOver(*state, index, table, modifier, rate, modBlock_);
+}
+
+float ModRuntime::advanceOver(ModState& state, int index, const ParamTable& table,
+                              const ParamModifier& modifier, const LfoRate& rate,
+                              const sdk::ModBlock& block) {
     switch (modifier.kind) {
         case ModKind::Lfo: {
             auto settings = modifier.lfo;
             settings.rate = rate;
-            out = advanceLfo(state->lfo, settings, table.modCurveFor(index), modBlock_, timing_);
-            break;
+            return advanceLfo(state.lfo, settings, table.modCurveFor(index), block, timing_);
         }
 
         case ModKind::Adsr:
             // No rate. An envelope's stage lengths are times rather than a
             // frequency, and the one lane a modifier exposes describes a
             // frequency, so there is nothing here for it to mean.
-            out = advanceAdsr(state->adsr, modifier.adsr, modBlock_, timing_);
-            break;
+            return advanceAdsr(state.adsr, modifier.adsr, block, timing_);
 
         case ModKind::Random: {
             auto settings = modifier.random;
             settings.rate = rate;
-            out = advanceRandom(state->random, settings, modBlock_, timing_);
-            break;
+            return advanceRandom(state.random, settings, block, timing_);
         }
 
         case ModKind::Follower:
             // The peak its detector left on the last block. No rate either:
             // what a follower runs at is whatever its source is doing.
-            out = advanceFollower(state->follower, modifier.follower, modBlock_, timing_);
-            break;
+            return advanceFollower(state.follower, modifier.follower, block, timing_);
     }
+    return 0.0f;
+}
+
+float ModRuntime::advanceShaped(int index, const ParamTable& table, const ParamModifier& modifier,
+                                const LfoRate& rate) {
+    auto& state = *mutableState(index);
+    const int numSamples = modBlock_.numSamples;
+    float published = 0.0f;
+
+    // An envelope is split where a stage ends as well, so its corners are knots rather than
+    // cut across. An LFO or a walk holds the value its stretch opens on, as it does per block.
+    const auto run = [&](int from, int to) {
+        while (from < to) {
+            int cut = to;
+            if (modifier.kind == ModKind::Adsr) {
+                const auto left = adsrSamplesLeftInStage(
+                    state.adsr, modifier.adsr, subBlock(modBlock_, from, to, sampleRate_), timing_);
+                if (left >= 0.0)
+                    cut =
+                        std::min(to, from + std::max(1, static_cast<int>(std::ceil(left - 1e-6))));
+            }
+
+            const float start = modifier.kind == ModKind::Adsr && !state.adsr.forceZero
+                                    ? std::clamp(state.adsr.value, 0.0f, 1.0f)
+                                    : 0.0f;
+            published = advanceOver(state, index, table, modifier, rate,
+                                    subBlock(modBlock_, from, cut, sampleRate_));
+            pushShape(index, from, modifier.kind == ModKind::Adsr ? start : published, published);
+            from = cut;
+        }
+    };
+
+    int from = 0;
+    auto& notes = state.notes;
+    for (int i = 0; i < notes.count; ++i) {
+        const auto& event = notes.events[static_cast<std::size_t>(i)];
+        const int at = std::clamp(event.sample, 0, numSamples);
+        run(from, at);
+        from = std::max(from, at);
+        applyNote(index, table, event);
+    }
+    notes.count = 0;
+    run(from, numSamples);
+
+    // One stretch holding one value is a block with nothing in it to shape.
+    const auto count = shapeCounts_[static_cast<std::size_t>(index)];
+    const auto& first = shapes_[static_cast<std::size_t>(index) * kMaxShapeSegments];
+    if (count == 1 && first.startValue == first.endValue)
+        shapeCounts_[static_cast<std::size_t>(index)] = 0;
+
+    return published;
+}
+
+void ModRuntime::pushShape(int index, int startSample, float startValue, float endValue) {
+    auto& count = shapeCounts_[static_cast<std::size_t>(index)];
+    auto* shape = shapes_.data() + static_cast<std::size_t>(index) * kMaxShapeSegments;
+
+    if (count == kMaxShapeSegments) {
+        shape[count - 1].endValue = endValue;
+        return;
+    }
+    shape[count++] = ParamSegment{startSample, startValue, endValue};
+}
+
+std::span<const ParamSegment> ModRuntime::shape(int index) const {
+    if (index < 0 || index >= static_cast<int>(shapeCounts_.size()))
+        return {};
+
+    const auto at = static_cast<std::size_t>(index);
+    return std::span<const ParamSegment>{shapes_}.subspan(
+        at * kMaxShapeSegments, static_cast<std::size_t>(shapeCounts_[at]));
+}
+
+void ModRuntime::queueNote(int index, int sample, ModNote note) {
+    auto* state = mutableState(index);
+    if (state == nullptr)
+        return;
+
+    auto& queue = state->notes;
+    auto& events = queue.events;
+
+    int at = queue.count;
+    while (at > 0 && events[static_cast<std::size_t>(at - 1)].sample > sample)
+        --at;
+
+    if (at > 0 && events[static_cast<std::size_t>(at - 1)].sample == sample) {
+        addNote(events[static_cast<std::size_t>(at - 1)], note);
+        return;
+    }
+
+    if (queue.count == ModNoteQueue::kCapacity) {
+        addNote(events[static_cast<std::size_t>(std::max(at - 1, 0))], note);
+        return;
+    }
+
+    std::move_backward(events.begin() + at, events.begin() + queue.count,
+                       events.begin() + queue.count + 1);
+    events[static_cast<std::size_t>(at)] = ModNoteEvent{.sample = sample};
+    addNote(events[static_cast<std::size_t>(at)], note);
+    ++queue.count;
+}
+
+void ModRuntime::applyNote(int index, const ParamTable& table, const ModNoteEvent& event) {
+    if (event.allOff)
+        allNotesOff(index, table);
+    for (int i = 0; i < event.ons; ++i)
+        noteOn(index, table);
+    for (int i = 0; i < event.offs; ++i)
+        noteOff(index, table);
+    if (event.trigger)
+        trigger(index, table);
+}
+
+void ModRuntime::drainNotes(int index, const ParamTable& table) {
+    auto& notes = mutableState(index)->notes;
+    for (int i = 0; i < notes.count; ++i)
+        applyNote(index, table, notes.events[static_cast<std::size_t>(i)]);
+    notes.count = 0;
 }
 
 void ModRuntime::detectSource(int index, const ParamTable& table, std::span<const float> mono) {

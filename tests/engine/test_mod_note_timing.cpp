@@ -1,0 +1,253 @@
+// SPDX-FileCopyrightText: Conceptual Machines
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <cmath>
+#include <vector>
+
+#include "core/TrackInfo.hpp"
+#include "param/ModRuntime.hpp"
+#include "param/ParamResolve.hpp"
+#include "param/ParamTableCompiler.hpp"
+#include "plan/PlanCompiler.hpp"
+
+/**
+ * @file test_mod_note_timing.cpp
+ * @brief Note-triggered modifiers take effect at the note's sample (#3530).
+ */
+
+using namespace magda;
+using magda::engine::BlockInfo;
+using magda::engine::compileParamTable;
+using magda::engine::compileRenderPlan;
+using magda::engine::ModContribution;
+using magda::engine::ModNote;
+using magda::engine::ModRuntime;
+using magda::engine::ParamKey;
+using magda::engine::ParamSegment;
+using magda::engine::ParamTable;
+using magda::engine::ResolvedParams;
+using magda::engine::resolveParams;
+
+namespace {
+
+Catch::Approx approx(float value) {
+    return Catch::Approx(value).margin(1e-4);
+}
+
+constexpr double kSampleRate = 48000.0;
+
+BlockInfo blockOf(int numSamples) {
+    BlockInfo block;
+    block.numSamples = numSamples;
+    return block;
+}
+
+TrackInfo makeTrack(TrackId id) {
+    TrackInfo track;
+    track.id = id;
+    track.name = "Track " + juce::String(id);
+    track.audioOutputDevice = "master";
+    track.mods = createDefaultMods(0);
+    return track;
+}
+
+DeviceInfo makeDevice(DeviceId id) {
+    DeviceInfo device;
+    device.id = id;
+    device.name = "Effect " + juce::String(id);
+    device.deviceType = DeviceType::Effect;
+    device.mods = createDefaultMods(0);
+
+    ParameterInfo info(0, "Level", "", 0.0f, 1.0f, 0.0f);
+    info.currentValue = 0.0f;
+    device.parameters.push_back(info);
+    return device;
+}
+
+/// A note-triggered modifier of @p type on track 1, linked at full depth to its device's level.
+/// The envelope's stages are 480 samples each, linear, with a sustain of a half.
+TrackInfo trackWith(ModType type) {
+    auto track = makeTrack(1);
+    track.chain.fxChainElements.push_back(makeDeviceElement(makeDevice(7)));
+    track.mods = createDefaultMods(1);
+    track.mods[0].type = type;
+    track.mods[0].triggerMode = LFOTriggerMode::MIDI;
+    track.mods[0].running = false;
+    track.mods[0].envAttackMs = 10.0f;
+    track.mods[0].envDecayMs = 10.0f;
+    track.mods[0].envSustain = 0.5f;
+    track.mods[0].envReleaseMs = 10.0f;
+    track.mods[0].links.push_back(ModLink{
+        ControlTarget::pluginParam(ChainNodePath::topLevelDevice(1, 7), 0), 1.0f, false, true});
+    return track;
+}
+
+ParamKey deviceParam() {
+    ParamKey key;
+    key.kind = ParamKey::Kind::DeviceParam;
+    key.scope = ParamKey::Scope::Device;
+    key.trackId = 1;
+    key.device = magda::engine::DeviceKey{ChainSegment::Fx, 7};
+    key.index = 0;
+    return key;
+}
+
+/// The table for @p track, with its device's level reading inside the block when @p segmented.
+ParamTable tableFor(const TrackInfo& track, bool segmented) {
+    auto master = makeTrack(MASTER_TRACK_ID);
+    master.type = TrackType::Master;
+    master.audioOutputDevice = {};
+
+    const std::vector<TrackInfo> tracks{track};
+    const auto plan = compileRenderPlan(tracks, master);
+    auto table = compileParamTable(plan, tracks, master, {});
+
+    const auto param = table.find(deviceParam());
+    REQUIRE(param != magda::engine::INVALID_PARAM_ID);
+    table.specs[static_cast<std::size_t>(param)].segmentAccurate = segmented;
+    return table;
+}
+
+struct Harness {
+    explicit Harness(const ParamTable& table, int maxBlock = 2048)
+        : links(static_cast<std::size_t>(std::max(table.maxLinksPerParam, 1))),
+          segments(static_cast<std::size_t>(ResolvedParams::kDefaultSegmentCapacity)) {
+        values.prepare(table.size());
+        mods.prepare(table, magda::engine::RenderContext{kSampleRate, maxBlock, 2});
+        param = table.find(deviceParam());
+    }
+
+    void run(const ParamTable& table, int numSamples) {
+        resolveParams(table, values, links, segments, blockOf(numSamples), &mods);
+    }
+
+    ResolvedParams values;
+    ModRuntime mods;
+    std::vector<ModContribution> links;
+    std::vector<ParamSegment> segments;
+    magda::engine::ParamId param = magda::engine::INVALID_PARAM_ID;
+};
+
+/// What the level reads at every sample of @p total, rendered @p blockSize at a time, with a
+/// note held from sample @p on to sample @p off.
+std::vector<float> render(const ParamTable& table, int blockSize, int total, int on, int off) {
+    Harness harness(table);
+    std::vector<float> out;
+    out.reserve(static_cast<std::size_t>(total));
+
+    for (int start = 0; start < total; start += blockSize) {
+        const int numSamples = std::min(blockSize, total - start);
+        if (on >= start && on < start + numSamples)
+            harness.mods.queueNote(0, on - start, ModNote::On);
+        if (off >= start && off < start + numSamples)
+            harness.mods.queueNote(0, off - start, ModNote::Off);
+
+        harness.run(table, numSamples);
+        const auto values = harness.values[harness.param];
+        for (int i = 0; i < numSamples; ++i)
+            out.push_back(values.valueAt(i));
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("A note-triggered envelope opens at its note's sample", "[engine][mod][3530]") {
+    const auto table = tableFor(trackWith(ModType::Envelope), true);
+    Harness harness(table);
+
+    harness.mods.queueNote(0, 300, ModNote::On);
+    harness.run(table, 512);
+
+    const auto values = harness.values[harness.param];
+    const auto segments = values.segments();
+    REQUIRE(segments.size() == 2);
+    CHECK(segments[0].startSample == 0);
+    CHECK(segments[1].startSample == 300);
+
+    // Shut up to the note, then a quarter of the way up a 480-sample attack 120 samples on.
+    CHECK(values.valueAt(299) == approx(0.0f));
+    CHECK(values.valueAt(300) == approx(0.0f));
+    CHECK(values.valueAt(420) == approx(0.25f));
+
+    // What a parameter read once per block sees: where the envelope ended the block.
+    CHECK(harness.mods.value(0) == approx(212.0f / 480.0f));
+}
+
+TEST_CASE("A parameter read once per block keeps one value for it", "[engine][mod][3530]") {
+    const auto table = tableFor(trackWith(ModType::Envelope), false);
+    Harness harness(table);
+
+    harness.mods.queueNote(0, 300, ModNote::On);
+    harness.run(table, 512);
+
+    const auto values = harness.values[harness.param];
+    REQUIRE(values.numSegments() == 1);
+    CHECK(values.isConstant());
+    CHECK(values.value() == approx(212.0f / 480.0f));
+}
+
+TEST_CASE("A note-triggered envelope renders the same at any block size", "[engine][mod][3530]") {
+    const auto table = tableFor(trackWith(ModType::Envelope), true);
+    constexpr int kTotal = 8192;
+
+    const auto reference = render(table, 64, kTotal, 1000, 5000);
+
+    // Up through the attack's corner and down to the sustain, then the release after the note.
+    CHECK(reference[1000 + 480] == approx(1.0f));
+    CHECK(reference[1000 + 960] == approx(0.5f));
+    CHECK(reference[5000 + 240] == approx(0.25f));
+    CHECK(reference[5000 + 480] == approx(0.0f));
+
+    const auto blockSize = GENERATE(512, 2048);
+    CAPTURE(blockSize);
+    const auto rendered = render(table, blockSize, kTotal, 1000, 5000);
+
+    float worst = 0.0f;
+    for (std::size_t i = 0; i < rendered.size(); ++i)
+        worst = std::max(worst, std::abs(rendered[i] - reference[i]));
+    CHECK(worst < 1e-4f);
+}
+
+TEST_CASE("A note-triggered LFO restarts at its note's sample", "[engine][mod][3530]") {
+    const auto table = tableFor(trackWith(ModType::LFO), true);
+    Harness noted(table);
+    Harness quiet(table);
+
+    // Into the cycle first, so a restart has somewhere to move it from.
+    for (int i = 0; i < 20; ++i) {
+        noted.run(table, 512);
+        quiet.run(table, 512);
+    }
+
+    noted.mods.queueNote(0, 300, ModNote::On);
+    noted.run(table, 512);
+    quiet.run(table, 512);
+
+    const auto shape = noted.mods.shape(0);
+    REQUIRE(shape.size() == 2);
+    CHECK(shape[1].startSample == 300);
+
+    const auto before = noted.values[noted.param];
+    const auto after = quiet.values[quiet.param];
+    CHECK(before.valueAt(299) == approx(after.valueAt(299)));
+}
+
+TEST_CASE("A burst of notes too dense to queue leaves no note held", "[engine][mod][3530]") {
+    const auto table = tableFor(trackWith(ModType::Envelope), true);
+    Harness harness(table);
+
+    for (int i = 0; i < 40; ++i) {
+        harness.mods.queueNote(0, i * 10, ModNote::On);
+        harness.mods.queueNote(0, i * 10 + 5, ModNote::Off);
+    }
+    harness.run(table, 512);
+
+    const auto* state = harness.mods.state(0);
+    REQUIRE(state != nullptr);
+    CHECK(state->adsr.heldNotes == 0);
+    CHECK(state->adsr.gated);
+}

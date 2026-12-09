@@ -1619,11 +1619,14 @@ void PlanExecutor::feedNoteTriggers(std::size_t op, const juce::MidiBuffer& midi
     if (auto* tap = midiTapForOp_[op]; tap != nullptr)
         tap->write(midi, block);
 
-    // Whether the block holds a note at all, settled before anything is fed.
-    // A cross-track listener takes one trigger for the block rather than one
-    // per note.
-    const auto isNoteOn = [](const auto& metadata) { return metadata.getMessage().isNoteOn(); };
-    const bool anyNoteOn = std::ranges::any_of(midi, isNoteOn);
+    // The block's first note, settled before anything is fed. A cross-track listener takes one
+    // trigger for the block rather than one per note, at that note's sample.
+    int firstNoteOn = -1;
+    for (const auto metadata : midi)
+        if (metadata.getMessage().isNoteOn()) {
+            firstNoteOn = metadata.samplePosition;
+            break;
+        }
 
     for (const auto index : modSourceForOp_[op]) {
         if (mods.listensFor(index, table) != ModListen::Midi ||
@@ -1635,22 +1638,23 @@ void PlanExecutor::feedNoteTriggers(std::size_t op, const juce::MidiBuffer& midi
         // is the only door it has, and there is no note-off half: the gate is
         // left alone so the modifier runs its full cycle after a hit.
         if (mods.drivenFromElsewhere(index, table)) {
-            if (anyNoteOn)
-                mods.trigger(index, table);
+            if (firstNoteOn >= 0)
+                mods.queueNote(index, firstNoteOn, ModNote::Trigger);
             continue;
         }
 
-        // A modifier on the source hears its notes as its own, one at a time,
-        // so the held count is right and the gate shuts when the last lifts.
+        // A modifier on the source hears its notes as its own, one at a time and each at its
+        // sample (#3530), so the held count is right and the gate shuts when the last lifts.
         for (const auto metadata : midi) {
             const auto message = metadata.getMessage();
+            const auto at = metadata.samplePosition;
 
             if (message.isNoteOn())
-                mods.noteOn(index, table);
+                mods.queueNote(index, at, ModNote::On);
             else if (message.isNoteOff(true))
-                mods.noteOff(index, table);
+                mods.queueNote(index, at, ModNote::Off);
             else if (message.isAllNotesOff() || message.isAllSoundOff())
-                mods.allNotesOff(index, table);
+                mods.queueNote(index, at, ModNote::AllOff);
         }
     }
 }

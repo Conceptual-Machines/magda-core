@@ -36,6 +36,7 @@ using sdk::RandomSettings;
 using sdk::RandomShape;
 using sdk::RandomState;
 
+using sdk::adsrSamplesLeftInStage;
 using sdk::adsrSegmentAt;
 using sdk::adsrStageSeconds;
 using sdk::advanceAdsr;
