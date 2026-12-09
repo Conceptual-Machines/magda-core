@@ -70,6 +70,7 @@ target_sources(magda_daw PRIVATE
     PresetManager.cpp
     PresetDrops.cpp
     RackDevices.cpp
+    RackSnapshot.cpp
     DevicePresetEnvelope.cpp
     SamplerDevices.cpp
     DrumkitManager.cpp
@@ -123,6 +124,7 @@ target_sources(magda_daw PRIVATE
     TrackManager.hpp
     TrackTypes.hpp
     RackInfo.hpp
+    RackSnapshot.hpp
     ChainRoutingModel.hpp
     ChainNode.hpp
     TrackViewSettings.hpp
