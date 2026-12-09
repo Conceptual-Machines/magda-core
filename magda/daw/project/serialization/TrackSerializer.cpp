@@ -700,6 +700,8 @@ juce::var ProjectSerializer::serializeRackInfo(const RackInfo& rack) {
     }
     obj->setProperty("bandsShown", rack.bandsShown);
     obj->setProperty("chainShown", rack.chainShown);
+    if (rack.chainTabs >= 0)
+        obj->setProperty("chainTabs", rack.chainTabs);
 
     // Chains
     juce::Array<juce::var> chainsArray;
@@ -792,6 +794,9 @@ void ProjectSerializer::read(const ser::ObjectReader& in, RackInfo& outRack) {
     in.optional("bandsShown", bandsShown);
     outRack.bandsShown = !outRack.faceplateShown || bandsShown;
     in.optional("chainShown", outRack.chainShown);
+    outRack.chainTabs = -1;
+    if (in.optional("chainTabs", outRack.chainTabs) && outRack.chainTabs >= 0)
+        outRack.chainTabs &= chain_tabs::All;
     normaliseMultiband(outRack);
 
     if (const auto sidechain = in.optionalObject("sidechain")) {
@@ -839,6 +844,15 @@ juce::var ProjectSerializer::serializeChainInfo(const ChainInfo& chain) {
         zones->setProperty("selectorFadeLow", chain.zones.selectorFadeLow);
         zones->setProperty("selectorFadeHigh", chain.zones.selectorFadeHigh);
         obj->setProperty("zones", juce::var(zones));
+    }
+
+    if (!(chain.noteDelay == ChainNoteDelay{})) {
+        auto* delay = new juce::DynamicObject();
+        delay->setProperty("mode", chain.noteDelay.mode == ChainNoteDelay::Mode::Synced ? "synced"
+                                                                                        : "time");
+        delay->setProperty("ms", chain.noteDelay.ms);
+        delay->setProperty("noteValue", chain.noteDelay.noteValue);
+        obj->setProperty("noteDelay", juce::var(delay));
     }
 
     // Elements
@@ -897,6 +911,17 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ChainInfo& outChain) {
         readZone("selectorHigh", z.selectorHigh, 0, 127);
         readZone("selectorFadeLow", z.selectorFadeLow, 0, 127);
         readZone("selectorFadeHigh", z.selectorFadeHigh, 0, 127);
+    }
+
+    if (const auto delay = in.optionalObject("noteDelay")) {
+        auto& d = outChain.noteDelay;
+        juce::String mode;
+        if (delay->optional("mode", mode))
+            d.mode = mode == "synced" ? ChainNoteDelay::Mode::Synced : ChainNoteDelay::Mode::Time;
+        if (delay->optional("ms", d.ms))
+            d.ms = ChainNoteDelay::clampMs(d.ms);
+        if (delay->optional("noteValue", d.noteValue))
+            d.noteValue = ChainNoteDelay::clampedNoteValue(d.noteValue);
     }
 
     if (in.has("elements")) {

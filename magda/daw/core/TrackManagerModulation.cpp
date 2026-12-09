@@ -256,7 +256,8 @@ void TrackManager::setMacroTarget(const ChainNodePath& path, int macroIndex,
         // 100% so the link is immediately audible. Knob-target picks default to
         // 30% to leave headroom for the overlay drag.
         const bool fromMenu = target.kind == ControlTarget::Kind::ModParam ||
-                              target.kind == ControlTarget::Kind::RackChainSelector;
+                              target.kind == ControlTarget::Kind::RackChainSelector ||
+                              target.kind == ControlTarget::Kind::RackChainNoteDelay;
         newLink.amount = fromMenu ? 1.0f : 0.3f;
         newLink.bipolar = false;
         macro.links.push_back(newLink);

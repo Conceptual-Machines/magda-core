@@ -1719,6 +1719,18 @@ TEST_CASE("Rack and chain writes have closed path-addressed contracts",
     CHECK_FALSE(validateJson(object({{"chainPath", chainPath}, {"zones", object({{"pitch", 1}})}}),
                              chainUpdate.inputSchema)
                     .empty());
+    CHECK(validateJson(object({{"chainPath", chainPath},
+                               {"noteDelay", object({{"mode", "synced"}, {"noteValue", 6}})}}),
+                       chainUpdate.inputSchema)
+              .empty());
+    CHECK_FALSE(
+        validateJson(object({{"chainPath", chainPath}, {"noteDelay", object({{"mode", "swing"}})}}),
+                     chainUpdate.inputSchema)
+            .empty());
+    CHECK_FALSE(
+        validateJson(object({{"chainPath", chainPath}, {"noteDelay", object({{"ms", 60000.0}})}}),
+                     chainUpdate.inputSchema)
+            .empty());
     requireEditOperation("chains.remove");
 
     magda::test::MockMagdaApi api;

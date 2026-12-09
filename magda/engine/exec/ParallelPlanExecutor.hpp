@@ -173,6 +173,9 @@ class ParallelPlanExecutor final : private PlanExecutor::CallbackRenderer {
     int midiDelayOverflows() const {
         return core_.midiDelayOverflows();
     }
+    std::uint32_t noteDelayDrops() const {
+        return core_.noteDelayDrops();
+    }
     int carriedDelayLines() const {
         return core_.carriedDelayLines();
     }

@@ -13,11 +13,13 @@
 #include <vector>
 
 #include "core/ChainRoutingModel.hpp"
+#include "core/ChainWalk.hpp"
 #include "core/DrumGridPads.hpp"
 #include "core/RackInfo.hpp"
 #include "core/TrackChain.hpp"
 #include "core/TrackInfo.hpp"
 #include "param/ModSources.hpp"
+#include "param/ParamKey.hpp"
 #include "plan/RackNesting.hpp"
 #include "plan/TrackRouting.hpp"
 
@@ -302,6 +304,9 @@ class Compiler {
     ChainSignal emitInsert(const DeviceInfo& device, const ChainSite& site, ChainSignal signal);
     ChainSignal emitRack(const RackInfo& rack, const ChainSite& site, ChainSignal signal);
     OpId emitBandSplit(const RackInfo& rack, const ChainSite& site, PortRef input);
+    /// The chain's notes through its delay, where it has one or something reaches it.
+    PortRef emitNoteDelay(const ChainInfo& chain, const ChainSite& site, PortRef midi);
+    void collectNoteDelayTargets(const TrackInfo& track);
     ChainSignal emitPadRack(const DeviceInfo& device, const ChainSite& site, ChainSignal signal);
 
     /// Delta solo: @p wet minus @p dry, which is what the device or rack the
@@ -438,6 +443,11 @@ class Compiler {
     /// and every track one of them reads for notes. One op each at the end.
     std::set<ModTap> modulationTaps_;
     std::set<TrackId> noteSourceTracks_;
+
+    /// Chain note delays a link or a lane reaches, as ChainNoteDelay keys.
+    std::set<ParamKey> noteDelayTargets_;
+    /// A delayed chain's notes, which the modifiers inside it hear instead of the track's.
+    std::vector<std::pair<OpKey, PortRef>> chainNoteTaps_;
 };
 
 OpId Compiler::addOp(OpKind kind, const OpKey& key, std::vector<PortRef> inputs,
@@ -1573,6 +1583,8 @@ ChainSignal Compiler::emitRack(const RackInfo& rack, const ChainSite& site, Chai
             const auto port = std::ranges::find(splitChains, chain.id) - splitChains.begin();
             chainSignal.midi = PortRef{splitOp, static_cast<int>(port)};
         }
+        if (!chain.bypassed)
+            chainSignal.midi = emitNoteDelay(chain, chainSite, chainSignal.midi);
         const auto chainMidiIn = chainSignal.midi;
         if (!chain.bypassed)
             chainSignal = emitElements(chain.elements, chainSite, chainSignal);
@@ -1630,6 +1642,58 @@ ChainSignal Compiler::emitRack(const RackInfo& rack, const ChainSite& site, Chai
     }
 
     return out;
+}
+
+PortRef Compiler::emitNoteDelay(const ChainInfo& chain, const ChainSite& site, PortRef midi) {
+    if (!midi.valid())
+        return midi;
+    ParamKey target;
+    target.kind = ParamKey::Kind::ChainNoteDelay;
+    target.scope = ParamKey::Scope::Rack;
+    target.trackId = site.trackId;
+    target.rackId = site.rackId;
+    target.index = site.chainId;
+    if (!chain.noteDelay.isActive() && noteDelayTargets_.count(target) == 0)
+        return midi;
+
+    const OpKey key{
+        site.trackId, site.rackId, site.chainId, INVALID_DEVICE_ID, OpRole::RackChainNoteDelay, 0,
+        site.segment};
+    const PortRef delayed{addOp(OpKind::NoteDelay, key, {midi}, {SignalKind::Midi}), 0};
+    if (noteSourceTracks_.count(site.trackId) != 0)
+        chainNoteTaps_.emplace_back(OpKey{site.trackId, site.rackId, site.chainId,
+                                          INVALID_DEVICE_ID, OpRole::ModulationTap,
+                                          static_cast<int>(ModTapPoint::PreFx), site.segment},
+                                    delayed);
+    return delayed;
+}
+
+void Compiler::collectNoteDelayTargets(const TrackInfo& track) {
+    const auto note = [this](const ControlTarget& target) {
+        if (target.kind != ControlTarget::Kind::RackChainNoteDelay)
+            return;
+        if (const auto key = paramKeyFor(target))
+            noteDelayTargets_.insert(*key);
+    };
+    // Disabled links count too, so switching one does not reshape the plan.
+    const auto noteAll = [&note](const MacroArray& macros, const ModArray& mods) {
+        for (const auto& macro : macros)
+            for (const auto& link : macro.links)
+                note(link.target);
+        for (const auto& mod : mods)
+            for (const auto& link : mod.links)
+                note(link.target);
+    };
+    noteAll(track.macros, track.mods);
+    chain_walk::forEachNode(
+        track.chain.fxChainElements, ChainNodePath::trackLevel(track.id), chain_walk::Pads::Enter,
+        [&noteAll](const DeviceInfo& device, const ChainNodePath&) {
+            noteAll(device.macros, device.mods);
+        },
+        [&noteAll](const RackInfo& rack, const ChainNodePath&) {
+            noteAll(rack.macros, rack.mods);
+            return chain_walk::Descend::Into;
+        });
 }
 
 /// A pad-per-chain device, expanded the way a rack is.
@@ -2289,6 +2353,9 @@ void Compiler::emitModulationTaps() {
         // would be precision the path does not have.
         addOp(OpKind::ModSource, key, {audio, midi}, {});
     }
+
+    for (const auto& [key, midi] : chainNoteTaps_)
+        addOp(OpKind::ModSource, key, {noInput(), midi}, {});
 }
 
 RenderPlan Compiler::run() {
@@ -2312,6 +2379,14 @@ RenderPlan Compiler::run() {
     for (const auto& track : tracks_)
         collectModulationTaps(track, modulationTaps_, noteSourceTracks_);
     collectModulationTaps(master_, modulationTaps_, noteSourceTracks_);
+
+    for (const auto& track : tracks_)
+        collectNoteDelayTargets(track);
+    collectNoteDelayTargets(master_);
+    for (const auto& target : options_.laneTargets)
+        if (target.kind == ControlTarget::Kind::RackChainNoteDelay)
+            if (const auto key = paramKeyFor(target))
+                noteDelayTargets_.insert(*key);
 
     // A track a modifier listens to for notes has to produce MIDI whether or
     // not its own chain consumes any, on the same terms a MIDI sidechain does:

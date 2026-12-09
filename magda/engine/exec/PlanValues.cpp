@@ -526,6 +526,21 @@ void Resolver::resolveOp(OpId id, OpValue& value) {
             break;
         }
 
+        case OpRole::RackChainNoteDelay: {
+            const auto* rack = findRack(*track, key.rackId);
+            const auto* chain = rack == nullptr ? nullptr : findChain(*rack, key.chainId);
+            if (chain == nullptr) {
+                report(id, "no chain " + std::to_string(key.chainId) + " in rack " +
+                               std::to_string(key.rackId) + ", its notes are not delayed");
+                value.noteDelay = 0.0f;
+                break;
+            }
+            value.noteDelaySynced = chain->noteDelay.mode == ChainNoteDelay::Mode::Synced;
+            value.noteDelay = static_cast<float>(value.noteDelaySynced ? chain->noteDelay.beats()
+                                                                       : chain->noteDelay.ms);
+            break;
+        }
+
         case OpRole::RackFader: {
             const auto* rack = findRack(*track, key.rackId);
             if (rack == nullptr) {

@@ -844,6 +844,32 @@ const juce::var& chainZonesPatchSchema() {
     return value;
 }
 
+/// A chain's note delay (#3578).
+const char* const kNoteDelaySchema = R"json({
+    "type":"object",
+    "properties":{
+        "mode":{"type":"string","enum":["time","synced"]},
+        "ms":{"type":"number","minimum":0,"maximum":48000},
+        "noteValue":{"type":"integer","minimum":0,"maximum":19}
+    },
+    "additionalProperties":false
+})json";
+
+const juce::var& chainNoteDelaySchema() {
+    static const auto value = [] {
+        auto schema = parseSchema(kNoteDelaySchema);
+        schema.getDynamicObject()->setProperty("required",
+                                               juce::Array<juce::var>{"mode", "ms", "noteValue"});
+        return schema;
+    }();
+    return value;
+}
+
+const juce::var& chainNoteDelayPatchSchema() {
+    static const auto value = parseSchema(kNoteDelaySchema);
+    return value;
+}
+
 const juce::var& chainSchema() {
     static const auto value = [] {
         auto schema = parseSchema(R"json({
@@ -860,15 +886,17 @@ const juce::var& chainSchema() {
             "volumeDb":{"type":"number"},
             "pan":{"type":"number","minimum":-1,"maximum":1},
             "zones":{},
+            "noteDelay":{},
             "deviceIds":{"type":"array","items":{"type":"integer","minimum":0}},
             "nestedRackIds":{"type":"array","items":{"type":"integer","minimum":0}}
         },
         "required":["id","rackId","nodePath","name","outputIndex","muted","solo","bypassed","volumeDb",
-                    "pan","zones","deviceIds","nestedRackIds"],
+                    "pan","zones","noteDelay","deviceIds","nestedRackIds"],
         "additionalProperties":false
     })json");
         schema["properties"].getDynamicObject()->setProperty("nodePath", devicePathSchema());
         schema["properties"].getDynamicObject()->setProperty("zones", chainZonesSchema());
+        schema["properties"].getDynamicObject()->setProperty("noteDelay", chainNoteDelaySchema());
         return schema;
     }();
     return value;
@@ -2149,46 +2177,6 @@ juce::var toJson(const DeviceDto& dto) {
     return object;
 }
 
-juce::var toJson(const ChainZones& zones) {
-    auto* object = new juce::DynamicObject();
-    object->setProperty("keyLow", zones.keyLow);
-    object->setProperty("keyHigh", zones.keyHigh);
-    object->setProperty("keyFadeLow", zones.keyFadeLow);
-    object->setProperty("keyFadeHigh", zones.keyFadeHigh);
-    object->setProperty("velocityLow", zones.velocityLow);
-    object->setProperty("velocityHigh", zones.velocityHigh);
-    object->setProperty("velocityFadeLow", zones.velocityFadeLow);
-    object->setProperty("velocityFadeHigh", zones.velocityFadeHigh);
-    object->setProperty("selectorLow", zones.selectorLow);
-    object->setProperty("selectorHigh", zones.selectorHigh);
-    object->setProperty("selectorFadeLow", zones.selectorFadeLow);
-    object->setProperty("selectorFadeHigh", zones.selectorFadeHigh);
-    object->setProperty("roundRobin", zones.roundRobin);
-    return object;
-}
-
-ChainZones zonesFromJson(const juce::var& json, ChainZones zones) {
-    const auto read = [&json](const char* name, int& field) {
-        if (json.hasProperty(name))
-            field = static_cast<int>(json[name]);
-    };
-    read("keyLow", zones.keyLow);
-    read("keyHigh", zones.keyHigh);
-    read("keyFadeLow", zones.keyFadeLow);
-    read("keyFadeHigh", zones.keyFadeHigh);
-    read("velocityLow", zones.velocityLow);
-    read("velocityHigh", zones.velocityHigh);
-    read("velocityFadeLow", zones.velocityFadeLow);
-    read("velocityFadeHigh", zones.velocityFadeHigh);
-    read("selectorLow", zones.selectorLow);
-    read("selectorHigh", zones.selectorHigh);
-    read("selectorFadeLow", zones.selectorFadeLow);
-    read("selectorFadeHigh", zones.selectorFadeHigh);
-    if (json.hasProperty("roundRobin"))
-        zones.roundRobin = static_cast<bool>(json["roundRobin"]);
-    return zones;
-}
-
 juce::var toJson(const ChainDto& dto) {
     auto* object = new juce::DynamicObject();
     object->setProperty("id", dto.id);
@@ -2202,6 +2190,7 @@ juce::var toJson(const ChainDto& dto) {
     object->setProperty("volumeDb", dto.volumeDb);
     object->setProperty("pan", dto.pan);
     object->setProperty("zones", toJson(dto.zones));
+    object->setProperty("noteDelay", toJson(dto.noteDelay));
     object->setProperty("deviceIds", integerArray(dto.deviceIds));
     object->setProperty("nestedRackIds", integerArray(dto.nestedRackIds));
     return object;
@@ -2760,6 +2749,7 @@ std::optional<ChainDto> chainFromJson(const juce::var& json, Error& error) {
     dto.volumeDb = static_cast<double>(json["volumeDb"]);
     dto.pan = static_cast<double>(json["pan"]);
     dto.zones = zonesFromJson(json["zones"]);
+    dto.noteDelay = noteDelayFromJson(json["noteDelay"]);
     dto.deviceIds = readIntegerArray<DeviceId>(json["deviceIds"]);
     dto.nestedRackIds = readIntegerArray<RackId>(json["nestedRackIds"]);
     return dto;
@@ -4485,7 +4475,8 @@ OperationRegistry::OperationRegistry() {
                 "bypassed":{"type":"boolean"},
                 "volumeDb":{"type":"number"},
                 "pan":{"type":"number","minimum":-1,"maximum":1},
-                "zones":{}
+                "zones":{},
+                "noteDelay":{}
             },
             "required":["chainPath"],
             "additionalProperties":false
@@ -4495,6 +4486,8 @@ OperationRegistry::OperationRegistry() {
         "chainPath", devicePathSchema());
     operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
         "zones", chainZonesPatchSchema());
+    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
+        "noteDelay", chainNoteDelayPatchSchema());
 
     const auto historyStepSchema = R"json({
         "type":"object","properties":{

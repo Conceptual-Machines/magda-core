@@ -916,6 +916,8 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void setRackChainSelector(const ChainNodePath& rackPath, float value);
     /// A rack chain's key, velocity and selector zones, clamped (#1808).
     void setChainZones(const ChainNodePath& chainPath, const ChainZones& zones);
+    /// A rack chain's note delay, clamped to its range (#3578).
+    void setChainNoteDelay(const ChainNodePath& chainPath, const ChainNoteDelay& delay);
 
     // Device management within chains
     DeviceId addDeviceToChain(TrackId trackId, RackId rackId, ChainId chainId,

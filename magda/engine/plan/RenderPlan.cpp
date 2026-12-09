@@ -43,6 +43,7 @@ int arityOf(OpKind kind) {
         case OpKind::Output:
         case OpKind::MidiNoteGate:
         case OpKind::MidiZoneSplit:
+        case OpKind::NoteDelay:
         case OpKind::BandSplit:
         case OpKind::KeyFilter:
             return 1;
@@ -121,6 +122,8 @@ const char* toString(OpKind kind) {
             return "OutputSelect";
         case OpKind::KeyFilter:
             return "KeyFilter";
+        case OpKind::NoteDelay:
+            return "NoteDelay";
     }
     return "?";
 }
@@ -231,6 +234,8 @@ const char* toString(OpRole role) {
             return "rackChainSplit";
         case OpRole::RackBandSplit:
             return "rackBandSplit";
+        case OpRole::RackChainNoteDelay:
+            return "rackChainNoteDelay";
     }
     return "?";
 }
@@ -542,7 +547,7 @@ std::vector<std::string> validatePlan(const RenderPlan& plan) {
             // output port is what its input has to agree with.
             const bool midiSlot =
                 op.kind == OpKind::MergeMidi || op.kind == OpKind::MidiNoteGate ||
-                op.kind == OpKind::MidiZoneSplit ||
+                op.kind == OpKind::MidiZoneSplit || op.kind == OpKind::NoteDelay ||
                 ((op.kind == OpKind::Device || op.kind == OpKind::Fader ||
                   op.kind == OpKind::ModSource || op.kind == OpKind::InsertSend) &&
                  slot == 1);

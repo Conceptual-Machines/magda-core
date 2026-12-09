@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "core/ControlTarget.hpp"
 #include "plan/RenderPlan.hpp"
 
 namespace magda {
@@ -74,6 +75,10 @@ struct CompileOptions {
     /// output select numbers them from 1. Each skips the master chain and fader; at most
     /// kMaxAuditionSources.
     std::vector<TrackId> auditionTracks;
+
+    /// What the project's automation lanes play over. A rack chain a lane or a link reaches
+    /// gets its note delay op even at no delay (#3578), so the lane has something to move.
+    std::vector<magda::ControlTarget> laneTargets;
 };
 
 /**

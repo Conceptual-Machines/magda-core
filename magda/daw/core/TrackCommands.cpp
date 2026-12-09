@@ -160,6 +160,7 @@ bool remapControlTarget(ControlTarget& target,
             case ControlTarget::Kind::SendLevel:
             case ControlTarget::Kind::Tempo:
             case ControlTarget::Kind::RackChainSelector:
+            case ControlTarget::Kind::RackChainNoteDelay:
                 break;
         }
     }
@@ -426,6 +427,12 @@ juce::var zonesParam(const ChainZones& zones) {
                        {"selectorFadeLow", zones.selectorFadeLow},
                        {"selectorFadeHigh", zones.selectorFadeHigh},
                        {"roundRobin", zones.roundRobin}});
+}
+
+juce::var noteDelayParam(const ChainNoteDelay& delay) {
+    return editParams({{"mode", delay.mode == ChainNoteDelay::Mode::Synced ? "synced" : "time"},
+                       {"ms", delay.ms},
+                       {"noteValue", delay.noteValue}});
 }
 
 juce::var parameterRemapsParam(const std::vector<std::pair<int, int>>& remaps) {
@@ -2462,6 +2469,8 @@ void SetChainPropertiesByPathCommand::execute() {
         tracks.setChainPan(chainPath_, *patch_.pan);
     if (patch_.zones)
         tracks.setChainZones(chainPath_, *patch_.zones);
+    if (patch_.noteDelay)
+        tracks.setChainNoteDelay(chainPath_, *patch_.noteDelay);
     executed_ = true;
 }
 
@@ -2477,6 +2486,7 @@ void SetChainPropertiesByPathCommand::undo() {
     tracks.setChainVolume(chainPath_, previous_.volume);
     tracks.setChainPan(chainPath_, previous_.pan);
     tracks.setChainZones(chainPath_, previous_.zones);
+    tracks.setChainNoteDelay(chainPath_, previous_.noteDelay);
     executed_ = false;
 }
 
@@ -2511,6 +2521,8 @@ std::optional<EditForm> SetChainPropertiesByPathCommand::editForm() const {
         set("pan", *patch_.pan, previous_.pan);
     if (patch_.zones)
         set("zones", zonesParam(*patch_.zones), zonesParam(previous_.zones));
+    if (patch_.noteDelay)
+        set("noteDelay", noteDelayParam(*patch_.noteDelay), noteDelayParam(previous_.noteDelay));
     return setterForm("chains.update", forwardParams, inverseParams);
 }
 

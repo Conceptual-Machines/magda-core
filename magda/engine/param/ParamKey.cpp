@@ -156,6 +156,19 @@ std::optional<ParamKey> paramKeyFor(const magda::ControlTarget& target) {
             if (!fillScope(target.devicePath, key) || key.scope != ParamKey::Scope::Rack)
                 return std::nullopt;
             return key;
+
+        case magda::ControlTarget::Kind::RackChainNoteDelay: {
+            const auto& path = target.devicePath;
+            if (path.getType() != magda::ChainNodeType::Chain || path.steps.size() < 2 ||
+                path.steps[path.steps.size() - 2].type != magda::ChainStepType::Rack)
+                return std::nullopt;
+            key.kind = ParamKey::Kind::ChainNoteDelay;
+            key.scope = ParamKey::Scope::Rack;
+            key.trackId = path.trackId;
+            key.rackId = path.steps[path.steps.size() - 2].id;
+            key.index = path.steps.back().id;
+            return key;
+        }
     }
 
     return std::nullopt;
@@ -170,6 +183,19 @@ std::optional<ParamKey> chainSelectorKeyFor(const PlanOp& op) {
     key.scope = ParamKey::Scope::Rack;
     key.trackId = op.key.trackId;
     key.rackId = op.key.rackId;
+    return key;
+}
+
+std::optional<ParamKey> chainNoteDelayKeyFor(const PlanOp& op) {
+    if (op.kind != OpKind::NoteDelay || op.key.rackId == INVALID_RACK_ID ||
+        op.key.chainId == INVALID_CHAIN_ID)
+        return std::nullopt;
+    ParamKey key;
+    key.kind = ParamKey::Kind::ChainNoteDelay;
+    key.scope = ParamKey::Scope::Rack;
+    key.trackId = op.key.trackId;
+    key.rackId = op.key.rackId;
+    key.index = op.key.chainId;
     return key;
 }
 
@@ -230,6 +256,9 @@ std::string toString(const ParamKey& key) {
             break;
         case ParamKey::Kind::ChainSelector:
             text += ":chainSelector";
+            break;
+        case ParamKey::Kind::ChainNoteDelay:
+            text += "/C" + std::to_string(key.index) + ":noteDelay";
             break;
     }
 

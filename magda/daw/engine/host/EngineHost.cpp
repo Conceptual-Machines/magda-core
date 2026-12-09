@@ -803,6 +803,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         options.hardwareOutputs = hardwareOutputs_;
         options.tracksMissingDevices = tracksHoldingUnregisteredDevices(tracks, master);
         options.auditionTracks = auditionTrackIds();
+        for (const auto& lane : AutomationManager::getInstance().getLanes())
+            options.laneTargets.push_back(lane.target);
         if (sessionRendersAhead_) {
             options.sessionTracks = sessionTracks();
             options.playedInstruments = playedInstruments();

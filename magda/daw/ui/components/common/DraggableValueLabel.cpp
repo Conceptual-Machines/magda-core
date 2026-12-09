@@ -341,6 +341,12 @@ void DraggableValueLabel::mouseDrag(const juce::MouseEvent& e) {
     // Calculate delta (dragging up increases value)
     int deltaY = dragStartY_ - e.y;
 
+    if (toProportion_ && fromProportion_) {
+        const double step = deltaY / dragSensitivity_ * (e.mods.isShiftDown() ? 0.1 : 1.0);
+        setValue(fromProportion_(std::clamp(toProportion_(dragStartValue_) + step, 0.0, 1.0)));
+        return;
+    }
+
     double deltaValue = NAN;
     if (format_ == Format::BarsBeats) {
         // BarsBeats: 1 beat per ~30px, shift = fine control (0.25 beats)

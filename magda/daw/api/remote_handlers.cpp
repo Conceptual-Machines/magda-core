@@ -3790,7 +3790,7 @@ HandlerResult chainsUpdate(MagdaApi& api, const juce::var& input, const RequestC
                                    "chainPath must address a rack chain");
     if (!has(input, "name") && !has(input, "outputIndex") && !has(input, "muted") &&
         !has(input, "solo") && !has(input, "bypassed") && !has(input, "volumeDb") &&
-        !has(input, "pan") && !has(input, "zones"))
+        !has(input, "pan") && !has(input, "zones") && !has(input, "noteDelay"))
         return HandlerResult::fail(ErrorCode::ValidationFailed,
                                    "chain update requires at least one property");
     const auto* chain = api.tracks().getChainByPath(*path);
@@ -3814,6 +3814,8 @@ HandlerResult chainsUpdate(MagdaApi& api, const juce::var& input, const RequestC
         patch.pan = static_cast<float>(readDouble(input, "pan"));
     if (has(input, "zones"))
         patch.zones = zonesFromJson(input["zones"], chain->zones).clamped();
+    if (has(input, "noteDelay"))
+        patch.noteDelay = noteDelayFromJson(input["noteDelay"], chain->noteDelay);
 
     const bool unchanged = (!patch.name || *patch.name == chain->name) &&
                            (!patch.outputIndex || *patch.outputIndex == chain->outputIndex) &&
@@ -3822,7 +3824,8 @@ HandlerResult chainsUpdate(MagdaApi& api, const juce::var& input, const RequestC
                            (!patch.bypassed || *patch.bypassed == chain->bypassed) &&
                            (!patch.volumeDb || *patch.volumeDb == chain->volume) &&
                            (!patch.pan || *patch.pan == chain->pan) &&
-                           (!patch.zones || *patch.zones == chain->zones);
+                           (!patch.zones || *patch.zones == chain->zones) &&
+                           (!patch.noteDelay || *patch.noteDelay == chain->noteDelay);
     if (unchanged) {
         const auto projection = chainProjection(api, *path);
         return projection

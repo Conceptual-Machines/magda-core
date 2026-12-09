@@ -6,6 +6,7 @@
 #include <BinaryData.h>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <optional>
 #include <ranges>
@@ -17,6 +18,7 @@
 #include "PluginDrop.hpp"
 #include "audio/DeviceMeters.hpp"
 #include "audio/TrackMeters.hpp"
+#include "core/ChainWalk.hpp"
 #include "core/Config.hpp"
 #include "core/PresetManager.hpp"
 #include "core/RangesHelpers.hpp"
@@ -440,6 +442,10 @@ void RackComponent::toggleChainView() {
 }
 
 void RackComponent::mouseDown(const juce::MouseEvent& e) {
+    if (e.mods.isPopupMenu() && !collapsed_ && chainTabsArea_.contains(e.getPosition())) {
+        showChainTabsMenu();
+        return;
+    }
     if (e.mods.isPopupMenu()) {
         showContextMenu();
         return;
@@ -454,10 +460,79 @@ void RackComponent::mouseDown(const juce::MouseEvent& e) {
     NodeComponent::mouseDown(e);
 }
 
+namespace {
+
+constexpr std::array<std::pair<RackComponent::ChainView, int>, 5> kChainTabBits{{
+    {RackComponent::ChainView::Mix, magda::chain_tabs::Mix},
+    {RackComponent::ChainView::Key, magda::chain_tabs::Key},
+    {RackComponent::ChainView::Velocity, magda::chain_tabs::Velocity},
+    {RackComponent::ChainView::Fade, magda::chain_tabs::Fade},
+    {RackComponent::ChainView::Time, magda::chain_tabs::Time},
+}};
+
+const char* chainTabName(RackComponent::ChainView view) {
+    using View = RackComponent::ChainView;
+    return view == View::Mix        ? "MIX"
+           : view == View::Key      ? "KEY"
+           : view == View::Velocity ? "VEL"
+           : view == View::Fade     ? "FADE"
+                                    : "TIME";
+}
+
+/// MIX and FADE for every rack; the note tabs where a chain holds something that takes notes.
+int defaultChainTabs(const magda::RackInfo& rack, const magda::ChainNodePath& rackPath) {
+    using namespace magda::chain_tabs;
+    for (const auto& chain : rack.chains)
+        if (magda::chain_walk::findDevice(
+                chain.elements, rackPath.withChain(chain.id), magda::chain_walk::Pads::Skip,
+                [](const magda::DeviceInfo& device, const magda::ChainNodePath&) {
+                    return device.consumesMidi();
+                }) != nullptr)
+            return All;
+    return Mix | Fade;
+}
+
+}  // namespace
+
 std::vector<RackComponent::ChainView> RackComponent::shownChainViews() const {
-    if (getNodePath().isPadOwned())
-        return {ChainView::Mix, ChainView::Velocity, ChainView::Fade};
-    return {ChainView::Mix, ChainView::Key, ChainView::Velocity, ChainView::Fade};
+    std::vector<ChainView> views;
+    for (const auto& [view, bit] : kChainTabBits)
+        if ((chainTabs_ & bit) != 0 && !(view == ChainView::Key && getNodePath().isPadOwned()))
+            views.push_back(view);
+    if (views.empty())
+        views.push_back(ChainView::Mix);
+    return views;
+}
+
+void RackComponent::syncChainTabs(const magda::RackInfo& rack) {
+    chainTabs_ = rack.chainTabs >= 0 ? rack.chainTabs : defaultChainTabs(rack, rackPath_);
+}
+
+void RackComponent::showChainTabsMenu() {
+    juce::PopupMenu menu;
+    for (const auto& [view, bit] : kChainTabBits) {
+        if (view == ChainView::Key && getNodePath().isPadOwned())
+            continue;
+        const auto views = shownChainViews();
+        const bool shown = (chainTabs_ & bit) != 0;
+        // The last ticked tab stays: the list always shows one.
+        const bool last = shown && views.size() == 1;
+        menu.addItem(juce::PopupMenu::Item(chainTabName(view))
+                         .setID(bit)
+                         .setTicked(shown)
+                         .setEnabled(!last));
+    }
+    menu.showMenuAsync(
+        juce::PopupMenu::Options(),
+        [safe = juce::Component::SafePointer<RackComponent>(this)](int bit) {
+            if (safe == nullptr || bit <= 0)
+                return;
+            safe->chainTabs_ ^= bit;
+            if (auto* rack = magda::TrackManager::getInstance().getRackByPath(safe->rackPath_))
+                rack->chainTabs = safe->chainTabs_;
+            safe->resized();
+            safe->repaint();
+        });
 }
 
 juce::Rectangle<int> RackComponent::chainTabBounds(ChainView view) const {
@@ -557,10 +632,7 @@ void RackComponent::paintContent(juce::Graphics& g, juce::Rectangle<int> /*conte
     if (!chainTabsArea_.isEmpty()) {
         g.setFont(fonts.getMonoFont(10.0f).withExtraKerningFactor(0.08f));
         for (const auto view : shownChainViews()) {
-            const auto* name = view == ChainView::Mix        ? "MIX"
-                               : view == ChainView::Key      ? "KEY"
-                               : view == ChainView::Velocity ? "VEL"
-                                                             : "FADE";
+            const auto* name = chainTabName(view);
             const auto area = chainTabBounds(view);
             const bool active = view == chainView_;
             g.setColour(ActiveTheme::getColour(active ? ActiveTheme::DEVICE_VALUE_TEXT
@@ -653,6 +725,8 @@ void RackComponent::layoutChainList(juce::Rectangle<int> list) {
     auto area = list.withTrimmedTop(4).reduced(12, 0).withTrimmedBottom(12);
     if (!multiband_)
         chainTabsArea_ = area.removeFromTop(CHAIN_TABS_HEIGHT);
+    if (const auto views = shownChainViews(); std::ranges::find(views, chainView_) == views.end())
+        chainView_ = views.front();
 
     const auto rowView = static_cast<ChainRowComponent::View>(static_cast<int>(chainView_));
     for (auto& row : chainRows_)
@@ -949,6 +1023,7 @@ void RackComponent::rebuildChainRows() {
     chainRows_ = std::move(newRows);
     for (size_t i = 0; i < chainRows_.size(); ++i)
         chainRows_[i]->setColourIndex(static_cast<int>(i));
+    syncChainTabs(*rack);
     syncMultiband(*rack);
 
     resized();

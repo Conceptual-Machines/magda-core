@@ -3324,6 +3324,17 @@ void TrackManager::setChainZones(const ChainNodePath& chainPath, const ChainZone
     notifyTrackDevicesChanged(chainPath.trackId);
 }
 
+void TrackManager::setChainNoteDelay(const ChainNodePath& chainPath, const ChainNoteDelay& delay) {
+    auto* chain = getChainByPath(chainPath);
+    auto clamped = delay;
+    clamped.ms = ChainNoteDelay::clampMs(delay.ms);
+    clamped.noteValue = ChainNoteDelay::clampedNoteValue(delay.noteValue);
+    if (chain == nullptr || chain->noteDelay == clamped)
+        return;
+    chain->noteDelay = clamped;
+    notifyTrackDevicesChanged(chainPath.trackId);
+}
+
 void TrackManager::setChainExpanded(TrackId trackId, RackId rackId, ChainId chainId,
                                     bool expanded) {
     if (auto* chain = getChain(trackId, rackId, chainId)) {

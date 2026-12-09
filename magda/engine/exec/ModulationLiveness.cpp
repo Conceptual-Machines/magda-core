@@ -86,7 +86,9 @@ std::vector<int> listenersOf(const PlanOp& op, const ParamTable& table) {
         const auto index = listen == ModListen::Audio  ? static_cast<int>(mod.tap)
                            : listen == ModListen::Midi ? 0
                                                        : -1;
-        if (index == op.key.index)
+        const bool hears = listen == ModListen::Audio ? op.key.chainId == INVALID_CHAIN_ID
+                                                      : hearsNotesAt(mod, op.key);
+        if (index == op.key.index && hears)
             listeners.push_back(modifier);
     }
     return listeners;

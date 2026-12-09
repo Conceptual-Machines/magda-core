@@ -34,6 +34,9 @@ class ChainPanel;
  */
 class RackComponent : public NodeComponent, public juce::Timer {
   public:
+    /// The chain list's tabs (#1808).
+    enum class ChainView { Mix, Key, Velocity, Fade, Time };
+
     // Constructor for top-level rack (in track)
     RackComponent(magda::TrackId trackId, const magda::RackInfo& rack);
 
@@ -123,14 +126,16 @@ class RackComponent : public NodeComponent, public juce::Timer {
     int headerWidth() const;
     void layoutChainList(juce::Rectangle<int> list);
 
-    /// The chain list's tabs (#1808).
-    enum class ChainView { Mix, Key, Velocity, Fade };
-    /// The views this rack tabs between: no KEY inside a pad, which plays one note (#3144).
+    /// The ticked views: no KEY inside a pad, which plays one note (#3144).
     std::vector<ChainView> shownChainViews() const;
     juce::Rectangle<int> chainTabBounds(ChainView view) const;
     void setChainView(ChainView view);
+    void syncChainTabs(const magda::RackInfo& rack);
+    void showChainTabsMenu();
     ChainView chainView_ = ChainView::Mix;
     juce::Rectangle<int> chainTabsArea_;
+    /// The rack's saved tabs, or its default when it has none saved.
+    int chainTabs_ = magda::chain_tabs::All;
 
     /// The rack's chain selector, at the foot of the sidebar.
     std::unique_ptr<ChainSelectorControl> selector_;
