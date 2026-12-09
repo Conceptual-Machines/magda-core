@@ -27,6 +27,10 @@ juce::String kindToJsonString(ControlTarget::Kind k) {
             return "rack_chain_selector";
         case ControlTarget::Kind::RackChainNoteDelay:
             return "rack_chain_note_delay";
+        case ControlTarget::Kind::RackChainVolume:
+            return "rack_chain_volume";
+        case ControlTarget::Kind::RackChainPan:
+            return "rack_chain_pan";
     }
     return "plugin_param";
 }
@@ -50,6 +54,10 @@ std::optional<ControlTarget::Kind> kindFromJsonString(const juce::String& s) {
         return ControlTarget::Kind::RackChainSelector;
     if (s == "rack_chain_note_delay")
         return ControlTarget::Kind::RackChainNoteDelay;
+    if (s == "rack_chain_volume")
+        return ControlTarget::Kind::RackChainVolume;
+    if (s == "rack_chain_pan")
+        return ControlTarget::Kind::RackChainPan;
     return std::nullopt;
 }
 
@@ -97,6 +105,8 @@ juce::String toDebugString(const Target& target) {
                     case ControlTarget::Kind::Tempo:
                     case ControlTarget::Kind::RackChainSelector:
                     case ControlTarget::Kind::RackChainNoteDelay:
+                    case ControlTarget::Kind::RackChainVolume:
+                    case ControlTarget::Kind::RackChainPan:
                         break;
                 }
                 s += "}";
@@ -152,6 +162,8 @@ juce::String encodeTarget(const Target& target) {
                     case ControlTarget::Kind::Tempo:
                     case ControlTarget::Kind::RackChainSelector:
                     case ControlTarget::Kind::RackChainNoteDelay:
+                    case ControlTarget::Kind::RackChainVolume:
+                    case ControlTarget::Kind::RackChainPan:
                         break;
                 }
 
@@ -225,6 +237,8 @@ std::optional<Target> decodeTarget(const juce::String& json) {
             case ControlTarget::Kind::Tempo:
             case ControlTarget::Kind::RackChainSelector:
             case ControlTarget::Kind::RackChainNoteDelay:
+            case ControlTarget::Kind::RackChainVolume:
+            case ControlTarget::Kind::RackChainPan:
                 break;
         }
 

@@ -18,6 +18,7 @@
 #include "layout/DeviceShellPainter.hpp"
 #include "layout/NodeHeaderStyles.hpp"
 #include "ui/components/common/MasterSpeakerButton.hpp"
+#include "ui/components/mixer/LevelMeterScale.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -59,6 +60,9 @@ ChainRowComponent::ChainRowComponent(RackComponent& owner, magda::TrackId trackI
     gainLabel_.setFormat(magda::DraggableValueLabel::Format::Decibels);
     gainLabel_.setRange(kMinGainDb, 6.0, 0.0);
     gainLabel_.setValue(chain.volume, juce::dontSendNotification);
+    gainLabel_.displayProportion = [](double db) {
+        return static_cast<float>(magda::level_meter_scale::dbFillProportion(db));
+    };
     // Capture each target chain's base gain at drag start so a multi-chain drag
     // shifts every selected chain by the same dB delta from its own value.
     gainLabel_.onDragStart = [this]() {
@@ -404,6 +408,11 @@ void ChainRowComponent::setSelected(bool selected) {
 
 void ChainRowComponent::setNodePath(const magda::ChainNodePath& path) {
     nodePath_ = path;
+    auto rackPath = path;
+    if (!rackPath.steps.empty())
+        rackPath.steps.pop_back();
+    gainLabel_.setLinkTarget(magda::ControlTarget::rackChainVolume(path), rackPath);
+    panLabel_.setLinkTarget(magda::ControlTarget::rackChainPan(path), rackPath);
 
     // Reflect current selection state (handles selection made before the row
     // existed, and multi-selection where this chain is one of several).

@@ -6,6 +6,7 @@ target_sources(magda_daw_app PRIVATE
     ChainRowComponent.cpp
     ZoneBar.cpp
     ChainSelectorControl.cpp
+    LinkableValueLabel.cpp
     RackComponent.cpp
     MultibandControls.cpp
     ChainPanel.cpp
@@ -126,6 +127,7 @@ target_sources(magda_daw_app PRIVATE
     ChainRowComponent.hpp
     ZoneBar.hpp
     ChainSelectorControl.hpp
+    LinkableValueLabel.hpp
     RackComponent.hpp
     MultibandControls.hpp
     ChainPanel.hpp
@@ -236,6 +238,7 @@ target_sources(magda_daw_app PRIVATE
     modulation/DeviceLinkCallbacks.hpp
     modulation/ModulationOwnerPath.hpp
     modulation/MacroKnobComponent.hpp
+    modulation/RackLinkTargets.hpp
     modulation/MacroPanelComponent.hpp
     modulation/ModKnobComponent.hpp
     modulation/ModsPanelComponent.hpp

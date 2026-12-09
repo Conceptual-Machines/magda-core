@@ -161,6 +161,8 @@ bool remapControlTarget(ControlTarget& target,
             case ControlTarget::Kind::Tempo:
             case ControlTarget::Kind::RackChainSelector:
             case ControlTarget::Kind::RackChainNoteDelay:
+            case ControlTarget::Kind::RackChainVolume:
+            case ControlTarget::Kind::RackChainPan:
                 break;
         }
     }

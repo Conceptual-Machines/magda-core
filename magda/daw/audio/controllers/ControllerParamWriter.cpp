@@ -58,6 +58,17 @@ void DefaultControllerParamWriter::write(const ResolveResult& resolved, float va
             tracks.setChainNoteDelay(resolved.target.devicePath, delay);
             break;
         }
+        case ControlTarget::Kind::RackChainVolume:
+        case ControlTarget::Kind::RackChainPan: {
+            const auto real = ParameterUtils::normalizedToReal(
+                clamped, getParameterInfoForTarget(resolved.target));
+            auto& tracks = TrackManager::getInstance();
+            if (resolved.target.kind == ControlTarget::Kind::RackChainVolume)
+                tracks.setChainVolume(resolved.target.devicePath, real);
+            else
+                tracks.setChainPan(resolved.target.devicePath, real);
+            break;
+        }
         case ControlTarget::Kind::Tempo:
             // Not reachable from a control surface yet: OSC sets tempo through
             // ProjectApi, which is where the project's own limits live. Wire it

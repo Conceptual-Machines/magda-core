@@ -38,6 +38,7 @@ namespace magda {
  *    global timeline value not bound to any track or device.
  *  - `RackChainSelector` — `devicePath` (rack path).
  *  - `RackChainNoteDelay` — `devicePath` (chain path).
+ *  - `RackChainVolume`, `RackChainPan` — `devicePath` (chain path).
  */
 struct ControlTarget {
     enum class Kind {
@@ -54,6 +55,9 @@ struct ControlTarget {
         RackChainSelector,
         // A rack chain's note delay (#3578). `devicePath` is the chain's.
         RackChainNoteDelay,
+        // A rack chain's fader (#3533), in dB and -1 to 1. `devicePath` is the chain's.
+        RackChainVolume,
+        RackChainPan,
     };
 
     Kind kind = Kind::PluginParam;
@@ -89,6 +93,8 @@ struct ControlTarget {
             case Kind::RackChainSelector:
                 return devicePath.getType() == ChainNodeType::Rack;
             case Kind::RackChainNoteDelay:
+            case Kind::RackChainVolume:
+            case Kind::RackChainPan:
                 return devicePath.getType() == ChainNodeType::Chain;
         }
         return false;
@@ -111,6 +117,8 @@ struct ControlTarget {
             case Kind::Tempo:
             case Kind::RackChainSelector:
             case Kind::RackChainNoteDelay:
+            case Kind::RackChainVolume:
+            case Kind::RackChainPan:
                 return true;
         }
         return false;
@@ -183,6 +191,20 @@ struct ControlTarget {
         return t;
     }
 
+    static ControlTarget rackChainVolume(const ChainNodePath& chainPath) {
+        ControlTarget t;
+        t.kind = Kind::RackChainVolume;
+        t.devicePath = chainPath;
+        return t;
+    }
+
+    static ControlTarget rackChainPan(const ChainNodePath& chainPath) {
+        ControlTarget t;
+        t.kind = Kind::RackChainPan;
+        t.devicePath = chainPath;
+        return t;
+    }
+
     // Edit-scoped global tempo. No devicePath.
     static ControlTarget tempo() {
         ControlTarget t;
@@ -244,6 +266,10 @@ inline const char* toString(ControlTarget::Kind kind) {
             return "rack_chain_selector";
         case ControlTarget::Kind::RackChainNoteDelay:
             return "rack_chain_note_delay";
+        case ControlTarget::Kind::RackChainVolume:
+            return "rack_chain_volume";
+        case ControlTarget::Kind::RackChainPan:
+            return "rack_chain_pan";
     }
     return "unknown";
 }

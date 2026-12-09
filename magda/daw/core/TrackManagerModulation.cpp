@@ -14,6 +14,21 @@ namespace magda {
 
 namespace {
 
+/// Targets picked from a menu, with no overlay to drag an amount on: they link at 100% so the
+/// link is heard at once.
+bool pickedFromMenu(ControlTarget::Kind kind) {
+    switch (kind) {
+        case ControlTarget::Kind::ModParam:
+        case ControlTarget::Kind::RackChainSelector:
+        case ControlTarget::Kind::RackChainNoteDelay:
+        case ControlTarget::Kind::RackChainVolume:
+        case ControlTarget::Kind::RackChainPan:
+            return true;
+        default:
+            return false;
+    }
+}
+
 struct ModTickInputs {
     bool midiTriggered = false;
     bool midiNoteOff = false;
@@ -252,13 +267,8 @@ void TrackManager::setMacroTarget(const ChainNodePath& path, int macroIndex,
     if (!macro.getLink(target)) {
         MacroLink newLink;
         newLink.target = target;
-        // ModParam and chain-selector picks come from a menu (no drag overlay);
-        // 100% so the link is immediately audible. Knob-target picks default to
-        // 30% to leave headroom for the overlay drag.
-        const bool fromMenu = target.kind == ControlTarget::Kind::ModParam ||
-                              target.kind == ControlTarget::Kind::RackChainSelector ||
-                              target.kind == ControlTarget::Kind::RackChainNoteDelay;
-        newLink.amount = fromMenu ? 1.0f : 0.3f;
+        // Knob-target picks default to 30% to leave headroom for the overlay drag.
+        newLink.amount = pickedFromMenu(target.kind) ? 1.0f : 0.3f;
         newLink.bipolar = false;
         macro.links.push_back(newLink);
         notifyDeviceModifiersChanged(path.trackId);
@@ -282,11 +292,11 @@ void TrackManager::setMacroLinkAmount(const ChainNodePath& path, int macroIndex,
         macro.links.push_back(newLink);
         created = true;
     }
-    // ModParam links don't change device topology — keep the lighter
-    // notification so an open mod editor isn't torn down. Newly-created
-    // DeviceParam links need a modifier assignment, which trackDevices
-    // covers.
-    if (created && target.kind != ControlTarget::Kind::ModParam) {
+    // Only a new device-parameter or macro link needs a modifier assignment, which
+    // trackDevices covers; the rest keep the lighter notification so the UI holding
+    // them, such as an open mod editor, is not torn down mid-gesture.
+    if (created && (target.kind == ControlTarget::Kind::PluginParam ||
+                    target.kind == ControlTarget::Kind::DeviceMacro)) {
         notifyTrackDevicesChanged(path.trackId);
     } else {
         notifyDeviceModifiersChanged(path.trackId);
@@ -413,7 +423,7 @@ void TrackManager::setModTarget(const ChainNodePath& path, int modIndex,
     auto& mod = (*node.mods)[modIndex];
 
     if (target.isValid()) {
-        const float defaultAmount = target.kind == ControlTarget::Kind::ModParam ? 1.0f : 0.0f;
+        const float defaultAmount = pickedFromMenu(target.kind) ? 1.0f : 0.0f;
         mod.addLink(target, defaultAmount);
     }
     notifyDeviceModifiersChanged(path.trackId);

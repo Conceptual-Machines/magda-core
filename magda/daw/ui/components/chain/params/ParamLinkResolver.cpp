@@ -39,12 +39,11 @@ float sumLinkedOffsets(const Sources* sources, const magda::ControlTarget& targe
 
 std::vector<ResolvedModLink> getLinkedMods(const ParamLinkContext& ctx) {
     std::vector<ResolvedModLink> linked;
-    if (ctx.deviceId == magda::INVALID_DEVICE_ID) {
+    if (!targetOf(ctx).isValid()) {
         return linked;
     }
 
-    magda::ControlTarget thisTarget =
-        magda::ControlTarget::pluginParam(ctx.devicePath, ctx.paramIndex);
+    magda::ControlTarget thisTarget = targetOf(ctx);
 
     // If a mod is selected, only check that specific mod
     if (ctx.selectedModIndex >= 0 && ctx.deviceMods &&
@@ -86,12 +85,11 @@ std::vector<ResolvedModLink> getLinkedMods(const ParamLinkContext& ctx) {
 
 std::vector<ResolvedMacroLink> getLinkedMacros(const ParamLinkContext& ctx) {
     std::vector<ResolvedMacroLink> linked;
-    if (ctx.deviceId == magda::INVALID_DEVICE_ID) {
+    if (!targetOf(ctx).isValid()) {
         return linked;
     }
 
-    magda::ControlTarget thisTarget =
-        magda::ControlTarget::pluginParam(ctx.devicePath, ctx.paramIndex);
+    magda::ControlTarget thisTarget = targetOf(ctx);
 
     // If a macro is selected, only check that specific macro
     if (ctx.selectedMacroIndex >= 0 && ctx.deviceMacros &&
@@ -132,12 +130,12 @@ std::vector<ResolvedMacroLink> getLinkedMacros(const ParamLinkContext& ctx) {
 }
 
 bool hasActiveLinks(const ParamLinkContext& ctx) {
-    if (ctx.deviceId == magda::INVALID_DEVICE_ID) {
+    if (!targetOf(ctx).isValid()) {
         return false;
     }
 
     // A mod link counts only when enabled; a macro link counts by existing.
-    const auto target = magda::ControlTarget::pluginParam(ctx.devicePath, ctx.paramIndex);
+    const auto target = targetOf(ctx);
 
     const auto drivesTarget = [&target](const auto& mod) {
         const auto* link = mod.getLink(target);
@@ -160,10 +158,10 @@ bool hasActiveLinks(const ParamLinkContext& ctx) {
 }
 
 float computeTotalModModulation(const ParamLinkContext& ctx) {
-    if (ctx.deviceId == magda::INVALID_DEVICE_ID)
+    if (!targetOf(ctx).isValid())
         return 0.0f;
 
-    const auto modTarget = magda::ControlTarget::pluginParam(ctx.devicePath, ctx.paramIndex);
+    const auto modTarget = targetOf(ctx);
 
     // A mod link that is switched off contributes nothing; device, rack and
     // track levels all stack onto the same parameter.
@@ -173,10 +171,10 @@ float computeTotalModModulation(const ParamLinkContext& ctx) {
 }
 
 float computeTotalMacroModulation(const ParamLinkContext& ctx) {
-    if (ctx.deviceId == magda::INVALID_DEVICE_ID)
+    if (!targetOf(ctx).isValid())
         return 0.0f;
 
-    const auto macroTarget = magda::ControlTarget::pluginParam(ctx.devicePath, ctx.paramIndex);
+    const auto macroTarget = targetOf(ctx);
 
     // A macro link has no switch of its own: linking one is the switch.
     return sumLinkedOffsets(ctx.deviceMacros, macroTarget, everyLink) +
