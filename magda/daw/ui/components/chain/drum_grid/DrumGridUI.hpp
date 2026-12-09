@@ -236,6 +236,8 @@ class DrumGridUI : public juce::Component,
         void mouseDoubleClick(const juce::MouseEvent& e) override;
         void mouseEnter(const juce::MouseEvent& e) override;
         void mouseExit(const juce::MouseEvent& e) override;
+        /// The copy cursor while dragged with Alt held, read again as the drag goes on.
+        juce::MouseCursor getMouseCursor() override;
 
       private:
         int padIndex_ = 0;
@@ -249,6 +251,7 @@ class DrumGridUI : public juce::Component,
         bool soloed_ = false;
         bool triggered_ = false;
         bool playPressed_ = false;
+        bool dragging_ = false;
         std::unique_ptr<magda::SvgButton> playButton_;
         std::unique_ptr<juce::TextEditor> nameEditor_;
 

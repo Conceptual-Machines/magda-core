@@ -263,11 +263,19 @@ void DrumGridUI::PadButton::mouseDrag(const juce::MouseEvent& e) {
         auto* dragInfo = new juce::DynamicObject();
         dragInfo->setProperty("type", "pad");
         dragInfo->setProperty("padIndex", padIndex_);
+        dragging_ = true;
         container->startDragging(juce::var(dragInfo), this);
     }
 }
 
+juce::MouseCursor DrumGridUI::PadButton::getMouseCursor() {
+    return dragging_ && juce::ModifierKeys::getCurrentModifiers().isAltDown()
+               ? juce::MouseCursor::CopyingCursor
+               : juce::Component::getMouseCursor();
+}
+
 void DrumGridUI::PadButton::mouseUp(const juce::MouseEvent& /*e*/) {
+    dragging_ = false;
     if (playPressed_) {
         playPressed_ = false;
         if (onNotePreview)
