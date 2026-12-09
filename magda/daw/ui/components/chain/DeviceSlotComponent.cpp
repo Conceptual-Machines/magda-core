@@ -2394,6 +2394,11 @@ void DeviceSlotComponent::onModAudioReleaseChangedInternal(int modIndex, float m
     setDeviceSlotModAudioRelease(nodePath_, modIndex, ms);
 }
 
+void DeviceSlotComponent::onModStartDelayChangedInternal(int modIndex,
+                                                         const magda::ChainNoteDelay& delay) {
+    magda::TrackManager::getInstance().setModStartDelay(nodePath_, modIndex, delay);
+}
+
 void DeviceSlotComponent::onModEnvelopeChangedInternal(int modIndex, const magda::ModInfo& mod) {
     setDeviceSlotModEnvelope(nodePath_, modIndex, mod);
 }

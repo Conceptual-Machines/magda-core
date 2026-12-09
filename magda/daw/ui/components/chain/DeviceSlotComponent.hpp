@@ -189,6 +189,7 @@ class DeviceSlotComponent : public NodeComponent,
     void onModSyncDivisionChangedInternal(int modIndex, magda::SyncDivision division) override;
     void onModTriggerModeChangedInternal(int modIndex, magda::LFOTriggerMode mode) override;
     void onModAudioAttackChangedInternal(int modIndex, float ms) override;
+    void onModStartDelayChangedInternal(int modIndex, const magda::ChainNoteDelay& delay) override;
     void onModAudioReleaseChangedInternal(int modIndex, float ms) override;
     void onModEnvelopeChangedInternal(int modIndex, const magda::ModInfo& mod) override;
     void onModRandomChangedInternal(int modIndex, const magda::ModInfo& mod) override;

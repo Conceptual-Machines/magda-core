@@ -1657,6 +1657,11 @@ void NodeComponent::initializeModsMacrosPanels() {
             onModAudioReleaseChangedInternal(selectedModIndex_, ms);
         }
     };
+    modulatorEditorPanel_->onStartDelayChanged = [this](const magda::ChainNoteDelay& delay) {
+        if (selectedModIndex_ >= 0) {
+            onModStartDelayChangedInternal(selectedModIndex_, delay);
+        }
+    };
     modulatorEditorPanel_->onEnvelopeChanged = [this](const magda::ModInfo& mod) {
         if (selectedModIndex_ >= 0) {
             onModEnvelopeChangedInternal(selectedModIndex_, mod);

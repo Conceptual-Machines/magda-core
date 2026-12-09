@@ -454,6 +454,7 @@ class ModulatorEditorPanel : public juce::Component,
     std::function<void()> onAdvancedClicked;
     std::function<void(float ms)> onAudioAttackChanged;
     std::function<void(float ms)> onAudioReleaseChanged;
+    std::function<void(const magda::ChainNoteDelay& delay)> onStartDelayChanged;
     // Fires when any ADSR envelope control changes; the passed ModInfo carries
     // the updated env* fields (the rest mirrors the current mod).
     std::function<void(const magda::ModInfo& mod)> onEnvelopeChanged;
@@ -557,6 +558,11 @@ class ModulatorEditorPanel : public juce::Component,
     std::unique_ptr<magda::SvgButton> advancedButton_;
     TextSlider audioAttackSlider_{TextSlider::Format::Decimal};
     TextSlider audioReleaseSlider_{TextSlider::Format::Decimal};
+    // How long a MIDI-triggered modulator waits after its note (#3531).
+    juce::TextButton delaySyncToggle_;
+    TextSlider delaySlider_{TextSlider::Format::Decimal};
+    void showStartDelay();
+    void commitStartDelay(const magda::ChainNoteDelay& delay);
 
     // ADSR envelope controls (shown only when currentMod_.type == Envelope)
     EnvelopeDisplay envelopeDisplay_;
