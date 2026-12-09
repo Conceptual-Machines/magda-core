@@ -149,6 +149,7 @@ struct DeviceModUpdate {
     std::optional<float> decayMs;
     std::optional<float> sustain;
     std::optional<float> releaseMs;
+    std::optional<ChainNoteDelay> startDelay;
 };
 
 /** A partial update to one Drum Grid pad chain. */

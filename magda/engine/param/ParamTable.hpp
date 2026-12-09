@@ -126,6 +126,9 @@ struct ParamModifier {
     magda::RackId noteDelayRack = magda::INVALID_RACK_ID;
     magda::ChainId noteDelayChain = magda::INVALID_CHAIN_ID;
 
+    /// How long after its note a note-triggered modifier starts (#3531).
+    magda::ChainNoteDelay startDelay;
+
     /**
      * @brief The modifier's own Rate parameter, or INVALID_PARAM_ID.
      *

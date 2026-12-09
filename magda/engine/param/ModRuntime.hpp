@@ -92,6 +92,22 @@ struct ModNoteQueue {
     int count = 0;
 };
 
+/** @brief A note-on waiting out its modifier's start delay (#3531). */
+struct ModPendingStart {
+    /// From the start of the next block to advance.
+    double samplesLeft = 0.0;
+    /// Channel and note, so that note's note-off cancels it; -1 for a cross-track trigger.
+    int key = -1;
+    bool trigger = false;
+};
+
+/** @brief The starts a modifier's delay holds back, possibly across several blocks. */
+struct ModStartQueue {
+    static constexpr int kCapacity = 16;
+    std::array<ModPendingStart, kCapacity> starts{};
+    int count = 0;
+};
+
 struct ModState {
     LfoState lfo;
     AdsrState adsr;
@@ -101,6 +117,7 @@ struct ModState {
     /// With the state rather than the runtime, so a plan swap between a note and its advance
     /// carries the note too.
     ModNoteQueue notes;
+    ModStartQueue delayed;
 };
 
 /**
@@ -214,12 +231,14 @@ class ModRuntime {
     std::span<const ParamSegment> shape(int index) const;
 
     /**
-     * @brief A note reaching modifier @p index at @p sample of the block being rendered.
+     * @brief A note reaching modifier @p index at @p sample of @p block.
      *
      * Taken by the next advance, at that sample. One that arrives after the block resolved
-     * lands at the same sample of the next one.
+     * lands at the same sample of the next one. A note-on waits out the modifier's start delay
+     * first, and a note-off for the same @p key before then cancels it.
      */
-    void queueNote(int index, int sample, ModNote note);
+    void queueNote(int index, const ParamTable& table, const BlockInfo& block, int sample,
+                   ModNote note, int key = -1);
 
     /// Where modifier @p index has got to, for read-back taps and tests.
     /// Null for an index this runtime does not have.
@@ -276,8 +295,9 @@ class ModRuntime {
     /// Take what @p event says, now.
     void applyNote(int index, const ParamTable& table, const ModNoteEvent& event);
 
-    /// Take every queued note at once, for a modifier that has no shape to put them in.
-    void drainNotes(int index, const ParamTable& table);
+    /// Take every queued note at once, and the delayed starts due within @p numSamples, for a
+    /// modifier that has no shape to put them in.
+    void drainNotes(int index, const ParamTable& table, int numSamples);
 
     /// Advance a note-triggered modifier through its block, taking each note at its sample.
     float advanceShaped(int index, const ParamTable& table, const ParamModifier& modifier,
@@ -289,6 +309,13 @@ class ModRuntime {
                       const sdk::ModBlock& block);
 
     void pushShape(int index, int startSample, float startValue, float endValue);
+
+    /// Move the delayed starts due inside a block of @p numSamples into the note queue.
+    static void releaseDelayed(ModState& state, int numSamples);
+
+    /// Modifier @p modifier's start delay, in samples from @p sample of @p block.
+    double startDelaySamples(const ParamModifier& modifier, const BlockInfo& block,
+                             int sample) const;
 
     /// Work out which modifiers listen to which track, once per prepare.
     void buildListenerRouting(const ParamTable& table);

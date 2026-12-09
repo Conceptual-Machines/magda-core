@@ -45640,6 +45640,34 @@
               "releaseMs": {
                 "type": "number"
               },
+              "startDelay": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "time",
+                      "synced"
+                    ]
+                  },
+                  "ms": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 48000
+                  },
+                  "noteValue": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "mode",
+                  "ms",
+                  "noteValue"
+                ]
+              },
               "links": {
                 "type": "array",
                 "items": {
@@ -45681,6 +45709,7 @@
               "decayMs",
               "sustain",
               "releaseMs",
+              "startDelay",
               "links"
             ],
             "additionalProperties": false
@@ -46065,6 +46094,34 @@
             "releaseMs": {
               "type": "number"
             },
+            "startDelay": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "time",
+                    "synced"
+                  ]
+                },
+                "ms": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 48000
+                },
+                "noteValue": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 19
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "mode",
+                "ms",
+                "noteValue"
+              ]
+            },
             "links": {
               "type": "array",
               "items": {
@@ -46106,6 +46163,7 @@
             "decayMs",
             "sustain",
             "releaseMs",
+            "startDelay",
             "links"
           ],
           "additionalProperties": false
@@ -46409,6 +46467,33 @@
             "minimum": 0,
             "maximum": 30000
           }
+        },
+        {
+          "name": "startDelay",
+          "required": false,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "time",
+                  "synced"
+                ]
+              },
+              "ms": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 48000
+              },
+              "noteValue": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 19
+              }
+            },
+            "additionalProperties": false
+          }
         }
       ],
       "result": {
@@ -46473,6 +46558,34 @@
             "releaseMs": {
               "type": "number"
             },
+            "startDelay": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "time",
+                    "synced"
+                  ]
+                },
+                "ms": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 48000
+                },
+                "noteValue": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 19
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "mode",
+                "ms",
+                "noteValue"
+              ]
+            },
             "links": {
               "type": "array",
               "items": {
@@ -46514,6 +46627,7 @@
             "decayMs",
             "sustain",
             "releaseMs",
+            "startDelay",
             "links"
           ],
           "additionalProperties": false
@@ -46957,6 +47071,34 @@
             "releaseMs": {
               "type": "number"
             },
+            "startDelay": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "time",
+                    "synced"
+                  ]
+                },
+                "ms": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 48000
+                },
+                "noteValue": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 19
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "mode",
+                "ms",
+                "noteValue"
+              ]
+            },
             "links": {
               "type": "array",
               "items": {
@@ -46998,6 +47140,7 @@
             "decayMs",
             "sustain",
             "releaseMs",
+            "startDelay",
             "links"
           ],
           "additionalProperties": false

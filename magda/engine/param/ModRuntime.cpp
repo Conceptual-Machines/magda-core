@@ -312,8 +312,9 @@ void ModRuntime::advance(int index, const ParamTable& table, const LfoRate& rate
     // nothing: it is a modifier that is not there. Its links are not carried
     // (ParamTableCompiler), so what this publishes is only ever read by the
     // taps, and zero is what an absent modifier reads as.
+    // Every held-back start is taken now, so the note-offs still to come find their notes held.
     if (!modifier.enabled) {
-        drainNotes(index, table);
+        drainNotes(index, table, std::numeric_limits<int>::max());
         values_[static_cast<std::size_t>(index)] = 0.0f;
         return;
     }
@@ -325,7 +326,7 @@ void ModRuntime::advance(int index, const ParamTable& table, const LfoRate& rate
         return;
     }
 
-    drainNotes(index, table);
+    drainNotes(index, table, modBlock_.numSamples);
     out = advanceOver(*state, index, table, modifier, rate, modBlock_);
 }
 
@@ -388,6 +389,8 @@ float ModRuntime::advanceShaped(int index, const ParamTable& table, const ParamM
         }
     };
 
+    releaseDelayed(state, numSamples);
+
     int from = 0;
     auto& notes = state.notes;
     for (int i = 0; i < notes.count; ++i) {
@@ -429,12 +432,10 @@ std::span<const ParamSegment> ModRuntime::shape(int index) const {
         at * kMaxShapeSegments, static_cast<std::size_t>(shapeCounts_[at]));
 }
 
-void ModRuntime::queueNote(int index, int sample, ModNote note) {
-    auto* state = mutableState(index);
-    if (state == nullptr)
-        return;
+namespace {
 
-    auto& queue = state->notes;
+/// Put @p note into @p queue at @p sample, in order, one entry per sample.
+void insertNote(ModNoteQueue& queue, int sample, ModNote note) {
     auto& events = queue.events;
 
     int at = queue.count;
@@ -458,6 +459,88 @@ void ModRuntime::queueNote(int index, int sample, ModNote note) {
     ++queue.count;
 }
 
+void removeStart(ModStartQueue& queue, int at) {
+    auto& starts = queue.starts;
+    std::move(starts.begin() + at + 1, starts.begin() + queue.count, starts.begin() + at);
+    --queue.count;
+}
+
+}  // namespace
+
+double ModRuntime::startDelaySamples(const ParamModifier& modifier, const BlockInfo& block,
+                                     int sample) const {
+    const auto& delay = modifier.startDelay;
+    if (!delay.isActive())
+        return 0.0;
+
+    double seconds = magda::ChainNoteDelay::clampMs(delay.ms) / 1000.0;
+    if (delay.mode == magda::ChainNoteDelay::Mode::Synced) {
+        if (block.tempo != nullptr) {
+            const auto from = block.seconds.start + sample / sampleRate_;
+            seconds = block.timeForBeat(block.beatAtTime(from) + delay.beats()) - from;
+        } else {
+            seconds = delay.beats() * 60.0 / magda::DEFAULT_BPM;
+        }
+    }
+    return std::isfinite(seconds) && seconds > 0.0 ? seconds * sampleRate_ : 0.0;
+}
+
+void ModRuntime::queueNote(int index, const ParamTable& table, const BlockInfo& block, int sample,
+                           ModNote note, int key) {
+    auto* state = mutableState(index);
+    if (state == nullptr || index >= static_cast<int>(table.modifiers.size()))
+        return;
+
+    const auto& modifier = table.modifiers[static_cast<std::size_t>(index)];
+    auto& delayed = state->delayed;
+
+    switch (note) {
+        case ModNote::On:
+        case ModNote::Trigger: {
+            const auto delay = startDelaySamples(modifier, block, sample);
+            // A full queue starts the note now: early, but its note-off still finds it held.
+            if (delay > 0.0 && delayed.count < ModStartQueue::kCapacity) {
+                delayed.starts[static_cast<std::size_t>(delayed.count++)] =
+                    ModPendingStart{sample + delay, key, note == ModNote::Trigger};
+                return;
+            }
+            break;
+        }
+
+        case ModNote::Off:
+            // The latest start of this note not yet due by the note-off is cancelled with it.
+            for (int i = delayed.count - 1; i >= 0; --i) {
+                const auto& start = delayed.starts[static_cast<std::size_t>(i)];
+                if (key >= 0 && start.key == key && start.samplesLeft > sample) {
+                    removeStart(delayed, i);
+                    return;
+                }
+            }
+            break;
+
+        case ModNote::AllOff:
+            delayed.count = 0;
+            break;
+    }
+
+    insertNote(state->notes, sample, note);
+}
+
+void ModRuntime::releaseDelayed(ModState& state, int numSamples) {
+    auto& delayed = state.delayed;
+    for (int i = 0; i < delayed.count;) {
+        auto& start = delayed.starts[static_cast<std::size_t>(i)];
+        if (start.samplesLeft < numSamples) {
+            insertNote(state.notes, static_cast<int>(start.samplesLeft),
+                       start.trigger ? ModNote::Trigger : ModNote::On);
+            removeStart(delayed, i);
+            continue;
+        }
+        start.samplesLeft -= numSamples;
+        ++i;
+    }
+}
+
 void ModRuntime::applyNote(int index, const ParamTable& table, const ModNoteEvent& event) {
     if (event.allOff)
         allNotesOff(index, table);
@@ -469,8 +552,10 @@ void ModRuntime::applyNote(int index, const ParamTable& table, const ModNoteEven
         trigger(index, table);
 }
 
-void ModRuntime::drainNotes(int index, const ParamTable& table) {
-    auto& notes = mutableState(index)->notes;
+void ModRuntime::drainNotes(int index, const ParamTable& table, int numSamples) {
+    auto& state = *mutableState(index);
+    releaseDelayed(state, numSamples);
+    auto& notes = state.notes;
     for (int i = 0; i < notes.count; ++i)
         applyNote(index, table, notes.events[static_cast<std::size_t>(i)]);
     notes.count = 0;

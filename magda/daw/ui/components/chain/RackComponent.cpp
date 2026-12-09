@@ -1282,6 +1282,11 @@ void RackComponent::onModAudioReleaseChangedInternal(int modIndex, float ms) {
     magda::TrackManager::getInstance().setModAudioRelease(rackPath_, modIndex, ms);
 }
 
+void RackComponent::onModStartDelayChangedInternal(int modIndex,
+                                                   const magda::ChainNoteDelay& delay) {
+    magda::TrackManager::getInstance().setModStartDelay(rackPath_, modIndex, delay);
+}
+
 void RackComponent::onModEnvelopeChangedInternal(int modIndex, const magda::ModInfo& mod) {
     magda::TrackManager::getInstance().setModEnvelope(rackPath_, modIndex, mod);
 }

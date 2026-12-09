@@ -1021,7 +1021,8 @@ const juce::var& deviceParameterSchema() {
 }
 
 const juce::var& deviceModSchema() {
-    static const auto value = parseSchema(R"json({
+    static const auto value = [] {
+        auto schema = parseSchema(R"json({
         "type":"object",
         "properties":{
             "modId":{"type":"integer","minimum":0},
@@ -1037,6 +1038,7 @@ const juce::var& deviceModSchema() {
             "decayMs":{"type":"number"},
             "sustain":{"type":"number"},
             "releaseMs":{"type":"number"},
+            "startDelay":{},
             "links":{"type":"array","items":{
                 "type":"object",
                 "properties":{"target":{},"amount":{"type":"number"},
@@ -1045,9 +1047,13 @@ const juce::var& deviceModSchema() {
             }}
         },
         "required":["modId","name","type","waveform","enabled","rate","tempoSync",
-                    "syncDivision","oneShot","attackMs","decayMs","sustain","releaseMs","links"],
+                    "syncDivision","oneShot","attackMs","decayMs","sustain","releaseMs",
+                    "startDelay","links"],
         "additionalProperties":false
     })json");
+        schema["properties"].getDynamicObject()->setProperty("startDelay", chainNoteDelaySchema());
+        return schema;
+    }();
     return value;
 }
 
@@ -4321,10 +4327,13 @@ OperationRegistry::OperationRegistry() {
             "attackMs":{"type":"number","minimum":0,"maximum":30000},
             "decayMs":{"type":"number","minimum":0,"maximum":30000},
             "sustain":{"type":"number","minimum":0,"maximum":1},
-            "releaseMs":{"type":"number","minimum":0,"maximum":30000}
+            "releaseMs":{"type":"number","minimum":0,"maximum":30000},
+            "startDelay":{}
         },"required":["devicePath","modId"],"additionalProperties":false
     })json"),
                            deviceModSchema());
+    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
+        "startDelay", chainNoteDelayPatchSchema());
     addModulationOperation("mods.remove", "Remove a device modulator", OperationAccess::Write,
                            &handlers::modsRemove, operationInputSchema(R"json({
         "type":"object","properties":{"devicePath":{},"modId":{"type":"integer","minimum":0}},

@@ -532,6 +532,18 @@ void TrackManager::setModSyncDivision(const ChainNodePath& path, int modIndex,
                               static_cast<float>(syncDivisionToTeRateOrdinal(division)));
 }
 
+void TrackManager::setModStartDelay(const ChainNodePath& path, int modIndex,
+                                    const ChainNoteDelay& delay) {
+    auto node = resolveChainNode(path);
+    if (!indexInRange(node.mods, modIndex))
+        return;
+    auto& mod = (*node.mods)[modIndex];
+    mod.startDelay.mode = delay.mode;
+    mod.startDelay.ms = ChainNoteDelay::clampMs(delay.ms);
+    mod.startDelay.noteValue = ChainNoteDelay::clampedNoteValue(delay.noteValue);
+    notifyDeviceModifiersChanged(path.trackId);
+}
+
 void TrackManager::setModOneShot(const ChainNodePath& path, int modIndex, bool oneShot) {
     auto node = resolveChainNode(path);
     if (!indexInRange(node.mods, modIndex))

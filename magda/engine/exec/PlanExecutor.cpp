@@ -1639,7 +1639,7 @@ void PlanExecutor::feedNoteTriggers(std::size_t op, const juce::MidiBuffer& midi
         // left alone so the modifier runs its full cycle after a hit.
         if (mods.drivenFromElsewhere(index, table)) {
             if (firstNoteOn >= 0)
-                mods.queueNote(index, firstNoteOn, ModNote::Trigger);
+                mods.queueNote(index, table, block, firstNoteOn, ModNote::Trigger);
             continue;
         }
 
@@ -1648,13 +1648,14 @@ void PlanExecutor::feedNoteTriggers(std::size_t op, const juce::MidiBuffer& midi
         for (const auto metadata : midi) {
             const auto message = metadata.getMessage();
             const auto at = metadata.samplePosition;
+            const auto key = (message.getChannel() - 1) * 128 + message.getNoteNumber();
 
             if (message.isNoteOn())
-                mods.queueNote(index, at, ModNote::On);
+                mods.queueNote(index, table, block, at, ModNote::On, key);
             else if (message.isNoteOff(true))
-                mods.queueNote(index, at, ModNote::Off);
+                mods.queueNote(index, table, block, at, ModNote::Off, key);
             else if (message.isAllNotesOff() || message.isAllSoundOff())
-                mods.queueNote(index, at, ModNote::AllOff);
+                mods.queueNote(index, table, block, at, ModNote::AllOff);
         }
     }
 }

@@ -391,6 +391,8 @@ class NodeComponent : public juce::Component,
     }
     virtual void onModAudioAttackChangedInternal(int /*modIndex*/, float /*ms*/) {}
     virtual void onModAudioReleaseChangedInternal(int /*modIndex*/, float /*ms*/) {}
+    virtual void onModStartDelayChangedInternal(int /*modIndex*/,
+                                                const magda::ChainNoteDelay& /*delay*/) {}
     virtual void onModEnvelopeChangedInternal(int /*modIndex*/, const magda::ModInfo& /*mod*/) {}
     virtual void onModRandomChangedInternal(int /*modIndex*/, const magda::ModInfo& /*mod*/) {}
     virtual void onModFollowerChangedInternal(int /*modIndex*/, const magda::ModInfo& /*mod*/) {}

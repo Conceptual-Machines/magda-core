@@ -458,6 +458,7 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
             bool isAudioTrigger = (mode == magda::LFOTriggerMode::Audio);
             audioAttackSlider_.setVisible(isAudioTrigger);
             audioReleaseSlider_.setVisible(isAudioTrigger);
+            showStartDelay();
             resized();
             if (onTriggerModeChanged) {
                 onTriggerModeChanged(mode);
@@ -493,6 +494,36 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
         }
     };
     controlsPage_.addChildComponent(audioReleaseSlider_);
+
+    delaySyncToggle_.setClickingTogglesState(true);
+    delaySyncToggle_.setLookAndFeel(&DeviceControlLookAndFeel::getInstance());
+    delaySyncToggle_.setTooltip("Sync the start delay to the tempo");
+    delaySyncToggle_.onClick = [this]() {
+        auto delay = currentMod_.startDelay;
+        delay.mode = delaySyncToggle_.getToggleState() ? magda::ChainNoteDelay::Mode::Synced
+                                                       : magda::ChainNoteDelay::Mode::Time;
+        commitStartDelay(delay);
+    };
+    controlsPage_.addChildComponent(delaySyncToggle_);
+
+    device_controls::styleValue(delaySlider_);
+    delaySlider_.setTooltip("Start delay: the modulator starts this long after its note");
+    delaySlider_.setValueFormatter([this](double v) {
+        auto delay = currentMod_.startDelay;
+        delay.ms = v;
+        delay.noteValue = static_cast<int>(std::lround(v));
+        return "Dly " + delay.describe();
+    });
+    delaySlider_.onValueChanged = [this](double value) {
+        auto delay = currentMod_.startDelay;
+        if (delay.mode == magda::ChainNoteDelay::Mode::Synced)
+            delay.noteValue =
+                magda::ChainNoteDelay::clampedNoteValue(static_cast<int>(std::lround(value)));
+        else
+            delay.ms = magda::ChainNoteDelay::clampMs(std::round(value));
+        commitStartDelay(delay);
+    };
+    controlsPage_.addChildComponent(delaySlider_);
 
     // ADSR envelope controls (shown only when type == Envelope)
     controlsPage_.addChildComponent(envelopeDisplay_);
@@ -884,6 +915,8 @@ void ModulatorEditorPanel::setSelectedModIndex(int index) {
         triggerModeCombo_.setEnabled(false);
         audioAttackSlider_.setEnabled(false);
         audioReleaseSlider_.setEnabled(false);
+        delaySyncToggle_.setEnabled(false);
+        delaySlider_.setEnabled(false);
         advancedButton_->setEnabled(false);
     } else {
         waveformChoice_.setEnabled(true);
@@ -893,6 +926,8 @@ void ModulatorEditorPanel::setSelectedModIndex(int index) {
         triggerModeCombo_.setEnabled(true);
         audioAttackSlider_.setEnabled(true);
         audioReleaseSlider_.setEnabled(true);
+        delaySyncToggle_.setEnabled(true);
+        delaySlider_.setEnabled(true);
         nameLabel_.setEditable(false, true, false);
         // advancedButton_ enabled state is set in updateFromMod() based on trigger mode
     }
@@ -912,6 +947,8 @@ void ModulatorEditorPanel::setGeneratorControlsVisible(bool v) {
     advancedButton_->setVisible(v);
     audioAttackSlider_.setVisible(v);
     audioReleaseSlider_.setVisible(v);
+    delaySyncToggle_.setVisible(v);
+    delaySlider_.setVisible(v);
     envelopeDisplay_.setVisible(v);
     envAttackSlider_.setVisible(v);
     envDecaySlider_.setVisible(v);
@@ -1051,6 +1088,7 @@ void ModulatorEditorPanel::updateFromMod() {
         audioAttackSlider_.setValue(currentMod_.audioAttackMs, juce::dontSendNotification);
         audioReleaseSlider_.setValue(currentMod_.audioReleaseMs, juce::dontSendNotification);
     }
+    showStartDelay();
 
     // Update mod matrix
     updateModMatrix();
@@ -1058,6 +1096,38 @@ void ModulatorEditorPanel::updateFromMod() {
 
     // Update layout since curve/LFO mode affects component positions
     resized();
+}
+
+void ModulatorEditorPanel::showStartDelay() {
+    const auto& delay = currentMod_.startDelay;
+    const bool shown = currentMod_.triggerMode == magda::LFOTriggerMode::MIDI;
+    delaySyncToggle_.setVisible(shown);
+    delaySlider_.setVisible(shown);
+    const bool synced = delay.mode == magda::ChainNoteDelay::Mode::Synced;
+    delaySyncToggle_.setToggleState(synced, juce::dontSendNotification);
+    delaySyncToggle_.setButtonText(synced ? "Sync" : "ms");
+    if (synced) {
+        const double last = static_cast<double>(magda::ChainNoteDelay::kNoteValues.size() - 1);
+        delaySlider_.setRange(0.0, last, 1.0);
+        delaySlider_.setSkewForCentre(last / 2.0);
+        delaySlider_.setValue(delay.noteValue, juce::dontSendNotification);
+    } else {
+        // Matches the chain delay's skew: half the travel reaches 1/16 of the range.
+        delaySlider_.setRange(0.0, magda::ChainNoteDelay::kMaxMs, 1.0);
+        delaySlider_.setSkewForCentre(magda::ChainNoteDelay::kMaxMs / 16.0);
+        delaySlider_.setValue(delay.ms, juce::dontSendNotification);
+    }
+}
+
+void ModulatorEditorPanel::commitStartDelay(const magda::ChainNoteDelay& delay) {
+    if (delay == currentMod_.startDelay)
+        return;
+    const bool modeChanged = delay.mode != currentMod_.startDelay.mode;
+    currentMod_.startDelay = delay;
+    if (modeChanged)
+        showStartDelay();
+    if (selectedModIndex_ >= 0 && onStartDelayChanged)
+        onStartDelayChanged(delay);
 }
 
 magda::ModInfo* ModulatorEditorPanel::liveModForEditing() {
@@ -1402,6 +1472,12 @@ void ModulatorEditorPanel::layoutControls(juce::Rectangle<int> area) {
         advancedButton_->setBounds(row.removeFromRight(kRowH));
         row.removeFromRight(kGap);
         triggerModeCombo_.setBounds(row);
+    }
+    if (delaySlider_.isVisible()) {
+        auto row = fromBottom();
+        delaySyncToggle_.setBounds(row.removeFromLeft(38));
+        row.removeFromLeft(kGap);
+        delaySlider_.setBounds(row);
     }
 
     // The display takes whatever height the rows leave.
