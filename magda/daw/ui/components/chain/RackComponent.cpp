@@ -335,6 +335,9 @@ void RackComponent::initializeCommon(const magda::RackInfo& rack) {
     faceplateToggle_->onClick = [this]() { toggleListView(true); };
     addChildComponent(*faceplateToggle_);
 
+    viewHost_ = std::make_unique<magda::RackViewHost>(rackPath_, [this] { syncExtensionViews(); });
+    syncExtensionViews();
+
     chainRowsContainer_ = std::make_unique<ChainListDropArea>(*this);
     addChainButton_.setTooltip("Add a chain to this rack");
     addChainButton_.onClick = [this]() { onAddChainClicked(); };
@@ -414,6 +417,47 @@ void RackComponent::timerCallback() {
     magda::DeviceMeters::Levels levels;
     if (audioEngine->deviceMeters().rackPeak(rackId_, levels))
         levelMeter_.setLevels(levels.peakL, levels.peakR);
+}
+
+void RackComponent::syncExtensionViews() {
+    if (viewHost_ == nullptr)
+        return;
+    const auto& views = viewHost_->views();
+    // A show or hide keeps the toggles: rebuilding them would delete the one being clicked.
+    const bool same =
+        viewToggles_.size() == views.size() &&
+        std::ranges::equal(viewToggles_, views, [](const auto& toggle, const auto& p) {
+            return toggle->getName() == p.id;
+        });
+    if (same) {
+        for (std::size_t i = 0; i < views.size(); ++i)
+            viewToggles_[i]->setToggleState(views[i].shown, juce::dontSendNotification);
+        childLayoutChanged();
+        return;
+    }
+    viewToggles_.clear();
+    for (const auto& placed : views) {
+        const auto& icon = placed.view.iconSvg;
+        auto toggle =
+            icon.isNotEmpty()
+                ? std::make_unique<magda::SvgButton>(placed.id, icon.toRawUTF8(),
+                                                     icon.getNumBytesAsUTF8())
+                : std::make_unique<magda::SvgButton>(placed.id, BinaryData::mbfaceplate_svg,
+                                                     BinaryData::mbfaceplate_svgSize);
+        toggle->setTooltip("Show " + placed.view.name);
+        toggle->setToggleState(placed.shown, juce::dontSendNotification);
+        toggle->onClick = [this, id = placed.id] {
+            for (const auto& view : viewHost_->views())
+                if (view.id == id)
+                    viewHost_->setShown(id, !view.shown);
+        };
+        addChildComponent(*toggle);
+        viewToggles_.push_back(std::move(toggle));
+        if (placed.component->getParentComponent() != this)
+            addChildComponent(*placed.component);
+    }
+    styleShellControls();
+    childLayoutChanged();
 }
 
 void RackComponent::toggleListView(bool faceplate) {
@@ -569,6 +613,10 @@ void RackComponent::styleShellControls() {
             node_header::applyDeviceIconStyle(*toggle, DeviceIcon::Toggle, key,
                                               ActiveTheme::DEVICE_BLUE,
                                               static_cast<float>(getHeaderButtonSize().y));
+    for (auto& toggle : viewToggles_)
+        node_header::applyDeviceIconStyle(*toggle, DeviceIcon::Toggle, key,
+                                          ActiveTheme::DEVICE_BLUE,
+                                          static_cast<float>(getHeaderButtonSize().y));
     auto& save = presetSelector_->getSaveButton();
     node_header::applyDeviceIconStyle(save, DeviceIcon::Action, key, ActiveTheme::PRESET_INDIGO,
                                       static_cast<float>(getHeaderButtonSize().y));
@@ -605,7 +653,7 @@ int RackComponent::headerWidth() const {
         return 0;
     const bool faceplate = multiband_ && faceplateShown_;
     return 2 + getLeftPanelsWidth() + SIDEBAR_WIDTH + (bandsShown_ ? CHAIN_LIST_WIDTH : 0) +
-           (faceplate ? FACEPLATE_WIDTH : 0);
+           (faceplate ? FACEPLATE_WIDTH : 0) + (viewHost_ ? viewHost_->shownWidth() : 0);
 }
 
 juce::Rectangle<int> RackComponent::getHeaderInnerArea(juce::Rectangle<int> header) const {
@@ -647,6 +695,11 @@ void RackComponent::paintContent(juce::Graphics& g, juce::Rectangle<int> /*conte
         g.fillRect(chainTabsArea_.withTop(chainTabsArea_.getBottom() - 1));
     }
 
+    if (!viewRule_.isEmpty()) {
+        g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_LINE));
+        g.fillRect(viewRule_);
+    }
+
     if (!viewportArea_.isEmpty()) {
         g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_WELL));
         g.fillRect(viewportArea_);
@@ -665,6 +718,12 @@ void RackComponent::resizedContent(juce::Rectangle<int> contentArea) {
         shellRows_.footer = shellRows_.midiLed = shellRows_.sidebar = shellRows_.sideStrip = {};
         for (auto* toggle : {listToggle_.get(), chainToggle_.get(), faceplateToggle_.get()})
             toggle->setVisible(false);
+        for (auto& toggle : viewToggles_)
+            toggle->setVisible(false);
+        if (viewHost_)
+            for (const auto& placed : viewHost_->views())
+                placed.component->setVisible(false);
+        viewRule_ = {};
         if (crossoverDisplay_)
             crossoverDisplay_->setVisible(false);
         if (selector_)
@@ -709,6 +768,17 @@ void RackComponent::resizedContent(juce::Rectangle<int> contentArea) {
             crossoverDisplay_->setVisible(true);
         }
     }
+
+    // Extensions' views stand after the chain list and faceplate, inset as the faceplate is.
+    if (viewHost_)
+        for (const auto& placed : viewHost_->views()) {
+            placed.component->setVisible(placed.shown);
+            if (placed.shown)
+                placed.component->setBounds(contentArea.removeFromLeft(placed.view.width)
+                                                .withTrimmedTop(8)
+                                                .withTrimmedRight(12)
+                                                .withTrimmedBottom(12));
+        }
 
     // The chain's devices take the rack's full height, their headers on the rack header's row,
     // from the chain list to the strip.
@@ -784,6 +854,15 @@ void RackComponent::layoutSidebar(juce::Rectangle<int> bar) {
         toggle->setBounds(area.removeFromTop(size.y).withSizeKeepingCentre(size.x, size.y));
         toggle->setVisible(true);
         area.removeFromTop(getHeaderButtonGap());
+    }
+    viewRule_ = {};
+    if (!viewToggles_.empty()) {
+        viewRule_ = area.removeFromTop(9).withSizeKeepingCentre(bar.getWidth() - 12, 1);
+        for (auto& toggle : viewToggles_) {
+            toggle->setBounds(area.removeFromTop(size.y).withSizeKeepingCentre(size.x, size.y));
+            toggle->setVisible(true);
+            area.removeFromTop(getHeaderButtonGap());
+        }
     }
     // Bands are chosen by frequency, never by the selector.
     if (selector_) {
@@ -869,8 +948,8 @@ int RackComponent::fixedWidth() const {
     // Content padding: NodeComponent insets the content 2px each side.
     const bool faceplate = multiband_ && faceplateShown_;
     return SIDEBAR_WIDTH + (bandsShown_ ? CHAIN_LIST_WIDTH : 0) +
-           (faceplate ? FACEPLATE_WIDTH : 0) + SIDE_STRIP_WIDTH + 4 + getLeftPanelsWidth() +
-           getRightPanelsWidth();
+           (faceplate ? FACEPLATE_WIDTH : 0) + (viewHost_ ? viewHost_->shownWidth() : 0) +
+           SIDE_STRIP_WIDTH + 4 + getLeftPanelsWidth() + getRightPanelsWidth();
 }
 
 int RackComponent::getPreferredWidth() const {

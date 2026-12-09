@@ -44,6 +44,7 @@ set(TEST_SOURCES
     extensions/test_mode_content_row_height.cpp
     extensions/test_extensions.cpp
     extensions/test_track_row_extensions.cpp
+    extensions/test_rack_view_extensions.cpp
     # An extension's device faceplates (#3535)
     ui/test_device_faceplate_registry.cpp
     ../magda/daw/ui/components/chain/slot/DeviceFaceplateRegistry.cpp

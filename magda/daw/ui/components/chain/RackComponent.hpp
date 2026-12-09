@@ -19,6 +19,7 @@
 #include "ui/components/common/PresetSelector.hpp"
 #include "ui/components/common/SvgButton.hpp"
 #include "ui/components/mixer/LevelMeter.hpp"
+#include "ui/state/RackViewExtensions.hpp"
 
 namespace magda::daw::ui {
 
@@ -193,6 +194,12 @@ class RackComponent : public NodeComponent, public juce::Timer {
     bool faceplateShown_ = true;
     bool bandsShown_ = true;
     bool chainShown_ = true;
+    /// Extensions' views of this rack, each a panel after the chain list with its own sidebar
+    /// toggle under a rule (#3579).
+    std::unique_ptr<magda::RackViewHost> viewHost_;
+    std::vector<std::unique_ptr<magda::SvgButton>> viewToggles_;
+    juce::Rectangle<int> viewRule_;
+    void syncExtensionViews();
     void toggleListView(bool faceplate);
     void toggleChainView();
     void syncMultiband(const magda::RackInfo& rack);
