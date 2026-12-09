@@ -16,7 +16,7 @@
 /**
  * @file test_mod_note_timing.cpp
  * @brief Note-triggered modifiers take effect at the note's sample (#3530), or a start delay
- *        after it (#3531).
+ *        after it (#3531), scaled by its velocity (#3532).
  */
 
 using namespace magda;
@@ -342,4 +342,81 @@ TEST_CASE("A synced start delay is a note value at the tempo", "[engine][mod][35
     const auto shape = harness.mods.shape(0);
     REQUIRE(shape.size() >= 2);
     CHECK(shape[1].startSample == 368);
+}
+
+namespace {
+
+TrackInfo velocityTrack(float depth, float curve = 0.0f) {
+    auto track = trackWith(ModType::Envelope);
+    track.mods[0].velocityDepth = depth;
+    track.mods[0].velocityCurve = curve;
+    return track;
+}
+
+/// The sustain level of an envelope opened at sample 0 by velocity @p v, at sample 1023.
+float sustainAt(const ParamTable& table, float v) {
+    Harness harness(table);
+    harness.mods.queueNote(0, table, blockOf(512), 0, ModNote::On, kKey, v);
+    harness.run(table, 512);
+    harness.run(table, 512);
+    return harness.values[harness.param].valueAt(511);
+}
+
+}  // namespace
+
+TEST_CASE("Velocity scales a note-triggered envelope by its depth", "[engine][mod][3532]") {
+    const auto table = tableFor(velocityTrack(1.0f), true);
+
+    const float loud = sustainAt(table, 1.0f);
+    const float soft = sustainAt(table, 32.0f / 127.0f);
+    CHECK(loud == approx(0.5f));
+    CHECK(soft == approx(loud * 32.0f / 127.0f));
+
+    SECTION("half the depth goes half the way") {
+        const auto half = tableFor(velocityTrack(0.5f), true);
+        CHECK(sustainAt(half, 0.0f) == approx(0.25f));
+    }
+}
+
+TEST_CASE("A velocity depth of 0 gives every note the full output", "[engine][mod][3532]") {
+    const auto table = tableFor(velocityTrack(0.0f), true);
+    CHECK(sustainAt(table, 1.0f) == approx(0.5f));
+    CHECK(sustainAt(table, 0.1f) == approx(0.5f));
+}
+
+TEST_CASE("The velocity curve bends the response between its ends", "[engine][mod][3532]") {
+    magda::engine::ParamModifier modifier;
+    modifier.velocityDepth = 1.0f;
+
+    for (const float curve : {-0.5f, 0.5f}) {
+        modifier.velocityCurve = curve;
+        CAPTURE(curve);
+        CHECK(ModRuntime::velocityScaleFor(modifier, 0.0f) == approx(0.0f));
+        CHECK(ModRuntime::velocityScaleFor(modifier, 1.0f) == approx(1.0f));
+    }
+
+    modifier.velocityCurve = -0.5f;
+    const float low = ModRuntime::velocityScaleFor(modifier, 0.5f);
+    modifier.velocityCurve = 0.5f;
+    const float high = ModRuntime::velocityScaleFor(modifier, 0.5f);
+    CHECK(low != approx(0.5f));
+    CHECK(high != approx(0.5f));
+    CHECK((low < 0.5f) != (high < 0.5f));
+}
+
+TEST_CASE("Each note's velocity holds until the next note", "[engine][mod][3532]") {
+    const auto table = tableFor(velocityTrack(1.0f), true);
+    Harness harness(table);
+
+    harness.mods.queueNote(0, table, blockOf(512), 0, ModNote::On, kKey, 1.0f);
+    harness.run(table, 512);
+    harness.run(table, 512);
+    CHECK(harness.values[harness.param].valueAt(511) == approx(0.5f));
+
+    // A softer note while the first is held retriggers from where the envelope is, scaled.
+    harness.mods.queueNote(0, table, blockOf(512), 0, ModNote::On, kKey + 1, 0.5f);
+    harness.run(table, 512);
+    harness.run(table, 512);
+    harness.run(table, 512);
+    CHECK(harness.values[harness.param].valueAt(511) == approx(0.25f));
 }

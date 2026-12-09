@@ -115,8 +115,10 @@ sdk::ModBlock subBlock(const sdk::ModBlock& whole, int from, int to, double samp
     return out;
 }
 
-void addNote(ModNoteEvent& event, ModNote note) {
+void addNote(ModNoteEvent& event, ModNote note, float velocity) {
     constexpr auto most = std::numeric_limits<std::uint16_t>::max();
+    if (note == ModNote::On || note == ModNote::Trigger)
+        event.velocity = std::max(event.velocity, velocity);
     switch (note) {
         case ModNote::On:
             event.ons = static_cast<std::uint16_t>(std::min<int>(event.ons + 1, most));
@@ -327,7 +329,8 @@ void ModRuntime::advance(int index, const ParamTable& table, const LfoRate& rate
     }
 
     drainNotes(index, table, modBlock_.numSamples);
-    out = advanceOver(*state, index, table, modifier, rate, modBlock_);
+    out = advanceOver(*state, index, table, modifier, rate, modBlock_) *
+          velocityScaleFor(modifier, state->velocity);
 }
 
 float ModRuntime::advanceOver(ModState& state, int index, const ParamTable& table,
@@ -379,11 +382,13 @@ float ModRuntime::advanceShaped(int index, const ParamTable& table, const ParamM
                         std::min(to, from + std::max(1, static_cast<int>(std::ceil(left - 1e-6))));
             }
 
+            const float scale = velocityScaleFor(modifier, state.velocity);
             const float start = modifier.kind == ModKind::Adsr && !state.adsr.forceZero
-                                    ? std::clamp(state.adsr.value, 0.0f, 1.0f)
+                                    ? std::clamp(state.adsr.value, 0.0f, 1.0f) * scale
                                     : 0.0f;
             published = advanceOver(state, index, table, modifier, rate,
-                                    subBlock(modBlock_, from, cut, sampleRate_));
+                                    subBlock(modBlock_, from, cut, sampleRate_)) *
+                        scale;
             pushShape(index, from, modifier.kind == ModKind::Adsr ? start : published, published);
             from = cut;
         }
@@ -435,7 +440,7 @@ std::span<const ParamSegment> ModRuntime::shape(int index) const {
 namespace {
 
 /// Put @p note into @p queue at @p sample, in order, one entry per sample.
-void insertNote(ModNoteQueue& queue, int sample, ModNote note) {
+void insertNote(ModNoteQueue& queue, int sample, ModNote note, float velocity) {
     auto& events = queue.events;
 
     int at = queue.count;
@@ -443,19 +448,19 @@ void insertNote(ModNoteQueue& queue, int sample, ModNote note) {
         --at;
 
     if (at > 0 && events[static_cast<std::size_t>(at - 1)].sample == sample) {
-        addNote(events[static_cast<std::size_t>(at - 1)], note);
+        addNote(events[static_cast<std::size_t>(at - 1)], note, velocity);
         return;
     }
 
     if (queue.count == ModNoteQueue::kCapacity) {
-        addNote(events[static_cast<std::size_t>(std::max(at - 1, 0))], note);
+        addNote(events[static_cast<std::size_t>(std::max(at - 1, 0))], note, velocity);
         return;
     }
 
     std::move_backward(events.begin() + at, events.begin() + queue.count,
                        events.begin() + queue.count + 1);
     events[static_cast<std::size_t>(at)] = ModNoteEvent{.sample = sample};
-    addNote(events[static_cast<std::size_t>(at)], note);
+    addNote(events[static_cast<std::size_t>(at)], note, velocity);
     ++queue.count;
 }
 
@@ -486,7 +491,7 @@ double ModRuntime::startDelaySamples(const ParamModifier& modifier, const BlockI
 }
 
 void ModRuntime::queueNote(int index, const ParamTable& table, const BlockInfo& block, int sample,
-                           ModNote note, int key) {
+                           ModNote note, int key, float velocity) {
     auto* state = mutableState(index);
     if (state == nullptr || index >= static_cast<int>(table.modifiers.size()))
         return;
@@ -501,7 +506,7 @@ void ModRuntime::queueNote(int index, const ParamTable& table, const BlockInfo& 
             // A full queue starts the note now: early, but its note-off still finds it held.
             if (delay > 0.0 && delayed.count < ModStartQueue::kCapacity) {
                 delayed.starts[static_cast<std::size_t>(delayed.count++)] =
-                    ModPendingStart{sample + delay, key, note == ModNote::Trigger};
+                    ModPendingStart{sample + delay, key, note == ModNote::Trigger, velocity};
                 return;
             }
             break;
@@ -523,7 +528,16 @@ void ModRuntime::queueNote(int index, const ParamTable& table, const BlockInfo& 
             break;
     }
 
-    insertNote(state->notes, sample, note);
+    insertNote(state->notes, sample, note, velocity);
+}
+
+float ModRuntime::velocityScaleFor(const ParamModifier& modifier, float velocity) {
+    const float depth = std::clamp(modifier.velocityDepth, 0.0f, 1.0f);
+    if (depth == 0.0f)
+        return 1.0f;
+    const float curved = adsrSegmentAt(std::clamp(velocity, 0.0f, 1.0f), 0.0f, 1.0f,
+                                       std::clamp(modifier.velocityCurve, -0.5f, 0.5f));
+    return 1.0f + (curved - 1.0f) * depth;
 }
 
 void ModRuntime::releaseDelayed(ModState& state, int numSamples) {
@@ -532,7 +546,7 @@ void ModRuntime::releaseDelayed(ModState& state, int numSamples) {
         auto& start = delayed.starts[static_cast<std::size_t>(i)];
         if (start.samplesLeft < numSamples) {
             insertNote(state.notes, static_cast<int>(start.samplesLeft),
-                       start.trigger ? ModNote::Trigger : ModNote::On);
+                       start.trigger ? ModNote::Trigger : ModNote::On, start.velocity);
             removeStart(delayed, i);
             continue;
         }
@@ -542,6 +556,8 @@ void ModRuntime::releaseDelayed(ModState& state, int numSamples) {
 }
 
 void ModRuntime::applyNote(int index, const ParamTable& table, const ModNoteEvent& event) {
+    if (event.ons > 0 || event.trigger)
+        mutableState(index)->velocity = event.velocity;
     if (event.allOff)
         allNotesOff(index, table);
     for (int i = 0; i < event.ons; ++i)

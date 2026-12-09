@@ -406,6 +406,8 @@ void Builder::allocateMods(const Node& node) {
         modifier.lfo = lfoSettingsOf(mod);
         modifier.adsr = adsrSettingsOf(mod);
         modifier.startDelay = mod.startDelay;
+        modifier.velocityDepth = mod.velocityDepth;
+        modifier.velocityCurve = mod.velocityCurve;
         modifier.random = randomSettingsOf(mod);
         modifier.follower = followerSettingsOf(mod);
 

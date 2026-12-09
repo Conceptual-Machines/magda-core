@@ -268,7 +268,7 @@ NodeComponent::NodeComponent() {
     // === PARAM PANEL CONTROLS ===
     for (int i = 0; i < 4; ++i) {
         auto knob = std::make_unique<juce::Slider>();
-        knob->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        knob->setSliderStyle(juce::Slider::RotaryVerticalDrag);
         knob->setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
         knob->setRange(0.0, 1.0, 0.01);
         knob->setValue(0.5);
@@ -1661,6 +1661,14 @@ void NodeComponent::initializeModsMacrosPanels() {
         if (selectedModIndex_ >= 0) {
             onModStartDelayChangedInternal(selectedModIndex_, delay);
         }
+    };
+    modulatorEditorPanel_->onVelocityDepthChanged = [this](float depth) {
+        if (selectedModIndex_ >= 0)
+            onModVelocityDepthChangedInternal(selectedModIndex_, depth);
+    };
+    modulatorEditorPanel_->onVelocityCurveChanged = [this](float curve) {
+        if (selectedModIndex_ >= 0)
+            onModVelocityCurveChangedInternal(selectedModIndex_, curve);
     };
     modulatorEditorPanel_->onEnvelopeChanged = [this](const magda::ModInfo& mod) {
         if (selectedModIndex_ >= 0) {

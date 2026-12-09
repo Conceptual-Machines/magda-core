@@ -128,6 +128,8 @@ struct ParamModifier {
 
     /// How long after its note a note-triggered modifier starts (#3531).
     magda::ChainNoteDelay startDelay;
+    float velocityDepth = 0.0f;
+    float velocityCurve = 0.0f;
 
     /**
      * @brief The modifier's own Rate parameter, or INVALID_PARAM_ID.

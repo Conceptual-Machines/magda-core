@@ -2399,6 +2399,14 @@ void DeviceSlotComponent::onModStartDelayChangedInternal(int modIndex,
     magda::TrackManager::getInstance().setModStartDelay(nodePath_, modIndex, delay);
 }
 
+void DeviceSlotComponent::onModVelocityDepthChangedInternal(int modIndex, float depth) {
+    magda::TrackManager::getInstance().setModVelocityDepth(nodePath_, modIndex, depth);
+}
+
+void DeviceSlotComponent::onModVelocityCurveChangedInternal(int modIndex, float curve) {
+    magda::TrackManager::getInstance().setModVelocityCurve(nodePath_, modIndex, curve);
+}
+
 void DeviceSlotComponent::onModEnvelopeChangedInternal(int modIndex, const magda::ModInfo& mod) {
     setDeviceSlotModEnvelope(nodePath_, modIndex, mod);
 }

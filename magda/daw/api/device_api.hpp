@@ -150,6 +150,8 @@ struct DeviceModUpdate {
     std::optional<float> sustain;
     std::optional<float> releaseMs;
     std::optional<ChainNoteDelay> startDelay;
+    std::optional<float> velocityDepth;
+    std::optional<float> velocityCurve;
 };
 
 /** A partial update to one Drum Grid pad chain. */

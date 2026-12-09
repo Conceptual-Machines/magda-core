@@ -1622,9 +1622,11 @@ void PlanExecutor::feedNoteTriggers(std::size_t op, const juce::MidiBuffer& midi
     // The block's first note, settled before anything is fed. A cross-track listener takes one
     // trigger for the block rather than one per note, at that note's sample.
     int firstNoteOn = -1;
+    float firstVelocity = 1.0f;
     for (const auto metadata : midi)
         if (metadata.getMessage().isNoteOn()) {
             firstNoteOn = metadata.samplePosition;
+            firstVelocity = metadata.getMessage().getFloatVelocity();
             break;
         }
 
@@ -1639,7 +1641,8 @@ void PlanExecutor::feedNoteTriggers(std::size_t op, const juce::MidiBuffer& midi
         // left alone so the modifier runs its full cycle after a hit.
         if (mods.drivenFromElsewhere(index, table)) {
             if (firstNoteOn >= 0)
-                mods.queueNote(index, table, block, firstNoteOn, ModNote::Trigger);
+                mods.queueNote(index, table, block, firstNoteOn, ModNote::Trigger, -1,
+                               firstVelocity);
             continue;
         }
 
@@ -1651,7 +1654,8 @@ void PlanExecutor::feedNoteTriggers(std::size_t op, const juce::MidiBuffer& midi
             const auto key = (message.getChannel() - 1) * 128 + message.getNoteNumber();
 
             if (message.isNoteOn())
-                mods.queueNote(index, table, block, at, ModNote::On, key);
+                mods.queueNote(index, table, block, at, ModNote::On, key,
+                               message.getFloatVelocity());
             else if (message.isNoteOff(true))
                 mods.queueNote(index, table, block, at, ModNote::Off, key);
             else if (message.isAllNotesOff() || message.isAllSoundOff())

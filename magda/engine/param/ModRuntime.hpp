@@ -78,6 +78,8 @@ struct ModNoteEvent {
     bool allOff = false;
     /// A cross-track trigger (ModRuntime::trigger).
     bool trigger = false;
+    /// The loudest note-on or trigger at this sample, 0 to 1.
+    float velocity = 0.0f;
 };
 
 /**
@@ -99,6 +101,7 @@ struct ModPendingStart {
     /// Channel and note, so that note's note-off cancels it; -1 for a cross-track trigger.
     int key = -1;
     bool trigger = false;
+    float velocity = 1.0f;
 };
 
 /** @brief The starts a modifier's delay holds back, possibly across several blocks. */
@@ -118,6 +121,9 @@ struct ModState {
     /// carries the note too.
     ModNoteQueue notes;
     ModStartQueue delayed;
+
+    /// The last note's velocity, 0 to 1, which scales the output until the next note (#3532).
+    float velocity = 1.0f;
 };
 
 /**
@@ -238,7 +244,10 @@ class ModRuntime {
      * first, and a note-off for the same @p key before then cancels it.
      */
     void queueNote(int index, const ParamTable& table, const BlockInfo& block, int sample,
-                   ModNote note, int key = -1);
+                   ModNote note, int key = -1, float velocity = 1.0f);
+
+    /// The scale a note of @p velocity (0 to 1) gives @p modifier's output.
+    static float velocityScaleFor(const ParamModifier& modifier, float velocity);
 
     /// Where modifier @p index has got to, for read-back taps and tests.
     /// Null for an index this runtime does not have.

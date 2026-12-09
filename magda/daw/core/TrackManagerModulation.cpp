@@ -544,6 +544,24 @@ void TrackManager::setModStartDelay(const ChainNodePath& path, int modIndex,
     notifyDeviceModifiersChanged(path.trackId);
 }
 
+void TrackManager::setModVelocityDepth(const ChainNodePath& path, int modIndex, float depth) {
+    auto node = resolveChainNode(path);
+    if (!indexInRange(node.mods, modIndex))
+        return;
+    (*node.mods)[modIndex].velocityDepth =
+        std::isfinite(depth) ? std::clamp(depth, 0.0f, 1.0f) : 0.0f;
+    notifyDeviceModifiersChanged(path.trackId);
+}
+
+void TrackManager::setModVelocityCurve(const ChainNodePath& path, int modIndex, float curve) {
+    auto node = resolveChainNode(path);
+    if (!indexInRange(node.mods, modIndex))
+        return;
+    (*node.mods)[modIndex].velocityCurve =
+        std::isfinite(curve) ? std::clamp(curve, -0.5f, 0.5f) : 0.0f;
+    notifyDeviceModifiersChanged(path.trackId);
+}
+
 void TrackManager::setModOneShot(const ChainNodePath& path, int modIndex, bool oneShot) {
     auto node = resolveChainNode(path);
     if (!indexInRange(node.mods, modIndex))

@@ -45668,6 +45668,16 @@
                   "noteValue"
                 ]
               },
+              "velocityDepth": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "velocityCurve": {
+                "type": "number",
+                "minimum": -0.5,
+                "maximum": 0.5
+              },
               "links": {
                 "type": "array",
                 "items": {
@@ -45710,6 +45720,8 @@
               "sustain",
               "releaseMs",
               "startDelay",
+              "velocityDepth",
+              "velocityCurve",
               "links"
             ],
             "additionalProperties": false
@@ -46122,6 +46134,16 @@
                 "noteValue"
               ]
             },
+            "velocityDepth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "velocityCurve": {
+              "type": "number",
+              "minimum": -0.5,
+              "maximum": 0.5
+            },
             "links": {
               "type": "array",
               "items": {
@@ -46164,6 +46186,8 @@
             "sustain",
             "releaseMs",
             "startDelay",
+            "velocityDepth",
+            "velocityCurve",
             "links"
           ],
           "additionalProperties": false
@@ -46494,6 +46518,24 @@
             },
             "additionalProperties": false
           }
+        },
+        {
+          "name": "velocityDepth",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        {
+          "name": "velocityCurve",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": -0.5,
+            "maximum": 0.5
+          }
         }
       ],
       "result": {
@@ -46586,6 +46628,16 @@
                 "noteValue"
               ]
             },
+            "velocityDepth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "velocityCurve": {
+              "type": "number",
+              "minimum": -0.5,
+              "maximum": 0.5
+            },
             "links": {
               "type": "array",
               "items": {
@@ -46628,6 +46680,8 @@
             "sustain",
             "releaseMs",
             "startDelay",
+            "velocityDepth",
+            "velocityCurve",
             "links"
           ],
           "additionalProperties": false
@@ -47099,6 +47153,16 @@
                 "noteValue"
               ]
             },
+            "velocityDepth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "velocityCurve": {
+              "type": "number",
+              "minimum": -0.5,
+              "maximum": 0.5
+            },
             "links": {
               "type": "array",
               "items": {
@@ -47141,6 +47205,8 @@
             "sustain",
             "releaseMs",
             "startDelay",
+            "velocityDepth",
+            "velocityCurve",
             "links"
           ],
           "additionalProperties": false

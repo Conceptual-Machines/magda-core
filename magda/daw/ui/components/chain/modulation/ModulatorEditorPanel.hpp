@@ -455,6 +455,8 @@ class ModulatorEditorPanel : public juce::Component,
     std::function<void(float ms)> onAudioAttackChanged;
     std::function<void(float ms)> onAudioReleaseChanged;
     std::function<void(const magda::ChainNoteDelay& delay)> onStartDelayChanged;
+    std::function<void(float depth)> onVelocityDepthChanged;
+    std::function<void(float curve)> onVelocityCurveChanged;
     // Fires when any ADSR envelope control changes; the passed ModInfo carries
     // the updated env* fields (the rest mirrors the current mod).
     std::function<void(const magda::ModInfo& mod)> onEnvelopeChanged;
@@ -541,7 +543,11 @@ class ModulatorEditorPanel : public juce::Component,
     // UI Components
     juce::Label nameLabel_;         // shown over the name tab while renaming
     juce::Component controlsPage_;  // the controls tab, at the panel's own coordinates
-    bool linksShown_ = false;
+    int tab_ = 0;                   // kNameTab, kNoteTab or kLinksTab
+    // The NOTE tab, shown while the trigger is MIDI: start delay (#3531) and velocity (#3532).
+    juce::Component notePage_;
+    juce::Rectangle<int> delayCaption_;
+    juce::Rectangle<int> velocityCaption_;
     juce::Rectangle<int> triggerCaption_;
     magda::SegmentedChoice waveformChoice_;  // LFO shape (Sine, Triangle, ...)
     WaveformDisplay waveformDisplay_;
@@ -558,11 +564,14 @@ class ModulatorEditorPanel : public juce::Component,
     std::unique_ptr<magda::SvgButton> advancedButton_;
     TextSlider audioAttackSlider_{TextSlider::Format::Decimal};
     TextSlider audioReleaseSlider_{TextSlider::Format::Decimal};
-    // How long a MIDI-triggered modulator waits after its note (#3531).
     juce::TextButton delaySyncToggle_;
     TextSlider delaySlider_{TextSlider::Format::Decimal};
-    void showStartDelay();
+    TextSlider velocityDepthSlider_{TextSlider::Format::Decimal};
+    TextSlider velocityCurveSlider_{TextSlider::Format::Decimal};
+    void showNoteSettings();
     void commitStartDelay(const magda::ChainNoteDelay& delay);
+    bool noteTabShown() const;
+    void layoutNotePage(juce::Rectangle<int> area);
 
     // ADSR envelope controls (shown only when currentMod_.type == Envelope)
     EnvelopeDisplay envelopeDisplay_;
@@ -592,10 +601,10 @@ class ModulatorEditorPanel : public juce::Component,
     void updateModMatrix();
     void timerCallback() override;
 
-    /// The name tab (0) or the Links tab (1), sized to its text.
+    /// The name, NOTE or Links tab, sized to its text; empty for a NOTE tab not shown.
     juce::Rectangle<int> tabBounds(int index) const;
     juce::String tabText(int index) const;
-    void showLinks(bool links);
+    void selectTab(int tab);
     void showTab();
     void layoutControls(juce::Rectangle<int> area);
 
