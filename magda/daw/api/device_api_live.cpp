@@ -1502,6 +1502,10 @@ bool DeviceApiLive::updateDeviceMod(const ChainNodePath& path, ModId id,
         manager.setModOneShot(path, id, *update.oneShot);
     if (update.startDelay)
         manager.setModStartDelay(path, id, *update.startDelay);
+    if (update.velocityDepth)
+        manager.setModVelocityDepth(path, id, *update.velocityDepth);
+    if (update.velocityCurve)
+        manager.setModVelocityCurve(path, id, *update.velocityCurve);
     if (update.attackMs || update.decayMs || update.sustain || update.releaseMs) {
         ModInfo envelope = getDevice(path)->mods[static_cast<size_t>(id)];
         if (update.attackMs)

@@ -1662,6 +1662,14 @@ void NodeComponent::initializeModsMacrosPanels() {
             onModStartDelayChangedInternal(selectedModIndex_, delay);
         }
     };
+    modulatorEditorPanel_->onVelocityDepthChanged = [this](float depth) {
+        if (selectedModIndex_ >= 0)
+            onModVelocityDepthChangedInternal(selectedModIndex_, depth);
+    };
+    modulatorEditorPanel_->onVelocityCurveChanged = [this](float curve) {
+        if (selectedModIndex_ >= 0)
+            onModVelocityCurveChangedInternal(selectedModIndex_, curve);
+    };
     modulatorEditorPanel_->onEnvelopeChanged = [this](const magda::ModInfo& mod) {
         if (selectedModIndex_ >= 0) {
             onModEnvelopeChangedInternal(selectedModIndex_, mod);

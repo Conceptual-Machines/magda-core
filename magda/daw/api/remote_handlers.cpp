@@ -3354,6 +3354,8 @@ juce::var modJson(const ModInfo& mod) {
     object->setProperty("sustain", mod.envSustain);
     object->setProperty("releaseMs", mod.envReleaseMs);
     object->setProperty("startDelay", toJson(mod.startDelay));
+    object->setProperty("velocityDepth", mod.velocityDepth);
+    object->setProperty("velocityCurve", mod.velocityCurve);
     juce::Array<juce::var> links;
     for (const auto& link : mod.links) {
         auto* item = new juce::DynamicObject();
@@ -3412,6 +3414,10 @@ DeviceModUpdate modUpdateFrom(const juce::var& input, const ModInfo& current = {
         update.releaseMs = static_cast<float>(readDouble(input, "releaseMs"));
     if (has(input, "startDelay"))
         update.startDelay = noteDelayFromJson(input["startDelay"], current.startDelay);
+    if (has(input, "velocityDepth"))
+        update.velocityDepth = static_cast<float>(readDouble(input, "velocityDepth"));
+    if (has(input, "velocityCurve"))
+        update.velocityCurve = static_cast<float>(readDouble(input, "velocityCurve"));
     return update;
 }
 
@@ -3424,7 +3430,13 @@ bool validModUpdate(const DeviceModUpdate& update) {
            (!update.sustain || (std::isfinite(*update.sustain) && *update.sustain >= 0.0f &&
                                 *update.sustain <= 1.0f)) &&
            (!update.releaseMs || (std::isfinite(*update.releaseMs) && *update.releaseMs >= 0.0f &&
-                                  *update.releaseMs <= 30000.0f));
+                                  *update.releaseMs <= 30000.0f)) &&
+           (!update.velocityDepth ||
+            (std::isfinite(*update.velocityDepth) && *update.velocityDepth >= 0.0f &&
+             *update.velocityDepth <= 1.0f)) &&
+           (!update.velocityCurve ||
+            (std::isfinite(*update.velocityCurve) && *update.velocityCurve >= -0.5f &&
+             *update.velocityCurve <= 0.5f));
 }
 
 std::optional<HandlerResult> linkRefusal(MagdaApi& api, const ChainNodePath& path,
@@ -3519,7 +3531,8 @@ HandlerResult modsUpdate(MagdaApi& api, const juce::var& input, const RequestCon
         return HandlerResult::fail(ErrorCode::ValidationFailed, "mod settings are out of range");
     if (!update.name && !update.type && !update.waveform && !update.rate && !update.enabled &&
         !update.tempoSync && !update.syncDivision && !update.oneShot && !update.attackMs &&
-        !update.decayMs && !update.sustain && !update.releaseMs && !update.startDelay)
+        !update.decayMs && !update.sustain && !update.releaseMs && !update.startDelay &&
+        !update.velocityDepth && !update.velocityCurve)
         return HandlerResult::fail(ErrorCode::ValidationFailed, "no mod settings to update");
     if (!api.devices().updateDeviceMod(*path, id, update))
         return HandlerResult::fail(ErrorCode::Conflict, "mod update was rejected");

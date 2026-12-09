@@ -336,6 +336,10 @@ juce::var ProjectSerializer::serializeModInfo(const ModInfo& mod) {
         delay->setProperty("noteValue", mod.startDelay.noteValue);
         obj->setProperty("startDelay", juce::var(delay));
     }
+    if (mod.velocityDepth != 0.0f)
+        SER(velocityDepth);
+    if (mod.velocityCurve != 0.0f)
+        SER(velocityCurve);
 
     // ADSR envelope generator (type == Envelope)
     SER(envAttackMs);
@@ -420,6 +424,12 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ModInfo& data) {
         if (delay->optional("noteValue", d.noteValue))
             d.noteValue = ChainNoteDelay::clampedNoteValue(d.noteValue);
     }
+    if (DESER_OPT(velocityDepth))
+        data.velocityDepth =
+            std::isfinite(data.velocityDepth) ? std::clamp(data.velocityDepth, 0.0f, 1.0f) : 0.0f;
+    if (DESER_OPT(velocityCurve))
+        data.velocityCurve =
+            std::isfinite(data.velocityCurve) ? std::clamp(data.velocityCurve, -0.5f, 0.5f) : 0.0f;
 
     // Each type's own fields arrived after the mod itself did.
     DESER_OPT(envAttackMs);

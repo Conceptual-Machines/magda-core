@@ -4243,6 +4243,30 @@ TEST_CASE("A modifier's start delay roundtrips and is clamped on load",
     CHECK_FALSE(ProjectSerializer::serializeModInfo(ModInfo(0)).hasProperty("startDelay"));
 }
 
+TEST_CASE("A modifier's velocity depth and curve roundtrip and are clamped on load",
+          "[project][serialization][3532]") {
+    ModInfo mod(0);
+    mod.velocityDepth = 0.75f;
+    mod.velocityCurve = -0.25f;
+
+    ModInfo loaded;
+    REQUIRE(
+        ProjectSerializer::deserializeModInfo(ProjectSerializer::serializeModInfo(mod), loaded));
+    CHECK(loaded.velocityDepth == 0.75f);
+    CHECK(loaded.velocityCurve == -0.25f);
+
+    auto json = ProjectSerializer::serializeModInfo(mod);
+    json.getDynamicObject()->setProperty("velocityDepth", 3.0);
+    json.getDynamicObject()->setProperty("velocityCurve", -2.0);
+    REQUIRE(ProjectSerializer::deserializeModInfo(json, loaded));
+    CHECK(loaded.velocityDepth == 1.0f);
+    CHECK(loaded.velocityCurve == -0.5f);
+
+    const auto plain = ProjectSerializer::serializeModInfo(ModInfo(0));
+    CHECK_FALSE(plain.hasProperty("velocityDepth"));
+    CHECK_FALSE(plain.hasProperty("velocityCurve"));
+}
+
 TEST_CASE("A multiband rack's crossovers roundtrip and repair", "[project][serialization][rack]") {
     RackInfo rack;
     rack.id = 3;

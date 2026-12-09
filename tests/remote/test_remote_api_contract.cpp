@@ -860,6 +860,32 @@ TEST_CASE("A modulator's start delay is read and written through mods", "[remote
     CHECK(mod["properties"].hasProperty("startDelay"));
 }
 
+TEST_CASE("A modulator's velocity depth and curve are read and written through mods",
+          "[remote-api][3532]") {
+    const auto& registry = OperationRegistry::instance();
+    const auto* update = registry.find("mods.update");
+    REQUIRE(update != nullptr);
+
+    const auto path = object({{"trackId", 1},
+                              {"section", "fx"},
+                              {"trackLevel", false},
+                              {"topLevelDeviceId", 2},
+                              {"steps", juce::Array<juce::var>{}}});
+    const auto with = [&](const char* key, double value) {
+        return object({{"devicePath", path}, {"modId", 0}, {key, value}});
+    };
+    CHECK_FALSE(validateOperationInput(*update, with("velocityDepth", 0.5)).has_value());
+    CHECK_FALSE(validateOperationInput(*update, with("velocityCurve", -0.5)).has_value());
+    CHECK(validateOperationInput(*update, with("velocityDepth", 1.5)).has_value());
+    CHECK(validateOperationInput(*update, with("velocityCurve", 0.6)).has_value());
+
+    const auto* list = registry.find("mods.list");
+    REQUIRE(list != nullptr);
+    const auto& mod = list->outputSchema["items"];
+    CHECK(mod["properties"].hasProperty("velocityDepth"));
+    CHECK(mod["properties"].hasProperty("velocityCurve"));
+}
+
 TEST_CASE("Project loop range uses a closed edit-scoped beat contract",
           "[remote-api][contract][project]") {
     const auto* operation = OperationRegistry::instance().find("project.setLoopRange");

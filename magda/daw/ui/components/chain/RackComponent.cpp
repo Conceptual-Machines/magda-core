@@ -1287,6 +1287,14 @@ void RackComponent::onModStartDelayChangedInternal(int modIndex,
     magda::TrackManager::getInstance().setModStartDelay(rackPath_, modIndex, delay);
 }
 
+void RackComponent::onModVelocityDepthChangedInternal(int modIndex, float depth) {
+    magda::TrackManager::getInstance().setModVelocityDepth(rackPath_, modIndex, depth);
+}
+
+void RackComponent::onModVelocityCurveChangedInternal(int modIndex, float curve) {
+    magda::TrackManager::getInstance().setModVelocityCurve(rackPath_, modIndex, curve);
+}
+
 void RackComponent::onModEnvelopeChangedInternal(int modIndex, const magda::ModInfo& mod) {
     magda::TrackManager::getInstance().setModEnvelope(rackPath_, modIndex, mod);
 }

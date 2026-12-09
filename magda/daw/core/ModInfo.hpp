@@ -286,6 +286,11 @@ struct ModInfo {
     /// cancels the start.
     ChainNoteDelay startDelay;
 
+    /// How far a note's velocity scales a note-triggered modifier's output, 0 to 1 (#3532).
+    float velocityDepth = 0.0f;
+    /// Bends the velocity response, -0.5 to 0.5, as the envelope's segment curves do.
+    float velocityCurve = 0.0f;
+
     // Loop/One-shot mode
     bool oneShot = false;          // If true, play once and hold at end value
     bool oneShotComplete = false;  // Runtime: true after one-shot finishes, cleared on gate reset

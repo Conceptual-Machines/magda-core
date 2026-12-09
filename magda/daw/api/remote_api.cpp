@@ -1039,6 +1039,8 @@ const juce::var& deviceModSchema() {
             "sustain":{"type":"number"},
             "releaseMs":{"type":"number"},
             "startDelay":{},
+            "velocityDepth":{"type":"number","minimum":0,"maximum":1},
+            "velocityCurve":{"type":"number","minimum":-0.5,"maximum":0.5},
             "links":{"type":"array","items":{
                 "type":"object",
                 "properties":{"target":{},"amount":{"type":"number"},
@@ -1048,7 +1050,7 @@ const juce::var& deviceModSchema() {
         },
         "required":["modId","name","type","waveform","enabled","rate","tempoSync",
                     "syncDivision","oneShot","attackMs","decayMs","sustain","releaseMs",
-                    "startDelay","links"],
+                    "startDelay","velocityDepth","velocityCurve","links"],
         "additionalProperties":false
     })json");
         schema["properties"].getDynamicObject()->setProperty("startDelay", chainNoteDelaySchema());
@@ -4328,7 +4330,9 @@ OperationRegistry::OperationRegistry() {
             "decayMs":{"type":"number","minimum":0,"maximum":30000},
             "sustain":{"type":"number","minimum":0,"maximum":1},
             "releaseMs":{"type":"number","minimum":0,"maximum":30000},
-            "startDelay":{}
+            "startDelay":{},
+            "velocityDepth":{"type":"number","minimum":0,"maximum":1},
+            "velocityCurve":{"type":"number","minimum":-0.5,"maximum":0.5}
         },"required":["devicePath","modId"],"additionalProperties":false
     })json"),
                            deviceModSchema());
