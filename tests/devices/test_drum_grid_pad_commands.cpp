@@ -1086,3 +1086,75 @@ TEST_CASE("A rack is made in a pad's chain and undoes in one step",
     REQUIRE(undo.redo());
     CHECK(tm.getRackByPath(rackPath) != nullptr);
 }
+
+TEST_CASE("A pad copied onto another plays the same sound under its own ids",
+          "[drumgrid][pads][commands][copy]") {
+    resetState();
+    auto& tm = TrackManager::getInstance();
+
+    const auto trackId = tm.createTrack("Drums");
+    const auto gridId = tm.addDeviceToTrack(trackId, drumGridDevice());
+    const auto gridPath = ChainNodePath::topLevelDevice(trackId, gridId);
+
+    const auto kickId = tm.setPadDevice(gridPath, 0, padVoice("Kick"));
+    tm.setPadDevice(gridPath, 3, padVoice("Snare"));
+    tm.setPadName(gridPath, 0, "Big Kick");
+    REQUIRE(tm.setPadNoteRange(gridPath, 0, padNoteFor(0), padNoteFor(0), 48));
+    tm.setPadChokeGroup(gridPath, 0, 2);
+    tm.setPadVolume(gridPath, 0, -6.0f);
+    tm.setPadPan(gridPath, 0, 0.25f);
+
+    SECTION("Onto a pad that held another sound") {
+        REQUIRE(tm.copyPad(gridPath, 0, 3));
+        const auto* copy = tm.getPad(gridPath, 3);
+        REQUIRE(copy != nullptr);
+        REQUIRE(copy->elements.size() == 1);
+        CHECK(getDevice(copy->elements[0]).name == "Kick");
+        CHECK(getDevice(copy->elements[0]).id != kickId);
+        CHECK(copy->name == "Big Kick");
+        CHECK(copy->rootNote == 48);
+        CHECK(copy->chokeGroup == 2);
+        CHECK(copy->lowNote == padNoteFor(3));
+        CHECK(padLevelDb(gridPath, 3) == Catch::Approx(-6.0f).margin(0.01f));
+        CHECK(tm.getPadChannel(gridPath, 3)->pan == Catch::Approx(0.25f));
+
+        // The original is untouched.
+        const auto* original = tm.getPad(gridPath, 0);
+        REQUIRE(original != nullptr);
+        CHECK(getDevice(original->elements[0]).id == kickId);
+        CHECK(original->lowNote == padNoteFor(0));
+    }
+
+    SECTION("Onto an empty pad") {
+        REQUIRE(tm.copyPad(gridPath, 0, 9));
+        const auto* copy = tm.getPad(gridPath, 9);
+        REQUIRE(copy != nullptr);
+        CHECK(getDevice(copy->elements[0]).name == "Kick");
+        CHECK(copy->id != tm.getPad(gridPath, 0)->id);
+    }
+
+    SECTION("An empty pad or the pad itself copies nothing") {
+        CHECK_FALSE(tm.copyPad(gridPath, 5, 3));
+        CHECK_FALSE(tm.copyPad(gridPath, 0, 0));
+        CHECK(getDevice(tm.getPad(gridPath, 3)->elements[0]).name == "Snare");
+    }
+}
+
+TEST_CASE("A pad copy is one undo step", "[drumgrid][pads][commands][copy][undo]") {
+    resetState();
+    auto& tm = TrackManager::getInstance();
+    auto& undo = UndoManager::getInstance();
+
+    const auto trackId = tm.createTrack("Drums");
+    const auto gridId = tm.addDeviceToTrack(trackId, drumGridDevice());
+    const auto gridPath = ChainNodePath::topLevelDevice(trackId, gridId);
+    tm.setPadDevice(gridPath, 0, padVoice("Kick"));
+    tm.setPadDevice(gridPath, 3, padVoice("Snare"));
+
+    editPads(gridPath, "Copy Pad",
+             [gridPath]() { TrackManager::getInstance().copyPad(gridPath, 0, 3); });
+    CHECK(getDevice(tm.getPad(gridPath, 3)->elements[0]).name == "Kick");
+
+    REQUIRE(undo.undo());
+    CHECK(getDevice(tm.getPad(gridPath, 3)->elements[0]).name == "Snare");
+}

@@ -1659,6 +1659,15 @@ bool DeviceCustomUIManager::createDrumGridUI(const magda::DeviceInfo& device,
             });
     };
 
+    drumGridUI_->onPadCopied = [postPadEdit, updatePadFromModel](int srcPad, int dstPad) {
+        postPadEdit(
+            "Copy Pad",
+            [srcPad, dstPad](const magda::ChainNodePath& grid) {
+                magda::TrackManager::getInstance().copyPad(grid, srcPad, dstPad);
+            },
+            [dstPad, updatePadFromModel]() { updatePadFromModel(dstPad); });
+    };
+
     // The master-out row mixes the pad's channel, and only what moved becomes an undo step (#3010).
     drumGridUI_->onPadMixChanged = [this, gridPath](int padIndex, float volume, float pan) {
         if (drumGridUI_ == nullptr || !drumGridUI_->getPadMix)

@@ -829,6 +829,11 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     /// Trade what two pads answer to, so a sound moves between them.
     void swapPads(const ChainNodePath& gridPath, int padA, int padB);
 
+    /// Put a copy of pad @p fromPad's sound on pad @p toPad, replacing what it held: its devices
+    /// under new ids, its name, root, choke group, note delay and mix. False when there is
+    /// nothing to copy, or @p toPad shares its chain with neighbouring pads.
+    bool copyPad(const ChainNodePath& gridPath, int fromPad, int toPad);
+
     // Wrap a device in a new rack (device moves into the rack's first chain)
     RackId wrapDeviceInRack(TrackId trackId, DeviceId deviceId,
                             const juce::String& rackName = "Rack");

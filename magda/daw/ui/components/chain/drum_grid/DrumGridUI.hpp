@@ -102,6 +102,8 @@ class DrumGridUI : public juce::Component,
 
     /** Called when a pad is dragged and dropped onto another pad. (sourcePad, targetPad) */
     std::function<void(int, int)> onPadsSwapped;
+    /** Called when a pad is dropped onto another with Alt held: a copy. (sourcePad, targetPad) */
+    std::function<void(int, int)> onPadCopied;
 
     /** Called when play button is pressed/released on a pad. (padIndex, isNoteOn) */
     std::function<void(int, bool)> onNotePreview;

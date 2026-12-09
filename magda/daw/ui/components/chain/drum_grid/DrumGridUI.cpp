@@ -789,9 +789,15 @@ void DrumGridUI::itemDropped(const SourceDetails& details) {
         auto type = obj->getProperty("type").toString();
 
         if (type == "pad") {
-            int sourcePad = static_cast<int>(obj->getProperty("padIndex"));
-            if (sourcePad != padIndex && onPadsSwapped)
-                onPadsSwapped(sourcePad, padIndex);
+            const int sourcePad = static_cast<int>(obj->getProperty("padIndex"));
+            // Alt at the drop copies, as it does for notes and chords.
+            const bool copy = juce::ModifierKeys::getCurrentModifiers().isAltDown();
+            if (sourcePad != padIndex) {
+                if (copy && onPadCopied)
+                    onPadCopied(sourcePad, padIndex);
+                else if (!copy && onPadsSwapped)
+                    onPadsSwapped(sourcePad, padIndex);
+            }
         } else {
             setSelectedPad(padIndex);
             if (onPluginDropped)
