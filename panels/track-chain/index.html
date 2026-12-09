@@ -50,7 +50,19 @@
       
     
     
+      <link rel="stylesheet" href="../../css/print-site.css">
+    
+      <link rel="stylesheet" href="../../css/print-site-material.css">
+    
       <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/views.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/chain.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/editors.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -94,6 +106,9 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
+    <a class="md-header__button md-icon magda-header__pdf" href="../../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
+    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -2261,7 +2276,89 @@
 
 
 <h1 id="track-chain">Track Chain<a class="headerlink" href="#track-chain" title="Permanent link">&para;</a></h1>
-<p><img alt="Track Chain" src="../../assets/images/panels/track-chain.png" /></p>
+<div class="magda-ui mc mc-chain">
+<span class="mc-row mc-tchdr"><a href="#header-controls"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M8 8L10.97 5.03" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8C3.5 3.5 5.5 3.5 8 8s4.5 4.5 6.5 0" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></a><span class="mc-sep"></span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="13" height="9" rx="2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></rect><path d="M4 6.5h8M4 9.5h8" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="13" height="9" rx="2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></rect><path d="M5.85 6v4M10.15 6v4" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="2.5" y="1.5" width="4" height="13" rx="1.25" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></rect><rect x="9.5" y="1.5" width="4" height="13" rx="1.25" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></rect><rect x="3.75" y="8" width="1.5" height="5" rx=".5" fill="#B3B3B3"></rect><rect x="10.75" y="8" width="1.5" height="5" rx=".5" fill="#B3B3B3"></rect></svg>
+</span><span class="mc-sep"></span><a href="../../fx-chain/#track-chain-presets"><span class="mc-preset">Presets <span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M3 6L8 11L13 6" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+</span></span></a> <span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_44_216)">
+<path d="M42 14V38C42 39.1 41.6083 40.0417 40.825 40.825C40.0417 41.6083 39.1 42 38 42H10C8.9 42 7.95833 41.6083 7.175 40.825C6.39167 40.0417 6 39.1 6 38V10C6 8.9 6.39167 7.95833 7.175 7.175C7.95833 6.39167 8.9 6 10 6H34L42 14ZM38 15.7L32.3 10H10V38H38V15.7ZM24 36C25.6667 36 27.0833 35.4167 28.25 34.25C29.4167 33.0833 30 31.6667 30 30C30 28.3333 29.4167 26.9167 28.25 25.75C27.0833 24.5833 25.6667 24 24 24C22.3333 24 20.9167 24.5833 19.75 25.75C18.5833 26.9167 18 28.3333 18 30C18 31.6667 18.5833 33.0833 19.75 34.25C20.9167 35.4167 22.3333 36 24 36ZM12 20H30V12H12V20ZM10 15.7V38V10V15.7Z" fill="#B3B3B3"/>
+</g>
+<defs>
+<clipPath id="clip0_44_216">
+<rect width="48" height="48" fill="white"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="mc-sep"></span><a href="#header-controls"><span class="mc-name">7&ensp;Keys</span></a><span class="mc-push"></span><a href="../../fx-chain/#post-fx-section"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></rect><path d="M8 3.25h4a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1H8z" fill="#B3B3B3"></path></svg>
+</span></a> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8h2.5l1.5-3.5 2 9 2-11 2 8 1.5-2.5h2.5" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="2.5" y="8.5" width="2.5" height="5" rx=".75" fill="#B3B3B3"></rect><rect x="6.75" y="2.5" width="2.5" height="11" rx=".75" fill="#B3B3B3"></rect><rect x="11" y="6.5" width="2.5" height="7" rx=".75" fill="#B3B3B3"></rect></svg>
+</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 11A5.5 5.5 0 0 1 13.5 11" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path><path d="M8 11l3-4.5" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path><circle cx="8" cy="11" r="1.1" fill="#B3B3B3"></circle></svg>
+</span><span class="mc-sep"></span><span class="mc-led"></span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span><span class="mc-sep"></span><span class="mc-mono">-4.4 dB</span> <span class="mc-mono">L20</span><span class="mc-sep"></span><span class="mc-power"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6M5.2 4.4A5.25 5.25 0 1 0 10.8 4.4" stroke="#E6E6E6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span> <a href="#folding-the-header"><span class="mc-fold"><span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M3 6L8 11L13 6" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+</span></span></a></span>
+<span class="mc-devices">
+<span class="mc-dev mc-grow">
+<span class="mc-row mc-dhdr"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M8 8L10.97 5.03" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8C3.5 3.5 5.5 3.5 8 8s4.5 4.5 6.5 0" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span><span class="mc-sep"></span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 6.5H6l2 6 2-6h4.5" stroke="#000000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path><rect x="7" y="1.5" width="2" height="3.5" rx="1" fill="#000000"></rect></svg>
+</span><span class="mc-sep"></span><a href="../../fx-chain/#presets"><span class="mc-preset">Presets <span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M3 6L8 11L13 6" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+</span></span></a> <span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_44_216)">
+<path d="M42 14V38C42 39.1 41.6083 40.0417 40.825 40.825C40.0417 41.6083 39.1 42 38 42H10C8.9 42 7.95833 41.6083 7.175 40.825C6.39167 40.0417 6 39.1 6 38V10C6 8.9 6.39167 7.95833 7.175 7.175C7.95833 6.39167 8.9 6 10 6H34L42 14ZM38 15.7L32.3 10H10V38H38V15.7ZM24 36C25.6667 36 27.0833 35.4167 28.25 34.25C29.4167 33.0833 30 31.6667 30 30C30 28.3333 29.4167 26.9167 28.25 25.75C27.0833 24.5833 25.6667 24 24 24C22.3333 24 20.9167 24.5833 19.75 25.75C18.5833 26.9167 18 28.3333 18 30C18 31.6667 18.5833 33.0833 19.75 34.25C20.9167 35.4167 22.3333 36 24 36ZM12 20H30V12H12V20ZM10 15.7V38V10V15.7Z" fill="#B3B3B3"/>
+</g>
+<defs>
+<clipPath id="clip0_44_216">
+<rect width="48" height="48" fill="white"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="mc-sep"></span><a href="../../fx-chain/#device-layout"><span class="mc-name">Compressor</span></a><span class="mc-led mc-push"></span></span>
+<span class="mc-dside"><span class="mc-on"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><path d="M12 8 V40 M24 8 V40 M36 8 V40" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round" opacity=".55"></path><path d="M7.5 30 H16.5 M19.5 16 H28.5 M31.5 24 H40.5" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round"></path></svg>
+</span></span><span class="mc-on"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><rect x="6" y="9" width="36" height="30" rx="5" stroke="#B3B3B3" stroke-width="3.4" stroke-linejoin="round"></rect><path d="M13 30 C18 30 19 19 24 19 C29 19 30 26 35 26" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" opacity=".55"></path></svg>
+</span></span></span>
+<span class="mc-dbody"><span class="mc-col"><span class="mc-tabs"><span class="mc-sel">Curve</span><span>Timing</span><span>Level</span></span><span class="mc-cells"><span class="mc-cell">Threshold<b>-18.0 dB</b></span><span class="mc-cell">Ratio<b>4.0</b></span><span class="mc-cell">Knee<b>+6.0 dB</b></span></span></span><span class="mc-graph"><svg viewBox="0 0 100 80" preserveAspectRatio="none"><path d="M0 20H100M0 40H100M0 60H100M25 0V80M50 0V80M75 0V80" stroke="#232a33" stroke-width="1" fill="none" vector-effect="non-scaling-stroke"/><path d="M62 0V80" stroke="#c98a4a" stroke-width="1" vector-effect="non-scaling-stroke"/><path d="M0 76L60 40Q66 37 74 36L100 32" stroke="#5fc27a" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/></svg></span></span>
+<span class="mc-strip"><a href="../../fx-chain/#device-power"><span class="mc-power"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6M5.2 4.4A5.25 5.25 0 1 0 10.8 4.4" stroke="#E6E6E6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span></a><span class="mc-mix"><span class="mc-caps">MIX</span>100</span><span class="mc-meter"><i></i><i></i></span><a href="../../fx-chain/#delta-solo"><span class="mc-delta">Δ</span></a></span>
+</span>
+<span class="mc-dev">
+<span class="mc-row mc-dhdr"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M8 8L10.97 5.03" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+</span> <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8C3.5 3.5 5.5 3.5 8 8s4.5 4.5 6.5 0" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span><span class="mc-sep"></span><span class="mc-preset">Presets <span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M3 6L8 11L13 6" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+</span></span> <span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_44_216)">
+<path d="M42 14V38C42 39.1 41.6083 40.0417 40.825 40.825C40.0417 41.6083 39.1 42 38 42H10C8.9 42 7.95833 41.6083 7.175 40.825C6.39167 40.0417 6 39.1 6 38V10C6 8.9 6.39167 7.95833 7.175 7.175C7.95833 6.39167 8.9 6 10 6H34L42 14ZM38 15.7L32.3 10H10V38H38V15.7ZM24 36C25.6667 36 27.0833 35.4167 28.25 34.25C29.4167 33.0833 30 31.6667 30 30C30 28.3333 29.4167 26.9167 28.25 25.75C27.0833 24.5833 25.6667 24 24 24C22.3333 24 20.9167 24.5833 19.75 25.75C18.5833 26.9167 18 28.3333 18 30C18 31.6667 18.5833 33.0833 19.75 34.25C20.9167 35.4167 22.3333 36 24 36ZM12 20H30V12H12V20ZM10 15.7V38V10V15.7Z" fill="#B3B3B3"/>
+</g>
+<defs>
+<clipPath id="clip0_44_216">
+<rect width="48" height="48" fill="white"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="mc-sep"></span><span class="mc-name">Reverb</span><span class="mc-led mc-push"></span></span>
+<span class="mc-dside"><span class="mc-on"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><path d="M12 8 V40 M24 8 V40 M36 8 V40" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round" opacity=".55"></path><path d="M7.5 30 H16.5 M19.5 16 H28.5 M31.5 24 H40.5" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round"></path></svg>
+</span></span><span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><rect x="6" y="9" width="36" height="30" rx="5" stroke="#B3B3B3" stroke-width="3.4" stroke-linejoin="round"></rect><path d="M13 30 C18 30 19 19 24 19 C29 19 30 26 35 26" stroke="#B3B3B3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" opacity=".55"></path></svg>
+</span></span></span>
+<span class="mc-dbody"><span class="mc-cells" style="--mc-cols: 1"><span class="mc-cell">Predelay<b>20.0 ms</b></span><span class="mc-cell">Decay<b>50.0</b></span></span><span class="mc-graph" style="flex-basis: 5em"><svg viewBox="0 0 100 80" preserveAspectRatio="none"><path d="M70 0V80" stroke="#7c858d" stroke-width="1" stroke-dasharray="3 3" fill="none" vector-effect="non-scaling-stroke"/><path d="M4 76V8C10 40 24 66 50 73S90 76 100 76Z" fill="#5b8dd6" fill-opacity="0.85"/></svg></span></span>
+<span class="mc-strip"><span class="mc-power"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6M5.2 4.4A5.25 5.25 0 1 0 10.8 4.4" stroke="#E6E6E6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span><span class="mc-mix"><span class="mc-caps">MIX</span>30</span><span class="mc-meter"><i></i><i></i></span><span class="mc-delta">Δ</span></span>
+</span>
+<a class="mc-add" href="../../fx-chain/#working-with-devices">+</a>
+</span>
+</div>
 <p>Displayed in the bottom panel when a track or device is selected. Shows the track's FX chain as a horizontal strip of devices:</p>
 <ul>
 <li><strong>Drag</strong> devices to reorder them in the chain</li>
@@ -2281,7 +2378,7 @@
 <li><strong>Presets</strong> — the <a href="../../fx-chain/#track-chain-presets">track preset</a> box and the floppy disk that saves one</li>
 <li><strong>Track name</strong></li>
 <li><strong>Post-FX panel</strong>, <strong>Oscilloscope</strong>, <strong>Spectrum Analyzer</strong>, <strong>Levels</strong> — show the <a href="../../fx-chain/#post-fx-section">post-FX panel</a>, and add or remove each analyzer there</li>
-<li><strong>MIDI light</strong>, <strong>M</strong> (mute), <strong>S</strong> (solo)</li>
+<li><strong>MIDI light</strong>, <strong>Mute</strong> (speaker), <strong>Solo</strong> (ring)</li>
 <li><strong>Volume</strong> and <strong>pan</strong></li>
 <li><img alt="power" src="../../assets/images/icons/power_on.svg" width="16" /> <strong>Power</strong> — switch the whole track chain on or off</li>
 <li><strong>Fold</strong> — the chevron at the far right</li>
@@ -2372,6 +2469,8 @@
     
     
       <script src="../../assets/javascripts/bundle.c8b220af.min.js"></script>
+      
+        <script src="../../js/print-site.js"></script>
       
         <script src="../../javascripts/site-header.js"></script>
       

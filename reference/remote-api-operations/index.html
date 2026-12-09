@@ -50,7 +50,19 @@
       
     
     
+      <link rel="stylesheet" href="../../css/print-site.css">
+    
+      <link rel="stylesheet" href="../../css/print-site-material.css">
+    
       <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/views.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/chain.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/editors.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -94,6 +106,9 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
+    <a class="md-header__button md-icon magda-header__pdf" href="../../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
+    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -2040,9 +2055,27 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#analysis" class="md-nav__link">
+    <span class="md-ellipsis">
+      analysis
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#project" class="md-nav__link">
     <span class="md-ellipsis">
       project
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#markers" class="md-nav__link">
+    <span class="md-ellipsis">
+      markers
     </span>
   </a>
   
@@ -2166,18 +2199,36 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#selection" class="md-nav__link">
+  <a href="#history" class="md-nav__link">
     <span class="md-ellipsis">
-      selection
+      history
     </span>
   </a>
   
 </li>
       
         <li class="md-nav__item">
-  <a href="#transport" class="md-nav__link">
+  <a href="#automation" class="md-nav__link">
     <span class="md-ellipsis">
-      transport
+      automation
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#master" class="md-nav__link">
+    <span class="md-ellipsis">
+      master
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sources" class="md-nav__link">
+    <span class="md-ellipsis">
+      sources
     </span>
   </a>
   
@@ -2193,9 +2244,27 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#automation" class="md-nav__link">
+  <a href="#proposals" class="md-nav__link">
     <span class="md-ellipsis">
-      automation
+      proposals
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#selection" class="md-nav__link">
+    <span class="md-ellipsis">
+      selection
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#transport" class="md-nav__link">
+    <span class="md-ellipsis">
+      transport
     </span>
   </a>
   
@@ -2528,9 +2597,27 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#analysis" class="md-nav__link">
+    <span class="md-ellipsis">
+      analysis
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#project" class="md-nav__link">
     <span class="md-ellipsis">
       project
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#markers" class="md-nav__link">
+    <span class="md-ellipsis">
+      markers
     </span>
   </a>
   
@@ -2654,18 +2741,36 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#selection" class="md-nav__link">
+  <a href="#history" class="md-nav__link">
     <span class="md-ellipsis">
-      selection
+      history
     </span>
   </a>
   
 </li>
       
         <li class="md-nav__item">
-  <a href="#transport" class="md-nav__link">
+  <a href="#automation" class="md-nav__link">
     <span class="md-ellipsis">
-      transport
+      automation
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#master" class="md-nav__link">
+    <span class="md-ellipsis">
+      master
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sources" class="md-nav__link">
+    <span class="md-ellipsis">
+      sources
     </span>
   </a>
   
@@ -2681,9 +2786,27 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#automation" class="md-nav__link">
+  <a href="#proposals" class="md-nav__link">
     <span class="md-ellipsis">
-      automation
+      proposals
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#selection" class="md-nav__link">
+    <span class="md-ellipsis">
+      selection
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#transport" class="md-nav__link">
+    <span class="md-ellipsis">
+      transport
     </span>
   </a>
   
@@ -2856,7 +2979,7 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <tbody>
 <tr>
 <td><code>meters.read</code></td>
-<td>Read one bounded track and master peak snapshot</td>
+<td>Read one bounded track and master level snapshot</td>
 <td><code>read</code></td>
 <td>—</td>
 <td>—</td>
@@ -2943,7 +3066,7 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td>Create a track</td>
 <td><code>edit</code></td>
 <td><code>name</code> string<br><code>type</code> "audio" | "group" | "aux" | "chord"</td>
-<td>—</td>
+<td><code>trackId</code> integer<br><code>afterTrackId</code> integer</td>
 </tr>
 <tr>
 <td><code>tracks.createFromPreset</code></td>
@@ -2961,10 +3084,10 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 </tr>
 <tr>
 <td><code>tracks.update</code></td>
-<td>Update track mixer, display, or input state</td>
+<td>Update track mixer, display, role, or input state</td>
 <td><code>edit</code></td>
 <td><code>trackId</code> integer</td>
-<td><code>name</code> string<br><code>volume</code> number<br><code>pan</code> number<br><code>muted</code> boolean<br><code>soloed</code> boolean<br><code>colourArgb</code> integer<br><code>recordArmed</code> boolean<br><code>inputMonitor</code> "off" | "in" | "auto"</td>
+<td><code>name</code> string<br><code>volume</code> number<br><code>volumeDb</code> number | null<br><code>pan</code> number<br><code>muted</code> boolean<br><code>soloed</code> boolean<br><code>colourArgb</code> integer<br><code>role</code> string<br><code>recordArmed</code> boolean<br><code>inputMonitor</code> "off" | "in" | "auto"</td>
 </tr>
 <tr>
 <td><code>tracks.delete</code></td>
@@ -2987,6 +3110,41 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>trackId</code> integer<br><code>position</code> integer</td>
 <td>—</td>
 </tr>
+<tr>
+<td><code>tracks.restore</code></td>
+<td>Recreate deleted tracks with their ids, clips and the routing that named them, as history.edits gives them</td>
+<td><code>edit</code></td>
+<td><code>trackId</code> integer<br><code>tracks</code> array of object<br><code>routing</code> object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>tracks.applyChainState</code></td>
+<td>Apply a track chain state as history.edits gives it</td>
+<td><code>edit</code></td>
+<td><code>trackId</code> integer<br><code>track</code> object<br><code>referenceRemaps</code> array of object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>tracks.setLayout</code></td>
+<td>Set the track order and tree: each track's parent, children and output</td>
+<td><code>edit</code></td>
+<td><code>tracks</code> array of object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>tracks.setEnabled</code></td>
+<td>Switch a track on or off</td>
+<td><code>edit</code></td>
+<td><code>trackId</code> integer<br><code>enabled</code> boolean</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>tracks.setMixerStrip</code></td>
+<td>Set a track's mixer channel width or fader inset</td>
+<td><code>edit</code></td>
+<td><code>trackId</code> integer</td>
+<td><code>channelWidth</code> integer<br><code>faderTopInset</code> integer</td>
+</tr>
 </tbody>
 </table>
 <h2 id="capture"><code>capture</code><a class="headerlink" href="#capture" title="Permanent link">&para;</a></h2>
@@ -3007,6 +3165,34 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>edit</code></td>
 <td>—</td>
 <td><code>bars</code> integer</td>
+</tr>
+</tbody>
+</table>
+<h2 id="analysis"><code>analysis</code><a class="headerlink" href="#analysis" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Summary</th>
+<th>Scope</th>
+<th>Required params</th>
+<th>Optional params</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>analysis.measure</code></td>
+<td>Render a range of the mix offline and measure it: per track and for the master, loudness (LUFS, LRA), peaks, dynamics, stereo image, tonal balance and 1/3-octave bands; masking between tracks; a loudness timeline in beats; optional reference files. Stops playback while it renders; runs as a job</td>
+<td><code>edit</code></td>
+<td><code>range</code> object</td>
+<td><code>depth</code> "tracks" | "master"<br><code>trackIds</code> array of integer<br><code>segments</code> integer<br><code>fullBandwidth</code> boolean<br><code>references</code> array of string</td>
+</tr>
+<tr>
+<td><code>analysis.measurePass</code></td>
+<td>Measure the latest pass the transport finished playing, from the recent-audio buffer: loudness, peaks, dynamics, stereo image, tonal balance and 1/3-octave bands of the master, and a timeline in beats; each track's loudness, peaks, stereo image and bands, with masking, from the first request on. No render, no transport stop. Pass a cursor from an earlier result as after to measure only a pass played after it; runs as a job</td>
+<td><code>read</code></td>
+<td>—</td>
+<td><code>after</code> integer<br><code>segments</code> integer</td>
 </tr>
 </tbody>
 </table>
@@ -3083,6 +3269,55 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td>Set the project loop range in beats</td>
 <td><code>edit</code></td>
 <td><code>startBeat</code> number<br><code>endBeat</code> number</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h2 id="markers"><code>markers</code><a class="headerlink" href="#markers" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Summary</th>
+<th>Scope</th>
+<th>Required params</th>
+<th>Optional params</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>markers.list</code></td>
+<td>List the project's timeline markers by position</td>
+<td><code>read</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>markers.create</code></td>
+<td>Add a named timeline marker at a beat; one marker per position</td>
+<td><code>edit</code></td>
+<td><code>beat</code> number</td>
+<td><code>name</code> string<br><code>colourArgb</code> integer</td>
+</tr>
+<tr>
+<td><code>markers.update</code></td>
+<td>Rename, move or recolour a timeline marker</td>
+<td><code>edit</code></td>
+<td><code>id</code> integer</td>
+<td><code>name</code> string<br><code>beat</code> number<br><code>colourArgb</code> integer</td>
+</tr>
+<tr>
+<td><code>markers.delete</code></td>
+<td>Delete a timeline marker</td>
+<td><code>edit</code></td>
+<td><code>id</code> integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>markers.setAll</code></td>
+<td>Set the timeline markers, with their ids</td>
+<td><code>edit</code></td>
+<td><code>markers</code> array of object</td>
 <td>—</td>
 </tr>
 </tbody>
@@ -3197,6 +3432,13 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>trackId</code> integer</td>
 <td><code>audioInputEndpointId</code> string<br><code>midiInputEndpointId</code> string<br><code>audioOutputEndpointId</code> string<br><code>midiOutputEndpointId</code> string<br><code>midiInputChannel</code> integer<br><code>midiOutputChannel</code> integer</td>
 </tr>
+<tr>
+<td><code>routing.setStates</code></td>
+<td>Set tracks' inputs, outputs and MIDI channels</td>
+<td><code>edit</code></td>
+<td><code>states</code> array of object</td>
+<td>—</td>
+</tr>
 </tbody>
 </table>
 <h2 id="sends"><code>sends</code><a class="headerlink" href="#sends" title="Permanent link">&para;</a></h2>
@@ -3239,6 +3481,13 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>sendId</code> string</td>
 <td>—</td>
 </tr>
+<tr>
+<td><code>sends.setAll</code></td>
+<td>Set a track's sends, with their ids, as a project file writes them</td>
+<td><code>edit</code></td>
+<td><code>trackId</code> integer<br><code>sends</code> array of object</td>
+<td>—</td>
+</tr>
 </tbody>
 </table>
 <h2 id="sidechains"><code>sidechains</code><a class="headerlink" href="#sidechains" title="Permanent link">&para;</a></h2>
@@ -3273,6 +3522,13 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>edit</code></td>
 <td><code>ownerPath</code> object</td>
 <td><code>sourceEndpointId</code> one of several shapes<br><code>type</code> "audio" | "midi"<br><code>tapPoint</code> "preFx" | "postFx" | "postFader"<br><code>gainDb</code> number<br><code>enabled</code> boolean<br><code>listen</code> boolean<br><code>highPassEnabled</code> boolean<br><code>highPassHz</code> number<br><code>lowPassEnabled</code> boolean<br><code>lowPassHz</code> number<br><code>noteLow</code> integer<br><code>noteHigh</code> integer<br><code>channelMapping</code> "automatic"</td>
+</tr>
+<tr>
+<td><code>sidechains.setConfig</code></td>
+<td>Set a device or rack sidechain as a project file writes it</td>
+<td><code>edit</code></td>
+<td><code>ownerPath</code> object<br><code>config</code> object</td>
+<td>—</td>
 </tr>
 </tbody>
 </table>
@@ -3395,10 +3651,24 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 </tr>
 <tr>
 <td><code>clips.analyzeSpeech</code></td>
-<td>Find the phrases, breaths and silences of a vocal audio clip, in timeline beats, with each phrase's loudness and, with transcribe, its words; runs as a job</td>
+<td>Find the phrases, breaths and silences of a vocal audio clip, in timeline beats, with each phrase's loudness and, with transcribe, its words; with mode activity, the regions where any instrument plays and the silences between them; runs as a job</td>
 <td><code>read</code></td>
 <td><code>clipId</code> integer</td>
-<td><code>startBeat</code> number<br><code>endBeat</code> number<br><code>targetLoudness</code> number<br><code>minSilenceSeconds</code> number<br><code>breathMinSeconds</code> number<br><code>breathMaxSeconds</code> number<br><code>paddingSeconds</code> number<br><code>thresholdDb</code> number<br><code>transcribe</code> boolean</td>
+<td><code>mode</code> "speech" | "activity"<br><code>startBeat</code> number<br><code>endBeat</code> number<br><code>targetLoudness</code> number<br><code>minSilenceSeconds</code> number<br><code>breathMinSeconds</code> number<br><code>breathMaxSeconds</code> number<br><code>paddingSeconds</code> number<br><code>thresholdDb</code> number<br><code>transcribe</code> boolean</td>
+</tr>
+<tr>
+<td><code>clips.analyzePhase</code></td>
+<td>Find the time offset and polarity of an audio clip against a reference clip that records the same source, over the range both play; runs as a job</td>
+<td><code>read</code></td>
+<td><code>clipId</code> integer<br><code>referenceClipId</code> integer</td>
+<td><code>startBeat</code> number<br><code>endBeat</code> number<br><code>maxOffsetMs</code> number</td>
+</tr>
+<tr>
+<td><code>clips.analyzeHealth</code></td>
+<td>Report what audio clips hold that the mix cannot fix: clipping and where, DC offset, the noise floor, peak level, and a file rate other than the engine's; runs as a job</td>
+<td><code>read</code></td>
+<td><code>clipIds</code> array of integer</td>
+<td>—</td>
 </tr>
 <tr>
 <td><code>clips.duplicate</code></td>
@@ -3448,6 +3718,20 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>edit</code></td>
 <td><code>clipId</code> integer<br><code>subdivisions</code> integer</td>
 <td><code>noteIndices</code> array of integer</td>
+</tr>
+<tr>
+<td><code>clips.applyStates</code></td>
+<td>Set clips to the states history.edits gives, creating missing ones, and remove others</td>
+<td><code>edit</code></td>
+<td><code>states</code> array of object<br><code>remove</code> array of integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.setMidiEvents</code></td>
+<td>Set a MIDI clip's events with the ids history.edits gives them</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>events</code> object</td>
+<td>—</td>
 </tr>
 </tbody>
 </table>
@@ -3534,6 +3818,13 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>query</code> string<br><code>offset</code> integer<br><code>limit</code> integer</td>
 </tr>
 <tr>
+<td><code>devices.readTelemetry</code></td>
+<td>Read what a device measures while it plays, such as a compressor's gain reduction; the latest block's values, cheap enough to poll</td>
+<td><code>read</code></td>
+<td><code>devicePath</code> object</td>
+<td>—</td>
+</tr>
+<tr>
 <td><code>devices.setParameter</code></td>
 <td>Set one device parameter, in real units</td>
 <td><code>edit</code></td>
@@ -3559,6 +3850,62 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td>Open a device's plugin editor window</td>
 <td><code>edit</code></td>
 <td><code>devicePath</code> object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>devices.restore</code></td>
+<td>Recreate a removed device with its id and state at its place</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>index</code> integer<br><code>device</code> object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>devices.setBypassState</code></td>
+<td>Set a device's bypass and delta solo</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>bypassed</code> boolean<br><code>deltaSolo</code> boolean</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>devices.applyState</code></td>
+<td>Apply a device state as history.edits gives it</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>device</code> object<br><code>parameterRemaps</code> array of array of integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>devices.setInsertState</code></td>
+<td>Set an External Insert's routing and knobs from a state</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>device</code> object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>devices.replaceWith</code></td>
+<td>Replace a device with a given one and retarget references</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>replacementPath</code> object<br><code>index</code> integer<br><code>device</code> object<br><code>referenceRemaps</code> array of object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>devices.setAuthoredState</code></td>
+<td>Set a device's state document as history.edits gives it</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>state</code> string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>devices.setPads</code></td>
+<td>Set a Drum Grid's pads and the mix of their channels</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>pads</code> object | null<br><code>channels</code> array of object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>devices.setOutputGain</code></td>
+<td>Set a device's output gain in dB</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>gainDb</code> number</td>
 <td>—</td>
 </tr>
 </tbody>
@@ -3623,6 +3970,13 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>edit</code></td>
 <td><code>gridPath</code> object<br><code>padIndex</code> integer</td>
 <td><code>lowNote</code> integer<br><code>highNote</code> integer<br><code>rootNote</code> integer<br><code>levelDb</code> number<br><code>pan</code> number<br><code>muted</code> boolean<br><code>solo</code> boolean<br><code>bypassed</code> boolean</td>
+</tr>
+<tr>
+<td><code>pads.setFader</code></td>
+<td>Set a pad's level in dB or its pan</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>padIndex</code> integer<br><code>target</code> "volume" | "pan"<br><code>value</code> number</td>
+<td>—</td>
 </tr>
 </tbody>
 </table>
@@ -3701,6 +4055,27 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>devicePath</code> object<br><code>modId</code> integer<br><code>parameterIndex</code> integer</td>
 <td>—</td>
 </tr>
+<tr>
+<td><code>mods.setName</code></td>
+<td>Rename a modulator by index</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>modIndex</code> integer<br><code>name</code> string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>mods.setCurve</code></td>
+<td>Set a modulator's curve preset and points</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>modIndex</code> integer<br><code>preset</code> integer<br><code>points</code> array of object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>mods.setLinksEnabled</code></td>
+<td>Turn modulator links on or off</td>
+<td><code>edit</code></td>
+<td><code>links</code> array of object<br><code>enabled</code> boolean</td>
+<td>—</td>
+</tr>
 </tbody>
 </table>
 <h2 id="macros"><code>macros</code><a class="headerlink" href="#macros" title="Permanent link">&para;</a></h2>
@@ -3741,6 +4116,13 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td>Remove a macro's parameter link</td>
 <td><code>edit</code></td>
 <td><code>devicePath</code> object<br><code>macroIndex</code> integer<br><code>parameterIndex</code> integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>macros.setName</code></td>
+<td>Rename a macro by index</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>macroIndex</code> integer<br><code>name</code> string</td>
 <td>—</td>
 </tr>
 </tbody>
@@ -3785,6 +4167,27 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>rackPath</code> object</td>
 <td><code>bypassed</code> boolean<br><code>volumeDb</code> number<br><code>chainSelector</code> number</td>
 </tr>
+<tr>
+<td><code>racks.restore</code></td>
+<td>Recreate a removed rack with its ids and contents at its place</td>
+<td><code>edit</code></td>
+<td><code>rackPath</code> object<br><code>index</code> integer<br><code>rack</code> object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>racks.wrap</code></td>
+<td>Move devices and racks of one chain into a new rack with given ids</td>
+<td><code>edit</code></td>
+<td><code>elementPaths</code> array of object<br><code>name</code> string<br><code>rackId</code> integer<br><code>chainId</code> integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>racks.setState</code></td>
+<td>Set a rack's bypass, delta solo, volume, selector and bands</td>
+<td><code>edit</code></td>
+<td><code>rackPath</code> object</td>
+<td><code>bypassed</code> boolean<br><code>deltaSolo</code> boolean<br><code>volumeDb</code> number<br><code>chainSelector</code> number<br><code>crossovers</code> array of object</td>
+</tr>
 </tbody>
 </table>
 <h2 id="chains"><code>chains</code><a class="headerlink" href="#chains" title="Permanent link">&para;</a></h2>
@@ -3820,37 +4223,23 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>chainPath</code> object</td>
 <td><code>name</code> string<br><code>outputIndex</code> integer<br><code>muted</code> boolean<br><code>solo</code> boolean<br><code>bypassed</code> boolean<br><code>volumeDb</code> number<br><code>pan</code> number<br><code>zones</code> object</td>
 </tr>
-</tbody>
-</table>
-<h2 id="selection"><code>selection</code><a class="headerlink" href="#selection" title="Permanent link">&para;</a></h2>
-<table>
-<thead>
 <tr>
-<th>Method</th>
-<th>Summary</th>
-<th>Scope</th>
-<th>Required params</th>
-<th>Optional params</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>selection.get</code></td>
-<td>Get the current selection</td>
-<td><code>read</code></td>
-<td>—</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>selection.set</code></td>
-<td>Replace the current track, clip, or note selection</td>
+<td><code>chains.restore</code></td>
+<td>Recreate a removed rack chain with its ids, and the rack's bands</td>
 <td><code>edit</code></td>
-<td><code>trackId</code> one of several shapes<br><code>clipId</code> integer | null<br><code>clipIds</code> array of integer<br><code>automationLaneId</code> integer | null<br><code>automationClipId</code> integer | null<br><code>noteClipId</code> integer | null<br><code>noteIndices</code> array of integer</td>
+<td><code>chainPath</code> object<br><code>index</code> integer<br><code>chain</code> object</td>
+<td><code>crossovers</code> array of object</td>
+</tr>
+<tr>
+<td><code>chains.placeElement</code></td>
+<td>Move a device or rack to an index of any chain</td>
+<td><code>edit</code></td>
+<td><code>elementPath</code> object<br><code>chainPath</code> object<br><code>index</code> integer</td>
 <td>—</td>
 </tr>
 </tbody>
 </table>
-<h2 id="transport"><code>transport</code><a class="headerlink" href="#transport" title="Permanent link">&para;</a></h2>
+<h2 id="history"><code>history</code><a class="headerlink" href="#history" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
 <tr>
@@ -3863,53 +4252,207 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>transport.get</code></td>
-<td>Get transport state</td>
+<td><code>history.list</code></td>
+<td>List undo steps committed or undone after sinceRevision, with who made each one</td>
+<td><code>read</code></td>
+<td>—</td>
+<td><code>sinceRevision</code> integer</td>
+</tr>
+<tr>
+<td><code>history.undo</code></td>
+<td>Undo the caller's last step; anyAuthor undoes another author's</td>
+<td><code>edit</code></td>
+<td>—</td>
+<td><code>anyAuthor</code> boolean</td>
+</tr>
+<tr>
+<td><code>history.redo</code></td>
+<td>Redo the caller's last undone step; anyAuthor redoes another author's</td>
+<td><code>edit</code></td>
+<td>—</td>
+<td><code>anyAuthor</code> boolean</td>
+</tr>
+<tr>
+<td><code>history.edits</code></td>
+<td>List steps made, undone or redone after sinceRevision as operations another copy of the project can apply with history.applyStep; open is a step a drag is still changing</td>
+<td><code>read</code></td>
+<td>—</td>
+<td><code>sinceRevision</code> integer</td>
+</tr>
+<tr>
+<td><code>history.applyStep</code></td>
+<td>Apply a step's operations from history.edits as one undo step under your name, or none of them if one fails</td>
+<td><code>edit</code></td>
+<td><code>name</code> string<br><code>operations</code> array of object</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h2 id="automation"><code>automation</code><a class="headerlink" href="#automation" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Summary</th>
+<th>Scope</th>
+<th>Required params</th>
+<th>Optional params</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>automation.applyStates</code></td>
+<td>Set automation lanes to the states history.edits gives, with their clips, points and ids, creating missing ones, and remove others</td>
+<td><code>edit</code></td>
+<td><code>lanes</code> array of object<br><code>remove</code> array of integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>automation.listLanes</code></td>
+<td>List every automation lane in the project</td>
 <td><code>read</code></td>
 <td>—</td>
 <td>—</td>
 </tr>
 <tr>
-<td><code>transport.play</code></td>
-<td>Start playback</td>
-<td><code>transport</code></td>
-<td>—</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>transport.stop</code></td>
-<td>Stop playback</td>
-<td><code>transport</code></td>
-<td>—</td>
+<td><code>automation.getLane</code></td>
+<td>Get an automation lane</td>
+<td><code>read</code></td>
+<td><code>laneId</code> integer</td>
 <td>—</td>
 </tr>
 <tr>
-<td><code>transport.setRecording</code></td>
-<td>Set recording state</td>
-<td><code>transport</code></td>
-<td><code>recording</code> boolean</td>
+<td><code>automation.createLane</code></td>
+<td>Create an automation lane</td>
+<td><code>edit</code></td>
+<td><code>target</code> object<br><code>type</code> "absolute" | "clip_based"</td>
 <td>—</td>
 </tr>
 <tr>
-<td><code>transport.setLoopEnabled</code></td>
-<td>Set transport loop state</td>
-<td><code>transport</code></td>
-<td><code>enabled</code> boolean</td>
+<td><code>automation.addPoint</code></td>
+<td>Add a point to an automation lane</td>
+<td><code>edit</code></td>
+<td><code>laneId</code> integer<br><code>beatPosition</code> number<br><code>curve</code> "linear" | "bezier" | "step" | "hard_corner"</td>
+<td><code>value</code> number<br><code>realValue</code> number</td>
+</tr>
+<tr>
+<td><code>automation.setPoints</code></td>
+<td>Replace every point on an absolute automation lane</td>
+<td><code>edit</code></td>
+<td><code>laneId</code> integer<br><code>points</code> array of object</td>
 <td>—</td>
 </tr>
 <tr>
-<td><code>transport.seek</code></td>
-<td>Seek the transport in beats</td>
-<td><code>transport</code></td>
-<td><code>positionBeats</code> number</td>
+<td><code>automation.clearLane</code></td>
+<td>Remove all points from an automation lane</td>
+<td><code>edit</code></td>
+<td><code>laneId</code> integer</td>
 <td>—</td>
 </tr>
 <tr>
-<td><code>transport.seekRelative</code></td>
-<td>Move the transport by beats or bars, clamped at zero</td>
-<td><code>transport</code></td>
+<td><code>automation.deleteLane</code></td>
+<td>Delete an automation lane and its clips</td>
+<td><code>edit</code></td>
+<td><code>laneId</code> integer</td>
 <td>—</td>
-<td><code>deltaBeats</code> number<br><code>deltaBars</code> integer<br><em>Exactly one of:</em> <code>deltaBeats</code>, <code>deltaBars</code></td>
+</tr>
+<tr>
+<td><code>automation.listClips</code></td>
+<td>List automation clips, optionally filtered by lane</td>
+<td><code>read</code></td>
+<td>—</td>
+<td><code>laneId</code> integer</td>
+</tr>
+<tr>
+<td><code>automation.getClip</code></td>
+<td>Get an automation clip</td>
+<td><code>read</code></td>
+<td><code>clipId</code> integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>automation.createClip</code></td>
+<td>Create a clip on a clip-based automation lane</td>
+<td><code>edit</code></td>
+<td><code>laneId</code> integer<br><code>startBeat</code> number<br><code>lengthBeats</code> number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>automation.deleteClip</code></td>
+<td>Delete an automation clip</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>automation.moveClip</code></td>
+<td>Move an automation clip</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>startBeat</code> number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>automation.resizeClip</code></td>
+<td>Resize an automation clip from either edge</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>lengthBeats</code> number<br><code>edge</code> "start" | "end"</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>automation.duplicateClip</code></td>
+<td>Duplicate an automation clip after its source</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>automation.updateClip</code></td>
+<td>Update automation clip metadata, looping, or points</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer</td>
+<td><code>name</code> string<br><code>colourArgb</code> integer<br><code>looping</code> boolean<br><code>loopLengthBeats</code> number<br><code>points</code> array of object</td>
+</tr>
+</tbody>
+</table>
+<h2 id="master"><code>master</code><a class="headerlink" href="#master" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Summary</th>
+<th>Scope</th>
+<th>Required params</th>
+<th>Optional params</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>master.update</code></td>
+<td>Set the master track's volume, pan or mute</td>
+<td><code>edit</code></td>
+<td>—</td>
+<td><code>volume</code> number<br><code>pan</code> number<br><code>muted</code> boolean</td>
+</tr>
+</tbody>
+</table>
+<h2 id="sources"><code>sources</code><a class="headerlink" href="#sources" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Summary</th>
+<th>Scope</th>
+<th>Required params</th>
+<th>Optional params</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sources.restore</code></td>
+<td>Pool media files under the source ids history.edits gives them</td>
+<td><code>edit</code></td>
+<td><code>sources</code> array of object</td>
+<td>—</td>
 </tr>
 </tbody>
 </table>
@@ -3925,6 +4468,13 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>session.setScenes</code></td>
+<td>Set the session scenes, with their ids</td>
+<td><code>edit</code></td>
+<td><code>scenes</code> array of object<br><code>nextSceneId</code> integer</td>
+<td>—</td>
+</tr>
 <tr>
 <td><code>session.get</code></td>
 <td>Get scenes, tracks, and every session slot state</td>
@@ -4060,7 +4610,7 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 </tr>
 </tbody>
 </table>
-<h2 id="automation"><code>automation</code><a class="headerlink" href="#automation" title="Permanent link">&para;</a></h2>
+<h2 id="proposals"><code>proposals</code><a class="headerlink" href="#proposals" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
 <tr>
@@ -4073,109 +4623,109 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>automation.listLanes</code></td>
-<td>List every automation lane in the project</td>
+<td><code>proposals.propose</code></td>
+<td>Propose batch.apply steps for the user to apply or decline; nothing changes until they apply it, as one undo step under your name. One proposal waits at a time</td>
+<td><code>edit</code></td>
+<td><code>name</code> string<br><code>steps</code> array of object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>proposals.get</code></td>
+<td>Get the proposal waiting for the user and how the last one ended</td>
+<td><code>read</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h2 id="selection"><code>selection</code><a class="headerlink" href="#selection" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Summary</th>
+<th>Scope</th>
+<th>Required params</th>
+<th>Optional params</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>selection.get</code></td>
+<td>Get the current selection</td>
 <td><code>read</code></td>
 <td>—</td>
 <td>—</td>
 </tr>
 <tr>
-<td><code>automation.getLane</code></td>
-<td>Get an automation lane</td>
-<td><code>read</code></td>
-<td><code>laneId</code> integer</td>
+<td><code>selection.set</code></td>
+<td>Replace the current track, clip, or note selection</td>
+<td><code>edit</code></td>
+<td><code>trackId</code> one of several shapes<br><code>clipId</code> integer | null<br><code>clipIds</code> array of integer<br><code>automationLaneId</code> integer | null<br><code>automationClipId</code> integer | null<br><code>noteClipId</code> integer | null<br><code>noteIndices</code> array of integer</td>
 <td>—</td>
 </tr>
+</tbody>
+</table>
+<h2 id="transport"><code>transport</code><a class="headerlink" href="#transport" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
 <tr>
-<td><code>automation.createLane</code></td>
-<td>Create an automation lane</td>
-<td><code>edit</code></td>
-<td><code>target</code> object<br><code>type</code> "absolute" | "clip_based"</td>
-<td>—</td>
+<th>Method</th>
+<th>Summary</th>
+<th>Scope</th>
+<th>Required params</th>
+<th>Optional params</th>
 </tr>
+</thead>
+<tbody>
 <tr>
-<td><code>automation.addPoint</code></td>
-<td>Add a point to an automation lane</td>
-<td><code>edit</code></td>
-<td><code>laneId</code> integer<br><code>beatPosition</code> number<br><code>curve</code> "linear" | "bezier" | "step" | "hard_corner"</td>
-<td><code>value</code> number<br><code>realValue</code> number</td>
-</tr>
-<tr>
-<td><code>automation.setPoints</code></td>
-<td>Replace every point on an absolute automation lane</td>
-<td><code>edit</code></td>
-<td><code>laneId</code> integer<br><code>points</code> array of object</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>automation.clearLane</code></td>
-<td>Remove all points from an automation lane</td>
-<td><code>edit</code></td>
-<td><code>laneId</code> integer</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>automation.deleteLane</code></td>
-<td>Delete an automation lane and its clips</td>
-<td><code>edit</code></td>
-<td><code>laneId</code> integer</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>automation.listClips</code></td>
-<td>List automation clips, optionally filtered by lane</td>
+<td><code>transport.get</code></td>
+<td>Get transport state</td>
 <td><code>read</code></td>
 <td>—</td>
-<td><code>laneId</code> integer</td>
-</tr>
-<tr>
-<td><code>automation.getClip</code></td>
-<td>Get an automation clip</td>
-<td><code>read</code></td>
-<td><code>clipId</code> integer</td>
 <td>—</td>
 </tr>
 <tr>
-<td><code>automation.createClip</code></td>
-<td>Create a clip on a clip-based automation lane</td>
-<td><code>edit</code></td>
-<td><code>laneId</code> integer<br><code>startBeat</code> number<br><code>lengthBeats</code> number</td>
+<td><code>transport.play</code></td>
+<td>Start playback</td>
+<td><code>transport</code></td>
+<td>—</td>
 <td>—</td>
 </tr>
 <tr>
-<td><code>automation.deleteClip</code></td>
-<td>Delete an automation clip</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer</td>
+<td><code>transport.stop</code></td>
+<td>Stop playback</td>
+<td><code>transport</code></td>
+<td>—</td>
 <td>—</td>
 </tr>
 <tr>
-<td><code>automation.moveClip</code></td>
-<td>Move an automation clip</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>startBeat</code> number</td>
+<td><code>transport.setRecording</code></td>
+<td>Set recording state</td>
+<td><code>transport</code></td>
+<td><code>recording</code> boolean</td>
 <td>—</td>
 </tr>
 <tr>
-<td><code>automation.resizeClip</code></td>
-<td>Resize an automation clip from either edge</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>lengthBeats</code> number<br><code>edge</code> "start" | "end"</td>
+<td><code>transport.setLoopEnabled</code></td>
+<td>Set transport loop state</td>
+<td><code>transport</code></td>
+<td><code>enabled</code> boolean</td>
 <td>—</td>
 </tr>
 <tr>
-<td><code>automation.duplicateClip</code></td>
-<td>Duplicate an automation clip after its source</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer</td>
+<td><code>transport.seek</code></td>
+<td>Seek the transport in beats</td>
+<td><code>transport</code></td>
+<td><code>positionBeats</code> number</td>
 <td>—</td>
 </tr>
 <tr>
-<td><code>automation.updateClip</code></td>
-<td>Update automation clip metadata, looping, or points</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer</td>
-<td><code>name</code> string<br><code>colourArgb</code> integer<br><code>looping</code> boolean<br><code>loopLengthBeats</code> number<br><code>points</code> array of object</td>
+<td><code>transport.seekRelative</code></td>
+<td>Move the transport by beats or bars, clamped at zero</td>
+<td><code>transport</code></td>
+<td>—</td>
+<td><code>deltaBeats</code> number<br><code>deltaBars</code> integer<br><em>Exactly one of:</em> <code>deltaBeats</code>, <code>deltaBars</code></td>
 </tr>
 </tbody>
 </table>
@@ -4291,7 +4841,7 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <tbody>
 <tr>
 <td><code>batch.apply</code></td>
-<td>Apply up to 1024 content edits as one undo step, or none if any fails; a step may use an earlier step's id as {"$ref":"N.id"}, or an item of its list as {"$ref":"N.2.id"}</td>
+<td>Apply up to 1024 content edits as one undo step, or none if any fails; a step may use an earlier step's id as {"$ref":"N.id"}, an item of its list as {"$ref":"N.2.id"}, or a new device's path as {"$ref":"N.devicePath"}</td>
 <td><code>edit</code></td>
 <td><code>steps</code> array of object</td>
 <td>—</td>
@@ -4488,6 +5038,8 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
     
     
       <script src="../../assets/javascripts/bundle.c8b220af.min.js"></script>
+      
+        <script src="../../js/print-site.js"></script>
       
         <script src="../../javascripts/site-header.js"></script>
       

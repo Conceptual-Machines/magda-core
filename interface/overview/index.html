@@ -50,7 +50,19 @@
       
     
     
+      <link rel="stylesheet" href="../../css/print-site.css">
+    
+      <link rel="stylesheet" href="../../css/print-site-material.css">
+    
       <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/views.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/chain.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/editors.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -94,6 +106,9 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
+    <a class="md-header__button md-icon magda-header__pdf" href="../../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
+    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -2397,10 +2412,152 @@
 
 
 <h1 id="interface-overview">Interface Overview<a class="headerlink" href="#interface-overview" title="Permanent link">&para;</a></h1>
-<p>MAGDA's window is divided into fixed regions that stay consistent across all three views (Live, Arrange, Mix).</p>
-<p><img alt="Arrangement View" src="../../assets/images/arrangement/arrangement-view.png" /></p>
+<p>MAGDA's window is divided into fixed regions that stay consistent across all three views: Session, Arrangement and Mix.</p>
 <h2 id="window-layout">Window Layout<a class="headerlink" href="#window-layout" title="Permanent link">&para;</a></h2>
-<p><img alt="Window Layout" src="../../assets/images/interface/window-layout.png" /></p>
+<div class="magda-ui magda-window">
+<div class="mw-region mw-transport">
+<span class="mw-icons"><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_133)">
+<path d="M26.5 37V19L13.75 28L26.5 37ZM27.25 28L40 37V19L27.25 28Z" fill="#BCBCBC"/>
+</g>
+<defs>
+<clipPath id="clip0_36_133">
+<rect width="36" height="36" fill="white" transform="translate(10 10)"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_141)">
+<path d="M19 19H22V37H19V19ZM24.25 28L37 37V19L24.25 28Z" fill="#BCBCBC"/>
+</g>
+<defs>
+<clipPath id="clip0_36_141">
+<rect width="36" height="36" fill="white" transform="translate(10 10)"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_145)">
+<path d="M19 37L31.75 28L19 19V37ZM34 19V37H37V19H34Z" fill="#BCBCBC"/>
+</g>
+<defs>
+<clipPath id="clip0_36_145">
+<rect width="36" height="36" fill="white" transform="translate(10 10)"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_113)">
+<path d="M22 17.5V38.5L38.5 28L22 17.5Z" fill="#BCBCBC"/>
+</g>
+<defs>
+<clipPath id="clip0_36_113">
+<rect width="36" height="36" fill="white" transform="translate(10 10)"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_117)">
+<path d="M19 19H37V37H19V19Z" fill="#BCBCBC"/>
+</g>
+<defs>
+<clipPath id="clip0_36_117">
+<rect width="36" height="36" fill="white" transform="translate(10 10)"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_129)">
+<path d="M28 36C32.4183 36 36 32.4183 36 28C36 23.5817 32.4183 20 28 20C23.5817 20 20 23.5817 20 28C20 32.4183 23.5817 36 28 36Z" fill="#BCBCBC"/>
+</g>
+<defs>
+<clipPath id="clip0_36_129">
+<rect width="24" height="24" fill="white" transform="translate(16 16)"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_125)">
+<path d="M28 37C23.035 37 19 32.965 19 28C19 26.485 19.375 25.045 20.05 23.8L17.86 21.61C16.69 23.455 16 25.645 16 28C16 34.63 21.37 40 28 40V44.5L34 38.5L28 32.5V37ZM28 16V11.5L22 17.5L28 23.5V19C32.965 19 37 23.035 37 28C37 29.515 36.625 30.955 35.95 32.2L38.14 34.39C39.31 32.545 40 30.355 40 28C40 21.37 34.63 16 28 16Z" fill="#BCBCBC" stroke="#BCBCBC" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<defs>
+<clipPath id="clip0_36_125">
+<rect width="36" height="36" fill="white" transform="translate(10 10)"/>
+</clipPath>
+</defs>
+</svg>
+</span></span>
+<span class="mw-lcd">120.00&ensp;4/4</span>
+<a class="mw-label" href="#transport-bar">Transport</a>
+<span class="mw-chip">CPU</span>
+</div>
+<div class="mw-region mw-left">
+<a class="mw-label" href="#left-panel">Left Panel</a>
+<span class="mw-sub">Inspector / AI Chat</span>
+</div>
+<div class="mw-region mw-center">
+<a class="mw-label" href="#central-view">Central View</a>
+<span class="mw-sub">Session, Arrangement or Mixer</span>
+</div>
+<div class="mw-region mw-right">
+<a class="mw-label" href="#right-panel">Right Panel</a>
+<span class="mw-sub">Plugins / Samples</span>
+</div>
+<div class="mw-region mw-bottom">
+<a class="mw-label" href="#bottom-panel">Bottom Panel</a>
+<span class="mw-sub">Editors and the Track Chain</span>
+</div>
+<div class="mw-region mw-footer">
+<span class="mw-info">Info line</span>
+<span class="mw-icons mw-views"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="48" height="48" fill="#808080" fill-opacity="0"></rect>
+  <rect x="4" y="4" width="12" height="18" fill="currentColor"></rect>
+  <rect x="18" y="4" width="12" height="18" fill="currentColor"></rect>
+  <rect x="32" y="4" width="12" height="18" fill="currentColor"></rect>
+  <rect x="4" y="26" width="12" height="18" fill="currentColor"></rect>
+  <rect x="18" y="26" width="12" height="18" fill="currentColor"></rect>
+  <rect x="32" y="26" width="12" height="18" fill="currentColor"></rect>
+</svg>
+</span><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="48" height="48" fill="#808080" fill-opacity="0"></rect>
+  <rect x="4" y="4" width="18" height="8" fill="currentColor"></rect>
+  <rect x="26" y="4" width="18" height="8" fill="currentColor"></rect>
+  <rect x="14" y="20" width="8" height="8" fill="currentColor"></rect>
+  <rect x="26" y="20" width="8" height="8" fill="currentColor"></rect>
+  <rect x="4" y="36" width="18" height="8" fill="currentColor"></rect>
+  <rect x="26" y="36" width="18" height="8" fill="currentColor"></rect>
+</svg>
+</span><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+
+
+  <rect x="10" y="6" width="6" height="6" fill="currentColor"></rect>
+  <rect x="10" y="16" width="6" height="26" fill="currentColor"></rect>
+
+  <rect x="21" y="6" width="6" height="24" fill="currentColor"></rect>
+  <rect x="21" y="34" width="6" height="8" fill="currentColor"></rect>
+
+  <rect x="32" y="6" width="6" height="15" fill="currentColor"></rect>
+  <rect x="32" y="25" width="6" height="17" fill="currentColor"></rect>
+</svg>
+</span></span>
+<a class="mw-label" href="#footer">Footer</a>
+</div>
+</div>
+<p>Click a region to read about it.</p>
 <h2 id="transport-bar">Transport Bar<a class="headerlink" href="#transport-bar" title="Permanent link">&para;</a></h2>
 <p>The transport bar is the single row at the top of the window, and is always visible. It holds the playback controls, tempo and time signature, loop and punch, and the position displays. See <a href="../../transport/">Transport</a> for details.</p>
 <h2 id="left-panel">Left Panel<a class="headerlink" href="#left-panel" title="Permanent link">&para;</a></h2>
@@ -2412,9 +2569,39 @@
 <h2 id="central-view">Central View<a class="headerlink" href="#central-view" title="Permanent link">&para;</a></h2>
 <p>The central area displays one of three views depending on the active mode:</p>
 <ul>
-<li><img alt="Session" src="../../assets/images/icons/Session.svg" width="18" /> <strong>Session View</strong> — Grid-based clip launcher for real-time performance. See <a href="../../session-view/">Session View</a>.</li>
-<li><img alt="Arrangement" src="../../assets/images/icons/Arrangement.svg" width="18" /> <strong>Arrangement View</strong> — Traditional timeline for composing and editing. See <a href="../../arrangement-view/">Arrangement View</a>.</li>
-<li><img alt="Mix" src="../../assets/images/icons/Mix.svg" width="18" /> <strong>Mixer View</strong> — Channel-strip mixer for balancing and routing. See <a href="../../mixer-view/">Mixer View</a>.</li>
+<li><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="48" height="48" fill="#808080" fill-opacity="0"></rect>
+  <rect x="4" y="4" width="12" height="18" fill="currentColor"></rect>
+  <rect x="18" y="4" width="12" height="18" fill="currentColor"></rect>
+  <rect x="32" y="4" width="12" height="18" fill="currentColor"></rect>
+  <rect x="4" y="26" width="12" height="18" fill="currentColor"></rect>
+  <rect x="18" y="26" width="12" height="18" fill="currentColor"></rect>
+  <rect x="32" y="26" width="12" height="18" fill="currentColor"></rect>
+</svg>
+</span> <strong>Session View</strong> — Grid-based clip launcher for real-time performance. See <a href="../../session-view/">Session View</a>.</li>
+<li><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="48" height="48" fill="#808080" fill-opacity="0"></rect>
+  <rect x="4" y="4" width="18" height="8" fill="currentColor"></rect>
+  <rect x="26" y="4" width="18" height="8" fill="currentColor"></rect>
+  <rect x="14" y="20" width="8" height="8" fill="currentColor"></rect>
+  <rect x="26" y="20" width="8" height="8" fill="currentColor"></rect>
+  <rect x="4" y="36" width="18" height="8" fill="currentColor"></rect>
+  <rect x="26" y="36" width="18" height="8" fill="currentColor"></rect>
+</svg>
+</span> <strong>Arrangement View</strong> — Traditional timeline for composing and editing. See <a href="../../arrangement-view/">Arrangement View</a>.</li>
+<li><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+
+
+  <rect x="10" y="6" width="6" height="6" fill="currentColor"></rect>
+  <rect x="10" y="16" width="6" height="26" fill="currentColor"></rect>
+
+  <rect x="21" y="6" width="6" height="24" fill="currentColor"></rect>
+  <rect x="21" y="34" width="6" height="8" fill="currentColor"></rect>
+
+  <rect x="32" y="6" width="6" height="15" fill="currentColor"></rect>
+  <rect x="32" y="25" width="6" height="17" fill="currentColor"></rect>
+</svg>
+</span> <strong>Mixer View</strong> — Channel-strip mixer for balancing and routing. See <a href="../../mixer-view/">Mixer View</a>.</li>
 </ul>
 <p>Switch between views with the mode buttons in the footer, with <span class="keys"><kbd class="key-f1">F1</kbd></span> / <span class="keys"><kbd class="key-f2">F2</kbd></span> / <span class="keys"><kbd class="key-f3">F3</kbd></span>, or step through them with <span class="keys"><kbd class="key-tab">Tab</kbd></span> and <span class="keys"><kbd class="key-shift">Shift</kbd><span>+</span><kbd class="key-tab">Tab</kbd></span>.</p>
 <p>In the Arrangement, the corner above the track headers holds the edit-tool button, the add-track button, and the zoom buttons. See <a href="../../arrangement-view/">Arrangement View</a>.</p>
@@ -2441,7 +2628,7 @@
 <p>The footer bar at the bottom of the window contains, from left to right:</p>
 <ul>
 <li><strong>Info line</strong> — Names the control under the mouse with its help text. For a control that runs a command, such as the transport and view buttons, it also shows the command's name and its shortcut. Turn it off with <strong>Show info line in the footer</strong> in <a href="../preferences/#behavior">Settings &gt; General</a>.</li>
-<li><strong>Live</strong> / <strong>Arrange</strong> / <strong>Mix</strong> mode buttons — Switch between the three main views.</li>
+<li><strong>Session</strong> / <strong>Arrangement</strong> / <strong>Mix</strong> view buttons — Switch between the three main views.</li>
 <li><strong>Ableton Link</strong> — While <a href="../connections/#ableton-link">Ableton Link</a> is on, a pill with the number of peers. Click it to open its settings.</li>
 <li><strong>Controllers</strong> — A pill for each controller that is switched on, or for the loaded Lua script, with a green dot while its MIDI input is connected. Click one to open <a href="../controllers/">Settings &gt; Controllers</a>.</li>
 <li><strong>Local models</strong> — Icons for the local LLM and the Sample Analyzer. The tooltip names each one's state, and clicking opens <a href="../ai-settings/#local-models">Settings &gt; AI</a>.</li>
@@ -2534,6 +2721,8 @@
     
     
       <script src="../../assets/javascripts/bundle.c8b220af.min.js"></script>
+      
+        <script src="../../js/print-site.js"></script>
       
         <script src="../../javascripts/site-header.js"></script>
       

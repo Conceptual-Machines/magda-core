@@ -50,7 +50,19 @@
       
     
     
+      <link rel="stylesheet" href="../css/print-site.css">
+    
+      <link rel="stylesheet" href="../css/print-site-material.css">
+    
       <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/views.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/chain.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/editors.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -94,6 +106,9 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
+    <a class="md-header__button md-icon magda-header__pdf" href="../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
+    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -2438,7 +2453,6 @@
 
 <h1 id="session-view">Session View<a class="headerlink" href="#session-view" title="Permanent link">&para;</a></h1>
 <p>The Session View is a grid-based clip launcher for real-time performance and idea sketching. Switch to it by clicking the <strong>Session</strong> button in the footer bar.</p>
-<p><img alt="Session View" src="../assets/images/session/session-view.png" /></p>
 <h2 id="layout">Layout<a class="headerlink" href="#layout" title="Permanent link">&para;</a></h2>
 <p>The Session View is organized as a grid:</p>
 <ul>
@@ -2447,25 +2461,77 @@
 <li>Each cell is a <strong>clip slot</strong> that can hold an audio or MIDI clip</li>
 </ul>
 <p>The <a href="../chord-track/">chord track</a> is always the first column on the left. Aux tracks sit in their own section on the right, next to the scenes column, with a small gap between them and your other tracks. They stay put while the other columns scroll.</p>
-<div class="highlight"><pre><span></span><code>     Track 1    Track 2    Track 3   │ SCENES
-    ┌──────────┬──────────┬──────────┼──────────┐
-    │ ▶ Clip A │ ▶        │ ▶ Clip D │ 1 ▶ Scene│
-    ├──────────┼──────────┼──────────┼──────────┤
-    │ ▶        │ ▶ Clip B │ ▶ Clip E │ 2 ▶ Scene│
-    ├──────────┼──────────┼──────────┼──────────┤
-    │    +     │    +     │    +     │    +     │
-    ├──────────┼──────────┼──────────┼──────────┤
-    │    ■     │    ■     │    ■     │ STOP ALL │
-    ├──────────┼──────────┼──────────┼──────────┤
-    │ meter    │ meter    │ meter    │ MASTER   │
-    │ vol  pan │ vol  pan │ vol  pan │ meter    │
-    │  M    S  │  M    S  │  M    S  │ vol      │
-    └──────────┴──────────┴──────────┴──────────┘
-</code></pre></div>
+<div class="magda-ui mv mv-ses">
+<a class="mv-rail" href="#toggle-rail" title="Toggle rail"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+
+  <path d="M6 9 L44 24 L6 39 L13 24 Z" fill="#B3B3B3"></path>
+</svg>
+</span><span class="mv-railgap"></span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="4.5" cy="12" r="3" fill="#B3B3B3"/>
+<circle cx="12" cy="12" r="3" fill="#B3B3B3"/>
+<circle cx="19.5" cy="12" r="3" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="6.5" cy="12" r="4.5" fill="#B3B3B3"/>
+<circle cx="17.5" cy="12" r="4.5" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="12" r="7.5" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="41" height="42" viewBox="0 0 41 42" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M9.40521 31.6882C9.18224 31.471 9.17984 31.1134 9.39987 30.8932L30.8096 9.46365C31.0258 9.24728 31.3757 9.24493 31.5948 9.45837C31.8178 9.67563 31.8202 10.0332 31.6001 10.2534L10.1904 31.683C9.97422 31.8993 9.62427 31.9017 9.40521 31.6882Z" fill="#B3B3B3"/>
+<path d="M10.4609 4C11.0132 4 11.4609 4.44772 11.4609 5V13.1818C11.4609 13.7341 11.0132 14.1818 10.4609 14.1818H10C9.44772 14.1818 9 13.7341 9 13.1818V5C9 4.44771 9.44772 4 10 4H10.4609Z" fill="#B3B3B3"/>
+<path d="M36.7195 32.2301C36.7195 33.3504 36.504 34.3 36.0732 35.0788C35.6423 35.8577 35.0589 36.4493 34.3232 36.8537C33.5907 37.2581 32.7687 37.4602 31.8572 37.4602C30.9425 37.4602 30.1188 37.2564 29.3864 36.8487C28.6539 36.4411 28.0722 35.8494 27.6413 35.0739C27.2138 34.295 27 33.3471 27 32.2301C27 31.1098 27.2138 30.1603 27.6413 29.3814C28.0722 28.6025 28.6539 28.0109 29.3864 27.6065C30.1188 27.2022 30.9425 27 31.8572 27C32.7687 27 33.5907 27.2022 34.3232 27.6065C35.0589 28.0109 35.6423 28.6025 36.0732 29.3814C36.504 30.1603 36.7195 31.1098 36.7195 32.2301ZM34.2038 32.2301C34.2038 31.5672 34.1094 31.0071 33.9205 30.5497C33.7348 30.0923 33.4664 29.746 33.1151 29.5107C32.767 29.2753 32.3478 29.1577 31.8572 29.1577C31.37 29.1577 30.9508 29.2753 30.5994 29.5107C30.2481 29.746 29.978 30.0923 29.7891 30.5497C29.6035 31.0071 29.5107 31.5672 29.5107 32.2301C29.5107 32.893 29.6035 33.4531 29.7891 33.9105C29.978 34.3679 30.2481 34.7143 30.5994 34.9496C30.9508 35.1849 31.37 35.3026 31.8572 35.3026C32.3478 35.3026 32.767 35.1849 33.1151 34.9496C33.4664 34.7143 33.7348 34.3679 33.9205 33.9105C34.1094 33.4531 34.2038 32.893 34.2038 32.2301Z" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="41" height="42" viewBox="0 0 41 42" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M9.40521 31.6882C9.18224 31.471 9.17984 31.1134 9.39987 30.8932L30.8096 9.46365C31.0258 9.24728 31.3757 9.24493 31.5948 9.45837C31.8178 9.67563 31.8202 10.0332 31.6001 10.2534L10.1904 31.683C9.97422 31.8993 9.62427 31.9017 9.40521 31.6882Z" fill="#B3B3B3"/>
+<g transform="translate(22.5 21.5)">
+<path d="M7 18.0733H3.66667C3.20833 18.0733 2.81597 17.9101 2.48958 17.5837C2.16319 17.2573 2 16.865 2 16.4066V10.5733C2 9.53164 2.19792 8.55594 2.59375 7.64622C2.98958 6.7365 3.52431 5.94483 4.19792 5.27122C4.87153 4.59761 5.66319 4.06289 6.57292 3.66705C7.48264 3.27122 8.45833 3.0733 9.5 3.0733C10.5417 3.0733 11.5174 3.27122 12.4271 3.66705C13.3368 4.06289 14.1285 4.59761 14.8021 5.27122C15.4757 5.94483 16.0104 6.7365 16.4062 7.64622C16.8021 8.55594 17 9.53164 17 10.5733V16.4066C17 16.865 16.8368 17.2573 16.5104 17.5837C16.184 17.9101 15.7917 18.0733 15.3333 18.0733H12V11.4066H15.3333V10.5733C15.3333 8.9483 14.7674 7.56983 13.6354 6.43789C12.5035 5.30594 11.125 4.73997 9.5 4.73997C7.875 4.73997 6.49653 5.30594 5.36458 6.43789C4.23264 7.56983 3.66667 8.9483 3.66667 10.5733V11.4066H7V18.0733ZM5.33333 13.0733H3.66667V16.4066H5.33333V13.0733ZM13.6667 13.0733V16.4066H15.3333V13.0733H13.6667Z" fill="#B3B3B3"/>
+</g>
+<g transform="translate(-22.5 -21.5)">
+<path d="M32 28.5733C30.068 28.5733 28.5 30.1413 28.5 32.0733C28.5 34.0053 30.068 35.5733 32 35.5733C33.932 35.5733 35.5 34.0053 35.5 32.0733C35.5 30.1413 33.932 28.5733 32 28.5733Z" fill="#B3B3B3"/>
+<path d="M32 25.0733C28.1325 25.0733 25 28.2058 25 32.0733C25 35.9408 28.1325 39.0733 32 39.0733C35.8675 39.0733 39 35.9408 39 32.0733C39 28.2058 35.8675 25.0733 32 25.0733ZM32 37.6733C28.906 37.6733 26.4 35.1673 26.4 32.0733C26.4 28.9793 28.906 26.4733 32 26.4733C35.094 26.4733 37.6 28.9793 37.6 32.0733C37.6 35.1673 35.094 37.6733 32 37.6733Z" fill="#B3B3B3"/>
+</g>
+</svg>
+</span></a>
+<span class="mv-cols">
+<span class="mv-col mv-drums"><a class="mv-head" href="#layout">Drums<span class="mv-dot"></span></a><a class="mv-slots" href="#clip-slots"><span class="mv-slot"></span><span class="mv-slot mv-clip">Verse</span><span class="mv-slot mv-clip">Chorus</span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span></a><a class="mv-add" href="#scenes">+</a><span class="mv-gap"></span><a class="mv-stop" href="#clip-slots"></a><a class="mv-strip mv-sel" href="#mini-mixer"><span class="mv-hmeter" style="--m:70%"></span><span class="mv-field">-1.4</span><span class="mv-field">C</span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span></span></a></span>
+<span class="mv-col mv-bass"><a class="mv-head" href="#layout">Bass<span class="mv-dot"></span></a><a class="mv-slots" href="#clip-slots"><span class="mv-slot"></span><span class="mv-slot mv-clip">Verse</span><span class="mv-slot mv-clip">Chorus</span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span></a><a class="mv-add" href="#scenes">+</a><span class="mv-gap"></span><a class="mv-stop" href="#clip-slots"></a><a class="mv-strip" href="#mini-mixer"><span class="mv-hmeter" style="--m:55%"></span><span class="mv-field">-2.5</span><span class="mv-field">C</span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span></span></a></span>
+<span class="mv-col mv-keys"><a class="mv-head" href="#layout">Keys<span class="mv-dot"></span></a><a class="mv-slots" href="#clip-slots"><span class="mv-slot"></span><span class="mv-slot mv-clip">Verse</span><span class="mv-slot mv-clip">Chorus</span><span class="mv-slot"></span><span class="mv-slot mv-clip">Outro</span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span></a><a class="mv-add" href="#scenes">+</a><span class="mv-gap"></span><a class="mv-stop" href="#clip-slots"></a><a class="mv-strip" href="#mini-mixer"><span class="mv-hmeter" style="--m:50%"></span><span class="mv-field">-4.4</span><span class="mv-field">L20</span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span></span></a></span>
+<span class="mv-col mv-pluck"><a class="mv-head" href="#layout">Pluck<span class="mv-dot"></span></a><a class="mv-slots" href="#clip-slots"><span class="mv-slot mv-clip">Intro</span><span class="mv-slot mv-clip">Verse</span><span class="mv-slot mv-clip">Chorus</span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span></a><a class="mv-add" href="#scenes">+</a><span class="mv-gap"></span><a class="mv-stop" href="#clip-slots"></a><a class="mv-strip" href="#mini-mixer"><span class="mv-hmeter" style="--m:20%"></span><span class="mv-field">-5.2</span><span class="mv-field">R35</span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span></span></a></span>
+<span class="mv-col mv-pad"><a class="mv-head" href="#layout">Pad<span class="mv-dot"></span></a><a class="mv-slots" href="#clip-slots"><span class="mv-slot mv-clip">Intro</span><span class="mv-slot mv-clip">Verse</span><span class="mv-slot mv-clip">Chorus</span><span class="mv-slot mv-clip">Break</span><span class="mv-slot mv-clip">Outro</span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span></a><a class="mv-add" href="#scenes">+</a><span class="mv-gap"></span><a class="mv-stop" href="#clip-slots"></a><a class="mv-strip" href="#mini-mixer"><span class="mv-hmeter" style="--m:35%"></span><span class="mv-field">-6.0</span><span class="mv-field">L10</span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span></span></a></span>
+<span class="mv-col mv-arp"><a class="mv-head" href="#layout">Arp<span class="mv-dot"></span></a><a class="mv-slots" href="#clip-slots"><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot mv-clip">Chorus</span><span class="mv-slot mv-clip">Break</span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span></a><a class="mv-add" href="#scenes">+</a><span class="mv-gap"></span><a class="mv-stop" href="#clip-slots"></a><a class="mv-strip" href="#mini-mixer"><span class="mv-hmeter" style="--m:40%"></span><span class="mv-field">-6.0</span><span class="mv-field">R25</span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span></span></a></span>
+<span class="mv-col mv-lead"><a class="mv-head" href="#layout">Lead<span class="mv-dot"></span></a><a class="mv-slots" href="#clip-slots"><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot mv-clip">Chorus</span><span class="mv-slot"></span><span class="mv-slot mv-clip">Outro</span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span></a><a class="mv-add" href="#scenes">+</a><span class="mv-gap"></span><a class="mv-stop" href="#clip-slots"></a><a class="mv-strip" href="#mini-mixer"><span class="mv-hmeter" style="--m:60%"></span><span class="mv-field">-3.1</span><span class="mv-field">R5</span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span></span></a></span>
+</span>
+<span class="mv-cols mv-auxcols">
+<span class="mv-col mv-aux"><a class="mv-head" href="#layout">Reverb<span class="mv-dot"></span></a><a class="mv-slots" href="#clip-slots"><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span></a><a class="mv-add" href="#scenes">+</a><span class="mv-gap"></span><a class="mv-stop" href="#clip-slots"></a><a class="mv-strip" href="#mini-mixer"><span class="mv-hmeter" style="--m:25%"></span><span class="mv-field">-3.1</span><span class="mv-field">C</span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span></span></a></span>
+<span class="mv-col mv-aux"><a class="mv-head" href="#layout">Delay<span class="mv-dot"></span></a><a class="mv-slots" href="#clip-slots"><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span><span class="mv-slot"></span></a><a class="mv-add" href="#scenes">+</a><span class="mv-gap"></span><a class="mv-stop" href="#clip-slots"></a><a class="mv-strip" href="#mini-mixer"><span class="mv-hmeter" style="--m:20%"></span><span class="mv-field">-3.1</span><span class="mv-field">C</span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span></span></a></span>
+</span>
+<span class="mv-col mv-scenes"><span class="mv-head"><small>SCENES</small></span><a class="mv-slots" href="#scenes"><span class="mv-slot mv-scene"><i>1</i>Intro</span><span class="mv-slot mv-scene"><i>2</i>Verse</span><span class="mv-slot mv-scene"><i>3</i>Chorus</span><span class="mv-slot mv-scene"><i>4</i>Break</span><span class="mv-slot mv-scene"><i>5</i>Outro</span><span class="mv-slot mv-scene mv-empty"><i>6</i>Scene 6</span><span class="mv-slot mv-scene mv-empty"><i>7</i>Scene 7</span><span class="mv-slot mv-scene mv-empty"><i>8</i>Scene 8</span></a><a class="mv-add" href="#scenes">+</a><span class="mv-gap"></span><a class="mv-stop" href="#scenes">STOP ALL</a><a class="mv-strip mv-master" href="#mini-mixer"><span class="mv-cap">MASTER</span><span class="mv-hmeter" style="--m:65%"></span><span class="mv-field mv-vol" style="--v:70%">0.0</span></a></span>
+<span class="mv-selbox"></span>
+</div>
 <ul>
 <li><strong>Track headers</strong> run across the top — click to select a track</li>
 <li><strong>Scene buttons</strong> in the <strong>SCENES</strong> column on the right launch every clip in their row</li>
-<li>The <strong>+</strong> row below the last scene adds a scene</li>
+<li>The <strong>+</strong> row below the last scene adds a scene. Each track column and the <strong>SCENES</strong> column has a <strong>+</strong> cell in this row</li>
 <li>The <strong>stop row</strong> has a stop button (■) for each track, and <strong>STOP ALL</strong> stops every playing clip</li>
 <li><strong>Mini mixer</strong> strips at the bottom provide quick mixing controls, with the master's in the scenes column</li>
 <li>The <strong>toggle rail</strong> runs down the left edge (see <a href="#toggle-rail">Toggle Rail</a>)</li>
@@ -2496,7 +2562,8 @@
 <p>A scene is a horizontal row across all tracks. Launching a scene triggers all clips in that row simultaneously, which is useful for transitioning between song sections during a live performance.</p>
 <ul>
 <li>Click the number or triangle (▶) on a <strong>scene button</strong> to launch the scene; click its name to select it</li>
-<li>Click <strong>+</strong> below the last scene to add one, or right-click a slot for <strong>Add Scene</strong> and <strong>Remove Scene</strong></li>
+<li>A scene with no clips shows a square (■) in place of the triangle. Click it to stop the clips on every track</li>
+<li>Click a <strong>+</strong> cell below the last scene to add one, or right-click a slot for <strong>Add Scene</strong> and <strong>Remove Scene</strong></li>
 <li>Use <strong>STOP ALL</strong> to stop all playing clips at once</li>
 </ul>
 <h2 id="mini-mixer">Mini Mixer<a class="headerlink" href="#mini-mixer" title="Permanent link">&para;</a></h2>
@@ -2620,6 +2687,8 @@
     
     
       <script src="../assets/javascripts/bundle.c8b220af.min.js"></script>
+      
+        <script src="../js/print-site.js"></script>
       
         <script src="../javascripts/site-header.js"></script>
       

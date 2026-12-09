@@ -50,7 +50,19 @@
       
     
     
+      <link rel="stylesheet" href="../css/print-site.css">
+    
+      <link rel="stylesheet" href="../css/print-site-material.css">
+    
       <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/views.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/chain.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/editors.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -94,6 +106,9 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
+    <a class="md-header__button md-icon magda-header__pdf" href="../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
+    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -2816,23 +2831,153 @@
 
 <h1 id="arrangement-view">Arrangement View<a class="headerlink" href="#arrangement-view" title="Permanent link">&para;</a></h1>
 <p>The Arrangement View is a traditional DAW timeline for composing, recording, and editing. Switch to it by clicking the <strong>Arrangement</strong> button in the footer bar.</p>
-<p><img alt="Arrangement View" src="../assets/images/arrangement/arrangement-view.png" /></p>
+<div class="magda-ui mv mv-arr">
+<a class="mv-corner" href="#toolbar" title="Toolbar"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M6 42V30H10V35.2L16.2 29L19 31.8L12.8 38H18V42H6ZM30 42V38H35.2L29 31.8L31.8 29L38 35.2V30H42V42H30ZM16.2 19L10 12.8V18H6V6H18V10H12.8L19 16.2L16.2 19ZM31.8 19L29 16.2L35.2 10H30V6H42V18H38V12.8L31.8 19Z" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M6 42V6H10V42H6ZM38 42V6H42V42H38ZM14 26V22H18V26H14ZM22 26V22H26V26H22ZM30 26V22H34V26H30Z" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M3 21V3H5V21H3ZM19 21V3H21V21H19ZM7 13V11H9V13H7ZM11 21V19H13V21H11ZM11 17V15H13V17H11ZM11 13V11H13V13H11ZM11 9V7H13V9H11ZM11 5V3H13V5H11ZM15 13V11H17V13H15Z" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z" fill="#B3B3B3"/>
+<path d="M12.5 7H11v6l5.25 3.15.75-1.23-4.5-2.67V7z" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none"><rect width="48" height="48" fill="none"/><path d="M10 6l26 15-11 3.5L34 38l-6 3-8.8-13.4L12 36z" fill="#B3B3B3"></path></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg></span><span class="mv-io"><span class="twemoji"><svg width="41" height="42" viewBox="0 0 41 42" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M9.40521 31.6882C9.18224 31.471 9.17984 31.1134 9.39987 30.8932L30.8096 9.46365C31.0258 9.24728 31.3757 9.24493 31.5948 9.45837C31.8178 9.67563 31.8202 10.0332 31.6001 10.2534L10.1904 31.683C9.97422 31.8993 9.62427 31.9017 9.40521 31.6882Z" fill="#B3B3B3"/>
+<path d="M10.4609 4C11.0132 4 11.4609 4.44772 11.4609 5V13.1818C11.4609 13.7341 11.0132 14.1818 10.4609 14.1818H10C9.44772 14.1818 9 13.7341 9 13.1818V5C9 4.44771 9.44772 4 10 4H10.4609Z" fill="#B3B3B3"/>
+<path d="M36.7195 32.2301C36.7195 33.3504 36.504 34.3 36.0732 35.0788C35.6423 35.8577 35.0589 36.4493 34.3232 36.8537C33.5907 37.2581 32.7687 37.4602 31.8572 37.4602C30.9425 37.4602 30.1188 37.2564 29.3864 36.8487C28.6539 36.4411 28.0722 35.8494 27.6413 35.0739C27.2138 34.295 27 33.3471 27 32.2301C27 31.1098 27.2138 30.1603 27.6413 29.3814C28.0722 28.6025 28.6539 28.0109 29.3864 27.6065C30.1188 27.2022 30.9425 27 31.8572 27C32.7687 27 33.5907 27.2022 34.3232 27.6065C35.0589 28.0109 35.6423 28.6025 36.0732 29.3814C36.504 30.1603 36.7195 31.1098 36.7195 32.2301ZM34.2038 32.2301C34.2038 31.5672 34.1094 31.0071 33.9205 30.5497C33.7348 30.0923 33.4664 29.746 33.1151 29.5107C32.767 29.2753 32.3478 29.1577 31.8572 29.1577C31.37 29.1577 30.9508 29.2753 30.5994 29.5107C30.2481 29.746 29.978 30.0923 29.7891 30.5497C29.6035 31.0071 29.5107 31.5672 29.5107 32.2301C29.5107 32.893 29.6035 33.4531 29.7891 33.9105C29.978 34.3679 30.2481 34.7143 30.5994 34.9496C30.9508 35.1849 31.37 35.3026 31.8572 35.3026C32.3478 35.3026 32.767 35.1849 33.1151 34.9496C33.4664 34.7143 33.7348 34.3679 33.9205 33.9105C34.1094 33.4531 34.2038 32.893 34.2038 32.2301Z" fill="#B3B3B3"/>
+</svg>
+</span></span></a>
+<a class="mv-ruler" href="#timeline-ruler" title="Timeline ruler"><span class="mv-bar mv-strong" style="--x:5.1%">13</span><span class="mv-bar" style="--x:16.47%">14</span><span class="mv-bar" style="--x:27.84%">15</span><span class="mv-bar" style="--x:39.21%">16</span><span class="mv-bar mv-strong" style="--x:50.58%">17</span><span class="mv-bar" style="--x:61.95%">18</span><span class="mv-bar" style="--x:73.32%">19</span><span class="mv-bar" style="--x:84.69%">20</span><span class="mv-bar mv-strong" style="--x:96.06%">21</span><span class="mv-loopbar"></span><span class="mv-phead"></span></a>
+<a class="mv-side" href="#toolbar" title="Track heights"><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="4.5" r="3" fill="#B3B3B3"/>
+<circle cx="12" cy="12" r="3" fill="#B3B3B3"/>
+<circle cx="12" cy="19.5" r="3" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="6.5" r="4.5" fill="#B3B3B3"/>
+<circle cx="12" cy="17.5" r="4.5" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="12" r="7.5" fill="#B3B3B3"/>
+</svg>
+</span></a>
+<span class="mv-heads">
+<span class="mv-th mv-drums"><a class="mv-name" href="../tracks/"><span class="twemoji"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M6 3L11 8L6 13" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+</span>Drums<span class="mv-dot"></span></a><a class="mv-ctrls" href="../tracks/#track-controls"><span class="mv-field mv-vol">-1.4</span><span class="mv-field">C</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <circle cx="24" cy="24" r="8" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8h3M11.5 8h3" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path><rect x="4.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect><rect x="9.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect></svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="24" height="24" fill="#000000" fill-opacity="0"/>
+<path d="M12 4C13.6569 4 15 5.34315 15 7C15 7.58072 14.8316 8.12076 14.5459 8.58008L19.0156 14.168C19.3242 14.0607 19.6549 14 20 14C21.6569 14 23 15.3431 23 17C23 18.6569 21.6569 20 20 20C18.3431 20 17 18.6569 17 17C17 16.4192 17.1673 15.8783 17.4531 15.4189L12.9834 9.83105C12.675 9.93818 12.3449 10 12 10C11.6548 10 11.3243 9.93837 11.0156 9.83105L6.5459 15.4189C6.83184 15.8784 7 16.419 7 17C7 18.6569 5.65685 20 4 20C2.34315 20 1 18.6569 1 17C1 15.3431 2.34315 14 4 14C4.3448 14 4.67505 14.0609 4.9834 14.168L9.45312 8.58008C9.16762 8.12085 9 7.58053 9 7C9 5.34315 10.3431 4 12 4Z" fill="#B3B3B3"/>
+</svg>
+</span></a><span class="mv-vmeter" style="--m:78%"></span></span>
+<span class="mv-th mv-bass"><a class="mv-name" href="../tracks/">Bass<span class="mv-dot"></span></a><a class="mv-ctrls" href="../tracks/#track-controls"><span class="mv-field mv-vol">-2.5</span><span class="mv-field">C</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <circle cx="24" cy="24" r="8" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8h3M11.5 8h3" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path><rect x="4.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect><rect x="9.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect></svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="24" height="24" fill="#000000" fill-opacity="0"/>
+<path d="M12 4C13.6569 4 15 5.34315 15 7C15 7.58072 14.8316 8.12076 14.5459 8.58008L19.0156 14.168C19.3242 14.0607 19.6549 14 20 14C21.6569 14 23 15.3431 23 17C23 18.6569 21.6569 20 20 20C18.3431 20 17 18.6569 17 17C17 16.4192 17.1673 15.8783 17.4531 15.4189L12.9834 9.83105C12.675 9.93818 12.3449 10 12 10C11.6548 10 11.3243 9.93837 11.0156 9.83105L6.5459 15.4189C6.83184 15.8784 7 16.419 7 17C7 18.6569 5.65685 20 4 20C2.34315 20 1 18.6569 1 17C1 15.3431 2.34315 14 4 14C4.3448 14 4.67505 14.0609 4.9834 14.168L9.45312 8.58008C9.16762 8.12085 9 7.58053 9 7C9 5.34315 10.3431 4 12 4Z" fill="#B3B3B3"/>
+</svg>
+</span></a><span class="mv-vmeter" style="--m:62%"></span></span>
+<span class="mv-th mv-keys"><a class="mv-name" href="../tracks/">Keys<span class="mv-dot"></span></a><a class="mv-ctrls" href="../tracks/#track-controls"><span class="mv-field mv-vol">-4.4</span><span class="mv-field">L20</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <circle cx="24" cy="24" r="8" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8h3M11.5 8h3" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path><rect x="4.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect><rect x="9.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect></svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="24" height="24" fill="#000000" fill-opacity="0"/>
+<path d="M12 4C13.6569 4 15 5.34315 15 7C15 7.58072 14.8316 8.12076 14.5459 8.58008L19.0156 14.168C19.3242 14.0607 19.6549 14 20 14C21.6569 14 23 15.3431 23 17C23 18.6569 21.6569 20 20 20C18.3431 20 17 18.6569 17 17C17 16.4192 17.1673 15.8783 17.4531 15.4189L12.9834 9.83105C12.675 9.93818 12.3449 10 12 10C11.6548 10 11.3243 9.93837 11.0156 9.83105L6.5459 15.4189C6.83184 15.8784 7 16.419 7 17C7 18.6569 5.65685 20 4 20C2.34315 20 1 18.6569 1 17C1 15.3431 2.34315 14 4 14C4.3448 14 4.67505 14.0609 4.9834 14.168L9.45312 8.58008C9.16762 8.12085 9 7.58053 9 7C9 5.34315 10.3431 4 12 4Z" fill="#B3B3B3"/>
+</svg>
+</span></a><span class="mv-vmeter" style="--m:40%"></span></span>
+<span class="mv-th mv-pluck"><a class="mv-name" href="../tracks/">Pluck<span class="mv-dot"></span></a><a class="mv-ctrls" href="../tracks/#track-controls"><span class="mv-field mv-vol">-5.2</span><span class="mv-field">R35</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <circle cx="24" cy="24" r="8" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8h3M11.5 8h3" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path><rect x="4.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect><rect x="9.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect></svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="24" height="24" fill="#000000" fill-opacity="0"/>
+<path d="M12 4C13.6569 4 15 5.34315 15 7C15 7.58072 14.8316 8.12076 14.5459 8.58008L19.0156 14.168C19.3242 14.0607 19.6549 14 20 14C21.6569 14 23 15.3431 23 17C23 18.6569 21.6569 20 20 20C18.3431 20 17 18.6569 17 17C17 16.4192 17.1673 15.8783 17.4531 15.4189L12.9834 9.83105C12.675 9.93818 12.3449 10 12 10C11.6548 10 11.3243 9.93837 11.0156 9.83105L6.5459 15.4189C6.83184 15.8784 7 16.419 7 17C7 18.6569 5.65685 20 4 20C2.34315 20 1 18.6569 1 17C1 15.3431 2.34315 14 4 14C4.3448 14 4.67505 14.0609 4.9834 14.168L9.45312 8.58008C9.16762 8.12085 9 7.58053 9 7C9 5.34315 10.3431 4 12 4Z" fill="#B3B3B3"/>
+</svg>
+</span></a><span class="mv-vmeter" style="--m:18%"></span></span>
+<span class="mv-th mv-pad"><a class="mv-name" href="../tracks/">Pad<span class="mv-dot"></span></a><a class="mv-ctrls" href="../tracks/#track-controls"><span class="mv-field mv-vol">-6.0</span><span class="mv-field">L10</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <circle cx="24" cy="24" r="8" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8h3M11.5 8h3" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path><rect x="4.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect><rect x="9.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect></svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="24" height="24" fill="#000000" fill-opacity="0"/>
+<path d="M12 4C13.6569 4 15 5.34315 15 7C15 7.58072 14.8316 8.12076 14.5459 8.58008L19.0156 14.168C19.3242 14.0607 19.6549 14 20 14C21.6569 14 23 15.3431 23 17C23 18.6569 21.6569 20 20 20C18.3431 20 17 18.6569 17 17C17 16.4192 17.1673 15.8783 17.4531 15.4189L12.9834 9.83105C12.675 9.93818 12.3449 10 12 10C11.6548 10 11.3243 9.93837 11.0156 9.83105L6.5459 15.4189C6.83184 15.8784 7 16.419 7 17C7 18.6569 5.65685 20 4 20C2.34315 20 1 18.6569 1 17C1 15.3431 2.34315 14 4 14C4.3448 14 4.67505 14.0609 4.9834 14.168L9.45312 8.58008C9.16762 8.12085 9 7.58053 9 7C9 5.34315 10.3431 4 12 4Z" fill="#B3B3B3"/>
+</svg>
+</span></a><span class="mv-vmeter" style="--m:25%"></span></span>
+<span class="mv-th mv-arp"><a class="mv-name" href="../tracks/">Arp<span class="mv-dot"></span></a><a class="mv-ctrls" href="../tracks/#track-controls"><span class="mv-field mv-vol">-6.0</span><span class="mv-field">R25</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <circle cx="24" cy="24" r="8" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8h3M11.5 8h3" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path><rect x="4.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect><rect x="9.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect></svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="24" height="24" fill="#000000" fill-opacity="0"/>
+<path d="M12 4C13.6569 4 15 5.34315 15 7C15 7.58072 14.8316 8.12076 14.5459 8.58008L19.0156 14.168C19.3242 14.0607 19.6549 14 20 14C21.6569 14 23 15.3431 23 17C23 18.6569 21.6569 20 20 20C18.3431 20 17 18.6569 17 17C17 16.4192 17.1673 15.8783 17.4531 15.4189L12.9834 9.83105C12.675 9.93818 12.3449 10 12 10C11.6548 10 11.3243 9.93837 11.0156 9.83105L6.5459 15.4189C6.83184 15.8784 7 16.419 7 17C7 18.6569 5.65685 20 4 20C2.34315 20 1 18.6569 1 17C1 15.3431 2.34315 14 4 14C4.3448 14 4.67505 14.0609 4.9834 14.168L9.45312 8.58008C9.16762 8.12085 9 7.58053 9 7C9 5.34315 10.3431 4 12 4Z" fill="#B3B3B3"/>
+</svg>
+</span></a><span class="mv-vmeter" style="--m:30%"></span></span>
+</span>
+<span class="mv-lanes">
+<a class="mv-lane mv-drums" href="#working-with-clips"><span class="mv-clip mv-cont mv-p-drums" style="--w:5.1%"></span><span class="mv-clip mv-p-drums" style="--w:91%"><b>Chorus</b></span></a>
+<a class="mv-lane mv-bass" href="#working-with-clips"><span class="mv-clip mv-cont mv-p-bass" style="--w:5.1%"></span><span class="mv-clip mv-p-bass" style="--w:91%"><b>Chorus</b></span></a>
+<a class="mv-lane mv-keys" href="#working-with-clips"><span class="mv-clip mv-cont mv-p-keys" style="--w:5.1%"></span><span class="mv-clip mv-p-keys" style="--w:91%"><b>Chorus</b></span></a>
+<a class="mv-lane mv-pluck" href="#working-with-clips"><span class="mv-clip mv-cont mv-p-pluck" style="--w:5.1%"></span><span class="mv-clip mv-p-pluck" style="--w:91%"><b>Chorus</b></span></a>
+<a class="mv-lane mv-pad" href="#working-with-clips"><span class="mv-clip mv-cont mv-p-pad" style="--w:5.1%"></span><span class="mv-clip mv-p-pad" style="--w:91%"><b>Chorus</b></span><span class="mv-clip mv-p-pad" style="--w:3.9%"><b>Break</b></span></a>
+<a class="mv-lane mv-arp" href="#working-with-clips"><span class="mv-clip mv-cont mv-p-arp" style="--w:5.1%"></span><span class="mv-clip mv-p-arp" style="--w:91%"><b>Chorus</b></span><span class="mv-clip mv-p-arp" style="--w:3.9%"><b>Break</b></span></a>
+<a class="mv-playhead" href="#playhead" title="Playhead"></a>
+</span>
+<span class="mv-side"></span>
+<a class="mv-auxhead" href="#layout"><span>Reverb</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span><span class="mv-field mv-vol" style="--v:60%">-3.1</span><span class="mv-field">C</span><span class="mv-vmeter" style="--m:55%"></span></a><span class="mv-auxlane"></span><span class="mv-side"></span>
+<a class="mv-auxhead" href="#layout"><span>Delay</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span><span class="mv-field mv-vol" style="--v:60%">-3.1</span><span class="mv-field">C</span><span class="mv-vmeter" style="--m:50%"></span></a><span class="mv-auxlane"></span><span class="mv-side"></span>
+<a class="mv-masterhead" href="#master-track" title="Master track"><span class="mv-field mv-vol" style="--v:72%">0.0</span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span><span class="mv-hmeter" style="--m:62%"></span><span class="mv-btn"><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="24" height="24" fill="#000000" fill-opacity="0"/>
+<path d="M12 4C13.6569 4 15 5.34315 15 7C15 7.58072 14.8316 8.12076 14.5459 8.58008L19.0156 14.168C19.3242 14.0607 19.6549 14 20 14C21.6569 14 23 15.3431 23 17C23 18.6569 21.6569 20 20 20C18.3431 20 17 18.6569 17 17C17 16.4192 17.1673 15.8783 17.4531 15.4189L12.9834 9.83105C12.675 9.93818 12.3449 10 12 10C11.6548 10 11.3243 9.93837 11.0156 9.83105L6.5459 15.4189C6.83184 15.8784 7 16.419 7 17C7 18.6569 5.65685 20 4 20C2.34315 20 1 18.6569 1 17C1 15.3431 2.34315 14 4 14C4.3448 14 4.67505 14.0609 4.9834 14.168L9.45312 8.58008C9.16762 8.12085 9 7.58053 9 7C9 5.34315 10.3431 4 12 4Z" fill="#B3B3B3"/>
+</svg>
+</span></span></a>
+<a class="mv-nav" href="#song-navigator" title="Song navigator"><span class="mv-ticks"><span>1</span><span>33</span><span>65</span><span>97</span><span>129</span><span>161</span><span>193</span><span>225</span><span>257</span><span>289</span><span>321</span><span>353</span><span>385</span><span>417</span><span>449</span><span>481</span><span>513</span></span><span class="mv-mini"></span><span class="mv-marks"></span><span class="mv-view"></span></a>
+<a class="mv-side" href="#master-track" title="Master heights"><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="4.5" r="3" fill="#B3B3B3"/>
+<circle cx="12" cy="12" r="3" fill="#B3B3B3"/>
+<circle cx="12" cy="19.5" r="3" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="6.5" r="4.5" fill="#B3B3B3"/>
+<circle cx="12" cy="17.5" r="4.5" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="12" r="7.5" fill="#B3B3B3"/>
+</svg>
+</span></a>
+</div>
 <h2 id="layout">Layout<a class="headerlink" href="#layout" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code>┌──────────┬─────────────────────────────────────┐
-│ Toolbar  │ Timeline ruler (bars / beats / time)│
-├──────────┼─────────────────────────────────────┤
-│ Track    │                                     │
-│ Headers  │   Track Content (clips on           │
-│          │   the timeline)                     │
-│  Name    │                                     │
-│  Color   │         ▼ Playhead                  │
-│  M S R   │                                     │
-├──────────┼─────────────────────────────────────┤
-│ Aux      │   Aux track content                 │
-├──────────┼─────────────────────────────────────┤
-│ Master   │   Song navigator                    │
-└──────────┴─────────────────────────────────────┘
-</code></pre></div>
 <ul>
 <li><strong>Toolbar</strong> (top left) — The corner above the track headers (see <a href="#toolbar">Toolbar</a>).</li>
 <li><strong>Track headers</strong> (left) — Track name, color, mute/solo controls. Resizable width.</li>
@@ -2843,13 +2988,13 @@
 <li><strong>Master track</strong> (bottom) — The master output in its own row (see <a href="#master-track">Master Track</a>).</li>
 </ul>
 <h2 id="toolbar">Toolbar<a class="headerlink" href="#toolbar" title="Permanent link">&para;</a></h2>
-<p>The corner above the track headers holds one row of buttons:</p>
+<p>The corner above the track headers holds one row of buttons, in this order:</p>
 <ul>
-<li><strong>Edit tool</strong> — shows the current tool; click it to pick another (see <a href="#edit-tools">Edit Tools</a>)</li>
-<li><strong>Add track</strong></li>
+<li><strong>Zoom to fit timeline</strong>, <strong>Zoom to selection</strong> and <strong>Zoom to loop region</strong> — on a narrow header these drop out, Zoom to loop region first</li>
 <li><strong>Show / hide marker lane</strong> (see <a href="#markers">Markers</a>)</li>
 <li><strong>Show / hide seconds ruler</strong> (see <a href="#timeline-ruler">Timeline Ruler</a>)</li>
-<li><strong>Zoom to selection</strong>, <strong>Zoom to fit timeline</strong> and <strong>Zoom to loop region</strong> — on a narrow header these drop out, Zoom to loop region first</li>
+<li><strong>Edit tool</strong> — shows the current tool; click it to pick another (see <a href="#edit-tools">Edit Tools</a>)</li>
+<li><strong>Add track</strong></li>
 <li><strong>Toggle I/O routing</strong> — at the outer edge, over the I/O column it shows</li>
 </ul>
 <p>The three track-height buttons sit above the vertical scrollbar, beside the ruler, drawn as three small dots (compact), two dots (medium) and one large dot (large). Each sets every track to that height. Right-click any of them to edit the three heights.</p>
@@ -2933,7 +3078,28 @@
 <p>When a marker scrolls off the left edge, its name stays pinned at the edge of the lane so you always know which section you are in.</p>
 <h2 id="song-navigator">Song Navigator<a class="headerlink" href="#song-navigator" title="Permanent link">&para;</a></h2>
 <p>The song navigator is a minimap in the master content strip showing the whole arrangement at a glance: a compressed overview of the track clips, the timeline markers as vertical lines, the playhead, and a viewport rectangle marking the part of the song currently visible in the main view.</p>
-<p><img alt="Song Navigator" src="../assets/images/arrangement/song-navigator.png" /></p>
+<div class="magda-ui mv mv-arr mv-navonly">
+<a class="mv-masterhead" href="#master-track" title="Master track"><span class="mv-field mv-vol" style="--v:72%">0.0</span><span class="mv-btn"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span></span><span class="mv-hmeter" style="--m:62%"></span><span class="mv-btn"><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="24" height="24" fill="#000000" fill-opacity="0"/>
+<path d="M12 4C13.6569 4 15 5.34315 15 7C15 7.58072 14.8316 8.12076 14.5459 8.58008L19.0156 14.168C19.3242 14.0607 19.6549 14 20 14C21.6569 14 23 15.3431 23 17C23 18.6569 21.6569 20 20 20C18.3431 20 17 18.6569 17 17C17 16.4192 17.1673 15.8783 17.4531 15.4189L12.9834 9.83105C12.675 9.93818 12.3449 10 12 10C11.6548 10 11.3243 9.93837 11.0156 9.83105L6.5459 15.4189C6.83184 15.8784 7 16.419 7 17C7 18.6569 5.65685 20 4 20C2.34315 20 1 18.6569 1 17C1 15.3431 2.34315 14 4 14C4.3448 14 4.67505 14.0609 4.9834 14.168L9.45312 8.58008C9.16762 8.12085 9 7.58053 9 7C9 5.34315 10.3431 4 12 4Z" fill="#B3B3B3"/>
+</svg>
+</span></span></a>
+<span class="mv-nav" title="Song navigator"><span class="mv-ticks"><span style="--x:0%">1</span><span style="--x:10%">5</span><span style="--x:20%">9</span><span style="--x:30%">13</span><span style="--x:40%">17</span><span style="--x:50%">21</span><span style="--x:60%">25</span><span style="--x:70%">29</span><span style="--x:80%">33</span><span style="--x:90%">37</span></span><span class="mv-rows"><span class="mv-drums" style="--s:10%;--e:90%"></span><span class="mv-bass" style="--s:10%;--e:90%"></span><span class="mv-keys" style="--s:0%;--e:90%"></span><span class="mv-pluck" style="--s:10%;--e:70%"></span><span class="mv-pad" style="--s:0%;--e:100%"></span><span class="mv-arp" style="--s:30%;--e:100%"></span><span class="mv-lead" style="--s:30%;--e:90%"></span></span><span class="mv-markers"><span style="--x:10%"></span><span style="--x:30%"></span><span style="--x:50%"></span><span style="--x:70%"></span><span style="--x:90%"></span></span><span class="mv-ph"></span><span class="mv-view"></span></span>
+<a class="mv-side" href="#master-track" title="Master heights"><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="4.5" r="3" fill="#B3B3B3"/>
+<circle cx="12" cy="12" r="3" fill="#B3B3B3"/>
+<circle cx="12" cy="19.5" r="3" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="6.5" r="4.5" fill="#B3B3B3"/>
+<circle cx="12" cy="17.5" r="4.5" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="12" cy="12" r="7.5" fill="#B3B3B3"/>
+</svg>
+</span></a>
+</div>
 <ul>
 <li><strong>Click</strong> anywhere in the minimap to jump the view there.</li>
 <li><strong>Drag the viewport rectangle</strong> to pan the arrangement.</li>
@@ -3196,6 +3362,8 @@
     
     
       <script src="../assets/javascripts/bundle.c8b220af.min.js"></script>
+      
+        <script src="../js/print-site.js"></script>
       
         <script src="../javascripts/site-header.js"></script>
       

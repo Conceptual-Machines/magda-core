@@ -50,7 +50,19 @@
       
     
     
+      <link rel="stylesheet" href="../css/print-site.css">
+    
+      <link rel="stylesheet" href="../css/print-site-material.css">
+    
       <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/views.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/chain.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/editors.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -94,6 +106,9 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
+    <a class="md-header__button md-icon magda-header__pdf" href="../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
+    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -1924,6 +1939,39 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#cpu-readout" class="md-nav__link">
+    <span class="md-ellipsis">
+      CPU Readout
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="CPU Readout">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#cpu-load-window" class="md-nav__link">
+    <span class="md-ellipsis">
+      CPU Load window
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rendering-ahead" class="md-nav__link">
+    <span class="md-ellipsis">
+      Rendering ahead
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#navigation-playback" class="md-nav__link">
     <span class="md-ellipsis">
       Navigation &amp; Playback
@@ -2373,6 +2421,39 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#cpu-readout" class="md-nav__link">
+    <span class="md-ellipsis">
+      CPU Readout
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="CPU Readout">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#cpu-load-window" class="md-nav__link">
+    <span class="md-ellipsis">
+      CPU Load window
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rendering-ahead" class="md-nav__link">
+    <span class="md-ellipsis">
+      Rendering ahead
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#navigation-playback" class="md-nav__link">
     <span class="md-ellipsis">
       Navigation &amp; Playback
@@ -2516,7 +2597,145 @@
 
 <h1 id="transport">Transport<a class="headerlink" href="#transport" title="Permanent link">&para;</a></h1>
 <p>The transport bar sits at the top of the window and is available in all views. It is a single row, with each group of controls in its own well.</p>
-<p><img alt="Transport Bar" src="../assets/images/transport/transport-bar.png" /></p>
+<div class="magda-ui magda-transport">
+<span class="mt-buttons"><a href="#navigation-playback"><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_133)">
+<path d="M26.5 37V19L13.75 28L26.5 37ZM27.25 28L40 37V19L27.25 28Z" fill="#BCBCBC"/>
+</g>
+<defs>
+<clipPath id="clip0_36_133">
+<rect width="36" height="36" fill="white" transform="translate(10 10)"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_141)">
+<path d="M19 19H22V37H19V19ZM24.25 28L37 37V19L24.25 28Z" fill="#BCBCBC"/>
+</g>
+<defs>
+<clipPath id="clip0_36_141">
+<rect width="36" height="36" fill="white" transform="translate(10 10)"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_145)">
+<path d="M19 37L31.75 28L19 19V37ZM34 19V37H37V19H34Z" fill="#BCBCBC"/>
+</g>
+<defs>
+<clipPath id="clip0_36_145">
+<rect width="36" height="36" fill="white" transform="translate(10 10)"/>
+</clipPath>
+</defs>
+</svg>
+</span></a> <a href="#navigation-playback"><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_113)">
+<path d="M22 17.5V38.5L38.5 28L22 17.5Z" fill="#BCBCBC"/>
+</g>
+<defs>
+<clipPath id="clip0_36_113">
+<rect width="36" height="36" fill="white" transform="translate(10 10)"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_117)">
+<path d="M19 19H37V37H19V19Z" fill="#BCBCBC"/>
+</g>
+<defs>
+<clipPath id="clip0_36_117">
+<rect width="36" height="36" fill="white" transform="translate(10 10)"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_129)">
+<path d="M28 36C32.4183 36 36 32.4183 36 28C36 23.5817 32.4183 20 28 20C23.5817 20 20 23.5817 20 28C20 32.4183 23.5817 36 28 36Z" fill="#BCBCBC"/>
+</g>
+<defs>
+<clipPath id="clip0_36_129">
+<rect width="24" height="24" fill="white" transform="translate(16 16)"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<path d="M28 17C30.2593 17 32.0909 18.8468 32.0909 21.125C32.0909 21.9235 31.8612 22.666 31.4717 23.2976L37.5668 30.981C37.9876 30.8335 38.4385 30.75 38.9091 30.75C41.1684 30.75 43 32.5968 43 34.875C43 37.1532 41.1684 39 38.9091 39C36.6497 39 34.8182 37.1532 34.8182 34.875C34.8182 34.0764 35.0464 33.3327 35.4361 32.701L29.341 25.0177C28.9204 25.165 28.4703 25.25 28 25.25C27.5292 25.25 27.0786 25.1653 26.6577 25.0177L20.5626 32.701C20.9525 33.3328 21.1818 34.0761 21.1818 34.875C21.1818 37.1532 19.3503 39 17.0909 39C14.8316 39 13 37.1532 13 34.875C13 32.5968 14.8316 30.75 17.0909 30.75C17.5611 30.75 18.0114 30.8338 18.4319 30.981L24.527 23.2976C24.1377 22.6662 23.9091 21.9232 23.9091 21.125C23.9091 18.8468 25.7407 17 28 17Z" fill="#BCBCBC"/>
+</svg>
+</span></a> <a href="#loop"><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<g clip-path="url(#clip0_36_125)">
+<path d="M28 37C23.035 37 19 32.965 19 28C19 26.485 19.375 25.045 20.05 23.8L17.86 21.61C16.69 23.455 16 25.645 16 28C16 34.63 21.37 40 28 40V44.5L34 38.5L28 32.5V37ZM28 16V11.5L22 17.5L28 23.5V19C32.965 19 37 23.035 37 28C37 29.515 36.625 30.955 35.95 32.2L38.14 34.39C39.31 32.545 40 30.355 40 28C40 21.37 34.63 16 28 16Z" fill="#BCBCBC" stroke="#BCBCBC" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<defs>
+<clipPath id="clip0_36_125">
+<rect width="36" height="36" fill="white" transform="translate(10 10)"/>
+</clipPath>
+</defs>
+</svg>
+</span><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.500001 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.500001 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<path d="M16 40V16H20V40H16ZM24 40L44 28L24 16V40ZM28 32.95V23.05L36.25 28L28 32.95Z" fill="#B3B3B3"/>
+</svg>
+</span></a></span>
+<span class="mt-well mt-small"><a href="#punch-inout"><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path fill-rule="evenodd" clip-rule="evenodd" d="M43.7198 12.6551C43.7197 12.5566 43.7001 12.4591 43.6623 12.3682C43.6245 12.2772 43.5691 12.1946 43.4994 12.1251C43.4296 12.0555 43.3468 12.0004 43.2558 11.9629C43.1647 11.9253 43.0671 11.9061 42.9686 11.9063H32.5635C30.9066 11.9063 29.1079 13.1678 28.5443 14.7289L18.2623 30.1774C17.6995 31.7363 15.9 33 14.2446 33H5.76846C5.66978 32.9999 5.57204 33.0193 5.48086 33.057C5.38967 33.0947 5.30682 33.1501 5.23705 33.2198C5.16728 33.2896 5.11196 33.3725 5.07426 33.4637C5.03655 33.5549 5.01721 33.6526 5.01733 33.7513V35.4362C5.01719 35.6352 5.09606 35.8261 5.23663 35.967C5.37719 36.1079 5.56795 36.1872 5.76696 36.1875H16.7747C18.4313 36.1875 20.2211 34.9215 20.773 33.3583L30.9086 17.8292C31.4601 16.2668 33.2507 15 34.9071 15H42.9696C43.384 15 43.7196 14.6631 43.7196 14.2511L43.7198 12.6551Z" fill="#BCBCBC"/>
+</svg>
+</span><span class="twemoji"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path fill-rule="evenodd" clip-rule="evenodd" d="M4.55249 12.6551C4.55261 12.5566 4.57214 12.4591 4.60994 12.3682C4.64775 12.2773 4.7031 12.1947 4.77283 12.1251C4.84257 12.0556 4.92532 12.0005 5.01636 11.9629C5.1074 11.9254 5.20495 11.9061 5.30343 11.9063H15.7087C17.3657 11.9063 19.3948 13.0629 20.2397 14.4876L29.688 30.4187C30.5336 31.8444 32.5624 33 34.2174 33H42.6937C42.7924 32.9999 42.8901 33.0193 42.9813 33.057C43.0725 33.0948 43.1553 33.1501 43.225 33.2199C43.2948 33.2897 43.3501 33.3726 43.3878 33.4637C43.4255 33.5549 43.4448 33.6526 43.4447 33.7513V35.4362C43.4448 35.6352 43.3659 35.8261 43.2254 35.967C43.0848 36.1079 42.8941 36.1872 42.6951 36.1875H31.6873C30.0307 36.1875 28.0119 35.0258 27.1798 33.5948L17.8725 17.5928C17.04 16.1606 15.0214 15 13.365 15H5.30249C4.88812 15 4.55249 14.6631 4.55249 14.2511V12.6551Z" fill="#BCBCBC"/>
+</svg>
+</span></a></span>
+<span class="mt-well"><a href="#ableton-link"><span class="mt-chip mt-led">Link</span></a> <a href="#tempo"><span class="mt-tempo">122.00</span></a> <a href="#metronome-count-in"><span class="mt-countin"></span></a> <a href="#time-signature"><span class="mt-sig">4/4</span></a> <span class="mt-small"><a href="#metronome-count-in"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12 1.75-3.43.92-4.51 16.86c-.03.15-.06.31-.06.47 0 1.11.89 2 2 2h12c1.11 0 2-.89 2-2 0-.16-.03-.32-.06-.47l-1.36-5.11L17 16l.2 1h-3.79l2.84-2.84-1.41-1.41L10.59 17H6.8l3.49-13h3.42l1.46 5.43 1.63-1.64-1.37-5.12zM11.25 5v9.75l1.5-1.5V5zm8.54 2.8-2.83 2.83-.71-.71-1.41 1.42 2.82 2.82 1.42-1.41-.71-.71 2.83-2.83z"/></svg></span></a></span></span>
+<span class="mt-well"><a href="#position-displays"><span class="mt-playhead">14&thinsp;&bull;&thinsp;2&thinsp;&bull;&thinsp;264</span></a> <span class="mt-time">0:26.775</span></span>
+<span class="mt-well"><a href="#position-displays"><span class="mt-caption">SEL</span></a> <span class="mt-time">1&thinsp;&bull;&thinsp;1&thinsp;&bull;&thinsp;000 &rarr; 1&thinsp;&bull;&thinsp;1&thinsp;&bull;&thinsp;000</span></span>
+<span class="mt-well"><a href="#loop"><span class="mt-caption mt-green">LOOP</span></a> <span class="mt-time mt-green">1&thinsp;&bull;&thinsp;1&thinsp;&bull;&thinsp;000 &rarr; 5&thinsp;&bull;&thinsp;1&thinsp;&bull;&thinsp;000</span></span>
+<span class="mt-well"><a href="#grid-snap"><span class="mt-chip">2/1</span></a> <span class="mt-chip mt-on">AUTO</span><span class="mt-chip mt-on">SNAP</span></span>
+<span class="mt-well mt-small"><a href="#capture-mem"><span class="mt-caption mt-led">MEM</span></a> <span class="mt-meter"></span> <span class="mt-time">off</span> <span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.5 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<path d="M18.47 22.5A11 11 0 1 1 18.47 33.5" stroke="#BCBCBC" stroke-width="2.4" stroke-linecap="round"/>
+<path d="M15.6 29.6L21.9 32.4L16.2 36.6Z" fill="#BCBCBC" stroke="#BCBCBC" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M28 32.5C30.4853 32.5 32.5 30.4853 32.5 28C32.5 25.5147 30.4853 23.5 28 23.5C25.5147 23.5 23.5 25.5147 23.5 28C23.5 30.4853 25.5147 32.5 28 32.5Z" fill="#BCBCBC"/>
+</svg>
+</span></span>
+<span class="mt-well mt-small"><a href="#qwerty-midi-keyboard"><span class="twemoji"><svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 0.5H44C50.3513 0.500001 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" fill="#1A1A1A"/>
+<path d="M12 0.5H44C50.3513 0.500001 55.5 5.64873 55.5 12V44C55.5 50.3513 50.3513 55.5 44 55.5H12C5.64873 55.5 0.5 50.3513 0.5 44V12C0.500001 5.64873 5.64873 0.5 12 0.5Z" stroke="#444444"/>
+<rect x="15.0" y="18.0" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="20.4" y="18.0" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="25.8" y="18.0" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="31.2" y="18.0" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="36.6" y="18.0" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="15.0" y="23.4" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="20.4" y="23.4" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="25.8" y="23.4" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="31.2" y="23.4" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="36.6" y="23.4" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="15.0" y="28.8" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="20.4" y="28.8" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="25.8" y="28.8" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="31.2" y="28.8" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="36.6" y="28.8" width="4.4" height="4.4" rx="0.8" fill="#BCBCBC"/>
+<rect x="20.4" y="34.2" width="15.2" height="4.4" rx="0.8" fill="#BCBCBC"/>
+</svg>
+</span></a></span>
+<span class="mt-well"><a href="#cpu-readout"><span class="mt-cpu"><span class="mt-caption">CPU</span> <span class="mt-time">14%</span></span></a></span>
+</div>
 <h2 id="layout">Layout<a class="headerlink" href="#layout" title="Permanent link">&para;</a></h2>
 <p>From left to right:</p>
 <table>
@@ -2565,13 +2784,62 @@
 </tr>
 <tr>
 <td><strong>CPU</strong></td>
-<td>The audio engine's load</td>
+<td>How much of the computer's CPU MAGDA uses (see <a href="#cpu-readout">CPU Readout</a>)</td>
 </tr>
 </tbody>
 </table>
-<p>Hover the CPU readout for the audio device, sample rate, buffer size, peak load and dropouts (Xruns).</p>
 <h3 id="narrow-windows">Narrow Windows<a class="headerlink" href="#narrow-windows" title="Permanent link">&para;</a></h3>
 <p>When the window is too narrow for everything, the transport makes room in steps: the MEM meter shrinks to its dot and capture button, the clock beside the playhead goes, the Link chip shrinks to its LED, and SEL and LOOP show only their starts (hover a start to see the end). After that, whole groups leave the bar. A menu button appears at the right end, and the controls that left are in its menu: the QWERTY keyboard (<strong>Virtual MIDI Keyboard</strong>), <strong>Recent Capture</strong> and the CPU load, then <strong>Loop</strong> and <strong>Back to Arrangement</strong>, <strong>Punch In</strong>, <strong>Punch Out</strong> and <strong>Punch Range...</strong>, <strong>Auto Grid</strong> and <strong>Snap</strong>, and <strong>Go Home</strong>, <strong>Previous</strong> and <strong>Next</strong>.</p>
+<h2 id="cpu-readout">CPU Readout<a class="headerlink" href="#cpu-readout" title="Permanent link">&para;</a></h2>
+<p>The <strong>CPU</strong> readout shows how hard the computer works to play the project. Use it to find out if the project is near the limit that the computer can play without dropouts.</p>
+<p>The readout has two parts:</p>
+<ul>
+<li><strong>The bar</strong> - MAGDA's share of the whole computer, across all its cores. This is the figure that Activity Monitor or Task Manager shows, divided by the number of cores.</li>
+<li><strong>The mark</strong> - A thin line across the bar. It shows the slowest block of audio, as a percentage of its deadline. The deadline is the time that the audio device gives MAGDA to make one block: one buffer. The mark stays at its highest value for about 3 seconds, so you can see a short spike.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Mark colour</th>
+<th>The slowest block took</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Grey</td>
+<td>Less than 70% of its deadline</td>
+</tr>
+<tr>
+<td>Orange</td>
+<td>70% to 99% of its deadline</td>
+</tr>
+<tr>
+<td>Red</td>
+<td>100% or more. The block was late, and you can hear a dropout.</td>
+</tr>
+</tbody>
+</table>
+<p>Colours are for the default theme. To find the cause of a dropout, look at the mark, not at the bar. One block must be ready within one buffer, so one slow plugin can make a block late. The bar can show 10% on a computer with 8 cores at the same time.</p>
+<p>Hover the readout to see the audio device, the sample rate, the buffer size, the CPU load with its peak, the slowest block, and the <strong>Xruns</strong>. An xrun is a dropout: a block that was late, or a dropout that the audio driver reported. The count starts again when the audio device opens. A dropout inside the audio driver is in the count only if the driver reports it.</p>
+<h3 id="cpu-load-window">CPU Load window<a class="headerlink" href="#cpu-load-window" title="Permanent link">&para;</a></h3>
+<p>The <strong>CPU Load</strong> window shows where the CPU goes, for each track. To open it, click the <strong>CPU</strong> readout.</p>
+<ul>
+<li><strong>The summary</strong> - The CPU load, divided into <strong>Realtime thread</strong>, <strong>Render ahead</strong> and <strong>Other</strong>. <strong>Other</strong> is the rest of MAGDA's work, for example the interface. Each figure is a share of the whole computer, as in the transport.</li>
+<li><strong>The graph</strong> - The same figures for the last 30 seconds.</li>
+<li><strong>The track list</strong> - One row for each track: its share of the CPU, where it renders (<strong>Realtime</strong>, <strong>Ahead</strong> or <strong>Both</strong>) and its number of devices. A row also shows <strong>Armed</strong>, <strong>Monitoring</strong> or <strong>In the editor</strong> when that keeps the track on the realtime thread. See <a href="#rendering-ahead">Rendering ahead</a>.</li>
+</ul>
+<p>To see the devices of a track, click its row. Each device shows its share of the CPU and its latency. Click the row again to hide them.</p>
+<h3 id="rendering-ahead">Rendering ahead<a class="headerlink" href="#rendering-ahead" title="Permanent link">&para;</a></h3>
+<p>MAGDA renders most tracks before the audio device asks for them, by the <strong>Render-Ahead Time</strong> (20 ms by default). These tracks render on other threads. A block that is slow on one of them has more time than one buffer to be ready. The audio device then plays audio that is already rendered.</p>
+<p>A track that you play live renders on the realtime thread, when the audio device asks for it. Its sound must change as soon as you play. A track is live when:</p>
+<ul>
+<li>It is armed for recording, or it monitors its input.</li>
+<li>One of its clips is open in an editor in the bottom panel: the Piano Roll, the Drum Grid Editor, the chord editor or the Waveform Editor.</li>
+<li>You selected one of its devices, or a node in its chain.</li>
+<li>It records into a session slot, plays a session clip that launches without quantization, or sends MIDI to a hardware device.</li>
+</ul>
+<p>A selected track header does not make a track live. If the track is live only because of the selection, the track renders ahead again when you select a different track.</p>
+<p>To set the time, use <strong>Render-Ahead Time</strong> in <a href="../interface/preferences/#engine">Settings</a>. A longer time gives a slow block more time. A start from stopped waits for the blocks that are already rendered, so play starts later by about the same time. <strong>Off</strong> renders every track on the realtime thread.</p>
 <h2 id="navigation-playback">Navigation &amp; Playback<a class="headerlink" href="#navigation-playback" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2655,7 +2923,6 @@
 <li>Double-clicking it and typing a new value</li>
 </ul>
 <h2 id="time-signature">Time Signature<a class="headerlink" href="#time-signature" title="Permanent link">&para;</a></h2>
-<p><img alt="Time Signature" src="../assets/images/transport/time-signature.png" width="120" /></p>
 <p>The time signature sits to the right of the tempo. You can change it by:</p>
 <ul>
 <li>Dragging the numerator or denominator up or down</li>
@@ -2863,6 +3130,8 @@
     
     
       <script src="../assets/javascripts/bundle.c8b220af.min.js"></script>
+      
+        <script src="../js/print-site.js"></script>
       
         <script src="../javascripts/site-header.js"></script>
       

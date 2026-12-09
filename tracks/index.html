@@ -50,7 +50,19 @@
       
     
     
+      <link rel="stylesheet" href="../css/print-site.css">
+    
+      <link rel="stylesheet" href="../css/print-site-material.css">
+    
       <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/views.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/chain.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/editors.css">
+    
+      <link rel="stylesheet" href="../stylesheets/drawings/chords.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -94,6 +106,9 @@
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
   </label>
   <header slot="extra" class="magda-header__search" role="none">
+    <a class="md-header__button md-icon magda-header__pdf" href="../magda-manual.pdf" title="Download the manual as a PDF" aria-label="Download the manual as a PDF" download>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m-9.5 8.5c0 .8-.7 1.5-1.5 1.5H7v2H5.5V9H8c.8 0 1.5.7 1.5 1.5zm5 2c0 .8-.7 1.5-1.5 1.5h-2.5V9H13c.8 0 1.5.7 1.5 1.5zm4-3H17v1h1.5V13H17v2h-1.5V9h3zm-6.5 0h1v3h-1zm-5 0h1v1H7z"/></svg>
+    </a>
     
       <label class="md-header__button md-icon" for="__search">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
@@ -2624,7 +2639,25 @@
 
 <h1 id="tracks">Tracks<a class="headerlink" href="#tracks" title="Permanent link">&para;</a></h1>
 <p>Tracks are the fundamental building blocks in MAGDA. They appear in all three views — as columns in Session View, rows in Arrangement View, and channel strips in Mixer View.</p>
-<p><img alt="Track Header" src="../assets/images/tracks/track-header.png" /></p>
+<div class="magda-ui mv mv-track">
+<span class="mv-name mv-bass">Bass<span class="mv-dot"></span></span>
+<span class="mv-legend"><a href="#adding-and-managing-tracks">Track name</a> &middot; MIDI activity</span>
+<span class="mv-ctrls"><span class="mv-field mv-vol" style="--v:66%">-2.5</span><span class="mv-field">C</span></span>
+<span class="mv-vmeter" style="--m:62%"></span>
+<span class="mv-legend"><a href="#track-controls">Volume fader</a> &middot; <a href="#track-controls">Pan</a> &middot; <a href="#track-controls">Meter</a></span>
+<span class="mv-ctrls"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#B3B3B3"></path><path d="M10.5 6.2c1 1.2 1 2.4 0 3.6M12.6 4.4c2 2.4 2 4.8 0 7.2" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.75" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></circle></svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <circle cx="24" cy="24" r="8" fill="#B3B3B3"/>
+</svg>
+</span><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8h3M11.5 8h3" stroke="#B3B3B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"></path><rect x="4.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect><rect x="9.5" y="5.5" width="2" height="5" rx=".6" fill="#B3B3B3"></rect></svg>
+</span><span class="twemoji"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="24" height="24" fill="#000000" fill-opacity="0"/>
+<path d="M12 4C13.6569 4 15 5.34315 15 7C15 7.58072 14.8316 8.12076 14.5459 8.58008L19.0156 14.168C19.3242 14.0607 19.6549 14 20 14C21.6569 14 23 15.3431 23 17C23 18.6569 21.6569 20 20 20C18.3431 20 17 18.6569 17 17C17 16.4192 17.1673 15.8783 17.4531 15.4189L12.9834 9.83105C12.675 9.93818 12.3449 10 12 10C11.6548 10 11.3243 9.93837 11.0156 9.83105L6.5459 15.4189C6.83184 15.8784 7 16.419 7 17C7 18.6569 5.65685 20 4 20C2.34315 20 1 18.6569 1 17C1 15.3431 2.34315 14 4 14C4.3448 14 4.67505 14.0609 4.9834 14.168L9.45312 8.58008C9.16762 8.12085 9 7.58053 9 7C9 5.34315 10.3431 4 12 4Z" fill="#B3B3B3"/>
+</svg>
+</span></span>
+<span class="mv-legend"><a href="#track-controls">Mute</a> &middot; <a href="#track-controls">Solo</a> &middot; <a href="#track-controls">Record arm</a> &middot; <a href="#input-monitoring">Input monitor</a> &middot; <a href="#track-controls">Automation</a></span>
+</div>
 <h2 id="hybrid-track-system">Hybrid Track System<a class="headerlink" href="#hybrid-track-system" title="Permanent link">&para;</a></h2>
 <p>MAGDA uses a <strong>hybrid track system</strong>: there is no strict distinction between audio and MIDI tracks. Any track can contain any combination of audio clips, MIDI clips, and other clip types. The track's behavior adapts based on the clips and devices it contains.</p>
 <h2 id="track-types">Track Types<a class="headerlink" href="#track-types" title="Permanent link">&para;</a></h2>
@@ -2671,17 +2704,18 @@
 <p>Every track provides the following controls. They render identically in the track header and the track <a href="../panels/inspector/">Inspector</a>, and reflow responsively to the width available rather than to fixed height presets, so no control is ever hidden.</p>
 <ul>
 <li><strong>Volume fader</strong> — Adjust the track's output level</li>
-<li><strong>Pan knob</strong> — Position in the stereo field</li>
-<li><strong>Mute</strong> (M) — Silence the track. Shortcut: select the track and press <span class="keys"><kbd class="key-m">M</kbd></span></li>
-<li><strong>Solo</strong> (S) — Solo the track. Shortcut: select the track and press <span class="keys"><kbd class="key-shift">Shift</kbd><span>+</span><kbd class="key-s">S</kbd></span></li>
-<li><strong>Record arm</strong> (R) — Arm the track for recording</li>
+<li><strong>Pan</strong> — Position in the stereo field. The value field shows the position (for example <em>C</em>, <em>20L</em> or <em>35R</em>). Drag it to change the value, and double-click it to reset to centre</li>
+<li><strong>Mute</strong> (speaker) — Silence the track. Shortcut: select the track and press <span class="keys"><kbd class="key-m">M</kbd></span></li>
+<li><strong>Solo</strong> (ring) — Solo the track. Shortcut: select the track and press <span class="keys"><kbd class="key-shift">Shift</kbd><span>+</span><kbd class="key-s">S</kbd></span></li>
+<li><strong>Record arm</strong> (dot) — Arm the track for recording</li>
 <li><strong>Input monitor</strong> — Monitor the live input signal through the track (see <a href="#input-monitoring">Input Monitoring</a>)</li>
 <li><strong>Automation</strong> — Toggle automation read/write for the track</li>
 <li><strong>Sends</strong> - Level to each aux / return the track feeds</li>
 <li><strong>Routing</strong> - Input and output routing for the track (see <a href="#track-to-track-routing">Track-to-Track Routing</a>)</li>
 <li><strong>Meter</strong> - Peak level meter for the track</li>
+<li><strong>MIDI activity light</strong> - A dot in the track header that flashes when the track receives a MIDI note</li>
 </ul>
-<p>The <strong>Automation</strong> button lights purple when the track holds automation.</p>
+<p>The <strong>Automation</strong> button lights purple when the track holds automation. To show mute and solo as the letters M and S, set <strong>Mute / solo</strong> to <strong>Letters (M / S)</strong> in <a href="../interface/preferences/#controls">Settings &gt; Appearance</a>.</p>
 <p>Tracks that don't take input show fewer controls. An aux track has no record arm, input monitor, routing or sends; the chord track has only its volume and its chord preview; a separator has none.</p>
 <h3 id="input-monitoring">Input Monitoring<a class="headerlink" href="#input-monitoring" title="Permanent link">&para;</a></h3>
 <p>The input monitor button has three modes:</p>
@@ -2740,21 +2774,18 @@
 <p>Self-routing and feedback loops are detected and blocked. Routings are saved with the project, and input monitoring works normally for an internally-routed track.</p>
 <h2 id="track-view-manager">Track View Manager<a class="headerlink" href="#track-view-manager" title="Permanent link">&para;</a></h2>
 <p>Each of the three views — Session, Arrangement, and Mixer — maintains its own independent track visibility and layout. This means you can show a different set of tracks in each view.</p>
-<p><img alt="Track Manager" src="../assets/images/tracks/track-manager.png" width="300" /></p>
-<p>Open the Track Manager from the <strong>View</strong> menu to configure track visibility per view. Each column (Live, Arrange, Mix) has independent checkboxes — toggle them to control which tracks appear in each view.</p>
-<p>Per-view track settings include:</p>
+<p>To choose which tracks each view shows, open the <strong>Track Manager</strong> from the <strong>View</strong> menu. It has one column of checkboxes for each view: <strong>Live</strong> (the Session View), <strong>Arrange</strong> and <strong>Mix</strong>. Click a checkbox to show or hide the track in that view.</p>
+<p>Each view also keeps these settings for each track:</p>
 <ul>
-<li><strong>Visible</strong> — Whether the track appears in this view</li>
-<li><strong>Locked</strong> — Prevent editing the track in this view</li>
-<li><strong>Collapsed</strong> — For group tracks: collapse or expand children</li>
-<li><strong>Height</strong> — Track row height (Arrangement View)</li>
+<li><strong>Folded</strong> - Whether the children of a group track are folded. Fold a group with the chevron in its header.</li>
+<li><strong>Height</strong> - The height of the track's row in the Arrangement View.</li>
 </ul>
 <h3 id="example-multi-output-workflow">Example: Multi-Output Workflow<a class="headerlink" href="#example-multi-output-workflow" title="Permanent link">&para;</a></h3>
 <p>A common use case is keeping the Arrangement View clean while having full control in the Mixer. With a multi-output instrument like Addictive Drums, you can hide the individual output tracks from the Arrangement and show only the MIDI track you compose on:</p>
-<p><strong>Arrangement View</strong> — Only the group and the instrument's MIDI track are visible, keeping the timeline uncluttered:</p>
-<p><img alt="Arrangement View" src="../assets/images/tracks/arrange-view-manager.png" /></p>
-<p><strong>Mixer View</strong> — All output tracks are visible for independent level, pan, and effects control per drum voice:</p>
-<p><img alt="Mixer View" src="../assets/images/tracks/mixer-view-manager.png" /></p>
+<ul>
+<li><strong>Arrangement View</strong> - Show only the group and the instrument's MIDI track. The timeline stays short.</li>
+<li><strong>Mixer View</strong> - Show all the output tracks. Each drum voice gets its own level, pan and effects.</li>
+</ul>
 <h2 id="adding-and-managing-tracks">Adding and Managing Tracks<a class="headerlink" href="#adding-and-managing-tracks" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Press <span class="keys"><kbd class="key-control">Ctrl</kbd><span>+</span><kbd class="key-t">T</kbd></span> (<span class="keys"><kbd class="key-command">Cmd</kbd><span>+</span><kbd class="key-t">T</kbd></span> on macOS) to add an audio track after the selected one, or <span class="keys"><kbd class="key-control">Ctrl</kbd><span>+</span><kbd class="key-shift">Shift</kbd><span>+</span><kbd class="key-t">T</kbd></span> (<span class="keys"><kbd class="key-command">Cmd</kbd><span>+</span><kbd class="key-shift">Shift</kbd><span>+</span><kbd class="key-t">T</kbd></span>) to add a group track</li>
@@ -2912,6 +2943,8 @@
     
     
       <script src="../assets/javascripts/bundle.c8b220af.min.js"></script>
+      
+        <script src="../js/print-site.js"></script>
       
         <script src="../javascripts/site-header.js"></script>
       
