@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <optional>
 #include <vector>
 
 #include "core/MacroInfo.hpp"
@@ -30,7 +31,15 @@ struct ParamLinkContext {
     const magda::MacroArray* trackMacros = nullptr;
     int selectedModIndex = -1;    // -1 = show all
     int selectedMacroIndex = -1;  // -1 = show all
+    /// A target other than the device parameter above, such as a rack chain's volume (#3533).
+    std::optional<magda::ControlTarget> target;
 };
+
+/// What the links in @p ctx point at: its target, or the device parameter.
+inline magda::ControlTarget targetOf(const ParamLinkContext& ctx) {
+    return ctx.target ? *ctx.target
+                      : magda::ControlTarget::pluginParam(ctx.devicePath, ctx.paramIndex);
+}
 
 /**
  * @brief A resolved mod link returned by value (no static temporaries).

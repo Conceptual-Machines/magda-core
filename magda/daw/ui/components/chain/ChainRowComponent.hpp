@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "LinkableValueLabel.hpp"
 #include "ZoneBar.hpp"
 #include "core/RackInfo.hpp"
 #include "core/SelectionManager.hpp"
@@ -155,10 +156,11 @@ class ChainRowComponent : public juce::Component,
     int colourIndex_ = 0;
     magda::ChainNodePath nodePath_;  // For centralized selection
 
-    // Gain and pan keep the label's drag and edit gestures; the row paints their sliders.
+    // Gain and pan keep the label's drag and edit gestures, and link like device parameters
+    // (#3533); the row paints their sliders.
     ChainNameLabel nameLabel_;
-    magda::DraggableValueLabel gainLabel_;
-    magda::DraggableValueLabel panLabel_;
+    LinkableValueLabel gainLabel_;
+    LinkableValueLabel panLabel_;
     magda::SvgButton muteButton_{"mute", BinaryData::master_on_svg, BinaryData::master_on_svgSize};
     magda::SvgButton soloButton_{"solo", BinaryData::solo_svg, BinaryData::solo_svgSize};
     std::unique_ptr<magda::SvgButton> onButton_;      // Bypass/enable toggle (power icon)

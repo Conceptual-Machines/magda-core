@@ -32,6 +32,7 @@ using magda::engine::compileRenderPlan;
 using magda::engine::INVALID_PARAM_ID;
 using magda::engine::ModContribution;
 using magda::engine::ParamKey;
+using magda::engine::paramKeyFor;
 using magda::engine::ParamSegment;
 using magda::engine::ParamTable;
 using magda::engine::ResolvedParams;
@@ -685,4 +686,127 @@ TEST_CASE("A lane over the chain selector moves a chain's level", "[engine][para
     CHECK(renderRackAt(tracks, 0.0, {sweep}) == approx(full));
     CHECK(renderRackAt(tracks, 2.0, {sweep}) == approx(full * (127.0f - 63.5f + 1.0f) / 128.0f));
     CHECK(renderRackAt(tracks, 4.0, {sweep}) == approx(full * 1.0f / 128.0f));
+}
+
+namespace {
+
+/// A rack on track 1 whose chains 10 and 11 each hold a tone, chain 10 hard left and chain 11
+/// hard right, so each channel hears one chain (#3533).
+TrackInfo rackOfTwoChains() {
+    RackInfo rack;
+    rack.id = 4;
+    for (const ChainId id : {ChainId{10}, ChainId{11}}) {
+        ChainInfo chain;
+        chain.id = id;
+        chain.pan = id == 10 ? -1.0f : 1.0f;
+        chain.elements.push_back(makeDeviceElement(makeDevice(static_cast<DeviceId>(id - 3))));
+        rack.chains.push_back(std::move(chain));
+    }
+    auto track = makeTrack(1);
+    track.chain.fxChainElements.push_back(makeRackElement(std::move(rack)));
+    return track;
+}
+
+RackInfo& rackOf(TrackInfo& track) {
+    return getRack(track.chain.fxChainElements[0]);
+}
+
+/// The first sample of each channel of one block.
+std::pair<float, float> renderBoth(const std::vector<TrackInfo>& tracks) {
+    const auto master = makeMaster();
+    const auto plan =
+        std::make_shared<const magda::engine::RenderPlan>(compileRenderPlan(tracks, master));
+    magda::engine::PlanValues values;
+    magda::engine::resolvePlanValues(*plan, tracks, master, values);
+
+    ToneFactory factory;
+    magda::engine::EngineSession session(factory);
+    REQUIRE(session
+                .publish(plan, magda::engine::RenderContext{44100.0, 64, 2},
+                         magda::engine::collectRuntimeStateIds(tracks, master), values)
+                .published);
+    juce::AudioBuffer<float> output(2, 64);
+    session.process(64, output);
+    return {output.getSample(0, 0), output.getSample(1, 0)};
+}
+
+float faderGainAt(float normalised) {
+    const auto info = magda::ParameterPresets::faderVolume(-1, "Volume");
+    return magda::engine::faderGainFromDecibels(
+        magda::ParameterUtils::normalizedToReal(normalised, info));
+}
+
+}  // namespace
+
+TEST_CASE("A rack macro on one chain's volume moves only that chain",
+          "[engine][param][bake][3533]") {
+    auto track = rackOfTwoChains();
+    const auto [left, right] = renderBoth({track});
+    REQUIRE(left > 0.0f);
+    REQUIRE(right > 0.0f);
+
+    // 0 dB sits at 0.75 of the fader; the macro takes chain 11 down to half way.
+    auto& rack = rackOf(track);
+    rack.macros[0].value = 1.0f;
+    rack.macros[0].links.push_back(
+        MacroLink{ControlTarget::rackChainVolume(ChainNodePath::chain(1, 4, 11)), -0.25f, false});
+
+    const auto [duckedLeft, duckedRight] = renderBoth({track});
+    CHECK(duckedLeft == approx(left));
+    CHECK(duckedRight == approx(right * faderGainAt(0.5f)));
+}
+
+TEST_CASE("A link on a chain's pan moves it and keeps its volume", "[engine][param][bake][3533]") {
+    auto track = rackOfTwoChains();
+    auto& rack = rackOf(track);
+    rack.chains[0].volume = -6.0f;
+    const auto [left, right] = renderBoth({track});
+    REQUIRE(left > 0.0f);
+
+    // From hard left to hard right: the whole pan range is 1 in its normalised domain.
+    rack.macros[0].value = 1.0f;
+    rack.macros[0].links.push_back(
+        MacroLink{ControlTarget::rackChainPan(ChainNodePath::chain(1, 4, 10)), 1.0f, false});
+
+    const auto [pannedLeft, pannedRight] = renderBoth({track});
+    CHECK(pannedLeft == approx(0.0f));
+    CHECK(pannedRight == approx(right + left));
+}
+
+TEST_CASE("A chain's volume link and the chain selector both apply",
+          "[engine][param][bake][3533]") {
+    auto tracks = rackFadingAcrossSelector(64.0f);
+    const auto half = renderRackAt(tracks, 0.0, {});
+    REQUIRE(half > 0.0f);
+
+    auto& rack = getRack(tracks[0].chain.fxChainElements[0]);
+    rack.macros[0].value = 1.0f;
+    rack.macros[0].links.push_back(MacroLink{
+        ControlTarget::rackChainSelector(ChainNodePath::rack(1, 4)), 64.0f / 127.0f, false});
+    rack.macros[0].links.push_back(
+        MacroLink{ControlTarget::rackChainVolume(ChainNodePath::chain(1, 4, 10)), -0.25f, false});
+
+    // A linked selector has no base, so this link puts it back at 64.
+    CHECK(renderRackAt(tracks, 0.0, {}) == approx(half * faderGainAt(0.5f)));
+}
+
+TEST_CASE("A bypassed chain's fader carries no link", "[engine][param][table][3533]") {
+    auto track = rackOfTwoChains();
+    auto& rack = rackOf(track);
+    rack.chains[1].bypassed = true;
+    rack.macros[0].links.push_back(
+        MacroLink{ControlTarget::rackChainVolume(ChainNodePath::chain(1, 4, 11)), -0.25f, false});
+
+    const auto table = tableFor({track}, {});
+    const auto key = paramKeyFor(ControlTarget::rackChainVolume(ChainNodePath::chain(1, 4, 11)));
+    REQUIRE(key.has_value());
+    CHECK(key->kind == ParamKey::Kind::ChainVolume);
+    CHECK(table.find(*key) == INVALID_PARAM_ID);
+
+    rack.chains[1].bypassed = false;
+    const auto linked = tableFor({track}, {});
+    CHECK(linked.find(*key) != INVALID_PARAM_ID);
+    auto pan = *key;
+    pan.kind = ParamKey::Kind::ChainPan;
+    CHECK(linked.find(pan) != INVALID_PARAM_ID);
 }

@@ -11,6 +11,7 @@
 #include "core/TrackManager.hpp"
 #include "core/controllers/BindingRegistry.hpp"
 #include "core/controllers/MidiLearnCoordinator.hpp"
+#include "modulation/RackLinkTargets.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -481,30 +482,9 @@ void MacroKnobComponent::showLinkMenu() {
         menu.addSubMenu("Modulators", modsMenu);
     }
 
-    // A rack's own chain selector (#1808).
-    constexpr int kChainSelectId = 45000;
-    if (parentPath_.getType() == magda::ChainNodeType::Rack) {
-        const auto selector = magda::ControlTarget::rackChainSelector(parentPath_);
-        menu.addItem(kChainSelectId, "Chain Select", true,
-                     currentMacro_.getLink(selector) != nullptr);
-
-        // Each chain's note delay (#3578).
-        constexpr int kNoteDelayBaseId = 45100;
-        if (const auto* rack = magda::TrackManager::getInstance().getRackByPath(parentPath_);
-            rack != nullptr && !rack->chains.empty()) {
-            juce::PopupMenu delays;
-            for (std::size_t c = 0; c < rack->chains.size(); ++c) {
-                const auto& chain = rack->chains[c];
-                const auto target =
-                    magda::ControlTarget::rackChainNoteDelay(parentPath_.withChain(chain.id));
-                const auto name =
-                    chain.name.isNotEmpty() ? chain.name : "Chain " + juce::String(c + 1);
-                delays.addItem(kNoteDelayBaseId + static_cast<int>(c), name, true,
-                               currentMacro_.getLink(target) != nullptr);
-            }
-            menu.addSubMenu("Note Delay", delays);
-        }
-    }
+    constexpr int kRackTargetsBaseId = 45000;
+    RackLinkTargets::addTo(menu, parentPath_, kRackTargetsBaseId,
+                           [this](const auto& t) { return currentMacro_.getLink(t) != nullptr; });
 
     // Add submenu for each available device, optionally grouped by chain.
     //
@@ -573,8 +553,7 @@ void MacroKnobComponent::showLinkMenu() {
             continue;
         juce::String paramName;
         if (link.target.kind == magda::ControlTarget::Kind::ModParam ||
-            link.target.kind == magda::ControlTarget::Kind::RackChainSelector ||
-            link.target.kind == magda::ControlTarget::Kind::RackChainNoteDelay) {
+            RackLinkTargets::isRackTarget(link.target)) {
             paramName = magda::getDisplayNameForTarget(link.target);
         } else {
             auto it = deviceParamNames_.find(link.target.deviceId());
@@ -682,20 +661,10 @@ void MacroKnobComponent::showLinkMenu() {
             return;
         }
 
-        constexpr int kChainSelectId = 45000;
-        if (result == kChainSelectId) {
+        if (const auto target =
+                RackLinkTargets::targetFor(result, parentPath, kRackTargetsBaseId)) {
             if (safeThis->onTargetChanged)
-                safeThis->onTargetChanged(magda::ControlTarget::rackChainSelector(parentPath));
-            return;
-        }
-
-        constexpr int kNoteDelayBaseId = 45100;
-        if (result >= kNoteDelayBaseId && result < kNoteDelayBaseId + 1000) {
-            const auto* rack = magda::TrackManager::getInstance().getRackByPath(parentPath);
-            const auto c = static_cast<std::size_t>(result - kNoteDelayBaseId);
-            if (rack != nullptr && c < rack->chains.size() && safeThis->onTargetChanged)
-                safeThis->onTargetChanged(magda::ControlTarget::rackChainNoteDelay(
-                    parentPath.withChain(rack->chains[c].id)));
+                safeThis->onTargetChanged(*target);
             return;
         }
 

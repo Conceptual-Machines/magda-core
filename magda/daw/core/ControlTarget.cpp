@@ -9,7 +9,7 @@ namespace magda {
 
 namespace {
 
-constexpr std::array<ControlTarget::Kind, 9> ALL_KINDS = {
+constexpr std::array<ControlTarget::Kind, 11> ALL_KINDS = {
     ControlTarget::Kind::PluginParam,
     ControlTarget::Kind::DeviceMacro,
     ControlTarget::Kind::ModParam,
@@ -19,6 +19,8 @@ constexpr std::array<ControlTarget::Kind, 9> ALL_KINDS = {
     ControlTarget::Kind::Tempo,
     ControlTarget::Kind::RackChainSelector,
     ControlTarget::Kind::RackChainNoteDelay,
+    ControlTarget::Kind::RackChainVolume,
+    ControlTarget::Kind::RackChainPan,
 };
 
 }  // namespace

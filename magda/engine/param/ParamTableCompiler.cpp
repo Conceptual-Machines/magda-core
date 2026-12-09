@@ -272,6 +272,7 @@ class Builder {
     void allocateMixer(const magda::TrackInfo& track);
     void allocateChainSelector(const Node& node);
     void allocateNoteDelays(const Node& node);
+    void allocateChainFaders(const Node& node);
     void allocate();
     void enclosingNoteDelay(const magda::ChainNodePath& path, Node& node) const;
     void allocateDevice(const Node& node);
@@ -609,6 +610,28 @@ void Builder::allocateNoteDelays(const Node& node) {
     }
 }
 
+/// A rack's chain faders, volume and pan together like a track's (allocateMixer), carried only
+/// when something reaches one. A bypassed chain's fader passes signal, so it carries neither.
+void Builder::allocateChainFaders(const Node& node) {
+    if (node.rack == nullptr)
+        return;
+    const auto fader = magda::ParameterPresets::faderVolume(-1, "Volume");
+    const auto panning = magda::ParameterPresets::pan(-1, "Pan");
+    for (const auto& chain : node.rack->chains) {
+        ParamKey volume = node.scope;
+        volume.kind = ParamKey::Kind::ChainVolume;
+        volume.index = chain.id;
+        ParamKey pan = volume;
+        pan.kind = ParamKey::Kind::ChainPan;
+        if (chain.bypassed || (targeted_.count(volume) == 0 && targeted_.count(pan) == 0))
+            continue;
+        add(volume, paramSpecFrom(fader),
+            magda::ParameterUtils::realToNormalized(chain.volume, fader));
+        add(pan, paramSpecFrom(panning),
+            magda::ParameterUtils::realToNormalized(chain.pan, panning));
+    }
+}
+
 void Builder::enclosingNoteDelay(const magda::ChainNodePath& path, Node& node) const {
     for (auto k = path.steps.size(); k-- > 1;) {
         if (path.steps[k].type != magda::ChainStepType::Chain ||
@@ -803,6 +826,7 @@ void Builder::allocate() {
             allocateMixer(*node.track);
         allocateChainSelector(node);
         allocateNoteDelays(node);
+        allocateChainFaders(node);
         allocateMacros(node);
         allocateMods(node);
     }

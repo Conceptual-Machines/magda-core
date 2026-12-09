@@ -4221,6 +4221,30 @@ TEST_CASE("A chain's note delay roundtrips and is clamped on load",
     CHECK_FALSE(plainJson["chains"][0].hasProperty("noteDelay"));
 }
 
+TEST_CASE("Links to a chain's volume and pan roundtrip", "[project][serialization][rack][3533]") {
+    RackInfo rack;
+    rack.id = 7;
+    ChainInfo chain;
+    chain.id = 8;
+    rack.chains.push_back(chain);
+    rack.mods = createDefaultMods(1);
+    const auto chainPath = ChainNodePath::chain(1, 7, 8);
+    rack.macros[0].links.push_back(
+        MacroLink{ControlTarget::rackChainVolume(chainPath), -0.5f, false});
+    rack.mods[0].links.push_back({ControlTarget::rackChainPan(chainPath), 0.25f});
+
+    RackInfo loaded;
+    REQUIRE(
+        ProjectSerializer::deserializeRackInfo(ProjectSerializer::serializeRackInfo(rack), loaded));
+    REQUIRE(loaded.macros[0].links.size() == 1);
+    CHECK(loaded.macros[0].links[0].target == ControlTarget::rackChainVolume(chainPath));
+    CHECK(loaded.macros[0].links[0].amount == -0.5f);
+    REQUIRE(loaded.mods.size() == 1);
+    REQUIRE(loaded.mods[0].links.size() == 1);
+    CHECK(loaded.mods[0].links[0].target == ControlTarget::rackChainPan(chainPath));
+    CHECK(loaded.mods[0].links[0].amount == 0.25f);
+}
+
 TEST_CASE("A modifier's start delay roundtrips and is clamped on load",
           "[project][serialization][3531]") {
     ModInfo mod(0);

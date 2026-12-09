@@ -696,9 +696,8 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
                 continue;
             }
 
-            // The two mixer ops a lane can play over. A rack chain's fader and
-            // a rack's output are not addressable in the model, so they keep
-            // the published value and are not looked up.
+            // The mixer ops a lane or a link can reach. A rack's output is not addressable in
+            // the model, so it keeps the published value.
             ParamKey key;
             key.scope = ParamKey::Scope::Track;
             key.trackId = op.key.trackId;
@@ -710,6 +709,10 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
                 mixerParamForOp_[i].pan = params->find(key);
             } else if (const auto selector = chainSelectorKeyFor(op); selector.has_value()) {
                 mixerParamForOp_[i].selector = params->find(*selector);
+                auto fader = *chainVolumeKeyFor(op);
+                mixerParamForOp_[i].gain = params->find(fader);
+                fader.kind = ParamKey::Kind::ChainPan;
+                mixerParamForOp_[i].pan = params->find(fader);
             } else if (const auto delay = chainNoteDelayKeyFor(op); delay.has_value()) {
                 mixerParamForOp_[i].noteDelay = params->find(*delay);
             } else if (op.kind == OpKind::Fader && op.key.role == OpRole::RackChainFader &&
@@ -2162,27 +2165,27 @@ int PlanExecutor::noteDelaySamplesFor(std::size_t op, const OpValue& value,
 
 OpValue PlanExecutor::mixerValueFor(std::size_t op, const OpValue& published) const {
     const auto params = mixerParamForOp_[op];
-    if (params.selector != INVALID_PARAM_ID && tableFor(op) != nullptr) {
-        const auto selector = sideOfOp(op).values[params.selector];
-        if (selector.empty())
-            return published;
-        OpValue value = published;
-        value.zoneGain = plan_->ops[op].chainZones.selectorGain(selector.value());
-        return value;
-    }
-
-    if (params.gain == INVALID_PARAM_ID || tableFor(op) == nullptr)
+    if (tableFor(op) == nullptr)
         return published;
 
     const auto& values = sideOfOp(op).values;
-    const auto level = values[params.gain];
-    if (level.empty())
-        return published;
 
     // Silence is the published table's to say: mute and solo are not
     // parameters, nothing plays a lane over them, and a fader that moved does
     // not make a muted track audible.
     OpValue value = published;
+
+    if (params.selector != INVALID_PARAM_ID) {
+        if (const auto selector = values[params.selector]; !selector.empty())
+            value.zoneGain = plan_->ops[op].chainZones.selectorGain(selector.value());
+    }
+
+    if (params.gain == INVALID_PARAM_ID)
+        return value;
+
+    const auto level = values[params.gain];
+    if (level.empty())
+        return value;
 
     const auto gain = faderGainFromDecibels(level.value());
 
