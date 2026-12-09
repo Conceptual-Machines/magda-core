@@ -268,7 +268,7 @@ NodeComponent::NodeComponent() {
     // === PARAM PANEL CONTROLS ===
     for (int i = 0; i < 4; ++i) {
         auto knob = std::make_unique<juce::Slider>();
-        knob->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        knob->setSliderStyle(juce::Slider::RotaryVerticalDrag);
         knob->setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
         knob->setRange(0.0, 1.0, 0.01);
         knob->setValue(0.5);

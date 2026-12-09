@@ -646,7 +646,8 @@ void ParamSlotComponent::applyControlStyleToWidgets() {
     const bool sliders = style_ == ParamControlStyle::Sliders;
 
     valueSlider_.setDrawFrame(false);
-    valueSlider_.setDragsUpward(knobs);
+    // Text and knobs drag top-down; only the sliders' bar follows the mouse sideways.
+    valueSlider_.setDragsUpward(!sliders);
     valueSlider_.setJustification(knobs     ? juce::Justification::centred
                                   : sliders ? juce::Justification::centredRight
                                             : juce::Justification::centredLeft);
