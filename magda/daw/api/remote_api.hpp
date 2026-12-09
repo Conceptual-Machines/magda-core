@@ -497,6 +497,7 @@ struct ChainDto {
     double volumeDb = 0.0;
     double pan = 0.0;
     ChainZones zones;
+    ChainNoteDelay noteDelay;
     std::vector<DeviceId> deviceIds;
     std::vector<RackId> nestedRackIds;
 
@@ -956,6 +957,9 @@ juce::var toJson(const DeviceDto& dto);
 juce::var toJson(const ChainZones& zones);
 /// @p zones with whichever fields @p json carries written over it.
 ChainZones zonesFromJson(const juce::var& json, ChainZones zones = {});
+juce::var toJson(const ChainNoteDelay& delay);
+/// @p delay with whichever fields @p json carries written over it, clamped.
+ChainNoteDelay noteDelayFromJson(const juce::var& json, ChainNoteDelay delay = {});
 juce::var toJson(const ChainDto& dto);
 juce::var toJson(const RackDto& dto);
 juce::var toJson(const DeviceGraphDto& dto);

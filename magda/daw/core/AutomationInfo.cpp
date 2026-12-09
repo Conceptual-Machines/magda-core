@@ -130,6 +130,12 @@ ParameterInfo getParameterInfoForTarget(const AutomationTarget& target) {
         case ControlTarget::Kind::RackChainSelector:
             return ParameterPresets::chainSelector(-1);
 
+        case ControlTarget::Kind::RackChainNoteDelay: {
+            const auto* chain = TrackManager::getInstance().getChainByPath(target.devicePath);
+            return ParameterPresets::chainNoteDelay(chain != nullptr ? chain->noteDelay
+                                                                     : ChainNoteDelay{});
+        }
+
         case ControlTarget::Kind::SendLevel: {
             juce::String name = juce::String("Send ") + juce::String(target.sendBusIndex + 1);
             return ParameterPresets::faderVolume(-1, name);
@@ -227,6 +233,11 @@ juce::String getDisplayNameForTarget(const AutomationTarget& target) {
             return "Tempo";
         case ControlTarget::Kind::RackChainSelector:
             return "Chain Select";
+        case ControlTarget::Kind::RackChainNoteDelay: {
+            const auto* chain = TrackManager::getInstance().getChainByPath(target.devicePath);
+            return chain != nullptr && chain->name.isNotEmpty() ? chain->name + " Note Delay"
+                                                                : juce::String("Note Delay");
+        }
     }
     return "Unknown";
 }

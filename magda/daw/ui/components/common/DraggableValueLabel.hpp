@@ -125,6 +125,14 @@ class DraggableValueLabel : public juce::Component,
         valueControl_.clearFillProportionMapper();
     }
 
+    /// Drags move the value along a 0-1 proportion, for a skewed range; the fill follows it.
+    void setDragProportion(std::function<double(double)> toProportion,
+                           std::function<double(double)> fromProportion) {
+        valueControl_.setFillProportionMapper(toProportion);
+        toProportion_ = std::move(toProportion);
+        fromProportion_ = std::move(fromProportion);
+    }
+
     // Font size for display text
     void setFontSize(float size) {
         fontSize_ = size;
@@ -274,6 +282,8 @@ class DraggableValueLabel : public juce::Component,
     double maxValue_ = 1.0;
     double defaultValue_ = 0.0;
     double dragSensitivity_ = 200.0;  // pixels for full range
+    std::function<double(double)> toProportion_;
+    std::function<double(double)> fromProportion_;
     int decimalPlaces_ = 1;
     int numerator_ = DEFAULT_TIME_SIGNATURE_NUMERATOR;
     int denominator_ = DEFAULT_TIME_SIGNATURE_DENOMINATOR;

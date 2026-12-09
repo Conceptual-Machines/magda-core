@@ -102,6 +102,7 @@ std::optional<std::size_t> inPlaceInputOf(const PlanOp& op) {
         case OpKind::MergeMidi:
         case OpKind::MidiNoteGate:
         case OpKind::MidiZoneSplit:
+        case OpKind::NoteDelay:
         // Every band reads all of the input, so no band can write over it.
         case OpKind::BandSplit:
         case OpKind::ModSource:

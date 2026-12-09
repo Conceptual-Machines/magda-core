@@ -51,7 +51,7 @@ class ChainRowComponent : public juce::Component,
                           public magda::SelectionManagerListener,
                           public magda::TrackManagerListener {
   public:
-    enum class View { Mix, Key, Velocity, Fade };
+    enum class View { Mix, Key, Velocity, Fade, Time };
 
     ChainRowComponent(RackComponent& owner, magda::TrackId trackId, magda::RackId rackId,
                       const magda::ChainInfo& chain);
@@ -139,6 +139,11 @@ class ChainRowComponent : public juce::Component,
 
     void styleControls();
     void commitZones(const magda::ChainZones& zones);
+    void commitNoteDelay(const magda::ChainNoteDelay& delay);
+    /// The delay label's range for noteDelay_'s mode, and its text.
+    void syncDelayLabel();
+    void showNoteDelay();
+    magda::ChainNoteDelay delayFromLabel() const;
 
     RackComponent& owner_;
     magda::TrackId trackId_;
@@ -161,6 +166,10 @@ class ChainRowComponent : public juce::Component,
     ZoneBar zoneBar_;
     juce::TextButton roundRobinButton_{"RR"};
     magda::ChainZones zones_;
+    magda::DraggableValueLabel delayLabel_;
+    juce::TextButton syncButton_{"SYNC"};
+    magda::ChainNoteDelay noteDelay_;
+    std::optional<bool> delayLabelSynced_;
     View view_ = View::Mix;
     std::optional<float> modulatedSelector_;
 
@@ -177,6 +186,7 @@ class ChainRowComponent : public juce::Component,
     static constexpr int ROW_HEIGHT = 38;
     static constexpr int COLUMN_GAP = 4;
     static constexpr int BUTTON_WIDTH = 20;
+    static constexpr int SYNC_WIDTH = 34;
     static constexpr int BUTTON_GAP = 2;
     static constexpr float BUTTON_HEIGHT = 24.0f;
 

@@ -845,6 +845,7 @@ struct ChainPropertyPatch {
     std::optional<float> volumeDb;
     std::optional<float> pan;
     std::optional<ChainZones> zones;
+    std::optional<ChainNoteDelay> noteDelay;
 };
 
 /** Apply one atomic chain property patch at any nesting depth. */

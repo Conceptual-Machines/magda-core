@@ -126,6 +126,10 @@ class EditStreamDevicesTest final : public juce::UnitTest {
             chainPatch.name = "Wet";
             chainPatch.muted = true;
             chainPatch.pan = -0.25f;
+            ChainNoteDelay delay;
+            delay.mode = ChainNoteDelay::Mode::Synced;
+            delay.noteValue = 6;
+            chainPatch.noteDelay = delay;
             exec(std::make_unique<SetChainPropertiesByPathCommand>(chain, chainPatch));
 
             exec(std::make_unique<MoveChainElementsCommand>(std::vector{comp2}, chain, 0));

@@ -18,6 +18,7 @@ target_sources(magda_daw PRIVATE
     osc_command_sink_live.cpp
     osc_feedback_live.cpp
     remote_api.cpp
+    remote_api_chain_json.cpp
     remote_api_projection.cpp
     remote_midi_expression.cpp
     remote_batch.cpp

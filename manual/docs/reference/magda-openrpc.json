@@ -7828,6 +7828,34 @@
                           "roundRobin"
                         ]
                       },
+                      "noteDelay": {
+                        "type": "object",
+                        "properties": {
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "time",
+                              "synced"
+                            ]
+                          },
+                          "ms": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 48000
+                          },
+                          "noteValue": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 19
+                          }
+                        },
+                        "additionalProperties": false,
+                        "required": [
+                          "mode",
+                          "ms",
+                          "noteValue"
+                        ]
+                      },
                       "deviceIds": {
                         "type": "array",
                         "items": {
@@ -7857,6 +7885,7 @@
                       "volumeDb",
                       "pan",
                       "zones",
+                      "noteDelay",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -8979,6 +9008,34 @@
                           "roundRobin"
                         ]
                       },
+                      "noteDelay": {
+                        "type": "object",
+                        "properties": {
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "time",
+                              "synced"
+                            ]
+                          },
+                          "ms": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 48000
+                          },
+                          "noteValue": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 19
+                          }
+                        },
+                        "additionalProperties": false,
+                        "required": [
+                          "mode",
+                          "ms",
+                          "noteValue"
+                        ]
+                      },
                       "deviceIds": {
                         "type": "array",
                         "items": {
@@ -9008,6 +9065,7 @@
                       "volumeDb",
                       "pan",
                       "zones",
+                      "noteDelay",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -31590,6 +31648,34 @@
                       "roundRobin"
                     ]
                   },
+                  "noteDelay": {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "time",
+                          "synced"
+                        ]
+                      },
+                      "ms": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 48000
+                      },
+                      "noteValue": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 19
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "mode",
+                      "ms",
+                      "noteValue"
+                    ]
+                  },
                   "deviceIds": {
                     "type": "array",
                     "items": {
@@ -31619,6 +31705,7 @@
                   "volumeDb",
                   "pan",
                   "zones",
+                  "noteDelay",
                   "deviceIds",
                   "nestedRackIds"
                 ],
@@ -36205,6 +36292,34 @@
                           "roundRobin"
                         ]
                       },
+                      "noteDelay": {
+                        "type": "object",
+                        "properties": {
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "time",
+                              "synced"
+                            ]
+                          },
+                          "ms": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 48000
+                          },
+                          "noteValue": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 19
+                          }
+                        },
+                        "additionalProperties": false,
+                        "required": [
+                          "mode",
+                          "ms",
+                          "noteValue"
+                        ]
+                      },
                       "deviceIds": {
                         "type": "array",
                         "items": {
@@ -36234,6 +36349,7 @@
                       "volumeDb",
                       "pan",
                       "zones",
+                      "noteDelay",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -39937,6 +40053,34 @@
                           "roundRobin"
                         ]
                       },
+                      "noteDelay": {
+                        "type": "object",
+                        "properties": {
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "time",
+                              "synced"
+                            ]
+                          },
+                          "ms": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 48000
+                          },
+                          "noteValue": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 19
+                          }
+                        },
+                        "additionalProperties": false,
+                        "required": [
+                          "mode",
+                          "ms",
+                          "noteValue"
+                        ]
+                      },
                       "deviceIds": {
                         "type": "array",
                         "items": {
@@ -39966,6 +40110,7 @@
                       "volumeDb",
                       "pan",
                       "zones",
+                      "noteDelay",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -50156,6 +50301,33 @@
             },
             "additionalProperties": false
           }
+        },
+        {
+          "name": "noteDelay",
+          "required": false,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "time",
+                  "synced"
+                ]
+              },
+              "ms": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 48000
+              },
+              "noteValue": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 19
+              }
+            },
+            "additionalProperties": false
+          }
         }
       ],
       "result": {
@@ -50401,6 +50573,34 @@
                 "roundRobin"
               ]
             },
+            "noteDelay": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "time",
+                    "synced"
+                  ]
+                },
+                "ms": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 48000
+                },
+                "noteValue": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 19
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "mode",
+                "ms",
+                "noteValue"
+              ]
+            },
             "deviceIds": {
               "type": "array",
               "items": {
@@ -50430,6 +50630,7 @@
             "volumeDb",
             "pan",
             "zones",
+            "noteDelay",
             "deviceIds",
             "nestedRackIds"
           ],

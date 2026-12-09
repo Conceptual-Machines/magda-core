@@ -43,6 +43,21 @@ void DefaultControllerParamWriter::write(const ResolveResult& resolved, float va
                 ParameterUtils::normalizedToReal(clamped,
                                                  getParameterInfoForTarget(resolved.target)));
             break;
+        case ControlTarget::Kind::RackChainNoteDelay: {
+            auto& tracks = TrackManager::getInstance();
+            const auto* chain = tracks.getChainByPath(resolved.target.devicePath);
+            if (chain == nullptr)
+                break;
+            auto delay = chain->noteDelay;
+            const auto real = ParameterUtils::normalizedToReal(
+                clamped, getParameterInfoForTarget(resolved.target));
+            if (delay.mode == ChainNoteDelay::Mode::Synced)
+                delay.noteValue = juce::roundToInt(real);
+            else
+                delay.ms = real;
+            tracks.setChainNoteDelay(resolved.target.devicePath, delay);
+            break;
+        }
         case ControlTarget::Kind::Tempo:
             // Not reachable from a control surface yet: OSC sets tempo through
             // ProjectApi, which is where the project's own limits live. Wire it

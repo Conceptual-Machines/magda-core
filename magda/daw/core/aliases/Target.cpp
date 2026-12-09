@@ -25,6 +25,8 @@ juce::String kindToJsonString(ControlTarget::Kind k) {
             return "tempo";
         case ControlTarget::Kind::RackChainSelector:
             return "rack_chain_selector";
+        case ControlTarget::Kind::RackChainNoteDelay:
+            return "rack_chain_note_delay";
     }
     return "plugin_param";
 }
@@ -46,6 +48,8 @@ std::optional<ControlTarget::Kind> kindFromJsonString(const juce::String& s) {
         return ControlTarget::Kind::Tempo;
     if (s == "rack_chain_selector")
         return ControlTarget::Kind::RackChainSelector;
+    if (s == "rack_chain_note_delay")
+        return ControlTarget::Kind::RackChainNoteDelay;
     return std::nullopt;
 }
 
@@ -92,6 +96,7 @@ juce::String toDebugString(const Target& target) {
                         break;
                     case ControlTarget::Kind::Tempo:
                     case ControlTarget::Kind::RackChainSelector:
+                    case ControlTarget::Kind::RackChainNoteDelay:
                         break;
                 }
                 s += "}";
@@ -146,6 +151,7 @@ juce::String encodeTarget(const Target& target) {
                         break;
                     case ControlTarget::Kind::Tempo:
                     case ControlTarget::Kind::RackChainSelector:
+                    case ControlTarget::Kind::RackChainNoteDelay:
                         break;
                 }
 
@@ -218,6 +224,7 @@ std::optional<Target> decodeTarget(const juce::String& json) {
                 break;
             case ControlTarget::Kind::Tempo:
             case ControlTarget::Kind::RackChainSelector:
+            case ControlTarget::Kind::RackChainNoteDelay:
                 break;
         }
 

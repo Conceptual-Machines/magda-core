@@ -50,6 +50,7 @@ enum class ReferenceRouteKind {
     TrackPan,
     Tempo,
     RackChainSelector,
+    RackChainNoteDelay,
 };
 
 struct ReferenceAddress {

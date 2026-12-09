@@ -10,6 +10,7 @@
 #include <variant>
 #include <vector>
 
+#include "ChainNoteDelay.hpp"
 #include "ChainZones.hpp"
 #include "Crossover.hpp"
 #include "DeviceInfo.hpp"
@@ -95,6 +96,8 @@ struct ChainInfo {
     }
 
     ChainZones zones;
+    /// The chain hears its MIDI this much later; its audio is not delayed (#3578).
+    ChainNoteDelay noteDelay;
 
     /// Compiled at all: not bypassed, and on the main output. Aux-routed chains
     /// are not wired yet.
@@ -145,6 +148,16 @@ struct ChainInfo {
     }
 };
 
+/// A rack's chain tabs, as bits of RackInfo::chainTabs.
+namespace chain_tabs {
+constexpr int Mix = 1 << 0;
+constexpr int Key = 1 << 1;
+constexpr int Velocity = 1 << 2;
+constexpr int Fade = 1 << 3;
+constexpr int Time = 1 << 4;
+constexpr int All = Mix | Key | Velocity | Fade | Time;
+}  // namespace chain_tabs
+
 /**
  * @brief A rack contains multiple parallel chains
  *
@@ -179,6 +192,8 @@ struct RackInfo {
     bool faceplateShown = true;
     bool bandsShown = true;
     bool chainShown = true;
+    /// The chain tabs shown, as chain_tabs bits; negative follows whether the chains take notes.
+    int chainTabs = -1;
 
     // UI panel state
     bool modPanelOpen = false;    // Modulator panel visible
@@ -223,6 +238,7 @@ struct RackInfo {
             faceplateShown = other.faceplateShown;
             bandsShown = other.bandsShown;
             chainShown = other.chainShown;
+            chainTabs = other.chainTabs;
             modPanelOpen = other.modPanelOpen;
             paramPanelOpen = other.paramPanelOpen;
             macros = other.macros;
@@ -256,6 +272,7 @@ inline ChainInfo::ChainInfo(const ChainInfo& other)
       highNote(other.highNote),
       rootNote(other.rootNote),
       zones(other.zones),
+      noteDelay(other.noteDelay),
       expanded(other.expanded) {
     elements.reserve(other.elements.size());
     for (const auto& element : other.elements) {
@@ -277,6 +294,7 @@ inline ChainInfo& ChainInfo::operator=(const ChainInfo& other) {
         highNote = other.highNote;
         rootNote = other.rootNote;
         zones = other.zones;
+        noteDelay = other.noteDelay;
         expanded = other.expanded;
         elements.clear();
         elements.reserve(other.elements.size());

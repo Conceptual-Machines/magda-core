@@ -4189,6 +4189,38 @@ TEST_CASE("A rack's chain selector and chain zones roundtrip",
     CHECK(loaded.chains[0].zones == chain.zones);
 }
 
+TEST_CASE("A chain's note delay roundtrips and is clamped on load",
+          "[project][serialization][rack][3578]") {
+    RackInfo rack;
+    rack.id = 7;
+    ChainInfo chain;
+    chain.id = 8;
+    chain.noteDelay.mode = ChainNoteDelay::Mode::Synced;
+    chain.noteDelay.ms = 25.0;
+    chain.noteDelay.noteValue = 6;
+    rack.chains.push_back(chain);
+
+    RackInfo loaded;
+    REQUIRE(
+        ProjectSerializer::deserializeRackInfo(ProjectSerializer::serializeRackInfo(rack), loaded));
+    REQUIRE(loaded.chains.size() == 1);
+    CHECK(loaded.chains[0].noteDelay == chain.noteDelay);
+
+    auto json = ProjectSerializer::serializeRackInfo(rack);
+    auto chainJson = json["chains"][0];
+    chainJson["noteDelay"].getDynamicObject()->setProperty("ms", 1.0e9);
+    chainJson["noteDelay"].getDynamicObject()->setProperty("noteValue", 99);
+    REQUIRE(ProjectSerializer::deserializeRackInfo(json, loaded));
+    CHECK(loaded.chains[0].noteDelay.ms == ChainNoteDelay::kMaxMs);
+    CHECK(loaded.chains[0].noteDelay.noteValue ==
+          static_cast<int>(ChainNoteDelay::kNoteValues.size()) - 1);
+
+    RackInfo plain;
+    plain.chains.push_back(ChainInfo{});
+    const auto plainJson = ProjectSerializer::serializeRackInfo(plain);
+    CHECK_FALSE(plainJson["chains"][0].hasProperty("noteDelay"));
+}
+
 TEST_CASE("A multiband rack's crossovers roundtrip and repair", "[project][serialization][rack]") {
     RackInfo rack;
     rack.id = 3;

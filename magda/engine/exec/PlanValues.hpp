@@ -86,6 +86,11 @@ struct OpValue {
     /// A KeyFilter's cutoffs; 0 switches that filter out.
     float keyHighPassHz = 0.0f;
     float keyLowPassHz = 0.0f;
+
+    /// A NoteDelay's delay: milliseconds, or beats when synced. Negative keeps the delay the
+    /// line last ran at, which is what a table that does not apply should do.
+    float noteDelay = -1.0f;
+    bool noteDelaySynced = false;
 };
 
 /**

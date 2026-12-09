@@ -24,6 +24,7 @@
 #include "exec/BandSplitter.hpp"
 #include "exec/HandoffRing.hpp"
 #include "exec/KeyFilter.hpp"
+#include "exec/NoteDelayLine.hpp"
 #include "exec/PlanBindings.hpp"
 #include "exec/PlanLayout.hpp"
 #include "exec/PlanValues.hpp"
@@ -645,6 +646,15 @@ class PlanExecutor {
         return overflows;
     }
 
+    /// Events the chain note delays dropped for want of room (#3578).
+    std::uint32_t noteDelayDrops() const {
+        std::uint32_t drops = 0;
+        for (const auto& line : noteDelayForOp_)
+            if (line != nullptr)
+                drops += line->dropped();
+        return drops;
+    }
+
     /// Delay lines this executor took over from the one it replaced, rather
     /// than building fresh -- what the differ bought.
     int carriedDelayLines() const {
@@ -946,6 +956,12 @@ class PlanExecutor {
     /// Per KeyFilter op, else null; carried across a swap like a band split.
     std::vector<std::shared_ptr<KeyFilter>> keyFilterForOp_;
 
+    /// Per NoteDelay op, else null; carried across a swap, so the notes in flight still land.
+    std::vector<std::shared_ptr<NoteDelayLine>> noteDelayForOp_;
+
+    /// The samples a NoteDelay op delays by this block, from its value or its parameter.
+    int noteDelaySamplesFor(std::size_t op, const OpValue& value, const BlockInfo& block) const;
+
     /// Identity of the prepared plan; values not carrying the same one were
     /// resolved against something else and are not applied.
     std::uint64_t planFingerprint_ = 0;
@@ -1209,6 +1225,9 @@ class PlanExecutor {
 
         /// A rack chain fader's rack chain selector, 0-127.
         ParamId selector = INVALID_PARAM_ID;
+
+        /// A NoteDelay's delay, in milliseconds or a note value's index.
+        ParamId noteDelay = INVALID_PARAM_ID;
     };
 
     /// Per op, resolved at prepare so the audio thread never looks a key up.

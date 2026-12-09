@@ -180,6 +180,8 @@ enum class OpKind : std::uint8_t {
     BandSplit,
     /// A sidechain key's high-pass and low-pass; the cutoffs are values.
     KeyFilter,
+    /// A rack chain's MIDI, heard later by the chain's note delay (#3578). Reports no latency.
+    NoteDelay,
 };
 
 /// The most audition sources an OutputSelect carries beside the master path (#3081).
@@ -274,9 +276,10 @@ enum class OpRole : std::uint8_t {
     /// A handoff, keyed at its producer's location; OpKey::index orders the handoffs there.
     Handoff,
 
-    RackChainSplit,     ///< a rack's notes, split across its chains by their zones
-    RackBandSplit,      ///< a multiband rack's input, split into its bands
-    InsertMidiChannel,  ///< the channel an external instrument's MIDI send goes out on (#3164)
+    RackChainSplit,      ///< a rack's notes, split across its chains by their zones
+    RackBandSplit,       ///< a multiband rack's input, split into its bands
+    InsertMidiChannel,   ///< the channel an external instrument's MIDI send goes out on (#3164)
+    RackChainNoteDelay,  ///< one rack chain's note delay (#3578)
 };
 
 // The four things that identify a fade, packed into OpKey::index, low bits

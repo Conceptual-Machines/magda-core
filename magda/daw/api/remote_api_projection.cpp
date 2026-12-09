@@ -307,6 +307,7 @@ void appendRack(const RackInfo& rack, TrackId trackId, std::optional<RackId> par
         chainDto.volumeDb = chain.volume;
         chainDto.pan = chain.pan;
         chainDto.zones = chain.zones;
+        chainDto.noteDelay = chain.noteDelay;
 
         for (const auto& element : chain.elements) {
             if (isDevice(element)) {

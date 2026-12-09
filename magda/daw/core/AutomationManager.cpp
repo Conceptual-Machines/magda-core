@@ -32,6 +32,7 @@ bool isPostFxAutomationTarget(const AutomationTarget& target) {
         case ControlTarget::Kind::DeviceMacro:
         case ControlTarget::Kind::ModParam:
         case ControlTarget::Kind::RackChainSelector:
+        case ControlTarget::Kind::RackChainNoteDelay:
             return target.devicePath.isPostFx();
         case ControlTarget::Kind::TrackVolume:
         case ControlTarget::Kind::TrackPan:

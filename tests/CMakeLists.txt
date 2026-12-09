@@ -517,6 +517,8 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES engine/test_plan_note_gate.cpp)
     # A pad's notes across its layers by their zones (#3007).
     list(APPEND TEST_SOURCES engine/test_plan_zone_split.cpp)
+    # A rack chain's note delay (#3578).
+    list(APPEND TEST_SOURCES engine/test_chain_note_delay.cpp)
     # The multiband rack crossover.
     list(APPEND TEST_SOURCES engine/test_band_splitter.cpp)
     # The panic flag beside a MIDI port (#2418).

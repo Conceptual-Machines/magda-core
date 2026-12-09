@@ -444,6 +444,7 @@ void PlanExecutor::reset() {
     zoneSplitForOp_.clear();
     bandSplitForOp_.clear();
     keyFilterForOp_.clear();
+    noteDelayForOp_.clear();
     audioSlots_.clear();
     midiSlots_.clear();
     midiFractions_.clear();
@@ -577,11 +578,15 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
     // The track alone would collapse the pair onto one entry, and the plan
     // taking that over would run both taps through a single detector, so a
     // level at one point would open and shut the gate at the other.
-    std::map<std::pair<TrackId, int>, std::shared_ptr<TriggerDetector>> carriedTriggers;
+    using TapKey = std::tuple<TrackId, RackId, ChainId, int>;
+    const auto tapKeyOf = [](const OpKey& key) {
+        return TapKey{key.trackId, key.rackId, key.chainId, key.index};
+    };
+    std::map<TapKey, std::shared_ptr<TriggerDetector>> carriedTriggers;
     if (previous != nullptr && previous != this && previous->plan_ != nullptr)
         for (std::size_t i = 0; i < previous->plan_->ops.size(); ++i)
             if (const auto& op = previous->plan_->ops[i]; op.kind == OpKind::ModSource)
-                carriedTriggers[{op.key.trackId, op.key.index}] = previous->triggerForOp_[i];
+                carriedTriggers[tapKeyOf(op.key)] = previous->triggerForOp_[i];
 
     triggerForOp_.assign(numOps, nullptr);
     carriedTriggerDetectors_ = 0;
@@ -589,8 +594,7 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
         if (plan.ops[i].kind != OpKind::ModSource)
             continue;
 
-        if (const auto found =
-                carriedTriggers.find({plan.ops[i].key.trackId, plan.ops[i].key.index});
+        if (const auto found = carriedTriggers.find(tapKeyOf(plan.ops[i].key));
             found != carriedTriggers.end() && found->second != nullptr) {
             triggerForOp_[i] = found->second;
             ++carriedTriggerDetectors_;
@@ -706,6 +710,8 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
                 mixerParamForOp_[i].pan = params->find(key);
             } else if (const auto selector = chainSelectorKeyFor(op); selector.has_value()) {
                 mixerParamForOp_[i].selector = params->find(*selector);
+            } else if (const auto delay = chainNoteDelayKeyFor(op); delay.has_value()) {
+                mixerParamForOp_[i].noteDelay = params->find(*delay);
             } else if (op.kind == OpKind::Fader && op.key.role == OpRole::RackChainFader &&
                        op.padLevelParam >= 0) {
                 // The exception to the line above: a Drum Grid's pad level and
@@ -1236,6 +1242,21 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
         keyFilterForOp_[i] = std::move(filter);
     }
 
+    noteDelayForOp_.assign(numOps, nullptr);
+    for (std::size_t i = 0; i < numOps; ++i) {
+        if (plan.ops[i].kind != OpKind::NoteDelay)
+            continue;
+        if (const auto from = carriedFrom(i); from != INVALID_OP_ID)
+            if (const auto& adopted = previous->noteDelayForOp_[static_cast<std::size_t>(from)];
+                adopted != nullptr && adopted->hasConfiguration(context_.sampleRate)) {
+                noteDelayForOp_[i] = adopted;
+                continue;
+            }
+        auto line = std::make_shared<NoteDelayLine>();
+        line->prepare(context_.sampleRate);
+        noteDelayForOp_[i] = std::move(line);
+    }
+
     // Crossfades, on the edges the pass that built this plan decided had moved.
     // A fade carried mid-ramp is shared with the executor it came from, exactly
     // as a delay line is: it is still running there until the swap, and the
@@ -1605,7 +1626,8 @@ void PlanExecutor::feedNoteTriggers(std::size_t op, const juce::MidiBuffer& midi
     const bool anyNoteOn = std::ranges::any_of(midi, isNoteOn);
 
     for (const auto index : modSourceForOp_[op]) {
-        if (mods.listensFor(index, table) != ModListen::Midi)
+        if (mods.listensFor(index, table) != ModListen::Midi ||
+            !hearsNotesAt(table.modifiers[static_cast<std::size_t>(index)], plan_->ops[op].key))
             continue;
 
         // A modifier living somewhere else is following this track rather than
@@ -2090,6 +2112,45 @@ void PlanExecutor::deliverHandoffs(std::uint64_t sequence, int numSamples, bool 
     }
 }
 
+int PlanExecutor::noteDelaySamplesFor(std::size_t op, const OpValue& value,
+                                      const BlockInfo& block) const {
+    const auto& line = *noteDelayForOp_[op];
+    if (value.noteDelay < 0.0f)
+        return line.lastDelaySamples();
+
+    // The delay renders ahead of this block's resolve when it is in the MIDI prefix, so it reads
+    // where its parameter ended the last block, which is this block's start.
+    double amount = value.noteDelay;
+    if (const auto param = mixerParamForOp_[op].noteDelay;
+        param != INVALID_PARAM_ID && tableFor(op) != nullptr) {
+        const auto resolved = sideOfOp(op).values[param];
+        if (!resolved.empty()) {
+            const auto real =
+                inMidiPrefix_[op] != 0 ? resolved.valueAt(resolved.numSamples()) : resolved.value();
+            amount =
+                value.noteDelaySynced
+                    ? ChainNoteDelay::kNoteValues[static_cast<std::size_t>(
+                                                      ChainNoteDelay::clampedNoteValue(
+                                                          static_cast<int>(std::lround(real))))]
+                          .beats
+                    : ChainNoteDelay::clampMs(real);
+        }
+    }
+
+    double seconds = amount / 1000.0;
+    if (value.noteDelaySynced) {
+        if (block.tempo != nullptr) {
+            const auto start = block.seconds.start;
+            seconds = block.timeForBeat(block.beatAtTime(start) + amount) - start;
+        } else {
+            seconds = amount * 60.0 / DEFAULT_BPM;
+        }
+    }
+    if (!std::isfinite(seconds) || seconds <= 0.0)
+        return 0;
+    return static_cast<int>(std::lround(seconds * context_.sampleRate));
+}
+
 OpValue PlanExecutor::mixerValueFor(std::size_t op, const OpValue& published) const {
     const auto params = mixerParamForOp_[op];
     if (params.selector != INVALID_PARAM_ID && tableFor(op) != nullptr) {
@@ -2473,6 +2534,20 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
             filter.setCutoffs(value.keyHighPassHz, value.keyLowPassHz);
             for (std::size_t c = 0; c < out.getNumChannels(); ++c)
                 filter.process(out.getChannelPointer(c), static_cast<int>(c), numSamples);
+            break;
+        }
+
+        case OpKind::NoteDelay: {
+            auto& out = midiOut(id, 0);
+            auto& fractions = fractionsOut(id, 0);
+            out.clear();
+            fractions.clear();
+            // A jump panics every device on its own; what was in flight belongs to where it left.
+            const bool panic = midiInPanic(op.inputs[0]);
+            setMidiOutPanic(id, 0, panic);
+            noteDelayForOp_[i]->process(
+                midiIn(op.inputs[0]), fractionsIn(op.inputs[0]), panic || block.owesPanic(),
+                noteDelaySamplesFor(i, value, block), out, fractions, numSamples);
             break;
         }
 

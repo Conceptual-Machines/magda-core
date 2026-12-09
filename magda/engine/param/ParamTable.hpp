@@ -121,6 +121,11 @@ struct ParamModifier {
     /// since MIDI has no fader to sit either side of.
     magda::ModTapPoint tap = magda::ModTapPoint::PreFx;
 
+    /// The innermost rack chain around it whose notes are delayed (#3578), for a modifier
+    /// listening to its own track. Its notes come from that chain's tap, not the track's.
+    magda::RackId noteDelayRack = magda::INVALID_RACK_ID;
+    magda::ChainId noteDelayChain = magda::INVALID_CHAIN_ID;
+
     /**
      * @brief The modifier's own Rate parameter, or INVALID_PARAM_ID.
      *
@@ -137,6 +142,12 @@ struct ParamModifier {
      */
     ParamId rate = INVALID_PARAM_ID;
 };
+
+/// Whether @p modifier takes its notes from the modulation tap keyed @p tap: a delayed chain's
+/// tap for the modifiers inside it, the track's own for every other.
+inline bool hearsNotesAt(const ParamModifier& modifier, const OpKey& tap) {
+    return modifier.noteDelayRack == tap.rackId && modifier.noteDelayChain == tap.chainId;
+}
 
 /**
  * @brief One step of the order a block resolves in.
