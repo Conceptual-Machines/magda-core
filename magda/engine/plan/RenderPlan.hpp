@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -535,6 +536,11 @@ struct PlanOp {
     /// A rack chain fader's zones, of which the executor reads the selector
     /// zone when the rack's chain selector is modulated (#1808).
     ChainZones chainZones;
+
+    /// A choked pad's fader (#3534): the grid's notes its pad plays, and those that choke it.
+    /// The fader's MIDI input is the grid's, read for these and not passed on.
+    std::bitset<128> chokeOwn;
+    std::bitset<128> chokedBy;
 };
 
 /** @brief The master's Output op, which also feeds the master tap (#3424). */

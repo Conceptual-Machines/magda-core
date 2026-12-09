@@ -769,6 +769,8 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void setPadMuted(const ChainNodePath& gridPath, int padIndex, bool muted);
     void setPadSolo(const ChainNodePath& gridPath, int padIndex, bool solo);
     void setPadBypassed(const ChainNodePath& gridPath, int padIndex, bool bypassed);
+    /// 0 for none, or 1 to ChainInfo::kMaxChokeGroup (#3534).
+    void setPadChokeGroup(const ChainNodePath& gridPath, int padIndex, int group);
 
     /// The mixer channel pad @p padIndex plays through, or null while it holds
     /// nothing (#3010). Its fader, pan and switches are the pad's.
@@ -826,6 +828,11 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
 
     /// Trade what two pads answer to, so a sound moves between them.
     void swapPads(const ChainNodePath& gridPath, int padA, int padB);
+
+    /// Put a copy of pad @p fromPad's sound on pad @p toPad, replacing what it held: its devices
+    /// under new ids, its name, root, choke group, note delay and mix. False when there is
+    /// nothing to copy, or @p toPad shares its chain with neighbouring pads.
+    bool copyPad(const ChainNodePath& gridPath, int fromPad, int toPad);
 
     // Wrap a device in a new rack (device moves into the rack's first chain)
     RackId wrapDeviceInRack(TrackId trackId, DeviceId deviceId,

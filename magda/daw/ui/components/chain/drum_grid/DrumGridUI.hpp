@@ -58,7 +58,7 @@ class DrumGridUI : public juce::Component,
     /** Update cached info for a single pad. Called from DeviceSlotComponent::updateCustomUI. */
     void updatePadInfo(int padIndex, const juce::String& sampleName, bool mute, bool solo,
                        float levelDb, float pan, int chainIndex = -1, bool bypassed = false,
-                       int rootNote = magda::kPadRootNote);
+                       int rootNote = magda::kPadRootNote, int chokeGroup = 0);
 
     /** Set which pad is selected and populate the detail panel. */
     void setSelectedPad(int padIndex);
@@ -102,6 +102,8 @@ class DrumGridUI : public juce::Component,
 
     /** Called when a pad is dragged and dropped onto another pad. (sourcePad, targetPad) */
     std::function<void(int, int)> onPadsSwapped;
+    /** Called when a pad is dropped onto another with Alt held: a copy. (sourcePad, targetPad) */
+    std::function<void(int, int)> onPadCopied;
 
     /** Called when play button is pressed/released on a pad. (padIndex, isNoteOn) */
     std::function<void(int, bool)> onNotePreview;
@@ -141,6 +143,8 @@ class DrumGridUI : public juce::Component,
     std::function<void(int padIndex, bool mute, bool solo, bool bypassed)> onPadSwitchesChanged;
     /// The note a pad sends its devices (#3432).
     std::function<void(int padIndex, int rootNote)> onPadRootChanged;
+    /// A pad's choke group, 0 for none (#3534).
+    std::function<void(int padIndex, int group)> onPadChokeChanged;
 
     /** Called by the add slot of a pad with no chain yet. (padIndex) */
     std::function<void(int)> onAddDeviceRequested;
@@ -232,6 +236,8 @@ class DrumGridUI : public juce::Component,
         void mouseDoubleClick(const juce::MouseEvent& e) override;
         void mouseEnter(const juce::MouseEvent& e) override;
         void mouseExit(const juce::MouseEvent& e) override;
+        /// The copy cursor while dragged with Alt held, read again as the drag goes on.
+        juce::MouseCursor getMouseCursor() override;
 
       private:
         int padIndex_ = 0;
@@ -245,6 +251,7 @@ class DrumGridUI : public juce::Component,
         bool soloed_ = false;
         bool triggered_ = false;
         bool playPressed_ = false;
+        bool dragging_ = false;
         std::unique_ptr<magda::SvgButton> playButton_;
         std::unique_ptr<juce::TextEditor> nameEditor_;
 
@@ -265,6 +272,7 @@ class DrumGridUI : public juce::Component,
         float pan = 0.0f;
         int chainIndex = -1;  // Index of the chain covering this pad, or -1 if empty
         int rootNote = magda::kPadRootNote;
+        int chokeGroup = 0;
     };
 
     std::array<PadInfo, kTotalPads> padInfos_;

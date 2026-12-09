@@ -201,3 +201,44 @@ TEST_CASE("A device not built on the Sampler is not written as one", "[sampler][
     CHECK(sampler_edits::zones(path).empty());
     TrackManager::getInstance().clearAllTracks();
 }
+
+TEST_CASE("A zone's note silences the zones its choke group stops", "[sampler][parts][3534]") {
+    SamplerEngine engine(
+        4, [](const SamplerSynth& synth) { return std::make_unique<ConstantVoice>(synth); });
+    engine.prepare(44100.0);
+    const auto source = writeWav("parts-choke", 1.0).getFullPathName();
+    SamplerZoneSettings closed;
+    closed.source = source;
+    closed.region.end = 1.0;
+    closed.zones.keyLow = closed.zones.keyHigh = 42;
+    closed.chokeGroups = 1u;
+    auto open = closed;
+    open.zones.keyLow = open.zones.keyHigh = 46;
+    open.chokeGroups = 0u;
+    open.chokedBy = 1u;
+    engine.setZones({closed, open}, true);
+
+    const auto settings = [] {
+        SamplerVoiceSettings settings;
+        settings.velocityAmount = 0.0f;
+        settings.amp = {0.001f, 0.1f, 1.0f, 0.1f};
+        return settings;
+    };
+    const auto play = [&engine, &settings](int note) {
+        Events in;
+        if (note >= 0)
+            in.events.push_back(sdk::MidiEvent::noteOn(1, note, 127, 0));
+        const DeviceMidiInput midi(in, 44100.0);
+        juce::AudioBuffer<float> audio(2, 512);
+        audio.clear();
+        engine.process(audio, &midi, 512, settings);
+        return audio.getSample(0, 500);
+    };
+
+    CHECK(play(46) == Catch::Approx(0.25f));
+    // The closed hat stops the open one inside the fade: only its own level is left.
+    CHECK(play(42) == Catch::Approx(0.25f));
+    CHECK(play(-1) == Catch::Approx(0.25f));
+    // The open hat chokes nothing.
+    CHECK(play(46) == Catch::Approx(0.5f));
+}

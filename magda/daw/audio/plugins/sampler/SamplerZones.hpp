@@ -35,7 +35,12 @@ struct SamplerStateIDs {
     static const juce::Identifier loopStart;
     static const juce::Identifier loopEnd;
     static const juce::Identifier instrument;
+    static const juce::Identifier chokeGroups;
+    static const juce::Identifier chokedBy;
 };
+
+/// How many choke groups one sampler's zones tell apart, one bit each (#3534).
+inline constexpr int kSamplerChokeGroups = 16;
 
 /// A reader for a sample in any format every sampler takes, or null. Message thread.
 std::unique_ptr<juce::AudioFormatReader> createSamplerReader(const juce::File& file);
@@ -71,6 +76,10 @@ struct SamplerZoneSettings {
     float tuneCents = 0.0f;
     float gainDb = 0.0f;
     SamplerRegion region;
+    /// The choke groups a note on this zone silences, and those that silence it, one bit
+    /// per group (#3534).
+    std::uint32_t chokeGroups = 0;
+    std::uint32_t chokedBy = 0;
 
     bool operator==(const SamplerZoneSettings&) const = default;
 };

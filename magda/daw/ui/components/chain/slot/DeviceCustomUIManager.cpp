@@ -1337,7 +1337,7 @@ void DeviceCustomUIManager::showPad(int padIndex, const magda::ChainInfo* pad) {
 
     const auto name = magda::padHasDevices(*pad) ? magda::padDisplayName(*pad) : pad->name;
     drumGridUI_->updatePadInfo(padIndex, name, pad->muted, pad->solo, pad->volume, pad->pan,
-                               pad->id, pad->bypassed, pad->rootNote);
+                               pad->id, pad->bypassed, pad->rootNote, pad->chokeGroup);
 }
 
 bool DeviceCustomUIManager::createDrumGridUI(const magda::DeviceInfo& device,
@@ -1473,6 +1473,15 @@ bool DeviceCustomUIManager::createDrumGridUI(const magda::DeviceInfo& device,
                 auto& tm = magda::TrackManager::getInstance();
                 if (const auto* pad = tm.getPad(grid, padIndex))
                     tm.setPadNoteRange(grid, padIndex, pad->lowNote, pad->highNote, rootNote);
+            },
+            [padIndex, updatePadFromModel]() { updatePadFromModel(padIndex); });
+    };
+
+    drumGridUI_->onPadChokeChanged = [postPadEdit, updatePadFromModel](int padIndex, int group) {
+        postPadEdit(
+            "Set Pad Choke Group",
+            [padIndex, group](const magda::ChainNodePath& grid) {
+                magda::TrackManager::getInstance().setPadChokeGroup(grid, padIndex, group);
             },
             [padIndex, updatePadFromModel]() { updatePadFromModel(padIndex); });
     };
@@ -1648,6 +1657,15 @@ bool DeviceCustomUIManager::createDrumGridUI(const magda::DeviceInfo& device,
                 updatePadFromModel(srcPad);
                 updatePadFromModel(dstPad);
             });
+    };
+
+    drumGridUI_->onPadCopied = [postPadEdit, updatePadFromModel](int srcPad, int dstPad) {
+        postPadEdit(
+            "Copy Pad",
+            [srcPad, dstPad](const magda::ChainNodePath& grid) {
+                magda::TrackManager::getInstance().copyPad(grid, srcPad, dstPad);
+            },
+            [dstPad, updatePadFromModel]() { updatePadFromModel(dstPad); });
     };
 
     // The master-out row mixes the pad's channel, and only what moved becomes an undo step (#3010).

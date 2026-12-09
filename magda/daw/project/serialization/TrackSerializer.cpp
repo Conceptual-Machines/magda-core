@@ -827,6 +827,8 @@ juce::var ProjectSerializer::serializeChainInfo(const ChainInfo& chain) {
         obj->setProperty("highNote", chain.highNote);
         obj->setProperty("rootNote", chain.rootNote);
     }
+    if (chain.chokeGroup != 0)
+        obj->setProperty("chokeGroup", chain.chokeGroup);
 
     if (!chain.zones.isOpen()) {
         auto* zones = new juce::DynamicObject();
@@ -890,6 +892,8 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ChainInfo& outChain) {
     in.optional("lowNote", outChain.lowNote);
     in.optional("highNote", outChain.highNote);
     in.optional("rootNote", outChain.rootNote);
+    if (in.optional("chokeGroup", outChain.chokeGroup))
+        outChain.chokeGroup = juce::jlimit(0, ChainInfo::kMaxChokeGroup, outChain.chokeGroup);
 
     // Clamped into MIDI's range; an inverted range is kept and plays nothing.
     if (const auto zones = in.optionalObject("zones")) {

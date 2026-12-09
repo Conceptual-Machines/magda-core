@@ -68,6 +68,9 @@ Zone readZone(const device_state::Node& node) {
     zone.region.loop = static_cast<bool>(props[IDs::loopEnabled]);
     zone.region.loopStart = number(IDs::loopStart, 0.0);
     zone.region.loopEnd = number(IDs::loopEnd, 0.0);
+    constexpr auto kChokeMask = (1u << daw::audio::kSamplerChokeGroups) - 1u;
+    zone.chokeGroups = static_cast<std::uint32_t>(number(IDs::chokeGroups, 0.0)) & kChokeMask;
+    zone.chokedBy = static_cast<std::uint32_t>(number(IDs::chokedBy, 0.0)) & kChokeMask;
     return zone;
 }
 
@@ -89,6 +92,13 @@ void writeZone(device_state::Node& node, const Zone& zone, bool isRoot) {
     set(IDs::tune, zone.tuneCents, 0.0f);
     set(IDs::gain, zone.gainDb, 0.0f);
     set(IDs::roundRobin, zone.zones.roundRobin, false);
+    for (const auto& [id, mask] :
+         {std::pair{IDs::chokeGroups, zone.chokeGroups}, std::pair{IDs::chokedBy, zone.chokedBy}}) {
+        if (mask == 0)
+            props.remove(id);
+        else
+            props.set(id, static_cast<int>(mask));
+    }
     props.set(IDs::loopEnabled, zone.region.loop);
     if (isRoot)
         return;
@@ -209,7 +219,7 @@ bool setZones(const ChainNodePath& devicePath, const std::vector<Zone>& zones) {
             std::erase_if(doc.root.children, isZoneNode);
             if (list) {
                 for (const auto& id : {IDs::source, IDs::rootNote, IDs::loopEnabled, IDs::tune,
-                                       IDs::gain, IDs::roundRobin})
+                                       IDs::gain, IDs::roundRobin, IDs::chokeGroups, IDs::chokedBy})
                     doc.root.props.remove(id);
                 for (const auto& field : daw::audio::kSamplerZoneFields)
                     doc.root.props.remove(field.key);

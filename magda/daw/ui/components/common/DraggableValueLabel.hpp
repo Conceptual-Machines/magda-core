@@ -82,6 +82,12 @@ class DraggableValueLabel : public juce::Component,
         syncValueControl();
     }
 
+    /// Integer format: the text shown at the range's minimum, such as "Off".
+    void setMinimumText(const juce::String& text) {
+        minimumText_ = text;
+        syncValueControl();
+    }
+
     // Suffix for Raw format
     void setSuffix(const juce::String& suffix) {
         suffix_ = suffix;
@@ -265,6 +271,9 @@ class DraggableValueLabel : public juce::Component,
     // Callback for right-click (e.g. context menu)
     std::function<void()> onRightClick;
 
+    /// A press and release without a move.
+    std::function<void()> onClick;
+
     // Component overrides
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -289,6 +298,7 @@ class DraggableValueLabel : public juce::Component,
     int denominator_ = DEFAULT_TIME_SIGNATURE_DENOMINATOR;
     bool barsBeatsIsPosition_ = true;
     juce::String suffix_;
+    juce::String minimumText_;
     bool doubleClickResets_ = true;
     bool snapToInteger_ = false;
     bool vertical_ = false;

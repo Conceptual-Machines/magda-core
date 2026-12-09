@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "exec/BandSplitter.hpp"
+#include "exec/ChokeGate.hpp"
 #include "exec/HandoffRing.hpp"
 #include "exec/KeyFilter.hpp"
 #include "exec/NoteDelayLine.hpp"
@@ -958,6 +959,9 @@ class PlanExecutor {
 
     /// Per NoteDelay op, else null; carried across a swap, so the notes in flight still land.
     std::vector<std::shared_ptr<NoteDelayLine>> noteDelayForOp_;
+
+    /// Per choked pad fader (#3534), else null; carried across a swap, so a choked pad stays so.
+    std::vector<std::shared_ptr<ChokeGate>> chokeForOp_;
 
     /// The samples a NoteDelay op delays by this block, from its value or its parameter.
     int noteDelaySamplesFor(std::size_t op, const OpValue& value, const BlockInfo& block) const;

@@ -4189,6 +4189,31 @@ TEST_CASE("A rack's chain selector and chain zones roundtrip",
     CHECK(loaded.chains[0].zones == chain.zones);
 }
 
+TEST_CASE("A pad's choke group roundtrips and is clamped on load",
+          "[project][serialization][rack][3534]") {
+    RackInfo rack;
+    rack.id = 7;
+    ChainInfo pad;
+    pad.id = 8;
+    pad.chokeGroup = 3;
+    rack.chains.push_back(pad);
+    ChainInfo open;
+    open.id = 9;
+    rack.chains.push_back(open);
+
+    const auto json = ProjectSerializer::serializeRackInfo(rack);
+    CHECK_FALSE(json["chains"][1].getDynamicObject()->hasProperty("chokeGroup"));
+    RackInfo loaded;
+    REQUIRE(ProjectSerializer::deserializeRackInfo(json, loaded));
+    REQUIRE(loaded.chains.size() == 2);
+    CHECK(loaded.chains[0].chokeGroup == 3);
+    CHECK(loaded.chains[1].chokeGroup == 0);
+
+    json["chains"][0].getDynamicObject()->setProperty("chokeGroup", 99);
+    REQUIRE(ProjectSerializer::deserializeRackInfo(json, loaded));
+    CHECK(loaded.chains[0].chokeGroup == ChainInfo::kMaxChokeGroup);
+}
+
 TEST_CASE("A chain's note delay roundtrips and is clamped on load",
           "[project][serialization][rack][3578]") {
     RackInfo rack;

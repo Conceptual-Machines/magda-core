@@ -396,6 +396,48 @@ void TrackManager::swapPads(const ChainNodePath& gridPath, int padA, int padB) {
     notifyTrackDevicesChanged(gridPath.trackId);
 }
 
+bool TrackManager::copyPad(const ChainNodePath& gridPath, int fromPad, int toPad) {
+    if (fromPad == toPad || toPad < 0 || toPad >= kPadCount)
+        return false;
+    const auto* source = getPad(gridPath, fromPad);
+    if (source == nullptr || !padHasDevices(*source))
+        return false;
+    const ChainInfo from = *source;
+    float volume = from.volume;
+    float pan = from.pan;
+    if (const auto* channel = getPadChannel(gridPath, fromPad)) {
+        volume = juce::Decibels::gainToDecibels(channel->volume, -60.0f);
+        pan = channel->pan;
+    }
+
+    if (const auto* target = getPad(gridPath, toPad);
+        target != nullptr &&
+        (target->lowNote != padNoteFor(toPad) || target->highNote != padNoteFor(toPad)))
+        return false;
+    const auto toId = ensurePad(gridPath, toPad);
+    auto* to = getPadChain(gridPath, toId);
+    if (to == nullptr)
+        return false;
+
+    clearSelectionsUnderPad(*to, padChainPath(gridPath, toId));
+    to->elements.clear();
+    to->name = from.name;
+    to->rootNote = from.rootNote;
+    to->chokeGroup = from.chokeGroup;
+    to->noteDelay = from.noteDelay;
+
+    std::vector<ChainElement> elements;
+    elements.reserve(from.elements.size());
+    for (const auto& element : from.elements)
+        elements.push_back(deepCopyElement(element));
+    if (!insertChainElementsByPath(padChainPath(gridPath, toId), std::move(elements), 0))
+        return false;
+
+    setPadVolume(gridPath, toPad, volume);
+    setPadPan(gridPath, toPad, pan);
+    return true;
+}
+
 bool TrackManager::reconcilePadChannels() {
     if (syncingPadChannels_)
         return false;
@@ -485,6 +527,15 @@ void TrackManager::setPadBypassed(const ChainNodePath& gridPath, int padIndex, b
         pad->bypassed = bypassed;
         notifyTrackDevicesChanged(gridPath.trackId);
     }
+}
+
+void TrackManager::setPadChokeGroup(const ChainNodePath& gridPath, int padIndex, int group) {
+    auto* pad = mutablePad(gridPath, padIndex);
+    const auto clamped = juce::jlimit(0, ChainInfo::kMaxChokeGroup, group);
+    if (pad == nullptr || pad->chokeGroup == clamped)
+        return;
+    pad->chokeGroup = clamped;
+    notifyTrackDevicesChanged(gridPath.trackId);
 }
 
 bool TrackManager::padNoteRangeIsFree(const ChainNodePath& gridPath, int padIndex, int lowNote,

@@ -20,6 +20,8 @@ const juce::Identifier SamplerStateIDs::end("end");
 const juce::Identifier SamplerStateIDs::loopStart("loopStart");
 const juce::Identifier SamplerStateIDs::loopEnd("loopEnd");
 const juce::Identifier SamplerStateIDs::instrument("instrument");
+const juce::Identifier SamplerStateIDs::chokeGroups("chokeGroups");
+const juce::Identifier SamplerStateIDs::chokedBy("chokedBy");
 
 std::unique_ptr<juce::AudioFormatReader> createSamplerReader(const juce::File& file) {
     // One manager per read: a static one outlives JUCE's leak counters and trips the detector.

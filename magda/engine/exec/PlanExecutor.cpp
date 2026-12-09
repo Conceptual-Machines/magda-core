@@ -445,6 +445,7 @@ void PlanExecutor::reset() {
     bandSplitForOp_.clear();
     keyFilterForOp_.clear();
     noteDelayForOp_.clear();
+    chokeForOp_.clear();
     audioSlots_.clear();
     midiSlots_.clear();
     midiFractions_.clear();
@@ -1258,6 +1259,21 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
         auto line = std::make_shared<NoteDelayLine>();
         line->prepare(context_.sampleRate);
         noteDelayForOp_[i] = std::move(line);
+    }
+
+    chokeForOp_.assign(numOps, nullptr);
+    for (std::size_t i = 0; i < numOps; ++i) {
+        if (plan.ops[i].kind != OpKind::Fader || plan.ops[i].chokedBy.none())
+            continue;
+        if (const auto from = carriedFrom(i); from != INVALID_OP_ID)
+            if (const auto& adopted = previous->chokeForOp_[static_cast<std::size_t>(from)];
+                adopted != nullptr && adopted->hasConfiguration(context_.sampleRate)) {
+                chokeForOp_[i] = adopted;
+                continue;
+            }
+        auto gate = std::make_shared<ChokeGate>();
+        gate->prepare(context_.sampleRate);
+        chokeForOp_[i] = std::move(gate);
     }
 
     // Crossfades, on the edges the pass that built this plan decided had moved.
@@ -2874,6 +2890,10 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
                 applyGain(out, value, numSamples);
             else
                 copyWithGain(out, audioIn(op.inputs[0], numSamples), value, numSamples);
+
+            if (auto* choke = chokeForOp_[i].get(); choke != nullptr && op.inputs[1].valid())
+                choke->process(midiIn(op.inputs[1]), op.chokeOwn, op.chokedBy,
+                               block.owesPanic() || midiInPanic(op.inputs[1]), out, numSamples);
 
             // A rack chain's MIDI leaves through its fader too, so that one
             // silent flag takes the whole chain out of the mix. Gain does

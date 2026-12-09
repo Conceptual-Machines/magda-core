@@ -263,11 +263,19 @@ void DrumGridUI::PadButton::mouseDrag(const juce::MouseEvent& e) {
         auto* dragInfo = new juce::DynamicObject();
         dragInfo->setProperty("type", "pad");
         dragInfo->setProperty("padIndex", padIndex_);
+        dragging_ = true;
         container->startDragging(juce::var(dragInfo), this);
     }
 }
 
+juce::MouseCursor DrumGridUI::PadButton::getMouseCursor() {
+    return dragging_ && juce::ModifierKeys::getCurrentModifiers().isAltDown()
+               ? juce::MouseCursor::CopyingCursor
+               : juce::Component::getMouseCursor();
+}
+
 void DrumGridUI::PadButton::mouseUp(const juce::MouseEvent& /*e*/) {
+    dragging_ = false;
     if (playPressed_) {
         playPressed_ = false;
         if (onNotePreview)
@@ -333,6 +341,11 @@ DrumGridUI::DrumGridUI() {
     padMixPanel_.onRootChanged = [this](int rootNote) {
         if (onPadRootChanged)
             onPadRootChanged(selectedPad_, rootNote);
+    };
+    padMixPanel_.onChokeChanged = [this](int group) {
+        padInfos_[static_cast<size_t>(selectedPad_)].chokeGroup = group;
+        if (onPadChokeChanged)
+            onPadChokeChanged(selectedPad_, group);
     };
     addAndMakeVisible(padMixPanel_);
 
@@ -409,7 +422,7 @@ void DrumGridUI::timerCallback() {
 
 void DrumGridUI::updatePadInfo(int padIndex, const juce::String& sampleName, bool mute, bool solo,
                                float levelDb, float pan, int chainIndex, bool bypassed,
-                               int rootNote) {
+                               int rootNote, int chokeGroup) {
     if (padIndex < 0 || padIndex >= kTotalPads)
         return;
 
@@ -422,6 +435,7 @@ void DrumGridUI::updatePadInfo(int padIndex, const juce::String& sampleName, boo
     info.pan = pan;
     info.chainIndex = chainIndex;
     info.rootNote = rootNote;
+    info.chokeGroup = chokeGroup;
 
     // Update visible pad buttons if this pad is on the current page
     int pageStart = currentPage_ * kPadsPerPage;
@@ -783,9 +797,15 @@ void DrumGridUI::itemDropped(const SourceDetails& details) {
         auto type = obj->getProperty("type").toString();
 
         if (type == "pad") {
-            int sourcePad = static_cast<int>(obj->getProperty("padIndex"));
-            if (sourcePad != padIndex && onPadsSwapped)
-                onPadsSwapped(sourcePad, padIndex);
+            const int sourcePad = static_cast<int>(obj->getProperty("padIndex"));
+            // Alt at the drop copies, as it does for notes and chords.
+            const bool copy = juce::ModifierKeys::getCurrentModifiers().isAltDown();
+            if (sourcePad != padIndex) {
+                if (copy && onPadCopied)
+                    onPadCopied(sourcePad, padIndex);
+                else if (!copy && onPadsSwapped)
+                    onPadsSwapped(sourcePad, padIndex);
+            }
         } else {
             setSelectedPad(padIndex);
             if (onPluginDropped)
@@ -953,6 +973,7 @@ void DrumGridUI::refreshPadRow() {
     padMixPanel_.setPad({.name = info.sampleName,
                          .note = getNoteName(selectedPad_),
                          .rootNote = info.rootNote,
+                         .chokeGroup = info.chokeGroup,
                          .colourIndex = juce::jmax(0, info.chainIndex),
                          .volume = info.level,
                          .pan = info.pan,
