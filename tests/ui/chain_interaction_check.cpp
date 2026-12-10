@@ -41,6 +41,7 @@
 #include "ui/components/common/SegmentedChoice.hpp"
 #include "ui/components/mixer/LevelMeter.hpp"
 #include "ui/panels/content/TrackChainContent.hpp"
+#include "ui/panels/content/inspector/InspectorContainer.hpp"
 #include "ui/state/ExpandedFaceplate.hpp"
 #include "ui/themes/FontManager.hpp"
 #include "ui/views/ExpandedFaceplateHost.hpp"
@@ -847,6 +848,73 @@ int main() {
                   "the rebuilt slot lent its steps instead");
             expanded.collapse();
             check(!expanded.isActive(), "the Time Bend did not come back");
+        }
+        {
+            // A view mode's inspector section sits above the selection's inspector (#3592).
+            ModeContent content;
+            content.label = "Compare";
+            content.create = [](ModeContentContext&) {
+                return std::make_unique<ModeContentComponent>();
+            };
+            content.createInspector = [] {
+                auto section = std::make_unique<juce::Component>();
+                section->setSize(10, 120);
+                return section;
+            };
+            ModeContentRegistry::getInstance().add(ViewMode::Master, std::move(content));
+            auto& modes = ViewModeController::getInstance();
+            const auto previousMode = modes.getViewMode();
+            selection.selectTrack(track);
+            modes.setViewMode(ViewMode::Master);
+            {
+                InspectorContainer inspector;
+                inspector.setSize(300, 400);
+                juce::Component::SafePointer<juce::Component> section = inspector.modeSection();
+                check(section != nullptr && section->isVisible(),
+                      "the mode's inspector section is not shown");
+                check(section->getY() == 0 && section->getHeight() == 120,
+                      "the mode's section is not at the top at its own height");
+                const juce::Component* below = nullptr;
+                for (const auto* child : section->getParentComponent()->getChildren())
+                    if (child != section.getComponent())
+                        below = child;
+                check(below != nullptr && below->isVisible() && below->getY() == 120,
+                      "the selection's inspector is not below the mode's section");
+                section->setSize(section->getWidth(), 300);
+                check(below->getY() == 300, "a taller section did not push the inspector down");
+
+                // A section whose height follows its width settles in the same layout.
+                struct HalfAsTall final : juce::Component {
+                    void resized() override {
+                        setSize(getWidth(), getWidth() / 2);
+                    }
+                };
+                ModeContent again;
+                again.label = "Compare";
+                again.create = [](ModeContentContext&) {
+                    return std::make_unique<ModeContentComponent>();
+                };
+                again.createInspector = [] { return std::make_unique<HalfAsTall>(); };
+                ModeContentRegistry::getInstance().add(ViewMode::Master, std::move(again));
+                juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+                auto* half = inspector.modeSection();
+                check(half != nullptr && section == nullptr,
+                      "registering the mode again did not rebuild its section");
+                inspector.setSize(240, 400);
+                below = nullptr;
+                for (const auto* child : half->getParentComponent()->getChildren())
+                    if (child != half)
+                        below = child;
+                check(half->getHeight() == half->getWidth() / 2 && below != nullptr &&
+                          below->getY() == half->getHeight(),
+                      "a section that follows its width overlaps the inspector");
+
+                modes.setViewMode(previousMode);
+                check(inspector.modeSection() == nullptr,
+                      "leaving the mode kept its inspector section");
+            }
+            ModeContentRegistry::getInstance().remove(ViewMode::Master);
+            selection.clearSelection();
         }
         {
             // Showing another chain moves the expansion to the device at its position (#3589).
