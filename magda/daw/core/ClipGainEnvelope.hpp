@@ -47,6 +47,9 @@ double unityPosition();
 /// The gain at @p sourceSeconds; unity for an empty envelope.
 double gainAt(const ClipGainEnvelope& envelope, double sourceSeconds);
 
+/// Values clamped to 0..1, an id for every point without one, points in order.
+void normalise(ClipGainEnvelope& envelope);
+
 }  // namespace gain_envelope
 
 }  // namespace magda
