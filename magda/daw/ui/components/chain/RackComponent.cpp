@@ -335,9 +335,6 @@ void RackComponent::initializeCommon(const magda::RackInfo& rack) {
     faceplateToggle_->onClick = [this]() { toggleListView(true); };
     addChildComponent(*faceplateToggle_);
 
-    viewHost_ = std::make_unique<magda::RackViewHost>(rackPath_, [this] { syncExtensionViews(); });
-    syncExtensionViews();
-
     chainRowsContainer_ = std::make_unique<ChainListDropArea>(*this);
     addChainButton_.setTooltip("Add a chain to this rack");
     addChainButton_.onClick = [this]() { onAddChainClicked(); };
@@ -381,6 +378,10 @@ void RackComponent::initializeCommon(const magda::RackInfo& rack) {
     };
     selector_->setTooltip("Chain select");
     addChildComponent(*selector_);
+
+    // After every part the rack lays out exists: a view change lays the rack out.
+    viewHost_ = std::make_unique<magda::RackViewHost>(rackPath_, [this] { syncExtensionViews(); });
+    syncExtensionViews();
 
     // Build chain rows
     updateFromRack(rack);
@@ -429,10 +430,15 @@ void RackComponent::syncExtensionViews() {
         std::ranges::equal(viewToggles_, views, [](const auto& toggle, const auto& p) {
             return toggle->getName() == p.id;
         });
+    // A registration made again under the same id brings new components.
+    for (const auto& placed : views)
+        if (placed.component->getParentComponent() != this)
+            addChildComponent(*placed.component);
     if (same) {
         for (std::size_t i = 0; i < views.size(); ++i)
             viewToggles_[i]->setToggleState(views[i].shown, juce::dontSendNotification);
-        childLayoutChanged();
+        if (!views.empty())
+            childLayoutChanged();
         return;
     }
     viewToggles_.clear();
@@ -453,8 +459,6 @@ void RackComponent::syncExtensionViews() {
         };
         addChildComponent(*toggle);
         viewToggles_.push_back(std::move(toggle));
-        if (placed.component->getParentComponent() != this)
-            addChildComponent(*placed.component);
     }
     styleShellControls();
     childLayoutChanged();
