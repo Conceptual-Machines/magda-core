@@ -30,6 +30,8 @@ class ExpandedFaceplate : public juce::ChangeBroadcaster {
     void collapse();
     /// The faceplate's owner is going with it: drop the loan without giving it back.
     void release(const juce::Component& faceplate);
+    /// A pending expansion on @p from waits for @p to's slot instead (#3589).
+    void follow(const ChainNodePath& from, const ChainNodePath& to);
 
     /// A faceplate is out, or one is about to be lent again after a rebuild.
     bool isActive() const {
@@ -40,6 +42,10 @@ class ExpandedFaceplate : public juce::ChangeBroadcaster {
     }
     const juce::String& title() const {
         return title_;
+    }
+    /// The device whose faceplate is out or pending.
+    const ChainNodePath& device() const {
+        return device_;
     }
     bool holds(const juce::Component& faceplate) const {
         return faceplate_.getComponent() == &faceplate;

@@ -18,6 +18,7 @@
 #include "core/TrackCommands.hpp"
 #include "core/TrackManager.hpp"
 #include "core/UndoManager.hpp"
+#include "ui/components/chain/ChainPanel.hpp"
 #include "ui/components/chain/DeviceSlotComponent.hpp"
 #include "ui/components/chain/RackComponent.hpp"
 #include "ui/components/chain/compiled/CompiledEqBandLayout.hpp"
@@ -846,6 +847,61 @@ int main() {
                   "the rebuilt slot lent its steps instead");
             expanded.collapse();
             check(!expanded.isActive(), "the Time Bend did not come back");
+        }
+        {
+            // Showing another chain moves the expansion to the device at its position (#3589).
+            const auto rackPath =
+                ChainNodePath::rack(track, tracks.addRackToTrack(track, "Layers"));
+            const auto chainA = rackPath.withChain(tracks.getRackByPath(rackPath)->chains[0].id);
+            const auto chainB = rackPath.withChain(tracks.addChainToRack(rackPath));
+            const auto chainPlain = rackPath.withChain(tracks.addChainToRack(rackPath));
+            const auto chainEmpty = rackPath.withChain(tracks.addChainToRack(rackPath));
+            DeviceInfo sequencerModel;
+            sequencerModel.pluginId = "stepsequencer";
+            sequencerModel.format = PluginFormat::Internal;
+            sequencerModel.loadState = DeviceLoadState::Loaded;
+            sequencerModel.name = "Seq A";
+            tracks.addDeviceToChainByPath(chainA, sequencerModel);
+            sequencerModel.name = "Seq B";
+            const auto sequencerB =
+                chainB.withDevice(tracks.addDeviceToChainByPath(chainB, sequencerModel));
+            tracks.addDeviceToChainByPath(chainPlain, model);
+
+            auto& expanded = ExpandedFaceplate::getInstance();
+            ExpandedFaceplateHost host;
+            host.setSize(1200, 800);
+            ChainPanel panel;
+            panel.setSize(1400, 400);
+            const auto lendTimeBend = [&] {
+                auto* sequencer = findUI<StepSequencerUI>(panel);
+                check(sequencer != nullptr, "the chain shows no Step Sequencer");
+                sequencer->onExpandClicked(*sequencer->findChildWithID("timeBend"));
+                check(expanded.isActive(), "the Time Bend did not go out");
+            };
+
+            panel.showChain(chainA);
+            lendTimeBend();
+            panel.showChain(chainB);
+            check(expanded.device() == sequencerB && expanded.faceplate() != nullptr &&
+                      expanded.faceplate()->getComponentID() == "timeBend",
+                  "the expansion did not move to the other chain's sequencer");
+            check(expanded.title().endsWith("Seq B"), "the expansion kept the old title");
+
+            panel.showChain(chainPlain);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+            check(!expanded.isActive(), "a device that cannot expand took the expansion");
+
+            panel.showChain(chainB);
+            lendTimeBend();
+            panel.showChain(chainEmpty);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+            check(!expanded.isActive(), "an empty position kept the expansion");
+
+            panel.showChain(chainB);
+            lendTimeBend();
+            panel.showChain(chainA);
+            expanded.collapse();
+            check(!expanded.isActive(), "a moved expansion did not collapse");
         }
         {
             // A stereo file draws in two lanes, as audio clips do: only the left lane lights up

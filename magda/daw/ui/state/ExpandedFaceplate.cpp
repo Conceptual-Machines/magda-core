@@ -55,6 +55,11 @@ void ExpandedFaceplate::release(const juce::Component& faceplate) {
     });
 }
 
+void ExpandedFaceplate::follow(const ChainNodePath& from, const ChainNodePath& to) {
+    if (pending_ && device_ == from)
+        device_ = to;
+}
+
 void ExpandedFaceplate::clear() {
     device_ = {};
     faceplate_ = nullptr;
