@@ -3327,12 +3327,16 @@ void TrackManager::setChainZones(const ChainNodePath& chainPath, const ChainZone
 void TrackManager::setChainNoteDelay(const ChainNodePath& chainPath, const ChainNoteDelay& delay) {
     auto* chain = getChainByPath(chainPath);
     auto clamped = delay;
-    clamped.ms = ChainNoteDelay::clampMs(delay.ms);
+    clamped.ms = ChainNoteDelay::snapMs(delay.ms);
     clamped.noteValue = ChainNoteDelay::clampedNoteValue(delay.noteValue);
     if (chain == nullptr || chain->noteDelay == clamped)
         return;
     chain->noteDelay = clamped;
-    notifyTrackDevicesChanged(chainPath.trackId);
+    // Not a devices change, which rebuilds the chain UI: a drag sets this at every step (#3590).
+    // The engine still compiles and compares, so a delay op coming or going reshapes the plan.
+    notifyTrackPropertyChanged(chainPath.trackId);
+    // Remote device subscriptions carry the chain's delay.
+    notifyDevicePropertyChanged(chainPath);
 }
 
 void TrackManager::setChainExpanded(TrackId trackId, RackId rackId, ChainId chainId,
