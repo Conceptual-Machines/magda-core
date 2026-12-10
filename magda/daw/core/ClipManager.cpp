@@ -2716,17 +2716,7 @@ void ClipManager::setGainEnvelope(ClipId clipId, ClipGainEnvelope envelope) {
     if (event == nullptr)
         return;
 
-    auto& points = envelope.points;
-    int nextId = 0;
-    for (const auto& point : points)
-        nextId = std::max(nextId, point.id + 1);
-    for (auto& point : points) {
-        point.value = std::clamp(point.value, 0.0, 1.0);
-        if (point.id == sdk::kInvalidAutomationPointId)
-            point.id = nextId++;
-    }
-    std::sort(points.begin(), points.end());
-
+    gain_envelope::normalise(envelope);
     event->gainEnvelope = std::move(envelope);
     notifyClipPropertyChanged(clipId);
 }

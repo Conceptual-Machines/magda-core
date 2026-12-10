@@ -104,3 +104,16 @@ TEST_CASE("A ghost clip shares its sound's gain envelope", "[clip][gain-envelope
     clips.setGainEnvelope(ghost, twoPoints(0.6));
     CHECK(EnvelopeFixture::envelopeOf(f.id) == twoPoints(0.6));
 }
+
+TEST_CASE("An envelope kept outside a clip tidies as a clip's does",
+          "[clip][gain-envelope][3594]") {
+    ClipGainEnvelope envelope{
+        {{.id = 3, .beatPosition = 2.0, .value = 1.4}, {.beatPosition = 0.5, .value = -0.2}}};
+    gain_envelope::normalise(envelope);
+    REQUIRE(envelope.points.size() == 2);
+    CHECK(envelope.points[0].beatPosition == Approx(0.5));
+    CHECK(envelope.points[0].id == 4);
+    CHECK(envelope.points[0].value == 0.0);
+    CHECK(envelope.points[1].id == 3);
+    CHECK(envelope.points[1].value == 1.0);
+}

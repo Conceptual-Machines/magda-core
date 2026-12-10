@@ -156,7 +156,7 @@ void GainEnvelopeEditor::mouseUp(const juce::MouseEvent& e) {
 }
 
 void GainEnvelopeEditor::commitLine(juce::Point<int> from, juce::Point<int> to) {
-    if (event() == nullptr)
+    if (!editable())
         return;
 
     const auto toEnvelope = [this](juce::Point<int> pixel) {
@@ -185,13 +185,43 @@ void GainEnvelopeEditor::commitLine(juce::Point<int> from, juce::Point<int> to) 
     commit(std::move(points));
 }
 
+bool ClipGainEnvelopeModel::editable() const {
+    return event() != nullptr;
+}
+
+std::vector<sdk::AutomationPoint> ClipGainEnvelopeModel::points() const {
+    const auto* ev = event();
+    return ev ? ev->gainEnvelope.points : std::vector<sdk::AutomationPoint>{};
+}
+
+void ClipGainEnvelopeModel::commit(ClipGainEnvelope envelope) {
+    if (event() != nullptr)
+        magda::UndoManager::getInstance().executeCommand(
+            std::make_unique<magda::SetClipGainEnvelopeCommand>(clipId_, std::move(envelope)));
+}
+
+const magda::AudioEvent* ClipGainEnvelopeModel::event() const {
+    const auto* clip = magda::ClipManager::getInstance().getClip(clipId_);
+    return clip && clip->isAudio() ? clip->primaryEvent() : nullptr;
+}
+
 void GainEnvelopeEditor::setClip(magda::ClipId clipId) {
-    if (clipId_ != clipId) {
-        clipId_ = clipId;
+    if (clipModel_ == nullptr || clipModel_->clipId() != clipId || model_ != clipModel_.get()) {
+        clipModel_ = std::make_unique<ClipGainEnvelopeModel>(clipId);
+        model_ = clipModel_.get();
         clearSelection();
     }
-    if (const auto* clip = magda::ClipManager::getInstance().getClip(clipId_))
+    if (const auto* clip = magda::ClipManager::getInstance().getClip(clipId))
         setCurveColour(clip->colour);
+    refresh();
+}
+
+void GainEnvelopeEditor::setModel(GainEnvelopeModel* model) {
+    if (model_ != model) {
+        model_ = model;
+        clipModel_.reset();
+        clearSelection();
+    }
     refresh();
 }
 
@@ -241,14 +271,12 @@ sdk::BezierHandle GainEnvelopeEditor::toSource(double displayX,
     return {sourceAt(displayX + handle.x) - sourceAt(displayX), handle.y, handle.linked};
 }
 
-const magda::AudioEvent* GainEnvelopeEditor::event() const {
-    const auto* clip = magda::ClipManager::getInstance().getClip(clipId_);
-    return clip && clip->isAudio() ? clip->primaryEvent() : nullptr;
+bool GainEnvelopeEditor::editable() const {
+    return model_ != nullptr && model_->editable();
 }
 
 std::vector<sdk::AutomationPoint> GainEnvelopeEditor::modelPoints() const {
-    const auto* ev = event();
-    return ev ? ev->gainEnvelope.points : std::vector<sdk::AutomationPoint>{};
+    return model_ != nullptr ? model_->points() : std::vector<sdk::AutomationPoint>{};
 }
 
 sdk::AutomationPoint* GainEnvelopeEditor::find(std::vector<sdk::AutomationPoint>& points,
@@ -403,11 +431,12 @@ void GainEnvelopeEditor::paintLevelGuides(juce::Graphics& g, int left, int right
 // ============================================================================
 
 void GainEnvelopeEditor::commit(std::vector<sdk::AutomationPoint> points) {
-    if (event() == nullptr)
+    if (!editable())
         return;
-    magda::UndoManager::getInstance().executeCommand(
-        std::make_unique<magda::SetClipGainEnvelopeCommand>(
-            clipId_, magda::ClipGainEnvelope{std::move(points)}));
+    // A point without an id has no curve id to move or delete it by.
+    magda::ClipGainEnvelope envelope{std::move(points)};
+    gain_envelope::normalise(envelope);
+    model_->commit(std::move(envelope));
 }
 
 void GainEnvelopeEditor::constrainPointPosition(uint32_t /*pointId*/, double& x, double& y) {
@@ -418,7 +447,7 @@ void GainEnvelopeEditor::constrainPointPosition(uint32_t /*pointId*/, double& x,
 
 void GainEnvelopeEditor::onPointAdded(double x, double y, magda::CurveType curveType) {
     const auto [displayStart, displayEnd] = host_.xRange();
-    if (event() == nullptr || x < displayStart || x > displayEnd)
+    if (!editable() || x < displayStart || x > displayEnd)
         return;
 
     auto points = modelPoints();
@@ -542,7 +571,7 @@ void GainEnvelopeEditor::onStepStamped(double gridStart, double gridEnd, double 
 
 void GainEnvelopeEditor::onStrokeDrawn(const std::vector<std::pair<double, double>>& stroke,
                                        magda::CurveType curveType) {
-    if (stroke.empty() || event() == nullptr)
+    if (stroke.empty() || !editable())
         return;
 
     // The stroke replaces whatever the envelope had under it.

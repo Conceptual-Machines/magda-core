@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -51,7 +52,42 @@ class GainEnvelopeHost {
 };
 
 /**
- * @brief A clip's gain envelope, drawn and edited over its waveform (#3064).
+ * @brief Where a gain envelope editor reads its points and commits edits (#3594).
+ *
+ * The owner keeps the points. After a commit, or any other change to them, it refreshes the
+ * editor, as a clip's host does when the clip changes.
+ */
+class GainEnvelopeModel {
+  public:
+    virtual ~GainEnvelopeModel() = default;
+
+    /// Whether there is an envelope to edit; nothing is committed while there is not.
+    virtual bool editable() const = 0;
+    virtual std::vector<sdk::AutomationPoint> points() const = 0;
+    /// One edit: the whole envelope, normalised, every point with an id.
+    virtual void commit(ClipGainEnvelope envelope) = 0;
+};
+
+/** @brief A clip's envelope, on its primary event; each commit is one undo step. */
+class ClipGainEnvelopeModel final : public GainEnvelopeModel {
+  public:
+    explicit ClipGainEnvelopeModel(magda::ClipId clipId) : clipId_(clipId) {}
+
+    magda::ClipId clipId() const {
+        return clipId_;
+    }
+    bool editable() const override;
+    std::vector<sdk::AutomationPoint> points() const override;
+    void commit(ClipGainEnvelope envelope) override;
+
+  private:
+    const magda::AudioEvent* event() const;
+
+    magda::ClipId clipId_;
+};
+
+/**
+ * @brief A gain envelope, drawn and edited over a waveform (#3064).
  *
  * Points are stored in source seconds and converted at the edges through the host, and the curve
  * is drawn by sampling each pixel's source position, so what is drawn is what plays through
@@ -64,9 +100,12 @@ class GainEnvelopeEditor : public magda::CurveEditorBase, private juce::ChangeLi
 
     bool hitTest(int x, int y) override;
 
+    /// Edits @p clipId's envelope, in the clip's colour.
     void setClip(magda::ClipId clipId);
+    /// Edits the envelope @p model keeps, which outlives the editor or the next setModel().
+    void setModel(GainEnvelopeModel* model);
 
-    /// Re-read the clip's points and place them for the grid's current mapping.
+    /// Re-read the points and place them for the host's current mapping.
     void refresh();
 
     void paint(juce::Graphics& g) override;
@@ -114,7 +153,7 @@ class GainEnvelopeEditor : public magda::CurveEditorBase, private juce::ChangeLi
   private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
 
-    const magda::AudioEvent* event() const;
+    bool editable() const;
     std::vector<sdk::AutomationPoint> modelPoints() const;
     /// The model point a curve point shows; one point may show once per loop pass.
     sdk::AutomationPoint* find(std::vector<sdk::AutomationPoint>& points, uint32_t curveId) const;
@@ -133,7 +172,8 @@ class GainEnvelopeEditor : public magda::CurveEditorBase, private juce::ChangeLi
 
     /// The Line tool's drag, in this component's pixels.
     std::optional<std::pair<juce::Point<int>, juce::Point<int>>> line_;
-    magda::ClipId clipId_ = magda::INVALID_CLIP_ID;
+    std::unique_ptr<ClipGainEnvelopeModel> clipModel_;
+    GainEnvelopeModel* model_ = nullptr;
 
     mutable std::vector<magda::CurvePoint> cachedPoints_;
     mutable bool pointsCacheDirty_ = true;
