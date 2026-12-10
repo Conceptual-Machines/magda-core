@@ -87,6 +87,8 @@ class ChainPanel : public NodeComponent, private juce::Timer {
     class ZoomableViewport;
 
     void rebuildElementSlots();
+    /// The device in @p chain at the expanded device's position in this panel's chain, if any.
+    magda::ChainNodePath expansionTargetIn(const magda::ChainNodePath& chain) const;
     void onAddDeviceClicked();
     int calculateTotalContentWidth() const;
     void scrollToEndAsync();

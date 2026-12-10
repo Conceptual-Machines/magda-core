@@ -54,15 +54,24 @@ struct ChainNoteDelay {
         return std::isfinite(value) ? std::clamp(value, 0.0, kMaxMs) : 0.0;
     }
 
+    /// A delay in milliseconds is kept to this step, fine enough to layer transients (#3590).
+    static constexpr double kMsStep = 0.01;
+    static double snapMs(double value) {
+        return clampMs(std::round(value / kMsStep) * kMsStep);
+    }
+
     static int clampedNoteValue(int index) {
         return std::clamp(index, 0, static_cast<int>(kNoteValues.size()) - 1);
     }
 
-    /** @brief "30 ms", "1/16"; an inactive delay reads "0 ms" or "0". */
+    /** @brief "30 ms", "0.44 ms", "1/16"; an inactive delay reads "0 ms" or "0". */
     juce::String describe() const {
         if (mode == Mode::Synced)
             return kNoteValues[static_cast<std::size_t>(clampedNoteValue(noteValue))].label;
-        return juce::String(juce::roundToInt(ms)) + " ms";
+        auto text = juce::String(snapMs(ms), 2);
+        if (text.containsChar('.'))
+            text = text.trimCharactersAtEnd("0").trimCharactersAtEnd(".");
+        return text + " ms";
     }
 
     bool operator==(const ChainNoteDelay& other) const {

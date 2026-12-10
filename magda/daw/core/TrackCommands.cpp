@@ -8,6 +8,7 @@
 #include <iterator>
 #include <limits>
 #include <ranges>
+#include <tuple>
 #include <utility>
 
 #include "../engine/AudioEngine.hpp"
@@ -2440,6 +2441,27 @@ std::optional<EditForm> SetRackPropertiesByPathCommand::editForm() const {
         set("crossovers", ProjectSerializer::serializeCrossovers(*patch_.crossovers),
             ProjectSerializer::serializeCrossovers(previousCrossovers_));
     return setterForm("racks.setState", forwardParams, inverseParams);
+}
+
+void recordChainNoteDelayDrag(const std::vector<std::pair<ChainNodePath, ChainNoteDelay>>& starts) {
+    auto& tracks = TrackManager::getInstance();
+    std::vector<std::tuple<ChainNodePath, ChainNoteDelay, ChainNoteDelay>> moved;
+    for (const auto& [path, start] : starts)
+        if (const auto* chain = tracks.getChainByPath(path);
+            chain != nullptr && !(chain->noteDelay == start))
+            moved.emplace_back(path, start, chain->noteDelay);
+    if (moved.empty())
+        return;
+    auto& undo = UndoManager::getInstance();
+    undo.beginCompoundOperation("Chain Note Delay");
+    for (const auto& [path, start, end] : moved) {
+        // Back to the start first, so the command captures the chain as the drag found it.
+        tracks.setChainNoteDelay(path, start);
+        ChainPropertyPatch patch;
+        patch.noteDelay = end;
+        undo.executeCommand(std::make_unique<SetChainPropertiesByPathCommand>(path, patch));
+    }
+    undo.endCompoundOperation();
 }
 
 SetChainPropertiesByPathCommand::SetChainPropertiesByPathCommand(ChainNodePath chainPath,

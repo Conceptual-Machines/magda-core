@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <utility>
 
 #include "../../utils/SelectionPolicy.hpp"
 #include "RackComponent.hpp"
@@ -159,13 +160,41 @@ ChainRowComponent::ChainRowComponent(RackComponent& owner, magda::TrackId trackI
     noteDelay_ = chain.noteDelay;
     delayLabel_.setTooltip("Note delay: this chain hears its MIDI later");
     delayLabel_.setDoubleClickResetsValue(true);
+    // A drag sets each target chain's delay live, shifted by the same amount, and records one undo
+    // step when it ends (#3590).
+    delayLabel_.onDragStart = [this]() {
+        // From the model: a Shift-drag can leave a synced label between note values.
+        dragStartDelay_ = noteDelay_.mode == magda::ChainNoteDelay::Mode::Synced
+                              ? static_cast<double>(noteDelay_.noteValue)
+                              : noteDelay_.ms;
+        dragBaseDelays_.clear();
+        auto& tm = magda::TrackManager::getInstance();
+        for (const auto& path : editTargets())
+            if (const auto* c = tm.getChainByPath(path);
+                c != nullptr && c->noteDelay.mode == noteDelay_.mode)
+                dragBaseDelays_.emplace_back(path, c->noteDelay);
+    };
     delayLabel_.onValueChange = [this]() {
         syncDelayLabel();
-        // A drag commits once, when it ends.
-        if (!juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown())
+        if (dragBaseDelays_.empty()) {
             commitNoteDelay(delayFromLabel());
+            return;
+        }
+        const double delta = delayLabel_.getValue() - dragStartDelay_;
+        auto& tm = magda::TrackManager::getInstance();
+        for (auto [path, delay] : dragBaseDelays_) {
+            if (delay.mode == magda::ChainNoteDelay::Mode::Synced)
+                delay.noteValue = magda::ChainNoteDelay::clampedNoteValue(
+                    delay.noteValue + static_cast<int>(std::lround(delta)));
+            else
+                delay.ms = magda::ChainNoteDelay::snapMs(delay.ms + delta);
+            tm.setChainNoteDelay(path, delay);
+        }
     };
-    delayLabel_.onDragEnd = [this](double) { commitNoteDelay(delayFromLabel()); };
+    delayLabel_.onDragEnd = [this](double) {
+        magda::recordChainNoteDelayDrag(std::exchange(dragBaseDelays_, {}));
+        showNoteDelay();
+    };
     addChildComponent(delayLabel_);
 
     syncButton_.setClickingTogglesState(true);
@@ -551,7 +580,7 @@ void ChainRowComponent::syncDelayLabel() {
         } else {
             const auto info = magda::ParameterPresets::chainNoteDelay(noteDelay_);
             delayLabel_.setSnapToInteger(false);
-            delayLabel_.setDecimalPlaces(0);
+            delayLabel_.setDecimalPlaces(2);
             delayLabel_.setSuffix(" ms");
             delayLabel_.setRange(0.0, magda::ChainNoteDelay::kMaxMs);
             delayLabel_.setDragProportion(
@@ -586,7 +615,7 @@ magda::ChainNoteDelay ChainRowComponent::delayFromLabel() const {
         delay.noteValue = magda::ChainNoteDelay::clampedNoteValue(
             static_cast<int>(std::lround(delayLabel_.getValue())));
     else
-        delay.ms = magda::ChainNoteDelay::clampMs(std::round(delayLabel_.getValue()));
+        delay.ms = magda::ChainNoteDelay::snapMs(delayLabel_.getValue());
     return delay;
 }
 

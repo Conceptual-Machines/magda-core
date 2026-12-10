@@ -182,6 +182,8 @@ class ChainRowComponent : public juce::Component,
     std::vector<std::pair<magda::ChainNodePath, float>> dragBasePans_;
     double dragStartGainDb_ = 0.0;
     double dragStartPan_ = 0.0;
+    std::vector<std::pair<magda::ChainNodePath, magda::ChainNoteDelay>> dragBaseDelays_;
+    double dragStartDelay_ = 0.0;
 
     void lookAndFeelChanged() override;
 

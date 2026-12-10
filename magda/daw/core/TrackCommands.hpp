@@ -868,6 +868,9 @@ class SetChainPropertiesByPathCommand : public UndoableCommand {
     bool executed_ = false;
 };
 
+/// Records a note delay drag, already applied step by step, as one undo step back to @p starts.
+void recordChainNoteDelayDrag(const std::vector<std::pair<ChainNodePath, ChainNoteDelay>>& starts);
+
 /**
  * @brief Remove a device addressed by path, restoring it in place on undo.
  *

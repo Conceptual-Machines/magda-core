@@ -29,6 +29,7 @@
 #include "ui/components/common/InternalFileDrag.hpp"
 #include "ui/debug/DebugSettings.hpp"
 #include "ui/panels/content/PluginBrowserContent.hpp"
+#include "ui/state/ExpandedFaceplate.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 
 namespace magda::daw::ui {
@@ -536,6 +537,17 @@ void ChainPanel::showChain(const magda::ChainNodePath& chainPath) {
                       << ", id=" << chainPath.steps[i].id);
     }
 
+    // The expansion moves to the device at its position in the new chain (#3589). The old slots
+    // go first, so it is pending when the new slot is built.
+    const auto expandedTo =
+        chainPath != chainPath_ ? expansionTargetIn(chainPath) : magda::ChainNodePath{};
+    if (expandedTo.isValid()) {
+        const auto expandedFrom = magda::ExpandedFaceplate::getInstance().device();
+        unfocusAllComponents();
+        elementSlots_.clear();
+        magda::ExpandedFaceplate::getInstance().follow(expandedFrom, expandedTo);
+    }
+
     chainPath_ = chainPath;
     trackId_ = chainPath.trackId;
 
@@ -613,6 +625,28 @@ void ChainPanel::clear() {
     hasChain_ = false;
     elementSlots_.clear();
     setVisible(false);
+}
+
+magda::ChainNodePath ChainPanel::expansionTargetIn(const magda::ChainNodePath& chain) const {
+    const auto& expanded = magda::ExpandedFaceplate::getInstance();
+    if (!hasChain_ || !expanded.isActive())
+        return {};
+    const auto& tracks = magda::TrackManager::getInstance();
+    const auto* from = tracks.resolvePath(chainPath_).chain;
+    const auto* to = tracks.resolvePath(chain).chain;
+    if (from == nullptr || to == nullptr)
+        return {};
+    const auto isExpanded = [&](const magda::ChainElement& element) {
+        return magda::isDevice(element) &&
+               chainPath_.withDevice(magda::getDevice(element).id) == expanded.device();
+    };
+    const auto at = std::ranges::find_if(from->elements, isExpanded);
+    if (at == from->elements.end())
+        return {};
+    const auto index = static_cast<std::size_t>(std::distance(from->elements.begin(), at));
+    if (index >= to->elements.size() || !magda::isDevice(to->elements[index]))
+        return {};
+    return chain.withDevice(magda::getDevice(to->elements[index]).id);
 }
 
 void ChainPanel::rebuildElementSlots() {
