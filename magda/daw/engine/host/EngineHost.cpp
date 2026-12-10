@@ -2955,13 +2955,28 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         triggerAsyncUpdate();
     }
 
-    bool setMasterInput(const juce::File& file) {
+    bool setMasterInput(const juce::File& file, const ClipGainEnvelope& gainEnvelope) {
         auto input = pooledMasterInput(file);
         if (!input)
             return false;
+        input->gainEnvelope = gainEnvelope;
         if (input != masterInput_) {
+            // The same file with another envelope is a clip change, as a clip envelope edit is.
+            const bool sameFile = masterInput_ && masterInput_->source == input->source &&
+                                  masterInput_->durationSeconds == input->durationSeconds;
             masterInput_ = std::move(input);
-            wantPlan();
+            if (!sameFile)
+                wantPlan();
+            wantClips();
+        }
+        return true;
+    }
+
+    bool setMasterInputGainEnvelope(const ClipGainEnvelope& gainEnvelope) {
+        if (!masterInput_)
+            return false;
+        if (!(masterInput_->gainEnvelope == gainEnvelope)) {
+            masterInput_->gainEnvelope = gainEnvelope;
             wantClips();
         }
         return true;
@@ -4705,8 +4720,12 @@ void EngineHost::setRenderAhead(int milliseconds) {
     }
 }
 
-bool EngineHost::setMasterInput(const juce::File& file) {
-    return impl_->setMasterInput(file);
+bool EngineHost::setMasterInput(const juce::File& file, const ClipGainEnvelope& gainEnvelope) {
+    return impl_->setMasterInput(file, gainEnvelope);
+}
+
+bool EngineHost::setMasterInputGainEnvelope(const ClipGainEnvelope& gainEnvelope) {
+    return impl_->setMasterInputGainEnvelope(gainEnvelope);
 }
 
 void EngineHost::clearMasterInput() {

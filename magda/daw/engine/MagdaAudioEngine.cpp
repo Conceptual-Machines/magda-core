@@ -621,8 +621,13 @@ void MagdaAudioEngine::adoptTrackFreeze(TrackId trackId, const OfflineRenderRequ
     TrackManager::getInstance().setTrackFrozen(trackId, true);
 }
 
-bool MagdaAudioEngine::setMasterInputSource(const juce::File& file) {
-    return host_->setMasterInput(file);
+bool MagdaAudioEngine::setMasterInputSource(const juce::File& file,
+                                            const ClipGainEnvelope& gainEnvelope) {
+    return host_->setMasterInput(file, gainEnvelope);
+}
+
+bool MagdaAudioEngine::setMasterInputGainEnvelope(const ClipGainEnvelope& gainEnvelope) {
+    return host_->setMasterInputGainEnvelope(gainEnvelope);
 }
 
 void MagdaAudioEngine::clearMasterInputSource() {

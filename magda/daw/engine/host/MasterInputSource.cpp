@@ -33,6 +33,7 @@ engine::ClipLane masterInputLane(const MasterInput& input, const engine::TempoMa
 
     AudioEvent event;
     event.sourceId = input.source;
+    event.gainEnvelope = input.gainEnvelope;
     clip.audio().addEvent(event);
     clip.setPlacementBeats(0.0, tempo.timeToBeat(input.durationSeconds));
 

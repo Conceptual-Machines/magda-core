@@ -18,6 +18,7 @@
 #include "../audio/midi/RecordingNoteQueue.hpp"
 #include "../audio/plugin_manager/ExternalPluginState.hpp"
 #include "../core/ChainNodePath.hpp"
+#include "../core/ClipGainEnvelope.hpp"
 #include "../core/ClipTypes.hpp"
 #include "../core/HostedParameterEdit.hpp"
 #include "../core/TempoMap.hpp"
@@ -600,9 +601,16 @@ class AudioEngine : public AudioEngineListener {
      *
      * The file is the mix taken before the master chain; the master chain, fader and meter run on
      * it live. Nothing is saved with the project. False when the engine cannot, or the file does
-     * not resolve.
+     * not resolve. @p gainEnvelope shapes the file's level before the chain, in its seconds
+     * (#3593).
      */
-    virtual bool setMasterInputSource(const juce::File& /*file*/) {
+    virtual bool setMasterInputSource(const juce::File& /*file*/,
+                                      const ClipGainEnvelope& /*gainEnvelope*/ = {}) {
+        return false;
+    }
+
+    /** @brief Replaces the playing master input's envelope; false when none plays. */
+    virtual bool setMasterInputGainEnvelope(const ClipGainEnvelope& /*gainEnvelope*/) {
         return false;
     }
 
