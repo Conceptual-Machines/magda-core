@@ -430,14 +430,14 @@ void RackComponent::syncExtensionViews() {
         std::ranges::equal(viewToggles_, views, [](const auto& toggle, const auto& p) {
             return toggle->getName() == p.id;
         });
+    // A registration made again under the same id brings new components.
+    for (const auto& placed : views)
+        if (placed.component->getParentComponent() != this)
+            addChildComponent(*placed.component);
     if (same) {
-        bool changed = false;
         for (std::size_t i = 0; i < views.size(); ++i)
-            if (viewToggles_[i]->getToggleState() != views[i].shown) {
-                viewToggles_[i]->setToggleState(views[i].shown, juce::dontSendNotification);
-                changed = true;
-            }
-        if (changed)
+            viewToggles_[i]->setToggleState(views[i].shown, juce::dontSendNotification);
+        if (!views.empty())
             childLayoutChanged();
         return;
     }
@@ -459,8 +459,6 @@ void RackComponent::syncExtensionViews() {
         };
         addChildComponent(*toggle);
         viewToggles_.push_back(std::move(toggle));
-        if (placed.component->getParentComponent() != this)
-            addChildComponent(*placed.component);
     }
     styleShellControls();
     childLayoutChanged();
