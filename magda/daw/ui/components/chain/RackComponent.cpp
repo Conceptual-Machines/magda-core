@@ -335,9 +335,6 @@ void RackComponent::initializeCommon(const magda::RackInfo& rack) {
     faceplateToggle_->onClick = [this]() { toggleListView(true); };
     addChildComponent(*faceplateToggle_);
 
-    viewHost_ = std::make_unique<magda::RackViewHost>(rackPath_, [this] { syncExtensionViews(); });
-    syncExtensionViews();
-
     chainRowsContainer_ = std::make_unique<ChainListDropArea>(*this);
     addChainButton_.setTooltip("Add a chain to this rack");
     addChainButton_.onClick = [this]() { onAddChainClicked(); };
@@ -381,6 +378,10 @@ void RackComponent::initializeCommon(const magda::RackInfo& rack) {
     };
     selector_->setTooltip("Chain select");
     addChildComponent(*selector_);
+
+    // After every part the rack lays out exists: a view change lays the rack out.
+    viewHost_ = std::make_unique<magda::RackViewHost>(rackPath_, [this] { syncExtensionViews(); });
+    syncExtensionViews();
 
     // Build chain rows
     updateFromRack(rack);
@@ -430,9 +431,14 @@ void RackComponent::syncExtensionViews() {
             return toggle->getName() == p.id;
         });
     if (same) {
+        bool changed = false;
         for (std::size_t i = 0; i < views.size(); ++i)
-            viewToggles_[i]->setToggleState(views[i].shown, juce::dontSendNotification);
-        childLayoutChanged();
+            if (viewToggles_[i]->getToggleState() != views[i].shown) {
+                viewToggles_[i]->setToggleState(views[i].shown, juce::dontSendNotification);
+                changed = true;
+            }
+        if (changed)
+            childLayoutChanged();
         return;
     }
     viewToggles_.clear();
