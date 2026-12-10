@@ -81,6 +81,36 @@ TEST_CASE("The master input's lane is its file from beat zero", "[engine][master
     CHECK(event.span.seconds.end == Catch::Approx(6.0));
 }
 
+TEST_CASE("The master input's lane carries its gain envelope", "[engine][master-input][3593]") {
+    const auto tempo = host::tempoMapAt(120.0, 4, 4);
+    host::MasterInput input{.source = 9, .durationSeconds = 6.0};
+    input.gainEnvelope.points = {{.beatPosition = 1.0, .value = 0.75},
+                                 {.beatPosition = 4.0, .value = 0.25}};
+
+    const auto snapshot = engine::compileClipSnapshot(
+        {host::masterInputLane(input, tempo)},
+        {{.id = 9, .path = "/tmp/mix.wav", .sampleRate = 48000.0, .durationSeconds = 6.0}}, tempo);
+    const auto* lane = snapshot.find(host::MASTER_INPUT_TRACK_ID);
+    REQUIRE(lane != nullptr);
+    REQUIRE(lane->audio.size() == 1);
+    REQUIRE(lane->audio[0].events.size() == 1);
+    CHECK(lane->audio[0].events[0].gainEnvelope == input.gainEnvelope);
+
+    // Points sit in the file's seconds, as a clip envelope's sit in source seconds.
+    CHECK(magda::gain_envelope::gainAt(input.gainEnvelope, 1.0) ==
+          Catch::Approx(magda::gain_envelope::positionToGain(0.75)));
+    CHECK(magda::gain_envelope::gainAt(input.gainEnvelope, 4.0) ==
+          Catch::Approx(magda::gain_envelope::positionToGain(0.25)));
+}
+
+TEST_CASE("A master input with another envelope is another master input",
+          "[engine][master-input][3593]") {
+    host::MasterInput flat{.source = 9, .durationSeconds = 6.0};
+    auto shaped = flat;
+    shaped.gainEnvelope.points = {{.beatPosition = 2.0, .value = 0.5}};
+    CHECK_FALSE(flat == shaped);
+}
+
 TEST_CASE("The master input's values resolve once its track is in the model",
           "[engine][master-input][3081]") {
     const auto master = masterWithChain();

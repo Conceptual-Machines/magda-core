@@ -18,6 +18,7 @@
 
 #include "../../audio/DeviceMeters.hpp"
 #include "../../core/ChainNodePath.hpp"
+#include "../../core/ClipGainEnvelope.hpp"
 #include "../../core/ClipTypes.hpp"
 #include "../../core/HostedParameterEdit.hpp"
 #include "../../core/TypeIds.hpp"
@@ -141,9 +142,14 @@ class EngineHost {
      * @brief Play @p file into the master chain in place of every track (#3081). Message thread.
      *
      * The file is the mix up to the master's input; beat zero of it is beat zero of the song.
+     * @p gainEnvelope shapes its level before the master chain, in the file's seconds (#3593).
      * False, and nothing changes, when the file does not resolve.
      */
-    bool setMasterInput(const juce::File& file);
+    bool setMasterInput(const juce::File& file, const ClipGainEnvelope& gainEnvelope = {});
+
+    /** @brief Replaces the playing master input's envelope without a plan rebuild. Message thread.
+     */
+    bool setMasterInputGainEnvelope(const ClipGainEnvelope& gainEnvelope);
 
     /** @brief Back to the tracks, at the current position. Message thread. */
     void clearMasterInput();

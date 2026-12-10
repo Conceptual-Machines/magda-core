@@ -151,7 +151,9 @@ class MagdaAudioEngine final : public AudioEngine,
     MasterCaptureState masterCaptureState() const override;
     void setTrackFrozen(TrackId trackId, bool frozen) override;
     TrackFreezePlan planTrackFreeze(TrackId trackId) override;
-    bool setMasterInputSource(const juce::File& file) override;
+    bool setMasterInputSource(const juce::File& file,
+                              const ClipGainEnvelope& gainEnvelope = {}) override;
+    bool setMasterInputGainEnvelope(const ClipGainEnvelope& gainEnvelope) override;
     void clearMasterInputSource() override;
     bool hasMasterInputSource() const override;
     bool setAuditionSource(int slot, const juce::File& file, float gainDecibels,
