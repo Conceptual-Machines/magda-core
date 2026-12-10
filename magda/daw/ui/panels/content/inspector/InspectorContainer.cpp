@@ -53,10 +53,14 @@ InspectorContainer::InspectorContainer() {
 
     viewport_.setScrollBarsShown(true, false);
     viewport_.setScrollBarThickness(8);
+    viewport_.setViewedComponent(&stack_, false);
     addAndMakeVisible(viewport_);
 
     // Register as SelectionManager listener
     magda::SelectionManager::getInstance().addListener(this);
+    magda::ViewModeController::getInstance().addListener(this);
+    magda::ModeContentRegistry::getInstance().addChangeListener(this);
+    syncModeSection();
 
     // Initialize with current selection
     currentSelectionType_ = magda::SelectionManager::getInstance().getSelectionType();
@@ -68,6 +72,8 @@ InspectorContainer::~InspectorContainer() {
         currentInspector_->onDeactivated();
     }
     magda::SelectionManager::getInstance().removeListener(this);
+    magda::ViewModeController::getInstance().removeListener(this);
+    magda::ModeContentRegistry::getInstance().removeChangeListener(this);
 }
 
 PanelContentType InspectorContainer::getContentType() const {
@@ -101,28 +107,68 @@ void InspectorContainer::resized() {
     auto bounds = getLocalBounds();
     viewport_.setBounds(bounds);
     noSelectionLabel_.setBounds(bounds);
-    noSelectionLabel_.setVisible(currentInspector_ == nullptr);
+    noSelectionLabel_.setVisible(currentInspector_ == nullptr && modeSection_.get() == nullptr);
     layoutInspector();
 }
 
 void InspectorContainer::layoutInspector() {
-    if (currentInspector_ == nullptr || layingOut_)
+    if (layingOut_)
         return;
     const juce::ScopedValueSetter<bool> guard(layingOut_, true);
+    auto* section = modeSection_.get();
+    auto* inspector = modeSection_.replacesSelection() ? nullptr : currentInspector_.get();
+    if (currentInspector_ != nullptr)
+        currentInspector_->setVisible(inspector != nullptr);
+
     const auto position = viewport_.getViewPosition();
     const int width = viewport_.getWidth();
     const int height = viewport_.getHeight();
+    int sectionHeight = section != nullptr ? section->getHeight() : 0;
     // The scrollbar narrows the content, which can change its height: a pass or two settles it.
-    for (int pass = 0; pass < 3; ++pass) {
-        const int preferred = currentInspector_->getPreferredHeight();
-        const bool scrolls = preferred > height;
+    for (int pass = 0; pass < 4; ++pass) {
+        const int below = inspector != nullptr ? inspector->getPreferredHeight() : 0;
+        const bool scrolls = sectionHeight + below > height;
         const int w = scrolls ? width - viewport_.getScrollBarThickness() : width;
-        const int h = scrolls ? preferred : height;
-        if (currentInspector_->getWidth() == w && currentInspector_->getHeight() == h)
+        const int h = scrolls ? sectionHeight + below : height;
+        const auto before = stack_.getBounds();
+        stack_.setSize(w, h);
+        if (inspector != nullptr)
+            inspector->setBounds(0, sectionHeight, w, h - sectionHeight);
+        if (section != nullptr)
+            section->setBounds(0, 0, w, sectionHeight);
+        // A section whose height follows its width sets a new one as it is laid out.
+        const int settled = section != nullptr ? section->getHeight() : 0;
+        if (stack_.getBounds() == before && settled == sectionHeight)
             break;
-        currentInspector_->setSize(w, h);
+        sectionHeight = settled;
     }
     viewport_.setViewPosition(position);
+}
+
+void InspectorContainer::syncModeSection() {
+    if (!modeSection_.update(magda::ViewModeController::getInstance().getViewMode()))
+        return;
+    if (auto* section = modeSection_.get()) {
+        stack_.addAndMakeVisible(*section);
+        section->addComponentListener(this);
+    }
+    viewport_.setViewPosition(0, 0);
+    resized();
+}
+
+void InspectorContainer::viewModeChanged(magda::ViewMode, const magda::AudioEngineProfile&) {
+    syncModeSection();
+}
+
+void InspectorContainer::changeListenerCallback(juce::ChangeBroadcaster*) {
+    syncModeSection();
+}
+
+void InspectorContainer::componentMovedOrResized(juce::Component& component, bool,
+                                                 bool wasResized) {
+    // The section keeps its own height and can change it.
+    if (wasResized && &component == modeSection_.get())
+        layoutInspector();
 }
 
 void InspectorContainer::setTimelineController(magda::TimelineController* controller) {
@@ -255,7 +301,6 @@ void InspectorContainer::showModulationSelection() {
 void InspectorContainer::installInspector(magda::SelectionType type) {
     if (currentInspector_) {
         currentInspector_->onDeactivated();
-        viewport_.setViewedComponent(nullptr, false);
         currentInspector_.reset();
     }
 
@@ -265,7 +310,7 @@ void InspectorContainer::installInspector(magda::SelectionType type) {
         currentInspector_->setAudioEngine(audioEngine_);
         currentInspector_->onPreferredHeightChanged = [this] { layoutInspector(); };
         currentInspector_->onActivated();
-        viewport_.setViewedComponent(currentInspector_.get(), false);
+        stack_.addAndMakeVisible(*currentInspector_);
         viewport_.setViewPosition(0, 0);
     }
 }

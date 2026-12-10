@@ -42,6 +42,7 @@ set(TEST_SOURCES
     devices/test_nested_racks.cpp
     extensions/test_exclusive_view_modes.cpp
     extensions/test_mode_content_row_height.cpp
+    extensions/test_mode_inspector_section.cpp
     extensions/test_extensions.cpp
     extensions/test_track_row_extensions.cpp
     extensions/test_rack_view_extensions.cpp

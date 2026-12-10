@@ -6,7 +6,8 @@
  * @brief Content a view mode shows in place of the arrangement's track headers and lanes.
  *
  * The ruler, markers, grid, playhead and the side and bottom panels stay; only the track area
- * is replaced. Registered by extensions (#3077); a mode with nothing registered is unchanged.
+ * is replaced, and the inspector can take a section of the mode's own (#3592). Registered by
+ * extensions (#3077); a mode with nothing registered is unchanged.
  */
 #pragma once
 
@@ -55,6 +56,11 @@ struct ModeContent {
     bool exclusive = false;
     /// Called the first time the mode is shown in a MainView, which then owns the component.
     std::function<std::unique_ptr<ModeContentComponent>(ModeContentContext&)> create;
+    /// The mode's section of the inspector, made while the mode is current; it keeps its own
+    /// height.
+    std::function<std::unique_ptr<juce::Component>()> createInspector;
+    /// The section takes the place of the selection's inspector rather than sitting above it.
+    bool inspectorReplacesSelection = false;
 };
 
 /** @brief The registered mode contents. Message thread only; broadcasts when one is added. */
@@ -68,9 +74,12 @@ class ModeContentRegistry : public juce::ChangeBroadcaster {
     const std::map<ViewMode, ModeContent>& all() const {
         return contents_;
     }
+    /// Changes with every add or remove for @p mode, so a registration made again is rebuilt.
+    int serial(ViewMode mode) const;
 
   private:
     std::map<ViewMode, ModeContent> contents_;
+    std::map<ViewMode, int> serials_;
 };
 
 /** @brief The content a MainView shows: made from the registry, dropped when its mode leaves. */
@@ -89,6 +98,27 @@ class ModeContentSlot {
   private:
     std::unique_ptr<ModeContentComponent> content_;
     ViewMode mode_ = ViewMode::Arrange;
+    int serial_ = 0;
+};
+
+/** @brief A mode's inspector section: made while its mode is current, dropped when it leaves. */
+class ModeInspectorSlot {
+  public:
+    /** @brief Makes or drops the section for @p mode; true when the section changed. */
+    bool update(ViewMode mode);
+
+    juce::Component* get() const {
+        return section_.get();
+    }
+    bool replacesSelection() const {
+        return section_ != nullptr && replacesSelection_;
+    }
+
+  private:
+    std::unique_ptr<juce::Component> section_;
+    ViewMode mode_ = ViewMode::Arrange;
+    int serial_ = 0;
+    bool replacesSelection_ = false;
 };
 
 }  // namespace magda
