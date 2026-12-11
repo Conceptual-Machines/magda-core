@@ -1204,6 +1204,12 @@ bool DeviceCustomUIManager::createRegisteredFaceplate(const magda::DeviceInfo& d
     faceplate_->onSettingsChanged = [this](const juce::NamedValueSet& settings) {
         writeDeviceSettings(devicePath_, settings);
     };
+    faceplate_->renderedDevice = queryFollowing(
+        renderedPath_,
+        [](const magda::ChainNodePath& path) -> std::shared_ptr<daw::audio::MagdaDevice> {
+            auto* engine = magda::TrackManager::getInstance().getAudioEngine();
+            return engine != nullptr ? engine->renderedDevice(path) : nullptr;
+        });
     parent.addAndMakeVisible(*faceplate_);
     update(device);
     return true;
@@ -2041,6 +2047,7 @@ void DeviceCustomUIManager::create(const magda::DeviceInfo& device, juce::Compon
 
 void DeviceCustomUIManager::setDevicePath(const magda::ChainNodePath& path) {
     devicePath_ = path;
+    *renderedPath_ = path;
     if (auto* basicContext = dynamic_cast<magda::BasicDeviceUiContext*>(deviceUiContext_.get())) {
         basicContext->setPath(path);
     }
@@ -2141,6 +2148,7 @@ void DeviceCustomUIManager::detachFromLivePlugin() {
         struckUI_->setLivePlugin(nullptr);
 
     devicePath_ = {};
+    *renderedPath_ = {};
     boundDevice_.reset();
     analyzerDevice_ = nullptr;
     oscilloscopeTelemetry_.reset();
