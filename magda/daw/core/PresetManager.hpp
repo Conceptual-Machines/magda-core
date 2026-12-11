@@ -24,6 +24,9 @@ namespace magda {
  * - Chains: ~/Documents/MAGDA/Presets/Chains/
  * - Racks: ~/Documents/MAGDA/Presets/Racks/
  * - Devices: ~/Documents/MAGDA/Presets/Devices/
+ *
+ * The factory presets in paths::factoryPresetsDir() list and load beside them, read-only; a user
+ * preset at the same path wins.
  */
 class PresetManager {
   public:
@@ -209,12 +212,20 @@ class PresetManager {
     std::vector<DevicePresetMetadata> getDevicePresetMetadata(
         const juce::String& pluginFolder) const;
 
+    /** @brief The metadata of the preset at @p presetRelativePath, user or factory, if it exists.
+     */
+    std::optional<DevicePresetMetadata> findDevicePresetMetadata(
+        const juce::String& pluginFolder, const juce::String& presetRelativePath) const;
+
     /** Resolve an opaque id returned by getDevicePresetMetadata(). */
     bool loadDevicePresetById(const juce::String& pluginFolder, const juce::String& presetId,
                               DeviceInfo& outDevice);
 
     /** @brief The Devices/<pluginFolder>/ directory. Created lazily on save. */
     juce::File getDevicePluginDirectory(const juce::String& pluginFolder) const;
+
+    /** @brief The factory presets' Devices/<pluginFolder>/ directory. */
+    juce::File getFactoryDevicePluginDirectory(const juce::String& pluginFolder) const;
 
     /** @brief Delete a device preset file (and its media DB row). */
     bool deleteDevicePreset(const juce::String& pluginFolder,

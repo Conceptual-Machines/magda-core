@@ -2799,18 +2799,18 @@ class PathsPage : public juce::Component {
         if (!ctx.ensureInitialized()) {
             return;
         }
-        const auto presetsRoot =
-            std::filesystem::path(magda::paths::presetsDir().getFullPathName().toStdString());
 
         indexPresetsButton_.setEnabled(false);
         indexPresetsButton_.setButtonText("Indexing presets...");
 
         const juce::Component::SafePointer<PathsPage> self(this);
-        juce::Thread::launch([self, presetsRoot]() {
-            auto& ctx = magda::media::MediaDbContext::getInstance();
-            magda::media::PresetDbIndexer indexer(ctx.db());
-            const auto stats = indexer.indexAll(presetsRoot);
-            ctx.bumpMediaRevision();
+        juce::Thread::launch([self]() {
+            magda::media::PresetDbIndexer::Stats stats;
+            try {
+                stats = magda::media::MediaDbContext::getInstance().indexPresets();
+            } catch (const std::exception& e) {
+                juce::Logger::writeToLog(juce::String("[indexPresets] failed: ") + e.what());
+            }
             juce::MessageManager::callAsync([self, stats]() {
                 if (auto* page = self.getComponent()) {
                     page->indexPresetsButton_.setEnabled(true);
@@ -2820,6 +2820,7 @@ class PathsPage : public juce::Component {
                                              juce::String(stats.inserted) +
                                              " updated=" + juce::String(stats.updated) +
                                              " skipped=" + juce::String(stats.skipped) +
+                                             " removed=" + juce::String(stats.removed) +
                                              " failed=" + juce::String(stats.failed));
                 }
             });

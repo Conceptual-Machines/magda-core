@@ -15,7 +15,10 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #include "../core/DeviceInfo.hpp"
 #include "MediaDatabase.hpp"
@@ -237,21 +240,32 @@ std::string buildSearchText(const std::filesystem::path& path,
     return out;
 }
 
-void upsertFts(sqlite3* db, std::int64_t fileId, const std::string& pathText) {
+bool deleteFts(sqlite3* db, std::int64_t fileId) {
     sqlite3_stmt* del = nullptr;
-    sqlite3_prepare_v2(db, "DELETE FROM media_fts WHERE rowid = ?", -1, &del, nullptr);
+    if (sqlite3_prepare_v2(db, "DELETE FROM media_fts WHERE rowid = ?", -1, &del, nullptr) !=
+        SQLITE_OK)
+        return false;
     sqlite3_bind_int64(del, 1, fileId);
-    sqlite3_step(del);
+    const int rc = sqlite3_step(del);
     sqlite3_finalize(del);
+    return rc == SQLITE_DONE;
+}
+
+bool upsertFts(sqlite3* db, std::int64_t fileId, const std::string& pathText) {
+    if (!deleteFts(db, fileId))
+        return false;
 
     sqlite3_stmt* ins = nullptr;
-    sqlite3_prepare_v2(db, "INSERT INTO media_fts (rowid, path_text, tag_text) VALUES (?, ?, ?)",
-                       -1, &ins, nullptr);
+    if (sqlite3_prepare_v2(db,
+                           "INSERT INTO media_fts (rowid, path_text, tag_text) VALUES (?, ?, ?)",
+                           -1, &ins, nullptr) != SQLITE_OK)
+        return false;
     sqlite3_bind_int64(ins, 1, fileId);
     sqlite3_bind_text(ins, 2, pathText.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(ins, 3, "", -1, SQLITE_STATIC);
-    sqlite3_step(ins);
+    const int rc = sqlite3_step(ins);
     sqlite3_finalize(ins);
+    return rc == SQLITE_DONE;
 }
 
 // Insert or update a preset row. Returns the row id, or -1 on failure.
@@ -338,8 +352,7 @@ bool writePreset(sqlite3* db, const std::filesystem::path& presetsRoot,
     if (id < 0)
         return false;
     writeDevices(db, id, devices);
-    upsertFts(db, id, buildSearchText(path, devices));
-    return true;
+    return upsertFts(db, id, buildSearchText(path, devices));
 }
 
 }  // namespace
@@ -376,6 +389,52 @@ std::vector<std::string> readPresetTags(const std::string& text) {
     return tags;
 }
 
+namespace {
+
+// Drops a row and its FTS entry. The FTS5 table is contentless and doesn't follow FKs, so the
+// media_file CASCADE doesn't reach it.
+bool deleteRow(sqlite3* db, std::int64_t id) {
+    if (!deleteFts(db, id))
+        return false;
+
+    sqlite3_stmt* delRow = nullptr;
+    sqlite3_prepare_v2(db, "DELETE FROM media_file WHERE id = ?", -1, &delRow, nullptr);
+    sqlite3_bind_int64(delRow, 1, id);
+    const int rc = sqlite3_step(delRow);
+    sqlite3_finalize(delRow);
+    return rc == SQLITE_DONE;
+}
+
+// The .mps rows whose path lies under @p root.
+std::vector<std::pair<std::int64_t, std::filesystem::path>> rowsUnder(
+    sqlite3* db, const std::filesystem::path& root) {
+    const auto prefix = (libraryPath(root) / "").string();
+    std::vector<std::pair<std::int64_t, std::filesystem::path>> rows;
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(
+            db, "SELECT id, path FROM media_file WHERE kind = 'preset' AND format = 'mps'", -1,
+            &stmt, nullptr) != SQLITE_OK)
+        return rows;
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        const auto* text = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
+        if (text != nullptr && std::string_view(text).starts_with(prefix))
+            rows.emplace_back(sqlite3_column_int64(stmt, 0), std::filesystem::path(text));
+    }
+    sqlite3_finalize(stmt);
+    return rows;
+}
+
+}  // namespace
+
+PresetDbIndexer::Stats& PresetDbIndexer::Stats::operator+=(const Stats& other) {
+    inserted += other.inserted;
+    updated += other.updated;
+    skipped += other.skipped;
+    failed += other.failed;
+    removed += other.removed;
+    return *this;
+}
+
 PresetDbIndexer::PresetDbIndexer(MediaDatabase& db) : db_(db) {}
 
 PresetDbIndexer::Stats PresetDbIndexer::indexAll(const std::filesystem::path& presetsRoot) {
@@ -389,6 +448,18 @@ PresetDbIndexer::Stats PresetDbIndexer::indexAll(const std::filesystem::path& pr
     // leave the DB in a half-written state, matching MediaDbIndexer.
     MediaDatabase::Transaction tx(db_);
     sqlite3* handle = db_.handle();
+
+    // Only a file confirmed gone loses its row; one that can't be read keeps it.
+    for (const auto& [id, path] : rowsUnder(handle, presetsRoot)) {
+        std::error_code existsError;
+        if (std::filesystem::exists(path, existsError) || existsError)
+            continue;
+        MediaDatabase::Transaction one(db_);
+        if (deleteRow(handle, id)) {
+            one.commit();
+            ++stats.removed;
+        }
+    }
 
     for (const auto& subdir : {"Chains", "Racks", "Devices"}) {
         const auto root = presetsRoot / subdir;
@@ -428,10 +499,13 @@ PresetDbIndexer::Stats PresetDbIndexer::indexAll(const std::filesystem::path& pr
                 continue;
             }
 
+            // A preset that fails leaves none of its rows half written.
+            MediaDatabase::Transaction one(db_);
             if (!writePreset(handle, presetsRoot, path, presetKind, *meta)) {
                 ++stats.failed;
                 continue;
             }
+            one.commit();
             if (existing) {
                 ++stats.updated;
             } else {
@@ -488,22 +562,25 @@ bool PresetDbIndexer::removeOne(const std::filesystem::path& path) {
     }
 
     MediaDatabase::Transaction tx(db_);
-    sqlite3_stmt* delFts = nullptr;
-    sqlite3_prepare_v2(handle, "DELETE FROM media_fts WHERE rowid = ?", -1, &delFts, nullptr);
-    sqlite3_bind_int64(delFts, 1, id);
-    sqlite3_step(delFts);
-    sqlite3_finalize(delFts);
-
-    sqlite3_stmt* delRow = nullptr;
-    sqlite3_prepare_v2(handle, "DELETE FROM media_file WHERE id = ?", -1, &delRow, nullptr);
-    sqlite3_bind_int64(delRow, 1, id);
-    const int rc = sqlite3_step(delRow);
-    sqlite3_finalize(delRow);
-    if (rc != SQLITE_DONE) {
+    if (!deleteRow(handle, id)) {
         return false;
     }
     tx.commit();
     return true;
+}
+
+int PresetDbIndexer::removeUnder(const std::filesystem::path& root) {
+    MediaDatabase::Transaction tx(db_);
+    int removed = 0;
+    for (const auto& row : rowsUnder(db_.handle(), root)) {
+        MediaDatabase::Transaction one(db_);
+        if (deleteRow(db_.handle(), row.first)) {
+            one.commit();
+            ++removed;
+        }
+    }
+    tx.commit();
+    return removed;
 }
 
 }  // namespace magda::media

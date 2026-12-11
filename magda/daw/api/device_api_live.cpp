@@ -675,6 +675,32 @@ std::vector<DevicePresetEntry> DeviceApiLive::getDevicePresets(
     return presets;
 }
 
+SaveDevicePresetResult DeviceApiLive::savePreset(const ChainNodePath& devicePath,
+                                                 const juce::String& name,
+                                                 const juce::String& category, bool overwrite) {
+    auto& tracks = TrackManager::getInstance();
+    if (tracks.getDeviceInChainByPath(devicePath) == nullptr)
+        return {SaveDevicePresetStatus::DeviceNotFound, {}, {}};
+
+    // A hosted plug-in's state is only in the model once captured.
+    PluginService::getInstance().capturePluginStateAt(devicePath);
+    const auto* live = tracks.getDeviceInChainByPath(devicePath);
+    if (live == nullptr)
+        return {SaveDevicePresetStatus::DeviceNotFound, {}, {}};
+
+    auto& presets = PresetManager::getInstance();
+    const auto relativePath = category.isEmpty() ? name : category + "/" + name;
+    if (!overwrite && presets.findDevicePresetMetadata(live->name, relativePath))
+        return {SaveDevicePresetStatus::AlreadyExists, {}, {}};
+    if (!presets.saveDevicePreset(*live, relativePath))
+        return {SaveDevicePresetStatus::WriteFailed, {}, presets.getLastError()};
+
+    const auto saved = presets.findDevicePresetMetadata(live->name, relativePath);
+    if (!saved)
+        return {SaveDevicePresetStatus::WriteFailed, {}, "The saved preset could not be read"};
+    return {SaveDevicePresetStatus::Saved, {saved->id, saved->name, saved->category, "magda"}, {}};
+}
+
 ApplyDevicePresetResult DeviceApiLive::applyPreset(const ChainNodePath& devicePath,
                                                    const juce::String& presetId) {
     auto& tracks = TrackManager::getInstance();

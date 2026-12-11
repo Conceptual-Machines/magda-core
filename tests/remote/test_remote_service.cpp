@@ -1532,6 +1532,40 @@ TEST_CASE("devicePresets.list returns opaque path-free metadata",
     REQUIRE(errorCodeOf(missing) == "not_found");
 }
 
+TEST_CASE("devicePresets.save writes the device's state and returns the listed entry",
+          "[remote][service][devices][presets]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    const auto path = ChainNodePath::topLevelDevice(1, 5);
+    api.devices_.devices[path] = makeFilterDevice();
+    api.devices_.savePresetResult = {
+        SaveDevicePresetStatus::Saved, {"device-preset:new", "Warm", "Pads/Soft", "magda"}, {}};
+    RemoteApiService service(api);
+
+    auto input = pathInput(path);
+    input.getDynamicObject()->setProperty("name", "Warm");
+    input.getDynamicObject()->setProperty("category", "Pads/Soft");
+    const auto response = run(service, "devicePresets.save", input);
+
+    REQUIRE(response.ok);
+    CHECK(response.result["id"].toString() == "device-preset:new");
+    CHECK(response.result["category"].toString() == "Pads/Soft");
+    REQUIRE(api.devices_.savedPresets.size() == 1);
+    CHECK(api.devices_.savedPresets[0].category == "Pads/Soft");
+    CHECK_FALSE(api.devices_.savedPresets[0].overwrite);
+
+    api.devices_.savePresetResult = {SaveDevicePresetStatus::AlreadyExists, {}, {}};
+    REQUIRE(errorCodeOf(run(service, "devicePresets.save", input)) == "conflict");
+
+    input.getDynamicObject()->setProperty("name", "Pads/Warm");
+    REQUIRE(errorCodeOf(run(service, "devicePresets.save", input)) == "validation_failed");
+
+    input.getDynamicObject()->setProperty("name", "Warm");
+    input.getDynamicObject()->setProperty("category", "../../Chains");
+    REQUIRE(errorCodeOf(run(service, "devicePresets.save", input)) == "validation_failed");
+    CHECK(api.devices_.savedPresets.size() == 2);  // the saved one and the conflicting one
+}
+
 TEST_CASE("tracks.applyPreset commits once, reports impacts, and supports replay and no-op",
           "[remote][service][tracks][presets][2839]") {
     const MessageThreadRelaxation relaxation;

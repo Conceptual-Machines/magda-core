@@ -138,6 +138,17 @@ juce::File stockAgentsDir() {
 #endif
 }
 
+juce::File factoryPresetsDir() {
+    if (const auto env = envVar("MAGDA_FACTORY_PRESETS_DIR"); env.isNotEmpty())
+        return juce::File(env);
+#if JUCE_MAC
+    return juce::File::getSpecialLocation(juce::File::currentApplicationFile)
+        .getChildFile("Contents/Resources/presets");
+#else
+    return executableDir().getChildFile("presets");
+#endif
+}
+
 juce::File alwaysOSDefault() {
     return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
         .getChildFile("MAGDA");

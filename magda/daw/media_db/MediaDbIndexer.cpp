@@ -550,13 +550,16 @@ void deleteEmbeddings(sqlite3* db, std::int64_t fileId) {
     sqlite3_finalize(stmt);
 }
 
+// Throws MediaDatabaseError when either statement fails.
 void upsertFts(sqlite3* db, std::int64_t fileId, const std::string& pathText,
                const std::string& tagText) {
     sqlite3_stmt* del = nullptr;
     sqlite3_prepare_v2(db, "DELETE FROM media_fts WHERE rowid = ?", -1, &del, nullptr);
     sqlite3_bind_int64(del, 1, fileId);
-    sqlite3_step(del);
+    const int deleted = sqlite3_step(del);
     sqlite3_finalize(del);
+    if (deleted != SQLITE_DONE)
+        throw MediaDatabaseError("delete media_fts row failed: " + sqliteLastError(db));
 
     sqlite3_stmt* ins = nullptr;
     sqlite3_prepare_v2(db, "INSERT INTO media_fts (rowid, path_text, tag_text) VALUES (?, ?, ?)",
@@ -564,8 +567,10 @@ void upsertFts(sqlite3* db, std::int64_t fileId, const std::string& pathText,
     sqlite3_bind_int64(ins, 1, fileId);
     sqlite3_bind_text(ins, 2, pathText.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(ins, 3, tagText.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_step(ins);
+    const int inserted = sqlite3_step(ins);
     sqlite3_finalize(ins);
+    if (inserted != SQLITE_DONE)
+        throw MediaDatabaseError("insert media_fts row failed: " + sqliteLastError(db));
 }
 
 std::string buildPathText(const std::filesystem::path& path) {

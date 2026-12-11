@@ -264,6 +264,38 @@ TEST_CASE("Path-addressed sidechains validate, retain disabled sources, and undo
           SetSidechainStatus::Incompatible);
 }
 
+TEST_CASE("Saving a device preset lists it and replaces it only when asked",
+          "[device-api][presets]") {
+    PresetDirectoryScope presetDirectory;
+    auto& tracks = TrackManager::getInstance();
+    const auto trackId = freshTrack("Preset source");
+
+    DeviceInfo initial;
+    initial.name = "Remote Save Test";
+    initial.pluginId = "remote_save_test";
+    initial.format = PluginFormat::Internal;
+    const auto deviceId = tracks.addDeviceToTrack(trackId, initial);
+    REQUIRE(deviceId != INVALID_DEVICE_ID);
+    const auto path = ChainNodePath::topLevelDevice(trackId, deviceId);
+
+    DeviceApiLive api;
+    const auto saved = api.savePreset(path, "Warm", "Pads/Soft", false);
+    REQUIRE(saved.status == SaveDevicePresetStatus::Saved);
+    CHECK(saved.preset.name == "Warm");
+    CHECK(saved.preset.category == "Pads/Soft");
+    CHECK(saved.preset.source == "magda");
+    CHECK(api.getDevicePresets(path) == std::vector<DevicePresetEntry>{saved.preset});
+
+    CHECK(api.savePreset(path, "Warm", "Pads/Soft", false).status ==
+          SaveDevicePresetStatus::AlreadyExists);
+    const auto replaced = api.savePreset(path, "Warm", "Pads/Soft", true);
+    REQUIRE(replaced.status == SaveDevicePresetStatus::Saved);
+    CHECK(replaced.preset.id == saved.preset.id);
+
+    CHECK(api.savePreset(ChainNodePath::topLevelDevice(trackId, 9999), "Warm", {}, false).status ==
+          SaveDevicePresetStatus::DeviceNotFound);
+}
+
 TEST_CASE("A MAGDA preset applies in place as one no-op-aware undo step",
           "[device-api][presets][2836]") {
     PresetDirectoryScope presetDirectory;

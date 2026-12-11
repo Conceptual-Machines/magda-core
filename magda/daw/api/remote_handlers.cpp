@@ -2930,6 +2930,40 @@ HandlerResult devicePresetsList(MagdaApi& api, const juce::var& input, const Req
     return HandlerResult::ok(toJsonArray(items));
 }
 
+HandlerResult devicePresetsSave(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = toChainNodePath(devicePathFromJson(input["devicePath"]));
+    if (!path)
+        return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+
+    const auto name = input["name"].toString();
+    if (name.containsAnyOf("/\\") || name.trim() == "." || name.trim() == "..")
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "name is one preset; put folders in category");
+    juce::StringArray folders;
+    folders.addTokens(input["category"].toString(), "/\\", "");
+    for (const auto& folder : folders)
+        if (folder.trim() == "." || folder.trim() == "..")
+            return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                       "category folders cannot be . or ..");
+
+    const auto saved =
+        api.devices().savePreset(*path, name, input["category"].toString(),
+                                 static_cast<bool>(input.getProperty("overwrite", false)));
+    switch (saved.status) {
+        case SaveDevicePresetStatus::DeviceNotFound:
+            return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
+        case SaveDevicePresetStatus::AlreadyExists:
+            return HandlerResult::fail(ErrorCode::Conflict,
+                                       "a preset with this name and category exists");
+        case SaveDevicePresetStatus::WriteFailed:
+            return HandlerResult::fail(ErrorCode::InternalError,
+                                       "failed to save device preset: " + saved.error);
+        case SaveDevicePresetStatus::Saved:
+            break;
+    }
+    return HandlerResult::ok(toJson(makeDevicePresetDto(saved.preset)));
+}
+
 HandlerResult devicesApplyPreset(MagdaApi& api, const juce::var& input, const RequestContext&) {
     const auto path = toChainNodePath(devicePathFromJson(input["devicePath"]));
     if (!path)

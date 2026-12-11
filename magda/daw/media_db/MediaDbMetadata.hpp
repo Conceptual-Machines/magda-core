@@ -149,6 +149,9 @@ int removeDuplicateFilePathRows(MediaDatabase& db);
 // throws MediaDatabaseError on failure.
 int canonicalizeLibraryPaths(sqlite3* db);
 
+/** @brief Refill media_fts from every media_file row; false on a SQL error. */
+bool rebuildSearchIndex(sqlite3* db);
+
 [[nodiscard]] std::optional<std::vector<WarpMarkerMetadata>> getUserWarpMarkers(
     MediaDatabase& db, const std::filesystem::path& path);
 

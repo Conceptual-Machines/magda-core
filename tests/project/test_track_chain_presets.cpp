@@ -4,6 +4,7 @@
 #include <juce_core/juce_core.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <cstdlib>
 
 #include "magda/daw/core/AppPaths.hpp"
 #include "magda/daw/core/Config.hpp"
@@ -30,6 +31,47 @@ struct PresetDirectoryScope {
     }
 
     std::string previous;
+    juce::File directory;
+};
+
+void setFactoryDir(const juce::File& directory) {
+#if defined(_WIN32)
+    _putenv_s("MAGDA_FACTORY_PRESETS_DIR", directory.getFullPathName().toRawUTF8());
+#else
+    setenv("MAGDA_FACTORY_PRESETS_DIR", directory.getFullPathName().toRawUTF8(), 1);
+#endif
+}
+
+void clearFactoryDir() {
+#if defined(_WIN32)
+    _putenv_s("MAGDA_FACTORY_PRESETS_DIR", "");
+#else
+    unsetenv("MAGDA_FACTORY_PRESETS_DIR");
+#endif
+}
+
+// Points MAGDA_FACTORY_PRESETS_DIR at an empty folder for the test's life.
+struct FactoryDirectoryScope {
+    FactoryDirectoryScope()
+        : directory(juce::File::getSpecialLocation(juce::File::tempDirectory)
+                        .getNonexistentChildFile("magda-factory-presets", {})) {
+        REQUIRE(directory.createDirectory());
+        setFactoryDir(directory);
+    }
+
+    ~FactoryDirectoryScope() {
+        clearFactoryDir();
+        directory.deleteRecursively();
+    }
+
+    /** Moves a saved user preset to the same place among the factory presets. */
+    void ship(const juce::File& userPreset) const {
+        const auto target =
+            directory.getChildFile(userPreset.getRelativePathFrom(paths::presetsDir()));
+        REQUIRE(target.getParentDirectory().createDirectory());
+        REQUIRE(userPreset.moveFileTo(target));
+    }
+
     juce::File directory;
 };
 
@@ -180,4 +222,101 @@ TEST_CASE("A default device preset is unnamed and stays out of the preset list",
     REQUIRE(presets.saveDefaultDevicePreset(source));
     REQUIRE(presets.loadDefaultDevicePreset(source.name, loaded));
     CHECK(loaded.pluginState == "replaced");
+}
+
+TEST_CASE("Factory presets list and load beside the user's, and cannot be changed",
+          "[presets][device][factory]") {
+    PresetDirectoryScope scope;
+    FactoryDirectoryScope factory;
+    auto& presets = PresetManager::getInstance();
+    auto shipped = device(3, "Serum", "factory-state");
+
+    REQUIRE(presets.saveDevicePreset(shipped, "Bass/Reese"));
+    const auto userFile =
+        presets.getDevicePluginDirectory(shipped.name).getChildFile("Bass/Reese.mps");
+    factory.ship(userFile);
+    REQUIRE(presets.saveDevicePreset(device(3, "Serum", "user-state"), "Mine"));
+
+    CHECK(presets.getDevicePresets(shipped.name) == juce::StringArray{"Bass/Reese", "Mine"});
+    DeviceInfo loaded;
+    REQUIRE(presets.loadDevicePreset(shipped.name, "Bass/Reese", loaded));
+    CHECK(loaded.pluginState == "factory-state");
+    CHECK(loaded.presetName == "Bass/Reese");
+
+    CHECK_FALSE(presets.deleteDevicePreset(shipped.name, "Bass/Reese"));
+    CHECK(presets.getLastError() == "Factory presets can't be deleted.");
+    CHECK_FALSE(presets.renameDevicePreset(shipped.name, "Bass/Reese", "Bass/Other"));
+    CHECK(presets.getLastError() == "Factory presets can't be renamed.");
+
+    const auto shippedFile =
+        presets.getFactoryDevicePluginDirectory(shipped.name).getChildFile("Bass/Reese.mps");
+    const auto ref = presets.classifyPresetFile(shippedFile);
+    REQUIRE(ref.has_value());
+    CHECK(ref->kind == PresetManager::PresetRef::Kind::Device);
+    CHECK(ref->pluginFolder == "Serum");
+    CHECK(ref->name == "Bass/Reese");
+}
+
+TEST_CASE("A user preset takes the place of the factory preset at its path",
+          "[presets][device][factory]") {
+    PresetDirectoryScope scope;
+    FactoryDirectoryScope factory;
+    auto& presets = PresetManager::getInstance();
+
+    REQUIRE(presets.saveDevicePreset(device(3, "Serum", "factory-state"), "Bass/Reese"));
+    factory.ship(presets.getDevicePluginDirectory("Serum").getChildFile("Bass/Reese.mps"));
+    REQUIRE(presets.saveDevicePreset(device(3, "Serum", "user-state"), "Bass/Reese"));
+
+    CHECK(presets.getDevicePresets("Serum") == juce::StringArray{"Bass/Reese"});
+    DeviceInfo loaded;
+    REQUIRE(presets.loadDevicePreset("Serum", "Bass/Reese", loaded));
+    CHECK(loaded.pluginState == "user-state");
+
+    REQUIRE(presets.deleteDevicePreset("Serum", "Bass/Reese"));
+    REQUIRE(presets.loadDevicePreset("Serum", "Bass/Reese", loaded));
+    CHECK(loaded.pluginState == "factory-state");
+}
+
+TEST_CASE("Factory chain presets list and load", "[presets][track][factory]") {
+    PresetDirectoryScope scope;
+    FactoryDirectoryScope factory;
+    auto& presets = PresetManager::getInstance();
+
+    std::vector<ChainElement> elements;
+    elements.push_back(makeDeviceElement(device(3, "Serum", "factory-state")));
+    REQUIRE(presets.saveChainPreset(elements, "Leads/Stack"));
+    factory.ship(presets.getChainsDirectory().getChildFile("Leads/Stack.mps"));
+
+    CHECK(presets.getChainPresets() == juce::StringArray{"Leads/Stack"});
+    std::vector<ChainElement> loaded;
+    REQUIRE(presets.loadChainPreset("Leads/Stack", loaded));
+    REQUIRE(loaded.size() == 1);
+    CHECK(getDevice(loaded.front()).pluginState == "factory-state");
+}
+
+TEST_CASE("A user preset classifies as one when the factory folder holds the user's",
+          "[presets][factory]") {
+    PresetDirectoryScope scope;
+    setFactoryDir(scope.directory.getParentDirectory());
+    auto& presets = PresetManager::getInstance();
+
+    std::vector<ChainElement> elements;
+    elements.push_back(makeDeviceElement(device(3, "Serum", "state")));
+    REQUIRE(presets.saveChainPreset(elements, "Stack"));
+    const auto ref =
+        presets.classifyPresetFile(presets.getChainsDirectory().getChildFile("Stack.mps"));
+    clearFactoryDir();
+
+    REQUIRE(ref.has_value());
+    CHECK(ref->kind == PresetManager::PresetRef::Kind::Chain);
+    CHECK(ref->name == "Stack");
+}
+
+TEST_CASE("A preset name never climbs out of its folder", "[presets][device]") {
+    PresetDirectoryScope scope;
+    auto& presets = PresetManager::getInstance();
+
+    REQUIRE(presets.saveDevicePreset(device(3, "Serum", "state"), "../../Chains/Escaped"));
+    CHECK_FALSE(presets.getChainsDirectory().getChildFile("Escaped.mps").exists());
+    CHECK(presets.getDevicePresets("Serum") == juce::StringArray{"Chains/Escaped"});
 }

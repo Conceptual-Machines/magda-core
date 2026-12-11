@@ -66,6 +66,20 @@ struct ApplyDevicePresetResult {
     ReferenceImpactPlan referenceImpact;
 };
 
+enum class SaveDevicePresetStatus {
+    Saved,
+    DeviceNotFound,
+    AlreadyExists,
+    WriteFailed,
+};
+
+/** Result of saving a device's state as a MAGDA preset. */
+struct SaveDevicePresetResult {
+    SaveDevicePresetStatus status = SaveDevicePresetStatus::WriteFailed;
+    DevicePresetEntry preset;
+    juce::String error;
+};
+
 enum class ReplaceDeviceStatus {
     Replaced,
     DeviceNotFound,
@@ -300,6 +314,15 @@ class DeviceApi {
     /** Apply an id returned by getDevicePresets() without replacing the device slot. */
     virtual ApplyDevicePresetResult applyPreset(const ChainNodePath& devicePath,
                                                 const juce::String& presetId) = 0;
+
+    /**
+     * @brief Save the device's state as a MAGDA preset named @p name under @p category, a
+     * slash-separated folder path or empty. A preset already there, user or factory, is replaced
+     * only with @p overwrite.
+     */
+    virtual SaveDevicePresetResult savePreset(const ChainNodePath& devicePath,
+                                              const juce::String& name,
+                                              const juce::String& category, bool overwrite) = 0;
 
     /** Replace a device in place, optionally loading an opaque compatible preset first. */
     virtual ReplaceDeviceResult replaceDevice(

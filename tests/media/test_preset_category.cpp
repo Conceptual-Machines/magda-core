@@ -306,7 +306,7 @@ TEST_CASE("A device's presets step within their category, wrapping", "[presets][
     magda::PluginPresetScanner::Entry leads{"Leads", {}, true, {saw, leadGrowl}};
 
     const auto presets =
-        magda::devicePresetEntries(juce::File(juce::String(dir.path().string())), {bass, leads});
+        magda::devicePresetEntries({juce::File(juce::String(dir.path().string()))}, {bass, leads});
     std::vector<std::string> order;
     for (const auto& preset : presets)
         order.push_back(preset.name.toStdString());
@@ -326,4 +326,22 @@ TEST_CASE("A device's presets step within their category, wrapping", "[presets][
     REQUIRE(magda::steppedDevicePreset(presets, magda::findDevicePreset(presets, "Saw"), 1) == 4u);
     REQUIRE(magda::steppedDevicePreset(presets, std::nullopt, -1) == 6u);
     REQUIRE_FALSE(magda::steppedDevicePreset({}, std::nullopt, 1).has_value());
+}
+
+TEST_CASE("A device's presets join the user's and the factory's, each path once",
+          "[presets][category][factory]") {
+    TempDir user;
+    TempDir factory;
+    writeFile(user.path() / "Bass" / "Reese.mps", "{}");
+    writeFile(factory.path() / "Bass" / "Reese.mps", "{}");
+    writeFile(factory.path() / "Bass" / "Sub.mps", "{}");
+
+    const auto presets =
+        magda::devicePresetEntries({juce::File(juce::String(user.path().string())),
+                                    juce::File(juce::String(factory.path().string()))},
+                                   {});
+    std::vector<std::string> paths;
+    for (const auto& preset : presets)
+        paths.push_back(preset.magdaPath.toStdString());
+    REQUIRE(paths == std::vector<std::string>{"Bass/Reese", "Bass/Sub"});
 }

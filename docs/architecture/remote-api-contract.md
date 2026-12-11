@@ -513,6 +513,18 @@ references that cannot be preserved make the request fail before its one
 undoable commit, with the rejected plan in `error.details.referenceImpact`.
 Reapplying identical state is revision-neutral.
 
+`devicePresets.save` writes the addressed device's current state as a MAGDA
+preset: `name` is the preset, `category` the slash-separated folders it goes
+under. It returns the new entry as `devicePresets.list` would. A preset already
+at that name and category, the user's or a factory one, is replaced only with
+`overwrite: true`; otherwise the call fails with `Conflict`. Saving writes a
+file and leaves the project alone, so it is a control call and does not move the
+revision.
+
+Factory presets ship with MAGDA in a read-only folder laid out like the user's
+presets folder. They list and apply like the user's own; a user preset at the
+same name and category takes the factory one's place.
+
 `devices.replace` takes an existing `devicePath`, a `catalogId` from
 `devices.catalog`, and an optional opaque `presetId`. It stages the replacement
 and preset while the current device is still live, then exchanges them in the same

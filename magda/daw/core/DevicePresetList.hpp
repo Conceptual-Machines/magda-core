@@ -26,11 +26,12 @@ struct DevicePresetChoice {
 };
 
 /**
- * @brief The .mps presets under @p magdaDir and the plug-in's @p pluginFiles, by category and then
- * name, MAGDA's first where both name one.
+ * @brief The .mps presets under @p magdaDirs and the plug-in's @p pluginFiles, by category and then
+ * name, MAGDA's first where both name one. An earlier folder wins a path both hold.
  */
 std::vector<DevicePresetChoice> devicePresetEntries(
-    const juce::File& magdaDir, const std::vector<PluginPresetScanner::Entry>& pluginFiles);
+    const std::vector<juce::File>& magdaDirs,
+    const std::vector<PluginPresetScanner::Entry>& pluginFiles);
 
 /** @brief The entry DeviceInfo::presetName @p presetName names; a MAGDA preset wins a tie. */
 std::optional<size_t> findDevicePreset(const std::vector<DevicePresetChoice>& entries,

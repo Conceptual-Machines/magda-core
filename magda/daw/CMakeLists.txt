@@ -1086,6 +1086,22 @@ add_custom_target(magda_stock_agents ALL
 )
 add_dependencies(magda_stock_agents magda_daw_app)
 
+# Copy resources/presets/ (factory presets) into the app, where PresetManager reads them beside the
+# user's own. Cleared first, so a removed preset leaves no copy.
+set(MAGDA_PRESETS_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../resources/presets")
+if(APPLE)
+    set(MAGDA_PRESETS_DST "$<TARGET_BUNDLE_CONTENT_DIR:magda_daw_app>/Resources/presets")
+else()
+    set(MAGDA_PRESETS_DST "$<TARGET_FILE_DIR:magda_daw_app>/presets")
+endif()
+add_custom_target(magda_factory_presets ALL
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${MAGDA_PRESETS_DST}"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${MAGDA_PRESETS_SRC}" "${MAGDA_PRESETS_DST}"
+    COMMENT "Copying factory presets into the app"
+    VERBATIM
+)
+add_dependencies(magda_factory_presets magda_daw_app)
+
 # Copy resources/models/ (the bundled audio-to-MIDI model, basic_pitch.onnx)
 # into the app so TranscriptionService::findBundledModel resolves it at runtime.
 # Single small file (~230 KB); always staged regardless of MAGDA_HAVE_CLAP so

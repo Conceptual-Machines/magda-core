@@ -224,3 +224,76 @@ TEST_CASE("Presets indexed before the device columns get them on the next scan",
     REQUIRE(stats.updated == 1);
     REQUIRE(deviceRows(db.handle(), rackPreset).size() == 3);
 }
+
+namespace {
+
+std::set<std::string> indexedNames(sqlite3* db) {
+    sqlite3_stmt* stmt = nullptr;
+    sqlite3_prepare_v2(db, "SELECT display_name FROM media_file WHERE kind = 'preset'", -1, &stmt,
+                       nullptr);
+    std::set<std::string> names;
+    while (sqlite3_step(stmt) == SQLITE_ROW)
+        names.insert(reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0)));
+    sqlite3_finalize(stmt);
+    return names;
+}
+
+std::string synthPreset() {
+    return legacyPreset("device", magda::ProjectSerializer::serializeDeviceInfo(
+                                      device("Poly Synth", magda::PluginFormat::Internal, true)));
+}
+
+}  // namespace
+
+TEST_CASE("Indexing drops presets deleted outside MAGDA", "[media_db][presets][3240]") {
+    TempDir root;
+    const auto gone = root.path() / "Devices" / "Poly Synth" / "Lead.mps";
+    writeFile(root.path() / "Devices" / "Poly Synth" / "Bass.mps", synthPreset());
+    writeFile(gone, synthPreset());
+
+    MediaDatabase db(":memory:");
+    PresetDbIndexer indexer(db);
+    REQUIRE(indexer.indexAll(root.path()).inserted == 2);
+
+    fs::remove(gone);
+    CHECK(indexer.indexAll(root.path()).removed == 1);
+    CHECK(indexedNames(db.handle()) == std::set<std::string>{"Bass"});
+}
+
+TEST_CASE("Removing a folder's presets leaves other folders' rows", "[media_db][presets]") {
+    TempDir user;
+    TempDir factory;
+    writeFile(user.path() / "Devices" / "Poly Synth" / "Mine.mps", synthPreset());
+    writeFile(factory.path() / "Devices" / "Poly Synth" / "Shipped.mps", synthPreset());
+
+    MediaDatabase db(":memory:");
+    PresetDbIndexer indexer(db);
+    indexer.indexAll(user.path());
+    indexer.indexAll(factory.path());
+    REQUIRE(indexedNames(db.handle()).size() == 2);
+
+    CHECK(indexer.removeUnder(factory.path()) == 1);
+    CHECK(indexedNames(db.handle()) == std::set<std::string>{"Mine"});
+}
+
+TEST_CASE("A deleted preset's search terms don't find the row that reuses its id",
+          "[media_db][presets][fts]") {
+    TempDir root;
+    const auto reese = root.path() / "Devices" / "Poly Synth" / "Reese.mps";
+    const auto wobble = root.path() / "Devices" / "Poly Synth" / "Wobble.mps";
+    const auto pluck = root.path() / "Devices" / "Poly Synth" / "Pluck.mps";
+    for (const auto& file : {reese, wobble, pluck})
+        writeFile(file, synthPreset());
+
+    MediaDatabase db(":memory:");
+    PresetDbIndexer indexer(db);
+    REQUIRE(indexer.upsertOne(root.path(), reese));
+    REQUIRE(indexer.upsertOne(root.path(), wobble));
+    const auto wobbleId = sqlite3_last_insert_rowid(db.handle());
+    REQUIRE(indexer.removeOne(wobble));
+
+    REQUIRE(indexer.upsertOne(root.path(), pluck));
+    REQUIRE(sqlite3_last_insert_rowid(db.handle()) == wobbleId);
+    CHECK(searchNames(db.handle(), "wobble").empty());
+    CHECK(searchNames(db.handle(), "pluck") == std::set<std::string>{"Pluck"});
+}

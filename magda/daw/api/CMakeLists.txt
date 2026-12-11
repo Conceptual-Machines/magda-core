@@ -33,6 +33,7 @@ target_sources(magda_daw PRIVATE
     remote_health_analysis.cpp
     remote_history.cpp
     remote_edit_operations.cpp
+    remote_pad_operations.cpp
     remote_proposals.cpp
     remote_mix_analysis.cpp
     remote_speech_to_text.cpp
@@ -88,6 +89,7 @@ target_sources(magda_daw PRIVATE
     remote_edit_stream.hpp
     remote_edit_scope.hpp
     remote_edit_operations.hpp
+    remote_pad_operations.hpp
     remote_handlers.hpp
     remote_project_commands.hpp
     remote_handler_fields.hpp
