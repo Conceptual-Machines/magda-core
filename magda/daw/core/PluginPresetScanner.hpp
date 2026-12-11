@@ -87,6 +87,11 @@ class PluginPresetScanner {
      */
     static std::vector<juce::File> getScanRoots(const DeviceInfo& device);
 
+    /** @brief The merged tree of @p directories' presets; a name an earlier directory holds wins.
+     */
+    static PresetTree scanDirectories(const std::vector<juce::File>& directories,
+                                      const juce::String& extension);
+
   private:
     PluginPresetScanner() = default;
 
