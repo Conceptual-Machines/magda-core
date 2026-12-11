@@ -126,6 +126,9 @@ constexpr int TH_PAN_W = 26;      // pan + automation width (right-aligned pair)
 // (no longer tied to the 0dB meter fraction, which the old colour bar used) so
 // the controls below get the rest of the track height at every size.
 constexpr int TH_NAME_STRIP_H = 24;
+constexpr int kRoleIconSize = 14;
+constexpr int kNameIndent = 12;  // From the head's edge to the name, with no role icon
+constexpr int kSpineW = 5;       // The Spine style's colour stripe on the outer edge
 // Sends per row once there are more than a row's worth. Four rather than the
 // five a narrow header fits, so the two rows are even and a track at the
 // maximum of eight reads as four and four (#2425).
@@ -318,6 +321,7 @@ TrackHeadersPanel::TrackHeader::TrackHeader(const juce::String& trackName) : nam
     nameLabel->setColour(juce::Label::outlineWhenEditingColourId,
                          ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY));
     nameLabel->setFont(FontManager::getInstance().getTrackNameFont(12.0f));
+    roleIcon = std::make_unique<TrackRoleIcon>();
 
     // Track mute: grey speaker while audible, crossed speaker (master_off) in yellow when muted.
     muteButton = std::make_unique<magda::SvgButton>(
@@ -475,6 +479,12 @@ TrackHeadersPanel::TrackHeadersPanel(AudioEngine* audioEngine) : audioEngine_(au
     setSize(TRACK_HEADER_WIDTH, 400);
     setWantsKeyboardFocus(true);
     addMouseListener(this, true);  // Receive child clicks for track selection
+    roleHoverListener_.onChange = [safe = juce::Component::SafePointer(this)] {
+        juce::MessageManager::callAsync([safe] {
+            if (safe != nullptr)
+                safe->refreshRoleHover();
+        });
+    };
 
     // Register as TrackManager listener
     TrackManager::getInstance().addListener(this);
@@ -874,6 +884,7 @@ void TrackHeadersPanel::tracksChanged() {
     // Clear existing track headers
     for (auto& header : trackHeaders) {
         removeChildComponent(header->nameLabel.get());
+        removeChildComponent(header->roleIcon.get());
         removeChildComponent(header->muteButton.get());
         removeChildComponent(header->masterMuteButton.get());
         removeChildComponent(header->soloButton.get());
@@ -945,6 +956,10 @@ void TrackHeadersPanel::tracksChanged() {
 
         // Add components
         addAndMakeVisible(*header->nameLabel);
+        header->roleIcon->setTrack(trackId, track->role);
+        addChildComponent(*header->roleIcon);
+        header->nameLabel->addMouseListener(&roleHoverListener_, true);
+        header->roleIcon->addMouseListener(&roleHoverListener_, false);
         if (header->isMaster) {
             addChildComponent(*header->muteButton);
             addAndMakeVisible(*header->masterMuteButton);
@@ -1137,7 +1152,9 @@ void TrackHeadersPanel::trackPropertyChanged(int trackId) {
         // Updating height on every property change would reset user's resize
 
         header.nameLabel->setText(track->name, juce::dontSendNotification);
-        if (header.isSeparator) {
+        const bool hadRole = header.roleIcon->hasRole();
+        header.roleIcon->setTrack(header.trackId, track->role);
+        if (header.isSeparator || hadRole != header.roleIcon->hasRole()) {
             updateTrackHeaderLayout();
             repaint();
         }
@@ -2263,10 +2280,9 @@ void TrackHeadersPanel::paintTrackHeader(juce::Graphics& g, const TrackHeader& h
         }
 
         if (!fullBar && coloured) {
-            constexpr int spineW = 5;
             g.setColour(swatch);
-            g.fillRect(headersOnRight_ ? bgArea.getRight() - spineW : bgArea.getX(), bgArea.getY(),
-                       spineW, bgArea.getHeight());
+            g.fillRect(headersOnRight_ ? bgArea.getRight() - kSpineW : bgArea.getX(), bgArea.getY(),
+                       kSpineW, bgArea.getHeight());
         }
     }
 
@@ -2615,6 +2631,7 @@ void TrackHeadersPanel::layoutControlArea(TrackHeader& header, juce::Rectangle<i
 
     if (header.isMaster) {
         header.nameLabel->setVisible(false);
+        header.roleIcon->setVisible(false);
         header.collapseButton->setVisible(false);
         layoutMasterControlArea(header, tcpArea, inner);
         return;
@@ -2702,8 +2719,25 @@ void TrackHeadersPanel::layoutControlArea(TrackHeader& header, juce::Rectangle<i
     header.midiOutputSelector->setReadOnly(extRouting.present, extRouting.midiOut);
 }
 
+void TrackHeadersPanel::refreshRoleHover() {
+    bool moved = false;
+    for (auto& header : trackHeaders) {
+        const bool hovered =
+            !header->isChordTrack && !header->isSeparator &&
+            (header->nameLabel->isMouseOver(true) || header->roleIcon->isMouseOver(true));
+        if (hovered == header->roleHovered)
+            continue;
+        header->roleHovered = hovered;
+        header->roleIcon->setAlwaysShowsEmptySlot(hovered);
+        moved = true;
+    }
+    if (moved)
+        updateTrackHeaderLayout();
+}
+
 void TrackHeadersPanel::updateTrackHeaderLayout() {
     headersOnRight_ = Config::getInstance().getScrollbarOnLeft();
+    const bool fullBar = Config::getInstance().getTrackColourStyle() == "full";
     SideColumn outer(headersOnRight_);  // meters: right normally, left when swapped
     SideColumn inner(true);             // controls stay left-aligned in the header column
 
@@ -2787,10 +2821,25 @@ void TrackHeadersPanel::updateTrackHeaderLayout() {
                 } else {
                     header.collapseButton->setVisible(false);
                 }
-                // Indent the text clear of the colour spine on the outer edge
-                // (drawn in paintTrackHeader) with a little left padding.
-                if (!header.isGroup)
-                    nameRow.removeFromLeft(12);
+                // Clear the colour spine on the outer edge (drawn in paintTrackHeader).
+                const bool spineLeft = !header.isGroup && !headersOnRight_ && !fullBar &&
+                                       header.trackColour != juce::Colour(0xFF444444);
+                const int edge = header.isGroup ? 0 : spineLeft ? kSpineW + 2 : 3;
+                nameRow.removeFromLeft(edge);
+                // No role: the name keeps its indent until a hover shows the empty slot.
+                const bool roleSlot = !header.isChordTrack;
+                const bool roleShows =
+                    roleSlot && (header.roleIcon->hasRole() || header.roleHovered);
+                auto slot = nameRow.removeFromLeft(
+                    roleShows ? kRoleIconSize
+                              : juce::jmax(2, kNameIndent - (header.isGroup ? 3 : edge)));
+                if (roleSlot)
+                    header.roleIcon->setBounds(
+                        slot.withSizeKeepingCentre(slot.getWidth(), kRoleIconSize));
+                header.roleIcon->setVisible(roleSlot);
+                // The label covers the gap after the icon, so a still pointer stays over one of
+                // them.
+                header.nameLabel->setBorderSize({1, roleShows ? 8 : 5, 1, 5});
                 auto nameArea = nameRow.withTrimmedRight(nameRow.getWidth() / 4);
                 header.nameLabel->setBounds(nameArea);
                 header.nameLabel->setVisible(true);

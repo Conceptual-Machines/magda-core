@@ -19,6 +19,7 @@
 #include "../components/common/MonitorControl.hpp"
 #include "../components/common/SvgButton.hpp"
 #include "../components/common/TextSlider.hpp"
+#include "../components/common/TrackRoleIcon.hpp"
 #include "../components/mixer/ClickableLabel.hpp"
 #include "../components/mixer/MasterChannelStrip.hpp"
 #include "../components/mixer/MiniChainList.hpp"
@@ -207,6 +208,7 @@ class MixerView : public juce::Component,
         juce::String trackName_;
 
         std::unique_ptr<juce::Label> trackLabel;
+        std::unique_ptr<TrackRoleIcon> roleIcon_;  // Null on the master and chord strips (#3504)
         std::unique_ptr<daw::ui::TextSlider> panSlider;
         std::unique_ptr<daw::ui::TextSlider> volumeSlider;
         std::unique_ptr<magda::SvgButton> muteButton;

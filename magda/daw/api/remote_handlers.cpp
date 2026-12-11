@@ -2038,7 +2038,8 @@ HandlerResult tracksUpdate(MagdaApi& api, const juce::var& input, const RequestC
     applyIfChanged("colourArgb", current->colour.getARGB(), requestedColour, [&] {
         runCommand<SetTrackColourCommand>(api, trackId, juce::Colour(requestedColour));
     });
-    const auto requestedRole = input["role"].toString().trim();
+    const auto requestedRole =
+        trackRoleFromId(input["role"].toString().toStdString()).value_or(current->role);
     applyIfChanged("role", current->role, requestedRole,
                    [&] { runCommand<SetTrackRoleCommand>(api, trackId, requestedRole); });
     applyIfChanged("recordArmed", current->recordArmed, readBool(input, "recordArmed"), [&] {

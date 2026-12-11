@@ -591,9 +591,11 @@ A track reports its fader as `volume` (linear gain, 0 to 2) and as `volumeDb`
 (up to +6.02 dB, null when silent). `tracks.update` takes either one, not both;
 a null `volumeDb` silences the track (#3493).
 
-`role` says what the track holds ("kick", "bass DI", "lead vocal"), up to 64
-characters, trimmed; an empty string clears it. It is saved with the project, and
-the mix measurement reports it for each track in place of audio/MIDI.
+`role` says what the track holds, as one id from a fixed list (`kick`, `hi-hat`,
+`electric-bass`, `lead-vocal`, ...; the schema enumerates them); `none` clears it. Other
+values are refused. It is saved with the project, a project role this build does
+not know loads as `none`, and the mix measurement reports it for each track in
+place of audio/MIDI (#3504).
 
 A multi-field patch is one undo action. Restating the current values is a
 revision-neutral no-op. Record-arm and input-monitor changes are rejected for

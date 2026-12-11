@@ -47,6 +47,63 @@ juce_add_binary_data(MagdaAssets
     # General UI icons
     ../../assets/icons/general/enter.svg
     ../../assets/icons/general/track.svg
+    ../../assets/icons/roles/role_kick.svg
+    ../../assets/icons/roles/role_snare.svg
+    ../../assets/icons/roles/role_clap.svg
+    ../../assets/icons/roles/role_hi_hat.svg
+    ../../assets/icons/roles/role_cymbal.svg
+    ../../assets/icons/roles/role_tom.svg
+    ../../assets/icons/roles/role_overheads.svg
+    ../../assets/icons/roles/role_room.svg
+    ../../assets/icons/roles/role_percussion.svg
+    ../../assets/icons/roles/role_shaker.svg
+    ../../assets/icons/roles/role_break.svg
+    ../../assets/icons/roles/role_drums.svg
+    ../../assets/icons/roles/role_electric_bass.svg
+    ../../assets/icons/roles/role_sub.svg
+    ../../assets/icons/roles/role_mid_bass.svg
+    ../../assets/icons/roles/role_808.svg
+    ../../assets/icons/roles/role_reese.svg
+    ../../assets/icons/roles/role_acid.svg
+    ../../assets/icons/roles/role_growl.svg
+    ../../assets/icons/roles/role_pluck_bass.svg
+    ../../assets/icons/roles/role_electric_guitar.svg
+    ../../assets/icons/roles/role_keys.svg
+    ../../assets/icons/roles/role_bells.svg
+    ../../assets/icons/roles/role_synth.svg
+    ../../assets/icons/roles/role_lead.svg
+    ../../assets/icons/roles/role_pad.svg
+    ../../assets/icons/roles/role_pluck.svg
+    ../../assets/icons/roles/role_arp.svg
+    ../../assets/icons/roles/role_chords.svg
+    ../../assets/icons/roles/role_lead_vocal.svg
+    ../../assets/icons/roles/role_backing_vocals.svg
+    ../../assets/icons/roles/role_vocal_chop.svg
+    ../../assets/icons/roles/role_strings.svg
+    ../../assets/icons/roles/role_brass.svg
+    ../../assets/icons/roles/role_sample.svg
+    ../../assets/icons/roles/role_fx.svg
+    ../../assets/icons/roles/role_riser.svg
+    ../../assets/icons/roles/role_impact.svg
+    ../../assets/icons/roles/role_atmos.svg
+    ../../assets/icons/roles/role_mallets.svg
+    ../../assets/icons/roles/role_electric_piano.svg
+    ../../assets/icons/roles/role_violin.svg
+    ../../assets/icons/roles/role_viola.svg
+    ../../assets/icons/roles/role_cello.svg
+    ../../assets/icons/roles/role_harp.svg
+    ../../assets/icons/roles/role_modular.svg
+    ../../assets/icons/roles/role_granular.svg
+    ../../assets/icons/roles/role_texture.svg
+    ../../assets/icons/roles/role_noise.svg
+    ../../assets/icons/roles/role_hand_drums.svg
+    ../../assets/icons/roles/role_timpani.svg
+    ../../assets/icons/roles/role_contrabass.svg
+    ../../assets/icons/roles/role_piano.svg
+    ../../assets/icons/roles/role_organ.svg
+    ../../assets/icons/roles/role_acoustic_guitar.svg
+    ../../assets/icons/roles/role_woodwinds.svg
+    ../../assets/icons/roles/role_choir.svg
     ../../assets/icons/general/clip.svg
     ../../assets/icons/general/copy.svg
     ../../assets/icons/general/copycontent.svg

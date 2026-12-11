@@ -12,6 +12,7 @@
 #include "../../common/DraggableValueLabel.hpp"
 #include "../../common/MonitorControl.hpp"
 #include "../../common/SvgButton.hpp"
+#include "../../common/TrackRoleIcon.hpp"
 #include "../../mixer/InputTypeSelector.hpp"
 #include "../../mixer/MiniChainList.hpp"
 #include "../../mixer/RoutingSelector.hpp"
@@ -111,6 +112,7 @@ class TrackInspector : public BaseInspector,
     // Track properties section
     juce::Label trackNameLabel_;
     juce::Label trackNameValue_;
+    TrackRoleIcon roleIcon_;  // Left of the name (#3504)
     std::unique_ptr<juce::Component> colourSwatch_;
     std::unique_ptr<juce::DrawableButton> masterGlyph_;  // MAGDA glyph in master colour-swatch slot
     std::unique_ptr<SvgButton> muteButton_;
@@ -192,6 +194,14 @@ class TrackInspector : public BaseInspector,
         }
     };
     NamePopupListener namePopupListener_;
+
+    // The role icon sits on the name field: hovering either shows an empty slot (#3504).
+    magda::RoleSlotHoverListener nameHoverListener_;
+    bool nameHovered_ = false;
+    juce::BorderSize<int> nameBorder_;  // the label's own, before the icon's room is added
+    void refreshNameHover();
+    /// Indents the name past the icon while one shows on the field.
+    void applyNameIndent();
     bool nameFilled_ = false;              // Full bar: the name field carries the track colour
     juce::Colour nameFill_, nameOutline_;  // the rounded name field, painted behind the label
     juce::Colour nameTrackColour_;         // Full bar: the colour the name field fades into

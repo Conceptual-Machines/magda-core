@@ -1550,9 +1550,9 @@ void TrackManager::setTrackColour(TrackId trackId, juce::Colour colour) {
     }
 }
 
-void TrackManager::setTrackRole(TrackId trackId, const juce::String& role) {
+void TrackManager::setTrackRole(TrackId trackId, TrackRole role) {
     if (auto* track = getTrack(trackId)) {
-        track->role = role.trim();
+        track->role = role;
         notifyTrackPropertyChanged(trackId);
     }
 }
@@ -2136,8 +2136,8 @@ const std::vector<ChainElement>& TrackManager::getChainElements(TrackId trackId)
 }
 
 std::string TrackManager::getMixRole(TrackId trackId) const {
-    if (const auto* track = getTrack(trackId); track != nullptr && track->role.isNotEmpty())
-        return track->role.toStdString();
+    if (const auto* track = getTrack(trackId); track != nullptr && track->role != TrackRole::None)
+        return std::string(trackRoleId(track->role));
     return getPrimaryInstrument(trackId) ? "MIDI" : "audio";
 }
 

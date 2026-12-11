@@ -11,6 +11,7 @@
 #include "ClipTypes.hpp"
 #include "RackInfo.hpp"
 #include "TrackChain.hpp"
+#include "TrackRole.hpp"
 #include "TrackTypes.hpp"
 #include "TrackViewSettings.hpp"
 
@@ -74,8 +75,8 @@ struct TrackInfo {
     TrackType type = TrackType::Media;  // Track type
     juce::String name;                  // Track name
     juce::Colour colour;                // Track color
-    /// What the track holds ("kick", "bass DI", "lead vocal"); empty when unknown (#3497).
-    juce::String role;
+    /// What the track holds (#3497, #3504); the user or an agent sets it, never a guess.
+    TrackRole role = TrackRole::None;
 
     // Hierarchy
     TrackId parentId = INVALID_TRACK_ID;  // Parent track (for grouped tracks)

@@ -38,6 +38,10 @@
 namespace magda::daw::ui {
 namespace {
 
+// The role icon's place on the name field, from its left edge.
+constexpr int kRoleIconSize = 18;
+constexpr int kRoleIconInset = 6;
+
 /// A routing icon that opens the MIDI channel menu, badged with the channel once one is set
 /// (#2209). Dim at rest, like the icons beside it.
 class MidiChannelIcon final : public juce::DrawableButton {
@@ -155,6 +159,17 @@ TrackInspector::TrackInspector() {
         }
     };
     addAndMakeVisible(trackNameValue_);
+    addChildComponent(roleIcon_);
+    nameBorder_ = trackNameValue_.getBorderSize();
+    nameHoverListener_.onChange = [safe = juce::Component::SafePointer(this)] {
+        juce::MessageManager::callAsync([safe] {
+            if (safe != nullptr)
+                safe->refreshNameHover();
+        });
+    };
+    trackNameValue_.addMouseListener(&nameHoverListener_, true);
+    roleIcon_.addMouseListener(&nameHoverListener_, false);
+    trackNameValue_.onEditorShow = [this] { applyNameIndent(); };
 
     // Colour swatch
     colourSwatch_ = std::make_unique<magda::ColourSwatch>();
@@ -730,6 +745,27 @@ void TrackInspector::onDeactivated() {
     magda::TrackManager::getInstance().removeListener(this);
 }
 
+void TrackInspector::refreshNameHover() {
+    const bool hovered = trackNameValue_.isMouseOver(true) || roleIcon_.isMouseOver(true);
+    if (hovered == nameHovered_)
+        return;
+    nameHovered_ = hovered;
+    roleIcon_.setAlwaysShowsEmptySlot(hovered);
+    applyNameIndent();
+}
+
+void TrackInspector::applyNameIndent() {
+    const bool iconShows = roleIcon_.isVisible() && (roleIcon_.hasRole() || nameHovered_);
+    const int left = iconShows ? kRoleIconInset + kRoleIconSize + 4 : nameBorder_.getLeft();
+    if (trackNameValue_.getBorderSize().getLeft() != left) {
+        auto border = nameBorder_;
+        border.setLeft(left);
+        trackNameValue_.setBorderSize(border);
+    }
+    if (auto* editor = trackNameValue_.getCurrentTextEditor())
+        editor->setIndents(left, editor->getTopIndent());
+}
+
 void TrackInspector::paint(juce::Graphics& g) {
     g.fillAll(ActiveTheme::getColour(ActiveTheme::BACKGROUND));
 
@@ -800,6 +836,13 @@ int TrackInspector::layoutSections(int fxListHeight, int height) {
             colourSwatch_->setBounds({});  // Full bar: the name field is the colour.
     }
     trackNameValue_.setBounds(nameRow);
+    if (roleIcon_.isVisible()) {
+        roleIcon_.setBounds(nameRow.withTrimmedLeft(kRoleIconInset)
+                                .withWidth(kRoleIconSize)
+                                .withSizeKeepingCentre(kRoleIconSize, kRoleIconSize));
+        roleIcon_.toFront(false);
+    }
+    applyNameIndent();
 
     bounds.removeFromTop(separatorPadding);
     sectionSeparatorYs_.push_back(bounds.getY());
@@ -1338,6 +1381,8 @@ void TrackInspector::updateFromSelectedTrack() {
 
         trackNameValue_.setText(track->name, juce::dontSendNotification);
         trackNameValue_.setEditable(true);  // re-enable after a master selection
+        roleIcon_.setTrack(track->id, track->role);
+        applyNameIndent();
         applyHeaderStyle();
         muteButton_->setToggleState(track->muted, juce::dontSendNotification);
         showTrackEnabled(*enableButton_, selectedTrackId_);
@@ -1605,6 +1650,8 @@ void TrackInspector::showTrackControls(bool show) {
     const bool hasColour = static_cast<magda::ColourSwatch*>(colourSwatch_.get())->hasColour();
     colourSwatch_->setVisible(show && !isMaster && !isSeparator && hasColour);
     masterGlyph_->setVisible(show && isMaster);
+    roleIcon_.setVisible(show && !isMaster && selected != nullptr && !isSeparator &&
+                         selected->type != magda::TrackType::Chord);
 
     muteButton_->setVisible(p.mute && p.muteStyle == MuteStyle::Standard);
     enableButton_->setVisible(p.mute && p.muteStyle == MuteStyle::Standard);
