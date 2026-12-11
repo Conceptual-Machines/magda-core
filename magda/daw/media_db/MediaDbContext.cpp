@@ -13,6 +13,7 @@
 #include "ClapAudioEncoder.hpp"
 #include "ClapTextEncoder.hpp"
 #include "MediaDatabase.hpp"
+#include "PresetDbIndexer.hpp"
 #include "RobertaTokenizer.hpp"
 
 namespace magda::media {
@@ -117,6 +118,17 @@ bool MediaDbContext::ensureInitialized() {
     } catch (const std::exception&) {
         db_.reset();
         return false;
+    }
+    // Schema 13 gave presets a category; MAGDA's own are read again to fill it in (#3598).
+    // Here and once: a background pass would share the connection's transactions.
+    if (db_->openedAtVersion() < 13) {
+        try {
+            PresetDbIndexer indexer(*db_);
+            indexer.indexAll(
+                std::filesystem::path(magda::paths::presetsDir().getFullPathName().toStdString()));
+        } catch (const std::exception&) {
+            // The presets stay uncategorized until "Index presets"; the library still opens.
+        }
     }
     // Encoders / tokenizer are loaded lazily — the audio one only when
     // indexing starts, the text one + tokenizer only when a text query

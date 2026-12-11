@@ -272,6 +272,7 @@ MediaDatabase::MediaDatabase(const std::filesystem::path& dbPath)
         const int existingVersion = readUserVersion(db_.get());
         const bool freshDb = !tableExists(db_.get(), "media_file");
         execOrThrow(db_.get(), kSchemaSql, "schema init");
+        openedAtVersion_ = freshDb ? kSchemaVersion : existingVersion;
         if (freshDb) {
             setUserVersion(db_.get(), kSchemaVersion);
         } else {

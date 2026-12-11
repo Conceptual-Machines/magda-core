@@ -1404,7 +1404,7 @@ void DeviceSlotComponent::styleDeviceHeaderButtons() {
         for (auto* arrow :
              {&presetSelector_->getPreviousButton(), &presetSelector_->getNextButton()}) {
             stylePresetAction(*arrow);
-            arrow->setIconPadding(1.0f);
+            arrow->setIconPadding(2.0f);
         }
     }
     if (faustEditButton_)
