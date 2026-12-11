@@ -1257,7 +1257,7 @@ TEST_CASE("Remote API DTOs round-trip through JSON", "[remote-api][contract][dto
 
     TrackDto track{3,    "audio", "Bass", 0xff102030, std::nullopt, {4, 5},
                    0.8,  -1.94,   -0.25,  false,      true,         true,
-                   "in", false,   "all",  "track:2",  "master",     ""};
+                   "in", false,   "all",  "track:2",  "master",     "bass"};
     requireRoundTrip(track, trackFromJson);
     track.volume = 0.0;
     track.volumeDb.reset();

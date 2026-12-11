@@ -277,3 +277,29 @@ TEST_CASE("A rack preset dropped on a rack's chain lands in that chain", "[prese
     REQUIRE(UndoManager::getInstance().undo());
     CHECK(tm.getChainByPath(chainPath)->elements.empty());
 }
+
+TEST_CASE("Preset folders merge into one tree, the first folder's file winning", "[presets]") {
+    const auto base = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                          .getNonexistentChildFile("magda-preset-roots", {});
+    const auto user = base.getChildFile("user");
+    const auto older = base.getChildFile("older");
+    for (const auto& file :
+         {user.getChildFile("Lead.vstpreset"), user.getChildFile("Bass/Sub.vstpreset"),
+          older.getChildFile("Lead.vstpreset"), older.getChildFile("Bass/Reese.vstpreset"),
+          older.getChildFile("Pad.vstpreset")}) {
+        REQUIRE(file.getParentDirectory().createDirectory());
+        REQUIRE(file.replaceWithText("x"));
+    }
+
+    const auto tree = PluginPresetScanner::scanDirectories({user, older}, ".vstpreset");
+
+    REQUIRE(tree.roots.size() == 3);
+    CHECK(tree.roots[0].isFolder);
+    CHECK(tree.roots[0].name == "Bass");
+    CHECK(tree.roots[0].children.size() == 2);
+    CHECK(tree.roots[1].name == "Lead");
+    CHECK(tree.roots[1].file == user.getChildFile("Lead.vstpreset"));
+    CHECK(tree.roots[2].name == "Pad");
+
+    base.deleteRecursively();
+}

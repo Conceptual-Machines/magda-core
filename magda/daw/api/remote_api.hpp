@@ -190,7 +190,7 @@ struct TrackDto {
     juce::String midiInputDevice;
     juce::String audioOutputDevice;
     juce::String midiOutputDevice;
-    juce::String role;
+    juce::String role = "none";  // A TrackRole id (#3504)
 
     bool operator==(const TrackDto&) const = default;
 };

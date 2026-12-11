@@ -494,7 +494,7 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     // Track property setters (notify listeners)
     void setTrackName(TrackId trackId, const juce::String& name);
     void setTrackColour(TrackId trackId, juce::Colour colour);
-    void setTrackRole(TrackId trackId, const juce::String& role);
+    void setTrackRole(TrackId trackId, TrackRole role);
     void setTrackVolume(TrackId trackId, float volume, bool fromAutomation = false);
     void setTrackPan(TrackId trackId, float pan, bool fromAutomation = false);
     void setTrackMuted(TrackId trackId, bool muted);

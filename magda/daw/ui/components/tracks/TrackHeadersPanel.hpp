@@ -20,6 +20,7 @@
 #include "../common/MonitorControl.hpp"
 #include "../common/SideColumn.hpp"
 #include "../common/SvgButton.hpp"
+#include "../common/TrackRoleIcon.hpp"
 #include "../mixer/InputTypeSelector.hpp"
 #include "../mixer/RoutingSelector.hpp"
 #include "TrackControlsLayout.hpp"
@@ -231,6 +232,8 @@ class TrackHeadersPanel : public juce::Component,
 
         // UI components
         std::unique_ptr<juce::Label> nameLabel;
+        std::unique_ptr<TrackRoleIcon> roleIcon;  // Left of the name (#3504)
+        bool roleHovered = false;                 // Over the name or icon: an empty slot shows
         std::unique_ptr<magda::SvgButton> muteButton;
         // Master-only mute: a speaker toggle matching the inspector/mixer, used
         // in place of the "M" muteButton when isMaster.
@@ -273,6 +276,9 @@ class TrackHeadersPanel : public juce::Component,
         ~TrackHeader() = default;
     };
 
+    // Before trackHeaders: their labels hold it until they go.
+    RoleSlotHoverListener roleHoverListener_;
+    void refreshRoleHover();
     std::vector<std::unique_ptr<TrackHeader>> trackHeaders;
     TrackRowParts<TrackHeaderAccessory> accessories_;
     std::vector<TrackId> visibleTrackIds_;  // Track IDs in display order

@@ -84,9 +84,12 @@ std::vector<juce::File> userRootsFor(PluginFormat format) {
     if (format == PluginFormat::VST3 || format == PluginFormat::AU)
         roots.push_back(home.getChildFile("Library/Audio/Presets"));
 #elif JUCE_WINDOWS
+    // Documents is the spec's user folder (#3599); AppData keeps what earlier versions saved.
     if (format == PluginFormat::VST3) {
-        auto local = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
-        roots.push_back(local.getChildFile("VST3 Presets"));
+        auto documents = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
+        roots.push_back(documents.getChildFile("VST3 Presets"));
+        auto roaming = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
+        roots.push_back(roaming.getChildFile("VST3 Presets"));
     }
 #elif JUCE_LINUX
     if (format == PluginFormat::VST3) {
@@ -170,20 +173,18 @@ void sortEntries(std::vector<PluginPresetScanner::Entry>& entries) {
 // Merge another root's children into target, collapsing folders by name so
 // presets in `~/Library/Audio/Presets/Vendor/Plugin/Bass` and
 // `/Library/Audio/Presets/Vendor/Plugin/Bass` end up in one "Bass" submenu.
+// A preset an earlier root already holds under the same name keeps that root's file.
 void mergeInto(std::vector<PluginPresetScanner::Entry>& target,
                std::vector<PluginPresetScanner::Entry>&& source) {
     for (auto& src : source) {
-        if (src.isFolder) {
-            auto it = std::find_if(target.begin(), target.end(),
-                                   [&](const PluginPresetScanner::Entry& e) {
-                                       return e.isFolder && e.name == src.name;
-                                   });
-            if (it != target.end()) {
-                mergeInto(it->children, std::move(src.children));
-                continue;
-            }
-        }
-        target.push_back(std::move(src));
+        auto it =
+            std::find_if(target.begin(), target.end(), [&](const PluginPresetScanner::Entry& e) {
+                return e.isFolder == src.isFolder && e.name == src.name;
+            });
+        if (it == target.end())
+            target.push_back(std::move(src));
+        else if (src.isFolder)
+            mergeInto(it->children, std::move(src.children));
     }
 }
 
@@ -258,12 +259,16 @@ juce::File PluginPresetScanner::getUserPresetDirectory(const DeviceInfo& device)
 }
 
 PluginPresetScanner::PresetTree PluginPresetScanner::scanPlugin(const DeviceInfo& device) const {
-    PresetTree tree;
     auto extension = extensionFor(device.format);
     if (extension.isEmpty())
-        return tree;
+        return {};
+    return scanDirectories(getScanRoots(device), extension);
+}
 
-    for (const auto& dir : getScanRoots(device)) {
+PluginPresetScanner::PresetTree PluginPresetScanner::scanDirectories(
+    const std::vector<juce::File>& directories, const juce::String& extension) {
+    PresetTree tree;
+    for (const auto& dir : directories) {
         auto rootEntry = scanDir(dir, extension);
         if (!rootEntry.children.empty())
             mergeInto(tree.roots, std::move(rootEntry.children));

@@ -1028,6 +1028,7 @@ target_sources(magda_juce_tests PRIVATE
     # and the param helpers it calls into compiled in directly.
     ui/test_param_slot_boolean_sync_juce.cpp
     ui/test_device_icon_style_juce.cpp
+    ui/test_track_role_icons_juce.cpp
     ui/test_expanded_faceplate_juce.cpp
     # A discrete cell's dropdown must not write the parameter on rebuild, and
     # must map an external plugin's TE-native value onto its choices.
@@ -1092,6 +1093,7 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/automation/AutomationClipComponent.cpp
     ../magda/daw/ui/components/waveform/ClipWaveformPainter.cpp
     ../magda/daw/ui/components/common/Toast.cpp
+    ../magda/daw/ui/components/common/TrackRoleIcon.cpp
     ../magda/daw/ui/dialogs/settings/SettingsLink.cpp
     ../magda/daw/ui/interaction/ArrangementCursorMap.cpp
     ../magda/daw/ui/panels/state/PanelController.cpp

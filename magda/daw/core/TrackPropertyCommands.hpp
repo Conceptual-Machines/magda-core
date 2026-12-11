@@ -529,12 +529,11 @@ class SetTrackNameCommand : public UndoableCommand {
 };
 
 /**
- * @brief Command for setting what a track holds (#3497)
+ * @brief Command for setting what a track holds (#3497, #3504)
  */
 class SetTrackRoleCommand : public UndoableCommand {
   public:
-    SetTrackRoleCommand(TrackId trackId, juce::String newRole)
-        : trackId_(trackId), newRole_(std::move(newRole)) {
+    SetTrackRoleCommand(TrackId trackId, TrackRole newRole) : trackId_(trackId), newRole_(newRole) {
         if (const auto* track = TrackManager::getInstance().getTrack(trackId))
             oldRole_ = track->role;
     }
@@ -549,12 +548,17 @@ class SetTrackRoleCommand : public UndoableCommand {
         return "Set Track Role";
     }
     std::optional<EditForm> editForm() const override {
-        return trackUpdateForm(trackId_, "role", newRole_, oldRole_);
+        const auto id = [](TrackRole role) {
+            const auto text = trackRoleId(role);
+            return juce::String(text.data(), text.size());
+        };
+        return trackUpdateForm(trackId_, "role", id(newRole_), id(oldRole_));
     }
 
   private:
     TrackId trackId_;
-    juce::String oldRole_, newRole_;
+    TrackRole oldRole_ = TrackRole::None;
+    TrackRole newRole_;
 };
 
 /// sends.setAll on @p trackId, setting @p after and back to @p before (#3525).

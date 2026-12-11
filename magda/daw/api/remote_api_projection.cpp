@@ -375,7 +375,7 @@ TrackDto makeTrackDto(const TrackInfo& track) {
     dto.type = trackTypeName(track.type);
     dto.name = track.name;
     dto.colourArgb = track.colour.getARGB();
-    dto.role = track.role;
+    dto.role = juce::String(std::string(trackRoleId(track.role)));
     if (track.parentId != INVALID_TRACK_ID)
         dto.parentId = track.parentId;
     dto.childIds = track.childIds;

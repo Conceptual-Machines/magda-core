@@ -426,10 +426,19 @@ void MixerView::ChannelStrip::updateFromTrack(const TrackInfo& track, bool syncM
         repaint();
     }
 
+    bool renamed = false;
     if (trackLabel) {
-        trackLabel->setText(isMaster_ ? magda::technicalText(magda::TechnicalTextToken::Master)
-                                      : track.name,
-                            juce::dontSendNotification);
+        const auto name = isMaster_ ? magda::technicalText(magda::TechnicalTextToken::Master)
+                                    : juce::String(track.name);
+        renamed = trackLabel->getText() != name;
+        trackLabel->setText(name, juce::dontSendNotification);
+    }
+    if (roleIcon_) {
+        const bool hadRole = roleIcon_->hasRole();
+        roleIcon_->setTrack(track.id, track.role);
+        // A set icon sits against the name, so a new name moves it too.
+        if (hadRole != roleIcon_->hasRole() || (renamed && roleIcon_->hasRole()))
+            resized();
     }
 
     auto& tracks = TrackManager::getInstance();
@@ -515,6 +524,10 @@ void MixerView::ChannelStrip::setupControls() {
     trackLabel->setFont(FontManager::getInstance().getUIFont(10.0f));
     trackLabel->setInterceptsMouseClicks(false, false);
     addAndMakeVisible(*trackLabel);
+    if (!isMaster_ && trackType_ != TrackType::Chord) {
+        roleIcon_ = std::make_unique<TrackRoleIcon>();
+        addAndMakeVisible(*roleIcon_);
+    }
 
     // Pan slider (horizontal TextSlider)
     panSlider = std::make_unique<daw::ui::TextSlider>(daw::ui::TextSlider::Format::Pan);
@@ -1365,6 +1378,28 @@ void MixerView::ChannelStrip::resized() {
         expandToggle_->setBounds(titleRow.removeFromLeft(16));
         expandToggle_->toFront(false);
         titleRow.removeFromRight(16);  // Keeps the name centred on the strip.
+    }
+    if (roleIcon_) {
+        constexpr int roleIconSize = 14;
+        constexpr int roleIconGap = 4;
+        if (roleIcon_->hasRole()) {
+            // The icon leads the name and the two centre together, as in the track header.
+            const auto textWidth =
+                juce::roundToInt(std::ceil(juce::GlyphArrangement::getStringWidth(
+                    trackLabel->getFont(), trackLabel->getText()))) +
+                trackLabel->getBorderSize().getLeftAndRight();
+            const int groupWidth =
+                std::min(titleRow.getWidth(), roleIconSize + roleIconGap + textWidth);
+            titleRow = titleRow.withSizeKeepingCentre(groupWidth, titleRow.getHeight());
+            roleIcon_->setBounds(titleRow.removeFromLeft(roleIconSize)
+                                     .withSizeKeepingCentre(roleIconSize, roleIconSize));
+            titleRow.removeFromLeft(roleIconGap);
+        } else {
+            // Unassigned, it overlays the row's left edge and the name keeps its width.
+            roleIcon_->setBounds(titleRow.withWidth(roleIconSize + 2)
+                                     .withSizeKeepingCentre(roleIconSize, roleIconSize));
+        }
+        roleIcon_->toFront(false);
     }
     trackLabel->setBounds(titleRow);
     bounds.removeFromTop(metrics.controlSpacing);
