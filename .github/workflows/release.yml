@@ -111,6 +111,17 @@ jobs:
         echo "MAGDA.app found at $APP_PATH"
         ls -la "$APP_PATH/Contents/MacOS/"
 
+    # MCP host skills from the shipped agent folders (#3448), published by create-release.
+    - name: Generate MCP skills
+      run: build/magda/daw/magda_cli_artefacts/Release/magda_cli skills resources/agents --out mcp-skills
+
+    - name: Upload MCP skills
+      uses: actions/upload-artifact@v7
+      with:
+        name: mcp-skills
+        path: mcp-skills/
+        if-no-files-found: error
+
     - name: Import signing certificate
       env:
         MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
@@ -1007,7 +1018,7 @@ jobs:
         # DawProjectValidator <exe>/dawproject/*.xsd), so mirror them into
         # staging. Without dawproject/ the validator falls back to the baked-in
         # build-tree source path, which does not exist on an end-user machine.
-        foreach ($dir in @("faustlibraries", "faust_dsp", "drumkits", "agents", "dawproject", "models")) {
+        foreach ($dir in @("faustlibraries", "faust_dsp", "drumkits", "agents", "presets", "dawproject", "models")) {
           $src = Join-Path $exeDir $dir
           if (-not (Test-Path $src)) {
             Write-Error "$dir/ missing next to MAGDA.exe at $src"
@@ -1251,7 +1262,7 @@ jobs:
         # DawProjectValidator <exe>/dawproject/*.xsd), so mirror them into the
         # AppDir. Without dawproject/ the validator falls back to the baked-in
         # build-tree source path, which does not exist on an end-user machine.
-        for dir in faustlibraries faust_dsp drumkits agents dawproject models; do
+        for dir in faustlibraries faust_dsp drumkits agents presets dawproject models; do
           src="$(dirname "$BINARY")/$dir"
           if [ ! -d "$src" ]; then
             echo "$dir/ missing next to MAGDA binary at $src"
@@ -1410,3 +1421,59 @@ jobs:
           windows-x86_64-release/MAGDA-*-Windows-x86_64-Setup.exe.sha256
           windows-x86_64-release/MAGDA-*-Windows-x86_64.pdb
           linux-release/*
+
+  # The skills repo holds only what this writes: main follows stable releases, every release gets
+  # a tag. One run at a time, so two releases never race for main.
+  publish-skills:
+    needs: [build-macos, create-release]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: magda-skills-publish
+      cancel-in-progress: false
+    steps:
+    - name: Download MCP skills
+      uses: actions/download-artifact@v8
+      with:
+        name: mcp-skills
+        path: mcp-skills
+
+    - name: Publish MCP skills
+      env:
+        SKILLS_TOKEN: ${{ secrets.MAGDA_SKILLS_TOKEN }}
+        TAG: v${{ needs.build-macos.outputs.version }}
+        PRERELEASE: ${{ contains(needs.build-macos.outputs.version, '-') }}
+      run: |
+        set -euo pipefail
+        if [ -z "$SKILLS_TOKEN" ]; then
+          echo "::warning::MAGDA_SKILLS_TOKEN is not set, so the MCP skills were not published"
+          exit 0
+        fi
+        git clone "https://x-access-token:${SKILLS_TOKEN}@github.com/Conceptual-Machines/magda-skills.git" skills-repo
+        cd skills-repo
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        rm -rf skills
+        cp -R ../mcp-skills/skills skills
+        git add -A skills
+
+        # A re-run finds its tag: fine when it holds these skills, an error when it holds others.
+        if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+          if git diff --cached --quiet "$TAG" -- skills; then
+            echo "$TAG is already published"
+            exit 0
+          fi
+          echo "::error::$TAG exists in magda-skills with different skills"
+          exit 1
+        fi
+
+        if git diff --cached --quiet; then
+          echo "No skill changes since the last release"
+        else
+          git commit -m "Skills from MAGDA $TAG"
+        fi
+        git tag "$TAG"
+        if [ "$PRERELEASE" = "true" ]; then
+          git push origin "refs/tags/$TAG"
+        else
+          git push --atomic origin HEAD:main "refs/tags/$TAG"
+        fi

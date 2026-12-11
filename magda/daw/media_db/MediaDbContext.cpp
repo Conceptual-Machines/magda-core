@@ -13,8 +13,10 @@
 #include "ClapAudioEncoder.hpp"
 #include "ClapTextEncoder.hpp"
 #include "MediaDatabase.hpp"
+#include "PathRules.hpp"
 #include "PresetDbIndexer.hpp"
 #include "RobertaTokenizer.hpp"
+#include "version.hpp"
 
 namespace magda::media {
 
@@ -22,6 +24,17 @@ namespace {
 constexpr const char* kAudioModelFilename = "clap_audio.onnx";
 constexpr const char* kTextModelFilename = "clap_text.onnx";
 constexpr const char* kTokenizerFilename = "tokenizer.json";
+constexpr const char* kPresetsIndexedVersion = "presets_indexed_version";
+constexpr const char* kFactoryPresetsRoot = "factory_presets_root";
+
+std::filesystem::path toPath(const juce::File& file) {
+    return std::filesystem::path(file.getFullPathName().toStdString());
+}
+
+// The spelling indexed rows use, so the rows under it can be found after a symlink goes.
+std::filesystem::path factoryPresetsRoot() {
+    return libraryPath(toPath(magda::paths::factoryPresetsDir()));
+}
 }  // namespace
 
 MediaDbContext& MediaDbContext::getInstance() {
@@ -119,16 +132,16 @@ bool MediaDbContext::ensureInitialized() {
         db_.reset();
         return false;
     }
-    // Schema 13 gave presets a category; MAGDA's own are read again to fill it in (#3598).
-    // Here and once: a background pass would share the connection's transactions.
-    if (db_->openedAtVersion() < 13) {
-        try {
-            PresetDbIndexer indexer(*db_);
-            indexer.indexAll(
-                std::filesystem::path(magda::paths::presetsDir().getFullPathName().toStdString()));
-        } catch (const std::exception&) {
-            // The presets stay uncategorized until "Index presets"; the library still opens.
+    // The first open after an install or upgrade reads the presets again (#3240), as does
+    // another build of MAGDA, whose factory folder is elsewhere. Here and not in the background:
+    // a background pass would share the connection's transactions.
+    try {
+        if (db_->setting(kPresetsIndexedVersion) != std::string(MAGDA_VERSION) ||
+            db_->setting(kFactoryPresetsRoot) != factoryPresetsRoot().string()) {
+            indexPresets();
         }
+    } catch (const std::exception&) {
+        // The presets stay as they were until "Index presets"; the library still opens.
     }
     // Encoders / tokenizer are loaded lazily — the audio one only when
     // indexing starts, the text one + tokenizer only when a text query
@@ -210,6 +223,24 @@ bool MediaDbContext::wipeAll() {
     // showing the rows that were just deleted.
     bumpMediaRevision();
     return true;
+}
+
+PresetDbIndexer::Stats MediaDbContext::indexPresets() {
+    PresetDbIndexer indexer(*db_);
+    const auto factory = factoryPresetsRoot();
+    PresetDbIndexer::Stats stats;
+    if (const auto previous = db_->setting(kFactoryPresetsRoot);
+        previous && *previous != factory.string())
+        stats.removed += indexer.removeUnder(*previous);
+    stats += indexer.indexAll(toPath(magda::paths::presetsDir()));
+    stats += indexer.indexAll(factory);
+    db_->setSetting(kFactoryPresetsRoot, factory.string());
+    // A scan that missed files runs again on the next open.
+    std::error_code ec;
+    if (stats.failed == 0 && std::filesystem::is_directory(factory, ec))
+        db_->setSetting(kPresetsIndexedVersion, MAGDA_VERSION);
+    bumpMediaRevision();
+    return stats;
 }
 
 std::uint64_t MediaDbContext::mediaRevision() const noexcept {

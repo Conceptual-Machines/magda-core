@@ -20,6 +20,8 @@ class DeviceApiLive : public DeviceApi {
     std::vector<DevicePresetEntry> getDevicePresets(const ChainNodePath& devicePath) const override;
     ApplyDevicePresetResult applyPreset(const ChainNodePath& devicePath,
                                         const juce::String& presetId) override;
+    SaveDevicePresetResult savePreset(const ChainNodePath& devicePath, const juce::String& name,
+                                      const juce::String& category, bool overwrite) override;
     ReplaceDeviceResult replaceDevice(
         const ChainNodePath& devicePath, const juce::String& catalogId,
         const std::optional<juce::String>& presetId = std::nullopt) override;

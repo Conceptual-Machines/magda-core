@@ -392,8 +392,10 @@ void revealMagdaPresets(const juce::String& pluginFolder) {
 
 std::vector<magda::DevicePresetChoice> devicePresets(const magda::DeviceInfo& device,
                                                      const PluginPresetSources& plugin) {
-    return magda::devicePresetEntries(
-        magda::PresetManager::getInstance().getDevicePluginDirectory(device.name), plugin.files);
+    auto& presetManager = magda::PresetManager::getInstance();
+    return magda::devicePresetEntries({presetManager.getDevicePluginDirectory(device.name),
+                                       presetManager.getFactoryDevicePluginDirectory(device.name)},
+                                      plugin.files);
 }
 
 void loadDevicePreset(const magda::DeviceInfo& device, const magda::ChainNodePath& devicePath,

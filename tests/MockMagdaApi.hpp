@@ -1586,6 +1586,15 @@ class MockDeviceApi : public DeviceApi {
     std::map<ChainNodePath, std::vector<DevicePresetEntry>> presets;
     std::vector<std::pair<ChainNodePath, juce::String>> appliedPresets;
     ApplyDevicePresetResult applyPresetResult{ApplyDevicePresetStatus::Applied, {}};
+    struct SaveCall {
+        ChainNodePath devicePath;
+        juce::String name;
+        juce::String category;
+        bool overwrite = false;
+    };
+    std::vector<SaveCall> savedPresets;
+    SaveDevicePresetResult savePresetResult{
+        SaveDevicePresetStatus::Saved, {"device-preset:saved", "Saved", "", "magda"}, {}};
     struct ReplaceCall {
         ChainNodePath devicePath;
         juce::String catalogId;
@@ -1657,6 +1666,13 @@ class MockDeviceApi : public DeviceApi {
             return {ApplyDevicePresetStatus::DeviceNotFound, {}};
         appliedPresets.emplace_back(devicePath, presetId);
         return applyPresetResult;
+    }
+    SaveDevicePresetResult savePreset(const ChainNodePath& devicePath, const juce::String& name,
+                                      const juce::String& category, bool overwrite) override {
+        if (!devices.contains(devicePath))
+            return {SaveDevicePresetStatus::DeviceNotFound, {}, {}};
+        savedPresets.push_back({devicePath, name, category, overwrite});
+        return savePresetResult;
     }
     ReplaceDeviceResult replaceDevice(
         const ChainNodePath& devicePath, const juce::String& catalogId,

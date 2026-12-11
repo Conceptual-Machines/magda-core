@@ -15,6 +15,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "MediaDatabase.hpp"
 #include "MediaDbContext.hpp"
@@ -627,8 +628,12 @@ int removeFolderFromLibrary(MediaDatabase& db, const std::filesystem::path& fold
                            -1, &stmt, nullptr);
         sqlite3_bind_text(stmt, 1, prefix.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 2, upper.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_step(stmt);
+        const int rc = sqlite3_step(stmt);
         sqlite3_finalize(stmt);
+        if (rc != SQLITE_DONE) {
+            sqlite3_exec(handle, "ROLLBACK", nullptr, nullptr, nullptr);
+            return 0;
+        }
     }
 
     int removed = 0;
@@ -672,34 +677,39 @@ std::string pathTextFor(const std::string& raw) {
     return out;
 }
 
-bool rebuildFts(sqlite3* handle) {
-    if (sqlite3_exec(handle, "INSERT INTO media_fts(media_fts) VALUES('delete-all')", nullptr,
-                     nullptr, nullptr) != SQLITE_OK) {
-        return false;
-    }
-
+// Writes the search rows of the media_file rows @p where selects, rebuilt from the tables they
+// come from; @p replace drops each row's old entry first.
+bool writeSearchRows(sqlite3* handle, const std::string& where,
+                     const std::vector<std::string>& binds, bool replace) {
     sqlite3_stmt* sel = nullptr;
-    if (sqlite3_prepare_v2(handle,
-                           "SELECT id, path, display_name, "
-                           "(SELECT GROUP_CONCAT(tag, ' ') FROM media_tag "
-                           " WHERE file_id = media_file.id), "
-                           "(SELECT GROUP_CONCAT(name, ' ') FROM media_preset_device "
-                           " WHERE file_id = media_file.id) "
-                           "FROM media_file",
-                           -1, &sel, nullptr) != SQLITE_OK) {
+    const std::string sql = "SELECT id, path, display_name, "
+                            "(SELECT GROUP_CONCAT(tag, ' ') FROM media_tag "
+                            " WHERE file_id = media_file.id), "
+                            "(SELECT GROUP_CONCAT(name, ' ') FROM media_preset_device "
+                            " WHERE file_id = media_file.id) "
+                            "FROM media_file WHERE " +
+                            where;
+    if (sqlite3_prepare_v2(handle, sql.c_str(), -1, &sel, nullptr) != SQLITE_OK)
         return false;
-    }
+    for (size_t i = 0; i < binds.size(); ++i)
+        sqlite3_bind_text(sel, static_cast<int>(i) + 1, binds[i].c_str(), -1, SQLITE_TRANSIENT);
 
+    sqlite3_stmt* del = nullptr;
     sqlite3_stmt* ins = nullptr;
-    if (sqlite3_prepare_v2(handle,
+    if (sqlite3_prepare_v2(handle, "DELETE FROM media_fts WHERE rowid = ?", -1, &del, nullptr) !=
+            SQLITE_OK ||
+        sqlite3_prepare_v2(handle,
                            "INSERT INTO media_fts (rowid, path_text, tag_text) VALUES (?, ?, ?)",
                            -1, &ins, nullptr) != SQLITE_OK) {
         sqlite3_finalize(sel);
+        sqlite3_finalize(del);
+        sqlite3_finalize(ins);
         return false;
     }
 
     bool ok = true;
-    while (sqlite3_step(sel) == SQLITE_ROW) {
+    int step = SQLITE_DONE;
+    while ((step = sqlite3_step(sel)) == SQLITE_ROW) {
         const auto id = sqlite3_column_int64(sel, 0);
         const std::string path = reinterpret_cast<const char*>(sqlite3_column_text(sel, 1));
         std::string pathText = pathTextFor(path);
@@ -716,6 +726,15 @@ bool rebuildFts(sqlite3* handle) {
             tagText = reinterpret_cast<const char*>(tags);
         }
 
+        if (replace) {
+            sqlite3_bind_int64(del, 1, id);
+            const int deleted = sqlite3_step(del);
+            sqlite3_reset(del);
+            if (deleted != SQLITE_DONE) {
+                ok = false;
+                break;
+            }
+        }
         sqlite3_bind_int64(ins, 1, id);
         sqlite3_bind_text(ins, 2, pathText.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(ins, 3, tagText.c_str(), -1, SQLITE_TRANSIENT);
@@ -726,12 +745,23 @@ bool rebuildFts(sqlite3* handle) {
         sqlite3_reset(ins);
         sqlite3_clear_bindings(ins);
     }
+    // A read error ends the loop like the last row does; only SQLITE_DONE means every row came.
+    ok = ok && step == SQLITE_DONE;
     sqlite3_finalize(sel);
+    sqlite3_finalize(del);
     sqlite3_finalize(ins);
     return ok;
 }
 
 }  // namespace
+
+bool rebuildSearchIndex(sqlite3* handle) {
+    if (sqlite3_exec(handle, "INSERT INTO media_fts(media_fts) VALUES('delete-all')", nullptr,
+                     nullptr, nullptr) != SQLITE_OK) {
+        return false;
+    }
+    return writeSearchRows(handle, "1", {}, false);
+}
 
 bool updateEditableMediaRow(MediaDatabase& db, const EditableMediaRow& row) {
     if (row.fileId < 0 || row.path.empty()) {
@@ -822,7 +852,7 @@ bool updateEditableMediaRow(MediaDatabase& db, const EditableMediaRow& row) {
     }
 
     if (ok) {
-        ok = rebuildFts(handle);
+        ok = rebuildSearchIndex(handle);
     }
 
     sqlite3_exec(handle, ok ? "COMMIT" : "ROLLBACK", nullptr, nullptr, nullptr);
@@ -934,7 +964,7 @@ int updateEditableMediaRows(MediaDatabase& db, const std::vector<std::int64_t>& 
     sqlite3_finalize(delTags);
     sqlite3_finalize(insTag);
     if (ok) {
-        ok = rebuildFts(handle);
+        ok = rebuildSearchIndex(handle);
     }
     sqlite3_exec(handle, ok ? "COMMIT" : "ROLLBACK", nullptr, nullptr, nullptr);
     return ok ? updatedRows : 0;
@@ -1211,7 +1241,7 @@ bool recoverMissingMediaFilePath(MediaDatabase& db, std::int64_t fileId,
     }
 
     if (ok) {
-        ok = rebuildFts(handle);
+        ok = rebuildSearchIndex(handle);
     }
 
     sqlite3_exec(handle, ok ? "COMMIT" : "ROLLBACK", nullptr, nullptr, nullptr);
@@ -1332,7 +1362,7 @@ int deleteMediaRows(MediaDatabase& db, const std::vector<std::int64_t>& fileIds)
     }
 
     int removed = 0;
-    const bool ok = deleteRows(handle, fileIds, removed) && rebuildFts(handle);
+    const bool ok = deleteRows(handle, fileIds, removed) && rebuildSearchIndex(handle);
     sqlite3_exec(handle, ok ? "COMMIT" : "ROLLBACK", nullptr, nullptr, nullptr);
     return ok ? removed : 0;
 }
@@ -1390,7 +1420,7 @@ int canonicalizeLibraryPaths(sqlite3* handle) {
     }
     sqlite3_finalize(upd);
 
-    ok = ok && rebuildFts(handle);
+    ok = ok && rebuildSearchIndex(handle);
     if (!ok) {
         const std::string err = sqlite3_errmsg(handle);
         sqlite3_exec(handle, "ROLLBACK", nullptr, nullptr, nullptr);
@@ -1477,41 +1507,11 @@ int moveFolderInLibrary(MediaDatabase& db, const std::filesystem::path& oldFolde
         }
     }
 
-    // Refresh media_fts.path_text for the moved rows so a search by folder
-    // name finds them at the new location.
+    // Search finds the moved rows by their new folder names.
     if (ok && updatedRows > 0) {
         std::string newUpper = newPrefix;
         newUpper.back() = static_cast<char>(static_cast<unsigned char>(newUpper.back()) + 1);
-
-        sqlite3_stmt* selStmt = nullptr;
-        sqlite3_prepare_v2(handle,
-                           "SELECT id, path, (SELECT GROUP_CONCAT(name, ' ') FROM "
-                           "media_preset_device WHERE file_id = media_file.id) "
-                           "FROM media_file WHERE path >= ? AND path < ?",
-                           -1, &selStmt, nullptr);
-        sqlite3_bind_text(selStmt, 1, newPrefix.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(selStmt, 2, newUpper.c_str(), -1, SQLITE_TRANSIENT);
-
-        sqlite3_stmt* updStmt = nullptr;
-        sqlite3_prepare_v2(handle, "UPDATE media_fts SET path_text = ? WHERE rowid = ?", -1,
-                           &updStmt, nullptr);
-
-        while (sqlite3_step(selStmt) == SQLITE_ROW) {
-            const auto id = sqlite3_column_int64(selStmt, 0);
-            const std::string rawPath =
-                reinterpret_cast<const char*>(sqlite3_column_text(selStmt, 1));
-            auto pathText = pathTextFor(rawPath);
-            if (const auto* devices = sqlite3_column_text(selStmt, 2)) {
-                pathText += ' ';
-                pathText += pathTextFor(reinterpret_cast<const char*>(devices));
-            }
-            sqlite3_bind_text(updStmt, 1, pathText.c_str(), -1, SQLITE_TRANSIENT);
-            sqlite3_bind_int64(updStmt, 2, id);
-            sqlite3_step(updStmt);
-            sqlite3_reset(updStmt);
-        }
-        sqlite3_finalize(selStmt);
-        sqlite3_finalize(updStmt);
+        ok = writeSearchRows(handle, "path >= ? AND path < ?", {newPrefix, newUpper}, true);
     }
 
     if (!ok) {

@@ -137,6 +137,13 @@ vc_redist_ok:
     File /r "${__FILEDIR__}\agents\*"
     SetOutPath $INSTDIR
 
+    ; Factory presets - PresetManager reads <exe>/presets beside the user's own. Cleared first, so
+    ; a preset a release drops is gone after an upgrade.
+    RMDir /r "$INSTDIR\presets"
+    SetOutPath "$INSTDIR\presets"
+    File /r "${__FILEDIR__}\presets\*"
+    SetOutPath $INSTDIR
+
     ; DAWproject XSD schemas - DawProjectValidator validates import/export
     ; against <exe>/dawproject/Project.xsd and MetaData.xsd. Without these the
     ; validator falls back to the baked-in build-tree source path, which does
@@ -200,6 +207,7 @@ Section "un.MAGDA" SecUnProgram
     RMDir /r "$INSTDIR\faust_dsp"
     RMDir /r "$INSTDIR\drumkits"
     RMDir /r "$INSTDIR\agents"
+    RMDir /r "$INSTDIR\presets"
     RMDir /r "$INSTDIR\dawproject"
     RMDir /r "$INSTDIR\models"
     RMDir "$INSTDIR"

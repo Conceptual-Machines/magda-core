@@ -13,6 +13,7 @@
 #include "remote_edit_operations.hpp"
 #include "remote_handlers.hpp"
 #include "remote_midi_expression.hpp"
+#include "remote_pad_operations.hpp"
 #include "remote_sidechain_schemas.hpp"
 #include "remote_track_schemas.hpp"
 
@@ -3961,65 +3962,13 @@ OperationRegistry::OperationRegistry() {
             "additionalProperties":false
         })json"),
         deviceGraphSchema());
-    auto addPadOperation = [&](const char* name, const char* summary, OperationAccess access,
-                               OperationHandler handler, const char* inputJson, juce::var output) {
-        add(name, summary, access, handler, operationInputSchema(inputJson), output);
-        operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
-            "gridPath", devicePathSchema());
-    };
-    addPadOperation("pads.list", "List all 64 slots of a Drum Grid", OperationAccess::Read,
-                    &handlers::padsList, R"json({
-        "type":"object","properties":{"gridPath":{}},
-        "required":["gridPath"],"additionalProperties":false
-    })json",
-                    arraySchema(padSchema()));
-    addPadOperation("pads.create", "Create an empty pad chain", OperationAccess::Write,
-                    &handlers::padsCreate, R"json({
-        "type":"object","properties":{"gridPath":{},"padIndex":{"type":"integer","minimum":0,"maximum":83}},
-        "required":["gridPath","padIndex"],"additionalProperties":false
-    })json",
-                    padSchema());
-    addPadOperation("pads.setDevice", "Replace a pad voice with a catalogue device",
-                    OperationAccess::Write, &handlers::padsSetDevice, R"json({
-        "type":"object","properties":{"gridPath":{},"padIndex":{"type":"integer","minimum":0,"maximum":83},
-        "catalogId":{"type":"string","minLength":1}},
-        "required":["gridPath","padIndex","catalogId"],"additionalProperties":false
-    })json",
-                    padSchema());
-    addPadOperation("pads.setSample",
-                    "Replace a pad voice with a sampler using a host-local audio file",
-                    OperationAccess::Write, &handlers::padsSetSample, R"json({
-        "type":"object","properties":{"gridPath":{},"padIndex":{"type":"integer","minimum":0,"maximum":83},
-        "samplePath":{"type":"string","minLength":1}},
-        "required":["gridPath","padIndex","samplePath"],"additionalProperties":false
-    })json",
-                    padSchema());
-    addPadOperation("pads.clear", "Clear one pad", OperationAccess::Write, &handlers::padsClear,
-                    R"json({
-        "type":"object","properties":{"gridPath":{},"padIndex":{"type":"integer","minimum":0,"maximum":83}},
-        "required":["gridPath","padIndex"],"additionalProperties":false
-    })json",
-                    okResult);
-    addPadOperation("pads.swap", "Swap two single-note pads", OperationAccess::Write,
-                    &handlers::padsSwap, R"json({
-        "type":"object","properties":{"gridPath":{},"padA":{"type":"integer","minimum":0,"maximum":83},
-        "padB":{"type":"integer","minimum":0,"maximum":83}},
-        "required":["gridPath","padA","padB"],"additionalProperties":false
-    })json",
-                    okResult);
-    addPadOperation("pads.update", "Edit pad notes, level, pan, and switches",
-                    OperationAccess::Write, &handlers::padsUpdate, R"json({
-        "type":"object","properties":{"gridPath":{},"padIndex":{"type":"integer","minimum":0,"maximum":83},
-        "lowNote":{"type":"integer","minimum":24,"maximum":87},
-        "highNote":{"type":"integer","minimum":24,"maximum":87},
-        "rootNote":{"type":"integer","minimum":0,"maximum":127},
-        "levelDb":{"type":"number","minimum":-60,"maximum":6},
-        "pan":{"type":"number","minimum":-1,"maximum":1},
-        "muted":{"type":"boolean"},"solo":{"type":"boolean"},
-        "bypassed":{"type":"boolean"}},
-        "required":["gridPath","padIndex"],"additionalProperties":false
-    })json",
-                    padSchema());
+    addPadOperations(
+        {add,
+         [this](const char* property, const juce::var& schema) {
+             operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(property,
+                                                                                          schema);
+         },
+         &operationInputSchema, &arraySchema, devicePathSchema(), padSchema(), okResult});
     // The kinds a client may add, as opposed to devices.list's instances. Read
     // rather than write, and answered from the same catalogue `addDevice` takes
     // its `catalogId` from — so what this lists is exactly what can be asked for.
@@ -4048,6 +3997,22 @@ OperationRegistry::OperationRegistry() {
             "required":["devicePath"],"additionalProperties":false
         })json"),
         arraySchema(devicePresetSchema()));
+    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
+        "devicePath", devicePathSchema());
+    add("devicePresets.save",
+        "Save a device's current state as a MAGDA preset, under a category of slash-separated "
+        "folders",
+        OperationAccess::Control, &handlers::devicePresetsSave, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "devicePath":{},
+                "name":{"type":"string","minLength":1},
+                "category":{"type":"string"},
+                "overwrite":{"type":"boolean"}
+            },
+            "required":["devicePath","name"],"additionalProperties":false
+        })json"),
+        devicePresetSchema());
     operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
         "devicePath", devicePathSchema());
     add("devices.applyPreset", "Apply an opaque preset to an existing device",

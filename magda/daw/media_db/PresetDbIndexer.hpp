@@ -47,14 +47,21 @@ class PresetDbIndexer {
         int updated = 0;
         int skipped = 0;
         int failed = 0;
+        int removed = 0;
+
+        Stats& operator+=(const Stats& other);
     };
 
     explicit PresetDbIndexer(MediaDatabase& db);
 
     // Walk `presetsRoot/{Chains,Racks,Devices}` and upsert every .mps
     // file into media_file. Existing rows whose (mtime_ns, size_bytes)
-    // already match the on-disk file are skipped.
+    // already match the on-disk file are skipped; rows under the root whose
+    // file is gone are removed.
     Stats indexAll(const std::filesystem::path& presetsRoot);
+
+    /** @brief Remove every .mps row under @p root; returns how many went. */
+    int removeUnder(const std::filesystem::path& root);
 
     // Upsert a single .mps file. The preset_kind is derived from the
     // path's first segment under `presetsRoot` (Chains/Racks/Devices),

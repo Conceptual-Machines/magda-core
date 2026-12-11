@@ -89,11 +89,23 @@ void addPlugin(const std::vector<PluginPresetScanner::Entry>& entries, const juc
 }  // namespace
 
 std::vector<DevicePresetChoice> devicePresetEntries(
-    const juce::File& magdaDir, const std::vector<PluginPresetScanner::Entry>& pluginFiles) {
+    const std::vector<juce::File>& magdaDirs,
+    const std::vector<PluginPresetScanner::Entry>& pluginFiles) {
     std::vector<DevicePresetChoice> out;
     std::vector<std::string> folders;
-    if (magdaDir.isDirectory())
-        addMagda(magdaDir, {}, folders, out);
+    for (const auto& dir : magdaDirs) {
+        if (!dir.isDirectory())
+            continue;
+        std::vector<DevicePresetChoice> found;
+        addMagda(dir, {}, folders, found);
+        for (auto& entry : found)
+            if (std::ranges::none_of(out, [&](const auto& e) {
+                    return juce::File::areFileNamesCaseSensitive()
+                               ? e.magdaPath == entry.magdaPath
+                               : e.magdaPath.equalsIgnoreCase(entry.magdaPath);
+                }))
+                out.push_back(std::move(entry));
+    }
     addPlugin(pluginFiles, {}, folders, out);
 
     // Uncategorized presets come after every category.

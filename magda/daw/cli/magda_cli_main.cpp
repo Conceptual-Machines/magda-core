@@ -23,6 +23,7 @@
 #include "api/track_api.hpp"
 #include "core/TrackManager.hpp"
 #include "engine/AudioEngine.hpp"
+#include "magda/agents/skill_bundle.hpp"
 #include "project/ProjectInfo.hpp"
 #include "project/ProjectManager.hpp"
 #include "version.hpp"
@@ -632,6 +633,7 @@ void printUsage(std::ostream& out) {
         << "                   [--to <time>] [--sample-rate <hz>] [--bit-depth <bits>]\n"
         << "                   [--dither off|tpdf|shaped] [--bitrate <kbps> | --vbr <0-9>]\n"
         << "  magda-cli openrpc [--out <file.json>]\n"
+        << "  magda-cli skills <agents-dir> --out <empty-dir>\n"
         << "\n"
         << "Commands:\n";
 
@@ -1107,6 +1109,19 @@ int writeOpenRpc(const juce::StringArray& args) {
     return 0;
 }
 
+int writeSkills(const juce::StringArray& args) {
+    if (args.size() != 4 || args[2] != "--out") {
+        printUsage(std::cerr);
+        return 2;
+    }
+    const auto written = magda::agent::writeSkillBundle(fileFromArg(args[1]), fileFromArg(args[3]));
+    if (written.failed()) {
+        std::cerr << written.getErrorMessage() << "\n";
+        return 1;
+    }
+    return 0;
+}
+
 int bootOnly() {
     HeadlessEngineSession session;
     if (!session.initialize()) {
@@ -1148,6 +1163,8 @@ int main(int argc, char* argv[]) {
             return renderProject(args);
         if (command == "openrpc")
             return writeOpenRpc(args);
+        if (command == "skills")
+            return writeSkills(args);
 
         std::cerr << "Unknown command: " << command << "\n";
         printUsage(std::cerr);

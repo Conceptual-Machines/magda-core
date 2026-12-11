@@ -224,14 +224,15 @@ void migrate(sqlite3* db, int fromVersion) {
     if (fromVersion < 9) {
         rebuildMediaFileTable(db);
     }
-    // v10: paths stored before libraryPath (#2687), and the duplicate rows they left.
-    if (fromVersion < 10) {
-        canonicalizeLibraryPaths(db);
-    }
-    // v11: after the v9 rebuild, whose frozen column list predates it.
+    // v11: after the v9 rebuild, whose frozen column list predates it, and before v10, whose
+    // duplicate merge reads it.
     if (fromVersion < 11 && !columnExists(db, "media_file", "labels_json")) {
         execOrThrow(db, "ALTER TABLE media_file ADD COLUMN labels_json TEXT",
                     "migrate v11 labels_json");
+    }
+    // v10: paths stored before libraryPath (#2687), and the duplicate rows they left.
+    if (fromVersion < 10) {
+        canonicalizeLibraryPaths(db);
     }
     // v12: kSchemaSql created media_preset_device; a zero mtime makes the next preset scan
     // re-read every .mps row instead of skipping it as unchanged.
@@ -247,6 +248,15 @@ void migrate(sqlite3* db, int fromVersion) {
                         "migrate v13 category");
         execOrThrow(db, "UPDATE media_file SET mtime_ns = 0 WHERE kind = 'preset'",
                     "migrate v13 preset categories");
+    }
+    // v15: a deleted row's search entry stayed and matched whatever row reused its id.
+    if (fromVersion < 15) {
+        sqlite::Transaction tx(db);
+        execOrThrow(db, "DROP TABLE IF EXISTS media_fts", "migrate v15 drop search index");
+        execOrThrow(db, kSearchIndexSql, "migrate v15 search index");
+        if (!rebuildSearchIndex(db))
+            throw MediaDatabaseError("migrate v15 search index: " + sqlite::lastError(db));
+        tx.commit();
     }
 }
 
@@ -272,7 +282,7 @@ MediaDatabase::MediaDatabase(const std::filesystem::path& dbPath)
         const int existingVersion = readUserVersion(db_.get());
         const bool freshDb = !tableExists(db_.get(), "media_file");
         execOrThrow(db_.get(), kSchemaSql, "schema init");
-        openedAtVersion_ = freshDb ? kSchemaVersion : existingVersion;
+        execOrThrow(db_.get(), kSearchIndexSql, "search index init");
         if (freshDb) {
             setUserVersion(db_.get(), kSchemaVersion);
         } else {
@@ -305,6 +315,35 @@ int MediaDatabase::schemaVersion() const {
     }
     sqlite3_finalize(stmt);
     return version;
+}
+
+std::optional<std::string> MediaDatabase::setting(const std::string& key) const {
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_.get(), "SELECT value FROM media_setting WHERE key = ?", -1, &stmt,
+                           nullptr) != SQLITE_OK)
+        return std::nullopt;
+    sqlite3_bind_text(stmt, 1, key.c_str(), -1, SQLITE_TRANSIENT);
+    std::optional<std::string> value;
+    if (sqlite3_step(stmt) == SQLITE_ROW)
+        if (const auto* text = sqlite3_column_text(stmt, 0))
+            value = reinterpret_cast<const char*>(text);
+    sqlite3_finalize(stmt);
+    return value;
+}
+
+void MediaDatabase::setSetting(const std::string& key, const std::string& value) {
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_.get(),
+                           "INSERT INTO media_setting (key, value) VALUES (?, ?) "
+                           "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                           -1, &stmt, nullptr) != SQLITE_OK)
+        throw MediaDatabaseError(std::string("prepare setSetting: ") + sqlite3_errmsg(db_.get()));
+    sqlite3_bind_text(stmt, 1, key.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, value.c_str(), -1, SQLITE_TRANSIENT);
+    const int rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE)
+        throw MediaDatabaseError(std::string("setSetting: ") + sqlite3_errmsg(db_.get()));
 }
 
 MediaDatabase::Transaction::Transaction(MediaDatabase& db) : transaction_(db.handle()) {}

@@ -257,6 +257,12 @@ cli:
 openrpc: cli
 	"$(CLI_BINARY_DEBUG)" openrpc --out manual/docs/reference/magda-openrpc.json
 
+# Generate the MCP host skills from the shipped agent folders into build/skills (#3448).
+.PHONY: skills
+skills: cli
+	rm -rf $(BUILD_DIR)/skills
+	"$(CLI_BINARY_DEBUG)" skills resources/agents --out $(BUILD_DIR)/skills
+
 .PHONY: cli-boot
 cli-boot: cli
 	@echo "🎛️  Booting magda-cli headless..."
