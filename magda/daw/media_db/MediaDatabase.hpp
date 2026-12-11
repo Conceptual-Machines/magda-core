@@ -69,6 +69,11 @@ class MediaDatabase {
     // PRAGMA user_version read-back, or -1 if the read fails.
     [[nodiscard]] int schemaVersion() const;
 
+    /// The schema version the file had when opened; the current one for a new file.
+    [[nodiscard]] int openedAtVersion() const noexcept {
+        return openedAtVersion_;
+    }
+
     // RAII transaction: BEGIN on construction, ROLLBACK on destruction
     // unless commit() was called. Use this around batched indexing inserts
     // so a partial scan doesn't leave the DB in a half-written state.
@@ -90,6 +95,7 @@ class MediaDatabase {
   private:
     sqlite::Connection db_;
     std::filesystem::path path_;
+    int openedAtVersion_ = 0;
 };
 
 }  // namespace magda::media

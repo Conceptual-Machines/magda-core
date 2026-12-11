@@ -1435,6 +1435,16 @@ void MediaExplorerContent::loadFileForPreview(const juce::File& file) {
 
     currentPreviewFile_ = file;
 
+    // A preset has no audio to preview; only an audio file that fails to open is an error.
+    if (formatManager_.findFormatForFileExtension(file.getFileExtension()) == nullptr) {
+        playButton_->setEnabled(false);
+        fileInfoLabel_.setText(file.getFileName(), juce::dontSendNotification);
+        fileInfoLabel_.setTooltip(file.getFullPathName());
+        if (thumbnailComponent_)
+            thumbnailComponent_->setFile(juce::File());
+        return;
+    }
+
     auto* reader = formatManager_.createReaderFor(file);
     if (reader != nullptr) {
         // Read the rate off the reader before AudioFormatReaderSource takes ownership.

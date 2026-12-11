@@ -16,6 +16,7 @@ namespace {
 constexpr int kBoxWidth = 96;
 constexpr int kGap = 2;
 constexpr int kStepWidth = 12;
+constexpr int kStepHeight = 12;  // The arrows sit at the dropdown chevron's size, not the header's
 constexpr int kTextInset = 6;
 constexpr int kChevronWidth = 10;
 constexpr int kMinTextWidth = 20;  // below this the box is just its arrow
@@ -156,9 +157,11 @@ void PresetSelector::resized() {
     previous_.setVisible(steps);
     next_.setVisible(steps);
     if (steps) {
-        next_.setBounds(area.removeFromRight(kStepWidth));
+        next_.setBounds(
+            area.removeFromRight(kStepWidth).withSizeKeepingCentre(kStepWidth, kStepHeight));
         area.removeFromRight(kGap);
-        previous_.setBounds(area.removeFromLeft(kStepWidth));
+        previous_.setBounds(
+            area.removeFromLeft(kStepWidth).withSizeKeepingCentre(kStepWidth, kStepHeight));
         area.removeFromLeft(kGap);
     }
     box_->setBounds(area.withSizeKeepingCentre(area.getWidth(), boxHeight_));

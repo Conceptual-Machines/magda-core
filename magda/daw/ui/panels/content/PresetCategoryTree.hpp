@@ -39,11 +39,15 @@ class PresetCategoryTree : public juce::Component {
 
   private:
     class Item;
+    struct Row;
+    static std::vector<Row> rowsFor(const std::vector<magda::media::CategoryNode>& nodes);
     void select(const std::optional<std::string>& category);
+    void syncItems(juce::TreeViewItem& parent, const std::vector<Row>& rows);
     void applyThemeColours();
 
     juce::TreeView tree_;
     std::unique_ptr<Item> root_;
+    std::vector<std::unique_ptr<juce::TreeViewItem>> retired_;
     std::optional<std::string> selected_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PresetCategoryTree)

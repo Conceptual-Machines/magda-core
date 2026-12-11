@@ -10,14 +10,24 @@
 
 namespace magda::daw::ui {
 
+namespace {
+juce::String uniqueNameFor(const std::optional<std::string>& category);
+}  // namespace
+
 class PresetCategoryTree::Item : public juce::TreeViewItem {
   public:
-    Item(PresetCategoryTree& owner, juce::String name, std::optional<std::string> category,
-         int count)
-        : owner_(owner), name_(std::move(name)), category_(std::move(category)), count_(count) {
-        if (category_ && !category_->empty())
-            role_ = magda::trackRoleForCategory(name_.toStdString());
-        refreshIcon();
+    Item(PresetCategoryTree& owner, std::optional<std::string> category)
+        : owner_(owner), category_(std::move(category)) {}
+
+    void update(const juce::String& name, int count) {
+        if (name != name_) {
+            name_ = name;
+            role_ = category_ && !category_->empty()
+                        ? magda::trackRoleForCategory(name_.toStdString())
+                        : std::nullopt;
+            refreshIcon();
+        }
+        count_ = count;
     }
 
     void refreshIcon() {
@@ -35,7 +45,7 @@ class PresetCategoryTree::Item : public juce::TreeViewItem {
     }
 
     juce::String getUniqueName() const override {
-        return category_ ? "c:" + juce::String::fromUTF8(category_->c_str()) : "all";
+        return uniqueNameFor(category_);
     }
 
     int getItemHeight() const override {
@@ -82,13 +92,8 @@ class PresetCategoryTree::Item : public juce::TreeViewItem {
 
 namespace {
 
-void addNodes(juce::TreeViewItem& parent, const std::vector<magda::media::CategoryNode>& nodes,
-              const std::function<juce::TreeViewItem*(const magda::media::CategoryNode&)>& make) {
-    for (const auto& node : nodes) {
-        auto* item = make(node);
-        parent.addSubItem(item);
-        addNodes(*item, node.children, make);
-    }
+juce::String uniqueNameFor(const std::optional<std::string>& category) {
+    return category ? "c:" + juce::String::fromUTF8(category->c_str()) : "all";
 }
 
 juce::TreeViewItem* findCategory(juce::TreeViewItem& parent, const juce::String& uniqueName) {
@@ -104,10 +109,27 @@ juce::TreeViewItem* findCategory(juce::TreeViewItem& parent, const juce::String&
 
 }  // namespace
 
-PresetCategoryTree::PresetCategoryTree() {
+struct PresetCategoryTree::Row {
+    juce::String name;
+    std::optional<std::string> category;
+    int count = 0;
+    std::vector<Row> children;
+};
+
+std::vector<PresetCategoryTree::Row> PresetCategoryTree::rowsFor(
+    const std::vector<magda::media::CategoryNode>& nodes) {
+    std::vector<Row> rows;
+    for (const auto& node : nodes)
+        rows.push_back({juce::String::fromUTF8(node.name.c_str()), node.path, node.count,
+                        rowsFor(node.children)});
+    return rows;
+}
+
+PresetCategoryTree::PresetCategoryTree() : root_(std::make_unique<Item>(*this, std::nullopt)) {
     tree_.setRootItemVisible(false);
     tree_.setDefaultOpenness(false);
     tree_.setIndentSize(14);
+    tree_.setRootItem(root_.get());
     addAndMakeVisible(tree_);
     applyThemeColours();
     setCategories({}, 0, 0);
@@ -117,29 +139,57 @@ PresetCategoryTree::~PresetCategoryTree() {
     tree_.setRootItem(nullptr);
 }
 
+// Rows keep their items: the tree holds on to the item under a pressed mouse, so one deleted
+// mid-click would be read after it is freed.
+void PresetCategoryTree::syncItems(juce::TreeViewItem& parent, const std::vector<Row>& rows) {
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const auto& row = rows[i];
+        const int index = static_cast<int>(i);
+        const auto key = uniqueNameFor(row.category);
+        auto* item = static_cast<Item*>(parent.getSubItem(index));
+        if (item == nullptr || item->getUniqueName() != key) {
+            Item* existing = nullptr;
+            for (int j = index + 1; j < parent.getNumSubItems() && existing == nullptr; ++j)
+                if (parent.getSubItem(j)->getUniqueName() == key) {
+                    existing = static_cast<Item*>(parent.getSubItem(j));
+                    parent.removeSubItem(j, false);
+                }
+            item = existing != nullptr ? existing : new Item(*this, row.category);
+            parent.addSubItem(item, index);
+        }
+        item->update(row.name, row.count);
+        syncItems(*item, row.children);
+    }
+    while (parent.getNumSubItems() > static_cast<int>(rows.size())) {
+        const int last = parent.getNumSubItems() - 1;
+        retired_.emplace_back(parent.getSubItem(last));
+        parent.removeSubItem(last, false);
+    }
+}
+
 void PresetCategoryTree::setCategories(const std::vector<magda::media::CategoryNode>& nodes,
                                        int total, int uncategorized) {
-    const auto openness = root_ != nullptr ? tree_.getOpennessState(false) : nullptr;
-    tree_.setRootItem(nullptr);
-
-    root_ = std::make_unique<Item>(*this, juce::String(), std::nullopt, total);
-    root_->addSubItem(new Item(*this, "All presets", std::nullopt, total));
-    addNodes(*root_, nodes, [this](const magda::media::CategoryNode& node) {
-        return new Item(*this, juce::String::fromUTF8(node.name.c_str()), node.path, node.count);
-    });
+    std::vector<Row> rows;
+    rows.push_back({"All presets", std::nullopt, total, {}});
+    for (auto& row : rowsFor(nodes))
+        rows.push_back(std::move(row));
     if (uncategorized > 0)
-        root_->addSubItem(new Item(*this, "Uncategorized", std::string(), uncategorized));
-    tree_.setRootItem(root_.get());
-    if (openness != nullptr)
-        tree_.restoreOpennessState(*openness, false);
+        rows.push_back({"Uncategorized", std::string(), uncategorized, {}});
+
+    // Removed rows wait for a release: the tree may still hold the one under the mouse.
+    if (!tree_.isMouseButtonDown(true))
+        retired_.clear();
+    syncItems(*root_, rows);
+    tree_.repaint();
 
     // A category the current filters leave empty is gone; the tree falls back to all presets.
-    const auto wanted = selected_ ? "c:" + juce::String::fromUTF8(selected_->c_str()) : "all";
-    auto* item = findCategory(*root_, wanted);
+    auto* item = findCategory(*root_, uniqueNameFor(selected_));
     if (item == nullptr) {
         selected_.reset();
         item = root_->getSubItem(0);
     }
+    if (item->isSelected())
+        return;
     for (auto* parent = item->getParentItem(); parent != nullptr; parent = parent->getParentItem())
         parent->setOpen(true);
     item->setSelected(true, true, juce::dontSendNotification);
@@ -149,7 +199,7 @@ void PresetCategoryTree::select(const std::optional<std::string>& category) {
     if (selected_ == category)
         return;
     selected_ = category;
-    // After the click returns: the search this starts rebuilds the tree, item included.
+    // After the click returns: the search this starts updates the rows under the mouse.
     juce::Component::SafePointer<PresetCategoryTree> self(this);
     juce::MessageManager::callAsync([self]() {
         if (self != nullptr && self->onSelectionChanged)
