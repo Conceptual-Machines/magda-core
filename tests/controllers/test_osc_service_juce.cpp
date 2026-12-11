@@ -129,6 +129,7 @@ class OscServiceTest final : public juce::UnitTest {
         testUnchangedConfigKeepsSocket();
         testPortChangeRebinds();
         testUnbindableAddressLeavesNothingListening();
+        testPortIsNotShared();
         testDatagramReachesSink();
         testBundlesAreUnpacked();
         testForeignAddressIsIgnored();
@@ -215,6 +216,20 @@ class OscServiceTest final : public juce::UnitTest {
 
         expect(!h.service->applyConfig(), "an unbindable address must not report success");
         expect(!h.service->isListening(), "and must not leave a socket open anywhere else");
+    }
+
+    void testPortIsNotShared() {
+        beginTest("Another socket cannot bind the listening port (#3615)");
+
+        // A JUCE DatagramSocket sets SO_REUSEADDR, so on Linux a second one could
+        // bind this port and the newest socket would receive the surface's traffic.
+        const ScopedOscConfig config(true, 0);
+        Harness h;
+        expect(h.service->applyConfig());
+
+        juce::DatagramSocket intruder(false);
+        expect(!intruder.bindToPort(h.service->boundPort(), "127.0.0.1"),
+               "the listening port must not be shared with another socket");
     }
 
     void testDatagramReachesSink() {

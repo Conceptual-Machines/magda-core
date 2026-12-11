@@ -214,6 +214,9 @@ bool OscService::open(int port, const juce::String& address) {
     jassert(receive_ == nullptr);
 
     auto socket = std::make_unique<juce::DatagramSocket>(/*enableBroadcasting*/ false);
+    // JUCE sets SO_REUSEADDR on every DatagramSocket. On Linux that lets any later
+    // bind, port-0 autobinds included, share this port and take its unicast (#3615).
+    socket->setEnablePortReuse(false);
     const bool bound =
         address.isEmpty() ? socket->bindToPort(port) : socket->bindToPort(port, address);
     if (!bound) {
