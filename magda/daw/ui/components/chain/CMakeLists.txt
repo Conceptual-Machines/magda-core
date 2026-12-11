@@ -227,6 +227,7 @@ target_sources(magda_daw_app PRIVATE
     custom_ui/NimbusUI.hpp
     custom_ui/SpectralFxUI.hpp
     custom_ui/DeviceTelemetrySources.hpp
+    custom_ui/RenderedDeviceQuery.hpp
     custom_ui/SequencerFaceplate.hpp
     custom_ui/StepSequencerUI.hpp
     custom_ui/PolyStepSequencerUI.hpp

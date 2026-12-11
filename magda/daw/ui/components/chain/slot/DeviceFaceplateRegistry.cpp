@@ -6,7 +6,20 @@
 #include <map>
 #include <mutex>
 
+#include "audio/plugins/MagdaDevice.hpp"
+
 namespace magda::daw::ui {
+
+std::shared_ptr<magda::sdk::DeviceTelemetry> DeviceFaceplate::telemetry(
+    std::string_view key) const {
+    auto device = renderedDevice ? renderedDevice() : nullptr;
+    if (device == nullptr)
+        return {};
+    auto* surface = device->telemetry(key);
+    return surface != nullptr
+               ? std::shared_ptr<magda::sdk::DeviceTelemetry>{std::move(device), surface}
+               : nullptr;
+}
 
 namespace {
 
