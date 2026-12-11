@@ -25,6 +25,8 @@ class PresetSelector : public juce::Component {
 
     std::function<void()> onOpenMenu;
     std::function<void()> onSave;
+    /// -1 for the previous preset, 1 for the next; the arrows show once this is set (#3598).
+    std::function<void(int step)> onStep;
 
     /** @brief Name the preset by its path, shown without folders; empty shows "Presets". */
     void setPresetName(const juce::String& presetName);
@@ -39,6 +41,8 @@ class PresetSelector : public juce::Component {
     juce::Button& getBox();
 
     magda::SvgButton& getSaveButton();
+    magda::SvgButton& getPreviousButton();
+    magda::SvgButton& getNextButton();
 
     /** @brief Stands @p button after the floppy disk, at its size. The caller owns it. */
     void setTrailingButton(juce::Component* button);
@@ -52,6 +56,8 @@ class PresetSelector : public juce::Component {
 
     std::unique_ptr<Box> box_;
     magda::SvgButton save_;
+    magda::SvgButton previous_;
+    magda::SvgButton next_;
     juce::Component* trailing_ = nullptr;
     int boxHeight_;
     int saveWidth_;

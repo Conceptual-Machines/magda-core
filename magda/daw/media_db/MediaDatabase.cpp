@@ -240,6 +240,14 @@ void migrate(sqlite3* db, int fromVersion) {
                     "UPDATE media_file SET mtime_ns = 0 WHERE kind = 'preset' AND format = 'mps'",
                     "migrate v12 preset devices");
     }
+    // v13: the preset category (#3598); every preset is read again on its next scan.
+    if (fromVersion < 13) {
+        if (!columnExists(db, "media_file", "category"))
+            execOrThrow(db, "ALTER TABLE media_file ADD COLUMN category TEXT",
+                        "migrate v13 category");
+        execOrThrow(db, "UPDATE media_file SET mtime_ns = 0 WHERE kind = 'preset'",
+                    "migrate v13 preset categories");
+    }
 }
 
 }  // namespace

@@ -22,6 +22,8 @@
 #include <string>
 #include <vector>
 
+#include "PresetCategory.hpp"
+
 namespace magda::media {
 
 class MediaDatabase;
@@ -50,6 +52,9 @@ struct QueryFilters {
     std::optional<std::string> device;
     /// "instrument" for a preset that loads one, "effect" for one that loads only effects.
     std::optional<std::string> role;
+    /// A category path, as "Bass/Reese"; matches it and every category under it, case ignored.
+    /// Empty matches the presets without a category.
+    std::optional<std::string> category;
 };
 
 struct QueryResult {
@@ -78,6 +83,7 @@ struct QueryResult {
     std::string presetKind;
     std::vector<std::string> devices;
     std::vector<std::string> formats;
+    std::string category;
     float score = 0.0F;  // NaN when no text query (filter-only browse)
 };
 
@@ -150,6 +156,9 @@ class MediaDbQuery {
 
     /** @brief Rows a filter-only browse with @p filters would page through. */
     [[nodiscard]] int countMatching(const QueryFilters& filters) const;
+
+    /** @brief Rows per category that @p filters match, the category filter left out. */
+    [[nodiscard]] std::vector<CategoryCount> categoryCounts(QueryFilters filters) const;
 
     /** @brief Names of the devices the indexed presets load, alphabetical. */
     [[nodiscard]] std::vector<std::string> presetDeviceNames() const;

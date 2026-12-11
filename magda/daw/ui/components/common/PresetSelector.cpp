@@ -5,6 +5,8 @@
 
 #include <BinaryData.h>
 
+#include <tuple>
+
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -13,6 +15,7 @@ namespace magda::daw::ui {
 namespace {
 constexpr int kBoxWidth = 96;
 constexpr int kGap = 2;
+constexpr int kStepWidth = 12;
 constexpr int kTextInset = 6;
 constexpr int kChevronWidth = 10;
 constexpr int kMinTextWidth = 20;  // below this the box is just its arrow
@@ -61,6 +64,8 @@ class PresetSelector::Box : public juce::Button {
 PresetSelector::PresetSelector(int boxHeight, int saveWidth)
     : box_(std::make_unique<Box>()),
       save_("Save Preset", BinaryData::save_svg, BinaryData::save_svgSize),
+      previous_("Previous Preset", BinaryData::chevron_left_svg, BinaryData::chevron_left_svgSize),
+      next_("Next Preset", BinaryData::chevron_right_svg, BinaryData::chevron_right_svgSize),
       boxHeight_(boxHeight),
       saveWidth_(saveWidth) {
     setInterceptsMouseClicks(false, true);
@@ -77,6 +82,20 @@ PresetSelector::PresetSelector(int boxHeight, int saveWidth)
             onSave();
     };
     addAndMakeVisible(save_);
+
+    for (auto [button, step, tip] :
+         {std::tuple{&previous_, -1, "Previous Preset"}, std::tuple{&next_, 1, "Next Preset"}}) {
+        button->setTooltip(tip);
+        // After the click returns: loading a preset can rebuild the slot holding this button.
+        button->onClick = [this, step = step]() {
+            juce::Component::SafePointer<PresetSelector> self(this);
+            juce::MessageManager::callAsync([self, step]() {
+                if (self != nullptr && self->onStep)
+                    self->onStep(step);
+            });
+        };
+        addChildComponent(*button);
+    }
 
     setPresetName({});
 }
@@ -105,6 +124,14 @@ magda::SvgButton& PresetSelector::getSaveButton() {
     return save_;
 }
 
+magda::SvgButton& PresetSelector::getPreviousButton() {
+    return previous_;
+}
+
+magda::SvgButton& PresetSelector::getNextButton() {
+    return next_;
+}
+
 void PresetSelector::setTrailingButton(juce::Component* button) {
     trailing_ = button;
     if (trailing_ != nullptr)
@@ -113,7 +140,8 @@ void PresetSelector::setTrailingButton(juce::Component* button) {
 }
 
 int PresetSelector::getPreferredWidth() const {
-    return kBoxWidth + kGap + saveWidth_ + (trailing_ != nullptr ? kGap + saveWidth_ : 0);
+    return kBoxWidth + kGap + saveWidth_ + (trailing_ != nullptr ? kGap + saveWidth_ : 0) +
+           (onStep ? 2 * (kStepWidth + kGap) : 0);
 }
 
 void PresetSelector::resized() {
@@ -124,6 +152,15 @@ void PresetSelector::resized() {
     }
     save_.setBounds(area.removeFromRight(saveWidth_));
     area.removeFromRight(kGap);
+    const bool steps = onStep != nullptr;
+    previous_.setVisible(steps);
+    next_.setVisible(steps);
+    if (steps) {
+        next_.setBounds(area.removeFromRight(kStepWidth));
+        area.removeFromRight(kGap);
+        previous_.setBounds(area.removeFromLeft(kStepWidth));
+        area.removeFromLeft(kGap);
+    }
     box_->setBounds(area.withSizeKeepingCentre(area.getWidth(), boxHeight_));
 }
 

@@ -1058,6 +1058,9 @@ MediaDbBrowserContent::MediaDbBrowserContent(bool isPopOutInstance, std::string 
     bpmRange_.onChange = [this]() { restartSearch(); };
     addAndMakeVisible(bpmRange_);
 
+    categoryTree_.onSelectionChanged = [this]() { restartSearch(); };
+    addChildComponent(categoryTree_);
+
     tonalSwitch_.setTooltip("Only pitched material");
     tonalSwitch_.onClick = [this]() {
         tonalSwitch_.setOn(!tonalSwitch_.isOn());
@@ -1346,6 +1349,8 @@ void MediaDbBrowserContent::resized() {
         rangeLabel_.setBounds(footer);
     }
 
+    if (categoryTree_.isVisible())
+        categoryTree_.setBounds(bounds.removeFromLeft(juce::jmin(200, bounds.getWidth() / 3)));
     resultsTable_.setBounds(bounds);
     emptyState_.setBounds(bounds);
 }
@@ -2152,6 +2157,7 @@ magda::media::QueryFilters MediaDbBrowserContent::currentFilters() const {
         f.role = selectedString(roleFilter_, kRoles);
         if (deviceFilter_.getSelectedIndex() > 0)
             f.device = deviceFilter_.getOptions()[deviceFilter_.getSelectedIndex()].toStdString();
+        f.category = categoryTree_.getSelectedCategory();
     } else {
         f.family = selectedString(familyFilter_, kFamilies);
         f.shape = selectedString(shapeFilter_, kShapes);
@@ -2184,6 +2190,9 @@ void MediaDbBrowserContent::runSearch() {
         return;
     }
 
+    // The tree first: a category the other filters empty falls back to all presets.
+    if (showingPresets())
+        refreshCategoryTree(currentFilters());
     const auto filters = currentFilters();
     const auto sort = currentSort();
     const bool hasText = !queryText_.isEmpty();
@@ -2456,6 +2465,7 @@ void MediaDbBrowserContent::applyKindLayout() {
         c->setVisible(!presets);
     for (auto* pill : {&presetTypeFilter_, &deviceFilter_, &roleFilter_})
         pill->setVisible(presets);
+    categoryTree_.setVisible(presets);
 
     // A sort on a column this kind hides would order rows by values the user cannot see.
     const int sortColumn = header.getSortColumnId();
@@ -2480,6 +2490,19 @@ void MediaDbBrowserContent::refreshDeviceOptions() {
     deviceFilter_.setOptions(std::move(options));
     if (before > 0 && deviceFilter_.getSelectedIndex() == 0)
         restartSearch();
+}
+
+void MediaDbBrowserContent::refreshCategoryTree(const magda::media::QueryFilters& filters) {
+    auto& ctx = magda::media::MediaDbContext::getInstance();
+    magda::media::MediaDbQuery query(ctx.db(), nullptr, nullptr);
+    auto all = filters;
+    all.category.reset();
+    const auto counts = query.categoryCounts(all);
+    const int total = query.countMatching(all);
+    int categorized = 0;
+    for (const auto& entry : counts)
+        categorized += entry.count;
+    categoryTree_.setCategories(magda::media::categoryTree(counts), total, total - categorized);
 }
 
 void MediaDbBrowserContent::visibilityChanged() {

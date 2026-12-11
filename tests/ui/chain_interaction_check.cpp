@@ -590,7 +590,8 @@ int main() {
                   "Edit doesn't stand beside the floppy disk");
         }
         {
-            // Every device opens one preset menu, with a plugin's files and programs in it (#3213).
+            // Every device opens one preset menu, with a plugin's files and programs in it (#3213),
+            // its presets under their categories (#3598).
             const auto itemsOf = [](const juce::PopupMenu& menu) {
                 juce::StringArray items;
                 for (juce::PopupMenu::MenuItemIterator item(menu, true); item.next();)
@@ -604,28 +605,32 @@ int main() {
             preset.name = "Factory Bass";
             preset.file = juce::File::getSpecialLocation(juce::File::tempDirectory)
                               .getChildFile("Factory Bass.vstpreset");
+            PluginPresetScanner::Entry folder;
+            folder.name = "Bass";
+            folder.isFolder = true;
+            folder.children = {preset};
             PluginPresetSources plugin;
-            plugin.files = {preset};
+            plugin.files = {folder};
             plugin.programs = juce::StringArray{"One", ""};
             plugin.extension = ".vstpreset";
             const auto hosted = buildDevicePresetMenu(device, plugin, {});
             const auto hostedItems = itemsOf(hosted.menu);
-            for (const auto* expected :
-                 {"Plugin Presets", "Factory Bass", "Built-in Programs", "One", "Program 2",
-                  "Save as .vstpreset...", "Reveal in Finder", "Reveal Plugin Preset Folder",
-                  "Rescan"})
+            for (const auto* expected : {"Bass", "Factory Bass", "Built-in Programs", "One",
+                                         "Program 2", "Save as .vstpreset...", "Reveal in Finder",
+                                         "Reveal Plugin Preset Folder", "Rescan"})
                 check(hostedItems.contains(expected), "the hosted preset menu lost an item");
             check(!hostedItems.contains("(no presets yet)"),
                   "the hosted preset menu says it has no presets");
-            check(hosted.pluginFiles.size() == 1 && hosted.pluginFiles[0] == preset.file,
-                  "a plugin preset doesn't resolve to its file");
+            check(hosted.presets.size() == 1 && hosted.presets[0].pluginFile == preset.file &&
+                      hosted.presets[0].category == "Bass",
+                  "a plugin preset doesn't resolve to its file and category");
 
             const auto bare = itemsOf(buildDevicePresetMenu(device, {}, {}).menu);
             check(bare.contains("(no presets yet)") && bare.contains("Reveal in Finder"),
                   "a device with no presets lost its menu");
             check(bare.contains("Save as Default Preset") && bare.contains("Load Default Preset"),
                   "the preset menu lost its default preset items (#3311)");
-            for (const auto* absent : {"Plugin Presets", "Built-in Programs", "Rescan"})
+            for (const auto* absent : {"Built-in Programs", "Rescan"})
                 check(!bare.contains(absent), "a device without plugin presets shows their items");
 
             // A device with its own items to load has something, even with no saved presets.

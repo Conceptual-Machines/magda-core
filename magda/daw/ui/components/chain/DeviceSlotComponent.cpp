@@ -347,6 +347,10 @@ DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
     const auto headerButton = DeviceSlotComponent::getHeaderButtonSize();
     presetSelector_ = std::make_unique<PresetSelector>(headerButton.y, headerButton.x);
     presetSelector_->onOpenMenu = [this]() { showPresetMenu(); };
+    presetSelector_->onStep = [this](int step) {
+        magda::daw::ui::stepDevicePreset(device_, nodePath_, isInternalDevice(), step,
+                                         presetMenuCallbacks());
+    };
     presetSelector_->onSave = [this]() { showSavePresetDialog(); };
     presetSelector_->setPresetName(device_.presetName);
     addAndMakeVisible(*presetSelector_);
@@ -1395,8 +1399,14 @@ void DeviceSlotComponent::styleDeviceHeaderButtons() {
         button.setHoverColor(ActiveTheme::PRESET_INDIGO);
         button.setIconPadding(4.0f);  // these glyphs sit well inside their viewBoxes
     };
-    if (presetSelector_)
+    if (presetSelector_) {
         stylePresetAction(presetSelector_->getSaveButton());
+        for (auto* arrow :
+             {&presetSelector_->getPreviousButton(), &presetSelector_->getNextButton()}) {
+            stylePresetAction(*arrow);
+            arrow->setIconPadding(1.0f);
+        }
+    }
     if (faustEditButton_)
         stylePresetAction(*faustEditButton_);
     style(multiOutButton_.get(), DeviceIcon::Action, ActiveTheme::ACCENT_PRIMARY);
@@ -1770,10 +1780,9 @@ int DeviceSlotComponent::getPreferredWidth() const {
     return getTotalWidth(contentWidth) + meterExtra;
 }
 
-void DeviceSlotComponent::showPresetMenu() {
+magda::daw::ui::DevicePresetMenuCallbacks DeviceSlotComponent::presetMenuCallbacks() {
     juce::Component::SafePointer<DeviceSlotComponent> self(this);
-    presetSelector_->setMenuOpen(true);
-    magda::daw::ui::DevicePresetMenuCallbacks callbacks{
+    return {
         .onPresetLoaded =
             [self](const magda::DeviceInfo& liveDevice) {
                 if (self != nullptr)
@@ -1790,6 +1799,12 @@ void DeviceSlotComponent::showPresetMenu() {
                     self->presetSelector_->setMenuOpen(false);
             },
     };
+}
+
+void DeviceSlotComponent::showPresetMenu() {
+    juce::Component::SafePointer<DeviceSlotComponent> self(this);
+    presetSelector_->setMenuOpen(true);
+    auto callbacks = presetMenuCallbacks();
     if (faustUI_ != nullptr)
         callbacks.addDeviceItems = [self](juce::PopupMenu& menu) {
             if (self != nullptr && self->faustUI_ != nullptr)

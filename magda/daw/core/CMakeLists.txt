@@ -83,6 +83,7 @@ target_sources(magda_daw PRIVATE
     PluginPreferences.cpp
     PluginCapabilities.cpp
     PluginPresetScanner.cpp
+    DevicePresetList.cpp
     # Parameter alias system (issue #1062)
     aliases/Target.cpp
     aliases/ParamNameNormalize.cpp

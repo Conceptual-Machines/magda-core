@@ -86,6 +86,16 @@ BuiltWhere buildWhere(const QueryFilters& f) {
         clauses.emplace_back("id IN (SELECT file_id FROM media_preset_device WHERE name = ?)");
         w.binds.emplace_back(*f.device);
     }
+    // The category and everything under it; an empty one is the presets with none.
+    if (f.category && f.category->empty()) {
+        clauses.emplace_back("category IS NULL");
+    } else if (f.category) {
+        clauses.emplace_back(
+            "(category = ? COLLATE NOCASE OR substr(category, 1, length(?)) = ? COLLATE NOCASE)");
+        w.binds.emplace_back(*f.category);
+        w.binds.emplace_back(*f.category + "/");
+        w.binds.emplace_back(*f.category + "/");
+    }
     if (f.role == "instrument") {
         clauses.emplace_back(kLoadsInstrument);
     } else if (f.role == "effect") {
@@ -311,7 +321,7 @@ constexpr const char* kResultColumns =
     "(SELECT GROUP_CONCAT(name, char(31)) FROM media_preset_device "
     " WHERE file_id = media_file.id) AS devices, "
     "(SELECT GROUP_CONCAT(DISTINCT format) FROM media_preset_device "
-    " WHERE file_id = media_file.id) AS formats";
+    " WHERE file_id = media_file.id) AS formats, category";
 
 std::vector<std::string> splitList(const std::optional<std::string>& joined, char separator) {
     std::vector<std::string> out;
@@ -351,6 +361,7 @@ QueryResult readResult(sqlite3_stmt* stmt) {
     r.presetKind = optString(stmt, 15).value_or("");
     r.devices = splitList(optString(stmt, 16), '\x1f');
     r.formats = splitList(optString(stmt, 17), ',');
+    r.category = optString(stmt, 18).value_or("");
     return r;
 }
 
@@ -848,6 +859,26 @@ int MediaDbQuery::countMatching(const QueryFilters& filters) const {
     }
     sqlite3_finalize(stmt);
     return n;
+}
+
+std::vector<CategoryCount> MediaDbQuery::categoryCounts(QueryFilters filters) const {
+    filters.category.reset();
+    const BuiltWhere where = buildWhere(filters);
+    const std::string sql = "SELECT category, COUNT(*) FROM media_file WHERE category IS NOT NULL "
+                            "AND " +
+                            where.clause + " GROUP BY category";
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_.handle(), sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
+        return {};
+    }
+    bindAll(stmt, 1, where);
+    std::vector<CategoryCount> out;
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        out.push_back({reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0)),
+                       sqlite3_column_int(stmt, 1)});
+    }
+    sqlite3_finalize(stmt);
+    return out;
 }
 
 std::vector<std::string> MediaDbQuery::presetDeviceNames() const {

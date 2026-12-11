@@ -20,6 +20,7 @@
 #include "../core/DeviceInfo.hpp"
 #include "MediaDatabase.hpp"
 #include "PathRules.hpp"
+#include "PresetCategory.hpp"
 
 namespace magda::media {
 
@@ -255,14 +256,15 @@ void upsertFts(sqlite3* db, std::int64_t fileId, const std::string& pathText) {
 
 // Insert or update a preset row. Returns the row id, or -1 on failure.
 std::int64_t upsertPresetRow(sqlite3* db, const std::filesystem::path& path,
-                             const std::string& presetKind, const FileMeta& meta) {
+                             const std::string& presetKind, const std::string& category,
+                             const FileMeta& meta) {
     static constexpr const char* kSql = R"SQL(
         INSERT INTO media_file (
             path, kind, format, size_bytes, mtime_ns, indexed_at,
-            display_name, preset_kind
+            display_name, preset_kind, category
         ) VALUES (
             :path, 'preset', 'mps', :size, :mtime, :indexed,
-            :display_name, :preset_kind
+            :display_name, :preset_kind, :category
         )
         ON CONFLICT(path) DO UPDATE SET
             kind = excluded.kind,
@@ -271,7 +273,8 @@ std::int64_t upsertPresetRow(sqlite3* db, const std::filesystem::path& path,
             mtime_ns = excluded.mtime_ns,
             indexed_at = excluded.indexed_at,
             display_name = excluded.display_name,
-            preset_kind = excluded.preset_kind
+            preset_kind = excluded.preset_kind,
+            category = excluded.category
         RETURNING id
     )SQL";
 
@@ -291,6 +294,10 @@ std::int64_t upsertPresetRow(sqlite3* db, const std::filesystem::path& path,
     sqlite3_bind_int64(stmt, p(":indexed"), now);
     sqlite3_bind_text(stmt, p(":display_name"), displayName.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, p(":preset_kind"), presetKind.c_str(), -1, SQLITE_TRANSIENT);
+    if (category.empty())
+        sqlite3_bind_null(stmt, p(":category"));
+    else
+        sqlite3_bind_text(stmt, p(":category"), category.c_str(), -1, SQLITE_TRANSIENT);
 
     std::int64_t id = -1;
     if (sqlite3_step(stmt) == SQLITE_ROW) {
@@ -300,13 +307,46 @@ std::int64_t upsertPresetRow(sqlite3* db, const std::filesystem::path& path,
     return id;
 }
 
+// Folders under Chains/, Racks/ or Devices/<device>/.
+std::vector<std::string> categoryFolders(const std::filesystem::path& presetsRoot,
+                                         const std::filesystem::path& path,
+                                         const std::string& presetKind) {
+    std::error_code ec;
+    const auto rel = std::filesystem::relative(path.parent_path(), presetsRoot, ec);
+    std::vector<std::string> folders;
+    for (const auto& part : rel)
+        if (!part.empty() && part != ".")
+            folders.push_back(part.string());
+    const size_t skip = presetKind == "device" ? 2 : 1;
+    if (ec || folders.size() <= skip)
+        return {};
+    return {folders.begin() + static_cast<std::ptrdiff_t>(skip), folders.end()};
+}
+
+std::vector<std::string> presetTags(const std::string& text) {
+    const auto root =
+        juce::JSON::parse(juce::String::fromUTF8(text.data(), static_cast<int>(text.size())));
+    std::vector<std::string> tags;
+    if (const auto* array = root["tags"].getArray())
+        for (const auto& tag : *array)
+            tags.push_back(tag.toString().toStdString());
+    return tags;
+}
+
 // Writes the row, its devices and its FTS entry. Returns false on failure.
-bool writePreset(sqlite3* db, const std::filesystem::path& path, const std::string& presetKind,
+bool writePreset(sqlite3* db, const std::filesystem::path& presetsRoot,
+                 const std::filesystem::path& path, const std::string& presetKind,
                  const FileMeta& meta) {
-    const auto id = upsertPresetRow(db, path, presetKind, meta);
+    const auto text = readText(path);
+    const auto devices = readPresetDevices(text);
+    PresetCategorySources sources;
+    sources.folders = categoryFolders(presetsRoot, path, presetKind);
+    for (const auto& device : devices)
+        sources.deviceNames.push_back(device.name);
+    sources.tags = presetTags(text);
+    const auto id = upsertPresetRow(db, path, presetKind, presetCategory(sources), meta);
     if (id < 0)
         return false;
-    const auto devices = readPresetDevices(readText(path));
     writeDevices(db, id, devices);
     upsertFts(db, id, buildSearchText(path, devices));
     return true;
@@ -388,7 +428,7 @@ PresetDbIndexer::Stats PresetDbIndexer::indexAll(const std::filesystem::path& pr
                 continue;
             }
 
-            if (!writePreset(handle, path, presetKind, *meta)) {
+            if (!writePreset(handle, presetsRoot, path, presetKind, *meta)) {
                 ++stats.failed;
                 continue;
             }
@@ -418,7 +458,7 @@ bool PresetDbIndexer::upsertOne(const std::filesystem::path& presetsRoot,
 
     MediaDatabase::Transaction tx(db_);
     sqlite3* handle = db_.handle();
-    if (!writePreset(handle, path, presetKind, *meta)) {
+    if (!writePreset(handle, presetsRoot, path, presetKind, *meta)) {
         return false;
     }
     tx.commit();
