@@ -5,6 +5,7 @@ target_sources(magda_daw_app PRIVATE
     SearchTextEditor.cpp
     MediaDbBrowserContent.cpp
     MediaDbFilterWidgets.cpp
+    PresetCategoryTree.cpp
     ConsoleTranscript.cpp
     PresetBrowserContent.cpp
     EmptyContent.cpp

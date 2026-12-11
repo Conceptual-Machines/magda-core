@@ -13,6 +13,7 @@ target_sources(magda_daw PRIVATE
     MediaDbQuery.cpp
     MediaDbZeroShotTags.cpp
     PathRules.cpp
+    PresetCategory.cpp
     PresetDbIndexer.cpp
     RobertaTokenizer.cpp
     MediaModelDownloader.cpp

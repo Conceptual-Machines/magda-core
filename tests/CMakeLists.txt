@@ -482,6 +482,7 @@ set(TEST_SOURCES
     # Media database (issue #1319) — CLAP zero-shot tagging
     media/test_media_db_zero_shot_tags.cpp
     # Which devices a preset loads (#3467)
+    media/test_preset_category.cpp
     media/test_preset_db_indexer.cpp
     audio/test_limiter_dsp.cpp
     # Stem separation (issue #1288) — HPSS DSP engine + Demucs OLA geometry

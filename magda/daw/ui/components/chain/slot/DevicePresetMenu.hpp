@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/DeviceInfo.hpp"
+#include "core/DevicePresetList.hpp"
 #include "core/PluginPresetScanner.hpp"
 #include "core/TypeIds.hpp"
 
@@ -23,16 +24,15 @@ struct PluginPresetSources {
     juce::String extension;
 };
 
-/** @brief A preset menu's items, and what its preset ids resolve to. */
+/** @brief A preset menu's items, and the presets its ids resolve to. */
 struct DevicePresetMenu {
     juce::PopupMenu menu;
-    juce::StringArray presetPaths;
-    juce::Array<juce::File> pluginFiles;
+    std::vector<magda::DevicePresetChoice> presets;
 };
 
 /**
- * @brief The menu every device's preset box opens (#3213): its MAGDA presets, then what
- *        @p plugin offers and what @p addDeviceItems adds.
+ * @brief The menu every device's preset box opens (#3213): its MAGDA and plug-in presets by
+ *        category (#3598), then what @p plugin offers and what @p addDeviceItems adds.
  */
 DevicePresetMenu buildDevicePresetMenu(const magda::DeviceInfo& device,
                                        const PluginPresetSources& plugin,
@@ -51,6 +51,11 @@ struct DevicePresetMenuCallbacks {
 void showDevicePresetMenu(juce::Component* targetComponent, const magda::DeviceInfo& device,
                           const magda::ChainNodePath& devicePath, bool isInternalDevice,
                           DevicePresetMenuCallbacks callbacks);
+
+/** @brief Loads the preset @p step away from the current one in its category (#3598); false when
+ * the device has none. */
+bool stepDevicePreset(const magda::DeviceInfo& device, const magda::ChainNodePath& devicePath,
+                      bool isInternalDevice, int step, const DevicePresetMenuCallbacks& callbacks);
 
 /** @brief Loads a plugin's own preset @p file into the device at @p devicePath, naming the slot
  * after it. */

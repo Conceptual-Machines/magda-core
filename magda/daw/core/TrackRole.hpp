@@ -9,9 +9,12 @@
 #pragma once
 
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace magda {
 
@@ -159,6 +162,50 @@ constexpr std::optional<TrackRole> trackRoleFromId(std::string_view id) {
     for (int i = 0; i < kTrackRoleCount; ++i)
         if (track_role_detail::kEntries[static_cast<std::size_t>(i)].id == id)
             return static_cast<TrackRole>(i);
+    return std::nullopt;
+}
+
+/** @brief The role a preset category names, as "Pads" or "Synth Bass", for its icon (#3598). */
+inline std::optional<TrackRole> trackRoleForCategory(std::string_view category) {
+    std::string key;
+    for (const char c : category)
+        key += (c == ' ' || c == '_')
+                   ? '-'
+                   : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 14> kAliases{{
+        {"bass", "electric-bass"},
+        {"guitar", "electric-guitar"},
+        {"vocal", "lead-vocal"},
+        {"vox", "lead-vocal"},
+        {"hihat", "hi-hat"},
+        {"hat", "hi-hat"},
+        {"perc", "percussion"},
+        {"sfx", "fx"},
+        {"atmosphere", "atmos"},
+        {"ep", "electric-piano"},
+        {"e-piano", "electric-piano"},
+        {"string", "strings"},
+        {"bell", "bells"},
+        {"drum", "drums"},
+    }};
+    const auto lookup = [](std::string_view word) -> std::optional<TrackRole> {
+        for (const auto& [alias, id] : kAliases)
+            if (word == alias)
+                return trackRoleFromId(id);
+        return word == "none" ? std::nullopt : trackRoleFromId(word);
+    };
+    const auto match = [&](std::string_view word) -> std::optional<TrackRole> {
+        if (auto role = lookup(word))
+            return role;
+        if (word.size() > 1 && word.back() == 's')
+            return lookup(word.substr(0, word.size() - 1));
+        return std::nullopt;
+    };
+    if (auto role = match(key))
+        return role;
+    // "Synth Bass" names a bass, "Soft Pad" a pad.
+    if (const auto dash = key.rfind('-'); dash != std::string::npos)
+        return match(std::string_view(key).substr(dash + 1));
     return std::nullopt;
 }
 

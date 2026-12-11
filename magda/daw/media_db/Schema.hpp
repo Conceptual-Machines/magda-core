@@ -68,7 +68,9 @@ CREATE TABLE IF NOT EXISTS media_file (
 
     -- Preset rows only. NULL for kind='audio'/'clip'. Mirrors the on-disk
     -- folder split under <PresetsDir>/{Chains,Racks,Devices}/.
-    preset_kind TEXT CHECK (preset_kind IN ('chain','rack','device'))
+    preset_kind TEXT CHECK (preset_kind IN ('chain','rack','device')),
+    -- Preset rows only: "Bass/Reese", levels joined by '/' (#3598).
+    category    TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_media_file_kind   ON media_file (kind);

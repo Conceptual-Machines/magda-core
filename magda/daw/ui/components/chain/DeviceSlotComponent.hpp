@@ -465,6 +465,7 @@ class DeviceSlotComponent : public NodeComponent,
 
     void refreshPresetLabel();
     void showPresetMenu();
+    magda::daw::ui::DevicePresetMenuCallbacks presetMenuCallbacks();
     void showSavePresetDialog();
 
     void updateParameterSlots();   // Reload parameter data for current page

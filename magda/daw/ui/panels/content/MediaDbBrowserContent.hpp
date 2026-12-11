@@ -31,6 +31,7 @@
 #include "../../components/common/SvgButton.hpp"
 #include "../../components/common/ToggleSwitch.hpp"
 #include "MediaDbFilterWidgets.hpp"
+#include "PresetCategoryTree.hpp"
 
 namespace magda::daw::ui {
 
@@ -189,6 +190,7 @@ class MediaDbBrowserContent : public juce::Component, private juce::Timer {
     void applyKindLayout();
     /// Reloads the device filter's options from the library; re-runs the search if its pick went.
     void refreshDeviceOptions();
+    void refreshCategoryTree(const magda::media::QueryFilters& filters);
     magda::media::QuerySort currentSort() const;
     void setSortOrder(int columnId, bool ascending);
     void timerCallback() override;
@@ -204,6 +206,7 @@ class MediaDbBrowserContent : public juce::Component, private juce::Timer {
     FilterPill presetTypeFilter_;
     FilterPill deviceFilter_;
     FilterPill roleFilter_;
+    PresetCategoryTree categoryTree_;
     std::unique_ptr<magda::SvgButton> popOutButton_;
     juce::Rectangle<int> headerBand_;  // filter strip, painted as one band
 

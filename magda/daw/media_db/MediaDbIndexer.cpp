@@ -26,6 +26,7 @@
 #include "MediaDatabase.hpp"
 #include "MediaDbZeroShotTags.hpp"
 #include "PathRules.hpp"
+#include "PresetCategory.hpp"
 #include "RobertaTokenizer.hpp"
 #include "Scan.hpp"
 #include "TempoEstimator.hpp"
@@ -699,11 +700,45 @@ void applyZeroShotTagging(sqlite3* db, std::int64_t fileId,
 // by embedMissingAudio() after the scan, so slow CLAP work cannot make file
 // discovery/indexing appear stuck.
 
+// A preset's category (#3598); folders count from @p root, or from a standard preset folder.
+// Without a root and with neither of those, nullopt keeps the category the folder scan found.
+std::optional<std::string> categoryOf(const ScannedFile& f, const std::filesystem::path& root,
+                                      const std::vector<std::pair<std::string, float>>& tags) {
+    PresetCategorySources sources;
+    if (f.format == "vstpreset") {
+        if (auto info = readVstPresetInfo(f.path)) {
+            sources.metadata = info->category;
+            sources.deviceNames.push_back(info->pluginName);
+        }
+    }
+    sources.folders = presetCategoryFolders(f.path, root.empty() ? root : libraryPath(root));
+    if (root.empty() && sources.metadata.empty() && sources.folders.empty())
+        return std::nullopt;
+    for (const auto& tag : tags)
+        sources.tags.push_back(tag.first);
+    return presetCategory(sources);
+}
+
+void writeCategory(sqlite3* db, std::int64_t fileId, const std::string& category) {
+    sqlite3_stmt* stmt = nullptr;
+    sqlite3_prepare_v2(db, "UPDATE media_file SET category = ? WHERE id = ?", -1, &stmt, nullptr);
+    if (category.empty())
+        sqlite3_bind_null(stmt, 1);
+    else
+        sqlite3_bind_text(stmt, 1, category.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 2, fileId);
+    const int rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE)
+        throw MediaDatabaseError("update category failed: " + sqliteLastError(db));
+}
+
 void processOneFile(sqlite3* sqlDb, const ScannedFile& scanned, MediaDbIndexer::Stats& stats,
                     MediaDbIndexer::Mode mode, bool wrapWritesInTransaction,
                     const MediaDbIndexer::FailureFn& failure,
                     const MediaDbIndexer::ShouldCancelFn& shouldCancelFn,
-                    const MediaDbIndexer::ScanTagOptions& scanTagOptions) {
+                    const MediaDbIndexer::ScanTagOptions& scanTagOptions,
+                    const std::filesystem::path& root = {}) {
     ScannedFile f = scanned;
     f.path = libraryPath(scanned.path);
     bool transactionOpen = false;
@@ -774,6 +809,7 @@ void processOneFile(sqlite3* sqlDb, const ScannedFile& scanned, MediaDbIndexer::
         for (const auto& tag : scanTagsFor(f.path, scanTagOptions)) {
             addTag(tags, tag.first);
         }
+        const auto category = storedKind == "preset" ? categoryOf(f, root, tags) : std::nullopt;
 
         // Expensive reads/analysis happen before the write transaction. In
         // parallel scans this keeps SQLite writer locks short; holding a
@@ -791,6 +827,8 @@ void processOneFile(sqlite3* sqlDb, const ScannedFile& scanned, MediaDbIndexer::
         }
 
         replaceTags(sqlDb, fileId, tags, "path");
+        if (category)
+            writeCategory(sqlDb, fileId, *category);
         if (existing && f.kind == "audio") {
             deleteEmbeddings(sqlDb, fileId);
             // Stale CLAP zero-shot tags described the previous audio
@@ -1200,7 +1238,8 @@ MediaDbIndexer::Stats MediaDbIndexer::indexDirectory(const std::filesystem::path
             if (shouldCancel(shouldCancel_)) {
                 break;
             }
-            processOneFile(sqlDb, f, stats, mode, true, failure_, shouldCancel_, scanTagOptions_);
+            processOneFile(sqlDb, f, stats, mode, true, failure_, shouldCancel_, scanTagOptions_,
+                           root);
             ++done;
             if (progress_) {
                 progress_(done, total, f.path);
@@ -1262,7 +1301,7 @@ MediaDbIndexer::Stats MediaDbIndexer::indexDirectory(const std::filesystem::path
                         break;
                     }
                     processOneFile(sqlDb, files[i], local, mode, true, failureRef, cancelCallback,
-                                   scanTagOptions);
+                                   scanTagOptions, root);
                     const int nowDone = ++doneCounter;
                     if (progressRef) {
                         std::scoped_lock lock(progressMutex);
