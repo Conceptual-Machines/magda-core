@@ -10,6 +10,7 @@
 
 #include "../../interaction/ArrangementHitTester.hpp"
 #include "../../panels/state/PanelController.hpp"
+#include "../../state/ModeContent.hpp"
 #include "../../state/TimelineEvents.hpp"
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/CursorManager.hpp"
@@ -3034,7 +3035,9 @@ bool TrackContentPanel::keyPressed(const juce::KeyPress& key) {
     // Note: Cmd+Z / Cmd+Shift+Z (undo/redo) are handled globally by
     // MainComponent's ApplicationCommandManager key mappings.
 
-    if (EditToolState::arrangement().handleKeyPressed(key))
+    if (cornerShortcutActive(ViewModeController::getInstance().getViewMode(),
+                             CornerButton::EditTool) &&
+        EditToolState::arrangement().handleKeyPressed(key))
         return true;
 
     // Cmd/Ctrl+A: Select all clips

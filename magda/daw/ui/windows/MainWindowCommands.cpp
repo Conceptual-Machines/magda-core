@@ -25,6 +25,7 @@
 #include "../panels/TransportPanel.hpp"
 #include "../panels/content/MidiEditorContent.hpp"
 #include "../state/MarkerRippleCommand.hpp"
+#include "../state/ModeContent.hpp"
 #include "../state/TimelineController.hpp"
 #include "../state/TimelineEvents.hpp"
 #include "../views/MainView.hpp"
@@ -544,11 +545,15 @@ void MainWindow::MainComponent::getCommandInfo(juce::CommandID commandID,
         case newAudioTrack:
             result.setInfo("New Track", "Add a new track", "Track", 0);
             result.addDefaultKeypress('t', juce::ModifierKeys::commandModifier);
+            result.setActive(magda::cornerShortcutActive(
+                ViewModeController::getInstance().getViewMode(), magda::CornerButton::AddTrack));
             break;
         case newMidiTrack:
             result.setInfo("New Group Track", "Add a new group track", "Track", 0);
             result.addDefaultKeypress('t', juce::ModifierKeys::commandModifier |
                                                juce::ModifierKeys::shiftModifier);
+            result.setActive(magda::cornerShortcutActive(
+                ViewModeController::getInstance().getViewMode(), magda::CornerButton::AddTrack));
             break;
         case deleteTrack:
             result.setInfo("Delete Track", "Delete selected track", "Track", 0);

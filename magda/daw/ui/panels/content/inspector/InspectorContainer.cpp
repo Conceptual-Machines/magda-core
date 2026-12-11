@@ -126,16 +126,17 @@ void InspectorContainer::layoutInspector() {
     int sectionHeight = section != nullptr ? section->getHeight() : 0;
     // The scrollbar narrows the content, which can change its height: a pass or two settles it.
     for (int pass = 0; pass < 4; ++pass) {
-        const int below = inspector != nullptr ? inspector->getPreferredHeight() : 0;
-        const bool scrolls = sectionHeight + below > height;
+        const int preferred = inspector != nullptr ? inspector->getPreferredHeight() : 0;
+        const bool scrolls = sectionHeight + preferred > height;
         const int w = scrolls ? width - viewport_.getScrollBarThickness() : width;
-        const int h = scrolls ? sectionHeight + below : height;
+        const auto stack = magda::stackInspector(modeSection_.placement(), inspector != nullptr, w,
+                                                 height, sectionHeight, preferred);
         const auto before = stack_.getBounds();
-        stack_.setSize(w, h);
+        stack_.setSize(w, stack.height);
         if (inspector != nullptr)
-            inspector->setBounds(0, sectionHeight, w, h - sectionHeight);
+            inspector->setBounds(stack.inspector);
         if (section != nullptr)
-            section->setBounds(0, 0, w, sectionHeight);
+            section->setBounds(stack.section);
         // A section whose height follows its width sets a new one as it is laid out.
         const int settled = section != nullptr ? section->getHeight() : 0;
         if (stack_.getBounds() == before && settled == sectionHeight)
