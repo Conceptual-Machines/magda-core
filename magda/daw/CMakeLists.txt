@@ -902,6 +902,7 @@ target_include_directories(magda_plugin_scanner
 target_link_libraries(magda_cli
     PRIVATE
     magda_daw
+    magda_agents
     magda_engine_host
     juce::juce_core
     juce::juce_events

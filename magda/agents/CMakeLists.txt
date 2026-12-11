@@ -18,6 +18,8 @@ set(AGENTS_SOURCES
     agent_tool_bridge.cpp
     user_agents.hpp
     user_agents.cpp
+    skill_bundle.hpp
+    skill_bundle.cpp
     llm_tool_model.hpp
     llm_tool_model.cpp
     console_agent_orchestrator.hpp

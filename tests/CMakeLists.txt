@@ -27,6 +27,7 @@ set(TEST_SOURCES
     agents/test_command_model_onnx.cpp
     agents/test_speech_transcriber.cpp
     agents/test_user_agents.cpp
+    agents/test_skill_bundle.cpp
     utilities/test_interfaces.cpp
     utilities/test_ranges_helpers.cpp
     midi/test_midi_clip_sync.cpp

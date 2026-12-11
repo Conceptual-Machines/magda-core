@@ -1,0 +1,24 @@
+{
+    "name": "Preset Designer",
+    "alias": "preset",
+    "description": "Designs a sound on a MAGDA device from a short description, measures it, and saves it as a preset under a category.",
+    "tools": [
+        "selection.get",
+        "tracks.list",
+        "tracks.create",
+        "devices.catalog",
+        "devices.add",
+        "devices.list",
+        "devices.listParameters",
+        "devices.setParameters",
+        "devicePresets.list",
+        "devicePresets.save",
+        "clips.list",
+        "clips.createMidi",
+        "clips.addMidiEvents",
+        "analysis.measure",
+        "jobs.get"
+    ],
+    "budget": {"maxSteps": 24, "maxMutations": 12, "maxTokens": 300000},
+    "output": "DeviceResult"
+}

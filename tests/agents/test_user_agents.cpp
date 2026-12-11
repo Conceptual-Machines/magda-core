@@ -212,6 +212,15 @@ TEST_CASE("The Instrument Cleanup MAGDA ships loads as /cleanup (#3494)", "[agen
     CHECK(std::ranges::contains(cleanup->tools, std::string("clips.delete")));
 }
 
+TEST_CASE("The Preset Designer MAGDA ships loads as /preset", "[agents][user-agents]") {
+    const auto loads = loadUserAgents(juce::File(MAGDA_REPO_ROOT).getChildFile("resources/agents"));
+    const auto* designer = findUserAgent(loads, "preset");
+    REQUIRE(designer != nullptr);
+    CHECK(designer->name == "Preset Designer");
+    CHECK(std::ranges::contains(designer->tools, std::string("devices.setParameters")));
+    CHECK(std::ranges::contains(designer->tools, std::string("devicePresets.save")));
+}
+
 TEST_CASE("A user agent replaces the stock agent with its alias or folder name",
           "[agents][user-agents]") {
     AgentsDir stock;
