@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace magda::media {
@@ -20,6 +21,9 @@ struct PresetCategorySources {
     std::vector<std::string> deviceNames;
     std::vector<std::string> tags;
 };
+
+/** @brief Whether two category names match, case ignored for ASCII letters as SQLite's NOCASE. */
+bool sameCategoryName(std::string_view a, std::string_view b);
 
 /** @brief The category path, levels joined by '/', from the first source that names one. */
 std::string presetCategory(const PresetCategorySources& sources);

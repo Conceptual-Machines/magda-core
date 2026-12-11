@@ -4,44 +4,58 @@
 #include "DevicePresetList.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <mutex>
 #include <utility>
 
 #include "../media_db/PresetCategory.hpp"
+#include "../media_db/PresetDbIndexer.hpp"
 
 namespace magda {
 
 namespace {
 
-juce::String text(const std::string& s) {
-    return juce::String::fromUTF8(s.c_str());
+// Categories group and sort as SQLite's NOCASE compares them: ASCII case ignored.
+std::string categoryKey(const std::string& category) {
+    std::string key = category;
+    for (auto& c : key)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return key;
 }
 
-bool sameCategory(const std::string& a, const std::string& b) {
-    return text(a).equalsIgnoreCase(text(b));
-}
+struct FileHints {
+    juce::Time modified;
+    std::string metadata;
+    std::vector<std::string> tags;
+};
 
-// The Info chunk of each .vstpreset, read once per modification.
-std::string metadataCategory(const juce::File& file) {
-    if (!file.hasFileExtension("vstpreset"))
-        return {};
+// What a preset file says of its category: a .vstpreset's Info chunk, an .mps file's tags.
+// Read once per modification.
+FileHints hintsOf(const juce::File& file) {
     static std::mutex mutex;
-    static std::map<juce::String, std::pair<juce::Time, std::string>> cache;
+    static std::map<juce::String, FileHints> cache;
     const auto modified = file.getLastModificationTime();
     const std::lock_guard lock(mutex);
     auto& cached = cache[file.getFullPathName()];
-    if (cached.first != modified) {
-        const auto info = media::readVstPresetInfo(file.getFullPathName().toStdString());
-        cached = {modified, info ? info->category : std::string()};
+    if (cached.modified != modified) {
+        cached = {modified, {}, {}};
+        if (file.hasFileExtension("vstpreset")) {
+            if (const auto info = media::readVstPresetInfo(file.getFullPathName().toStdString()))
+                cached.metadata = info->category;
+        } else if (file.hasFileExtension("mps")) {
+            cached.tags = media::readPresetTags(file.loadFileAsString().toStdString());
+        }
     }
-    return cached.second;
+    return cached;
 }
 
-std::string categoryOf(const std::vector<std::string>& folders, std::string metadata = {}) {
+std::string categoryOf(const std::vector<std::string>& folders, const juce::File& file) {
+    auto hints = hintsOf(file);
     media::PresetCategorySources sources;
-    sources.metadata = std::move(metadata);
+    sources.metadata = std::move(hints.metadata);
     sources.folders = folders;
+    sources.tags = std::move(hints.tags);
     return media::presetCategory(sources);
 }
 
@@ -54,20 +68,20 @@ void addMagda(const juce::File& dir, const juce::String& prefix, std::vector<std
     }
     for (const auto& file : dir.findChildFiles(juce::File::findFiles, false, "*.mps")) {
         const auto name = file.getFileNameWithoutExtension();
-        out.push_back({name, categoryOf(folders), prefix + name, {}});
+        out.push_back({name, categoryOf(folders, file), prefix + name, {}, {}});
     }
 }
 
-void addPlugin(const std::vector<PluginPresetScanner::Entry>& entries,
+void addPlugin(const std::vector<PluginPresetScanner::Entry>& entries, const juce::String& prefix,
                std::vector<std::string>& folders, std::vector<DevicePresetChoice>& out) {
     for (const auto& entry : entries) {
         if (entry.isFolder) {
             folders.push_back(entry.name.toStdString());
-            addPlugin(entry.children, folders, out);
+            addPlugin(entry.children, prefix + entry.name + "/", folders, out);
             folders.pop_back();
         } else {
             out.push_back(
-                {entry.name, categoryOf(folders, metadataCategory(entry.file)), {}, entry.file});
+                {entry.name, categoryOf(folders, entry.file), {}, entry.file, prefix + entry.name});
         }
     }
 }
@@ -80,14 +94,14 @@ std::vector<DevicePresetChoice> devicePresetEntries(
     std::vector<std::string> folders;
     if (magdaDir.isDirectory())
         addMagda(magdaDir, {}, folders, out);
-    addPlugin(pluginFiles, folders, out);
+    addPlugin(pluginFiles, {}, folders, out);
 
     // Uncategorized presets come after every category.
     std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
         if (a.category.empty() != b.category.empty())
             return b.category.empty();
-        if (const int byCategory = text(a.category).compareIgnoreCase(text(b.category)))
-            return byCategory < 0;
+        if (const auto ka = categoryKey(a.category), kb = categoryKey(b.category); ka != kb)
+            return ka < kb;
         return a.name.compareNatural(b.name) < 0;
     });
     return out;
@@ -100,6 +114,10 @@ std::optional<size_t> findDevicePreset(const std::vector<DevicePresetChoice>& en
     for (size_t i = 0; i < entries.size(); ++i)
         if (entries[i].magdaPath == presetName)
             return i;
+    for (size_t i = 0; i < entries.size(); ++i)
+        if (entries[i].pluginPath == presetName)
+            return i;
+    // Projects saved before #3598 name a plug-in preset by its file alone.
     for (size_t i = 0; i < entries.size(); ++i)
         if (entries[i].magdaPath.isEmpty() &&
             entries[i].pluginFile.getFileNameWithoutExtension() == presetName)
@@ -116,7 +134,7 @@ std::optional<size_t> steppedDevicePreset(const std::vector<DevicePresetChoice>&
 
     std::vector<size_t> category;
     for (size_t i = 0; i < entries.size(); ++i)
-        if (sameCategory(entries[i].category, entries[*current].category))
+        if (media::sameCategoryName(entries[i].category, entries[*current].category))
             category.push_back(i);
     const auto at = std::find(category.begin(), category.end(), *current) - category.begin();
     const auto count = static_cast<std::ptrdiff_t>(category.size());

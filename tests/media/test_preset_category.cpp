@@ -155,6 +155,12 @@ TEST_CASE("A standard preset folder's vendor and plug-in folders are not categor
             std::vector<std::string>{"Leads", "Saw"});
     REQUIRE(presetCategoryFolders("/Users/a/Music/Packs/x.fxp", "/Users/a/Music/Packs").empty());
     REQUIRE(presetCategoryFolders("/Users/a/Music/Packs/Leads/x.fxp", {}).empty());
+    REQUIRE(presetCategoryFolders("/home/a/.vst3/presets/Vendor/Synth/Bass/x.vstpreset", {}) ==
+            std::vector<std::string>{"Bass"});
+    // Directly in the plug-in's folder: no category, though the scan started higher up.
+    REQUIRE(presetCategoryFolders("/Users/a/Library/Audio/Presets/Vendor/Synth/x.aupreset",
+                                  "/Users/a/Library/Audio/Presets")
+                .empty());
 }
 
 TEST_CASE("A .vstpreset's Info chunk gives its instrument category and plug-in",
@@ -188,6 +194,9 @@ TEST_CASE("The category tree counts each node's presets and everything under it"
     REQUIRE(tree[1].children[0].path == "Bass/Reese");
     REQUIRE(tree[1].children[0].count == 3);
     REQUIRE(tree[1].children[1].path == "Bass/Sub");
+
+    // SQLite's NOCASE folds ASCII only, so the tree does too.
+    REQUIRE(categoryTree({{"\xC3\x89thnic", 1}, {"\xC3\xA9thnic", 1}}).size() == 2);
 }
 
 TEST_CASE("MAGDA presets take their category from the folders under the device's",
@@ -286,27 +295,35 @@ TEST_CASE("A device's presets step within their category, wrapping", "[presets][
     writeFile(dir.path() / "Bass" / "Reese.mps", "{}");
     writeFile(dir.path() / "Bass" / "Sub.mps", "{}");
     writeFile(dir.path() / "Init.mps", "{}");
+    writeFile(dir.path() / "Wobble.mps", R"({"tags":["bass"]})");
 
     magda::PluginPresetScanner::Entry growl{
         "Growl", juce::File("/presets/Bass/Growl.fxp"), false, {}};
     magda::PluginPresetScanner::Entry saw{"Saw", juce::File("/presets/Leads/Saw.fxp"), false, {}};
+    magda::PluginPresetScanner::Entry leadGrowl{
+        "Growl", juce::File("/presets/Leads/Growl.fxp"), false, {}};
     magda::PluginPresetScanner::Entry bass{"bass", {}, true, {growl}};
-    magda::PluginPresetScanner::Entry leads{"Leads", {}, true, {saw}};
+    magda::PluginPresetScanner::Entry leads{"Leads", {}, true, {saw, leadGrowl}};
 
     const auto presets =
         magda::devicePresetEntries(juce::File(juce::String(dir.path().string())), {bass, leads});
     std::vector<std::string> order;
     for (const auto& preset : presets)
         order.push_back(preset.name.toStdString());
-    REQUIRE(order == std::vector<std::string>{"Growl", "Reese", "Sub", "Saw", "Init"});
+    REQUIRE(order ==
+            std::vector<std::string>{"Growl", "Reese", "Sub", "Wobble", "Growl", "Saw", "Init"});
     REQUIRE(presets[1].magdaPath == "Bass/Reese");
+    REQUIRE(presets[3].category == "Bass");
+    // Two Growls: the folders say which one is loaded.
+    REQUIRE(magda::findDevicePreset(presets, "Leads/Growl") == 4u);
+    REQUIRE(magda::findDevicePreset(presets, "bass/Growl") == 0u);
 
     const auto reese = magda::findDevicePreset(presets, "Bass/Reese");
     REQUIRE(reese == 1u);
     REQUIRE(magda::steppedDevicePreset(presets, reese, 1) == 2u);
-    REQUIRE(magda::steppedDevicePreset(presets, 2u, 1) == 0u);
-    REQUIRE(magda::steppedDevicePreset(presets, 0u, -1) == 2u);
-    REQUIRE(magda::steppedDevicePreset(presets, magda::findDevicePreset(presets, "Saw"), 1) == 3u);
-    REQUIRE(magda::steppedDevicePreset(presets, std::nullopt, -1) == 4u);
+    REQUIRE(magda::steppedDevicePreset(presets, 3u, 1) == 0u);
+    REQUIRE(magda::steppedDevicePreset(presets, 0u, -1) == 3u);
+    REQUIRE(magda::steppedDevicePreset(presets, magda::findDevicePreset(presets, "Saw"), 1) == 4u);
+    REQUIRE(magda::steppedDevicePreset(presets, std::nullopt, -1) == 6u);
     REQUIRE_FALSE(magda::steppedDevicePreset({}, std::nullopt, 1).has_value());
 }

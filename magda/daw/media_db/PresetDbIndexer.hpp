@@ -37,6 +37,9 @@ struct PresetDevice {
  */
 std::vector<PresetDevice> readPresetDevices(const std::string& text);
 
+/** @brief The tags an .mps file carries; none for a file without them. */
+std::vector<std::string> readPresetTags(const std::string& text);
+
 class PresetDbIndexer {
   public:
     struct Stats {

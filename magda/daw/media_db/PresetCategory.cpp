@@ -16,10 +16,6 @@ namespace magda::media {
 
 namespace {
 
-bool sameName(const std::string& a, const std::string& b) {
-    return juce::String::fromUTF8(a.c_str()).equalsIgnoreCase(juce::String::fromUTF8(b.c_str()));
-}
-
 std::string trimmed(const std::string& text) {
     return juce::String::fromUTF8(text.c_str()).trim().toStdString();
 }
@@ -28,7 +24,7 @@ std::string joined(const std::vector<std::string>& levels) {
     std::vector<std::string> kept;
     for (const auto& level : levels) {
         auto name = trimmed(level);
-        if (!name.empty() && (kept.empty() || !sameName(kept.back(), name)))
+        if (!name.empty() && (kept.empty() || !sameCategoryName(kept.back(), name)))
             kept.push_back(std::move(name));
     }
     std::string out;
@@ -58,11 +54,13 @@ std::string titleCase(std::string text) {
     return text;
 }
 
-// A VST3 preset folder is <anchor>/<vendor>/<plug-in>/; an AU one is
-// Audio/Presets/<vendor>/<plug-in>/.
+// Standard preset folders hold <vendor>/<plug-in>/ under: "VST3 Presets", Audio/Presets (AU),
+// and .vst3/presets or vst3/presets on Linux.
 bool isPresetAnchor(const std::vector<std::string>& folders, size_t i) {
-    return sameName(folders[i], "VST3 Presets") ||
-           (folders[i] == "Presets" && i > 0 && folders[i - 1] == "Audio");
+    const auto parent = i > 0 ? std::string_view(folders[i - 1]) : std::string_view();
+    return sameCategoryName(folders[i], "VST3 Presets") ||
+           (folders[i] == "Presets" && parent == "Audio") ||
+           (folders[i] == "presets" && (parent == ".vst3" || parent == "vst3"));
 }
 
 template <typename T> bool readValue(std::ifstream& in, T& value) {
@@ -75,6 +73,14 @@ template <typename T> bool readValue(std::ifstream& in, T& value) {
 
 }  // namespace
 
+bool sameCategoryName(std::string_view a, std::string_view b) {
+    const auto lower = [](char c) {
+        return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    };
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(),
+                                              [&](char x, char y) { return lower(x) == lower(y); });
+}
+
 std::string presetCategory(const PresetCategorySources& sources) {
     if (auto fromMetadata = joined(splitLevels(sources.metadata)); !fromMetadata.empty())
         return fromMetadata;
@@ -83,7 +89,7 @@ std::string presetCategory(const PresetCategorySources& sources) {
     for (const auto& folder : sources.folders) {
         const bool namesDevice =
             std::any_of(sources.deviceNames.begin(), sources.deviceNames.end(),
-                        [&](const std::string& name) { return sameName(name, folder); });
+                        [&](const std::string& name) { return sameCategoryName(name, folder); });
         if (!namesDevice)
             folders.push_back(folder);
     }
@@ -105,8 +111,9 @@ std::vector<CategoryNode> categoryTree(const std::vector<CategoryCount>& counts)
         for (const auto& name : splitLevels(entry.category)) {
             if (name.empty())
                 continue;
-            auto node = std::find_if(level->begin(), level->end(),
-                                     [&](const CategoryNode& n) { return sameName(n.name, name); });
+            auto node = std::find_if(level->begin(), level->end(), [&](const CategoryNode& n) {
+                return sameCategoryName(n.name, name);
+            });
             if (node == level->end())
                 node = level->insert(
                     level->end(),
@@ -135,13 +142,14 @@ std::vector<std::string> presetCategoryFolders(const std::filesystem::path& file
         folders.push_back(part.string());
 
     size_t start = folders.size();
-    for (size_t i = folders.size(); i-- > 0;) {
+    bool anchored = false;
+    for (size_t i = folders.size(); i-- > 0 && !anchored;) {
         if (isPresetAnchor(folders, i)) {
             start = std::min(i + 3, folders.size());
-            break;
+            anchored = true;
         }
     }
-    if (start == folders.size() && !root.empty()) {
+    if (!anchored && !root.empty()) {
         std::vector<std::string> rootParts;
         for (const auto& part : root)
             if (!part.empty())

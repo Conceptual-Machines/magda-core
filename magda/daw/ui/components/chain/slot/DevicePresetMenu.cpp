@@ -12,6 +12,7 @@
 #include "core/TrackManager.hpp"
 #include "engine/AudioEngine.hpp"
 #include "engine/PluginService.hpp"
+#include "media_db/PresetCategory.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
 #include "ui/components/common/TrackRoleIcon.hpp"
 
@@ -57,9 +58,10 @@ MenuLevel menuTree(const std::vector<magda::DevicePresetChoice>& presets,
         const bool isCurrent = current == i;
         for (const auto& name : juce::StringArray::fromTokens(
                  juce::String::fromUTF8(presets[i].category.c_str()), "/", {})) {
-            auto child =
-                std::find_if(level->children.begin(), level->children.end(),
-                             [&](const MenuLevel& l) { return l.name.equalsIgnoreCase(name); });
+            auto child = std::find_if(
+                level->children.begin(), level->children.end(), [&](const MenuLevel& l) {
+                    return magda::media::sameCategoryName(l.name.toStdString(), name.toStdString());
+                });
             if (child == level->children.end())
                 child =
                     level->children.insert(level->children.end(), MenuLevel{name, {}, {}, false});
@@ -280,7 +282,10 @@ void showSavePluginPresetDialog(const magda::DeviceInfo& device,
     auto* alert = new magda::MagdaAlertWindow(
         "Save Plugin Preset", "Enter a name for this " + extension.substring(1) + " preset:",
         juce::MessageBoxIconType::NoIcon);
-    alert->addTextEditor("name", device.presetName.isNotEmpty() ? device.presetName : device.name,
+    alert->addTextEditor("name",
+                         device.presetName.isNotEmpty()
+                             ? device.presetName.fromLastOccurrenceOf("/", false, false)
+                             : device.name,
                          "Name:");
     alert->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
     alert->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
@@ -394,10 +399,16 @@ std::vector<magda::DevicePresetChoice> devicePresets(const magda::DeviceInfo& de
 void loadDevicePreset(const magda::DeviceInfo& device, const magda::ChainNodePath& devicePath,
                       const magda::DevicePresetChoice& preset,
                       const DevicePresetMenuCallbacks& callbacks) {
-    if (preset.magdaPath.isNotEmpty())
+    if (preset.magdaPath.isNotEmpty()) {
         loadMagdaPreset(device.name, devicePath, preset.magdaPath, callbacks.onPresetLoaded);
-    else
-        loadPluginPresetFile(devicePath, preset.pluginFile, callbacks.onNameChanged);
+        return;
+    }
+    // Its folders tell it from a namesake in another category.
+    loadPluginPresetFile(devicePath, preset.pluginFile, [devicePath, preset, callbacks]() {
+        rememberPresetName(devicePath, preset.pluginPath);
+        if (callbacks.onNameChanged)
+            callbacks.onNameChanged();
+    });
 }
 
 void revealPluginPresets(const magda::DeviceInfo& device) {

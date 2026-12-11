@@ -323,16 +323,6 @@ std::vector<std::string> categoryFolders(const std::filesystem::path& presetsRoo
     return {folders.begin() + static_cast<std::ptrdiff_t>(skip), folders.end()};
 }
 
-std::vector<std::string> presetTags(const std::string& text) {
-    const auto root =
-        juce::JSON::parse(juce::String::fromUTF8(text.data(), static_cast<int>(text.size())));
-    std::vector<std::string> tags;
-    if (const auto* array = root["tags"].getArray())
-        for (const auto& tag : *array)
-            tags.push_back(tag.toString().toStdString());
-    return tags;
-}
-
 // Writes the row, its devices and its FTS entry. Returns false on failure.
 bool writePreset(sqlite3* db, const std::filesystem::path& presetsRoot,
                  const std::filesystem::path& path, const std::string& presetKind,
@@ -343,7 +333,7 @@ bool writePreset(sqlite3* db, const std::filesystem::path& presetsRoot,
     sources.folders = categoryFolders(presetsRoot, path, presetKind);
     for (const auto& device : devices)
         sources.deviceNames.push_back(device.name);
-    sources.tags = presetTags(text);
+    sources.tags = readPresetTags(text);
     const auto id = upsertPresetRow(db, path, presetKind, presetCategory(sources), meta);
     if (id < 0)
         return false;
@@ -374,6 +364,16 @@ std::vector<PresetDevice> readPresetDevices(const std::string& text) {
     std::vector<PresetDevice> out;
     collectDevices(payload, out);
     return out;
+}
+
+std::vector<std::string> readPresetTags(const std::string& text) {
+    const auto root =
+        juce::JSON::parse(juce::String::fromUTF8(text.data(), static_cast<int>(text.size())));
+    std::vector<std::string> tags;
+    if (const auto* array = root["tags"].getArray())
+        for (const auto& tag : *array)
+            tags.push_back(tag.toString().toStdString());
+    return tags;
 }
 
 PresetDbIndexer::PresetDbIndexer(MediaDatabase& db) : db_(db) {}

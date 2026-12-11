@@ -21,6 +21,8 @@ struct DevicePresetChoice {
     /// A MAGDA preset's path under the device's folder, without extension; empty for a file.
     juce::String magdaPath;
     juce::File pluginFile;
+    /// A plug-in preset's path in its preset folders, as "Leads/Init"; DeviceInfo::presetName.
+    juce::String pluginPath;
 };
 
 /**
@@ -30,7 +32,7 @@ struct DevicePresetChoice {
 std::vector<DevicePresetChoice> devicePresetEntries(
     const juce::File& magdaDir, const std::vector<PluginPresetScanner::Entry>& pluginFiles);
 
-/** @brief The entry DeviceInfo::presetName @p presetName names. */
+/** @brief The entry DeviceInfo::presetName @p presetName names; a MAGDA preset wins a tie. */
 std::optional<size_t> findDevicePreset(const std::vector<DevicePresetChoice>& entries,
                                        const juce::String& presetName);
 
