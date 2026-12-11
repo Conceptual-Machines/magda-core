@@ -43,7 +43,8 @@ class MainView : public juce::Component,
                  public juce::Timer,
                  public TimelineStateListener,
                  public TrackManagerListener,
-                 public ViewModeListener {
+                 public ViewModeListener,
+                 private juce::ChangeListener {
   public:
     MainView(AudioEngine* audioEngine = nullptr);
     ~MainView() override;
@@ -195,9 +196,15 @@ class MainView : public juce::Component,
 
     // A registered mode's content in place of the track area (ModeContent.hpp, #3077).
     ModeContentSlot modeContent_;
+    // The mode's own controls in the corner above the track headers (#3610).
+    ModeCornerSlot modeCorner_;
     // A device faceplate lent to the track area; it covers a mode's content too.
     std::unique_ptr<ExpandedFaceplateHost> faceplateHost_;
     void updateModeContent();
+    /// Makes or drops the mode's corner controls; true when they changed.
+    bool syncModeCorner();
+    /// A mode's registration changed: its content and corner are made again.
+    void changeListenerCallback(juce::ChangeBroadcaster* source) override;
     /// Whether something other than the tracks fills the track area.
     bool trackAreaReplaced() const;
     int masterStripHeight = MIN_MASTER_STRIP_HEIGHT;

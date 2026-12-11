@@ -50,22 +50,61 @@ bool ModeContentSlot::update(ViewMode mode, ModeContentContext& context) {
     return content_ != nullptr;
 }
 
-bool ModeInspectorSlot::update(ViewMode mode) {
+bool ModePartSlot::update(ViewMode mode) {
     const auto& registry = ModeContentRegistry::getInstance();
     const auto* content = registry.find(mode);
-    const bool wanted = content != nullptr && content->createInspector;
+    const bool wanted = content != nullptr && static_cast<bool>(content->*factory_);
     bool changed = false;
-    if (section_ && (!wanted || mode_ != mode || serial_ != registry.serial(mode))) {
-        section_.reset();
+    if (part_ && (!wanted || mode_ != mode || serial_ != registry.serial(mode))) {
+        part_.reset();
         changed = true;
     }
-    if (!wanted || section_)
+    if (!wanted || part_)
         return changed;
-    section_ = content->createInspector();
+    part_ = (content->*factory_)();
     mode_ = mode;
     serial_ = registry.serial(mode);
-    replacesSelection_ = content->inspectorReplacesSelection;
-    return changed || section_ != nullptr;
+    if (part_ == nullptr)
+        return changed;
+    made(*content);
+    return true;
+}
+
+void ModeInspectorSlot::made(const ModeContent& content) {
+    replacesSelection_ = content.inspectorReplacesSelection;
+    placement_ = content.inspectorPlacement;
+}
+
+void ModeCornerSlot::made(const ModeContent& content) {
+    juce::ignoreUnused(content);
+    preferredWidth_ = get()->getWidth();
+}
+
+bool cornerButtonShown(ViewMode mode, CornerButton button) {
+    const auto* content = ModeContentRegistry::getInstance().find(mode);
+    return content == nullptr || content->hiddenCornerButtons.count(button) == 0;
+}
+
+bool cornerShortcutActive(ViewMode mode, CornerButton button) {
+    const auto* content = ModeContentRegistry::getInstance().find(mode);
+    return content == nullptr || !content->hideCornerShortcuts ||
+           content->hiddenCornerButtons.count(button) == 0;
+}
+
+InspectorStack stackInspector(InspectorPlacement placement, bool hasInspector, int width,
+                              int viewHeight, int sectionHeight, int inspectorHeight) {
+    const int inspector = hasInspector ? inspectorHeight : 0;
+    InspectorStack stack;
+    stack.height = juce::jmax(viewHeight, sectionHeight + inspector);
+    if (placement == InspectorPlacement::BelowSelection && hasInspector) {
+        stack.inspector = {0, 0, width, inspector};
+        stack.section = {0, inspector, width, sectionHeight};
+        return stack;
+    }
+    stack.section = {0, 0, width, sectionHeight};
+    if (hasInspector)
+        stack.inspector = {0, sectionHeight, width, stack.height - sectionHeight};
+    return stack;
 }
 
 void ModeContentSlot::setRowHeight(int height) {
