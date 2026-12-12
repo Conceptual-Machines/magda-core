@@ -122,8 +122,8 @@ struct DeviceParameter {
  *
  * The same fields Configure Parameters' AI-Detect writes: display unit,
  * scale, display range, and discrete choice labels. Present fields replace
- * the saved value; absent fields keep it. `index` is a position in
- * `DeviceInfo::parameters`.
+ * the saved value; absent fields keep it. `index` is a position in the list
+ * deviceParameterList() describes, which for a hosted plugin is everything it reports.
  */
 struct DeviceParameterOverride {
     int index = -1;
@@ -139,7 +139,7 @@ struct DeviceParameterOverride {
  *
  * Each present field replaces that selection wholesale — an empty vector
  * clears it; an absent field leaves the saved selection alone. Indices are
- * positions in `DeviceInfo::parameters`.
+ * positions in the list deviceParameterList() describes.
  */
 struct DeviceParameterConfigUpdate {
     std::optional<std::vector<int>> visibleParameters;
