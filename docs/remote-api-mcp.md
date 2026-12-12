@@ -105,6 +105,8 @@ outside the preset library, and `devices.loadState` loads an `.mps`, a
 `.vstpreset` into a VST3, or an `.aupreset` into an AU, as one undo step. A file
 made for another plug-in is refused with both named. Only the path crosses the
 wire (#3628).
+`devices.openEditor` and `devices.closeEditor` open and close a plug-in's
+window, and both answer `editorOpen`; `devices.getEditorState` reads it (#3624).
 Reads need only `read`; all writes need `edit`.
 
 ### Building a Drum Grid kit

@@ -434,6 +434,12 @@ class DeviceApi {
      */
     virtual bool openDeviceEditor(const ChainNodePath& devicePath) = 0;
 
+    /** @brief Close the device's editor window. False when the path does not resolve (#3624). */
+    virtual bool closeDeviceEditor(const ChainNodePath& devicePath) = 0;
+
+    /** @brief Whether the device's editor window is open (#3624). */
+    virtual bool isDeviceEditorOpen(const ChainNodePath& devicePath) const = 0;
+
     /// What the device rendering at @p devicePath measures; nullopt when nothing renders there.
     virtual std::optional<std::vector<DeviceReading>> readDeviceTelemetry(
         const ChainNodePath& devicePath) const = 0;

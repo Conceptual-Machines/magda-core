@@ -49893,7 +49893,8 @@
                   "fx",
                   "post_fx",
                   "mixer_analysis"
-                ]
+                ],
+                "maxLength": 16384
               },
               "trackLevel": {
                 "type": "boolean"
@@ -49919,7 +49920,8 @@
                         "device",
                         "pad_rack",
                         "pad_chain"
-                      ]
+                      ],
+                      "maxLength": 16384
                     },
                     "id": {
                       "type": "integer",
@@ -49932,7 +49934,8 @@
                     "id"
                   ],
                   "additionalProperties": false
-                }
+                },
+                "maxItems": 4096
               }
             },
             "required": [
@@ -49999,10 +50002,13 @@
           "properties": {
             "accepted": {
               "type": "boolean"
+            },
+            "editorOpen": {
+              "type": "boolean"
             }
           },
           "required": [
-            "accepted"
+            "editorOpen"
           ],
           "additionalProperties": false
         }
@@ -50035,6 +50041,366 @@
       ],
       "x-access": "write",
       "x-required-scope": "edit",
+      "x-transport-scoped": false
+    },
+    {
+      "name": "devices.closeEditor",
+      "summary": "Close a device's plugin editor window",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "devicePath",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "trackId": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "const": -2
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  }
+                ]
+              },
+              "section": {
+                "type": "string",
+                "enum": [
+                  "fx",
+                  "post_fx",
+                  "mixer_analysis"
+                ],
+                "maxLength": 16384
+              },
+              "trackLevel": {
+                "type": "boolean"
+              },
+              "topLevelDeviceId": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "rack",
+                        "chain",
+                        "device",
+                        "pad_rack",
+                        "pad_chain"
+                      ],
+                      "maxLength": 16384
+                    },
+                    "id": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 4096
+              }
+            },
+            "required": [
+              "trackId",
+              "section",
+              "trackLevel",
+              "topLevelDeviceId",
+              "steps"
+            ],
+            "oneOf": [
+              {
+                "properties": {
+                  "trackLevel": {
+                    "const": true
+                  },
+                  "section": {
+                    "const": "fx"
+                  },
+                  "topLevelDeviceId": {
+                    "type": "null"
+                  },
+                  "steps": {
+                    "maxItems": 0
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "trackLevel": {
+                    "const": false
+                  },
+                  "section": {
+                    "const": "fx"
+                  },
+                  "topLevelDeviceId": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "steps": {
+                    "maxItems": 0
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "trackLevel": {
+                    "const": false
+                  },
+                  "topLevelDeviceId": {
+                    "type": "null"
+                  }
+                }
+              }
+            ],
+            "additionalProperties": false
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "accepted": {
+              "type": "boolean"
+            },
+            "editorOpen": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "editorOpen"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "write",
+      "x-required-scope": "edit",
+      "x-transport-scoped": false
+    },
+    {
+      "name": "devices.getEditorState",
+      "summary": "Whether a device's plugin editor window is open",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "devicePath",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "trackId": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "const": -2
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  }
+                ]
+              },
+              "section": {
+                "type": "string",
+                "enum": [
+                  "fx",
+                  "post_fx",
+                  "mixer_analysis"
+                ],
+                "maxLength": 16384
+              },
+              "trackLevel": {
+                "type": "boolean"
+              },
+              "topLevelDeviceId": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "rack",
+                        "chain",
+                        "device",
+                        "pad_rack",
+                        "pad_chain"
+                      ],
+                      "maxLength": 16384
+                    },
+                    "id": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 4096
+              }
+            },
+            "required": [
+              "trackId",
+              "section",
+              "trackLevel",
+              "topLevelDeviceId",
+              "steps"
+            ],
+            "oneOf": [
+              {
+                "properties": {
+                  "trackLevel": {
+                    "const": true
+                  },
+                  "section": {
+                    "const": "fx"
+                  },
+                  "topLevelDeviceId": {
+                    "type": "null"
+                  },
+                  "steps": {
+                    "maxItems": 0
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "trackLevel": {
+                    "const": false
+                  },
+                  "section": {
+                    "const": "fx"
+                  },
+                  "topLevelDeviceId": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "steps": {
+                    "maxItems": 0
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "trackLevel": {
+                    "const": false
+                  },
+                  "topLevelDeviceId": {
+                    "type": "null"
+                  }
+                }
+              }
+            ],
+            "additionalProperties": false
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "accepted": {
+              "type": "boolean"
+            },
+            "editorOpen": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "editorOpen"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "read",
+      "x-required-scope": "read",
       "x-transport-scoped": false
     },
     {

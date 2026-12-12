@@ -3390,19 +3390,43 @@ HandlerResult devicesSetParameterConfig(MagdaApi& api, const juce::var& input,
     return HandlerResult::ok(toJsonArray(items));
 }
 
-HandlerResult devicesOpenEditor(MagdaApi& api, const juce::var& input, const RequestContext&) {
+namespace {
+
+/// Open, close or read a device's editor. A window is not project content, so the revision
+/// does not move.
+HandlerResult editorOperation(
+    MagdaApi& api, const juce::var& input,
+    const std::function<std::optional<bool>(DeviceApi&, const ChainNodePath&)>& act) {
     const auto path = toChainNodePath(devicePathFromJson(input["devicePath"]));
     if (!path)
         return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
     if (api.devices().getDevice(*path) == nullptr)
         return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
 
-    const bool accepted = api.devices().openDeviceEditor(*path);
     auto* object = new juce::DynamicObject();
-    object->setProperty("accepted", accepted);
-    // A window opening (or declining to) is not project content, so the
-    // revision has nothing to record.
+    if (const auto accepted = act(api.devices(), *path))
+        object->setProperty("accepted", *accepted);
+    object->setProperty("editorOpen", api.devices().isDeviceEditorOpen(*path));
     return HandlerResult::unchanged(juce::var(object));
+}
+
+}  // namespace
+
+HandlerResult devicesOpenEditor(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    return editorOperation(api, input, [](DeviceApi& devices, const ChainNodePath& path) {
+        return std::optional(devices.openDeviceEditor(path));
+    });
+}
+
+HandlerResult devicesCloseEditor(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    return editorOperation(api, input, [](DeviceApi& devices, const ChainNodePath& path) {
+        return std::optional(devices.closeDeviceEditor(path));
+    });
+}
+
+HandlerResult devicesGetEditorState(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    return editorOperation(api, input,
+                           [](DeviceApi&, const ChainNodePath&) { return std::optional<bool>(); });
 }
 
 // ===========================================================================

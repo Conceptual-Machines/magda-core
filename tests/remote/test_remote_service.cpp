@@ -2026,8 +2026,8 @@ TEST_CASE("devices.setParameters writes every parameter or none (#3347)",
     REQUIRE(api.devices_.parameterWrites.size() == 3);
 }
 
-TEST_CASE("devices.openEditor opens the editor without burning a revision",
-          "[remote][service][devices]") {
+TEST_CASE("devices.openEditor and closeEditor drive the editor without burning a revision",
+          "[remote][service][devices][3624]") {
     const MessageThreadRelaxation relaxation;
     MockMagdaApi api;
     const auto path = ChainNodePath::topLevelDevice(1, 5);
@@ -2038,9 +2038,23 @@ TEST_CASE("devices.openEditor opens the editor without burning a revision",
 
     REQUIRE(response.ok);
     REQUIRE(static_cast<bool>(response.result["accepted"]));
+    REQUIRE(static_cast<bool>(response.result["editorOpen"]));
     REQUIRE(api.devices_.openedEditors.size() == 1);
     // A window is not project content; the revision must not move.
     REQUIRE(service.currentRevision() == INITIAL_REVISION);
+
+    // Open and close again and again is a plug-in stability check (#3624).
+    const auto state = run(service, "devices.getEditorState", pathInput(path));
+    REQUIRE(state.ok);
+    CHECK(static_cast<bool>(state.result["editorOpen"]));
+    CHECK_FALSE(state.result.hasProperty("accepted"));
+    const auto closed = run(service, "devices.closeEditor", pathInput(path));
+    REQUIRE(closed.ok);
+    CHECK(static_cast<bool>(closed.result["accepted"]));
+    CHECK_FALSE(static_cast<bool>(closed.result["editorOpen"]));
+    CHECK_FALSE(static_cast<bool>(
+        run(service, "devices.getEditorState", pathInput(path)).result["editorOpen"]));
+    CHECK(service.currentRevision() == INITIAL_REVISION);
 
     const auto missing =
         run(service, "devices.openEditor", pathInput(ChainNodePath::topLevelDevice(1, 99)));
