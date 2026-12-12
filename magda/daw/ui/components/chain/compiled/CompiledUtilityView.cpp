@@ -34,7 +34,7 @@ CompiledUtilityView::CompiledUtilityView(juce::String /*pluginId*/) {
         };
         addAndMakeVisible(toggle);
     }
-    style_ = resolveControlStyle(deviceSnapshot_.controlStyle);
+    style_ = resolveControlStyle();
     magda::Config::getInstance().addListener(this);
 }
 
@@ -47,7 +47,7 @@ void CompiledUtilityView::configChanged() {
 }
 
 void CompiledUtilityView::syncControlStyle() {
-    if (const auto style = resolveControlStyle(deviceSnapshot_.controlStyle); style != style_) {
+    if (const auto style = resolveControlStyle(); style != style_) {
         style_ = style;
         resized();
         repaint();

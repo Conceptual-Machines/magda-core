@@ -45,7 +45,8 @@ class DeviceApiLive : public DeviceApi {
     std::optional<SidechainView> getSidechain(const ChainNodePath& ownerPath) const override;
     SetSidechainResult setSidechain(const ChainNodePath& ownerPath,
                                     const SidechainPatch& patch) override;
-    bool setDeviceParameter(const ChainNodePath& devicePath, int paramIndex, float value) override;
+    bool setDeviceParameter(const ChainNodePath& devicePath, int paramIndex, float value,
+                            ParameterAccess access = ParameterAccess::SelectedForAgents) override;
     bool setDeviceParameterConfig(const ChainNodePath& devicePath,
                                   const DeviceParameterConfigUpdate& update) override;
     bool openDeviceEditor(const ChainNodePath& devicePath) override;
@@ -59,11 +60,13 @@ class DeviceApiLive : public DeviceApi {
                          const DeviceModUpdate& update) override;
     bool removeDeviceMod(const ChainNodePath& devicePath, ModId modId) override;
     bool linkDeviceMod(const ChainNodePath& devicePath, ModId modId, int parameterIndex,
-                       float amount, bool bipolar) override;
+                       float amount, bool bipolar,
+                       ParameterAccess access = ParameterAccess::SelectedForAgents) override;
     bool unlinkDeviceMod(const ChainNodePath& devicePath, ModId modId, int parameterIndex) override;
     bool setDeviceMacroValue(const ChainNodePath& devicePath, int macroIndex, float value) override;
     bool linkDeviceMacro(const ChainNodePath& devicePath, int macroIndex, int parameterIndex,
-                         float amount, bool bipolar) override;
+                         float amount, bool bipolar,
+                         ParameterAccess access = ParameterAccess::SelectedForAgents) override;
     bool unlinkDeviceMacro(const ChainNodePath& devicePath, int macroIndex,
                            int parameterIndex) override;
 };

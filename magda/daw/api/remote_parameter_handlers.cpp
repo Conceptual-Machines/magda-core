@@ -21,6 +21,7 @@ struct ParameterWrite {
     int index = -1;
     float value = 0.0f;
     float previous = 0.0f;
+    ParameterAccess access = ParameterAccess::SelectedForAgents;
 };
 
 /**
@@ -35,10 +36,10 @@ class SetDeviceParameterCommand final : public UndoableCommand {
         : devices_(devices), write_(write) {}
 
     void execute() override {
-        devices_.setDeviceParameter(write_.path, write_.index, write_.value);
+        devices_.setDeviceParameter(write_.path, write_.index, write_.value, write_.access);
     }
     void undo() override {
-        devices_.setDeviceParameter(write_.path, write_.index, write_.previous);
+        devices_.setDeviceParameter(write_.path, write_.index, write_.previous, write_.access);
     }
     bool didMutate() const override {
         return write_.value != write_.previous;
@@ -67,6 +68,7 @@ void recordWrite(MagdaApi& api, const ParameterWrite& write) {
 /// One write checked by devices.setParameter's rules; a refusal's message starts with @p where.
 std::optional<ParameterWrite> resolveParameterWrite(MagdaApi& api, const juce::var& write,
                                                     const juce::String& where,
+                                                    ParameterAccess access,
                                                     HandlerResult& failure) {
     const auto refuse = [&](ErrorCode code, const juce::String& message) {
         failure = HandlerResult::fail(code, where + message);
@@ -90,11 +92,11 @@ std::optional<ParameterWrite> resolveParameterWrite(MagdaApi& api, const juce::v
     // for every facade consumer; this pre-check only exists to classify the
     // refusal as PermissionDenied with a useful message, which the facade's
     // bare bool cannot convey (#2296).
-    if (!named->aiAgentEnabled)
+    if (access != ParameterAccess::Any && !named->aiAgentEnabled)
         return refuse(ErrorCode::PermissionDenied,
                       "parameter " + juce::String(parameterIndex) +
                           " is not enabled for AI agent control; enable it under "
-                          "Configure Parameters");
+                          "Configure Parameters, or grant this client all-params");
 
     if (auto held = refuseIfHeld(api, ControlTarget::pluginParam(*path, parameterIndex),
                                  "parameter " + juce::String(parameterIndex))) {
@@ -112,7 +114,7 @@ std::optional<ParameterWrite> resolveParameterWrite(MagdaApi& api, const juce::v
                           juce::String(named->minValue) + ", " + juce::String(named->maxValue) +
                           "] " + named->unit);
     return ParameterWrite{*path, parameterIndex, static_cast<float>(value),
-                          static_cast<float>(named->currentValue)};
+                          static_cast<float>(named->currentValue), access};
 }
 
 /// The parameter as the model now holds it, through the projection listParameters uses.
@@ -126,12 +128,13 @@ std::optional<juce::var> writtenParameter(MagdaApi& api, const ParameterWrite& w
 
 }  // namespace
 
-HandlerResult devicesSetParameter(MagdaApi& api, const juce::var& input, const RequestContext&) {
+HandlerResult devicesSetParameter(MagdaApi& api, const juce::var& input,
+                                  const RequestContext& context) {
     HandlerResult failure = HandlerResult::fail(ErrorCode::InternalError, "unreachable");
-    const auto write = resolveParameterWrite(api, input, {}, failure);
+    const auto write = resolveParameterWrite(api, input, {}, parameterAccess(context), failure);
     if (!write)
         return failure;
-    if (!api.devices().setDeviceParameter(write->path, write->index, write->value))
+    if (!api.devices().setDeviceParameter(write->path, write->index, write->value, write->access))
         return HandlerResult::fail(ErrorCode::Conflict, "parameter write was rejected");
     recordWrite(api, *write);
     if (auto parameter = writtenParameter(api, *write))
@@ -139,13 +142,15 @@ HandlerResult devicesSetParameter(MagdaApi& api, const juce::var& input, const R
     return HandlerResult::fail(ErrorCode::InternalError, "parameter vanished after write");
 }
 
-HandlerResult devicesSetParameters(MagdaApi& api, const juce::var& input, const RequestContext&) {
+HandlerResult devicesSetParameters(MagdaApi& api, const juce::var& input,
+                                   const RequestContext& context) {
     HandlerResult failure = HandlerResult::fail(ErrorCode::InternalError, "unreachable");
     std::vector<ParameterWrite> writes;
     const auto& items = *input["writes"].getArray();
     for (int i = 0; i < items.size(); ++i) {
-        auto write = resolveParameterWrite(api, items.getReference(i),
-                                           "writes[" + juce::String(i) + "]: ", failure);
+        auto write = resolveParameterWrite(
+            api, items.getReference(i),
+            "writes[" + juce::String(i) + "]: ", parameterAccess(context), failure);
         if (!write)
             return failure;
         writes.push_back(*write);
@@ -153,7 +158,7 @@ HandlerResult devicesSetParameters(MagdaApi& api, const juce::var& input, const 
 
     // Checked whole above, so nothing is written unless every write can land (#3347).
     for (const auto& write : writes) {
-        if (!api.devices().setDeviceParameter(write.path, write.index, write.value))
+        if (!api.devices().setDeviceParameter(write.path, write.index, write.value, write.access))
             return HandlerResult::fail(ErrorCode::Conflict, "parameter write was rejected");
         recordWrite(api, write);
     }

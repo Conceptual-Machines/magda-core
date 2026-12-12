@@ -761,7 +761,8 @@ class WebSocketPage : public TransportPage {
 
 /// The client grid's columns: the name takes what the scopes and actions leave.
 struct ClientColumns {
-    static constexpr int kScopeWidth = 72;
+    // Six scopes and the actions fit the 760 px minimum window (#3623).
+    static constexpr int kScopeWidth = 60;
     static constexpr int kActionsWidth = 130;
 
     static juce::Rectangle<int> scope(juce::Rectangle<int> row, std::size_t index) {
@@ -882,7 +883,7 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
         activityCaption_.setBounds(bounds.removeFromBottom(30));
         bounds.removeFromBottom(12);
 
-        headerRow_ = bounds.removeFromTop(30);
+        headerRow_ = bounds.removeFromTop(36);
         clientsHeader_.setBounds(headerRow_);
         clientsViewport_.setBounds(bounds);
         emptyLabel_.setBounds(bounds);
@@ -896,9 +897,11 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
         const auto row = headerRow_.withTrimmedRight(clientsViewport_.getScrollBarThickness())
                              .withTrimmedBottom(6);
         const auto& scopes = magda::remote::allScopeValues();
+        // A hyphenated name takes two lines, so the narrow columns hold it whole.
         for (std::size_t i = 0; i < scopes.size(); ++i)
-            g.drawText(magda::remote::scopeName(scopes[i]).toUpperCase(),
-                       ClientColumns::scope(row, i), juce::Justification::centredBottom, false);
+            g.drawFittedText(magda::remote::scopeName(scopes[i]).toUpperCase().replace("-", "\n"),
+                             ClientColumns::scope(row, i), juce::Justification::centredBottom, 2,
+                             0.85f);
     }
 
   private:

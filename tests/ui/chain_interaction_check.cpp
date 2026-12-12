@@ -240,7 +240,7 @@ int main() {
                 check(!grid.getSlot(i)->isSelected(), "cleared selection left a cell highlighted");
 
             // As many rows as the body holds, up to 4 in Text and 3 in Knobs (#3201).
-            const bool knobs = resolveControlStyle({}) == ParamControlStyle::Knobs;
+            const bool knobs = resolveControlStyle() == ParamControlStyle::Knobs;
             const auto pagesCoverEveryParameter = [&] {
                 return grid.getLayout().totalPages(parameterModel) * grid.getSlotCount() >=
                        static_cast<int>(parameterModel.parameters.size());
@@ -513,7 +513,7 @@ int main() {
                                              .paramGrid = &grid},
                                             0);
             };
-            const int minimumRow = ParamSlotComponent::minimumHeight(resolveControlStyle({}));
+            const int minimumRow = ParamSlotComponent::minimumHeight(resolveControlStyle());
 
             layOut(true, true, 0);
             check(view.isVisible() && view.getHeight() == 148, "the view lost the body's height");

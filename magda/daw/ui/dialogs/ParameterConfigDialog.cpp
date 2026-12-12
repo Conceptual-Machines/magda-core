@@ -39,6 +39,8 @@ class AIPromptEditorComponent : public juce::Component {
     AIPromptEditorComponent(const juce::String& initialPrompt,
                             std::function<void(juce::String)> onSave)
         : onSave_(std::move(onSave)) {
+        // Its own window, so it does not inherit the dialog's look and feel.
+        setLookAndFeel(&DialogLookAndFeel::getInstance());
         description_.setText(
             "These instructions are added to every sound-design request for this plug-in.",
             juce::dontSendNotification);
@@ -82,7 +84,13 @@ class AIPromptEditorComponent : public juce::Component {
         };
         addAndMakeVisible(saveButton_);
 
+        for (auto* button : {&clearButton_, &cancelButton_, &saveButton_})
+            button->setColour(juce::TextButton::textColourOffId, ActiveTheme::getTextColour());
         setSize(520, 250);
+    }
+
+    ~AIPromptEditorComponent() override {
+        setLookAndFeel(nullptr);
     }
 
     // Launched async into a DialogWindow of its own, so it can be on screen
@@ -398,6 +406,7 @@ class ParameterConfigDialog::RangeCell : public juce::Component {
 // ParameterConfigDialog
 //==============================================================================
 ParameterConfigDialog::~ParameterConfigDialog() {
+    table_.getHeader().removeMouseListener(this);
     setLookAndFeel(nullptr);
 }
 
@@ -424,12 +433,17 @@ ParameterConfigDialog::ParameterConfigDialog(juce::String pluginName)
     table_.setRowHeight(28);
 
     auto& header = table_.getHeader();
-    header.addColumn("Parameter", ParamName, 150, 100, 300);
-    header.addColumn("Visible", Visible, 60, 60, 60);
-    header.addColumn("Mini FX", Mini, 64, 64, 72);
-    header.addColumn("AI Agent", AI, 70, 70, 78);
-    header.addColumn("Unit", Unit, 90, 70, 120);
-    header.addColumn("Range", Range, 180, 120, 300);
+    // Nothing sorts, so a header click only picks the bulk column.
+    constexpr int flags =
+        juce::TableHeaderComponent::defaultFlags & ~juce::TableHeaderComponent::sortable;
+    header.addColumn("Parameter", ParamName, 150, 100, 300, flags);
+    header.addColumn("Visible", Visible, 60, 60, 60, flags);
+    header.addColumn("Mini FX", Mini, 64, 64, 72, flags);
+    header.addColumn("AI Agent", AI, 70, 70, 78, flags);
+    header.addColumn("Unit", Unit, 90, 70, 120, flags);
+    header.addColumn("Range", Range, 180, 120, 300, flags);
+    header.addMouseListener(this, false);
+    setBulkColumn(Visible);
 
     header.setColour(juce::TableHeaderComponent::backgroundColourId,
                      ActiveTheme::getColour(ActiveTheme::SURFACE));
@@ -470,24 +484,6 @@ ParameterConfigDialog::ParameterConfigDialog(juce::String pluginName)
         DBG("Applied parameter config");
     };
     addAndMakeVisible(applyButton_);
-
-    // Bulk column selector + Select/Deselect all buttons. External plugins can
-    // independently bulk-edit each checkbox column; internal plugins narrow
-    // this selector to Mini FX in showForPlugin().
-    bulkColumnLabel_.setText("Column:", juce::dontSendNotification);
-    bulkColumnLabel_.setColour(juce::Label::textColourId, ActiveTheme::getTextColour());
-    bulkColumnLabel_.setFont(FontManager::getInstance().getUIFont(11.0f));
-    addAndMakeVisible(bulkColumnLabel_);
-
-    bulkColumnSelector_.addItem("Visible", ColumnIds::Visible);
-    bulkColumnSelector_.addItem("Mini FX", ColumnIds::Mini);
-    bulkColumnSelector_.addItem("AI Agent", ColumnIds::AI);
-    bulkColumnSelector_.setSelectedId(ColumnIds::Visible, juce::dontSendNotification);
-    bulkColumnSelector_.setColour(juce::ComboBox::backgroundColourId,
-                                  ActiveTheme::getColour(ActiveTheme::SURFACE));
-    bulkColumnSelector_.setColour(juce::ComboBox::textColourId, ActiveTheme::getTextColour());
-    bulkColumnSelector_.setColour(juce::ComboBox::outlineColourId, ActiveTheme::getBorderColour());
-    addAndMakeVisible(bulkColumnSelector_);
 
     selectAllButton_.setButtonText("Select All");
     selectAllButton_.setColour(juce::TextButton::buttonColourId,
@@ -588,18 +584,6 @@ ParameterConfigDialog::ParameterConfigDialog(juce::String pluginName)
     aiPromptButton_.onClick = [this]() { showAiPromptEditor(); };
     addAndMakeVisible(aiPromptButton_);
 
-    controlStyleLabel_.setText("Controls", juce::dontSendNotification);
-    controlStyleLabel_.setColour(juce::Label::textColourId, ActiveTheme::getTextColour());
-    controlStyleLabel_.setJustificationType(juce::Justification::centredRight);
-    addAndMakeVisible(controlStyleLabel_);
-    controlStyleCombo_.addItem("Use global", 1);
-    controlStyleCombo_.addItem("Text fields", 2);
-    controlStyleCombo_.addItem("Knobs", 3);
-    controlStyleCombo_.addItem("Sliders", 4);
-    controlStyleCombo_.setSelectedId(1, juce::dontSendNotification);
-    controlStyleCombo_.setTooltip("How this plug-in's parameters draw on its device.");
-    addAndMakeVisible(controlStyleCombo_);
-
     // Build mock data
     buildMockParameters();
     rebuildFilteredList();
@@ -648,9 +632,6 @@ void ParameterConfigDialog::resized() {
     bounds.removeFromTop(8);
     const int selButtonWidth = 82;
     const int selButtonSpacing = 8;
-    bulkColumnLabel_.setBounds(selectionButtonRow.removeFromLeft(48));
-    bulkColumnSelector_.setBounds(selectionButtonRow.removeFromLeft(92));
-    selectionButtonRow.removeFromLeft(selButtonSpacing);
     selectAllButton_.setBounds(selectionButtonRow.removeFromLeft(selButtonWidth));
     selectionButtonRow.removeFromLeft(selButtonSpacing);
     deselectAllButton_.setBounds(selectionButtonRow.removeFromLeft(selButtonWidth));
@@ -681,9 +662,6 @@ void ParameterConfigDialog::resized() {
         aiPromptButton_.setBounds(buttonRow.removeFromLeft(110));
         buttonRow.removeFromLeft(buttonSpacing);
     }
-    controlStyleLabel_.setBounds(buttonRow.removeFromLeft(64));
-    buttonRow.removeFromLeft(4);
-    controlStyleCombo_.setBounds(buttonRow.removeFromLeft(120).reduced(0, 3));
 
     // Table takes remaining space
     table_.setBounds(bounds);
@@ -703,6 +681,14 @@ void ParameterConfigDialog::paintRowBackground(juce::Graphics& g, int rowNumber,
         g.setColour(ActiveTheme::getColour(ActiveTheme::PANEL_BACKGROUND));
     }
     g.fillRect(0, 0, width, height);
+
+    // The bulk column's tint: its checkbox cells are components, so paintCell never runs there.
+    const auto& header = table_.getHeader();
+    const auto bulkIndex = header.getIndexOfColumnId(bulkColumn_, true);
+    if (bulkIndex >= 0) {
+        g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY).withAlpha(0.1f));
+        g.fillRect(header.getColumnPosition(bulkIndex).withHeight(height));
+    }
 }
 
 void ParameterConfigDialog::paintCell(juce::Graphics& g, int rowNumber, int columnId, int width,
@@ -871,9 +857,7 @@ void ParameterConfigDialog::showForPlugin(const juce::String& uniqueId,
     if (dialog->isInternalPlugin_) {
         dialog->table_.getHeader().removeColumn(ColumnIds::Visible);
         dialog->table_.getHeader().removeColumn(ColumnIds::AI);
-        dialog->bulkColumnSelector_.clear(juce::dontSendNotification);
-        dialog->bulkColumnSelector_.addItem("Mini FX", ColumnIds::Mini);
-        dialog->bulkColumnSelector_.setSelectedId(ColumnIds::Mini, juce::dontSendNotification);
+        dialog->setBulkColumn(ColumnIds::Mini);
         dialog->aiPromptButton_.setVisible(false);
     }
 
@@ -980,17 +964,40 @@ bool ParameterConfigDialog::scanInternalParameters(const juce::String& pluginId)
 }
 
 void ParameterConfigDialog::selectAllParameters() {
-    const int column = bulkColumnSelector_.getSelectedId();
-    for (auto& param : parameters_) {
-        if (column == ColumnIds::Visible && !isInternalPlugin_)
-            param.isVisible = true;
-        else if (column == ColumnIds::Mini)
-            param.inMiniMixer = true;
-        else if (column == ColumnIds::AI && !isInternalPlugin_)
-            param.inAiSoundDesigner = true;
+    setBulkColumnState(true);
+}
+
+void ParameterConfigDialog::setBulkColumnState(bool enabled) {
+    // The rows the search shows, not those it hides.
+    for (const auto index : filteredIndices_) {
+        auto& param = parameters_[static_cast<size_t>(index)];
+        if (bulkColumn_ == ColumnIds::Visible)
+            param.isVisible = enabled;
+        else if (bulkColumn_ == ColumnIds::Mini)
+            param.inMiniMixer = enabled;
+        else if (bulkColumn_ == ColumnIds::AI)
+            param.inAiSoundDesigner = enabled;
     }
     table_.updateContent();
     updateTitle();
+}
+
+void ParameterConfigDialog::setBulkColumn(int columnId) {
+    bulkColumn_ = columnId;
+    auto& header = table_.getHeader();
+    header.getProperties().set("highlightedColumn", columnId);
+    header.repaint();
+    table_.repaint();
+}
+
+void ParameterConfigDialog::mouseUp(const juce::MouseEvent& event) {
+    auto& header = table_.getHeader();
+    if (event.eventComponent != &header || event.mouseWasDraggedSinceMouseDown())
+        return;
+    const auto columnId = header.getColumnIdAtX(event.getPosition().x);
+    if ((columnId == Visible || columnId == Mini || columnId == AI) &&
+        header.isColumnVisible(columnId))
+        setBulkColumn(columnId);
 }
 
 void ParameterConfigDialog::resetParameterConfiguration() {
@@ -1021,7 +1028,6 @@ void ParameterConfigDialog::resetParameterConfiguration() {
     }
     aiCustomPrompt_.clear();
     updateAiPromptButtonText();
-    controlStyleCombo_.setSelectedId(1, juce::dontSendNotification);
 
     rebuildFilteredList();
     table_.updateContent();
@@ -1066,17 +1072,7 @@ void ParameterConfigDialog::runHeuristicDetection() {
 }
 
 void ParameterConfigDialog::deselectAllParameters() {
-    const int column = bulkColumnSelector_.getSelectedId();
-    for (auto& param : parameters_) {
-        if (column == ColumnIds::Visible && !isInternalPlugin_)
-            param.isVisible = false;
-        else if (column == ColumnIds::Mini)
-            param.inMiniMixer = false;
-        else if (column == ColumnIds::AI && !isInternalPlugin_)
-            param.inAiSoundDesigner = false;
-    }
-    table_.updateContent();
-    updateTitle();
+    setBulkColumnState(false);
 }
 
 void ParameterConfigDialog::setDetecting(bool detecting) {
@@ -1256,9 +1252,6 @@ void ParameterConfigDialog::saveParameterConfiguration() {
     magda::PluginParameterConfig config;
     config.pluginId = pluginUniqueId_;
     config.aiPrompt = aiCustomPrompt_;
-    if (controlStyleCombo_.getSelectedId() > 1)
-        config.controlStyle = daw::ui::controlStyleKey(
-            static_cast<daw::ui::ParamControlStyle>(controlStyleCombo_.getSelectedId() - 2));
     config.entries.reserve(parameters_.size());
     int nextKnob = 0;
     for (const auto& p : parameters_)
@@ -1313,11 +1306,6 @@ void ParameterConfigDialog::loadParameterConfiguration() {
 
     aiCustomPrompt_ = config->aiPrompt;
     updateAiPromptButtonText();
-    controlStyleCombo_.setSelectedId(
-        config->controlStyle.isEmpty()
-            ? 1
-            : static_cast<int>(daw::ui::controlStyleFromKey(config->controlStyle)) + 2,
-        juce::dontSendNotification);
 
     // First, mark all as invisible
     for (auto& param : parameters_) {

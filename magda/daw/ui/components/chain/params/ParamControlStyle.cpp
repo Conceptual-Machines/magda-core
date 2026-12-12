@@ -25,9 +25,7 @@ ParamControlStyle controlStyleFromKey(const juce::String& key) {
     return ParamControlStyle::Text;
 }
 
-ParamControlStyle resolveControlStyle(const juce::String& pluginOverride) {
-    if (pluginOverride.isNotEmpty())
-        return controlStyleFromKey(pluginOverride);
+ParamControlStyle resolveControlStyle() {
     return ParamControlStyle::Text;
 }
 

@@ -48,7 +48,7 @@ threat model has to be rewritten before that happens.
 
 ## Scopes
 
-Five words, shared by both transports. An operation requires exactly one.
+Six words, shared by both transports. An operation requires exactly one of the first five; `all-params` widens what `edit` may write.
 
 | Scope | Covers |
 | --- | --- |
@@ -57,6 +57,7 @@ Five words, shared by both transports. An operation requires exactly one.
 | `transport` | The timeline: play, stop, record-arm, loop, seek. |
 | `session` | Launching and stopping session clips and scenes, including returning tracks to arrangement playback. |
 | `hardware-midi` | Physical MIDI ports: `midi.send` and `midi.sendSysEx`. |
+| `all-params` | Every parameter of a hosted plug-in for `devices.setParameter`, `devices.setParameters` and mod and macro links, not only those Configure Parameters selects for agents (#3623). No operation requires it. |
 
 The split is by what a user would regret, not by which manager the code calls.
 Driving the transport is separate from editing because a remote that only starts

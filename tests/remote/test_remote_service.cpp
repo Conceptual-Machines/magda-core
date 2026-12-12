@@ -55,6 +55,13 @@ Response run(RemoteApiService& service, const juce::String& name, const juce::va
     return captured;
 }
 
+/// A full grant less all-params, so the per-parameter opt-in applies (#3623).
+RequestContext selectedParametersOnly() {
+    auto context = fullyGrantedContext();
+    context.scopes.remove(Scope::AllParameters);
+    return context;
+}
+
 juce::String errorCodeOf(const Response& response) {
     return toString(response.error.code);
 }
@@ -1870,11 +1877,39 @@ TEST_CASE("devices.setParameter refuses a parameter the user did not enable",
     auto input = pathInput(path);
     input.getDynamicObject()->setProperty("parameterIndex", 1);
     input.getDynamicObject()->setProperty("value", 50.0);
-    const auto response = run(service, "devices.setParameter", input);
+    const auto response = run(service, "devices.setParameter", input, selectedParametersOnly());
 
     REQUIRE_FALSE(response.ok);
     REQUIRE(errorCodeOf(response) == "permission_denied");
     REQUIRE(api.devices_.parameterWrites.empty());
+}
+
+TEST_CASE("A client granted all-params writes and links a parameter not selected for agents",
+          "[remote][service][devices][3623]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    const auto path = ChainNodePath::topLevelDevice(1, 5);
+    api.devices_.devices[path] = makeFilterDevice();
+    RemoteApiService service(api);
+    const auto address = toJson(makeDevicePathDto(path));
+
+    auto input = pathInput(path);
+    input.getDynamicObject()->setProperty("parameterIndex", 1);
+    input.getDynamicObject()->setProperty("value", 50.0);
+    REQUIRE(run(service, "devices.setParameter", input).ok);
+    REQUIRE(api.devices_.parameterWrites.size() == 1);
+
+    REQUIRE(
+        run(service, "mods.create",
+            object(
+                {{"devicePath", address}, {"type", "lfo"}, {"parameterIndex", 1}, {"amount", 0.6}}))
+            .ok);
+    REQUIRE(run(service, "macros.link",
+                object({{"devicePath", address},
+                        {"macroIndex", 0},
+                        {"parameterIndex", 1},
+                        {"amount", 0.5}}))
+                .ok);
 }
 
 TEST_CASE("devices.setParameter rejects an out-of-range value rather than clamping",
@@ -2761,7 +2796,8 @@ TEST_CASE("Device mods and macros are discoverable and respect the parameter all
     // A refused target must leave no half-created mod in the model.
     const auto denied = run(
         service, "mods.create",
-        object({{"devicePath", address}, {"type", "lfo"}, {"parameterIndex", 1}, {"amount", 0.6}}));
+        object({{"devicePath", address}, {"type", "lfo"}, {"parameterIndex", 1}, {"amount", 0.6}}),
+        selectedParametersOnly());
     REQUIRE_FALSE(denied.ok);
     REQUIRE(errorCodeOf(denied) == "permission_denied");
     REQUIRE(api.devices_.devices[path].mods.empty());
@@ -2786,9 +2822,10 @@ TEST_CASE("Device mods and macros are discoverable and respect the parameter all
     REQUIRE(static_cast<double>(updated.result["rate"]) == 4.0);
     REQUIRE_FALSE(static_cast<bool>(updated.result["enabled"]));
 
-    const auto blockedLink = run(
-        service, "mods.link",
-        object({{"devicePath", address}, {"modId", 0}, {"parameterIndex", 1}, {"amount", 0.8}}));
+    const auto blockedLink =
+        run(service, "mods.link",
+            object({{"devicePath", address}, {"modId", 0}, {"parameterIndex", 1}, {"amount", 0.8}}),
+            selectedParametersOnly());
     REQUIRE_FALSE(blockedLink.ok);
     REQUIRE(errorCodeOf(blockedLink) == "permission_denied");
     REQUIRE_FALSE(api.devices_.linkDeviceMod(path, 0, 1, 0.8f, false));
@@ -2799,7 +2836,8 @@ TEST_CASE("Device mods and macros are discoverable and respect the parameter all
     const auto macroDenied = run(
         service, "macros.link",
         object(
-            {{"devicePath", address}, {"macroIndex", 0}, {"parameterIndex", 1}, {"amount", 0.5}}));
+            {{"devicePath", address}, {"macroIndex", 0}, {"parameterIndex", 1}, {"amount", 0.5}}),
+        selectedParametersOnly());
     REQUIRE_FALSE(macroDenied.ok);
     REQUIRE(errorCodeOf(macroDenied) == "permission_denied");
     const auto linked = run(

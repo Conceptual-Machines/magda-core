@@ -1385,6 +1385,10 @@ TEST_CASE("External-plugin parameter writes require the user's opt-in", "[device
         REQUIRE_FALSE(devices.setDeviceParameter(path, 1, 0.5f));
     }
 
+    SECTION("a client granted every parameter writes one the user did not opt in (#3623)") {
+        REQUIRE(devices.setDeviceParameter(path, 1, 0.5f, ParameterAccess::Any));
+    }
+
     tracks.clearAllTracks();
 }
 

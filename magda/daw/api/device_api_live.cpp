@@ -1301,8 +1301,8 @@ SetSidechainResult DeviceApiLive::setSidechain(const ChainNodePath& ownerPath,
     return {SetSidechainStatus::Applied, getSidechain(ownerPath), std::move(impact)};
 }
 
-bool DeviceApiLive::setDeviceParameter(const ChainNodePath& devicePath, int paramIndex,
-                                       float value) {
+bool DeviceApiLive::setDeviceParameter(const ChainNodePath& devicePath, int paramIndex, float value,
+                                       ParameterAccess access) {
     const auto* device = getDevice(devicePath);
     if (device == nullptr)
         return false;
@@ -1323,8 +1323,8 @@ bool DeviceApiLive::setDeviceParameter(const ChainNodePath& devicePath, int para
     // writes to external plugins; internal devices accept writes on every
     // parameter. Enforced here so every facade consumer — agents, remote, Lua,
     // OSC, CLI — sees the same policy, not just the MCP handler (#2296). The
-    // opt-in names slots (#2638).
-    if (device->format != PluginFormat::Internal &&
+    // opt-in names slots (#2638). A client granted all-params reaches every one (#3623).
+    if (access != ParameterAccess::Any && device->format != PluginFormat::Internal &&
         !std::ranges::contains(device->aiSoundDesignerParameters, match->paramIndex))
         return false;
 
@@ -1456,11 +1456,12 @@ bool ownsModulation(const ChainNodePath& path, const DeviceInfo* device) {
     return device != nullptr && !path.isPostFx();
 }
 
-bool agentMayLink(const DeviceInfo& device, const ChainNodePath& path, int parameterIndex) {
+bool agentMayLink(const DeviceInfo& device, const ChainNodePath& path, int parameterIndex,
+                  ParameterAccess access) {
     const auto parameters = deviceParameterList(device, path);
     const auto found = std::ranges::find(parameters, parameterIndex, &ParameterInfo::paramIndex);
     return found != parameters.end() &&
-           (device.format == PluginFormat::Internal ||
+           (access == ParameterAccess::Any || device.format == PluginFormat::Internal ||
             std::ranges::contains(device.aiSoundDesignerParameters, parameterIndex));
 }
 
@@ -1556,10 +1557,10 @@ bool DeviceApiLive::removeDeviceMod(const ChainNodePath& path, ModId id) {
 }
 
 bool DeviceApiLive::linkDeviceMod(const ChainNodePath& path, ModId id, int parameterIndex,
-                                  float amount, bool bipolar) {
+                                  float amount, bool bipolar, ParameterAccess access) {
     const auto* device = getDevice(path);
     if (!ownsModulation(path, device) || id < 0 || id >= static_cast<int>(device->mods.size()) ||
-        !validDepth(amount) || !agentMayLink(*device, path, parameterIndex))
+        !validDepth(amount) || !agentMayLink(*device, path, parameterIndex, access))
         return false;
     const auto target = ControlTarget::pluginParam(path, parameterIndex);
     auto& manager = TrackManager::getInstance();
@@ -1590,11 +1591,11 @@ bool DeviceApiLive::setDeviceMacroValue(const ChainNodePath& path, int index, fl
 }
 
 bool DeviceApiLive::linkDeviceMacro(const ChainNodePath& path, int index, int parameterIndex,
-                                    float amount, bool bipolar) {
+                                    float amount, bool bipolar, ParameterAccess access) {
     const auto* device = getDevice(path);
     if (!ownsModulation(path, device) || index < 0 ||
         index >= static_cast<int>(device->macros.size()) || !validDepth(amount) ||
-        !agentMayLink(*device, path, parameterIndex))
+        !agentMayLink(*device, path, parameterIndex, access))
         return false;
     const auto target = ControlTarget::pluginParam(path, parameterIndex);
     auto& manager = TrackManager::getInstance();
