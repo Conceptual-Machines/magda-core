@@ -1337,14 +1337,20 @@ bool DeviceApiLive::setDeviceParameter(const ChainNodePath& devicePath, int para
 
 bool DeviceApiLive::setDeviceParameterConfig(const ChainNodePath& devicePath,
                                              const DeviceParameterConfigUpdate& update) {
-    const auto* device = getDevice(devicePath);
-    if (device == nullptr)
+    const auto* live = getDevice(devicePath);
+    if (live == nullptr)
         return false;
-    if (device->format == PluginFormat::Internal)
+    if (live->format == PluginFormat::Internal)
         return false;
-    const auto uniqueId = device->uniqueId.isNotEmpty() ? device->uniqueId : device->pluginId;
+    const auto uniqueId = live->uniqueId.isNotEmpty() ? live->uniqueId : live->pluginId;
     if (uniqueId.isEmpty())
         return false;
+
+    // Described, not from the document: a hosted plugin's ordinary parameters are not mirrored,
+    // and the indices name positions in what it reports (#3607).
+    auto described = *live;
+    described.parameters = deviceParameterList(*live, devicePath);
+    const auto* device = &described;
 
     const auto count = static_cast<int>(device->parameters.size());
     const auto isKnownIndex = [count](int index) { return index >= 0 && index < count; };
