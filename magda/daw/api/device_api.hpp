@@ -97,6 +97,14 @@ struct ReplaceDeviceResult {
     ReferenceImpactPlan referenceImpact;
 };
 
+/// Which of a hosted plug-in's parameters a programmatic write or link may reach (#3623).
+enum class ParameterAccess {
+    /// Those Configure Parameters selects for agents.
+    SelectedForAgents,
+    /// Every parameter: a remote client granted all-params.
+    Any,
+};
+
 /**
  * @brief One automatable parameter of a live device.
  *
@@ -375,12 +383,13 @@ class DeviceApi {
      * did not ask for.
      *
      * External-plugin parameters the user has not opted in under Configure
-     * Parameters are rejected: this facade is the programmatic surface, and
-     * the per-parameter opt-in is enforced here so no consumer routes around
-     * it. Internal devices accept writes on every parameter.
+     * Parameters are rejected, unless @p access is Any: this facade is the
+     * programmatic surface, and the per-parameter opt-in is enforced here so no
+     * consumer routes around it. Internal devices accept writes on every parameter.
      */
-    virtual bool setDeviceParameter(const ChainNodePath& devicePath, int paramIndex,
-                                    float value) = 0;
+    virtual bool setDeviceParameter(
+        const ChainNodePath& devicePath, int paramIndex, float value,
+        ParameterAccess access = ParameterAccess::SelectedForAgents) = 0;
 
     /**
      * @brief Update the plugin's saved parameter customization and persist it.
@@ -409,7 +418,8 @@ class DeviceApi {
         const ChainNodePath& devicePath) const = 0;
 
     /** Device-owned modulation. Link targets are parameters on the same device.
-     * External targets require the same AI opt-in as setDeviceParameter. */
+     * External targets require the same AI opt-in as setDeviceParameter, unless the link's
+     * access is Any. */
     virtual std::vector<ModInfo> getDeviceMods(const ChainNodePath& devicePath) const = 0;
     virtual std::vector<MacroInfo> getDeviceMacros(const ChainNodePath& devicePath) const = 0;
     virtual ModId createDeviceMod(const ChainNodePath& devicePath, ModType type,
@@ -418,13 +428,15 @@ class DeviceApi {
                                  const DeviceModUpdate& update) = 0;
     virtual bool removeDeviceMod(const ChainNodePath& devicePath, ModId modId) = 0;
     virtual bool linkDeviceMod(const ChainNodePath& devicePath, ModId modId, int parameterIndex,
-                               float amount, bool bipolar) = 0;
+                               float amount, bool bipolar,
+                               ParameterAccess access = ParameterAccess::SelectedForAgents) = 0;
     virtual bool unlinkDeviceMod(const ChainNodePath& devicePath, ModId modId,
                                  int parameterIndex) = 0;
     virtual bool setDeviceMacroValue(const ChainNodePath& devicePath, int macroIndex,
                                      float value) = 0;
     virtual bool linkDeviceMacro(const ChainNodePath& devicePath, int macroIndex,
-                                 int parameterIndex, float amount, bool bipolar) = 0;
+                                 int parameterIndex, float amount, bool bipolar,
+                                 ParameterAccess access = ParameterAccess::SelectedForAgents) = 0;
     virtual bool unlinkDeviceMacro(const ChainNodePath& devicePath, int macroIndex,
                                    int parameterIndex) = 0;
 };

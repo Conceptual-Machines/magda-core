@@ -22,8 +22,7 @@ namespace magda::daw::ui {
 
 namespace {
 
-// Booleans: a pill switch in the Knobs and Sliders styles; in Text the toggle
-// is an invisible hit area over the cell, which paints the "on" / "-" value.
+// Booleans: a pill switch in every style, so the cell reads as a control (#3636).
 class ParamSwitchLookAndFeel : public juce::LookAndFeel_V4 {
   public:
     static ParamSwitchLookAndFeel& getInstance() {
@@ -33,8 +32,6 @@ class ParamSwitchLookAndFeel : public juce::LookAndFeel_V4 {
 
     void drawToggleButton(juce::Graphics& g, juce::ToggleButton& button, bool /*highlighted*/,
                           bool /*down*/) override {
-        if (button.getProperties()["paramSwitchHidden"])
-            return;
         const bool on = button.getToggleState();
         auto bounds = button.getLocalBounds().toFloat().reduced(0.5f);
         const float radius = bounds.getHeight() / 2.0f;
@@ -667,7 +664,6 @@ void ParamSlotComponent::applyControlStyleToWidgets() {
                                           : juce::Justification::centredLeft);
 
     if (boolToggle_) {
-        boolToggle_->getProperties().set("paramSwitchHidden", style_ == ParamControlStyle::Text);
         boolToggle_->setLookAndFeel(&ParamSwitchLookAndFeel::getInstance());
         boolToggle_->setButtonText({});
     }
@@ -924,7 +920,7 @@ void ParamSlotComponent::paint(juce::Graphics& g) {
                 paintKnob(g, normalised);
             else if (style_ == ParamControlStyle::Sliders)
                 paintBar(g, normalised);
-        } else if (boolToggle_ && boolToggle_->isVisible()) {
+        } else if (boolToggle_ && boolToggle_->isVisible() && style_ != ParamControlStyle::Text) {
             paintBooleanValue(g);
         }
         return;
@@ -1106,7 +1102,8 @@ bool ParamSlotComponent::layoutStyled(juce::Rectangle<int> bounds) {
             widgetArea =
                 inner.withSizeKeepingCentre(inner.getWidth(), juce::jmin(20, inner.getHeight()));
             if (boolean)
-                boolToggle_->setBounds(tileArea_);
+                boolToggle_->setBounds(
+                    valueArea_.withSizeKeepingCentre(30, 16).withX(valueArea_.getX()));
             break;
         }
         case ParamControlStyle::Knobs: {
@@ -1220,16 +1217,13 @@ void ParamSlotComponent::paintBar(juce::Graphics& g, float normalised) const {
 }
 
 void ParamSlotComponent::paintBooleanValue(juce::Graphics& g) const {
-    auto& fonts = FontManager::getInstance();
-    const bool text = style_ == ParamControlStyle::Text;
     g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_VALUE_TEXT));
-    g.setFont(text ? textValueFont() : fonts.getMonoFont(11.0f));
+    g.setFont(FontManager::getInstance().getMonoFont(11.0f));
     const auto value =
         boolToggle_->getToggleState() ? juce::String("on") : juce::String::fromUTF8("\xe2\x80\x93");
     g.drawText(value, valueArea_,
-               style_ == ParamControlStyle::Knobs     ? juce::Justification::centred
-               : style_ == ParamControlStyle::Sliders ? juce::Justification::centredRight
-                                                      : juce::Justification::centredLeft,
+               style_ == ParamControlStyle::Knobs ? juce::Justification::centred
+                                                  : juce::Justification::centredRight,
                false);
 }
 

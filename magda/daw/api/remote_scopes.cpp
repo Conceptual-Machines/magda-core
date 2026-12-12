@@ -21,6 +21,7 @@ constexpr ScopeNaming kScopeNames[] = {
     {Scope::Transport, "transport"},
     {Scope::Session, "session"},
     {Scope::HardwareMidi, "hardware-midi"},
+    {Scope::AllParameters, "all-params"},
 };
 
 static_assert(std::size(kScopeNames) == SCOPE_COUNT,

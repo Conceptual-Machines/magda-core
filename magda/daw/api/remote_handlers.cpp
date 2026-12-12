@@ -1426,6 +1426,11 @@ HandlerResult projectSave(MagdaApi& api, const juce::var&, const RequestContext&
     return HandlerResult::unchanged(projectStatus(api.project()));
 }
 
+ParameterAccess parameterAccess(const RequestContext& context) {
+    return context.scopes.has(Scope::AllParameters) ? ParameterAccess::Any
+                                                    : ParameterAccess::SelectedForAgents;
+}
+
 std::optional<HandlerResult> refuseIfHeld(MagdaApi& api, const ControlTarget& target,
                                           const juce::String& control) {
     if (!api.automation().isUserHolding(target))
@@ -3475,7 +3480,7 @@ bool validModUpdate(const DeviceModUpdate& update) {
 }
 
 std::optional<HandlerResult> linkRefusal(MagdaApi& api, const ChainNodePath& path,
-                                         int parameterIndex) {
+                                         int parameterIndex, ParameterAccess access) {
     const auto* device = api.devices().getDevice(path);
     if (device == nullptr)
         return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
@@ -3483,7 +3488,7 @@ std::optional<HandlerResult> linkRefusal(MagdaApi& api, const ChainNodePath& pat
     const auto found = std::ranges::find(parameters, parameterIndex, &DeviceParameterDto::index);
     if (found == parameters.end())
         return notFound("parameter", parameterIndex);
-    if (!found->aiAgentEnabled)
+    if (access != ParameterAccess::Any && !found->aiAgentEnabled)
         return HandlerResult::fail(ErrorCode::PermissionDenied,
                                    "parameter " + juce::String(parameterIndex) +
                                        " is not enabled for AI agent control");
@@ -3513,7 +3518,7 @@ HandlerResult modsList(MagdaApi& api, const juce::var& input, const RequestConte
     return HandlerResult::ok(toJsonArray(items));
 }
 
-HandlerResult modsCreate(MagdaApi& api, const juce::var& input, const RequestContext&) {
+HandlerResult modsCreate(MagdaApi& api, const juce::var& input, const RequestContext& context) {
     const auto path = modulationPath(input);
     if (!path)
         return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
@@ -3526,7 +3531,8 @@ HandlerResult modsCreate(MagdaApi& api, const juce::var& input, const RequestCon
         return HandlerResult::fail(ErrorCode::ValidationFailed,
                                    "amount and bipolar require parameterIndex");
     if (has(input, "parameterIndex")) {
-        if (auto error = linkRefusal(api, *path, readInt(input, "parameterIndex")))
+        if (auto error =
+                linkRefusal(api, *path, readInt(input, "parameterIndex"), parameterAccess(context)))
             return *error;
     }
     const auto type = *update.type;
@@ -3543,7 +3549,7 @@ HandlerResult modsCreate(MagdaApi& api, const juce::var& input, const RequestCon
     if (has(input, "parameterIndex") &&
         !api.devices().linkDeviceMod(*path, id, readInt(input, "parameterIndex"),
                                      static_cast<float>(readDouble(input, "amount", 0.3)),
-                                     readBool(input, "bipolar"))) {
+                                     readBool(input, "bipolar"), parameterAccess(context))) {
         api.devices().removeDeviceMod(*path, id);
         return HandlerResult::fail(ErrorCode::Conflict, "mod link was rejected");
     }
@@ -3586,7 +3592,7 @@ HandlerResult modsRemove(MagdaApi& api, const juce::var& input, const RequestCon
     return HandlerResult::ok(acceptedResult());
 }
 
-HandlerResult modsLink(MagdaApi& api, const juce::var& input, const RequestContext&) {
+HandlerResult modsLink(MagdaApi& api, const juce::var& input, const RequestContext& context) {
     const auto path = modulationPath(input);
     if (!path)
         return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
@@ -3596,11 +3602,12 @@ HandlerResult modsLink(MagdaApi& api, const juce::var& input, const RequestConte
     if (id < 0 || id >= static_cast<int>(api.devices().getDeviceMods(*path).size()))
         return notFound("mod", id);
     const auto parameterIndex = readInt(input, "parameterIndex");
-    if (auto error = linkRefusal(api, *path, parameterIndex))
+    const auto access = parameterAccess(context);
+    if (auto error = linkRefusal(api, *path, parameterIndex, access))
         return *error;
     if (!api.devices().linkDeviceMod(*path, id, parameterIndex,
                                      static_cast<float>(readDouble(input, "amount")),
-                                     readBool(input, "bipolar")))
+                                     readBool(input, "bipolar"), access))
         return HandlerResult::fail(ErrorCode::Conflict, "mod link was rejected");
     return HandlerResult::ok(modJson(api.devices().getDeviceMods(*path)[static_cast<size_t>(id)]));
 }
@@ -3645,7 +3652,7 @@ HandlerResult macrosSetValue(MagdaApi& api, const juce::var& input, const Reques
         macroJson(api.devices().getDeviceMacros(*path)[static_cast<size_t>(id)]));
 }
 
-HandlerResult macrosLink(MagdaApi& api, const juce::var& input, const RequestContext&) {
+HandlerResult macrosLink(MagdaApi& api, const juce::var& input, const RequestContext& context) {
     const auto path = modulationPath(input);
     if (!path)
         return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
@@ -3655,11 +3662,12 @@ HandlerResult macrosLink(MagdaApi& api, const juce::var& input, const RequestCon
     if (id < 0 || id >= static_cast<int>(api.devices().getDeviceMacros(*path).size()))
         return notFound("macro", id);
     const auto parameterIndex = readInt(input, "parameterIndex");
-    if (auto error = linkRefusal(api, *path, parameterIndex))
+    const auto access = parameterAccess(context);
+    if (auto error = linkRefusal(api, *path, parameterIndex, access))
         return *error;
     if (!api.devices().linkDeviceMacro(*path, id, parameterIndex,
                                        static_cast<float>(readDouble(input, "amount")),
-                                       readBool(input, "bipolar")))
+                                       readBool(input, "bipolar"), access))
         return HandlerResult::fail(ErrorCode::Conflict, "macro link was rejected");
     return HandlerResult::ok(
         macroJson(api.devices().getDeviceMacros(*path)[static_cast<size_t>(id)]));

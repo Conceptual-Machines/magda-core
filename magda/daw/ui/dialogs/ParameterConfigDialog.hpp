@@ -77,6 +77,9 @@ class ParameterConfigDialog : public juce::Component,
     Component* refreshComponentForCell(int rowNumber, int columnId, bool isRowSelected,
                                        Component* existingComponentToUpdate) override;
 
+    // A click on a checkbox column's header picks the column Select All acts on.
+    void mouseUp(const juce::MouseEvent& event) override;
+
     // Show dialog modally
     static void show(const juce::String& pluginName, juce::Component* parent);
 
@@ -100,8 +103,8 @@ class ParameterConfigDialog : public juce::Component,
     juce::TextButton applyButton_;
     juce::TextButton selectAllButton_;
     juce::TextButton deselectAllButton_;
-    juce::Label bulkColumnLabel_;
-    juce::ComboBox bulkColumnSelector_;
+    // The checkbox column Select All and Deselect All act on, highlighted in the table.
+    int bulkColumn_ = 0;
     juce::TextButton detectButton_;
     juce::TextButton aiDetectButton_;
     juce::TextButton resetButton_;
@@ -109,9 +112,6 @@ class ParameterConfigDialog : public juce::Component,
     juce::Rectangle<int> aiSpinnerBounds_;
     juce::TextButton aiPromptButton_;
     juce::String aiCustomPrompt_;
-    // This plugin's parameter control style; "Use global" leaves the preference in charge.
-    juce::Label controlStyleLabel_;
-    juce::ComboBox controlStyleCombo_;
     bool detecting_ = false;
     float aiSpinnerPhase_ = 0.0f;
     int aiTotal_ = 0;
@@ -145,6 +145,8 @@ class ParameterConfigDialog : public juce::Component,
     void loadParameterConfiguration();
     void selectAllParameters();
     void deselectAllParameters();
+    void setBulkColumn(int columnId);
+    void setBulkColumnState(bool enabled);
     void resetParameterConfiguration();
     void filterParameters(const juce::String& searchText);
     void rebuildFilteredList();

@@ -22,6 +22,49 @@ class DialogLookAndFeel : public juce::LookAndFeel_V4 {
     }
     ~DialogLookAndFeel() override = default;
 
+    // ── TableHeaderComponent ────────────────────────────────────────────
+
+    // LookAndFeel_V4's column, in the dialog font rather than JUCE's default. The
+    // header's "highlightedColumn" property names a column drawn in the accent.
+    void drawTableHeaderColumn(juce::Graphics& g, juce::TableHeaderComponent& header,
+                               const juce::String& columnName, int columnId, int width, int height,
+                               bool isMouseOver, bool isMouseDown, int columnFlags) override {
+        const auto highlight = header.findColour(juce::TableHeaderComponent::highlightColourId);
+        if (isMouseDown)
+            g.fillAll(highlight);
+        else if (isMouseOver)
+            g.fillAll(highlight.withMultipliedAlpha(0.625f));
+
+        const bool highlighted =
+            static_cast<int>(header.getProperties()["highlightedColumn"]) == columnId;
+        if (highlighted) {
+            const auto accent = ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY);
+            g.setColour(accent.withAlpha(0.15f));
+            g.fillAll();
+            g.setColour(accent);
+            g.fillRect(0, height - 2, width, 2);
+        }
+
+        auto area = juce::Rectangle<int>(width, height).reduced(4, 0);
+        g.setColour(highlighted ? ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY)
+                                : header.findColour(juce::TableHeaderComponent::textColourId));
+
+        if ((columnFlags & (juce::TableHeaderComponent::sortedForwards |
+                            juce::TableHeaderComponent::sortedBackwards)) != 0) {
+            const auto up = (columnFlags & juce::TableHeaderComponent::sortedForwards) != 0;
+            const auto arrow = area.removeFromRight(height / 2).reduced(2).toFloat();
+            juce::Path path;
+            path.addTriangle(0.0f, 0.0f, 0.5f, up ? -0.8f : 0.8f, 1.0f, 0.0f);
+            g.fillPath(
+                path,
+                path.getTransformToScaleToFit(
+                    arrow.withSizeKeepingCentre(arrow.getWidth(), arrow.getWidth() * 0.6f), true));
+        }
+
+        g.setFont(FontManager::getInstance().getUIFontMedium(13.0f));
+        g.drawFittedText(columnName, area, juce::Justification::centredLeft, 1);
+    }
+
     // ── TextButton ──────────────────────────────────────────────────────
 
     void drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& bgColour,

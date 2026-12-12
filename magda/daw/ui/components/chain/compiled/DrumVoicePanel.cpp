@@ -30,7 +30,7 @@ juce::Colour layerColour(size_t index) {
 
 DrumVoicePanel::DrumVoicePanel(const juce::String& pluginId)
     : sections_(drumVoiceSections(pluginId)) {
-    style_ = resolveControlStyle({});
+    style_ = resolveControlStyle();
     preview_.onRendered = [this](const DrumHitPreview::Hit& hit) {
         hit_ = hit;
         repaint();
@@ -43,7 +43,7 @@ DrumVoicePanel::~DrumVoicePanel() {
 }
 
 void DrumVoicePanel::configChanged() {
-    if (const auto style = resolveControlStyle(snapshot_.controlStyle); style != style_) {
+    if (const auto style = resolveControlStyle(); style != style_) {
         style_ = style;
         resized();
         repaint();

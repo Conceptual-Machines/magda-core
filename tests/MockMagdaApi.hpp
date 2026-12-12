@@ -1747,19 +1747,19 @@ class MockDeviceApi : public DeviceApi {
             mods[static_cast<size_t>(i)].id = i;
         return true;
     }
-    bool mayLink(const ChainNodePath& path, int index) const {
+    bool mayLink(const ChainNodePath& path, int index, ParameterAccess access) const {
         const auto* device = getDevice(path);
         if (device == nullptr || path.isPostFx() ||
             !std::ranges::contains(device->parameters, index, &ParameterInfo::paramIndex))
             return false;
-        return device->format == PluginFormat::Internal ||
+        return access == ParameterAccess::Any || device->format == PluginFormat::Internal ||
                std::ranges::contains(device->aiSoundDesignerParameters, index);
     }
-    bool linkDeviceMod(const ChainNodePath& path, ModId id, int index, float amount,
-                       bool bipolar) override {
+    bool linkDeviceMod(const ChainNodePath& path, ModId id, int index, float amount, bool bipolar,
+                       ParameterAccess access = ParameterAccess::SelectedForAgents) override {
         auto it = devices.find(path);
         if (it == devices.end() || id < 0 || id >= static_cast<int>(it->second.mods.size()) ||
-            !mayLink(path, index) || !std::isfinite(amount) || amount < -1 || amount > 1)
+            !mayLink(path, index, access) || !std::isfinite(amount) || amount < -1 || amount > 1)
             return false;
         auto& mod = it->second.mods[static_cast<size_t>(id)];
         const auto target = ControlTarget::pluginParam(path, index);
@@ -1792,11 +1792,12 @@ class MockDeviceApi : public DeviceApi {
         return true;
     }
     bool linkDeviceMacro(const ChainNodePath& path, int macroIndex, int index, float amount,
-                         bool bipolar) override {
+                         bool bipolar,
+                         ParameterAccess access = ParameterAccess::SelectedForAgents) override {
         auto it = devices.find(path);
         if (it == devices.end() || macroIndex < 0 ||
-            macroIndex >= static_cast<int>(it->second.macros.size()) || !mayLink(path, index) ||
-            !std::isfinite(amount) || amount < -1 || amount > 1)
+            macroIndex >= static_cast<int>(it->second.macros.size()) ||
+            !mayLink(path, index, access) || !std::isfinite(amount) || amount < -1 || amount > 1)
             return false;
         auto& macro = it->second.macros[static_cast<size_t>(macroIndex)];
         const auto target = ControlTarget::pluginParam(path, index);
@@ -1884,7 +1885,9 @@ class MockDeviceApi : public DeviceApi {
         sidechainWrites.emplace_back(ownerPath, patch);
         return setSidechainResult;
     }
-    bool setDeviceParameter(const ChainNodePath& devicePath, int paramIndex, float value) override {
+    bool setDeviceParameter(
+        const ChainNodePath& devicePath, int paramIndex, float value,
+        ParameterAccess /*access*/ = ParameterAccess::SelectedForAgents) override {
         const auto it = devices.find(devicePath);
         if (it == devices.end())
             return false;

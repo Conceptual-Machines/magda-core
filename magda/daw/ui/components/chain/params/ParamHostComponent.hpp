@@ -191,7 +191,6 @@ class ParamHostComponent : public juce::Component, private magda::ConfigListener
     bool footerPagination_ = false;
     int allocatedCells_ = 0;
     std::optional<ParamControlStyle> lastAppliedStyle_;
-    juce::String controlStyleOverride_;  // the plugin's own choice; empty follows the global
     bool controlStyleApplied_ = false;
     void applyControlStyle();
     std::unique_ptr<ParamSlotComponent> paramSlots_[kMaxCells];
