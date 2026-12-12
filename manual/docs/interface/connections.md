@@ -69,7 +69,7 @@ Each client MAGDA has heard from over **either** transport gets a row, listed by
 
 Changes apply to the client's next request. There is nothing to restart and no need to reconnect.
 
-Each row also has **Disconnect**, which drops the client's current connections, and **Forget**, which discards its permissions. Under a connected client, each open connection has its own line, with the time it opened and a **Disconnect** for that connection only. Forget does not disconnect: the client reverts to read-only and stays connected. **Forget all disconnected**, in the tab row, clears every client that isn't connected right now.
+Each row also has **Disconnect**, which drops the client's current connections, and **Forget**, which discards its permissions. Under a connected client, each open connection has its own line, with the time it opened and a **Disconnect** for that connection only. An MCP client that keeps no session, such as Claude Code, counts as connected for 5 minutes after its last request, the same as in the footer, and has nothing to disconnect. Forget does not disconnect: the client reverts to read-only and stays connected. **Forget all disconnected**, in the tab row, clears every client that isn't connected right now.
 
 Grants are remembered between launches, keyed by the reported name (`clientInfo.name` for an MCP host). A client that starts reporting a new name gets a new row, with read access only. Two clients reporting the same name are one entry. A client that reports nothing is listed as `unknown` and shares one read-only entry with every other anonymous caller.
 

@@ -18,6 +18,7 @@
 #include "../../../api/remote_audit.hpp"
 #include "../../../api/remote_clients.hpp"
 #include "../../../audio/MidiBridge.hpp"
+#include "../../panels/RemoteApiPopover.hpp"
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/DialogLookAndFeel.hpp"
 #include "../../themes/FontManager.hpp"
@@ -980,10 +981,13 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
         /// user: a toggle is only written when it actually differs. Returns true
         /// when the row's height changed.
         bool update(magda::remote::ScopeSet scopes,
-                    const std::vector<magda::remote::ConnectedClient>& connections) {
+                    const std::vector<magda::remote::ConnectedClient>& connections,
+                    bool recentlyStateless) {
             juce::StringArray transportNames;
             for (const auto& connection : connections)
                 transportNames.addIfNotAlreadyThere(connection.transport);
+            if (recentlyStateless)
+                transportNames.addIfNotAlreadyThere(magda::remote::TRANSPORT_MCP);
             const auto transports = transportNames.joinIntoString(", ");
             const auto& values = magda::remote::allScopeValues();
             for (std::size_t index = 0; index < toggles_.size() && index < values.size(); ++index) {
@@ -992,7 +996,9 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
                     toggles_[index]->setToggleState(granted, juce::dontSendNotification);
             }
 
-            const auto connected = !connections.empty();
+            // A sessionless MCP client counts as connected as the footer counts it, with
+            // nothing to disconnect.
+            const auto connected = !connections.empty() || recentlyStateless;
             statusLabel_.setText(
                 connected ? tr("connections.clients.connected").replace("{0}", transports)
                           : tr("connections.clients.not_connected"),
@@ -1000,7 +1006,7 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
             statusLabel_.setColour(juce::Label::textColourId,
                                    ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
             connected_ = connected;
-            disconnectButton_.setVisible(connected);
+            disconnectButton_.setVisible(!connections.empty());
             const auto heightChanged = syncLines(connections);
             repaint();
             return heightChanged;
@@ -1145,6 +1151,7 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
 
         const auto grants = host->clients().grants();
         const auto connections = host->clients().connections();
+        const auto active = magda::activeRemoteClients(*host);
 
         // The union of the two, not just the grants. `forget()` drops a grant
         // without disconnecting — deliberately, since the client reverts to
@@ -1157,6 +1164,8 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
             names.addIfNotAlreadyThere(grant.name);
         for (const auto& connection : connections)
             names.addIfNotAlreadyThere(connection.name);
+        for (const auto& client : active)
+            names.addIfNotAlreadyThere(client.name);
         names.sort(false);
 
         if (names != rowNames_) {
@@ -1195,7 +1204,11 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
                 if (connection.name == name)
                     own.push_back(connection);
             std::ranges::sort(own, {}, &magda::remote::ConnectedClient::connectedAtMs);
-            relayout = row->update(scopes, own) || relayout;
+            const auto recentlyStateless =
+                own.empty() && std::ranges::any_of(active, [&name](const auto& client) {
+                    return client.name == name;
+                });
+            relayout = row->update(scopes, own, recentlyStateless) || relayout;
         }
         if (relayout)
             layoutRows();
