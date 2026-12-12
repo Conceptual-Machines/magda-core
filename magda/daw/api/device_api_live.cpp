@@ -585,6 +585,51 @@ bool samePresetState(const DeviceInfo& left, const DeviceInfo& right) {
            juce::JSON::toString(ProjectSerializer::serializeDeviceInfo(right), true);
 }
 
+/**
+ * @brief A hosted preset file's state, decoded by its plugin. It is staged on the instance,
+ * captured, and the instance put back to @p before, so the caller commits one undoable edit.
+ */
+std::optional<DeviceInfo> stagePluginPresetFile(const ChainNodePath& devicePath,
+                                                const DeviceInfo& before, const juce::File& file) {
+    auto& tracks = TrackManager::getInstance();
+    auto* engine = tracks.getAudioEngine();
+    if (engine == nullptr)
+        return std::nullopt;
+    if (!engine->loadPluginPresetFile(devicePath, file)) {
+        tracks.applyDevicePreset(devicePath, before);
+        return std::nullopt;
+    }
+    PluginService::getInstance().capturePluginStateAt(devicePath);
+    const auto* staged = tracks.getDeviceInChainByPath(devicePath);
+    if (staged == nullptr) {
+        tracks.applyDevicePreset(devicePath, before);
+        return std::nullopt;
+    }
+    auto prepared = *staged;
+    prepared.presetName = file.getFileNameWithoutExtension();
+    if (!tracks.applyDevicePreset(devicePath, before))
+        return std::nullopt;
+    return prepared;
+}
+
+/** @brief Preflight @p prepared's references and apply it as one undo step. */
+ApplyDevicePresetResult commitPresetState(const ChainNodePath& devicePath, const DeviceInfo& before,
+                                          DeviceInfo prepared) {
+    auto preflight = preflightPresetReferences(devicePath, prepared);
+    if (!preflight.impact.canCommit())
+        return {ApplyDevicePresetStatus::ReferenceConflict, std::move(preflight.impact)};
+    if (samePresetState(before, prepared))
+        return {ApplyDevicePresetStatus::Unchanged, std::move(preflight.impact)};
+
+    auto command = std::make_unique<ApplyDevicePresetCommand>(devicePath, std::move(prepared),
+                                                              std::move(preflight.parameterRemaps));
+    auto* raw = command.get();
+    UndoManager::getInstance().executeCommand(std::move(command));
+    return {raw->didApply() ? ApplyDevicePresetStatus::Applied
+                            : ApplyDevicePresetStatus::LoadFailed,
+            std::move(preflight.impact)};
+}
+
 }  // namespace
 
 std::vector<DeviceCatalogEntry> DeviceApiLive::getCatalog() const {
@@ -728,44 +773,84 @@ ApplyDevicePresetResult DeviceApiLive::applyPreset(const ChainNodePath& devicePa
     } else if (entry->source == "plugin") {
         const auto& roots = PluginPresetScanner::getInstance().getPresets(*live).roots;
         const auto file = findPluginPresetFile(*live, roots, presetId);
-        auto* engine = tracks.getAudioEngine();
-        if (!file || engine == nullptr)
+        if (!file)
             return {ApplyDevicePresetStatus::LoadFailed, {}};
-
-        // A hosted preset can only be decoded by its plugin. Stage it on the
-        // instance, capture the complete model state, then restore the original
-        // state before deciding whether to commit one undoable edit.
-        if (!engine->loadPluginPresetFile(devicePath, *file)) {
-            tracks.applyDevicePreset(devicePath, before);
+        auto staged = stagePluginPresetFile(devicePath, before, *file);
+        if (!staged)
             return {ApplyDevicePresetStatus::LoadFailed, {}};
-        }
-        PluginService::getInstance().capturePluginStateAt(devicePath);
-        const auto* staged = tracks.getDeviceInChainByPath(devicePath);
-        if (staged == nullptr) {
-            tracks.applyDevicePreset(devicePath, before);
-            return {ApplyDevicePresetStatus::LoadFailed, {}};
-        }
-        prepared = *staged;
-        prepared.presetName = file->getFileNameWithoutExtension();
-        if (!tracks.applyDevicePreset(devicePath, before))
-            return {ApplyDevicePresetStatus::LoadFailed, {}};
+        prepared = std::move(*staged);
     } else {
         return {ApplyDevicePresetStatus::PresetNotFound, {}};
     }
 
-    auto preflight = preflightPresetReferences(devicePath, prepared);
-    if (!preflight.impact.canCommit())
-        return {ApplyDevicePresetStatus::ReferenceConflict, std::move(preflight.impact)};
-    if (samePresetState(before, prepared))
-        return {ApplyDevicePresetStatus::Unchanged, std::move(preflight.impact)};
+    return commitPresetState(devicePath, before, std::move(prepared));
+}
 
-    auto command = std::make_unique<ApplyDevicePresetCommand>(devicePath, std::move(prepared),
-                                                              std::move(preflight.parameterRemaps));
-    auto* raw = command.get();
-    UndoManager::getInstance().executeCommand(std::move(command));
-    return {raw->didApply() ? ApplyDevicePresetStatus::Applied
-                            : ApplyDevicePresetStatus::LoadFailed,
-            std::move(preflight.impact)};
+SaveDevicePresetResult DeviceApiLive::saveStateToFile(const ChainNodePath& devicePath,
+                                                      const juce::File& file) {
+    auto& tracks = TrackManager::getInstance();
+    if (tracks.getDeviceInChainByPath(devicePath) == nullptr)
+        return {SaveDevicePresetStatus::DeviceNotFound, {}, {}};
+
+    PluginService::getInstance().capturePluginStateAt(devicePath);
+    const auto* live = tracks.getDeviceInChainByPath(devicePath);
+    if (live == nullptr)
+        return {SaveDevicePresetStatus::DeviceNotFound, {}, {}};
+
+    auto& presets = PresetManager::getInstance();
+    if (!presets.writeDevicePresetFile(*live, file))
+        return {SaveDevicePresetStatus::WriteFailed, {}, presets.getLastError()};
+    return {
+        SaveDevicePresetStatus::Saved, {{}, file.getFileNameWithoutExtension(), {}, "magda"}, {}};
+}
+
+ApplyDevicePresetResult DeviceApiLive::loadStateFromFile(const ChainNodePath& devicePath,
+                                                         const juce::File& file) {
+    auto& tracks = TrackManager::getInstance();
+    const auto* live = tracks.getDeviceInChainByPath(devicePath);
+    if (live == nullptr)
+        return {ApplyDevicePresetStatus::DeviceNotFound, {}};
+
+    const auto refuse = [](const juce::String& error) {
+        return ApplyDevicePresetResult{ApplyDevicePresetStatus::Incompatible, {}, error};
+    };
+    const auto before = *live;
+    const auto extension = file.getFileExtension().toLowerCase();
+    if (extension == ".mps") {
+        auto& presets = PresetManager::getInstance();
+        DeviceInfo preset;
+        if (!presets.readDevicePresetFile(file, preset))
+            return {ApplyDevicePresetStatus::LoadFailed, {}, presets.getLastError()};
+        if (preset.pluginId != live->pluginId)
+            return refuse("the file holds a state for " + preset.name + ", not for " + live->name);
+        const auto staged = tracks.prepareDevicePresetState(devicePath, preset);
+        if (!staged)
+            return refuse("the file's state does not fit " + live->name);
+        return commitPresetState(devicePath, before, *staged);
+    }
+
+    const auto wanted = extension == ".vstpreset"  ? std::optional(PluginFormat::VST3)
+                        : extension == ".aupreset" ? std::optional(PluginFormat::AU)
+                                                   : std::nullopt;
+    if (!wanted)
+        return refuse("only .mps, .vstpreset and .aupreset files load");
+    const auto formatName = *wanted == PluginFormat::VST3 ? "VST3" : "AU";
+    if (live->format != *wanted)
+        return refuse("a " + extension + " loads only into a " + formatName + " plug-in, and " +
+                      live->name + " is not one");
+    const auto owner = PluginPresetScanner::describePresetOwner(file);
+    // JUCE drops an AU's refusal, so a file that names no plug-in could report a load it never
+    // made.
+    if (*wanted == PluginFormat::AU && owner.isEmpty())
+        return refuse("the file does not say which plug-in it was made for");
+    if (!PluginPresetScanner::presetFitsDevice(file, *live)) {
+        return refuse("the file was made for " + (owner.isEmpty() ? "another plug-in" : owner) +
+                      ", not for " + live->name);
+    }
+    auto staged = stagePluginPresetFile(devicePath, before, file);
+    if (!staged)
+        return {ApplyDevicePresetStatus::LoadFailed, {}, live->name + " refused the file"};
+    return commitPresetState(devicePath, before, std::move(*staged));
 }
 
 ReplaceDeviceResult DeviceApiLive::replaceDevice(const ChainNodePath& devicePath,

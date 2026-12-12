@@ -10,6 +10,10 @@
 
 #include "audio/Vst3Preset.hpp"
 
+#if JUCE_MAC
+    #include <CoreFoundation/CoreFoundation.h>
+#endif
+
 namespace magda {
 
 namespace {
@@ -29,12 +33,56 @@ juce::String fourCC(juce::int64 value) {
     return {chars, 4};
 }
 
-/** @brief The plugin an XML .aupreset names; none when it is binary or says nothing. */
+#if JUCE_MAC
+/** @brief The plugin a binary-plist .aupreset names, the form JUCE's AU host writes. */
+std::optional<AuIdentity> binaryAuPresetIdentity(const juce::File& file) {
+    juce::MemoryBlock data;
+    if (!file.loadFileAsData(data) || data.isEmpty())
+        return std::nullopt;
+    auto* bytes = CFDataCreate(kCFAllocatorDefault, static_cast<const UInt8*>(data.getData()),
+                               static_cast<CFIndex>(data.getSize()));
+    if (bytes == nullptr)
+        return std::nullopt;
+    auto* plist = CFPropertyListCreateWithData(kCFAllocatorDefault, bytes, kCFPropertyListImmutable,
+                                               nullptr, nullptr);
+    CFRelease(bytes);
+    if (plist == nullptr)
+        return std::nullopt;
+
+    std::optional<AuIdentity> identity;
+    if (CFGetTypeID(plist) == CFDictionaryGetTypeID()) {
+        const auto* dict = static_cast<CFDictionaryRef>(plist);
+        const auto code = [dict](const char* key) -> juce::String {
+            auto* name = CFStringCreateWithCString(kCFAllocatorDefault, key, kCFStringEncodingUTF8);
+            const auto* value = CFDictionaryGetValue(dict, name);
+            CFRelease(name);
+            SInt64 number = 0;
+            if (value == nullptr || CFGetTypeID(value) != CFNumberGetTypeID() ||
+                !CFNumberGetValue(static_cast<CFNumberRef>(value), kCFNumberSInt64Type, &number))
+                return {};
+            return fourCC(number);
+        };
+        const auto subtype = code("subtype");
+        const auto manufacturer = code("manufacturer");
+        if (subtype.isNotEmpty() && manufacturer.isNotEmpty())
+            identity = AuIdentity{subtype, manufacturer};
+    }
+    CFRelease(plist);
+    return identity;
+}
+#endif
+
+/** @brief The plugin an .aupreset names, XML or binary; none when it says nothing. */
 std::optional<AuIdentity> auPresetIdentity(const juce::File& file) {
     const auto plist = juce::XmlDocument::parse(file);
     const auto* dict = plist != nullptr ? plist->getChildByName("dict") : nullptr;
-    if (dict == nullptr)
+    if (dict == nullptr) {
+#if JUCE_MAC
+        return binaryAuPresetIdentity(file);
+#else
         return std::nullopt;
+#endif
+    }
 
     AuIdentity identity;
     for (const auto* key = dict->getFirstChildElement(); key != nullptr;
@@ -222,10 +270,25 @@ bool PluginPresetScanner::presetFitsDevice(const juce::File& file, const DeviceI
     }
 
     // An AU turns away another plugin's preset without saying so, and the slot would take its
-    // name anyway. A binary plist goes to the plugin unchecked.
+    // name anyway. A file that names no plugin goes to the plugin unchecked.
     const auto preset = auPresetIdentity(file);
     const auto plugin = auDeviceIdentity(device);
     return !preset.has_value() || !plugin.has_value() || *preset == *plugin;
+}
+
+juce::String PluginPresetScanner::describePresetOwner(const juce::File& file) {
+    if (file.hasFileExtension(".vstpreset")) {
+        juce::FileInputStream in(file);
+        juce::MemoryBlock header;
+        if (in.openedOk())
+            in.readIntoMemoryBlock(header,
+                                   vst3::kVst3PresetClassIdOffset + vst3::kVst3PresetClassIdLength);
+        const auto classId = vst3::classIdFromPreset(header);
+        return classId.isEmpty() ? juce::String() : "the VST3 class " + classId;
+    }
+    if (const auto identity = auPresetIdentity(file))
+        return "the AU " + identity->first + "/" + identity->second;
+    return {};
 }
 
 std::vector<juce::File> PluginPresetScanner::getScanRoots(const DeviceInfo& device) {

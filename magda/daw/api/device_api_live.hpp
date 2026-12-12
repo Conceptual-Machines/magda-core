@@ -22,6 +22,10 @@ class DeviceApiLive : public DeviceApi {
                                         const juce::String& presetId) override;
     SaveDevicePresetResult savePreset(const ChainNodePath& devicePath, const juce::String& name,
                                       const juce::String& category, bool overwrite) override;
+    SaveDevicePresetResult saveStateToFile(const ChainNodePath& devicePath,
+                                           const juce::File& file) override;
+    ApplyDevicePresetResult loadStateFromFile(const ChainNodePath& devicePath,
+                                              const juce::File& file) override;
     ReplaceDeviceResult replaceDevice(
         const ChainNodePath& devicePath, const juce::String& catalogId,
         const std::optional<juce::String>& presetId = std::nullopt) override;

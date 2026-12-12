@@ -772,6 +772,10 @@ struct RequestContext {
     juce::String clientName;
     /// `websocket` or `mcp`, for the audit record.
     juce::String transport;
+    /// The transport's session limits, which `system.describe` reports (#3625).
+    /// Zero when the transport keeps no sessions.
+    int maxSessions = 0;
+    int sessionIdleSeconds = 0;
     /// Idempotency key. Repeating a completed write with the same id returns
     /// the first response instead of applying the mutation twice.
     juce::String requestId;

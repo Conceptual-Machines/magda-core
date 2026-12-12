@@ -62,8 +62,15 @@ enum class ApplyDevicePresetStatus {
 
 /** Result of resolving, preflighting, and atomically applying one opaque preset id. */
 struct ApplyDevicePresetResult {
+    ApplyDevicePresetResult() = default;
+    ApplyDevicePresetResult(ApplyDevicePresetStatus s, ReferenceImpactPlan impact = {},
+                            juce::String why = {})
+        : status(s), referenceImpact(std::move(impact)), error(std::move(why)) {}
+
     ApplyDevicePresetStatus status = ApplyDevicePresetStatus::LoadFailed;
     ReferenceImpactPlan referenceImpact;
+    /// Why it was refused or failed, when there is more to say than the status.
+    juce::String error;
 };
 
 enum class SaveDevicePresetStatus {
@@ -331,6 +338,20 @@ class DeviceApi {
     virtual SaveDevicePresetResult savePreset(const ChainNodePath& devicePath,
                                               const juce::String& name,
                                               const juce::String& category, bool overwrite) = 0;
+
+    /**
+     * @brief Write the device's whole state to @p file as a MAGDA preset (.mps), outside the
+     * preset library (#3628). The caller has checked the path.
+     */
+    virtual SaveDevicePresetResult saveStateToFile(const ChainNodePath& devicePath,
+                                                   const juce::File& file) = 0;
+
+    /**
+     * @brief Load an .mps, or a .vstpreset into a VST3 or an .aupreset into an AU, as one undo
+     * step (#3628). A file made for another plug-in is Incompatible, with both named in error.
+     */
+    virtual ApplyDevicePresetResult loadStateFromFile(const ChainNodePath& devicePath,
+                                                      const juce::File& file) = 0;
 
     /** Replace a device in place, optionally loading an opaque compatible preset first. */
     virtual ReplaceDeviceResult replaceDevice(
