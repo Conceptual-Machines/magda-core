@@ -82,6 +82,7 @@ target_sources(magda_daw_app PRIVATE
     compiled/DrumVoicePanel.cpp
     compiled/StrumOnsetsPanel.cpp
     compiled/CompiledPluginPresentation.cpp
+    compiled/DevicePresentationRegistry.cpp
     compiled/MagdaDriveCurveView.cpp
     custom_ui/ToneGeneratorUI.cpp
     custom_ui/SamplerEnvelopeView.cpp
@@ -206,6 +207,7 @@ target_sources(magda_daw_app PRIVATE
     compiled/DrumVoicePanel.hpp
     compiled/StrumOnsetsPanel.hpp
     compiled/CompiledPluginPresentation.hpp
+    compiled/DevicePresentationRegistry.hpp
     compiled/MagdaDriveCurveView.hpp
     custom_ui/ToneGeneratorLayout.hpp
     custom_ui/ToneGeneratorUI.hpp
