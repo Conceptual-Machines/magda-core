@@ -105,7 +105,7 @@ project content, and a client that may send needs to know where.
 ### Where the mapping lives
 
 `OperationRegistry`, in one contiguous table (`kWriteScopes` in
-`remote_api.cpp`). One table rather than an argument on forty declarations,
+`remote_api_scope_policy.cpp`). One table rather than an argument on forty declarations,
 because the question a reviewer needs to answer is not "does this operation
 declare a scope" but "is the whole division of the API into scopes the one we
 meant" — and that is only answerable by reading the policy in one piece.
@@ -359,7 +359,7 @@ pointer would swallow the click about to land on one of its checkboxes.
 1. Add the enum value and its wire name to `remote_scopes.hpp/.cpp`, and bump
    `SCOPE_COUNT`. The `static_assert` on the naming table catches a value with no
    name.
-2. Add the operations that require it to `kWriteScopes` in `remote_api.cpp`.
+2. Add the operations that require it to `kWriteScopes` in `remote_api_scope_policy.cpp`.
 3. Add a row to the scope table above, and vectors to
    `test_remote_permission_conformance.cpp`.
 

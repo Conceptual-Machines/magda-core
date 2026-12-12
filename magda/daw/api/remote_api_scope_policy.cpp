@@ -8,7 +8,7 @@ namespace magda::remote {
 namespace {
 
 // One table, so the split of the API into scopes reads in one place (#1860).
-// docs/architecture/remote-api-permissions.md mirrors it, and a test compares the two.
+// docs/architecture/remote-api-permissions.md describes it.
 // Reads are absent: `read` is the default. A write missing here fails at startup.
 constexpr ScopePolicy kWriteScopes[] = {
     // Project content. Selection is here rather than in a scope of its own:
