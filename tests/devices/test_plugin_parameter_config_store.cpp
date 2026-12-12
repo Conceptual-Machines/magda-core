@@ -6,8 +6,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cstdlib>
 #include <limits>
+#include <memory>
 
+#include "TestAudioEngine.hpp"
 #include "magda/daw/api/device_api_live.hpp"
+#include "magda/daw/api/magda_api_live.hpp"
+#include "magda/daw/api/remote_handlers.hpp"
+#include "magda/daw/audio/plugin_manager/ExternalPluginState.hpp"
 #include "magda/daw/core/AppPaths.hpp"
 #include "magda/daw/core/ChainWalk.hpp"
 #include "magda/daw/core/DeviceInfo.hpp"
@@ -82,6 +87,14 @@ magda::DeviceInfo makeExternalDevice() {
     device.parameters[2].stableId = "mode";
     return device;
 }
+
+/** @brief An engine whose hosted instance reports every parameter makeExternalDevice() has. */
+class ReportingEngine final : public magda::test::TestAudioEngine {
+  public:
+    magda::HostParameters describeDeviceParameters(const magda::ChainNodePath&) const override {
+        return {.parameters = makeExternalDevice().parameters};
+    }
+};
 
 }  // namespace
 
@@ -639,4 +652,87 @@ TEST_CASE("A unit chosen on a knob is saved for the plugin", "[param-config-stor
     auto cleared = makeExternalDevice();
     REQUIRE(store::applyToDevice(cleared));
     CHECK(cleared.parameters[1].unit.isEmpty());
+}
+
+TEST_CASE("The API configures the parameters a hosted plugin reports, not only the mirrored ones",
+          "[param-config-store][3607]") {
+    // A fresh plugin's model mirrors none of its parameters; the wire indices are what it reports.
+    TempDataDir temp;
+    auto& tm = magda::TrackManager::getInstance();
+    tm.clearAllTracks();
+    ReportingEngine engine;
+    tm.setAudioEngine(&engine);
+
+    const auto trackId = tm.createTrack("Track");
+    auto device = makeExternalDevice();
+    device.parameters.clear();
+    const auto path = tm.findDevicePath(tm.addDeviceToTrack(trackId, device));
+
+    magda::DeviceApiLive devices;
+    magda::DeviceParameterConfigUpdate agents;
+    agents.aiAgentParameters = std::vector<int>{1, 2};
+    CHECK(devices.setDeviceParameterConfig(path, agents));
+
+    const auto saved = store::load(device.uniqueId);
+    REQUIRE(saved.has_value());
+    REQUIRE(saved->entries.size() == 3);
+    CHECK_FALSE(saved->entries[0].aiAgent);
+    CHECK(saved->entries[1].aiAgent);
+    CHECK(saved->entries[2].aiAgent);
+
+    // The running instance takes it at once, so the agent may write the parameter.
+    const auto* live = tm.getDeviceInChainByPath(path);
+    REQUIRE(live != nullptr);
+    CHECK(live->aiSoundDesignerParameters == std::vector<int>{1, 2});
+    CHECK(devices.setDeviceParameter(path, 1, 50.0f));
+    CHECK_FALSE(devices.setDeviceParameter(path, 0, 400.0f));
+
+    // A later update builds on the saved one.
+    magda::DeviceParameterConfigUpdate knobs;
+    knobs.visibleParameters = std::vector<int>{0};
+    CHECK(devices.setDeviceParameterConfig(path, knobs));
+    const auto again = store::load(device.uniqueId);
+    REQUIRE(again.has_value());
+    CHECK(again->entries[0].visible);
+    CHECK(again->entries[2].aiAgent);
+
+    tm.setAudioEngine(nullptr);
+    tm.clearAllTracks();
+}
+
+TEST_CASE("setParameterConfig overrides a parameter the hosted plugin's model does not mirror",
+          "[param-config-store][3607]") {
+    TempDataDir temp;
+    auto& tm = magda::TrackManager::getInstance();
+    tm.clearAllTracks();
+    ReportingEngine engine;
+    tm.setAudioEngine(&engine);
+
+    const auto trackId = tm.createTrack("Track");
+    auto device = makeExternalDevice();
+    device.parameters.clear();
+    const auto path = tm.findDevicePath(tm.addDeviceToTrack(trackId, device));
+
+    auto override_ = std::make_unique<juce::DynamicObject>();
+    override_->setProperty("index", 2);
+    override_->setProperty("unit", "dB");
+    juce::Array<juce::var> overrides{juce::var(override_.release())};
+    auto input = std::make_unique<juce::DynamicObject>();
+    input->setProperty("devicePath", magda::remote::toJson(magda::remote::makeDevicePathDto(path)));
+    input->setProperty("parameterOverrides", overrides);
+    input->setProperty("aiAgentParameters", juce::Array<juce::var>{2});
+
+    magda::MagdaApiLive api;
+    const auto result = magda::remote::handlers::devicesSetParameterConfig(
+        api, juce::var(input.release()), magda::remote::RequestContext{});
+    CHECK_FALSE(result.error.has_value());
+
+    const auto saved = store::load(device.uniqueId);
+    REQUIRE(saved.has_value());
+    REQUIRE(saved->entries.size() == 3);
+    CHECK(saved->entries[2].unit == "dB");
+    CHECK(saved->entries[2].aiAgent);
+
+    tm.setAudioEngine(nullptr);
+    tm.clearAllTracks();
 }

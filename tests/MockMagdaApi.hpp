@@ -1936,12 +1936,19 @@ class MockDeviceApi : public DeviceApi {
                     return false;
             }
         }
+        // The update names positions; a device's selections hold slots.
+        const auto slotsAt = [&device](const std::vector<int>& positions) {
+            std::vector<int> slots;
+            for (const auto position : positions)
+                slots.push_back(device.parameters[static_cast<size_t>(position)].paramIndex);
+            return slots;
+        };
         if (update.visibleParameters)
-            device.visibleParameters = *update.visibleParameters;
+            device.visibleParameters = slotsAt(*update.visibleParameters);
         if (update.miniMixerParameters)
-            device.miniMixerParameters = *update.miniMixerParameters;
+            device.miniMixerParameters = slotsAt(*update.miniMixerParameters);
         if (update.aiAgentParameters)
-            device.aiSoundDesignerParameters = *update.aiAgentParameters;
+            device.aiSoundDesignerParameters = slotsAt(*update.aiAgentParameters);
         if (update.aiPrompt)
             device.aiSoundDesignerPrompt = *update.aiPrompt;
         if (update.parameterOverrides) {
