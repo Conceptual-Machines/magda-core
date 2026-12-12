@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include "core/DeviceInfo.hpp"
 #include "params/ParamLinkResolver.hpp"
@@ -167,12 +168,20 @@ struct CompiledPresentationSpec {
     std::unique_ptr<DeviceParamLayout> (*createLayout)() = nullptr;
 };
 
-/// All presentation specs in stable iteration order. Each spec is defined
-/// next to the device's curve view (or in its wrapper if there's no curve
-/// view) via a named accessor; the aggregator below explicitly lists them.
-std::span<const CompiledPresentationSpec* const> getAllCompiledPresentations();
+/**
+ * @brief Adds the presentation of an extension's internal device, as a built-in device has one
+ * (#3620).
+ *
+ * The registry keeps a copy of @p spec and of its plugin id; what its spans point at must live
+ * for the app's lifetime. False for an empty id or one registered already. A built-in spec with
+ * the same id wins. Safe from a static initialiser.
+ */
+bool registerDevicePresentation(const CompiledPresentationSpec& spec);
 
-/// Returns null if `pluginId` isn't a compiled plugin we recognise.
+/// The built-in specs in stable order, then the registered ones a built-in does not shadow.
+std::vector<const CompiledPresentationSpec*> getAllCompiledPresentations();
+
+/// The spec for @p pluginId, matched without case, built-in first; null when there is none.
 const CompiledPresentationSpec* findCompiledPresentation(const juce::String& pluginId);
 
 }  // namespace magda::daw::ui
