@@ -81,6 +81,9 @@ class PluginPresetScanner {
      */
     static bool presetFitsDevice(const juce::File& file, const DeviceInfo& device);
 
+    /** @brief The plug-in @p file names, for an error: a VST3 class id or AU codes, else empty. */
+    static juce::String describePresetOwner(const juce::File& file);
+
     /**
      * @brief All directories (user + system) scanned for the device. Useful
      *        for exposing a "Reveal in Finder" action for the user dir.

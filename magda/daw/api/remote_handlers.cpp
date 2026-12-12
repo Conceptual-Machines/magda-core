@@ -669,8 +669,15 @@ bool targetResolves(MagdaApi& api, const AutomationTarget& target) {
 // System
 // ===========================================================================
 
-HandlerResult systemDescribe(MagdaApi&, const juce::var&, const RequestContext&) {
-    return HandlerResult::ok(OperationRegistry::instance().describe());
+HandlerResult systemDescribe(MagdaApi&, const juce::var&, const RequestContext& context) {
+    auto result = OperationRegistry::instance().describe();
+    if (context.maxSessions > 0) {
+        auto* sessions = new juce::DynamicObject();
+        sessions->setProperty("max", context.maxSessions);
+        sessions->setProperty("idleTimeoutSeconds", context.sessionIdleSeconds);
+        result.getDynamicObject()->setProperty("sessions", sessions);
+    }
+    return HandlerResult::ok(result);
 }
 
 HandlerResult engineHealth(MagdaApi&, const juce::var&, const RequestContext& context) {
@@ -3008,6 +3015,92 @@ HandlerResult devicesApplyPreset(MagdaApi& api, const juce::var& input, const Re
                         toJson(makeReferenceImpactResultDto(applied.referenceImpact)));
     return applied.status == ApplyDevicePresetStatus::Unchanged ? HandlerResult::unchanged(result)
                                                                 : HandlerResult::ok(result);
+}
+
+HandlerResult devicesSaveState(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = toChainNodePath(devicePathFromJson(input["devicePath"]));
+    if (!path)
+        return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+    if (api.devices().getDevice(*path) == nullptr)
+        return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
+
+    Error error;
+    const auto file = resolveAbsolutePath(input["path"].toString(), error);
+    if (!file)
+        return HandlerResult::fail(std::move(error));
+    if (!file->hasFileExtension(".mps"))
+        return HandlerResult::fail(ErrorCode::ValidationFailed, "path must end in .mps");
+    if (file->existsAsFile() && !static_cast<bool>(input.getProperty("overwrite", false)))
+        return HandlerResult::fail(ErrorCode::Conflict, "a file exists at path");
+    if (!file->getParentDirectory().createDirectory())
+        return HandlerResult::fail(ErrorCode::InternalError, "the folder could not be created");
+
+    const auto saved = api.devices().saveStateToFile(*path, *file);
+    switch (saved.status) {
+        case SaveDevicePresetStatus::DeviceNotFound:
+            return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
+        case SaveDevicePresetStatus::AlreadyExists:
+            return HandlerResult::fail(ErrorCode::Conflict, "a file exists at path");
+        case SaveDevicePresetStatus::WriteFailed:
+            return HandlerResult::fail(ErrorCode::InternalError,
+                                       "failed to save device state: " + saved.error);
+        case SaveDevicePresetStatus::Saved:
+            break;
+    }
+    auto* result = new juce::DynamicObject();
+    result->setProperty("path", file->getFullPathName());
+    return HandlerResult::ok(result);
+}
+
+HandlerResult devicesLoadState(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = toChainNodePath(devicePathFromJson(input["devicePath"]));
+    if (!path)
+        return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+    if (api.devices().getDevice(*path) == nullptr)
+        return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
+
+    Error error;
+    const auto file = resolveAbsolutePath(input["path"].toString(), error);
+    if (!file)
+        return HandlerResult::fail(std::move(error));
+    if (!file->existsAsFile())
+        return HandlerResult::fail(ErrorCode::NotFound, "no file at path");
+
+    auto loaded = api.devices().loadStateFromFile(*path, *file);
+    const auto detail = [&loaded](const char* fallback) {
+        return loaded.error.isNotEmpty() ? loaded.error : juce::String(fallback);
+    };
+    switch (loaded.status) {
+        case ApplyDevicePresetStatus::DeviceNotFound:
+            return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
+        case ApplyDevicePresetStatus::PresetNotFound:
+            return HandlerResult::fail(ErrorCode::NotFound, "no file at path");
+        case ApplyDevicePresetStatus::Incompatible:
+            return HandlerResult::fail(ErrorCode::Conflict,
+                                       detail("the file does not fit this device"));
+        case ApplyDevicePresetStatus::ReferenceConflict: {
+            auto* details = new juce::DynamicObject();
+            details->setProperty("referenceImpact",
+                                 toJson(makeReferenceImpactResultDto(loaded.referenceImpact)));
+            return HandlerResult::fail(Error{ErrorCode::Conflict,
+                                             "the state would invalidate an existing reference",
+                                             {},
+                                             juce::var(details)});
+        }
+        case ApplyDevicePresetStatus::LoadFailed:
+            return HandlerResult::fail(ErrorCode::InternalError,
+                                       detail("failed to load device state"));
+        case ApplyDevicePresetStatus::Applied:
+        case ApplyDevicePresetStatus::Unchanged:
+            break;
+    }
+
+    auto* result = new juce::DynamicObject();
+    result->setProperty("deviceGraph", toJson(makeDeviceGraphDto(api.tracks().getTracks())));
+    result->setProperty("referenceImpact",
+                        toJson(makeReferenceImpactResultDto(loaded.referenceImpact)));
+    return loaded.status == ApplyDevicePresetStatus::Unchanged ? HandlerResult::unchanged(result)
+                                                               : HandlerResult::ok(result);
 }
 
 HandlerResult devicesReplace(MagdaApi& api, const juce::var& input, const RequestContext&) {

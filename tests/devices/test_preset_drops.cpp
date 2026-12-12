@@ -15,6 +15,10 @@
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/core/UndoManager.hpp"
 
+#if JUCE_MAC
+    #include <CoreFoundation/CoreFoundation.h>
+#endif
+
 // Presets dropped on a track's chain or a device slot (#1329): rack presets
 // insert a fresh rack where they land, and a plugin's own preset files load
 // into the device they are dropped on, when they are that plugin's.
@@ -89,6 +93,31 @@ void writeAuPreset(const juce::File& file, const char* subtype, const char* manu
         juce::String(fourCC("aumu")) + "</integer></dict></plist>\n";
     REQUIRE(file.replaceWithText(plist));
 }
+
+#if JUCE_MAC
+/// Rewrites the XML plist at @p xml as a binary plist at @p binary.
+bool convertToBinaryPlist(const juce::File& xml, const juce::File& binary) {
+    juce::MemoryBlock text;
+    if (!xml.loadFileAsData(text))
+        return false;
+    auto* in = CFDataCreate(kCFAllocatorDefault, static_cast<const UInt8*>(text.getData()),
+                            static_cast<CFIndex>(text.getSize()));
+    auto* plist = CFPropertyListCreateWithData(kCFAllocatorDefault, in, kCFPropertyListImmutable,
+                                               nullptr, nullptr);
+    CFRelease(in);
+    if (plist == nullptr)
+        return false;
+    auto* out = CFPropertyListCreateData(kCFAllocatorDefault, plist,
+                                         kCFPropertyListBinaryFormat_v1_0, 0, nullptr);
+    CFRelease(plist);
+    if (out == nullptr)
+        return false;
+    const auto written =
+        binary.replaceWithData(CFDataGetBytePtr(out), static_cast<size_t>(CFDataGetLength(out)));
+    CFRelease(out);
+    return written;
+}
+#endif
 
 DeviceInfo hosted(PluginFormat format) {
     DeviceInfo device;
@@ -176,10 +205,20 @@ TEST_CASE("A plugin's preset file fits only its own plugin", "[presets][drop]") 
         device.fileOrIdentifier = "AudioUnit:Synths/aumu,Othr,appl";
         CHECK_FALSE(PluginPresetScanner::presetFitsDevice(file, device));
 
-        // A binary plist names nothing readable, so the plugin decides.
+        // A file that names nothing readable goes to the plugin.
+        const auto unreadable = folder.getChildFile("Unreadable.aupreset");
+        REQUIRE(unreadable.replaceWithText("bplist00"));
+        CHECK(PluginPresetScanner::presetFitsDevice(unreadable, device));
+
+#if JUCE_MAC
+        // JUCE's AU host writes binary plists, which name the plugin too (#3628).
         const auto binary = folder.getChildFile("Binary.aupreset");
-        REQUIRE(binary.replaceWithText("bplist00"));
+        REQUIRE(convertToBinaryPlist(file, binary));
+        CHECK_FALSE(PluginPresetScanner::presetFitsDevice(binary, device));
+        CHECK(PluginPresetScanner::describePresetOwner(binary) == "the AU Smpl/appl");
+        device.fileOrIdentifier = "AudioUnit:Synths/aumu,Smpl,appl";
         CHECK(PluginPresetScanner::presetFitsDevice(binary, device));
+#endif
     }
 
     SECTION("only in the device's own format") {

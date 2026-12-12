@@ -16,6 +16,7 @@
 #include "remote_engine_jobs.hpp"
 #include "remote_mcp_server.hpp"
 #include "remote_model_bridge.hpp"
+#include "remote_process.hpp"
 #include "remote_service.hpp"
 #include "remote_subscriptions.hpp"
 #include "remote_websocket_server.hpp"
@@ -52,32 +53,6 @@ namespace {
 constexpr const char* kTokenFilePrefix = "remote-api-";
 constexpr const char* kTokenFileSuffix = ".json";
 constexpr const char* kTokenFilePattern = "remote-api-*.json";
-
-juce::int64 currentProcessId() {
-#if JUCE_WINDOWS
-    return static_cast<juce::int64>(GetCurrentProcessId());
-#else
-    return static_cast<juce::int64>(getpid());
-#endif
-}
-
-bool isProcessAlive(juce::int64 processId) {
-#if JUCE_WINDOWS
-    auto* handle =
-        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(processId));
-    if (handle == nullptr)
-        return false;
-    DWORD exitCode = 0;
-    const auto running = GetExitCodeProcess(handle, &exitCode) != 0 && exitCode == STILL_ACTIVE;
-    CloseHandle(handle);
-    return running;
-#else
-    // Signal 0 runs the existence and permission checks without delivering
-    // anything. EPERM means the process is there and belongs to someone else,
-    // which still counts as alive.
-    return kill(static_cast<pid_t>(processId), 0) == 0 || errno == EPERM;
-#endif
-}
 
 /**
  * @brief Delete records left by instances that are no longer running.

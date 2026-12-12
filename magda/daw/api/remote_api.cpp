@@ -3074,7 +3074,17 @@ OperationRegistry::OperationRegistry() {
             "type":"object",
             "properties":{
                 "apiVersion":{"type":"string"},
-                "operations":{"type":"array"}
+                "operations":{"type":"array"},
+                "sessions":{
+                    "type":"object",
+                    "description":"The transport's session limits. Absent when it keeps no sessions.",
+                    "properties":{
+                        "max":{"type":"integer","minimum":1},
+                        "idleTimeoutSeconds":{"type":"integer","minimum":0}
+                    },
+                    "required":["max","idleTimeoutSeconds"],
+                    "additionalProperties":false
+                }
             },
             "required":["apiVersion","operations"],
             "additionalProperties":false
@@ -4032,6 +4042,37 @@ OperationRegistry::OperationRegistry() {
         "deviceGraph", deviceGraphSchema());
     operations_.back().outputSchema["properties"].getDynamicObject()->setProperty(
         "referenceImpact", referenceImpactResultSchema());
+    const auto appliedStateOutput = operations_.back().outputSchema.clone();
+    add("devices.saveState",
+        "Write a device's whole state to an absolute path as a MAGDA preset (.mps), outside the "
+        "preset library",
+        OperationAccess::Write, &handlers::devicesSaveState, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "devicePath":{},
+                "path":{"type":"string","minLength":1},
+                "overwrite":{"type":"boolean"}
+            },
+            "required":["devicePath","path"],"additionalProperties":false
+        })json"),
+        parseSchema(R"json({
+            "type":"object",
+            "properties":{"path":{"type":"string"}},
+            "required":["path"],"additionalProperties":false
+        })json"));
+    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
+        "devicePath", devicePathSchema());
+    add("devices.loadState",
+        "Load a device's state from an absolute path: an .mps, a .vstpreset into a VST3, or an "
+        ".aupreset into an AU",
+        OperationAccess::Write, &handlers::devicesLoadState, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{"devicePath":{},"path":{"type":"string","minLength":1}},
+            "required":["devicePath","path"],"additionalProperties":false
+        })json"),
+        appliedStateOutput);
+    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
+        "devicePath", devicePathSchema());
     add("devices.replace", "Atomically replace a device while preserving its chain slot",
         OperationAccess::Write, &handlers::devicesReplace, operationInputSchema(R"json({
             "type":"object",
@@ -5183,6 +5224,9 @@ OperationRegistry::OperationRegistry() {
         {"chains.update", Scope::Edit},
         {"devices.add", Scope::Edit},
         {"devices.applyPreset", Scope::Edit},
+        // Both reach a client path, as engine.renderRange does (#3628).
+        {"devices.saveState", Scope::Edit},
+        {"devices.loadState", Scope::Edit},
         {"devices.replace", Scope::Edit},
         {"pads.create", Scope::Edit},
         {"pads.setDevice", Scope::Edit},

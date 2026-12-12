@@ -373,6 +373,62 @@ TEST_CASE("A MAGDA preset applies in place as one no-op-aware undo step",
     CHECK(tracks.getTrack(trackId)->macros[0].links[0].target.paramIndex == 0);
 }
 
+TEST_CASE("A device's state saves to a path and loads back as one undo step",
+          "[device-api][presets][3628]") {
+    PresetDirectoryScope presetDirectory;
+    auto& tracks = TrackManager::getInstance();
+    const auto trackId = freshTrack("State target");
+
+    DeviceInfo initial;
+    initial.name = "Remote State Test";
+    initial.pluginId = "remote_state_test";
+    initial.format = PluginFormat::Internal;
+    ParameterInfo tone;
+    tone.paramIndex = 0;
+    tone.name = "Tone";
+    tone.currentValue = 0.25f;
+    initial.parameters.push_back(tone);
+    const auto deviceId = tracks.addDeviceToTrack(trackId, initial);
+    REQUIRE(deviceId != INVALID_DEVICE_ID);
+    const auto path = ChainNodePath::topLevelDevice(trackId, deviceId);
+    const auto folder = presetDirectory.directory.getSiblingFile("magda-state-files");
+    const auto saved = folder.getChildFile("Prepared/as-is.mps");
+
+    DeviceApiLive api;
+    REQUIRE(api.saveStateToFile(path, saved).status == SaveDevicePresetStatus::Saved);
+    CHECK(saved.existsAsFile());
+    CHECK(api.getDevicePresets(path).empty());  // nothing joins the library
+
+    auto brighter = *tracks.getDeviceInChainByPath(path);
+    brighter.parameters[0].currentValue = 0.75f;
+    const auto changed = folder.getChildFile("brighter.mps");
+    REQUIRE(PresetManager::getInstance().writeDevicePresetFile(brighter, changed));
+
+    REQUIRE(api.loadStateFromFile(path, changed).status == ApplyDevicePresetStatus::Applied);
+    CHECK(tracks.getDeviceInChainByPath(path)->parameters[0].currentValue == 0.75f);
+    CHECK(UndoManager::getInstance().getUndoDescription() == "Apply Device Preset");
+    REQUIRE(api.loadStateFromFile(path, saved).status == ApplyDevicePresetStatus::Applied);
+    CHECK(tracks.getDeviceInChainByPath(path)->parameters[0].currentValue == 0.25f);
+
+    auto other = brighter;
+    other.name = "Other Device";
+    other.pluginId = "other_device";
+    const auto foreign = folder.getChildFile("other.mps");
+    REQUIRE(PresetManager::getInstance().writeDevicePresetFile(other, foreign));
+    const auto refused = api.loadStateFromFile(path, foreign);
+    CHECK(refused.status == ApplyDevicePresetStatus::Incompatible);
+    CHECK(refused.error.contains("Other Device"));
+    CHECK(refused.error.contains("Remote State Test"));
+
+    const auto vst3 = folder.getChildFile("patch.vstpreset");
+    REQUIRE(vst3.replaceWithText("VST3"));
+    const auto wrongFormat = api.loadStateFromFile(path, vst3);
+    CHECK(wrongFormat.status == ApplyDevicePresetStatus::Incompatible);
+    CHECK(wrongFormat.error.contains("VST3"));
+    CHECK(tracks.getDeviceInChainByPath(path)->parameters[0].currentValue == 0.25f);
+    folder.deleteRecursively();
+}
+
 TEST_CASE("The preset command remaps stable parameter references on execute and undo",
           "[device-api][presets][2836]") {
     auto& tracks = TrackManager::getInstance();
