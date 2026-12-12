@@ -94,6 +94,14 @@ bool isProcessAlive(juce::int64 processId) {
 #endif
 }
 
+juce::int64 currentProcessId() {
+#if JUCE_WINDOWS
+    return static_cast<juce::int64>(GetCurrentProcessId());
+#else
+    return static_cast<juce::int64>(getpid());
+#endif
+}
+
 juce::String envVar(const char* name) {
     if (const char* value = std::getenv(name); value != nullptr && value[0] != '\0')
         return juce::String::fromUTF8(value);
@@ -466,6 +474,10 @@ class Bridge {
         // unconditionally costs nothing.
         if (const auto session = currentSession(); !session.empty())
             headers.emplace("Mcp-Session-Id", session);
+
+        // MAGDA ends a session whose bridge has exited, so a killed bridge
+        // frees its slot without a DELETE (#3625).
+        headers.emplace("Magda-Client-Pid", std::to_string(currentProcessId()));
 
         return headers;
     }

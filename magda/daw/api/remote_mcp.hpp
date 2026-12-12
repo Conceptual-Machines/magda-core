@@ -230,6 +230,9 @@ class McpEndpoint {
         /// How long a call may wait before the dispatcher abandons it. A client
         /// cannot ask for more.
         int defaultDeadlineMs = 10'000;
+        /// The server's session limits, passed on to `system.describe`.
+        int maxSessions = 0;
+        int sessionIdleSeconds = 0;
     };
 
     /// `subscriptions` is optional. Without one, resource subscriptions are not

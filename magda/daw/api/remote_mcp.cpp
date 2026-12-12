@@ -912,6 +912,8 @@ std::optional<RequestContext> McpEndpoint::requestContext(const Call& call, McpE
     context.clientId = call.clientId;
     context.clientName = call.clientName;
     context.transport = TRANSPORT_MCP;
+    context.maxSessions = options_.maxSessions;
+    context.sessionIdleSeconds = options_.sessionIdleSeconds;
     context.scopes = call.scopes;
     context.deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(options_.defaultDeadlineMs);

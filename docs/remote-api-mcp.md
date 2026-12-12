@@ -100,6 +100,11 @@ deletes a mod; macros are fixed slots, so `macros.setValue` controls one.
 Links to external plugin parameters require the same AI Agent opt-in as
 `devices.setParameter`. `devices.setParameters` takes a list of writes across
 devices, checks them all by the same rules first, and writes all or none (#3347).
+`devices.saveState` writes a device's whole state to an absolute `.mps` path
+outside the preset library, and `devices.loadState` loads an `.mps`, a
+`.vstpreset` into a VST3, or an `.aupreset` into an AU, as one undo step. A file
+made for another plug-in is refused with both named. Only the path crosses the
+wire (#3628).
 Reads need only `read`; all writes need `edit`.
 
 ### Building a Drum Grid kit
@@ -451,6 +456,13 @@ Bodies, concurrent requests, concurrent streams, sessions, and request rate are
 all bounded. The rate limit is a single bucket for the endpoint rather than
 per-client, and honestly so: everything arrives from 127.0.0.1 presenting the same
 token, so nothing here can tell two local processes apart.
+
+A legacy session ends on `DELETE`, after `sessionIdleSeconds` (300) with no
+request and no open stream, or when the process that opened it exits.
+`magda-mcp` sends its pid in `Magda-Client-Pid`, and the server checks those
+pids every 2 seconds (`sessionSweepIntervalMs`), so a killed bridge frees its slot without a `DELETE`
+(#3625). `system.describe` called over MCP reports the limits as
+`sessions.max` and `sessions.idleTimeoutSeconds`.
 
 The MCP endpoint is a second `httplib::Server` on a second port rather than routes
 on the WebSocket's. An SSE stream holds a connection thread for its whole

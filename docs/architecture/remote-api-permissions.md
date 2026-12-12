@@ -76,8 +76,9 @@ be used to bypass the render operation's grant, and revoking that grant takes
 effect before cancellation just as it does before an idempotent replay. Job
 control never creates undo history or advances the project revision.
 
-`project.open`, `project.saveAs`, `engine.renderRange`, and master-capture
-start/stop require `edit` and accept absolute local filesystem paths. This adds
+`project.open`, `project.saveAs`, `engine.renderRange`, `devices.saveState`,
+`devices.loadState`, and master-capture start/stop require `edit` and accept
+absolute local filesystem paths. This adds
 no sandbox boundary: both endpoints are loopback-only and token-gated, and the
 permission model already assumes a client is a local process running as the
 user. Master-capture status requires only `read`; it withholds another

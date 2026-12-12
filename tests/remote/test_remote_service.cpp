@@ -1573,6 +1573,60 @@ TEST_CASE("devicePresets.save writes the device's state and returns the listed e
     CHECK(api.devices_.savedPresets.size() == 2);  // the saved one and the conflicting one
 }
 
+TEST_CASE("devices.saveState and devices.loadState take a device's state to and from a path",
+          "[remote][service][devices][presets][3628]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    const auto path = ChainNodePath::topLevelDevice(1, 5);
+    api.devices_.devices[path] = makeFilterDevice();
+    RemoteApiService service(api);
+    const juce::TemporaryFile folder;
+    REQUIRE(folder.getFile().createDirectory());
+    const auto target = folder.getFile().getChildFile("Prepared/warm.mps");
+
+    auto input = pathInput(path);
+    input.getDynamicObject()->setProperty("path", "relative/warm.mps");
+    CHECK(errorCodeOf(run(service, "devices.saveState", input)) == "validation_failed");
+    input.getDynamicObject()->setProperty("path",
+                                          target.withFileExtension("wav").getFullPathName());
+    CHECK(errorCodeOf(run(service, "devices.saveState", input)) == "validation_failed");
+
+    input.getDynamicObject()->setProperty("path", target.getFullPathName());
+    const auto saved = run(service, "devices.saveState", input);
+    REQUIRE(saved.ok);
+    // The temp folder resolves through a symlink on macOS, so compare names.
+    const auto isTarget = [](const juce::File& file) {
+        return file.getFileName() == "warm.mps" &&
+               file.getParentDirectory().getFileName() == "Prepared";
+    };
+    CHECK(isTarget(juce::File(saved.result["path"].toString())));
+    REQUIRE(api.devices_.savedStates.size() == 1);
+    CHECK(isTarget(api.devices_.savedStates[0].second));
+    CHECK(api.devices_.savedPresets.empty());
+
+    REQUIRE(target.replaceWithText("{}"));
+    CHECK(errorCodeOf(run(service, "devices.saveState", input)) == "conflict");
+    input.getDynamicObject()->setProperty("overwrite", true);
+    CHECK(run(service, "devices.saveState", input).ok);
+
+    auto load = pathInput(path);
+    load.getDynamicObject()->setProperty(
+        "path", folder.getFile().getChildFile("none.mps").getFullPathName());
+    CHECK(errorCodeOf(run(service, "devices.loadState", load)) == "not_found");
+
+    load.getDynamicObject()->setProperty("path", target.getFullPathName());
+    REQUIRE(run(service, "devices.loadState", load).ok);
+    REQUIRE(api.devices_.loadedStates.size() == 1);
+    CHECK(isTarget(api.devices_.loadedStates[0].second));
+
+    api.devices_.loadStateResult = {ApplyDevicePresetStatus::Incompatible,
+                                    {},
+                                    "the file holds a state for Comp, not for Filter"};
+    const auto refused = run(service, "devices.loadState", load);
+    CHECK(errorCodeOf(refused) == "conflict");
+    CHECK(refused.error.message == "the file holds a state for Comp, not for Filter");
+}
+
 TEST_CASE("tracks.applyPreset commits once, reports impacts, and supports replay and no-op",
           "[remote][service][tracks][presets][2839]") {
     const MessageThreadRelaxation relaxation;

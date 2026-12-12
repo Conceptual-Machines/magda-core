@@ -224,6 +224,12 @@ class PresetManager {
     /** @brief The Devices/<pluginFolder>/ directory. Created lazily on save. */
     juce::File getDevicePluginDirectory(const juce::String& pluginFolder) const;
 
+    /** @brief Write @p device as an .mps at @p target, outside the library and the media DB. */
+    bool writeDevicePresetFile(const DeviceInfo& device, const juce::File& target);
+
+    /** @brief Read the .mps at @p source; getLastError() says why when it fails. */
+    bool readDevicePresetFile(const juce::File& source, DeviceInfo& outDevice);
+
     /** @brief The factory presets' Devices/<pluginFolder>/ directory. */
     juce::File getFactoryDevicePluginDirectory(const juce::String& pluginFolder) const;
 
@@ -328,9 +334,6 @@ class PresetManager {
      * @brief Get list of preset files in a directory
      */
     static juce::StringArray getPresetList(const juce::File& directory);
-
-    bool writeDevicePresetFile(const DeviceInfo& device, const juce::File& target);
-    bool readDevicePresetFile(const juce::File& source, DeviceInfo& outDevice);
 
     void notifyRackPresetsChanged();
 

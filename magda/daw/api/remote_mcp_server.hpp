@@ -155,6 +155,9 @@ class RemoteMcpServer {
         /// client that crashes never does.
         int sessionIdleSeconds = 300;
 
+        /// How often sessions are checked for idleness and for an exited bridge.
+        int sessionSweepIntervalMs = 2'000;
+
         /// Token-bucket rate limit, per remote address.
         double maxRequestsPerSecond = 50.0;
 

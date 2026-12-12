@@ -871,7 +871,7 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
 
     void resized() override {
         auto bounds = getLocalBounds().reduced(0, 8);
-        blurbLabel_.setBounds(bounds.removeFromTop(34));
+        blurbLabel_.setBounds(bounds.removeFromTop(50));
         bounds.removeFromTop(8);
 
         // The activity tail takes a fixed share off the bottom; the client list
@@ -905,10 +905,12 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
     }
 
   private:
-    /// One client: its name, whether it is connected, and a checkbox per scope.
+    /// One client: its name, whether it is connected, a checkbox per scope, and
+    /// a line per open connection with its own disconnect (#3625).
     class ClientRow : public juce::Component {
       public:
         static constexpr int HEIGHT = 46;
+        static constexpr int LINE_HEIGHT = 22;
 
         explicit ClientRow(juce::String clientName) : name_(std::move(clientName)) {
             nameLabel_.setText(name_, juce::dontSendNotification);
@@ -969,10 +971,20 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
             return name_;
         }
 
+        int preferredHeight() const {
+            return lines_.empty() ? HEIGHT
+                                  : HEIGHT + static_cast<int>(lines_.size()) * LINE_HEIGHT + 4;
+        }
+
         /// Push current state in. Called every tick, so it must not fight the
-        /// user: a toggle is only written when it actually differs.
-        void update(magda::remote::ScopeSet scopes, int connections,
-                    const juce::String& transports) {
+        /// user: a toggle is only written when it actually differs. Returns true
+        /// when the row's height changed.
+        bool update(magda::remote::ScopeSet scopes,
+                    const std::vector<magda::remote::ConnectedClient>& connections) {
+            juce::StringArray transportNames;
+            for (const auto& connection : connections)
+                transportNames.addIfNotAlreadyThere(connection.transport);
+            const auto transports = transportNames.joinIntoString(", ");
             const auto& values = magda::remote::allScopeValues();
             for (std::size_t index = 0; index < toggles_.size() && index < values.size(); ++index) {
                 const auto granted = scopes.has(values[index]);
@@ -980,7 +992,7 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
                     toggles_[index]->setToggleState(granted, juce::dontSendNotification);
             }
 
-            const auto connected = connections > 0;
+            const auto connected = !connections.empty();
             statusLabel_.setText(
                 connected ? tr("connections.clients.connected").replace("{0}", transports)
                           : tr("connections.clients.not_connected"),
@@ -989,7 +1001,9 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
                                    ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
             connected_ = connected;
             disconnectButton_.setVisible(connected);
+            const auto heightChanged = syncLines(connections);
             repaint();
+            return heightChanged;
         }
 
         void resized() override {
@@ -999,9 +1013,15 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
             statusLabel_.setBounds(name.withTrimmedLeft(12).removeFromTop(16));
             for (std::size_t i = 0; i < toggles_.size(); ++i)
                 toggles_[i]->setBounds(ClientColumns::scope(row, i).reduced(0, 8));
-            auto actions = ClientColumns::actions(row).reduced(0, 10);
+            auto top = row.removeFromTop(HEIGHT);
+            auto actions = ClientColumns::actions(top).reduced(0, 10);
             forgetButton_.setBounds(actions.removeFromRight(52));
             disconnectButton_.setBounds(actions.removeFromRight(76));
+            for (auto& line : lines_) {
+                auto lineActions = ClientColumns::actions(row.removeFromTop(LINE_HEIGHT));
+                lineActions.removeFromRight(52);
+                line.disconnect->setBounds(lineActions.removeFromRight(76));
+            }
         }
 
         void paint(juce::Graphics& g) override {
@@ -1012,9 +1032,66 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
                                    : ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
             g.fillEllipse(juce::Rectangle<float>(6.0f, 6.0f)
                               .withCentre({status.getX() - 7.0f, status.getCentreY()}));
+
+            g.setFont(FontManager::getInstance().getUIFont(11.0f));
+            g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
+            auto y = HEIGHT;
+            for (const auto& line : lines_) {
+                g.drawText(line.text,
+                           ClientColumns::name({0, y, getWidth(), LINE_HEIGHT}).withTrimmedLeft(20),
+                           juce::Justification::centredLeft, true);
+                y += LINE_HEIGHT;
+            }
         }
 
       private:
+        struct ConnectionLine {
+            juce::String connectionId;
+            juce::String text;
+            std::unique_ptr<juce::TextButton> disconnect;
+        };
+
+        static juce::String describe(const magda::remote::ConnectedClient& connection) {
+            const auto kind = connection.transport == magda::remote::TRANSPORT_WEBSOCKET
+                                  ? tr("connections.clients.kind_websocket")
+                                  : (connection.connectionId.startsWith("mcp:stream:")
+                                         ? tr("connections.clients.kind_mcp_stream")
+                                         : tr("connections.clients.kind_mcp_session"));
+            return tr("connections.clients.connection_line")
+                .replace("{0}", kind)
+                .replace("{1}",
+                         juce::Time(connection.connectedAtMs).toString(false, true, true, true));
+        }
+
+        /// Rebuilt only when the set of connections changes, so a tick never
+        /// replaces a button under the pointer.
+        bool syncLines(const std::vector<magda::remote::ConnectedClient>& connections) {
+            auto unchanged = connections.size() == lines_.size();
+            for (std::size_t i = 0; unchanged && i < connections.size(); ++i)
+                unchanged = lines_[i].connectionId == connections[i].connectionId;
+            if (unchanged)
+                return false;
+
+            const auto before = preferredHeight();
+            lines_.clear();
+            for (const auto& connection : connections) {
+                ConnectionLine line;
+                line.connectionId = connection.connectionId;
+                line.text = describe(connection);
+                line.disconnect =
+                    std::make_unique<juce::TextButton>(tr("connections.clients.disconnect"));
+                daw::ui::SettingsLookAndFeel::markLinkButton(*line.disconnect);
+                line.disconnect->onClick = [id = connection.connectionId]() {
+                    if (auto* host = magda::remote::activeHost())
+                        host->clients().disconnect(id);
+                };
+                addAndMakeVisible(*line.disconnect);
+                lines_.push_back(std::move(line));
+            }
+            resized();
+            return preferredHeight() != before;
+        }
+
         void commitScopes() {
             auto* host = magda::remote::activeHost();
             if (host == nullptr)
@@ -1036,6 +1113,7 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
         std::vector<std::unique_ptr<juce::ToggleButton>> toggles_;
         juce::TextButton disconnectButton_;
         juce::TextButton forgetButton_;
+        std::vector<ConnectionLine> lines_;
         bool connected_ = false;
     };
 
@@ -1100,6 +1178,7 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
         // without one: a client that was forgotten while still connected keeps
         // its row until it disconnects. It shows the read-only default, which is
         // what it will actually get on its next request.
+        bool relayout = false;
         for (const auto& row : rows_) {
             const auto& name = row->clientName();
 
@@ -1111,16 +1190,15 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
                 }
             }
 
-            int count = 0;
-            juce::StringArray transports;
-            for (const auto& connection : connections) {
-                if (connection.name != name)
-                    continue;
-                ++count;
-                transports.addIfNotAlreadyThere(connection.transport);
-            }
-            row->update(scopes, count, transports.joinIntoString(", "));
+            std::vector<magda::remote::ConnectedClient> own;
+            for (const auto& connection : connections)
+                if (connection.name == name)
+                    own.push_back(connection);
+            std::ranges::sort(own, {}, &magda::remote::ConnectedClient::connectedAtMs);
+            relayout = row->update(scopes, own) || relayout;
         }
+        if (relayout)
+            layoutRows();
 
         refreshActivity(host->audit());
     }
@@ -1137,8 +1215,8 @@ class RemoteClientsPage : public juce::Component, private juce::Timer {
         const auto width = juce::jmax(0, clientsViewport_.getMaximumVisibleWidth());
         int y = 0;
         for (auto& row : rows_) {
-            row->setBounds(0, y, width, ClientRow::HEIGHT);
-            y += ClientRow::HEIGHT;
+            row->setBounds(0, y, width, row->preferredHeight());
+            y += row->preferredHeight();
         }
         clientsHolder_.setSize(width, y);
     }
