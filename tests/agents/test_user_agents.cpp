@@ -137,6 +137,22 @@ TEST_CASE("One alias is one agent, the first folder by name", "[agents][user-age
     CHECK(findFailedUserAgent(loads, "b-copy") == &loads[1]);
 }
 
+TEST_CASE("The agents that load are MCP prompts, named by alias", "[agents][user-agents][3447]") {
+    AgentsDir dir;
+    dir.write("a-leveller",
+              R"({"name":"Vocal Leveller","alias":"level","description":"Even out a vocal.",
+                               "tools":["clips.get","clips.split"]})");
+    dir.write("b-broken", R"({"name":"Broken","alias":"broken","tools":["clips.nope"]})");
+
+    const auto prompts = toMcpPrompts(loadUserAgents(dir.root));
+    REQUIRE(prompts.size() == 1);
+    CHECK(prompts[0].name == "level");
+    CHECK(prompts[0].title == "Vocal Leveller");
+    CHECK(prompts[0].description == "Even out a vocal.");
+    CHECK(prompts[0].text == "Level the vocal.");
+    CHECK(prompts[0].operations == std::vector<juce::String>{"clips.get", "clips.split"});
+}
+
 TEST_CASE("A user agent runs with its own tools, budget and prompt", "[agents][user-agents]") {
     AgentsDir dir;
     const auto agent = loadUserAgent(dir.write("leveller", R"({"name":"A","alias":"level",

@@ -353,6 +353,11 @@ Common MCP resources include:
 | `magda://session` | `session.get` |
 | `magda://jobs` | `jobs.list` |
 
+MCP prompts are the agents MAGDA ships and the agent folders in your agents folder (`Documents/MAGDA/Agents` by default):
+each agent that loads is a prompt with its alias as the name. Getting a prompt gives the agent's `prompt.md` and the
+operations it lists. An MCP host shows these where it shows other prompts, and it is told when
+you add, change or remove an agent.
+
 ## Operation catalogue
 
 [Remote API Operations](remote-api-operations.md) lists every operation with its

@@ -16,6 +16,7 @@
 #include "../../magda/agents/llm_presets.hpp"
 #include "../../magda/agents/model_downloader.hpp"
 #include "../../magda/agents/speech_transcriber.hpp"
+#include "../../magda/agents/user_agents.hpp"
 #include "api/magda_api_live.hpp"
 #include "api/osc_command_sink_live.hpp"
 #include "api/osc_feedback_live.hpp"
@@ -407,6 +408,10 @@ class MagdaDAWApplication : public JUCEApplication {
                 prompt.toStdString(), abort);
             return magda::remote::Transcription{juce::String::fromUTF8(result.text.c_str()),
                                                 juce::String::fromUTF8(result.error.c_str())};
+        });
+        magda::remote::setMcpPromptSource([] {
+            return magda::agent::toMcpPrompts(magda::agent::loadAgents(
+                magda::paths::stockAgentsDir(), magda::paths::agentsDir()));
         });
         remoteApi_ = std::make_unique<magda::remote::RemoteApiHost>(daw_engine_->getMagdaApi(),
                                                                     daw_engine_.get());

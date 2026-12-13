@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "../daw/api/remote_mcp_prompts.hpp"
 #include "../daw/core/ConsoleRouting.hpp"
 #include "agent_runtime.hpp"
 
@@ -63,6 +64,9 @@ const UserAgent* findUserAgent(const std::vector<UserAgentLoad>& loads, const st
 /** @brief The folder with @p alias that failed to load, or nullptr. */
 const UserAgentLoad* findFailedUserAgent(const std::vector<UserAgentLoad>& loads,
                                          const std::string& alias);
+
+/** @brief The agents in @p loads that loaded, as MCP prompts (#3447). */
+std::vector<remote::McpPrompt> toMcpPrompts(const std::vector<UserAgentLoad>& loads);
 
 /** @brief The runtime definition: the prompt, the resolved tools and the budget. */
 AgentDefinition toAgentDefinition(const UserAgent& agent);
