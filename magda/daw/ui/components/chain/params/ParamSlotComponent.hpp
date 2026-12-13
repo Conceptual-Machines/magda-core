@@ -238,6 +238,9 @@ class ParamSlotComponent : public juce::Component,
     void rebuildChoiceButtons(const magda::ParameterInfo& info,
                               const std::function<void(double)>& onValueChanged);
     void hideChoiceButtons();
+    // A column when the descriptor asks for one or the labels don't fit a row @p width wide.
+    bool choicesStacked(int width) const;
+    void layoutChoiceButtons(juce::Rectangle<int> area, bool column);
     // Point whichever discrete widget is live at the choice `value` selects.
     // Called from setParamValue so automation echoes move the widget, not just
     // the underlying slider.

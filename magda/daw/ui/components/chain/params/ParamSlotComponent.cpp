@@ -1045,16 +1045,8 @@ void ParamSlotComponent::resized() {
     nameLabel_.setBounds(bounds.removeFromTop(labelHeight));
 
     if (!choiceButtons_.empty() && choiceButtons_.front()->isVisible()) {
-        auto row = bounds.reduced(2);
-        const int count = static_cast<int>(choiceButtons_.size());
-        // Derive each edge from the row width rather than accumulating a
-        // per-segment width, so rounding cannot leave a gap at the right edge.
-        for (int i = 0; i < count; ++i) {
-            const int left = row.getX() + (row.getWidth() * i) / count;
-            const int right = row.getX() + (row.getWidth() * (i + 1)) / count;
-            choiceButtons_[static_cast<size_t>(i)]->setBounds(left, row.getY(), right - left,
-                                                              row.getHeight());
-        }
+        const auto area = bounds.reduced(2);
+        layoutChoiceButtons(area, choicesStacked(area.getWidth()));
     } else if (discreteCombo_ && discreteCombo_->isVisible()) {
         discreteCombo_->setBounds(bounds.reduced(2));
     } else if (boolToggle_ && boolToggle_->isVisible()) {
@@ -1094,19 +1086,30 @@ bool ParamSlotComponent::layoutStyled(juce::Rectangle<int> bounds) {
     // Every style keeps the macro and mod lines in a row at the foot of the cell.
     modRowArea_ = inner.removeFromBottom(juce::jmin(kModRowHeight, inner.getHeight() / 3));
     inner.removeFromBottom(2);
+    // Every style's widget spans the inner width, so this decides the column for all three.
+    const bool stacked = choices && choicesStacked(inner.getWidth());
 
     switch (style_) {
         case ParamControlStyle::Text: {
             nameLabel_.setBounds(inner.removeFromTop(13));
             valueArea_ = inner;
-            widgetArea =
-                inner.withSizeKeepingCentre(inner.getWidth(), juce::jmin(20, inner.getHeight()));
+            widgetArea = stacked ? inner
+                                 : inner.withSizeKeepingCentre(inner.getWidth(),
+                                                               juce::jmin(20, inner.getHeight()));
             if (boolean)
                 boolToggle_->setBounds(
                     valueArea_.withSizeKeepingCentre(30, 16).withX(valueArea_.getX()));
             break;
         }
         case ParamControlStyle::Knobs: {
+            if (stacked) {
+                // No knob to sit under: the name heads the cell and the column takes the rest.
+                nameLabel_.setBounds(inner.removeFromTop(12));
+                inner.removeFromTop(2);
+                valueArea_ = {};
+                widgetArea = inner;
+                break;
+            }
             constexpr int kMaxKnob = 52;  // the disc plus its arc, grown with the cell
             const int size = juce::jmin(kMaxKnob, inner.getHeight() - 27, inner.getWidth());
             // Spare height drops the stack up to 10px from the top of the cell
@@ -1129,8 +1132,9 @@ bool ParamSlotComponent::layoutStyled(juce::Rectangle<int> bounds) {
             // The track centred between the name row and the modulation row
             barArea_ =
                 inner.withSizeKeepingCentre(inner.getWidth(), juce::jmin(14, inner.getHeight()));
-            widgetArea =
-                inner.withSizeKeepingCentre(inner.getWidth(), juce::jmin(20, inner.getHeight()));
+            widgetArea = stacked ? inner
+                                 : inner.withSizeKeepingCentre(inner.getWidth(),
+                                                               juce::jmin(20, inner.getHeight()));
             if (boolean)
                 boolToggle_->setBounds(barArea_.withWidth(30).withSizeKeepingCentre(30, 16));
             break;
@@ -1145,16 +1149,23 @@ bool ParamSlotComponent::layoutStyled(juce::Rectangle<int> bounds) {
         discreteCombo_->setBounds(widgetArea);
     if (momentary)
         momentaryButton_->setBounds(widgetArea);
-    if (choices) {
-        const int count = static_cast<int>(choiceButtons_.size());
-        for (int i = 0; i < count; ++i) {
-            const int left = widgetArea.getX() + (widgetArea.getWidth() * i) / count;
-            const int right = widgetArea.getX() + (widgetArea.getWidth() * (i + 1)) / count;
-            choiceButtons_[static_cast<size_t>(i)]->setBounds(left, widgetArea.getY(), right - left,
-                                                              widgetArea.getHeight());
-        }
-    }
+    if (choices)
+        layoutChoiceButtons(widgetArea, stacked);
     return true;
+}
+
+bool ParamSlotComponent::choicesStacked(int width) const {
+    return paramInfo_.stackChoices || !choicesFitAcross(paramInfo_.choices, width);
+}
+
+void ParamSlotComponent::layoutChoiceButtons(juce::Rectangle<int> area, bool column) {
+    const int count = static_cast<int>(choiceButtons_.size());
+    const auto bounds = choiceButtonBounds(area, count, column);
+    for (int i = 0; i < count; ++i) {
+        auto& button = *choiceButtons_[static_cast<size_t>(i)];
+        setChoiceButtonEdges(button, i, count, column);
+        button.setBounds(bounds[static_cast<size_t>(i)]);
+    }
 }
 
 void ParamSlotComponent::paintKnob(juce::Graphics& g, float normalised) const {
