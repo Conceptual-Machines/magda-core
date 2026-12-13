@@ -12,6 +12,7 @@
 
 #include "MockMagdaApi.hpp"
 #include "magda/daw/api/remote_mcp.hpp"
+#include "magda/daw/api/remote_mcp_prompts.hpp"
 #include "magda/daw/api/remote_service.hpp"
 #include "magda/daw/api/remote_subscriptions.hpp"
 
@@ -97,6 +98,22 @@ McpReply run(McpEndpoint& endpoint, const McpEndpoint::Call& call) {
     REQUIRE(completions == 1);
     return captured;
 }
+
+/// Installs a prompt source for one test and removes it after.
+struct PromptSource {
+    std::vector<McpPrompt> prompts{{"vocal",
+                                    "Vocal Leveller",
+                                    "Even out a vocal.",
+                                    "Level the vocal.\n",
+                                    {"clips.analyzeSpeech", "batch.apply"}}};
+
+    PromptSource() {
+        setMcpPromptSource([this] { return prompts; });
+    }
+    ~PromptSource() {
+        setMcpPromptSource({});
+    }
+};
 
 struct Harness {
     MessageThreadRelaxation relaxation;
@@ -884,4 +901,67 @@ TEST_CASE("MCP tools can create and inspect device modulation", "[remote-api][mc
     REQUIRE_FALSE(static_cast<bool>(listed.result["isError"]));
     REQUIRE(listed.result["structuredContent"]["items"].getArray()->size() == 1);
     REQUIRE(static_cast<int>(listed.result["structuredContent"]["items"][0]["modId"]) == 0);
+}
+
+TEST_CASE("Agent folders are served as MCP prompts", "[remote-api][mcp][3447]") {
+    Harness harness;
+    REQUIRE(harness.endpoint.capabilities()["prompts"].isVoid());
+
+    PromptSource source;
+    REQUIRE(static_cast<bool>(harness.endpoint.capabilities()["prompts"]["listChanged"]));
+
+    const auto list = run(harness.endpoint, modernCall("prompts/list"));
+    REQUIRE_FALSE(list.failed());
+    const auto* prompts = list.result["prompts"].getArray();
+    REQUIRE(prompts != nullptr);
+    REQUIRE(prompts->size() == 1);
+    CHECK((*prompts)[0]["name"].toString() == "vocal");
+    CHECK((*prompts)[0]["title"].toString() == "Vocal Leveller");
+    CHECK((*prompts)[0]["description"].toString() == "Even out a vocal.");
+    CHECK(list.result["cacheScope"].toString() == "private");
+
+    const auto get = run(harness.endpoint, modernCall("prompts/get", object({{"name", "vocal"}})));
+    REQUIRE_FALSE(get.failed());
+    CHECK(get.result["description"].toString() == "Even out a vocal.");
+    const auto* messages = get.result["messages"].getArray();
+    REQUIRE(messages != nullptr);
+    REQUIRE(messages->size() == 1);
+    CHECK((*messages)[0]["role"].toString() == "user");
+    CHECK((*messages)[0]["content"]["type"].toString() == "text");
+    CHECK((*messages)[0]["content"]["text"].toString() ==
+          "Level the vocal.\n\nMAGDA tools this recipe uses:\n- clips.analyzeSpeech\n- "
+          "batch.apply");
+    CHECK(get.result["cacheScope"].isVoid());
+
+    const auto unknown =
+        run(harness.endpoint, modernCall("prompts/get", object({{"name", "mastering"}})));
+    REQUIRE(unknown.failed());
+    CHECK(unknown.error->code == MCP_INVALID_PARAMS);
+    CHECK(unknown.error->message.contains("mastering"));
+    REQUIRE(run(harness.endpoint, modernCall("prompts/get")).failed());
+
+    auto unread = modernCall("prompts/list");
+    unread.scopes = {};
+    const auto denied = run(harness.endpoint, unread);
+    REQUIRE(denied.failed());
+    CHECK(denied.error->code == MCP_PERMISSION_DENIED);
+}
+
+TEST_CASE("A listener hears of prompt changes only while prompts are served",
+          "[remote-api][mcp][3447]") {
+    Harness harness;
+    const auto params = object({{"notifications", object({{"promptsListChanged", true}})}});
+    CHECK_FALSE(harness.endpoint.parseListenFilter(params).promptsListChanged);
+
+    PromptSource source;
+    const auto filter = harness.endpoint.parseListenFilter(params);
+    REQUIRE(filter.promptsListChanged);
+    REQUIRE(filter.wantsAnything());
+    CHECK(static_cast<bool>(
+        McpEndpoint::acknowledgment(filter, 3)["params"]["notifications"]["promptsListChanged"]));
+
+    const auto changed = McpEndpoint::promptsListChanged(3);
+    CHECK(changed["method"].toString() == "notifications/prompts/list_changed");
+    CHECK(static_cast<int>(changed["params"]["_meta"][MCP_META_SUBSCRIPTION_ID]) == 3);
+    CHECK(McpEndpoint::promptsListChanged({})["params"]["_meta"].isVoid());
 }

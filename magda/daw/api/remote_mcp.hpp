@@ -371,6 +371,9 @@ class McpEndpoint {
     /// `notifications/subscriptions/acknowledged`, carrying the honoured filter.
     static juce::var acknowledgment(const ListenFilter& filter, const juce::var& subscriptionId);
 
+    /// `notifications/prompts/list_changed`; `subscriptionId` is void in the legacy era.
+    static juce::var promptsListChanged(const juce::var& subscriptionId);
+
     /// `notifications/resources/updated` for one URI. `subscriptionId` is void
     /// in the legacy era, which has no such correlation.
     static juce::var resourceUpdated(const juce::String& uri, const juce::var& subscriptionId);
@@ -389,6 +392,7 @@ class McpEndpoint {
   private:
     void callTool(const Call& call, const Completion& onComplete);
     void readResource(const Call& call, const Completion& onComplete);
+    void getPrompt(const Call& call, const Completion& onComplete);
 
     /// Build the dispatcher context from `_meta`. Nullopt when a field is
     /// present but unusable, which is a client error rather than a default to

@@ -25,6 +25,7 @@
 #include "MockMagdaApi.hpp"
 #include "RemoteTestScopes.hpp"
 #include "magda/daw/api/remote_clients.hpp"
+#include "magda/daw/api/remote_mcp_prompts.hpp"
 #include "magda/daw/api/remote_mcp_server.hpp"
 #include "magda/daw/api/remote_process.hpp"
 #include "magda/daw/api/remote_service.hpp"
@@ -1228,4 +1229,48 @@ TEST_CASE("Shutdown ends streams, drops sessions, and joins every thread",
 
     // Idempotent, and the destructor calls it too.
     server.stop();
+}
+
+TEST_CASE("A listener is told when the agent folders change", "[remote][mcp-http][3447]") {
+    MessageThreadRelaxation relax;
+    std::mutex promptsMutex;
+    std::vector<McpPrompt> prompts{{"vocal", "Vocal Leveller", "", "Level the vocal.", {}}};
+    setMcpPromptSource([&] {
+        const std::scoped_lock lock(promptsMutex);
+        return prompts;
+    });
+    // Declared before the server, so it uninstalls the source after the sweeper has stopped.
+    struct Uninstall {
+        ~Uninstall() {
+            setMcpPromptSource({});
+        }
+    } uninstall;
+
+    MockMagdaApi api;
+    RemoteApiService service(api);
+    SubscriptionHub hub(api, service);
+    auto options = testOptions();
+    options.sessionSweepIntervalMs = 20;
+    RemoteMcpServer server(service, options, &hub);
+    REQUIRE(server.start());
+
+    SseStream stream(base(server));
+    stream.openPost(
+        modernHeaders("subscriptions/listen"),
+        body(1, "subscriptions/listen",
+             modernParams(object({{"notifications", object({{"promptsListChanged", true}})}}))));
+    REQUIRE(stream.waitFor(1));
+    CHECK(static_cast<bool>(
+        stream.events().front()["params"]["notifications"]["promptsListChanged"]));
+
+    {
+        const std::scoped_lock lock(promptsMutex);
+        prompts[0].text = "Level the vocal, then name the clips.";
+    }
+    REQUIRE(stream.waitFor(2));
+    const auto changed = stream.events().at(1);
+    CHECK(changed["method"].toString() == "notifications/prompts/list_changed");
+    CHECK(static_cast<int>(changed["params"]["_meta"][MCP_META_SUBSCRIPTION_ID]) == 1);
+
+    stream.close();
 }

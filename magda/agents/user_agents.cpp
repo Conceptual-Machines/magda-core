@@ -244,6 +244,21 @@ const UserAgentLoad* findFailedUserAgent(const std::vector<UserAgentLoad>& loads
     return nullptr;
 }
 
+std::vector<remote::McpPrompt> toMcpPrompts(const std::vector<UserAgentLoad>& loads) {
+    std::vector<remote::McpPrompt> prompts;
+    for (const auto& load : loads) {
+        if (!load.agent)
+            continue;
+        const auto& agent = *load.agent;
+        std::vector<juce::String> operations;
+        for (const auto& operation : agent.tools)
+            operations.emplace_back(operation);
+        prompts.push_back(
+            {agent.alias, agent.name, agent.description, agent.prompt, std::move(operations)});
+    }
+    return prompts;
+}
+
 AgentDefinition toAgentDefinition(const UserAgent& agent) {
     AgentDefinition definition;
     definition.id = "user-" + agent.alias;

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -1029,11 +1030,13 @@ class Config {
     }
 
     /** Override for `userDocumentsDirectory/MAGDA/Agents/`, the user's agent folders (#3443).
-     *  Empty = OS default. */
+     *  Empty = OS default. Locked: the MCP endpoint reads it off the message thread (#3447). */
     std::string getAgentsDir() const {
+        const std::scoped_lock lock(agentsDirMutex);
         return agentsDir;
     }
     void setAgentsDir(const std::string& d) {
+        const std::scoped_lock lock(agentsDirMutex);
         agentsDir = d;
     }
 
@@ -1913,6 +1916,7 @@ class Config {
     std::string dataDir;     // userApplicationDataDirectory/MAGDA/
     std::string presetsDir;  // userDocumentsDirectory/MAGDA/Presets/
     std::string agentsDir;   // userDocumentsDirectory/MAGDA/Agents/
+    mutable std::mutex agentsDirMutex;
 
     // Render settings
     std::string renderFolder;  // Custom render output folder (empty = renders/ beside source)

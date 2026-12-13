@@ -39,6 +39,7 @@
 #include "remote_audit.hpp"
 #include "remote_clients.hpp"
 #include "remote_http_auth.hpp"
+#include "remote_mcp_prompts.hpp"
 #include "remote_process.hpp"
 #include "remote_service.hpp"
 #include "remote_subscriptions.hpp"
@@ -190,6 +191,8 @@ struct EventStream {
     std::condition_variable ready;
     std::deque<std::string> outbox;
     McpEndpoint::ListenFilter filter;
+    /// The prompt list this client was last told about; empty until its acknowledgment is queued.
+    std::optional<juce::String> promptsSeen;
     bool closed = false;
 
     /**
@@ -246,6 +249,31 @@ struct EventStream {
         }
         ready.notify_one();
         return true;
+    }
+
+    /// Starts prompt change notices from @p current, once the acknowledgment is queued.
+    void startPromptNotices(juce::String current) {
+        const std::scoped_lock lock(mutex);
+        if (filter.promptsListChanged)
+            promptsSeen = std::move(current);
+    }
+
+    /// Tells the client the prompt list moved; a full outbox leaves the notice due next sweep.
+    void notePrompts(const juce::String& current) {
+        {
+            const std::scoped_lock lock(mutex);
+            if (closed || !promptsSeen || *promptsSeen == current ||
+                static_cast<int>(outbox.size()) >= capacity)
+                return;
+            outbox.push_back(sseData(McpEndpoint::promptsListChanged(subscriptionId)));
+            promptsSeen = current;
+        }
+        ready.notify_one();
+    }
+
+    bool wantsPrompts() const {
+        const std::scoped_lock lock(mutex);
+        return !closed && promptsSeen.has_value();
     }
 
     /**
@@ -503,13 +531,39 @@ struct RemoteMcpServer::Impl {
         closeCollected(collected);
     }
 
-    /// Process exit has no portable notification, so dead bridges are polled for.
+    static juce::String currentPrompts() {
+        const auto source = mcpPromptSource();
+        return source ? promptsFingerprint(source()) : juce::String();
+    }
+
+    /// Called after the acknowledgment is queued, so no prompt notice can overtake it.
+    static void startPromptNotices(EventStream& stream) {
+        if (stream.currentFilter().promptsListChanged)
+            stream.startPromptNotices(currentPrompts());
+    }
+
+    void checkPrompts() {
+        std::vector<std::shared_ptr<EventStream>> listeners;
+        {
+            const std::scoped_lock lock(streamMutex);
+            listeners = streams;
+        }
+        std::erase_if(listeners, [](const auto& stream) { return !stream->wantsPrompts(); });
+        if (listeners.empty())
+            return;
+        const auto current = currentPrompts();
+        for (const auto& stream : listeners)
+            stream->notePrompts(current);
+    }
+
+    /// Process exit and agent folder edits have no portable notification, so both are polled for.
     void runSweeper() {
         std::unique_lock lock(sweepMutex);
         const auto interval = std::chrono::milliseconds(options.sessionSweepIntervalMs);
         while (!sweepCondition.wait_for(lock, interval, [this] { return stopSweeping; })) {
             lock.unlock();
             collectIdleSessions();
+            checkPrompts();
             lock.lock();
         }
     }
@@ -1189,6 +1243,7 @@ struct RemoteMcpServer::Impl {
         // "acknowledgment first, and no notification before it" rule is kept:
         // the outbox is FIFO, so nothing can overtake a frame already in it.
         stream->push(sseData(endpoint.acknowledgment(filter, id)));
+        startPromptNotices(*stream);
         subscribeStream(stream);
         serveStream(response, stream);
     }
@@ -1482,10 +1537,13 @@ struct RemoteMcpServer::Impl {
 
             McpEndpoint::ListenFilter filter;
             filter.resourceSubscriptions = it->second.subscribedUris;
+            // A legacy client gets list changes on its GET stream without asking for them.
+            filter.promptsListChanged = mcpPromptSource() != nullptr;
             stream->setFilter(filter);
             it->second.stream = stream;
         }
 
+        startPromptNotices(*stream);
         subscribeStream(stream);
         serveStream(response, stream);
     }

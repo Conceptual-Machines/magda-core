@@ -395,6 +395,20 @@ A URI that names nothing, or a well-formed URI for something that does not exist
 returns `-32602` — never the `-32002` earlier revisions used, which this revision
 forbids emitting.
 
+## Prompts
+
+Each agent folder that loads, stock or the user's, is a prompt named by its alias (#3447).
+`prompts/list` gives the alias, the agent's name as the title, and its description;
+`prompts/get` gives one user message with `prompt.md` and the operations `agent.json` lists.
+Both need the `read` scope, and `prompts/list` is cacheable like the other catalogue methods.
+An agent that fails to load is left out. The tool list is guidance: the host picks the tools,
+and the client's own scopes still apply.
+
+The capability declares `listChanged`. Folders have no change notification, so the server
+checks them on its session sweep, every 2 s while a stream listens. A modern client asks with
+`notifications.promptsListChanged` in `subscriptions/listen`; a legacy client gets
+`notifications/prompts/list_changed` on its `GET` stream.
+
 ## Subscriptions
 
 An MCP resource update carries a URI and nothing else: the client re-reads. That
@@ -417,7 +431,7 @@ to go otherwise. One stream per session; a second `GET` gets `409`.
 
 The acknowledged filter is the honest one, not an echo. A URI that names nothing,
 or names something nothing can invalidate, is dropped and therefore absent from
-it — so a client comparing the acknowledgment against its request learns exactly
+it, as are `toolsListChanged` and `resourcesListChanged`, which never fire — so a client comparing the acknowledgment against its request learns exactly
 what it will and will not hear about.
 
 Two things are deliberately not subscribable. `magda://devices/catalog` changes

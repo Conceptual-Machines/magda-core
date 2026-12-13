@@ -37,6 +37,7 @@ target_sources(magda_daw PRIVATE
     remote_proposals.cpp
     remote_mix_analysis.cpp
     remote_speech_to_text.cpp
+    remote_mcp_prompts.cpp
     remote_scopes.cpp
     remote_clients.cpp
     remote_audit.cpp
