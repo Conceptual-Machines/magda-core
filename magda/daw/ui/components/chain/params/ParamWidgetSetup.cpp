@@ -3,6 +3,7 @@
 
 #include "params/ParamWidgetSetup.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -170,10 +171,42 @@ void configureChoiceButton(juce::TextButton& button, const juce::String& text, i
     // Selection is driven explicitly below, not by click-toggle or a radio
     // group: JUCE's radio handling leaves the previous segment lit as well.
     button.setClickingTogglesState(false);
-    button.setConnectedEdges((index > 0 ? juce::Button::ConnectedOnLeft : 0) |
-                             (index < count - 1 ? juce::Button::ConnectedOnRight : 0));
+    setChoiceButtonEdges(button, index, count, false);
     applyChoiceButtonColours(button);
     button.setToggleState(selected, juce::dontSendNotification);
+}
+
+bool choicesFitAcross(const std::vector<juce::String>& choices, int width) {
+    if (choices.empty())
+        return true;
+    // FlatTabButtonLookAndFeel draws in this font across the whole button, with no inset.
+    const auto font = FontManager::getInstance().getUIFontBold(9.0f);
+    const int segment = width / static_cast<int>(choices.size());
+    return std::ranges::all_of(choices, [&](const juce::String& label) {
+        return juce::GlyphArrangement::getStringWidthInt(font, label) <= segment;
+    });
+}
+
+std::vector<juce::Rectangle<int>> choiceButtonBounds(juce::Rectangle<int> area, int count,
+                                                     bool column) {
+    std::vector<juce::Rectangle<int>> bounds;
+    // Each edge from the whole span, so rounding cannot leave a gap at the far end.
+    const int span = column ? area.getHeight() : area.getWidth();
+    const int origin = column ? area.getY() : area.getX();
+    for (int i = 0; i < count; ++i) {
+        const int start = origin + (span * i) / count;
+        const int end = origin + (span * (i + 1)) / count;
+        bounds.push_back(
+            column ? juce::Rectangle<int>(area.getX(), start, area.getWidth(), end - start)
+                   : juce::Rectangle<int>(start, area.getY(), end - start, area.getHeight()));
+    }
+    return bounds;
+}
+
+void setChoiceButtonEdges(juce::TextButton& button, int index, int count, bool column) {
+    const int before = column ? juce::Button::ConnectedOnTop : juce::Button::ConnectedOnLeft;
+    const int after = column ? juce::Button::ConnectedOnBottom : juce::Button::ConnectedOnRight;
+    button.setConnectedEdges((index > 0 ? before : 0) | (index < count - 1 ? after : 0));
 }
 
 }  // namespace magda::daw::ui

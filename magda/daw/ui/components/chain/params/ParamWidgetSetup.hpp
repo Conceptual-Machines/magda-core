@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <vector>
 
 #include "MomentaryParamButton.hpp"
 #include "core/ParameterInfo.hpp"
@@ -78,5 +79,15 @@ void applyChoiceButtonColours(juce::TextButton& button);
  */
 void configureChoiceButton(juce::TextButton& button, const juce::String& text, int index, int count,
                            bool selected);
+
+/** @brief True when every label in @p choices fits its segment of a row @p width wide (#3643). */
+bool choicesFitAcross(const std::vector<juce::String>& choices, int width);
+
+/** @brief Bounds for @p count choice buttons over @p area, left to right or top to bottom. */
+std::vector<juce::Rectangle<int>> choiceButtonBounds(juce::Rectangle<int> area, int count,
+                                                     bool column);
+
+/** @brief Join choice button @p index to its neighbours across a row or down a column. */
+void setChoiceButtonEdges(juce::TextButton& button, int index, int count, bool column);
 
 }  // namespace magda::daw::ui

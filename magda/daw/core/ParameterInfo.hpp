@@ -92,6 +92,8 @@ struct ParameterInfo {
     // a dropdown when the list is too long to fit a cell. Set by Faust
     // `[style:radio{…}]`; `[style:menu{…}]` leaves it false.
     bool radioChoices = false;
+    // With radioChoices: the buttons as a column even when a row would fit (#3643).
+    bool stackChoices = false;
 
     // Curated tick labels for the automation lane axis. When non-empty (and
     // scale==Discrete), the lane uses these (realValue, label) pairs for tick
