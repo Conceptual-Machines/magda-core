@@ -413,6 +413,16 @@ class DeviceApi {
         ParameterAccess access = ParameterAccess::SelectedForAgents) = 0;
 
     /**
+     * @brief The real value @p text names for one parameter, or none (#3631).
+     *
+     * A hosted plugin reads its own text; MAGDA's devices read it as their panel does. Either
+     * falls back to the parameter's choices and sampled value table.
+     */
+    virtual std::optional<float> parameterValueForText(const ChainNodePath& devicePath,
+                                                       int paramIndex,
+                                                       const juce::String& text) const = 0;
+
+    /**
      * @brief Update the plugin's saved parameter customization and persist it.
      *
      * Writes the same per-plugin store Configure Parameters writes, then

@@ -48719,6 +48719,9 @@
                 "minimum": 0,
                 "maximum": 1
               },
+              "text": {
+                "type": "string"
+              },
               "scale": {
                 "type": "string",
                 "enum": [
@@ -48744,6 +48747,9 @@
               },
               "aiAgentEnabled": {
                 "type": "boolean"
+              },
+              "pending": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -48756,6 +48762,7 @@
               "defaultValue",
               "currentValue",
               "normalizedValue",
+              "text",
               "scale",
               "choices",
               "visible",
@@ -48997,7 +49004,7 @@
     },
     {
       "name": "devices.setParameter",
-      "summary": "Set one device parameter, in real units",
+      "summary": "Set one device parameter, in real units or by the text the device shows; the reply gives the value applied",
       "paramStructure": "by-name",
       "params": [
         {
@@ -49134,9 +49141,18 @@
         },
         {
           "name": "value",
-          "required": true,
+          "required": false,
           "schema": {
             "type": "number"
+          }
+        },
+        {
+          "name": "text",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
           }
         }
       ],
@@ -49176,6 +49192,9 @@
               "minimum": 0,
               "maximum": 1
             },
+            "text": {
+              "type": "string"
+            },
             "scale": {
               "type": "string",
               "enum": [
@@ -49201,6 +49220,9 @@
             },
             "aiAgentEnabled": {
               "type": "boolean"
+            },
+            "pending": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -49213,6 +49235,7 @@
             "defaultValue",
             "currentValue",
             "normalizedValue",
+            "text",
             "scale",
             "choices",
             "visible",
@@ -49250,7 +49273,161 @@
       ],
       "x-access": "write",
       "x-required-scope": "edit",
-      "x-transport-scoped": false
+      "x-transport-scoped": false,
+      "x-params-schema": {
+        "type": "object",
+        "properties": {
+          "devicePath": {
+            "type": "object",
+            "properties": {
+              "trackId": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "const": -2
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  }
+                ]
+              },
+              "section": {
+                "type": "string",
+                "enum": [
+                  "fx",
+                  "post_fx",
+                  "mixer_analysis"
+                ]
+              },
+              "trackLevel": {
+                "type": "boolean"
+              },
+              "topLevelDeviceId": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "rack",
+                        "chain",
+                        "device",
+                        "pad_rack",
+                        "pad_chain"
+                      ]
+                    },
+                    "id": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "trackId",
+              "section",
+              "trackLevel",
+              "topLevelDeviceId",
+              "steps"
+            ],
+            "oneOf": [
+              {
+                "properties": {
+                  "trackLevel": {
+                    "const": true
+                  },
+                  "section": {
+                    "const": "fx"
+                  },
+                  "topLevelDeviceId": {
+                    "type": "null"
+                  },
+                  "steps": {
+                    "maxItems": 0
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "trackLevel": {
+                    "const": false
+                  },
+                  "section": {
+                    "const": "fx"
+                  },
+                  "topLevelDeviceId": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "steps": {
+                    "maxItems": 0
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "trackLevel": {
+                    "const": false
+                  },
+                  "topLevelDeviceId": {
+                    "type": "null"
+                  }
+                }
+              }
+            ],
+            "additionalProperties": false
+          },
+          "parameterIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "value": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "devicePath",
+          "parameterIndex"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "value"
+            ]
+          },
+          {
+            "required": [
+              "text"
+            ]
+          }
+        ],
+        "additionalProperties": false
+      }
     },
     {
       "name": "devices.setParameters",
@@ -49392,12 +49569,28 @@
                 },
                 "value": {
                   "type": "number"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
                 }
               },
               "required": [
                 "devicePath",
-                "parameterIndex",
-                "value"
+                "parameterIndex"
+              ],
+              "oneOf": [
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "text"
+                  ]
+                }
               ],
               "additionalProperties": false
             },
@@ -49443,6 +49636,9 @@
                 "minimum": 0,
                 "maximum": 1
               },
+              "text": {
+                "type": "string"
+              },
               "scale": {
                 "type": "string",
                 "enum": [
@@ -49468,6 +49664,9 @@
               },
               "aiAgentEnabled": {
                 "type": "boolean"
+              },
+              "pending": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -49480,6 +49679,7 @@
               "defaultValue",
               "currentValue",
               "normalizedValue",
+              "text",
               "scale",
               "choices",
               "visible",
@@ -49786,6 +49986,9 @@
                 "minimum": 0,
                 "maximum": 1
               },
+              "text": {
+                "type": "string"
+              },
               "scale": {
                 "type": "string",
                 "enum": [
@@ -49811,6 +50014,9 @@
               },
               "aiAgentEnabled": {
                 "type": "boolean"
+              },
+              "pending": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -49823,6 +50029,7 @@
               "defaultValue",
               "currentValue",
               "normalizedValue",
+              "text",
               "scale",
               "choices",
               "visible",

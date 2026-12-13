@@ -305,6 +305,10 @@ class EngineHost {
     juce::String formatDeviceParameter(const ChainNodePath& devicePath, int paramIndex,
                                        float normalised) const;
 
+    /** @brief The normalised value the plugin reads from @p text; same terms as above (#3631). */
+    std::optional<float> parseDeviceParameter(const ChainNodePath& devicePath, int paramIndex,
+                                              const juce::String& text) const;
+
     /** @brief The latency the device at @p devicePath declares, in seconds. Message thread. */
     double deviceLatencySeconds(const ChainNodePath& devicePath) const;
 

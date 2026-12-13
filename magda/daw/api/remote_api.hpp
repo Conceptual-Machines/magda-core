@@ -476,11 +476,14 @@ struct DeviceParameterDto {
     double defaultValue = 0.0;
     double currentValue = 0.0;
     double normalizedValue = 0.0;
+    juce::String text;  // what the device panel shows for currentValue (#3631)
     ParameterScale scale = ParameterScale::Linear;  // serialized as the store's wire strings
     std::vector<juce::String> choices;  // labels for discrete parameters; empty otherwise
     bool visible = false;
     bool miniMixer = false;
     bool aiAgentEnabled = false;
+    /// On a write's reply only: the device has yet to report the value written (#3626).
+    std::optional<bool> pending;
 
     bool operator==(const DeviceParameterDto&) const = default;
 };
@@ -1062,6 +1065,15 @@ DevicePresetDto makeDevicePresetDto(const DevicePresetEntry& entry);
  */
 std::vector<DeviceParameterDto> makeDeviceParameterDtos(const DeviceInfo& device,
                                                         const ChainNodePath& devicePath);
+/**
+ * @brief The parameter at @p index after a write of @p applied, in real units (#3626).
+ *
+ * A hosted plugin takes a write at its next render, so until it reports the value back the DTO
+ * carries @p applied with `pending` set.
+ */
+std::optional<DeviceParameterDto> makeWrittenParameterDto(const DeviceInfo& device,
+                                                          const ChainNodePath& devicePath,
+                                                          int index, double applied);
 SelectionDto makeSelectionDto(MagdaApi& api);
 /// @p target converts the clip's points into its lane target's units.
 AutomationClipDto makeAutomationClipDto(const AutomationClipInfo& clip,

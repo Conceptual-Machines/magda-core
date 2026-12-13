@@ -1902,6 +1902,19 @@ class MockDeviceApi : public DeviceApi {
         sidechainWrites.emplace_back(ownerPath, patch);
         return setSidechainResult;
     }
+    bool deferParameterWrites = false;
+
+    std::optional<float> parameterValueForText(const ChainNodePath& devicePath, int paramIndex,
+                                               const juce::String& text) const override {
+        const auto it = devices.find(devicePath);
+        if (it == devices.end())
+            return std::nullopt;
+        for (const auto& info : it->second.parameters)
+            if (info.paramIndex == paramIndex)
+                return ParameterUtils::typedValueForText(text, info);
+        return std::nullopt;
+    }
+
     bool setDeviceParameter(
         const ChainNodePath& devicePath, int paramIndex, float value,
         ParameterAccess /*access*/ = ParameterAccess::SelectedForAgents) override {
@@ -1917,7 +1930,9 @@ class MockDeviceApi : public DeviceApi {
             // model-domain value, which for a configured external parameter is
             // TE-native, not the display value the caller sent.
             const auto model = ParameterUtils::realToModelValue(value, info);
-            info.currentValue = model.value;
+            // A hosted plugin reports a write back only at its next render (#3626).
+            if (!deferParameterWrites)
+                info.currentValue = model.value;
             parameterWrites.emplace_back(devicePath, paramIndex, model.value);
             return true;
         }

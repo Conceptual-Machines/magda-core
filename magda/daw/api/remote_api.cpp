@@ -996,16 +996,18 @@ const juce::var& deviceParameterSchema() {
             "defaultValue":{"type":"number"},
             "currentValue":{"type":"number"},
             "normalizedValue":{"type":"number","minimum":0,"maximum":1},
+            "text":{"type":"string"},
             "scale":{"type":"string",
                      "enum":["linear","logarithmic","exponential","discrete","boolean","fader_db"]},
             "choices":{"type":"array","items":{"type":"string"}},
             "visible":{"type":"boolean"},
             "miniMixer":{"type":"boolean"},
-            "aiAgentEnabled":{"type":"boolean"}
+            "aiAgentEnabled":{"type":"boolean"},
+            "pending":{"type":"boolean"}
         },
         "required":["index","stableId","name","unit","minValue","maxValue","defaultValue",
-                    "currentValue","normalizedValue","scale","choices","visible","miniMixer",
-                    "aiAgentEnabled"],
+                    "currentValue","normalizedValue","text","scale","choices","visible",
+                    "miniMixer","aiAgentEnabled"],
         "additionalProperties":false
     })json");
     return value;
@@ -2290,6 +2292,7 @@ juce::var toJson(const DeviceParameterDto& dto) {
     object->setProperty("defaultValue", dto.defaultValue);
     object->setProperty("currentValue", dto.currentValue);
     object->setProperty("normalizedValue", dto.normalizedValue);
+    object->setProperty("text", dto.text);
     object->setProperty("scale", PluginParameterConfigStore::scaleToString(dto.scale));
     juce::Array<juce::var> choices;
     for (const auto& choice : dto.choices)
@@ -2298,6 +2301,8 @@ juce::var toJson(const DeviceParameterDto& dto) {
     object->setProperty("visible", dto.visible);
     object->setProperty("miniMixer", dto.miniMixer);
     object->setProperty("aiAgentEnabled", dto.aiAgentEnabled);
+    if (dto.pending)
+        object->setProperty("pending", *dto.pending);
     return object;
 }
 
@@ -2869,6 +2874,7 @@ std::optional<DeviceParameterDto> deviceParameterFromJson(const juce::var& json,
     dto.defaultValue = static_cast<double>(json["defaultValue"]);
     dto.currentValue = static_cast<double>(json["currentValue"]);
     dto.normalizedValue = static_cast<double>(json["normalizedValue"]);
+    dto.text = json["text"].toString();
     dto.scale = PluginParameterConfigStore::scaleFromString(json["scale"].toString());
     if (const auto* choices = json["choices"].getArray()) {
         for (const auto& choice : *choices)
@@ -2877,6 +2883,8 @@ std::optional<DeviceParameterDto> deviceParameterFromJson(const juce::var& json,
     dto.visible = static_cast<bool>(json["visible"]);
     dto.miniMixer = static_cast<bool>(json["miniMixer"]);
     dto.aiAgentEnabled = static_cast<bool>(json["aiAgentEnabled"]);
+    if (json.hasProperty("pending"))
+        dto.pending = static_cast<bool>(json["pending"]);
     return dto;
 }
 
@@ -4202,15 +4210,20 @@ OperationRegistry::OperationRegistry() {
         })json"));
     operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
         "devicePath", devicePathSchema());
-    add("devices.setParameter", "Set one device parameter, in real units", OperationAccess::Write,
-        &handlers::devicesSetParameter, operationInputSchema(R"json({
+    add("devices.setParameter",
+        "Set one device parameter, in real units or by the text the device shows; the reply "
+        "gives the value applied",
+        OperationAccess::Write, &handlers::devicesSetParameter, operationInputSchema(R"json({
             "type":"object",
             "properties":{
                 "devicePath":{},
                 "parameterIndex":{"type":"integer","minimum":0},
-                "value":{"type":"number"}
+                "value":{"type":"number"},
+                "text":{"type":"string","minLength":1,"maxLength":256}
             },
-            "required":["devicePath","parameterIndex","value"],"additionalProperties":false
+            "required":["devicePath","parameterIndex"],
+            "oneOf":[{"required":["value"]},{"required":["text"]}],
+            "additionalProperties":false
         })json"),
         deviceParameterSchema());
     operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
@@ -4226,9 +4239,11 @@ OperationRegistry::OperationRegistry() {
                     "properties":{
                         "devicePath":{},
                         "parameterIndex":{"type":"integer","minimum":0},
-                        "value":{"type":"number"}
+                        "value":{"type":"number"},
+                        "text":{"type":"string","minLength":1,"maxLength":256}
                     },
-                    "required":["devicePath","parameterIndex","value"],
+                    "required":["devicePath","parameterIndex"],
+                    "oneOf":[{"required":["value"]},{"required":["text"]}],
                     "additionalProperties":false
                 }}
             },

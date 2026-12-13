@@ -112,6 +112,9 @@ Each entry also carries `momentaryLufs`, `shortTermLufs` and `correlation` from
 the track's measurement tap while the transport plays. They are `null` while the
 transport is stopped, and for a track no tap measures. A client's first
 `analysis.measurePass` measures every track and the master until it disconnects.
+`meters.read` itself measures every track and the master, without the spectrum
+capture, until a minute passes with no read; the first read after that gap gives
+`null` loudness (#3627).
 
 ### Asynchronous jobs
 

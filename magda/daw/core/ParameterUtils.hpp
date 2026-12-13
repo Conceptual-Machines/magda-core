@@ -227,7 +227,32 @@ juce::String formatValue(float realValue, const ParameterInfo& info, int decimal
  *   - MidiNote: note names ("C4", "Eb3", "D#5"), or bare MIDI number.
  *   - Default: trailing unit suffix optional (matches info.unit); "kHz" → x1000.
  */
-std::optional<float> parseValue(const juce::String& text, const ParameterInfo& info);
+std::optional<float> parseValue(const juce::String& text, const ParameterInfo& info,
+                                bool clampToRange = true);
+
+/** @brief The real value whose choice name or sampled text is @p text, ignoring case (#3631). */
+std::optional<float> listedValueForText(const juce::String& text, const ParameterInfo& info);
+
+/**
+ * @brief Whether @p shown, a plugin's text for the value it read from @p typed, names that value.
+ *
+ * A plugin that cannot read text answers some value anyway, so its reading is kept only when its
+ * own text for it matches what was typed, or leads with the same number ("-6" and "-6.0 dB").
+ */
+bool parameterTextsAgree(const juce::String& typed, const juce::String& shown);
+
+/**
+ * @brief The real value typed @p text names, read as the device panel reads it, or none (#3631).
+ *
+ * Unclamped, so a value out of range is refused by the caller rather than moved; "-inf" is the
+ * range's end. Text that is not a number must be the panel's own name for the value ("C4",
+ * "L25"), because the parsers forgive junk around a digit. Falls back to listedValueForText().
+ */
+std::optional<float> typedValueForText(const juce::String& text, const ParameterInfo& info);
+
+/** @brief Inverse of modelToTeValue() then modelToRealValue(): a plugin-native value in real units.
+ */
+float teToRealValue(float te, const ParameterInfo& info);
 
 /**
  * @brief Get the choice string for a discrete parameter value

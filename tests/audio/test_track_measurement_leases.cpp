@@ -169,3 +169,29 @@ TEST_CASE("A measured track reads live only while its pass plays", "[analysis][m
     tracks.clearAllTracks();
     tracks.setAudioEngine(nullptr);
 }
+
+TEST_CASE("Reading meters measures loudness for a minute past the last read",
+          "[analysis][measure-tap][3627]") {
+    auto& tracks = TrackManager::getInstance();
+    tracks.clearAllTracks();
+    const auto kick = tracks.createTrack("Kick", TrackType::Aux);
+    TapEngine engine;
+    tracks.setAudioEngine(&engine);
+    auto& measurement = TrackMeasurementManager::getInstance();
+
+    const auto renewedAt = juce::Time::getMillisecondCounter();
+    measurement.renewLoudnessLease("meters.read");
+    REQUIRE(engine.taps.count(kick) == 1);
+    REQUIRE(engine.taps.count(MASTER_TRACK_ID) == 1);
+    CHECK(engine.taps[kick]->measuring);
+    CHECK_FALSE(engine.taps[kick]->capturing);
+    CHECK_FALSE(measurement.isLeased());
+
+    measurement.expireLoudnessLeases(renewedAt);
+    CHECK(engine.taps.count(kick) == 1);
+    measurement.expireLoudnessLeases(renewedAt + TrackMeasurementManager::kLoudnessLeaseMs + 1000);
+    CHECK(engine.taps.empty());
+
+    tracks.clearAllTracks();
+    tracks.setAudioEngine(nullptr);
+}

@@ -100,6 +100,12 @@ deletes a mod; macros are fixed slots, so `macros.setValue` controls one.
 Links to external plugin parameters require the same AI Agent opt-in as
 `devices.setParameter`. `devices.setParameters` takes a list of writes across
 devices, checks them all by the same rules first, and writes all or none (#3347).
+Each parameter carries `text`, what the device panel shows for its value. A write
+can give `text` instead of `value`: a hosted plug-in reads its own text, a MAGDA
+device reads it as its panel does, and either falls back to the parameter's choices
+and sampled values (#3631). A write answers with the value it applied and its text;
+`pending: true` says the plug-in has yet to report it back, which it does at its
+next render (#3626).
 `devices.saveState` writes a device's whole state to an absolute `.mps` path
 outside the preset library, and `devices.loadState` loads an `.mps`, a
 `.vstpreset` into a VST3, or an `.aupreset` into an AU, as one undo step. A file
