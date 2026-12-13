@@ -76,10 +76,13 @@ sdk::MidiEvent on(int note, int velocity) {
 sdk::MidiEvent off(int note) {
     return sdk::MidiEvent::noteOff(1, note, 0, 0);
 }
-sdk::MidiEvent pedal(bool down) {
-    sdk::MidiEvent e = sdk::MidiEvent::noteOn(1, 64, down ? 127 : 0, 0);
+sdk::MidiEvent controller(int number, int value) {
+    sdk::MidiEvent e = sdk::MidiEvent::noteOn(1, number, value, 0);
     e.bytes[0] = 0xB0;
     return e;
+}
+sdk::MidiEvent pedal(bool down) {
+    return controller(64, down ? 127 : 0);
 }
 
 /// The level at @p hz over [from, to), by Goertzel.
@@ -149,6 +152,55 @@ TEST_CASE("Keys' dampers stop a released key; the pedal holds it", "[devices][ke
         return rms(out, 24000, 48000);
     };
     CHECK(tail(true) > 100.0 * tail(false));
+}
+
+TEST_CASE("Keys' All Notes Off lifts the keys and leaves the pedal down", "[devices][keys]") {
+    const auto tail = [](bool pedalDown) {
+        Keys device;
+        prepared(device);
+        std::vector<Timed> events{{0, on(60, 100)}, {4800, controller(123, 0)}};
+        if (pedalDown)
+            events.insert(events.begin(), {0, pedal(true)});
+        const auto out = play(device, 48000, events);
+        return rms(out, 24000, 48000);
+    };
+    CHECK(tail(true) > 100.0 * tail(false));
+}
+
+TEST_CASE("Keys' All Sound Off is silent at once", "[devices][keys]") {
+    Keys device;
+    prepared(device);
+    setReal(device, keys::Model, 1.0f);
+    const auto out = play(device, 9600, {{0, on(48, 127)}, {4800, controller(120, 0)}});
+    CHECK(device.activeVoices() == 0);
+    CHECK(rms(out, 4800, 9600) == 0.0);
+}
+
+TEST_CASE("Keys fades a stolen voice instead of cutting it", "[devices][keys]") {
+    const auto render = [](int first, int last) {
+        Keys device;
+        prepared(device);
+        setReal(device, keys::Variation, 0.0f);
+        std::vector<Timed> events;
+        for (int i = first; i <= last; ++i)
+            events.push_back({i == Keys::kVoices ? 4800 : 0, on(40 + i, 100)});
+        return play(device, 6000, events);
+    };
+    // With the 33rd key, the first is stolen; without it, all keep ringing. The difference is
+    // the stolen key going away, which must start from nothing, not jump.
+    const auto stolen = render(0, Keys::kVoices);
+    const auto kept = render(0, Keys::kVoices - 1);
+    const auto added = render(Keys::kVoices, Keys::kVoices);
+    double step = 0.0, size = 0.0, previous = 0.0;
+    for (size_t i = 4790; i < 5400; ++i) {
+        const double d = double(stolen[i]) - kept[i] - added[i];
+        if (i >= 4800 && i < 4806)
+            step = std::max(step, std::abs(d - previous));
+        size = std::max(size, std::abs(d));
+        previous = d;
+    }
+    CHECK(size > 0.0);
+    CHECK(step < 0.05 * size);
 }
 
 TEST_CASE("Keys frees its voices and holds to its polyphony", "[devices][keys]") {

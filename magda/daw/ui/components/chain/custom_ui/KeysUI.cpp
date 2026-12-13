@@ -115,18 +115,22 @@ class KeysKeyboard final : public juce::Component, public juce::TooltipClient, p
                 : nullptr;
         if (t == nullptr)
             return;
+        // Compared against what was last painted, so a slow fade still reaches the screen.
         bool changed = t->sustain() != sustain_;
-        sustain_ = t->sustain();
-        for (int n = kLowest; n <= kHighest; ++n) {
+        for (int n = kLowest; n <= kHighest && !changed; ++n) {
             const auto i = static_cast<size_t>(n);
             const float level = t->level(n);
-            const bool down = t->down(n);
-            changed = changed || std::abs(level - levels_[i]) > 0.01f || down != down_[i];
-            levels_[i] = level;
-            down_[i] = down;
+            changed = std::abs(level - levels_[i]) > 0.01f ||
+                      (level == 0.0f) != (levels_[i] == 0.0f) || t->down(n) != down_[i];
         }
-        if (changed)
-            repaint();
+        if (!changed)
+            return;
+        sustain_ = t->sustain();
+        for (int n = kLowest; n <= kHighest; ++n) {
+            levels_[static_cast<size_t>(n)] = t->level(n);
+            down_[static_cast<size_t>(n)] = t->down(n);
+        }
+        repaint();
     }
 
     std::shared_ptr<daw::audio::MagdaDevice> device_;

@@ -87,26 +87,38 @@ void Keys::reset() {
         v = Voice{};
     sustain_ = false;
     dcIn_ = dcOut_ = 0.0;
+    publishSilence();
+}
+
+void Keys::publishSilence() {
+    for (int note = 0; note < 128; ++note)
+        telemetry_.setKey(note, 0.0f, false);
+    telemetry_.setSustain(false);
 }
 
 void Keys::noteOn(int note, double velocity) {
-    // The same key struck again, or the oldest voice, fades out under the new one.
-    Voice* target = nullptr;
+    // The same key struck again, or the oldest voice past the polyphony, fades out under the
+    // new one in a slot of its own.
+    const double fadeStep = 1.0 / (kStealSeconds * sampleRate_);
+    const auto playing = [](const Voice& v) { return v.active && v.fadeStep == 0.0; };
     for (auto& v : voices_)
-        if (!v.active) {
-            target = &v;
-            break;
-        }
-    for (auto& v : voices_)
-        if (v.active && v.note == note && v.fadeStep == 0.0)
-            v.fadeStep = 1.0 / (kStealSeconds * sampleRate_);
-    if (target == nullptr) {
+        if (playing(v) && v.note == note)
+            v.fadeStep = fadeStep;
+    if (std::count_if(voices_.begin(), voices_.end(), playing) >= kVoices) {
         // Released voices go first, then the oldest.
-        target =
-            &*std::min_element(voices_.begin(), voices_.end(), [](const Voice& a, const Voice& b) {
-                return std::pair(!a.released, a.age) < std::pair(!b.released, b.age);
-            });
-        *target = Voice{};
+        Voice* victim = nullptr;
+        for (auto& v : voices_)
+            if (playing(v) && (victim == nullptr || std::pair(!v.released, v.age) <
+                                                        std::pair(!victim->released, victim->age)))
+                victim = &v;
+        victim->fadeStep = fadeStep;
+    }
+    auto target =
+        std::find_if(voices_.begin(), voices_.end(), [](const Voice& v) { return !v.active; });
+    if (target == voices_.end()) {
+        // Every slot holds a tail: the quietest gives way.
+        target = std::min_element(voices_.begin(), voices_.end(),
+                                  [](const Voice& a, const Voice& b) { return a.fade < b.fade; });
     }
     auto& v = *target;
     v = Voice{};
@@ -172,12 +184,16 @@ void Keys::handleMidi(const sdk::MidiEvent& event) {
         } else if (cc == 120) {
             for (auto& v : voices_)
                 v.active = false;
+            dcIn_ = dcOut_ = 0.0;
         } else if (cc == 123) {
-            sustain_ = false;
+            // Lifts every key; the pedal, if down, still holds them.
             for (auto& v : voices_)
-                if (v.active) {
-                    v.down = v.sustained = false;
-                    release(v);
+                if (v.active && v.down) {
+                    v.down = false;
+                    if (sustain_)
+                        v.sustained = true;
+                    else
+                        release(v);
                 }
         }
     }
@@ -241,12 +257,15 @@ void Keys::process(sdk::ProcessContext& context) {
 
     int pos = 0;
     if (context.midiIn != nullptr) {
-        if (context.midiIn->isAllNotesOff())
+        if (context.midiIn->isAllNotesOff()) {
+            // The host's panic: the pedal is let go with the keys.
+            sustain_ = false;
             for (auto& v : voices_)
                 if (v.active) {
                     v.down = v.sustained = false;
                     release(v);
                 }
+        }
         for (int i = 0; i < context.midiIn->size(); ++i) {
             const auto& event = context.midiIn->event(i);
             const int at = std::clamp(static_cast<int>(event.sample), pos, numSamples);

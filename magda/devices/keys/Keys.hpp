@@ -27,6 +27,8 @@ class Keys final : public sdk::Device {
     static constexpr const char* xmlTypeName = keys::kPluginId;
     static constexpr const char* kName = "Keys";
     static constexpr int kVoices = 32;
+    /// Slots beyond the polyphony, where stolen voices fade out.
+    static constexpr int kTails = 8;
 
     Keys();
 
@@ -72,6 +74,7 @@ class Keys final : public sdk::Device {
     double tick(Voice& voice);
     void handleMidi(const sdk::MidiEvent& event);
     void report();
+    void publishSilence();
 
     std::vector<sdk::ParameterDescriptor> descriptors_;
     std::vector<sdk::ParameterDomain> domains_;
@@ -79,7 +82,7 @@ class Keys final : public sdk::Device {
 
     double sampleRate_ = 48000.0;
     keys::Reals latched_{};
-    std::array<Voice, kVoices> voices_{};
+    std::array<Voice, kVoices + kTails> voices_{};
     std::uint64_t clock_ = 0;
     std::uint32_t noise_ = 0x12345678u;
     bool sustain_ = false;
