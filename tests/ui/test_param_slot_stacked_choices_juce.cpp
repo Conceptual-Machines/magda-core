@@ -9,6 +9,7 @@
 
 #include "magda/daw/ui/components/chain/params/ParamSlotComponent.hpp"
 #include "magda/daw/ui/components/chain/params/ParamWidgetSetup.hpp"
+#include "magda/daw/ui/themes/FontManager.hpp"
 
 namespace {
 
@@ -61,11 +62,13 @@ class ParamSlotStackedChoicesTest final : public juce::UnitTest {
                 expectEquals(button.getWidth(), area.getWidth());
         }
 
-        beginTest("Long labels don't fit a knob cell's row; short ones do");
+        beginTest("A row fits when its widest label fits its segment, in the font it is drawn in");
         {
-            expect(!choicesFitAcross({"Feed-forward", "Feedback"}, 104));
-            expect(!choicesFitAcross({"Internal", "External"}, 60));
-            expect(choicesFitAcross({"A", "B"}, 104));
+            // Measured, not assumed: the font differs between platforms.
+            const auto font = magda::FontManager::getInstance().getUIFontBold(9.0f);
+            const int widest = juce::GlyphArrangement::getStringWidthInt(font, "External");
+            expect(choicesFitAcross({"Internal", "External"}, 2 * widest));
+            expect(!choicesFitAcross({"Internal", "External"}, 2 * widest - 2));
         }
 
         for (const auto style :
@@ -76,7 +79,8 @@ class ParamSlotStackedChoicesTest final : public juce::UnitTest {
                 Slot slot{0};
                 slot.setControlStyle(style);
                 slot.setSize(120, 110);
-                slot.setParameterInfo(radioParam({"Feed-forward", "Feedback"}));
+                slot.setParameterInfo(
+                    radioParam({"Feed-forward compression", "Feedback compression"}));
                 const auto bounds = choiceBounds(slot);
                 expectEquals(static_cast<int>(bounds.size()), 2);
                 if (bounds.size() == 2) {
