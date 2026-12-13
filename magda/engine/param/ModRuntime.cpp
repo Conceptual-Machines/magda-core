@@ -147,6 +147,9 @@ void ModRuntime::reset() {
     shapeCounts_.clear();
     keys_.clear();
     kinds_.clear();
+    types_.clear();
+    outputs_.clear();
+    outputOffsets_.clear();
     listened_.clear();
     listeners_.clear();
     listenerOffsets_.clear();
@@ -192,7 +195,8 @@ void ModRuntime::prepare(const ParamTable& table, const RenderContext& context,
             // switched from one type to another is a different engine at that
             // address, and the phase of the one it replaced means nothing to
             // it.
-            if (found != adoptable.end() && previous->kinds_[found->second] == modifier.kind) {
+            if (found != adoptable.end() && previous->kinds_[found->second] == modifier.kind &&
+                previous->types_[found->second] == modifier.extensionType) {
                 state = previous->states_[found->second];
                 ++carried_;
             }
@@ -208,11 +212,27 @@ void ModRuntime::prepare(const ParamTable& table, const RenderContext& context,
             seedRandom(state->random, ParamKeyHash{}(modifier.key));
         }
 
+        // A voice is kept across tables so a state edit does not restart it; a new rate
+        // needs a new one.
+        if (modifier.program != nullptr &&
+            (state->voice == nullptr || state->voiceRate != sampleRate_)) {
+            state->voice = modifier.program->createVoice(sampleRate_);
+            state->voiceRate = sampleRate_;
+            state->heard = {};
+        }
+
+        outputOffsets_.push_back(static_cast<int>(outputs_.size()));
+        if (modifier.program != nullptr)
+            outputs_.resize(
+                outputs_.size() + static_cast<std::size_t>(std::max(modifier.outputs, 0)), 0.0f);
+
         states_.push_back(std::move(state));
         values_.push_back(modifier.value);
         keys_.push_back(modifier.key);
         kinds_.push_back(modifier.kind);
+        types_.push_back(modifier.extensionType);
     }
+    outputOffsets_.push_back(static_cast<int>(outputs_.size()));
 
     shapes_.assign(count * static_cast<std::size_t>(kMaxShapeSegments), ParamSegment{});
     shapeCounts_.assign(count, 0);
@@ -279,6 +299,9 @@ ModListen ModRuntime::listensFor(int index, const ParamTable& table) {
     if (!modifier.enabled || modifier.source == magda::INVALID_TRACK_ID)
         return ModListen::Nothing;
 
+    if (modifier.program != nullptr)
+        return ModListen::Midi;
+
     // A follower is its source and nothing else, whatever its trigger mode
     // says: the trigger fields belong to the kinds that have a phase.
     if (modifier.kind == ModKind::Follower)
@@ -317,7 +340,13 @@ void ModRuntime::advance(int index, const ParamTable& table, const LfoRate& rate
     // Every held-back start is taken now, so the note-offs still to come find their notes held.
     if (!modifier.enabled) {
         drainNotes(index, table, std::numeric_limits<int>::max());
+        state->heard.count = 0;
         values_[static_cast<std::size_t>(index)] = 0.0f;
+        return;
+    }
+
+    if (modifier.program != nullptr) {
+        advanceExtension(index, *state, modifier);
         return;
     }
 
@@ -497,6 +526,43 @@ void ModRuntime::queueNote(int index, const ParamTable& table, const BlockInfo& 
         return;
 
     const auto& modifier = table.modifiers[static_cast<std::size_t>(index)];
+
+    // An extension hears each note by number, in sample order. The queue's last slot is kept
+    // for an all-notes-off, so a burst past its size ends in one instead of losing releases.
+    if (modifier.program != nullptr) {
+        auto& heard = state->heard;
+        constexpr int kLast = ModulatorNoteQueue::kCapacity - 1;
+        if (heard.count > kLast || (key < 0 && note != ModNote::AllOff))
+            return;
+
+        using Kind = magda::ModulatorNote::Kind;
+        magda::ModulatorNote event;
+        event.sample = std::clamp(sample, 0, std::max(block.numSamples - 1, 0));
+        event.kind = note == ModNote::AllOff ? Kind::AllOff
+                     : note == ModNote::Off  ? Kind::Off
+                                             : Kind::On;
+        if (event.kind != Kind::AllOff) {
+            event.channel = key / 128 + 1;
+            event.note = key % 128;
+        }
+        event.velocity = event.kind == Kind::On ? velocity : 0.0f;
+        if (heard.count == kLast) {
+            event.kind = Kind::AllOff;
+            event.sample = std::max(event.sample, heard.notes[kLast - 1].sample);
+        }
+
+        // A note fed late can land before one already queued; equal samples keep arrival order.
+        int at = heard.count;
+        while (at > 0 && heard.notes[static_cast<std::size_t>(at - 1)].sample > event.sample) {
+            heard.notes[static_cast<std::size_t>(at)] =
+                heard.notes[static_cast<std::size_t>(at - 1)];
+            --at;
+        }
+        heard.notes[static_cast<std::size_t>(at)] = event;
+        ++heard.count;
+        return;
+    }
+
     auto& delayed = state->delayed;
 
     switch (note) {
@@ -598,6 +664,40 @@ float ModRuntime::value(int index) const {
         return 0.0f;
 
     return values_[static_cast<std::size_t>(index)];
+}
+
+float ModRuntime::value(int index, int output) const {
+    if (output < 0 || index < 0 || index + 1 >= static_cast<int>(outputOffsets_.size()))
+        return value(index);
+
+    const auto first = outputOffsets_[static_cast<std::size_t>(index)];
+    const auto last = outputOffsets_[static_cast<std::size_t>(index) + 1];
+    if (first + output >= last)
+        return value(index);
+
+    return outputs_[static_cast<std::size_t>(first + output)];
+}
+
+void ModRuntime::advanceExtension(int index, ModState& state, const ParamModifier& modifier) {
+    const auto first = outputOffsets_[static_cast<std::size_t>(index)];
+    const auto last = outputOffsets_[static_cast<std::size_t>(index) + 1];
+    const auto outputs = std::span<float>{outputs_}.subspan(static_cast<std::size_t>(first),
+                                                            static_cast<std::size_t>(last - first));
+
+    magda::ModulatorBlock block;
+    block.numSamples = modBlock_.numSamples;
+    block.sampleRate = sampleRate_;
+    block.notes = std::span<const magda::ModulatorNote>{state.heard.notes}.first(
+        static_cast<std::size_t>(state.heard.count));
+
+    if (state.voice != nullptr)
+        state.voice->process(*modifier.program, block, outputs);
+
+    state.heard.count = 0;
+
+    for (auto& output : outputs)
+        output = std::isfinite(output) ? std::clamp(output, 0.0f, 1.0f) : 0.0f;
+    values_[static_cast<std::size_t>(index)] = outputs.empty() ? 0.0f : outputs.front();
 }
 
 const ModState* ModRuntime::state(int index) const {

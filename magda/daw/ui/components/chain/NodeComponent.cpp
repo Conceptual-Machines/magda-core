@@ -1558,8 +1558,9 @@ void NodeComponent::initializeModsMacrosPanels() {
         }
     };
     modsPanel_->onAddModRequested = [this](int slotIndex, magda::ModType type,
-                                           magda::LFOWaveform waveform) {
-        onAddModRequestedInternal(slotIndex, type, waveform);
+                                           magda::LFOWaveform waveform,
+                                           const juce::String& extensionType) {
+        onAddModRequestedInternal(slotIndex, type, waveform, extensionType);
     };
     modsPanel_->onModRemoveRequested = [this](int modIndex) {
         onModRemoveRequestedInternal(modIndex);

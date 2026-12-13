@@ -62,8 +62,8 @@ class DeviceApiLive : public DeviceApi {
         const ChainNodePath& devicePath) const override;
     std::vector<ModInfo> getDeviceMods(const ChainNodePath& devicePath) const override;
     std::vector<MacroInfo> getDeviceMacros(const ChainNodePath& devicePath) const override;
-    ModId createDeviceMod(const ChainNodePath& devicePath, ModType type,
-                          LFOWaveform waveform) override;
+    ModId createDeviceMod(const ChainNodePath& devicePath, ModType type, LFOWaveform waveform,
+                          const juce::String& extensionType) override;
     bool updateDeviceMod(const ChainNodePath& devicePath, ModId modId,
                          const DeviceModUpdate& update) override;
     bool removeDeviceMod(const ChainNodePath& devicePath, ModId modId) override;

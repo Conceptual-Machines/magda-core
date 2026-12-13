@@ -1020,8 +1020,10 @@ const juce::var& deviceModSchema() {
         "properties":{
             "modId":{"type":"integer","minimum":0},
             "name":{"type":"string"},
-            "type":{"type":"string","enum":["lfo","envelope","random","follower"]},
+            "type":{"type":"string","enum":["lfo","envelope","random","follower","extension"]},
             "waveform":{"type":"string","enum":["sine","triangle","square","saw","reverse_saw","custom"]},
+            "extensionType":{"type":"string"},
+            "extensionState":{},
             "enabled":{"type":"boolean"},
             "rate":{"type":"number"},
             "tempoSync":{"type":"boolean"},
@@ -4322,7 +4324,8 @@ OperationRegistry::OperationRegistry() {
                            &handlers::modsCreate, operationInputSchema(R"json({
         "type":"object","properties":{
             "devicePath":{},
-            "type":{"type":"string","enum":["lfo","envelope","random","follower"]},
+            "type":{"type":"string","enum":["lfo","envelope","random","follower","extension"]},
+            "extensionType":{"type":"string","minLength":1},
             "waveform":{"type":"string","enum":["sine","triangle","square","saw","reverse_saw","custom"]},
             "name":{"type":"string"},
             "rate":{"type":"number","exclusiveMinimum":0},
@@ -4356,7 +4359,8 @@ OperationRegistry::OperationRegistry() {
             "releaseMs":{"type":"number","minimum":0,"maximum":30000},
             "startDelay":{},
             "velocityDepth":{"type":"number","minimum":0,"maximum":1},
-            "velocityCurve":{"type":"number","minimum":-0.5,"maximum":0.5}
+            "velocityCurve":{"type":"number","minimum":-0.5,"maximum":0.5},
+            "extensionState":{}
         },"required":["devicePath","modId"],"additionalProperties":false
     })json"),
                            deviceModSchema());

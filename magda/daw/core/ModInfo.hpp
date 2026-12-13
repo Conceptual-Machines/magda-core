@@ -23,7 +23,8 @@ constexpr int NUM_MODS = MODS_PER_PAGE * DEFAULT_MOD_PAGES;
 /**
  * @brief Type of modulator
  */
-enum class ModType { LFO, Envelope, Random, Follower };
+// Ordinals are written into projects (test_persisted_enum_pins.cpp): append only.
+enum class ModType { LFO, Envelope, Random, Follower, Extension };
 
 using LFOWaveform = sdk::LFOWaveform;
 
@@ -378,6 +379,11 @@ struct ModInfo {
     CurvePreset curvePreset = CurvePreset::Triangle;
     std::vector<CurvePointData> curvePoints;  // User-defined curve points
 
+    /// An Extension modulator's registered type (ModulatorType.hpp) and its state, kept as the
+    /// extension wrote it. A type no extension provides keeps both and leaves its links inert.
+    juce::String extensionType;
+    juce::var extensionState;
+
     std::vector<ModLink> links;  // All parameter links for this mod
 
     // Default constructor
@@ -454,6 +460,9 @@ struct ModInfo {
                 break;
             case ModType::Follower:
                 prefix = "Fol ";
+                break;
+            case ModType::Extension:
+                prefix = "Mod ";
                 break;
         }
         return prefix + juce::String(index + 1);

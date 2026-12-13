@@ -7,6 +7,7 @@
 #include "core/AutomationInfo.hpp"
 #include "core/AutomationManager.hpp"
 #include "core/LinkModeManager.hpp"
+#include "core/ModulatorType.hpp"
 #include "core/TrackManager.hpp"
 #include "core/controllers/BindingRegistry.hpp"
 #include "core/controllers/MidiLearnCoordinator.hpp"
@@ -153,6 +154,10 @@ juce::String ModKnobComponent::typeTag() const {
             return currentMod_.randomType == 1 ? "NOISE" : "S&H";
         case magda::ModType::Follower:
             return "FOL";
+        case magda::ModType::Extension: {
+            const auto* type = magda::findModulatorType(currentMod_.extensionType);
+            return type != nullptr ? type->displayName.toUpperCase() : juce::String("EXT");
+        }
         case magda::ModType::LFO:
             break;
     }
@@ -180,6 +185,8 @@ juce::String ModKnobComponent::timingText() const {
             return ms(currentMod_.envAttackMs + currentMod_.envDecayMs);
         case magda::ModType::Follower:
             return ms(currentMod_.followerReleaseMs);
+        case magda::ModType::Extension:
+            return {};
         case magda::ModType::LFO:
         case magda::ModType::Random:
             break;

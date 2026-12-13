@@ -3,6 +3,7 @@
 
 #include "modulation/ModsPanelComponent.hpp"
 
+#include "core/ModulatorType.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -46,26 +47,39 @@ void AddModButton::showAddMenu() {
     menu.addItem(4, "Random");
     menu.addItem(5, "Follower");
 
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this](int result) {
-        if (!onAddMod)
-            return;
-        if (result == 1) {
-            // Standard LFO with sine wave
-            onAddMod(magda::ModType::LFO, magda::LFOWaveform::Sine);
-        } else if (result == 2) {
-            // Curve LFO with custom waveform
-            onAddMod(magda::ModType::LFO, magda::LFOWaveform::Custom);
-        } else if (result == 3) {
-            // ADSR envelope generator (waveform unused)
-            onAddMod(magda::ModType::Envelope, magda::LFOWaveform::Sine);
-        } else if (result == 4) {
-            // Random modulator (waveform unused)
-            onAddMod(magda::ModType::Random, magda::LFOWaveform::Sine);
-        } else if (result == 5) {
-            // Envelope follower (waveform unused)
-            onAddMod(magda::ModType::Follower, magda::LFOWaveform::Sine);
-        }
-    });
+    // Extension types follow the built-in kinds (#3638).
+    const auto extensions = magda::modulatorTypes();
+    constexpr int kFirstExtensionItem = 100;
+    if (!extensions.empty())
+        menu.addSeparator();
+    for (std::size_t i = 0; i < extensions.size(); ++i)
+        menu.addItem(kFirstExtensionItem + static_cast<int>(i), extensions[i]->displayName);
+
+    menu.showMenuAsync(
+        juce::PopupMenu::Options().withTargetComponent(this), [this, extensions](int result) {
+            if (!onAddMod)
+                return;
+            const auto extension = static_cast<std::size_t>(result - kFirstExtensionItem);
+            if (result >= kFirstExtensionItem && extension < extensions.size()) {
+                onAddMod(magda::ModType::Extension, magda::LFOWaveform::Sine,
+                         extensions[extension]->id);
+            } else if (result == 1) {
+                // Standard LFO with sine wave
+                onAddMod(magda::ModType::LFO, magda::LFOWaveform::Sine, {});
+            } else if (result == 2) {
+                // Curve LFO with custom waveform
+                onAddMod(magda::ModType::LFO, magda::LFOWaveform::Custom, {});
+            } else if (result == 3) {
+                // ADSR envelope generator (waveform unused)
+                onAddMod(magda::ModType::Envelope, magda::LFOWaveform::Sine, {});
+            } else if (result == 4) {
+                // Random modulator (waveform unused)
+                onAddMod(magda::ModType::Random, magda::LFOWaveform::Sine, {});
+            } else if (result == 5) {
+                // Envelope follower (waveform unused)
+                onAddMod(magda::ModType::Follower, magda::LFOWaveform::Sine, {});
+            }
+        });
 }
 
 void AddModButton::mouseEnter(const juce::MouseEvent& /*e*/) {
@@ -187,9 +201,10 @@ void ModsPanelComponent::ensureSlotCount(int count) {
         auto addButton = std::make_unique<AddModButton>();
 
         // Wire up callback with slot index - receives type and waveform from popup menu
-        addButton->onAddMod = [this, slotIndex](magda::ModType type, magda::LFOWaveform waveform) {
+        addButton->onAddMod = [this, slotIndex](magda::ModType type, magda::LFOWaveform waveform,
+                                                const juce::String& extensionType) {
             if (onAddModRequested) {
-                onAddModRequested(slotIndex, type, waveform);
+                onAddModRequested(slotIndex, type, waveform, extensionType);
             }
         };
 

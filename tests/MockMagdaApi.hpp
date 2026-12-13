@@ -1708,7 +1708,8 @@ class MockDeviceApi : public DeviceApi {
         const auto* device = getDevice(path);
         return device && !path.isPostFx() ? device->macros : std::vector<MacroInfo>{};
     }
-    ModId createDeviceMod(const ChainNodePath& path, ModType type, LFOWaveform waveform) override {
+    ModId createDeviceMod(const ChainNodePath& path, ModType type, LFOWaveform waveform,
+                          const juce::String& extensionType) override {
         auto it = devices.find(path);
         if (it == devices.end() || path.isPostFx())
             return INVALID_MOD_ID;
@@ -1718,6 +1719,7 @@ class MockDeviceApi : public DeviceApi {
         mods.back().setType(type);
         mods.back().waveform = waveform;
         mods.back().name = ModInfo::getDefaultName(id, type);
+        mods.back().extensionType = extensionType;
         return id;
     }
     bool updateDeviceMod(const ChainNodePath& path, ModId id,
@@ -1751,6 +1753,8 @@ class MockDeviceApi : public DeviceApi {
             mod.envSustain = *update.sustain;
         if (update.releaseMs)
             mod.envReleaseMs = *update.releaseMs;
+        if (update.extensionState && mod.type == ModType::Extension)
+            mod.extensionState = *update.extensionState;
         return true;
     }
     bool removeDeviceMod(const ChainNodePath& path, ModId id) override {

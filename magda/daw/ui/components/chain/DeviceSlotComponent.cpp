@@ -2509,8 +2509,10 @@ void DeviceSlotComponent::onModAllLinksClearedInternal(int modIndex) {
 }
 
 void DeviceSlotComponent::onAddModRequestedInternal(int slotIndex, magda::ModType type,
-                                                    magda::LFOWaveform waveform) {
-    addDeviceSlotMod(nodePath_, slotIndex, type, waveform, modMacroCommandCallbacks());
+                                                    magda::LFOWaveform waveform,
+                                                    const juce::String& extensionType) {
+    addDeviceSlotMod(nodePath_, slotIndex, type, waveform, extensionType,
+                     modMacroCommandCallbacks());
 }
 
 void DeviceSlotComponent::onModRemoveRequestedInternal(int modIndex) {

@@ -60,6 +60,10 @@ inline ModListen modListenOf(const magda::ModInfo& mod) {
     if (mod.type == magda::ModType::Follower)
         return ModListen::Audio;
 
+    // An extension's modulator hears its own track's notes (#3638).
+    if (mod.type == magda::ModType::Extension)
+        return ModListen::Midi;
+
     switch (mod.triggerMode) {
         case magda::LFOTriggerMode::MIDI:
             return ModListen::Midi;
@@ -89,7 +93,9 @@ inline std::optional<magda::TrackId> modifierSourceTrack(const magda::ModInfo& m
     if (modListenOf(mod) == ModListen::Nothing)
         return std::nullopt;
 
-    const auto source = sidechainSource != magda::INVALID_TRACK_ID ? sidechainSource : ownTrack;
+    const bool sidechained =
+        sidechainSource != magda::INVALID_TRACK_ID && mod.type != magda::ModType::Extension;
+    const auto source = sidechained ? sidechainSource : ownTrack;
     if (source == magda::INVALID_TRACK_ID)
         return std::nullopt;
 

@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -12,6 +13,7 @@
 
 #include "core/AutomationInfo.hpp"
 #include "core/ModInfo.hpp"
+#include "core/ModulatorType.hpp"
 #include "param/ModBridge.hpp"
 #include "param/ParamKey.hpp"
 #include "param/ParamSpec.hpp"
@@ -61,6 +63,11 @@ struct ParamLink {
     /// where MAGDA keeps them.
     float amount = 0.0f;
     bool bipolar = false;
+
+    /// Which output of an extension modifier this link reads, or -1 for the modifier's value.
+    int output = -1;
+    /// The output replaces the parameter's stored value rather than adding (ModulatorOutput).
+    bool hold = false;
 };
 
 /**
@@ -146,6 +153,12 @@ struct ParamModifier {
      * time constants aren't rates and have none.
      */
     ParamId rate = INVALID_PARAM_ID;
+
+    /// An extension's modulator (#3638): its compiled state, null for the built-in kinds. Its
+    /// type carries the voice across tables; it has one output per link in the model's order.
+    std::shared_ptr<const magda::ModulatorProgram> program;
+    juce::String extensionType;
+    int outputs = 0;
 };
 
 /// Whether @p modifier takes its notes from the modulation tap keyed @p tap: a delayed chain's

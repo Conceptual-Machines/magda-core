@@ -26,6 +26,7 @@
 namespace magda::daw::ui {
 
 class FollowerEditorPanel;
+class ModulatorPanel;
 
 /**
  * @brief Animated waveform display component
@@ -619,6 +620,18 @@ class ModulatorEditorPanel : public juce::Component,
     bool isFollowerMode_ = false;
     std::unique_ptr<FollowerEditorPanel> followerEditorPanel_;
     void setGeneratorControlsVisible(bool visible);
+
+    // An extension modulator shows its own panel in place of the controls page (#3638).
+    bool isExtensionMode_ = false;
+    std::unique_ptr<ModulatorPanel> extensionPanel_;
+    juce::String extensionPanelType_;
+    void showExtensionPanel();
+    /// Below the tabs, where a tab's page goes.
+    juce::Rectangle<int> pageArea() const;
+    /// The Name tab is another editor's (the follower's or an extension's), not the controls.
+    bool controlsPageReplaced() const {
+        return isFollowerMode_ || isExtensionMode_;
+    }
     std::function<juce::String(magda::DeviceId, int)> paramNameResolver_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ModulatorEditorPanel)

@@ -1206,8 +1206,10 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void removeMacroPage(const ChainNodePath& path);
 
     // Unified mod management — works for Track, Rack, and Device scopes.
+    /// @p extensionType names the registered type of an Extension modulator (#3638); one no
+    /// extension provides adds nothing.
     void addMod(const ChainNodePath& path, int slotIndex, ModType type,
-                LFOWaveform waveform = LFOWaveform::Sine);
+                LFOWaveform waveform = LFOWaveform::Sine, const juce::String& extensionType = {});
     void removeMod(const ChainNodePath& path, int modIndex);
     void setModTarget(const ChainNodePath& path, int modIndex, const ControlTarget& target);
     void setModLinkAmount(const ChainNodePath& path, int modIndex, const ControlTarget& target,
@@ -1227,6 +1229,8 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void setModStartDelay(const ChainNodePath& path, int modIndex, const ChainNoteDelay& delay);
     void setModVelocityDepth(const ChainNodePath& path, int modIndex, float depth);
     void setModVelocityCurve(const ChainNodePath& path, int modIndex, float curve);
+    /// An Extension modulator's state, as its type reads it (#3638). Ignored on other kinds.
+    void setModExtensionState(const ChainNodePath& path, int modIndex, const juce::var& state);
     void setModTriggerMode(const ChainNodePath& path, int modIndex, LFOTriggerMode mode);
 
     /// Where in the source track's chain this modifier listens. Only means

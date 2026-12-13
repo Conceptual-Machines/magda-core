@@ -586,6 +586,7 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES engine/test_mod_sample_identity.cpp)
     # Note-triggered modifiers at the note's sample (#3530).
     list(APPEND TEST_SOURCES engine/test_mod_note_timing.cpp)
+    list(APPEND TEST_SOURCES engine/test_mod_extension.cpp)
     # Macros at track, rack and device scope (#2121): which array a path
     # names, nested racks, and a macro reaching a modifier's rate.
     list(APPEND TEST_SOURCES engine/test_param_macros.cpp)

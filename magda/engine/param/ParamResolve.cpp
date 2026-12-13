@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <magda/sdk/curve/AutomationCurve.hpp>
+#include <optional>
 
 namespace magda::engine {
 
@@ -411,11 +412,11 @@ namespace {
 /// What a link reading modifier @p index gets. The runtime's, where there is
 /// one; otherwise the model's own reading, which is what every modifier
 /// published before it had an engine.
-float modifierValue(const ParamTable& table, const ModRuntime* mods, int index) {
+float modifierValue(const ParamTable& table, const ModRuntime* mods, int index, int output) {
     if (index < 0 || index >= static_cast<int>(table.modifiers.size()))
         return 0.0f;
 
-    return mods != nullptr ? mods->value(index)
+    return mods != nullptr ? mods->value(index, output)
                            : table.modifiers[static_cast<std::size_t>(index)].value;
 }
 
@@ -472,9 +473,18 @@ void resolveOneParam(const ParamTable& table, ResolvedParams& out, const ModRunt
     const auto reaching = table.linksFor(param);
 
     std::size_t used = 0;
+    std::optional<float> held;
     for (const auto& link : reaching) {
         if (used >= links.size())
             break;
+
+        // A held value stands in for the stored one (ModulatorOutput::Hold), and needs a
+        // runtime to have been played at all.
+        if (link.hold) {
+            if (mods != nullptr && link.source.kind == ParamSourceRef::Kind::Modifier)
+                held = modifierValue(table, mods, link.source.index, link.output);
+            continue;
+        }
 
         float value = 0.0f;
         std::span<const ParamSegment> shape;
@@ -486,7 +496,7 @@ void resolveOneParam(const ParamTable& table, ResolvedParams& out, const ModRunt
 
             case ParamSourceRef::Kind::Modifier:
                 // Already advanced, for the same reason.
-                value = modifierValue(table, mods, link.source.index);
+                value = modifierValue(table, mods, link.source.index, link.output);
                 if (mods != nullptr)
                     shape = mods->shape(link.source.index);
                 break;
@@ -498,7 +508,7 @@ void resolveOneParam(const ParamTable& table, ResolvedParams& out, const ModRunt
     const auto baked = bakeCurve(table.curveFor(param), table.specs[index], block, segments);
 
     ParamSources sources;
-    sources.base = table.base[index];
+    sources.base = held.value_or(table.base[index]);
     sources.modulation = links.first(used);
     sources.automation =
         std::span<const ParamSegment>{segments}.first(static_cast<std::size_t>(std::max(baked, 0)));

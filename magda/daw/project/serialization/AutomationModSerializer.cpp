@@ -374,6 +374,11 @@ juce::var ProjectSerializer::serializeModInfo(const ModInfo& mod) {
     }
     obj->setProperty("curvePoints", juce::var(curvePointsArray));
 
+    if (mod.type == ModType::Extension) {
+        obj->setProperty("extensionType", mod.extensionType);
+        obj->setProperty("extensionState", mod.extensionState);
+    }
+
     // Links
     juce::Array<juce::var> linksArray;
     for (const auto& link : mod.links) {
@@ -461,6 +466,10 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ModInfo& data) {
         read(item, point);
         data.curvePoints.push_back(point);
     });
+    if (data.type == ModType::Extension) {
+        DESER_OPT(extensionType);
+        data.extensionState = in.get("extensionState");
+    }
     in.forEachObject("links", [&data](const ser::ObjectReader& item) {
         ModLink link;
         read(item, link);
