@@ -13,6 +13,7 @@
 #include "plugins/FaustInstrumentPlugin.hpp"
 #include "plugins/FaustPlugin.hpp"
 #include "plugins/InternalPluginRegistry.hpp"
+#include "plugins/KeysPlugin.hpp"
 #include "plugins/LevelsPlugin.hpp"
 #include "plugins/MagdaConvolutionPlugin.hpp"
 #include "plugins/MagdaSamplerPlugin.hpp"
@@ -340,6 +341,14 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
          .tags = kLevelsTags,
          .tagCount = static_cast<int>(std::size(kLevelsTags)),
          .createDevice = createDevice<LevelsPlugin>});
+    add(registry, {.pluginId = KeysPlugin::xmlTypeName,
+                   .displayName = KeysPlugin::getPluginName(),
+                   .browserCategory = "Synth",
+                   .description = "An electric piano, tine or reed, by modal synthesis.",
+                   .createMode = InternalPluginCreateMode::FreshValueTree,
+                   .showInBrowser = true,
+                   .isInstrument = true,
+                   .createDevice = createDevice<KeysPlugin>});
     add(registry,
         {.pluginId = MutableElementsPlugin::xmlTypeName,
          .displayName = "Materia",
