@@ -1522,6 +1522,22 @@ bool DeviceApiLive::openDeviceEditor(const ChainNodePath& devicePath) {
     return engine->showDeviceEditor(devicePath);
 }
 
+bool DeviceApiLive::closeDeviceEditor(const ChainNodePath& devicePath) {
+    if (getDevice(devicePath) == nullptr)
+        return false;
+    auto* engine = TrackManager::getInstance().getAudioEngine();
+    if (engine == nullptr)
+        return true;  // headless: there is no window to close
+    engine->hideDeviceEditor(devicePath);
+    return true;
+}
+
+bool DeviceApiLive::isDeviceEditorOpen(const ChainNodePath& devicePath) const {
+    const auto* engine = TrackManager::getInstance().getAudioEngine();
+    return getDevice(devicePath) != nullptr && engine != nullptr &&
+           engine->isDeviceEditorOpen(devicePath);
+}
+
 std::optional<std::vector<DeviceReading>> DeviceApiLive::readDeviceTelemetry(
     const ChainNodePath& devicePath) const {
     auto* engine = TrackManager::getInstance().getAudioEngine();

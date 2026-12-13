@@ -1998,6 +1998,15 @@ class MockDeviceApi : public DeviceApi {
         openedEditors.push_back(devicePath);
         return true;
     }
+    bool closeDeviceEditor(const ChainNodePath& devicePath) override {
+        if (getDevice(devicePath) == nullptr)
+            return false;
+        std::erase(openedEditors, devicePath);
+        return true;
+    }
+    bool isDeviceEditorOpen(const ChainNodePath& devicePath) const override {
+        return std::ranges::contains(openedEditors, devicePath);
+    }
 
     /// Absent means nothing renders at the path.
     std::map<ChainNodePath, std::vector<DeviceReading>> telemetry;

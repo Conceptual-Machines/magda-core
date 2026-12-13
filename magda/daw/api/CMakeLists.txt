@@ -57,6 +57,7 @@ target_sources(magda_daw PRIVATE
     remote_websocket_server.cpp
     remote_api_host.cpp
     remote_process.cpp
+    remote_api_scope_policy.cpp
     remote_openrpc.cpp
     # Headers (listed for IDE visibility)
     magda_api.hpp
