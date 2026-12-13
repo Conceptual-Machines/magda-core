@@ -240,8 +240,8 @@ class RackComponent : public NodeComponent, public juce::Timer {
     void onMacroNameChangedInternal(int macroIndex, const juce::String& name) override;
     void onModClickedInternal(int modIndex) override;
     void onMacroClickedInternal(int macroIndex) override;
-    void onAddModRequestedInternal(int slotIndex, magda::ModType type,
-                                   magda::LFOWaveform waveform) override;
+    void onAddModRequestedInternal(int slotIndex, magda::ModType type, magda::LFOWaveform waveform,
+                                   const juce::String& extensionType) override;
     void onModRemoveRequestedInternal(int modIndex) override;
     void onModEnableToggledInternal(int modIndex, bool enabled) override;
 

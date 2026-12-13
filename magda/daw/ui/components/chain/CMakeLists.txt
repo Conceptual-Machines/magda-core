@@ -120,6 +120,7 @@ target_sources(magda_daw_app PRIVATE
     modulation/ModulatorEditorPanel.cpp
     modulation/ModulatorTriggerSourceMenu.cpp
     modulation/FollowerEditorPanel.cpp
+    modulation/ModulatorPanelRegistry.cpp
     modulation/MacroEditorPanel.cpp
     modulation/LFOCurveEditor.cpp
     modulation/LFOCurveEditorWindow.cpp

@@ -15,6 +15,7 @@
 #include "core/controllers/BindingRegistry.hpp"
 #include "core/controllers/MidiLearnCoordinator.hpp"
 #include "modulation/FollowerEditorPanel.hpp"
+#include "modulation/ModulatorPanelRegistry.hpp"
 #include "ui/components/chain/modulation/SyncDivisionUi.hpp"
 #include "ui/components/chain/params/ParamLinkResolver.hpp"
 #include "ui/themes/ActiveTheme.hpp"
@@ -969,6 +970,26 @@ void ModulatorEditorPanel::setSelectedModIndex(int index) {
     }
 }
 
+void ModulatorEditorPanel::showExtensionPanel() {
+    // Rebuilt only when the type changes, so the panel keeps its own view state across edits.
+    if (extensionPanel_ == nullptr || extensionPanelType_ != currentMod_.extensionType) {
+        if (extensionPanel_)
+            removeChildComponent(extensionPanel_.get());
+        extensionPanel_ = createModulatorPanel(currentMod_);
+        extensionPanelType_ = currentMod_.extensionType;
+        if (extensionPanel_) {
+            extensionPanel_->onStateChanged = [this](const juce::var& state) {
+                if (currentMod_.id != magda::INVALID_MOD_ID)
+                    magda::TrackManager::getInstance().setModExtensionState(ownerDevicePath_,
+                                                                            currentMod_.id, state);
+            };
+            addChildComponent(*extensionPanel_);
+        }
+    }
+    if (extensionPanel_)
+        extensionPanel_->updateFromMod(currentMod_);
+}
+
 void ModulatorEditorPanel::setGeneratorControlsVisible(bool v) {
     waveformChoice_.setVisible(v);
     waveformDisplay_.setVisible(v);
@@ -1002,7 +1023,18 @@ void ModulatorEditorPanel::updateFromMod() {
     // The envelope follower has its own editor; hand off to it and hide our
     // own (generator) controls entirely.
     isFollowerMode_ = (currentMod_.type == magda::ModType::Follower);
+    isExtensionMode_ = (currentMod_.type == magda::ModType::Extension);
     nameLabel_.setText(currentMod_.name, juce::dontSendNotification);
+    if (isExtensionMode_) {
+        setGeneratorControlsVisible(false);
+        showExtensionPanel();
+        updateModMatrix();
+        if (tab_ == kNoteTab)
+            tab_ = kNameTab;
+        showTab();
+        resized();
+        return;
+    }
     if (isFollowerMode_) {
         setGeneratorControlsVisible(false);
         followerEditorPanel_->setSelectedModIndex(selectedModIndex_);
@@ -1135,7 +1167,7 @@ void ModulatorEditorPanel::updateFromMod() {
 }
 
 bool ModulatorEditorPanel::noteTabShown() const {
-    return !isFollowerMode_ && currentMod_.triggerMode == magda::LFOTriggerMode::MIDI;
+    return !controlsPageReplaced() && currentMod_.triggerMode == magda::LFOTriggerMode::MIDI;
 }
 
 void ModulatorEditorPanel::showNoteSettings() {
@@ -1423,8 +1455,10 @@ void ModulatorEditorPanel::selectTab(int tab) {
 }
 
 void ModulatorEditorPanel::showTab() {
-    controlsPage_.setVisible(tab_ == kNameTab && !isFollowerMode_);
+    controlsPage_.setVisible(tab_ == kNameTab && !controlsPageReplaced());
     followerEditorPanel_->setVisible(tab_ == kNameTab && isFollowerMode_);
+    if (extensionPanel_)
+        extensionPanel_->setVisible(tab_ == kNameTab && isExtensionMode_);
     notePage_.setVisible(tab_ == kNoteTab);
     modMatrixViewport_.setVisible(tab_ == kLinksTab);
 }
@@ -1462,7 +1496,14 @@ void ModulatorEditorPanel::paint(juce::Graphics& g) {
         g.drawText("VELOCITY", velocityCaption_, juce::Justification::centredLeft, false);
         return;
     }
-    if (tab_ == kLinksTab || isFollowerMode_)
+    // A type no extension provides has no panel to show; say so where its controls would be.
+    if (tab_ == kNameTab && isExtensionMode_ && extensionPanel_ == nullptr) {
+        g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_DIM));
+        g.setFont(device_controls::labelFont());
+        g.drawFittedText(currentMod_.extensionType + " is not available", pageArea(),
+                         juce::Justification::centred, 2);
+    }
+    if (tab_ == kLinksTab || controlsPageReplaced())
         return;
 
     // Value sliders draw no frame of their own; their fields go under them.
@@ -1486,14 +1527,18 @@ void ModulatorEditorPanel::paint(juce::Graphics& g) {
     }
 }
 
+juce::Rectangle<int> ModulatorEditorPanel::pageArea() const {
+    return getLocalBounds()
+        .withTrimmedTop(TAB_HEIGHT + 4)
+        .withTrimmedRight(1)
+        .withTrimmedBottom(6)
+        .reduced(6, 0);
+}
+
 void ModulatorEditorPanel::resized() {
     controlsPage_.setBounds(getLocalBounds());
     notePage_.setBounds(getLocalBounds());
-    const auto content = getLocalBounds()
-                             .withTrimmedTop(TAB_HEIGHT + 4)
-                             .withTrimmedRight(1)
-                             .withTrimmedBottom(6)
-                             .reduced(6, 0);
+    const auto content = pageArea();
 
     if (tab_ == kLinksTab) {
         const int rowsH = static_cast<int>(currentMod_.links.size()) * ModMatrixContent::ROW_HEIGHT;
@@ -1506,9 +1551,11 @@ void ModulatorEditorPanel::resized() {
 
     if (followerEditorPanel_)
         followerEditorPanel_->setBounds(content);
+    if (extensionPanel_)
+        extensionPanel_->setBounds(content);
 
     triggerCaption_ = {};
-    if (tab_ == kNameTab && !isFollowerMode_)
+    if (tab_ == kNameTab && !controlsPageReplaced())
         layoutControls(content);
     if (tab_ == kNoteTab)
         layoutNotePage(content);

@@ -1429,8 +1429,9 @@ void RackComponent::onMacroClickedInternal(int macroIndex) {
 // === Virtual callbacks for page management ===
 
 void RackComponent::onAddModRequestedInternal(int slotIndex, magda::ModType type,
-                                              magda::LFOWaveform waveform) {
-    magda::TrackManager::getInstance().addMod(rackPath_, slotIndex, type, waveform);
+                                              magda::LFOWaveform waveform,
+                                              const juce::String& extensionType) {
+    magda::TrackManager::getInstance().addMod(rackPath_, slotIndex, type, waveform, extensionType);
     // Refresh both panels so the macro-link menu picks up the new mod as a
     // possible target — the f4f556f regression was a missing macro refresh
     // here. refreshPanels() guards each by its own visibility flag.

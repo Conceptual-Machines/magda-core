@@ -1608,14 +1608,16 @@ std::vector<MacroInfo> DeviceApiLive::getDeviceMacros(const ChainNodePath& path)
     return ownsModulation(path, device) ? device->macros : std::vector<MacroInfo>{};
 }
 
-ModId DeviceApiLive::createDeviceMod(const ChainNodePath& path, ModType type,
-                                     LFOWaveform waveform) {
+ModId DeviceApiLive::createDeviceMod(const ChainNodePath& path, ModType type, LFOWaveform waveform,
+                                     const juce::String& extensionType) {
     const auto* device = getDevice(path);
     if (!ownsModulation(path, device))
         return INVALID_MOD_ID;
     const auto id = static_cast<ModId>(device->mods.size());
     auto& manager = TrackManager::getInstance();
-    manager.addMod(path, id, type, waveform);
+    manager.addMod(path, id, type, waveform, extensionType);
+    if (static_cast<int>(getDevice(path)->mods.size()) == id)
+        return INVALID_MOD_ID;
     // addMod deliberately leaves the UI notification to its caller.
     manager.notifyTrackDevicesChanged(path.trackId);
     return id;
@@ -1660,6 +1662,8 @@ bool DeviceApiLive::updateDeviceMod(const ChainNodePath& path, ModId id,
         manager.setModVelocityDepth(path, id, *update.velocityDepth);
     if (update.velocityCurve)
         manager.setModVelocityCurve(path, id, *update.velocityCurve);
+    if (update.extensionState)
+        manager.setModExtensionState(path, id, *update.extensionState);
     if (update.attackMs || update.decayMs || update.sustain || update.releaseMs) {
         ModInfo envelope = getDevice(path)->mods[static_cast<size_t>(id)];
         if (update.attackMs)

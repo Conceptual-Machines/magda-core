@@ -211,8 +211,8 @@ class DeviceSlotComponent : public NodeComponent,
                                            bool bipolar) override;
     void onModClickedInternal(int modIndex) override;
     void onMacroClickedInternal(int macroIndex) override;
-    void onAddModRequestedInternal(int slotIndex, magda::ModType type,
-                                   magda::LFOWaveform waveform) override;
+    void onAddModRequestedInternal(int slotIndex, magda::ModType type, magda::LFOWaveform waveform,
+                                   const juce::String& extensionType) override;
     void onModRemoveRequestedInternal(int modIndex) override;
     void onModEnableToggledInternal(int modIndex, bool enabled) override;
     void onModPageAddRequested(int itemsToAdd) override;

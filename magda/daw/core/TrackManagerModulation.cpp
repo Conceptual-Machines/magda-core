@@ -6,6 +6,7 @@
 #include <set>
 
 #include "ModulatorEngine.hpp"
+#include "ModulatorType.hpp"
 #include "RackInfo.hpp"
 #include "SidechainTraversal.hpp"
 #include "TrackManager.hpp"
@@ -364,12 +365,15 @@ void TrackManager::removeMacroPage(const ChainNodePath& path) {
 // ----------------------------------------------------------------------------
 
 void TrackManager::addMod(const ChainNodePath& path, int slotIndex, ModType type,
-                          LFOWaveform waveform) {
+                          LFOWaveform waveform, const juce::String& extensionType) {
     auto node = resolveChainNode(path);
     if (!node.valid())
         return;
     auto& mods = *node.mods;
     if (slotIndex < 0 || slotIndex > static_cast<int>(mods.size()))
+        return;
+    const auto* extension = type == ModType::Extension ? findModulatorType(extensionType) : nullptr;
+    if (type == ModType::Extension && extension == nullptr)
         return;
     ModInfo newMod(slotIndex);
 
@@ -382,7 +386,11 @@ void TrackManager::addMod(const ChainNodePath& path, int slotIndex, ModType type
     // the A-D-R shape, which is rarely what you want from an ADSR.
     if (type == ModType::Envelope)
         newMod.triggerMode = LFOTriggerMode::MIDI;
-    if (waveform == LFOWaveform::Custom) {
+    if (extension != nullptr) {
+        newMod.extensionType = extension->id;
+        newMod.extensionState = extension->defaultState.clone();
+        newMod.name = extension->displayName + " " + juce::String(slotIndex + 1);
+    } else if (waveform == LFOWaveform::Custom) {
         newMod.name = "Curve " + juce::String(slotIndex + 1);
     } else {
         newMod.name = ModInfo::getDefaultName(slotIndex, type);
@@ -569,6 +577,18 @@ void TrackManager::setModVelocityCurve(const ChainNodePath& path, int modIndex, 
         return;
     (*node.mods)[modIndex].velocityCurve =
         std::isfinite(curve) ? std::clamp(curve, -0.5f, 0.5f) : 0.0f;
+    notifyDeviceModifiersChanged(path.trackId);
+}
+
+void TrackManager::setModExtensionState(const ChainNodePath& path, int modIndex,
+                                        const juce::var& state) {
+    auto node = resolveChainNode(path);
+    if (!indexInRange(node.mods, modIndex))
+        return;
+    auto& mod = (*node.mods)[modIndex];
+    if (mod.type != ModType::Extension)
+        return;
+    mod.extensionState = state.clone();
     notifyDeviceModifiersChanged(path.trackId);
 }
 

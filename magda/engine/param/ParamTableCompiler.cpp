@@ -233,6 +233,8 @@ struct PendingLink {
     magda::ControlTarget target;
     float amount = 0.0f;
     bool bipolar = false;
+    int output = -1;
+    bool hold = false;
 };
 
 /// One thing in the model that owns parameters: a track, a rack, or a device.
@@ -412,6 +414,24 @@ void Builder::allocateMods(const Node& node) {
         modifier.random = randomSettingsOf(mod);
         modifier.follower = followerSettingsOf(mod);
 
+        // An extension's modulator runs its compiled state. A type no extension provides, or
+        // a state it cannot read, is a modifier that is not there: its links stay inert.
+        const magda::ModulatorTypeSpec* extension = nullptr;
+        if (mod.type == magda::ModType::Extension) {
+            extension = magda::findModulatorType(mod.extensionType);
+            if (extension != nullptr)
+                modifier.program = extension->compile(mod);
+            if (modifier.program == nullptr) {
+                diagnose(toString(key) + ": modulator type '" + mod.extensionType.toStdString() +
+                         "' is not available");
+                modifier.enabled = false;
+                modifier.value = 0.0f;
+            } else {
+                modifier.extensionType = mod.extensionType;
+                modifier.outputs = static_cast<int>(mod.links.size());
+            }
+        }
+
         // Which track this one listens to, if it listens at all. The same rule
         // the plan compiler emits the edge from, called rather than restated
         // (ModSources.hpp says why that matters).
@@ -431,7 +451,7 @@ void Builder::allocateMods(const Node& node) {
         // must not be retriggered by the track it lives on.
         const bool crossTrack = node.sidechainSource != magda::INVALID_TRACK_ID &&
                                 node.sidechainSource != node.scope.trackId;
-        modifier.lfo.skipNativeResync = crossTrack;
+        modifier.lfo.skipNativeResync = crossTrack && modifier.program == nullptr;
         modifier.adsr.skipNativeResync = crossTrack;
         modifier.random.skipNativeResync = crossTrack;
 
@@ -453,24 +473,30 @@ void Builder::allocateMods(const Node& node) {
         ParamKey rateKey = key;
         rateKey.index = kModRateParamIndex;
 
-        if (targeted_.count(rateKey) != 0)
+        if (targeted_.count(rateKey) != 0 && extension == nullptr)
             table_.modifiers.back().rate = add(rateKey, modRateSpec(mod), modRateBase(mod));
 
         // A modifier the model has switched off has no links at all rather
         // than links from a source that outputs zero: carrying the links
         // instead would push every bipolar target down by the link's own depth,
         // which is a modifier doing something while switched off.
-        if (!mod.enabled)
+        if (!table_.modifiers.back().enabled)
             continue;
 
-        for (const auto& link : mod.links) {
+        for (std::size_t i = 0; i < mod.links.size(); ++i) {
+            const auto& link = mod.links[i];
             // A link the model keeps but does not apply. Not a diagnostic: it
             // is a stored amount waiting to be switched back on.
             if (!link.enabled)
                 continue;
 
-            pending_.push_back(PendingLink{ParamSourceRef{ParamSourceRef::Kind::Modifier, index},
-                                           toString(key), link.target, link.amount, link.bipolar});
+            PendingLink pending{ParamSourceRef{ParamSourceRef::Kind::Modifier, index},
+                                toString(key), link.target, link.amount, link.bipolar};
+            if (extension != nullptr) {
+                pending.output = static_cast<int>(i);
+                pending.hold = extension->output == magda::ModulatorOutput::Hold;
+            }
+            pending_.push_back(std::move(pending));
         }
     }
 }
@@ -865,8 +891,8 @@ void Builder::resolveLinks() {
             continue;
         }
 
-        perParam_[static_cast<std::size_t>(id)].push_back(
-            ParamLink{pending.source, pending.amount, pending.bipolar});
+        perParam_[static_cast<std::size_t>(id)].push_back(ParamLink{
+            pending.source, pending.amount, pending.bipolar, pending.output, pending.hold});
     }
 }
 

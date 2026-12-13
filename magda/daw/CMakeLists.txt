@@ -396,6 +396,8 @@ add_library(magda_types STATIC
     # so the table compiler and the save path ask the same question.
     core/AddressedParameters.cpp
     core/HostedParameterEdit.cpp
+    # Modulator kinds extensions register (#3638): the model names them, the engine runs them.
+    core/ModulatorType.cpp
     # value-type headers (listed to document the leaf's surface)
     core/TypeIds.hpp
     core/ClipInfo.hpp

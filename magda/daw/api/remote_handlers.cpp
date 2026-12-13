@@ -29,6 +29,7 @@
 #include "../core/DrumGridPads.hpp"
 #include "../core/IdRanges.hpp"
 #include "../core/MidiNoteCommands.hpp"
+#include "../core/ModulatorType.hpp"
 #include "../core/ParameterUtils.hpp"
 #include "../core/PluginParameterConfigStore.hpp"
 #include "../core/PresetManager.hpp"
@@ -3449,6 +3450,8 @@ const char* modTypeName(ModType type) {
             return "random";
         case ModType::Follower:
             return "follower";
+        case ModType::Extension:
+            return "extension";
     }
     return "lfo";
 }
@@ -3460,6 +3463,8 @@ ModType modTypeFromName(const juce::String& name) {
         return ModType::Random;
     if (name == "follower")
         return ModType::Follower;
+    if (name == "extension")
+        return ModType::Extension;
     return ModType::LFO;
 }
 
@@ -3513,6 +3518,10 @@ juce::var modJson(const ModInfo& mod) {
     object->setProperty("startDelay", toJson(mod.startDelay));
     object->setProperty("velocityDepth", mod.velocityDepth);
     object->setProperty("velocityCurve", mod.velocityCurve);
+    if (mod.type == ModType::Extension) {
+        object->setProperty("extensionType", mod.extensionType);
+        object->setProperty("extensionState", mod.extensionState);
+    }
     juce::Array<juce::var> links;
     for (const auto& link : mod.links) {
         auto* item = new juce::DynamicObject();
@@ -3575,6 +3584,8 @@ DeviceModUpdate modUpdateFrom(const juce::var& input, const ModInfo& current = {
         update.velocityDepth = static_cast<float>(readDouble(input, "velocityDepth"));
     if (has(input, "velocityCurve"))
         update.velocityCurve = static_cast<float>(readDouble(input, "velocityCurve"));
+    if (has(input, "extensionState"))
+        update.extensionState = input["extensionState"];
     return update;
 }
 
@@ -3654,7 +3665,11 @@ HandlerResult modsCreate(MagdaApi& api, const juce::var& input, const RequestCon
     }
     const auto type = *update.type;
     const auto waveform = update.waveform.value_or(LFOWaveform::Sine);
-    const auto id = api.devices().createDeviceMod(*path, type, waveform);
+    const auto extensionType = input["extensionType"].toString();
+    if (type == ModType::Extension && findModulatorType(extensionType) == nullptr)
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "extensionType names no registered modulator type");
+    const auto id = api.devices().createDeviceMod(*path, type, waveform, extensionType);
     if (id == INVALID_MOD_ID)
         return HandlerResult::fail(ErrorCode::Conflict, "mod could not be created");
     update.type.reset();
@@ -3685,12 +3700,19 @@ HandlerResult modsUpdate(MagdaApi& api, const juce::var& input, const RequestCon
     if (id < 0 || id >= static_cast<int>(mods.size()))
         return notFound("mod", id);
     const auto update = modUpdateFrom(input, mods[static_cast<std::size_t>(id)]);
+    if (update.type == ModType::Extension)
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "an extension modulator is made with mods.create");
+    if (update.extensionState &&
+        (update.type || mods[static_cast<std::size_t>(id)].type != ModType::Extension))
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "extensionState belongs to an extension modulator");
     if (!validModUpdate(update))
         return HandlerResult::fail(ErrorCode::ValidationFailed, "mod settings are out of range");
     if (!update.name && !update.type && !update.waveform && !update.rate && !update.enabled &&
         !update.tempoSync && !update.syncDivision && !update.oneShot && !update.attackMs &&
         !update.decayMs && !update.sustain && !update.releaseMs && !update.startDelay &&
-        !update.velocityDepth && !update.velocityCurve)
+        !update.velocityDepth && !update.velocityCurve && !update.extensionState)
         return HandlerResult::fail(ErrorCode::ValidationFailed, "no mod settings to update");
     if (!api.devices().updateDeviceMod(*path, id, update))
         return HandlerResult::fail(ErrorCode::Conflict, "mod update was rejected");

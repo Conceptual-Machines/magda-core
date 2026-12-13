@@ -26,7 +26,9 @@ class AddModButton : public juce::Component {
     AddModButton();
 
     // Callback with modulator type and waveform (for LFO/Curve distinction)
-    std::function<void(magda::ModType, magda::LFOWaveform)> onAddMod;
+    /// The extension type id is empty for a built-in kind.
+    std::function<void(magda::ModType, magda::LFOWaveform, const juce::String& extensionType)>
+        onAddMod;
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
@@ -95,7 +97,8 @@ class ModsPanelComponent : public PagedControlPanel {
     std::function<void(int modIndex)> onModAllLinksCleared;
     std::function<void(int modIndex, juce::String name)> onModNameChanged;
     std::function<void(int modIndex)> onModClicked;  // Opens modulator editor
-    std::function<void(int slotIndex, magda::ModType type, magda::LFOWaveform waveform)>
+    std::function<void(int slotIndex, magda::ModType type, magda::LFOWaveform waveform,
+                       const juce::String& extensionType)>
         onAddModRequested;                                               // Add mod in slot
     std::function<void(int modIndex)> onModRemoveRequested;              // Remove mod
     std::function<void(int modIndex, bool enabled)> onModEnableToggled;  // Enable/disable mod

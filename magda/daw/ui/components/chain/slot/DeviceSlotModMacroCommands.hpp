@@ -85,7 +85,7 @@ void removeDeviceSlotModLink(const magda::ChainNodePath& nodePath, int modIndex,
 void clearAllDeviceSlotModLinks(const magda::ChainNodePath& nodePath, int modIndex,
                                 const DeviceSlotModMacroCommandCallbacks& callbacks);
 void addDeviceSlotMod(const magda::ChainNodePath& nodePath, int slotIndex, magda::ModType type,
-                      magda::LFOWaveform waveform,
+                      magda::LFOWaveform waveform, const juce::String& extensionType,
                       const DeviceSlotModMacroCommandCallbacks& callbacks);
 void removeDeviceSlotMod(const magda::ChainNodePath& nodePath, int modIndex,
                          const DeviceSlotModMacroCommandCallbacks& callbacks);

@@ -181,6 +181,7 @@ struct DeviceModUpdate {
     std::optional<ChainNoteDelay> startDelay;
     std::optional<float> velocityDepth;
     std::optional<float> velocityCurve;
+    std::optional<juce::var> extensionState;
 };
 
 /** A partial update to one Drum Grid pad chain. */
@@ -459,8 +460,9 @@ class DeviceApi {
      * access is Any. */
     virtual std::vector<ModInfo> getDeviceMods(const ChainNodePath& devicePath) const = 0;
     virtual std::vector<MacroInfo> getDeviceMacros(const ChainNodePath& devicePath) const = 0;
+    /// @p extensionType names the registered type of an Extension modulator (#3638).
     virtual ModId createDeviceMod(const ChainNodePath& devicePath, ModType type,
-                                  LFOWaveform waveform) = 0;
+                                  LFOWaveform waveform, const juce::String& extensionType) = 0;
     virtual bool updateDeviceMod(const ChainNodePath& devicePath, ModId modId,
                                  const DeviceModUpdate& update) = 0;
     virtual bool removeDeviceMod(const ChainNodePath& devicePath, ModId modId) = 0;

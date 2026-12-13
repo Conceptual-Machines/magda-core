@@ -231,9 +231,9 @@ void clearAllDeviceSlotModLinks(const magda::ChainNodePath& nodePath, int modInd
 }
 
 void addDeviceSlotMod(const magda::ChainNodePath& nodePath, int slotIndex, magda::ModType type,
-                      magda::LFOWaveform waveform,
+                      magda::LFOWaveform waveform, const juce::String& extensionType,
                       const DeviceSlotModMacroCommandCallbacks& callbacks) {
-    magda::TrackManager::getInstance().addMod(nodePath, slotIndex, type, waveform);
+    magda::TrackManager::getInstance().addMod(nodePath, slotIndex, type, waveform, extensionType);
     // Adding a mod can introduce a new ModParam target for macros, so both
     // panels need a guarded refresh.
     refreshPanels(callbacks);

@@ -29,6 +29,11 @@ float sumLinkedOffsets(const Sources* sources, const magda::ControlTarget& targe
         const auto* link = source.getLink(target);
         if (link == nullptr || !counts(*link))
             return 0.0f;
+        // An extension's output is per link and only the engine has it; previewing its stored
+        // value as an offset would draw a move it does not make.
+        if constexpr (requires { source.extensionType; })
+            if (source.type == magda::ModType::Extension)
+                return 0.0f;
         return magda::ParameterUtils::modulationOffset(source.value, link->amount, link->bipolar);
     };
 

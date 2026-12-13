@@ -426,7 +426,8 @@ class NodeComponent : public juce::Component,
     virtual void onModClickedInternal(int /*modIndex*/) {}
     virtual void onMacroClickedInternal(int /*macroIndex*/) {}
     virtual void onAddModRequestedInternal(int /*slotIndex*/, magda::ModType /*type*/,
-                                           magda::LFOWaveform /*waveform*/) {}
+                                           magda::LFOWaveform /*waveform*/,
+                                           const juce::String& /*extensionType*/) {}
     virtual void onModRemoveRequestedInternal(int /*modIndex*/) {}
     virtual void onModEnableToggledInternal(int /*modIndex*/, bool /*enabled*/) {}
 

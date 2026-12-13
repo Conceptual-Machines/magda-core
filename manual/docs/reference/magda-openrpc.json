@@ -50760,7 +50760,8 @@
                   "lfo",
                   "envelope",
                   "random",
-                  "follower"
+                  "follower",
+                  "extension"
                 ]
               },
               "waveform": {
@@ -50773,6 +50774,11 @@
                   "reverse_saw",
                   "custom"
                 ]
+              },
+              "extensionType": {
+                "type": "string"
+              },
+              "extensionState": {
               },
               "enabled": {
                 "type": "boolean"
@@ -51058,8 +51064,18 @@
               "lfo",
               "envelope",
               "random",
-              "follower"
+              "follower",
+              "extension"
             ],
+            "maxLength": 16384
+          }
+        },
+        {
+          "name": "extensionType",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
             "maxLength": 16384
           }
         },
@@ -51226,7 +51242,8 @@
                 "lfo",
                 "envelope",
                 "random",
-                "follower"
+                "follower",
+                "extension"
               ]
             },
             "waveform": {
@@ -51239,6 +51256,11 @@
                 "reverse_saw",
                 "custom"
               ]
+            },
+            "extensionType": {
+              "type": "string"
+            },
+            "extensionState": {
             },
             "enabled": {
               "type": "boolean"
@@ -51699,6 +51721,12 @@
             "minimum": -0.5,
             "maximum": 0.5
           }
+        },
+        {
+          "name": "extensionState",
+          "required": false,
+          "schema": {
+          }
         }
       ],
       "result": {
@@ -51720,7 +51748,8 @@
                 "lfo",
                 "envelope",
                 "random",
-                "follower"
+                "follower",
+                "extension"
               ]
             },
             "waveform": {
@@ -51733,6 +51762,11 @@
                 "reverse_saw",
                 "custom"
               ]
+            },
+            "extensionType": {
+              "type": "string"
+            },
+            "extensionState": {
             },
             "enabled": {
               "type": "boolean"
@@ -52245,7 +52279,8 @@
                 "lfo",
                 "envelope",
                 "random",
-                "follower"
+                "follower",
+                "extension"
               ]
             },
             "waveform": {
@@ -52258,6 +52293,11 @@
                 "reverse_saw",
                 "custom"
               ]
+            },
+            "extensionType": {
+              "type": "string"
+            },
+            "extensionState": {
             },
             "enabled": {
               "type": "boolean"

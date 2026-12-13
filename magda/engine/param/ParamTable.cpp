@@ -64,6 +64,16 @@ std::uint64_t paramModifierFingerprint(const std::vector<ParamModifier>& modifie
         // values publish that the runtime is never re-prepared for. The engine
         // behind an address is structural even when the address is not.
         hash.mix(static_cast<std::uint64_t>(modifier.kind));
+
+        // Who listens to which track is routed at prepare, so a change to it is structural.
+        hash.mix(static_cast<std::uint64_t>(modifier.source));
+        hash.mix(static_cast<std::uint64_t>(modifier.tap));
+
+        // An extension's type and output count size the runtime's voice and outputs.
+        if (modifier.program != nullptr) {
+            hash.mix(static_cast<std::uint64_t>(modifier.extensionType.hashCode64()));
+            hash.mix(static_cast<std::uint64_t>(modifier.outputs));
+        }
     }
 
     return hash.value();

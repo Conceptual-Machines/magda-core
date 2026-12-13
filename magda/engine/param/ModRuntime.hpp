@@ -9,6 +9,7 @@
 #include <span>
 #include <vector>
 
+#include "core/ModulatorType.hpp"
 #include "exec/RenderContext.hpp"
 #include "param/ModBridge.hpp"
 #include "param/ModSources.hpp"
@@ -111,6 +112,13 @@ struct ModStartQueue {
     int count = 0;
 };
 
+/** @brief The notes an extension modulator hears before its next advance (#3638). */
+struct ModulatorNoteQueue {
+    static constexpr int kCapacity = 64;
+    std::array<magda::ModulatorNote, kCapacity> notes{};
+    int count = 0;
+};
+
 struct ModState {
     LfoState lfo;
     AdsrState adsr;
@@ -124,6 +132,11 @@ struct ModState {
 
     /// The last note's velocity, 0 to 1, which scales the output until the next note (#3532).
     float velocity = 1.0f;
+
+    /// An extension modulator's voice, and the rate it was built for.
+    std::shared_ptr<magda::ModulatorVoice> voice;
+    double voiceRate = 0.0;
+    ModulatorNoteQueue heard;
 };
 
 /**
@@ -225,6 +238,9 @@ class ModRuntime {
     /// value for one nothing has advanced.
     float value(int index) const;
 
+    /// Output @p output of an extension modifier, or value() for -1 or a built-in kind.
+    float value(int index, int output) const;
+
     /// Segments one modifier's shape holds per block; a busier block coarsens its last one.
     static constexpr int kMaxShapeSegments = 32;
 
@@ -300,6 +316,7 @@ class ModRuntime {
 
   private:
     ModState* mutableState(int index);
+    void advanceExtension(int index, ModState& state, const ParamModifier& modifier);
 
     /// Take what @p event says, now.
     void applyNote(int index, const ParamTable& table, const ModNoteEvent& event);
@@ -350,6 +367,11 @@ class ModRuntime {
     /// The addresses the states are held at, for the carry and for indexOf.
     std::vector<ParamKey> keys_;
     std::vector<ModKind> kinds_;
+    /// Each modifier's extension type, empty for a built-in kind.
+    std::vector<juce::String> types_;
+    /// Extension outputs: modifier i's are outputs_[outputOffsets_[i], outputOffsets_[i + 1]).
+    std::vector<float> outputs_;
+    std::vector<int> outputOffsets_;
 
     /// Which modifiers listen to which track: listeners_[listenerOffsets_[t],
     /// listenerOffsets_[t + 1]) listen to listened_[t]. One arena plus a
