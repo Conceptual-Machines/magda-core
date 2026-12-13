@@ -102,6 +102,9 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
      */
     juce::String parameterText(int slot, float normalised) const;
 
+    /** @brief The normalised value the plugin reads from @p text at @p slot, if it can (#3631). */
+    std::optional<float> parameterValueForText(int slot, const juce::String& text) const;
+
     /**
      * @brief Every parameter the instance reports, at the values it holds now.
      *

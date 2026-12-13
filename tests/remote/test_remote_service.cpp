@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
@@ -1916,6 +1917,84 @@ TEST_CASE("devices.setParameter writes an allowed parameter and echoes the model
     REQUIRE(std::get<2>(api.devices_.parameterWrites.back()) == 800.0f);
     api.undo_.commands.front()->execute();
     REQUIRE(std::get<2>(api.devices_.parameterWrites.back()) == 1200.0f);
+}
+
+TEST_CASE("devices.setParameter answers with the value it applied before the device reports it",
+          "[remote][service][devices][3626]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    const auto path = ChainNodePath::topLevelDevice(1, 5);
+    api.devices_.devices[path] = makeFilterDevice();
+    RemoteApiService service(api);
+
+    auto input = pathInput(path);
+    input.getDynamicObject()->setProperty("parameterIndex", 0);
+    input.getDynamicObject()->setProperty("value", 1200.0);
+    const auto settled = run(service, "devices.setParameter", input);
+    REQUIRE(settled.ok);
+    CHECK_FALSE(static_cast<bool>(settled.result["pending"]));
+
+    api.devices_.deferParameterWrites = true;
+    input.getDynamicObject()->setProperty("value", 4000.0);
+    const auto response = run(service, "devices.setParameter", input);
+    REQUIRE(response.ok);
+    CHECK(static_cast<bool>(response.result["pending"]));
+    CHECK(static_cast<double>(response.result["currentValue"]) == 4000.0);
+    CHECK(response.result["text"].toString() == "4.0 kHz");
+
+    const auto listed = run(service, "devices.listParameters", pathInput(path));
+    CHECK_FALSE((*listed.result.getArray())[0].hasProperty("pending"));
+}
+
+TEST_CASE("Parameters read and set by the text the device shows",
+          "[remote][service][devices][3631]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    const auto path = ChainNodePath::topLevelDevice(1, 5);
+    auto device = makeFilterDevice();
+    ParameterInfo mode(2, "Mode", "", 0.0f, 2.0f, 0.0f);
+    mode.scale = ParameterScale::Discrete;
+    mode.choices = {"Low", "Band", "High"};
+    mode.currentValue = 0.0f;
+    device.parameters.push_back(mode);
+    device.aiSoundDesignerParameters = {0, 2};
+    api.devices_.devices[path] = device;
+    RemoteApiService service(api);
+
+    const auto listed = run(service, "devices.listParameters", pathInput(path));
+    REQUIRE(listed.ok);
+    CHECK((*listed.result.getArray())[0]["text"].toString() == "800.0 Hz");
+    CHECK((*listed.result.getArray())[2]["text"].toString() == "Low");
+
+    const auto setText = [&](int index, const juce::String& text) {
+        auto input = pathInput(path);
+        input.getDynamicObject()->setProperty("parameterIndex", index);
+        input.getDynamicObject()->setProperty("text", text);
+        return run(service, "devices.setParameter", input);
+    };
+    const auto cutoff = setText(0, "2 kHz");
+    REQUIRE(cutoff.ok);
+    CHECK(static_cast<double>(cutoff.result["currentValue"]) == Catch::Approx(2000.0));
+    CHECK(cutoff.result["text"].toString() == "2.0 kHz");
+
+    const auto band = setText(2, "band");
+    REQUIRE(band.ok);
+    CHECK(static_cast<double>(band.result["currentValue"]) == 1.0);
+    CHECK(band.result["text"].toString() == "Band");
+
+    const auto unread = setText(2, "Notch");
+    REQUIRE_FALSE(unread.ok);
+    CHECK(errorCodeOf(unread) == "validation_failed");
+    CHECK(unread.error.message.contains("cannot read"));
+
+    // Out of range is refused, not clamped to the end.
+    CHECK_FALSE(setText(0, "40 kHz").ok);
+
+    auto both = pathInput(path);
+    both.getDynamicObject()->setProperty("parameterIndex", 0);
+    both.getDynamicObject()->setProperty("value", 1000.0);
+    both.getDynamicObject()->setProperty("text", "1 kHz");
+    CHECK_FALSE(run(service, "devices.setParameter", both).ok);
 }
 
 TEST_CASE("devices.setParameter refuses a parameter the user did not enable",

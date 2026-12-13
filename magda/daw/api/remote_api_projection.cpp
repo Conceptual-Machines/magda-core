@@ -780,6 +780,7 @@ std::vector<DeviceParameterDto> makeDeviceParameterDtos(const DeviceInfo& device
         dto.defaultValue = ParameterUtils::modelToRealValue({info.defaultValue}, info);
         dto.currentValue = ParameterUtils::normalizedToReal(normalized.value, info);
         dto.normalizedValue = normalized.value;
+        dto.text = ParameterUtils::formatValue(static_cast<float>(dto.currentValue), info);
         dto.scale = info.scale;
         dto.choices = info.choices;
         dto.visible = contains(device.visibleParameters, dto.index);
@@ -791,6 +792,28 @@ std::vector<DeviceParameterDto> makeDeviceParameterDtos(const DeviceInfo& device
         dtos.push_back(std::move(dto));
     }
     return dtos;
+}
+
+std::optional<DeviceParameterDto> makeWrittenParameterDto(const DeviceInfo& device,
+                                                          const ChainNodePath& devicePath,
+                                                          int index, double applied) {
+    const auto parameters = deviceParameterList(device, devicePath);
+    auto dtos = makeDeviceParameterDtos(device, devicePath);
+    const auto found = std::ranges::find(dtos, index, &DeviceParameterDto::index);
+    if (found == dtos.end())
+        return std::nullopt;
+    const auto info = std::ranges::find(parameters, index, &ParameterInfo::paramIndex);
+    if (info == parameters.end())
+        return *found;
+
+    const auto real = static_cast<float>(applied);
+    const auto normalized = static_cast<double>(ParameterUtils::realToNormalized(real, *info));
+    constexpr double tolerance = 1.0e-6;
+    found->pending = std::abs(found->normalizedValue - normalized) > tolerance;
+    found->currentValue = applied;
+    found->normalizedValue = normalized;
+    found->text = ParameterUtils::formatValue(real, *info);
+    return *found;
 }
 
 SelectionDto makeSelectionDto(MagdaApi& api) {

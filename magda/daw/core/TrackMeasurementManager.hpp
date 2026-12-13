@@ -65,6 +65,12 @@ class TrackMeasurementManager : private juce::Timer {
     bool isLeased() const {
         return !leases_.empty();
     }
+    /// Every track and the master measure loudness, without the spectrum capture, until
+    /// @p owner has not renewed for kLoudnessLeaseMs (#3627).
+    void renewLoudnessLease(const juce::String& owner);
+    static constexpr juce::uint32 kLoudnessLeaseMs = 60'000;
+    /// Drop the loudness leases not renewed by @p nowMs, on the millisecond counter.
+    void expireLoudnessLeases(juce::uint32 nowMs);
 
     /// @p trackId's reading for the pass that began at @p clock on the block clock, while kept.
     std::optional<sdk::LevelsSnapshot> getPassSnapshot(TrackId trackId, double clock) const;
@@ -115,6 +121,9 @@ class TrackMeasurementManager : private juce::Timer {
 
     /// Arm the taps the consumers and leases want, and drop the rest.
     void reconcile();
+    bool measuresEveryTrack() const {
+        return isLeased() || !loudnessLeases_.empty();
+    }
     void updateTimer();
     void foldPassBands(TrackId trackId, const daw::audio::TrackMeasurementTap& tap);
 
@@ -122,7 +131,8 @@ class TrackMeasurementManager : private juce::Timer {
     bool maskingEnabled_ = false;      // masking band capture armed
     std::set<TrackId> enabledTracks_;  // desired per-track state
     std::set<juce::String> leases_;
-    std::set<TrackId> armed_;  // the taps this has armed
+    std::map<juce::String, juce::uint32> loudnessLeases_;  // owner -> last renewal, ms counter
+    std::set<TrackId> armed_;                              // the taps this has armed
     std::map<TrackId, sdk::LevelsSnapshot> latest_;
     std::map<TrackId, daw::audio::PassBands> passBands_;
     std::map<TrackId, std::size_t> bandsFoldedAt_;  // spectrum samples written at the last fold

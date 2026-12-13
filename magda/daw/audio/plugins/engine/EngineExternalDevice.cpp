@@ -1136,4 +1136,21 @@ juce::String EngineExternalDevice::parameterText(int slot, float normalised) con
     return parameter->getText(std::clamp(normalised, 0.0f, 1.0f), kMaxTextLength);
 }
 
+std::optional<float> EngineExternalDevice::parameterValueForText(int slot,
+                                                                 const juce::String& text) const {
+    if (slot < 0 || slot >= static_cast<int>(parameters_.size()))
+        return std::nullopt;
+    const auto* parameter = parameters_[static_cast<std::size_t>(slot)].parameter;
+    if (parameter == nullptr)
+        return std::nullopt;
+
+    const auto value = parameter->getValueForText(text.trim());
+    if (!std::isfinite(value) || value < 0.0f || value > 1.0f)
+        return std::nullopt;
+    // JUCE answers a number even when the plugin could not read the text.
+    if (!magda::ParameterUtils::parameterTextsAgree(text, parameterText(slot, value)))
+        return std::nullopt;
+    return value;
+}
+
 }  // namespace magda::daw::audio::engine_adapter

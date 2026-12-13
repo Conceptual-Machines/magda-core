@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "../audio/DeviceParameterDisplayTextProvider.hpp"
 #include "../audio/DeviceParameterList.hpp"
 #include "../audio/plugins/DeviceCatalogParameters.hpp"
 #include "../audio/plugins/InternalPluginRegistry.hpp"
@@ -1384,6 +1385,25 @@ SetSidechainResult DeviceApiLive::setSidechain(const ChainNodePath& ownerPath,
         return {SetSidechainStatus::ApplyFailed, std::nullopt, std::move(impact)};
 
     return {SetSidechainStatus::Applied, getSidechain(ownerPath), std::move(impact)};
+}
+
+std::optional<float> DeviceApiLive::parameterValueForText(const ChainNodePath& devicePath,
+                                                          int paramIndex,
+                                                          const juce::String& text) const {
+    const auto* device = getDevice(devicePath);
+    if (device == nullptr)
+        return std::nullopt;
+    const auto described = deviceParameterList(*device, devicePath);
+    const auto match = std::ranges::find(described, paramIndex, &ParameterInfo::paramIndex);
+    if (match == described.end())
+        return std::nullopt;
+
+    if (device->format != PluginFormat::Internal) {
+        if (const auto native = parseDeviceParameterText(devicePath, paramIndex, text))
+            return ParameterUtils::teToRealValue(*native, *match);
+        return ParameterUtils::listedValueForText(text, *match);
+    }
+    return ParameterUtils::typedValueForText(text, *match);
 }
 
 bool DeviceApiLive::setDeviceParameter(const ChainNodePath& devicePath, int paramIndex, float value,

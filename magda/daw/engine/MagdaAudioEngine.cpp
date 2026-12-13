@@ -178,11 +178,16 @@ bool MagdaAudioEngine::initialize() {
     // project names rather than going without them until the second (#2566).
     host_->setPluginServices(*plugins.formats(), *plugins.knownList());
 
-    setDeviceParameterFormatter([this](const ChainNodePath& devicePath, int paramIndex,
-                                       float normalised) {
-        return host_ != nullptr ? host_->formatDeviceParameter(devicePath, paramIndex, normalised)
-                                : juce::String{};
-    });
+    setDeviceParameterFormatter(
+        [this](const ChainNodePath& devicePath, int paramIndex, float normalised) {
+            return host_ != nullptr
+                       ? host_->formatDeviceParameter(devicePath, paramIndex, normalised)
+                       : juce::String{};
+        },
+        [this](const ChainNodePath& devicePath, int paramIndex, const juce::String& text) {
+            return host_ != nullptr ? host_->parseDeviceParameter(devicePath, paramIndex, text)
+                                    : std::nullopt;
+        });
 
     meterInto();
 

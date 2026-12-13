@@ -4088,6 +4088,14 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                                    : juce::String{};
     }
 
+    /// The plugin's reading of @p text, on formatDeviceParameter's terms (#3631).
+    std::optional<float> parseDeviceParameter(const ChainNodePath& devicePath, int paramIndex,
+                                              const juce::String& text) const {
+        auto* external = externalDeviceAt(devicePath);
+        return external != nullptr ? external->parameterValueForText(paramIndex, text)
+                                   : std::nullopt;
+    }
+
     /** @brief The latency the device at @p devicePath declares, or 0. Message thread. */
     double deviceLatencySeconds(const ChainNodePath& devicePath) const {
         const auto key = keyOfDeviceAt(devicePath);
@@ -4876,6 +4884,12 @@ bool EngineHost::isDeviceEditorOpen(const ChainNodePath& devicePath) {
 juce::String EngineHost::formatDeviceParameter(const ChainNodePath& devicePath, int paramIndex,
                                                float normalised) const {
     return impl_->formatDeviceParameter(devicePath, paramIndex, normalised);
+}
+
+std::optional<float> EngineHost::parseDeviceParameter(const ChainNodePath& devicePath,
+                                                      int paramIndex,
+                                                      const juce::String& text) const {
+    return impl_->parseDeviceParameter(devicePath, paramIndex, text);
 }
 
 double EngineHost::deviceLatencySeconds(const ChainNodePath& devicePath) const {

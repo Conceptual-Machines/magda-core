@@ -105,9 +105,20 @@ std::optional<ParameterWrite> resolveParameterWrite(MagdaApi& api, const juce::v
         return std::nullopt;
     }
 
+    auto value = static_cast<double>(write["value"]);
+    if (write.hasProperty("text")) {
+        const auto text = write["text"].toString();
+        const auto read = api.devices().parameterValueForText(*path, parameterIndex, text);
+        if (!read)
+            return refuse(ErrorCode::ValidationFailed,
+                          "parameter " + juce::String(parameterIndex) + " cannot read \"" + text +
+                              "\": the device does not read it, and it matches none of the "
+                              "parameter's choices or sampled values");
+        value = *read;
+    }
+
     // Reject rather than clamp, for the same reason the facade does: a clamped
     // write reports success while setting a value the caller did not ask for.
-    const auto value = static_cast<double>(write["value"]);
     if (!std::isfinite(value) || value < named->minValue || value > named->maxValue)
         return refuse(ErrorCode::ValidationFailed,
                       "value " + juce::String(value) + " is outside [" +
@@ -117,13 +128,13 @@ std::optional<ParameterWrite> resolveParameterWrite(MagdaApi& api, const juce::v
                           static_cast<float>(named->currentValue), access};
 }
 
-/// The parameter as the model now holds it, through the projection listParameters uses.
+/// The parameter with the value the write applied, through the projection listParameters uses.
 std::optional<juce::var> writtenParameter(MagdaApi& api, const ParameterWrite& write) {
-    if (const auto* updated = api.devices().getDevice(write.path))
-        for (const auto& parameter : makeDeviceParameterDtos(*updated, write.path))
-            if (parameter.index == write.index)
-                return toJson(parameter);
-    return std::nullopt;
+    const auto* updated = api.devices().getDevice(write.path);
+    if (updated == nullptr)
+        return std::nullopt;
+    const auto parameter = makeWrittenParameterDto(*updated, write.path, write.index, write.value);
+    return parameter ? std::optional(toJson(*parameter)) : std::nullopt;
 }
 
 }  // namespace

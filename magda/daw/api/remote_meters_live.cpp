@@ -168,6 +168,8 @@ class LiveDiagnosticsSource final : public DiagnosticsSource {
     }
 
     juce::var meters(const std::vector<TrackId>& trackIds) override {
+        // Loudness reads from the next pass the transport plays, for a minute past the last read.
+        TrackMeasurementManager::getInstance().renewLoudnessLease("meters.read");
         const auto now = juce::Time::currentTimeMillis();
         const auto sampled = meters_->sample();
         auto result = object();

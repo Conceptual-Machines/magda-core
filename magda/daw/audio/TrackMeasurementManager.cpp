@@ -50,7 +50,23 @@ void TrackMeasurementManager::acquireLease(const juce::String& owner) {
 }
 
 void TrackMeasurementManager::releaseLease(const juce::String& owner) {
-    if (leases_.erase(owner) > 0)
+    const auto held = leases_.erase(owner) + loudnessLeases_.erase(owner);
+    if (held > 0)
+        reconcile();
+}
+
+void TrackMeasurementManager::expireLoudnessLeases(juce::uint32 nowMs) {
+    const auto expired = std::erase_if(loudnessLeases_, [nowMs](const auto& lease) {
+        return nowMs - lease.second > kLoudnessLeaseMs;
+    });
+    if (expired > 0)
+        reconcile();
+}
+
+void TrackMeasurementManager::renewLoudnessLease(const juce::String& owner) {
+    const bool taken = !loudnessLeases_.contains(owner);
+    loudnessLeases_[owner] = juce::Time::getMillisecondCounter();
+    if (taken)
         reconcile();
 }
 
@@ -58,12 +74,12 @@ void TrackMeasurementManager::reconcile() {
     std::set<TrackId> wanted;
     if (globalEnabled_)
         wanted = enabledTracks_;
-    if (isLeased())
+    if (measuresEveryTrack()) {
         for (const auto& track : TrackManager::getInstance().getTracks())
             if (track.id != INVALID_TRACK_ID && traitsOf(track.type).isRendered)
                 wanted.insert(track.id);
-    if (isLeased())
         wanted.insert(MASTER_TRACK_ID);
+    }
 
     auto* engine = renderingEngine();
     for (TrackId trackId : armed_) {
@@ -89,7 +105,7 @@ void TrackMeasurementManager::reconcile() {
 }
 
 void TrackMeasurementManager::updateTimer() {
-    const bool shouldRun = !armed_.empty() || isLeased();
+    const bool shouldRun = !armed_.empty() || measuresEveryTrack();
     if (shouldRun && !isTimerRunning())
         startTimer(kPollIntervalMs);
     else if (!shouldRun && isTimerRunning())
@@ -97,8 +113,9 @@ void TrackMeasurementManager::updateTimer() {
 }
 
 void TrackMeasurementManager::timerCallback() {
+    expireLoudnessLeases(juce::Time::getMillisecondCounter());
     // A lease follows tracks added since it was taken.
-    if (isLeased())
+    if (measuresEveryTrack())
         reconcile();
     auto* engine = renderingEngine();
     if (engine == nullptr)
