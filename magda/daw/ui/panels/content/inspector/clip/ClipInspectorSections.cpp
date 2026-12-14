@@ -376,15 +376,10 @@ void ClipInspector::initClipSection() {
         const double bpm = projectBpm();
         double newLoopStartBeats = clipLoopStartValue_->getValue();
         if (clip->isMidi()) {
-            const double newOffsetBeats =
-                juce::jmax(0.0, newLoopStartBeats + clip->midiOffset - clip->loopStartBeats);
-            magda::UndoManager::getInstance().beginCompoundOperation("Set Clip Loop Start");
+            // The setter keeps the phase the clip's start reads at.
             magda::UndoManager::getInstance().executeCommand(
                 std::make_unique<magda::SetMidiClipLoopStartBeatsCommand>(primaryClipId(),
                                                                           newLoopStartBeats, bpm));
-            magda::UndoManager::getInstance().executeCommand(
-                std::make_unique<magda::SetClipOffsetCommand>(primaryClipId(), newOffsetBeats));
-            magda::UndoManager::getInstance().endCompoundOperation();
             return;
         }
 
@@ -498,10 +493,15 @@ void ClipInspector::initClipSection() {
         const bool loopOn = clip->view == magda::ClipView::Session || clip->loopEnabled ||
                             magda::audioEventRef(*clip).autoTempo;
         if (clip->isMidi()) {
-            // MIDI phase/offset lives in midiOffset (beats)
-            magda::UndoManager::getInstance().executeCommand(
-                std::make_unique<magda::SetClipOffsetCommand>(primaryClipId(),
-                                                              newPhaseOrOffsetBeats));
+            // PHASE is from the loop start, OFFSET the content beat the start reads.
+            if (loopOn)
+                magda::UndoManager::getInstance().executeCommand(
+                    std::make_unique<magda::SetClipLoopPhaseCommand>(primaryClipId(),
+                                                                     newPhaseOrOffsetBeats));
+            else
+                magda::UndoManager::getInstance().executeCommand(
+                    std::make_unique<magda::SetClipOffsetCommand>(primaryClipId(),
+                                                                  newPhaseOrOffsetBeats));
         } else {
             double newSeconds =
                 displayBeatsToAudioSourceSeconds(*clip, newPhaseOrOffsetBeats, projectBpm());

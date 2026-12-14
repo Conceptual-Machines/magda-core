@@ -145,12 +145,7 @@ ClipSnapshot compileClipSnapshot(const std::vector<ClipLane>& lanes,
                 midi.span = span;
                 midi.silenced = std::move(silenced);
 
-                midi.fold.clipStartBeat = clip.placement.startBeat;
-                midi.fold.trimOffsetBeats = std::max(0.0, clip.midiTrimOffset);
-                midi.fold.offsetBeats = clip.midiOffset;
-                midi.fold.loopEnabled = clip.loopEnabled && clip.loopLengthBeats > 0.0;
-                midi.fold.loopStartBeats = clip.loopStartBeats;
-                midi.fold.loopLengthBeats = clip.loopLengthBeats;
+                midi.fold = clip.midiFold();
 
                 // The floor between two points of one densified curve, in this
                 // clip's own domain. Seconds is what it means, because

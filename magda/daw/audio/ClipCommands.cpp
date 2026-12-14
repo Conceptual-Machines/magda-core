@@ -1389,8 +1389,7 @@ void JoinClipsCommand::join() {
         left->loopEnabled = false;
         left->loopStartBeats = 0.0;
         left->loopLengthBeats = 0.0;
-        left->midiOffset = 0.0;
-        left->midiTrimOffset = 0.0;
+        left->midiAnchorBeats = 0.0;
     } else if (auto* event = left->primaryEvent()) {
         // The left clip's read carries on over the right one; the joined end is the right's.
         if (const auto* tail = right->primaryEvent()) {
@@ -1893,18 +1892,9 @@ bool trimLoopedClip(ClipManager& clipManager, const ClipInfo& clip, double selSt
                                              clipLength - trimAmount, bpm);
         clipsToResync.push_back(clip.id);
 
-        // Adjust midiOffset (phase) for the trimmed portion
-        if (clip.isMidi()) {
-            double trimBeats = trimAmount * bpm / 60.0;
-            double loopLengthBeats =
-                clip.loopLengthBeats > 0.0 ? clip.loopLengthBeats : clip.placement.lengthBeats;
-            if (loopLengthBeats > 0.0) {
-                double newPhase = std::fmod(clip.midiOffset + trimBeats, loopLengthBeats);
-                if (newPhase < 0.0)
-                    newPhase += loopLengthBeats;
-                liveClip->midiOffset = newPhase;
-            }
-        }
+        // The start reads on past the trimmed portion.
+        if (clip.isMidi())
+            liveClip->midiAnchorBeats = clip.midiAnchorBeats + trimAmount * bpm / 60.0;
     } else {
         // Fully inside: delete
         clipsToDelete.push_back(clip.id);
@@ -2341,18 +2331,8 @@ void RippleDeleteRangeCommand::run() {
                 clipsToResync.push_back(clip.id);
             } else if (spansEnd) {
                 ClipOperations::setBeatPlacement(*live, startBeat_, clipEnd - endBeat_, bpm);
-                if (clip.isMidi()) {
-                    const double trimBeats = endBeat_ - clipStart;
-                    const double loopLenBeats = clip.loopLengthBeats > 0.0
-                                                    ? clip.loopLengthBeats
-                                                    : clip.placement.lengthBeats;
-                    if (loopLenBeats > 0.0) {
-                        double phase = std::fmod(clip.midiOffset + trimBeats, loopLenBeats);
-                        if (phase < 0.0)
-                            phase += loopLenBeats;
-                        live->midiOffset = phase;
-                    }
-                }
+                if (clip.isMidi())
+                    live->midiAnchorBeats = clip.midiAnchorBeats + endBeat_ - clipStart;
                 clipsToResync.push_back(clip.id);
             } else {
                 clipsToDelete.push_back(clip.id);
@@ -3085,8 +3065,7 @@ void FlattenClipStackCommand::run() {
     // The members numbered their events apart, so the merged set repeats ids.
     target->ensureMidiEventIds();
     target->loopEnabled = false;
-    target->midiOffset = 0.0;
-    target->midiTrimOffset = 0.0;
+    target->midiAnchorBeats = 0.0;
     ClipOperations::setBeatPlacement(*target, mergedStart, mergedEnd - mergedStart,
                                      isValidBpm(bpm) ? bpm : 120.0);
 

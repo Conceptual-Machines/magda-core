@@ -172,7 +172,9 @@ void TimeRuler::setLoopRegion(double offsetSeconds, double lengthSeconds, bool e
 void TimeRuler::setLoopPhaseMarker(double positionSeconds, bool visible) {
     loopPhasePosition = positionSeconds;
     loopPhaseVisible = visible;
-    loopPhaseHoverOnly = !visible && loopEnabled && positionSeconds == 0.0;
+    // No phase: the marker sits on the loop start, revealed on hover.
+    loopPhaseHoverOnly =
+        !visible && loopEnabled && (positionSeconds == 0.0 || positionSeconds == loopOffset);
     repaint();
 }
 

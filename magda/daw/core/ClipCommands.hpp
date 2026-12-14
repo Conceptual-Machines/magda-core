@@ -990,9 +990,8 @@ class BounceToNewTrackCommand : public UndoableCommand {
 /**
  * @brief Command for flattening a MIDI clip (expand loops/offsets into a flat note list)
  *
- * Looped: expands loop cycles across the clip length, applies midiOffset phase.
- * Non-looped: applies midiTrimOffset, clips notes to boundaries.
- * Result is a non-looped clip with all offsets reset to 0.
+ * Writes what the clip plays (ClipOperations::flattenMidiClip) into a clip with no loop and its
+ * anchor at 0.
  */
 class FlattenMidiClipCommand : public UndoableCommand {
   public:

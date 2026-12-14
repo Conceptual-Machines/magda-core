@@ -639,7 +639,10 @@ gets three grid points at 120 BPM and about a hundred here. It also moves with t
 8 Hz at 30 BPM and 128 Hz at 480 for the same drawn curve, when smoothness is a wall-clock
 property. The floor bounds the cost at about ten messages per block per controller (#1193).
 
-`midiOffset` applies to a clip that does not loop.
+A MIDI clip's placement over its content is one read position, `midiAnchorBeats`: the content beat
+the clip's start reads, looped or not. `core/MidiClipFold.hpp` folds it with the loop region into
+passes, and the engine, the editors, the arrangement painter, flatten and the clipboard all read
+the clip through that one fold.
 
 ---
 

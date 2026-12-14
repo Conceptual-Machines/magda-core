@@ -29,12 +29,12 @@ inline juce::Range<float> visibleSpan(juce::Rectangle<int> area, double from, do
 }
 
 /**
- * @brief Draw a MIDI clip's notes (loop-tiled, brightness by velocity) into noteArea, whose
- *        width represents clipLengthInBeats of the clip from midiOffset.
+ * @brief Draw a MIDI clip's notes as @p fold plays them (brightness by velocity) into noteArea,
+ *        whose width is the first @p clipLengthInBeats of the clip.
  *
  * Shared by the arrangement ClipComponent and the panel's drag ghosts (#3342).
  */
 void paintClipMidiNotes(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle<int> noteArea,
-                        juce::Colour noteColour, double clipLengthInBeats, double midiOffset);
+                        juce::Colour noteColour, double clipLengthInBeats, const MidiFold& fold);
 
 }  // namespace magda::daw::ui

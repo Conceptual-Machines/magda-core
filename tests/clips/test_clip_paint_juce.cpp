@@ -217,8 +217,7 @@ class ClipPaintTests : public juce::UnitTest {
             auto* clip = ClipManager::getInstance().getClip(clipId);
             clip->loopEnabled = true;
             clip->loopLengthBeats = 2.0;
-            clip->midiOffset = 0.5;
-            clip->midiTrimOffset = 0.25;
+            clip->midiAnchorBeats = 0.5;
             for (double beat : {0.0, 0.5, 1.0, 1.5})
                 clip->midiNotes.push_back(MidiNote{60, 100, beat, 0.25});
             paintClip(clipId, fixture.panel);

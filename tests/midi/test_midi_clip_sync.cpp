@@ -363,7 +363,7 @@ TEST_CASE("ClipOperations - MIDI visible range clips stale notes", "[midi][clip]
     REQUIRE(partial.startBeat == Catch::Approx(3.5));
     REQUIRE(partial.lengthBeats == Catch::Approx(0.5));
 
-    clip.midiTrimOffset = 2.0;
+    clip.midiAnchorBeats = 2.0;
     MidiNote trimmedOut;
     trimmedOut.startBeat = 1.0;
     trimmedOut.lengthBeats = 0.5;
@@ -658,8 +658,7 @@ TEST_CASE("flattenMidiClip - unrolled loops stop looping", "[midi][clip][flatten
 
     SECTION("the clip stops looping, so all of it reaches the engine") {
         CHECK_FALSE(clip.loopEnabled);
-        CHECK(clip.midiOffset == Catch::Approx(0.0));
-        CHECK(clip.midiTrimOffset == Catch::Approx(0.0));
+        CHECK(clip.midiAnchorBeats == Catch::Approx(0.0));
 
         // The visible range is what the sync writes notes from: it has to span
         // the whole clip now, not one loop.

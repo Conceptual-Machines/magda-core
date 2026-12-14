@@ -777,7 +777,7 @@ juce::XmlElement& addClipElement(juce::XmlElement& parent, const ClipInfo& clip,
 
     // Playback offset + loop region, in the clip's content time unit.
     if (clip.isMidi()) {
-        clipElement->setAttribute("playStart", clip.midiOffset);
+        clipElement->setAttribute("playStart", clip.midiAnchorBeats);
         if (clip.loopEnabled && clip.loopLengthBeats > 0.0) {
             clipElement->setAttribute("loopStart", clip.loopStartBeats);
             clipElement->setAttribute("loopEnd", clip.loopStartBeats + clip.loopLengthBeats);
@@ -955,7 +955,7 @@ ClipInfo clipFromXml(const juce::XmlElement& clipElement, TrackId trackId, ClipI
             clip.midiNotes.push_back(note);
         }
 
-        clip.midiOffset = toBeats(playStart, contentInSeconds);
+        clip.midiAnchorBeats = toBeats(playStart, contentInSeconds);
         if (hasLoop) {
             clip.loopEnabled = true;
             clip.loopStartBeats = toBeats(loopStart, contentInSeconds);

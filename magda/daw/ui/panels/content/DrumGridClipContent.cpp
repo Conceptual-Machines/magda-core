@@ -594,7 +594,8 @@ class DrumGridClipGrid : public juce::Component,
         if (clipId_ != magda::INVALID_CLIP_ID) {
             const auto* offsetClip = magda::ClipManager::getInstance().getClip(clipId_);
             if (offsetClip && offsetClip->loopEnabled) {
-                double offset = phasePreviewActive_ ? phasePreviewBeats_ : offsetClip->midiOffset;
+                double offset =
+                    phasePreviewActive_ ? phasePreviewBeats_ : magda::phaseMarkerBeat(*offsetClip);
                 int offsetX = beatToPixel(clipBeatToDisplayBeat(offset));
                 if (offsetX >= 0 && offsetX <= bounds.getWidth()) {
                     magda::paintPhaseMarker(g, offsetClip, offsetX, numRows * rowHeight_,
@@ -699,7 +700,9 @@ class DrumGridClipGrid : public juce::Component,
 
         if (clipId_ != magda::INVALID_CLIP_ID) {
             const auto* clip = magda::ClipManager::getInstance().getClip(clipId_);
-            nearPhaseMarker_ = magda::isNearPhaseMarker(e.x, GRID_LEFT_PADDING, clip);
+            if (clip != nullptr)
+                nearPhaseMarker_ = magda::isNearPhaseMarker(
+                    e.x, beatToPixel(clipBeatToDisplayBeat(magda::phaseMarkerBeat(*clip))), clip);
         }
 
         if (nearPhaseMarker_ != wasNear) {

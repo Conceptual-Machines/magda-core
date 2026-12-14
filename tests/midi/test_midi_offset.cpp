@@ -24,7 +24,7 @@ TEST_CASE("MidiOffset - Basic offset behavior", "[midi][offset]") {
         ClipInfo clip;
         clip.setMidiContent();
         clip.setPlacementBeats(0.0, 8.0);
-        clip.midiOffset = 0.0;
+        clip.midiAnchorBeats = 0.0;
 
         // Add notes at beats 0, 1, 2, 3, 4, 5
         for (int i = 0; i < 6; i++) {
@@ -42,19 +42,19 @@ TEST_CASE("MidiOffset - Basic offset behavior", "[midi][offset]") {
         double clipLengthInBeats = clip.placement.lengthBeats;
         int visibleCount = 0;
         for (const auto& note : clip.midiNotes) {
-            if (note.startBeat >= clip.midiOffset &&
-                note.startBeat < clip.midiOffset + clipLengthInBeats) {
+            if (note.startBeat >= clip.midiAnchorBeats &&
+                note.startBeat < clip.midiAnchorBeats + clipLengthInBeats) {
                 visibleCount++;
             }
         }
         REQUIRE(visibleCount == 6);  // All notes visible
 
         // Set offset = 2, now only notes 2-5 should be in visible range
-        clip.midiOffset = 2.0;
+        clip.midiAnchorBeats = 2.0;
         visibleCount = 0;
         for (const auto& note : clip.midiNotes) {
-            if (note.startBeat >= clip.midiOffset &&
-                note.startBeat < clip.midiOffset + clipLengthInBeats) {
+            if (note.startBeat >= clip.midiAnchorBeats &&
+                note.startBeat < clip.midiAnchorBeats + clipLengthInBeats) {
                 visibleCount++;
             }
         }
@@ -65,7 +65,7 @@ TEST_CASE("MidiOffset - Basic offset behavior", "[midi][offset]") {
         ClipInfo clip;
         clip.setMidiContent();
         clip.setPlacementBeats(0.0, 8.0);
-        clip.midiOffset = 0.0;
+        clip.midiAnchorBeats = 0.0;
 
         MidiNote note;
         note.startBeat = 2.5;
@@ -77,7 +77,7 @@ TEST_CASE("MidiOffset - Basic offset behavior", "[midi][offset]") {
         double originalBeat = clip.midiNotes[0].startBeat;
 
         // Change offset
-        clip.midiOffset = 3.0;
+        clip.midiAnchorBeats = 3.0;
 
         // Note position unchanged
         REQUIRE(clip.midiNotes[0].startBeat == originalBeat);
@@ -109,7 +109,7 @@ TEST_CASE("MidiOffset - Split operation (destructive)", "[midi][offset][split]")
         }
 
         REQUIRE(clip->midiNotes.size() == 4);
-        REQUIRE(clip->midiOffset == 0.0);
+        REQUIRE(clip->midiAnchorBeats == 0.0);
 
         ClipId rightClipId = ClipManager::getInstance().splitClipAtBeat(clipId, 4.0);
         REQUIRE(rightClipId != INVALID_CLIP_ID);
@@ -126,11 +126,12 @@ TEST_CASE("MidiOffset - Split operation (destructive)", "[midi][offset][split]")
         REQUIRE(leftClip->midiNotes[0].startBeat == Catch::Approx(0.0));
         REQUIRE(leftClip->midiNotes[1].startBeat == Catch::Approx(2.0));
 
-        // Right clip: notes at/after beat 4 (beats 4, 6) adjusted by -4 -> (0, 2)
+        // Right clip: notes at/after beat 4 (beats 4, 6), read from its anchor at beat 4
         REQUIRE(rightClip->placement.lengthBeats == Catch::Approx(4.0));
+        REQUIRE(rightClip->midiAnchorBeats == Catch::Approx(4.0));
         REQUIRE(rightClip->midiNotes.size() == 2);
-        REQUIRE(rightClip->midiNotes[0].startBeat == Catch::Approx(0.0));
-        REQUIRE(rightClip->midiNotes[1].startBeat == Catch::Approx(2.0));
+        REQUIRE(rightClip->midiNotes[0].startBeat == Catch::Approx(4.0));
+        REQUIRE(rightClip->midiNotes[1].startBeat == Catch::Approx(6.0));
     }
 }
 
@@ -141,7 +142,7 @@ TEST_CASE("MidiOffset - Display position calculation", "[midi][offset][display]"
         ClipInfo clip;
         clip.setMidiContent();
         clip.setPlacementBeats(20.0, 8.0);
-        clip.midiOffset = 2.0;  // Skip first 2 beats
+        clip.midiAnchorBeats = 2.0;  // Skip first 2 beats
 
         MidiNote note;
         note.startBeat = 3.0;  // Relative to clip start
@@ -150,9 +151,9 @@ TEST_CASE("MidiOffset - Display position calculation", "[midi][offset][display]"
         note.velocity = 100;
         clip.midiNotes.push_back(note);
 
-        // Absolute display position: clipStartBeats + note.startBeat - clip.midiOffset
+        // Absolute display position: clipStartBeats + note.startBeat - clip.midiAnchorBeats
         double clipStartBeats = clip.placement.startBeat;
-        double displayBeat = clipStartBeats + note.startBeat - clip.midiOffset;
+        double displayBeat = clipStartBeats + note.startBeat - clip.midiAnchorBeats;
 
         // 20 + 3 - 2 = 21
         REQUIRE(displayBeat == 21.0);
@@ -162,7 +163,7 @@ TEST_CASE("MidiOffset - Display position calculation", "[midi][offset][display]"
         ClipInfo clip;
         clip.setMidiContent();
         clip.setPlacementBeats(0.0, 8.0);
-        clip.midiOffset = 3.0;
+        clip.midiAnchorBeats = 3.0;
 
         // Note at beat 2 (before offset at 3)
         MidiNote noteBeforeOffset;
@@ -179,8 +180,8 @@ TEST_CASE("MidiOffset - Display position calculation", "[midi][offset][display]"
         clip.midiNotes.push_back(noteAfterOffset);
 
         // Check which notes are before offset
-        bool note0BeforeOffset = clip.midiNotes[0].startBeat < clip.midiOffset;
-        bool note1BeforeOffset = clip.midiNotes[1].startBeat < clip.midiOffset;
+        bool note0BeforeOffset = clip.midiNotes[0].startBeat < clip.midiAnchorBeats;
+        bool note1BeforeOffset = clip.midiNotes[1].startBeat < clip.midiAnchorBeats;
 
         REQUIRE(note0BeforeOffset == true);   // Note at 2 < offset 3
         REQUIRE(note1BeforeOffset == false);  // Note at 4 >= offset 3
@@ -194,7 +195,7 @@ TEST_CASE("MidiOffset - Arrangement preview with offset", "[midi][offset][previe
         ClipInfo clip;
         clip.setMidiContent();
         clip.setPlacementBeats(0.0, 4.0);
-        clip.midiOffset = 2.0;
+        clip.midiAnchorBeats = 2.0;
 
         // Add notes at beats 0, 1, 2, 3, 4, 5
         for (int i = 0; i < 6; i++) {
@@ -212,7 +213,7 @@ TEST_CASE("MidiOffset - Arrangement preview with offset", "[midi][offset][previe
         std::vector<int> visibleIndices;
         for (size_t i = 0; i < clip.midiNotes.size(); i++) {
             const auto& note = clip.midiNotes[i];
-            double displayStart = note.startBeat - clip.midiOffset;
+            double displayStart = note.startBeat - clip.midiAnchorBeats;
             double displayEnd = displayStart + note.lengthBeats;
 
             // Note is visible if it overlaps [0, clipLengthInBeats]
@@ -236,7 +237,7 @@ TEST_CASE("MidiOffset - Arrangement preview with offset", "[midi][offset][previe
         ClipInfo sourceClip;
         sourceClip.setMidiContent();
         sourceClip.setPlacementBeats(0.0, 12.0);
-        sourceClip.midiOffset = 0.0;
+        sourceClip.midiAnchorBeats = 0.0;
 
         // Add notes at beats 0, 2, 4, 6, 8, 10
         for (int i = 0; i < 6; i++) {
@@ -251,17 +252,17 @@ TEST_CASE("MidiOffset - Arrangement preview with offset", "[midi][offset][previe
         // L: beats 0-4, offset 0
         ClipInfo leftClip = sourceClip;
         leftClip.setPlacementBeats(0.0, 4.0);
-        leftClip.midiOffset = 0.0;
+        leftClip.midiAnchorBeats = 0.0;
 
         // C: beats 4-8, offset 4
         ClipInfo centerClip = sourceClip;
         centerClip.setPlacementBeats(4.0, 4.0);
-        centerClip.midiOffset = 4.0;
+        centerClip.midiAnchorBeats = 4.0;
 
         // R: beats 8-12, offset 8
         ClipInfo rightClip = sourceClip;
         rightClip.setPlacementBeats(8.0, 4.0);
-        rightClip.midiOffset = 8.0;
+        rightClip.midiAnchorBeats = 8.0;
 
         // Find which notes are visible in each clip's preview
         auto getVisibleNoteIndices = [](const ClipInfo& clip) {
@@ -269,7 +270,7 @@ TEST_CASE("MidiOffset - Arrangement preview with offset", "[midi][offset][previe
             double clipLengthInBeats = clip.placement.lengthBeats;
             for (size_t i = 0; i < clip.midiNotes.size(); i++) {
                 const auto& note = clip.midiNotes[i];
-                double displayStart = note.startBeat - clip.midiOffset;
+                double displayStart = note.startBeat - clip.midiAnchorBeats;
                 double displayEnd = displayStart + note.lengthBeats;
                 if (!(displayEnd <= 0 || displayStart >= clipLengthInBeats)) {
                     indices.push_back(i);
@@ -320,7 +321,7 @@ TEST_CASE("MidiOffset - Edge cases", "[midi][offset][edge]") {
         ClipInfo clip;
         clip.setMidiContent();
         clip.setPlacementBeats(0.0, 4.0);
-        clip.midiOffset = 4.0;  // Same as clip length
+        clip.midiAnchorBeats = 4.0;  // Same as clip length
 
         MidiNote note;
         note.startBeat = 2.0;
@@ -333,8 +334,8 @@ TEST_CASE("MidiOffset - Edge cases", "[midi][offset][edge]") {
         // No notes should be visible (all before visible range)
         int visibleCount = 0;
         for (const auto& n : clip.midiNotes) {
-            if (n.startBeat >= clip.midiOffset &&
-                n.startBeat < clip.midiOffset + clipLengthInBeats) {
+            if (n.startBeat >= clip.midiAnchorBeats &&
+                n.startBeat < clip.midiAnchorBeats + clipLengthInBeats) {
                 visibleCount++;
             }
         }
@@ -342,28 +343,26 @@ TEST_CASE("MidiOffset - Edge cases", "[midi][offset][edge]") {
         REQUIRE(visibleCount == 0);
     }
 
-    SECTION("Negative offset is clamped to zero") {
-        // When setting offset via ClipManager, it should be clamped
+    SECTION("A negative anchor starts the content into the clip") {
+        // A clip stretched left past its first note reads from before the content.
         ClipManager::getInstance().shutdown();
 
         ClipId clipId = ClipManager::getInstance().createMidiClipBeats(1, 0.0, 8.0);
         REQUIRE(clipId != INVALID_CLIP_ID);
 
-        // Try to set negative offset
-        ClipManager::getInstance().setClipMidiOffset(clipId, -2.0);
+        ClipManager::getInstance().setClipMidiAnchor(clipId, -2.0);
 
         const auto* clip = ClipManager::getInstance().getClip(clipId);
         REQUIRE(clip != nullptr);
-
-        // Should be clamped to 0
-        REQUIRE(clip->midiOffset == 0.0);
+        REQUIRE(clip->midiAnchorBeats == -2.0);
+        REQUIRE(contentBeatAt(clip->midiFold(), 2.0) == Catch::Approx(0.0));
     }
 
     SECTION("Partial note visibility at offset boundary") {
         ClipInfo clip;
         clip.setMidiContent();
         clip.setPlacementBeats(0.0, 4.0);
-        clip.midiOffset = 2.0;
+        clip.midiAnchorBeats = 2.0;
 
         // Note that starts before offset but extends into visible range
         MidiNote note;
@@ -373,8 +372,8 @@ TEST_CASE("MidiOffset - Edge cases", "[midi][offset][edge]") {
         clip.midiNotes.push_back(note);
 
         double clipLengthInBeats = 4.0;
-        double displayStart = note.startBeat - clip.midiOffset;  // 1.5 - 2.0 = -0.5
-        double displayEnd = displayStart + note.lengthBeats;     // -0.5 + 1.0 = 0.5
+        double displayStart = note.startBeat - clip.midiAnchorBeats;  // 1.5 - 2.0 = -0.5
+        double displayEnd = displayStart + note.lengthBeats;          // -0.5 + 1.0 = 0.5
 
         // Note should be partially visible (clips to [0, clipLengthInBeats])
         double visibleStart = std::max(0.0, displayStart);

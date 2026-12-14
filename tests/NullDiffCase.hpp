@@ -203,7 +203,7 @@ struct Case {
     int maxShiftSamples = 8192;
 
     /// Beats the reference notes are expected to land late by, declared by the
-    /// case. Non-zero only for a clip whose midiOffset the reference drops.
+    /// case. Non-zero only for a clip whose read offset the reference drops.
     double declaredMidiShiftBeats = 0.0;
 
     /// A fixed sub-sample offset between the render and its reference, applied

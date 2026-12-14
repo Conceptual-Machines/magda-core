@@ -53,7 +53,7 @@ ClipInfo sessionMidi(TrackId trackId) {
     source.loopEnabled = true;
     source.loopStartBeats = 2.0;
     source.loopLengthBeats = 4.0;
-    source.midiOffset = 0.5;
+    source.midiAnchorBeats = 2.5;
     source.midiNotes.push_back(
         {.noteNumber = 64, .velocity = 101, .startBeat = 2.25, .lengthBeats = 0.75});
     source.midiCCData.push_back({.controller = 74, .value = 96, .beatPosition = 2.5});
@@ -103,7 +103,7 @@ TEST_CASE("Captured MIDI keeps content and begins at the heard loop phase",
     CHECK(captured->loopEnabled);
     CHECK(captured->loopStartBeats == Approx(2.0));
     CHECK(captured->loopLengthBeats == Approx(4.0));
-    CHECK(captured->midiOffset == Approx(1.5));
+    CHECK(contentBeatAt(captured->midiFold(0.0), 0.0) == Approx(3.5));
     CHECK(captured->midiNotes == source.midiNotes);
     CHECK(captured->midiCCData == source.midiCCData);
     CHECK(captured->midiPitchBendData == source.midiPitchBendData);
@@ -520,7 +520,7 @@ TEST_CASE("Captured MIDI turns a loop sentinel into the Session cycle",
     clips.clearAllClips();
     auto source = sessionMidi(77);
     source.loopLengthBeats = 0.0;
-    source.midiOffset = 0.25;
+    source.midiAnchorBeats = 0.25;
 
     const auto capturedId = clips.createCapturedSessionClip(source, 16.0, 9.0, 5.0);
     const auto* captured = clips.getClip(capturedId);
@@ -528,7 +528,7 @@ TEST_CASE("Captured MIDI turns a loop sentinel into the Session cycle",
     CHECK(captured->loopEnabled);
     CHECK(captured->loopLengthBeats == Approx(4.0));
     CHECK(captured->loopStartBeats == Approx(0.0));
-    CHECK(captured->midiOffset == Approx(1.25));
+    CHECK(contentBeatAt(captured->midiFold(0.0), 0.0) == Approx(1.25));
     CHECK(ClipOperations::contentBeatAtSessionBeat(source, wrapPhase(5.0, 4.0), 120.0) ==
           ClipOperations::contentBeatAtTimelineBeat(*captured, 16.0, 120.0));
 

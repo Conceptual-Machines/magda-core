@@ -194,7 +194,7 @@ void PianoRollGridComponent::paint(juce::Graphics& g) {
     if (clipIds_.size() <= 1 && clipId_ != INVALID_CLIP_ID) {
         const auto* phaseClip = ClipManager::getInstance().getClip(clipId_);
         if (phaseClip && phaseClip->loopEnabled) {
-            double offset = phasePreviewActive_ ? phasePreviewBeats_ : phaseClip->midiOffset;
+            double offset = phasePreviewActive_ ? phasePreviewBeats_ : phaseMarkerBeat(*phaseClip);
             double phaseBeat = relativeMode_ ? offset : (clipStartBeats_ + offset);
             int phaseX = beatToPixel(phaseBeat);
             if (phaseX >= 0 && phaseX <= bounds.getRight()) {
@@ -995,8 +995,8 @@ void PianoRollGridComponent::mouseMove(const juce::MouseEvent& e) {
 
     if (clipIds_.size() <= 1 && clipId_ != INVALID_CLIP_ID) {
         const auto* clip = ClipManager::getInstance().getClip(clipId_);
-        double phaseBeat = relativeMode_ ? 0.0 : clipStartBeats_;
-        int phaseX = beatToPixel(phaseBeat);
+        const double markerBeat = clip != nullptr ? phaseMarkerBeat(*clip) : 0.0;
+        int phaseX = beatToPixel(relativeMode_ ? markerBeat : clipStartBeats_ + markerBeat);
         nearPhaseMarker_ = isNearPhaseMarker(localPos.x, phaseX, clip);
     }
 
@@ -1547,9 +1547,8 @@ void PianoRollGridComponent::updateNotePosition(NoteComponent* note, double beat
     if (!note)
         return;
 
-    // Relative mode: notes at content-relative beats.
-    // Absolute mode: midiTrimOffset compensates for startTime changes from
-    // left-resize so notes stay at their timeline positions.
+    // Notes sit at their content beat less the visible start, from the clip start in absolute
+    // mode.
     ClipId clipId = note->getSourceClipId();
     const auto* clip = ClipManager::getInstance().getClip(clipId);
     if (clip) {
@@ -2598,8 +2597,8 @@ void PianoRollGridComponent::updateNoteComponentBounds() {
             continue;
         }
 
-        // Relative mode: notes at content-relative beats.
-        // Absolute mode: midiTrimOffset compensates for left-resize.
+        // Notes sit at their content beat less the visible start, from the clip start in absolute
+        // mode.
         double displayBeat = NAN;
 
         const double visibleStart = ClipOperations::getMidiVisibleRange(*clip).startBeat;

@@ -19,6 +19,7 @@
 
 #include "ClipGainEnvelope.hpp"
 #include "ClipTypes.hpp"
+#include "MidiClipFold.hpp"
 #include "SourcePool.hpp"
 #include "TempoMap.hpp"
 #include "TempoUtils.hpp"
@@ -1347,8 +1348,23 @@ struct ClipInfo {
     };
     std::vector<ChordAnnotation> chordAnnotations;
     int nextChordGroupId = 1;  // Counter for generating unique chord group IDs
-    double midiOffset = 0.0;   // User-controlled start offset in beats (playback / offset marker)
-    double midiTrimOffset = 0.0;  // Left-resize trim offset in beats (content origin on timeline)
+    /// The content beat a MIDI clip's start reads, looped or not: the MIDI twin of
+    /// AudioEvent::sourceAnchorSamples. MidiClipFold.hpp is what reads it.
+    double midiAnchorBeats = 0.0;
+
+    /// How far into the loop region the clip's start reads, unwrapped.
+    double midiLoopPhaseBeats() const {
+        return midiAnchorBeats - loopStartBeats;
+    }
+
+    /// The fold of this MIDI clip's content, with the clip starting at @p clipStartBeat.
+    MidiFold midiFold(double clipStartBeat) const {
+        return {clipStartBeat, midiAnchorBeats, loopEnabled, loopStartBeats, loopLengthBeats};
+    }
+
+    MidiFold midiFold() const {
+        return midiFold(placement.startBeat);
+    }
 
     /// The read-head curve the clip's notes play through, on the project grid (#3044).
     sdk::sequencer::TimeBend timeBend;

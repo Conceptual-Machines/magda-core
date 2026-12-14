@@ -966,7 +966,7 @@ TEST_CASE("Multi-clip left-resize preview recomputes every clip from its snapsho
      * The invariant that makes that safe: each tick recomputes from the
      * clip's PRE-DRAG snapshot, never from its current (already previewed)
      * state. Applying the delta to live state accumulates drift, and for MIDI
-     * it accumulates midiTrimOffset once per tick.
+     * it accumulates the anchor once per tick.
      *
      * This mirrors the loop in ClipComponent::mouseDrag / DragMode::ResizeLeft.
      */
@@ -1043,11 +1043,10 @@ TEST_CASE("Multi-clip left-resize preview recomputes every clip from its snapsho
         REQUIRE(magda::audioEventRef(backToStart).anchorSeconds() == Catch::Approx(3.0));
     }
 
-    SECTION("Non-looped MIDI accumulates midiTrimOffset once, not once per tick") {
+    SECTION("Non-looped MIDI moves its anchor once, not once per tick") {
         ClipInfo snapshot;
         snapshot.setMidiContent();
         ClipOperations::setTimelinePlacement(snapshot, 0.0, 4.0, bpm);
-        snapshot.midiTrimOffset = 0.0;
 
         ClipInfo preview = snapshot;
         for (double delta : {-0.5, -1.0, -1.5, -2.0})
@@ -1056,7 +1055,7 @@ TEST_CASE("Multi-clip left-resize preview recomputes every clip from its snapsho
         // 2 seconds at 120 BPM = 4 beats, counted once
         REQUIRE(preview.getTimelineStart(bpm) == Catch::Approx(2.0));
         REQUIRE(preview.getTimelineLength(bpm) == Catch::Approx(2.0));
-        REQUIRE(preview.midiTrimOffset == Catch::Approx(4.0));
+        REQUIRE(preview.midiAnchorBeats == Catch::Approx(4.0));
     }
 
     SECTION("Preview matches what the commit path produces for each clip") {

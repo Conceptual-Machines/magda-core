@@ -93,7 +93,7 @@ const std::string kGoldenDump =
     "    event 1 src=7 file=loop.wav rate=48000 span=6.000..14.000b 3.000..7.000s anchor=0 "
     "loop=off stretch=0 speed=1.000 bpm=120.0 reversed\n"
     "  midi clip=3 span=0.000..4.000b 0.000..2.000s events=2 on=1 off=1 ctl=0 loop=off "
-    "offset=0.000 trim=0.000\n";
+    "anchor=0.000\n";
 
 const magda::engine::AudioClipPlayback* audioClip(const ClipSnapshot& snapshot, magda::ClipId id) {
     const auto* track = snapshot.find(kTrack);
@@ -506,8 +506,7 @@ TEST_CASE("A MIDI clip carries its events, its loop and its time bend", "[engine
     clip.loopEnabled = true;
     clip.loopStartBeats = 0.0;
     clip.loopLengthBeats = 4.0;
-    clip.midiOffset = 0.5;
-    clip.midiTrimOffset = 0.25;
+    clip.midiAnchorBeats = 0.5;
     clip.timeBend = magda::sdk::sequencer::makeTimeBend(magda::sdk::sequencer::TimeBendShape::Rush);
     clip.timeBend.on = true;
     clip.timeBend.bars = 2;
@@ -521,10 +520,9 @@ TEST_CASE("A MIDI clip carries its events, its loop and its time bend", "[engine
     // Two notes are four messages: the model's lists are compiled into what
     // they play rather than carried for the audio thread to interpret.
     CHECK(midi.events.events.size() == 4);
-    CHECK(midi.fold.loopEnabled);
+    CHECK(midi.fold.loops());
     CHECK(midi.fold.loopLengthBeats == Approx(4.0));
-    CHECK(midi.fold.offsetBeats == Approx(0.5));
-    CHECK(midi.fold.trimOffsetBeats == Approx(0.25));
+    CHECK(midi.fold.anchorBeats == Approx(0.5));
 
     // The bend is carried with its cycle in the project's 4/4.
     CHECK(midi.bend == clip.timeBend);

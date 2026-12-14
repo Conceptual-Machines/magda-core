@@ -2276,10 +2276,10 @@ std::vector<Case> buildCorpus(const juce::File& scratchDirectory) {
     }
 
     {
-        auto value = newCase("midi.offset", "midiOffset on an unlooped clip", instrumentTrack());
+        auto value = newCase("midi.offset", "a read offset on an unlooped clip", instrumentTrack());
 
         auto clip = midiClip(240, 0.0, 8.0);
-        clip.midiOffset = 0.5;
+        clip.midiAnchorBeats = 0.5;
 
         // From beat 1 rather than beat 0, so the offset moves every note and
         // clips none of them. A note at the very start would be pulled before
@@ -2296,10 +2296,10 @@ std::vector<Case> buildCorpus(const juce::File& scratchDirectory) {
         // The engine pulls the content earlier by the offset, so every reference
         // note lands later by exactly that. Declared here and asserted, so a
         // note that moves for any other reason still breaks.
-        value.declaredMidiShiftBeats = clip.midiOffset;
-        value.mechanism =
-            "the reference's arranger path drops midiOffset on an unlooped clip while its session "
-            "path applies it; the engine applies it either way";
+        value.declaredMidiShiftBeats = clip.midiAnchorBeats;
+        value.mechanism = "the reference's arranger path drops the read offset on an unlooped clip "
+                          "while its session "
+                          "path applies it; the engine applies it either way";
 
         corpus.push_back(std::move(value));
     }

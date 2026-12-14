@@ -67,12 +67,9 @@ class ClipOperations {
         const double placed =
             clip.placement.lengthBeats > 0.0 ? clip.placement.lengthBeats : clip.lengthBeats;
         // A looped clip keeps its notes outside the loop region, so the editor shows them too.
-        const double lengthBeats =
-            (clip.loopEnabled && clip.loopLengthBeats > 0.0)
-                ? juce::jmax(placed, clip.loopStartBeats + clip.loopLengthBeats)
-                : placed;
-        const double startBeat = clip.loopEnabled ? 0.0 : juce::jmax(0.0, clip.midiTrimOffset);
-        return {startBeat, juce::jmax(0.0, lengthBeats)};
+        if (clip.midiFold().loops())
+            return {0.0, juce::jmax(placed, clip.loopStartBeats + clip.loopLengthBeats)};
+        return {clip.midiAnchorBeats, juce::jmax(0.0, placed)};
     }
 
     /**
@@ -110,11 +107,12 @@ class ClipOperations {
     /// Fold a validated clip-elapsed position through the clip's trim, phase and loop region.
     static inline double contentBeatAtElapsedBeat(const ClipInfo& clip, double elapsed,
                                                   double bpm) {
-        const double offset = clip.isMidi() ? clip.midiOffset : 0.0;
+        if (clip.isMidi())
+            return contentBeatAt(clip.midiFold(0.0), elapsed);
         const double loopLength = clip.loopLengthInBeats(bpm);
         if (clip.loopEnabled && loopLength > 0.0)
-            return clip.loopStartInBeats(bpm) + wrapPhase(elapsed + offset, loopLength);
-        return elapsed + offset + getMidiVisibleRange(clip).startBeat;
+            return clip.loopStartInBeats(bpm) + wrapPhase(elapsed, loopLength);
+        return elapsed;
     }
 
   public:
@@ -127,10 +125,10 @@ class ClipOperations {
     static inline double timelineBeatForContentBeat(const ClipInfo& clip, double contentBeat,
                                                     double nearTimelineBeat, double bpm) {
         const double start = clip.placement.startBeat;
-        const double offset = clip.isMidi() ? clip.midiOffset : 0.0;
+        const double offset = clip.isMidi() ? clip.midiLoopPhaseBeats() : 0.0;
         const double loopLength = clip.loopLengthInBeats(bpm);
         if (!clip.loopEnabled || loopLength <= 0.0)
-            return start + contentBeat - getMidiVisibleRange(clip).startBeat - offset;
+            return start + contentBeat - (clip.isMidi() ? clip.midiAnchorBeats : 0.0);
 
         const double end = clip.placement.endBeat();
         const double phase = wrapPhase(contentBeat - clip.loopStartInBeats(bpm), loopLength);
@@ -349,21 +347,8 @@ class ClipOperations {
                 }
             }
         } else if (clip.isMidi()) {
-            // MIDI phase lives in midiOffset (beats). There is no source anchor.
-            double beatsPerSecond = bpm / 60.0;
-            double deltaBeat = actualDelta * beatsPerSecond;
-            if (clip.loopEnabled && clip.loopLengthBeats > 0.0) {
-                // Looped: wrap midiOffset phase within loop for content alignment.
-                // Piano roll is forced to relative mode for looped clips, so
-                // midiTrimOffset is not needed.
-                clip.midiOffset = wrapPhase(clip.midiOffset + deltaBeat, clip.loopLengthBeats);
-            } else {
-                // Non-looped: midiOffset stays unchanged (user-controlled).
-                // midiTrimOffset tracks the cumulative left-resize delta (in beats) so the
-                // piano roll (absolute mode) keeps notes at their timeline positions.
-                // Positive = clip start moved right (shrunk), negative = moved left (expanded).
-                clip.midiTrimOffset += deltaBeat;
-            }
+            // The start reads on by what the edge moved, looped or not.
+            clip.midiAnchorBeats += actualDelta * bpm / 60.0;
         }
 
         // Clip placement is beat-domain. Seconds are derived cache values for
@@ -1101,206 +1086,58 @@ class ClipOperations {
     // =========================================================================
 
     /**
-     * @brief Flatten a MIDI clip's notes, expanding loops and applying offsets.
+     * @brief Writes what a MIDI clip plays into a flat list from its start, with no loop and
+     *        nothing before or after it.
      *
-     * Looped: repeats notes for each loop cycle across lengthBeats, applying midiOffset phase.
-     * Non-looped: shifts notes by -midiTrimOffset, clips to 0..lengthBeats.
-     * After flattening, looping is disabled and offsets are reset to 0.
+     * A note still sounding where a pass begins is kept from there, as the engine chases it.
      */
     static inline void flattenMidiClip(ClipInfo& clip) {
         if (!clip.isMidi())
             return;
-        std::vector<MidiNote> flatNotes;
-        double clipLen = clip.lengthBeats;
 
-        if (clip.loopEnabled && clip.loopLengthBeats > 0.0) {
-            double loopLen = clip.loopLengthBeats;
-            double phase = wrapPhase(clip.midiOffset, loopLen);
+        const double clipLength =
+            clip.placement.lengthBeats > 0.0 ? clip.placement.lengthBeats : clip.lengthBeats;
+        const auto fold = clip.midiFold();
 
-            // Include the final partial cycle introduced by the phase offset.
-            // A clip starting one beat into a two-beat loop needs the cycle
-            // beginning at clipLen - 1 to render its final beat.
-            int numCycles = static_cast<int>(std::ceil((clipLen + phase) / loopLen));
-
-            for (int cycle = 0; cycle < numCycles; ++cycle) {
-                double cycleStart = cycle * loopLen - phase;
-
-                for (const auto& note : clip.midiNotes) {
-                    // Only include notes within the loop region
-                    if (note.startBeat >= loopLen || note.startBeat + note.lengthBeats <= 0.0)
-                        continue;
-
-                    double noteStart = cycleStart + note.startBeat;
-                    double noteLen = note.lengthBeats;
-
-                    // Clip note to loop boundary
-                    if (note.startBeat + noteLen > loopLen)
-                        noteLen = loopLen - note.startBeat;
-
-                    // Skip notes entirely outside clip range
-                    if (noteStart + noteLen <= 0.0 || noteStart >= clipLen)
-                        continue;
-
-                    // Trim to clip boundaries
-                    if (noteStart < 0.0) {
-                        noteLen += noteStart;
-                        noteStart = 0.0;
-                    }
-                    if (noteStart + noteLen > clipLen)
-                        noteLen = clipLen - noteStart;
-
-                    if (noteLen > 0.0) {
-                        MidiNote flat = note;
-                        flat.startBeat = noteStart;
-                        flat.lengthBeats = noteLen;
-                        flatNotes.push_back(flat);
-                    }
-                }
+        std::vector<MidiNote> notes;
+        forEachPlayedRange(fold, clipLength, [&](const MidiFoldPass& pass, double from, double to) {
+            for (const auto& note : clip.midiNotes) {
+                const double start = std::max(note.startBeat, from);
+                const double end = std::min(note.startBeat + note.lengthBeats, to);
+                if (end <= start)
+                    continue;
+                MidiNote flat = note;
+                flat.startBeat = pass.timelineOfContentZero + start;
+                flat.lengthBeats = end - start;
+                notes.push_back(flat);
             }
+        });
 
-            // Flatten CC data
-            std::vector<MidiCCData> flatCC;
-            for (int cycle = 0; cycle < numCycles; ++cycle) {
-                double cycleStart = cycle * loopLen - phase;
-                for (const auto& cc : clip.midiCCData) {
-                    if (cc.beatPosition >= loopLen)
-                        continue;
-                    double pos = cycleStart + cc.beatPosition;
-                    if (pos < 0.0 || pos >= clipLen)
-                        continue;
-                    MidiCCData flat = cc;
-                    flat.beatPosition = pos;
-                    flatCC.push_back(flat);
-                }
-            }
-            clip.midiCCData = std::move(flatCC);
-
-            // Flatten pitch bend data
-            std::vector<MidiPitchBendData> flatPB;
-            for (int cycle = 0; cycle < numCycles; ++cycle) {
-                double cycleStart = cycle * loopLen - phase;
-                for (const auto& pb : clip.midiPitchBendData) {
-                    if (pb.beatPosition >= loopLen)
-                        continue;
-                    double pos = cycleStart + pb.beatPosition;
-                    if (pos < 0.0 || pos >= clipLen)
-                        continue;
-                    MidiPitchBendData flat = pb;
-                    flat.beatPosition = pos;
-                    flatPB.push_back(flat);
-                }
-            }
-            clip.midiPitchBendData = std::move(flatPB);
-
-            const auto flattenPoints = [numCycles, loopLen, phase, clipLen](const auto& points) {
-                using Event = typename std::decay_t<decltype(points)>::value_type;
-                std::vector<Event> flattened;
-                for (int cycle = 0; cycle < numCycles; ++cycle) {
-                    const double cycleStart = cycle * loopLen - phase;
+        const auto flattenPoints = [&](const auto& points) {
+            std::remove_cvref_t<decltype(points)> flat;
+            forEachPlayedRange(
+                fold, clipLength, [&](const MidiFoldPass& pass, double from, double to) {
                     for (const auto& point : points) {
-                        if (point.beatPosition >= loopLen)
-                            continue;
-                        const double position = cycleStart + point.beatPosition;
-                        if (position < 0.0 || position >= clipLen)
+                        if (point.beatPosition < from || point.beatPosition >= to)
                             continue;
                         auto copy = point;
-                        copy.beatPosition = position;
-                        flattened.push_back(copy);
+                        copy.beatPosition = pass.timelineOfContentZero + point.beatPosition;
+                        flat.push_back(copy);
                     }
-                }
-                return flattened;
-            };
-            clip.midiChannelPressureData = flattenPoints(clip.midiChannelPressureData);
-            clip.midiPolyAftertouchData = flattenPoints(clip.midiPolyAftertouchData);
-            clip.midiProgramChangeData = flattenPoints(clip.midiProgramChangeData);
+                });
+            return flat;
+        };
+        clip.midiCCData = flattenPoints(clip.midiCCData);
+        clip.midiPitchBendData = flattenPoints(clip.midiPitchBendData);
+        clip.midiChannelPressureData = flattenPoints(clip.midiChannelPressureData);
+        clip.midiPolyAftertouchData = flattenPoints(clip.midiPolyAftertouchData);
+        clip.midiProgramChangeData = flattenPoints(clip.midiProgramChangeData);
+        clip.midiNotes = std::move(notes);
 
-            clip.loopEnabled = false;
-            clip.loopLengthBeats = 0.0;
-            clip.loopStartBeats = 0.0;
-            clip.midiOffset = 0.0;
-            clip.midiTrimOffset = 0.0;
-        } else {
-            // Non-looped: apply midiTrimOffset
-            double trimOffset = clip.midiTrimOffset;
-
-            for (const auto& note : clip.midiNotes) {
-                double noteStart = note.startBeat - trimOffset;
-                double noteLen = note.lengthBeats;
-
-                // Skip notes entirely outside clip range
-                if (noteStart + noteLen <= 0.0 || noteStart >= clipLen)
-                    continue;
-
-                // Trim to clip boundaries
-                if (noteStart < 0.0) {
-                    noteLen += noteStart;
-                    noteStart = 0.0;
-                }
-                if (noteStart + noteLen > clipLen)
-                    noteLen = clipLen - noteStart;
-
-                if (noteLen > 0.0) {
-                    MidiNote flat = note;
-                    flat.startBeat = noteStart;
-                    flat.lengthBeats = noteLen;
-                    flatNotes.push_back(flat);
-                }
-            }
-
-            // Apply trim to CC data
-            std::vector<MidiCCData> flatCC;
-            for (const auto& cc : clip.midiCCData) {
-                double pos = cc.beatPosition - trimOffset;
-                if (pos < 0.0 || pos >= clipLen)
-                    continue;
-                MidiCCData flat = cc;
-                flat.beatPosition = pos;
-                flatCC.push_back(flat);
-            }
-            clip.midiCCData = std::move(flatCC);
-
-            // Apply trim to pitch bend data
-            std::vector<MidiPitchBendData> flatPB;
-            for (const auto& pb : clip.midiPitchBendData) {
-                double pos = pb.beatPosition - trimOffset;
-                if (pos < 0.0 || pos >= clipLen)
-                    continue;
-                MidiPitchBendData flat = pb;
-                flat.beatPosition = pos;
-                flatPB.push_back(flat);
-            }
-            clip.midiPitchBendData = std::move(flatPB);
-
-            const auto trimPoints = [trimOffset, clipLen](const auto& points) {
-                using Event = typename std::decay_t<decltype(points)>::value_type;
-                std::vector<Event> trimmed;
-                for (const auto& point : points) {
-                    const double position = point.beatPosition - trimOffset;
-                    if (position < 0.0 || position >= clipLen)
-                        continue;
-                    auto copy = point;
-                    copy.beatPosition = position;
-                    trimmed.push_back(copy);
-                }
-                return trimmed;
-            };
-            clip.midiChannelPressureData = trimPoints(clip.midiChannelPressureData);
-            clip.midiPolyAftertouchData = trimPoints(clip.midiPolyAftertouchData);
-            clip.midiProgramChangeData = trimPoints(clip.midiProgramChangeData);
-
-            clip.midiTrimOffset = 0.0;
-        }
-
-        // The notes now ARE the unrolled loop, so the clip has to stop looping.
-        // Leaving the flag on made the engine loop the first cycle over the whole clip
-        // and made getMidiVisibleRange clip the note list to one loop length,
-        // so a flattened clip played only its first loop no matter how many
-        // cycles had just been written into it.
         clip.loopEnabled = false;
-        clip.midiOffset = 0.0;
-        clip.midiTrimOffset = 0.0;
-
-        clip.midiNotes = std::move(flatNotes);
+        clip.loopStartBeats = 0.0;
+        clip.loopLengthBeats = 0.0;
+        clip.midiAnchorBeats = 0.0;
     }
 };
 

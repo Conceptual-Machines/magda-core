@@ -253,8 +253,8 @@ class SetClipOffsetCommand : public ClipEditCommand {
             oldClip_ = *clip;
             hasOldClip_ = true;
             const auto* ev = clip->primaryEvent();
-            oldOffset_ =
-                clip->isMidi() ? clip->midiOffset : (ev != nullptr ? ev->anchorSeconds() : 0.0);
+            oldOffset_ = clip->isMidi() ? clip->midiAnchorBeats
+                                        : (ev != nullptr ? ev->anchorSeconds() : 0.0);
         }
     }
 
@@ -292,7 +292,8 @@ class SetClipOffsetCommand : public ClipEditCommand {
 };
 
 /**
- * @brief Command for setting audio loop phase (source-time seconds relative to loop start).
+ * @brief Command for setting loop phase: source seconds for audio, beats for MIDI, from the loop
+ *        start.
  */
 class SetClipLoopPhaseCommand : public ClipEditCommand {
   public:
@@ -301,28 +302,16 @@ class SetClipLoopPhaseCommand : public ClipEditCommand {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip != nullptr) {
             const auto* ev = clip->primaryEvent();
-            oldPhase_ =
-                clip->isMidi() ? clip->midiOffset : (ev != nullptr ? ev->loopPhaseSeconds() : 0.0);
+            oldPhase_ = clip->isMidi() ? clip->midiLoopPhaseBeats()
+                                       : (ev != nullptr ? ev->loopPhaseSeconds() : 0.0);
         }
     }
 
     void apply() override {
-        if (auto* clip = ClipManager::getInstance().getClip(clipId_)) {
-            if (clip->isMidi()) {
-                ClipManager::getInstance().setOffset(clipId_, newPhase_);
-            } else {
-                ClipManager::getInstance().setLoopPhase(clipId_, newPhase_);
-            }
-        }
+        ClipManager::getInstance().setLoopPhase(clipId_, newPhase_);
     }
     void undo() override {
-        if (auto* clip = ClipManager::getInstance().getClip(clipId_)) {
-            if (clip->isMidi()) {
-                ClipManager::getInstance().setOffset(clipId_, oldPhase_);
-            } else {
-                ClipManager::getInstance().setLoopPhase(clipId_, oldPhase_);
-            }
-        }
+        ClipManager::getInstance().setLoopPhase(clipId_, oldPhase_);
     }
     juce::String getDescription() const override {
         return "Set Clip Loop Phase";
@@ -579,8 +568,8 @@ class SetClipLoopRangeCommand : public ClipEditCommand {
                 oldSourceSampleRate_ = ev->sourceSampleRate();
                 isAudio_ = true;
             }
-            oldOffset_ =
-                clip->isMidi() ? clip->midiOffset : (ev != nullptr ? ev->anchorSeconds() : 0.0);
+            oldOffset_ = clip->isMidi() ? clip->midiAnchorBeats
+                                        : (ev != nullptr ? ev->anchorSeconds() : 0.0);
         }
     }
 

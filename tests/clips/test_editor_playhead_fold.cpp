@@ -24,21 +24,9 @@ ClipInfo midiClip(double startBeat, double lengthBeats) {
     return clip;
 }
 
-// The fold ClipSnapshotCompiler hands the engine for this clip.
-magda::engine::MidiFold foldOf(const ClipInfo& clip) {
-    magda::engine::MidiFold fold;
-    fold.clipStartBeat = clip.placement.startBeat;
-    fold.trimOffsetBeats = std::max(0.0, clip.midiTrimOffset);
-    fold.offsetBeats = clip.midiOffset;
-    fold.loopEnabled = clip.loopEnabled && clip.loopLengthBeats > 0.0;
-    fold.loopStartBeats = clip.loopStartBeats;
-    fold.loopLengthBeats = clip.loopLengthBeats;
-    return fold;
-}
-
 double engineContentBeat(const ClipInfo& clip, double timelineBeat) {
     magda::engine::MidiFoldPass passes[magda::engine::kMaxFoldPassesPerBlock];
-    const int count = magda::engine::foldBlock(foldOf(clip), timelineBeat, timelineBeat + 1.0e-6,
+    const int count = magda::engine::foldBlock(clip.midiFold(), timelineBeat, timelineBeat + 1.0e-6,
                                                clip.placement.endBeat(), passes);
     REQUIRE(count >= 1);
     return passes[0].contentStart;
@@ -77,14 +65,13 @@ TEST_CASE("Editor playhead follows the engine fold", "[pianoroll][playhead]") {
         clip.loopEnabled = true;
         clip.loopStartBeats = 1.0;
         clip.loopLengthBeats = 3.0;
-        clip.midiOffset = 1.5;
+        clip.midiAnchorBeats = 2.5;
         requireEditorFollowsEngine(clip);
     }
 
-    SECTION("not looped, trimmed and offset") {
+    SECTION("not looped, reading from past its content start") {
         auto clip = midiClip(12.0, 8.0);
-        clip.midiTrimOffset = 2.0;
-        clip.midiOffset = 0.5;
+        clip.midiAnchorBeats = 2.5;
         requireEditorFollowsEngine(clip);
     }
 }
@@ -100,7 +87,7 @@ TEST_CASE("Session playhead fold is independent of Arrangement placement",
         clip.loopEnabled = true;
         clip.loopStartBeats = 2.0;
         clip.loopLengthBeats = 16.0;
-        clip.midiOffset = 1.5;
+        clip.midiAnchorBeats = 3.5;
 
         const auto content = ClipOperations::contentBeatAtSessionBeat(clip, 8.0, kBpm);
         REQUIRE(content.has_value());
@@ -111,21 +98,20 @@ TEST_CASE("Session playhead fold is independent of Arrangement placement",
         REQUIRE_FALSE(ClipOperations::contentBeatAtTimelineBeat(clip, 28.0, kBpm).has_value());
     }
 
-    SECTION("a shorter cycle wraps with the same loop start and MIDI offset") {
+    SECTION("a shorter cycle wraps with the same loop start and anchor") {
         clip.loopEnabled = true;
         clip.loopStartBeats = 1.0;
         clip.loopLengthBeats = 2.0;
-        clip.midiOffset = 0.5;
+        clip.midiAnchorBeats = 1.5;
 
         const auto content = ClipOperations::contentBeatAtSessionBeat(clip, 5.0, kBpm);
         REQUIRE(content.has_value());
         REQUIRE(*content == Approx(2.5));
     }
 
-    SECTION("a non-looped position uses trim and offset without placement start") {
+    SECTION("a non-looped position reads from the anchor without placement start") {
         clip.loopEnabled = false;
-        clip.midiTrimOffset = 2.0;
-        clip.midiOffset = 0.5;
+        clip.midiAnchorBeats = 2.5;
 
         const auto content = ClipOperations::contentBeatAtSessionBeat(clip, 3.0, kBpm);
         REQUIRE(content.has_value());

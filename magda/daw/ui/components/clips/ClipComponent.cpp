@@ -77,7 +77,7 @@ double timelineEndSeconds(const ClipInfo& clip, double bpm) {
 }
 
 // Left-resize moves the clip start, so the preview has to carry the derived
-// source-domain phase (offset/loopStart/midiOffset) across as well as the
+// read position (audio anchor and loop start, MIDI anchor) across as well as the
 // placement. Used for the dragged clip and every other clip in the selection.
 void applyLeftResizePreview(ClipInfo& target, const ClipInfo& preview, double bpm) {
     ClipOperations::setTimelinePlacement(target, timelineStartSeconds(preview, bpm),
@@ -86,15 +86,10 @@ void applyLeftResizePreview(ClipInfo& target, const ClipInfo& preview, double bp
         targetEvent->sourceAnchorSamples = audioEventRef(preview).sourceAnchorSamples;
         targetEvent->loopStartSamples = audioEventRef(preview).loopStartSamples;
     }
-    target.midiOffset = preview.midiOffset;
-    // resizeContainerFromLeft accumulates the start move here, and the piano
-    // roll positions notes through it. Leaving it behind makes the notes drift
-    // against the clip body for the length of the drag.
-    target.midiTrimOffset = preview.midiTrimOffset;
+    target.midiAnchorBeats = preview.midiAnchorBeats;
 }
 
-// Undo the fields applyLeftResizePreview touched (plus midiTrimOffset, which
-// resizeContainerFromLeft accumulates), so the resize commands capture the
+// Undo the fields applyLeftResizePreview touched, so the resize commands capture the
 // pre-drag state for undo.
 void restoreLeftResizePreview(ClipInfo& target, const ClipInfo& snapshot, double startSeconds,
                               double lengthSeconds, double bpm) {
@@ -103,8 +98,7 @@ void restoreLeftResizePreview(ClipInfo& target, const ClipInfo& snapshot, double
         targetEvent->sourceAnchorSamples = audioEventRef(snapshot).sourceAnchorSamples;
         targetEvent->loopStartSamples = audioEventRef(snapshot).loopStartSamples;
     }
-    target.midiOffset = snapshot.midiOffset;
-    target.midiTrimOffset = snapshot.midiTrimOffset;
+    target.midiAnchorBeats = snapshot.midiAnchorBeats;
 }
 
 void showMidiClipLibrarySaveFailedAlert() {
@@ -834,10 +828,8 @@ void ClipComponent::paintMidiNotes(juce::Graphics& g, const ClipInfo& clip,
         (isDragging_ && previewLength_ > 0.0) ? previewLength_ : clip.getTimelineLength(tempo);
     const auto& offsetSource =
         isDragging_ && dragMode_ == DragMode::ResizeLeft ? resizePreviewClip_ : clip;
-    const double midiOffset =
-        clip.loopEnabled ? offsetSource.midiOffset : offsetSource.midiTrimOffset;
     daw::ui::paintClipMidiNotes(g, clip, noteArea, noteColour, displayLength * tempo / 60.0,
-                                midiOffset);
+                                offsetSource.midiFold());
 }
 
 bool ClipComponent::isChordClip(const ClipInfo& clip) {

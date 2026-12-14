@@ -21,6 +21,7 @@
 #include "engine/AudioEngine.hpp"
 #include "ui/components/common/SvgButton.hpp"
 #include "ui/components/pianoroll/MidiDrawerComponent.hpp"
+#include "ui/components/pianoroll/PhaseMarker.hpp"
 #include "ui/components/pianoroll/VelocityLaneComponent.hpp"
 #include "ui/components/timeline/TimeRuler.hpp"
 #include "ui/state/TimelineController.hpp"
@@ -358,14 +359,7 @@ MidiEditorContent::MidiEditorContent() {
         double bpm = controller ? controller->getState().tempo.bpm : 120.0;
         double phaseBeats = phaseSeconds * bpm / 60.0;
 
-        // Wrap within loop length
-        double loopLengthBeats = clip->loopLengthBeats;
-        if (loopLengthBeats > 0.0) {
-            phaseBeats = std::fmod(phaseBeats, loopLengthBeats);
-            if (phaseBeats < 0.0)
-                phaseBeats += loopLengthBeats;
-        }
-
+        // The marker is the content beat the clip's start reads.
         magda::UndoManager::getInstance().executeCommand(
             std::make_unique<magda::SetClipOffsetCommand>(editingClipId_, phaseBeats));
     };
@@ -654,8 +648,8 @@ void MidiEditorContent::updateTimeRuler() {
                                   clip->loopLengthBeats * secondsPerBeat, clip->loopEnabled);
         // Show yellow phase marker when looped
         if (clip->loopEnabled) {
-            double phaseSeconds = clip->midiOffset * 60.0 / tempo;
-            timeRuler_->setLoopPhaseMarker(phaseSeconds, clip->midiOffset > 0.0);
+            timeRuler_->setLoopPhaseMarker(magda::phaseMarkerBeat(*clip) * secondsPerBeat,
+                                           magda::hasLoopPhase(*clip));
         } else {
             timeRuler_->setLoopPhaseMarker(0.0, false);
         }

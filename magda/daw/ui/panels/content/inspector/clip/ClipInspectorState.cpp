@@ -162,7 +162,10 @@ void ClipInspector::updateLoopValueDisplays(const magda::ClipInfo& clip, double 
 
     const bool loopOn = clip.view == magda::ClipView::Session || clip.loopEnabled;
     clipLoopPhaseLabel_.setText(loopOn ? "PHASE" : "OFFSET", juce::dontSendNotification);
-    clipLoopPhaseValue_->setValue(clip.midiOffset, juce::dontSendNotification);
+    clipLoopPhaseValue_->setValue(loopOn ? magda::contentBeatAt(clip.midiFold(0.0), 0.0) -
+                                               clip.loopStartBeats
+                                         : clip.midiAnchorBeats,
+                                  juce::dontSendNotification);
 }
 
 void ClipInspector::updateFromSelectedClip() {

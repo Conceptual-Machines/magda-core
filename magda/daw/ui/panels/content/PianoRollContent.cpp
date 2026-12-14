@@ -556,23 +556,12 @@ void PianoRollContent::setupGridCallbacks() {
                 tempo = controller->getState().tempo.bpm;
             }
             double beatsPerSecond = tempo / 60.0;
-            double clipLengthBeats = clip->placement.lengthBeats;
+            const auto first = magda::firstPass(clip->midiFold(), clip->placement.endBeat());
 
-            // Check if note is outside visible range [offset, offset + length]
-            double effectiveOffset = (clip->view == magda::ClipView::Session || clip->loopEnabled)
-                                         ? clip->midiOffset
-                                         : 0.0;
-            if (note.startBeat < effectiveOffset ||
-                note.startBeat >= effectiveOffset + clipLengthBeats) {
-                DBG("Note is no longer visible in clip "
-                    << clipId << " (offset=" << clip->midiOffset << ", note at " << note.startBeat
-                    << ")");
-
-                // Find which clip would show this note
-                // Note: startBeat is in content coordinates, so subtract offset to get timeline
-                // position
-                double clipStartBeats = clip->placement.startBeat;
-                double absoluteBeat = clipStartBeats + note.startBeat - effectiveOffset;
+            // Outside what the clip's start pass plays, the note belongs to whichever clip
+            // plays its timeline beat.
+            if (note.startBeat < first.windowStart || note.startBeat >= first.windowEnd) {
+                double absoluteBeat = first.timelineOfContentZero + note.startBeat;
                 double absoluteSeconds = absoluteBeat / beatsPerSecond;
 
                 magda::ClipId destClipId = magda::ClipManager::getInstance().getClipAtPosition(
@@ -584,17 +573,10 @@ void PianoRollContent::setupGridCallbacks() {
                     if (destClip && destClip->isMidi()) {
                         // Calculate position in destination clip's content coordinates
                         // absoluteBeat is timeline position, convert to content position
-                        double destClipStartBeats = destClip->placement.startBeat;
-                        double destOffset =
-                            (destClip->view == magda::ClipView::Session || destClip->loopEnabled)
-                                ? destClip->midiOffset
-                                : 0.0;
-                        double relativeNewBeat = absoluteBeat - destClipStartBeats + destOffset;
-
-                        DBG("  -> Transfer: absoluteBeat="
-                            << absoluteBeat << ", destClipStart=" << destClipStartBeats
-                            << ", destOffset=" << destClip->midiOffset
-                            << ", contentBeat=" << relativeNewBeat);
+                        double relativeNewBeat =
+                            absoluteBeat -
+                            magda::firstPass(destClip->midiFold(), destClip->placement.endBeat())
+                                .timelineOfContentZero;
 
                         // Move to destination clip
                         auto moveCmd = std::make_unique<magda::MoveMidiNoteBetweenClipsCommand>(

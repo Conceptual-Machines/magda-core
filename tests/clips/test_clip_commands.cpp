@@ -546,8 +546,7 @@ TEST_CASE("JoinClipsCommand - basic MIDI join", "[clip][command][join]") {
         REQUIRE(joined->lengthBeats == Catch::Approx(8.0));
         REQUIRE_FALSE(joined->loopEnabled);
         REQUIRE(joined->loopLengthBeats == Catch::Approx(0.0));
-        REQUIRE(joined->midiOffset == Catch::Approx(0.0));
-        REQUIRE(joined->midiTrimOffset == Catch::Approx(0.0));
+        REQUIRE(joined->midiAnchorBeats == Catch::Approx(0.0));
         REQUIRE(joined->midiNotes.size() == 2);
         REQUIRE(joined->midiNotes[0].startBeat == Catch::Approx(0.0));
         REQUIRE(joined->midiNotes[1].startBeat == Catch::Approx(4.0));
@@ -621,8 +620,7 @@ TEST_CASE("FlattenMidiClipCommand - renders a looped MIDI clip across its full l
     // including controller data and pitch bends.
     clip->loopEnabled = true;
     clip->loopLengthBeats = 2.0;
-    clip->midiOffset = 1.0;
-    clip->midiTrimOffset = 1.25;
+    clip->midiAnchorBeats = 1.0;
     MidiCCData cc;
     cc.controller = 1;
     cc.value = 64;
@@ -639,8 +637,7 @@ TEST_CASE("FlattenMidiClipCommand - renders a looped MIDI clip across its full l
 
     REQUIRE_FALSE(clip->loopEnabled);
     REQUIRE(clip->loopLengthBeats == Catch::Approx(0.0));
-    REQUIRE(clip->midiOffset == Catch::Approx(0.0));
-    REQUIRE(clip->midiTrimOffset == Catch::Approx(0.0));
+    REQUIRE(clip->midiAnchorBeats == Catch::Approx(0.0));
     REQUIRE(clip->midiNotes.size() == 10);
     for (size_t i = 0; i < clip->midiNotes.size(); ++i) {
         REQUIRE(clip->midiNotes[i].startBeat == Catch::Approx(static_cast<double>(i)));
@@ -657,8 +654,7 @@ TEST_CASE("FlattenMidiClipCommand - renders a looped MIDI clip across its full l
     cmd.undo();
     REQUIRE(clip->loopEnabled == original.loopEnabled);
     REQUIRE(clip->loopLengthBeats == Catch::Approx(original.loopLengthBeats));
-    REQUIRE(clip->midiOffset == Catch::Approx(original.midiOffset));
-    REQUIRE(clip->midiTrimOffset == Catch::Approx(original.midiTrimOffset));
+    REQUIRE(clip->midiAnchorBeats == Catch::Approx(original.midiAnchorBeats));
     REQUIRE(clip->midiNotes.size() == original.midiNotes.size());
     REQUIRE(clip->midiCCData.size() == original.midiCCData.size());
     REQUIRE(clip->midiPitchBendData.size() == original.midiPitchBendData.size());
@@ -718,7 +714,7 @@ TEST_CASE("FlattenMidiClipCommand - respects loop and clip boundaries",
 
         clip->loopEnabled = true;
         clip->loopLengthBeats = 2.0;
-        clip->midiOffset = 3.0;
+        clip->midiAnchorBeats = 3.0;
         for (const double startBeat : {0.0, 1.0}) {
             MidiNote note;
             note.startBeat = startBeat;
@@ -740,7 +736,7 @@ TEST_CASE("FlattenMidiClipCommand - respects loop and clip boundaries",
 
         clip->loopEnabled = true;
         clip->loopLengthBeats = 2.0;
-        clip->midiOffset = -1.0;
+        clip->midiAnchorBeats = -1.0;
         for (const double startBeat : {0.0, 1.0}) {
             MidiNote note;
             note.startBeat = startBeat;
@@ -2426,7 +2422,7 @@ ClipId createTrimmedMidiClip(TrackId track) {
         note.lengthBeats = 0.5;
         clip->midiNotes.push_back(note);
     }
-    clip->midiTrimOffset = 4.0;
+    clip->midiAnchorBeats = 4.0;
     clip->loopLengthBeats = 8.0;
     return clipId;
 }

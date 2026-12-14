@@ -743,13 +743,13 @@ TEST_CASE("A note hanging over the loop start is struck at it", "[engine][clip][
     CHECK(recorder.hanging().empty());
 }
 
-TEST_CASE("midiOffset phases the loop", "[engine][clip][midi]") {
+TEST_CASE("The anchor phases the loop", "[engine][clip][midi]") {
     auto clip = makeMidiClip(1, 0.0, 4.0);
     clip.midiNotes.push_back(note(60, 1.0, 0.5));
     clip.loopEnabled = true;
     clip.loopStartBeats = 0.0;
     clip.loopLengthBeats = 2.0;
-    clip.midiOffset = 1.0;
+    clip.midiAnchorBeats = 1.0;
 
     Rig rig;
     rig.publish({clip});
@@ -765,10 +765,10 @@ TEST_CASE("midiOffset phases the loop", "[engine][clip][midi]") {
     CHECK(recorder.hanging().empty());
 }
 
-TEST_CASE("trimOffset moves the origin of a clip that does not loop", "[engine][clip][midi]") {
+TEST_CASE("The anchor moves the origin of a clip that does not loop", "[engine][clip][midi]") {
     auto clip = makeMidiClip(1, 0.0, 4.0);
     clip.midiNotes.push_back(note(60, 2.0, 1.0));
-    clip.midiTrimOffset = 2.0;
+    clip.midiAnchorBeats = 2.0;
 
     Rig rig;
     rig.publish({clip});
