@@ -9,3 +9,9 @@ those belong in `docs/` or a test.
 
 Check the ratio with `scripts/comment_ratio.py`; `--check <percent>` fails on any file over
 the threshold.
+
+## Themed controls
+
+The app's default look (`MainLookAndFeel`) draws dropdowns, alert windows and title bars in the
+theme. Don't give a control a look of its own unless it must differ from the theme, and never
+leave one on JUCE's stock drawing: extend the default look instead, so every control gets it.
