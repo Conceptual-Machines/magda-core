@@ -1750,13 +1750,20 @@ void ClipManager::wrapLoopAndDetect(ClipId clipId, double bpm) {
 void ClipManager::setClipLoopEnabled(ClipId clipId, bool enabled, double projectBPM) {
     if (auto* clip = getClip(clipId)) {
         auto* event = clip->primaryEvent();
+        const bool wasEnabled = clip->loopEnabled;
         clip->loopEnabled = enabled;
 
-        // When enabling loop on MIDI clips, capture current length as loop region
-        if (enabled && clip->isMidi()) {
+        // A MIDI clip keeps the content it shows at its start across the toggle:
+        // the loop starts at the trim, and loop off trims to where the loop read.
+        if (enabled && !wasEnabled && clip->isMidi()) {
             if (clip->loopLengthBeats <= 0.0)
                 clip->loopLengthBeats = clip->getLengthInBeats();
+            clip->loopStartBeats = std::max(0.0, clip->midiTrimOffset) + clip->midiOffset;
+            clip->midiOffset = 0.0;
         }
+        if (!enabled && wasEnabled && clip->isMidi() && clip->loopLengthBeats > 0.0)
+            clip->midiTrimOffset =
+                clip->loopStartBeats + wrapPhase(clip->midiOffset, clip->loopLengthBeats);
 
         // When enabling loop on audio, the current read position becomes the
         // loop start (phase resets to 0).
@@ -3805,23 +3812,17 @@ void ClipManager::copyBeatRangeToClipboard(double startBeat, double endBeat,
                 trimmedEvent->setLoopLengthSeconds(
                     trimmedEvent->timelineToSource(trimmed.getTimelineLength(tempoBPM)));
             }
-        } else if (clip.isMidi() && !clip.midiNotes.empty()) {
-            // Notes are in beats relative to clip start; re-base to the overlap.
-            const double overlapStartRelBeat = overlapStartBeat - clipStartBeat;
-            const double overlapEndRelBeat = overlapEndBeat - clipStartBeat;
-
-            std::vector<MidiNote> filteredNotes;
-            for (const auto& note : clip.midiNotes) {
-                if (note.startBeat >= overlapStartRelBeat && note.startBeat < overlapEndRelBeat) {
-                    MidiNote adjusted = note;
-                    adjusted.startBeat -= overlapStartRelBeat;
-                    filteredNotes.push_back(adjusted);
-                }
-            }
-            trimmed.midiNotes = filteredNotes;
+        } else if (clip.isMidi()) {
+            // The copy reads on from where the range starts, as a left trim does.
+            const double trimFromLeftBeats = overlapStartBeat - clipStartBeat;
+            if (clip.loopEnabled && clip.loopLengthBeats > 0.0)
+                trimmed.midiOffset =
+                    wrapPhase(clip.midiOffset + trimFromLeftBeats, clip.loopLengthBeats);
+            else
+                trimmed.midiTrimOffset = clip.midiTrimOffset + trimFromLeftBeats;
         }
 
-        // Range copies rewrite content (note partition, loop/offset re-base),
+        // Range copies rewrite content (loop/offset re-base),
         // so they can never paste back into the link group: a later
         // propagation would push the trimmed content over every sibling.
         // Whole-clip copyToClipboard keeps membership; range copies detach.
@@ -3920,6 +3921,7 @@ std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, Track
                     newClip->midi().sourceFilePath = clipData.midi().sourceFilePath;
                     newClip->midiNotes = clipData.midiNotes;
                     newClip->midiOffset = clipData.midiOffset;
+                    newClip->midiTrimOffset = clipData.midiTrimOffset;
                     newClip->midiCCData = clipData.midiCCData;
                     newClip->midiPitchBendData = clipData.midiPitchBendData;
                     newClip->midiChannelPressureData = clipData.midiChannelPressureData;

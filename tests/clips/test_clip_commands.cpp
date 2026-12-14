@@ -11,6 +11,7 @@
 #include "magda/daw/core/ClipCommands.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/ClipOcclusion.hpp"
+#include "magda/daw/core/ClipOperations.hpp"
 #include "magda/daw/core/ClipPropertyCommands.hpp"
 #include "magda/daw/core/TempoMap.hpp"
 #include "magda/daw/core/TrackManager.hpp"
@@ -2405,4 +2406,94 @@ TEST_CASE("No gesture puts a clip on a track that takes none", "[clip][command][
               .canExecute());
     cm.copyToClipboard({source});
     CHECK(cm.pasteFromClipboardBeats(0.0, other, ClipView::Session, 1).size() == 1);
+}
+
+// ============================================================================
+// A left-trimmed MIDI clip keeps what it plays
+// ============================================================================
+
+namespace {
+
+/// A two-bar clip at bar 9 trimmed a bar into its notes, with a preset loop region.
+ClipId createTrimmedMidiClip(TrackId track) {
+    auto& cm = ClipManager::getInstance();
+    const ClipId clipId = cm.createMidiClipBeats(track, 32.0, 8.0, ClipView::Arrangement);
+    auto* clip = cm.getClip(clipId);
+    for (int i = 0; i < 12; ++i) {
+        MidiNote note;
+        note.noteNumber = 60 + i;
+        note.startBeat = static_cast<double>(i);
+        note.lengthBeats = 0.5;
+        clip->midiNotes.push_back(note);
+    }
+    clip->midiTrimOffset = 4.0;
+    clip->loopLengthBeats = 8.0;
+    return clipId;
+}
+
+/// The content beat heard at each half beat of the clip, from @p firstBeat on the timeline.
+std::vector<double> heardFrom(ClipId clipId, double firstBeat) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    std::vector<double> heard;
+    for (double beat = 0.0; beat < clip->placement.lengthBeats; beat += 0.5)
+        heard.push_back(
+            ClipOperations::contentBeatAtTimelineBeat(*clip, firstBeat + beat, 120.0).value_or(-1));
+    return heard;
+}
+
+void requireSameContent(const std::vector<double>& actual, const std::vector<double>& expected) {
+    REQUIRE(actual.size() == expected.size());
+    for (size_t i = 0; i < actual.size(); ++i)
+        REQUIRE(actual[i] == Catch::Approx(expected[i]));
+}
+
+}  // namespace
+
+TEST_CASE("A trimmed MIDI clip plays the same notes with its loop on and off",
+          "[clip][midi][loop]") {
+    resetState();
+    const TrackId track = createTrack();
+    auto& cm = ClipManager::getInstance();
+    const ClipId clipId = createTrimmedMidiClip(track);
+    const auto before = heardFrom(clipId, 32.0);
+    REQUIRE(before.front() == Catch::Approx(4.0));
+
+    cm.setClipLoopEnabled(clipId, true, 120.0);
+    requireSameContent(heardFrom(clipId, 32.0), before);
+
+    cm.setClipLoopEnabled(clipId, false, 120.0);
+    requireSameContent(heardFrom(clipId, 32.0), before);
+}
+
+TEST_CASE("A pasted MIDI clip keeps its trim", "[clip][midi][paste]") {
+    resetState();
+    const TrackId track = createTrack();
+    auto& cm = ClipManager::getInstance();
+    const ClipId clipId = createTrimmedMidiClip(track);
+
+    cm.copyToClipboard({clipId});
+    const auto pasted = cm.pasteFromClipboardBeats(48.0, track, ClipView::Arrangement);
+    REQUIRE(pasted.size() == 1);
+    requireSameContent(heardFrom(pasted.front(), 48.0), heardFrom(clipId, 32.0));
+}
+
+TEST_CASE("A range copied from a MIDI clip plays what the range played", "[clip][midi][paste]") {
+    resetState();
+    const TrackId track = createTrack();
+    auto& cm = ClipManager::getInstance();
+    const ClipId clipId = createTrimmedMidiClip(track);
+
+    for (const bool looped : {false, true}) {
+        cm.setClipLoopEnabled(clipId, looped, 120.0);
+        cm.copyBeatRangeToClipboard(34.0, 38.0, {track}, 120.0);
+        const auto pasted = cm.pasteFromClipboardBeats(48.0, track, ClipView::Arrangement);
+        REQUIRE(pasted.size() == 1);
+
+        const auto expected = heardFrom(clipId, 34.0);
+        const auto actual = heardFrom(pasted.front(), 48.0);
+        REQUIRE(actual.size() == 8);
+        for (size_t i = 0; i < actual.size(); ++i)
+            REQUIRE(actual[i] == Catch::Approx(expected[i]));
+        cm.deleteClip(pasted.front());
+    }
 }
