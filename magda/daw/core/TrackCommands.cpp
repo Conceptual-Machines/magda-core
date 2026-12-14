@@ -602,7 +602,8 @@ void CreateTrackCommand::execute() {
     // Move next to the specified track if provided
     if (afterTrackId_ != INVALID_TRACK_ID && createdTrackId_ != INVALID_TRACK_ID) {
         int afterIndex = trackManager.getTrackIndex(afterTrackId_);
-        if (afterIndex >= 0) {
+        placedAfter_ = afterIndex >= 0;
+        if (placedAfter_) {
             trackManager.moveTrack(createdTrackId_, afterIndex + 1);
         }
     }
@@ -636,7 +637,8 @@ std::optional<EditForm> CreateTrackCommand::editForm() const {
         return std::nullopt;
     auto create =
         editParams({{"name", createdName_}, {"type", type}, {"trackId", createdTrackId_}});
-    if (afterTrackId_ != INVALID_TRACK_ID)
+    // Only an anchor that placed it: the master's id is not one tracks.create takes (#3667).
+    if (placedAfter_)
         create.getDynamicObject()->setProperty("afterTrackId", afterTrackId_);
     return EditForm{{{"tracks.create", create}},
                     {{"tracks.delete", editParams({{"trackId", createdTrackId_}})}}};
