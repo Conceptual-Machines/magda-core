@@ -126,6 +126,7 @@ endif()
 option(MAGDA_BUILD_TESTS "Build tests" ON)
 option(MAGDA_BUILD_EXAMPLES "Build developer example tools (e.g. lua_smoke REPL)" OFF)
 option(MAGDA_BUILD_FAUST_VEC_BENCH "Build the Faust scalar-vs-vector codegen benchmark" OFF)
+option(MAGDA_ALLOW_MULTIPLE_INSTANCES "Let every launch run as its own instance (testing only, #3658)" OFF)
 
 # JUCE_LOG_ASSERTIONS changes juce::ListenerList's layout, and so juce::ValueTree's. magda_daw
 # sets it for tests; outside Debug, where JUCE does not, every target in the tree has to agree.

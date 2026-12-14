@@ -39,12 +39,12 @@ namespace {
 /**
  * Discovery records are per process, not per installation.
  *
- * MAGDA does not set `moreThanOneInstanceAllowed()` to false, so two instances
- * are a supported thing to run. Sharing one file between them means the second
- * to start hides the first, and the first to stop deletes the record of the one
- * still running. With a fixed port it is worse, because cpp-httplib sets
- * SO_REUSEPORT and both listeners bind: a client then holds one instance's token
- * and may be routed to the other, which does not accept it.
+ * A build with MAGDA_ALLOW_MULTIPLE_INSTANCES runs several instances at once
+ * (#3658). Sharing one file between them means the second to start hides the
+ * first, and the first to stop deletes the record of the one still running.
+ * With a fixed port it is worse, because cpp-httplib sets SO_REUSEPORT and both
+ * listeners bind: a client then holds one instance's token and may be routed to
+ * the other, which does not accept it.
  *
  * Naming the record after the process keeps each instance's file its own, and
  * the pid inside is what makes cleanup safe — an instance deletes only its own,

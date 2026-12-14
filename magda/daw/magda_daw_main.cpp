@@ -198,9 +198,16 @@ class MagdaDAWApplication : public JUCEApplication {
         audio device (most ASIO drivers are single-client, so the second one
         gets no audio at all) and race each other writing the shared config,
         log and caches under the user data dir.
+
+        A build with MAGDA_ALLOW_MULTIPLE_INSTANCES on lets every launch run on
+        its own, for testing two instances side by side (#3658).
     */
     bool moreThanOneInstanceAllowed() override {
+#if MAGDA_ALLOW_MULTIPLE_INSTANCES
+        return true;
+#else
         return false;
+#endif
     }
 
     void initialise(const String& commandLine) override {
