@@ -244,6 +244,7 @@ class MediaExplorerContent : public PanelContent,
     void updatePreviewRate();
 
     // Painted chrome placed by resized().
+    static constexpr int kFilterSegments = 4;
     juce::Rectangle<int> filterGroupBounds_;
     juce::Rectangle<int> previewBounds_;
     void updateFileInfo(const juce::File& file);

@@ -1256,6 +1256,7 @@ void MediaExplorerContent::applyView(const ViewState& target) {
     }
 
     // 2–5. Mode-specific application.
+    viewModeSelector_.setVisible(target.mode == ViewState::Mode::Filesystem);
     if (target.mode == ViewState::Mode::Filesystem) {
         if (dbBrowser_) {
             dbBrowser_->setVisible(false);
@@ -1814,9 +1815,11 @@ void MediaExplorerContent::paint(juce::Graphics& g) {
         g.fillRoundedRectangle(group, 6.0f);
         g.setColour(ActiveTheme::getBorderColour());
         g.drawRoundedRectangle(group.reduced(0.5f), 6.0f, 1.0f);
-        for (auto* btn :
-             {midiFilterButton_.get(), progressionFilterButton_.get(), presetFilterButton_.get()})
-            g.drawVerticalLine(btn->getX(), group.getY() + 1.0f, group.getBottom() - 1.0f);
+        // On the segment edges: the buttons sit inset inside their segments.
+        const float segment = group.getWidth() / static_cast<float>(kFilterSegments);
+        for (int i = 1; i < kFilterSegments; ++i)
+            g.drawVerticalLine(juce::roundToInt(group.getX() + segment * static_cast<float>(i)),
+                               group.getY() + 1.0f, group.getBottom() - 1.0f);
     }
 
     if (!previewBounds_.isEmpty()) {
@@ -1830,22 +1833,23 @@ void MediaExplorerContent::resized() {
     auto bounds = getLocalBounds().reduced(8, 6);
 
     constexpr int kSegmentWidth = 34;
-    constexpr int kSegments = 4;
-    constexpr int kViewModeWidth = 72;
     constexpr int kMinSearchWidth = 160;
+    // List or tree is a file view's choice; the library has neither.
+    const int viewModeWidth = viewModeSelector_.isVisible() ? 72 + 8 : 0;
     auto topBar = bounds.removeFromTop(SearchTextEditor::kHeight);
     // Too narrow for one row (#3117): the search keeps the first row, filters and view drop below.
     auto controlsRow = topBar;
-    if (topBar.getWidth() < kMinSearchWidth + kSegmentWidth * kSegments + kViewModeWidth + 16) {
+    if (topBar.getWidth() < kMinSearchWidth + kSegmentWidth * kFilterSegments + viewModeWidth + 8) {
         searchBox_.setBounds(topBar);
         bounds.removeFromTop(6);
         controlsRow = bounds.removeFromTop(SearchTextEditor::kHeight);
     }
-    viewModeSelector_.setBounds(
-        controlsRow.removeFromRight(kViewModeWidth).withSizeKeepingCentre(kViewModeWidth, 30));
-    controlsRow.removeFromRight(8);
+    if (viewModeWidth > 0) {
+        viewModeSelector_.setBounds(controlsRow.removeFromRight(72).withSizeKeepingCentre(72, 30));
+        controlsRow.removeFromRight(8);
+    }
 
-    filterGroupBounds_ = controlsRow.removeFromRight(kSegmentWidth * kSegments);
+    filterGroupBounds_ = controlsRow.removeFromRight(kSegmentWidth * kFilterSegments);
     auto group = filterGroupBounds_;
     for (auto* btn : {audioFilterButton_.get(), midiFilterButton_.get(),
                       progressionFilterButton_.get(), presetFilterButton_.get()})
