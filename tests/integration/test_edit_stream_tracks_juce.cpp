@@ -185,6 +185,27 @@ class EditStreamTracksTest final : public juce::UnitTest {
             expectEquals(tm.getMasterChannel().volume, 1.0f);
             expect(undo.redoSteps().size() == 1);
         }
+
+        beginTest("A track made with the master selected replays on a copy (#3667)");
+        {
+            Fixture fixture;
+            auto& undo = UndoManager::getInstance();
+            fixture.service.edits().settle();
+            const auto mark = fixture.service.currentRevision();
+            undo.executeCommand(std::make_unique<CreateTrackCommand>(
+                TrackType::Media, "After master", MASTER_TRACK_ID));
+            fixture.service.edits().settle();
+            const auto steps = fixture.service.edits().stepsSince(mark);
+            expect(steps.size() == 1 && steps.front().reproducible);
+            if (steps.size() == 1) {
+                const auto& create = steps.front().operations.front();
+                expect(!create.params.hasProperty("afterTrackId"));
+                expect(undo.undo());
+                const auto replayed = fixture.service.applyEditStepUnrecorded(
+                    "Create Track", steps.front().operations, "peer");
+                expect(replayed.ok, replayed.error.message);
+            }
+        }
     }
 
   private:

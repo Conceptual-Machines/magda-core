@@ -40,6 +40,8 @@ class CreateTrackCommand : public UndoableCommand {
     TrackId requestedTrackId_ = INVALID_TRACK_ID;
     TrackId createdTrackId_ = INVALID_TRACK_ID;
     juce::String createdName_;
+    /// The track went after afterTrackId_; a master or missing anchor leaves it appended.
+    bool placedAfter_ = false;
     bool executed_ = false;
 };
 
