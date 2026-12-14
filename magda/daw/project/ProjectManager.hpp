@@ -205,10 +205,13 @@ class ProjectManager {
      * @param onBeforeCommit Optional callback invoked after staging but before committing data.
      *                       Use this to set tempo/time sig on the audio engine so that clip sync
      *                       uses the correct BPM. Receives the loaded ProjectInfo.
+     * @param allowInteractiveRecovery false keeps the missing-media prompt away, for a caller
+     *                       that brings the files in itself (#3665).
      * @return true on success
      */
     bool loadProject(const juce::File& file,
-                     const std::function<void(const ProjectInfo&)>& onBeforeCommit = nullptr);
+                     const std::function<void(const ProjectInfo&)>& onBeforeCommit = nullptr,
+                     bool allowInteractiveRecovery = true);
 
     /**
      * @brief Make staged data the open project, as both load paths do after staging.

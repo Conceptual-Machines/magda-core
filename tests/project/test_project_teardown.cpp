@@ -163,3 +163,19 @@ TEST_CASE("A load that never stages declares no teardown", "[project][teardown]"
     REQUIRE(log.events.empty());
     REQUIRE(TrackManager::getInstance().getTracks().size() == 1);
 }
+
+TEST_CASE("A load can keep the missing-media prompt away", "[project][teardown]") {
+    ProjectFixture fixture;
+    auto& projectManager = ProjectManager::getInstance();
+
+    projectManager.newProject(kDiscard);
+    const auto file = fixture.newTempProject();
+    REQUIRE(projectManager.saveProjectAs(file));
+
+    // #3665: a caller that fetches the media itself opens without the prompt.
+    REQUIRE(projectManager.loadProject(wrappedPath(file), nullptr, false));
+    REQUIRE_FALSE(projectManager.interactiveRecoveryAllowedForCurrentOpen());
+
+    REQUIRE(projectManager.loadProject(wrappedPath(file)));
+    REQUIRE(projectManager.interactiveRecoveryAllowedForCurrentOpen());
+}

@@ -679,7 +679,8 @@ juce::File ProjectManager::saveTargetFor(const juce::File& file) {
 }
 
 bool ProjectManager::loadProject(const juce::File& file,
-                                 const std::function<void(const ProjectInfo&)>& onBeforeCommit) {
+                                 const std::function<void(const ProjectInfo&)>& onBeforeCommit,
+                                 bool allowInteractiveRecovery) {
     // Check for unsaved changes in current project
     if (isDirty_ && !showUnsavedChangesDialog()) {
         return false;
@@ -715,8 +716,8 @@ bool ProjectManager::loadProject(const juce::File& file,
     }
 
     if (fileToLoad != file)
-        return commitRecovery(recovery, staged, onBeforeCommit);
-    commitStagedProject(staged, file, false, onBeforeCommit);
+        return commitRecovery(recovery, staged, onBeforeCommit, allowInteractiveRecovery);
+    commitStagedProject(staged, file, false, onBeforeCommit, allowInteractiveRecovery);
 
     return true;
 }
