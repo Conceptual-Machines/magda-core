@@ -168,8 +168,9 @@ class SamplerVoice : public juce::SynthesiserVoice {
         zone_ = zone;
         zoneGeneration_ = generation;
     }
+    /// Null once the note has ended: the map it was read from may since have been freed (#3637).
     const SamplerZone* zone() const {
-        return zone_;
+        return isVoiceActive() ? zone_ : nullptr;
     }
     std::uint64_t zoneGeneration() const {
         return zoneGeneration_;

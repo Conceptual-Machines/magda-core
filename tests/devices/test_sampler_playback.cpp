@@ -124,6 +124,27 @@ TEST_CASE("A replaced map lives until the audio thread lets go of it",
     CHECK(audio.expired());
 }
 
+TEST_CASE("A voice whose note has ended reads nothing from its map once the map is replaced",
+          "[devices][sampler][playback][3637]") {
+    ZoneSynth zs({rampZone(64)});
+    zs.play(60, 1.0f, 256);
+    REQUIRE_FALSE(zs.voice().isVoiceActive());
+    CHECK(zs.voice().zone() == nullptr);
+
+    // A zone edit publishes a new map and frees the old one once no sounding voice reads it.
+    SamplerZoneMap next;
+    next.zones.push_back(rampZone(64));
+    zs.synth.setZoneMap(&next);
+    zs.map.zones.clear();
+    zs.map.zones.shrink_to_fit();
+
+    juce::AudioBuffer<float> output(1, 256);
+    output.clear();
+    juce::MidiBuffer none;
+    zs.synth.renderNextBlock(output, none, 0, 256);
+    CHECK(output.getMagnitude(0, 256) == 0.0f);
+}
+
 TEST_CASE("A note plays the zone whose key and velocity ranges hold it",
           "[devices][sampler][3098]") {
     auto low = rampZone(1024, 44100.0, 0.0f);

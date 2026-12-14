@@ -227,6 +227,9 @@ void SamplerVoice::stopNote(float /*velocity*/, bool allowTailOff) {
 
 void SamplerVoice::renderNextBlock(juce::AudioBuffer<float>& outputBuffer, int startSample,
                                    int numSamples) {
+    // JUCE renders idle voices too, and an idle voice's zone may be in a freed map (#3637).
+    if (!isVoiceActive())
+        return;
     if (zone_ == nullptr || !zone_->hasAudio()) {
         clearCurrentNote();
         return;
