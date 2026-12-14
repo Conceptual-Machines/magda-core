@@ -211,10 +211,7 @@ end
 -- this script does with a pad press.
 local mode = "session"
 
--- Button that toggles note mode. Every DAW-mode button reports as a CC on
--- the DAW port, and DEBUG_LOG_EVENTS (near the bottom) prints all of them.
--- If this default doesn't match a button on your unit, press the one you
--- want and set this to the number the log prints.
+-- Button that toggles note mode: a CC on the DAW port.
 local USER_MODE_CC = 0x6C
 
 -- Lowest pad note, played by the bottom-left pad. 36 = C2.
@@ -550,9 +547,6 @@ local function handle_pad_press(e)
   if not track then return end
 
   local clip = magda.session.clip_in_slot(track, scene)
-  magda.log.info(string.format(
-    "[launchkey] pad note=%d -> track_id=%d scene=%d clip=%s",
-    e.number, track, scene, tostring(clip)))
   if clip then
     magda.session.launch_clip(clip)
   end
@@ -563,13 +557,6 @@ local function handle_note_pad(e)
   if not note then return end
 
   local isOn = (e.type == 'note_on' and e.value > 0)
-
-  -- Log the raw pad note next to the injected one. If you hear two notes per
-  -- pad, the device's raw note is reaching the track as well as this injected
-  -- one, which means the DAW port is not set as this script's Port In.
-  magda.log.info(string.format(
-    "[launchkey] note mode  raw=%d -> inject=%d %s",
-    e.number, note, isOn and "on" or "off"))
 
   if isOn then
     local track = magda.selection.track()
@@ -603,9 +590,6 @@ local function cycle_track(direction)
 
   local next_idx = ((idx - 1 + direction) % #tracks) + 1
   local target = tracks[next_idx]
-  magda.log.info(string.format(
-    "[launchkey] cycle_track  idx %d -> %d  selecting id=%d name='%s'",
-    idx, next_idx, target.id, target.name))
   magda.selection.select_track(target.id)
 end
 
@@ -615,9 +599,6 @@ local function shift_scene_bank(direction)
   -- so the worst case is empty pads (which the LED renderer handles).
   scene_offset = math.max(0, scene_offset + direction)
   publish_session_view(scene_offset, 2)
-  magda.log.info(string.format(
-    "[launchkey] scene_offset = %d (top row) / %d (bottom row)",
-    scene_offset, scene_offset + 1))
 end
 
 local function handle_transport_cc(e)
@@ -646,18 +627,7 @@ local function handle_transport_cc(e)
   end
 end
 
--- Set true to dump every event from the DAW port. Use to discover the
--- actual CC numbers / channel for transport buttons or other controls
--- the manual figures aren't clear about.
-local DEBUG_LOG_EVENTS = true
-
 function on_midi(e)
-  if DEBUG_LOG_EVENTS and e.type ~= 'aftertouch' then
-    magda.log.info(string.format(
-      "[launchkey] %s ch=%d num=%d val=%d",
-      e.type, e.channel, e.number, e.value))
-  end
-
   if e.type == 'note_on' or e.type == 'note_off' then
     if mode == "note" then
       handle_note_pad(e)

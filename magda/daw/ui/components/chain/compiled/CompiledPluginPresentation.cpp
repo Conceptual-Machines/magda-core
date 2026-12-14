@@ -42,6 +42,7 @@ const CompiledPresentationSpec& getMagdaHatPresentation();
 const CompiledPresentationSpec& getMagdaTomPresentation();
 const CompiledPresentationSpec& getToneGeneratorPresentation();
 const CompiledPresentationSpec& getExternalInsertPresentation();
+const CompiledPresentationSpec& getKeysPresentation();
 
 namespace {
 
@@ -63,7 +64,7 @@ std::span<const CompiledPresentationSpec* const> builtIns() {
         &getMagdaKickPresentation(),      &getMagdaSnarePresentation(),
         &getMagdaClapPresentation(),      &getMagdaHatPresentation(),
         &getMagdaTomPresentation(),       &getToneGeneratorPresentation(),
-        &getExternalInsertPresentation(),
+        &getExternalInsertPresentation(), &getKeysPresentation(),
     };
     return {kAllPresentations, std::size(kAllPresentations)};
 }

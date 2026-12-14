@@ -108,6 +108,7 @@ set(TEST_SOURCES
     # An idle instrument skips its render, exactly (#2786)
     devices/test_instrument_idle.cpp
     devices/test_polysynth_fresh.cpp
+    devices/test_keys.cpp
     devices/test_device_sdk_handles.cpp
     devices/test_device_sdk_state.cpp
     devices/test_external_insert_registry.cpp
