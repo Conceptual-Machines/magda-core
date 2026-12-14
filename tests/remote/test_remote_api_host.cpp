@@ -131,8 +131,8 @@ TEST_CASE("Stopping removes only this instance's record", "[remote][host][lifecy
     REQUIRE(host.start());
 
     // Written after start(), so the sweep has already run and cannot be what
-    // decides this. It stands in for a second MAGDA instance, which the app
-    // permits — moreThanOneInstanceAllowed() defaults to true. Shutdown deleting
+    // decides this. It stands in for a second MAGDA instance, which a
+    // MAGDA_ALLOW_MULTIPLE_INSTANCES build permits. Shutdown deleting
     // this would strand a live instance with no way for a client to find it.
     const auto other = host.tokenFile().getSiblingFile("remote-api-424242.json");
     other.replaceWithText(
