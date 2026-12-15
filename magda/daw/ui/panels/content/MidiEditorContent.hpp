@@ -201,6 +201,8 @@ class MidiEditorContent : public PanelContent,
 
     /// Set 1 Here (#3651): makes @p contentBeat the clip's beat 1, as one undo step.
     static void setBeatOne(magda::ClipId clipId, double contentBeat);
+    /// Where the editor's grid counts from, in content beats: beat 1 in clip view, else 0.
+    double gridOriginBeats(magda::ClipId clipId) const;
 
     // --- Layout constants ---
     // The compact v1 ruler: loop strip on top, labels beside their lines.

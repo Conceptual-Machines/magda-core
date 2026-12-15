@@ -131,6 +131,17 @@ void BarsBeatsTicksLabel::setBarsBeatsIsPosition(bool isPosition) {
 }
 
 void BarsBeatsTicksLabel::decompose(int& bars, int& beats, int& ticks) const {
+    if (signedPosition() && value_ < 0.0) {
+        // A position before bar 1 counts back as bars 0, -1, ..., as the rulers do.
+        const double barLength = beatsPerBar(numerator_, denominator_);
+        const double barIndex = std::floor(value_ / barLength);
+        const auto inBar =
+            toBarsBeatsTicks(value_ - barIndex * barLength, numerator_, denominator_);
+        bars = static_cast<int>(barIndex) + inBar.bars;
+        beats = inBar.beats;
+        ticks = inBar.ticks;
+        return;
+    }
     const auto position = toBarsBeatsTicks(std::abs(value_), numerator_, denominator_);
     bars = position.bars;
     beats = position.beats;
@@ -147,7 +158,8 @@ void BarsBeatsTicksLabel::onSegmentChanged() {
     int beats = beatsSegment_->getDisplayValue() - offset;
     int ticks = ticksSegment_->getDisplayValue();
 
-    bars = std::max(bars, 0);
+    if (!signedPosition())
+        bars = std::max(bars, 0);
     beats = std::max(beats, 0);
     ticks = std::max(ticks, 0);
 
@@ -158,7 +170,7 @@ void BarsBeatsTicksLabel::onSegmentChanged() {
 void BarsBeatsTicksLabel::updateSegmentTexts() {
     int bars = 0, beats = 0, ticks = 0;
     decompose(bars, beats, ticks);
-    negative_ = value_ < 0.0 && (bars != 0 || beats != 0 || ticks != 0);
+    negative_ = !signedPosition() && value_ < 0.0 && (bars != 0 || beats != 0 || ticks != 0);
 
     int offset = barsBeatsIsPosition_ ? 1 : 0;
     barsSegment_->setDisplayValue(bars + offset);
@@ -509,7 +521,7 @@ void BarsBeatsTicksLabel::SegmentLabel::finishEditing() {
     editor_ = nullptr;
 
     // The bars field carries the sign, where the range allows one.
-    if (type_ == SegmentType::Bars) {
+    if (type_ == SegmentType::Bars && !owner_.signedPosition()) {
         owner_.negative_ = text.startsWithChar('-') && owner_.minValue_ < 0.0;
         newVal = std::abs(newVal);
     }

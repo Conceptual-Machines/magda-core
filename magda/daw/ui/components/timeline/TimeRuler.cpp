@@ -1084,10 +1084,11 @@ double TimeRuler::snapTimeToGrid(double time) const {
     if (!snapEnabled || tempo <= 0.0)
         return time;
 
+    // The grid counts from the bar origin, where the drawn lines start.
     double secondsPerBeat = 60.0 / tempo;
-    double beat = time / secondsPerBeat;
+    double beat = (time - barOriginSeconds) / secondsPerBeat;
     double grid = gridResolutionBeats > 0.0 ? gridResolutionBeats : 1.0;
-    return std::round(beat / grid) * grid * secondsPerBeat;
+    return barOriginSeconds + std::round(beat / grid) * grid * secondsPerBeat;
 }
 
 void TimeRuler::initLoopInteraction() {

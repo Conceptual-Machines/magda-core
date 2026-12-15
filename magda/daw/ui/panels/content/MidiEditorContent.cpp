@@ -1028,6 +1028,11 @@ void MidiEditorContent::setBeatOne(magda::ClipId clipId, double contentBeat) {
             }));
 }
 
+double MidiEditorContent::gridOriginBeats(magda::ClipId clipId) const {
+    const auto* clip = magda::ClipManager::getInstance().getClip(clipId);
+    return clip && relativeTimeMode_ ? magda::ClipOperations::midiBeatOne(*clip) : 0.0;
+}
+
 double MidiEditorContent::snapBeatToGrid(double beat) const {
     if (!snapEnabled_ || gridResolutionBeats_ <= 0.0) {
         return beat;

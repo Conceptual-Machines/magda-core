@@ -13,6 +13,7 @@
 #include "magda/daw/core/ClipOperations.hpp"
 #include "magda/daw/core/ClipPropertyCommands.hpp"
 #include "magda/daw/core/MidiClipEdit.hpp"
+#include "magda/daw/core/MidiNoteCommands.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 
 /**
@@ -503,4 +504,21 @@ TEST_CASE("B2: copies and split pieces keep beat 1; flatten moves it with the st
     auto flat = live(id);
     ClipOperations::flattenMidiClip(flat);
     REQUIRE(flat.midi().beatOneBeats.value_or(0.0) == Approx(-0.5));
+}
+
+TEST_CASE("B1: quantize in the editor lands on the grid counted from beat 1",
+          "[clip][midi][spec]") {
+    Fixture fixture;
+    auto clip = noteEveryBeat(0.0, 8.0, 0);
+    MidiNote note;
+    note.noteNumber = 60;
+    note.velocity = 100;
+    note.startBeat = 1.4;
+    note.lengthBeats = 0.5;
+    clip.midiNotes.push_back(note);
+    const ClipId id = fixture.place(clip);
+
+    QuantizeMidiNotesCommand quantize(id, {0}, 1.0, QuantizeMode::StartOnly, 0.5);
+    quantize.execute();
+    REQUIRE(live(id).midiNotes[0].startBeat == Approx(1.5));
 }

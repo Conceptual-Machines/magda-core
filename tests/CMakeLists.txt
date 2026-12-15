@@ -1033,6 +1033,8 @@ target_sources(magda_juce_tests PRIVATE
     # The transport layout against the widths the shipped fonts really produce
     # (#2071). Needs a graphics context, so it lives here rather than in
     # magda_tests, which asserts the same layout as pure arithmetic.
+    # Position fields before bar 1 read 0, -1, ... (#3651)
+    ui/test_bars_beats_label_juce.cpp
     ui/test_transport_layout_juce.cpp
     ../magda/daw/ui/panels/TransportLayout.cpp
     ../magda/daw/ui/panels/TransportTextWidths.cpp

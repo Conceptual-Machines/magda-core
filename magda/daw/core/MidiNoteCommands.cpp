@@ -881,12 +881,14 @@ void MoveMidiNoteBetweenClipsCommand::undo() {
 // ============================================================================
 
 QuantizeMidiNotesCommand::QuantizeMidiNotesCommand(ClipId clipId, std::vector<size_t> noteIndices,
-                                                   double gridResolution, QuantizeMode mode)
+                                                   double gridResolution, QuantizeMode mode,
+                                                   double originBeats)
     : MidiEditCommand(clipId),
       clipId_(clipId),
       noteIndices_(std::move(noteIndices)),
       gridResolution_(gridResolution),
-      mode_(mode) {}
+      mode_(mode),
+      originBeats_(originBeats) {}
 
 void QuantizeMidiNotesCommand::apply() {
     auto& clipManager = ClipManager::getInstance();
@@ -917,7 +919,9 @@ void QuantizeMidiNotesCommand::apply() {
         auto& note = clip->midiNotes[index];
 
         if (mode_ == QuantizeMode::StartOnly || mode_ == QuantizeMode::StartAndLength) {
-            note.startBeat = std::round(note.startBeat / gridResolution_) * gridResolution_;
+            note.startBeat =
+                originBeats_ +
+                std::round((note.startBeat - originBeats_) / gridResolution_) * gridResolution_;
         }
 
         if (mode_ == QuantizeMode::LengthOnly || mode_ == QuantizeMode::StartAndLength) {
