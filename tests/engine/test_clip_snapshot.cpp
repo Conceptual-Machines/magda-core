@@ -737,6 +737,25 @@ TEST_CASE("A session slot's cycle is its loop region, not its placement",
     CHECK_FALSE(nonLoopingSlot->loopBeats.has_value());
 }
 
+TEST_CASE("A MIDI session slot plays its start before the loop once", "[engine][clip][session]") {
+    auto clip = makeMidiClip(1, 0.0, 16.0);
+    clip.view = ClipView::Session;
+    clip.sceneIndex = 0;
+    clip.loopEnabled = true;
+    magda::MidiClipEdit::restore(clip, 0.0, 4.0, 4.0);
+
+    const auto snapshot = compileSession({clip}, makeTempoMap());
+    REQUIRE(snapshot.tracks.size() == 1);
+    const auto* slot = snapshot.tracks.front().slot(0);
+    REQUIRE(slot != nullptr);
+    CHECK(slot->lengthBeats == Catch::Approx(8.0));
+    REQUIRE(slot->loopBeats.has_value());
+    CHECK(*slot->loopBeats == Catch::Approx(4.0));
+    CHECK(slot->loopFromBeats == Catch::Approx(4.0));
+    REQUIRE(slot->midi.size() == 1);
+    CHECK(slot->midi.front().span.beats.length() == Catch::Approx(8.0));
+}
+
 TEST_CASE("A session slot is compiled at the origin, whatever its placement says",
           "[engine][clip][session]") {
     // The leftover beat is the point: the scene index is a session clip's

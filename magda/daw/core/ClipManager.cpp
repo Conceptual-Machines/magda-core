@@ -646,7 +646,7 @@ ClipId ClipManager::createCapturedSessionClip(const ClipInfo& source, double sta
 
     const double bpm = isValidBpm(sourceTempo) ? sourceTempo : currentProjectTempoOrDefault();
     ClipInfo normalisedSource = source;
-    normalisedSource.setPlacementBeats(0.0, source.sessionCycleBeats(bpm));
+    normalisedSource.setPlacementBeats(0.0, source.sessionFirstPassBeats(bpm));
 
     ClipInfo captured = normalisedSource;
     captured.id = clipIds_.take();

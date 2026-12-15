@@ -169,6 +169,23 @@ TEST_CASE("A looping slot with nothing to follow it plays on",
     CHECK(rig.reading(0).playing);
 }
 
+TEST_CASE("A follow action after looped passes counts the intro once",
+          "[engine][session][launch][follow]") {
+    LaunchHandle handle;
+    handle.setLooping(4.0, 2.0);
+    handle.play({});
+    handle.advance(SyncRange{BeatRange{0.0, 1.0}, BeatRange{0.0, 1.0}, SecondsRange{0.0, 0.5},
+                             SampleRange{SamplePosition{0}, SamplePosition{24000}}, 24000,
+                             48000.0});
+
+    SlotFollow follow;
+    follow.action = SlotAction::stop;
+    follow.loopCount = 3;
+    const auto due = followDueBeat(handle, follow);
+    REQUIRE(due.has_value());
+    CHECK(*due == Approx(2.0 + (3 * 4.0)));
+}
+
 TEST_CASE("A stop action ends the run on its own beat", "[engine][session][launch][follow]") {
     Rig rig({follows(SlotAction::stop)});
 

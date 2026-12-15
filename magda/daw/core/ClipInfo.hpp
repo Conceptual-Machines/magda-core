@@ -1669,6 +1669,19 @@ struct ClipInfo {
         return placement.lengthBeats;
     }
 
+    /// A looped MIDI clip's start before its loop (P3), which a Session slot plays once before
+    /// the first repeat. Zero for every other clip.
+    double sessionIntroBeats() const {
+        if (!isMidi() || !loopEnabled || loopLengthBeats_ <= 0.0)
+            return 0.0;
+        return std::max(0.0, loopStartBeats_ - midiAnchorBeats_);
+    }
+
+    /// The first pass of a Session slot: the intro, then one cycle.
+    double sessionFirstPassBeats(double projectBpm) const {
+        return sessionIntroBeats() + sessionCycleBeats(projectBpm);
+    }
+
   private:
     /// The start (the content beat the clip's left edge reads, the MIDI twin of
     /// AudioEvent::sourceAnchorSamples) and the loop region. Only MidiClipEdit changes them;
