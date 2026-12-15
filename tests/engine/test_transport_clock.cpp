@@ -261,6 +261,12 @@ TEST_CASE("A loop is entered from before it and left where it ends",
         REQUIRE(block.segments.size() == 1);
         CHECK(block.segments[0].block.beats.start == approx(4.0));
         CHECK(block.segments[0].block.beats.end > 4.0);
+        CHECK(clock.positionBeats() > 4.0);
+
+        const auto next = advance(clock, located, 512);
+        REQUIRE(next.segments.size() == 1);
+        CHECK(next.segments[0].block.beats.start == approx(block.segments[0].block.beats.end));
+        CHECK(next.segments[0].block.continuous);
     }
 
     SECTION("a cursor put down just before the loop end wraps when it reaches it") {
