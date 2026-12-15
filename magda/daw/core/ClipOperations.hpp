@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -1113,10 +1114,32 @@ class ClipOperations {
             }
         });
 
-        const auto flattenPoints = [&](const auto& points) {
+        // Starting mid-clip, playback chases each controller to its last value before the start;
+        // at a loop wrap it carries on from the pass before.
+        bool firstPass = true;
+        const auto flattenPoints = [&](const auto& points, const auto& keyOf, const auto& chases) {
             std::remove_cvref_t<decltype(points)> flat;
+            firstPass = true;
             forEachPlayedRange(
                 fold, clipLength, [&](const MidiFoldPass& pass, double from, double to) {
+                    if (std::exchange(firstPass, false)) {
+                        std::map<int, std::size_t> last;
+                        for (std::size_t i = 0; i < points.size(); ++i) {
+                            if (points[i].beatPosition >= from)
+                                continue;
+                            const auto it = last.find(keyOf(points[i]));
+                            if (it == last.end() ||
+                                points[i].beatPosition >= points[it->second].beatPosition)
+                                last[keyOf(points[i])] = i;
+                        }
+                        for (const auto& [key, index] : last) {
+                            if (!chases(key, from))
+                                continue;
+                            auto copy = points[index];
+                            copy.beatPosition = pass.timelineOfContentZero + from;
+                            flat.push_back(copy);
+                        }
+                    }
                     for (const auto& point : points) {
                         if (point.beatPosition < from || point.beatPosition >= to)
                             continue;
@@ -1127,11 +1150,23 @@ class ClipOperations {
                 });
             return flat;
         };
-        clip.midiCCData = flattenPoints(clip.midiCCData);
-        clip.midiPitchBendData = flattenPoints(clip.midiPitchBendData);
-        clip.midiChannelPressureData = flattenPoints(clip.midiChannelPressureData);
-        clip.midiPolyAftertouchData = flattenPoints(clip.midiPolyAftertouchData);
-        clip.midiProgramChangeData = flattenPoints(clip.midiProgramChangeData);
+        const auto one = [](const auto&) { return 0; };
+        const auto always = [](int, double) { return true; };
+        // Aftertouch belongs to a note, so it is chased only for a note sounding at the start.
+        const auto sounding = [&](int noteNumber, double at) {
+            return std::ranges::any_of(clip.midiNotes, [&](const MidiNote& note) {
+                return note.noteNumber == noteNumber && note.startBeat < at &&
+                       note.startBeat + note.lengthBeats > at;
+            });
+        };
+        clip.midiCCData = flattenPoints(
+            clip.midiCCData, [](const MidiCCData& cc) { return cc.controller; }, always);
+        clip.midiPitchBendData = flattenPoints(clip.midiPitchBendData, one, always);
+        clip.midiChannelPressureData = flattenPoints(clip.midiChannelPressureData, one, always);
+        clip.midiPolyAftertouchData = flattenPoints(
+            clip.midiPolyAftertouchData,
+            [](const MidiPolyAftertouchData& at) { return at.noteNumber; }, sounding);
+        clip.midiProgramChangeData = flattenPoints(clip.midiProgramChangeData, one, always);
         clip.midiNotes = std::move(notes);
 
         MidiClipEdit::clear(clip);

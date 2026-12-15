@@ -644,12 +644,15 @@ TEST_CASE("FlattenMidiClipCommand - renders a looped MIDI clip across its full l
         REQUIRE(clip->midiNotes[i].startBeat == Catch::Approx(static_cast<double>(i)));
         REQUIRE(clip->midiNotes[i].lengthBeats == Catch::Approx(1.0));
     }
-    REQUIRE(clip->midiCCData.size() == 5);
-    REQUIRE(clip->midiPitchBendData.size() == 5);
+    // The start is past the controllers at 0.5, so playback chases them at beat 0.
+    REQUIRE(clip->midiCCData.size() == 6);
+    REQUIRE(clip->midiPitchBendData.size() == 6);
+    REQUIRE(clip->midiCCData[0].beatPosition == Catch::Approx(0.0));
+    REQUIRE(clip->midiPitchBendData[0].beatPosition == Catch::Approx(0.0));
     for (size_t i = 0; i < 5; ++i) {
         const double expectedBeat = 1.5 + static_cast<double>(i) * 2.0;
-        REQUIRE(clip->midiCCData[i].beatPosition == Catch::Approx(expectedBeat));
-        REQUIRE(clip->midiPitchBendData[i].beatPosition == Catch::Approx(expectedBeat));
+        REQUIRE(clip->midiCCData[i + 1].beatPosition == Catch::Approx(expectedBeat));
+        REQUIRE(clip->midiPitchBendData[i + 1].beatPosition == Catch::Approx(expectedBeat));
     }
 
     cmd.undo();

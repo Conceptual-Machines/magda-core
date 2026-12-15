@@ -412,3 +412,36 @@ TEST_CASE("Each half of a split flattens to only what it plays, as MIDI export w
     REQUIRE(second.midiNotes.size() == 1);
     CHECK(second.midiNotes[0].startBeat == Approx(1.0));
 }
+
+TEST_CASE("F1: flatten starts with each controller where playback chases it",
+          "[clip][midi][spec]") {
+    auto clip = noteEveryBeat(0.0, 4.0, 0);
+    clip.midiProgramChangeData.push_back(MidiProgramChangeData{.program = 12, .beatPosition = 0.0});
+    clip.midiCCData.push_back(MidiCCData{.controller = 7, .value = 20, .beatPosition = 0.0});
+    clip.midiCCData.push_back(MidiCCData{.controller = 7, .value = 90, .beatPosition = 2.0});
+    clip.midiCCData.push_back(MidiCCData{.controller = 7, .value = 50, .beatPosition = 5.0});
+    MidiClipEdit::restore(clip, 4.0, 0.0, 0.0);
+
+    auto flat = clip;
+    ClipOperations::flattenMidiClip(flat);
+    REQUIRE(flat.midiProgramChangeData.size() == 1);
+    CHECK(flat.midiProgramChangeData[0].program == 12);
+    CHECK(flat.midiProgramChangeData[0].beatPosition == Approx(0.0));
+    REQUIRE(flat.midiCCData.size() == 2);
+    CHECK(flat.midiCCData[0].value == 90);
+    CHECK(flat.midiCCData[0].beatPosition == Approx(0.0));
+    CHECK(flat.midiCCData[1].value == 50);
+    CHECK(flat.midiCCData[1].beatPosition == Approx(1.0));
+
+    // A loop wrap carries on from the pass before, so nothing is chased there.
+    auto looped = noteEveryBeat(0.0, 8.0, 0);
+    looped.midiCCData.push_back(MidiCCData{.controller = 7, .value = 20, .beatPosition = 0.0});
+    looped.midiCCData.push_back(MidiCCData{.controller = 7, .value = 90, .beatPosition = 6.0});
+    looped.loopEnabled = true;
+    MidiClipEdit::restore(looped, 4.0, 4.0, 4.0);
+    ClipOperations::flattenMidiClip(looped);
+    REQUIRE(looped.midiCCData.size() == 3);
+    CHECK(looped.midiCCData[0].value == 20);
+    CHECK(looped.midiCCData[1].beatPosition == Approx(2.0));
+    CHECK(looped.midiCCData[2].beatPosition == Approx(6.0));
+}
