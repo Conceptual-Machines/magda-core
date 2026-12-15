@@ -273,6 +273,8 @@ bool ClipInspector::editSessionClipSpan(SessionSpanField field, double value) {
     const auto fold = clip->midiFold();
     const double start = fold.anchorBeats;
     const double end = start + clip->placement.lengthBeats;
+    if (field != SessionSpanField::Length)
+        value += beatOneOffsetBeats(*clip, bpm);  // the fields count from beat 1
     auto& undo = magda::UndoManager::getInstance();
     if (field == SessionSpanField::Start) {
         if (clip->loopEnabled)
@@ -406,7 +408,7 @@ void ClipInspector::initClipSection() {
             return;
 
         const double bpm = projectBpm();
-        double newLoopStartBeats = clipLoopStartValue_->getValue();
+        double newLoopStartBeats = clipLoopStartValue_->getValue() + beatOneOffsetBeats(*clip, bpm);
         if (clip->isMidi()) {
             // The setter keeps the phase the clip's start reads at.
             magda::UndoManager::getInstance().executeCommand(
@@ -445,7 +447,7 @@ void ClipInspector::initClipSection() {
             return;
 
         const double bpm = projectBpm();
-        double newLoopEndBeats = clipLoopEndValue_->getValue();
+        double newLoopEndBeats = clipLoopEndValue_->getValue() + beatOneOffsetBeats(*clip, bpm);
 
         double newLoopLengthSeconds = NAN;
         if (clip->isAudio()) {

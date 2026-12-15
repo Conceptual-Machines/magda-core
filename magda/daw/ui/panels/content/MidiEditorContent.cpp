@@ -666,7 +666,12 @@ void MidiEditorContent::updateTimeRuler() {
                                      state.tempo.timeSignatureDenominator);
     }
     timeRuler_->setTempo(tempo);
-    timeRuler_->setBarOrigin(0.0);
+    // In clip view, bars count from the clip's beat 1 (#3651); on the timeline, the project's.
+    const double beatOneDisplay =
+        clip && relativeTimeMode_ ? magda::ClipOperations::midiBeatOne(*clip) -
+                                        magda::ClipOperations::getMidiVisibleRange(*clip).startBeat
+                                  : 0.0;
+    timeRuler_->setBarOrigin(beatOneDisplay * 60.0 / tempo);
 
     // Get timeline length
     double timelineLength = 300.0;
@@ -1013,6 +1018,19 @@ void MidiEditorContent::updateGridResolution() {
             onAutoGridDisplayChanged(num, den);
         }
     }
+}
+
+void MidiEditorContent::setBeatOne(magda::ClipId clipId, double contentBeat) {
+    magda::UndoManager::getInstance().executeCommand(
+        std::make_unique<magda::SetClipPropertyCommand>(
+            clipId, "Set 1 Here", [contentBeat](auto& clips, magda::ClipId id) {
+                clips.setMidiBeatOne(id, contentBeat);
+            }));
+}
+
+double MidiEditorContent::gridOriginBeats(magda::ClipId clipId) const {
+    const auto* clip = magda::ClipManager::getInstance().getClip(clipId);
+    return clip && relativeTimeMode_ ? magda::ClipOperations::midiBeatOne(*clip) : 0.0;
 }
 
 double MidiEditorContent::snapBeatToGrid(double beat) const {

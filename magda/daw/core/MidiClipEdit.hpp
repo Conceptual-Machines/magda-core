@@ -80,8 +80,11 @@ struct MidiClipEdit {
         piece.loopLengthBeats_ = whole.loopLengthBeats_;
     }
 
-    /// F1, J1: the notes now are what played, from content beat zero, with no loop.
+    /// F1, J1: the notes now are what played, from content beat zero, with no loop. Beat 1
+    /// moves with the start, which becomes beat zero.
     static void clear(ClipInfo& clip) {
+        if (clip.isMidi() && clip.midi().beatOneBeats)
+            *clip.midi().beatOneBeats -= clip.midiAnchorBeats_;
         clip.loopEnabled = false;
         restore(clip, 0.0, 0.0, 0.0);
     }

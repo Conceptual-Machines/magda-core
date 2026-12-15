@@ -366,8 +366,9 @@ class MoveMidiNoteBetweenClipsCommand : public MidiEditCommand {
  */
 class QuantizeMidiNotesCommand : public MidiEditCommand {
   public:
+    /// Starts snap to the grid counted from @p originBeats, the clip's beat 1 in its editor.
     QuantizeMidiNotesCommand(ClipId clipId, std::vector<size_t> noteIndices, double gridResolution,
-                             QuantizeMode mode);
+                             QuantizeMode mode, double originBeats = 0.0);
 
     void apply() override;
     void undo() override;
@@ -380,6 +381,7 @@ class QuantizeMidiNotesCommand : public MidiEditCommand {
     std::vector<size_t> noteIndices_;
     double gridResolution_;
     QuantizeMode mode_;
+    double originBeats_;
 
     struct OldValues {
         size_t noteIndex;

@@ -502,45 +502,41 @@ void PianoRollGridComponent::paintBeatLines(juce::Graphics& g, juce::Rectangle<i
     const double barBeats = beatsPerBar(timeSignatureNumerator_, timeSignatureDenominator_);
     const double sigBeat = signatureBeatLength(timeSignatureDenominator_);
 
-    // Pass 1: Subdivision lines at grid resolution (finest, drawn first)
-    // Use integer counter to avoid floating-point drift (important for triplets etc.)
-    {
-        g.setColour(ActiveTheme::getColour(ActiveTheme::MIDI_ROW_LINE));
-        int numLines = static_cast<int>(std::ceil(lengthBeats / gridRes));
-        for (int i = 0; i <= numLines; i++) {
-            double beat = i * gridRes;
-            if (beat > lengthBeats)
-                break;
-            // Skip positions on signature beats (drawn in pass 2/3)
-            double nearest = std::round(beat / sigBeat) * sigBeat;
-            if (std::abs(beat - nearest) < 0.001)
-                continue;
-            int x = beatToPixel(beat);
+    // Lines count from the clip's beat 1, over display beats 0 to lengthBeats. Integer steps
+    // avoid floating-point drift (triplets).
+    const double origin = barOriginDisplayBeats();
+    const auto forEachLine = [&](double step, auto&& draw) {
+        const auto first = static_cast<long long>(std::ceil((-origin - 0.001) / step));
+        for (long long i = first; origin + static_cast<double>(i) * step <= lengthBeats + 0.001;
+             ++i) {
+            const double fromOrigin = static_cast<double>(i) * step;
+            const int x = beatToPixel(origin + fromOrigin);
             if (x >= left && x <= right)
-                g.drawVerticalLine(x, top, bottom);
+                draw(fromOrigin, x);
         }
-    }
+    };
+    const auto onMultiple = [](double value, double of) {
+        const double remainder = value - std::floor(value / of) * of;
+        return remainder < 0.001 || remainder > of - 0.001;
+    };
+
+    // Pass 1: Subdivision lines at grid resolution (finest, drawn first)
+    g.setColour(ActiveTheme::getColour(ActiveTheme::MIDI_ROW_LINE));
+    forEachLine(gridRes, [&](double fromOrigin, int x) {
+        if (!onMultiple(fromOrigin, sigBeat))
+            g.drawVerticalLine(x, top, bottom);
+    });
 
     // Pass 2: Beat lines (always visible)
     g.setColour(ActiveTheme::getColour(ActiveTheme::MIDI_ROW_LINE).brighter(0.25f));
-    for (int b = 1; b * sigBeat <= lengthBeats + 0.001; b++) {
-        const double beat = b * sigBeat;
-        // Skip bar boundaries (drawn in pass 3)
-        const double barRemainder = std::fmod(beat, barBeats);
-        if (barRemainder < 0.001 || barRemainder > barBeats - 0.001)
-            continue;
-        int x = beatToPixel(beat);
-        if (x >= left && x <= right)
+    forEachLine(sigBeat, [&](double fromOrigin, int x) {
+        if (!onMultiple(fromOrigin, barBeats))
             g.drawVerticalLine(x, top, bottom);
-    }
+    });
 
     // Pass 3: Bar lines (brightest, always visible, drawn last)
     g.setColour(ActiveTheme::getColour(ActiveTheme::MIDI_TOOL_ACTIVE_BORDER));
-    for (int bar = 0; bar * barBeats <= lengthBeats + 0.001; bar++) {
-        int x = beatToPixel(bar * barBeats);
-        if (x >= left && x <= right)
-            g.drawVerticalLine(x, top, bottom);
-    }
+    forEachLine(barBeats, [&](double, int x) { g.drawVerticalLine(x, top, bottom); });
 }
 
 void PianoRollGridComponent::paintOverChildren(juce::Graphics& g) {
@@ -681,12 +677,24 @@ void PianoRollGridComponent::mouseDown(const juce::MouseEvent& e) {
             menu.addItem(14, "Legato", selectedIndices.size() >= 2);
             menu.addItem(15, "Slice...", !selectedIndices.empty());
 
+            // The clip's own bars show only in relative mode, so beat 1 is set there.
+            const double beatOne =
+                clipBeatForDisplayBeat(clipId_, snapBeatToGrid(pixelToBeat(e.x)));
+            if (relativeMode_) {
+                menu.addSeparator();
+                menu.addItem(16, "Set 1 Here", onSetBeatOne != nullptr);
+            }
+
             menu.showMenuAsync(juce::PopupMenu::Options(), [this,
                                                             indices = std::move(selectedIndices),
-                                                            gridRes =
-                                                                gridResolutionBeats_](int result) {
+                                                            gridRes = gridResolutionBeats_,
+                                                            beatOne](int result) {
                 if (result == 0)
                     return;
+                if (result == 16 && onSetBeatOne) {
+                    onSetBeatOne(clipId_, beatOne);
+                    return;
+                }
                 if (result == 10 && onCopyNotes)
                     onCopyNotes(clipId_, indices);
                 else if (result == 11 && onPasteNotes)
@@ -1886,11 +1894,19 @@ void PianoRollGridComponent::clipPropertyChanged(ClipId clipId) {
     }
 }
 
+double PianoRollGridComponent::barOriginDisplayBeats() const {
+    if (!relativeMode_)
+        return 0.0;
+    const auto* clip = ClipManager::getInstance().getClip(clipId_);
+    return clip ? displayBeatForClipBeat(clipId_, ClipOperations::midiBeatOne(*clip)) : 0.0;
+}
+
 double PianoRollGridComponent::snapBeatToGrid(double beat) const {
     if (!snapEnabled_ || gridResolutionBeats_ <= 0.0) {
         return beat;
     }
-    return std::round(beat / gridResolutionBeats_) * gridResolutionBeats_;
+    const double origin = barOriginDisplayBeats();
+    return origin + std::round((beat - origin) / gridResolutionBeats_) * gridResolutionBeats_;
 }
 
 double PianoRollGridComponent::snapBeatToGridFloor(int mouseX) const {
@@ -1901,20 +1917,20 @@ double PianoRollGridComponent::snapBeatToGridFloor(int mouseX) const {
     // Grid lines render at rounded integer pixels (beatToPixel), so decide the
     // containing cell against those same rounded boundaries: the click lands
     // in the cell whose rendered start is at or left of the clicked pixel.
-    double cell = std::floor(beat / gridResolutionBeats_ + 1e-6);
-    if (beatToPixel((cell + 1.0) * gridResolutionBeats_) <= mouseX)
+    const double origin = barOriginDisplayBeats();
+    const auto lineAt = [&](double cell) { return origin + cell * gridResolutionBeats_; };
+    double cell = std::floor((beat - origin) / gridResolutionBeats_ + 1e-6);
+    if (beatToPixel(lineAt(cell + 1.0)) <= mouseX)
         cell += 1.0;
-    else if (beatToPixel(cell * gridResolutionBeats_) > mouseX)
+    else if (beatToPixel(lineAt(cell)) > mouseX)
         cell -= 1.0;
-    return cell * gridResolutionBeats_;
+    return lineAt(cell);
 }
 
 bool PianoRollGridComponent::isNearGridLine(int mouseX) const {
     if (gridResolutionBeats_ <= 0.0)
         return false;
-    double beat = pixelToBeat(mouseX);
-    double nearestBeat = std::round(beat / gridResolutionBeats_) * gridResolutionBeats_;
-    int gridX = beatToPixel(nearestBeat);
+    int gridX = beatToPixel(getNearestGridLineBeat(mouseX));
     return std::abs(mouseX - gridX) <= GRID_LINE_HIT_TOLERANCE;
 }
 
@@ -1922,7 +1938,8 @@ double PianoRollGridComponent::getNearestGridLineBeat(int mouseX) const {
     double beat = pixelToBeat(mouseX);
     if (gridResolutionBeats_ <= 0.0)
         return beat;
-    return std::round(beat / gridResolutionBeats_) * gridResolutionBeats_;
+    const double origin = barOriginDisplayBeats();
+    return origin + std::round((beat - origin) / gridResolutionBeats_) * gridResolutionBeats_;
 }
 
 std::optional<PianoRollGridComponent::NoteInsertPosition>
@@ -2412,7 +2429,13 @@ void PianoRollGridComponent::createNoteComponents() {
                 }
             };
 
-            noteComp->snapBeatToGrid = [this](double beat) { return snapBeatToGrid(beat); };
+            // Notes snap in content beats, to the lines drawn from the clip's beat 1.
+            noteComp->snapBeatToGrid = [this, clipId](double beat) {
+                if (!relativeMode_)
+                    return snapBeatToGrid(beat);
+                return clipBeatForDisplayBeat(clipId,
+                                              snapBeatToGrid(displayBeatForClipBeat(clipId, beat)));
+            };
 
             noteComp->onRightClick = [this, clipId](size_t /*index*/,
                                                     const juce::MouseEvent& /*event*/) {

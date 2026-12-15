@@ -64,9 +64,10 @@ struct ClipDisplayInfo {
     double loopLengthSeconds;         // loop length in timeline-time
 
     // ------- Offset / phase (for playhead and orange-dot overlays) -------
-    double offsetPositionSeconds;     // offset in timeline coords (from file start)
-    double loopOffset;                // phase within the loop region (source-time)
-    double loopPhasePositionSeconds;  // phase position in timeline coords
+    double offsetPositionSeconds;         // offset in timeline coords (from file start)
+    double loopOffset;                    // phase within the loop region (source-time)
+    double loopPhasePositionSeconds;      // phase position in timeline coords
+    double beatOnePositionSeconds = 0.0;  // the clip's beat 1 (#3651), from file start
 
     // Active editor span on the original source-file ruler. Reversal mirrors
     // waveform content inside this range without moving the range itself.
@@ -281,6 +282,7 @@ struct ClipDisplayInfo {
         d.loopEndPositionSeconds = d.loopStartPositionSeconds + d.loopLengthSeconds;
 
         d.offsetPositionSeconds = d.sourceToTimeline(clipOffset);
+        d.beatOnePositionSeconds = d.sourceToTimeline(event.beatOneSeconds());
         d.loopPhasePositionSeconds = d.loopStartPositionSeconds + d.sourceToTimeline(d.loopOffset);
 
         d.activeRegionStartPositionSeconds =

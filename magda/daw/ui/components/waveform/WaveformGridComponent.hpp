@@ -233,6 +233,8 @@ class WaveformGridComponent : public juce::Component,
     std::function<void()> onSliceAtGrid;
     std::function<void()> onSliceWarpMarkersToDrumGrid;
     std::function<void()> onSliceAtGridToDrumGrid;
+    /// Set 1 Here (#3651), at display seconds from the file start.
+    std::function<void(double)> onSetBeatOne;
 
     // Zoom drag callback (deltas from start, anchorX in viewport coords)
     std::function<void(int deltaX, int deltaY, int anchorX, const juce::ModifierKeys& mods)>

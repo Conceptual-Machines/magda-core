@@ -654,10 +654,10 @@ void PianoRollContent::setupGridCallbacks() {
     };
 
     // Handle quantize from right-click context menu
-    gridComponent_->onQuantizeNotes = [](magda::ClipId clipId, std::vector<size_t> noteIndices,
-                                         magda::QuantizeMode mode, double gridBeats) {
-        auto cmd = std::make_unique<magda::QuantizeMidiNotesCommand>(clipId, std::move(noteIndices),
-                                                                     gridBeats, mode);
+    gridComponent_->onQuantizeNotes = [this](magda::ClipId clipId, std::vector<size_t> noteIndices,
+                                             magda::QuantizeMode mode, double gridBeats) {
+        auto cmd = std::make_unique<magda::QuantizeMidiNotesCommand>(
+            clipId, std::move(noteIndices), gridBeats, mode, gridOriginBeats(clipId));
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
     };
 
@@ -674,6 +674,10 @@ void PianoRollContent::setupGridCallbacks() {
         auto cmd =
             std::make_unique<magda::ResizeMultipleMidiNotesCommand>(clipId, std::move(newLengths));
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
+    };
+
+    gridComponent_->onSetBeatOne = [](magda::ClipId clipId, double contentBeat) {
+        setBeatOne(clipId, contentBeat);
     };
 
     // Handle copy from context menu

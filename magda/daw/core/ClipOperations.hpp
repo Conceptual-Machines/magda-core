@@ -77,6 +77,13 @@ class ClipOperations {
         return {fold.anchorBeats, juce::jmax(0.0, placed)};
     }
 
+    /// A MIDI clip's beat 1 in content beats (#3651): as set, else where its editor view starts.
+    static inline double midiBeatOne(const ClipInfo& clip) {
+        if (!clip.isMidi())
+            return 0.0;
+        return clip.midi().beatOneBeats.value_or(getMidiVisibleRange(clip).startBeat);
+    }
+
     /**
      * @brief The content beat heard at @p timelineBeat, or nullopt outside the clip.
      *

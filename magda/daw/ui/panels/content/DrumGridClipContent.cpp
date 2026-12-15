@@ -190,6 +190,7 @@ class DrumGridClipGrid : public juce::Component,
     std::function<void(magda::ClipId, std::vector<size_t>, magda::QuantizeMode, double)>
         onQuantizeNotes;
     std::function<void(magda::ClipId, std::vector<size_t>)> onCopyNotes;
+    std::function<void(magda::ClipId, double)> onSetBeatOne;  // Set 1 Here: content beat
     std::function<void(magda::ClipId)> onPasteNotes;
     std::function<void(magda::ClipId, std::vector<size_t>)> onDuplicateNotes;
     std::function<void(magda::ClipId, std::vector<size_t>)> onDeleteNotes;
@@ -526,44 +527,45 @@ class DrumGridClipGrid : public juce::Component,
             const double barBeats = magda::beatsPerBar(timeSigNumerator_, timeSigDenominator_);
             const double sigBeat = magda::signatureBeatLength(timeSigDenominator_);
 
+            // Lines count from the clip's beat 1, over the visible display beats.
+            const double origin = displayOriginBeats();
+            const auto forEachLine = [&](double step, auto&& draw) {
+                const auto first = static_cast<long long>(std::ceil((-origin - 0.001) / step));
+                for (long long i = first;; ++i) {
+                    const double fromOrigin = static_cast<double>(i) * step;
+                    const double beat = origin + fromOrigin;
+                    if (beat > beatsVisible + 1.0)
+                        break;
+                    const int x = static_cast<int>(beat * pixelsPerBeat_) + GRID_LEFT_PADDING;
+                    if (x > maxX)
+                        break;
+                    draw(fromOrigin, x);
+                }
+            };
+            const auto onMultiple = [](double value, double of) {
+                const double remainder = value - std::floor(value / of) * of;
+                return remainder < 0.001 || remainder > of - 0.001;
+            };
+
             // Pass 1: Subdivision lines at grid resolution (finest, drawn first)
             if (gridResolutionBeats_ > 0.0) {
                 g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER).withAlpha(0.45f));
-                int numLines =
-                    static_cast<int>(std::ceil((beatsVisible + 1.0) / gridResolutionBeats_));
-                for (int i = 0; i <= numLines; i++) {
-                    double beat = i * gridResolutionBeats_;
-                    if (beat > beatsVisible + 1.0)
-                        break;
-                    if (std::abs(beat - std::round(beat / sigBeat) * sigBeat) < 0.001)
-                        continue;
-                    int x = static_cast<int>(beat * pixelsPerBeat_) + GRID_LEFT_PADDING;
-                    if (x > maxX)
-                        break;
-                    g.drawVerticalLine(x, 0.0f, gridBottom);
-                }
+                forEachLine(gridResolutionBeats_, [&](double fromOrigin, int x) {
+                    if (!onMultiple(fromOrigin, sigBeat))
+                        g.drawVerticalLine(x, 0.0f, gridBottom);
+                });
             }
 
             // Pass 2: Beat lines
             g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER).withAlpha(0.55f));
-            for (int b = 1; b * sigBeat <= beatsVisible + 1.0; b++) {
-                const double barRemainder = std::fmod(b * sigBeat, barBeats);
-                if (barRemainder < 0.001 || barRemainder > barBeats - 0.001)
-                    continue;
-                int x = static_cast<int>(b * sigBeat * pixelsPerBeat_) + GRID_LEFT_PADDING;
-                if (x > maxX)
-                    break;
-                g.drawVerticalLine(x, 0.0f, gridBottom);
-            }
+            forEachLine(sigBeat, [&](double fromOrigin, int x) {
+                if (!onMultiple(fromOrigin, barBeats))
+                    g.drawVerticalLine(x, 0.0f, gridBottom);
+            });
 
             // Pass 3: Bar lines
             g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER).withAlpha(0.85f));
-            for (int bar = 0; bar * barBeats <= beatsVisible + 1.0; bar++) {
-                int x = static_cast<int>(bar * barBeats * pixelsPerBeat_) + GRID_LEFT_PADDING;
-                if (x > maxX)
-                    break;
-                g.drawVerticalLine(x, 0.0f, gridBottom);
-            }
+            forEachLine(barBeats, [&](double, int x) { g.drawVerticalLine(x, 0.0f, gridBottom); });
         }
 
         // Ghost notes from overlay tracks (#1281) — painted before the
@@ -841,12 +843,24 @@ class DrumGridClipGrid : public juce::Component,
                 menu.addSubMenu("Quantize", quantizeMenu, hasSelection);
             }
 
+            // The clip's own bars show only in relative mode, so beat 1 is set there.
+            double beatOneDisplay = pixelToBeat(e.x);
+            if (snapEnabled_ && gridResolutionBeats_ > 0.0)
+                beatOneDisplay = roundToGrid(beatOneDisplay, displayOriginBeats());
+            const double beatOne = displayBeatToClipBeat(beatOneDisplay);
+            if (relativeMode_) {
+                menu.addSeparator();
+                menu.addItem(16, "Set 1 Here", onSetBeatOne != nullptr);
+            }
+
             menu.showMenuAsync(
                 juce::PopupMenu::Options(), [this, indices = std::move(selectedIndices),
-                                             gridRes = gridResolutionBeats_](int result) {
+                                             gridRes = gridResolutionBeats_, beatOne](int result) {
                     if (result == 0)
                         return;
-                    if (result == 10 && onCopyNotes)
+                    if (result == 16 && onSetBeatOne)
+                        onSetBeatOne(clipId_, beatOne);
+                    else if (result == 10 && onCopyNotes)
                         onCopyNotes(clipId_, indices);
                     else if (result == 11 && onPasteNotes)
                         onPasteNotes(clipId_);
@@ -1022,7 +1036,7 @@ class DrumGridClipGrid : public juce::Component,
             // Plain click on empty cell -- add a note
             double addBeat = emptyClickBeat_;
             if (snapEnabled_ && gridResolutionBeats_ > 0.0)
-                addBeat = std::floor(addBeat / gridResolutionBeats_) * gridResolutionBeats_;
+                addBeat = floorToGrid(addBeat, contentOriginBeats());
 
             if (onNoteAdded)
                 onNoteAdded(clipId_, addBeat, (*padRows_)[emptyClickRow_].noteNumber,
@@ -1151,9 +1165,7 @@ class DrumGridClipGrid : public juce::Component,
     bool isNearGridLine(int mouseX) const {
         if (gridResolutionBeats_ <= 0.0)
             return false;
-        double beat = pixelToBeat(mouseX);
-        double nearestBeat = std::round(beat / gridResolutionBeats_) * gridResolutionBeats_;
-        int gridX = beatToPixel(nearestBeat);
+        int gridX = beatToPixel(getNearestGridLineBeat(mouseX));
         return std::abs(mouseX - gridX) <= GRID_LINE_HIT_TOLERANCE;
     }
 
@@ -1161,7 +1173,25 @@ class DrumGridClipGrid : public juce::Component,
         double beat = pixelToBeat(mouseX);
         if (gridResolutionBeats_ <= 0.0)
             return beat;
-        return std::round(beat / gridResolutionBeats_) * gridResolutionBeats_;
+        return roundToGrid(beat, displayOriginBeats());
+    }
+
+    /// The clip's beat 1 (#3651) in content beats in relative mode; 0 on the timeline.
+    double contentOriginBeats() const {
+        const auto* clip = magda::ClipManager::getInstance().getClip(clipId_);
+        return relativeMode_ && clip ? magda::ClipOperations::midiBeatOne(*clip) : 0.0;
+    }
+
+    double displayOriginBeats() const {
+        return relativeMode_ ? clipBeatToDisplayBeat(contentOriginBeats()) : 0.0;
+    }
+
+    double roundToGrid(double beat, double origin) const {
+        return origin + std::round((beat - origin) / gridResolutionBeats_) * gridResolutionBeats_;
+    }
+
+    double floorToGrid(double beat, double origin) const {
+        return origin + std::floor((beat - origin) / gridResolutionBeats_) * gridResolutionBeats_;
     }
 
     int beatToPixel(double beat) const {
@@ -1330,7 +1360,7 @@ class DrumGridClipGrid : public juce::Component,
     double snapBeatToGrid(double beat) const {
         if (!snapEnabled_ || gridResolutionBeats_ <= 0.0)
             return beat;
-        return std::round(beat / gridResolutionBeats_) * gridResolutionBeats_;
+        return roundToGrid(beat, contentOriginBeats());
     }
 
     double getDefaultNoteLengthBeats() const {
@@ -1397,8 +1427,8 @@ class DrumGridClipGrid : public juce::Component,
         double start = juce::jmin(repeatStampStartBeat_, repeatStampEndBeat_);
         double end = juce::jmax(repeatStampStartBeat_, repeatStampEndBeat_);
         if (snapEnabled_ && gridResolutionBeats_ > 0.0) {
-            start = std::floor(start / gridResolutionBeats_) * gridResolutionBeats_;
-            end = std::floor(end / gridResolutionBeats_) * gridResolutionBeats_;
+            start = floorToGrid(start, contentOriginBeats());
+            end = floorToGrid(end, contentOriginBeats());
         }
 
         for (double beat = start; beat <= end + 0.000001; beat += step)
@@ -2387,11 +2417,14 @@ DrumGridClipContent::DrumGridClipContent() {
         setVelocityLaneSelectedNotes(noteIndices);
     };
 
+    gridComponent_->onSetBeatOne = [](magda::ClipId clipId, double contentBeat) {
+        setBeatOne(clipId, contentBeat);
+    };
     // Handle quantize from right-click context menu
-    gridComponent_->onQuantizeNotes = [](magda::ClipId clipId, std::vector<size_t> noteIndices,
-                                         magda::QuantizeMode mode, double gridBeats) {
-        auto cmd = std::make_unique<magda::QuantizeMidiNotesCommand>(clipId, std::move(noteIndices),
-                                                                     gridBeats, mode);
+    gridComponent_->onQuantizeNotes = [this](magda::ClipId clipId, std::vector<size_t> noteIndices,
+                                             magda::QuantizeMode mode, double gridBeats) {
+        auto cmd = std::make_unique<magda::QuantizeMidiNotesCommand>(
+            clipId, std::move(noteIndices), gridBeats, mode, gridOriginBeats(clipId));
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
     };
 

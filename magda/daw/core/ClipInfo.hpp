@@ -352,6 +352,9 @@ struct AudioEvent {
     LoopLengthIntent loopLengthIntent = LoopLengthIntent::Source;
     double musicalLoopLengthBeats = 0.0;
 
+    /// The clip's beat 1 (#3651): where its bars count from, as a position in the source.
+    int64_t beatOneSamples = 0;
+
     /// Source seconds mapped through the warp markers.
     ///
     /// Markers are (sourceTime, warpTime) pairs in source seconds, and the map
@@ -476,6 +479,7 @@ struct AudioEvent {
         sourceAnchorSamples = scale(sourceAnchorSamples);
         loopStartSamples = scale(loopStartSamples);
         loopLengthSamples = scale(loopLengthSamples);
+        beatOneSamples = scale(beatOneSamples);
     }
 
     // ---- Interpretation (seeded from the Source, then owned by the user) ---
@@ -705,6 +709,9 @@ struct AudioEvent {
     }
     double anchorBeats() const {
         return hasInterpretedBpm() ? anchorSeconds() * interpBpm / 60.0 : 0.0;
+    }
+    double beatOneSeconds() const {
+        return static_cast<double>(beatOneSamples) / sourceSampleRate();
     }
     void setAnchorSeconds(double seconds) {
         sourceAnchorSamples =
@@ -1010,6 +1017,10 @@ struct MidiClipModel {
     // single take. Empty comp = no comp.
     std::vector<MidiCompSection> comp;
     bool compActive = false;
+
+    /// The clip's beat 1 (#3651): where its bars count from, in content beats. Unset counts
+    /// from where the editor shows the clip starting (ClipOperations::midiBeatOne).
+    std::optional<double> beatOneBeats;
 
     bool operator==(const MidiClipModel&) const = default;
 };
@@ -1422,7 +1433,7 @@ struct ClipInfo {
     }
 
     /// Event fields a ghost sibling mirrors: what the source IS and how it is
-    /// interpreted, plus the gain envelope, which belongs to the sound. The
+    /// interpreted, plus the gain envelope and beat 1, which belong to the sound. The
     /// placement-coupled fields (anchor, loop region, speedRatio, fades,
     /// channels, gain, and the event's own geometry) stay
     /// per-instance, so one ghost's resize or trim cannot corrupt its siblings.
@@ -1450,6 +1461,7 @@ struct ClipInfo {
         dst.autoDetectBeats = src.autoDetectBeats;
         dst.beatSensitivity = src.beatSensitivity;
         dst.gainEnvelope = src.gainEnvelope;
+        dst.beatOneSamples = src.beatOneSamples;
         // The region stays per-instance, but one sized by the interpretation
         // has to follow the interpretation it just received.
         dst.afterInterpretationChange();
@@ -1466,7 +1478,7 @@ struct ClipInfo {
                a.autoPitchMode == b.autoPitchMode && a.pitchChange == b.pitchChange &&
                a.transpose == b.transpose && a.reversed == b.reversed &&
                a.autoDetectBeats == b.autoDetectBeats && a.beatSensitivity == b.beatSensitivity &&
-               a.gainEnvelope == b.gainEnvelope;
+               a.gainEnvelope == b.gainEnvelope && a.beatOneSamples == b.beatOneSamples;
     }
 
     /// Copy the content-defining fields from a link-group sibling (ghost-clip

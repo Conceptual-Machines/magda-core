@@ -20,6 +20,7 @@
 #include "magda/daw/core/AppPaths.hpp"
 #include "magda/daw/core/AutomationManager.hpp"
 #include "magda/daw/core/ChainWalk.hpp"
+#include "magda/daw/core/ClipDisplayInfo.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/Config.hpp"
 #include "magda/daw/core/DeviceState.hpp"
@@ -4774,4 +4775,52 @@ TEST_CASE("The preset names a device and a track show survive a roundtrip",
     REQUIRE(ProjectSerializer::deserializeDeviceInfo(
         ProjectSerializer::serializeDeviceInfo(plainDevice), plainDeviceLoaded));
     CHECK(plainDeviceLoaded.presetName.isEmpty());
+}
+
+TEST_CASE("A clip's beat 1 survives a save, and an unset one writes nothing",
+          "[project][serialization][clip]") {
+    ClipInfo midi;
+    midi.id = 95;
+    midi.setMidiContent();
+    midi.setPlacementBeats(0.0, 8.0);
+    auto json = ProjectSerializer::serializeClipInfo(midi);
+    CHECK_FALSE(json.getDynamicObject()->hasProperty("beatOneBeats"));
+
+    midi.midi().beatOneBeats = 2.75;
+    json = ProjectSerializer::serializeClipInfo(midi);
+    ClipInfo loadedMidi;
+    REQUIRE(ProjectSerializer::deserializeClipInfo(json, loadedMidi));
+    REQUIRE(loadedMidi.midi().beatOneBeats.has_value());
+    CHECK(*loadedMidi.midi().beatOneBeats == Approx(2.75));
+
+    ClipInfo audio;
+    audio.id = 96;
+    audio.setPlacementBeats(0.0, 8.0);
+    magda::test::giveAudioEvent(audio, "/tmp/beat_one.wav", 4.0);
+    magda::test::audioEvent(audio).beatOneSamples = 12345;
+    json = ProjectSerializer::serializeClipInfo(audio);
+    ClipInfo loadedAudio;
+    REQUIRE(ProjectSerializer::deserializeClipInfo(json, loadedAudio));
+    REQUIRE(loadedAudio.primaryEvent() != nullptr);
+    CHECK(loadedAudio.primaryEvent()->beatOneSamples == 12345);
+}
+
+TEST_CASE("Set 1 Here on an audio clip puts beat 1 on the editor's ruler at that source position",
+          "[project][clip][audio]") {
+    ProjectTestFixture fixture;
+    const auto trackId = TrackManager::getInstance().createTrack("Audio", TrackType::Media);
+    ClipInfo clip;
+    clip.id = 97;
+    clip.trackId = trackId;
+    clip.setPlacementBeats(0.0, 8.0);
+    magda::test::giveAudioEvent(clip, "/tmp/beat_one_display.wav", 4.0);
+    magda::test::audioEvent(clip).speedRatio = 2.0;
+    ClipManager::getInstance().restoreClip(clip);
+
+    ClipManager::getInstance().setAudioBeatOne(clip.id, 1.0);
+    const auto* live = ClipManager::getInstance().getClip(clip.id);
+    REQUIRE(live != nullptr);
+    CHECK(live->primaryEvent()->beatOneSeconds() == Approx(1.0));
+    // At double speed a source second is half a second on the editor's ruler.
+    CHECK(ClipDisplayInfo::from(*live, 120.0, 4.0).beatOnePositionSeconds == Approx(0.5));
 }

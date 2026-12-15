@@ -13,6 +13,7 @@
 #include "magda/daw/core/ClipOperations.hpp"
 #include "magda/daw/core/ClipPropertyCommands.hpp"
 #include "magda/daw/core/MidiClipEdit.hpp"
+#include "magda/daw/core/MidiNoteCommands.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 
 /**
@@ -444,4 +445,80 @@ TEST_CASE("F1: flatten starts with each controller where playback chases it",
     CHECK(looped.midiCCData[0].value == 20);
     CHECK(looped.midiCCData[1].beatPosition == Approx(2.0));
     CHECK(looped.midiCCData[2].beatPosition == Approx(6.0));
+}
+
+TEST_CASE("B1: Set 1 Here moves beat 1 and nothing else, in one undo step", "[clip][midi][spec]") {
+    Fixture fixture;
+    auto clip = noteEveryBeat(4.0, 8.0);
+    clip.loopEnabled = true;
+    MidiClipEdit::restore(clip, 1.0, 2.0, 4.0);
+    const ClipId id = fixture.place(clip);
+    const auto before = live(id);
+    REQUIRE(ClipOperations::midiBeatOne(before) == Approx(0.0));
+
+    SetClipPropertyCommand setBeatOne(id, "Set 1 Here", [](ClipManager& clips, ClipId clipId) {
+        clips.setMidiBeatOne(clipId, 2.5);
+    });
+    setBeatOne.execute();
+    REQUIRE(ClipOperations::midiBeatOne(live(id)) == Approx(2.5));
+    requireSameFold(live(id).midiFold(), before.midiFold());
+    REQUIRE(live(id).midiNotes.size() == before.midiNotes.size());
+    for (size_t i = 0; i < before.midiNotes.size(); ++i) {
+        REQUIRE(live(id).midiNotes[i].startBeat == Approx(before.midiNotes[i].startBeat));
+        REQUIRE(live(id).midiNotes[i].noteNumber == before.midiNotes[i].noteNumber);
+    }
+    REQUIRE(live(id).placement.startBeat == Approx(before.placement.startBeat));
+    requireSameTimeline(timelineNoteOns(live(id)), timelineNoteOns(before));
+
+    setBeatOne.undo();
+    REQUIRE_FALSE(live(id).midi().beatOneBeats.has_value());
+}
+
+TEST_CASE("B1: beat 1 not yet set counts from where the editor shows the clip starting",
+          "[clip][midi][spec]") {
+    auto clip = noteEveryBeat(0.0, 8.0);
+    MidiClipEdit::restore(clip, 3.0, 0.0, 0.0);
+    REQUIRE(ClipOperations::midiBeatOne(clip) == Approx(3.0));
+    clip.loopEnabled = true;
+    MidiClipEdit::restore(clip, 3.0, 2.0, 4.0);
+    REQUIRE(ClipOperations::midiBeatOne(clip) == Approx(0.0));
+}
+
+TEST_CASE("B2: copies and split pieces keep beat 1; flatten moves it with the start",
+          "[clip][midi][spec]") {
+    Fixture fixture;
+    auto& cm = ClipManager::getInstance();
+    auto clip = noteEveryBeat(4.0, 10.0);
+    MidiClipEdit::restore(clip, 2.0, 0.0, 0.0);
+    clip.midi().beatOneBeats = 1.5;
+    const ClipId id = fixture.place(clip);
+
+    const ClipId right = cm.splitClipAtBeat(id, 7.0, kBpm);
+    REQUIRE(right != INVALID_CLIP_ID);
+    REQUIRE(live(right).midi().beatOneBeats.value_or(0.0) == Approx(1.5));
+
+    const ClipId copy = cm.duplicateClip(id);
+    REQUIRE(copy != INVALID_CLIP_ID);
+    REQUIRE(live(copy).midi().beatOneBeats.value_or(0.0) == Approx(1.5));
+
+    auto flat = live(id);
+    ClipOperations::flattenMidiClip(flat);
+    REQUIRE(flat.midi().beatOneBeats.value_or(0.0) == Approx(-0.5));
+}
+
+TEST_CASE("B1: quantize in the editor lands on the grid counted from beat 1",
+          "[clip][midi][spec]") {
+    Fixture fixture;
+    auto clip = noteEveryBeat(0.0, 8.0, 0);
+    MidiNote note;
+    note.noteNumber = 60;
+    note.velocity = 100;
+    note.startBeat = 1.4;
+    note.lengthBeats = 0.5;
+    clip.midiNotes.push_back(note);
+    const ClipId id = fixture.place(clip);
+
+    QuantizeMidiNotesCommand quantize(id, {0}, 1.0, QuantizeMode::StartOnly, 0.5);
+    quantize.execute();
+    REQUIRE(live(id).midiNotes[0].startBeat == Approx(1.5));
 }
