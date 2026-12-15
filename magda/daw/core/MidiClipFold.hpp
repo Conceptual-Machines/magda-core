@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cmath>
+#include <optional>
 
 /**
  * @file MidiClipFold.hpp
@@ -87,29 +88,33 @@ void forEachFoldPass(const MidiFold& fold, double startBeat, double endBeat, dou
         return;
     }
 
+    // Elapsed beats are measured in loop time, from the loop start. The first pass runs from the
+    // start, which may sit before the loop (P3), to the loop end; each later pass is the region.
     const double length = fold.loopLengthBeats;
     const double phase = fold.anchorBeats - fold.loopStartBeats;
     const double elapsedStart = startBeat - fold.clipStartBeat + phase;
     const double elapsedEnd = endBeat - fold.clipStartBeat + phase;
 
-    const double firstPass = std::floor(elapsedStart / length);
+    const double firstPass = std::fmax(0.0, std::floor(elapsedStart / length));
     // The end is half open, so a range ending exactly on a wrap belongs to the pass it played.
-    const double lastPass = std::floor(std::nextafter(elapsedEnd, elapsedStart) / length);
+    const double lastPass =
+        std::fmax(0.0, std::floor(std::nextafter(elapsedEnd, elapsedStart) / length));
 
     for (double index = firstPass; index <= lastPass; index += 1.0) {
-        const double passStart = index * length;
-        const double passEnd = passStart + length;
+        const double passStart = index == 0.0 ? std::fmin(0.0, phase) : index * length;
+        const double passEnd = (index + 1.0) * length;
 
         const double from = std::fmax(elapsedStart, passStart);
         const double to = std::fmin(elapsedEnd, passEnd);
         if (to <= from)
             continue;
 
+        const double loopTime = index * length;
         MidiFoldPass pass;
-        pass.timelineOfContentZero = fold.clipStartBeat - phase + passStart - fold.loopStartBeats;
-        pass.contentStart = fold.loopStartBeats + (from - passStart);
-        pass.contentEnd = fold.loopStartBeats + (to - passStart);
-        pass.windowStart = fold.loopStartBeats;
+        pass.timelineOfContentZero = fold.clipStartBeat - phase + loopTime - fold.loopStartBeats;
+        pass.contentStart = fold.loopStartBeats + (from - loopTime);
+        pass.contentEnd = fold.loopStartBeats + (to - loopTime);
+        pass.windowStart = fold.loopStartBeats + (passStart - loopTime);
         pass.windowEnd = fold.loopStartBeats + length;
         pass.startsPass = elapsedStart <= passStart;
         pass.endsPass = elapsedEnd >= passEnd;
@@ -167,7 +172,46 @@ inline double contentBeatAt(const MidiFold& fold, double timelineBeat) {
 
     const double length = fold.loopLengthBeats;
     const double phased = elapsed + fold.anchorBeats - fold.loopStartBeats;
+    if (phased < length)
+        return fold.loopStartBeats + phased;
     return fold.loopStartBeats + (phased - std::floor(phased / length) * length);
+}
+
+/**
+ * @brief The clip beat, from the clip's start, where @p contentBeat plays in the pass nearest
+ *        @p nearClipBeat, or nullopt when a clip @p clipLengthBeats long never plays it.
+ */
+inline std::optional<double> clipBeatOfContent(const MidiFold& fold, double clipLengthBeats,
+                                               double contentBeat, double nearClipBeat) {
+    std::optional<double> best;
+    forEachPlayedRange(
+        fold, clipLengthBeats, [&](const MidiFoldPass& pass, double from, double to) {
+            if (contentBeat < from || contentBeat >= to)
+                return;
+            const double at = pass.timelineOfContentZero + contentBeat;
+            if (!best || std::abs(at - nearClipBeat) < std::abs(*best - nearClipBeat))
+                best = at;
+        });
+    return best;
+}
+
+/**
+ * @brief Calls @p visit with each clip beat, from the clip's start, where a clip
+ *        @p clipLengthBeats long goes back to its loop start.
+ */
+template <typename Visit>
+void forEachLoopReturn(const MidiFold& fold, double clipLengthBeats, Visit&& visit) {
+    if (!fold.loops())
+        return;
+    const double length = fold.loopLengthBeats;
+    const double phase = fold.anchorBeats - fold.loopStartBeats;
+    const double first = std::fmax(1.0, std::floor(phase / length) + 1.0);
+    for (double index = first;; index += 1.0) {
+        const double at = index * length - phase;
+        if (at >= clipLengthBeats)
+            return;
+        visit(at);
+    }
 }
 
 }  // namespace magda

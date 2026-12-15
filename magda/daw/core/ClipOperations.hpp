@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "ClipInfo.hpp"
+#include "MidiClipEdit.hpp"
 #include "TempoUtils.hpp"
 #include "TimeStretchModes.hpp"
 
@@ -69,9 +70,10 @@ class ClipOperations {
         const double placed =
             clip.placement.lengthBeats > 0.0 ? clip.placement.lengthBeats : clip.lengthBeats;
         // A looped clip keeps its notes outside the loop region, so the editor shows them too.
-        if (clip.midiFold().loops())
-            return {0.0, juce::jmax(placed, clip.loopStartBeats + clip.loopLengthBeats)};
-        return {clip.midiAnchorBeats, juce::jmax(0.0, placed)};
+        const auto fold = clip.midiFold();
+        if (fold.loops())
+            return {0.0, juce::jmax(placed, fold.loopStartBeats + fold.loopLengthBeats)};
+        return {fold.anchorBeats, juce::jmax(0.0, placed)};
     }
 
     /**
@@ -127,15 +129,24 @@ class ClipOperations {
     static inline double timelineBeatForContentBeat(const ClipInfo& clip, double contentBeat,
                                                     double nearTimelineBeat, double bpm) {
         const double start = clip.placement.startBeat;
-        const double offset = clip.isMidi() ? clip.midiLoopPhaseBeats() : 0.0;
+        const double end = clip.placement.endBeat();
+        if (clip.isMidi()) {
+            const auto fold = clip.midiFold(0.0);
+            if (!fold.loops())
+                return start + contentBeat - fold.anchorBeats;
+            if (const auto at = clipBeatOfContent(fold, clip.placement.lengthBeats, contentBeat,
+                                                  nearTimelineBeat - start))
+                return start + *at;
+            return juce::jlimit(start, end, start + contentBeat - fold.anchorBeats);
+        }
+
         const double loopLength = clip.loopLengthInBeats(bpm);
         if (!clip.loopEnabled || loopLength <= 0.0)
-            return start + contentBeat - (clip.isMidi() ? clip.midiAnchorBeats : 0.0);
+            return start + contentBeat;
 
-        const double end = clip.placement.endBeat();
         const double phase = wrapPhase(contentBeat - clip.loopStartInBeats(bpm), loopLength);
-        const double pass = std::floor((nearTimelineBeat - start + offset) / loopLength);
-        double target = start + pass * loopLength + phase - offset;
+        const double pass = std::floor((nearTimelineBeat - start) / loopLength);
+        double target = start + pass * loopLength + phase;
         while (target < start)
             target += loopLength;
         while (target > end)
@@ -319,8 +330,7 @@ class ClipOperations {
                 }
             }
         } else if (clip.isMidi()) {
-            // The start reads on by what the edge moved, looped or not.
-            clip.midiAnchorBeats += actualDelta * bpm / 60.0;
+            MidiClipEdit::moveLeftEdge(clip, actualDelta * bpm / 60.0);
         }
 
         // Clip placement is beat-domain. Seconds are derived cache values for
@@ -1106,10 +1116,7 @@ class ClipOperations {
         clip.midiProgramChangeData = flattenPoints(clip.midiProgramChangeData);
         clip.midiNotes = std::move(notes);
 
-        clip.loopEnabled = false;
-        clip.loopStartBeats = 0.0;
-        clip.loopLengthBeats = 0.0;
-        clip.midiAnchorBeats = 0.0;
+        MidiClipEdit::clear(clip);
     }
 };
 

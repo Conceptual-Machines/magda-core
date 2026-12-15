@@ -151,20 +151,18 @@ void ClipInspector::updateLoopValueDisplays(const magda::ClipInfo& clip, double 
         return;
     }
 
-    // MIDI loops clip beats on the clip.
-    clipLoopStartValue_->setValue(clip.loopStartBeats, juce::dontSendNotification);
-
-    double loopLengthDisplayBeats = clip.loopLengthInBeats(loopBpm);
-    if (loopLengthDisplayBeats <= 0.0)
-        loopLengthDisplayBeats = clip.getLengthInBeats();
-    clipLoopEndValue_->setValue(clip.loopStartBeats + loopLengthDisplayBeats,
-                                juce::dontSendNotification);
+    // MIDI loops clip beats on the clip. With no region yet, the one loop on would make (L1).
+    const auto fold = clip.midiFold();
+    const bool hasRegion = fold.loopLengthBeats > 0.0;
+    const double loopStart = hasRegion ? fold.loopStartBeats : fold.anchorBeats;
+    const double loopLength = hasRegion ? fold.loopLengthBeats : clip.getLengthInBeats();
+    clipLoopStartValue_->setValue(loopStart, juce::dontSendNotification);
+    clipLoopEndValue_->setValue(loopStart + loopLength, juce::dontSendNotification);
 
     const bool loopOn = clip.view == magda::ClipView::Session || clip.loopEnabled;
     clipLoopPhaseLabel_.setText(loopOn ? "PHASE" : "OFFSET", juce::dontSendNotification);
-    clipLoopPhaseValue_->setValue(loopOn ? magda::contentBeatAt(clip.midiFold(0.0), 0.0) -
-                                               clip.loopStartBeats
-                                         : clip.midiAnchorBeats,
+    clipLoopPhaseValue_->setValue(loopOn ? fold.anchorBeats - fold.loopStartBeats
+                                         : fold.anchorBeats,
                                   juce::dontSendNotification);
 }
 

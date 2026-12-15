@@ -10,6 +10,7 @@
 #include <tuple>
 #include <vector>
 
+#include "../MidiClipTestAccess.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/ClipOperations.hpp"
 #include "magda/daw/core/TrackManager.hpp"
@@ -145,10 +146,14 @@ ClipInfo randomClip(std::mt19937& rng, TrackId track) {
     clip.setMidiContent();
     clip.setPlacementBeats(quantized(rng, 0.0, 40.0), quantized(rng, 1.0, 24.0));
     clip.loopEnabled = std::uniform_int_distribution<int>(0, 1)(rng) == 1;
-    clip.loopStartBeats = quantized(rng, 0.0, 6.0);
-    clip.loopLengthBeats = quantized(rng, 2.0, 8.0);
-    clip.midiAnchorBeats = clip.loopEnabled ? clip.loopStartBeats + quantized(rng, -10.0, 10.0)
-                                            : quantized(rng, -4.0, 8.0);
+    magda::test::setMidiLoopStart(clip, quantized(rng, 0.0, 6.0));
+    magda::test::setMidiLoopLength(clip, quantized(rng, 2.0, 8.0));
+    // A looped start stays before the loop end (P4).
+    const auto fold = clip.midiFold();
+    magda::test::setMidiStart(clip, clip.loopEnabled
+                                        ? fold.loopStartBeats +
+                                              quantized(rng, -10.0, fold.loopLengthBeats - 0.25)
+                                        : quantized(rng, -4.0, 8.0));
     for (int i = 0; i < 10; ++i) {
         MidiNote note;
         note.noteNumber = 40 + i;
@@ -163,8 +168,9 @@ ClipInfo randomClip(std::mt19937& rng, TrackId track) {
 std::string describe(const ClipInfo& clip) {
     std::ostringstream out;
     out << "start=" << clip.placement.startBeat << " length=" << clip.placement.lengthBeats
-        << " loop=" << clip.loopEnabled << " loopStart=" << clip.loopStartBeats
-        << " loopLength=" << clip.loopLengthBeats << " anchor=" << clip.midiAnchorBeats;
+        << " loop=" << clip.loopEnabled << " loopStart=" << clip.midiFold().loopStartBeats
+        << " loopLength=" << clip.midiFold().loopLengthBeats
+        << " anchor=" << clip.midiFold().anchorBeats;
     return out.str();
 }
 
@@ -221,6 +227,28 @@ TEST_CASE("The engine, the painters and the editors read one MIDI fold", "[clip]
             REQUIRE(ClipOperations::timelineBeatForContentBeat(clip, content, t, kBpm) ==
                     Approx(t).margin(kEps));
         }
+
+        // The arrangement's loop lines (V1) sit where the engine and painters start a pass.
+        const auto fold = clip.midiFold();
+        std::vector<double> lines;
+        forEachLoopReturn(fold, clip.placement.lengthBeats, [&](double at) {
+            lines.push_back(at);
+            const double t = clip.placement.startBeat + at;
+            REQUIRE(contentBeatAt(fold, t) == Approx(fold.loopStartBeats).margin(kEps));
+            MidiFoldPass passes[kMaxFoldPassesPerBlock];
+            REQUIRE(foldBlock(fold, t, t + kEps, clip.placement.endBeat(), passes) >= 1);
+            REQUIRE(passes[0].startsPass);
+        });
+        std::vector<double> passStarts;
+        forEachPlayedRange(fold, clip.placement.lengthBeats,
+                           [&](const MidiFoldPass& pass, double from, double) {
+                               const double at = pass.timelineOfContentZero + from;
+                               if (at > kEps && pass.startsPass)
+                                   passStarts.push_back(at);
+                           });
+        REQUIRE(passStarts.size() == lines.size());
+        for (size_t i = 0; i < lines.size(); ++i)
+            REQUIRE(passStarts[i] == Approx(lines[i]).margin(kEps));
     }
 }
 
@@ -242,22 +270,14 @@ TEST_CASE("Turning a MIDI clip's loop on and off keeps its first pass", "[clip][
 
         // Until the loop wraps, the clip plays exactly what it did.
         const auto& looped = startLooped ? clip : live(id);
-        const double firstWrap =
-            start + looped.loopStartBeats + looped.loopLengthBeats - anchorBefore;
+        const double firstWrap = start + looped.midiFold().loopStartBeats +
+                                 looped.midiFold().loopLengthBeats - anchorBefore;
         const double until = std::min(placed.placement.endBeat(), firstWrap);
         requireSame(within(heard(live(id)), start, until), within(before, start, until));
 
-        // Back on, a loop starts where the clip reads, so only an unlooped clip comes back whole.
-        const auto between = joined(heard(live(id)));
+        // Toggled back, the clip plays exactly what it did (L3).
         cm.setClipLoopEnabled(id, startLooped, kBpm);
-        if (startLooped) {
-            const double wrap = start + live(id).loopLengthBeats;
-            const double untilWrap = std::min(placed.placement.endBeat(), wrap);
-            requireSame(within(heard(live(id)), start, untilWrap),
-                        within(between, start, untilWrap));
-        } else {
-            requireSame(joined(heard(live(id))), before);
-        }
+        requireSame(joined(heard(live(id))), before);
     }
 }
 
@@ -333,14 +353,21 @@ TEST_CASE("Trimming and flattening a MIDI clip keep what plays", "[clip][midi][f
         requireSame(joined(heard(trimmed)), within(before, end - trimTo, end));
 
         // Back out to the original start, and past it, where only what was before it is new.
-        auto restored = trimmed;
-        ClipOperations::resizeContainerFromLeft(restored, clip.placement.lengthBeats * 60.0 / kBpm,
-                                                kBpm);
-        requireSame(joined(heard(restored)), before);
-        auto widened = trimmed;
-        ClipOperations::resizeContainerFromLeft(
-            widened, (clip.placement.lengthBeats + 2.0) * 60.0 / kBpm, kBpm);
-        requireSame(within(heard(widened), clip.placement.startBeat, end), before);
+        // A start before the loop comes back only if the trim stayed in that first stretch.
+        const auto fold = clip.midiFold();
+        const bool startInLoop = !fold.loops() || fold.anchorBeats >= fold.loopStartBeats;
+        const bool trimInPreRoll =
+            clip.placement.lengthBeats - trimTo < fold.loopStartBeats - fold.anchorBeats;
+        if (startInLoop || trimInPreRoll) {
+            auto restored = trimmed;
+            ClipOperations::resizeContainerFromLeft(restored,
+                                                    clip.placement.lengthBeats * 60.0 / kBpm, kBpm);
+            requireSame(joined(heard(restored)), before);
+            auto widened = trimmed;
+            ClipOperations::resizeContainerFromLeft(
+                widened, (clip.placement.lengthBeats + 2.0) * 60.0 / kBpm, kBpm);
+            requireSame(within(heard(widened), clip.placement.startBeat, end), before);
+        }
 
         auto flattened = clip;
         ClipOperations::flattenMidiClip(flattened);

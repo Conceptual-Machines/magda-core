@@ -4,6 +4,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "audio/AudioThumbnailManager.hpp"
 #include "core/ClipInfo.hpp"
@@ -255,9 +256,9 @@ TEST_CASE("A MIDI clip has no audio event", "[clip][event][midi]") {
 
     SECTION("Its loop lives in clip beats") {
         clip.loopEnabled = true;
-        clip.loopLengthBeats = 4.0;
+        magda::test::setMidiLoopLength(clip, 4.0);
         REQUIRE(clip.loopEnabled);
-        REQUIRE(clip.loopLengthBeats == Approx(4.0));
+        REQUIRE(clip.midiFold().loopLengthBeats == Approx(4.0));
     }
 }
 
@@ -337,7 +338,7 @@ TEST_CASE("A MIDI clip's loop stays per-instance across ghosts", "[clip][event][
     source.setPlacementBeats(0.0, 8.0);
     source.midiNotes.push_back(MidiNote{60, 100, 0.0, 1.0});
     source.loopEnabled = true;
-    source.loopLengthBeats = 4.0;
+    magda::test::setMidiLoopLength(source, 4.0);
 
     ClipInfo ghost;
     ghost.setMidiContent();
@@ -350,7 +351,7 @@ TEST_CASE("A MIDI clip's loop stays per-instance across ghosts", "[clip][event][
     // re-length its siblings.
     REQUIRE(ghost.midiNotes.size() == 1);
     REQUIRE_FALSE(ghost.loopEnabled);
-    REQUIRE(ghost.loopLengthBeats == Approx(0.0));
+    REQUIRE(ghost.midiFold().loopLengthBeats == Approx(0.0));
     REQUIRE(source.sharedContentEquals(ghost));
 }
 
@@ -517,8 +518,8 @@ TEST_CASE("Loop length in beats is a timeline view, not a source view", "[clip][
         ClipInfo midiClip;
         midiClip.setMidiContent();
         midiClip.loopEnabled = true;
-        midiClip.loopStartBeats = 1.0;
-        midiClip.loopLengthBeats = 4.0;
+        magda::test::setMidiLoopStart(midiClip, 1.0);
+        magda::test::setMidiLoopLength(midiClip, 4.0);
         REQUIRE(midiClip.loopLengthInBeats(kProjectBpm) == Approx(4.0));
         REQUIRE(midiClip.loopStartInBeats(kProjectBpm) == Approx(1.0));
     }
@@ -529,7 +530,6 @@ TEST_CASE("A zero loop length means the whole clip, not no loop", "[clip][event]
     // as-is it asks for a loop of nothing, so every caller wrote the same
     // fallback by hand; effectiveLoopLengthBeats is that fallback, once.
     EventModelFixture fixture;
-    constexpr double kProjectBpm = 120.0;
 
     ClipInfo clip;
     clip.setMidiContent();
@@ -537,17 +537,17 @@ TEST_CASE("A zero loop length means the whole clip, not no loop", "[clip][event]
     clip.loopEnabled = true;
 
     SECTION("A set length is its own answer") {
-        clip.loopLengthBeats = 3.0;
+        magda::test::setMidiLoopLength(clip, 3.0);
         REQUIRE(clip.effectiveLoopLengthBeats() == Approx(3.0));
     }
 
     SECTION("A zero falls back to the clip's own length") {
-        clip.loopLengthBeats = 0.0;
+        magda::test::setMidiLoopLength(clip, 0.0);
         REQUIRE(clip.effectiveLoopLengthBeats() == Approx(8.0));
     }
 
     SECTION("The fallback is the clip length, not a zero passed through") {
-        clip.loopLengthBeats = 0.0;
+        magda::test::setMidiLoopLength(clip, 0.0);
         REQUIRE(clip.effectiveLoopLengthBeats() > 0.0);
     }
 }
@@ -572,7 +572,7 @@ TEST_CASE("effectiveLoopLengthBeats and loopLengthInBeats are different question
     event.setLoopStartSeconds(1.0);
     event.setLoopLengthSeconds(2.0);
     clip.loopEnabled = true;
-    clip.loopLengthBeats = 0.0;
+    magda::test::setMidiLoopLength(clip, 0.0);
 
     // Two seconds at the project's own tempo is four beats; the field carries
     // the sentinel, so the other accessor answers with the whole clip.

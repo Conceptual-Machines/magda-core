@@ -8,6 +8,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "magda/daw/core/AutomationManager.hpp"
 #include "magda/daw/core/ClipManager.hpp"
@@ -102,8 +103,8 @@ TEST_CASE("DawProjectXmlAdapter roundtrips transport tracks and arrangement clip
     midiClip.midiNotes.push_back(MidiNote{53, 80, 1.5, 2.5});
     // A 2-beat pattern looping across the 4-beat clip (beats-domain loop).
     midiClip.loopEnabled = true;
-    midiClip.loopStartBeats = 0.0;
-    midiClip.loopLengthBeats = 2.0;
+    magda::test::setMidiLoopStart(midiClip, 0.0);
+    magda::test::setMidiLoopLength(midiClip, 2.0);
     document.clips.push_back(midiClip);
 
     auto xml = DawProjectXmlAdapter::toProjectXml(document);
@@ -140,8 +141,8 @@ TEST_CASE("DawProjectXmlAdapter roundtrips transport tracks and arrangement clip
     // MIDI loop region round-trips in beats.
     REQUIRE(xml.contains("loopEnd=\"2.0\""));
     REQUIRE(imported.clips[0].loopEnabled);
-    REQUIRE(imported.clips[0].loopStartBeats == 0.0);
-    REQUIRE(imported.clips[0].loopLengthBeats == 2.0);
+    REQUIRE(imported.clips[0].midiFold().loopStartBeats == 0.0);
+    REQUIRE(imported.clips[0].midiFold().loopLengthBeats == 2.0);
 }
 
 TEST_CASE("DawProjectXmlAdapter roundtrips track volume and pan automation",
@@ -326,8 +327,8 @@ TEST_CASE("DawProjectXmlAdapter roundtrips session clip scenes",
     sessionClip.setMidiContent();
     sessionClip.setPlacementBeats(12.0, 4.0);
     sessionClip.loopEnabled = true;
-    sessionClip.loopStartBeats = 0.0;
-    sessionClip.loopLengthBeats = 4.0;
+    magda::test::setMidiLoopStart(sessionClip, 0.0);
+    magda::test::setMidiLoopLength(sessionClip, 4.0);
     sessionClip.midiNotes.push_back(MidiNote{60, 100, 0.0, 1.0});
     document.clips.push_back(sessionClip);
 
@@ -373,7 +374,7 @@ TEST_CASE("DawProjectXmlAdapter roundtrips session clip scenes",
     REQUIRE(imported.clips[0].placement.startBeat == Catch::Approx(0.0));
     REQUIRE(imported.clips[0].placement.lengthBeats == Catch::Approx(4.0));
     REQUIRE(imported.clips[0].loopEnabled);
-    REQUIRE(imported.clips[0].loopLengthBeats == Catch::Approx(4.0));
+    REQUIRE(imported.clips[0].midiFold().loopLengthBeats == Catch::Approx(4.0));
     REQUIRE(imported.clips[0].midiNotes.size() == 1);
     REQUIRE(imported.clips[0].midiNotes[0].noteNumber == 60);
     REQUIRE(imported.info.scenes == document.info.scenes);

@@ -166,6 +166,7 @@ set(TEST_SOURCES
     clips/test_slice_to_drum_grid.cpp
     clips/test_clip_commands.cpp
     clips/test_midi_fold_invariants.cpp
+    clips/test_midi_clip_spec.cpp
     clips/test_clip_state_capture.cpp
     clips/test_warp_marker_commands.cpp
     clips/test_clip_gain_envelope.cpp

@@ -3,6 +3,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "JuceTestStateGuard.hpp"
 #include "magda/daw/core/ClipManager.hpp"
@@ -108,7 +109,7 @@ class ClipPaintTests : public juce::UnitTest {
                 testTrackId, 0.0, 16.0, ClipView::Arrangement);
             auto* clip = ClipManager::getInstance().getClip(clipId);
             clip->loopEnabled = true;
-            clip->loopLengthBeats = 4.0;
+            magda::test::setMidiLoopLength(*clip, 4.0);
             paintClip(clipId, fixture.panel);
             expect(clip->loopEnabled, "the MIDI loop survives a paint");
         }
@@ -131,7 +132,7 @@ class ClipPaintTests : public juce::UnitTest {
             auto* looped = cm.getClip(loopedId);
             looped->colour = cm.getClip(plainId)->colour;
             looped->loopEnabled = true;
-            looped->loopLengthBeats = 4.0;
+            magda::test::setMidiLoopLength(*looped, 4.0);
             const auto withCuts = renderClip(loopedId, fixture.panel);
 
             expect(pixelsDiffering(plain, withCuts) > 0,
@@ -216,8 +217,8 @@ class ClipPaintTests : public juce::UnitTest {
                 testTrackId, 0.0, 8.0, ClipView::Arrangement);
             auto* clip = ClipManager::getInstance().getClip(clipId);
             clip->loopEnabled = true;
-            clip->loopLengthBeats = 2.0;
-            clip->midiAnchorBeats = 0.5;
+            magda::test::setMidiLoopLength(*clip, 2.0);
+            magda::test::setMidiStart(*clip, 0.5);
             for (double beat : {0.0, 0.5, 1.0, 1.5})
                 clip->midiNotes.push_back(MidiNote{60, 100, beat, 0.25});
             paintClip(clipId, fixture.panel);

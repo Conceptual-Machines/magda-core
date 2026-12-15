@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 
+#include "MidiClipTestAccess.hpp"
 #include "NullDiffCase.hpp"
 #include "NullDiffGain.hpp"
 #include "NullDiffHostedPlugin.hpp"
@@ -2261,8 +2262,8 @@ std::vector<Case> buildCorpus(const juce::File& scratchDirectory) {
 
         auto clip = midiClip(230, 0.0, 12.0);
         clip.loopEnabled = true;
-        clip.loopStartBeats = 0.0;
-        clip.loopLengthBeats = 1.5;
+        magda::test::setMidiLoopStart(clip, 0.0);
+        magda::test::setMidiLoopLength(clip, 1.5);
         clip.timeBend =
             *sdk::sequencer::grooveTimeBend(std::vector<float>{0.0f, 0.25f, 0.0f, 0.25f}, 2, 4.0);
         clip.midiNotes.push_back(note(60, 0.0, 0.4));
@@ -2279,7 +2280,7 @@ std::vector<Case> buildCorpus(const juce::File& scratchDirectory) {
         auto value = newCase("midi.offset", "a read offset on an unlooped clip", instrumentTrack());
 
         auto clip = midiClip(240, 0.0, 8.0);
-        clip.midiAnchorBeats = 0.5;
+        magda::test::setMidiStart(clip, 0.5);
 
         // From beat 1 rather than beat 0, so the offset moves every note and
         // clips none of them. A note at the very start would be pulled before
@@ -2296,7 +2297,7 @@ std::vector<Case> buildCorpus(const juce::File& scratchDirectory) {
         // The engine pulls the content earlier by the offset, so every reference
         // note lands later by exactly that. Declared here and asserted, so a
         // note that moves for any other reason still breaks.
-        value.declaredMidiShiftBeats = clip.midiAnchorBeats;
+        value.declaredMidiShiftBeats = clip.midiFold().anchorBeats;
         value.mechanism = "the reference's arranger path drops the read offset on an unlooped clip "
                           "while its session "
                           "path applies it; the engine applies it either way";

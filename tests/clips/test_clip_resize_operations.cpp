@@ -4,6 +4,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "magda/daw/core/ClipInfo.hpp"
 #include "magda/daw/core/ClipOperations.hpp"
@@ -1055,7 +1056,7 @@ TEST_CASE("Multi-clip left-resize preview recomputes every clip from its snapsho
         // 2 seconds at 120 BPM = 4 beats, counted once
         REQUIRE(preview.getTimelineStart(bpm) == Catch::Approx(2.0));
         REQUIRE(preview.getTimelineLength(bpm) == Catch::Approx(2.0));
-        REQUIRE(preview.midiAnchorBeats == Catch::Approx(4.0));
+        REQUIRE(preview.midiFold().anchorBeats == Catch::Approx(4.0));
     }
 
     SECTION("Preview matches what the commit path produces for each clip") {

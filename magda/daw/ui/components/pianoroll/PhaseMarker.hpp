@@ -21,7 +21,7 @@ inline double phaseMarkerBeat(const ClipInfo& clip) {
 
 /// Whether the clip's start reads anywhere but its loop start.
 inline bool hasLoopPhase(const ClipInfo& clip) {
-    return phaseMarkerBeat(clip) != clip.loopStartBeats;
+    return phaseMarkerBeat(clip) != clip.midiFold().loopStartBeats;
 }
 
 /** Paint the loop phase marker (yellow vertical line) on a MIDI grid.

@@ -28,6 +28,7 @@
 #include "core/Config.hpp"
 #include "core/ControlTarget.hpp"
 #include "core/DrumGridPads.hpp"
+#include "core/MidiClipEdit.hpp"
 #include "core/SourceRestore.hpp"
 #include "core/TrackManager.hpp"
 #include "core/WarpMarkerCommands.hpp"
@@ -1386,10 +1387,7 @@ void JoinClipsCommand::join() {
             left->midiProgramChangeData.push_back(adjusted);
         }
 
-        left->loopEnabled = false;
-        left->loopStartBeats = 0.0;
-        left->loopLengthBeats = 0.0;
-        left->midiAnchorBeats = 0.0;
+        MidiClipEdit::clear(*left);
     } else if (auto* event = left->primaryEvent()) {
         // The left clip's read carries on over the right one; the joined end is the right's.
         if (const auto* tail = right->primaryEvent()) {
@@ -1892,9 +1890,9 @@ bool trimLoopedClip(ClipManager& clipManager, const ClipInfo& clip, double selSt
                                              clipLength - trimAmount, bpm);
         clipsToResync.push_back(clip.id);
 
-        // The start reads on past the trimmed portion.
+        // E1: the start is the content heard past the trimmed portion.
         if (clip.isMidi())
-            liveClip->midiAnchorBeats = clip.midiAnchorBeats + trimAmount * bpm / 60.0;
+            MidiClipEdit::startAt(*liveClip, clip, trimAmount * bpm / 60.0);
     } else {
         // Fully inside: delete
         clipsToDelete.push_back(clip.id);
@@ -2332,7 +2330,7 @@ void RippleDeleteRangeCommand::run() {
             } else if (spansEnd) {
                 ClipOperations::setBeatPlacement(*live, startBeat_, clipEnd - endBeat_, bpm);
                 if (clip.isMidi())
-                    live->midiAnchorBeats = clip.midiAnchorBeats + endBeat_ - clipStart;
+                    MidiClipEdit::startAt(*live, clip, endBeat_ - clipStart);
                 clipsToResync.push_back(clip.id);
             } else {
                 clipsToDelete.push_back(clip.id);
@@ -3064,8 +3062,7 @@ void FlattenClipStackCommand::run() {
     target->midiProgramChangeData = std::move(mergedProgramChanges);
     // The members numbered their events apart, so the merged set repeats ids.
     target->ensureMidiEventIds();
-    target->loopEnabled = false;
-    target->midiAnchorBeats = 0.0;
+    MidiClipEdit::clear(*target);
     ClipOperations::setBeatPlacement(*target, mergedStart, mergedEnd - mergedStart,
                                      isValidBpm(bpm) ? bpm : 120.0);
 

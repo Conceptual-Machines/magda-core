@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "../MidiClipTestAccess.hpp"
 #include "clip/ClipSnapshot.hpp"
 #include "clip/ClipSnapshotCompiler.hpp"
 #include "clip/ClipSnapshotDump.hpp"
@@ -504,9 +505,9 @@ TEST_CASE("A MIDI clip carries its events, its loop and its time bend", "[engine
     clip.midiNotes.push_back(magda::MidiNote{60, 100, 0.0, 1.0, 0, {}});
     clip.midiNotes.push_back(magda::MidiNote{64, 90, 1.0, 1.0, 0, {}});
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 4.0;
-    clip.midiAnchorBeats = 0.5;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 4.0);
+    magda::test::setMidiStart(clip, 0.5);
     clip.timeBend = magda::sdk::sequencer::makeTimeBend(magda::sdk::sequencer::TimeBendShape::Rush);
     clip.timeBend.on = true;
     clip.timeBend.bars = 2;

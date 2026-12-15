@@ -8,6 +8,7 @@
 #include "ProjectMigration.hpp"
 #include "ProjectSerializer.hpp"
 #include "SerializationHelpers.hpp"
+#include "core/MidiClipEdit.hpp"
 
 namespace magda {
 
@@ -306,15 +307,16 @@ juce::var ProjectSerializer::serializeClipInfo(const ClipInfo& clip) {
     obj->setProperty("launchFadeSamples", clip.launchFadeSamples);
 
     // Always written for MIDI: a missing anchor marks a project from before it, and migrates.
+    const auto fold = clip.midiFold();
     if (clip.isMidi())
-        obj->setProperty("midiAnchorBeats", clip.midiAnchorBeats);
+        obj->setProperty("midiAnchorBeats", fold.anchorBeats);
     obj->setProperty("loopEnabled", clip.loopEnabled);
     if (clip.isMidi()) {
         const auto& midi = clip.midi();
-        if (clip.loopStartBeats != 0.0)
-            obj->setProperty("loopStartBeats", clip.loopStartBeats);
-        if (clip.loopLengthBeats > 0.0)
-            obj->setProperty("loopLengthBeats", clip.loopLengthBeats);
+        if (fold.loopStartBeats != 0.0)
+            obj->setProperty("loopStartBeats", fold.loopStartBeats);
+        if (fold.loopLengthBeats > 0.0)
+            obj->setProperty("loopLengthBeats", fold.loopLengthBeats);
         if (midi.sourceFilePath.isNotEmpty() || !midi.takes.empty() || midi.nextEventId != 1) {
             auto* midiObj = new juce::DynamicObject();
             if (midi.sourceFilePath.isNotEmpty())
@@ -540,20 +542,23 @@ void ProjectSerializer::read(const ser::ObjectReader& raw, ClipInfo& outClip, do
     in.optional("launchFadeSamples", outClip.launchFadeSamples);
 
     if (outClip.isMidi()) {
-        in.optional("loopStartBeats", outClip.loopStartBeats);
-        in.optional("loopLengthBeats", outClip.loopLengthBeats);
-        if (!in.optional("midiAnchorBeats", outClip.midiAnchorBeats)) {
+        double loopStart = 0.0;
+        double loopLength = 0.0;
+        double start = 0.0;
+        in.optional("loopStartBeats", loopStart);
+        in.optional("loopLengthBeats", loopLength);
+        if (!in.optional("midiAnchorBeats", start)) {
             // Saved as a phase and a trim: a looped clip read the loop start plus the
             // phase, an unlooped one its trim (never below zero) plus the phase.
             double phase = 0.0;
             double trim = 0.0;
             in.optional("midiOffset", phase);
             in.optional("midiTrimOffset", trim);
-            outClip.midiAnchorBeats =
-                outClip.midiFold().loops()
-                    ? outClip.loopStartBeats + wrapPhase(phase, outClip.loopLengthBeats)
-                    : juce::jmax(0.0, trim) + phase;
+            start = outClip.loopEnabled && loopLength > 0.0
+                        ? loopStart + wrapPhase(phase, loopLength)
+                        : juce::jmax(0.0, trim) + phase;
         }
+        MidiClipEdit::restore(outClip, start, loopStart, loopLength);
         if (const auto midi = in.optionalObject("midi"))
             readMidiContent(*midi, outClip.midi());
     }

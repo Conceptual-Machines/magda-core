@@ -4,6 +4,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "../MidiClipTestAccess.hpp"
 #include "magda/daw/core/ClipInfo.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/ClipOperations.hpp"
@@ -393,7 +394,7 @@ TEST_CASE("Adding, moving and resizing a note ignore the clip's span",
     }
 
     SECTION("a trimmed clip takes a note before its start") {
-        clip->midiAnchorBeats = 2.0;
+        magda::test::setMidiStart(*clip, 2.0);
         REQUIRE(cm.addMidiNote(clipId, MidiNote{60, 100, 3.0, 0.5}));
         MoveMidiNoteCommand move(clipId, 0, 0.5, 60);
         move.execute();
@@ -633,7 +634,7 @@ TEST_CASE("flattenMidiClip - unrolled loops stop looping", "[midi][clip][flatten
     clip.setMidiContent();
     clip.setPlacementBeats(0.0, 16.0);
     clip.loopEnabled = true;
-    clip.loopLengthBeats = 4.0;
+    magda::test::setMidiLoopLength(clip, 4.0);
 
     MidiNote note;
     note.noteNumber = 60;
@@ -654,7 +655,7 @@ TEST_CASE("flattenMidiClip - unrolled loops stop looping", "[midi][clip][flatten
 
     SECTION("the clip stops looping, so all of it reaches the engine") {
         CHECK_FALSE(clip.loopEnabled);
-        CHECK(clip.midiAnchorBeats == Catch::Approx(0.0));
+        CHECK(clip.midiFold().anchorBeats == Catch::Approx(0.0));
 
         // The editors frame the whole clip now, not one loop.
         const auto range = ClipOperations::getMidiVisibleRange(clip);
@@ -670,8 +671,8 @@ TEST_CASE("A loop shorter than the clip keeps every note in the editor", "[midi]
     clip.setMidiContent();
     clip.setPlacementBeats(0.0, 16.0);
     clip.loopEnabled = true;
-    clip.loopStartBeats = 4.0;
-    clip.loopLengthBeats = 8.0;
+    magda::test::setMidiLoopStart(clip, 4.0);
+    magda::test::setMidiLoopLength(clip, 8.0);
 
     CHECK(ClipOperations::getMidiVisibleRange(clip).startBeat == Catch::Approx(0.0));
     CHECK(ClipOperations::getMidiVisibleRange(clip).endBeat() == Catch::Approx(16.0));

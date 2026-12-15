@@ -425,7 +425,7 @@ void ClipInspector::initClipSection() {
                 juce::jmax(0.0, newLoopEndSeconds - info.loopStartPositionSeconds);
             newLoopLengthSeconds = info.timelineToSource(newDisplayLength);
         } else {
-            double loopStartBeats = clip->loopStartBeats;
+            double loopStartBeats = clip->midiFold().loopStartBeats;
             double newLoopLengthBeats = newLoopEndBeats - loopStartBeats;
             newLoopLengthBeats = std::max(newLoopLengthBeats, 0.25);
             magda::UndoManager::getInstance().executeCommand(

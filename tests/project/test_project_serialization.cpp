@@ -12,6 +12,7 @@
 #include <map>
 #include <string>
 
+#include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "magda/daw/audio/DeviceMeters.hpp"
 #include "magda/daw/audio/TrackMeters.hpp"
@@ -1644,7 +1645,7 @@ TEST_CASE("Session clip follow action settings roundtrip", "[project][serializat
     clip.sceneIndex = 2;
     clip.loopEnabled = true;
     clip.setPlacementBeats(0.0, 4.0);
-    clip.loopLengthBeats = 4.0;
+    magda::test::setMidiLoopLength(clip, 4.0);
     clip.launchQuantize = LaunchQuantize::QuarterBar;
     clip.followAction = FollowAction::PlayNext;
     clip.followActionDelayBeats = 0.5;
@@ -1836,9 +1837,9 @@ TEST_CASE("Looped MIDI clip serialization preserves loop region separate from pl
     clip.view = ClipView::Arrangement;
     clip.midi().sourceFilePath = "/tmp/imported-loop.mid";
     clip.loopEnabled = true;
-    clip.setPlacementBeats(0.0, 68.0);  // 17 bars at 4/4
-    clip.loopLengthBeats = 8.0;         // 2 bars at 4/4
-    clip.midiAnchorBeats = 1.0;
+    clip.setPlacementBeats(0.0, 68.0);          // 17 bars at 4/4
+    magda::test::setMidiLoopLength(clip, 8.0);  // 2 bars at 4/4
+    magda::test::setMidiStart(clip, 1.0);
 
     MidiNote note;
     note.startBeat = 0.0;
@@ -1876,8 +1877,8 @@ TEST_CASE("Looped MIDI clip serialization preserves loop region separate from pl
     REQUIRE(restored->isMidi());
     REQUIRE(restored->loopEnabled);
     REQUIRE(restored->placement.lengthBeats == Approx(68.0));
-    REQUIRE(restored->loopLengthBeats == Approx(8.0));
-    REQUIRE(restored->midiAnchorBeats == Approx(1.0));
+    REQUIRE(restored->midiFold().loopLengthBeats == Approx(8.0));
+    REQUIRE(restored->midiFold().anchorBeats == Approx(1.0));
     REQUIRE(restored->midi().sourceFilePath == "/tmp/imported-loop.mid");
 }
 
@@ -1903,8 +1904,8 @@ TEST_CASE("A MIDI clip saved with a phase and a trim loads reading the same cont
         clip.setMidiContent();
         clip.setPlacementBeats(0.0, 16.0);
         clip.loopEnabled = saved.looped;
-        clip.loopStartBeats = 2.0;
-        clip.loopLengthBeats = 8.0;
+        magda::test::setMidiLoopStart(clip, 2.0);
+        magda::test::setMidiLoopLength(clip, 8.0);
         ClipManager::getInstance().restoreClip(clip);
 
         ProjectInfo info;
@@ -1923,7 +1924,7 @@ TEST_CASE("A MIDI clip saved with a phase and a trim loads reading the same cont
         REQUIRE(ProjectSerializer::deserializeProject(json, loaded));
         const auto* restored = ClipManager::getInstance().getClip(clip.id);
         REQUIRE(restored != nullptr);
-        CHECK(restored->midiAnchorBeats == Approx(saved.anchor));
+        CHECK(restored->midiFold().anchorBeats == Approx(saved.anchor));
     }
 }
 
@@ -1939,9 +1940,9 @@ TEST_CASE("A looped MIDI clip reading content beat zero keeps it through a save"
     clip.setMidiContent();
     clip.setPlacementBeats(0.0, 16.0);
     clip.loopEnabled = true;
-    clip.loopStartBeats = 2.0;
-    clip.loopLengthBeats = 8.0;
-    clip.midiAnchorBeats = 0.0;
+    magda::test::setMidiLoopStart(clip, 2.0);
+    magda::test::setMidiLoopLength(clip, 8.0);
+    magda::test::setMidiStart(clip, 0.0);
     ClipManager::getInstance().restoreClip(clip);
 
     ProjectInfo info;
@@ -1951,7 +1952,7 @@ TEST_CASE("A looped MIDI clip reading content beat zero keeps it through a save"
     REQUIRE(ProjectSerializer::deserializeProject(json, loaded));
     const auto* restored = ClipManager::getInstance().getClip(clip.id);
     REQUIRE(restored != nullptr);
-    CHECK(restored->midiAnchorBeats == Approx(0.0));
+    CHECK(restored->midiFold().anchorBeats == Approx(0.0));
 }
 
 TEST_CASE("A bent pitch glide roundtrips, and a straight one writes nothing extra",

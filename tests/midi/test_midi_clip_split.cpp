@@ -1,33 +1,41 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "../MidiClipTestAccess.hpp"
 #include "magda/daw/core/ClipCommands.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 
 /**
- * Tests for MIDI clip splitting operations (destructive mode)
- *
- * These tests verify:
- * - Destructive MIDI clip splitting (notes partitioned between clips)
- * - Correct note position adjustment after split
- * - Sequential splits maintain correct state
- * - Edge cases (empty clips, boundary checks, a clip reading past its content start)
- *
- * Implementation: Notes are partitioned at the split beat.
- * Left clip keeps notes before split point (unchanged).
- * Right clip gets notes at/after split point (adjusted by -splitBeat).
+ * @file test_midi_clip_split.cpp
+ * @brief Splitting a MIDI clip (S1 in docs/specs/midi-clip-model.md): each half plays what
+ *        the clip played there, and both keep every note.
  */
 
 using namespace magda;
 
-// Helper to create a MIDI clip with notes
-/// Where an unlooped clip plays @p note, in beats from its start.
-static double playedAt(const ClipInfo& clip, const MidiNote& note) {
-    return note.startBeat - clip.midiAnchorBeats;
+/// The clip beats, from the clip's start, where each note it plays starts.
+static std::vector<double> heardStarts(const ClipInfo& clip) {
+    std::vector<double> out;
+    forEachPlayedRange(clip.midiFold(), clip.placement.lengthBeats,
+                       [&](const MidiFoldPass& pass, double from, double to) {
+                           for (const auto& note : clip.midiNotes)
+                               if (note.startBeat >= from && note.startBeat < to)
+                                   out.push_back(pass.timelineOfContentZero + note.startBeat);
+                       });
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+static void requireStarts(const ClipInfo& clip, const std::vector<double>& expected) {
+    const auto actual = heardStarts(clip);
+    REQUIRE(actual.size() == expected.size());
+    for (size_t i = 0; i < actual.size(); ++i)
+        REQUIRE(actual[i] == Catch::Approx(expected[i]));
 }
 
 static ClipId createMidiClipWithNotes(TrackId trackId, double startBeat, double lengthBeats,
@@ -91,16 +99,11 @@ TEST_CASE("MIDI clip split - basic operation", "[midi][clip][split]") {
         REQUIRE(rightClip->placement.startBeat == Catch::Approx(4.0));
         REQUIRE(rightClip->placement.lengthBeats == Catch::Approx(4.0));
 
-        // Destructive split: notes partitioned at beat 4
-        // Left clip gets notes at beats 0, 2 (before split beat 4)
-        REQUIRE(leftClip->midiNotes.size() == 2);
-        REQUIRE(playedAt(*leftClip, leftClip->midiNotes[0]) == Catch::Approx(0.0));
-        REQUIRE(playedAt(*leftClip, leftClip->midiNotes[1]) == Catch::Approx(2.0));
-
-        // Right clip gets notes at beats 4, 6 adjusted by -4 -> 0, 2
-        REQUIRE(rightClip->midiNotes.size() == 2);
-        REQUIRE(playedAt(*rightClip, rightClip->midiNotes[0]) == Catch::Approx(0.0));
-        REQUIRE(playedAt(*rightClip, rightClip->midiNotes[1]) == Catch::Approx(2.0));
+        // Both keep every note; each plays its half.
+        REQUIRE(leftClip->midiNotes.size() == 4);
+        REQUIRE(rightClip->midiNotes.size() == 4);
+        requireStarts(*leftClip, {0.0, 2.0});
+        requireStarts(*rightClip, {0.0, 2.0});
     }
 }
 
@@ -128,15 +131,8 @@ TEST_CASE("MIDI clip split - note position adjustment", "[midi][clip][split][not
         auto* leftClip = clipManager.getClip(clipId);
         auto* rightClip = clipManager.getClip(splitCmd.getRightClipId());
 
-        // Left clip: notes before beat 4 -> beats 1, 3 (unchanged)
-        REQUIRE(leftClip->midiNotes.size() == 2);
-        REQUIRE(playedAt(*leftClip, leftClip->midiNotes[0]) == Catch::Approx(1.0));
-        REQUIRE(playedAt(*leftClip, leftClip->midiNotes[1]) == Catch::Approx(3.0));
-
-        // Right clip: notes at/after beat 4 -> beats 5, 7 adjusted by -4 -> 1, 3
-        REQUIRE(rightClip->midiNotes.size() == 2);
-        REQUIRE(playedAt(*rightClip, rightClip->midiNotes[0]) == Catch::Approx(1.0));
-        REQUIRE(playedAt(*rightClip, rightClip->midiNotes[1]) == Catch::Approx(3.0));
+        requireStarts(*leftClip, {1.0, 3.0});
+        requireStarts(*rightClip, {1.0, 3.0});
     }
 
     SECTION("Notes exactly at split point go to right clip") {
@@ -150,14 +146,9 @@ TEST_CASE("MIDI clip split - note position adjustment", "[midi][clip][split][not
         auto* leftClip = clipManager.getClip(clipId);
         auto* rightClip = clipManager.getClip(splitCmd.getRightClipId());
 
-        // Left clip: only note at beat 0 (before beat 4)
-        REQUIRE(leftClip->midiNotes.size() == 1);
-        REQUIRE(playedAt(*leftClip, leftClip->midiNotes[0]) == Catch::Approx(0.0));
-
-        // Right clip: notes at beats 4, 8 adjusted by -4 -> 0, 4
-        REQUIRE(rightClip->midiNotes.size() == 2);
-        REQUIRE(playedAt(*rightClip, rightClip->midiNotes[0]) == Catch::Approx(0.0));
-        REQUIRE(playedAt(*rightClip, rightClip->midiNotes[1]) == Catch::Approx(4.0));
+        // The note at 8 sits past the clip's end, so neither half plays it.
+        requireStarts(*leftClip, {0.0});
+        requireStarts(*rightClip, {0.0});
     }
 }
 
@@ -179,23 +170,15 @@ TEST_CASE("MIDI clip split - sequential operations", "[midi][clip][split][sequen
         // Notes at beats: 0, 4, 8, 12
         ClipId clipId = createMidiClipWithNotes(trackId, 0.0, 16.0, {0.0, 4.0, 8.0, 12.0});
 
-        // First split at beat 4 -> left gets beat 0, right gets 4,8,12
+        // Splits at 4, 8 and 12 leave four clips, each playing one note at its start.
         SplitClipCommand split1(clipId, BeatPosition{4.0});
         split1.execute();
         ClipId clip2 = split1.getRightClipId();
 
-        // After split1: clip2 has notes at [0, 4, 8] (adjusted from [4, 8, 12] by -4)
-        // Second split clip2 at beat 8. clip2 starts at beat 4, so local splitBeat=4
-        // Notes before beat 4: [0] stays in clip2. Notes at/after beat 4: [4, 8] -> adjusted by -4
-        // -> [0, 4]
         SplitClipCommand split2(clip2, BeatPosition{8.0});
         split2.execute();
         ClipId clip3 = split2.getRightClipId();
 
-        // After split2: clip3 has notes at [0, 4] (adjusted from [4, 8] by -4)
-        // Third split clip3 at beat 12. clip3 starts at beat 8, so local splitBeat=4
-        // Notes before beat 4: [0] stays in clip3. Notes at/after beat 4: [4] -> adjusted by -4 ->
-        // [0]
         SplitClipCommand split3(clip3, BeatPosition{12.0});
         split3.execute();
         ClipId clip4 = split3.getRightClipId();
@@ -223,18 +206,11 @@ TEST_CASE("MIDI clip split - sequential operations", "[midi][clip][split][sequen
         REQUIRE(clip4Ptr->placement.startBeat == Catch::Approx(12.0));
         REQUIRE(clip4Ptr->placement.lengthBeats == Catch::Approx(4.0));
 
-        // Each clip should have exactly 1 note at beat 0
-        REQUIRE(clip1Ptr->midiNotes.size() == 1);
-        REQUIRE(playedAt(*clip1Ptr, clip1Ptr->midiNotes[0]) == Catch::Approx(0.0));
-
-        REQUIRE(clip2Ptr->midiNotes.size() == 1);
-        REQUIRE(playedAt(*clip2Ptr, clip2Ptr->midiNotes[0]) == Catch::Approx(0.0));
-
-        REQUIRE(clip3Ptr->midiNotes.size() == 1);
-        REQUIRE(playedAt(*clip3Ptr, clip3Ptr->midiNotes[0]) == Catch::Approx(0.0));
-
-        REQUIRE(clip4Ptr->midiNotes.size() == 1);
-        REQUIRE(playedAt(*clip4Ptr, clip4Ptr->midiNotes[0]) == Catch::Approx(0.0));
+        // Each clip plays one note, at its start.
+        requireStarts(*clip1Ptr, {0.0});
+        requireStarts(*clip2Ptr, {0.0});
+        requireStarts(*clip3Ptr, {0.0});
+        requireStarts(*clip4Ptr, {0.0});
     }
 }
 
@@ -255,7 +231,7 @@ TEST_CASE("MIDI clip split - edge cases", "[midi][clip][split][edge]") {
         ClipId clipId = createMidiClipWithNotes(trackId, 0.0, 8.0, {2.0, 4.0, 6.0});
 
         auto* clip = clipManager.getClip(clipId);
-        clip->midiAnchorBeats = 2.0;
+        magda::test::setMidiStart(*clip, 2.0);
 
         // The left half plays content 2..6 and the right half from content 6.
         SplitClipCommand splitCmd(clipId, BeatPosition{4.0});
@@ -264,12 +240,8 @@ TEST_CASE("MIDI clip split - edge cases", "[midi][clip][split][edge]") {
         auto* leftClip = clipManager.getClip(clipId);
         auto* rightClip = clipManager.getClip(splitCmd.getRightClipId());
 
-        REQUIRE(leftClip->midiNotes.size() == 2);
-        REQUIRE(playedAt(*leftClip, leftClip->midiNotes[0]) == Catch::Approx(0.0));
-        REQUIRE(playedAt(*leftClip, leftClip->midiNotes[1]) == Catch::Approx(2.0));
-
-        REQUIRE(rightClip->midiNotes.size() == 1);
-        REQUIRE(playedAt(*rightClip, rightClip->midiNotes[0]) == Catch::Approx(0.0));
+        requireStarts(*leftClip, {0.0, 2.0});
+        requireStarts(*rightClip, {0.0});
     }
 
     SECTION("Split empty MIDI clip") {
@@ -344,8 +316,8 @@ TEST_CASE("MIDI clip split - undo/redo", "[midi][clip][split][undo]") {
         auto* restoredClip = clipManager.getClip(clipId);
         REQUIRE(restoredClip->placement.lengthBeats == Catch::Approx(originalLength));
         REQUIRE(restoredClip->midiNotes.size() == originalNoteCount);
-        REQUIRE(playedAt(*restoredClip, restoredClip->midiNotes[0]) ==
-                Catch::Approx(originalFirstNotePos));
+        REQUIRE(restoredClip->midiNotes[0].startBeat == Catch::Approx(originalFirstNotePos));
+        requireStarts(*restoredClip, {0.0, 2.0, 4.0, 6.0});
 
         // Right clip should be deleted
         REQUIRE(clipManager.getClip(rightClipId) == nullptr);
@@ -368,8 +340,8 @@ static ClipId createLoopedMidiClip(TrackId trackId, double startBeat, double len
     auto* clip = clipManager.getClip(clipId);
     if (clip) {
         clip->loopEnabled = true;
-        clip->loopLengthBeats = loopLengthBeats;
-        clip->midiAnchorBeats = anchorBeats;
+        magda::test::setMidiLoopLength(*clip, loopLengthBeats);
+        magda::test::setMidiStart(*clip, anchorBeats);
         for (double beatPos : noteBeatPositions) {
             MidiNote note;
             note.noteNumber = 60;
@@ -435,8 +407,8 @@ TEST_CASE("Looped MIDI clip split - both halves keep notes", "[midi][clip][split
         auto* leftClip = clipManager.getClip(clipId);
         auto* rightClip = clipManager.getClip(splitCmd.getRightClipId());
 
-        REQUIRE(leftClip->midiAnchorBeats == Catch::Approx(0.0));
-        REQUIRE(rightClip->midiAnchorBeats == Catch::Approx(2.0));
+        REQUIRE(leftClip->midiFold().anchorBeats == Catch::Approx(0.0));
+        REQUIRE(rightClip->midiFold().anchorBeats == Catch::Approx(2.0));
 
         // Both keep all notes
         REQUIRE(leftClip->midiNotes.size() == 4);
@@ -454,8 +426,8 @@ TEST_CASE("Looped MIDI clip split - both halves keep notes", "[midi][clip][split
         auto* leftClip = clipManager.getClip(clipId);
         auto* rightClip = clipManager.getClip(splitCmd.getRightClipId());
 
-        REQUIRE(leftClip->midiAnchorBeats == Catch::Approx(1.0));
-        REQUIRE(rightClip->midiAnchorBeats == Catch::Approx(1.0));
+        REQUIRE(leftClip->midiFold().anchorBeats == Catch::Approx(1.0));
+        REQUIRE(rightClip->midiFold().anchorBeats == Catch::Approx(1.0));
 
         REQUIRE(leftClip->midiNotes.size() == 4);
         REQUIRE(rightClip->midiNotes.size() == 4);
@@ -471,7 +443,7 @@ TEST_CASE("Looped MIDI clip split - both halves keep notes", "[midi][clip][split
 
         auto* rightClip = clipManager.getClip(splitCmd.getRightClipId());
 
-        REQUIRE(rightClip->midiAnchorBeats == Catch::Approx(0.0));
+        REQUIRE(rightClip->midiFold().anchorBeats == Catch::Approx(0.0));
         REQUIRE(rightClip->midiNotes.size() == 2);
     }
 
@@ -493,9 +465,9 @@ TEST_CASE("Looped MIDI clip split - both halves keep notes", "[midi][clip][split
         REQUIRE(rightClip != nullptr);
 
         // Left clip keeps its anchor (0)
-        REQUIRE(leftClip->midiAnchorBeats == Catch::Approx(0.0));
+        REQUIRE(leftClip->midiFold().anchorBeats == Catch::Approx(0.0));
         // Right clip starts from beat 4 within the 8-beat loop
-        REQUIRE(rightClip->midiAnchorBeats == Catch::Approx(4.0));
+        REQUIRE(rightClip->midiFold().anchorBeats == Catch::Approx(4.0));
 
         // Both keep all 4 notes
         REQUIRE(leftClip->midiNotes.size() == 4);
@@ -507,9 +479,10 @@ TEST_CASE("Looped MIDI clip split - both halves keep notes", "[midi][clip][split
         REQUIRE(rightClip->midiNotes[2].startBeat == Catch::Approx(4.0));
         REQUIRE(rightClip->midiNotes[3].startBeat == Catch::Approx(6.0));
 
-        // Loop region: truncated to clip length when clip is shorter than one cycle
-        REQUIRE(leftClip->loopLengthBeats == Catch::Approx(4.0));   // clip is 4 beats
-        REQUIRE(rightClip->loopLengthBeats == Catch::Approx(8.0));  // clip is 28 beats > 8
+        // Both keep the loop region (S1).
+        REQUIRE(leftClip->midiFold().loopLengthBeats == Catch::Approx(8.0));
+        REQUIRE(rightClip->midiFold().loopLengthBeats ==
+                Catch::Approx(8.0));  // clip is 28 beats > 8
         REQUIRE(leftClip->loopEnabled == true);
         REQUIRE(rightClip->loopEnabled == true);
 

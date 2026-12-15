@@ -5,6 +5,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "../MidiClipTestAccess.hpp"
 #include "clip/MidiEventList.hpp"
 #include "core/ClipInfo.hpp"
 #include "core/ClipOperations.hpp"
@@ -48,7 +49,7 @@ TEST_CASE("Editor playhead finds a looped clip placed after a gap (#2679)",
           "[pianoroll][playhead]") {
     auto clip = midiClip(20.0, 16.0);
     clip.loopEnabled = true;
-    clip.loopLengthBeats = 4.0;
+    magda::test::setMidiLoopLength(clip, 4.0);
 
     // Past the clip's own length in timeline beats, which is where the playhead used to vanish.
     const auto content = ClipOperations::contentBeatAtTimelineBeat(clip, 27.0, kBpm);
@@ -63,15 +64,15 @@ TEST_CASE("Editor playhead follows the engine fold", "[pianoroll][playhead]") {
     SECTION("looped, with a loop start and an offset") {
         auto clip = midiClip(20.0, 14.0);
         clip.loopEnabled = true;
-        clip.loopStartBeats = 1.0;
-        clip.loopLengthBeats = 3.0;
-        clip.midiAnchorBeats = 2.5;
+        magda::test::setMidiLoopStart(clip, 1.0);
+        magda::test::setMidiLoopLength(clip, 3.0);
+        magda::test::setMidiStart(clip, 2.5);
         requireEditorFollowsEngine(clip);
     }
 
     SECTION("not looped, reading from past its content start") {
         auto clip = midiClip(12.0, 8.0);
-        clip.midiAnchorBeats = 2.5;
+        magda::test::setMidiStart(clip, 2.5);
         requireEditorFollowsEngine(clip);
     }
 }
@@ -85,9 +86,9 @@ TEST_CASE("Session playhead fold is independent of Arrangement placement",
 
     SECTION("a cycle longer than the placement keeps mapping elapsed beats") {
         clip.loopEnabled = true;
-        clip.loopStartBeats = 2.0;
-        clip.loopLengthBeats = 16.0;
-        clip.midiAnchorBeats = 3.5;
+        magda::test::setMidiLoopStart(clip, 2.0);
+        magda::test::setMidiLoopLength(clip, 16.0);
+        magda::test::setMidiStart(clip, 3.5);
 
         const auto content = ClipOperations::contentBeatAtSessionBeat(clip, 8.0, kBpm);
         REQUIRE(content.has_value());
@@ -100,9 +101,9 @@ TEST_CASE("Session playhead fold is independent of Arrangement placement",
 
     SECTION("a shorter cycle wraps with the same loop start and anchor") {
         clip.loopEnabled = true;
-        clip.loopStartBeats = 1.0;
-        clip.loopLengthBeats = 2.0;
-        clip.midiAnchorBeats = 1.5;
+        magda::test::setMidiLoopStart(clip, 1.0);
+        magda::test::setMidiLoopLength(clip, 2.0);
+        magda::test::setMidiStart(clip, 1.5);
 
         const auto content = ClipOperations::contentBeatAtSessionBeat(clip, 5.0, kBpm);
         REQUIRE(content.has_value());
@@ -111,7 +112,7 @@ TEST_CASE("Session playhead fold is independent of Arrangement placement",
 
     SECTION("a non-looped position reads from the anchor without placement start") {
         clip.loopEnabled = false;
-        clip.midiAnchorBeats = 2.5;
+        magda::test::setMidiStart(clip, 2.5);
 
         const auto content = ClipOperations::contentBeatAtSessionBeat(clip, 3.0, kBpm);
         REQUIRE(content.has_value());
@@ -124,7 +125,7 @@ TEST_CASE("A seek into a looped clip stays in the pass the transport is in",
           "[pianoroll][playhead]") {
     auto clip = midiClip(20.0, 16.0);
     clip.loopEnabled = true;
-    clip.loopLengthBeats = 4.0;
+    magda::test::setMidiLoopLength(clip, 4.0);
 
     REQUIRE(ClipOperations::timelineBeatForContentBeat(clip, 1.0, 29.5, kBpm) == Approx(29.0));
     // Before the clip the first pass answers; past its end, the last whole one.

@@ -644,8 +644,9 @@ void MidiEditorContent::updateTimeRuler() {
         // A MIDI clip's loop is clip beats, so it converts to the ruler's
         // seconds through the project tempo rather than a source rate.
         const double secondsPerBeat = 60.0 / tempo;
-        timeRuler_->setLoopRegion(clip->loopStartBeats * secondsPerBeat,
-                                  clip->loopLengthBeats * secondsPerBeat, clip->loopEnabled);
+        const auto fold = clip->midiFold();
+        timeRuler_->setLoopRegion(fold.loopStartBeats * secondsPerBeat,
+                                  fold.loopLengthBeats * secondsPerBeat, clip->loopEnabled);
         // Show yellow phase marker when looped
         if (clip->loopEnabled) {
             timeRuler_->setLoopPhaseMarker(magda::phaseMarkerBeat(*clip) * secondsPerBeat,
