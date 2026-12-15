@@ -144,6 +144,7 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
     }
     double snapTimeToGrid(double time) const;
     double getSnapInterval() const;  // Returns current snap interval based on zoom and display mode
+    double getSnapBeats() const;     // The same interval in beats; 0 on a seconds grid
 
     // Time selection (for visual feedback in ruler area)
     void setTimeSelectionBeats(double startBeats, double endBeats);

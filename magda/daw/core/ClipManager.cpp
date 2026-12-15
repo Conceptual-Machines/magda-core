@@ -1519,15 +1519,14 @@ void ClipManager::resizeClipBeats(ClipId clipId, double newLengthBeats, bool fro
                                   double tempo) {
     if (auto* clip = getClip(clipId)) {
         const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-        const double newLength = newLengthBeats * 60.0 / bpm;
         auto* event = clip->primaryEvent();
         if (fromStart) {
-            ClipOperations::resizeContainerFromLeft(*clip, newLength, bpm);
+            ClipOperations::resizeContainerFromLeftBeats(*clip, newLengthBeats, bpm);
             // Non-loop mode: keep the region anchored at the read position
             if (event != nullptr && !clip->loopEnabled)
                 event->loopStartSamples = event->sourceAnchorSamples;
         } else {
-            ClipOperations::resizeContainerFromRight(*clip, newLength, bpm);
+            ClipOperations::resizeContainerFromRightBeats(*clip, newLengthBeats, bpm);
 
             // In non-loop mode the clip length defines the source region
             if (event != nullptr && !clip->loopEnabled) {
@@ -1552,20 +1551,15 @@ ClipId ClipManager::splitClipAtBeat(ClipId clipId, double splitBeat, double temp
     }
 
     const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-    const double splitTime = splitBeat * 60.0 / bpm;
-    const double clipStart = clip->getTimelineStart(bpm);
-    const double clipEnd = clip->getTimelineEnd(bpm);
-
-    // Validate split position is within clip
-    if (splitTime <= clipStart || splitTime >= clipEnd) {
+    const double startBeat = clip->placement.startBeat;
+    const double endBeat = startBeat + clip->placement.lengthBeats;
+    if (splitBeat <= startBeat || splitBeat >= endBeat)
         return INVALID_CLIP_ID;
-    }
 
-    // Calculate lengths
-    double leftLength = splitTime - clipStart;
-    double rightLength = clipEnd - splitTime;
-    const double leftLengthBeats = leftLength * bpm / 60.0;
-    const double rightLengthBeats = rightLength * bpm / 60.0;
+    // In beats: through seconds, the right half's start lands just off the split point.
+    const double leftLengthBeats = splitBeat - startBeat;
+    const double rightLengthBeats = endBeat - splitBeat;
+    const double leftLength = leftLengthBeats * 60.0 / bpm;
 
     // Create right half as new clip; both halves keep the clip's name (#3339).
     ClipInfo rightClip = *clip;
@@ -2954,12 +2948,10 @@ bool ClipManager::setCrossfadeRegionBeats(ClipId leftId, ClipId rightId, double 
     bool rightChanged = std::abs(newStart - rightStart) > 1e-9;
 
     if (leftChanged) {
-        // Beat-domain target; the seconds boundary stays confined to the
-        // resize helpers (same convention as resolveOverlaps).
-        ClipOperations::resizeContainerFromRight(*left, (newEnd - leftStart) * 60.0 / bpm, bpm);
+        ClipOperations::resizeContainerFromRightBeats(*left, newEnd - leftStart, bpm);
     }
     if (rightChanged) {
-        ClipOperations::resizeContainerFromLeft(*right, (rightEnd - newStart) * 60.0 / bpm, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(*right, rightEnd - newStart, bpm);
     }
 
     // Asking for a crossfade here is asking for both clips to be heard over the

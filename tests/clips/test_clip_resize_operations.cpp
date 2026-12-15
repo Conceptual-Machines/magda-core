@@ -38,7 +38,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - trims audio offset", "[clip
         magda::test::audioEvent(clip).speedRatio = 1.0;
 
         // Shrink from left to 3.0 seconds (clip moves right by 1.0)
-        ClipOperations::resizeContainerFromLeft(clip, 3.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 3.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(2.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(6.0));
@@ -57,7 +57,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - trims audio offset", "[clip
             2.0;  // 2x faster (speedRatio = speed factor semantics)
 
         // Shrink from left by 2.0 timeline seconds
-        ClipOperations::resizeContainerFromLeft(clip, 6.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(4.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(12.0));
@@ -76,7 +76,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - trims audio offset", "[clip
         magda::test::audioEvent(clip).speedRatio = 1.0;
 
         // Expand from left to 6.0 seconds (clip moves left by 2.0)
-        ClipOperations::resizeContainerFromLeft(clip, 6.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(0.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(12.0));
@@ -94,7 +94,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - trims audio offset", "[clip
         magda::test::audioEvent(clip).speedRatio = 1.0;
 
         // Try to expand from left to 8.0 (would need 4.0s of offset reduction)
-        ClipOperations::resizeContainerFromLeft(clip, 8.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 8.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(0.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(16.0));
@@ -112,7 +112,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - trims audio offset", "[clip
         magda::test::audioEvent(clip).speedRatio = 1.0;
 
         // Try to expand to 8.0 seconds (would put the start at -3.0 s, clamped to 0.0)
-        ClipOperations::resizeContainerFromLeft(clip, 8.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 8.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(0.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(16.0));
@@ -123,7 +123,7 @@ TEST_CASE("ClipOperations placement edits keep beats authoritative", "[clip][res
     ClipInfo clip;
     clip.setPlacementBeats(8.0, 4.0);
 
-    ClipOperations::resizeContainerFromRight(clip, 3.0, 120.0);
+    ClipOperations::resizeContainerFromRightBeats(clip, 3.0 * 120.0 / 60.0, 120.0);
 
     REQUIRE(clip.placement.startBeat == Catch::Approx(8.0));
     REQUIRE(clip.placement.lengthBeats == Catch::Approx(6.0));
@@ -152,7 +152,7 @@ TEST_CASE("ClipOperations::resizeContainerFromRight - audio data unchanged",
         magda::test::audioEvent(clip).setAnchorSeconds(1.0);
         magda::test::audioEvent(clip).speedRatio = 1.5;
 
-        ClipOperations::resizeContainerFromRight(clip, 3.0);
+        ClipOperations::resizeContainerFromRightBeats(clip, 3.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(0.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(6.0));
@@ -170,7 +170,7 @@ TEST_CASE("ClipOperations::resizeContainerFromRight - audio data unchanged",
         magda::test::audioEvent(clip).setAnchorSeconds(0.0);
         magda::test::audioEvent(clip).speedRatio = 1.0;
 
-        ClipOperations::resizeContainerFromRight(clip, 8.0);
+        ClipOperations::resizeContainerFromRightBeats(clip, 8.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(4.0));  // Unchanged
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(16.0));
@@ -183,7 +183,7 @@ TEST_CASE("ClipOperations::resizeContainerFromRight - audio data unchanged",
         ClipInfo clip;
         clip.setPlacementBeats(0.0, 8.0);
 
-        ClipOperations::resizeContainerFromRight(clip, 0.01);
+        ClipOperations::resizeContainerFromRightBeats(clip, 0.01 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
         REQUIRE(clip.getTimelineLength(120.0) == Catch::Approx(ClipOperations::MIN_CLIP_LENGTH));
     }
 }
@@ -203,19 +203,19 @@ TEST_CASE("ClipOperations - Sequential resizes maintain correct audio offset",
         magda::test::audioEvent(clip).speedRatio = 1.0;
 
         // Remove 1 second (2 beats) from left
-        ClipOperations::resizeContainerFromLeft(clip, 7.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 7.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(2.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(14.0));
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() == Catch::Approx(1.0));
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(4.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(12.0));
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() == Catch::Approx(2.0));
 
-        ClipOperations::resizeContainerFromLeft(clip, 5.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 5.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(6.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(10.0));
@@ -231,23 +231,23 @@ TEST_CASE("ClipOperations - Sequential resizes maintain correct audio offset",
         magda::test::audioEvent(clip).speedRatio = 1.0;
 
         // Shrink from left by 1.0 second
-        ClipOperations::resizeContainerFromLeft(clip, 5.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 5.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
         REQUIRE(clip.placement.startBeat == Catch::Approx(6.0));
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() == Catch::Approx(1.0));
 
         // Expand from right — audio offset unchanged
-        ClipOperations::resizeContainerFromRight(clip, 7.0);
+        ClipOperations::resizeContainerFromRightBeats(clip, 7.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
         REQUIRE(clip.placement.startBeat == Catch::Approx(6.0));
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() == Catch::Approx(1.0));
 
         // Expand from left — reveals earlier audio (reduces offset)
-        ClipOperations::resizeContainerFromLeft(clip, 9.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 9.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
         REQUIRE(clip.placement.startBeat == Catch::Approx(2.0));
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() ==
                 Catch::Approx(0.0));  // Reduced by 1.0 (clamped from -1.0 to 0.0)
 
         // Shrink from right — audio offset unchanged
-        ClipOperations::resizeContainerFromRight(clip, 5.0);
+        ClipOperations::resizeContainerFromRightBeats(clip, 5.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
         REQUIRE(clip.placement.startBeat == Catch::Approx(2.0));
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() == Catch::Approx(0.0));
     }
@@ -399,8 +399,8 @@ TEST_CASE("Left resize with throttled drag updates - offset must use original st
      *
      * Root cause: During drag, throttled updates modify the clip placement
      * but NOT magda::test::audioEvent(clip).anchorSeconds(). On mouseUp, the resize
-     * commit calls ClipOperations::resizeContainerFromLeft() which expects to operate on pre-drag
-     * state but receives post-drag state. The offset calculation uses the already-modified
+     * commit calls ClipOperations::resizeContainerFromLeftBeats() which expects to operate on
+     * pre-drag state but receives post-drag state. The offset calculation uses the already-modified
      * start, resulting in wrong delta.
      *
      * Fix: The mouseUp handler must compute offset adjustment from
@@ -615,7 +615,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - loopStart tracks offset for
         clip.loopEnabled = false;
         magda::test::audioEvent(clip).speedRatio = 1.0;
 
-        ClipOperations::resizeContainerFromLeft(clip, 3.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 3.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() == Catch::Approx(1.0));
         REQUIRE(magda::test::audioEvent(clip).loopStartSeconds() ==
@@ -632,7 +632,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - loopStart tracks offset for
         clip.loopEnabled = false;
         magda::test::audioEvent(clip).speedRatio = 1.0;
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() == Catch::Approx(0.0));
         REQUIRE(magda::test::audioEvent(clip).loopStartSeconds() ==
@@ -650,7 +650,8 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - loopStart tracks offset for
         magda::test::audioEvent(clip).speedRatio = 1.0;
 
         for (int i = 0; i < 5; ++i) {
-            ClipOperations::resizeContainerFromLeft(clip, clip.getTimelineLength(120.0) - 1.0);
+            ClipOperations::resizeContainerFromLeftBeats(
+                clip, (clip.getTimelineLength(120.0) - 1.0) * DEFAULT_BPM / 60.0, DEFAULT_BPM);
             REQUIRE(magda::test::audioEvent(clip).loopStartSeconds() ==
                     Catch::Approx(magda::test::audioEvent(clip).anchorSeconds()));
         }
@@ -666,7 +667,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - loopStart tracks offset for
         clip.loopEnabled = false;
         magda::test::audioEvent(clip).speedRatio = 2.0;
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         // 2.0 timeline delta * 2.0 speedRatio = 4.0 source offset
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() == Catch::Approx(4.0));
@@ -694,7 +695,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - loopStart unchanged for loo
 
         double originalLoopStart = magda::test::audioEvent(clip).loopStartSeconds();
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         // loopStart must NOT change — it's the user-defined loop anchor
         REQUIRE(magda::test::audioEvent(clip).loopStartSeconds() ==
@@ -717,7 +718,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - loopStart unchanged for loo
 
         double originalLoopStart = magda::test::audioEvent(clip).loopStartSeconds();
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         REQUIRE(magda::test::audioEvent(clip).loopStartSeconds() ==
                 Catch::Approx(originalLoopStart));
@@ -737,17 +738,17 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - loopStart unchanged for loo
         double originalLoopStart = magda::test::audioEvent(clip).loopStartSeconds();
 
         // Shrink
-        ClipOperations::resizeContainerFromLeft(clip, 6.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
         REQUIRE(magda::test::audioEvent(clip).loopStartSeconds() ==
                 Catch::Approx(originalLoopStart));
 
         // Shrink more
-        ClipOperations::resizeContainerFromLeft(clip, 4.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 4.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
         REQUIRE(magda::test::audioEvent(clip).loopStartSeconds() ==
                 Catch::Approx(originalLoopStart));
 
         // Expand
-        ClipOperations::resizeContainerFromLeft(clip, 7.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 7.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
         REQUIRE(magda::test::audioEvent(clip).loopStartSeconds() ==
                 Catch::Approx(originalLoopStart));
     }
@@ -764,7 +765,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - loopStart unchanged for loo
         magda::test::audioEvent(clip).speedRatio = 1.0;
 
         // Shrink by 3 seconds — phaseDelta = 3.0, wraps within loopLength=2.0
-        ClipOperations::resizeContainerFromLeft(clip, 5.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 5.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         // offset should wrap: relOffset = 1.0-0.0 = 1.0, phaseDelta = 3.0
         // wrapPhase(1.0 + 3.0, 2.0) = wrapPhase(4.0, 2.0) = 0.0
@@ -866,7 +867,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - auto-tempo offset uses BPM 
         magda::test::audioEvent(clip).interpBpm = 140.0;
 
         // Shrink by 1 second at 120 BPM
-        ClipOperations::resizeContainerFromLeft(clip, 3.0, 120.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 3.0 * 120.0 / 60.0, 120.0);
 
         // deltaBeats = 1.0 * 120/60 = 2.0 beats
         // offsetBeats = 0 + 2.0 = 2.0
@@ -892,7 +893,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - auto-tempo offset uses BPM 
         magda::test::audioEvent(clip).interpBpm = 140.0;
 
         // Shrink by 1 second at 120 BPM
-        ClipOperations::resizeContainerFromLeft(clip, 7.0, 120.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 7.0 * 120.0 / 60.0, 120.0);
 
         // deltaBeats = 1.0 * 120/60 = 2.0 project beats
         // wrapPhase(0 + 2.0, 4.667) = 2.0 beats
@@ -911,7 +912,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - auto-tempo offset uses BPM 
         magda::test::audioEvent(clip).autoTempo = false;
         magda::test::audioEvent(clip).interpBpm = 140.0;
 
-        ClipOperations::resizeContainerFromLeft(clip, 3.0, 120.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 3.0 * 120.0 / 60.0, 120.0);
 
         // Should use speedRatio (2.0), not BPM ratio
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() == Catch::Approx(2.0));
@@ -927,7 +928,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - auto-tempo offset uses BPM 
         magda::test::audioEvent(clip).autoTempo = true;
         magda::test::audioEvent(clip).interpBpm = 120.0;  // Same as project
 
-        ClipOperations::resizeContainerFromLeft(clip, 3.0, 120.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 3.0 * 120.0 / 60.0, 120.0);
 
         // 120/120 = 1.0, same as speedRatio
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() == Catch::Approx(1.0));
@@ -977,8 +978,8 @@ TEST_CASE("Multi-clip left-resize preview recomputes every clip from its snapsho
     // One throttled drag tick: rebuild the preview from the snapshot.
     auto previewTick = [bpm](const ClipInfo& snapshot, double originalLength, double lengthDelta) {
         ClipInfo preview = snapshot;
-        ClipOperations::resizeContainerFromLeft(preview,
-                                                juce::jmax(0.1, originalLength + lengthDelta), bpm);
+        ClipOperations::resizeContainerFromLeftBeats(
+            preview, (juce::jmax(0.1, originalLength + lengthDelta)) * bpm / 60.0, bpm);
         if (auto* event = preview.primaryEvent(); event != nullptr && !preview.loopEnabled)
             event->loopStartSamples = event->sourceAnchorSamples;
         return preview;
@@ -1074,7 +1075,8 @@ TEST_CASE("Multi-clip left-resize preview recomputes every clip from its snapsho
         ClipInfo preview = previewTick(snapshot, 5.0, lengthDelta);
 
         ClipInfo committed = snapshot;  // restored before the resize command runs
-        ClipOperations::resizeContainerFromLeft(committed, 5.0 + lengthDelta, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(committed, (5.0 + lengthDelta) * bpm / 60.0,
+                                                     bpm);
         if (auto* event = committed.primaryEvent(); event != nullptr && !committed.loopEnabled)
             event->loopStartSamples = event->sourceAnchorSamples;
 

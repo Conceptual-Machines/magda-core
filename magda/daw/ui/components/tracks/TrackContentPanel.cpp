@@ -2642,11 +2642,12 @@ void TrackContentPanel::rebuildClipComponents() {
             UndoManager::getInstance().executeCommand(std::move(cmd));
         };
 
-        clipComp->onClipResized = [this](ClipId id, double newLength, bool fromStart) {
+        clipComp->onClipResized = [this](ClipId id, double newLengthBeats, bool fromStart) {
             const auto* draggedClip = ClipManager::getInstance().getClip(id);
             if (!draggedClip)
                 return;
-            double lengthDelta = newLength - draggedClip->getTimelineLength(getTempo());
+            const double bpm = getTempo();
+            const double lengthDelta = newLengthBeats - draggedClip->placement.lengthBeats;
 
             const auto& selected = SelectionManager::getInstance().getSelectedClips();
             auto clipsToResize = (selected.size() > 1 && selected.count(id))
@@ -2660,10 +2661,10 @@ void TrackContentPanel::rebuildClipComponents() {
                 const auto* c = ClipManager::getInstance().getClip(cid);
                 if (!c)
                     continue;
-                double clipLen = juce::jmax(0.1, c->getTimelineLength(getTempo()) + lengthDelta);
-                const double bpm = getTempo();
-                auto cmd = std::make_unique<ResizeClipCommand>(
-                    cid, BeatDuration{clipLen * bpm / 60.0}, fromStart, bpm);
+                const double clipLen = juce::jmax(ClipOperations::MIN_CLIP_LENGTH * bpm / 60.0,
+                                                  c->placement.lengthBeats + lengthDelta);
+                auto cmd =
+                    std::make_unique<ResizeClipCommand>(cid, BeatDuration{clipLen}, fromStart, bpm);
                 UndoManager::getInstance().executeCommand(std::move(cmd));
             }
 
@@ -2770,6 +2771,7 @@ void TrackContentPanel::rebuildClipComponents() {
 
         // Wire up grid snapping
         clipComp->snapTimeToGrid = snapTimeToGrid;
+        clipComp->snapBeatsToGrid = snapBeatsToGrid;
 
         addAndMakeVisible(clipComp.get());
         clipComponents_.push_back(std::move(clipComp));

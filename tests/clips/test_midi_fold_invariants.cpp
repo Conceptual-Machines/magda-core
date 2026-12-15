@@ -349,7 +349,7 @@ TEST_CASE("Trimming and flattening a MIDI clip keep what plays", "[clip][midi][f
         const double trimTo = quantized(fixture.rng, 0.25, clip.placement.lengthBeats);
         INFO("trim to " << trimTo);
         auto trimmed = clip;
-        ClipOperations::resizeContainerFromLeft(trimmed, trimTo * 60.0 / kBpm, kBpm);
+        ClipOperations::resizeContainerFromLeftBeats(trimmed, trimTo, kBpm);
         requireSame(joined(heard(trimmed)), within(before, end - trimTo, end));
 
         // Back out to the original start, and past it, where only what was before it is new.
@@ -360,12 +360,12 @@ TEST_CASE("Trimming and flattening a MIDI clip keep what plays", "[clip][midi][f
             clip.placement.lengthBeats - trimTo < fold.loopStartBeats - fold.anchorBeats;
         if (startInLoop || trimInPreRoll) {
             auto restored = trimmed;
-            ClipOperations::resizeContainerFromLeft(restored,
-                                                    clip.placement.lengthBeats * 60.0 / kBpm, kBpm);
+            ClipOperations::resizeContainerFromLeftBeats(restored, clip.placement.lengthBeats,
+                                                         kBpm);
             requireSame(joined(heard(restored)), before);
             auto widened = trimmed;
-            ClipOperations::resizeContainerFromLeft(
-                widened, (clip.placement.lengthBeats + 2.0) * 60.0 / kBpm, kBpm);
+            ClipOperations::resizeContainerFromLeftBeats(widened,
+                                                         (clip.placement.lengthBeats + 2.0), kBpm);
             requireSame(within(heard(widened), clip.placement.startBeat, end), before);
         }
 

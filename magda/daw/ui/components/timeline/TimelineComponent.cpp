@@ -865,8 +865,10 @@ double TimelineComponent::snapBeatsToGrid(double beats) const {
     if (!snapEnabled)
         return beats;
 
-    double intervalSeconds = getSnapInterval();
-    double intervalBeats = secondsToBeats(intervalSeconds);
+    // The step in beats, so a snapped beat is exact; only a seconds grid goes through seconds.
+    double intervalBeats = getSnapBeats();
+    if (intervalBeats <= 0.0)
+        intervalBeats = secondsToBeats(getSnapInterval());
     if (intervalBeats <= 0.0)
         return beats;
 
@@ -1501,44 +1503,35 @@ void TimelineComponent::initLoopInteraction() {
     loopInteraction_.setHost(std::move(host));
 }
 
+double TimelineComponent::getSnapBeats() const {
+    if (!gridQuantize.autoGrid)
+        return gridQuantize.toBeatFraction();
+    if (displayMode == TimeDisplayMode::Seconds)
+        return 0.0;
+
+    const int minPixelSpacing = LayoutConfig::getInstance().minGridPixelSpacing;
+    const double frac = GridConstants::findBeatSubdivision(pixelsPerBeat, getSignatureBeatLength(),
+                                                           minPixelSpacing);
+    if (frac > 0)
+        return frac;
+    const int mult =
+        GridConstants::findBarMultiple(pixelsPerBeat, getBeatsPerBar(), minPixelSpacing);
+    return getBeatsPerBar() * mult;
+}
+
 double TimelineComponent::getSnapInterval() const {
-    // If grid override is active, return the fixed interval
-    if (!gridQuantize.autoGrid) {
-        double secondsPerBeat = 60.0 / tempoBPM;
-        double beatFraction = gridQuantize.toBeatFraction();
-        return secondsPerBeat * beatFraction;
+    if (const double beats = getSnapBeats(); beats > 0.0)
+        return beats * 60.0 / tempoBPM;
+
+    // Seconds mode - snap to time divisions
+    const int minPixelSpacing = LayoutConfig::getInstance().minGridPixelSpacing;
+    const double intervals[] = {0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1,  0.2, 0.25,
+                                0.5,   1.0,   2.0,   5.0,  10.0, 15.0, 30.0, 60.0};
+    for (double interval : intervals) {
+        if (secondsDurationToPixels(interval) >= minPixelSpacing)
+            return interval;
     }
-
-    // Get the visible snap interval based on zoom level and display mode
-    auto& layout = LayoutConfig::getInstance();
-    const int minPixelSpacing = layout.minGridPixelSpacing;
-
-    if (displayMode == TimeDisplayMode::Seconds) {
-        // Seconds mode - snap to time divisions
-        const double intervals[] = {0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1,  0.2, 0.25,
-                                    0.5,   1.0,   2.0,   5.0,  10.0, 15.0, 30.0, 60.0};
-
-        for (double interval : intervals) {
-            if (secondsDurationToPixels(interval) >= minPixelSpacing) {
-                return interval;
-            }
-        }
-        return 1.0;  // Default to 1 second
-    } else {
-        // Bars/beats mode - find first power-of-2 beat fraction that fits
-        // zoom is in pixels per beat
-        double secondsPerBeat = 60.0 / tempoBPM;
-
-        double frac = GridConstants::findBeatSubdivision(pixelsPerBeat, getSignatureBeatLength(),
-                                                         minPixelSpacing);
-        if (frac > 0) {
-            return secondsPerBeat * frac;
-        }
-
-        // Fall back to bar multiples
-        int mult = GridConstants::findBarMultiple(pixelsPerBeat, getBeatsPerBar(), minPixelSpacing);
-        return secondsPerBeat * getBeatsPerBar() * mult;
-    }
+    return 1.0;  // Default to 1 second
 }
 
 double TimelineComponent::snapTimeToGrid(double time) const {

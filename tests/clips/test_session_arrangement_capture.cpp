@@ -505,7 +505,7 @@ TEST_CASE("Left trimming captured audio preserves its heard source and envelope"
     };
 
     auto timelineResize = before;
-    ClipOperations::resizeContainerFromLeft(timelineResize, 0.5, 120.0);
+    ClipOperations::resizeContainerFromLeftBeats(timelineResize, 0.5 * 120.0 / 60.0, 120.0);
     verify(timelineResize);
 
     auto musicalResize = before;

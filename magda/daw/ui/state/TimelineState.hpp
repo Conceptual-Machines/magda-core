@@ -699,6 +699,9 @@ struct TimelineState {
     double snapBeatsToGrid(double beats) const {
         if (!display.snapEnabled)
             return beats;
+        // A seconds grid's lines are seconds, so it is the one grid snapped in seconds.
+        if (display.timeDisplayMode != TimeDisplayMode::BarsBeats && display.gridQuantize.autoGrid)
+            return secondsToBeats(snapTimeToGrid(beatsToSeconds(beats)));
         double beatFraction = getSnapBeatFraction();
         if (beatFraction > 0)
             return std::round(beats / beatFraction) * beatFraction;

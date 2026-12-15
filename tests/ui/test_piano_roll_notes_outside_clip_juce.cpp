@@ -39,7 +39,7 @@ class PianoRollNotesOutsideClipTest final : public juce::UnitTest {
         for (int i = 0; i < 16; ++i)
             cm.addMidiNote(clipId, MidiNote{48 + i, 100, static_cast<double>(i), 2.0});
 
-        ClipOperations::resizeContainerFromLeft(*clip, 12.0 * 60.0 / kBpm, kBpm);
+        ClipOperations::resizeContainerFromLeftBeats(*clip, 12.0, kBpm);
         expectEquals(clip->placement.startBeat, 4.0);
         expectEquals(static_cast<int>(clip->midiNotes.size()), 16);
 

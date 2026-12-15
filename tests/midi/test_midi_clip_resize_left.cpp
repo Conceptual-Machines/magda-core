@@ -17,7 +17,7 @@
  *
  * Piano roll: noteOffset is always 0 (notes never shift in the editor).
  *
- * Clips are built in beats; resizeContainerFromLeft takes a length in seconds.
+ * Clips are built in beats; resizeContainerFromLeftBeats takes a length in beats.
  */
 
 using namespace magda;
@@ -50,7 +50,7 @@ TEST_CASE("MIDI left-resize non-looped - shrink moves the anchor with the edge",
     SECTION("Shrink by 1 second at 120 BPM") {
         ClipInfo clip = makeMidiClip(0.0, 8.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 3.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 3.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(2.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(6.0));
@@ -60,7 +60,7 @@ TEST_CASE("MIDI left-resize non-looped - shrink moves the anchor with the edge",
     SECTION("Shrink by 2 seconds at 120 BPM") {
         ClipInfo clip = makeMidiClip(0.0, 16.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(4.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(12.0));
@@ -71,7 +71,7 @@ TEST_CASE("MIDI left-resize non-looped - shrink moves the anchor with the edge",
         double bpm140 = 140.0;
         ClipInfo clip = makeMidiClip(0.0, 12.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 3.0, bpm140);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 3.0 * bpm140 / 60.0, bpm140);
 
         REQUIRE(clip.midiFold().anchorBeats == Catch::Approx(12.0 - 3.0 * bpm140 / 60.0));
     }
@@ -85,7 +85,7 @@ TEST_CASE("MIDI left-resize non-looped - expand moves the anchor back",
         ClipInfo clip = makeMidiClip(4.0, 8.0);
         magda::test::setMidiStart(clip, 4.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(0.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(12.0));
@@ -96,7 +96,7 @@ TEST_CASE("MIDI left-resize non-looped - expand moves the anchor back",
         ClipInfo clip = makeMidiClip(6.0, 8.0);
         magda::test::setMidiStart(clip, 6.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 5.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 5.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(4.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(10.0));
@@ -109,16 +109,16 @@ TEST_CASE("MIDI left-resize non-looped - sequential resizes keep the anchor on t
     double bpm = 120.0;
     ClipInfo clip = makeMidiClip(0.0, 16.0);
 
-    ClipOperations::resizeContainerFromLeft(clip, 7.0, bpm);
+    ClipOperations::resizeContainerFromLeftBeats(clip, 7.0 * bpm / 60.0, bpm);
     REQUIRE(clip.midiFold().anchorBeats == Catch::Approx(2.0));
 
-    ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+    ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
     REQUIRE(clip.midiFold().anchorBeats == Catch::Approx(4.0));
 
-    ClipOperations::resizeContainerFromLeft(clip, 7.0, bpm);
+    ClipOperations::resizeContainerFromLeftBeats(clip, 7.0 * bpm / 60.0, bpm);
     REQUIRE(clip.midiFold().anchorBeats == Catch::Approx(2.0));
 
-    ClipOperations::resizeContainerFromLeft(clip, 8.0, bpm);
+    ClipOperations::resizeContainerFromLeftBeats(clip, 8.0 * bpm / 60.0, bpm);
     REQUIRE(clip.midiFold().anchorBeats == Catch::Approx(0.0));
     REQUIRE(clip.placement.startBeat == Catch::Approx(0.0));
 }
@@ -130,7 +130,7 @@ TEST_CASE("MIDI left-resize non-looped - expanding before the content reads a le
     SECTION("The content stays put and the clip starts before it") {
         ClipInfo clip = makeMidiClip(4.0, 8.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.midiFold().anchorBeats == Catch::Approx(-4.0));
         REQUIRE(clip.placement.startBeat == Catch::Approx(0.0));
@@ -152,7 +152,7 @@ TEST_CASE("MIDI left-resize non-looped - no audio source state appears",
     SECTION("Shrink leaves the clip pure MIDI") {
         ClipInfo clip = makeMidiClip(0.0, 8.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 3.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 3.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.isMidi());
         REQUIRE(clip.primaryEvent() == nullptr);
@@ -161,7 +161,7 @@ TEST_CASE("MIDI left-resize non-looped - no audio source state appears",
     SECTION("Expand leaves the clip pure MIDI") {
         ClipInfo clip = makeMidiClip(4.0, 8.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.isMidi());
         REQUIRE(clip.primaryEvent() == nullptr);
@@ -179,7 +179,7 @@ TEST_CASE("MIDI left-resize looped - the phase wraps within the loop",
     SECTION("Shrink by 1s wraps the phase in a 4-beat loop") {
         ClipInfo clip = makeMidiClip(0.0, 16.0, true, 4.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 7.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 7.0 * bpm / 60.0, bpm);
 
         // delta = 1s, deltaBeat = 2 beats
         REQUIRE(phaseOf(clip) == Catch::Approx(2.0));
@@ -189,7 +189,7 @@ TEST_CASE("MIDI left-resize looped - the phase wraps within the loop",
         ClipInfo clip = makeMidiClip(0.0, 16.0, true, 4.0);
         magda::test::setMidiStart(clip, 3.0);  // Already near end of loop
 
-        ClipOperations::resizeContainerFromLeft(clip, 7.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 7.0 * bpm / 60.0, bpm);
 
         // delta = 1s, deltaBeat = 2 beats
         REQUIRE(phaseOf(clip) == Catch::Approx(1.0));
@@ -199,7 +199,7 @@ TEST_CASE("MIDI left-resize looped - the phase wraps within the loop",
         ClipInfo clip = makeMidiClip(4.0, 8.0, true, 4.0);
         magda::test::setMidiStart(clip, 1.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
 
         // delta = -2s, deltaBeat = -4 beats
         REQUIRE(phaseOf(clip) == Catch::Approx(1.0));
@@ -210,7 +210,7 @@ TEST_CASE("MIDI left-resize looped - the phase wraps within the loop",
         magda::test::setMidiLoopStart(clip, 2.0);
         magda::test::setMidiStart(clip, 1.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.midiFold().anchorBeats == Catch::Approx(-3.0));
     }
@@ -218,7 +218,7 @@ TEST_CASE("MIDI left-resize looped - the phase wraps within the loop",
     SECTION("Large shrink wraps multiple times") {
         ClipInfo clip = makeMidiClip(0.0, 40.0, true, 4.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 14.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 14.0 * bpm / 60.0, bpm);
 
         // delta = 6s, deltaBeat = 12 beats
         REQUIRE(phaseOf(clip) == Catch::Approx(0.0).margin(1e-9));
@@ -229,7 +229,7 @@ TEST_CASE("MIDI left-resize looped - the phase wraps within the loop",
         magda::test::setMidiStart(clip, 1.5);
 
         // delta = 2s = 4 beats = exactly one loop length
-        ClipOperations::resizeContainerFromLeft(clip, 8.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 8.0 * bpm / 60.0, bpm);
 
         REQUIRE(phaseOf(clip) == Catch::Approx(1.5));
     }
@@ -241,7 +241,7 @@ TEST_CASE("MIDI left-resize looped - no audio source state appears",
 
     ClipInfo clip = makeMidiClip(0.0, 16.0, true, 4.0);
 
-    ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+    ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
 
     REQUIRE(clip.isMidi());
     REQUIRE(clip.primaryEvent() == nullptr);
@@ -257,7 +257,7 @@ TEST_CASE("MIDI left-resize - loopEnabled=false uses non-looped path even with l
 
     ClipInfo clip = makeMidiClip(0.0, 16.0, false, 4.0);
 
-    ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+    ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
 
     // Not wrapped by the stale loop length.
     REQUIRE(clip.midiFold().anchorBeats == Catch::Approx(4.0));
@@ -288,7 +288,7 @@ TEST_CASE("Piano roll note offset - always 0 regardless of clip type",
     SECTION("After non-looped resize: noteOffset still 0, notes don't shift") {
         ClipInfo clip = makeMidiClip(0.0, 16.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0, 120.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * 120.0 / 60.0, 120.0);
 
         REQUIRE(clip.midiFold().anchorBeats == Catch::Approx(4.0));
         double noteOffset = 0.0;
@@ -297,7 +297,7 @@ TEST_CASE("Piano roll note offset - always 0 regardless of clip type",
 
     SECTION("After looped resize: noteOffset still 0") {
         ClipInfo clip = makeMidiClip(0.0, 16.0, true, 4.0);
-        ClipOperations::resizeContainerFromLeft(clip, 7.0, 120.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 7.0 * 120.0 / 60.0, 120.0);
 
         REQUIRE(phaseOf(clip) == Catch::Approx(2.0));
         double noteOffset = 0.0;
@@ -332,7 +332,7 @@ TEST_CASE("MIDI left-resize non-looped - notes keep beat positions in piano roll
         note.velocity = 100;
         clip.midiNotes.push_back(note);
 
-        ClipOperations::resizeContainerFromLeft(clip, 3.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 3.0 * bpm / 60.0, bpm);
 
         // The note data is untouched; it still plays at timeline beat 3.
         REQUIRE(clip.midiNotes[0].startBeat == 3.0);
@@ -342,10 +342,10 @@ TEST_CASE("MIDI left-resize non-looped - notes keep beat positions in piano roll
     SECTION("Shrink then expand returns to the content start") {
         ClipInfo clip = makeMidiClip(0.0, 16.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 5.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 5.0 * bpm / 60.0, bpm);
         REQUIRE(clip.midiFold().anchorBeats == Catch::Approx(6.0));
 
-        ClipOperations::resizeContainerFromLeft(clip, 8.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 8.0 * bpm / 60.0, bpm);
         REQUIRE(clip.midiFold().anchorBeats == Catch::Approx(0.0));
         REQUIRE(clip.placement.startBeat == Catch::Approx(0.0));
     }
@@ -371,7 +371,7 @@ TEST_CASE("MIDI left-resize looped - notes stay at fixed loop positions",
 
         double displayBefore = note.startBeat;
 
-        ClipOperations::resizeContainerFromLeft(clip, 7.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 7.0 * bpm / 60.0, bpm);
 
         REQUIRE(phaseOf(clip) == Catch::Approx(2.0));
         double displayAfter = note.startBeat;
@@ -388,7 +388,7 @@ TEST_CASE("MIDI left-resize - placement correct", "[midi][resize][left][containe
 
     SECTION("Non-looped shrink") {
         ClipInfo clip = makeMidiClip(2.0, 12.0);
-        ClipOperations::resizeContainerFromLeft(clip, 4.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 4.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(6.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(8.0));
@@ -396,7 +396,7 @@ TEST_CASE("MIDI left-resize - placement correct", "[midi][resize][left][containe
 
     SECTION("Non-looped expand") {
         ClipInfo clip = makeMidiClip(6.0, 8.0);
-        ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(2.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(12.0));
@@ -404,7 +404,7 @@ TEST_CASE("MIDI left-resize - placement correct", "[midi][resize][left][containe
 
     SECTION("Looped shrink") {
         ClipInfo clip = makeMidiClip(0.0, 16.0, true, 4.0);
-        ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(4.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(12.0));
@@ -412,7 +412,7 @@ TEST_CASE("MIDI left-resize - placement correct", "[midi][resize][left][containe
 
     SECTION("Looped expand") {
         ClipInfo clip = makeMidiClip(8.0, 8.0, true, 4.0);
-        ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.placement.startBeat == Catch::Approx(4.0));
         REQUIRE(clip.placement.lengthBeats == Catch::Approx(12.0));
@@ -469,9 +469,9 @@ TEST_CASE("MIDI left-resize - the anchor moves by the beats the edge moved",
         ClipInfo clip240 = makeMidiClip(0.0, 16.0);
 
         // All shrink to 3 seconds
-        ClipOperations::resizeContainerFromLeft(clip60, 3.0, 60.0);
-        ClipOperations::resizeContainerFromLeft(clip120, 3.0, 120.0);
-        ClipOperations::resizeContainerFromLeft(clip240, 3.0, 240.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip60, 3.0 * 60.0 / 60.0, 60.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip120, 3.0 * 120.0 / 60.0, 120.0);
+        ClipOperations::resizeContainerFromLeftBeats(clip240, 3.0 * 240.0 / 60.0, 240.0);
 
         for (const auto* clip : {&clip60, &clip120, &clip240})
             REQUIRE(clip->midiFold().anchorBeats == Catch::Approx(clip->placement.startBeat));
@@ -488,7 +488,8 @@ TEST_CASE("MIDI left-resize - edge cases", "[midi][resize][left][edge]") {
     SECTION("Resize to minimum length") {
         ClipInfo clip = makeMidiClip(0.0, 8.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, ClipOperations::MIN_CLIP_LENGTH, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(
+            clip, ClipOperations::MIN_CLIP_LENGTH * bpm / 60.0, bpm);
 
         REQUIRE(clip.getTimelineLength(bpm) >= Catch::Approx(ClipOperations::MIN_CLIP_LENGTH));
         REQUIRE(clip.midiFold().anchorBeats == Catch::Approx(clip.placement.startBeat));
@@ -498,7 +499,7 @@ TEST_CASE("MIDI left-resize - edge cases", "[midi][resize][left][edge]") {
         ClipInfo clip = makeMidiClip(0.0, 8.0);
         magda::test::setMidiStart(clip, 1.0);
 
-        ClipOperations::resizeContainerFromLeft(clip, 4.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 4.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.midiFold().anchorBeats == Catch::Approx(1.0));
     }
@@ -506,7 +507,7 @@ TEST_CASE("MIDI left-resize - edge cases", "[midi][resize][left][edge]") {
     SECTION("Looped clip with very small loop length") {
         ClipInfo clip = makeMidiClip(0.0, 16.0, true, 0.5);
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
 
         REQUIRE(phaseOf(clip) >= 0.0);
         REQUIRE(phaseOf(clip) < 0.5);
@@ -522,7 +523,7 @@ TEST_CASE("MIDI left-resize - edge cases", "[midi][resize][left][edge]") {
         note.velocity = 90;
         clip.midiNotes.push_back(note);
 
-        ClipOperations::resizeContainerFromLeft(clip, 6.0, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * bpm / 60.0, bpm);
 
         REQUIRE(clip.midiNotes.size() == 1);
         REQUIRE(clip.midiNotes[0].startBeat == 3.0);

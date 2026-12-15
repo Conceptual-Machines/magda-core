@@ -255,9 +255,9 @@ TEST_CASE("E1: the left edge keeps every note where it sounds", "[clip][midi][sp
         MidiClipEdit::restore(clip, 1.0, 0.0, 3.0);
         const auto fold = clip.midiFold(0.0);
         auto trimmed = clip;
-        ClipOperations::resizeContainerFromLeft(trimmed, 5.0 * 60.0 / kBpm, kBpm);
+        ClipOperations::resizeContainerFromLeftBeats(trimmed, 5.0, kBpm);
         REQUIRE(trimmed.placement.startBeat == Approx(15.0));
-        ClipOperations::resizeContainerFromLeft(trimmed, 12.0 * 60.0 / kBpm, kBpm);
+        ClipOperations::resizeContainerFromLeftBeats(trimmed, 12.0, kBpm);
         requireSameFold(trimmed.midiFold(0.0), fold);
         requireSameTimeline(timelineNoteOns(trimmed), timelineNoteOns(clip));
     }
@@ -265,10 +265,51 @@ TEST_CASE("E1: the left edge keeps every note where it sounds", "[clip][midi][sp
     SECTION("Moved earlier with the loop off, the edge reads what came before") {
         auto clip = noteEveryBeat(8.0, 4.0);
         MidiClipEdit::restore(clip, 3.0, 0.0, 0.0);
-        ClipOperations::resizeContainerFromLeft(clip, 6.0 * 60.0 / kBpm, kBpm);
+        ClipOperations::resizeContainerFromLeftBeats(clip, 6.0, kBpm);
         REQUIRE(clip.midiFold().anchorBeats == Approx(1.0));
         requireBeats(contentPlayed(clip), {1, 2, 3, 4, 5, 6});
     }
+}
+
+TEST_CASE("E1: an edge resize at 125 BPM leaves the start exact", "[clip][midi][spec]") {
+    // Through seconds, extending this clip by 8 beats left a start of 7.999999999999993,
+    // just past the loop's first note.
+    constexpr double bpm = 125.0;
+    Fixture fixture;
+    auto clip = noteEveryBeat(168.0, 32.0, 8);
+    clip.loopEnabled = true;
+    MidiClipEdit::restore(clip, 0.0, 0.0, 8.0);
+    const ClipId id = fixture.place(clip);
+
+    ClipManager::getInstance().resizeClipBeats(id, 40.0, true, bpm);
+    REQUIRE(live(id).placement.startBeat == 160.0);
+    REQUIRE(live(id).placement.lengthBeats == 40.0);
+    REQUIRE(live(id).midiFold().anchorBeats == 0.0);
+
+    ClipManager::getInstance().resizeClipBeats(id, 36.0, true, bpm);
+    REQUIRE(live(id).midiFold().anchorBeats == 4.0);
+    ClipManager::getInstance().resizeClipBeats(id, 40.0, true, bpm);
+    REQUIRE(live(id).midiFold().anchorBeats == 0.0);
+
+    ClipManager::getInstance().resizeClipBeats(id, 33.0, false, bpm);
+    REQUIRE(live(id).placement.lengthBeats == 33.0);
+}
+
+TEST_CASE("S1: a split at 125 BPM starts the right half exactly at the split",
+          "[clip][midi][spec]") {
+    constexpr double bpm = 125.0;
+    Fixture fixture;
+    auto clip = noteEveryBeat(152.0, 40.0, 8);
+    clip.loopEnabled = true;
+    MidiClipEdit::restore(clip, 0.0, 0.0, 8.0);
+    const ClipId id = fixture.place(clip);
+
+    const ClipId right = ClipManager::getInstance().splitClipAtBeat(id, 160.0, bpm);
+    REQUIRE(right != INVALID_CLIP_ID);
+    REQUIRE(live(id).placement.lengthBeats == 8.0);
+    REQUIRE(live(right).placement.startBeat == 160.0);
+    REQUIRE(live(right).placement.lengthBeats == 32.0);
+    REQUIRE(live(right).midiFold().anchorBeats == 0.0);
 }
 
 TEST_CASE("E2: the right edge changes the length only", "[clip][midi][spec]") {
@@ -276,7 +317,7 @@ TEST_CASE("E2: the right edge changes the length only", "[clip][midi][spec]") {
     clip.loopEnabled = true;
     MidiClipEdit::restore(clip, 1.0, 0.0, 3.0);
     const auto fold = clip.midiFold(0.0);
-    ClipOperations::resizeContainerFromRight(clip, 3.0, kBpm);
+    ClipOperations::resizeContainerFromRightBeats(clip, 3.0 * kBpm / 60.0, kBpm);
     REQUIRE(clip.placement.lengthBeats == Approx(6.0));
     requireSameFold(clip.midiFold(0.0), fold);
 }
