@@ -260,6 +260,7 @@ class TimeRuler : public juce::Component, private juce::Timer {
     double clipDragMin_ = 0.0;
     std::optional<double> clipStartFloor_;
     double clipDragFrom_ = 0.0;
+    bool clipDragReported_ = false;
     double clipStartDisplay() const {
         return relativeMode ? 0.0 : timeOffset;
     }

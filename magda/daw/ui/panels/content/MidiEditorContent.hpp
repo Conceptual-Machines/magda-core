@@ -180,10 +180,10 @@ class MidiEditorContent : public PanelContent,
   protected:
     // --- Shared state ---
     magda::ClipId editingClipId_ = magda::INVALID_CLIP_ID;
-    /// A ruler edge drag's frame, fixed when it began: the seconds display zero is, and the clip's
+    /// A ruler edge drag's frame, fixed when it began: the beat display zero is, and the clip's
     /// start and end beats.
     struct ClipEdgeDragFrame {
-        double originSeconds = 0.0;
+        double originBeat = 0.0;
         double startBeat = 0.0;
         double endBeat = 0.0;
     };

@@ -344,23 +344,20 @@ MidiEditorContent::MidiEditorContent() {
             clipEdgeDrag_.reset();
             return;
         }
+        // The ruler is beat-linear at its one tempo. A session clip's ruler counts from its own
+        // start, a relative one from the clip's placement start.
         const double bpm = controller->getState().tempo.bpm;
-        // A session clip's ruler counts from its own start at the launch tempo.
         const bool session = clip->view == magda::ClipView::Session;
-        const auto* map = session ? nullptr : controller->tempoMap();
-        const auto toBeat = [&](double seconds) {
-            return map != nullptr ? map->timeToBeat(seconds) : seconds * bpm / 60.0;
-        };
         if (!clipEdgeDrag_) {
             if (session)
                 clipEdgeDrag_ = ClipEdgeDragFrame{0.0, 0.0, clip->placement.lengthBeats};
             else
                 clipEdgeDrag_ =
-                    ClipEdgeDragFrame{relativeTimeMode_ ? facadeTimelineStart(*clip, bpm) : 0.0,
+                    ClipEdgeDragFrame{relativeTimeMode_ ? clip->placement.startBeat : 0.0,
                                       clip->placement.startBeat, clip->placement.endBeat()};
         }
         const auto frame = *clipEdgeDrag_;
-        const double beat = toBeat(frame.originSeconds + displayTime);
+        const double beat = frame.originBeat + (displayTime * bpm / 60.0);
         const double length = startEdge ? frame.endBeat - beat : beat - frame.startBeat;
         if (finished)
             clipEdgeDrag_.reset();

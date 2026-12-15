@@ -296,6 +296,7 @@ void TimeRuler::mouseDown(const juce::MouseEvent& event) {
         clipDragEnd_ = clipDragStart_ + clipLength;
         clipDragMin_ = clipStartFloor_.value_or(relativeMode ? -timeOffset : 0.0);
         clipDragFrom_ = edge == ClipEdge::Start ? clipDragStart_ : clipDragEnd_;
+        clipDragReported_ = false;
         setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
         return;
     }
@@ -347,6 +348,7 @@ void TimeRuler::mouseDrag(const juce::MouseEvent& event) {
         if (std::abs(moved - edge) > 1e-9) {
             edge = moved;
             repaint();
+            clipDragReported_ = true;
             if (onClipEdgeDragged)
                 onClipEdgeDragged(startEdge, edge, false);
         }
@@ -434,7 +436,8 @@ void TimeRuler::mouseUp(const juce::MouseEvent& event) {
         const bool startEdge = clipEdgeDrag_ == ClipEdge::Start;
         const double edge = startEdge ? clipDragStart_ : clipDragEnd_;
         clipEdgeDrag_ = ClipEdge::None;
-        if (std::abs(edge - clipDragFrom_) > 1e-9 && onClipEdgeDragged)
+        // A drag that moved and came back still finishes: the live updates changed the clip.
+        if ((clipDragReported_ || std::abs(edge - clipDragFrom_) > 1e-9) && onClipEdgeDragged)
             onClipEdgeDragged(startEdge, edge, true);
         setMouseCursor(cursorAt(event.x, event.y, event.mods));
         repaint();

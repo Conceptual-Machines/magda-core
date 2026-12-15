@@ -190,6 +190,14 @@ class TimeRulerClipMarkersTest final : public juce::UnitTest {
         if (!steps.empty())
             expect(steps.back().time < 3.0);
 
+        beginTest("A drag that comes back to where it began still finishes");
+        drag(300, {400, 300});
+        expect(!steps.empty());
+        if (!steps.empty()) {
+            expect(steps.back().finished);
+            expectWithinAbsoluteError(steps.back().time, 3.0, 1e-9);
+        }
+
         beginTest("A flag clicked without moving changes nothing");
         drag(300, {});
         expect(steps.empty());
