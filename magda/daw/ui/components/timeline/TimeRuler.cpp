@@ -966,12 +966,14 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
             // Size the triangle to the playhead band (the tick area below the
             // label divider) so it fills that rectangle instead of poking past
             // the ruler bottom into the grid.
+            // Centred on the tick's pixel column, with a stem so the tick never shows by the tip.
             juce::Path triangle;
-            const auto x = static_cast<float>(handleX);
+            const auto x = static_cast<float>(handleX) + 0.5f;
             const auto yTop = static_cast<float>(tickAreaTop);
             const auto yTip = static_cast<float>(height - 1);
             triangle.addTriangle(x - 6.0f, yTop, x + 6.0f, yTop, x, yTip);
             g.fillPath(triangle);
+            g.fillRect(handleX, tickAreaTop, 1, height - tickAreaTop);
         }
     }
 
