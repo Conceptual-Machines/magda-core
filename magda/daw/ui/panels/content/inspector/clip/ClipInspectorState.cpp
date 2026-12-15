@@ -244,7 +244,9 @@ void ClipInspector::updateFromSelectedClip() {
 
     // ---- Clip: position and loop ------------------------------------------
     const bool clipOpen = !clipHeader_.isCollapsed();
-    const bool showPosition = clipOpen && !isSession;
+    // A Session MIDI clip's row is its content span: where it starts and ends in its notes.
+    const bool sessionMidi = isSession && clip->isMidi();
+    const bool showPosition = clipOpen && (!isSession || sessionMidi);
     for (juce::Component* c : std::initializer_list<juce::Component*>{
              &startColumnLabel_, &endColumnLabel_, &lengthColumnLabel_, &loopRowLabel_,
              &clipLoopSwitch_, &clipLoopPhaseLabel_, clipLoopStartValue_.get(),
@@ -257,7 +259,23 @@ void ClipInspector::updateFromSelectedClip() {
     clipStartValue_->setTimeSignature(numerator, denominator);
     clipEndValue_->setTimeSignature(numerator, denominator);
     clipLengthValue_->setTimeSignature(numerator, denominator);
-    if (!isSession) {
+    const bool spanRests = sessionMidi && clip->loopEnabled;
+    for (auto* value : {clipEndValue_.get(), clipLengthValue_.get()}) {
+        value->setEnabled(!spanRests);
+        value->setAlpha(spanRests ? 0.4f : 1.0f);
+    }
+    if (sessionMidi) {
+        // With the loop on, the first pass ends at the loop end.
+        const auto fold = clip->midiFold();
+        const double start = fold.anchorBeats;
+        const double end = clip->loopEnabled ? fold.loopStartBeats + fold.loopLengthBeats
+                                             : start + clip->placement.lengthBeats;
+        const double length =
+            clip->loopEnabled ? clip->sessionFirstPassBeats(bpm) : clip->placement.lengthBeats;
+        clipStartValue_->setValue(start, juce::dontSendNotification);
+        clipEndValue_->setValue(end, juce::dontSendNotification);
+        clipLengthValue_->setValue(length, juce::dontSendNotification);
+    } else if (!isSession) {
         clipStartValue_->setValue(clip->getStartBeats(bpm), juce::dontSendNotification);
         clipEndValue_->setValue(clip->getEndBeats(bpm), juce::dontSendNotification);
         clipLengthValue_->setValue(clip->getLengthInBeats(), juce::dontSendNotification);

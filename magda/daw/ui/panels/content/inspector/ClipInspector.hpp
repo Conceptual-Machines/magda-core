@@ -92,6 +92,11 @@ class ClipInspector : public BaseInspector,
 
     double projectBpm() const;
 
+    /// A Session MIDI clip's Clip row edits its content span rather than a timeline position.
+    /// Returns false for any other clip.
+    enum class SessionSpanField { Start, End, Length };
+    bool editSessionClipSpan(SessionSpanField field, double value);
+
     // ---- Header ----------------------------------------------------------
     juce::Label clipNameValue_;
     juce::Label clipSubline_;
