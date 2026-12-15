@@ -1986,6 +1986,53 @@ TEST_CASE("Paste preserves the enabled flag", "[clip][command][paste]") {
     REQUIRE_FALSE(cm.getClip(pasted.front())->enabled);
 }
 
+TEST_CASE("The clipboard holds the last thing copied, clips or notes", "[clip][command][paste]") {
+    resetState();
+    const TrackId track = createTrack();
+    const ClipId clip = createMidi(track, 0.0, 2.0, {0.0});
+    auto& cm = ClipManager::getInstance();
+
+    cm.copyNotesToClipboard(clip, {0});
+    cm.copyToClipboard({clip});
+    CHECK(cm.hasClipsInClipboard());
+    CHECK_FALSE(cm.hasNotesInClipboard());
+
+    cm.copyNotesToClipboard(clip, {0});
+    CHECK(cm.hasNotesInClipboard());
+    CHECK_FALSE(cm.hasClipsInClipboard());
+}
+
+TEST_CASE("A Session MIDI clip pastes into the arrangement as its start and one loop",
+          "[clip][command][paste]") {
+    resetState();
+    const TrackId track = createTrack();
+    auto& cm = ClipManager::getInstance();
+    const ClipId slot = cm.createMidiClipBeats(track, 0.0, 4.0, ClipView::Session);
+    auto* clip = cm.getClip(slot);
+    REQUIRE(clip != nullptr);
+    for (int beat = 0; beat < 8; ++beat) {
+        MidiNote note;
+        note.noteNumber = 60;
+        note.startBeat = beat;
+        note.lengthBeats = 0.5;
+        note.velocity = 100;
+        clip->midiNotes.push_back(note);
+    }
+    clip->loopEnabled = true;
+    MidiClipEdit::restore(*clip, 0.0, 4.0, 4.0);
+    clip->setPlacementBeats(0.0, 4.0);
+
+    cm.copyToClipboard({slot});
+    const auto pasted = cm.pasteFromClipboardBeats(16.0, track, ClipView::Arrangement);
+    REQUIRE(pasted.size() == 1);
+    const auto* copy = cm.getClip(pasted.front());
+    REQUIRE(copy != nullptr);
+    CHECK(copy->placement.startBeat == Catch::Approx(16.0));
+    CHECK(copy->placement.lengthBeats == Catch::Approx(8.0));
+    for (const auto& note : copy->midiNotes)
+        CHECK(ClipOperations::midiNotePlays(*copy, note));
+}
+
 // ============================================================================
 // resolveOverlaps - covering a clip never destroys it (#2003)
 // ============================================================================

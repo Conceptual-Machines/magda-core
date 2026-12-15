@@ -105,6 +105,12 @@ class TimeRuler : public juce::Component, private juce::Timer {
     void setClipStartFloor(std::optional<double> seconds) {
         clipStartFloor_ = seconds;
     }
+    /// Where the markers sit, in display seconds, when not at the clip's own start and length:
+    /// a looped Session clip's start and loop end.
+    void setClipMarkerSpan(std::optional<std::pair<double, double>> span) {
+        clipMarkerSpan_ = span;
+        repaint();
+    }
     bool areClipMarkersEnabled() const {
         return clipMarkersEnabled_;
     }
@@ -259,6 +265,13 @@ class TimeRuler : public juce::Component, private juce::Timer {
     double clipDragEnd_ = 0.0;
     double clipDragMin_ = 0.0;
     std::optional<double> clipStartFloor_;
+    std::optional<std::pair<double, double>> clipMarkerSpan_;
+    double markerStart() const {
+        return clipMarkerSpan_ ? clipMarkerSpan_->first : clipStartDisplay();
+    }
+    double markerEnd() const {
+        return clipMarkerSpan_ ? clipMarkerSpan_->second : clipStartDisplay() + clipLength;
+    }
     double clipDragFrom_ = 0.0;
     bool clipDragReported_ = false;
     double clipStartDisplay() const {

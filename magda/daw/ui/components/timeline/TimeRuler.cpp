@@ -59,10 +59,11 @@ void TimeRuler::setClipMarkersEnabled(bool enabled) {
 }
 
 TimeRuler::ClipEdge TimeRuler::clipEdgeAt(int x, int y) const {
-    if (!clipMarkersEnabled_ || clipLength <= 0.0 || y < getHeight() - CLIP_FLAG_SIZE - 3)
+    if (!clipMarkersEnabled_ || markerEnd() <= markerStart() ||
+        y < getHeight() - CLIP_FLAG_SIZE - 3)
         return ClipEdge::None;
-    const int startX = timeToPixel(clipStartDisplay());
-    const int endX = timeToPixel(clipStartDisplay() + clipLength);
+    const int startX = timeToPixel(markerStart());
+    const int endX = timeToPixel(markerEnd());
     const int toStart = std::abs(x - startX);
     const int toEnd = std::abs(x - endX);
     constexpr int reach = 6;
@@ -115,11 +116,11 @@ void TimeRuler::drawClipMarkers(juce::Graphics& g) const {
     for (const auto& [start, end] : otherClipSpans_)
         drawFlags(start, end, 0.45f);
 
-    if (!clipMarkersEnabled_ || clipLength <= 0.0)
+    if (!clipMarkersEnabled_ || markerEnd() <= markerStart())
         return;
     const bool dragging = clipEdgeDrag_ != ClipEdge::None;
-    const double start = dragging ? clipDragStart_ : clipStartDisplay();
-    drawFlags(start, dragging ? clipDragEnd_ : start + clipLength, 1.0f);
+    drawFlags(dragging ? clipDragStart_ : markerStart(), dragging ? clipDragEnd_ : markerEnd(),
+              1.0f);
 }
 
 void TimeRuler::resized() {
@@ -292,8 +293,8 @@ void TimeRuler::mouseDown(const juce::MouseEvent& event) {
 
     if (const auto edge = clipEdgeAt(event.x, event.y); edge != ClipEdge::None) {
         clipEdgeDrag_ = edge;
-        clipDragStart_ = clipStartDisplay();
-        clipDragEnd_ = clipDragStart_ + clipLength;
+        clipDragStart_ = markerStart();
+        clipDragEnd_ = markerEnd();
         clipDragMin_ = clipStartFloor_.value_or(relativeMode ? -timeOffset : 0.0);
         clipDragFrom_ = edge == ClipEdge::Start ? clipDragStart_ : clipDragEnd_;
         clipDragReported_ = false;

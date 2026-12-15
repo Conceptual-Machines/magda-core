@@ -3687,27 +3687,28 @@ void ClipManager::sanitizeAudioClip(ClipInfo& clip) {
 
 void ClipManager::copyToClipboard(const std::unordered_set<ClipId>& clipIds) {
     clipboard_.clear();
+    noteClipboard_.clear();
 
     if (clipIds.empty()) {
         return;
     }
 
-    // Find the earliest start beat to use as the paste reference anchor.
-    clipboardReferenceBeat_ = std::numeric_limits<double>::max();
-    for (auto clipId : clipIds) {
-        const auto* clip = getClip(clipId);
-        if (clip) {
-            clipboardReferenceBeat_ = std::min(clipboardReferenceBeat_, clip->placement.startBeat);
-        }
-    }
-
-    // Copy clips maintaining relative positions
+    // Copy clips maintaining relative positions. A Session MIDI clip's placement is leftover, so
+    // it is copied as what its slot plays: its start and one pass of its loop.
     for (auto clipId : clipIds) {
         const auto* clip = getClip(clipId);
         if (clip) {
             clipboard_.push_back(*clip);
+            if (clip->view == ClipView::Session && clip->isMidi())
+                clipboard_.back().setPlacementBeats(
+                    0.0, clip->sessionFirstPassBeats(currentProjectTempoOrDefault()));
         }
     }
+
+    // The earliest start is the paste reference anchor.
+    clipboardReferenceBeat_ = std::numeric_limits<double>::max();
+    for (const auto& clip : clipboard_)
+        clipboardReferenceBeat_ = std::min(clipboardReferenceBeat_, clip.placement.startBeat);
 
     stashClipboardSourcePaths();
     DBG("CLIPBOARD: Copied " << clipboard_.size() << " clip(s)");
@@ -3716,6 +3717,7 @@ void ClipManager::copyToClipboard(const std::unordered_set<ClipId>& clipIds) {
 void ClipManager::copyBeatRangeToClipboard(double startBeat, double endBeat,
                                            const std::vector<TrackId>& trackIds, double tempoBPM) {
     clipboard_.clear();
+    noteClipboard_.clear();
     clipboardReferenceBeat_ = startBeat;
 
     if (startBeat >= endBeat)
@@ -4083,6 +4085,7 @@ void ClipManager::clearClipboard() {
 void ClipManager::setMidiClipClipboard(std::vector<MidiNote> notes, juce::String name,
                                        double lengthBeats) {
     clipboard_.clear();
+    noteClipboard_.clear();
     clipboardReferenceBeat_ = 0.0;
 
     if (notes.empty()) {
@@ -4120,6 +4123,8 @@ void ClipManager::setMidiClipClipboard(std::vector<MidiNote> notes, juce::String
 // ============================================================================
 
 void ClipManager::copyNotesToClipboard(ClipId clipId, const std::vector<size_t>& noteIndices) {
+    // The clipboard holds the last thing copied: notes replace copied clips.
+    clipboard_.clear();
     noteClipboard_.clear();
     noteClipboardMinBeat_ = 0.0;
 

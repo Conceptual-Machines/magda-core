@@ -139,53 +139,33 @@ void PianoRollGridComponent::paint(juce::Graphics& g) {
                 g.fillRect(prevEnd, 0, bounds.getRight() - prevEnd, getHeight());
             }
         }
-    } else if (!relativeMode_ && clipLengthBeats_ > 0) {
-        // Single clip in absolute mode - original behavior
-        // Clip start boundary
-        int clipStartX = beatToPixel(clipStartBeats_);
-        if (clipStartX >= 0 && clipStartX <= bounds.getRight()) {
-            g.setColour(ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY));
-            g.fillRect(clipStartX - 1, 0, 2, bounds.getHeight());
-        }
-
-        // Dim area before clip start
-        if (clipStartX > bounds.getX()) {
-            g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DARK).withAlpha(0x60 / 255.0f));
-            g.fillRect(bounds.getX(), bounds.getY(), clipStartX - bounds.getX(),
-                       bounds.getHeight());
-        }
-
-        // Clip end boundary and dimming (only for non-looped clips)
-        if (!loopEnabled_) {
-            int clipEndX = beatToPixel(clipStartBeats_ + clipLengthBeats_);
-            if (clipEndX >= 0 && clipEndX <= bounds.getRight()) {
-                g.setColour(ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY));
-                g.fillRect(clipEndX - 1, 0, 2, bounds.getHeight());
-            }
-
-            if (clipEndX < bounds.getRight()) {
-                g.setColour(
-                    ActiveTheme::getColour(ActiveTheme::TEXT_DARK).withAlpha(0x60 / 255.0f));
-                g.fillRect(clipEndX, bounds.getY(), bounds.getRight() - clipEndX,
-                           bounds.getHeight());
-            }
-        }
     } else if (clipLengthBeats_ > 0) {
-        // In relative mode, just show end boundary at clip length (non-looped only)
-        if (!loopEnabled_) {
-            int clipEndX = beatToPixel(clipLengthBeats_);
-            if (clipEndX >= 0 && clipEndX <= bounds.getRight()) {
-                g.setColour(ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY));
-                g.fillRect(clipEndX - 1, 0, 2, bounds.getHeight());
+        // One clip: its edges where the ruler marks them, a looped clip's at its start and loop
+        // end. Outside them is dimmed.
+        const double origin = relativeMode_ ? 0.0 : clipStartBeats_;
+        double startBeat = origin;
+        double endBeat = origin + clipLengthBeats_;
+        // The loop region follows a loop drag; a loop end at or before the start takes the start.
+        if (loopEnabled_)
+            if (const auto* looped = ClipManager::getInstance().getClip(clipId_)) {
+                const double loopEnd = loopOffsetBeats_ + loopLengthBeats_;
+                const double anchor = looped->midiFold().anchorBeats;
+                startBeat = origin + (loopEnd <= anchor ? loopOffsetBeats_ : anchor);
+                endBeat = origin + loopEnd;
             }
+        const int startX = beatToPixel(startBeat);
+        const int endX = beatToPixel(endBeat);
 
-            if (clipEndX < bounds.getRight()) {
-                g.setColour(
-                    ActiveTheme::getColour(ActiveTheme::TEXT_DARK).withAlpha(0x60 / 255.0f));
-                g.fillRect(clipEndX, bounds.getY(), bounds.getRight() - clipEndX,
-                           bounds.getHeight());
-            }
-        }
+        g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DARK).withAlpha(0x60 / 255.0f));
+        if (startX > bounds.getX())
+            g.fillRect(bounds.getX(), bounds.getY(), startX - bounds.getX(), bounds.getHeight());
+        if (endX < bounds.getRight())
+            g.fillRect(endX, bounds.getY(), bounds.getRight() - endX, bounds.getHeight());
+
+        g.setColour(ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY));
+        for (const int x : {startX, endX})
+            if (x >= 0 && x <= bounds.getRight())
+                g.fillRect(x - 1, 0, 2, bounds.getHeight());
     }
 
     // Loop boundaries are shown by the endpoint caps in the ruler strip above;
