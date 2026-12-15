@@ -45,10 +45,10 @@ void TimeRuler::paint(juce::Graphics& g) {
     // Draw based on mode
     if (displayMode == DisplayMode::Seconds) {
         drawSecondsMode(g);
+        drawClipMarkers(g);
     } else {
         drawBarsBeatsMode(g);
     }
-    drawClipMarkers(g);
 }
 
 void TimeRuler::setClipMarkersEnabled(bool enabled) {
@@ -916,6 +916,9 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
                                     loopStripTop(), loopStripHeight(), width, loopActive);
         }
     }
+
+    // Clip markers sit behind the phase marker, the edit cursor and the playhead.
+    drawClipMarkers(g);
 
     // Draw loop phase marker (yellow)
     if ((loopPhaseVisible || loopPhaseHovered) && loopEnabled) {
