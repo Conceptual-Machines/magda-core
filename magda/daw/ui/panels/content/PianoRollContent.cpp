@@ -1497,6 +1497,10 @@ void PianoRollContent::clipsChanged() {
         repaint();
 }
 
+std::vector<magda::ClipId> PianoRollContent::shownClipIds() const {
+    return gridComponent_ ? gridComponent_->getClipIds() : MidiEditorContent::shownClipIds();
+}
+
 void PianoRollContent::clipPropertyChanged(magda::ClipId clipId) {
     // A chord-track clip change won't be "displayed" here, but the comparison
     // overlay still needs to reflect it.

@@ -659,9 +659,22 @@ void MidiEditorContent::updateTimeRuler() {
         timeRuler_->setTimeOffset(0.0);
         timeRuler_->setClipLength(0.0);
     }
-    // A looped or session clip's ruler shows its content, not its edges.
-    timeRuler_->setClipMarkersEnabled(clip != nullptr && !clip->loopEnabled &&
-                                      clip->view != magda::ClipView::Session);
+    // A looped or session clip's ruler shows its content, not its edges. On the timeline, the
+    // other clips shown are marked too.
+    const bool onTimeline =
+        clip != nullptr && !clip->loopEnabled && clip->view != magda::ClipView::Session;
+    timeRuler_->setClipMarkersEnabled(onTimeline);
+    std::vector<std::pair<double, double>> others;
+    if (onTimeline && !relativeTimeMode_) {
+        for (const auto id : shownClipIds()) {
+            const auto* other = magda::ClipManager::getInstance().getClip(id);
+            if (other == nullptr || id == editingClipId_)
+                continue;
+            const double start = facadeTimelineStart(*other, tempo);
+            others.emplace_back(start, start + facadeTimelineLength(*other, tempo));
+        }
+    }
+    timeRuler_->setOtherClipSpans(std::move(others));
 
     // Update relative mode
     timeRuler_->setRelativeMode(relativeTimeMode_);

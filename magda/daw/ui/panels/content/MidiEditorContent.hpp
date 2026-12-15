@@ -262,6 +262,10 @@ class MidiEditorContent : public PanelContent,
 
     // --- Shared TimeRuler method (virtual for subclass extension) ---
     virtual void updateTimeRuler();
+    /// Every clip the editor shows, the edited one included.
+    virtual std::vector<magda::ClipId> shownClipIds() const {
+        return {editingClipId_};
+    }
     void scrollToClipStartForTimeMode();
 
     // --- Pure virtual methods for subclasses ---

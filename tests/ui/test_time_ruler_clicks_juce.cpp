@@ -181,6 +181,11 @@ class TimeRulerClipMarkersTest final : public juce::UnitTest {
         drag(300, 300);
         expectEquals(static_cast<int>(dropped.size()), 3);
         expectEquals(playheadClicks, 1);
+
+        beginTest("Another clip's markers are shown but not dragged");
+        ruler.setOtherClipSpans({{4.0, 5.0}});
+        drag(400, 450);
+        expectEquals(static_cast<int>(dropped.size()), 3);
     }
 };
 

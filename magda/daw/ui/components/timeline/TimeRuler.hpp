@@ -6,6 +6,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <utility>
+#include <vector>
 
 #include "../../layout/LayoutConfig.hpp"
 #include "LoopMarkerInteraction.hpp"
@@ -101,6 +103,8 @@ class TimeRuler : public juce::Component, private juce::Timer {
     bool areClipMarkersEnabled() const {
         return clipMarkersEnabled_;
     }
+    /// The other clips the editor shows, as [start, end] display seconds: marked, not draggable.
+    void setOtherClipSpans(std::vector<std::pair<double, double>> spans);
 
     // Loop region markers (shows loop boundaries on the ruler)
     // enabled: show markers at all; active: loop is actually on (green vs grey)
@@ -241,8 +245,9 @@ class TimeRuler : public juce::Component, private juce::Timer {
 
     // Clip start and end markers, in this ruler's display seconds while dragged.
     enum class ClipEdge { None, Start, End };
-    static constexpr int CLIP_FLAG_SIZE = 8;
+    static constexpr int CLIP_FLAG_SIZE = 6;  // the compact ruler's tick strip, under its labels
     bool clipMarkersEnabled_ = false;
+    std::vector<std::pair<double, double>> otherClipSpans_;
     ClipEdge clipEdgeDrag_ = ClipEdge::None;
     double clipDragStart_ = 0.0;
     double clipDragEnd_ = 0.0;

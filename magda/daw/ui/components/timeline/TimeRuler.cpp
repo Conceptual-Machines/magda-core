@@ -59,7 +59,7 @@ void TimeRuler::setClipMarkersEnabled(bool enabled) {
 }
 
 TimeRuler::ClipEdge TimeRuler::clipEdgeAt(int x, int y) const {
-    if (!clipMarkersEnabled_ || clipLength <= 0.0 || y < getHeight() - CLIP_FLAG_SIZE - 6)
+    if (!clipMarkersEnabled_ || clipLength <= 0.0 || y < getHeight() - CLIP_FLAG_SIZE - 3)
         return ClipEdge::None;
     const int startX = timeToPixel(clipStartDisplay());
     const int endX = timeToPixel(clipStartDisplay() + clipLength);
@@ -71,33 +71,39 @@ TimeRuler::ClipEdge TimeRuler::clipEdgeAt(int x, int y) const {
     return toStart <= toEnd ? ClipEdge::Start : ClipEdge::End;
 }
 
+void TimeRuler::setOtherClipSpans(std::vector<std::pair<double, double>> spans) {
+    if (otherClipSpans_ != spans) {
+        otherClipSpans_ = std::move(spans);
+        repaint();
+    }
+}
+
 void TimeRuler::drawClipMarkers(juce::Graphics& g) const {
+    // A flag at each edge on the tick strip, below the labels, pointing into the clip.
+    const auto bottom = static_cast<float>(getHeight() - 1);
+    const auto flag = static_cast<float>(CLIP_FLAG_SIZE);
+    const auto width = static_cast<float>(getWidth());
+    const auto colour = ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY);
+    const auto drawFlags = [&](double start, double end, float alpha) {
+        g.setColour(colour.withMultipliedAlpha(alpha));
+        for (const auto [time, inwards] : {std::pair{start, 1.0f}, std::pair{end, -1.0f}}) {
+            const auto x = static_cast<float>(timeToPixel(time));
+            if (x < -flag || x > width + flag)
+                continue;
+            juce::Path pennant;
+            pennant.addTriangle(x, bottom - flag, x, bottom, x + inwards * flag, bottom);
+            g.fillPath(pennant);
+        }
+    };
+
+    for (const auto& [start, end] : otherClipSpans_)
+        drawFlags(start, end, 0.45f);
+
     if (!clipMarkersEnabled_ || clipLength <= 0.0)
         return;
     const bool dragging = clipEdgeDrag_ != ClipEdge::None;
     const double start = dragging ? clipDragStart_ : clipStartDisplay();
-    const double end = dragging ? clipDragEnd_ : start + clipLength;
-    const auto x0 = static_cast<float>(timeToPixel(start));
-    const auto x1 = static_cast<float>(timeToPixel(end));
-    const auto width = static_cast<float>(getWidth());
-    if (x1 < 0.0f || x0 > width)
-        return;
-
-    // A bar along the bottom over the clip, a stem at each edge, and a flag pointing inwards.
-    const auto bottom = static_cast<float>(getHeight() - 1);
-    const auto flag = static_cast<float>(CLIP_FLAG_SIZE);
-    g.setColour(ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY));
-    const float barStart = juce::jmax(-1.0f, x0);
-    const float barEnd = juce::jmin(width + 1.0f, x1);
-    g.fillRect(barStart, bottom - 2.0f, barEnd - barStart, 2.0f);
-    for (const auto [x, inwards] : {std::pair{x0, 1.0f}, std::pair{x1, -1.0f}}) {
-        if (x < -flag || x > width + flag)
-            continue;
-        g.fillRect(x - 1.0f, 0.0f, 2.0f, bottom);
-        juce::Path pennant;
-        pennant.addTriangle(x, bottom - flag, x, bottom, x + inwards * flag, bottom);
-        g.fillPath(pennant);
-    }
+    drawFlags(start, dragging ? clipDragEnd_ : start + clipLength, 1.0f);
 }
 
 void TimeRuler::resized() {
