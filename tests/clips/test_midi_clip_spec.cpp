@@ -384,3 +384,31 @@ TEST_CASE("A Session clip's notes play through its start and one loop, whatever 
     CHECK(ClipOperations::midiNotePlays(clip, clip.midiNotes[7]));
     CHECK_FALSE(ClipOperations::midiNotePlays(clip, clip.midiNotes[8]));
 }
+
+TEST_CASE("Each half of a split flattens to only what it plays, as MIDI export writes it",
+          "[clip][midi][spec]") {
+    Fixture fixture;
+    auto& cm = ClipManager::getInstance();
+    auto clip = noteEveryBeat(0.0, 8.0, 0);
+    for (const double beat : {1.0, 5.0}) {
+        MidiNote note;
+        note.noteNumber = 60;
+        note.velocity = 100;
+        note.startBeat = beat;
+        note.lengthBeats = 0.5;
+        clip.midiNotes.push_back(note);
+    }
+    const ClipId id = fixture.place(clip);
+    const ClipId right = cm.splitClipAtBeat(id, 4.0, kBpm);
+    REQUIRE(right != INVALID_CLIP_ID);
+
+    auto left = live(id);
+    ClipOperations::flattenMidiClip(left);
+    REQUIRE(left.midiNotes.size() == 1);
+    CHECK(left.midiNotes[0].startBeat == Approx(1.0));
+
+    auto second = live(right);
+    ClipOperations::flattenMidiClip(second);
+    REQUIRE(second.midiNotes.size() == 1);
+    CHECK(second.midiNotes[0].startBeat == Approx(1.0));
+}
