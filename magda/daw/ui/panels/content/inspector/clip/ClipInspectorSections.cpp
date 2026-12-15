@@ -489,9 +489,12 @@ void ClipInspector::initClipSection() {
         if (!clip)
             return;
 
-        double newPhaseOrOffsetBeats = std::max(0.0, clipLoopPhaseValue_->getValue());
         const bool loopOn = clip->view == magda::ClipView::Session || clip->loopEnabled ||
                             magda::audioEventRef(*clip).autoTempo;
+        // Only a MIDI phase goes below zero: a start before its loop.
+        const double value = clipLoopPhaseValue_->getValue();
+        const double newPhaseOrOffsetBeats =
+            clip->isMidi() && loopOn ? value : std::max(0.0, value);
         if (clip->isMidi()) {
             // PHASE is from the loop start, OFFSET the content beat the start reads.
             if (loopOn)

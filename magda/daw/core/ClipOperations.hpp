@@ -213,7 +213,11 @@ class ClipOperations {
     static inline bool midiNotePlays(const ClipInfo& clip, const MidiNote& note) {
         bool plays = false;
         const double noteEnd = note.startBeat + note.lengthBeats;
-        forEachPlayedRange(clip.midiFold(), clip.placement.lengthBeats,
+        // A Session slot plays its first pass; its placement is leftover.
+        const double length = clip.view == ClipView::Session
+                                  ? clip.sessionFirstPassBeats(DEFAULT_BPM)
+                                  : clip.placement.lengthBeats;
+        forEachPlayedRange(clip.midiFold(), length,
                            [&](const MidiFoldPass&, double from, double to) {
                                plays = plays || (note.startBeat < to && noteEnd > from);
                            });

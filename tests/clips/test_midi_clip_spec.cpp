@@ -372,3 +372,15 @@ TEST_CASE("P4: undo and redo of a merged loop drag replay what it made", "[clip]
     REQUIRE(live(id).midiFold().anchorBeats == Approx(0.0));
     REQUIRE(live(id).midiFold().loopLengthBeats == Approx(8.0));
 }
+
+TEST_CASE("A Session clip's notes play through its start and one loop, whatever its placement",
+          "[clip][midi][spec]") {
+    auto clip = noteEveryBeat(0.0, 4.0);
+    clip.view = ClipView::Session;
+    clip.loopEnabled = true;
+    MidiClipEdit::restore(clip, 0.0, 0.0, 8.0);
+
+    CHECK(ClipOperations::midiNotePlays(clip, clip.midiNotes[5]));
+    CHECK(ClipOperations::midiNotePlays(clip, clip.midiNotes[7]));
+    CHECK_FALSE(ClipOperations::midiNotePlays(clip, clip.midiNotes[8]));
+}

@@ -142,6 +142,7 @@ void ClipInspector::updateLoopValueDisplays(const magda::ClipInfo& clip, double 
             juce::dontSendNotification);
 
         clipLoopPhaseLabel_.setText(loopOn ? "PHASE" : "OFFSET", juce::dontSendNotification);
+        clipLoopPhaseValue_->setRange(0.0, 10000.0, 0.0);
         const double displayPositionSeconds =
             loopOn ? info.loopPhasePositionSeconds - info.loopStartPositionSeconds
                    : info.offsetPositionSeconds;
@@ -161,6 +162,8 @@ void ClipInspector::updateLoopValueDisplays(const magda::ClipInfo& clip, double 
 
     const bool loopOn = clip.view == magda::ClipView::Session || clip.loopEnabled;
     clipLoopPhaseLabel_.setText(loopOn ? "PHASE" : "OFFSET", juce::dontSendNotification);
+    // A start before the loop is a negative phase, down to the content's first beat.
+    clipLoopPhaseValue_->setRange(loopOn ? -std::max(0.0, fold.loopStartBeats) : 0.0, 10000.0, 0.0);
     clipLoopPhaseValue_->setValue(loopOn ? fold.anchorBeats - fold.loopStartBeats
                                          : fold.anchorBeats,
                                   juce::dontSendNotification);

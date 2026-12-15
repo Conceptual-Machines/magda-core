@@ -156,6 +156,8 @@ class BarsBeatsTicksLabel : public juce::Component {
     int numerator_ = DEFAULT_TIME_SIGNATURE_NUMERATOR;
     int denominator_ = DEFAULT_TIME_SIGNATURE_DENOMINATOR;
     bool barsBeatsIsPosition_ = true;
+    /// A negative value shows its magnitude with a minus on the bars segment.
+    bool negative_ = false;
     bool doubleClickResets_ = true;
     juce::Colour customTextColour_;
     bool hasCustomTextColour_ = false;
