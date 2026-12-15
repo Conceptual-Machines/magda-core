@@ -335,27 +335,32 @@ MidiEditorContent::MidiEditorContent() {
                                                              newLoopLength, bpm));
     };
 
-    // A clip edge marker dropped: move that edge of the clip, notes staying where they sound.
-    timeRuler_->onClipEdgesDragEnded = [this](double displayStart, double displayEnd) {
+    // A clip edge marker dragged: move that edge of the clip as it goes, notes staying where they
+    // sound. The resizes of one edge merge into one undo step.
+    timeRuler_->onClipEdgeDragged = [this](bool startEdge, double displayTime, bool finished) {
         const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
         auto* controller = magda::TimelineController::getCurrent();
-        if (clip == nullptr || controller == nullptr)
+        if (clip == nullptr || controller == nullptr) {
+            clipEdgeDragOrigin_.reset();
             return;
+        }
         const double bpm = controller->getState().tempo.bpm;
-        const double origin = relativeTimeMode_ ? facadeTimelineStart(*clip, bpm) : 0.0;
-        const auto toBeat = [&](double seconds) {
-            if (const auto* map = controller->tempoMap())
-                return map->timeToBeat(origin + seconds);
-            return (origin + seconds) * bpm / 60.0;
-        };
-        const double startBeat = clip->placement.startBeat;
-        const double endBeat = clip->placement.endBeat();
-        const double newStart = toBeat(displayStart);
-        const double newEnd = toBeat(displayEnd);
-        const bool fromStart = std::abs(newStart - startBeat) > 1e-9;
-        const double length = fromStart ? endBeat - newStart : newEnd - startBeat;
+        if (!clipEdgeDragOrigin_)
+            clipEdgeDragOrigin_ = relativeTimeMode_ ? facadeTimelineStart(*clip, bpm) : 0.0;
+        const double seconds = *clipEdgeDragOrigin_ + displayTime;
+        const auto* map = controller->tempoMap();
+        const double beat = map != nullptr ? map->timeToBeat(seconds) : seconds * bpm / 60.0;
+        const double length =
+            startEdge ? clip->placement.endBeat() - beat : beat - clip->placement.startBeat;
+        if (finished)
+            clipEdgeDragOrigin_.reset();
+        if (std::abs(length - clip->placement.lengthBeats) <= 1e-9)
+            return;
         magda::UndoManager::getInstance().executeCommand(std::make_unique<magda::ResizeClipCommand>(
-            editingClipId_, magda::BeatDuration{length}, fromStart, bpm));
+            editingClipId_, magda::BeatDuration{length}, startEdge, bpm));
+        // The view stays put under the drag instead of following the clip's new start.
+        if (const auto* moved = magda::ClipManager::getInstance().getClip(editingClipId_))
+            lastScrolledPlacementStartBeat_ = moved->placement.startBeat;
     };
 
     // TimeRuler phase marker drag callback — visual preview only

@@ -162,7 +162,8 @@ class TimeRuler : public juce::Component, private juce::Timer {
     std::function<void(double)> onPhaseMarkerChanged;         // Phase preview during drag (seconds)
     std::function<void(double)> onPhaseDragEnded;  // Phase committed on mouseUp (seconds)
     std::function<void(double, double)> onZoomToLoopRequested;  // Loop, else clip (seconds)
-    std::function<void(double, double)> onClipEdgesDragEnded;   // Clip start/end on mouseUp
+    /// A clip edge dragged to a display time, the frame fixed at mouseDown; finished on mouseUp.
+    std::function<void(bool startEdge, double time, bool finished)> onClipEdgeDragged;
 
   private:
     // Display state
@@ -251,6 +252,8 @@ class TimeRuler : public juce::Component, private juce::Timer {
     ClipEdge clipEdgeDrag_ = ClipEdge::None;
     double clipDragStart_ = 0.0;
     double clipDragEnd_ = 0.0;
+    double clipDragMin_ = 0.0;
+    double clipDragFrom_ = 0.0;
     double clipStartDisplay() const {
         return relativeMode ? 0.0 : timeOffset;
     }

@@ -133,59 +133,72 @@ class TimeRulerClipMarkersTest final : public juce::UnitTest {
         ruler.setTimeOffset(1.0);
         ruler.setClipLength(2.0);
 
-        std::vector<std::pair<double, double>> dropped;
-        ruler.onClipEdgesDragEnded = [&](double start, double end) {
-            dropped.emplace_back(start, end);
+        struct Step {
+            bool startEdge;
+            double time;
+            bool finished;
+        };
+        std::vector<Step> steps;
+        ruler.onClipEdgeDragged = [&](bool startEdge, double time, bool finished) {
+            steps.push_back({startEdge, time, finished});
         };
         int playheadClicks = 0;
         ruler.onPlayheadPositionClicked = [&](double, bool) { ++playheadClicks; };
 
         const auto pressed = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier);
         const int strip = ruler.getHeight() - 3;
-        const auto drag = [&](int fromX, int toX) {
+        const auto drag = [&](int fromX, std::initializer_list<int> path) {
+            steps.clear();
             ruler.mouseDown(eventAt(ruler, fromX, strip, pressed, 1));
-            ruler.mouseDrag(eventAt(ruler, toX, strip, pressed, 1));
-            ruler.mouseUp(eventAt(ruler, toX, strip, pressed, 1));
+            int lastX = fromX;
+            for (const int x : path) {
+                ruler.mouseDrag(eventAt(ruler, x, strip, pressed, 1));
+                lastX = x;
+            }
+            ruler.mouseUp(eventAt(ruler, lastX, strip, pressed, 1));
         };
 
         beginTest("Without markers, the clip's start on the strip is a playhead click");
-        drag(100, 100);
+        drag(100, {});
         expectEquals(playheadClicks, 1);
-        expect(dropped.empty());
+        expect(steps.empty());
 
         ruler.setClipMarkersEnabled(true);
 
-        beginTest("Dragging the start flag moves the clip's start only");
-        drag(100, 150);
-        expectEquals(static_cast<int>(dropped.size()), 1);
-        if (dropped.size() == 1) {
-            expectWithinAbsoluteError(dropped[0].first, 1.5, 1e-9);
-            expectWithinAbsoluteError(dropped[0].second, 3.0, 1e-9);
+        beginTest("Dragging the start reports each move, then the drop");
+        drag(100, {120, 150});
+        expectEquals(static_cast<int>(steps.size()), 3);
+        if (steps.size() == 3) {
+            expect(steps[0].startEdge && !steps[0].finished);
+            expectWithinAbsoluteError(steps[0].time, 1.2, 1e-9);
+            expectWithinAbsoluteError(steps[1].time, 1.5, 1e-9);
+            expect(steps[2].startEdge && steps[2].finished);
+            expectWithinAbsoluteError(steps[2].time, 1.5, 1e-9);
         }
 
-        beginTest("Dragging the end flag moves the clip's end only");
-        drag(300, 400);
-        expectEquals(static_cast<int>(dropped.size()), 2);
-        if (dropped.size() == 2) {
-            expectWithinAbsoluteError(dropped[1].first, 1.0, 1e-9);
-            expectWithinAbsoluteError(dropped[1].second, 4.0, 1e-9);
+        beginTest("Dragging the end moves the end only");
+        drag(300, {400});
+        expectEquals(static_cast<int>(steps.size()), 2);
+        if (steps.size() == 2) {
+            expect(!steps[1].startEdge && steps[1].finished);
+            expectWithinAbsoluteError(steps[1].time, 4.0, 1e-9);
         }
 
         beginTest("The start cannot pass the end");
-        drag(100, 500);
-        expectEquals(static_cast<int>(dropped.size()), 3);
-        if (dropped.size() == 3)
-            expect(dropped[2].first < dropped[2].second);
+        drag(100, {500});
+        expect(!steps.empty());
+        if (!steps.empty())
+            expect(steps.back().time < 3.0);
 
         beginTest("A flag clicked without moving changes nothing");
-        drag(300, 300);
-        expectEquals(static_cast<int>(dropped.size()), 3);
+        drag(300, {});
+        expect(steps.empty());
         expectEquals(playheadClicks, 1);
 
         beginTest("Another clip's markers are shown but not dragged");
         ruler.setOtherClipSpans({{4.0, 5.0}});
-        drag(400, 450);
-        expectEquals(static_cast<int>(dropped.size()), 3);
+        drag(400, {450});
+        expect(steps.empty());
     }
 };
 

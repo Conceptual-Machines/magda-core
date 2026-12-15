@@ -79,20 +79,20 @@ void TimeRuler::setOtherClipSpans(std::vector<std::pair<double, double>> spans) 
 }
 
 void TimeRuler::drawClipMarkers(juce::Graphics& g) const {
-    // A flag at each edge on the tick strip, below the labels, pointing into the clip.
+    // A downward triangle at each edge on the tick strip, below the labels.
     const auto bottom = static_cast<float>(getHeight() - 1);
     const auto flag = static_cast<float>(CLIP_FLAG_SIZE);
     const auto width = static_cast<float>(getWidth());
     const auto colour = ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY);
     const auto drawFlags = [&](double start, double end, float alpha) {
         g.setColour(colour.withMultipliedAlpha(alpha));
-        for (const auto [time, inwards] : {std::pair{start, 1.0f}, std::pair{end, -1.0f}}) {
+        for (const double time : {start, end}) {
             const auto x = static_cast<float>(timeToPixel(time));
             if (x < -flag || x > width + flag)
                 continue;
-            juce::Path pennant;
-            pennant.addTriangle(x, bottom - flag, x, bottom, x + inwards * flag, bottom);
-            g.fillPath(pennant);
+            juce::Path triangle;
+            triangle.addTriangle(x - flag, bottom - flag, x + flag, bottom - flag, x, bottom);
+            g.fillPath(triangle);
         }
     };
 
@@ -278,6 +278,8 @@ void TimeRuler::mouseDown(const juce::MouseEvent& event) {
         clipEdgeDrag_ = edge;
         clipDragStart_ = clipStartDisplay();
         clipDragEnd_ = clipDragStart_ + clipLength;
+        clipDragMin_ = relativeMode ? -timeOffset : 0.0;
+        clipDragFrom_ = edge == ClipEdge::Start ? clipDragStart_ : clipDragEnd_;
         setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
         return;
     }
@@ -322,12 +324,16 @@ void TimeRuler::mouseDrag(const juce::MouseEvent& event) {
         // A clip keeps at least a sixteenth, and its start stays on the timeline.
         const double minLength = 15.0 / tempo;
         const double time = snapTimeToGrid(pixelToTime(event.x));
-        if (clipEdgeDrag_ == ClipEdge::Start)
-            clipDragStart_ =
-                juce::jlimit(relativeMode ? -timeOffset : 0.0, clipDragEnd_ - minLength, time);
-        else
-            clipDragEnd_ = juce::jmax(clipDragStart_ + minLength, time);
-        repaint();
+        const bool startEdge = clipEdgeDrag_ == ClipEdge::Start;
+        auto& edge = startEdge ? clipDragStart_ : clipDragEnd_;
+        const double moved = startEdge ? juce::jlimit(clipDragMin_, clipDragEnd_ - minLength, time)
+                                       : juce::jmax(clipDragStart_ + minLength, time);
+        if (std::abs(moved - edge) > 1e-9) {
+            edge = moved;
+            repaint();
+            if (onClipEdgeDragged)
+                onClipEdgeDragged(startEdge, edge, false);
+        }
         return;
     }
 
@@ -409,12 +415,11 @@ void TimeRuler::mouseUp(const juce::MouseEvent& event) {
     }
 
     if (clipEdgeDrag_ != ClipEdge::None) {
+        const bool startEdge = clipEdgeDrag_ == ClipEdge::Start;
+        const double edge = startEdge ? clipDragStart_ : clipDragEnd_;
         clipEdgeDrag_ = ClipEdge::None;
-        const double start = clipStartDisplay();
-        const bool moved = std::abs(clipDragStart_ - start) > 1e-9 ||
-                           std::abs(clipDragEnd_ - (start + clipLength)) > 1e-9;
-        if (moved && onClipEdgesDragEnded)
-            onClipEdgesDragEnded(clipDragStart_, clipDragEnd_);
+        if (std::abs(edge - clipDragFrom_) > 1e-9 && onClipEdgeDragged)
+            onClipEdgeDragged(startEdge, edge, true);
         setMouseCursor(cursorAt(event.x, event.y, event.mods));
         repaint();
         return;

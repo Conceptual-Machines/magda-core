@@ -6,6 +6,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "PanelContent.hpp"
@@ -179,6 +180,8 @@ class MidiEditorContent : public PanelContent,
   protected:
     // --- Shared state ---
     magda::ClipId editingClipId_ = magda::INVALID_CLIP_ID;
+    // The clip's timeline start when a ruler edge drag began: relative display times count from it.
+    std::optional<double> clipEdgeDragOrigin_;
     double horizontalZoom_ = 50.0;  // pixels per beat
     bool relativeTimeMode_ = false;
     double lastScrolledPlacementStartBeat_ = std::numeric_limits<double>::quiet_NaN();
