@@ -301,34 +301,37 @@ class ClipOperations {
      * position
      *
      * @param clip Clip to resize
-     * @param newLength New clip length (clamped to >= MIN_CLIP_LENGTH)
-     * @param bpm Current tempo (used if autoTempo is enabled)
+     * @param newLengthBeats New clip length in beats (clamped to >= MIN_CLIP_LENGTH)
+     * @param bpm Current tempo, for the audio source's seconds
+     *
+     * Works on the beat placement: a seconds round trip leaves residue in the start, which can
+     * put a note at the start just before it.
      */
-    static inline void resizeContainerFromLeft(ClipInfo& clip, double newLength,
-                                               double bpm = DEFAULT_BPM) {
-        newLength = juce::jmax(MIN_CLIP_LENGTH, newLength);
-        const double clipStart = clip.getTimelineStart(bpm);
+    static inline void resizeContainerFromLeftBeats(ClipInfo& clip, double newLengthBeats,
+                                                    double bpm = DEFAULT_BPM) {
+        if (!isValidBpm(bpm))
+            return;
+        newLengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, newLengthBeats);
+        const double startBeat = clip.placement.startBeat;
         const double clipLength = clip.getTimelineLength(bpm);
-        double lengthDelta = clipLength - newLength;
+        const double movedStart = startBeat + (clip.placement.lengthBeats - newLengthBeats);
         // A session clip's placement start is not a timeline position, so nothing floors it.
-        double newStartTime = clip.view == ClipView::Session
-                                  ? clipStart + lengthDelta
-                                  : juce::jmax(0.0, clipStart + lengthDelta);
-        double actualDelta = newStartTime - clipStart;
+        const double newStartBeat =
+            clip.view == ClipView::Session ? movedStart : juce::jmax(0.0, movedStart);
+        const double deltaBeats = newStartBeat - startBeat;
+        const double actualDelta = deltaBeats * 60.0 / bpm;
 
         // Container resizing leaves the loop's own source or musical authority alone.
 
         auto* event = clip.primaryEvent();
         if (clip.isAudio() && clip.audio().envelopeWindow.has_value()) {
-            const double deltaBeat = actualDelta * bpm / 60.0;
             for (auto& audioEvent : clip.audio().events)
-                audioEvent.startBeat -= deltaBeat;
-            clip.audio().envelopeWindow->startBeat -= deltaBeat;
+                audioEvent.startBeat -= deltaBeats;
+            clip.audio().envelopeWindow->startBeat -= deltaBeats;
         } else if (event != nullptr && !event->sourceFilePath().isEmpty()) {
             const bool beatFace =
                 (event->autoTempo || event->warpEnabled) && event->interpBpm > 0.0;
-            const double warpDelta =
-                event->warpExtentSeconds(actualDelta * bpm / 60.0, actualDelta);
+            const double warpDelta = event->warpExtentSeconds(deltaBeats, actualDelta);
 
             if (!clip.loopEnabled) {
                 event->advanceAnchor(warpDelta);
@@ -356,12 +359,10 @@ class ClipOperations {
                 }
             }
         } else if (clip.isMidi()) {
-            MidiClipEdit::moveLeftEdge(clip, actualDelta * bpm / 60.0);
+            MidiClipEdit::moveLeftEdge(clip, deltaBeats);
         }
 
-        // Clip placement is beat-domain. Seconds are derived cache values for
-        // callers that still operate at the UI/bridge boundary.
-        setTimelinePlacement(clip, newStartTime, newLength, bpm);
+        setBeatPlacement(clip, newStartBeat, newLengthBeats, bpm);
     }
 
     /**
@@ -371,17 +372,12 @@ class ClipOperations {
      * For looped clips: only changes length (more/fewer loop cycles)
      *
      * @param clip Clip to resize
-     * @param newLength New clip length (clamped to >= MIN_CLIP_LENGTH)
-     * @param bpm Current tempo (used if autoTempo is enabled)
+     * @param newLengthBeats New clip length in beats (clamped to >= MIN_CLIP_LENGTH)
+     * @param bpm Current tempo
      */
-    static inline void resizeContainerFromRight(ClipInfo& clip, double newLength,
-                                                double bpm = DEFAULT_BPM) {
-        newLength = juce::jmax(MIN_CLIP_LENGTH, newLength);
-        const bool hasExplicitBeatStart = std::abs(clip.placement.startBeat) > 0.000001;
-        const double currentStart = isValidBpm(bpm) && hasExplicitBeatStart
-                                        ? clip.placement.startBeat * 60.0 / bpm
-                                        : clip.getTimelineStart(bpm);
-        setTimelinePlacement(clip, currentStart, newLength, bpm);
+    static inline void resizeContainerFromRightBeats(ClipInfo& clip, double newLengthBeats,
+                                                     double bpm = DEFAULT_BPM) {
+        setBeatPlacement(clip, clip.placement.startBeat, newLengthBeats, bpm);
     }
 
     // ========================================================================
@@ -571,7 +567,7 @@ class ClipOperations {
     static inline void stretchClipFromLeft(ClipInfo& clip, double newLength) {
         auto* event = clip.primaryEvent();
         if (event == nullptr || event->sourceFilePath().isEmpty()) {
-            resizeContainerFromLeft(clip, newLength);
+            resizeContainerFromLeftBeats(clip, newLength * DEFAULT_BPM / 60.0, DEFAULT_BPM);
             return;
         }
 
@@ -595,15 +591,16 @@ class ClipOperations {
      */
     static inline void stretchClipFromRight(ClipInfo& clip, double newLength) {
         auto* event = clip.primaryEvent();
+        const double newLengthBeats = newLength * DEFAULT_BPM / 60.0;
         if (event == nullptr || event->sourceFilePath().isEmpty()) {
-            resizeContainerFromRight(clip, newLength);
+            resizeContainerFromRightBeats(clip, newLengthBeats);
             return;
         }
 
         double oldLength = clip.getTimelineLength(DEFAULT_BPM);
         double originalSpeedRatio = event->speedRatio;
 
-        resizeContainerFromRight(clip, newLength);
+        resizeContainerFromRightBeats(clip, newLengthBeats);
 
         stretchAudioFromRight(clip, newLength, oldLength, originalSpeedRatio);
     }

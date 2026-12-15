@@ -383,3 +383,23 @@ TEST_CASE("The auto grid in 4/5 subdivides the fifth-note beat", "[grid_constant
     REQUIRE(GridConstants::noteFraction(beat) == std::pair{1, 5});
     REQUIRE(GridConstants::noteFraction(0.25) == std::pair{1, 16});
 }
+
+TEST_CASE("TimelineState snaps beats to the grid the display shows", "[timeline][grid][snap]") {
+    magda::TimelineState state;
+    state.tempo.bpm = 125.0;
+    state.zoom.horizontalZoom = 100.0;
+    state.display.snapEnabled = true;
+    state.display.gridQuantize.autoGrid = true;
+
+    SECTION("a bars-and-beats grid lands exactly on the beat") {
+        state.display.timeDisplayMode = magda::TimeDisplayMode::BarsBeats;
+        REQUIRE(state.snapBeatsToGrid(159.98) == 160.0);
+    }
+
+    SECTION("a seconds grid snaps to its seconds lines") {
+        state.display.timeDisplayMode = magda::TimeDisplayMode::Seconds;
+        const double snapped =
+            state.beatsToSeconds(state.snapBeatsToGrid(state.secondsToBeats(1.0)));
+        REQUIRE(snapped == Catch::Approx(1.0));
+    }
+}

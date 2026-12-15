@@ -135,7 +135,7 @@ class ClipComponent : public juce::Component,
     // Callbacks
     std::function<void(ClipId, double)> onClipMoved;          // clipId, newStartTime
     std::function<void(ClipId, TrackId)> onClipMovedToTrack;  // clipId, newTrackId
-    std::function<void(ClipId, double, bool)> onClipResized;  // clipId, newLength, fromStart
+    std::function<void(ClipId, double, bool)> onClipResized;  // clipId, newLengthBeats, fromStart
     std::function<void(ClipId)> onClipSelected;
     std::function<void(ClipId)> onClipDoubleClicked;
     std::function<void(ClipId, double)> onClipSplit;          // clipId, splitTime (Alt+click)
@@ -154,8 +154,9 @@ class ClipComponent : public juce::Component,
     std::function<void()> onPasteRippleRequested;      // ripple-insert clipboard span, then paste
     std::function<void(ClipId)> onBounceInPlaceRequested;  // bounce MIDI clip in place (synth only)
     std::function<void(ClipId)>
-        onBounceToNewTrackRequested;               // bounce clip to new track (full chain)
-    std::function<double(double)> snapTimeToGrid;  // Optional grid snapping
+        onBounceToNewTrackRequested;                // bounce clip to new track (full chain)
+    std::function<double(double)> snapTimeToGrid;   // Optional grid snapping
+    std::function<double(double)> snapBeatsToGrid;  // The same grid, in beats
 
     // Real-time preview callbacks (called during drag, not just on mouseUp)
     std::function<void(ClipId, double, double)>
@@ -202,6 +203,7 @@ class ClipComponent : public juce::Component,
     // Preview state during drag (visual only, not committed until mouseUp)
     double previewStartTime_ = 0.0;
     double previewLength_ = 0.0;
+    double previewStartBeats_ = 0.0;  // left-edge drag: the start, kept in beats
     bool isDragging_ = false;
     bool isCommitting_ = false;             // True during mouseUp commit phase
     bool shouldDeselectOnMouseUp_ = false;  // Delayed deselection for multi-selection

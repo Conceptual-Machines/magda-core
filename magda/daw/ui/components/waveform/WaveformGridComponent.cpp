@@ -1680,7 +1680,8 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
             }
 
             double bpm = timeRuler_ ? timeRuler_->getTempo() : 120.0;
-            magda::ClipOperations::resizeContainerFromRight(*clip, newLength, bpm);
+            magda::ClipOperations::resizeContainerFromRightBeats(*clip, newLength * bpm / 60.0,
+                                                                 bpm);
             break;
         }
         case DragMode::StretchRight: {
