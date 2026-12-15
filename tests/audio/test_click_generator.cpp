@@ -197,6 +197,24 @@ TEST_CASE("The metronome is off when it is off, and on for a count-in",
     }
 }
 
+TEST_CASE("A stopped transport plays no click", "[engine][transport][click][3669]") {
+    Fixture fixture;
+
+    // A stopped block's beats are empty, at the playhead. Resting just past a beat, inside
+    // the tick grid's epsilon, it once retriggered that beat's click every block.
+    for (const double rest : {4.0, 4.0 + 5.0e-10}) {
+        auto block = blockFrom(rest, kBlockSize);
+        block.playing = false;
+        block.beats.end = block.beats.start;
+        block.seconds.end = block.seconds.start;
+        for (auto i = 0; i < 8; ++i) {
+            fixture.output.clear();
+            fixture.render(block);
+            CHECK(firstSounding(fixture.output) == -1);
+        }
+    }
+}
+
 TEST_CASE("The metronome follows the time signature", "[engine][transport][click]") {
     Fixture fixture;
     fixture.tempo = TempoMap({}, {{0.0, 6, 8}});
