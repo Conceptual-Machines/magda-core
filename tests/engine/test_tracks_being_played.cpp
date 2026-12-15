@@ -67,7 +67,8 @@ TEST_CASE("An armed or monitoring track is being played", "[engine][1898]") {
 
 TEST_CASE("A selected track, clip or notes alone are not being played", "[engine][1898]") {
     Project project;
-    const auto clip = project.clips.createMidiClip(project.ids[2], 0.0, 2.0, ClipView::Arrangement);
+    const auto clip =
+        project.clips.createMidiClipBeats(project.ids[2], 0.0, 4.0, ClipView::Arrangement);
 
     SECTION("a track") {
         project.selection.selectTrack(project.ids[1]);
@@ -86,7 +87,7 @@ TEST_CASE("The clip open in an editor and the selected device are being played",
 
     SECTION("a clip in an editor") {
         const auto clip =
-            project.clips.createMidiClip(project.ids[2], 0.0, 2.0, ClipView::Arrangement);
+            project.clips.createMidiClipBeats(project.ids[2], 0.0, 4.0, ClipView::Arrangement);
         project.selection.setClipInEditor(clip);
         CHECK(project.played() == std::set<TrackId>{project.ids[2]});
     }

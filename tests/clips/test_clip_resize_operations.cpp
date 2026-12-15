@@ -130,7 +130,7 @@ TEST_CASE("ClipOperations placement edits keep beats authoritative", "[clip][res
     REQUIRE(clip.getTimelineStart(120.0) == Catch::Approx(4.0));
     REQUIRE(clip.getTimelineLength(120.0) == Catch::Approx(3.0));
 
-    ClipOperations::setTimelinePlacement(clip, 6.0, 2.0, 120.0);
+    ClipOperations::setBeatPlacement(clip, 12.0, 4.0, 120.0);
 
     REQUIRE(clip.placement.startBeat == Catch::Approx(12.0));
     REQUIRE(clip.placement.lengthBeats == Catch::Approx(4.0));
@@ -988,12 +988,12 @@ TEST_CASE("Multi-clip left-resize preview recomputes every clip from its snapsho
     SECTION("Every selected clip shifts by the same delta, whatever its own start") {
         ClipInfo dragged;
         magda::test::giveAudioEvent(dragged, "a.wav");
-        ClipOperations::setTimelinePlacement(dragged, 0.0, 4.0, bpm);
+        ClipOperations::setBeatPlacement(dragged, 0.0, 8.0, bpm);
         magda::test::audioEvent(dragged).setAnchorSeconds(2.0);
 
         ClipInfo other;
         magda::test::giveAudioEvent(other, "b.wav");
-        ClipOperations::setTimelinePlacement(other, 10.0, 6.0, bpm);
+        ClipOperations::setBeatPlacement(other, 20.0, 12.0, bpm);
         magda::test::audioEvent(other).setAnchorSeconds(3.0);
 
         // Drag the left handle right by 1 second: both clips shrink by 1
@@ -1024,7 +1024,7 @@ TEST_CASE("Multi-clip left-resize preview recomputes every clip from its snapsho
         ClipInfo snapshot;
         snapshot.setAudioContent();
         magda::test::giveAudioEvent(snapshot, "b.wav");
-        ClipOperations::setTimelinePlacement(snapshot, 10.0, 6.0, bpm);
+        ClipOperations::setBeatPlacement(snapshot, 20.0, 12.0, bpm);
         magda::test::audioEvent(snapshot).setAnchorSeconds(3.0);
 
         ClipInfo preview = snapshot;
@@ -1048,7 +1048,7 @@ TEST_CASE("Multi-clip left-resize preview recomputes every clip from its snapsho
     SECTION("Non-looped MIDI moves its anchor once, not once per tick") {
         ClipInfo snapshot;
         snapshot.setMidiContent();
-        ClipOperations::setTimelinePlacement(snapshot, 0.0, 4.0, bpm);
+        ClipOperations::setBeatPlacement(snapshot, 0.0, 8.0, bpm);
 
         ClipInfo preview = snapshot;
         for (double delta : {-0.5, -1.0, -1.5, -2.0})
@@ -1066,7 +1066,7 @@ TEST_CASE("Multi-clip left-resize preview recomputes every clip from its snapsho
         ClipInfo snapshot;
         snapshot.setAudioContent();
         magda::test::giveAudioEvent(snapshot, "c.wav");
-        ClipOperations::setTimelinePlacement(snapshot, 4.0, 5.0, bpm);
+        ClipOperations::setBeatPlacement(snapshot, 8.0, 10.0, bpm);
         magda::test::audioEvent(snapshot).setAnchorSeconds(1.0);
         magda::test::audioEvent(snapshot).speedRatio = 2.0;
 
@@ -1091,7 +1091,7 @@ TEST_CASE("Multi-clip left-resize preview recomputes every clip from its snapsho
     SECTION("A short clip in the selection clamps instead of inverting") {
         ClipInfo shortClip;
         magda::test::giveAudioEvent(shortClip, "d.wav");
-        ClipOperations::setTimelinePlacement(shortClip, 8.0, 0.5, bpm);
+        ClipOperations::setBeatPlacement(shortClip, 16.0, 1.0, bpm);
         magda::test::audioEvent(shortClip).setAnchorSeconds(0.0);
 
         // Drag right far past the short clip's own length

@@ -27,10 +27,10 @@ struct LabelFixture {
         clips.clearAllClips();
         TrackManager::getInstance().clearAllTracks();
         track = TrackManager::getInstance().createTrack("Labels");
-        id = clips.createAudioClip(track, 0.0, 2.0,
-                                   juce::File::getSpecialLocation(juce::File::tempDirectory)
-                                       .getChildFile("label-regions-test.wav")
-                                       .getFullPathName());
+        id = clips.createAudioClipBeats(track, 0.0, 4.0,
+                                        juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                            .getChildFile("label-regions-test.wav")
+                                            .getFullPathName());
         test::setSourceDuration(*clips.getClip(id), 8.0);
     }
     ~LabelFixture() {

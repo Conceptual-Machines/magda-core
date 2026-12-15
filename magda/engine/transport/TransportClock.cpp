@@ -371,8 +371,12 @@ std::span<const ClockCore::Segment> ClockCore::advance(const TransportSnapshot& 
         // The loop catches a cursor that reached its end, and only that one:
         // one already beyond it was put there, and dragging it back would be
         // ignoring where it was put.
-        const auto insideLoop = looping && beatAfter(tempo, samplesSinceAnchor_) <=
-                                               snapshot.loop.endBeat + kBeatEpsilon;
+        // A cursor put down on the end itself did not reach it either (#3685).
+        const auto cursorBeat = beatAfter(tempo, samplesSinceAnchor_);
+        const auto putDownOnEnd =
+            !continuous_ && !wrapped_ && cursorBeat >= snapshot.loop.endBeat - kBeatEpsilon;
+        const auto insideLoop =
+            looping && !putDownOnEnd && cursorBeat <= snapshot.loop.endBeat + kBeatEpsilon;
 
         // Back to the top before anything is rendered, so no samples are ever
         // taken from past the end.

@@ -917,8 +917,8 @@ void DuplicateTrackCommand::execute() {
         for (auto clipId : clipIds) {
             const auto* clip = clipManager.getClip(clipId);
             if (clip) {
-                clipManager.duplicateClipAt(clipId, clip->getTimelineStart(bpm), duplicatedTrackId_,
-                                            bpm);
+                clipManager.duplicateClipAtBeats(clipId, clip->placement.startBeat,
+                                                 duplicatedTrackId_, bpm);
             }
         }
     }

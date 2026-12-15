@@ -707,7 +707,7 @@ struct RenderTrackState {
  */
 class RenderTimeSelectionCommand : public UndoableCommand {
   public:
-    RenderTimeSelectionCommand(double startTime, double endTime,
+    RenderTimeSelectionCommand(double startBeat, double endBeat,
                                const std::vector<TrackId>& trackIds, AudioEngine* engine);
 
     juce::String getDescription() const override {
@@ -730,8 +730,8 @@ class RenderTimeSelectionCommand : public UndoableCommand {
     }
 
   private:
-    double startTime_;
-    double endTime_;
+    double startBeat_;
+    double endBeat_;
     std::vector<TrackId> trackIds_;
     AudioEngine* engine_;
     std::vector<RenderTrackState> trackStates_;
@@ -749,7 +749,7 @@ class RenderTimeSelectionCommand : public UndoableCommand {
  */
 class DeleteTimeSelectionCommand : public UndoableCommand {
   public:
-    DeleteTimeSelectionCommand(double startTime, double endTime,
+    DeleteTimeSelectionCommand(double startBeat, double endBeat,
                                const std::vector<TrackId>& trackIds, double tempo = 120.0);
 
     juce::String getDescription() const override {
@@ -764,8 +764,8 @@ class DeleteTimeSelectionCommand : public UndoableCommand {
     }
 
   private:
-    double startTime_;
-    double endTime_;
+    double startBeat_;
+    double endBeat_;
     std::vector<TrackId> trackIds_;
     double tempo_;
     std::vector<ClipInfo> snapshot_;
@@ -1122,30 +1122,30 @@ class RecordTakeCommand : public UndoableCommand {
 // ============================================================================
 
 /**
- * @brief Split a clip at multiple sorted ascending times as one undo step.
+ * @brief Split a clip at multiple sorted ascending beats as one undo step.
  *
  * Wraps the splits in a compound operation so a single undo restores
  * the original clip.  Caller must disable warp before calling if the
- * clip has warp enabled (splitClip's linear offset formula requires it).
+ * clip has warp enabled (splitClipAtBeat's linear offset formula requires it).
  */
-void sliceClipAtTimes(ClipId clipId, const std::vector<double>& splitTimes, double tempo);
+void sliceClipAtBeats(ClipId clipId, const std::vector<double>& splitBeats, double tempo);
 
 /**
  * @brief Slice an audio clip at its warp marker positions.
  *
  * Disables warp, converts each marker's sourceTime to a linear timeline
- * position, and calls sliceClipAtTimes.
+ * beat, and calls sliceClipAtBeats.
  */
 void sliceClipAtWarpMarkers(ClipId clipId, double tempo);
 
 /**
  * @brief Slice a clip at regular grid intervals.
  *
- * @param gridInterval  Grid spacing in timeline seconds.
+ * @param gridBeats  Grid spacing in beats.
  *
  * Disables warp if enabled, then splits at each grid line inside the clip.
  */
-void sliceClipAtGrid(ClipId clipId, double gridInterval, double tempo);
+void sliceClipAtGrid(ClipId clipId, double gridBeats, double tempo);
 
 /**
  * @brief Create a DrumGrid track from an audio clip's warp markers.

@@ -322,6 +322,25 @@ TEST_CASE("E2: the right edge changes the length only", "[clip][midi][spec]") {
     requireSameFold(clip.midiFold(0.0), fold);
 }
 
+TEST_CASE("R1: the editor's loop region edit stores exact beats in one undo step",
+          "[clip][midi][spec]") {
+    Fixture fixture;
+    auto clip = noteEveryBeat(160.0, 32.0, 8);
+    clip.loopEnabled = true;
+    MidiClipEdit::restore(clip, 0.0, 0.0, 8.0);
+    const ClipId id = fixture.place(clip);
+
+    SetMidiClipLoopRegionBeatsCommand command(id, 2.0, 4.0);
+    command.execute();
+    REQUIRE(live(id).midiFold().loopStartBeats == 2.0);
+    REQUIRE(live(id).midiFold().loopLengthBeats == 4.0);
+    REQUIRE(live(id).placement.startBeat == 160.0);
+
+    command.undo();
+    REQUIRE(live(id).midiFold().loopStartBeats == 0.0);
+    REQUIRE(live(id).midiFold().loopLengthBeats == 8.0);
+}
+
 TEST_CASE("R1: the loop region changes nothing else", "[clip][midi][spec]") {
     auto clip = noteEveryBeat(0.0, 8.0);
     clip.loopEnabled = true;

@@ -246,16 +246,6 @@ class ClipOperations {
         clip.setPlacementBeats(startBeat, lengthBeats);
     }
 
-    static inline void setTimelinePlacement(ClipInfo& clip, double newStartTime, double newLength,
-                                            double bpm) {
-        if (!isValidBpm(bpm))
-            return;
-
-        newStartTime = juce::jmax(0.0, newStartTime);
-        newLength = juce::jmax(MIN_CLIP_LENGTH, newLength);
-        setBeatPlacement(clip, newStartTime * bpm / 60.0, newLength * bpm / 60.0, bpm);
-    }
-
     /// A clip that does not loop ends where its source does, whether it plays
     /// at its own rate or follows the tempo in beat mode.
     static inline void clampToRemainingSource(ClipInfo& clip, const AudioEvent& event,
@@ -271,25 +261,9 @@ class ClipOperations {
         setBeatPlacement(clip, newStartBeat, clip.placement.lengthBeats, bpm);
     }
 
-    static inline void setTimelineStart(ClipInfo& clip, double newStartTime, double bpm) {
-        if (!isValidBpm(bpm))
-            return;
-        setStartBeat(clip, newStartTime * bpm / 60.0, bpm);
-    }
-
     static inline void moveContainerBeats(ClipInfo& clip, double newStartBeat,
                                           double bpm = DEFAULT_BPM) {
         setStartBeat(clip, newStartBeat, bpm);
-    }
-
-    /**
-     * @brief Move clip container to new timeline position
-     * @param clip Clip to move
-     * @param newStartTime New absolute timeline position (clamped to >= 0.0)
-     */
-    static inline void moveContainer(ClipInfo& clip, double newStartTime,
-                                     double bpm = DEFAULT_BPM) {
-        setTimelineStart(clip, newStartTime, bpm);
     }
 
     /**
@@ -451,14 +425,12 @@ class ClipOperations {
         }
         newOffset = juce::jmax(0.0, newOffset);
 
-        double timelineDelta = (newOffset - oldOffset) / event->speedRatio;
+        const double deltaBeats = (newOffset - oldOffset) / event->speedRatio * bpm / 60.0;
 
         event->setAnchorSeconds(newOffset);
         event->loopStartSamples = event->sourceAnchorSamples;
-        const double newStartTime = juce::jmax(0.0, clip.getTimelineStart(bpm) + timelineDelta);
-        const double newLength =
-            juce::jmax(MIN_CLIP_LENGTH, clip.getTimelineLength(bpm) - timelineDelta);
-        setTimelinePlacement(clip, newStartTime, newLength, bpm);
+        setBeatPlacement(clip, clip.placement.startBeat + deltaBeats,
+                         clip.placement.lengthBeats - deltaBeats, bpm);
     }
 
     /**
@@ -473,16 +445,14 @@ class ClipOperations {
         auto* event = clip.primaryEvent();
         if (event == nullptr)
             return;
-        double newLength = clip.getTimelineLength(bpm) - trimAmount;
+        double newLengthBeats = clip.placement.lengthBeats - trimAmount * bpm / 60.0;
 
         if (fileDuration > 0.0) {
             double maxLength = (fileDuration - event->anchorSeconds()) / event->speedRatio;
-            newLength = juce::jmin(newLength, maxLength);
+            newLengthBeats = juce::jmin(newLengthBeats, maxLength * bpm / 60.0);
         }
 
-        newLength = juce::jmax(MIN_CLIP_LENGTH, newLength);
-        const double currentStart = clip.getTimelineStart(bpm);
-        setTimelinePlacement(clip, currentStart, newLength, bpm);
+        setBeatPlacement(clip, clip.placement.startBeat, newLengthBeats, bpm);
     }
 
     /**
@@ -506,8 +476,7 @@ class ClipOperations {
 
         newLength = oldLength * (originalSpeedRatio / newSpeedRatio);
 
-        const double currentStart = clip.getTimelineStart(bpm);
-        setTimelinePlacement(clip, currentStart, newLength, bpm);
+        setBeatPlacement(clip, clip.placement.startBeat, newLength * bpm / 60.0, bpm);
         event->speedRatio = newSpeedRatio;
 
         // Keep the source region in sync for non-looped events
@@ -528,7 +497,8 @@ class ClipOperations {
         auto* event = clip.primaryEvent();
         if (event == nullptr)
             return;
-        double rightEdge = clip.getTimelineEnd(bpm);
+        const double rightEdgeBeats = clip.placement.endBeat();
+        const double rightEdge = clip.getTimelineEnd(bpm);
 
         newLength = juce::jmax(MIN_CLIP_LENGTH, newLength);
 
@@ -545,8 +515,8 @@ class ClipOperations {
             newLength = oldLength * (originalSpeedRatio / newSpeedRatio);
         }
 
-        const double newStart = rightEdge - newLength;
-        setTimelinePlacement(clip, newStart, newLength, bpm);
+        const double newLengthBeats = newLength * bpm / 60.0;
+        setBeatPlacement(clip, rightEdgeBeats - newLengthBeats, newLengthBeats, bpm);
         event->speedRatio = newSpeedRatio;
 
         // Keep the source region in sync for non-looped events
@@ -555,71 +525,8 @@ class ClipOperations {
     }
 
     // ========================================================================
-    // Compound Operations (container + content)
-    // ========================================================================
-
-    /**
-     * @brief Stretch clip from left edge (arrangement-level operation)
-     * Resizes container from left AND stretches audio proportionally.
-     * @param clip Clip to stretch
-     * @param newLength New clip length
-     */
-    static inline void stretchClipFromLeft(ClipInfo& clip, double newLength) {
-        auto* event = clip.primaryEvent();
-        if (event == nullptr || event->sourceFilePath().isEmpty()) {
-            resizeContainerFromLeftBeats(clip, newLength * DEFAULT_BPM / 60.0, DEFAULT_BPM);
-            return;
-        }
-
-        double oldLength = clip.getTimelineLength(DEFAULT_BPM);
-        double originalSpeedRatio = event->speedRatio;
-
-        newLength = juce::jmax(MIN_CLIP_LENGTH, newLength);
-        double lengthDelta = oldLength - newLength;
-        setTimelinePlacement(clip, clip.getTimelineStart(DEFAULT_BPM) + lengthDelta, newLength,
-                             DEFAULT_BPM);
-
-        // Stretch audio proportionally
-        stretchAudioFromLeft(clip, newLength, oldLength, originalSpeedRatio);
-    }
-
-    /**
-     * @brief Stretch clip from right edge (arrangement-level operation)
-     * Resizes container from right AND stretches audio proportionally.
-     * @param clip Clip to stretch
-     * @param newLength New clip length
-     */
-    static inline void stretchClipFromRight(ClipInfo& clip, double newLength) {
-        auto* event = clip.primaryEvent();
-        const double newLengthBeats = newLength * DEFAULT_BPM / 60.0;
-        if (event == nullptr || event->sourceFilePath().isEmpty()) {
-            resizeContainerFromRightBeats(clip, newLengthBeats);
-            return;
-        }
-
-        double oldLength = clip.getTimelineLength(DEFAULT_BPM);
-        double originalSpeedRatio = event->speedRatio;
-
-        resizeContainerFromRightBeats(clip, newLengthBeats);
-
-        stretchAudioFromRight(clip, newLength, oldLength, originalSpeedRatio);
-    }
-
-    // ========================================================================
     // Arrangement Drag Helpers (absolute target state)
     // ========================================================================
-
-    /**
-     * @brief Resize container to absolute target start/length (for drag preview).
-     * Maintains loopLength invariant for non-looped clips.
-     * @param clip Clip to resize
-     * @param newStartTime New start time
-     * @param newLength New clip length
-     */
-    static inline void resizeContainerAbsolute(ClipInfo& clip, double newStartTime,
-                                               double newLength, double bpm = DEFAULT_BPM) {
-        setTimelinePlacement(clip, newStartTime, newLength, bpm);
-    }
 
     /**
      * @brief Update only the timeline placement length for an auto-tempo clip.
@@ -636,14 +543,6 @@ class ClipOperations {
         clip.setPlacementBeats(startBeat, newTotalBeats);
     }
 
-    /**
-     * @brief Stretch to absolute target speed/length (for drag preview).
-     * For autoTempo clips, changes lengthBeats instead of speedRatio.
-     * @param clip Clip to stretch
-     * @param newSpeedRatio New speed ratio (ignored for autoTempo)
-     * @param newLength New clip length in seconds
-     * @param bpm Current project tempo
-     */
     /**
      * @brief Re-interpret an autoTempo (beat-mode) clip's source as ratio× the
      * beats so the engine time-stretches the audio to the new length.
@@ -668,17 +567,23 @@ class ClipOperations {
         event->adoptBpm(bpm, Provenance::User);
     }
 
-    static inline void stretchAbsolute(ClipInfo& clip, double newSpeedRatio, double newLength,
+    /**
+     * @brief Stretch to absolute target speed/length (for drag preview).
+     * For autoTempo clips, changes lengthBeats instead of speedRatio.
+     * @param clip Clip to stretch
+     * @param newSpeedRatio New speed ratio (ignored for autoTempo)
+     * @param newLengthBeats New clip length in beats
+     * @param bpm Current project tempo
+     */
+    static inline void stretchAbsolute(ClipInfo& clip, double newSpeedRatio, double newLengthBeats,
                                        double bpm = DEFAULT_BPM) {
         auto* event = clip.primaryEvent();
-        const double currentStart = clip.getTimelineStart(bpm);
         const double oldLengthBeats = clip.placement.lengthBeats;
-        setTimelinePlacement(clip, currentStart, newLength, bpm);
+        setBeatPlacement(clip, clip.placement.startBeat, newLengthBeats, bpm);
         if (event != nullptr && event->autoTempo && isValidBpm(bpm)) {
-            double newBeats = newLength * bpm / 60.0;
             if (oldLengthBeats > 0.0)
-                applyAutoTempoStretch(clip, newBeats / oldLengthBeats);
-            setAutoTempoPlacementLengthBeats(clip, newBeats, bpm);
+                applyAutoTempoStretch(clip, newLengthBeats / oldLengthBeats);
+            setAutoTempoPlacementLengthBeats(clip, newLengthBeats, bpm);
         } else if (event != nullptr) {
             event->speedRatio = newSpeedRatio;
         }
@@ -689,18 +594,18 @@ class ClipOperations {
      * Keeps right edge fixed. For autoTempo clips, changes lengthBeats.
      * @param clip Clip to stretch
      * @param newSpeedRatio New speed ratio (ignored for autoTempo)
-     * @param newLength New clip length in seconds
-     * @param rightEdge Fixed right edge position
+     * @param newLengthBeats New clip length in beats
+     * @param rightEdgeBeats Fixed right edge position in beats
      * @param bpm Current project tempo
      */
     static inline void stretchAbsoluteFromLeft(ClipInfo& clip, double newSpeedRatio,
-                                               double newLength, double rightEdge,
+                                               double newLengthBeats, double rightEdgeBeats,
                                                double bpm = DEFAULT_BPM) {
         auto* event = clip.primaryEvent();
         const double oldLengthBeats = clip.placement.lengthBeats;
-        setTimelinePlacement(clip, rightEdge - newLength, newLength, bpm);
+        setBeatPlacement(clip, rightEdgeBeats - newLengthBeats, newLengthBeats, bpm);
         if (event != nullptr && event->autoTempo && isValidBpm(bpm)) {
-            double newBeats = newLength * bpm / 60.0;
+            const double newBeats = newLengthBeats;
             if (oldLengthBeats > 0.0)
                 applyAutoTempoStretch(clip, newBeats / oldLengthBeats);
             setAutoTempoPlacementLengthBeats(clip, newBeats, bpm);
@@ -1012,78 +917,6 @@ class ClipOperations {
                 event->setLoopLengthSeconds(juce::jmax(0.0, avail));
         }
         clampToRemainingSource(clip, *event, fileDuration, bpm);
-    }
-
-    /**
-     * @brief Set source extent via timeline extent (editor right-edge drag)
-     * Updates loopLength from timeline extent.
-     * For non-looped clips, also updates timeline beat placement.
-     * @param clip Clip to modify
-     * @param newTimelineExtent New extent in timeline seconds
-     */
-    static inline void resizeSourceExtent(ClipInfo& clip, double newTimelineExtent,
-                                          double bpm = DEFAULT_BPM) {
-        auto* event = clip.primaryEvent();
-        if (event == nullptr)
-            return;
-        event->setLoopLengthSeconds(event->timelineToSource(newTimelineExtent));
-        if (!clip.loopEnabled) {
-            const double currentStart = clip.getTimelineStart(bpm);
-            setTimelinePlacement(clip, currentStart, newTimelineExtent, bpm);
-        }
-    }
-
-    /**
-     * @brief Stretch in editor (changes speedRatio, scales timeline beat placement,
-     * adjusts loopLength for looped clips)
-     * @param clip Clip to stretch
-     * @param newSpeedRatio New speed ratio
-     * @param clipLengthScaleFactor Ratio of new speed to original speed (newSpeedRatio /
-     * dragStartSpeedRatio)
-     * @param dragStartClipLength Original clip length at drag start
-     * @param dragStartExtent Source extent in timeline seconds at drag start (for loopLength calc)
-     */
-    static inline void stretchEditor(ClipInfo& clip, double newSpeedRatio,
-                                     double clipLengthScaleFactor, double dragStartClipLength,
-                                     double dragStartExtent, double bpm = DEFAULT_BPM) {
-        auto* event = clip.primaryEvent();
-        if (event == nullptr)
-            return;
-        event->speedRatio = newSpeedRatio;
-        const double currentStart = clip.getTimelineStart(bpm);
-        setTimelinePlacement(clip, currentStart, dragStartClipLength * clipLengthScaleFactor, bpm);
-        // In loop mode, adjust the source region to keep the loop markers fixed
-        // on the timeline
-        if (clip.loopEnabled && event->loopLengthSamples > 0 &&
-            event->loopLengthIntent == LoopLengthIntent::Source)
-            event->setLoopLengthSeconds(dragStartExtent / newSpeedRatio);
-    }
-
-    /**
-     * @brief Stretch from left in editor (also adjusts startTime)
-     * @param clip Clip to stretch
-     * @param newSpeedRatio New speed ratio
-     * @param clipLengthScaleFactor Ratio of new speed to original speed (newSpeedRatio /
-     * dragStartSpeedRatio)
-     * @param dragStartClipLength Original clip length at drag start
-     * @param dragStartExtent Source extent in timeline seconds at drag start (for loopLength calc)
-     * @param rightEdge Fixed right edge position (dragStartStartTime + dragStartClipLength)
-     */
-    static inline void stretchEditorFromLeft(ClipInfo& clip, double newSpeedRatio,
-                                             double clipLengthScaleFactor,
-                                             double dragStartClipLength, double dragStartExtent,
-                                             double rightEdge, double bpm = DEFAULT_BPM) {
-        auto* event = clip.primaryEvent();
-        if (event == nullptr)
-            return;
-        event->speedRatio = newSpeedRatio;
-        const double newLength = dragStartClipLength * clipLengthScaleFactor;
-        setTimelinePlacement(clip, rightEdge - newLength, newLength, bpm);
-        // In loop mode, adjust the source region to keep the loop markers fixed
-        // on the timeline
-        if (clip.loopEnabled && event->loopLengthSamples > 0 &&
-            event->loopLengthIntent == LoopLengthIntent::Source)
-            event->setLoopLengthSeconds(dragStartExtent / newSpeedRatio);
     }
 
     // =========================================================================

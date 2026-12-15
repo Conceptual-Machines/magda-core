@@ -376,7 +376,7 @@ bool InstructionExecutor::autoCreateClip() {
     auto clipId = api_.clips().createMidiClipBeats(currentTrackId_, startBeats, lengthBeats);
     if (clipId < 0) {
         error_ = "Failed to auto-create clip";
-        DBG("InstructionExecutor::autoCreateClip FAIL: createMidiClip returned -1 for track " +
+        DBG("InstructionExecutor::autoCreateClip FAIL: createMidiClipBeats returned -1 for track " +
             juce::String(currentTrackId_));
         return false;
     }

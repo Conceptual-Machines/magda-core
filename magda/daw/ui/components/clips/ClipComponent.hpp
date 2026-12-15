@@ -133,12 +133,12 @@ class ClipComponent : public juce::Component,
     }
 
     // Callbacks
-    std::function<void(ClipId, double)> onClipMoved;          // clipId, newStartTime
+    std::function<void(ClipId, double)> onClipMoved;          // clipId, newStartBeat
     std::function<void(ClipId, TrackId)> onClipMovedToTrack;  // clipId, newTrackId
     std::function<void(ClipId, double, bool)> onClipResized;  // clipId, newLengthBeats, fromStart
     std::function<void(ClipId)> onClipSelected;
     std::function<void(ClipId)> onClipDoubleClicked;
-    std::function<void(ClipId, double)> onClipSplit;          // clipId, splitTime (Alt+click)
+    std::function<void(ClipId, double)> onClipSplit;          // clipId, splitBeat (Alt+click)
     std::function<void(ClipId)> onClipRenderRequested;        // clipId (render clip to new file)
     std::function<void()> onRenderTimeSelectionRequested;     // render time selection
     std::function<void()> onInsertTimeRequested;              // ripple-insert empty time
@@ -198,12 +198,14 @@ class ClipComponent : public juce::Component,
     juce::Point<int> dragStartBoundsPos_;  // Original bounds position at drag start
     double dragStartTime_ = 0.0;
     double dragStartLength_ = 0.0;
+    double dragStartBeats_ = 0.0;
     TrackId dragStartTrackId_ = INVALID_TRACK_ID;
 
     // Preview state during drag (visual only, not committed until mouseUp)
     double previewStartTime_ = 0.0;
     double previewLength_ = 0.0;
-    double previewStartBeats_ = 0.0;  // left-edge drag: the start, kept in beats
+    double previewLengthBeats_ = 0.0;  // right-edge resize and stretch: the length, in beats
+    double previewStartBeats_ = 0.0;   // move and left-edge drags: the start, kept in beats
     bool isDragging_ = false;
     bool isCommitting_ = false;             // True during mouseUp commit phase
     bool shouldDeselectOnMouseUp_ = false;  // Delayed deselection for multi-selection

@@ -188,7 +188,7 @@ TEST_CASE("Waveform effective length uses loop boundary when looping",
 TEST_CASE("ClipManager persists loop enabled and loop length", "[session][clip][loop][property]") {
     ClipManager::getInstance().shutdown();
 
-    ClipId clipId = ClipManager::getInstance().createAudioClip(1, 0.0, 8.0, "test.wav");
+    ClipId clipId = ClipManager::getInstance().createAudioClipBeats(1, 0.0, 16.0, "test.wav");
     REQUIRE(clipId != INVALID_CLIP_ID);
 
     const auto* clip = ClipManager::getInstance().getClip(clipId);
@@ -244,7 +244,7 @@ TEST_CASE("ClipManager notifies listeners on loop property change",
     TestListener listener;
     ClipManager::getInstance().addListener(&listener);
 
-    ClipId clipId = ClipManager::getInstance().createAudioClip(1, 0.0, 8.0, "test.wav");
+    ClipId clipId = ClipManager::getInstance().createAudioClipBeats(1, 0.0, 16.0, "test.wav");
     REQUIRE(clipId != INVALID_CLIP_ID);
 
     SECTION("setClipLoopEnabled notifies") {
@@ -271,7 +271,7 @@ TEST_CASE("ClipManager notifies listeners on loop property change",
 TEST_CASE("Session clip trigger/stop state transitions", "[session][clip][state]") {
     ClipManager::getInstance().shutdown();
 
-    ClipId clipId = ClipManager::getInstance().createAudioClip(1, 0.0, 4.0, "test.wav");
+    ClipId clipId = ClipManager::getInstance().createAudioClipBeats(1, 0.0, 8.0, "test.wav");
     REQUIRE(clipId != INVALID_CLIP_ID);
 
     auto* clip = ClipManager::getInstance().getClip(clipId);
@@ -326,7 +326,7 @@ TEST_CASE("CreateMidiClip — create via ClipManager and verify type", "[session
 TEST_CASE("AddMidiNotes — add notes and verify storage", "[session][midi][notes]") {
     ClipManager::getInstance().shutdown();
 
-    ClipId clipId = ClipManager::getInstance().createMidiClip(1, 0.0, 4.0, ClipView::Session);
+    ClipId clipId = ClipManager::getInstance().createMidiClipBeats(1, 0.0, 8.0, ClipView::Session);
     REQUIRE(clipId != INVALID_CLIP_ID);
 
     // Add notes
@@ -364,7 +364,7 @@ TEST_CASE("SyncMidiClipToSlot — verify ClipManager state for MIDI session clip
     // ClipManager side: creating a MIDI clip and assigning it to a session slot.
     ClipManager::getInstance().shutdown();
 
-    ClipId clipId = ClipManager::getInstance().createMidiClip(1, 0.0, 4.0, ClipView::Session);
+    ClipId clipId = ClipManager::getInstance().createMidiClipBeats(1, 0.0, 8.0, ClipView::Session);
     REQUIRE(clipId != INVALID_CLIP_ID);
 
     // Add some notes
@@ -391,7 +391,7 @@ TEST_CASE("LaunchMidiClip — verify launch/stop cycle via ClipManager state",
     // ClipManager state transitions for MIDI clips match audio clips.
     ClipManager::getInstance().shutdown();
 
-    ClipId clipId = ClipManager::getInstance().createMidiClip(1, 0.0, 4.0, ClipView::Session);
+    ClipId clipId = ClipManager::getInstance().createMidiClipBeats(1, 0.0, 8.0, ClipView::Session);
     REQUIRE(clipId != INVALID_CLIP_ID);
     ClipManager::getInstance().setClipSceneIndex(clipId, 0);
 
@@ -420,9 +420,10 @@ TEST_CASE("StopMidiClipSendsAllNotesOff — verify MIDI clip type is detectable 
     // This test verifies the clip type detection that gates the all-notes-off logic.
     ClipManager::getInstance().shutdown();
 
-    ClipId midiClipId = ClipManager::getInstance().createMidiClip(1, 0.0, 4.0, ClipView::Session);
+    ClipId midiClipId =
+        ClipManager::getInstance().createMidiClipBeats(1, 0.0, 8.0, ClipView::Session);
     ClipId audioClipId =
-        ClipManager::getInstance().createAudioClip(1, 0.0, 4.0, "test.wav", ClipView::Session);
+        ClipManager::getInstance().createAudioClipBeats(1, 0.0, 8.0, "test.wav", ClipView::Session);
 
     const auto* midiClip = ClipManager::getInstance().getClip(midiClipId);
     const auto* audioClip = ClipManager::getInstance().getClip(audioClipId);
@@ -450,7 +451,8 @@ TEST_CASE("MidiClipSlotAppearance — clip slot shows as occupied after MIDI cli
     REQUIRE(ClipManager::getInstance().getClipInSlot(trackId, sceneIndex) == INVALID_CLIP_ID);
 
     // Create MIDI clip and assign to slot
-    ClipId clipId = ClipManager::getInstance().createMidiClip(trackId, 0.0, 4.0, ClipView::Session);
+    ClipId clipId =
+        ClipManager::getInstance().createMidiClipBeats(trackId, 0.0, 8.0, ClipView::Session);
     REQUIRE(clipId != INVALID_CLIP_ID);
     ClipManager::getInstance().setClipSceneIndex(clipId, sceneIndex);
 
@@ -480,26 +482,26 @@ TEST_CASE("getClipInSlot stays correct across mutation paths",
     }
 
     SECTION("Negative sceneIndex never resolves") {
-        ClipId id = cm.createMidiClip(1, 0.0, 4.0, ClipView::Session);
+        ClipId id = cm.createMidiClipBeats(1, 0.0, 8.0, ClipView::Session);
         REQUIRE(cm.getClipInSlot(1, -1) == INVALID_CLIP_ID);
         cm.deleteClip(id);
     }
 
-    SECTION("createMidiClip+setClipSceneIndex registers in slot") {
-        ClipId id = cm.createMidiClip(1, 0.0, 4.0, ClipView::Session);
+    SECTION("createMidiClipBeats+setClipSceneIndex registers in slot") {
+        ClipId id = cm.createMidiClipBeats(1, 0.0, 8.0, ClipView::Session);
         cm.setClipSceneIndex(id, 2);
         REQUIRE(cm.getClipInSlot(1, 2) == id);
         REQUIRE(cm.getClipInSlot(1, 0) == INVALID_CLIP_ID);
     }
 
     SECTION("Arrangement clips are NOT registered in session slot index") {
-        ClipId id = cm.createAudioClip(1, 0.0, 4.0, "x.wav", ClipView::Arrangement);
+        ClipId id = cm.createAudioClipBeats(1, 0.0, 8.0, "x.wav", ClipView::Arrangement);
         REQUIRE(id != INVALID_CLIP_ID);
         REQUIRE(cm.getClipInSlot(1, 0) == INVALID_CLIP_ID);
     }
 
     SECTION("setClipSceneIndex moves the clip between slots") {
-        ClipId id = cm.createMidiClip(1, 0.0, 4.0, ClipView::Session);
+        ClipId id = cm.createMidiClipBeats(1, 0.0, 8.0, ClipView::Session);
         cm.setClipSceneIndex(id, 1);
         REQUIRE(cm.getClipInSlot(1, 1) == id);
 
@@ -509,7 +511,7 @@ TEST_CASE("getClipInSlot stays correct across mutation paths",
     }
 
     SECTION("moveClipToTrack moves the clip between tracks") {
-        ClipId id = cm.createMidiClip(1, 0.0, 4.0, ClipView::Session);
+        ClipId id = cm.createMidiClipBeats(1, 0.0, 8.0, ClipView::Session);
         cm.setClipSceneIndex(id, 3);
         REQUIRE(cm.getClipInSlot(1, 3) == id);
 
@@ -519,7 +521,7 @@ TEST_CASE("getClipInSlot stays correct across mutation paths",
     }
 
     SECTION("deleteClip clears the slot") {
-        ClipId id = cm.createMidiClip(1, 0.0, 4.0, ClipView::Session);
+        ClipId id = cm.createMidiClipBeats(1, 0.0, 8.0, ClipView::Session);
         cm.setClipSceneIndex(id, 0);
         REQUIRE(cm.getClipInSlot(1, 0) == id);
 
@@ -528,9 +530,9 @@ TEST_CASE("getClipInSlot stays correct across mutation paths",
     }
 
     SECTION("clearAllClips empties the slot index") {
-        ClipId a = cm.createMidiClip(1, 0.0, 4.0, ClipView::Session);
+        ClipId a = cm.createMidiClipBeats(1, 0.0, 8.0, ClipView::Session);
         cm.setClipSceneIndex(a, 0);
-        ClipId b = cm.createMidiClip(2, 0.0, 4.0, ClipView::Session);
+        ClipId b = cm.createMidiClipBeats(2, 0.0, 8.0, ClipView::Session);
         cm.setClipSceneIndex(b, 1);
 
         cm.clearAllClips();
@@ -539,7 +541,7 @@ TEST_CASE("getClipInSlot stays correct across mutation paths",
     }
 
     SECTION("restoreClip re-registers the slot (undo path)") {
-        ClipId id = cm.createMidiClip(1, 0.0, 4.0, ClipView::Session);
+        ClipId id = cm.createMidiClipBeats(1, 0.0, 8.0, ClipView::Session);
         cm.setClipSceneIndex(id, 4);
         const auto* cached = cm.getClip(id);
         REQUIRE(cached != nullptr);
@@ -553,7 +555,7 @@ TEST_CASE("getClipInSlot stays correct across mutation paths",
     }
 
     SECTION("duplicateClip does not overwrite the source session slot") {
-        ClipId id = cm.createMidiClip(1, 0.0, 4.0, ClipView::Session);
+        ClipId id = cm.createMidiClipBeats(1, 0.0, 8.0, ClipView::Session);
         cm.setClipSceneIndex(id, 0);
 
         ClipId duplicateId = cm.duplicateClip(id);
@@ -576,7 +578,7 @@ TEST_CASE("Deleting a track removes its session clips from slots",
     TrackId deletedTrackId = tm.createTrack("Deleted");
     REQUIRE(deletedTrackId != INVALID_TRACK_ID);
 
-    ClipId clipId = cm.createMidiClip(deletedTrackId, 0.0, 4.0, ClipView::Session);
+    ClipId clipId = cm.createMidiClipBeats(deletedTrackId, 0.0, 8.0, ClipView::Session);
     REQUIRE(clipId != INVALID_CLIP_ID);
     cm.setClipSceneIndex(clipId, 0);
     REQUIRE(cm.getClipInSlot(deletedTrackId, 0) == clipId);
@@ -603,8 +605,8 @@ TEST_CASE("Session MIDI clip loop offset", "[session][midi][loop]") {
     TrackId trackId = 1;
     int sceneIndex = 0;
 
-    // Create a 4-second session MIDI clip, 8 beats at 120 bpm (loop on by default)
-    ClipId clipId = cm.createMidiClip(trackId, 0.0, 4.0, ClipView::Session);
+    // Create an 8-beat session MIDI clip (loop on by default)
+    ClipId clipId = cm.createMidiClipBeats(trackId, 0.0, 8.0, ClipView::Session);
     REQUIRE(clipId != INVALID_CLIP_ID);
     cm.setClipSceneIndex(clipId, sceneIndex);
 

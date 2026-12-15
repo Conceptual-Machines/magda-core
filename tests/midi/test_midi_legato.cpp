@@ -16,9 +16,9 @@ using Catch::Approx;
 // with notes at the given {startBeat, lengthBeats} (all same pitch unless noted).
 static ClipId makeClip(const std::vector<std::pair<double, double>>& notes, int pitch = 60) {
     auto& clipManager = ClipManager::getInstance();
-    ClipId clipId =
-        clipManager.createMidiClip(TrackManager::getInstance().createTrack("T", TrackType::Media),
-                                   0.0, 64.0, ClipView::Arrangement);
+    ClipId clipId = clipManager.createMidiClipBeats(
+        TrackManager::getInstance().createTrack("T", TrackType::Media), 0.0, 128.0,
+        ClipView::Arrangement);
     auto* clip = clipManager.getClip(clipId);
     for (const auto& [start, len] : notes) {
         MidiNote n;

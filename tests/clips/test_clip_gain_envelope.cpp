@@ -25,10 +25,10 @@ struct EnvelopeFixture {
         clips.clearAllClips();
         TrackManager::getInstance().clearAllTracks();
         track = TrackManager::getInstance().createTrack("Envelope");
-        id = clips.createAudioClip(track, 0.0, 2.0,
-                                   juce::File::getSpecialLocation(juce::File::tempDirectory)
-                                       .getChildFile("gain-envelope-test.wav")
-                                       .getFullPathName());
+        id = clips.createAudioClipBeats(track, 0.0, 4.0,
+                                        juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                            .getChildFile("gain-envelope-test.wav")
+                                            .getFullPathName());
         test::setSourceDuration(*clips.getClip(id), 8.0);
     }
     ~EnvelopeFixture() {
