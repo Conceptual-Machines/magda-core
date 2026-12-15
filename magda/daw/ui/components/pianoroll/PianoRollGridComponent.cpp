@@ -117,15 +117,16 @@ void PianoRollGridComponent::paint(juce::Graphics& g) {
                 selectedRegions.push_back({startX, endX});
             }
 
-            // Draw subtle boundary markers
-            g.setColour(clip->colour.withAlpha(0.3f));
-            g.fillRect(startX, 0, 2, getHeight());
-            g.fillRect(endX - 2, 0, 2, getHeight());
+            // The selected clips' edges are drawn as a single clip's are; the others stay faint.
+            g.setColour(isClipSelected(clipId) ? ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY)
+                                               : clip->colour.withAlpha(0.3f));
+            g.fillRect(startX - 1, 0, 2, getHeight());
+            g.fillRect(endX - 1, 0, 2, getHeight());
         }
 
-        // Dim everything outside selected clip regions
+        // Dim everything outside selected clip regions, as deep as a single clip's outside
         if (!selectedRegions.empty()) {
-            g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DARK).withAlpha(0x20 / 255.0f));
+            g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DARK).withAlpha(0x60 / 255.0f));
             int prevEnd = bounds.getX();
             std::ranges::sort(selectedRegions, {}, &ClipRegion::startX);
             for (const auto& region : selectedRegions) {

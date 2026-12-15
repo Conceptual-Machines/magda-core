@@ -13,6 +13,7 @@
 #include <set>
 
 #include "audio/MidiBridge.hpp"
+#include "core/ClipCommands.hpp"
 #include "core/ClipOperations.hpp"
 #include "core/ClipPropertyCommands.hpp"
 #include "core/MidiNoteCommands.hpp"
@@ -334,6 +335,29 @@ MidiEditorContent::MidiEditorContent() {
                                                              newLoopLength, bpm));
     };
 
+    // A clip edge marker dropped: move that edge of the clip, notes staying where they sound.
+    timeRuler_->onClipEdgesDragEnded = [this](double displayStart, double displayEnd) {
+        const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
+        auto* controller = magda::TimelineController::getCurrent();
+        if (clip == nullptr || controller == nullptr)
+            return;
+        const double bpm = controller->getState().tempo.bpm;
+        const double origin = relativeTimeMode_ ? facadeTimelineStart(*clip, bpm) : 0.0;
+        const auto toBeat = [&](double seconds) {
+            if (const auto* map = controller->tempoMap())
+                return map->timeToBeat(origin + seconds);
+            return (origin + seconds) * bpm / 60.0;
+        };
+        const double startBeat = clip->placement.startBeat;
+        const double endBeat = clip->placement.endBeat();
+        const double newStart = toBeat(displayStart);
+        const double newEnd = toBeat(displayEnd);
+        const bool fromStart = std::abs(newStart - startBeat) > 1e-9;
+        const double length = fromStart ? endBeat - newStart : newEnd - startBeat;
+        magda::UndoManager::getInstance().executeCommand(std::make_unique<magda::ResizeClipCommand>(
+            editingClipId_, magda::BeatDuration{length}, fromStart, bpm));
+    };
+
     // TimeRuler phase marker drag callback — visual preview only
     timeRuler_->onPhaseMarkerChanged = [this](double phaseSeconds) {
         // Update ruler phase marker visually during drag
@@ -635,6 +659,9 @@ void MidiEditorContent::updateTimeRuler() {
         timeRuler_->setTimeOffset(0.0);
         timeRuler_->setClipLength(0.0);
     }
+    // A looped or session clip's ruler shows its content, not its edges.
+    timeRuler_->setClipMarkersEnabled(clip != nullptr && !clip->loopEnabled &&
+                                      clip->view != magda::ClipView::Session);
 
     // Update relative mode
     timeRuler_->setRelativeMode(relativeTimeMode_);

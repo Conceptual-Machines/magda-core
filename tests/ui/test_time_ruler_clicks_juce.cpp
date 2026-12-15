@@ -118,4 +118,72 @@ class TimeRulerClicksTest final : public juce::UnitTest {
 
 TimeRulerClicksTest timeRulerClicksTest;
 
+class TimeRulerClipMarkersTest final : public juce::UnitTest {
+  public:
+    TimeRulerClipMarkersTest() : juce::UnitTest("Time ruler clip markers", "magda") {}
+
+    void runTest() override {
+        // 120 BPM at 50 px per beat: 100 px per second. The clip runs from 1 s to 3 s.
+        magda::TimeRuler ruler;
+        ruler.setSize(600, 40);
+        ruler.setTempo(120.0);
+        ruler.setTimelineLength(60.0);
+        ruler.setZoom(50.0);
+        ruler.setLeftPadding(0);
+        ruler.setTimeOffset(1.0);
+        ruler.setClipLength(2.0);
+
+        std::vector<std::pair<double, double>> dropped;
+        ruler.onClipEdgesDragEnded = [&](double start, double end) {
+            dropped.emplace_back(start, end);
+        };
+        int playheadClicks = 0;
+        ruler.onPlayheadPositionClicked = [&](double, bool) { ++playheadClicks; };
+
+        const auto pressed = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier);
+        const int strip = ruler.getHeight() - 3;
+        const auto drag = [&](int fromX, int toX) {
+            ruler.mouseDown(eventAt(ruler, fromX, strip, pressed, 1));
+            ruler.mouseDrag(eventAt(ruler, toX, strip, pressed, 1));
+            ruler.mouseUp(eventAt(ruler, toX, strip, pressed, 1));
+        };
+
+        beginTest("Without markers, the clip's start on the strip is a playhead click");
+        drag(100, 100);
+        expectEquals(playheadClicks, 1);
+        expect(dropped.empty());
+
+        ruler.setClipMarkersEnabled(true);
+
+        beginTest("Dragging the start flag moves the clip's start only");
+        drag(100, 150);
+        expectEquals(static_cast<int>(dropped.size()), 1);
+        if (dropped.size() == 1) {
+            expectWithinAbsoluteError(dropped[0].first, 1.5, 1e-9);
+            expectWithinAbsoluteError(dropped[0].second, 3.0, 1e-9);
+        }
+
+        beginTest("Dragging the end flag moves the clip's end only");
+        drag(300, 400);
+        expectEquals(static_cast<int>(dropped.size()), 2);
+        if (dropped.size() == 2) {
+            expectWithinAbsoluteError(dropped[1].first, 1.0, 1e-9);
+            expectWithinAbsoluteError(dropped[1].second, 4.0, 1e-9);
+        }
+
+        beginTest("The start cannot pass the end");
+        drag(100, 500);
+        expectEquals(static_cast<int>(dropped.size()), 3);
+        if (dropped.size() == 3)
+            expect(dropped[2].first < dropped[2].second);
+
+        beginTest("A flag clicked without moving changes nothing");
+        drag(300, 300);
+        expectEquals(static_cast<int>(dropped.size()), 3);
+        expectEquals(playheadClicks, 1);
+    }
+};
+
+TimeRulerClipMarkersTest timeRulerClipMarkersTest;
+
 }  // namespace
