@@ -2573,6 +2573,22 @@ void ClipManager::setTimeBend(ClipId clipId, const sdk::sequencer::TimeBend& ben
     }
 }
 
+void ClipManager::setMidiBeatOne(ClipId clipId, double contentBeats) {
+    if (auto* clip = getClip(clipId); clip && clip->isMidi() && std::isfinite(contentBeats)) {
+        clip->midi().beatOneBeats = contentBeats;
+        notifyClipPropertyChanged(clipId);
+    }
+}
+
+void ClipManager::setAudioBeatOne(ClipId clipId, double sourceSeconds) {
+    if (auto* clip = getClip(clipId); clip && std::isfinite(sourceSeconds)) {
+        if (auto* event = clip->primaryEvent()) {
+            event->beatOneSamples = event->secondsToSourceSamples(sourceSeconds);
+            notifyClipPropertyChanged(clipId);
+        }
+    }
+}
+
 // ============================================================================
 // Per-Clip Mix
 // ============================================================================

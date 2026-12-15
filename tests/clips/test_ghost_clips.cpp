@@ -632,3 +632,15 @@ TEST_CASE("linkGroupId serializes round-trip", "[clip][ghost][serialization]") {
     cm.forceNotifyClipPropertyChanged(a);
     REQUIRE(cm.getClip(b)->midiNotes[0].noteNumber == 61);
 }
+
+TEST_CASE("Ghosts share beat 1", "[clip][ghost]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    const TrackId track = createTrack();
+    const ClipId original = createMidi(track, 0.0, 4.0, {0.0, 1.0});
+    const ClipId ghost = cm.duplicateClipAsGhost(original);
+    REQUIRE(ghost != INVALID_CLIP_ID);
+
+    cm.setMidiBeatOne(original, 1.25);
+    REQUIRE(cm.getClip(ghost)->midi().beatOneBeats.value_or(0.0) == Catch::Approx(1.25));
+}

@@ -199,6 +199,9 @@ class MidiEditorContent : public PanelContent,
     double snapBeatToGrid(double beat) const;
     void updateGridResolution();
 
+    /// Set 1 Here (#3651): makes @p contentBeat the clip's beat 1, as one undo step.
+    static void setBeatOne(magda::ClipId clipId, double contentBeat);
+
     // --- Layout constants ---
     // The compact v1 ruler: loop strip on top, labels beside their lines.
     static constexpr int RULER_HEIGHT = 22;

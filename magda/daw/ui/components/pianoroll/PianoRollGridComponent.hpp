@@ -281,6 +281,8 @@ class PianoRollGridComponent : public juce::Component,
     std::function<void(ClipId, std::vector<size_t>, QuantizeMode, double gridBeats)>
         onQuantizeNotes;
     std::function<void(ClipId, std::vector<size_t>)> onLegatoNotes;
+    /// Set 1 Here (#3651): clip id and content beat.
+    std::function<void(ClipId, double)> onSetBeatOne;
     std::function<void(ClipId, std::vector<size_t>)> onCopyNotes;
     std::function<void(ClipId)> onPasteNotes;
     std::function<void(ClipId, std::vector<size_t>)> onDuplicateNotes;
@@ -552,6 +554,8 @@ class PianoRollGridComponent : public juce::Component,
     // in a cell's painted span inserts on that cell (#2266).
     double snapBeatToGrid(double beat) const;
     double snapBeatToGridFloor(int mouseX) const;
+    /// Display beat of the clip's beat 1 (#3651) in relative mode; 0 on the timeline.
+    double barOriginDisplayBeats() const;
 
     // Note management
     void createNoteComponents();

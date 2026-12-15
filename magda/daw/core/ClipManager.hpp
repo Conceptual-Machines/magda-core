@@ -668,6 +668,12 @@ class ClipManager {
     /** @brief Sets a MIDI clip's time bend, sanitised. */
     void setTimeBend(ClipId clipId, const sdk::sequencer::TimeBend& bend);
 
+    // Beat 1 (#3651): where the clip's bars count from. Playback does not change.
+    /** @brief Puts a MIDI clip's beat 1 at @p contentBeats. */
+    void setMidiBeatOne(ClipId clipId, double contentBeats);
+    /** @brief Puts an audio clip's beat 1 at @p sourceSeconds into its source. */
+    void setAudioBeatOne(ClipId clipId, double sourceSeconds);
+
     // Per-clip grid settings (MIDI editor)
     void setClipGridSettings(ClipId clipId, bool autoGrid, int numerator, int denominator);
     void setClipSnapEnabled(ClipId clipId, bool enabled);

@@ -497,6 +497,14 @@ WaveformEditorContent::WaveformEditorContent() {
     gridComponent_->onSliceAtGrid = [this]() { sliceAtGrid(); };
     gridComponent_->onSliceWarpMarkersToDrumGrid = [this]() { sliceWarpMarkersToDrumGrid(); };
     gridComponent_->onSliceAtGridToDrumGrid = [this]() { sliceAtGridToDrumGrid(); };
+    gridComponent_->onSetBeatOne = [this](double displaySeconds) {
+        const auto sourceSeconds = cachedDisplayInfo_.timelineToSource(displaySeconds);
+        magda::UndoManager::getInstance().executeCommand(
+            std::make_unique<magda::SetClipPropertyCommand>(
+                editingClipId_, "Set 1 Here", [sourceSeconds](auto& clips, magda::ClipId id) {
+                    clips.setAudioBeatOne(id, sourceSeconds);
+                }));
+    };
 
     // Loop-record takes: a lane click fronts that take as the clip's source and
     // re-syncs (ClipSynchronizer rebuilds the clip and re-attaches the takes).
@@ -826,11 +834,6 @@ void WaveformEditorContent::clipPropertyChanged(magda::ClipId clipId) {
 
             updateDisplayInfo(*clip);
 
-            // Bar/grid origin is timeline-domain. Source offset must not move it.
-            if (clip->view != magda::ClipView::Session && !clip->loopEnabled) {
-                timeRuler_->setBarOrigin(0.0);
-            }
-
             // Update warp mode state
             bool warpEnabled = magda::audioEventRef(*clip).warpEnabled;
             // No warp markers where an ARA plugin plays the clip (#1579).
@@ -1051,10 +1054,6 @@ void WaveformEditorContent::setClip(magda::ClipId clipId) {
 
             // Compute display info first — needed for bar origin calculation
             updateDisplayInfo(*clip);
-
-            // Source offset describes which audio samples play at the clip boundary.
-            // It must not shift the timeline/bar origin.
-            timeRuler_->setBarOrigin(0.0);
         }
 
         // Update warp mode state
@@ -1106,7 +1105,6 @@ void WaveformEditorContent::setRelativeTimeMode(bool relative) {
         updateDisplayInfo(*clip);
         timeRuler_->setTimeOffset(0.0);
         timeRuler_->setClipLength(facadeTimelineLength(*clip, bpm));
-        timeRuler_->setBarOrigin(0.0);
     }
 
     updateGridSize();
@@ -1235,7 +1233,8 @@ void WaveformEditorContent::updateGridSize() {
 }
 
 void WaveformEditorContent::scrollToClipStart() {
-    setVirtualScrollX(0);
+    // The clip's start marker sits at the left edge; the file can start well before it.
+    setVirtualScrollX(static_cast<int>(cachedDisplayInfo_.offsetPositionSeconds * horizontalZoom_));
 }
 
 void WaveformEditorContent::updateDisplayInfo(const magda::ClipInfo& clip) {
@@ -1258,6 +1257,8 @@ void WaveformEditorContent::updateDisplayInfo(const magda::ClipInfo& clip) {
     auto info = magda::ClipDisplayInfo::from(clip, bpm, fileDuration);
     cachedDisplayInfo_ = info;
     gridComponent_->setDisplayInfo(info);
+    if (timeRuler_)
+        timeRuler_->setBarOrigin(info.beatOnePositionSeconds);
 
     // Update time ruler loop region (green when active, grey when disabled)
     // Display anchored at file start — loop markers at real source positions

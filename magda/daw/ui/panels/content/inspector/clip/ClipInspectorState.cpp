@@ -117,6 +117,17 @@ void ClipInspector::updatePitchDisplays(float pitchChange) {
     multiCentsDragStart_ = cents;
 }
 
+double ClipInspector::beatOneOffsetBeats(const magda::ClipInfo& clip, double projectBPM) {
+    if (clip.isMidi())
+        return clip.midi().beatOneBeats.value_or(0.0);
+    const auto* event = clip.primaryEvent();
+    if (event == nullptr || event->beatOneSamples == 0)
+        return 0.0;
+    const auto info =
+        magda::ClipDisplayInfo::from(clip, projectBPM, getAudioFileDurationForInspector(clip));
+    return magda::TimelineUtils::secondsToBeats(info.beatOnePositionSeconds, projectBPM);
+}
+
 void ClipInspector::updateLoopValueDisplays(const magda::ClipInfo& clip, double projectBPM,
                                             int numerator, int denominator) {
     if (!clipLoopStartValue_ || !clipLoopEndValue_ || !clipLoopPhaseValue_)
@@ -127,6 +138,11 @@ void ClipInspector::updateLoopValueDisplays(const magda::ClipInfo& clip, double 
     clipLoopPhaseValue_->setTimeSignature(numerator, denominator);
 
     double loopBpm = magda::isValidBpm(projectBPM) ? projectBPM : magda::DEFAULT_BPM;
+    // Loop positions count from the clip's beat 1, so those before it read negative.
+    const double beatOne = beatOneOffsetBeats(clip, loopBpm);
+    const double lowest = -std::max(0.0, beatOne);
+    clipLoopStartValue_->setRange(lowest, 10000.0, 0.0);
+    clipLoopEndValue_->setRange(0.25 + lowest, 10000.0, 4.0);
 
     if (clip.isAudio()) {
         const auto info =
@@ -135,10 +151,10 @@ void ClipInspector::updateLoopValueDisplays(const magda::ClipInfo& clip, double 
                             audioEventRef(clip).autoTempo;
 
         clipLoopStartValue_->setValue(
-            magda::TimelineUtils::secondsToBeats(info.loopStartPositionSeconds, loopBpm),
+            magda::TimelineUtils::secondsToBeats(info.loopStartPositionSeconds, loopBpm) - beatOne,
             juce::dontSendNotification);
         clipLoopEndValue_->setValue(
-            magda::TimelineUtils::secondsToBeats(info.loopEndPositionSeconds, loopBpm),
+            magda::TimelineUtils::secondsToBeats(info.loopEndPositionSeconds, loopBpm) - beatOne,
             juce::dontSendNotification);
 
         clipLoopPhaseLabel_.setText(loopOn ? "PHASE" : "OFFSET", juce::dontSendNotification);
@@ -157,8 +173,8 @@ void ClipInspector::updateLoopValueDisplays(const magda::ClipInfo& clip, double 
     const bool hasRegion = fold.loopLengthBeats > 0.0;
     const double loopStart = hasRegion ? fold.loopStartBeats : fold.anchorBeats;
     const double loopLength = hasRegion ? fold.loopLengthBeats : clip.getLengthInBeats();
-    clipLoopStartValue_->setValue(loopStart, juce::dontSendNotification);
-    clipLoopEndValue_->setValue(loopStart + loopLength, juce::dontSendNotification);
+    clipLoopStartValue_->setValue(loopStart - beatOne, juce::dontSendNotification);
+    clipLoopEndValue_->setValue(loopStart + loopLength - beatOne, juce::dontSendNotification);
 
     const bool loopOn = clip.view == magda::ClipView::Session || clip.loopEnabled;
     clipLoopPhaseLabel_.setText(loopOn ? "PHASE" : "OFFSET", juce::dontSendNotification);
@@ -272,10 +288,15 @@ void ClipInspector::updateFromSelectedClip() {
                                              : start + clip->placement.lengthBeats;
         const double length =
             clip->loopEnabled ? clip->sessionFirstPassBeats(bpm) : clip->placement.lengthBeats;
-        clipStartValue_->setValue(start, juce::dontSendNotification);
-        clipEndValue_->setValue(end, juce::dontSendNotification);
+        const double beatOne = beatOneOffsetBeats(*clip, bpm);
+        clipStartValue_->setRange(-std::max(0.0, beatOne), 10000.0, 0.0);
+        clipEndValue_->setRange(-std::max(0.0, beatOne), 10000.0, 4.0);
+        clipStartValue_->setValue(start - beatOne, juce::dontSendNotification);
+        clipEndValue_->setValue(end - beatOne, juce::dontSendNotification);
         clipLengthValue_->setValue(length, juce::dontSendNotification);
     } else if (!isSession) {
+        clipStartValue_->setRange(0.0, 10000.0, 0.0);
+        clipEndValue_->setRange(0.0, 10000.0, 4.0);
         clipStartValue_->setValue(clip->getStartBeats(bpm), juce::dontSendNotification);
         clipEndValue_->setValue(clip->getEndBeats(bpm), juce::dontSendNotification);
         clipLengthValue_->setValue(clip->getLengthInBeats(), juce::dontSendNotification);

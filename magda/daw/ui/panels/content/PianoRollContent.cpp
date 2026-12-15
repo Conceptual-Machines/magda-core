@@ -676,6 +676,10 @@ void PianoRollContent::setupGridCallbacks() {
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
     };
 
+    gridComponent_->onSetBeatOne = [](magda::ClipId clipId, double contentBeat) {
+        setBeatOne(clipId, contentBeat);
+    };
+
     // Handle copy from context menu
     gridComponent_->onCopyNotes = [](magda::ClipId clipId, const std::vector<size_t>& noteIndices) {
         magda::ClipManager::getInstance().copyNotesToClipboard(clipId, noteIndices);

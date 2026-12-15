@@ -693,12 +693,10 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
     int currentScrollOffset = linkedViewport ? linkedViewport->getViewPositionX() : scrollOffset;
     double barOriginBeats = barOriginSeconds * tempo / 60.0;
 
-    double firstVisibleBeat = (currentScrollOffset - leftPadding) / zoom + barOriginBeats;
-    firstVisibleBeat = std::max(firstVisibleBeat, barOriginBeats);
-
-    auto startStep =
+    // Bars count from the origin; those before it read 0, -1, ... back to the timeline's start.
+    const double firstVisibleBeat = std::max(0.0, (currentScrollOffset - leftPadding) / zoom);
+    const auto startStep =
         static_cast<long long>(std::floor((firstVisibleBeat - barOriginBeats) / intervalBeats));
-    startStep = std::max<long long>(startStep, 0);
 
     double totalTimelineBeats = timelineLength * tempo / 60.0;
     // Determine which musical subdivision level to label (must be power-of-2 division of a beat).
@@ -736,13 +734,13 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
     // Pass 1: Draw grid ticks only (no labels)
     for (long long step = startStep;; ++step) {
         double beat = barOriginBeats + step * intervalBeats;
-        if (beat > barOriginBeats + totalTimelineBeats)
+        if (beat > totalTimelineBeats)
             break;
 
         int x = static_cast<int>(std::round(beat * zoom)) - currentScrollOffset + leftPadding;
         if (x > width)
             break;
-        if (x < 0)
+        if (x < 0 || beat < 0.0)
             continue;
 
         if (gridAligned) {
@@ -773,19 +771,18 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
     // Pass 2: Bar labels (highest priority — always drawn when interval allows)
     {
         // Iterate by bar
-        auto startBarStep = static_cast<long long>(
+        const auto startBarStep = static_cast<long long>(
             std::floor((firstVisibleBeat - barOriginBeats) / barLengthBeats));
-        startBarStep = std::max<long long>(startBarStep, 0);
 
         for (long long barStep = startBarStep;; ++barStep) {
             double beat = barOriginBeats + barStep * barLengthBeats;
-            if (beat > barOriginBeats + totalTimelineBeats)
+            if (beat > totalTimelineBeats)
                 break;
 
             int x = static_cast<int>(std::round(beat * zoom)) - currentScrollOffset + leftPadding;
             if (x > width)
                 break;
-            if (x < 0)
+            if (x < 0 || beat < 0.0)
                 continue;
 
             int bar = static_cast<int>(barStep) + 1;
@@ -806,28 +803,28 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
 
     // Pass 3: Beat labels (skip beat 1 = bar start, check overlap with bar labels)
     if (pixelsPerBeat >= 20) {
-        auto startBeatStep =
+        const auto startBeatStep =
             static_cast<long long>(std::floor((firstVisibleBeat - barOriginBeats) / sigBeat));
-        startBeatStep = std::max<long long>(startBeatStep, 0);
 
         for (long long beatStep = startBeatStep;; ++beatStep) {
             double beat = barOriginBeats + static_cast<double>(beatStep) * sigBeat;
-            if (beat > barOriginBeats + totalTimelineBeats)
+            if (beat > totalTimelineBeats)
                 break;
 
             int x = static_cast<int>(std::round(beat * zoom)) - currentScrollOffset + leftPadding;
             if (x > width)
                 break;
-            if (x < 0)
+            if (x < 0 || beat < 0.0)
                 continue;
 
             auto beatsFromOrigin = static_cast<double>(beatStep) * sigBeat;
-            double barRemainder = std::fmod(beatsFromOrigin, barLengthBeats);
+            const double barIndex = std::floor((beatsFromOrigin + 0.001) / barLengthBeats);
+            double barRemainder = beatsFromOrigin - barIndex * barLengthBeats;
             bool isBarStart = barRemainder < 0.001 || barRemainder > barLengthBeats - 0.001;
             if (isBarStart)
                 continue;
 
-            int bar = static_cast<int>((beatsFromOrigin + 0.001) / barLengthBeats) + 1;
+            int bar = static_cast<int>(barIndex) + 1;
             int beatInBar = static_cast<int>(std::round(barRemainder / sigBeat)) + 1;
 
             // Uniform interval: show every Nth beat within each bar (0-based index)
@@ -858,20 +855,19 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
     // Pass 4: Subdivision labels at musically meaningful positions
     if (subdivLabelBeats > 0.0 && gridAligned) {
         // Iterate at the subdivision label level (not at grid resolution)
-        auto startSubdivStep = static_cast<long long>(
+        const auto startSubdivStep = static_cast<long long>(
             std::floor((firstVisibleBeat - barOriginBeats) / subdivLabelBeats));
-        startSubdivStep = std::max<long long>(startSubdivStep, 0);
 
         for (long long subdivStep = startSubdivStep;; ++subdivStep) {
             double beatsFromOrigin = subdivStep * subdivLabelBeats;
             double beat = barOriginBeats + beatsFromOrigin;
-            if (beat > barOriginBeats + totalTimelineBeats)
+            if (beat > totalTimelineBeats)
                 break;
 
             int x = static_cast<int>(std::round(beat * zoom)) - currentScrollOffset + leftPadding;
             if (x > width)
                 break;
-            if (x < 0)
+            if (x < 0 || beat < 0.0)
                 continue;
 
             // Skip positions that are bar or beat starts (already labeled)
@@ -880,11 +876,10 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
             if (isBarStart || isBeatStart)
                 continue;
 
-            double beatsInBar = std::fmod(beatsFromOrigin, barLengthBeats);
-            if (beatsInBar < 0)
-                beatsInBar += barLengthBeats;
+            const double barIndex = std::floor(beatsFromOrigin / barLengthBeats);
+            double beatsInBar = beatsFromOrigin - barIndex * barLengthBeats;
 
-            int bar = static_cast<int>(beatsFromOrigin / barLengthBeats) + 1;
+            int bar = static_cast<int>(barIndex) + 1;
             int beatInBar = static_cast<int>(beatsInBar / sigBeat) + 1;
             double subdivInBeat = std::fmod(beatsInBar, sigBeat);
 
@@ -1057,8 +1052,10 @@ juce::String TimeRuler::formatBarsBeatsLabel(double time) const {
     double secondsPerBeat = 60.0 / tempo * signatureBeatLength(timeSigDenominator);
     double secondsPerBar = 60.0 / tempo * getBeatsPerBar();
 
-    int bar = static_cast<int>(time / secondsPerBar) + 1;
-    double remainder = std::fmod(time, secondsPerBar);
+    const double fromOrigin = time - barOriginSeconds;
+    const double barIndex = std::floor(fromOrigin / secondsPerBar);
+    int bar = static_cast<int>(barIndex) + 1;
+    double remainder = fromOrigin - barIndex * secondsPerBar;
     int beat = static_cast<int>(remainder / secondsPerBeat) + 1;
 
     return juce::String::formatted("%d.%d", bar, beat);

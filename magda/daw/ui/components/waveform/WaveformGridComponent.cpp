@@ -1041,7 +1041,7 @@ double WaveformGridComponent::snapTimeToGrid(double time) const {
         return time;
     }
     double secondsPerGrid = beatsPerGrid * 60.0 / bpm;
-    double origin = timeRuler_ ? displayInfo_.sourceToTimeline(timeRuler_->getBarOrigin()) : 0.0;
+    double origin = timeRuler_ ? timeRuler_->getBarOrigin() : 0.0;
     double snapped = std::round((time - origin) / secondsPerGrid) * secondsPerGrid + origin;
     return snapped;
 }
@@ -2026,8 +2026,10 @@ double WaveformGridComponent::snapToNearestTransient(double time) const {
 void WaveformGridComponent::showContextMenu(const juce::MouseEvent& event) {
     juce::PopupMenu menu;
 
-    if (timeRuler_ && timeRuler_->getBarOrigin() != 0.0)
-        menu.addItem(2, "Reset Beat Grid Origin");
+    double beatOneTime = pixelToTime(event.x);
+    if (snapEnabled_)
+        beatOneTime = snapTimeToGrid(beatOneTime);
+    menu.addItem(2, "Set 1 Here", onSetBeatOne != nullptr);
     menu.addSeparator();
     menu.addItem(3, "Show Pre-Marker Audio", true, showPreLoop_);
     menu.addItem(4, "Show Post-Marker Audio", true, showPostLoop_);
@@ -2065,11 +2067,10 @@ void WaveformGridComponent::showContextMenu(const juce::MouseEvent& event) {
         }
     }
 
-    menu.showMenuAsync(juce::PopupMenu::Options(), [this, markerIndex, deleteLane](int result) {
-        if (result == 2) {
-            if (timeRuler_)
-                timeRuler_->setBarOrigin(0.0);
-            repaint();
+    menu.showMenuAsync(juce::PopupMenu::Options(), [this, markerIndex, deleteLane,
+                                                    beatOneTime](int result) {
+        if (result == 2 && onSetBeatOne) {
+            onSetBeatOne(beatOneTime);
         } else if (result == 3) {
             showPreLoop_ = !showPreLoop_;
             repaint();

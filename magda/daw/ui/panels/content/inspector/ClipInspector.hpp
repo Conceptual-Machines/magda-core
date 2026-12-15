@@ -240,6 +240,8 @@ class ClipInspector : public BaseInspector,
     void updateFromSelectedClip();
     void updateLoopValueDisplays(const magda::ClipInfo& clip, double projectBPM, int numerator,
                                  int denominator);
+    /// How far the clip's beat 1 (#3651) sits from where the loop fields count, in beats.
+    static double beatOneOffsetBeats(const magda::ClipInfo& clip, double projectBPM);
     void showClipControls(bool show);
     void computeClipRange();
     void refreshClipRangeDisplay();

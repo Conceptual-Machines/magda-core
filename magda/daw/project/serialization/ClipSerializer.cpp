@@ -47,6 +47,8 @@ juce::var serializeAudioEvent(const AudioEvent& event) {
     // precision through a double on long files.
     obj->setProperty("anchorSamples", juce::String(event.sourceAnchorSamples));
     obj->setProperty("loopStartSamples", juce::String(event.loopStartSamples));
+    if (event.beatOneSamples != 0)
+        obj->setProperty("beatOneSamples", juce::String(event.beatOneSamples));
     obj->setProperty("loopLengthSamples", juce::String(event.loopLengthSamples));
     obj->setProperty("loopExtent", toString(event.loopExtent));
     obj->setProperty("loopLengthIntent", toString(event.loopLengthIntent));
@@ -130,9 +132,9 @@ juce::var serializeAudioEvent(const AudioEvent& event) {
 }
 
 /// Samples travel as decimal strings: juce::var has no 64-bit integer.
-void readSamples(const ser::ObjectReader& in, const char* key, int64_t& out) {
+void readSamples(const ser::ObjectReader& in, const char* key, int64_t& out, bool required = true) {
     juce::String text;
-    if (!in.required(key, text))
+    if (!(required ? in.required(key, text) : in.optional(key, text)))
         return;
     if (text.isEmpty() || !text.trimCharactersAtStart("-").containsOnly("0123456789"))
         in.fail(key, "expected a sample count, found \"" + text + "\"");
@@ -162,6 +164,7 @@ void readAudioEvent(const ser::ObjectReader& in, AudioEvent& event) {
 
     readSamples(in, "anchorSamples", event.sourceAnchorSamples);
     readSamples(in, "loopStartSamples", event.loopStartSamples);
+    readSamples(in, "beatOneSamples", event.beatOneSamples, false);
     LoopLengthState loopLength{.samples = 0,
                                .extent = RegionExtent::WholeSource,
                                .intent = LoopLengthIntent::Source,
@@ -317,6 +320,8 @@ juce::var ProjectSerializer::serializeClipInfo(const ClipInfo& clip) {
             obj->setProperty("loopStartBeats", fold.loopStartBeats);
         if (fold.loopLengthBeats > 0.0)
             obj->setProperty("loopLengthBeats", fold.loopLengthBeats);
+        if (midi.beatOneBeats)
+            obj->setProperty("beatOneBeats", *midi.beatOneBeats);
         if (midi.sourceFilePath.isNotEmpty() || !midi.takes.empty() || midi.nextEventId != 1) {
             auto* midiObj = new juce::DynamicObject();
             if (midi.sourceFilePath.isNotEmpty())
@@ -561,6 +566,8 @@ void ProjectSerializer::read(const ser::ObjectReader& raw, ClipInfo& outClip, do
         MidiClipEdit::restore(outClip, start, loopStart, loopLength);
         if (const auto midi = in.optionalObject("midi"))
             readMidiContent(*midi, outClip.midi());
+        if (double beatOne = 0.0; in.optional("beatOneBeats", beatOne))
+            outClip.midi().beatOneBeats = beatOne;
     }
 
     if (juce::String text; in.optional("timeBend", text)) {

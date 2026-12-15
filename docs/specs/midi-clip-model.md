@@ -76,6 +76,14 @@ bar.
 - **J1** Join takes two adjacent clips and flattens both (F1) into one: the right clip's notes
   go in at its offset from the left clip. Loop off.
 
+## Beat 1
+
+- **B1** Beat 1 is the content position the clip's bars count from: in the editor's clip view
+  (ruler, grid lines, snapping) and in the inspector's loop fields. Set 1 Here moves it and
+  changes nothing else, so the clip plays the same. Not yet set, the editor counts from where
+  it shows the clip starting, and the inspector from content beat 0.
+- **B2** Copies and split pieces keep beat 1 (C1, S1). Flatten moves it with the start (F1).
+
 ## What the user sees
 
 - **V1** The arrangement draws exactly what plays (P1 to P3), and its loop lines are where
