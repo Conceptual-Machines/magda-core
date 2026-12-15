@@ -311,7 +311,7 @@ class EngineHostSessionCaptureTest final : public juce::UnitTest {
         if (captured.size() == 1) {
             expectWithinAbsoluteError(captured[0].startBeats, 0.5, 0.03);
             expectWithinAbsoluteError(captured[0].lengthBeats, 0.5, 0.03);
-            expectWithinAbsoluteError(captured[0].midiOffset, 0.5, 0.03);
+            expectWithinAbsoluteError(captured[0].midiLoopPhaseBeats(), 0.5, 0.03);
         }
 
         pump(*devices.device, 10);
@@ -323,7 +323,7 @@ class EngineHostSessionCaptureTest final : public juce::UnitTest {
         if (captured.size() == 2) {
             expectWithinAbsoluteError(captured[1].startBeats, 1.2, 0.03);
             expectWithinAbsoluteError(captured[1].lengthBeats, 0.2, 0.03);
-            expectWithinAbsoluteError(captured[1].midiOffset, 1.2, 0.03);
+            expectWithinAbsoluteError(captured[1].midiLoopPhaseBeats(), 1.2, 0.03);
         }
 
         host.stop();
@@ -356,7 +356,7 @@ class EngineHostSessionCaptureTest final : public juce::UnitTest {
         if (captured.size() == 1) {
             expectWithinAbsoluteError(captured[0].startBeats, 0.4, 0.000001);
             expectWithinAbsoluteError(captured[0].lengthBeats, 0.2, 0.000001);
-            expectWithinAbsoluteError(captured[0].midiOffset, 0.4, 0.000001);
+            expectWithinAbsoluteError(captured[0].midiLoopPhaseBeats(), 0.4, 0.000001);
         }
 
         host.stop();

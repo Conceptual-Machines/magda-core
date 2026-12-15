@@ -542,68 +542,10 @@ void PianoRollContent::setupGridCallbacks() {
         if (!sourceClip || noteIndex >= sourceClip->midiNotes.size())
             return;
 
-        // Normal movement within same clip (only executed if no cross-clip transfer occurred)
+        // A note stays in its clip wherever it moves; the clip's span decides only what plays.
         auto cmd =
             std::make_unique<magda::MoveMidiNoteCommand>(clipId, noteIndex, newBeat, newNoteNumber);
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
-
-        // After moving, check if note is still visible in this clip (considering offset)
-        auto* clip = magda::ClipManager::getInstance().getClip(clipId);
-        if (clip && clip->isMidi() && noteIndex < clip->midiNotes.size()) {
-            const auto& note = clip->midiNotes[noteIndex];
-            double tempo = 120.0;
-            if (auto* controller = magda::TimelineController::getCurrent()) {
-                tempo = controller->getState().tempo.bpm;
-            }
-            double beatsPerSecond = tempo / 60.0;
-            double clipLengthBeats = clip->placement.lengthBeats;
-
-            // Check if note is outside visible range [offset, offset + length]
-            double effectiveOffset = (clip->view == magda::ClipView::Session || clip->loopEnabled)
-                                         ? clip->midiOffset
-                                         : 0.0;
-            if (note.startBeat < effectiveOffset ||
-                note.startBeat >= effectiveOffset + clipLengthBeats) {
-                DBG("Note is no longer visible in clip "
-                    << clipId << " (offset=" << clip->midiOffset << ", note at " << note.startBeat
-                    << ")");
-
-                // Find which clip would show this note
-                // Note: startBeat is in content coordinates, so subtract offset to get timeline
-                // position
-                double clipStartBeats = clip->placement.startBeat;
-                double absoluteBeat = clipStartBeats + note.startBeat - effectiveOffset;
-                double absoluteSeconds = absoluteBeat / beatsPerSecond;
-
-                magda::ClipId destClipId = magda::ClipManager::getInstance().getClipAtPosition(
-                    clip->trackId, absoluteSeconds);
-
-                if (destClipId != magda::INVALID_CLIP_ID && destClipId != clipId) {
-                    DBG("  -> Would be visible in clip " << destClipId << ", moving it there");
-                    auto* destClip = magda::ClipManager::getInstance().getClip(destClipId);
-                    if (destClip && destClip->isMidi()) {
-                        // Calculate position in destination clip's content coordinates
-                        // absoluteBeat is timeline position, convert to content position
-                        double destClipStartBeats = destClip->placement.startBeat;
-                        double destOffset =
-                            (destClip->view == magda::ClipView::Session || destClip->loopEnabled)
-                                ? destClip->midiOffset
-                                : 0.0;
-                        double relativeNewBeat = absoluteBeat - destClipStartBeats + destOffset;
-
-                        DBG("  -> Transfer: absoluteBeat="
-                            << absoluteBeat << ", destClipStart=" << destClipStartBeats
-                            << ", destOffset=" << destClip->midiOffset
-                            << ", contentBeat=" << relativeNewBeat);
-
-                        // Move to destination clip
-                        auto moveCmd = std::make_unique<magda::MoveMidiNoteBetweenClipsCommand>(
-                            clipId, noteIndex, destClipId, relativeNewBeat, note.noteNumber);
-                        magda::UndoManager::getInstance().executeCommand(std::move(moveCmd));
-                    }
-                }
-            }
-        }
         // Note: UI refresh handled via ClipManagerListener::clipPropertyChanged()
     };
 
@@ -1553,6 +1495,10 @@ void PianoRollContent::clipsChanged() {
     // are added, moved off the chord track, or cleared.
     if (showProgressionOverlay_)
         repaint();
+}
+
+std::vector<magda::ClipId> PianoRollContent::shownClipIds() const {
+    return gridComponent_ ? gridComponent_->getClipIds() : MidiEditorContent::shownClipIds();
 }
 
 void PianoRollContent::clipPropertyChanged(magda::ClipId clipId) {

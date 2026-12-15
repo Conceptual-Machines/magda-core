@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "../MidiClipTestAccess.hpp"
 #include "ClipCallback.hpp"
 #include "clip/ClipMidiSource.hpp"
 #include "clip/ClipSnapshotCompiler.hpp"
@@ -681,8 +682,8 @@ TEST_CASE("A looped clip repeats its notes and ends each pass", "[engine][clip][
     auto clip = makeMidiClip(1, 0.0, 8.0);
     clip.midiNotes.push_back(note(60, 0.0, 1.0));
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 2.0;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 2.0);
 
     Rig rig;
     rig.publish({clip});
@@ -704,8 +705,8 @@ TEST_CASE("A note running past the loop end is cut there", "[engine][clip][midi]
     auto clip = makeMidiClip(1, 0.0, 4.0);
     clip.midiNotes.push_back(note(60, 0.0, 3.0));
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 2.0;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 2.0);
 
     Rig rig;
     rig.publish({clip});
@@ -729,27 +730,30 @@ TEST_CASE("A note hanging over the loop start is struck at it", "[engine][clip][
     auto clip = makeMidiClip(1, 0.0, 8.0);
     clip.midiNotes.push_back(note(60, 1.5, 1.0));  // straddles the loop start at 2
     clip.loopEnabled = true;
-    clip.loopStartBeats = 2.0;
-    clip.loopLengthBeats = 2.0;
+    magda::test::setMidiLoopStart(clip, 2.0);
+    magda::test::setMidiLoopLength(clip, 2.0);
 
     Rig rig;
     rig.publish({clip});
 
     Recorder recorder;
-    rig.roll(0, blockOf(4.0) - 1, recorder);
+    rig.roll(0, blockOf(6.0) - 1, recorder);
 
-    // Struck at the pass start with what is left of it, on every pass.
-    CHECK(recorder.noteOns().size() >= 2);
-    CHECK(recorder.hanging().empty());
+    // The start is before the loop, so content 0..4 plays once (P3); the next pass, at 4,
+    // strikes what is left of the note at the loop start.
+    const auto ons = recorder.noteOns();
+    REQUIRE(ons.size() == 2);
+    CHECK(ons[0].beat() == Approx(1.5).margin(1e-9));
+    CHECK(ons[1].beat() == Approx(4.0).margin(1e-9));
 }
 
-TEST_CASE("midiOffset phases the loop", "[engine][clip][midi]") {
+TEST_CASE("The anchor phases the loop", "[engine][clip][midi]") {
     auto clip = makeMidiClip(1, 0.0, 4.0);
     clip.midiNotes.push_back(note(60, 1.0, 0.5));
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 2.0;
-    clip.midiOffset = 1.0;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 2.0);
+    magda::test::setMidiStart(clip, 1.0);
 
     Rig rig;
     rig.publish({clip});
@@ -765,10 +769,10 @@ TEST_CASE("midiOffset phases the loop", "[engine][clip][midi]") {
     CHECK(recorder.hanging().empty());
 }
 
-TEST_CASE("trimOffset moves the origin of a clip that does not loop", "[engine][clip][midi]") {
+TEST_CASE("The anchor moves the origin of a clip that does not loop", "[engine][clip][midi]") {
     auto clip = makeMidiClip(1, 0.0, 4.0);
     clip.midiNotes.push_back(note(60, 2.0, 1.0));
-    clip.midiTrimOffset = 2.0;
+    magda::test::setMidiStart(clip, 2.0);
 
     Rig rig;
     rig.publish({clip});
@@ -791,7 +795,7 @@ TEST_CASE("Turning looping off does not shorten the clip", "[engine][clip][midi]
         clip.midiNotes.push_back(note(60, beat, 1.0));
 
     clip.loopEnabled = false;
-    clip.loopLengthBeats = 2.0;  // a leftover from before it was flattened
+    magda::test::setMidiLoopLength(clip, 2.0);  // a leftover from before it was flattened
 
     Rig rig;
     rig.publish({clip});
@@ -812,8 +816,8 @@ TEST_CASE("Nothing is left hanging by anything the transport does", "[engine][cl
     clip.midiNotes.push_back(note(60, 0.0, 8.0));  // long enough to straddle everything
     clip.midiNotes.push_back(note(67, 1.0, 6.0));
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 4.0;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 4.0);
 
     // Every section ends by stopping, because that is what a transport does and
     // because a roll that simply stops being asked for blocks is not one: notes
@@ -906,8 +910,8 @@ TEST_CASE("A note swung past its loop pass does not outlive it", "[engine][clip]
     auto clip = makeMidiClip(1, 0.0, 6.0);
     clip.midiNotes.push_back(note(60, 1.35, 0.02));
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 1.4;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 1.4);
     clip.timeBend = swingBend();
 
     Rig rig;
@@ -940,8 +944,8 @@ TEST_CASE("A swung note-off past its loop pass is held back to the wrap", "[engi
     auto clip = makeMidiClip(1, 0.0, 6.0);
     clip.midiNotes.push_back(note(60, 1.0, 0.35));  // ends at 1.35, grooves past 1.4
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 1.4;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 1.4);
     clip.timeBend = swingBend();
 
     Rig rig;
@@ -1461,8 +1465,8 @@ TEST_CASE("An odd-length loop swings each pass differently", "[engine][clip][mid
     auto clip = makeMidiClip(1, 0.0, 6.0);
     clip.midiNotes.push_back(note(60, 0.0, 0.25));
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 1.5;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 1.5);
     clip.timeBend = swingBend();
 
     Rig rig;
@@ -1639,8 +1643,8 @@ TEST_CASE("Adjacent notes release before retriggering at fractional sample posit
         auto clip = makeMidiClip(99, 0.0, 0.5);
         clip.midiNotes.push_back(note(25, 0.0, 1.0));
         clip.loopEnabled = true;
-        clip.loopStartBeats = 0.0;
-        clip.loopLengthBeats = 0.0625;
+        magda::test::setMidiLoopStart(clip, 0.0);
+        magda::test::setMidiLoopLength(clip, 0.0625);
         clips.push_back(clip);
     }
     SECTION("a held note retriggers in the next clip") {
@@ -1801,8 +1805,8 @@ TEST_CASE("A bent looped clip ends every note it strikes inside its pass",
     auto clip = fourQuarters(12.0);
     clip.midiNotes.push_back(note(72, 2.9, 0.8));  // runs past the 3-beat loop end
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 3.0;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 3.0);
     clip.timeBend = bendOf(magda::sdk::sequencer::TimeBendShape::RushThenDrag);
     clip.timeBend.cycles = 3;
 

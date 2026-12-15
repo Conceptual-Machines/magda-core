@@ -145,12 +145,7 @@ ClipSnapshot compileClipSnapshot(const std::vector<ClipLane>& lanes,
                 midi.span = span;
                 midi.silenced = std::move(silenced);
 
-                midi.fold.clipStartBeat = clip.placement.startBeat;
-                midi.fold.trimOffsetBeats = std::max(0.0, clip.midiTrimOffset);
-                midi.fold.offsetBeats = clip.midiOffset;
-                midi.fold.loopEnabled = clip.loopEnabled && clip.loopLengthBeats > 0.0;
-                midi.fold.loopStartBeats = clip.loopStartBeats;
-                midi.fold.loopLengthBeats = clip.loopLengthBeats;
+                midi.fold = clip.midiFold();
 
                 // The floor between two points of one densified curve, in this
                 // clip's own domain. Seconds is what it means, because
@@ -434,7 +429,7 @@ ClipSnapshot compileClipSnapshot(const std::vector<ClipLane>& lanes,
             // loop region, which is what the launcher retriggers on (#2674).
             auto normalised = clip;
             normalised.view = ClipView::Arrangement;
-            normalised.setPlacementBeats(0.0, clip.sessionCycleBeats(tempoMap.bpmAt(0.0)));
+            normalised.setPlacementBeats(0.0, clip.sessionFirstPassBeats(tempoMap.bpmAt(0.0)));
 
             ClipLane slotLane;
             slotLane.trackId = lane.trackId;
@@ -454,9 +449,11 @@ ClipSnapshot compileClipSnapshot(const std::vector<ClipLane>& lanes,
                                   .revision = lane.captureRevisions.contains(clip.id)
                                                   ? lane.captureRevisions.at(clip.id)
                                                   : 0};
-            slot.lengthBeats = clip.sessionCycleBeats(tempoMap.bpmAt(0.0));
-            if (clip.loopEnabled)
-                slot.loopBeats = slot.lengthBeats;
+            slot.lengthBeats = clip.sessionFirstPassBeats(tempoMap.bpmAt(0.0));
+            if (clip.loopEnabled) {
+                slot.loopBeats = clip.sessionCycleBeats(tempoMap.bpmAt(0.0));
+                slot.loopFromBeats = clip.sessionIntroBeats();
+            }
             slot.follow = compileFollow(clip);
             slot.audio = std::move(compiled.tracks.front().audio);
             slot.midi = std::move(compiled.tracks.front().midi);

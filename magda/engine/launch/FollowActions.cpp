@@ -100,7 +100,8 @@ std::optional<double> followDueBeat(const LaunchHandle& handle, const SlotFollow
 
     const auto passes = loop ? std::max(1, follow.loopCount) : 1;
 
-    return *schedule + (pass * passes) + std::max(0.0, follow.delayBeats);
+    const auto intro = loop ? handle.loopFromBeats() : 0.0;
+    return *schedule + intro + (pass * passes) + std::max(0.0, follow.delayBeats);
 }
 
 }  // namespace magda::engine

@@ -164,7 +164,7 @@ class PianoRollGridComponent : public juce::Component,
         return loopEnabled_;
     }
 
-    // Phase marker preview (overrides clip->midiOffset during drag)
+    // Phase marker preview (overrides the clip's marker beat during drag)
     void setPhasePreview(double beats, bool active);
 
     // Pitch glide (MPE pitch expression) overlay editing mode.
@@ -372,7 +372,7 @@ class PianoRollGridComponent : public juce::Component,
     bool loopEnabled_ = false;
     bool nearPhaseMarker_ = false;  // Mouse is near the phase/offset marker position
 
-    // Phase preview during drag (overrides clip->midiOffset)
+    // Phase preview during drag (overrides the clip's marker beat)
     double phasePreviewBeats_ = 0.0;
     bool phasePreviewActive_ = false;
 

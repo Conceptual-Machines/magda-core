@@ -117,15 +117,16 @@ void PianoRollGridComponent::paint(juce::Graphics& g) {
                 selectedRegions.push_back({startX, endX});
             }
 
-            // Draw subtle boundary markers
-            g.setColour(clip->colour.withAlpha(0.3f));
-            g.fillRect(startX, 0, 2, getHeight());
-            g.fillRect(endX - 2, 0, 2, getHeight());
+            // The selected clips' edges are drawn as a single clip's are; the others stay faint.
+            g.setColour(isClipSelected(clipId) ? ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY)
+                                               : clip->colour.withAlpha(0.3f));
+            g.fillRect(startX - 1, 0, 2, getHeight());
+            g.fillRect(endX - 1, 0, 2, getHeight());
         }
 
-        // Dim everything outside selected clip regions
+        // Dim everything outside selected clip regions, as deep as a single clip's outside
         if (!selectedRegions.empty()) {
-            g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DARK).withAlpha(0x20 / 255.0f));
+            g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DARK).withAlpha(0x60 / 255.0f));
             int prevEnd = bounds.getX();
             std::ranges::sort(selectedRegions, {}, &ClipRegion::startX);
             for (const auto& region : selectedRegions) {
@@ -138,53 +139,33 @@ void PianoRollGridComponent::paint(juce::Graphics& g) {
                 g.fillRect(prevEnd, 0, bounds.getRight() - prevEnd, getHeight());
             }
         }
-    } else if (!relativeMode_ && clipLengthBeats_ > 0) {
-        // Single clip in absolute mode - original behavior
-        // Clip start boundary
-        int clipStartX = beatToPixel(clipStartBeats_);
-        if (clipStartX >= 0 && clipStartX <= bounds.getRight()) {
-            g.setColour(ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY));
-            g.fillRect(clipStartX - 1, 0, 2, bounds.getHeight());
-        }
-
-        // Dim area before clip start
-        if (clipStartX > bounds.getX()) {
-            g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DARK).withAlpha(0x60 / 255.0f));
-            g.fillRect(bounds.getX(), bounds.getY(), clipStartX - bounds.getX(),
-                       bounds.getHeight());
-        }
-
-        // Clip end boundary and dimming (only for non-looped clips)
-        if (!loopEnabled_) {
-            int clipEndX = beatToPixel(clipStartBeats_ + clipLengthBeats_);
-            if (clipEndX >= 0 && clipEndX <= bounds.getRight()) {
-                g.setColour(ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY));
-                g.fillRect(clipEndX - 1, 0, 2, bounds.getHeight());
-            }
-
-            if (clipEndX < bounds.getRight()) {
-                g.setColour(
-                    ActiveTheme::getColour(ActiveTheme::TEXT_DARK).withAlpha(0x60 / 255.0f));
-                g.fillRect(clipEndX, bounds.getY(), bounds.getRight() - clipEndX,
-                           bounds.getHeight());
-            }
-        }
     } else if (clipLengthBeats_ > 0) {
-        // In relative mode, just show end boundary at clip length (non-looped only)
-        if (!loopEnabled_) {
-            int clipEndX = beatToPixel(clipLengthBeats_);
-            if (clipEndX >= 0 && clipEndX <= bounds.getRight()) {
-                g.setColour(ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY));
-                g.fillRect(clipEndX - 1, 0, 2, bounds.getHeight());
+        // One clip: its edges where the ruler marks them, a looped clip's at its start and loop
+        // end. Outside them is dimmed.
+        const double origin = relativeMode_ ? 0.0 : clipStartBeats_;
+        double startBeat = origin;
+        double endBeat = origin + clipLengthBeats_;
+        // The loop region follows a loop drag; a loop end at or before the start takes the start.
+        if (loopEnabled_)
+            if (const auto* looped = ClipManager::getInstance().getClip(clipId_)) {
+                const double loopEnd = loopOffsetBeats_ + loopLengthBeats_;
+                const double anchor = looped->midiFold().anchorBeats;
+                startBeat = origin + (loopEnd <= anchor ? loopOffsetBeats_ : anchor);
+                endBeat = origin + loopEnd;
             }
+        const int startX = beatToPixel(startBeat);
+        const int endX = beatToPixel(endBeat);
 
-            if (clipEndX < bounds.getRight()) {
-                g.setColour(
-                    ActiveTheme::getColour(ActiveTheme::TEXT_DARK).withAlpha(0x60 / 255.0f));
-                g.fillRect(clipEndX, bounds.getY(), bounds.getRight() - clipEndX,
-                           bounds.getHeight());
-            }
-        }
+        g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DARK).withAlpha(0x60 / 255.0f));
+        if (startX > bounds.getX())
+            g.fillRect(bounds.getX(), bounds.getY(), startX - bounds.getX(), bounds.getHeight());
+        if (endX < bounds.getRight())
+            g.fillRect(endX, bounds.getY(), bounds.getRight() - endX, bounds.getHeight());
+
+        g.setColour(ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY));
+        for (const int x : {startX, endX})
+            if (x >= 0 && x <= bounds.getRight())
+                g.fillRect(x - 1, 0, 2, bounds.getHeight());
     }
 
     // Loop boundaries are shown by the endpoint caps in the ruler strip above;
@@ -194,7 +175,7 @@ void PianoRollGridComponent::paint(juce::Graphics& g) {
     if (clipIds_.size() <= 1 && clipId_ != INVALID_CLIP_ID) {
         const auto* phaseClip = ClipManager::getInstance().getClip(clipId_);
         if (phaseClip && phaseClip->loopEnabled) {
-            double offset = phasePreviewActive_ ? phasePreviewBeats_ : phaseClip->midiOffset;
+            double offset = phasePreviewActive_ ? phasePreviewBeats_ : phaseMarkerBeat(*phaseClip);
             double phaseBeat = relativeMode_ ? offset : (clipStartBeats_ + offset);
             int phaseX = beatToPixel(phaseBeat);
             if (phaseX >= 0 && phaseX <= bounds.getRight()) {
@@ -264,9 +245,8 @@ void PianoRollGridComponent::paint(juce::Graphics& g) {
         previewNote.startBeat = startBeat;
         previewNote.noteNumber = drawingNoteNumber_;
         previewNote.lengthBeats = length;
-        if (const auto* clip = ClipManager::getInstance().getClip(drawingNoteClipId_);
-            clip != nullptr &&
-            ClipOperations::constrainMidiNoteToVisibleRange(*clip, previewNote)) {
+        ClipOperations::normaliseMidiNote(previewNote);
+        if (ClipManager::getInstance().getClip(drawingNoteClipId_) != nullptr) {
             const int x =
                 beatToPixel(displayBeatForClipBeat(drawingNoteClipId_, previewNote.startBeat));
             const int y = noteNumberToY(previewNote.noteNumber);
@@ -409,10 +389,7 @@ void PianoRollGridComponent::paintOverlayNotes(juce::Graphics& g) {
             if (relativeMode_)
                 clipOffsetBeats -= clipStartBeats_;
 
-            for (auto note : clip->midiNotes) {
-                if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, note))
-                    continue;
-
+            for (const auto& note : clip->midiNotes) {
                 // When folded the axis only has rows for the edited clip's own
                 // pitches; ghost notes on other pitches have no row, so hide
                 // them rather than snapping them onto an unrelated row.
@@ -586,8 +563,6 @@ void PianoRollGridComponent::paintBentNotes(juce::Graphics& g) {
         for (const auto& played : playedNotes(*clip, beatsPerBar)) {
             auto note = clip->midiNotes[played.noteIndex];
             note.startBeat = played.startBeat;
-            if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, note))
-                continue;
             if (foldMap_ && foldMap_->isActive() &&
                 foldMap_->noteForRow(foldMap_->rowForNote(note.noteNumber)) != note.noteNumber)
                 continue;
@@ -853,8 +828,8 @@ void PianoRollGridComponent::mouseUp(const juce::MouseEvent& e) {
         drawingNoteClipId_ = INVALID_CLIP_ID;
 
         if (onNoteAdded && clipId != INVALID_CLIP_ID) {
-            const auto* clip = ClipManager::getInstance().getClip(clipId);
-            if (clip && ClipOperations::clipMidiNoteToVisibleRange(*clip, note)) {
+            ClipOperations::normaliseMidiNote(note);
+            if (ClipManager::getInstance().getClip(clipId) != nullptr) {
                 rememberAddedNoteLength(note.lengthBeats);
                 onNoteAdded(clipId, note.startBeat, note.noteNumber, note.lengthBeats,
                             defaultNoteVelocity_);
@@ -995,8 +970,8 @@ void PianoRollGridComponent::mouseMove(const juce::MouseEvent& e) {
 
     if (clipIds_.size() <= 1 && clipId_ != INVALID_CLIP_ID) {
         const auto* clip = ClipManager::getInstance().getClip(clipId_);
-        double phaseBeat = relativeMode_ ? 0.0 : clipStartBeats_;
-        int phaseX = beatToPixel(phaseBeat);
+        const double markerBeat = clip != nullptr ? phaseMarkerBeat(*clip) : 0.0;
+        int phaseX = beatToPixel(relativeMode_ ? markerBeat : clipStartBeats_ + markerBeat);
         nearPhaseMarker_ = isNearPhaseMarker(localPos.x, phaseX, clip);
     }
 
@@ -1043,11 +1018,7 @@ void PianoRollGridComponent::mouseDoubleClick(const juce::MouseEvent& e) {
         previewNote.noteNumber = insertPos->noteNumber;
         previewNote.lengthBeats = getDefaultNoteLengthBeats();
 
-        const auto* targetClip = ClipManager::getInstance().getClip(insertPos->clipId);
-        if (targetClip != nullptr &&
-            !ClipOperations::clipMidiNoteToVisibleRange(*targetClip, previewNote)) {
-            return;
-        }
+        ClipOperations::normaliseMidiNote(previewNote);
 
         rememberAddedNoteLength(previewNote.lengthBeats);
         onNoteAdded(insertPos->clipId, previewNote.startBeat, previewNote.noteNumber,
@@ -1547,9 +1518,8 @@ void PianoRollGridComponent::updateNotePosition(NoteComponent* note, double beat
     if (!note)
         return;
 
-    // Relative mode: notes at content-relative beats.
-    // Absolute mode: midiTrimOffset compensates for startTime changes from
-    // left-resize so notes stay at their timeline positions.
+    // Notes sit at their content beat less the visible start, from the clip start in absolute
+    // mode.
     ClipId clipId = note->getSourceClipId();
     const auto* clip = ClipManager::getInstance().getClip(clipId);
     if (clip) {
@@ -1557,11 +1527,7 @@ void PianoRollGridComponent::updateNotePosition(NoteComponent* note, double beat
         previewNote.startBeat = beat;
         previewNote.noteNumber = noteNumber;
         previewNote.lengthBeats = length;
-        if (!ClipOperations::constrainMidiNoteToVisibleRange(*clip, previewNote)) {
-            note->setVisible(false);
-            rebuildSelectedPitchRows();
-            return;
-        }
+        ClipOperations::normaliseMidiNote(previewNote);
         beat = previewNote.startBeat;
         noteNumber = previewNote.noteNumber;
         length = previewNote.lengthBeats;
@@ -1652,9 +1618,7 @@ void PianoRollGridComponent::setCopyDragPreview(double beat, int noteNumber, dou
         previewNote.startBeat = clipBeat;
         previewNote.noteNumber = ghostNote;
         previewNote.lengthBeats = ghostLength;
-        if (!ClipOperations::constrainMidiNoteToVisibleRange(*srcClip, previewNote))
-            return;
-
+        ClipOperations::normaliseMidiNote(previewNote);
         copyDragGhosts_.push_back({toDisplayBeat(previewNote.startBeat), previewNote.noteNumber,
                                    previewNote.lengthBeats, colour});
     };
@@ -2098,11 +2062,10 @@ double PianoRollGridComponent::clipBeatForDisplayX(ClipId clipId, int mouseX,
     if (!floorToCell) {
         clipBeat = snapBeatToGrid(clipBeat);
     }
-    clipBeat = juce::jmax(0.0, clipBeat);
     if (clip) {
         clipBeat += ClipOperations::getMidiVisibleRange(*clip).startBeat;
     }
-    return clipBeat;
+    return juce::jmax(0.0, clipBeat);
 }
 
 double PianoRollGridComponent::absolutePlayheadBeatForDisplayX(int mouseX) const {
@@ -2209,10 +2172,7 @@ void PianoRollGridComponent::createNoteComponents() {
 
         // Create note component for each note in this clip
         for (size_t i = 0; i < clip->midiNotes.size(); i++) {
-            auto visibleNote = clip->midiNotes[i];
-            if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, visibleNote))
-                continue;
-
+            const auto& storedNote = clip->midiNotes[i];
             auto noteComp = std::make_unique<NoteComponent>(i, this, clipId);
 
             noteComp->onNoteSelected = [this, clipId](size_t index, bool isAdditive) {
@@ -2559,7 +2519,7 @@ void PianoRollGridComponent::createNoteComponents() {
 
             noteComp->setGhost(!isClipSelected(clipId));
             noteComp->setStyle(NoteComponent::Style::ScaleAware);
-            noteComp->updateFromNote(visibleNote, noteColour);
+            noteComp->updateFromNote(storedNote, noteColour);
             noteComp->setInterceptsMouseClicks(!pitchExpressionMode_, !pitchExpressionMode_);
             addAndMakeVisible(noteComp.get());
             noteComponents_.push_back(std::move(noteComp));
@@ -2592,14 +2552,10 @@ void PianoRollGridComponent::updateNoteComponentBounds() {
             continue;
         }
 
-        auto note = clip->midiNotes[noteIndex];
-        if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, note)) {
-            noteComp->setVisible(false);
-            continue;
-        }
+        const auto& note = clip->midiNotes[noteIndex];
 
-        // Relative mode: notes at content-relative beats.
-        // Absolute mode: midiTrimOffset compensates for left-resize.
+        // Notes sit at their content beat less the visible start, from the clip start in absolute
+        // mode.
         double displayBeat = NAN;
 
         const double visibleStart = ClipOperations::getMidiVisibleRange(*clip).startBeat;
@@ -2644,7 +2600,10 @@ void PianoRollGridComponent::updateNoteComponentBounds() {
         noteComp->setGhost(!isClipSelected(clipId));
         noteComp->updateFromNote(note, noteColour);
         // Under a time bend the written note is where it is edited; where it plays is drawn over.
-        noteComp->setAlpha(clip->timeBend.isActive() ? 0.35f : 1.0f);
+        // A note the clip does not play is dimmed too.
+        const bool dimmed =
+            clip->timeBend.isActive() || !ClipOperations::midiNotePlays(*clip, note);
+        noteComp->setAlpha(dimmed ? 0.35f : 1.0f);
         noteComp->setVisible(true);
     }
     rebuildSelectedPitchRows();
@@ -3110,10 +3069,6 @@ PianoRollGridComponent::hitTestExpressionSegment(juce::Point<int> pos) const {
             if (points.size() < 2)
                 continue;
 
-            auto visibleNote = clip->midiNotes[i];
-            if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, visibleNote))
-                continue;
-
             const double noteStartDisplayBeat = displayBeatForClipBeat(clipId, note.startBeat);
             const double centerY = noteNumberToY(note.noteNumber) + noteHeight_ * 0.5;
 
@@ -3160,10 +3115,6 @@ std::optional<PianoRollGridComponent::ExpressionHit> PianoRollGridComponent::hit
             continue;
 
         for (size_t i = 0; i < clip->midiNotes.size(); ++i) {
-            auto visibleNote = clip->midiNotes[i];
-            if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, visibleNote))
-                continue;
-
             const auto& note = clip->midiNotes[i];
             const double noteStartDisplayBeat = displayBeatForClipBeat(clipId, note.startBeat);
             const int startX = beatToPixel(noteStartDisplayBeat);
@@ -3461,10 +3412,6 @@ void PianoRollGridComponent::paintPitchExpression(juce::Graphics& g) {
         const juce::Colour curveColour = getColourForClip(clipId).brighter(0.6f);
 
         for (size_t i = 0; i < clip->midiNotes.size(); ++i) {
-            auto visibleNote = clip->midiNotes[i];
-            if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, visibleNote))
-                continue;
-
             const auto& note = clip->midiNotes[i];
 
             // Use the in-progress working copy for the note being edited

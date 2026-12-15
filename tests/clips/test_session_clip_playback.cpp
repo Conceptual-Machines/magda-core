@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 
+#include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "magda/daw/core/ClipInfo.hpp"
 #include "magda/daw/core/ClipManager.hpp"
@@ -612,17 +613,17 @@ TEST_CASE("Session MIDI clip loop offset", "[session][midi][loop]") {
 
     SECTION("Session clips default to loop enabled with loop length matching clip length") {
         REQUIRE(clip->loopEnabled == true);
-        REQUIRE(clip->loopLengthBeats == Catch::Approx(8.0));
+        REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(8.0));
     }
 
     SECTION("Loop offset defaults to zero") {
-        REQUIRE(clip->loopStartBeats == Catch::Approx(0.0));
+        REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(0.0));
     }
 
     SECTION("Setting loop offset updates clip state") {
         cm.setMidiLoopStartBeats(clipId, 2.0, bpm);
         clip = cm.getClip(clipId);
-        REQUIRE(clip->loopStartBeats == Catch::Approx(2.0));
+        REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(2.0));
     }
 
     SECTION("Loop region accounts for offset") {
@@ -630,8 +631,8 @@ TEST_CASE("Session MIDI clip loop offset", "[session][midi][loop]") {
         cm.setMidiLoopLengthBeats(clipId, 4.0, bpm);
         clip = cm.getClip(clipId);
 
-        double loopStart = clip->loopStartBeats;
-        double loopEnd = loopStart + clip->loopLengthBeats;
+        double loopStart = clip->midiFold().loopStartBeats;
+        double loopEnd = loopStart + clip->midiFold().loopLengthBeats;
         REQUIRE(loopStart == Catch::Approx(2.0));
         REQUIRE(loopEnd == Catch::Approx(6.0));
     }
@@ -642,7 +643,7 @@ TEST_CASE("Session MIDI clip loop offset", "[session][midi][loop]") {
         cm.setMidiLoopLengthBeats(clipId, 2.0, bpm);
         clip = cm.getClip(clipId);
 
-        double loopEnd = clip->loopStartBeats + clip->loopLengthBeats;
+        double loopEnd = clip->midiFold().loopStartBeats + clip->midiFold().loopLengthBeats;
         REQUIRE(loopEnd == Catch::Approx(3.0));
 
         // A note at beat 2.5 with length 1.0 would end at 3.5, past loop end
@@ -676,8 +677,8 @@ void applyClipEnd(ClipManager& cm, ClipId clipId, double newClipEndBeats, double
 
     // Re-fetch clip after mutation
     const auto* clip = cm.getClip(clipId);
-    double loopOffset = clip->loopStartBeats;
-    double loopLength = clip->loopLengthBeats;
+    double loopOffset = clip->midiFold().loopStartBeats;
+    double loopLength = clip->midiFold().loopLengthBeats;
 
     // If loop offset is past new clip end, pull it back
     if (loopOffset >= newClipEndBeats) {
@@ -702,8 +703,8 @@ void applyLoopPos(ClipManager& cm, ClipId clipId, double newLoopPos, double bpm)
     const auto* clip = cm.getClip(clipId);
     double clipEndBeats = clip->placement.lengthBeats;
 
-    if (newLoopPos + clip->loopLengthBeats > clipEndBeats) {
-        newLoopPos = clipEndBeats - clip->loopLengthBeats;
+    if (newLoopPos + clip->midiFold().loopLengthBeats > clipEndBeats) {
+        newLoopPos = clipEndBeats - clip->midiFold().loopLengthBeats;
     }
     if (newLoopPos < 0.0)
         newLoopPos = 0.0;
@@ -717,10 +718,10 @@ void applyLoopPos(ClipManager& cm, ClipId clipId, double newLoopPos, double bpm)
 void applyLoopLength(ClipManager& cm, ClipId clipId, double newLoopLength, double bpm) {
     const auto* clip = cm.getClip(clipId);
     double clipEndBeats = clip->placement.lengthBeats;
-    double loopEnd = clip->loopStartBeats + clip->loopLengthBeats;
+    double loopEnd = clip->midiFold().loopStartBeats + clip->midiFold().loopLengthBeats;
 
     bool loopEndMatchedClipEnd = std::abs(loopEnd - clipEndBeats) < 0.001;
-    double newLoopEnd = clip->loopStartBeats + newLoopLength;
+    double newLoopEnd = clip->midiFold().loopStartBeats + newLoopLength;
 
     if (loopEndMatchedClipEnd && newLoopEnd > clipEndBeats) {
         // Grow clip to follow
@@ -730,7 +731,7 @@ void applyLoopLength(ClipManager& cm, ClipId clipId, double newLoopLength, doubl
         clip = cm.getClip(clipId);
         clipEndBeats = clip->placement.lengthBeats;
         if (newLoopEnd > clipEndBeats) {
-            newLoopLength = clipEndBeats - clip->loopStartBeats;
+            newLoopLength = clipEndBeats - clip->midiFold().loopStartBeats;
         }
     }
 
@@ -753,15 +754,15 @@ TEST_CASE("Shrinking clip end clamps loop length", "[session][clip][clamp][end]"
         applyClipEnd(cm, id, 6.0, bpm);
         auto* clip = cm.getClip(id);
         REQUIRE(clip->placement.lengthBeats == Catch::Approx(6.0));
-        REQUIRE(clip->loopLengthBeats == Catch::Approx(6.0));
-        REQUIRE(clip->loopStartBeats == Catch::Approx(0.0));
+        REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(6.0));
+        REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(0.0));
     }
 
     SECTION("Shrink clip to 4 beats — loop length clamped to 4") {
         applyClipEnd(cm, id, 4.0, bpm);
         auto* clip = cm.getClip(id);
         REQUIRE(clip->placement.lengthBeats == Catch::Approx(4.0));
-        REQUIRE(clip->loopLengthBeats == Catch::Approx(4.0));
+        REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(4.0));
     }
 }
 
@@ -778,25 +779,25 @@ TEST_CASE("Shrinking clip end clamps loop with offset", "[session][clip][clamp][
     SECTION("Shrink clip to 5 — loop end was 6, clamp length to 3") {
         applyClipEnd(cm, id, 5.0, bpm);
         auto* clip = cm.getClip(id);
-        REQUIRE(clip->loopStartBeats == Catch::Approx(2.0));
-        REQUIRE(clip->loopLengthBeats == Catch::Approx(3.0));
-        double loopEnd = clip->loopStartBeats + clip->loopLengthBeats;
+        REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(2.0));
+        REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(3.0));
+        double loopEnd = clip->midiFold().loopStartBeats + clip->midiFold().loopLengthBeats;
         REQUIRE(loopEnd <= 5.0 + 0.001);
     }
 
     SECTION("Shrink clip to 3 — loop end was 6, clamp length to 1") {
         applyClipEnd(cm, id, 3.0, bpm);
         auto* clip = cm.getClip(id);
-        REQUIRE(clip->loopStartBeats == Catch::Approx(2.0));
-        REQUIRE(clip->loopLengthBeats == Catch::Approx(1.0));
+        REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(2.0));
+        REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(1.0));
     }
 
     SECTION("Shrink clip past loop offset — offset pulled back") {
         applyClipEnd(cm, id, 1.0, bpm);
         auto* clip = cm.getClip(id);
         // Offset must be pulled back so loop fits
-        REQUIRE(clip->loopStartBeats < 1.0);
-        double loopEnd = clip->loopStartBeats + clip->loopLengthBeats;
+        REQUIRE(clip->midiFold().loopStartBeats < 1.0);
+        double loopEnd = clip->midiFold().loopStartBeats + clip->midiFold().loopLengthBeats;
         REQUIRE(loopEnd <= 1.0 + 0.001);
     }
 }
@@ -816,8 +817,8 @@ TEST_CASE("Shrinking clip end does not affect loop when loop is inside",
     applyClipEnd(cm, id, 5.0, bpm);
     auto* clip = cm.getClip(id);
 
-    REQUIRE(clip->loopStartBeats == Catch::Approx(1.0));
-    REQUIRE(clip->loopLengthBeats == Catch::Approx(2.0));
+    REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(1.0));
+    REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(2.0));
 }
 
 TEST_CASE("Loop pos clamped to keep loop within clip", "[session][clip][clamp][pos]") {
@@ -833,21 +834,21 @@ TEST_CASE("Loop pos clamped to keep loop within clip", "[session][clip][clamp][p
     SECTION("Move loop pos to 4 — loop end 8 == clip end, allowed") {
         applyLoopPos(cm, id, 4.0, bpm);
         auto* clip = cm.getClip(id);
-        REQUIRE(clip->loopStartBeats == Catch::Approx(4.0));
+        REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(4.0));
     }
 
     SECTION("Move loop pos to 6 — loop end would be 10, clamped to 4") {
         applyLoopPos(cm, id, 6.0, bpm);
         auto* clip = cm.getClip(id);
-        REQUIRE(clip->loopStartBeats == Catch::Approx(4.0));
-        double loopEnd = clip->loopStartBeats + clip->loopLengthBeats;
+        REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(4.0));
+        double loopEnd = clip->midiFold().loopStartBeats + clip->midiFold().loopLengthBeats;
         REQUIRE(loopEnd <= 8.0 + 0.001);
     }
 
     SECTION("Negative loop pos clamped to 0") {
         applyLoopPos(cm, id, -2.0, bpm);
         auto* clip = cm.getClip(id);
-        REQUIRE(clip->loopStartBeats == Catch::Approx(0.0));
+        REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(0.0));
     }
 }
 
@@ -864,14 +865,14 @@ TEST_CASE("Shrinking loop length does not shrink clip", "[session][clip][clamp][
     SECTION("Shrink loop to 4 — clip stays at 8") {
         applyLoopLength(cm, id, 4.0, bpm);
         auto* clip = cm.getClip(id);
-        REQUIRE(clip->loopLengthBeats == Catch::Approx(4.0));
+        REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(4.0));
         REQUIRE(clip->placement.lengthBeats == Catch::Approx(8.0));
     }
 
     SECTION("Shrink loop to 2 — clip stays at 8") {
         applyLoopLength(cm, id, 2.0, bpm);
         auto* clip = cm.getClip(id);
-        REQUIRE(clip->loopLengthBeats == Catch::Approx(2.0));
+        REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(2.0));
         REQUIRE(clip->placement.lengthBeats == Catch::Approx(8.0));
     }
 }
@@ -890,7 +891,7 @@ TEST_CASE("Growing loop length when aligned extends clip",
     applyLoopLength(cm, id, 12.0, bpm);
     auto* clip = cm.getClip(id);
 
-    REQUIRE(clip->loopLengthBeats == Catch::Approx(12.0));
+    REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(12.0));
     REQUIRE(clip->placement.lengthBeats == Catch::Approx(12.0));
 }
 
@@ -908,14 +909,14 @@ TEST_CASE("Growing loop length when NOT aligned clamps to clip end",
     SECTION("Grow loop to 6 — within clip, allowed") {
         applyLoopLength(cm, id, 6.0, bpm);
         auto* clip = cm.getClip(id);
-        REQUIRE(clip->loopLengthBeats == Catch::Approx(6.0));
+        REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(6.0));
         REQUIRE(clip->placement.lengthBeats == Catch::Approx(8.0));
     }
 
     SECTION("Grow loop to 10 — exceeds clip, clamped to 8") {
         applyLoopLength(cm, id, 10.0, bpm);
         auto* clip = cm.getClip(id);
-        REQUIRE(clip->loopLengthBeats == Catch::Approx(8.0));
+        REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(8.0));
         REQUIRE(clip->placement.lengthBeats == Catch::Approx(8.0));
     }
 }

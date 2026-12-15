@@ -157,6 +157,7 @@ class SlotLauncher {
     /// wrapping the elapsed beats a tap reports.
     struct Material {
         double passBeats = 0.0;
+        double introBeats = 0.0;
         bool looping = false;
     };
     static Material materialOf(const ClipInfo& clip, double projectBpm);

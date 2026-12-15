@@ -37,6 +37,7 @@
 #include "core/ClipPropertyCommands.hpp"
 #include "core/Config.hpp"
 #include "core/GestureRouter.hpp"
+#include "core/MidiClipEdit.hpp"
 #include "core/MidiNoteCommands.hpp"
 #include "core/PasteTargetResolver.hpp"
 #include "core/SelectionManager.hpp"
@@ -77,7 +78,7 @@ double timelineEndSeconds(const ClipInfo& clip, double bpm) {
 }
 
 // Left-resize moves the clip start, so the preview has to carry the derived
-// source-domain phase (offset/loopStart/midiOffset) across as well as the
+// read position (audio anchor and loop start, MIDI anchor) across as well as the
 // placement. Used for the dragged clip and every other clip in the selection.
 void applyLeftResizePreview(ClipInfo& target, const ClipInfo& preview, double bpm) {
     ClipOperations::setTimelinePlacement(target, timelineStartSeconds(preview, bpm),
@@ -86,15 +87,12 @@ void applyLeftResizePreview(ClipInfo& target, const ClipInfo& preview, double bp
         targetEvent->sourceAnchorSamples = audioEventRef(preview).sourceAnchorSamples;
         targetEvent->loopStartSamples = audioEventRef(preview).loopStartSamples;
     }
-    target.midiOffset = preview.midiOffset;
-    // resizeContainerFromLeft accumulates the start move here, and the piano
-    // roll positions notes through it. Leaving it behind makes the notes drift
-    // against the clip body for the length of the drag.
-    target.midiTrimOffset = preview.midiTrimOffset;
+    const auto loop = target.midiFold();
+    MidiClipEdit::restore(target, preview.midiFold().anchorBeats, loop.loopStartBeats,
+                          loop.loopLengthBeats);
 }
 
-// Undo the fields applyLeftResizePreview touched (plus midiTrimOffset, which
-// resizeContainerFromLeft accumulates), so the resize commands capture the
+// Undo the fields applyLeftResizePreview touched, so the resize commands capture the
 // pre-drag state for undo.
 void restoreLeftResizePreview(ClipInfo& target, const ClipInfo& snapshot, double startSeconds,
                               double lengthSeconds, double bpm) {
@@ -103,8 +101,9 @@ void restoreLeftResizePreview(ClipInfo& target, const ClipInfo& snapshot, double
         targetEvent->sourceAnchorSamples = audioEventRef(snapshot).sourceAnchorSamples;
         targetEvent->loopStartSamples = audioEventRef(snapshot).loopStartSamples;
     }
-    target.midiOffset = snapshot.midiOffset;
-    target.midiTrimOffset = snapshot.midiTrimOffset;
+    const auto loop = target.midiFold();
+    MidiClipEdit::restore(target, snapshot.midiFold().anchorBeats, loop.loopStartBeats,
+                          loop.loopLengthBeats);
 }
 
 void showMidiClipLibrarySaveFailedAlert() {
@@ -406,49 +405,37 @@ void ClipComponent::paint(juce::Graphics& g) {
 
     const double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
 
-    // Loop boundary lines, after the header so they run through it. MIDI keeps
-    // the loop length in clip beats; audio derives it from the event's source region.
+    // Loop boundary lines, after the header so they run through it: where a MIDI clip goes back
+    // to its loop start (V1), or every pass of an audio clip's source region.
     const auto* loopEvent = clip->primaryEvent();
     const double beatsPerSecondForLoop = tempo / 60.0;
+    const double displayLengthForLoop =
+        (isDragging_ && previewLength_ > 0.0) ? previewLength_ : clip->getTimelineLength(tempo);
+    const double clipLengthInBeats = displayLengthForLoop * beatsPerSecondForLoop;
+    const auto fold = clip->midiFold();
     double loopCutLengthBeats = 0.0;
-    if (clip->loopEnabled) {
-        if (loopEvent == nullptr) {
-            loopCutLengthBeats = clip->loopLengthBeats;
-        } else if (const double srcLength = loopEvent->loopLengthSeconds(); srcLength > 0.0) {
+    if (clip->isMidi()) {
+        loopCutLengthBeats = fold.loops() ? fold.loopLengthBeats : 0.0;
+    } else if (clip->loopEnabled && loopEvent != nullptr) {
+        if (const double srcLength = loopEvent->loopLengthSeconds(); srcLength > 0.0)
             loopCutLengthBeats = (loopEvent->autoTempo && loopEvent->loopLengthBeats() > 0.0)
                                      ? loopEvent->loopLengthBeats()
                                      : srcLength / loopEvent->speedRatio * beatsPerSecondForLoop;
-        }
     }
 
-    if (loopCutLengthBeats > 0.0) {
-        const auto clipBounds = extent;
+    const double beatRange = juce::jmax(1.0, clipLengthInBeats);
+    const auto clipBounds = extent;
+    // Below a few pixels per loop the hairlines would turn the clip into a solid mass.
+    constexpr float MIN_HAIRLINE_PIXEL_WIDTH = 4.0f;
+    const float loopPixelWidth =
+        static_cast<float>(loopCutLengthBeats / beatRange) * clipBounds.getWidth();
+    if (loopCutLengthBeats > 0.0 && loopPixelWidth >= MIN_HAIRLINE_PIXEL_WIDTH) {
         const auto visibleColumns = g.getClipBounds().getHorizontalRange();
-        double beatsPerSecond = beatsPerSecondForLoop;
-        // During resize drag, use preview length so boundaries stay fixed
-        double displayLength =
-            (isDragging_ && previewLength_ > 0.0) ? previewLength_ : clip->getTimelineLength(tempo);
-        double clipLengthInBeats = displayLength * beatsPerSecond;
-        // Loop length in beats: use authoritative beat value for autoTempo,
-        // otherwise derive from source length and speedRatio
-        const double loopLengthBeats = loopCutLengthBeats;
-        double beatRange = juce::jmax(1.0, clipLengthInBeats);
-        int numBoundaries = static_cast<int>(clipLengthInBeats / loopLengthBeats);
-
-        // Calculate pixel spacing between loop boundaries to scale indicators
-        float loopPixelWidth =
-            static_cast<float>(loopLengthBeats / beatRange) * clipBounds.getWidth();
-
-        // Below a few pixels per loop the hairlines would turn the clip into a solid mass.
-        constexpr float MIN_HAIRLINE_PIXEL_WIDTH = 4.0f;
-        if (loopPixelWidth < MIN_HAIRLINE_PIXEL_WIDTH)
-            numBoundaries = 0;
-
-        for (int i = 1; i <= numBoundaries; ++i) {
-            double boundaryBeat = i * loopLengthBeats;
-            if (boundaryBeat >= clipLengthInBeats)
-                break;
-
+        const auto ink = deriveClipInk(displayColour(*clip));
+        const auto lineTop =
+            static_cast<float>(clipBounds.getY() + headerHeight() + (headerHeight() > 0 ? 2 : 0));
+        const auto lineBottom = static_cast<float>(clipBounds.getBottom());
+        auto drawBoundary = [&](double boundaryBeat) {
             // Rounded the way the grid places a beat, so a boundary on a bar meets its line.
             int bx = static_cast<int>(boundaryBeat / beatRange * clipBounds.getWidth() + 0.5);
             if (parentPanel_ != nullptr && !isDragging_) {
@@ -461,16 +448,18 @@ void ClipComponent::paint(juce::Graphics& g) {
             // A dashed divider through the body in the clip's ink, fading towards the bottom.
             // The body starts where the header fill (2px past the header) ends.
             if (!visibleColumns.contains(clipBounds.getX() + bx))
-                continue;
+                return;
             const auto lineX = static_cast<float>(clipBounds.getX() + bx);
-            const auto lineTop = static_cast<float>(clipBounds.getY() + headerHeight() +
-                                                    (headerHeight() > 0 ? 2 : 0));
-            const auto lineBottom = static_cast<float>(clipBounds.getBottom());
-            const auto ink = deriveClipInk(displayColour(*clip));
             g.setGradientFill(juce::ColourGradient::vertical(ink.withAlpha(0.65f), lineTop,
                                                              ink.withAlpha(0.15f), lineBottom));
             for (float dy = lineTop; dy < lineBottom; dy += 6.0f)
                 g.fillRect(lineX, dy, 1.0f, juce::jmin(3.0f, lineBottom - dy));
+        };
+        if (clip->isMidi()) {
+            forEachLoopReturn(fold, clipLengthInBeats, drawBoundary);
+        } else {
+            for (double at = loopCutLengthBeats; at < clipLengthInBeats; at += loopCutLengthBeats)
+                drawBoundary(at);
         }
     }
 
@@ -592,7 +581,9 @@ size_t ClipComponent::computeWaveformHash(const ClipInfo& clip) {
     combine(std::hash<bool>{}(clip.loopEnabled));
     combine(std::hash<double>{}(audioEventRef(clip).loopStartSeconds()));
     combine(std::hash<double>{}(audioEventRef(clip).loopLengthSeconds()));
-    combine(std::hash<double>{}(clip.loopLengthBeats));
+    combine(std::hash<double>{}(clip.midiFold().loopStartBeats));
+    combine(std::hash<double>{}(clip.midiFold().loopLengthBeats));
+    combine(std::hash<double>{}(clip.midiFold().anchorBeats));
     combine(std::hash<long long>{}(audioEventRef(clip).loopLengthSamples));
     combine(static_cast<size_t>(audioEventRef(clip).loopLengthIntent));
     combine(std::hash<double>{}(audioEventRef(clip).musicalLoopLengthBeats));
@@ -834,10 +825,8 @@ void ClipComponent::paintMidiNotes(juce::Graphics& g, const ClipInfo& clip,
         (isDragging_ && previewLength_ > 0.0) ? previewLength_ : clip.getTimelineLength(tempo);
     const auto& offsetSource =
         isDragging_ && dragMode_ == DragMode::ResizeLeft ? resizePreviewClip_ : clip;
-    const double midiOffset =
-        clip.loopEnabled ? offsetSource.midiOffset : offsetSource.midiTrimOffset;
     daw::ui::paintClipMidiNotes(g, clip, noteArea, noteColour, displayLength * tempo / 60.0,
-                                midiOffset);
+                                offsetSource.midiFold());
 }
 
 bool ClipComponent::isChordClip(const ClipInfo& clip) {
@@ -906,30 +895,17 @@ void ClipComponent::paintChordClip(juce::Graphics& g, const ClipInfo& clip,
             }
         };
 
-        // A looped clip tiles its source chords across the timeline, the same way
-        // paintMidiNotes repeats notes.
-        // Chords annotate MIDI, so the loop is clip beats on the container.
-        const double loopLengthBeats =
-            clip.loopLengthBeats > 0.0 ? clip.loopLengthBeats : beatRange;
-
-        if (clip.loopEnabled && loopLengthBeats > 0.5) {
-            const int reps = static_cast<int>(std::ceil(beatRange / loopLengthBeats));
-            for (int r = 0; r < reps; ++r) {
-                const double base = r * loopLengthBeats;
-                if (base >= beatRange)
-                    break;
+        // Chords sit on content beats, so they are drawn where the fold plays them, as the
+        // notes are.
+        forEachPlayedRange(
+            clip.midiFold(), beatRange, [&](const MidiFoldPass& pass, double from, double to) {
                 for (const auto& chord : clip.chordAnnotations) {
-                    if (chord.beatPosition >= loopLengthBeats)
-                        continue;  // belongs past this loop iteration
-                    const double len =
-                        juce::jmin(chord.lengthBeats, loopLengthBeats - chord.beatPosition);
-                    drawBlock(chord.chordName, base + chord.beatPosition, len);
+                    const double start = juce::jmax(chord.beatPosition, from);
+                    const double end = juce::jmin(chord.beatPosition + chord.lengthBeats, to);
+                    if (start < end)
+                        drawBlock(chord.chordName, pass.timelineOfContentZero + start, end - start);
                 }
-            }
-        } else {
-            for (const auto& chord : clip.chordAnnotations)
-                drawBlock(chord.chordName, chord.beatPosition, chord.lengthBeats);
-        }
+            });
     }
 
     g.setColour(deriveTrackSwatch(clip.colour, 0.45f));
@@ -3706,7 +3682,7 @@ void ClipComponent::showContextMenu() {
             const auto* ci = getClipInfo();
             hasMidi = ci && ci->isMidi() && !ci->midiNotes.empty();
             canSaveMidi = ci && ci->isMidi() && clipManager.canSaveClipToLibrary(ci->id);
-            canRenderMidiLoop = ci && ci->isMidi() && ci->loopEnabled && ci->loopLengthBeats > 0.0;
+            canRenderMidiLoop = ci && ci->isMidi() && ci->midiFold().loops();
         }
 
         if (hasMidi) {
@@ -4070,7 +4046,7 @@ void ClipComponent::showContextMenu() {
                 if (!FlattenClipStackCommand::collectStack(clipId_).empty()) {
                     UndoManager::getInstance().executeCommand(
                         std::make_unique<FlattenClipStackCommand>(clipId_));
-                } else if (clip->loopEnabled && clip->loopLengthBeats > 0.0) {
+                } else if (clip->midiFold().loops()) {
                     UndoManager::getInstance().executeCommand(
                         std::make_unique<FlattenMidiClipCommand>(clipId_));
                 }

@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "../MidiClipTestAccess.hpp"
 #include "magda/daw/core/ClipCommands.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/TrackManager.hpp"
@@ -155,7 +156,7 @@ TEST_CASE("Content edits propagate to link-group siblings", "[clip][ghost]") {
         auto* clipB = cm.getClip(b);
         clipB->colour = juce::Colour(0xFF123456);
         clipB->loopEnabled = true;
-        clipB->loopLengthBeats = 2.0;
+        magda::test::setMidiLoopLength(*clipB, 2.0);
         clipB->volumeDB = -6.0f;
         cm.forceNotifyClipPropertyChanged(b);
 
@@ -256,7 +257,7 @@ TEST_CASE("Per-instance edits do not propagate or notify siblings", "[clip][ghos
         clipA->volumeDB = -6.0f;
         clipA->colour = juce::Colour(0xFF123456);
         clipA->loopEnabled = true;
-        clipA->loopLengthBeats = 1.0;
+        magda::test::setMidiLoopLength(*clipA, 1.0);
 
         GhostRecordingListener listener;
         cm.addListener(&listener);
@@ -459,24 +460,24 @@ TEST_CASE("Split behaviour on ghosts", "[clip][ghost][split]") {
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
 
-    SECTION("Non-looped MIDI split partitions notes, so both halves detach") {
+    SECTION("Non-looped MIDI split keeps every note, so it is windowing and keeps the group") {
         ClipId a = createMidi(track, 0.0, 4.0, {0.0, 4.0});
         ClipId b = cm.duplicateClipAsGhostAtBeats(a, 16.0);
+        const int groupId = cm.getClip(a)->linkGroupId;
         ClipId right = cm.splitClipAtBeat(a, 4.0, 120.0);
         REQUIRE(right != INVALID_CLIP_ID);
 
-        REQUIRE(cm.getClip(a)->linkGroupId == 0);
-        REQUIRE(cm.getClip(right)->linkGroupId == 0);
-        // The untouched sibling keeps its (now inert) group and full content.
+        REQUIRE(cm.getClip(a)->linkGroupId == groupId);
+        REQUIRE(cm.getClip(right)->linkGroupId == groupId);
         REQUIRE(cm.getClip(b)->midiNotes.size() == 2);
-        REQUIRE_FALSE(cm.isGhostClip(b));
+        REQUIRE(cm.isGhostClip(b));
     }
 
     SECTION("Looped MIDI split is pure windowing and keeps the group") {
         ClipId a = createMidi(track, 0.0, 4.0, {0.0, 1.0});
         auto* clipA = cm.getClip(a);
         clipA->loopEnabled = true;
-        clipA->loopLengthBeats = 2.0;
+        magda::test::setMidiLoopLength(*clipA, 2.0);
         ClipId b = cm.duplicateClipAsGhostAtBeats(a, 16.0);
         const int groupId = cm.getClip(a)->linkGroupId;
 
@@ -500,7 +501,7 @@ TEST_CASE("Flatten detaches the clip from its link group", "[clip][ghost]") {
     ClipId a = createMidi(track, 0.0, 2.0, {0.0, 1.0});
     auto* clipA = cm.getClip(a);
     clipA->loopEnabled = true;
-    clipA->loopLengthBeats = 2.0;
+    magda::test::setMidiLoopLength(*clipA, 2.0);
     ClipId b = cm.duplicateClipAsGhostAtBeats(a, 16.0);
     REQUIRE(cm.isGhostClip(a));
 
@@ -515,7 +516,7 @@ TEST_CASE("Flatten detaches the clip from its link group", "[clip][ghost]") {
     const auto* clipB = cm.getClip(b);
     REQUIRE(clipB->midiNotes.size() == 2);
     REQUIRE(clipB->loopEnabled);
-    REQUIRE(clipB->loopLengthBeats == Catch::Approx(2.0));
+    REQUIRE(clipB->midiFold().loopLengthBeats == Catch::Approx(2.0));
     REQUIRE_FALSE(cm.isGhostClip(b));
 }
 

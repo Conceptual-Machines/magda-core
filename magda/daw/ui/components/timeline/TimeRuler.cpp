@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "ActiveTheme.hpp"
 #include "CursorManager.hpp"
@@ -44,9 +45,82 @@ void TimeRuler::paint(juce::Graphics& g) {
     // Draw based on mode
     if (displayMode == DisplayMode::Seconds) {
         drawSecondsMode(g);
+        drawClipMarkers(g);
     } else {
         drawBarsBeatsMode(g);
     }
+}
+
+void TimeRuler::setClipMarkersEnabled(bool enabled) {
+    if (clipMarkersEnabled_ != enabled) {
+        clipMarkersEnabled_ = enabled;
+        repaint();
+    }
+}
+
+TimeRuler::ClipEdge TimeRuler::clipEdgeAt(int x, int y) const {
+    if (!clipMarkersEnabled_ || markerEnd() <= markerStart() ||
+        y < getHeight() - CLIP_FLAG_SIZE - 3)
+        return ClipEdge::None;
+    const int startX = timeToPixel(markerStart());
+    const int endX = timeToPixel(markerEnd());
+    const int toStart = std::abs(x - startX);
+    const int toEnd = std::abs(x - endX);
+    constexpr int reach = 6;
+    if (toStart > reach && toEnd > reach)
+        return ClipEdge::None;
+    return toStart <= toEnd ? ClipEdge::Start : ClipEdge::End;
+}
+
+void TimeRuler::setOtherClipSpans(std::vector<std::pair<double, double>> spans) {
+    if (otherClipSpans_ != spans) {
+        otherClipSpans_ = std::move(spans);
+        repaint();
+    }
+}
+
+void TimeRuler::clearTickUnder(juce::Graphics& g, int x) const {
+    const int top = getHeight() - tickHeightMajor();
+    g.setColour(
+        ActiveTheme::getColour(compact_ ? ActiveTheme::MIDI_LANE : ActiveTheme::BACKGROUND_ALT));
+    g.fillRect(x, top, 1, getHeight() - 1 - top);
+    g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER));
+    g.fillRect(x, getHeight() - 1, 1, 1);
+}
+
+void TimeRuler::drawClipMarkers(juce::Graphics& g) const {
+    // A downward triangle at each edge, the playhead's shape and place so the playhead hides it.
+    const auto bottom = static_cast<float>(getHeight() - 1);
+    const auto top = static_cast<float>(getHeight() - tickHeightMajor());
+    const auto flag = static_cast<float>(CLIP_FLAG_SIZE);
+    const auto width = static_cast<float>(getWidth());
+    const auto colour = ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY);
+    const auto drawFlags = [&](double start, double end, float alpha) {
+        // Opaque, so a tick under a flag never shows through it.
+        const auto background =
+            ActiveTheme::getColour(compact_ ? ActiveTheme::MIDI_LANE : ActiveTheme::BACKGROUND_ALT);
+        const auto fill = background.interpolatedWith(colour.withAlpha(1.0f), alpha);
+        for (const double time : {start, end}) {
+            const int column = timeToPixel(time);
+            const auto x = static_cast<float>(column);
+            if (x < -flag || x > width + flag)
+                continue;
+            clearTickUnder(g, column);
+            g.setColour(fill);
+            juce::Path triangle;
+            triangle.addTriangle(x - flag, top, x + flag, top, x, bottom);
+            g.fillPath(triangle);
+        }
+    };
+
+    for (const auto& [start, end] : otherClipSpans_)
+        drawFlags(start, end, 0.45f);
+
+    if (!clipMarkersEnabled_ || markerEnd() <= markerStart())
+        return;
+    const bool dragging = clipEdgeDrag_ != ClipEdge::None;
+    drawFlags(dragging ? clipDragStart_ : markerStart(), dragging ? clipDragEnd_ : markerEnd(),
+              1.0f);
 }
 
 void TimeRuler::resized() {
@@ -172,7 +246,9 @@ void TimeRuler::setLoopRegion(double offsetSeconds, double lengthSeconds, bool e
 void TimeRuler::setLoopPhaseMarker(double positionSeconds, bool visible) {
     loopPhasePosition = positionSeconds;
     loopPhaseVisible = visible;
-    loopPhaseHoverOnly = !visible && loopEnabled && positionSeconds == 0.0;
+    // No phase: the marker sits on the loop start, revealed on hover.
+    loopPhaseHoverOnly =
+        !visible && loopEnabled && (positionSeconds == 0.0 || positionSeconds == loopOffset);
     repaint();
 }
 
@@ -215,6 +291,17 @@ void TimeRuler::mouseDown(const juce::MouseEvent& event) {
         }
     }
 
+    if (const auto edge = clipEdgeAt(event.x, event.y); edge != ClipEdge::None) {
+        clipEdgeDrag_ = edge;
+        clipDragStart_ = markerStart();
+        clipDragEnd_ = markerEnd();
+        clipDragMin_ = clipStartFloor_.value_or(relativeMode ? -timeOffset : 0.0);
+        clipDragFrom_ = edge == ClipEdge::Start ? clipDragStart_ : clipDragEnd_;
+        clipDragReported_ = false;
+        setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
+        return;
+    }
+
     // Try loop marker interaction first
     if (loopInteraction_.mouseDown(event.x, event.y))
         return;
@@ -247,6 +334,24 @@ void TimeRuler::mouseDrag(const juce::MouseEvent& event) {
         }
         if (onPhaseMarkerChanged) {
             onPhaseMarkerChanged(newPhaseTime);
+        }
+        return;
+    }
+
+    if (clipEdgeDrag_ != ClipEdge::None) {
+        // A clip keeps at least a sixteenth, and its start stays on the timeline.
+        const double minLength = 15.0 / tempo;
+        const double time = snapTimeToGrid(pixelToTime(event.x));
+        const bool startEdge = clipEdgeDrag_ == ClipEdge::Start;
+        auto& edge = startEdge ? clipDragStart_ : clipDragEnd_;
+        const double moved = startEdge ? juce::jlimit(clipDragMin_, clipDragEnd_ - minLength, time)
+                                       : juce::jmax(clipDragStart_ + minLength, time);
+        if (std::abs(moved - edge) > 1e-9) {
+            edge = moved;
+            repaint();
+            clipDragReported_ = true;
+            if (onClipEdgeDragged)
+                onClipEdgeDragged(startEdge, edge, false);
         }
         return;
     }
@@ -325,6 +430,18 @@ void TimeRuler::mouseUp(const juce::MouseEvent& event) {
         }
         dragMode = DragMode::None;
         setMouseCursor(cursorAt(event.x, event.y, event.mods));
+        return;
+    }
+
+    if (clipEdgeDrag_ != ClipEdge::None) {
+        const bool startEdge = clipEdgeDrag_ == ClipEdge::Start;
+        const double edge = startEdge ? clipDragStart_ : clipDragEnd_;
+        clipEdgeDrag_ = ClipEdge::None;
+        // A drag that moved and came back still finishes: the live updates changed the clip.
+        if ((clipDragReported_ || std::abs(edge - clipDragFrom_) > 1e-9) && onClipEdgeDragged)
+            onClipEdgeDragged(startEdge, edge, true);
+        setMouseCursor(cursorAt(event.x, event.y, event.mods));
+        repaint();
         return;
     }
 
@@ -417,6 +534,9 @@ juce::MouseCursor TimeRuler::cursorAt(int x, int y, juce::ModifierKeys mods) con
             desiredCursor = juce::MouseCursor::LeftRightResizeCursor;
         }
     }
+
+    if (clipEdgeAt(x, y) != ClipEdge::None)
+        return juce::MouseCursor::LeftRightResizeCursor;
 
     // Always consult loopInteraction for the cursor — its hit-zone may extend
     // a few pixels above the visible strip, and previously gating on a strict
@@ -817,6 +937,9 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
         }
     }
 
+    // Clip markers sit behind the phase marker, the edit cursor and the playhead.
+    drawClipMarkers(g);
+
     // Draw loop phase marker (yellow)
     if ((loopPhaseVisible || loopPhaseHovered) && loopEnabled) {
         double phaseTime = relativeMode ? loopPhasePosition : (timeOffset + loopPhasePosition);
@@ -858,11 +981,13 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
         int handleX = timeToPixel(playheadHandlePosition_);
         if (handleX >= 0 && handleX <= width) {
             int tickAreaTop = height - tickHeightMajor();
+            clearTickUnder(g, handleX);
             g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
 
             // Size the triangle to the playhead band (the tick area below the
             // label divider) so it fills that rectangle instead of poking past
             // the ruler bottom into the grid.
+            // Centred on x, as the editor's playhead and clip edge lines below it are.
             juce::Path triangle;
             const auto x = static_cast<float>(handleX);
             const auto yTop = static_cast<float>(tickAreaTop);

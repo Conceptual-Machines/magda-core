@@ -318,10 +318,7 @@ class DrumGridClipGrid : public juce::Component,
             previewNote.startBeat = beat;
             previewNote.noteNumber = noteNumber;
             previewNote.lengthBeats = length;
-            if (!magda::ClipOperations::constrainMidiNoteToVisibleRange(*clip, previewNote)) {
-                note->setVisible(false);
-                return;
-            }
+            magda::ClipOperations::normaliseMidiNote(previewNote);
             beat = previewNote.startBeat;
             noteNumber = previewNote.noteNumber;
             length = previewNote.lengthBeats;
@@ -365,9 +362,7 @@ class DrumGridClipGrid : public juce::Component,
             previewNote.startBeat = clipBeat;
             previewNote.noteNumber = ghostNote;
             previewNote.lengthBeats = ghostLength;
-            if (!magda::ClipOperations::constrainMidiNoteToVisibleRange(*srcClip, previewNote))
-                return;
-
+            magda::ClipOperations::normaliseMidiNote(previewNote);
             copyDragGhosts_.push_back(
                 {previewNote.startBeat, previewNote.noteNumber, previewNote.lengthBeats, colour});
         };
@@ -594,7 +589,8 @@ class DrumGridClipGrid : public juce::Component,
         if (clipId_ != magda::INVALID_CLIP_ID) {
             const auto* offsetClip = magda::ClipManager::getInstance().getClip(clipId_);
             if (offsetClip && offsetClip->loopEnabled) {
-                double offset = phasePreviewActive_ ? phasePreviewBeats_ : offsetClip->midiOffset;
+                double offset =
+                    phasePreviewActive_ ? phasePreviewBeats_ : magda::phaseMarkerBeat(*offsetClip);
                 int offsetX = beatToPixel(clipBeatToDisplayBeat(offset));
                 if (offsetX >= 0 && offsetX <= bounds.getWidth()) {
                     magda::paintPhaseMarker(g, offsetClip, offsetX, numRows * rowHeight_,
@@ -699,7 +695,9 @@ class DrumGridClipGrid : public juce::Component,
 
         if (clipId_ != magda::INVALID_CLIP_ID) {
             const auto* clip = magda::ClipManager::getInstance().getClip(clipId_);
-            nearPhaseMarker_ = magda::isNearPhaseMarker(e.x, GRID_LEFT_PADDING, clip);
+            if (clip != nullptr)
+                nearPhaseMarker_ = magda::isNearPhaseMarker(
+                    e.x, beatToPixel(clipBeatToDisplayBeat(magda::phaseMarkerBeat(*clip))), clip);
         }
 
         if (nearPhaseMarker_ != wasNear) {
@@ -1293,10 +1291,7 @@ class DrumGridClipGrid : public juce::Component,
                 if (relativeMode_)
                     clipOffsetBeats -= clipStartBeats_;
 
-                for (auto note : clip->midiNotes) {
-                    if (!magda::ClipOperations::clipMidiNoteToVisibleRange(*clip, note))
-                        continue;
-
+                for (const auto& note : clip->midiNotes) {
                     int rowIndex = findRowForNote(note.noteNumber);
                     if (rowIndex < 0)
                         continue;
@@ -1472,10 +1467,6 @@ class DrumGridClipGrid : public juce::Component,
         const auto noteColour = deriveClipInk(clip->colour);
 
         for (size_t i = 0; i < clip->midiNotes.size(); i++) {
-            auto visibleNote = clip->midiNotes[i];
-            if (!magda::ClipOperations::clipMidiNoteToVisibleRange(*clip, visibleNote))
-                continue;
-
             auto noteComp = std::make_unique<magda::NoteComponent>(i, this, clipId_);
 
             noteComp->onNoteSelected = [this](size_t index, bool isAdditive) {
@@ -1705,7 +1696,7 @@ class DrumGridClipGrid : public juce::Component,
             };
 
             noteComp->setStyle(magda::NoteComponent::Style::DrumHit);
-            noteComp->updateFromNote(visibleNote, noteColour);
+            noteComp->updateFromNote(clip->midiNotes[i], noteColour);
             addAndMakeVisible(noteComp.get());
             noteComponents_.push_back(std::move(noteComp));
         }
@@ -1730,8 +1721,6 @@ class DrumGridClipGrid : public juce::Component,
         for (const auto& played : magda::playedNotes(*clip, beatsPerBar)) {
             auto note = clip->midiNotes[played.noteIndex];
             note.startBeat = played.startBeat;
-            if (!magda::ClipOperations::clipMidiNoteToVisibleRange(*clip, note))
-                continue;
             const int rowIndex = findRowForNote(note.noteNumber);
             if (rowIndex < 0)
                 continue;
@@ -1762,18 +1751,15 @@ class DrumGridClipGrid : public juce::Component,
             if (noteIndex >= clip->midiNotes.size())
                 continue;
 
-            auto note = clip->midiNotes[noteIndex];
-            if (!magda::ClipOperations::clipMidiNoteToVisibleRange(*clip, note)) {
-                noteComp->setVisible(false);
-                continue;
-            }
+            const auto& note = clip->midiNotes[noteIndex];
             int rowIndex = findRowForNote(note.noteNumber);
             if (rowIndex < 0) {
                 noteComp->setVisible(false);  // a folded or collapsed row
                 continue;
             }
 
-            // Hits are square pads in their cell; a muted row dims them.
+            // Hits are square pads in their cell; a muted row, or a hit the clip does not play,
+            // dims them.
             int x = beatToPixel(clipBeatToDisplayBeat(note.startBeat));
             int y = rowIndex * rowHeight_;
             const int cell = juce::jmax(4, rowHeight_ - 8);
@@ -1782,8 +1768,9 @@ class DrumGridClipGrid : public juce::Component,
 
             noteComp->setBounds(x + 1, y + (rowHeight_ - cell) / 2, w, cell);
             noteComp->updateFromNote(note, noteColour);
-            const bool dimmed =
-                (*padRows_)[static_cast<size_t>(rowIndex)].muted || clip->timeBend.isActive();
+            const bool dimmed = (*padRows_)[static_cast<size_t>(rowIndex)].muted ||
+                                clip->timeBend.isActive() ||
+                                !magda::ClipOperations::midiNotePlays(*clip, note);
             noteComp->setAlpha(dimmed ? 0.35f : 1.0f);
             noteComp->setVisible(true);
         }

@@ -142,6 +142,7 @@ void ClipInspector::updateLoopValueDisplays(const magda::ClipInfo& clip, double 
             juce::dontSendNotification);
 
         clipLoopPhaseLabel_.setText(loopOn ? "PHASE" : "OFFSET", juce::dontSendNotification);
+        clipLoopPhaseValue_->setRange(0.0, 10000.0, 0.0);
         const double displayPositionSeconds =
             loopOn ? info.loopPhasePositionSeconds - info.loopStartPositionSeconds
                    : info.offsetPositionSeconds;
@@ -151,18 +152,21 @@ void ClipInspector::updateLoopValueDisplays(const magda::ClipInfo& clip, double 
         return;
     }
 
-    // MIDI loops clip beats on the clip.
-    clipLoopStartValue_->setValue(clip.loopStartBeats, juce::dontSendNotification);
-
-    double loopLengthDisplayBeats = clip.loopLengthInBeats(loopBpm);
-    if (loopLengthDisplayBeats <= 0.0)
-        loopLengthDisplayBeats = clip.getLengthInBeats();
-    clipLoopEndValue_->setValue(clip.loopStartBeats + loopLengthDisplayBeats,
-                                juce::dontSendNotification);
+    // MIDI loops clip beats on the clip. With no region yet, the one loop on would make (L1).
+    const auto fold = clip.midiFold();
+    const bool hasRegion = fold.loopLengthBeats > 0.0;
+    const double loopStart = hasRegion ? fold.loopStartBeats : fold.anchorBeats;
+    const double loopLength = hasRegion ? fold.loopLengthBeats : clip.getLengthInBeats();
+    clipLoopStartValue_->setValue(loopStart, juce::dontSendNotification);
+    clipLoopEndValue_->setValue(loopStart + loopLength, juce::dontSendNotification);
 
     const bool loopOn = clip.view == magda::ClipView::Session || clip.loopEnabled;
     clipLoopPhaseLabel_.setText(loopOn ? "PHASE" : "OFFSET", juce::dontSendNotification);
-    clipLoopPhaseValue_->setValue(clip.midiOffset, juce::dontSendNotification);
+    // A start before the loop is a negative phase, down to the content's first beat.
+    clipLoopPhaseValue_->setRange(loopOn ? -std::max(0.0, fold.loopStartBeats) : 0.0, 10000.0, 0.0);
+    clipLoopPhaseValue_->setValue(loopOn ? fold.anchorBeats - fold.loopStartBeats
+                                         : fold.anchorBeats,
+                                  juce::dontSendNotification);
 }
 
 void ClipInspector::updateFromSelectedClip() {
@@ -240,7 +244,9 @@ void ClipInspector::updateFromSelectedClip() {
 
     // ---- Clip: position and loop ------------------------------------------
     const bool clipOpen = !clipHeader_.isCollapsed();
-    const bool showPosition = clipOpen && !isSession;
+    // A Session MIDI clip's row is its content span: where it starts and ends in its notes.
+    const bool sessionMidi = isSession && clip->isMidi();
+    const bool showPosition = clipOpen && (!isSession || sessionMidi);
     for (juce::Component* c : std::initializer_list<juce::Component*>{
              &startColumnLabel_, &endColumnLabel_, &lengthColumnLabel_, &loopRowLabel_,
              &clipLoopSwitch_, &clipLoopPhaseLabel_, clipLoopStartValue_.get(),
@@ -253,7 +259,23 @@ void ClipInspector::updateFromSelectedClip() {
     clipStartValue_->setTimeSignature(numerator, denominator);
     clipEndValue_->setTimeSignature(numerator, denominator);
     clipLengthValue_->setTimeSignature(numerator, denominator);
-    if (!isSession) {
+    const bool spanRests = sessionMidi && clip->loopEnabled;
+    for (auto* value : {clipEndValue_.get(), clipLengthValue_.get()}) {
+        value->setEnabled(!spanRests);
+        value->setAlpha(spanRests ? 0.4f : 1.0f);
+    }
+    if (sessionMidi) {
+        // With the loop on, the first pass ends at the loop end.
+        const auto fold = clip->midiFold();
+        const double start = fold.anchorBeats;
+        const double end = clip->loopEnabled ? fold.loopStartBeats + fold.loopLengthBeats
+                                             : start + clip->placement.lengthBeats;
+        const double length =
+            clip->loopEnabled ? clip->sessionFirstPassBeats(bpm) : clip->placement.lengthBeats;
+        clipStartValue_->setValue(start, juce::dontSendNotification);
+        clipEndValue_->setValue(end, juce::dontSendNotification);
+        clipLengthValue_->setValue(length, juce::dontSendNotification);
+    } else if (!isSession) {
         clipStartValue_->setValue(clip->getStartBeats(bpm), juce::dontSendNotification);
         clipEndValue_->setValue(clip->getEndBeats(bpm), juce::dontSendNotification);
         clipLengthValue_->setValue(clip->getLengthInBeats(), juce::dontSendNotification);

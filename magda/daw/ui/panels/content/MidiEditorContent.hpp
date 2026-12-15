@@ -6,6 +6,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "PanelContent.hpp"
@@ -179,6 +180,14 @@ class MidiEditorContent : public PanelContent,
   protected:
     // --- Shared state ---
     magda::ClipId editingClipId_ = magda::INVALID_CLIP_ID;
+    /// A ruler edge drag's frame, fixed when it began: the beat display zero is, and the clip's
+    /// start and end beats.
+    struct ClipEdgeDragFrame {
+        double originBeat = 0.0;
+        double startBeat = 0.0;
+        double endBeat = 0.0;
+    };
+    std::optional<ClipEdgeDragFrame> clipEdgeDrag_;
     double horizontalZoom_ = 50.0;  // pixels per beat
     bool relativeTimeMode_ = false;
     double lastScrolledPlacementStartBeat_ = std::numeric_limits<double>::quiet_NaN();
@@ -262,6 +271,10 @@ class MidiEditorContent : public PanelContent,
 
     // --- Shared TimeRuler method (virtual for subclass extension) ---
     virtual void updateTimeRuler();
+    /// Every clip the editor shows, the edited one included.
+    virtual std::vector<magda::ClipId> shownClipIds() const {
+        return {editingClipId_};
+    }
     void scrollToClipStartForTimeMode();
 
     // --- Pure virtual methods for subclasses ---

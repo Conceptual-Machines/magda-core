@@ -352,58 +352,24 @@ void AutomationClipEditorContent::paintTrackGhost(juce::Graphics& g) {
             continue;
 
         if (c->isMidi()) {
-            // Mirror ClipComponent::paintMidiNotes' display math (loop
-            // unroll, loop window, MIDI offsets) so the ghost agrees with
-            // what the arrangement actually renders.
-            const double beatsPerSecond = tempo / 60.0;
-            const double clipLengthInBeats = cLenSeconds * beatsPerSecond;
-            // A MIDI clip's loop is clip beats: reading it off an audio event
-            // would always miss, and the ghost would stop unrolling.
-            const double loopLengthBeats =
-                c->loopLengthBeats > 0.0 ? c->loopLengthBeats : clipLengthInBeats;
-            const double midiOffset = c->loopEnabled ? c->midiOffset : c->midiTrimOffset;
-            const double loopStart = c->loopStartBeats;
-            const double loopEnd = loopStart + loopLengthBeats;
-
-            const auto emitGhost = [&](double displayStart, double displayEnd, int pitch) {
-                displayStart = juce::jmax(displayStart, 0.0);
-                displayEnd = juce::jmin(displayEnd, clipLengthInBeats);
-                if (displayEnd <= displayStart)
-                    return;
-                const double arrBeat = cStart + displayStart;
-                if (arrBeat + (displayEnd - displayStart) <= arrStart || arrBeat >= arrEnd)
-                    return;
-                ghostNotes.push_back({arrBeat, displayEnd - displayStart, pitch, c->colour});
-                minPitch = juce::jmin(minPitch, pitch);
-                maxPitch = juce::jmax(maxPitch, pitch);
-            };
-
-            if (c->loopEnabled && loopLengthBeats > 0.0) {
-                const int numReps =
-                    static_cast<int>(std::ceil(clipLengthInBeats / loopLengthBeats));
-                for (int rep = 0; rep < numReps; ++rep) {
+            // Each note as the clip plays it, through the fold the arrangement draws with.
+            const double clipLengthInBeats = cLenSeconds * tempo / 60.0;
+            magda::forEachPlayedRange(
+                c->midiFold(), clipLengthInBeats,
+                [&](const magda::MidiFoldPass& pass, double from, double to) {
                     for (const auto& note : c->midiNotes) {
-                        const double sourceStart = juce::jmax(note.startBeat, loopStart);
-                        const double sourceEnd =
-                            juce::jmin(note.startBeat + note.lengthBeats, loopEnd);
-                        const double sourceLength = sourceEnd - sourceStart;
-                        if (sourceLength <= 0.0)
+                        const double start = juce::jmax(note.startBeat, from);
+                        const double end = juce::jmin(note.startBeat + note.lengthBeats, to);
+                        if (end <= start)
                             continue;
-                        const double noteBeat =
-                            loopStart +
-                            magda::wrapPhase(sourceStart - midiOffset - loopStart, loopLengthBeats);
-                        if (noteBeat < loopStart || noteBeat >= loopEnd)
+                        const double arrBeat = cStart + pass.timelineOfContentZero + start;
+                        if (arrBeat + (end - start) <= arrStart || arrBeat >= arrEnd)
                             continue;
-                        const double displayStart = (noteBeat - loopStart) + rep * loopLengthBeats;
-                        emitGhost(displayStart, displayStart + sourceLength, note.noteNumber);
+                        ghostNotes.push_back({arrBeat, end - start, note.noteNumber, c->colour});
+                        minPitch = juce::jmin(minPitch, note.noteNumber);
+                        maxPitch = juce::jmax(maxPitch, note.noteNumber);
                     }
-                }
-            } else {
-                for (const auto& note : c->midiNotes) {
-                    const double displayStart = note.startBeat - midiOffset;
-                    emitGhost(displayStart, displayStart + note.lengthBeats, note.noteNumber);
-                }
-            }
+                });
         } else if (c->isAudio() && magda::audioEventRef(*c).sourceFilePath().isNotEmpty()) {
             const float x0 = beatToPixelF(cStart);
             const float x1 = beatToPixelF(cEnd);

@@ -316,6 +316,9 @@ struct SessionSlotPlayback {
     /// the other whether the launcher repeats it.
     std::optional<double> loopBeats;
 
+    /// Where in the material each repeat starts: past an intro the first pass plays once.
+    double loopFromBeats = 0.0;
+
     /// What the slot does when its run reaches the end (#2304). Carried into
     /// the handle table, which is what the audio thread reads it from.
     SlotFollow follow;

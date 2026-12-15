@@ -10,12 +10,19 @@
 #include "VelocityLaneUtils.hpp"
 #include "core/ClipInfo.hpp"
 #include "core/ClipManager.hpp"
+#include "core/ClipOperations.hpp"
 #include "core/MidiNoteCommands.hpp"
 #include "core/UndoManager.hpp"
 
 namespace magda {
 
 namespace {
+
+/// The content beat drawn at the clip's start, as the note grid places it.
+double contentOrigin(ClipId clipId) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    return clip ? ClipOperations::getMidiVisibleRange(*clip).startBeat : 0.0;
+}
 
 CurveType midiCurveTypeToCurveType(MidiCurveType t) {
     switch (t) {
@@ -244,6 +251,7 @@ void CCLaneComponent::updatePointsCache() const {
     }
 
     int maxVal = getMaxValue();
+    const double origin = ClipOperations::getMidiVisibleRange(*clip).startBeat;
 
     if (isPitchBend_) {
         cachedPoints_.reserve(clip->midiPitchBendData.size());
@@ -251,7 +259,7 @@ void CCLaneComponent::updatePointsCache() const {
             const auto& pb = clip->midiPitchBendData[i];
             CurvePoint cp;
             cp.id = static_cast<uint32_t>(i);
-            cp.x = relativeMode_ ? pb.beatPosition : (clipStartBeats_ + pb.beatPosition);
+            cp.x = (relativeMode_ ? pb.beatPosition : (clipStartBeats_ + pb.beatPosition)) - origin;
             cp.y = static_cast<double>(pb.value) / maxVal;
             cp.curveType = midiCurveTypeToCurveType(pb.curveType);
             cp.tension = pb.tension;
@@ -273,7 +281,7 @@ void CCLaneComponent::updatePointsCache() const {
 
             CurvePoint cp;
             cp.id = static_cast<uint32_t>(i);  // Original index in midiCCData
-            cp.x = relativeMode_ ? cc.beatPosition : (clipStartBeats_ + cc.beatPosition);
+            cp.x = (relativeMode_ ? cc.beatPosition : (clipStartBeats_ + cc.beatPosition)) - origin;
             cp.y = static_cast<double>(cc.value) / maxVal;
             cp.curveType = midiCurveTypeToCurveType(cc.curveType);
             cp.tension = cc.tension;
@@ -406,7 +414,7 @@ void CCLaneComponent::onPointAdded(double x, double y, CurveType curveType) {
         return;
 
     // Convert from normalized coordinates back to raw values
-    double beatPos = relativeMode_ ? x : (x - clipStartBeats_);
+    double beatPos = (relativeMode_ ? x : (x - clipStartBeats_)) + contentOrigin(clipId_);
     int value = normalizedToValue(y);
 
     if (isPitchBend_) {
@@ -432,7 +440,7 @@ void CCLaneComponent::onPointMoved(uint32_t pointId, double newX, double newY) {
         return;
 
     size_t eventIndex = pointIdToEventIndex(pointId);
-    double newBeatPos = relativeMode_ ? newX : (newX - clipStartBeats_);
+    double newBeatPos = (relativeMode_ ? newX : (newX - clipStartBeats_)) + contentOrigin(clipId_);
     int newValue = normalizedToValue(newY);
 
     if (isPitchBend_) {

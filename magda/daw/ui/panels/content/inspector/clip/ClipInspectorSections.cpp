@@ -261,6 +261,35 @@ void ClipInspector::saveToLibrary() {
 // Clip section: position and loop
 // ========================================================================
 
+bool ClipInspector::editSessionClipSpan(SessionSpanField field, double value) {
+    const auto id = primaryClipId();
+    const auto* clip = magda::ClipManager::getInstance().getClip(id);
+    if (clip == nullptr || clip->view != magda::ClipView::Session || !clip->isMidi())
+        return false;
+
+    // As the ruler's markers do: with the loop on the start is the phase marker and the end is
+    // the loop's; with it off, start and end trim the clip.
+    const double bpm = projectBpm();
+    const auto fold = clip->midiFold();
+    const double start = fold.anchorBeats;
+    const double end = start + clip->placement.lengthBeats;
+    auto& undo = magda::UndoManager::getInstance();
+    if (field == SessionSpanField::Start) {
+        if (clip->loopEnabled)
+            undo.executeCommand(
+                std::make_unique<magda::SetClipLoopPhaseCommand>(id, value - fold.loopStartBeats));
+        else
+            undo.executeCommand(std::make_unique<magda::ResizeClipCommand>(
+                id, magda::BeatDuration{juce::jmax(minClipLengthBeats(bpm), end - value)}, true,
+                bpm));
+    } else if (!clip->loopEnabled) {
+        const double length = field == SessionSpanField::End ? value - start : value;
+        undo.executeCommand(std::make_unique<magda::ResizeClipCommand>(
+            id, magda::BeatDuration{juce::jmax(minClipLengthBeats(bpm), length)}, false, bpm));
+    }
+    return true;
+}
+
 void ClipInspector::initClipSection() {
     clipHeader_.setCaption("bar.beat.tick");
     clipHeader_.onCollapsedChanged = [this]() { updateFromSelectedClip(); };
@@ -280,7 +309,8 @@ void ClipInspector::initClipSection() {
     clipStartValue_->setRange(0.0, 10000.0, 0.0);
     clipStartValue_->setDoubleClickResetsValue(false);
     clipStartValue_->onValueChange = [this]() {
-        if (selectedClipIds_.empty())
+        if (selectedClipIds_.empty() ||
+            editSessionClipSpan(SessionSpanField::Start, clipStartValue_->getValue()))
             return;
         const double bpm = projectBpm();
         double currentValue = clipStartValue_->getValue();
@@ -302,7 +332,8 @@ void ClipInspector::initClipSection() {
     clipEndValue_->setRange(0.0, 10000.0, 4.0);
     clipEndValue_->setDoubleClickResetsValue(false);
     clipEndValue_->onValueChange = [this]() {
-        if (selectedClipIds_.empty())
+        if (selectedClipIds_.empty() ||
+            editSessionClipSpan(SessionSpanField::End, clipEndValue_->getValue()))
             return;
         const double bpm = projectBpm();
         double currentValue = clipEndValue_->getValue();
@@ -326,7 +357,8 @@ void ClipInspector::initClipSection() {
     clipLengthValue_->setBarsBeatsIsPosition(false);
     clipLengthValue_->setDoubleClickResetsValue(false);
     clipLengthValue_->onValueChange = [this]() {
-        if (selectedClipIds_.empty())
+        if (selectedClipIds_.empty() ||
+            editSessionClipSpan(SessionSpanField::Length, clipLengthValue_->getValue()))
             return;
         const double bpm = projectBpm();
         const double currentValue = clipLengthValue_->getValue();
@@ -376,15 +408,10 @@ void ClipInspector::initClipSection() {
         const double bpm = projectBpm();
         double newLoopStartBeats = clipLoopStartValue_->getValue();
         if (clip->isMidi()) {
-            const double newOffsetBeats =
-                juce::jmax(0.0, newLoopStartBeats + clip->midiOffset - clip->loopStartBeats);
-            magda::UndoManager::getInstance().beginCompoundOperation("Set Clip Loop Start");
+            // The setter keeps the phase the clip's start reads at.
             magda::UndoManager::getInstance().executeCommand(
                 std::make_unique<magda::SetMidiClipLoopStartBeatsCommand>(primaryClipId(),
                                                                           newLoopStartBeats, bpm));
-            magda::UndoManager::getInstance().executeCommand(
-                std::make_unique<magda::SetClipOffsetCommand>(primaryClipId(), newOffsetBeats));
-            magda::UndoManager::getInstance().endCompoundOperation();
             return;
         }
 
@@ -430,7 +457,7 @@ void ClipInspector::initClipSection() {
                 juce::jmax(0.0, newLoopEndSeconds - info.loopStartPositionSeconds);
             newLoopLengthSeconds = info.timelineToSource(newDisplayLength);
         } else {
-            double loopStartBeats = clip->loopStartBeats;
+            double loopStartBeats = clip->midiFold().loopStartBeats;
             double newLoopLengthBeats = newLoopEndBeats - loopStartBeats;
             newLoopLengthBeats = std::max(newLoopLengthBeats, 0.25);
             magda::UndoManager::getInstance().executeCommand(
@@ -494,14 +521,22 @@ void ClipInspector::initClipSection() {
         if (!clip)
             return;
 
-        double newPhaseOrOffsetBeats = std::max(0.0, clipLoopPhaseValue_->getValue());
         const bool loopOn = clip->view == magda::ClipView::Session || clip->loopEnabled ||
                             magda::audioEventRef(*clip).autoTempo;
+        // Only a MIDI phase goes below zero: a start before its loop.
+        const double value = clipLoopPhaseValue_->getValue();
+        const double newPhaseOrOffsetBeats =
+            clip->isMidi() && loopOn ? value : std::max(0.0, value);
         if (clip->isMidi()) {
-            // MIDI phase/offset lives in midiOffset (beats)
-            magda::UndoManager::getInstance().executeCommand(
-                std::make_unique<magda::SetClipOffsetCommand>(primaryClipId(),
-                                                              newPhaseOrOffsetBeats));
+            // PHASE is from the loop start, OFFSET the content beat the start reads.
+            if (loopOn)
+                magda::UndoManager::getInstance().executeCommand(
+                    std::make_unique<magda::SetClipLoopPhaseCommand>(primaryClipId(),
+                                                                     newPhaseOrOffsetBeats));
+            else
+                magda::UndoManager::getInstance().executeCommand(
+                    std::make_unique<magda::SetClipOffsetCommand>(primaryClipId(),
+                                                                  newPhaseOrOffsetBeats));
         } else {
             double newSeconds =
                 displayBeatsToAudioSourceSeconds(*clip, newPhaseOrOffsetBeats, projectBpm());

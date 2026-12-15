@@ -123,7 +123,8 @@ void SlotLauncher::launch(ClipId clipId) {
         // Before the play and on the same lane, so the length is in place when
         // the run begins: the handle re-triggers on it, and the pass it defines
         // is what the playhead below is wrapped against (LaunchRequests.hpp).
-        gesture.setLooping(keyOf(*clip), clip->sessionCycleBeats(host_.launchTempo().bpmAt(0.0)));
+        gesture.setLooping(keyOf(*clip), clip->sessionCycleBeats(host_.launchTempo().bpmAt(0.0)),
+                           clip->sessionIntroBeats());
 
         // On the same beat as the launch below, so the track hands over on one
         // sample rather than sounding two slots across the gap.
@@ -259,7 +260,8 @@ void SlotLauncher::launchScene(const std::vector<TrackId>& trackIds, int sceneIn
 
         for (const auto* clip : launching) {
             gesture.setLooping(keyOf(*clip),
-                               clip->sessionCycleBeats(host_.launchTempo().bpmAt(0.0)));
+                               clip->sessionCycleBeats(host_.launchTempo().bpmAt(0.0)),
+                               clip->sessionIntroBeats());
             handOver(*this, gesture, clip->trackId, keyOf(*clip), due, grid);
         }
 
@@ -470,9 +472,11 @@ double SlotLauncher::playheadSeconds(ClipId clipId) const {
     const auto material = materialOf(*clip, host_.launchTempo().bpmAt(0.0));
     auto beats = reading.elapsedBeats;
 
-    if (material.looping && material.passBeats > 0.0)
-        beats = std::fmod(beats, material.passBeats);
-    else if (material.passBeats > 0.0)
+    // The intro plays once; the loop after it repeats.
+    const auto firstPass = material.introBeats + material.passBeats;
+    if (material.looping && material.passBeats > 0.0 && beats >= firstPass)
+        beats = material.introBeats + std::fmod(beats - material.introBeats, material.passBeats);
+    else if (!material.looping && material.passBeats > 0.0)
         beats = std::min(beats, material.passBeats);
 
     const auto bpm = host_.launchTempo().bpmAt(0.0);
@@ -696,7 +700,9 @@ SlotLauncher::Material SlotLauncher::materialOf(const ClipInfo& clip, double pro
     // The cycle the engine re-triggers the slot on (ClipSnapshot.hpp), so the
     // only modulus a playhead can wrap against without drifting from what is
     // sounding.
-    return {.passBeats = clip.sessionCycleBeats(projectBpm), .looping = clip.loopEnabled};
+    return {.passBeats = clip.sessionCycleBeats(projectBpm),
+            .introBeats = clip.sessionIntroBeats(),
+            .looping = clip.loopEnabled};
 }
 
 void SlotLauncher::stopForTransport() {
@@ -765,7 +771,8 @@ void SlotLauncher::relaunchActive() {
     engine::LaunchRequestQueue::Gesture gesture(session->launchRequests());
 
     for (const auto* clip : relaunching) {
-        gesture.setLooping(keyOf(*clip), clip->sessionCycleBeats(host_.launchTempo().bpmAt(0.0)));
+        gesture.setLooping(keyOf(*clip), clip->sessionCycleBeats(host_.launchTempo().bpmAt(0.0)),
+                           clip->sessionIntroBeats());
         gesture.play(keyOf(*clip));
         noteAsked(*clip);
     }

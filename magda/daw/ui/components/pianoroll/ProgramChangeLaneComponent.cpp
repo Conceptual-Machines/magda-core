@@ -11,6 +11,7 @@
 #include "../../themes/FontManager.hpp"
 #include "VelocityLaneUtils.hpp"
 #include "core/ClipManager.hpp"
+#include "core/ClipOperations.hpp"
 #include "core/MidiNoteCommands.hpp"
 #include "core/UndoManager.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
@@ -18,6 +19,12 @@
 namespace magda {
 
 namespace {
+
+/// The content beat drawn at the clip's start, as the note grid places it.
+double contentOrigin(ClipId clipId) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    return clip ? ClipOperations::getMidiVisibleRange(*clip).startBeat : 0.0;
+}
 
 constexpr int kHandleInset = 3;
 /// How close to the line between two blocks, in pixels, a press grabs it.
@@ -115,20 +122,21 @@ void ProgramChangeLaneComponent::refreshEvents() {
 // ============================================================================
 
 double ProgramChangeLaneComponent::displayBeat(double beat) const {
-    return relativeMode_ ? beat : clipStartBeats_ + beat;
+    return (relativeMode_ ? beat : clipStartBeats_ + beat) - contentOrigin(clipId_);
 }
 
 double ProgramChangeLaneComponent::clipBeat(double beat) const {
-    return std::max(0.0, relativeMode_ ? beat : beat - clipStartBeats_);
+    return std::max(0.0, (relativeMode_ ? beat : beat - clipStartBeats_) + contentOrigin(clipId_));
 }
 
 double ProgramChangeLaneComponent::laneEndBeat() const {
-    return clipLengthBeats_ > 0.0 ? displayBeat(clipLengthBeats_) : xToBeat(getWidth());
+    return clipLengthBeats_ > 0.0 ? displayBeat(contentOrigin(clipId_) + clipLengthBeats_)
+                                  : xToBeat(getWidth());
 }
 
 bool ProgramChangeLaneComponent::insideClip(int x) const {
     const auto beat = xToBeat(x);
-    return beat >= displayBeat(0.0) && beat < laneEndBeat();
+    return beat >= displayBeat(contentOrigin(clipId_)) && beat < laneEndBeat();
 }
 
 int ProgramChangeLaneComponent::beatToX(double beat) const {
@@ -311,7 +319,8 @@ void ProgramChangeLaneComponent::mouseDrag(const juce::MouseEvent& e) {
     const auto at = std::ranges::find(all, dragIndex_, &Block::index);
     if (at == all.end())
         return;
-    const double low = at == all.begin() ? displayBeat(0.0) : std::prev(at)->startBeat;
+    const double low =
+        at == all.begin() ? displayBeat(contentOrigin(clipId_)) : std::prev(at)->startBeat;
     const double high = std::next(at) == all.end() ? laneEndBeat() : std::next(at)->startBeat;
 
     dragPreviewBeat_ = std::clamp(xToBeat(e.x) - dragOffsetBeats_, low, std::max(low, high));

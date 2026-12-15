@@ -175,6 +175,7 @@ class PianoRollContent : public MidiEditorContent,
 
   private:
     // MidiEditorContent virtual implementations
+    std::vector<magda::ClipId> shownClipIds() const override;
     int getLeftPanelWidth() const override {
         return SIDEBAR_WIDTH + ZOOM_STRIP_WIDTH + OCTAVE_LABEL_WIDTH + KEYBOARD_WIDTH;
     }

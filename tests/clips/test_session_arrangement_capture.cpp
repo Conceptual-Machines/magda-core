@@ -4,6 +4,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/ClipOcclusion.hpp"
@@ -51,9 +52,9 @@ ClipInfo sessionMidi(TrackId trackId) {
     source.setMidiContent();
     source.setPlacementBeats(0.0, 4.0);
     source.loopEnabled = true;
-    source.loopStartBeats = 2.0;
-    source.loopLengthBeats = 4.0;
-    source.midiOffset = 0.5;
+    magda::test::setMidiLoopStart(source, 2.0);
+    magda::test::setMidiLoopLength(source, 4.0);
+    magda::test::setMidiStart(source, 2.5);
     source.midiNotes.push_back(
         {.noteNumber = 64, .velocity = 101, .startBeat = 2.25, .lengthBeats = 0.75});
     source.midiCCData.push_back({.controller = 74, .value = 96, .beatPosition = 2.5});
@@ -101,9 +102,9 @@ TEST_CASE("Captured MIDI keeps content and begins at the heard loop phase",
     CHECK(captured->placement.startBeat == Approx(12.5));
     CHECK(captured->placement.lengthBeats == Approx(3.25));
     CHECK(captured->loopEnabled);
-    CHECK(captured->loopStartBeats == Approx(2.0));
-    CHECK(captured->loopLengthBeats == Approx(4.0));
-    CHECK(captured->midiOffset == Approx(1.5));
+    CHECK(captured->midiFold().loopStartBeats == Approx(2.0));
+    CHECK(captured->midiFold().loopLengthBeats == Approx(4.0));
+    CHECK(contentBeatAt(captured->midiFold(0.0), 0.0) == Approx(3.5));
     CHECK(captured->midiNotes == source.midiNotes);
     CHECK(captured->midiCCData == source.midiCCData);
     CHECK(captured->midiPitchBendData == source.midiPitchBendData);
@@ -519,16 +520,16 @@ TEST_CASE("Captured MIDI turns a loop sentinel into the Session cycle",
     auto& clips = ClipManager::getInstance();
     clips.clearAllClips();
     auto source = sessionMidi(77);
-    source.loopLengthBeats = 0.0;
-    source.midiOffset = 0.25;
+    magda::test::setMidiLoopLength(source, 0.0);
+    magda::test::setMidiStart(source, 0.25);
 
     const auto capturedId = clips.createCapturedSessionClip(source, 16.0, 9.0, 5.0);
     const auto* captured = clips.getClip(capturedId);
     REQUIRE(captured != nullptr);
     CHECK(captured->loopEnabled);
-    CHECK(captured->loopLengthBeats == Approx(4.0));
-    CHECK(captured->loopStartBeats == Approx(0.0));
-    CHECK(captured->midiOffset == Approx(1.25));
+    CHECK(captured->midiFold().loopLengthBeats == Approx(4.0));
+    CHECK(captured->midiFold().loopStartBeats == Approx(0.0));
+    CHECK(contentBeatAt(captured->midiFold(0.0), 0.0) == Approx(1.25));
     CHECK(ClipOperations::contentBeatAtSessionBeat(source, wrapPhase(5.0, 4.0), 120.0) ==
           ClipOperations::contentBeatAtTimelineBeat(*captured, 16.0, 120.0));
 

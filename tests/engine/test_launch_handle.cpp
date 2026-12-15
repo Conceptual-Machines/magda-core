@@ -269,6 +269,33 @@ TEST_CASE("Looping re-triggers the run at the duration", "[launch]") {
     CHECK(handle.playedRange()->length() == Approx(1.0));
 }
 
+TEST_CASE("A first pass plays the intro once, then every repeat starts at the loop", "[launch]") {
+    LaunchHandle handle;
+    handle.play({});
+    handle.setLooping(4.0, 2.0);
+
+    handle.advance(block(0.0, 1.0));
+
+    // The first pass is the intro and one loop: no wrap until beat 6.
+    const auto first = handle.advance(block(1.0, 7.0));
+    REQUIRE(first.afterEvent.has_value());
+    CHECK(first.beforeEvent.range == BeatRange{1.0, 6.0});
+
+    // The repeat reads the material from the loop start, and is still a restart.
+    REQUIRE(first.afterEvent->origin.has_value());
+    CHECK(first.afterEvent->origin->beat == Approx(4.0));
+    CHECK(first.afterEvent->origin->entryBeat == Approx(2.0));
+    CHECK(handle.runEntryBeat() == Approx(2.0));
+    CHECK(handle.playedRange()->length() == Approx(3.0));
+
+    // Later repeats come every loop length.
+    const auto second = handle.advance(block(7.0, 11.0));
+    REQUIRE(second.afterEvent.has_value());
+    CHECK(second.beforeEvent.range == BeatRange{7.0, 10.0});
+    REQUIRE(second.afterEvent->origin.has_value());
+    CHECK(second.afterEvent->origin->beat == Approx(8.0));
+}
+
 TEST_CASE("A queued stop beats a loop wrap later in the same block", "[launch]") {
     LaunchHandle handle;
     handle.play({});

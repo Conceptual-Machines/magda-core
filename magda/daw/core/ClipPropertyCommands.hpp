@@ -4,6 +4,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <utility>
 
 #include "ClipManager.hpp"
@@ -242,6 +243,25 @@ class SetPlaybackIntentCommand : public ClipEditCommand {
 };
 
 /**
+ * @brief The start and loop region a MIDI edit left, so a redo or a merged drag plays what the
+ *        edit made: P4 can move the start or region along the way, which the last value alone
+ *        does not repeat.
+ */
+struct MidiFoldAfter {
+    std::optional<MidiFold> fold;
+
+    template <typename Edit> void apply(ClipId clipId, Edit&& edit) {
+        auto& clips = ClipManager::getInstance();
+        edit();
+        if (fold) {
+            clips.restoreMidiPlayback(clipId, *fold);
+        } else if (const auto* clip = clips.getClip(clipId); clip != nullptr && clip->isMidi()) {
+            fold = clip->midiFold();
+        }
+    }
+};
+
+/**
  * @brief Command for setting clip offset (supports merging)
  */
 class SetClipOffsetCommand : public ClipEditCommand {
@@ -253,13 +273,14 @@ class SetClipOffsetCommand : public ClipEditCommand {
             oldClip_ = *clip;
             hasOldClip_ = true;
             const auto* ev = clip->primaryEvent();
-            oldOffset_ =
-                clip->isMidi() ? clip->midiOffset : (ev != nullptr ? ev->anchorSeconds() : 0.0);
+            oldOffset_ = clip->isMidi() ? clip->midiFold().anchorBeats
+                                        : (ev != nullptr ? ev->anchorSeconds() : 0.0);
         }
     }
 
     void apply() override {
-        ClipManager::getInstance().setOffset(clipId_, newOffset_);
+        midiAfter_.apply(clipId_,
+                         [this] { ClipManager::getInstance().setOffset(clipId_, newOffset_); });
     }
     void undo() override {
         if (hasOldClip_) {
@@ -281,18 +302,22 @@ class SetClipOffsetCommand : public ClipEditCommand {
         return false;
     }
     void mergeFrom(const UndoableCommand* other) override {
-        newOffset_ = static_cast<const SetClipOffsetCommand*>(other)->newOffset_;
+        const auto* o = static_cast<const SetClipOffsetCommand*>(other);
+        newOffset_ = o->newOffset_;
+        midiAfter_ = o->midiAfter_;
     }
 
   private:
     ClipId clipId_;
+    MidiFoldAfter midiAfter_;
     double oldOffset_ = 0.0, newOffset_;
     ClipInfo oldClip_;
     bool hasOldClip_ = false;
 };
 
 /**
- * @brief Command for setting audio loop phase (source-time seconds relative to loop start).
+ * @brief Command for setting loop phase: source seconds for audio, beats for MIDI, from the loop
+ *        start.
  */
 class SetClipLoopPhaseCommand : public ClipEditCommand {
   public:
@@ -301,28 +326,22 @@ class SetClipLoopPhaseCommand : public ClipEditCommand {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip != nullptr) {
             const auto* ev = clip->primaryEvent();
-            oldPhase_ =
-                clip->isMidi() ? clip->midiOffset : (ev != nullptr ? ev->loopPhaseSeconds() : 0.0);
+            oldPhase_ = clip->isMidi() ? clip->midiLoopPhaseBeats()
+                                       : (ev != nullptr ? ev->loopPhaseSeconds() : 0.0);
+            isMidi_ = clip->isMidi();
+            oldMidi_ = clip->midiFold();
         }
     }
 
     void apply() override {
-        if (auto* clip = ClipManager::getInstance().getClip(clipId_)) {
-            if (clip->isMidi()) {
-                ClipManager::getInstance().setOffset(clipId_, newPhase_);
-            } else {
-                ClipManager::getInstance().setLoopPhase(clipId_, newPhase_);
-            }
-        }
+        midiAfter_.apply(clipId_,
+                         [this] { ClipManager::getInstance().setLoopPhase(clipId_, newPhase_); });
     }
     void undo() override {
-        if (auto* clip = ClipManager::getInstance().getClip(clipId_)) {
-            if (clip->isMidi()) {
-                ClipManager::getInstance().setOffset(clipId_, oldPhase_);
-            } else {
-                ClipManager::getInstance().setLoopPhase(clipId_, oldPhase_);
-            }
-        }
+        if (isMidi_)
+            ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
+        else
+            ClipManager::getInstance().setLoopPhase(clipId_, oldPhase_);
     }
     juce::String getDescription() const override {
         return "Set Clip Loop Phase";
@@ -334,12 +353,17 @@ class SetClipLoopPhaseCommand : public ClipEditCommand {
         return false;
     }
     void mergeFrom(const UndoableCommand* other) override {
-        newPhase_ = static_cast<const SetClipLoopPhaseCommand*>(other)->newPhase_;
+        const auto* o = static_cast<const SetClipLoopPhaseCommand*>(other);
+        newPhase_ = o->newPhase_;
+        midiAfter_ = o->midiAfter_;
     }
 
   private:
     ClipId clipId_;
+    MidiFoldAfter midiAfter_;
     double oldPhase_ = 0.0, newPhase_;
+    bool isMidi_ = false;
+    MidiFold oldMidi_;
 };
 
 /**
@@ -353,16 +377,24 @@ class SetClipLoopStartCommand : public ClipEditCommand {
   public:
     SetClipLoopStartCommand(ClipId clipId, double newLoopStart, double bpm = 120.0)
         : ClipEditCommand(clipId), clipId_(clipId), newLoopStart_(newLoopStart), bpm_(bpm) {
-        if (auto* clip = ClipManager::getInstance().getClip(clipId))
+        if (auto* clip = ClipManager::getInstance().getClip(clipId)) {
             if (const auto* ev = clip->primaryEvent())
                 oldLoopStart_ = ev->loopStartSeconds();
+            isMidi_ = clip->isMidi();
+            oldMidi_ = clip->midiFold();
+        }
     }
 
     void apply() override {
-        ClipManager::getInstance().setLoopStart(clipId_, newLoopStart_, bpm_);
+        midiAfter_.apply(clipId_, [this] {
+            ClipManager::getInstance().setLoopStart(clipId_, newLoopStart_, bpm_);
+        });
     }
     void undo() override {
-        ClipManager::getInstance().setLoopStart(clipId_, oldLoopStart_, bpm_);
+        if (isMidi_)
+            ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
+        else
+            ClipManager::getInstance().setLoopStart(clipId_, oldLoopStart_, bpm_);
     }
     juce::String getDescription() const override {
         return "Set Clip Loop Start";
@@ -375,13 +407,17 @@ class SetClipLoopStartCommand : public ClipEditCommand {
     }
     void mergeFrom(const UndoableCommand* other) override {
         const auto* o = static_cast<const SetClipLoopStartCommand*>(other);
+        midiAfter_ = o->midiAfter_;
         newLoopStart_ = o->newLoopStart_;
         bpm_ = o->bpm_;
     }
 
   private:
     ClipId clipId_;
+    MidiFoldAfter midiAfter_;
     double oldLoopStart_ = 0.0, newLoopStart_;
+    bool isMidi_ = false;
+    MidiFold oldMidi_;
     double bpm_;
 };
 
@@ -400,20 +436,21 @@ class SetClipLoopLengthCommand : public ClipEditCommand {
                 oldLoopLengthState_ = ev->loopLengthState();
                 isAudio_ = true;
             } else if (clip->isMidi()) {
-                oldMidiLoopLengthBeats_ = clip->loopLengthBeats;
+                oldMidi_ = clip->midiFold();
             }
         }
     }
 
     void apply() override {
-        ClipManager::getInstance().setLoopLength(clipId_, newLoopLength_, bpm_);
+        midiAfter_.apply(clipId_, [this] {
+            ClipManager::getInstance().setLoopLength(clipId_, newLoopLength_, bpm_);
+        });
     }
     void undo() override {
         if (isAudio_)
             ClipManager::getInstance().restoreLoopLength(clipId_, oldLoopLengthState_, bpm_);
         else
-            ClipManager::getInstance().setMidiLoopLengthBeats(clipId_, oldMidiLoopLengthBeats_,
-                                                              bpm_);
+            ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
     }
     juce::String getDescription() const override {
         return "Set Clip Loop Length";
@@ -426,15 +463,17 @@ class SetClipLoopLengthCommand : public ClipEditCommand {
     }
     void mergeFrom(const UndoableCommand* other) override {
         const auto* o = static_cast<const SetClipLoopLengthCommand*>(other);
+        midiAfter_ = o->midiAfter_;
         newLoopLength_ = o->newLoopLength_;
         bpm_ = o->bpm_;
     }
 
   private:
     ClipId clipId_;
+    MidiFoldAfter midiAfter_;
     LoopLengthState oldLoopLengthState_;
     bool isAudio_ = false;
-    double oldMidiLoopLengthBeats_ = 0.0;
+    MidiFold oldMidi_;
     double newLoopLength_;
     double bpm_;
 };
@@ -483,14 +522,16 @@ class SetMidiClipLoopStartBeatsCommand : public ClipEditCommand {
           bpm_(bpm) {
         if (auto* clip = ClipManager::getInstance().getClip(clipId))
             if (clip->isMidi())
-                oldLoopStartBeats_ = clip->loopStartBeats;
+                oldMidi_ = clip->midiFold();
     }
 
     void apply() override {
-        ClipManager::getInstance().setMidiLoopStartBeats(clipId_, newLoopStartBeats_, bpm_);
+        midiAfter_.apply(clipId_, [this] {
+            ClipManager::getInstance().setMidiLoopStartBeats(clipId_, newLoopStartBeats_, bpm_);
+        });
     }
     void undo() override {
-        ClipManager::getInstance().setMidiLoopStartBeats(clipId_, oldLoopStartBeats_, bpm_);
+        ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
     }
     juce::String getDescription() const override {
         return "Set MIDI Clip Loop Start";
@@ -503,13 +544,16 @@ class SetMidiClipLoopStartBeatsCommand : public ClipEditCommand {
     }
     void mergeFrom(const UndoableCommand* other) override {
         const auto* o = static_cast<const SetMidiClipLoopStartBeatsCommand*>(other);
+        midiAfter_ = o->midiAfter_;
         newLoopStartBeats_ = o->newLoopStartBeats_;
         bpm_ = o->bpm_;
     }
 
   private:
     ClipId clipId_;
-    double oldLoopStartBeats_ = 0.0, newLoopStartBeats_;
+    MidiFoldAfter midiAfter_;
+    MidiFold oldMidi_;
+    double newLoopStartBeats_;
     double bpm_;
 };
 
@@ -522,14 +566,16 @@ class SetMidiClipLoopLengthBeatsCommand : public ClipEditCommand {
           bpm_(bpm) {
         if (auto* clip = ClipManager::getInstance().getClip(clipId))
             if (clip->isMidi())
-                oldLoopLengthBeats_ = clip->loopLengthBeats;
+                oldMidi_ = clip->midiFold();
     }
 
     void apply() override {
-        ClipManager::getInstance().setMidiLoopLengthBeats(clipId_, newLoopLengthBeats_, bpm_);
+        midiAfter_.apply(clipId_, [this] {
+            ClipManager::getInstance().setMidiLoopLengthBeats(clipId_, newLoopLengthBeats_, bpm_);
+        });
     }
     void undo() override {
-        ClipManager::getInstance().setMidiLoopLengthBeats(clipId_, oldLoopLengthBeats_, bpm_);
+        ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
     }
     juce::String getDescription() const override {
         return "Set MIDI Clip Loop Length";
@@ -542,13 +588,16 @@ class SetMidiClipLoopLengthBeatsCommand : public ClipEditCommand {
     }
     void mergeFrom(const UndoableCommand* other) override {
         const auto* o = static_cast<const SetMidiClipLoopLengthBeatsCommand*>(other);
+        midiAfter_ = o->midiAfter_;
         newLoopLengthBeats_ = o->newLoopLengthBeats_;
         bpm_ = o->bpm_;
     }
 
   private:
     ClipId clipId_;
-    double oldLoopLengthBeats_ = 0.0, newLoopLengthBeats_;
+    MidiFoldAfter midiAfter_;
+    MidiFold oldMidi_;
+    double newLoopLengthBeats_;
     double bpm_;
 };
 
@@ -579,13 +628,16 @@ class SetClipLoopRangeCommand : public ClipEditCommand {
                 oldSourceSampleRate_ = ev->sourceSampleRate();
                 isAudio_ = true;
             }
-            oldOffset_ =
-                clip->isMidi() ? clip->midiOffset : (ev != nullptr ? ev->anchorSeconds() : 0.0);
+            if (clip->isMidi())
+                oldMidi_ = clip->midiFold();
         }
     }
 
     void apply() override {
-        ClipManager::getInstance().relocateLoopRegion(clipId_, newLoopStart_, newLoopLength_, bpm_);
+        midiAfter_.apply(clipId_, [this] {
+            ClipManager::getInstance().relocateLoopRegion(clipId_, newLoopStart_, newLoopLength_,
+                                                          bpm_);
+        });
     }
     void undo() override {
         if (isAudio_) {
@@ -593,9 +645,7 @@ class SetClipLoopRangeCommand : public ClipEditCommand {
                 clipId_, oldLoopStartSamples_, oldLoopLengthState_, oldAnchorSamples_,
                 oldSourceSampleRate_);
         } else {
-            ClipManager::getInstance().relocateLoopRegion(clipId_, oldLoopStart_, oldLoopLength_,
-                                                          bpm_);
-            ClipManager::getInstance().setOffset(clipId_, oldOffset_);
+            ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
         }
     }
     juce::String getDescription() const override {
@@ -609,6 +659,7 @@ class SetClipLoopRangeCommand : public ClipEditCommand {
     }
     void mergeFrom(const UndoableCommand* other) override {
         const auto* o = static_cast<const SetClipLoopRangeCommand*>(other);
+        midiAfter_ = o->midiAfter_;
         newLoopStart_ = o->newLoopStart_;
         newLoopLength_ = o->newLoopLength_;
         bpm_ = o->bpm_;
@@ -616,6 +667,7 @@ class SetClipLoopRangeCommand : public ClipEditCommand {
 
   private:
     ClipId clipId_;
+    MidiFoldAfter midiAfter_;
     double oldLoopStart_ = 0.0, newLoopStart_;
     double oldLoopLength_ = 0.0, newLoopLength_;
     int64_t oldLoopStartSamples_ = 0;
@@ -623,7 +675,7 @@ class SetClipLoopRangeCommand : public ClipEditCommand {
     int64_t oldAnchorSamples_ = 0;
     double oldSourceSampleRate_ = 0.0;
     bool isAudio_ = false;
-    double oldOffset_ = 0.0;
+    MidiFold oldMidi_;
     double bpm_;
 };
 

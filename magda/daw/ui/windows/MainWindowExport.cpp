@@ -14,6 +14,7 @@
 #include "MainWindow.hpp"
 #include "audio/insert_capture/InsertRenderCapture.hpp"
 #include "core/ClipManager.hpp"
+#include "core/ClipOperations.hpp"
 #include "core/Config.hpp"
 #include "core/MidiFileWriter.hpp"
 #include "core/StringTable.hpp"
@@ -617,8 +618,13 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
             auto* track = trackManager.getTrack(clip.trackId);
             td.trackName = track ? track->name : "Track";
         }
-        td.clips.push_back({clipStartBeats, clip.midiNotes, clip.midiCCData, clip.midiPitchBendData,
-                            clip.midiProgramChangeData});
+        // What the clip plays, from its start: its notes are content, read through its start and
+        // loop.
+        auto played = clip;
+        ClipOperations::flattenMidiClip(played);
+        td.clips.push_back({clipStartBeats, std::move(played.midiNotes),
+                            std::move(played.midiCCData), std::move(played.midiPitchBendData),
+                            std::move(played.midiProgramChangeData)});
     }
 
     DBG("Track data count: " << trackData.size());

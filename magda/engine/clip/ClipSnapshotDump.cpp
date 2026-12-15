@@ -141,14 +141,13 @@ void dumpMidiClip(std::ostringstream& out, const MidiClipPlayback& clip) {
     if (clip.events.mpe)
         out << " mpe";
 
-    if (clip.fold.loopEnabled)
+    if (clip.fold.loops())
         out << " loop=" << fixed(clip.fold.loopStartBeats, 3) << "+"
             << fixed(clip.fold.loopLengthBeats, 3);
     else
         out << " loop=off";
 
-    out << " offset=" << fixed(clip.fold.offsetBeats, 3)
-        << " trim=" << fixed(clip.fold.trimOffsetBeats, 3);
+    out << " anchor=" << fixed(clip.fold.anchorBeats, 3);
 
     if (clip.bend.isActive())
         out << " bend=" << sdk::sequencer::timeBendToText(clip.bend);

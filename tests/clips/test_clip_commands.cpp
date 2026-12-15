@@ -7,10 +7,12 @@
 #include <set>
 #include <unordered_set>
 
+#include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "magda/daw/core/ClipCommands.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/ClipOcclusion.hpp"
+#include "magda/daw/core/ClipOperations.hpp"
 #include "magda/daw/core/ClipPropertyCommands.hpp"
 #include "magda/daw/core/TempoMap.hpp"
 #include "magda/daw/core/TrackManager.hpp"
@@ -534,7 +536,7 @@ TEST_CASE("JoinClipsCommand - basic MIDI join", "[clip][command][join]") {
         auto* leftClip = cm.getClip(left);
         REQUIRE(leftClip != nullptr);
         leftClip->loopEnabled = true;
-        leftClip->loopLengthBeats = leftClip->placement.lengthBeats;
+        magda::test::setMidiLoopLength(*leftClip, leftClip->placement.lengthBeats);
 
         JoinClipsCommand cmd(left, right);
         REQUIRE(cmd.canExecute());
@@ -544,9 +546,8 @@ TEST_CASE("JoinClipsCommand - basic MIDI join", "[clip][command][join]") {
         REQUIRE(joined != nullptr);
         REQUIRE(joined->lengthBeats == Catch::Approx(8.0));
         REQUIRE_FALSE(joined->loopEnabled);
-        REQUIRE(joined->loopLengthBeats == Catch::Approx(0.0));
-        REQUIRE(joined->midiOffset == Catch::Approx(0.0));
-        REQUIRE(joined->midiTrimOffset == Catch::Approx(0.0));
+        REQUIRE(joined->midiFold().loopLengthBeats == Catch::Approx(0.0));
+        REQUIRE(joined->midiFold().anchorBeats == Catch::Approx(0.0));
         REQUIRE(joined->midiNotes.size() == 2);
         REQUIRE(joined->midiNotes[0].startBeat == Catch::Approx(0.0));
         REQUIRE(joined->midiNotes[1].startBeat == Catch::Approx(4.0));
@@ -619,9 +620,8 @@ TEST_CASE("FlattenMidiClipCommand - renders a looped MIDI clip across its full l
     // A two-beat pattern with one beat phase offset renders at beats 0..9,
     // including controller data and pitch bends.
     clip->loopEnabled = true;
-    clip->loopLengthBeats = 2.0;
-    clip->midiOffset = 1.0;
-    clip->midiTrimOffset = 1.25;
+    magda::test::setMidiLoopLength(*clip, 2.0);
+    magda::test::setMidiStart(*clip, 1.0);
     MidiCCData cc;
     cc.controller = 1;
     cc.value = 64;
@@ -637,27 +637,28 @@ TEST_CASE("FlattenMidiClipCommand - renders a looped MIDI clip across its full l
     cmd.execute();
 
     REQUIRE_FALSE(clip->loopEnabled);
-    REQUIRE(clip->loopLengthBeats == Catch::Approx(0.0));
-    REQUIRE(clip->midiOffset == Catch::Approx(0.0));
-    REQUIRE(clip->midiTrimOffset == Catch::Approx(0.0));
+    REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(0.0));
+    REQUIRE(clip->midiFold().anchorBeats == Catch::Approx(0.0));
     REQUIRE(clip->midiNotes.size() == 10);
     for (size_t i = 0; i < clip->midiNotes.size(); ++i) {
         REQUIRE(clip->midiNotes[i].startBeat == Catch::Approx(static_cast<double>(i)));
         REQUIRE(clip->midiNotes[i].lengthBeats == Catch::Approx(1.0));
     }
-    REQUIRE(clip->midiCCData.size() == 5);
-    REQUIRE(clip->midiPitchBendData.size() == 5);
+    // The start is past the controllers at 0.5, so playback chases them at beat 0.
+    REQUIRE(clip->midiCCData.size() == 6);
+    REQUIRE(clip->midiPitchBendData.size() == 6);
+    REQUIRE(clip->midiCCData[0].beatPosition == Catch::Approx(0.0));
+    REQUIRE(clip->midiPitchBendData[0].beatPosition == Catch::Approx(0.0));
     for (size_t i = 0; i < 5; ++i) {
         const double expectedBeat = 1.5 + static_cast<double>(i) * 2.0;
-        REQUIRE(clip->midiCCData[i].beatPosition == Catch::Approx(expectedBeat));
-        REQUIRE(clip->midiPitchBendData[i].beatPosition == Catch::Approx(expectedBeat));
+        REQUIRE(clip->midiCCData[i + 1].beatPosition == Catch::Approx(expectedBeat));
+        REQUIRE(clip->midiPitchBendData[i + 1].beatPosition == Catch::Approx(expectedBeat));
     }
 
     cmd.undo();
     REQUIRE(clip->loopEnabled == original.loopEnabled);
-    REQUIRE(clip->loopLengthBeats == Catch::Approx(original.loopLengthBeats));
-    REQUIRE(clip->midiOffset == Catch::Approx(original.midiOffset));
-    REQUIRE(clip->midiTrimOffset == Catch::Approx(original.midiTrimOffset));
+    REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(original.midiFold().loopLengthBeats));
+    REQUIRE(clip->midiFold().anchorBeats == Catch::Approx(original.midiFold().anchorBeats));
     REQUIRE(clip->midiNotes.size() == original.midiNotes.size());
     REQUIRE(clip->midiCCData.size() == original.midiCCData.size());
     REQUIRE(clip->midiPitchBendData.size() == original.midiPitchBendData.size());
@@ -675,7 +676,7 @@ TEST_CASE("FlattenMidiClipCommand - respects loop and clip boundaries",
         REQUIRE(clip != nullptr);
 
         clip->loopEnabled = true;
-        clip->loopLengthBeats = 2.0;
+        magda::test::setMidiLoopLength(*clip, 2.0);
         MidiNote note;
         note.startBeat = 0.0;
         clip->midiNotes.push_back(note);
@@ -694,7 +695,7 @@ TEST_CASE("FlattenMidiClipCommand - respects loop and clip boundaries",
         REQUIRE(clip != nullptr);
 
         clip->loopEnabled = true;
-        clip->loopLengthBeats = 2.0;
+        magda::test::setMidiLoopLength(*clip, 2.0);
         MidiNote note;
         note.startBeat = 1.5;
         clip->midiNotes.push_back(note);
@@ -716,8 +717,8 @@ TEST_CASE("FlattenMidiClipCommand - respects loop and clip boundaries",
         REQUIRE(clip != nullptr);
 
         clip->loopEnabled = true;
-        clip->loopLengthBeats = 2.0;
-        clip->midiOffset = 3.0;
+        magda::test::setMidiLoopLength(*clip, 2.0);
+        magda::test::setMidiStart(*clip, 3.0);
         for (const double startBeat : {0.0, 1.0}) {
             MidiNote note;
             note.startBeat = startBeat;
@@ -732,14 +733,14 @@ TEST_CASE("FlattenMidiClipCommand - respects loop and clip boundaries",
             REQUIRE(clip->midiNotes[i].startBeat == Catch::Approx(static_cast<double>(i)));
     }
 
-    SECTION("negative serialized phase offsets wrap without dropping the clip head") {
+    SECTION("a start before the loop plays once into it (P3)") {
         const ClipId clipId = cm.createMidiClipBeats(track, 0.0, 6.0, ClipView::Arrangement);
         auto* clip = cm.getClip(clipId);
         REQUIRE(clip != nullptr);
 
         clip->loopEnabled = true;
-        clip->loopLengthBeats = 2.0;
-        clip->midiOffset = -1.0;
+        magda::test::setMidiLoopLength(*clip, 2.0);
+        magda::test::setMidiStart(*clip, -1.0);
         for (const double startBeat : {0.0, 1.0}) {
             MidiNote note;
             note.startBeat = startBeat;
@@ -749,9 +750,10 @@ TEST_CASE("FlattenMidiClipCommand - respects loop and clip boundaries",
         FlattenMidiClipCommand cmd(clipId);
         cmd.execute();
 
-        REQUIRE(clip->midiNotes.size() == 6);
+        // A beat of nothing before the loop, then the loop's two notes, then the loop again.
+        REQUIRE(clip->midiNotes.size() == 5);
         for (size_t i = 0; i < clip->midiNotes.size(); ++i)
-            REQUIRE(clip->midiNotes[i].startBeat == Catch::Approx(static_cast<double>(i)));
+            REQUIRE(clip->midiNotes[i].startBeat == Catch::Approx(static_cast<double>(i + 1)));
     }
 }
 
@@ -1159,18 +1161,18 @@ TEST_CASE("MIDI loop start command stores beats without seconds reinterpretation
 
     auto* clip = ClipManager::getInstance().getClip(clipId);
     REQUIRE(clip != nullptr);
-    clip->loopStartBeats = 3.0;
+    magda::test::setMidiLoopStart(*clip, 3.0);
 
     SetMidiClipLoopStartBeatsCommand cmd(clipId, 6.0, bpm);
     cmd.execute();
 
     clip = ClipManager::getInstance().getClip(clipId);
-    REQUIRE(clip->loopStartBeats == Catch::Approx(6.0));
+    REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(6.0));
 
     cmd.undo();
 
     clip = ClipManager::getInstance().getClip(clipId);
-    REQUIRE(clip->loopStartBeats == Catch::Approx(3.0));
+    REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(3.0));
 }
 
 TEST_CASE("MIDI loop length command stores beats without seconds reinterpretation",
@@ -1182,18 +1184,18 @@ TEST_CASE("MIDI loop length command stores beats without seconds reinterpretatio
 
     auto* clip = ClipManager::getInstance().getClip(clipId);
     REQUIRE(clip != nullptr);
-    clip->loopLengthBeats = 3.0;
+    magda::test::setMidiLoopLength(*clip, 3.0);
 
     SetMidiClipLoopLengthBeatsCommand cmd(clipId, 6.0, bpm);
     cmd.execute();
 
     clip = ClipManager::getInstance().getClip(clipId);
-    REQUIRE(clip->loopLengthBeats == Catch::Approx(6.0));
+    REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(6.0));
 
     cmd.undo();
 
     clip = ClipManager::getInstance().getClip(clipId);
-    REQUIRE(clip->loopLengthBeats == Catch::Approx(3.0));
+    REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(3.0));
 }
 
 TEST_CASE("MIDI loop start setter takes seconds and stores clip beats",
@@ -1207,7 +1209,7 @@ TEST_CASE("MIDI loop start setter takes seconds and stores clip beats",
 
     auto* clip = ClipManager::getInstance().getClip(clipId);
     REQUIRE(clip != nullptr);
-    REQUIRE(clip->loopStartBeats == Catch::Approx(6.0));
+    REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(6.0));
 }
 
 // An audio clip whose loop region follows an 8-beat interpretation at 120 BPM.
@@ -1984,6 +1986,53 @@ TEST_CASE("Paste preserves the enabled flag", "[clip][command][paste]") {
     REQUIRE_FALSE(cm.getClip(pasted.front())->enabled);
 }
 
+TEST_CASE("The clipboard holds the last thing copied, clips or notes", "[clip][command][paste]") {
+    resetState();
+    const TrackId track = createTrack();
+    const ClipId clip = createMidi(track, 0.0, 2.0, {0.0});
+    auto& cm = ClipManager::getInstance();
+
+    cm.copyNotesToClipboard(clip, {0});
+    cm.copyToClipboard({clip});
+    CHECK(cm.hasClipsInClipboard());
+    CHECK_FALSE(cm.hasNotesInClipboard());
+
+    cm.copyNotesToClipboard(clip, {0});
+    CHECK(cm.hasNotesInClipboard());
+    CHECK_FALSE(cm.hasClipsInClipboard());
+}
+
+TEST_CASE("A Session MIDI clip pastes into the arrangement as its start and one loop",
+          "[clip][command][paste]") {
+    resetState();
+    const TrackId track = createTrack();
+    auto& cm = ClipManager::getInstance();
+    const ClipId slot = cm.createMidiClipBeats(track, 0.0, 4.0, ClipView::Session);
+    auto* clip = cm.getClip(slot);
+    REQUIRE(clip != nullptr);
+    for (int beat = 0; beat < 8; ++beat) {
+        MidiNote note;
+        note.noteNumber = 60;
+        note.startBeat = beat;
+        note.lengthBeats = 0.5;
+        note.velocity = 100;
+        clip->midiNotes.push_back(note);
+    }
+    clip->loopEnabled = true;
+    MidiClipEdit::restore(*clip, 0.0, 4.0, 4.0);
+    clip->setPlacementBeats(0.0, 4.0);
+
+    cm.copyToClipboard({slot});
+    const auto pasted = cm.pasteFromClipboardBeats(16.0, track, ClipView::Arrangement);
+    REQUIRE(pasted.size() == 1);
+    const auto* copy = cm.getClip(pasted.front());
+    REQUIRE(copy != nullptr);
+    CHECK(copy->placement.startBeat == Catch::Approx(16.0));
+    CHECK(copy->placement.lengthBeats == Catch::Approx(8.0));
+    for (const auto& note : copy->midiNotes)
+        CHECK(ClipOperations::midiNotePlays(*copy, note));
+}
+
 // ============================================================================
 // resolveOverlaps - covering a clip never destroys it (#2003)
 // ============================================================================
@@ -2405,4 +2454,95 @@ TEST_CASE("No gesture puts a clip on a track that takes none", "[clip][command][
               .canExecute());
     cm.copyToClipboard({source});
     CHECK(cm.pasteFromClipboardBeats(0.0, other, ClipView::Session, 1).size() == 1);
+}
+
+// ============================================================================
+// A left-trimmed MIDI clip keeps what it plays
+// ============================================================================
+
+namespace {
+
+/// A two-bar clip at bar 9 trimmed a bar into its notes, with a preset loop region.
+ClipId createTrimmedMidiClip(TrackId track) {
+    auto& cm = ClipManager::getInstance();
+    const ClipId clipId = cm.createMidiClipBeats(track, 32.0, 8.0, ClipView::Arrangement);
+    auto* clip = cm.getClip(clipId);
+    for (int i = 0; i < 12; ++i) {
+        MidiNote note;
+        note.noteNumber = 60 + i;
+        note.startBeat = static_cast<double>(i);
+        note.lengthBeats = 0.5;
+        clip->midiNotes.push_back(note);
+    }
+    magda::test::setMidiStart(*clip, 4.0);
+    magda::test::setMidiLoopLength(*clip, 8.0);
+    return clipId;
+}
+
+/// The content beat heard at each half beat of the clip, from @p firstBeat on the timeline.
+std::vector<double> heardFrom(ClipId clipId, double firstBeat) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    std::vector<double> heard;
+    for (double beat = 0.0; beat < clip->placement.lengthBeats; beat += 0.5)
+        heard.push_back(
+            ClipOperations::contentBeatAtTimelineBeat(*clip, firstBeat + beat, 120.0).value_or(-1));
+    return heard;
+}
+
+void requireSameContent(const std::vector<double>& actual, const std::vector<double>& expected) {
+    REQUIRE(actual.size() == expected.size());
+    for (size_t i = 0; i < actual.size(); ++i)
+        REQUIRE(actual[i] == Catch::Approx(expected[i]));
+}
+
+}  // namespace
+
+TEST_CASE("A trimmed MIDI clip with no loop region plays the same notes with its loop on and off",
+          "[clip][midi][loop]") {
+    resetState();
+    const TrackId track = createTrack();
+    auto& cm = ClipManager::getInstance();
+    const ClipId clipId = createTrimmedMidiClip(track);
+    magda::test::setMidiLoopLength(*cm.getClip(clipId), 0.0);
+    const auto before = heardFrom(clipId, 32.0);
+    REQUIRE(before.front() == Catch::Approx(4.0));
+
+    cm.setClipLoopEnabled(clipId, true, 120.0);
+    requireSameContent(heardFrom(clipId, 32.0), before);
+
+    cm.setClipLoopEnabled(clipId, false, 120.0);
+    requireSameContent(heardFrom(clipId, 32.0), before);
+}
+
+TEST_CASE("A pasted MIDI clip keeps its trim", "[clip][midi][paste]") {
+    resetState();
+    const TrackId track = createTrack();
+    auto& cm = ClipManager::getInstance();
+    const ClipId clipId = createTrimmedMidiClip(track);
+
+    cm.copyToClipboard({clipId});
+    const auto pasted = cm.pasteFromClipboardBeats(48.0, track, ClipView::Arrangement);
+    REQUIRE(pasted.size() == 1);
+    requireSameContent(heardFrom(pasted.front(), 48.0), heardFrom(clipId, 32.0));
+}
+
+TEST_CASE("A range copied from a MIDI clip plays what the range played", "[clip][midi][paste]") {
+    resetState();
+    const TrackId track = createTrack();
+    auto& cm = ClipManager::getInstance();
+    const ClipId clipId = createTrimmedMidiClip(track);
+
+    for (const bool looped : {false, true}) {
+        cm.setClipLoopEnabled(clipId, looped, 120.0);
+        cm.copyBeatRangeToClipboard(34.0, 38.0, {track}, 120.0);
+        const auto pasted = cm.pasteFromClipboardBeats(48.0, track, ClipView::Arrangement);
+        REQUIRE(pasted.size() == 1);
+
+        const auto expected = heardFrom(clipId, 34.0);
+        const auto actual = heardFrom(pasted.front(), 48.0);
+        REQUIRE(actual.size() == 8);
+        for (size_t i = 0; i < actual.size(); ++i)
+            REQUIRE(actual[i] == Catch::Approx(expected[i]));
+        cm.deleteClip(pasted.front());
+    }
 }

@@ -6,6 +6,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <utility>
+#include <vector>
 
 #include "../../layout/LayoutConfig.hpp"
 #include "LoopMarkerInteraction.hpp"
@@ -96,6 +98,25 @@ class TimeRuler : public juce::Component, private juce::Timer {
         return clipContentOffset;
     }
 
+    /// Flags at the clip's start and end on the tick strip; dragging one moves that edge.
+    void setClipMarkersEnabled(bool enabled);
+    /// How far left of the clip start, in display seconds, its start marker may go. Unset
+    /// leaves it at the timeline's start.
+    void setClipStartFloor(std::optional<double> seconds) {
+        clipStartFloor_ = seconds;
+    }
+    /// Where the markers sit, in display seconds, when not at the clip's own start and length:
+    /// a looped Session clip's start and loop end.
+    void setClipMarkerSpan(std::optional<std::pair<double, double>> span) {
+        clipMarkerSpan_ = span;
+        repaint();
+    }
+    bool areClipMarkersEnabled() const {
+        return clipMarkersEnabled_;
+    }
+    /// The other clips the editor shows, as [start, end] display seconds: marked, not draggable.
+    void setOtherClipSpans(std::vector<std::pair<double, double>> spans);
+
     // Loop region markers (shows loop boundaries on the ruler)
     // enabled: show markers at all; active: loop is actually on (green vs grey)
     void setLoopRegion(double offsetSeconds, double lengthSeconds, bool enabled,
@@ -152,6 +173,8 @@ class TimeRuler : public juce::Component, private juce::Timer {
     std::function<void(double)> onPhaseMarkerChanged;         // Phase preview during drag (seconds)
     std::function<void(double)> onPhaseDragEnded;  // Phase committed on mouseUp (seconds)
     std::function<void(double, double)> onZoomToLoopRequested;  // Loop, else clip (seconds)
+    /// A clip edge dragged to a display time, the frame fixed at mouseDown; finished on mouseUp.
+    std::function<void(bool startEdge, double time, bool finished)> onClipEdgeDragged;
 
   private:
     // Display state
@@ -231,6 +254,33 @@ class TimeRuler : public juce::Component, private juce::Timer {
     // Timer callback for real-time scroll sync
     void timerCallback() override;
     int lastViewportX = 0;  // Track last position to detect changes
+
+    // Clip start and end markers, in this ruler's display seconds while dragged.
+    enum class ClipEdge { None, Start, End };
+    static constexpr int CLIP_FLAG_SIZE = 6;  // the compact ruler's tick strip, under its labels
+    bool clipMarkersEnabled_ = false;
+    std::vector<std::pair<double, double>> otherClipSpans_;
+    ClipEdge clipEdgeDrag_ = ClipEdge::None;
+    double clipDragStart_ = 0.0;
+    double clipDragEnd_ = 0.0;
+    double clipDragMin_ = 0.0;
+    std::optional<double> clipStartFloor_;
+    std::optional<std::pair<double, double>> clipMarkerSpan_;
+    double markerStart() const {
+        return clipMarkerSpan_ ? clipMarkerSpan_->first : clipStartDisplay();
+    }
+    double markerEnd() const {
+        return clipMarkerSpan_ ? clipMarkerSpan_->second : clipStartDisplay() + clipLength;
+    }
+    double clipDragFrom_ = 0.0;
+    bool clipDragReported_ = false;
+    double clipStartDisplay() const {
+        return relativeMode ? 0.0 : timeOffset;
+    }
+    ClipEdge clipEdgeAt(int x, int y) const;
+    void drawClipMarkers(juce::Graphics& g) const;
+    /// Clears the tick at pixel column x under a marker triangle, so none of it shows by the tip.
+    void clearTickUnder(juce::Graphics& g, int x) const;
 
     // Loop marker interaction
     LoopMarkerInteraction loopInteraction_;

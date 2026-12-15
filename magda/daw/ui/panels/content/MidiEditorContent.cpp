@@ -13,6 +13,7 @@
 #include <set>
 
 #include "audio/MidiBridge.hpp"
+#include "core/ClipCommands.hpp"
 #include "core/ClipOperations.hpp"
 #include "core/ClipPropertyCommands.hpp"
 #include "core/MidiNoteCommands.hpp"
@@ -21,6 +22,7 @@
 #include "engine/AudioEngine.hpp"
 #include "ui/components/common/SvgButton.hpp"
 #include "ui/components/pianoroll/MidiDrawerComponent.hpp"
+#include "ui/components/pianoroll/PhaseMarker.hpp"
 #include "ui/components/pianoroll/VelocityLaneComponent.hpp"
 #include "ui/components/timeline/TimeRuler.hpp"
 #include "ui/state/TimelineController.hpp"
@@ -299,6 +301,11 @@ MidiEditorContent::MidiEditorContent() {
 
         // Update TimeRuler's loop state so the background tint follows the drag
         timeRuler_->setLoopRegion(newLoopStart, newLoopLength, true);
+        // The end flag is the loop end; a loop end at or before the start takes the start.
+        const double anchor = clip->midiFold().anchorBeats * 60.0 / bpm;
+        const double loopEnd = newLoopStart + newLoopLength;
+        timeRuler_->setClipMarkerSpan(
+            std::pair{loopEnd <= anchor ? newLoopStart : anchor, loopEnd});
 
         // Update grid loop region visually (lightweight — no note rebuild)
         double beatsPerSecond = bpm / 60.0;
@@ -333,6 +340,60 @@ MidiEditorContent::MidiEditorContent() {
                                                              newLoopLength, bpm));
     };
 
+    // A clip edge marker dragged: move that edge of the clip as it goes, notes staying where they
+    // sound. The resizes of one edge merge into one undo step.
+    timeRuler_->onClipEdgeDragged = [this](bool startEdge, double displayTime, bool finished) {
+        const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
+        auto* controller = magda::TimelineController::getCurrent();
+        if (clip == nullptr || controller == nullptr) {
+            clipEdgeDrag_.reset();
+            return;
+        }
+        // The ruler is beat-linear at its one tempo. A session clip's ruler counts from its own
+        // start, a relative one from the clip's placement start.
+        const double bpm = controller->getState().tempo.bpm;
+        const bool session = clip->view == magda::ClipView::Session;
+        if (clip->loopEnabled) {
+            // A looped clip's ruler shows content: the start flag is its start, the end flag its
+            // loop end.
+            if (finished)
+                clipEdgeDrag_.reset();
+            const double beat = displayTime * bpm / 60.0;
+            const auto fold = clip->midiFold();
+            auto& undo = magda::UndoManager::getInstance();
+            if (startEdge) {
+                if (std::abs(beat - fold.anchorBeats) > 1e-9)
+                    undo.executeCommand(std::make_unique<magda::SetClipLoopPhaseCommand>(
+                        editingClipId_, beat - fold.loopStartBeats));
+            } else if (const double length = beat - fold.loopStartBeats;
+                       length > 0.0 && std::abs(length - fold.loopLengthBeats) > 1e-9) {
+                undo.executeCommand(std::make_unique<magda::SetClipLoopRangeCommand>(
+                    editingClipId_, fold.loopStartBeats * 60.0 / bpm, length * 60.0 / bpm, bpm));
+            }
+            return;
+        }
+        if (!clipEdgeDrag_) {
+            if (session)
+                clipEdgeDrag_ = ClipEdgeDragFrame{0.0, 0.0, clip->placement.lengthBeats};
+            else
+                clipEdgeDrag_ =
+                    ClipEdgeDragFrame{relativeTimeMode_ ? clip->placement.startBeat : 0.0,
+                                      clip->placement.startBeat, clip->placement.endBeat()};
+        }
+        const auto frame = *clipEdgeDrag_;
+        const double beat = frame.originBeat + (displayTime * bpm / 60.0);
+        const double length = startEdge ? frame.endBeat - beat : beat - frame.startBeat;
+        if (finished)
+            clipEdgeDrag_.reset();
+        if (std::abs(length - clip->placement.lengthBeats) <= 1e-9)
+            return;
+        magda::UndoManager::getInstance().executeCommand(std::make_unique<magda::ResizeClipCommand>(
+            editingClipId_, magda::BeatDuration{length}, startEdge, bpm));
+        // The view stays put under the drag instead of following the clip's new start.
+        if (const auto* moved = magda::ClipManager::getInstance().getClip(editingClipId_))
+            lastScrolledPlacementStartBeat_ = moved->placement.startBeat;
+    };
+
     // TimeRuler phase marker drag callback — visual preview only
     timeRuler_->onPhaseMarkerChanged = [this](double phaseSeconds) {
         // Update ruler phase marker visually during drag
@@ -358,14 +419,7 @@ MidiEditorContent::MidiEditorContent() {
         double bpm = controller ? controller->getState().tempo.bpm : 120.0;
         double phaseBeats = phaseSeconds * bpm / 60.0;
 
-        // Wrap within loop length
-        double loopLengthBeats = clip->loopLengthBeats;
-        if (loopLengthBeats > 0.0) {
-            phaseBeats = std::fmod(phaseBeats, loopLengthBeats);
-            if (phaseBeats < 0.0)
-                phaseBeats += loopLengthBeats;
-        }
-
+        // The marker is the content beat the clip's start reads.
         magda::UndoManager::getInstance().executeCommand(
             std::make_unique<magda::SetClipOffsetCommand>(editingClipId_, phaseBeats));
     };
@@ -641,6 +695,36 @@ void MidiEditorContent::updateTimeRuler() {
         timeRuler_->setTimeOffset(0.0);
         timeRuler_->setClipLength(0.0);
     }
+    // A looped clip's ruler shows its content, not its edges. On the timeline, the other clips
+    // shown are marked too; a session clip's start may go back to its content's first beat.
+    // A looped clip's ruler shows its content, so its markers are its start and loop end.
+    const bool markers = clip != nullptr;
+    const bool looped = clip != nullptr && clip->loopEnabled;
+    const bool session = clip != nullptr && clip->view == magda::ClipView::Session;
+    timeRuler_->setClipMarkersEnabled(markers);
+    std::optional<double> startFloor;
+    std::optional<std::pair<double, double>> markerSpan;
+    if (looped) {
+        const auto fold = clip->midiFold();
+        startFloor = 0.0;
+        markerSpan = std::pair{fold.anchorBeats * 60.0 / tempo,
+                               (fold.loopStartBeats + fold.loopLengthBeats) * 60.0 / tempo};
+    } else if (session) {
+        startFloor = -std::max(0.0, clip->midiFold().anchorBeats) * 60.0 / tempo;
+    }
+    timeRuler_->setClipStartFloor(startFloor);
+    timeRuler_->setClipMarkerSpan(markerSpan);
+    std::vector<std::pair<double, double>> others;
+    if (markers && !looped && !session && !relativeTimeMode_) {
+        for (const auto id : shownClipIds()) {
+            const auto* other = magda::ClipManager::getInstance().getClip(id);
+            if (other == nullptr || id == editingClipId_)
+                continue;
+            const double start = facadeTimelineStart(*other, tempo);
+            others.emplace_back(start, start + facadeTimelineLength(*other, tempo));
+        }
+    }
+    timeRuler_->setOtherClipSpans(std::move(others));
 
     // Update relative mode
     timeRuler_->setRelativeMode(relativeTimeMode_);
@@ -650,15 +734,11 @@ void MidiEditorContent::updateTimeRuler() {
         // A MIDI clip's loop is clip beats, so it converts to the ruler's
         // seconds through the project tempo rather than a source rate.
         const double secondsPerBeat = 60.0 / tempo;
-        timeRuler_->setLoopRegion(clip->loopStartBeats * secondsPerBeat,
-                                  clip->loopLengthBeats * secondsPerBeat, clip->loopEnabled);
-        // Show yellow phase marker when looped
-        if (clip->loopEnabled) {
-            double phaseSeconds = clip->midiOffset * 60.0 / tempo;
-            timeRuler_->setLoopPhaseMarker(phaseSeconds, clip->midiOffset > 0.0);
-        } else {
-            timeRuler_->setLoopPhaseMarker(0.0, false);
-        }
+        const auto fold = clip->midiFold();
+        timeRuler_->setLoopRegion(fold.loopStartBeats * secondsPerBeat,
+                                  fold.loopLengthBeats * secondsPerBeat, clip->loopEnabled);
+        // The start flag marks a looped clip's start, so the ruler draws no phase marker.
+        timeRuler_->setLoopPhaseMarker(0.0, false);
     } else {
         timeRuler_->setLoopRegion(0.0, 0.0, false);
         timeRuler_->setLoopPhaseMarker(0.0, false);

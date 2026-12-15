@@ -388,7 +388,10 @@ class ClipManager {
     /** @brief Enable/disable a clip (#1736). Disabled clips do not play. */
     void setClipEnabled(ClipId clipId, bool enabled);
     void setClipLoopEnabled(ClipId clipId, bool enabled, double projectBPM = 120.0);
-    void setClipMidiOffset(ClipId clipId, double offsetBeats);
+    /// Sets the content beat a MIDI clip's start reads.
+    void setClipMidiAnchor(ClipId clipId, double anchorBeats);
+    /// Puts a MIDI clip's start and loop region back as @p saved had them, for undo.
+    void restoreMidiPlayback(ClipId clipId, const MidiFold& saved);
     void setClipLaunchMode(ClipId clipId, LaunchMode mode);
     void setClipLaunchQuantize(ClipId clipId, LaunchQuantize quantize);
     void setClipFollowAction(ClipId clipId, FollowAction action);

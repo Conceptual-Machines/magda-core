@@ -131,7 +131,7 @@ void BarsBeatsTicksLabel::setBarsBeatsIsPosition(bool isPosition) {
 }
 
 void BarsBeatsTicksLabel::decompose(int& bars, int& beats, int& ticks) const {
-    const auto position = toBarsBeatsTicks(value_, numerator_, denominator_);
+    const auto position = toBarsBeatsTicks(std::abs(value_), numerator_, denominator_);
     bars = position.bars;
     beats = position.beats;
     ticks = position.ticks;
@@ -151,13 +151,14 @@ void BarsBeatsTicksLabel::onSegmentChanged() {
     beats = std::max(beats, 0);
     ticks = std::max(ticks, 0);
 
-    double newValue = recompose(bars, beats, ticks);
-    setValue(newValue);
+    const double magnitude = recompose(bars, beats, ticks);
+    setValue(negative_ ? -magnitude : magnitude);
 }
 
 void BarsBeatsTicksLabel::updateSegmentTexts() {
     int bars = 0, beats = 0, ticks = 0;
     decompose(bars, beats, ticks);
+    negative_ = value_ < 0.0 && (bars != 0 || beats != 0 || ticks != 0);
 
     int offset = barsBeatsIsPosition_ ? 1 : 0;
     barsSegment_->setDisplayValue(bars + offset);
@@ -166,7 +167,7 @@ void BarsBeatsTicksLabel::updateSegmentTexts() {
 
     // The strip is shared out by the digits shown, so a bar or beat number
     // that gains or loses a digit moves the segment boundaries.
-    const std::array<int, 2> digits{juce::String(bars + offset).length(),
+    const std::array<int, 2> digits{barsSegment_->formatDisplay().length(),
                                     juce::String(beats + offset).length()};
     if (digits != laidOutDigits_) {
         laidOutDigits_ = digits;
@@ -242,8 +243,8 @@ void BarsBeatsTicksLabel::clearTextOverride() {
 
 int BarsBeatsTicksLabel::barsGlyphX() const {
     const auto font = FontManager::getInstance().getUIFont(fontSize_);
-    const int textWidth = juce::GlyphArrangement::getStringWidthInt(
-        font, juce::String(barsSegment_->getDisplayValue()));
+    const int textWidth =
+        juce::GlyphArrangement::getStringWidthInt(font, barsSegment_->formatDisplay());
     return barsSegment_->getX() + ((barsSegment_->getWidth() - textWidth) / 2);
 }
 
@@ -293,7 +294,7 @@ int BarsBeatsTicksLabel::preferredWidthForRange(double maxValue, int minBeatsPer
 }
 
 std::array<int, 3> BarsBeatsTicksLabel::shownSegmentWidths() const {
-    return {widthOfDigits(juce::String(barsSegment_->getDisplayValue()).length(), fontSize_),
+    return {widthOfDigits(barsSegment_->formatDisplay().length(), fontSize_),
             widthOfDigits(juce::String(beatsSegment_->getDisplayValue()).length(), fontSize_),
             widthOfDigits(3, fontSize_)};
 }
@@ -361,6 +362,8 @@ juce::String BarsBeatsTicksLabel::SegmentLabel::formatDisplay() const {
         std::snprintf(buffer, sizeof(buffer), "%03d", displayValue_);
         return {buffer};
     }
+    if (type_ == SegmentType::Bars && owner_.negative_)
+        return "-" + juce::String(displayValue_);
     return juce::String(displayValue_);
 }
 
@@ -500,10 +503,16 @@ void BarsBeatsTicksLabel::SegmentLabel::finishEditing() {
     if (!isEditing_ || !editor_)
         return;
 
-    int newVal = editor_->getText().getIntValue();
+    const auto text = editor_->getText().trim();
+    int newVal = text.getIntValue();
     isEditing_ = false;
     editor_ = nullptr;
 
+    // The bars field carries the sign, where the range allows one.
+    if (type_ == SegmentType::Bars) {
+        owner_.negative_ = text.startsWithChar('-') && owner_.minValue_ < 0.0;
+        newVal = std::abs(newVal);
+    }
     displayValue_ = newVal;
     owner_.onSegmentChanged();
     repaint();

@@ -1074,9 +1074,8 @@ void paintGhostContent(juce::Graphics& g, ClipId clipId, juce::Rectangle<int> gh
     if (clip->isMidi()) {
         const auto noteArea =
             content.withTrimmedTop(headerHeight + 3).withTrimmedBottom(3).reduced(1, 0);
-        const double midiOffset = clip->loopEnabled ? clip->midiOffset : clip->midiTrimOffset;
         daw::ui::paintClipMidiNotes(g, *clip, noteArea, ink, lengthSeconds * tempo / 60.0,
-                                    midiOffset);
+                                    clip->midiFold());
         return;
     }
 

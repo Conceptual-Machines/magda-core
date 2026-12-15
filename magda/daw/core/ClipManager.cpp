@@ -22,6 +22,7 @@
 #include "CompSectionMath.hpp"
 #include "Config.hpp"
 #include "GridDivision.hpp"
+#include "MidiClipEdit.hpp"
 #include "MidiFileWriter.hpp"
 #include "RangesHelpers.hpp"
 #include "TempoUtils.hpp"
@@ -510,7 +511,6 @@ ClipId ClipManager::createRecordedAudioClip(TrackId trackId, RecordedAudioClipDa
     active.adoptTotalBeats(recording.lengthBeats, Provenance::User);
     if (view == ClipView::Session) {
         clip.loopEnabled = true;
-        clip.loopLengthBeats = recording.lengthBeats;
         active.setPlaybackIntent(PlaybackIntent::Beat);
         active.setLoopLengthBeats(recording.lengthBeats);
     }
@@ -565,9 +565,8 @@ ClipId ClipManager::createMidiClipBeats(TrackId trackId, double startBeats, doub
     if (view == ClipView::Arrangement) {
         clips_[clip.id] = clip;
     } else {
-        // Session clips loop by default
-        clip.loopEnabled = true;
-        clip.loopLengthBeats = clip.placement.lengthBeats;
+        // Session clips loop by default (Q1), over the whole clip.
+        MidiClipEdit::setLoopEnabled(clip, true);
         clips_[clip.id] = clip;
     }
 
@@ -614,10 +613,8 @@ ClipId ClipManager::createRecordedMidiClip(TrackId trackId, RecordedMidiClipData
     clip.midiProgramChangeData = std::move(recording.active.programChanges);
     clip.midi() = std::move(recording.takeModel);
     clip.ensureMidiEventIds();
-    if (view == ClipView::Session) {
-        clip.loopEnabled = true;
-        clip.loopLengthBeats = clip.placement.lengthBeats;
-    }
+    if (view == ClipView::Session)
+        MidiClipEdit::setLoopEnabled(clip, true);
 
     // A take on the chord track lands as a progression, as a .mid dropped there does (#3325).
     if (const auto* track = TrackManager::getInstance().getTrack(trackId);
@@ -649,7 +646,7 @@ ClipId ClipManager::createCapturedSessionClip(const ClipInfo& source, double sta
 
     const double bpm = isValidBpm(sourceTempo) ? sourceTempo : currentProjectTempoOrDefault();
     ClipInfo normalisedSource = source;
-    normalisedSource.setPlacementBeats(0.0, source.sessionCycleBeats(bpm));
+    normalisedSource.setPlacementBeats(0.0, source.sessionFirstPassBeats(bpm));
 
     ClipInfo captured = normalisedSource;
     captured.id = clipIds_.take();
@@ -677,17 +674,12 @@ ClipId ClipManager::createCapturedSessionClip(const ClipInfo& source, double sta
         captured.audio().envelopeWindow =
             ClipPlacement{sourceWindow.startBeat - offsetBeats, sourceWindow.lengthBeats};
     } else {
-        if (captured.loopEnabled && captured.loopLengthBeats <= 0.0) {
-            captured.loopLengthBeats = normalisedSource.placement.lengthBeats;
-            captured.loopStartBeats = 0.0;
-        }
+        if (captured.loopEnabled && captured.midiFold().loopLengthBeats <= 0.0)
+            MidiClipEdit::restore(captured, captured.midiFold().anchorBeats, 0.0,
+                                  normalisedSource.placement.lengthBeats);
 
-        if (captured.loopEnabled && captured.loopLengthBeats > 0.0) {
-            captured.midiOffset =
-                wrapPhase(captured.midiOffset + offsetBeats, captured.loopLengthBeats);
-        } else {
-            captured.midiTrimOffset += offsetBeats;
-        }
+        const ClipInfo run = captured;
+        MidiClipEdit::startAt(captured, run, offsetBeats);
     }
 
     const auto clipId = captured.id;
@@ -1449,8 +1441,8 @@ void ClipManager::resetLoopedClipLength(ClipInfo& clip) {
         return;
 
     const double bpm = currentProjectTempoOrDefault();
-    const double loopBeats = clip.loopLengthBeats;
     const auto* event = clip.primaryEvent();
+    const double loopBeats = event == nullptr ? clip.midiFold().loopLengthBeats : 0.0;
 
     if (loopBeats > 0.0) {
         ClipOperations::setBeatPlacement(clip, clip.placement.startBeat, loopBeats, bpm);
@@ -1588,64 +1580,16 @@ ClipId ClipManager::splitClipAtBeat(ClipId clipId, double splitBeat, double temp
     if (rightEvent != nullptr)
         rightEvent->advanceAnchor(rightEvent->warpExtentSeconds(leftLengthBeats, leftLength));
 
-    // Handle MIDI clip splitting
-    if (rightClip.isMidi() && !rightClip.midiNotes.empty()) {
-        if (clip->loopEnabled && clip->loopLengthBeats > 0.0) {
-            // Looped MIDI: both halves keep the same notes.
-            // If the split falls mid-loop, adjust the right clip's midiOffset
-            // so it starts playing from the correct phase within the loop.
-            // If the split lands on a loop boundary, midiOffset stays unchanged.
-            double splitBeat = leftLengthBeats;
-            double loopLen = clip->loopLengthBeats;
-            double phase = std::fmod(splitBeat, loopLen);
-            // Treat near-zero and near-loopLen as boundary (floating-point tolerance)
-            constexpr double kEpsilon = 0.0001;
-            bool onBoundary = phase < kEpsilon || (loopLen - phase) < kEpsilon;
-            if (!onBoundary) {
-                rightClip.midiOffset = std::fmod(clip->midiOffset + phase, loopLen);
-            }
-        } else {
-            // Non-looped MIDI: partition notes by split position
-            double splitBeat = leftLengthBeats;
-
-            std::vector<MidiNote> leftNotes;
-            std::vector<MidiNote> rightNotes;
-
-            for (const auto& note : clip->midiNotes) {
-                if (note.startBeat < splitBeat) {
-                    leftNotes.push_back(note);
-                } else {
-                    MidiNote adjustedNote = note;
-                    adjustedNote.startBeat -= splitBeat;
-                    rightNotes.push_back(adjustedNote);
-                }
-            }
-
-            clip->midiNotes = std::move(leftNotes);
-            rightClip.midiNotes = std::move(rightNotes);
-
-            // Partitioning rewrites shared content, so ghost halves cannot
-            // stay in their link group: the next propagation would truncate
-            // every sibling. Looped-MIDI and audio splits are pure windowing
-            // (midiOffset / offset) and keep their group.
-            clip->linkGroupId = 0;
-            rightClip.linkGroupId = 0;
-            indexClipGroup(clip->id, 0);
-        }
-    }
+    // S1: the right half reads on from where the left half stops; both keep every note.
+    if (rightClip.isMidi())
+        MidiClipEdit::startAt(rightClip, *clip, leftLengthBeats);
 
     // Resize original clip to be left half
     ClipOperations::setBeatPlacement(*clip, clip->placement.startBeat, leftLengthBeats, bpm);
 
     // Sync loop region after split
     auto* leftEvent = clip->primaryEvent();
-    if (clip->isMidi()) {
-        if (clip->loopEnabled) {
-            // Truncate each half's loop to its own portion.
-            clip->loopLengthBeats = std::min(clip->loopLengthBeats, leftLengthBeats);
-            rightClip.loopLengthBeats = std::min(rightClip.loopLengthBeats, rightLengthBeats);
-        }
-    } else if (leftEvent != nullptr && rightEvent != nullptr) {
+    if (leftEvent != nullptr && rightEvent != nullptr) {
         if (clip->loopEnabled) {
             // Beat-mode events keep the ORIGINAL source loop region: the right
             // half's anchor carries the playback phase, and truncating the
@@ -1750,13 +1694,11 @@ void ClipManager::wrapLoopAndDetect(ClipId clipId, double bpm) {
 void ClipManager::setClipLoopEnabled(ClipId clipId, bool enabled, double projectBPM) {
     if (auto* clip = getClip(clipId)) {
         auto* event = clip->primaryEvent();
-        clip->loopEnabled = enabled;
 
-        // When enabling loop on MIDI clips, capture current length as loop region
-        if (enabled && clip->isMidi()) {
-            if (clip->loopLengthBeats <= 0.0)
-                clip->loopLengthBeats = clip->getLengthInBeats();
-        }
+        if (clip->isMidi())
+            MidiClipEdit::setLoopEnabled(*clip, enabled);
+        else
+            clip->loopEnabled = enabled;
 
         // When enabling loop on audio, the current read position becomes the
         // loop start (phase resets to 0).
@@ -1778,12 +1720,6 @@ void ClipManager::setClipLoopEnabled(ClipId clipId, bool enabled, double project
             // first, while the clip still reads at its own rate.
             const double bpm = isValidBpm(projectBPM) ? projectBPM : currentProjectTempoOrDefault();
             wrapLoopAndDetect(clipId, bpm);
-        }
-
-        // When disabling loop on MIDI clips, reset midiOffset — the looped
-        // phase value has no meaning in non-looped mode.
-        if (!enabled && clip->isMidi()) {
-            clip->midiOffset = 0.0;
         }
 
         // Loop off: the clip becomes exactly the audio left from its read
@@ -1819,12 +1755,20 @@ void ClipManager::setClipLoopEnabled(ClipId clipId, bool enabled, double project
     }
 }
 
-void ClipManager::setClipMidiOffset(ClipId clipId, double offsetBeats) {
+void ClipManager::setClipMidiAnchor(ClipId clipId, double anchorBeats) {
     if (auto* clip = getClip(clipId)) {
         if (!clip->isMidi()) {
             return;
         }
-        clip->midiOffset = juce::jmax(0.0, offsetBeats);
+        MidiClipEdit::setStart(*clip, anchorBeats);
+        notifyClipPropertyChanged(clipId);
+    }
+}
+
+void ClipManager::restoreMidiPlayback(ClipId clipId, const MidiFold& saved) {
+    if (auto* clip = getClip(clipId); clip != nullptr && clip->isMidi()) {
+        MidiClipEdit::restore(*clip, saved.anchorBeats, saved.loopStartBeats,
+                              saved.loopLengthBeats);
         notifyClipPropertyChanged(clipId);
     }
 }
@@ -1958,8 +1902,8 @@ void ClipManager::detectMissingTempo(const std::vector<ClipId>& clipIds, double 
 void ClipManager::setOffset(ClipId clipId, double offset) {
     if (auto* clip = getClip(clipId)) {
         if (clip->isMidi()) {
-            // MIDI phase lives in midiOffset (beats) — caller passes beats directly
-            clip->midiOffset = juce::jmax(0.0, offset);
+            // The MIDI read position, in content beats.
+            MidiClipEdit::setStart(*clip, offset);
         } else if (auto* event = clip->primaryEvent()) {
             event->setAnchorSeconds(offset);
             sanitizeAudioClip(*clip);
@@ -1970,6 +1914,12 @@ void ClipManager::setOffset(ClipId clipId, double offset) {
 
 void ClipManager::setLoopPhase(ClipId clipId, double phase) {
     if (auto* clip = getClip(clipId)) {
+        if (clip->isMidi()) {
+            // In beats, measured from the loop start.
+            MidiClipEdit::setStart(*clip, clip->midiFold().loopStartBeats + phase);
+            notifyClipPropertyChanged(clipId);
+            return;
+        }
         auto* event = clip->primaryEvent();
         if (event != nullptr && clip->loopEnabled) {
             // phase is in source seconds, measured from the loop start
@@ -1984,8 +1934,9 @@ void ClipManager::setLoopStart(ClipId clipId, double loopStart, double bpm) {
     if (auto* clip = getClip(clipId)) {
         if (clip->isMidi()) {
             const double projectBpm = isValidBpm(bpm) ? bpm : currentProjectTempoOrDefault();
-            clip->loopStartBeats =
-                projectBpm > 0.0 ? (juce::jmax(0.0, loopStart) * projectBpm) / 60.0 : 0.0;
+            MidiClipEdit::setLoopRegion(
+                *clip, projectBpm > 0.0 ? (juce::jmax(0.0, loopStart) * projectBpm) / 60.0 : 0.0,
+                clip->midiFold().loopLengthBeats);
         } else if (auto* event = clip->primaryEvent()) {
             event->setLoopStartSeconds(loopStart);
             sanitizeAudioClip(*clip);
@@ -1998,8 +1949,9 @@ void ClipManager::setLoopLength(ClipId clipId, double loopLength, double bpm) {
     if (auto* clip = getClip(clipId)) {
         if (clip->isMidi()) {
             const double projectBpm = isValidBpm(bpm) ? bpm : currentProjectTempoOrDefault();
-            clip->loopLengthBeats =
-                projectBpm > 0.0 ? (juce::jmax(0.0, loopLength) * projectBpm) / 60.0 : 0.0;
+            MidiClipEdit::setLoopRegion(
+                *clip, clip->midiFold().loopStartBeats,
+                projectBpm > 0.0 ? (juce::jmax(0.0, loopLength) * projectBpm) / 60.0 : 0.0);
         } else if (auto* event = clip->primaryEvent()) {
             event->setLoopLengthSeconds(loopLength);
             sanitizeAudioClip(*clip);
@@ -2071,7 +2023,7 @@ void ClipManager::setMidiLoopStartBeats(ClipId clipId, double loopStartBeats, do
             return;
 
         juce::ignoreUnused(bpm);
-        clip->loopStartBeats = juce::jmax(0.0, loopStartBeats);
+        MidiClipEdit::setLoopRegion(*clip, loopStartBeats, clip->midiFold().loopLengthBeats);
         notifyClipPropertyChanged(clipId);
     }
 }
@@ -2082,7 +2034,7 @@ void ClipManager::setMidiLoopLengthBeats(ClipId clipId, double loopLengthBeats, 
             return;
 
         juce::ignoreUnused(bpm);
-        clip->loopLengthBeats = juce::jmax(0.0, loopLengthBeats);
+        MidiClipEdit::setLoopRegion(*clip, clip->midiFold().loopStartBeats, loopLengthBeats);
         notifyClipPropertyChanged(clipId);
     }
 }
@@ -2103,8 +2055,8 @@ void ClipManager::relocateLoopRegion(ClipId clipId, double loopStart, double loo
             sanitizeAudioClip(*clip);
         } else if (clip->isMidi()) {
             const double projectBpm = isValidBpm(bpm) ? bpm : currentProjectTempoOrDefault();
-            clip->loopStartBeats = (juce::jmax(0.0, loopStart) * projectBpm) / 60.0;
-            clip->loopLengthBeats = (juce::jmax(0.0, loopLength) * projectBpm) / 60.0;
+            MidiClipEdit::setLoopRegion(*clip, (juce::jmax(0.0, loopStart) * projectBpm) / 60.0,
+                                        (juce::jmax(0.0, loopLength) * projectBpm) / 60.0);
         }
 
         notifyClipPropertyChanged(clipId);
@@ -3146,14 +3098,13 @@ void ClipManager::stretchAudioRight(ClipId clipId, double newLength, double oldL
 bool ClipManager::addMidiNote(ClipId clipId, const MidiNote& note) {
     if (auto* clip = getClip(clipId)) {
         if (clip->isMidi()) {
-            auto clippedNote = note;
-            if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, clippedNote))
-                return false;
+            auto addedNote = note;
+            ClipOperations::normaliseMidiNote(addedNote);
 
-            if (clippedNote.id == INVALID_EVENT_ID)
-                clippedNote.id = clip->allocateMidiEventId();
+            if (addedNote.id == INVALID_EVENT_ID)
+                addedNote.id = clip->allocateMidiEventId();
 
-            clip->midiNotes.push_back(clippedNote);
+            clip->midiNotes.push_back(addedNote);
             notifyClipPropertyChanged(clipId);
             return true;
         }
@@ -3736,27 +3687,28 @@ void ClipManager::sanitizeAudioClip(ClipInfo& clip) {
 
 void ClipManager::copyToClipboard(const std::unordered_set<ClipId>& clipIds) {
     clipboard_.clear();
+    noteClipboard_.clear();
 
     if (clipIds.empty()) {
         return;
     }
 
-    // Find the earliest start beat to use as the paste reference anchor.
-    clipboardReferenceBeat_ = std::numeric_limits<double>::max();
-    for (auto clipId : clipIds) {
-        const auto* clip = getClip(clipId);
-        if (clip) {
-            clipboardReferenceBeat_ = std::min(clipboardReferenceBeat_, clip->placement.startBeat);
-        }
-    }
-
-    // Copy clips maintaining relative positions
+    // Copy clips maintaining relative positions. A Session MIDI clip's placement is leftover, so
+    // it is copied as what its slot plays: its start and one pass of its loop.
     for (auto clipId : clipIds) {
         const auto* clip = getClip(clipId);
         if (clip) {
             clipboard_.push_back(*clip);
+            if (clip->view == ClipView::Session && clip->isMidi())
+                clipboard_.back().setPlacementBeats(
+                    0.0, clip->sessionFirstPassBeats(currentProjectTempoOrDefault()));
         }
     }
+
+    // The earliest start is the paste reference anchor.
+    clipboardReferenceBeat_ = std::numeric_limits<double>::max();
+    for (const auto& clip : clipboard_)
+        clipboardReferenceBeat_ = std::min(clipboardReferenceBeat_, clip.placement.startBeat);
 
     stashClipboardSourcePaths();
     DBG("CLIPBOARD: Copied " << clipboard_.size() << " clip(s)");
@@ -3765,6 +3717,7 @@ void ClipManager::copyToClipboard(const std::unordered_set<ClipId>& clipIds) {
 void ClipManager::copyBeatRangeToClipboard(double startBeat, double endBeat,
                                            const std::vector<TrackId>& trackIds, double tempoBPM) {
     clipboard_.clear();
+    noteClipboard_.clear();
     clipboardReferenceBeat_ = startBeat;
 
     if (startBeat >= endBeat)
@@ -3805,23 +3758,12 @@ void ClipManager::copyBeatRangeToClipboard(double startBeat, double endBeat,
                 trimmedEvent->setLoopLengthSeconds(
                     trimmedEvent->timelineToSource(trimmed.getTimelineLength(tempoBPM)));
             }
-        } else if (clip.isMidi() && !clip.midiNotes.empty()) {
-            // Notes are in beats relative to clip start; re-base to the overlap.
-            const double overlapStartRelBeat = overlapStartBeat - clipStartBeat;
-            const double overlapEndRelBeat = overlapEndBeat - clipStartBeat;
-
-            std::vector<MidiNote> filteredNotes;
-            for (const auto& note : clip.midiNotes) {
-                if (note.startBeat >= overlapStartRelBeat && note.startBeat < overlapEndRelBeat) {
-                    MidiNote adjusted = note;
-                    adjusted.startBeat -= overlapStartRelBeat;
-                    filteredNotes.push_back(adjusted);
-                }
-            }
-            trimmed.midiNotes = filteredNotes;
+        } else if (clip.isMidi()) {
+            // C2: the copy starts at the content heard where the range starts.
+            MidiClipEdit::startAt(trimmed, clip, overlapStartBeat - clipStartBeat);
         }
 
-        // Range copies rewrite content (note partition, loop/offset re-base),
+        // Range copies rewrite content (loop/offset re-base),
         // so they can never paste back into the link group: a later
         // propagation would push the trimmed content over every sibling.
         // Whole-clip copyToClipboard keeps membership; range copies detach.
@@ -3919,7 +3861,6 @@ std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, Track
                 if (clipData.isMidi()) {
                     newClip->midi().sourceFilePath = clipData.midi().sourceFilePath;
                     newClip->midiNotes = clipData.midiNotes;
-                    newClip->midiOffset = clipData.midiOffset;
                     newClip->midiCCData = clipData.midiCCData;
                     newClip->midiPitchBendData = clipData.midiPitchBendData;
                     newClip->midiChannelPressureData = clipData.midiChannelPressureData;
@@ -3971,11 +3912,18 @@ std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, Track
                     newEvent->sourceId = keepSourceId;
                 }
 
+                if (newClip->isMidi() && clipData.isMidi()) {
+                    // C1: the copy's start and loop are the original's; a slot loops what an
+                    // unlooped clip played.
+                    const auto fold = clipData.midiFold();
+                    if (!crossViewToSession || fold.loops())
+                        MidiClipEdit::restore(*newClip, fold.anchorBeats, fold.loopStartBeats,
+                                              fold.loopLengthBeats);
+                    else
+                        MidiClipEdit::restore(*newClip, fold.anchorBeats, fold.anchorBeats,
+                                              newClip->midiFold().loopLengthBeats);
+                }
                 if (!crossViewToSession) {
-                    if (newClip->isMidi() && clipData.isMidi()) {
-                        newClip->loopStartBeats = clipData.loopStartBeats;
-                        newClip->loopLengthBeats = clipData.loopLengthBeats;
-                    }
                     const double pastedLengthBeats = clipData.placement.lengthBeats > 0.0
                                                          ? clipData.placement.lengthBeats
                                                          : clipData.lengthBeats;
@@ -4137,6 +4085,7 @@ void ClipManager::clearClipboard() {
 void ClipManager::setMidiClipClipboard(std::vector<MidiNote> notes, juce::String name,
                                        double lengthBeats) {
     clipboard_.clear();
+    noteClipboard_.clear();
     clipboardReferenceBeat_ = 0.0;
 
     if (notes.empty()) {
@@ -4174,6 +4123,8 @@ void ClipManager::setMidiClipClipboard(std::vector<MidiNote> notes, juce::String
 // ============================================================================
 
 void ClipManager::copyNotesToClipboard(ClipId clipId, const std::vector<size_t>& noteIndices) {
+    // The clipboard holds the last thing copied: notes replace copied clips.
+    clipboard_.clear();
     noteClipboard_.clear();
     noteClipboardMinBeat_ = 0.0;
 

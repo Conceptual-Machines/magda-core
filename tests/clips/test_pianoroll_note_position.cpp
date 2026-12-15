@@ -16,9 +16,8 @@ namespace {
 
 /// Mirrors the absolute-mode display beat calculation for a single clip.
 /// clipStartBeats is the grid's cached value (updated during drag preview).
-double computeAbsoluteDisplayBeat(double clipStartBeats, double noteStartBeat,
-                                  double midiTrimOffset) {
-    return clipStartBeats + noteStartBeat - midiTrimOffset;
+double computeAbsoluteDisplayBeat(double clipStartBeats, double noteStartBeat, double anchorBeats) {
+    return clipStartBeats + noteStartBeat - anchorBeats;
 }
 
 /// Mirrors the relative-mode display beat calculation for a single clip.
@@ -48,7 +47,7 @@ TEST_CASE("Piano roll note position - absolute mode", "[pianoroll][display]") {
         REQUIRE(dragged - original == Catch::Approx(8.0));
     }
 
-    SECTION("midiTrimOffset compensates for left-resize") {
+    SECTION("The anchor compensates for left-resize") {
         // Clip at beat 4, note at beat 2, trimmed by 1 beat from left
         double displayBeat = computeAbsoluteDisplayBeat(4.0, 2.0, 1.0);
         REQUIRE(displayBeat == Catch::Approx(5.0));

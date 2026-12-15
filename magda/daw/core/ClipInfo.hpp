@@ -19,6 +19,7 @@
 
 #include "ClipGainEnvelope.hpp"
 #include "ClipTypes.hpp"
+#include "MidiClipFold.hpp"
 #include "SourcePool.hpp"
 #include "TempoMap.hpp"
 #include "TempoUtils.hpp"
@@ -1019,6 +1020,7 @@ using ClipContent = std::variant<MidiClipModel, AudioClipModel>;
  * @brief Clip data structure containing all clip properties
  */
 struct ClipInfo {
+    friend struct MidiClipEdit;
     ClipId id = INVALID_CLIP_ID;
     TrackId trackId = INVALID_TRACK_ID;
     juce::String name;
@@ -1159,21 +1161,19 @@ struct ClipInfo {
     // Looping
     //
     // Unchanged by #1901. The toggle is shared by both content types, and
-    // loopStartBeats / loopLengthBeats are the MIDI loop in clip beats. Only
+    // loopStartBeats_ / loopLengthBeats_ are the MIDI loop in clip beats. Only
     // an audio clip's source REGION moved, onto its event, because that is a
     // position in a file rather than on the timeline.
     // =========================================================================
 
     bool loopEnabled = false;
-    double loopStartBeats = 0.0;
-    double loopLengthBeats = 0.0;
 
     /// Loop start in TIMELINE beats for whichever content the clip holds.
     /// Same domain rules as loopLengthInBeats below.
     double loopStartInBeats(double projectBpm) const {
         const auto* event = primaryEvent();
         if (event == nullptr)
-            return loopStartBeats;
+            return loopStartBeats_;
 
         return event->sourceInstantToTimelineBeats(event->loopStartSeconds(), projectBpm);
     }
@@ -1189,7 +1189,7 @@ struct ClipInfo {
     double loopLengthInBeats(double projectBpm) const {
         const auto* event = primaryEvent();
         if (event == nullptr)
-            return loopLengthBeats;
+            return loopLengthBeats_;
 
         // The difference of the two mapped boundaries, not a scaled length: a
         // warped region does not stretch uniformly, so scaling its duration
@@ -1200,7 +1200,7 @@ struct ClipInfo {
     }
 
     /**
-     * @brief @ref loopLengthBeats, or the whole clip when it carries a zero.
+     * @brief @ref loopLengthBeats_, or the whole clip when it carries a zero.
      *
      * A v1 project can still hold the 0 sentinel, which would otherwise ask the
      * engine to loop nothing. Read straight from the field rather than through
@@ -1208,7 +1208,7 @@ struct ClipInfo {
      * already in clip beats and needs no source-region mapping.
      */
     double effectiveLoopLengthBeats() const {
-        return loopLengthBeats > 0.0 ? loopLengthBeats : getLengthInBeats();
+        return loopLengthBeats_ > 0.0 ? loopLengthBeats_ : getLengthInBeats();
     }
 
     // =========================================================================
@@ -1347,8 +1347,19 @@ struct ClipInfo {
     };
     std::vector<ChordAnnotation> chordAnnotations;
     int nextChordGroupId = 1;  // Counter for generating unique chord group IDs
-    double midiOffset = 0.0;   // User-controlled start offset in beats (playback / offset marker)
-    double midiTrimOffset = 0.0;  // Left-resize trim offset in beats (content origin on timeline)
+    /// How far into the loop region the clip's start reads, unwrapped.
+    double midiLoopPhaseBeats() const {
+        return midiAnchorBeats_ - loopStartBeats_;
+    }
+
+    /// The fold of this MIDI clip's content, with the clip starting at @p clipStartBeat.
+    MidiFold midiFold(double clipStartBeat) const {
+        return {clipStartBeat, midiAnchorBeats_, loopEnabled, loopStartBeats_, loopLengthBeats_};
+    }
+
+    MidiFold midiFold() const {
+        return midiFold(placement.startBeat);
+    }
 
     /// The read-head curve the clip's notes play through, on the project grid (#3044).
     sdk::sequencer::TimeBend timeBend;
@@ -1627,7 +1638,7 @@ struct ClipInfo {
     /// session playhead sweeps before it wraps. A looping clip wraps at its loop
     /// length, which is the basis SessionClipScheduler uses for the playhead
     /// position. This diverges from getTimelineLength() after a source-BPM
-    /// reinterpretation changes loopLengthBeats without touching
+    /// reinterpretation changes loopLengthBeats_ without touching
     /// placement.lengthBeats; use this (not getTimelineLength) for the slot
     /// progress overlay so the bar and the playhead stay consistent.
     double getTimelineLoopLength(double projectBPM) const {
@@ -1645,8 +1656,8 @@ struct ClipInfo {
         if (loopEnabled) {
             const auto* event = primaryEvent();
             if (event == nullptr) {
-                if (loopLengthBeats > 0.0)
-                    return loopLengthBeats;
+                if (loopLengthBeats_ > 0.0)
+                    return loopLengthBeats_;
             } else if (const double beats = loopLengthInBeats(projectBpm); beats > 0.0) {
                 return beats;
             } else if (!event->autoTempo && isValidBpm(projectBpm) &&
@@ -1657,6 +1668,27 @@ struct ClipInfo {
         }
         return placement.lengthBeats;
     }
+
+    /// A looped MIDI clip's start before its loop (P3), which a Session slot plays once before
+    /// the first repeat. Zero for every other clip.
+    double sessionIntroBeats() const {
+        if (!isMidi() || !loopEnabled || loopLengthBeats_ <= 0.0)
+            return 0.0;
+        return std::max(0.0, loopStartBeats_ - midiAnchorBeats_);
+    }
+
+    /// The first pass of a Session slot: the intro, then one cycle.
+    double sessionFirstPassBeats(double projectBpm) const {
+        return sessionIntroBeats() + sessionCycleBeats(projectBpm);
+    }
+
+  private:
+    /// The start (the content beat the clip's left edge reads, the MIDI twin of
+    /// AudioEvent::sourceAnchorSamples) and the loop region. Only MidiClipEdit changes them;
+    /// everything else reads them through midiFold().
+    double midiAnchorBeats_ = 0.0;
+    double loopStartBeats_ = 0.0;
+    double loopLengthBeats_ = 0.0;
 };
 
 /// Primary audio event of a clip, null-safe on both the clip pointer and the
