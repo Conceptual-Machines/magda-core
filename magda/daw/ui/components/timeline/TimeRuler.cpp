@@ -79,19 +79,23 @@ void TimeRuler::setOtherClipSpans(std::vector<std::pair<double, double>> spans) 
 }
 
 void TimeRuler::drawClipMarkers(juce::Graphics& g) const {
-    // A downward triangle at each edge on the tick strip, below the labels.
+    // A downward triangle at each edge, the playhead's shape and place so the playhead hides it.
     const auto bottom = static_cast<float>(getHeight() - 1);
+    const auto top = static_cast<float>(getHeight() - tickHeightMajor());
     const auto flag = static_cast<float>(CLIP_FLAG_SIZE);
     const auto width = static_cast<float>(getWidth());
     const auto colour = ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY);
     const auto drawFlags = [&](double start, double end, float alpha) {
-        g.setColour(colour.withMultipliedAlpha(alpha));
+        // Opaque, so a tick under a flag never shows through it.
+        const auto background =
+            ActiveTheme::getColour(compact_ ? ActiveTheme::MIDI_LANE : ActiveTheme::BACKGROUND_ALT);
+        g.setColour(background.interpolatedWith(colour.withAlpha(1.0f), alpha));
         for (const double time : {start, end}) {
-            const auto x = static_cast<float>(timeToPixel(time));
+            const auto x = static_cast<float>(timeToPixel(time)) + 0.5f;
             if (x < -flag || x > width + flag)
                 continue;
             juce::Path triangle;
-            triangle.addTriangle(x - flag, bottom - flag, x + flag, bottom - flag, x, bottom);
+            triangle.addTriangle(x - flag, top, x + flag, top, x, bottom);
             g.fillPath(triangle);
         }
     };
