@@ -1758,7 +1758,8 @@ class DrumGridClipGrid : public juce::Component,
                 continue;
             }
 
-            // Hits are square pads in their cell; a muted row dims them.
+            // Hits are square pads in their cell; a muted row, or a hit the clip does not play,
+            // dims them.
             int x = beatToPixel(clipBeatToDisplayBeat(note.startBeat));
             int y = rowIndex * rowHeight_;
             const int cell = juce::jmax(4, rowHeight_ - 8);
@@ -1767,8 +1768,9 @@ class DrumGridClipGrid : public juce::Component,
 
             noteComp->setBounds(x + 1, y + (rowHeight_ - cell) / 2, w, cell);
             noteComp->updateFromNote(note, noteColour);
-            const bool dimmed =
-                (*padRows_)[static_cast<size_t>(rowIndex)].muted || clip->timeBend.isActive();
+            const bool dimmed = (*padRows_)[static_cast<size_t>(rowIndex)].muted ||
+                                clip->timeBend.isActive() ||
+                                !magda::ClipOperations::midiNotePlays(*clip, note);
             noteComp->setAlpha(dimmed ? 0.35f : 1.0f);
             noteComp->setVisible(true);
         }

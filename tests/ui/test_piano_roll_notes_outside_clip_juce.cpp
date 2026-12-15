@@ -12,7 +12,8 @@
 
 /**
  * @file test_piano_roll_notes_outside_clip_juce.cpp
- * @brief The clip's span decides what plays, not which notes the piano roll shows.
+ * @brief The clip's span decides what plays, not which notes the piano roll shows; the notes
+ *        it does not play are dimmed.
  */
 
 using namespace magda;
@@ -50,6 +51,7 @@ class PianoRollNotesOutsideClipTest final : public juce::UnitTest {
         grid.setClip(clipId);
 
         int shown = 0;
+        int dimmed = 0;
         double lastNoteWidth = 0.0;
         for (auto* child : grid.getChildren()) {
             auto* note = dynamic_cast<NoteComponent*>(child);
@@ -58,8 +60,13 @@ class PianoRollNotesOutsideClipTest final : public juce::UnitTest {
             ++shown;
             if (note->getNoteIndex() == 15)
                 lastNoteWidth = note->getWidth();
+            // Notes 0 to 2 end by beat 4, where the clip starts reading, so it never plays them.
+            const bool played = note->getNoteIndex() >= 3;
+            expect((note->getAlpha() < 1.0f) == !played);
+            dimmed += played ? 0 : 1;
         }
         expectEquals(shown, 16);
+        expectEquals(dimmed, 3);
 
         // The last note runs past the clip's end and is drawn whole.
         expectEquals(lastNoteWidth, 2.0 * 40.0);

@@ -2619,7 +2619,10 @@ void PianoRollGridComponent::updateNoteComponentBounds() {
         noteComp->setGhost(!isClipSelected(clipId));
         noteComp->updateFromNote(note, noteColour);
         // Under a time bend the written note is where it is edited; where it plays is drawn over.
-        noteComp->setAlpha(clip->timeBend.isActive() ? 0.35f : 1.0f);
+        // A note the clip does not play is dimmed too.
+        const bool dimmed =
+            clip->timeBend.isActive() || !ClipOperations::midiNotePlays(*clip, note);
+        noteComp->setAlpha(dimmed ? 0.35f : 1.0f);
         noteComp->setVisible(true);
     }
     rebuildSelectedPitchRows();

@@ -209,6 +209,17 @@ class ClipOperations {
         note.lengthBeats = juce::jmax(MIN_MIDI_NOTE_LENGTH_BEATS, note.lengthBeats);
     }
 
+    /** @brief Whether @p clip plays any part of @p note; the editors dim the notes it does not. */
+    static inline bool midiNotePlays(const ClipInfo& clip, const MidiNote& note) {
+        bool plays = false;
+        const double noteEnd = note.startBeat + note.lengthBeats;
+        forEachPlayedRange(clip.midiFold(), clip.placement.lengthBeats,
+                           [&](const MidiFoldPass&, double from, double to) {
+                               plays = plays || (note.startBeat < to && noteEnd > from);
+                           });
+        return plays;
+    }
+
     // ========================================================================
     // Container Operations (clip-level only)
     // ========================================================================
