@@ -344,65 +344,61 @@ TEST_CASE("MidiClip - Real-world scenario", "[midi][clip][integration]") {
     }
 }
 
-TEST_CASE("ClipOperations - MIDI visible range clips stale notes", "[midi][clip][boundary]") {
+TEST_CASE("A note keeps its place and length whatever the clip's span", "[midi][clip][boundary]") {
     using namespace magda;
 
-    ClipInfo clip;
-    clip.setMidiContent();
-    clip.setPlacementBeats(0.0, 4.0);
+    MidiNote past{60, 100, 6.0, 3.0};
+    ClipOperations::normaliseMidiNote(past);
+    CHECK(past.startBeat == Catch::Approx(6.0));
+    CHECK(past.lengthBeats == Catch::Approx(3.0));
 
-    MidiNote outside;
-    outside.startBeat = 4.0;
-    outside.lengthBeats = 1.0;
-    REQUIRE_FALSE(ClipOperations::clipMidiNoteToVisibleRange(clip, outside));
-
-    MidiNote partial;
-    partial.startBeat = 3.5;
-    partial.lengthBeats = 1.0;
-    REQUIRE(ClipOperations::clipMidiNoteToVisibleRange(clip, partial));
-    REQUIRE(partial.startBeat == Catch::Approx(3.5));
-    REQUIRE(partial.lengthBeats == Catch::Approx(0.5));
-
-    clip.midiAnchorBeats = 2.0;
-    MidiNote trimmedOut;
-    trimmedOut.startBeat = 1.0;
-    trimmedOut.lengthBeats = 0.5;
-    REQUIRE_FALSE(ClipOperations::clipMidiNoteToVisibleRange(clip, trimmedOut));
-
-    MidiNote trimmedIn;
-    trimmedIn.startBeat = 2.0;
-    trimmedIn.lengthBeats = 1.0;
-    REQUIRE(ClipOperations::clipMidiNoteToVisibleRange(clip, trimmedIn));
-    REQUIRE(trimmedIn.startBeat == Catch::Approx(2.0));
-    REQUIRE(trimmedIn.lengthBeats == Catch::Approx(1.0));
+    MidiNote early{60, 100, -1.0, 0.001};
+    ClipOperations::normaliseMidiNote(early);
+    CHECK(early.startBeat == Catch::Approx(0.0));
+    CHECK(early.lengthBeats == Catch::Approx(ClipOperations::MIN_MIDI_NOTE_LENGTH_BEATS));
 }
 
-TEST_CASE("ClipManager - addMidiNote rejects notes beyond MIDI clip extent",
+TEST_CASE("Adding, moving and resizing a note ignore the clip's span",
           "[midi][clip][boundary][manager]") {
     using namespace magda;
 
-    ClipManager::getInstance().clearAllClips();
-    ClipId clipId = ClipManager::getInstance().createMidiClipBeats(1, 0.0, 4.0);
+    auto& cm = ClipManager::getInstance();
+    cm.clearAllClips();
+    ClipId clipId = cm.createMidiClipBeats(1, 0.0, 4.0);
     REQUIRE(clipId != INVALID_CLIP_ID);
-
-    MidiNote outside;
-    outside.startBeat = 4.0;
-    outside.lengthBeats = 1.0;
-    outside.noteNumber = 60;
-    REQUIRE_FALSE(ClipManager::getInstance().addMidiNote(clipId, outside));
-
-    auto* clip = ClipManager::getInstance().getClip(clipId);
+    auto* clip = cm.getClip(clipId);
     REQUIRE(clip != nullptr);
-    REQUIRE(clip->midiNotes.empty());
 
-    MidiNote partial;
-    partial.startBeat = 3.5;
-    partial.lengthBeats = 1.0;
-    partial.noteNumber = 62;
-    REQUIRE(ClipManager::getInstance().addMidiNote(clipId, partial));
-    REQUIRE(clip->midiNotes.size() == 1);
-    REQUIRE(clip->midiNotes[0].startBeat == Catch::Approx(3.5));
-    REQUIRE(clip->midiNotes[0].lengthBeats == Catch::Approx(0.5));
+    SECTION("a note past the end is added whole") {
+        REQUIRE(cm.addMidiNote(clipId, MidiNote{60, 100, 4.0, 1.0}));
+        REQUIRE(cm.addMidiNote(clipId, MidiNote{62, 100, 3.5, 1.0}));
+        REQUIRE(clip->midiNotes.size() == 2);
+        CHECK(clip->midiNotes[0].startBeat == Catch::Approx(4.0));
+        CHECK(clip->midiNotes[1].lengthBeats == Catch::Approx(1.0));
+    }
+
+    SECTION("a note moved and stretched past the end keeps both") {
+        REQUIRE(cm.addMidiNote(clipId, MidiNote{60, 100, 1.0, 0.5}));
+        MoveMidiNoteCommand move(clipId, 0, 6.0, 64);
+        move.execute();
+        ResizeMidiNoteCommand resize(clipId, 0, 3.0);
+        resize.execute();
+        CHECK(clip->midiNotes[0].startBeat == Catch::Approx(6.0));
+        CHECK(clip->midiNotes[0].lengthBeats == Catch::Approx(3.0));
+
+        resize.undo();
+        move.undo();
+        CHECK(clip->midiNotes[0].startBeat == Catch::Approx(1.0));
+        CHECK(clip->midiNotes[0].lengthBeats == Catch::Approx(0.5));
+    }
+
+    SECTION("a trimmed clip takes a note before its start") {
+        clip->midiAnchorBeats = 2.0;
+        REQUIRE(cm.addMidiNote(clipId, MidiNote{60, 100, 3.0, 0.5}));
+        MoveMidiNoteCommand move(clipId, 0, 0.5, 60);
+        move.execute();
+        CHECK(clip->midiNotes[0].startBeat == Catch::Approx(0.5));
+    }
 }
 
 TEST_CASE("MIDI note commands ignore invalid delete indices on undo", "[midi][undo][commands]") {
@@ -660,16 +656,10 @@ TEST_CASE("flattenMidiClip - unrolled loops stop looping", "[midi][clip][flatten
         CHECK_FALSE(clip.loopEnabled);
         CHECK(clip.midiAnchorBeats == Catch::Approx(0.0));
 
-        // The visible range is what the sync writes notes from: it has to span
-        // the whole clip now, not one loop.
+        // The editors frame the whole clip now, not one loop.
         const auto range = ClipOperations::getMidiVisibleRange(clip);
         CHECK(range.startBeat == Catch::Approx(0.0));
         CHECK(range.lengthBeats == Catch::Approx(16.0));
-
-        for (const auto& flat : clip.midiNotes) {
-            auto visible = flat;
-            CHECK(ClipOperations::clipMidiNoteToVisibleRange(clip, visible));
-        }
     }
 }
 
@@ -683,15 +673,8 @@ TEST_CASE("A loop shorter than the clip keeps every note in the editor", "[midi]
     clip.loopStartBeats = 4.0;
     clip.loopLengthBeats = 8.0;
 
-    for (double start : {0.0, 6.0, 13.0, 15.5}) {
-        MidiNote note;
-        note.noteNumber = 60;
-        note.startBeat = start;
-        note.lengthBeats = 0.5;
-        note.velocity = 100;
-        CHECK(ClipOperations::clipMidiNoteToVisibleRange(clip, note));
-        CHECK(note.startBeat == Catch::Approx(start));
-    }
+    CHECK(ClipOperations::getMidiVisibleRange(clip).startBeat == Catch::Approx(0.0));
+    CHECK(ClipOperations::getMidiVisibleRange(clip).endBeat() == Catch::Approx(16.0));
 
     SECTION("a loop past the clip end widens the window to the loop end") {
         clip.setPlacementBeats(0.0, 4.0);

@@ -542,50 +542,10 @@ void PianoRollContent::setupGridCallbacks() {
         if (!sourceClip || noteIndex >= sourceClip->midiNotes.size())
             return;
 
-        // Normal movement within same clip (only executed if no cross-clip transfer occurred)
+        // A note stays in its clip wherever it moves; the clip's span decides only what plays.
         auto cmd =
             std::make_unique<magda::MoveMidiNoteCommand>(clipId, noteIndex, newBeat, newNoteNumber);
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
-
-        // After moving, check if note is still visible in this clip (considering offset)
-        auto* clip = magda::ClipManager::getInstance().getClip(clipId);
-        if (clip && clip->isMidi() && noteIndex < clip->midiNotes.size()) {
-            const auto& note = clip->midiNotes[noteIndex];
-            double tempo = 120.0;
-            if (auto* controller = magda::TimelineController::getCurrent()) {
-                tempo = controller->getState().tempo.bpm;
-            }
-            double beatsPerSecond = tempo / 60.0;
-            const auto first = magda::firstPass(clip->midiFold(), clip->placement.endBeat());
-
-            // Outside what the clip's start pass plays, the note belongs to whichever clip
-            // plays its timeline beat.
-            if (note.startBeat < first.windowStart || note.startBeat >= first.windowEnd) {
-                double absoluteBeat = first.timelineOfContentZero + note.startBeat;
-                double absoluteSeconds = absoluteBeat / beatsPerSecond;
-
-                magda::ClipId destClipId = magda::ClipManager::getInstance().getClipAtPosition(
-                    clip->trackId, absoluteSeconds);
-
-                if (destClipId != magda::INVALID_CLIP_ID && destClipId != clipId) {
-                    DBG("  -> Would be visible in clip " << destClipId << ", moving it there");
-                    auto* destClip = magda::ClipManager::getInstance().getClip(destClipId);
-                    if (destClip && destClip->isMidi()) {
-                        // Calculate position in destination clip's content coordinates
-                        // absoluteBeat is timeline position, convert to content position
-                        double relativeNewBeat =
-                            absoluteBeat -
-                            magda::firstPass(destClip->midiFold(), destClip->placement.endBeat())
-                                .timelineOfContentZero;
-
-                        // Move to destination clip
-                        auto moveCmd = std::make_unique<magda::MoveMidiNoteBetweenClipsCommand>(
-                            clipId, noteIndex, destClipId, relativeNewBeat, note.noteNumber);
-                        magda::UndoManager::getInstance().executeCommand(std::move(moveCmd));
-                    }
-                }
-            }
-        }
         // Note: UI refresh handled via ClipManagerListener::clipPropertyChanged()
     };
 

@@ -3146,14 +3146,13 @@ void ClipManager::stretchAudioRight(ClipId clipId, double newLength, double oldL
 bool ClipManager::addMidiNote(ClipId clipId, const MidiNote& note) {
     if (auto* clip = getClip(clipId)) {
         if (clip->isMidi()) {
-            auto clippedNote = note;
-            if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, clippedNote))
-                return false;
+            auto addedNote = note;
+            ClipOperations::normaliseMidiNote(addedNote);
 
-            if (clippedNote.id == INVALID_EVENT_ID)
-                clippedNote.id = clip->allocateMidiEventId();
+            if (addedNote.id == INVALID_EVENT_ID)
+                addedNote.id = clip->allocateMidiEventId();
 
-            clip->midiNotes.push_back(clippedNote);
+            clip->midiNotes.push_back(addedNote);
             notifyClipPropertyChanged(clipId);
             return true;
         }

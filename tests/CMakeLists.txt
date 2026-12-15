@@ -1007,6 +1007,15 @@ target_sources(magda_juce_tests PRIVATE
     clips/test_multi_clip_resize_preview_juce.cpp
     clips/test_clip_volume_handle_juce.cpp
     clips/test_clip_paint_juce.cpp
+    # The clip span decides what plays, not which notes the piano roll shows.
+    ui/test_piano_roll_notes_outside_clip_juce.cpp
+    # The piano roll builds into magda_daw_app, so this target needs it directly.
+    ../magda/daw/ui/components/pianoroll/PianoRollGridComponent.cpp
+    ../magda/daw/ui/components/pianoroll/NoteComponent.cpp
+    ../magda/daw/ui/components/pianoroll/PitchFoldMap.cpp
+    ../magda/daw/ui/components/pianoroll/MidiEditTool.cpp
+    ../magda/daw/ui/components/pianoroll/MidiEditorKey.cpp
+    ../magda/daw/ui/components/common/NoteSlicePopup.cpp
     clips/test_clip_nudge_juce.cpp
     clips/test_clip_drag_targets_juce.cpp
     clips/test_clip_drop_stack_order_juce.cpp

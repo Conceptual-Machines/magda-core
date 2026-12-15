@@ -61,6 +61,8 @@ class ClipOperations {
     // MIDI range helpers
     // ========================================================================
 
+    /// The content the editors frame: its start sits at the clip's start. Notes outside it
+    /// are drawn and edited like any other.
     static inline MidiNoteRange getMidiVisibleRange(const ClipInfo& clip) {
         if (!clip.isMidi())
             return {};
@@ -189,41 +191,11 @@ class ClipOperations {
         return target >= start ? std::optional{target} : std::nullopt;
     }
 
-    static inline bool clipMidiNoteToVisibleRange(const ClipInfo& clip, MidiNote& note) {
-        auto range = getMidiVisibleRange(clip);
-        if (range.lengthBeats <= 0.0 || note.lengthBeats <= 0.0)
-            return false;
-
-        double noteStart = note.startBeat;
-        double noteEnd = note.startBeat + note.lengthBeats;
-        if (noteEnd <= range.startBeat || noteStart >= range.endBeat())
-            return false;
-
-        noteStart = std::max(noteStart, range.startBeat);
-        noteEnd = std::min(noteEnd, range.endBeat());
-
-        if (noteEnd <= noteStart)
-            return false;
-
-        note.startBeat = noteStart;
-        note.lengthBeats = noteEnd - noteStart;
-        return true;
-    }
-
-    static inline bool constrainMidiNoteToVisibleRange(const ClipInfo& clip, MidiNote& note) {
-        auto range = getMidiVisibleRange(clip);
-        if (range.lengthBeats < MIN_MIDI_NOTE_LENGTH_BEATS)
-            return false;
-
+    /// A note keeps its place and length whatever the clip's span; it only starts at or after
+    /// content beat zero and is at least the shortest note long.
+    static inline void normaliseMidiNote(MidiNote& note) {
+        note.startBeat = juce::jmax(0.0, note.startBeat);
         note.lengthBeats = juce::jmax(MIN_MIDI_NOTE_LENGTH_BEATS, note.lengthBeats);
-
-        const double latestStart = range.endBeat() - MIN_MIDI_NOTE_LENGTH_BEATS;
-        note.startBeat = juce::jlimit(range.startBeat, latestStart, note.startBeat);
-
-        if (note.startBeat + note.lengthBeats > range.endBeat())
-            note.lengthBeats = range.endBeat() - note.startBeat;
-
-        return note.lengthBeats > 0.0;
     }
 
     // ========================================================================

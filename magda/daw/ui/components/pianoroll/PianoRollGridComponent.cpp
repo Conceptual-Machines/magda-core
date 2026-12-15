@@ -264,9 +264,8 @@ void PianoRollGridComponent::paint(juce::Graphics& g) {
         previewNote.startBeat = startBeat;
         previewNote.noteNumber = drawingNoteNumber_;
         previewNote.lengthBeats = length;
-        if (const auto* clip = ClipManager::getInstance().getClip(drawingNoteClipId_);
-            clip != nullptr &&
-            ClipOperations::constrainMidiNoteToVisibleRange(*clip, previewNote)) {
+        ClipOperations::normaliseMidiNote(previewNote);
+        if (ClipManager::getInstance().getClip(drawingNoteClipId_) != nullptr) {
             const int x =
                 beatToPixel(displayBeatForClipBeat(drawingNoteClipId_, previewNote.startBeat));
             const int y = noteNumberToY(previewNote.noteNumber);
@@ -409,10 +408,7 @@ void PianoRollGridComponent::paintOverlayNotes(juce::Graphics& g) {
             if (relativeMode_)
                 clipOffsetBeats -= clipStartBeats_;
 
-            for (auto note : clip->midiNotes) {
-                if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, note))
-                    continue;
-
+            for (const auto& note : clip->midiNotes) {
                 // When folded the axis only has rows for the edited clip's own
                 // pitches; ghost notes on other pitches have no row, so hide
                 // them rather than snapping them onto an unrelated row.
@@ -586,8 +582,6 @@ void PianoRollGridComponent::paintBentNotes(juce::Graphics& g) {
         for (const auto& played : playedNotes(*clip, beatsPerBar)) {
             auto note = clip->midiNotes[played.noteIndex];
             note.startBeat = played.startBeat;
-            if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, note))
-                continue;
             if (foldMap_ && foldMap_->isActive() &&
                 foldMap_->noteForRow(foldMap_->rowForNote(note.noteNumber)) != note.noteNumber)
                 continue;
@@ -853,8 +847,8 @@ void PianoRollGridComponent::mouseUp(const juce::MouseEvent& e) {
         drawingNoteClipId_ = INVALID_CLIP_ID;
 
         if (onNoteAdded && clipId != INVALID_CLIP_ID) {
-            const auto* clip = ClipManager::getInstance().getClip(clipId);
-            if (clip && ClipOperations::clipMidiNoteToVisibleRange(*clip, note)) {
+            ClipOperations::normaliseMidiNote(note);
+            if (ClipManager::getInstance().getClip(clipId) != nullptr) {
                 rememberAddedNoteLength(note.lengthBeats);
                 onNoteAdded(clipId, note.startBeat, note.noteNumber, note.lengthBeats,
                             defaultNoteVelocity_);
@@ -1043,11 +1037,7 @@ void PianoRollGridComponent::mouseDoubleClick(const juce::MouseEvent& e) {
         previewNote.noteNumber = insertPos->noteNumber;
         previewNote.lengthBeats = getDefaultNoteLengthBeats();
 
-        const auto* targetClip = ClipManager::getInstance().getClip(insertPos->clipId);
-        if (targetClip != nullptr &&
-            !ClipOperations::clipMidiNoteToVisibleRange(*targetClip, previewNote)) {
-            return;
-        }
+        ClipOperations::normaliseMidiNote(previewNote);
 
         rememberAddedNoteLength(previewNote.lengthBeats);
         onNoteAdded(insertPos->clipId, previewNote.startBeat, previewNote.noteNumber,
@@ -1556,11 +1546,7 @@ void PianoRollGridComponent::updateNotePosition(NoteComponent* note, double beat
         previewNote.startBeat = beat;
         previewNote.noteNumber = noteNumber;
         previewNote.lengthBeats = length;
-        if (!ClipOperations::constrainMidiNoteToVisibleRange(*clip, previewNote)) {
-            note->setVisible(false);
-            rebuildSelectedPitchRows();
-            return;
-        }
+        ClipOperations::normaliseMidiNote(previewNote);
         beat = previewNote.startBeat;
         noteNumber = previewNote.noteNumber;
         length = previewNote.lengthBeats;
@@ -1651,9 +1637,7 @@ void PianoRollGridComponent::setCopyDragPreview(double beat, int noteNumber, dou
         previewNote.startBeat = clipBeat;
         previewNote.noteNumber = ghostNote;
         previewNote.lengthBeats = ghostLength;
-        if (!ClipOperations::constrainMidiNoteToVisibleRange(*srcClip, previewNote))
-            return;
-
+        ClipOperations::normaliseMidiNote(previewNote);
         copyDragGhosts_.push_back({toDisplayBeat(previewNote.startBeat), previewNote.noteNumber,
                                    previewNote.lengthBeats, colour});
     };
@@ -2097,11 +2081,10 @@ double PianoRollGridComponent::clipBeatForDisplayX(ClipId clipId, int mouseX,
     if (!floorToCell) {
         clipBeat = snapBeatToGrid(clipBeat);
     }
-    clipBeat = juce::jmax(0.0, clipBeat);
     if (clip) {
         clipBeat += ClipOperations::getMidiVisibleRange(*clip).startBeat;
     }
-    return clipBeat;
+    return juce::jmax(0.0, clipBeat);
 }
 
 double PianoRollGridComponent::absolutePlayheadBeatForDisplayX(int mouseX) const {
@@ -2208,10 +2191,7 @@ void PianoRollGridComponent::createNoteComponents() {
 
         // Create note component for each note in this clip
         for (size_t i = 0; i < clip->midiNotes.size(); i++) {
-            auto visibleNote = clip->midiNotes[i];
-            if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, visibleNote))
-                continue;
-
+            const auto& storedNote = clip->midiNotes[i];
             auto noteComp = std::make_unique<NoteComponent>(i, this, clipId);
 
             noteComp->onNoteSelected = [this, clipId](size_t index, bool isAdditive) {
@@ -2558,7 +2538,7 @@ void PianoRollGridComponent::createNoteComponents() {
 
             noteComp->setGhost(!isClipSelected(clipId));
             noteComp->setStyle(NoteComponent::Style::ScaleAware);
-            noteComp->updateFromNote(visibleNote, noteColour);
+            noteComp->updateFromNote(storedNote, noteColour);
             noteComp->setInterceptsMouseClicks(!pitchExpressionMode_, !pitchExpressionMode_);
             addAndMakeVisible(noteComp.get());
             noteComponents_.push_back(std::move(noteComp));
@@ -2591,11 +2571,7 @@ void PianoRollGridComponent::updateNoteComponentBounds() {
             continue;
         }
 
-        auto note = clip->midiNotes[noteIndex];
-        if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, note)) {
-            noteComp->setVisible(false);
-            continue;
-        }
+        const auto& note = clip->midiNotes[noteIndex];
 
         // Notes sit at their content beat less the visible start, from the clip start in absolute
         // mode.
@@ -3109,10 +3085,6 @@ PianoRollGridComponent::hitTestExpressionSegment(juce::Point<int> pos) const {
             if (points.size() < 2)
                 continue;
 
-            auto visibleNote = clip->midiNotes[i];
-            if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, visibleNote))
-                continue;
-
             const double noteStartDisplayBeat = displayBeatForClipBeat(clipId, note.startBeat);
             const double centerY = noteNumberToY(note.noteNumber) + noteHeight_ * 0.5;
 
@@ -3159,10 +3131,6 @@ std::optional<PianoRollGridComponent::ExpressionHit> PianoRollGridComponent::hit
             continue;
 
         for (size_t i = 0; i < clip->midiNotes.size(); ++i) {
-            auto visibleNote = clip->midiNotes[i];
-            if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, visibleNote))
-                continue;
-
             const auto& note = clip->midiNotes[i];
             const double noteStartDisplayBeat = displayBeatForClipBeat(clipId, note.startBeat);
             const int startX = beatToPixel(noteStartDisplayBeat);
@@ -3460,10 +3428,6 @@ void PianoRollGridComponent::paintPitchExpression(juce::Graphics& g) {
         const juce::Colour curveColour = getColourForClip(clipId).brighter(0.6f);
 
         for (size_t i = 0; i < clip->midiNotes.size(); ++i) {
-            auto visibleNote = clip->midiNotes[i];
-            if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, visibleNote))
-                continue;
-
             const auto& note = clip->midiNotes[i];
 
             // Use the in-progress working copy for the note being edited

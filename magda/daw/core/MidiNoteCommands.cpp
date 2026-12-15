@@ -246,8 +246,7 @@ void MoveMidiNoteCommand::apply() {
     auto movedNote = clip->midiNotes[noteIndex_];
     movedNote.startBeat = newStartBeat_;
     movedNote.noteNumber = newNoteNumber_;
-    if (!ClipOperations::constrainMidiNoteToVisibleRange(*clip, movedNote))
-        return;
+    ClipOperations::normaliseMidiNote(movedNote);
 
     clip->midiNotes[noteIndex_] = movedNote;
 
@@ -312,8 +311,7 @@ void ResizeMidiNoteCommand::apply() {
 
     auto resizedNote = clip->midiNotes[noteIndex_];
     resizedNote.lengthBeats = newLengthBeats_;
-    if (!ClipOperations::constrainMidiNoteToVisibleRange(*clip, resizedNote))
-        return;
+    ClipOperations::normaliseMidiNote(resizedNote);
 
     clip->midiNotes[noteIndex_] = resizedNote;
 
@@ -696,8 +694,8 @@ void MoveMultipleMidiNotesCommand::apply() {
             auto movedNote = clip->midiNotes[move.noteIndex];
             movedNote.startBeat = move.newStartBeat;
             movedNote.noteNumber = move.newNoteNumber;
-            if (ClipOperations::constrainMidiNoteToVisibleRange(*clip, movedNote))
-                clip->midiNotes[move.noteIndex] = movedNote;
+            ClipOperations::normaliseMidiNote(movedNote);
+            clip->midiNotes[move.noteIndex] = movedNote;
         }
     }
 
@@ -761,8 +759,8 @@ void ResizeMultipleMidiNotesCommand::apply() {
         if (index < clip->midiNotes.size()) {
             auto resizedNote = clip->midiNotes[index];
             resizedNote.lengthBeats = newLen;
-            if (ClipOperations::constrainMidiNoteToVisibleRange(*clip, resizedNote))
-                clip->midiNotes[index] = resizedNote;
+            ClipOperations::normaliseMidiNote(resizedNote);
+            clip->midiNotes[index] = resizedNote;
         }
     }
 
@@ -840,8 +838,7 @@ void MoveMidiNoteBetweenClipsCommand::apply() {
     MidiNote newNote = movedNote_;
     newNote.startBeat = newStartBeat_;
     newNote.noteNumber = newNoteNumber_;
-    if (!ClipOperations::constrainMidiNoteToVisibleRange(*destClip, newNote))
-        return;
+    ClipOperations::normaliseMidiNote(newNote);
 
     size_t oldDestSize = destClip->midiNotes.size();
     if (!clipManager.addMidiNote(destClipId_, newNote) || destClip->midiNotes.size() <= oldDestSize)
@@ -1041,17 +1038,16 @@ void AddMultipleMidiNotesCommand::apply() {
 
     insertedIndices_.clear();
     for (auto& note : notes_) {
-        auto clippedNote = note;
-        if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, clippedNote))
-            continue;
+        auto addedNote = note;
+        ClipOperations::normaliseMidiNote(addedNote);
 
-        if (clippedNote.id == INVALID_EVENT_ID) {
-            clippedNote.id = clip->allocateMidiEventId();
-            note.id = clippedNote.id;
+        if (addedNote.id == INVALID_EVENT_ID) {
+            addedNote.id = clip->allocateMidiEventId();
+            note.id = addedNote.id;
         }
 
         size_t idx = clip->midiNotes.size();
-        clip->midiNotes.push_back(clippedNote);
+        clip->midiNotes.push_back(addedNote);
         insertedIndices_.push_back(idx);
     }
 
