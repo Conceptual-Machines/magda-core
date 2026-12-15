@@ -259,6 +259,8 @@ class TimeRuler : public juce::Component, private juce::Timer {
     }
     ClipEdge clipEdgeAt(int x, int y) const;
     void drawClipMarkers(juce::Graphics& g) const;
+    /// Clears the tick at pixel column x under a marker triangle, so none of it shows by the tip.
+    void clearTickUnder(juce::Graphics& g, int x) const;
 
     // Loop marker interaction
     LoopMarkerInteraction loopInteraction_;

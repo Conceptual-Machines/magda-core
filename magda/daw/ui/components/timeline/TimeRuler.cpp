@@ -78,6 +78,15 @@ void TimeRuler::setOtherClipSpans(std::vector<std::pair<double, double>> spans) 
     }
 }
 
+void TimeRuler::clearTickUnder(juce::Graphics& g, int x) const {
+    const int top = getHeight() - tickHeightMajor();
+    g.setColour(
+        ActiveTheme::getColour(compact_ ? ActiveTheme::MIDI_LANE : ActiveTheme::BACKGROUND_ALT));
+    g.fillRect(x, top, 1, getHeight() - 1 - top);
+    g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER));
+    g.fillRect(x, getHeight() - 1, 1, 1);
+}
+
 void TimeRuler::drawClipMarkers(juce::Graphics& g) const {
     // A downward triangle at each edge, the playhead's shape and place so the playhead hides it.
     const auto bottom = static_cast<float>(getHeight() - 1);
@@ -89,11 +98,14 @@ void TimeRuler::drawClipMarkers(juce::Graphics& g) const {
         // Opaque, so a tick under a flag never shows through it.
         const auto background =
             ActiveTheme::getColour(compact_ ? ActiveTheme::MIDI_LANE : ActiveTheme::BACKGROUND_ALT);
-        g.setColour(background.interpolatedWith(colour.withAlpha(1.0f), alpha));
+        const auto fill = background.interpolatedWith(colour.withAlpha(1.0f), alpha);
         for (const double time : {start, end}) {
-            const auto x = static_cast<float>(timeToPixel(time)) + 0.5f;
+            const int column = timeToPixel(time);
+            const auto x = static_cast<float>(column) + 0.5f;
             if (x < -flag || x > width + flag)
                 continue;
+            clearTickUnder(g, column);
+            g.setColour(fill);
             juce::Path triangle;
             triangle.addTriangle(x - flag, top, x + flag, top, x, bottom);
             g.fillPath(triangle);
@@ -965,19 +977,19 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
         int handleX = timeToPixel(playheadHandlePosition_);
         if (handleX >= 0 && handleX <= width) {
             int tickAreaTop = height - tickHeightMajor();
+            clearTickUnder(g, handleX);
             g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
 
             // Size the triangle to the playhead band (the tick area below the
             // label divider) so it fills that rectangle instead of poking past
             // the ruler bottom into the grid.
-            // Centred on the tick's pixel column, with a stem so the tick never shows by the tip.
+            // Centred on the tick's pixel column.
             juce::Path triangle;
             const auto x = static_cast<float>(handleX) + 0.5f;
             const auto yTop = static_cast<float>(tickAreaTop);
             const auto yTip = static_cast<float>(height - 1);
             triangle.addTriangle(x - 6.0f, yTop, x + 6.0f, yTop, x, yTip);
             g.fillPath(triangle);
-            g.fillRect(handleX, tickAreaTop, 1, height - tickAreaTop);
         }
     }
 
