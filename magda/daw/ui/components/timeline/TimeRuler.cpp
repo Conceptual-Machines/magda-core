@@ -101,7 +101,7 @@ void TimeRuler::drawClipMarkers(juce::Graphics& g) const {
         const auto fill = background.interpolatedWith(colour.withAlpha(1.0f), alpha);
         for (const double time : {start, end}) {
             const int column = timeToPixel(time);
-            const auto x = static_cast<float>(column) + 0.5f;
+            const auto x = static_cast<float>(column);
             if (x < -flag || x > width + flag)
                 continue;
             clearTickUnder(g, column);
@@ -983,9 +983,9 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
             // Size the triangle to the playhead band (the tick area below the
             // label divider) so it fills that rectangle instead of poking past
             // the ruler bottom into the grid.
-            // Centred on the tick's pixel column.
+            // Centred on x, as the editor's playhead and clip edge lines below it are.
             juce::Path triangle;
-            const auto x = static_cast<float>(handleX) + 0.5f;
+            const auto x = static_cast<float>(handleX);
             const auto yTop = static_cast<float>(tickAreaTop);
             const auto yTip = static_cast<float>(height - 1);
             triangle.addTriangle(x - 6.0f, yTop, x + 6.0f, yTop, x, yTip);
