@@ -100,6 +100,11 @@ class TimeRuler : public juce::Component, private juce::Timer {
 
     /// Flags at the clip's start and end on the tick strip; dragging one moves that edge.
     void setClipMarkersEnabled(bool enabled);
+    /// How far left of the clip start, in display seconds, its start marker may go. Unset
+    /// leaves it at the timeline's start.
+    void setClipStartFloor(std::optional<double> seconds) {
+        clipStartFloor_ = seconds;
+    }
     bool areClipMarkersEnabled() const {
         return clipMarkersEnabled_;
     }
@@ -253,6 +258,7 @@ class TimeRuler : public juce::Component, private juce::Timer {
     double clipDragStart_ = 0.0;
     double clipDragEnd_ = 0.0;
     double clipDragMin_ = 0.0;
+    std::optional<double> clipStartFloor_;
     double clipDragFrom_ = 0.0;
     double clipStartDisplay() const {
         return relativeMode ? 0.0 : timeOffset;

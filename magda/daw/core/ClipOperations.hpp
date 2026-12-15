@@ -298,7 +298,10 @@ class ClipOperations {
         const double clipStart = clip.getTimelineStart(bpm);
         const double clipLength = clip.getTimelineLength(bpm);
         double lengthDelta = clipLength - newLength;
-        double newStartTime = juce::jmax(0.0, clipStart + lengthDelta);
+        // A session clip's placement start is not a timeline position, so nothing floors it.
+        double newStartTime = clip.view == ClipView::Session
+                                  ? clipStart + lengthDelta
+                                  : juce::jmax(0.0, clipStart + lengthDelta);
         double actualDelta = newStartTime - clipStart;
 
         // Container resizing leaves the loop's own source or musical authority alone.

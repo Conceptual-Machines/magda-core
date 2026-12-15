@@ -294,7 +294,7 @@ void TimeRuler::mouseDown(const juce::MouseEvent& event) {
         clipEdgeDrag_ = edge;
         clipDragStart_ = clipStartDisplay();
         clipDragEnd_ = clipDragStart_ + clipLength;
-        clipDragMin_ = relativeMode ? -timeOffset : 0.0;
+        clipDragMin_ = clipStartFloor_.value_or(relativeMode ? -timeOffset : 0.0);
         clipDragFrom_ = edge == ClipEdge::Start ? clipDragStart_ : clipDragEnd_;
         setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
         return;

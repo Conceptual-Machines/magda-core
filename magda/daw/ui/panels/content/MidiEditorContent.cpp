@@ -341,19 +341,29 @@ MidiEditorContent::MidiEditorContent() {
         const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
         auto* controller = magda::TimelineController::getCurrent();
         if (clip == nullptr || controller == nullptr) {
-            clipEdgeDragOrigin_.reset();
+            clipEdgeDrag_.reset();
             return;
         }
         const double bpm = controller->getState().tempo.bpm;
-        if (!clipEdgeDragOrigin_)
-            clipEdgeDragOrigin_ = relativeTimeMode_ ? facadeTimelineStart(*clip, bpm) : 0.0;
-        const double seconds = *clipEdgeDragOrigin_ + displayTime;
-        const auto* map = controller->tempoMap();
-        const double beat = map != nullptr ? map->timeToBeat(seconds) : seconds * bpm / 60.0;
-        const double length =
-            startEdge ? clip->placement.endBeat() - beat : beat - clip->placement.startBeat;
+        // A session clip's ruler counts from its own start at the launch tempo.
+        const bool session = clip->view == magda::ClipView::Session;
+        const auto* map = session ? nullptr : controller->tempoMap();
+        const auto toBeat = [&](double seconds) {
+            return map != nullptr ? map->timeToBeat(seconds) : seconds * bpm / 60.0;
+        };
+        if (!clipEdgeDrag_) {
+            if (session)
+                clipEdgeDrag_ = ClipEdgeDragFrame{0.0, 0.0, clip->placement.lengthBeats};
+            else
+                clipEdgeDrag_ =
+                    ClipEdgeDragFrame{relativeTimeMode_ ? facadeTimelineStart(*clip, bpm) : 0.0,
+                                      clip->placement.startBeat, clip->placement.endBeat()};
+        }
+        const auto frame = *clipEdgeDrag_;
+        const double beat = toBeat(frame.originSeconds + displayTime);
+        const double length = startEdge ? frame.endBeat - beat : beat - frame.startBeat;
         if (finished)
-            clipEdgeDragOrigin_.reset();
+            clipEdgeDrag_.reset();
         if (std::abs(length - clip->placement.lengthBeats) <= 1e-9)
             return;
         magda::UndoManager::getInstance().executeCommand(std::make_unique<magda::ResizeClipCommand>(
@@ -664,13 +674,17 @@ void MidiEditorContent::updateTimeRuler() {
         timeRuler_->setTimeOffset(0.0);
         timeRuler_->setClipLength(0.0);
     }
-    // A looped or session clip's ruler shows its content, not its edges. On the timeline, the
-    // other clips shown are marked too.
-    const bool onTimeline =
-        clip != nullptr && !clip->loopEnabled && clip->view != magda::ClipView::Session;
-    timeRuler_->setClipMarkersEnabled(onTimeline);
+    // A looped clip's ruler shows its content, not its edges. On the timeline, the other clips
+    // shown are marked too; a session clip's start may go back to its content's first beat.
+    const bool markers = clip != nullptr && !clip->loopEnabled;
+    const bool session = clip != nullptr && clip->view == magda::ClipView::Session;
+    timeRuler_->setClipMarkersEnabled(markers);
+    timeRuler_->setClipStartFloor(
+        markers && session
+            ? std::optional<double>{-std::max(0.0, clip->midiFold().anchorBeats) * 60.0 / tempo}
+            : std::nullopt);
     std::vector<std::pair<double, double>> others;
-    if (onTimeline && !relativeTimeMode_) {
+    if (markers && !session && !relativeTimeMode_) {
         for (const auto id : shownClipIds()) {
             const auto* other = magda::ClipManager::getInstance().getClip(id);
             if (other == nullptr || id == editingClipId_)
