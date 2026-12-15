@@ -203,6 +203,9 @@ class MidiEditorContent : public PanelContent,
     static void setBeatOne(magda::ClipId clipId, double contentBeat);
     /// Where the editor's grid counts from, in content beats: beat 1 in clip view, else 0.
     double gridOriginBeats(magda::ClipId clipId) const;
+    /// A ruler position, which the ruler reports in seconds, in display beats. A position the
+    /// ruler snapped lands exactly on its grid beat instead of next to it.
+    double rulerBeat(double displaySeconds, double bpm) const;
 
     // --- Layout constants ---
     // The compact v1 ruler: loop strip on top, labels beside their lines.

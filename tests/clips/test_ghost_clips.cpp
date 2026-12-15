@@ -33,10 +33,10 @@ static TrackId createTrack(const char* name = "Track") {
     return TrackManager::getInstance().createTrack(name, TrackType::Media);
 }
 
-static ClipId createMidi(TrackId trackId, double start, double length,
+static ClipId createMidi(TrackId trackId, double startBeats, double lengthBeats,
                          const std::vector<double>& noteBeatPositions = {}) {
     auto& cm = ClipManager::getInstance();
-    ClipId id = cm.createMidiClip(trackId, start, length, ClipView::Arrangement);
+    ClipId id = cm.createMidiClipBeats(trackId, startBeats, lengthBeats, ClipView::Arrangement);
     if (!noteBeatPositions.empty()) {
         auto* clip = cm.getClip(id);
         for (double beat : noteBeatPositions) {
@@ -76,7 +76,7 @@ TEST_CASE("Ghost duplicate shares a link group", "[clip][ghost]") {
     resetState();
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
-    ClipId original = createMidi(track, 0.0, 2.0, {0.0, 1.0});
+    ClipId original = createMidi(track, 0.0, 4.0, {0.0, 1.0});
 
     ClipId ghost = cm.duplicateClipAsGhost(original);
     REQUIRE(ghost != INVALID_CLIP_ID);
@@ -104,7 +104,7 @@ TEST_CASE("Ghost duplicate shares a link group", "[clip][ghost]") {
     }
 
     SECTION("Distinct sources get distinct groups") {
-        ClipId other = createMidi(track, 10.0, 2.0, {0.0});
+        ClipId other = createMidi(track, 20.0, 4.0, {0.0});
         cm.duplicateClipAsGhost(other);
         REQUIRE(cm.getClip(other)->linkGroupId != orig->linkGroupId);
     }
@@ -119,7 +119,7 @@ TEST_CASE("Content edits propagate to link-group siblings", "[clip][ghost]") {
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
     TrackId track2 = createTrack("Track 2");
-    ClipId a = createMidi(track, 0.0, 2.0, {0.0, 1.0});
+    ClipId a = createMidi(track, 0.0, 4.0, {0.0, 1.0});
     ClipId b = cm.duplicateClipAsGhostAtBeats(a, 8.0, track2);
     REQUIRE(b != INVALID_CLIP_ID);
 
@@ -171,7 +171,7 @@ TEST_CASE("Content edits propagate to link-group siblings", "[clip][ghost]") {
         ClipId c = cm.duplicateClipAsGhostAtBeats(a, 24.0);
         REQUIRE(cm.getLinkGroupIndex(c) == 3);
 
-        ClipId lone = createMidi(track, 40.0, 2.0);
+        ClipId lone = createMidi(track, 80.0, 4.0);
         REQUIRE(cm.getLinkGroupIndex(lone) == 0);
 
         // Deleting a member re-packs the indices.
@@ -205,7 +205,7 @@ TEST_CASE("Content edits propagate to link-group siblings", "[clip][ghost]") {
     }
 
     SECTION("Unlinked clips never propagate") {
-        ClipId lone = createMidi(track, 20.0, 2.0, {0.0});
+        ClipId lone = createMidi(track, 40.0, 4.0, {0.0});
         auto* loneClip = cm.getClip(lone);
         loneClip->midiNotes[0].noteNumber = 40;
         cm.forceNotifyClipPropertyChanged(lone);
@@ -231,7 +231,7 @@ TEST_CASE("ClipManager::BatchScope destructor survives a throwing listener", "[c
     resetState();
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
-    ClipId clip = createMidi(track, 0.0, 4.0, {0.0});
+    ClipId clip = createMidi(track, 0.0, 8.0, {0.0});
 
     ThrowingBatchListener listener;
     cm.addListener(&listener);
@@ -249,7 +249,7 @@ TEST_CASE("Per-instance edits do not propagate or notify siblings", "[clip][ghos
     resetState();
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
-    ClipId a = createMidi(track, 0.0, 2.0, {0.0});
+    ClipId a = createMidi(track, 0.0, 4.0, {0.0});
     ClipId b = cm.duplicateClipAsGhostAtBeats(a, 8.0);
 
     SECTION("per-instance edit: no sibling copy, no sibling notification") {
@@ -289,7 +289,7 @@ TEST_CASE("Link-group index stays consistent through the group lifecycle", "[cli
     resetState();
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
-    ClipId a = createMidi(track, 0.0, 2.0, {0.0});
+    ClipId a = createMidi(track, 0.0, 4.0, {0.0});
     ClipId b = cm.duplicateClipAsGhostAtBeats(a, 8.0);
     ClipId c = cm.duplicateClipAsGhostAtBeats(a, 16.0);
 
@@ -339,7 +339,7 @@ TEST_CASE("Make unique detaches a member", "[clip][ghost]") {
     resetState();
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
-    ClipId a = createMidi(track, 0.0, 2.0, {0.0});
+    ClipId a = createMidi(track, 0.0, 4.0, {0.0});
     // Explicit non-overlapping positions: overlapping duplicates would be
     // trimmed/deleted by resolveOverlaps.
     ClipId b = cm.duplicateClipAsGhostAtBeats(a, 8.0);
@@ -381,7 +381,7 @@ TEST_CASE("Make unique detaches a member", "[clip][ghost]") {
     }
 
     SECTION("MakeClipUniqueCommand cannot run on a non-ghost") {
-        ClipId lone = createMidi(track, 20.0, 2.0);
+        ClipId lone = createMidi(track, 40.0, 4.0);
         MakeClipUniqueCommand cmd(lone);
         REQUIRE_FALSE(cmd.canExecute());
     }
@@ -391,7 +391,7 @@ TEST_CASE("Delete-undo rejoins with the group's current content", "[clip][ghost]
     resetState();
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
-    ClipId a = createMidi(track, 0.0, 2.0, {0.0});
+    ClipId a = createMidi(track, 0.0, 4.0, {0.0});
     ClipId b = cm.duplicateClipAsGhostAtBeats(a, 8.0);
 
     // Delete B, then edit A while B is gone.
@@ -412,7 +412,7 @@ TEST_CASE("Deleting members keeps survivors intact", "[clip][ghost]") {
     resetState();
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
-    ClipId a = createMidi(track, 0.0, 2.0, {0.0});
+    ClipId a = createMidi(track, 0.0, 4.0, {0.0});
     ClipId b = cm.duplicateClipAsGhostAtBeats(a, 8.0);
     ClipId c = cm.duplicateClipAsGhostAtBeats(a, 16.0);
 
@@ -438,7 +438,7 @@ TEST_CASE("DuplicateClipCommand asGhost undo reverts the created group", "[clip]
     resetState();
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
-    ClipId original = createMidi(track, 0.0, 2.0, {0.0});
+    ClipId original = createMidi(track, 0.0, 4.0, {0.0});
 
     DuplicateClipCommand cmd(original, /*asGhost=*/true);
     cmd.execute();
@@ -461,7 +461,7 @@ TEST_CASE("Split behaviour on ghosts", "[clip][ghost][split]") {
     TrackId track = createTrack();
 
     SECTION("Non-looped MIDI split keeps every note, so it is windowing and keeps the group") {
-        ClipId a = createMidi(track, 0.0, 4.0, {0.0, 4.0});
+        ClipId a = createMidi(track, 0.0, 8.0, {0.0, 4.0});
         ClipId b = cm.duplicateClipAsGhostAtBeats(a, 16.0);
         const int groupId = cm.getClip(a)->linkGroupId;
         ClipId right = cm.splitClipAtBeat(a, 4.0, 120.0);
@@ -474,7 +474,7 @@ TEST_CASE("Split behaviour on ghosts", "[clip][ghost][split]") {
     }
 
     SECTION("Looped MIDI split is pure windowing and keeps the group") {
-        ClipId a = createMidi(track, 0.0, 4.0, {0.0, 1.0});
+        ClipId a = createMidi(track, 0.0, 8.0, {0.0, 1.0});
         auto* clipA = cm.getClip(a);
         clipA->loopEnabled = true;
         magda::test::setMidiLoopLength(*clipA, 2.0);
@@ -497,8 +497,8 @@ TEST_CASE("Flatten detaches the clip from its link group", "[clip][ghost]") {
     // Looped ghost pair: flattening unrolls the loop into literal notes,
     // which rewrites shared content, so the flattened clip must leave the
     // group (same rule as the non-looped split detach). The sibling keeps
-    // its own windowed loop. createMidi length is seconds: 2 s = 4 beats.
-    ClipId a = createMidi(track, 0.0, 2.0, {0.0, 1.0});
+    // its own windowed loop.
+    ClipId a = createMidi(track, 0.0, 4.0, {0.0, 1.0});
     auto* clipA = cm.getClip(a);
     clipA->loopEnabled = true;
     magda::test::setMidiLoopLength(*clipA, 2.0);
@@ -525,7 +525,7 @@ TEST_CASE("Pasted whole-clip ghost adopts the group's current content",
     resetState();
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
-    ClipId a = createMidi(track, 0.0, 2.0, {0.0});
+    ClipId a = createMidi(track, 0.0, 4.0, {0.0});
     ClipId b = cm.duplicateClipAsGhostAtBeats(a, 8.0);
 
     // Copy A, then edit the group AFTER the copy: the clipboard snapshot is
@@ -556,7 +556,7 @@ TEST_CASE("Range copies detach from the group", "[clip][ghost][clipboard]") {
     resetState();
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
-    ClipId a = createMidi(track, 0.0, 4.0, {0.0, 1.0, 2.0, 3.0});
+    ClipId a = createMidi(track, 0.0, 8.0, {0.0, 1.0, 2.0, 3.0});
     cm.duplicateClipAsGhostAtBeats(a, 16.0);
     REQUIRE(cm.isGhostClip(a));
 
@@ -573,7 +573,7 @@ TEST_CASE("Whole-clip copy/paste keeps membership", "[clip][ghost][clipboard]") 
     resetState();
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
-    ClipId a = createMidi(track, 0.0, 2.0, {0.0});
+    ClipId a = createMidi(track, 0.0, 4.0, {0.0});
     cm.duplicateClipAsGhost(a);
     const int groupId = cm.getClip(a)->linkGroupId;
 
@@ -600,9 +600,9 @@ TEST_CASE("linkGroupId serializes round-trip", "[clip][ghost][serialization]") {
     resetState();
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
-    ClipId a = createMidi(track, 0.0, 2.0, {0.0});
+    ClipId a = createMidi(track, 0.0, 4.0, {0.0});
     ClipId b = cm.duplicateClipAsGhost(a);
-    ClipId lone = createMidi(track, 10.0, 2.0);
+    ClipId lone = createMidi(track, 20.0, 4.0);
     const int groupId = cm.getClip(a)->linkGroupId;
     REQUIRE(groupId != 0);
 
@@ -622,7 +622,7 @@ TEST_CASE("linkGroupId serializes round-trip", "[clip][ghost][serialization]") {
     REQUIRE(cm.getClip(lone)->linkGroupId == 0);
 
     // restoreClip bumped the group counter: a new group must not collide.
-    ClipId fresh = createMidi(track, 20.0, 2.0);
+    ClipId fresh = createMidi(track, 40.0, 4.0);
     cm.duplicateClipAsGhost(fresh);
     REQUIRE(cm.getClip(fresh)->linkGroupId != groupId);
 
@@ -637,7 +637,7 @@ TEST_CASE("Ghosts share beat 1", "[clip][ghost]") {
     resetState();
     auto& cm = ClipManager::getInstance();
     const TrackId track = createTrack();
-    const ClipId original = createMidi(track, 0.0, 4.0, {0.0, 1.0});
+    const ClipId original = createMidi(track, 0.0, 8.0, {0.0, 1.0});
     const ClipId ghost = cm.duplicateClipAsGhost(original);
     REQUIRE(ghost != INVALID_CLIP_ID);
 

@@ -601,6 +601,52 @@ class SetMidiClipLoopLengthBeatsCommand : public ClipEditCommand {
     double bpm_;
 };
 
+/** @brief Moves a MIDI clip's loop region, start and length in content beats, as one edit. */
+class SetMidiClipLoopRegionBeatsCommand : public ClipEditCommand {
+  public:
+    SetMidiClipLoopRegionBeatsCommand(ClipId clipId, double loopStartBeats, double loopLengthBeats)
+        : ClipEditCommand(clipId),
+          clipId_(clipId),
+          loopStartBeats_(loopStartBeats),
+          loopLengthBeats_(loopLengthBeats) {
+        if (auto* clip = ClipManager::getInstance().getClip(clipId))
+            if (clip->isMidi())
+                oldMidi_ = clip->midiFold();
+    }
+
+    void apply() override {
+        midiAfter_.apply(clipId_, [this] {
+            ClipManager::getInstance().setMidiLoopRegionBeats(clipId_, loopStartBeats_,
+                                                              loopLengthBeats_);
+        });
+    }
+    void undo() override {
+        ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
+    }
+    juce::String getDescription() const override {
+        return "Set MIDI Clip Loop Region";
+    }
+
+    bool canMergeWith(const UndoableCommand* other) const override {
+        if (const auto* o = dynamic_cast<const SetMidiClipLoopRegionBeatsCommand*>(other))
+            return o->clipId_ == clipId_;
+        return false;
+    }
+    void mergeFrom(const UndoableCommand* other) override {
+        const auto* o = static_cast<const SetMidiClipLoopRegionBeatsCommand*>(other);
+        midiAfter_ = o->midiAfter_;
+        loopStartBeats_ = o->loopStartBeats_;
+        loopLengthBeats_ = o->loopLengthBeats_;
+    }
+
+  private:
+    ClipId clipId_;
+    MidiFoldAfter midiAfter_;
+    MidiFold oldMidi_;
+    double loopStartBeats_;
+    double loopLengthBeats_;
+};
+
 /**
  * @brief Command for relocating a clip's loop region (start + length) as a
  *        unit. Wraps ClipManager::relocateLoopRegion, which snaps the
@@ -610,13 +656,13 @@ class SetMidiClipLoopLengthBeatsCommand : public ClipEditCommand {
  */
 class SetClipLoopRangeCommand : public ClipEditCommand {
   public:
-    SetClipLoopRangeCommand(ClipId clipId, double newLoopStart, double newLoopLength,
-                            double bpm = 120.0)
+    /// An audio clip's region, in source seconds. A MIDI clip's region is set in beats with
+    /// SetMidiClipLoopRegionBeatsCommand.
+    SetClipLoopRangeCommand(ClipId clipId, double newLoopStart, double newLoopLength)
         : ClipEditCommand(clipId),
           clipId_(clipId),
           newLoopStart_(newLoopStart),
-          newLoopLength_(newLoopLength),
-          bpm_(bpm) {
+          newLoopLength_(newLoopLength) {
         if (auto* clip = ClipManager::getInstance().getClip(clipId)) {
             const auto* ev = clip->primaryEvent();
             if (ev != nullptr) {
@@ -635,8 +681,7 @@ class SetClipLoopRangeCommand : public ClipEditCommand {
 
     void apply() override {
         midiAfter_.apply(clipId_, [this] {
-            ClipManager::getInstance().relocateLoopRegion(clipId_, newLoopStart_, newLoopLength_,
-                                                          bpm_);
+            ClipManager::getInstance().relocateLoopRegion(clipId_, newLoopStart_, newLoopLength_);
         });
     }
     void undo() override {
@@ -662,7 +707,6 @@ class SetClipLoopRangeCommand : public ClipEditCommand {
         midiAfter_ = o->midiAfter_;
         newLoopStart_ = o->newLoopStart_;
         newLoopLength_ = o->newLoopLength_;
-        bpm_ = o->bpm_;
     }
 
   private:
@@ -676,7 +720,6 @@ class SetClipLoopRangeCommand : public ClipEditCommand {
     double oldSourceSampleRate_ = 0.0;
     bool isAudio_ = false;
     MidiFold oldMidi_;
-    double bpm_;
 };
 
 class SetMusicalClipLoopRangeCommand : public ClipEditCommand {

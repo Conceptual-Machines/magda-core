@@ -432,7 +432,7 @@ class ProjectSerializerMidiRoundtripTest final : public juce::UnitTest {
 
         // Create a track and a MIDI clip
         auto trackId = TrackManager::getInstance().createTrack("Test Track");
-        auto clipId = ClipManager::getInstance().createMidiClip(trackId, 0.0, 4.0);
+        auto clipId = ClipManager::getInstance().createMidiClipBeats(trackId, 0.0, 8.0);
 
         // Add notes, CC, and pitch bend data
         ClipManager::getInstance().addMidiNote(clipId, {60, 100, 0.0, 1.0});

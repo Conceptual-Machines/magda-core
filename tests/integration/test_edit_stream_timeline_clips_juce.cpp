@@ -208,7 +208,7 @@ class EditStreamTimelineClipsTest final : public juce::UnitTest {
         exec(std::make_unique<JoinClipsCommand>(a1, rightOfA1, 120.0));
         exec(std::make_unique<InsertTimeCommand>(4.0, 2.0, std::vector{a}, 120.0));
         exec(std::make_unique<RippleDeleteRangeCommand>(1.0, 1.5, std::vector<TrackId>{}, 120.0));
-        exec(std::make_unique<DeleteTimeSelectionCommand>(1.0, 2.5, std::vector<TrackId>{}, 120.0));
+        exec(std::make_unique<DeleteTimeSelectionCommand>(2.0, 5.0, std::vector<TrackId>{}, 120.0));
         exec(std::make_unique<FlattenMidiClipCommand>(ghost));
         clips.copyToClipboard({ghost});
         exec(std::make_unique<PasteClipCommand>(BeatPosition{16.0}, b, ClipView::Arrangement, -1,

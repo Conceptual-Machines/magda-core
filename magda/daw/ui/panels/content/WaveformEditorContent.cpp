@@ -289,7 +289,7 @@ WaveformEditorContent::WaveformEditorContent() {
             // differ.
             magda::UndoManager::getInstance().executeCommand(
                 std::make_unique<magda::SetClipLoopRangeCommand>(editingClipId_, newLoopStart,
-                                                                 newLoopLength, bpm));
+                                                                 newLoopLength));
         }
     };
 
@@ -1436,8 +1436,7 @@ void WaveformEditorContent::sliceAtGrid() {
     if (gridBeats <= 0.0)
         return;
 
-    double gridInterval = gridBeats * 60.0 / bpm;
-    magda::sliceClipAtGrid(editingClipId_, gridInterval, bpm);
+    magda::sliceClipAtGrid(editingClipId_, gridBeats, bpm);
 
     editingClipId_ = magda::INVALID_CLIP_ID;
     gridComponent_->setClip(magda::INVALID_CLIP_ID);

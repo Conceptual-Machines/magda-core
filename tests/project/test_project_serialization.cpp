@@ -2114,8 +2114,8 @@ TEST_CASE("Saved audio library warp markers survive BPM mismatch re-import",
     REQUIRE(sourceFile.replaceWithText("not decoded in this regression test"));
 
     auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
-    auto clipId = ClipManager::getInstance().createAudioClip(
-        trackId, 0.0, 4.0, sourceFile.getFullPathName(), ClipView::Arrangement, 120.0);
+    auto clipId = ClipManager::getInstance().createAudioClipBeats(
+        trackId, 0.0, 8.0, sourceFile.getFullPathName(), ClipView::Arrangement);
     REQUIRE(clipId != INVALID_CLIP_ID);
 
     auto* clip = ClipManager::getInstance().getClip(clipId);
@@ -2132,8 +2132,8 @@ TEST_CASE("Saved audio library warp markers survive BPM mismatch re-import",
     REQUIRE(ClipManager::getInstance().saveClipToLibrary(clipId));
 
     ClipManager::getInstance().clearAllClips();
-    auto reimportedId = ClipManager::getInstance().createAudioClip(
-        trackId, 0.0, 4.0, sourceFile.getFullPathName(), ClipView::Arrangement, 120.0);
+    auto reimportedId = ClipManager::getInstance().createAudioClipBeats(
+        trackId, 0.0, 8.0, sourceFile.getFullPathName(), ClipView::Arrangement);
     REQUIRE(reimportedId != INVALID_CLIP_ID);
 
     auto* reimported = ClipManager::getInstance().getClip(reimportedId);
@@ -2878,7 +2878,7 @@ TEST_CASE("Comprehensive Project Serialization", "[project][serialization][compr
         trackManager.addDeviceToTrack(trackId, device);
 
         // Add a MIDI clip to the track
-        auto clipId = clipManager.createMidiClip(trackId, 0.0, 4.0);
+        auto clipId = clipManager.createMidiClipBeats(trackId, 0.0, 8.0);
 
         // Get the clip and add some MIDI notes directly
         auto* clip = clipManager.getClip(clipId);
@@ -4694,9 +4694,9 @@ TEST_CASE("Legacy unassigned Session clips migrate into deterministic durable sl
     ProjectTestFixture fixture;
     const auto trackId = TrackManager::getInstance().createTrack("Legacy", TrackType::Media);
     const auto first =
-        ClipManager::getInstance().createMidiClip(trackId, 0.0, 4.0, ClipView::Session);
+        ClipManager::getInstance().createMidiClipBeats(trackId, 0.0, 8.0, ClipView::Session);
     const auto second =
-        ClipManager::getInstance().createMidiClip(trackId, 0.0, 4.0, ClipView::Session);
+        ClipManager::getInstance().createMidiClipBeats(trackId, 0.0, 8.0, ClipView::Session);
     REQUIRE(first != INVALID_CLIP_ID);
     REQUIRE(second != INVALID_CLIP_ID);
 

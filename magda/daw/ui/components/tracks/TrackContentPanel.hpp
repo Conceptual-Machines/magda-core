@@ -366,6 +366,8 @@ class TrackContentPanel : public juce::Component,
     double scrollX_ = 0.0;        // the controller's horizontal scroll, whole pixels
     double verticalZoom = 1.0;    // track height multiplier
     double timelineLength = 0.0;  // Will be loaded from config
+    /// The timeline's length in beats, as the timeline state holds it.
+    double timelineLengthBeats() const;
     ViewMode currentViewMode_ = ViewMode::Arrange;
 
     // Time display mode and tempo (for grid drawing)
@@ -412,8 +414,8 @@ class TrackContentPanel : public juce::Component,
 
     // Selection state
     bool isCreatingSelection = false;
-    double selectionStartTime = -1.0;
-    double selectionEndTime = -1.0;
+    double selectionStartBeats = -1.0;
+    double selectionEndBeats = -1.0;
 
     // Per-track selection state
     bool isShiftHeld = false;
@@ -422,15 +424,15 @@ class TrackContentPanel : public juce::Component,
 
     // Move selection state
     bool isMovingSelection = false;
-    double moveDragStartTime = -1.0;
-    double moveSelectionOriginalStart = -1.0;
-    double moveSelectionOriginalEnd = -1.0;
+    double moveDragStartBeats = -1.0;
+    double moveSelectionOriginalStartBeats = -1.0;
+    double moveSelectionOriginalEndBeats = -1.0;
     std::set<int> moveSelectionOriginalTracks;
 
     // Clips being moved with time selection
     struct TimeSelectionClipInfo {
         ClipId clipId = INVALID_CLIP_ID;
-        double originalStartTime = 0.0;
+        double originalStartBeat = 0.0;
     };
     std::vector<TimeSelectionClipInfo> clipsInTimeSelection_;
     bool needsSplitOnFirstDrag_ = false;
@@ -438,17 +440,17 @@ class TrackContentPanel : public juce::Component,
     bool isCopyingSelection_ = false;
     void splitClipsAtSelectionBoundaries();
     void captureClipsInTimeSelection();
-    void moveClipsWithTimeSelection(double deltaTime);
-    void commitClipsInTimeSelection(double deltaTime);
+    void moveClipsWithTimeSelection(double deltaBeats);
+    void commitClipsInTimeSelection(double deltaBeats);
     /** @brief Ghost each captured clip's selected slice at its drop position. */
-    void previewSelectionCopy(double deltaTime);
-    /** @brief Copy each captured clip's selected slice @p deltaTime later, leaving it whole. */
-    void commitSelectionCopy(double deltaTime);
+    void previewSelectionCopy(double deltaBeats);
+    /** @brief Copy each captured clip's selected slice @p deltaBeats later, leaving it whole. */
+    void commitSelectionCopy(double deltaBeats);
 
     // Clips captured during time selection resize (for trim-on-drag)
     struct ClipOriginalData {
-        double originalStartTime = 0.0;
-        double originalLength = 0.0;
+        double originalStartBeat = 0.0;
+        double originalLengthBeats = 0.0;
         TrackId originalTrackId = INVALID_TRACK_ID;
     };
     std::unordered_map<ClipId, ClipOriginalData> originalClipsInSelection_;
@@ -482,7 +484,7 @@ class TrackContentPanel : public juce::Component,
     /** @brief Match child z-order to the lane stacking order (#2003) without a rebuild. */
     void restackClipComponents();
     void createClipFromTimeSelection();  // Called on double-click with selection
-    void createMidiClipAtPosition(TrackId trackId, double startTime);
+    void createMidiClipAtPosition(TrackId trackId, double startBeat);
     void createMidiClipFromBeatRange(TrackId trackId, double startBeat, double endBeat);
     double snappedBeatForPixel(int x) const;
     ClipComponent* getClipComponentAt(int x, int y) const;
@@ -565,15 +567,15 @@ class TrackContentPanel : public juce::Component,
     ClipId anchorClipId_ = INVALID_CLIP_ID;
     struct ClipDragInfo {
         ClipId clipId = INVALID_CLIP_ID;
-        double originalStartTime = 0.0;
+        double originalStartBeat = 0.0;
         TrackId originalTrackId = INVALID_TRACK_ID;
         int originalTrackIndex = -1;
     };
     std::vector<ClipDragInfo> multiClipDragInfos_;
     juce::Point<int> multiClipDragStartPos_;
     double multiClipDragStartScrollX_ = 0.0;
-    double multiClipDragStartTime_ = 0.0;
-    double multiClipDragDeltaTime_ =
+    double multiClipDragStartBeat_ = 0.0;
+    double multiClipDragDeltaBeats_ =
         0.0;  // Stored during drag, used at commit — no pixel round-trip
     // Offset in usable-lane slots rather than in raw track indices (#2179):
     // one delta has to mean the same travel for every clip in the selection,

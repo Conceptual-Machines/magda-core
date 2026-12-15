@@ -505,8 +505,8 @@ TEST_CASE("stretchAbsolute - beat-mode stretch becomes the user's interpretation
     const auto regionSamples = event.loopLengthSamples;
     REQUIRE(regionSamples > 0);
 
-    // 2 s -> 4 s at 120 BPM doubles the beats: ratio 2.
-    ClipOperations::stretchAbsolute(clip, 1.0, 4.0, 120.0);
+    // 4 -> 8 beats (2 s -> 4 s at 120 BPM) doubles the beats: ratio 2.
+    ClipOperations::stretchAbsolute(clip, 1.0, 8.0, 120.0);
 
     REQUIRE(event.interpTotalBeats == Approx(8.0));
     REQUIRE(event.interpBpm == Approx(240.0));

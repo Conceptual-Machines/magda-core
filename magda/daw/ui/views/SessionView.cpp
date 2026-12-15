@@ -3882,8 +3882,8 @@ void SessionView::filesDropped(const juce::StringArray& files, int x, int y) {
                 fileDuration = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
         }
 
-        ClipId newClipId = clipManager.createAudioClip(trackId, 0.0, fileDuration, filePath,
-                                                       ClipView::Session, bpm);
+        ClipId newClipId = clipManager.createAudioClipBeats(trackId, 0.0, fileDuration * bpm / 60.0,
+                                                            filePath, ClipView::Session);
         if (newClipId != INVALID_CLIP_ID) {
             UndoManager::getInstance().executeCommand(std::make_unique<SetClipNameCommand>(
                 newClipId, audioFile.getFileNameWithoutExtension()));

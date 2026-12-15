@@ -331,13 +331,12 @@ MidiEditorContent::MidiEditorContent() {
         if (auto* controller = magda::TimelineController::getCurrent())
             bpm = controller->getState().tempo.bpm;
 
-        double newLoopStart =
-            relativeTimeMode_ ? displayStart : (displayStart - facadeTimelineStart(*clip, bpm));
-        double newLoopLength = displayEnd - displayStart;
-
+        const double startBeat = rulerBeat(displayStart, bpm);
+        const double loopStart =
+            relativeTimeMode_ ? startBeat : startBeat - clip->placement.startBeat;
         magda::UndoManager::getInstance().executeCommand(
-            std::make_unique<magda::SetClipLoopRangeCommand>(editingClipId_, newLoopStart,
-                                                             newLoopLength, bpm));
+            std::make_unique<magda::SetMidiClipLoopRegionBeatsCommand>(
+                editingClipId_, loopStart, rulerBeat(displayEnd, bpm) - startBeat));
     };
 
     // A clip edge marker dragged: move that edge of the clip as it goes, notes staying where they
@@ -358,7 +357,7 @@ MidiEditorContent::MidiEditorContent() {
             // loop end.
             if (finished)
                 clipEdgeDrag_.reset();
-            const double beat = displayTime * bpm / 60.0;
+            const double beat = rulerBeat(displayTime, bpm);
             const auto fold = clip->midiFold();
             auto& undo = magda::UndoManager::getInstance();
             if (startEdge) {
@@ -367,8 +366,8 @@ MidiEditorContent::MidiEditorContent() {
                         editingClipId_, beat - fold.loopStartBeats));
             } else if (const double length = beat - fold.loopStartBeats;
                        length > 0.0 && std::abs(length - fold.loopLengthBeats) > 1e-9) {
-                undo.executeCommand(std::make_unique<magda::SetClipLoopRangeCommand>(
-                    editingClipId_, fold.loopStartBeats * 60.0 / bpm, length * 60.0 / bpm, bpm));
+                undo.executeCommand(std::make_unique<magda::SetMidiClipLoopLengthBeatsCommand>(
+                    editingClipId_, length));
             }
             return;
         }
@@ -381,7 +380,7 @@ MidiEditorContent::MidiEditorContent() {
                                       clip->placement.startBeat, clip->placement.endBeat()};
         }
         const auto frame = *clipEdgeDrag_;
-        const double beat = frame.originBeat + (displayTime * bpm / 60.0);
+        const double beat = frame.originBeat + rulerBeat(displayTime, bpm);
         const double length = startEdge ? frame.endBeat - beat : beat - frame.startBeat;
         if (finished)
             clipEdgeDrag_.reset();
@@ -417,7 +416,7 @@ MidiEditorContent::MidiEditorContent() {
 
         auto* controller = magda::TimelineController::getCurrent();
         double bpm = controller ? controller->getState().tempo.bpm : 120.0;
-        double phaseBeats = phaseSeconds * bpm / 60.0;
+        const double phaseBeats = rulerBeat(phaseSeconds, bpm);
 
         // The marker is the content beat the clip's start reads.
         magda::UndoManager::getInstance().executeCommand(
@@ -1031,6 +1030,20 @@ void MidiEditorContent::setBeatOne(magda::ClipId clipId, double contentBeat) {
 double MidiEditorContent::gridOriginBeats(magda::ClipId clipId) const {
     const auto* clip = magda::ClipManager::getInstance().getClip(clipId);
     return clip && relativeTimeMode_ ? magda::ClipOperations::midiBeatOne(*clip) : 0.0;
+}
+
+double MidiEditorContent::rulerBeat(double displaySeconds, double bpm) const {
+    const double beat = displaySeconds * bpm / 60.0;
+    if (!snapEnabled_ || gridResolutionBeats_ <= 0.0)
+        return beat;
+    const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
+    const double origin = clip && relativeTimeMode_
+                              ? magda::ClipOperations::midiBeatOne(*clip) -
+                                    magda::ClipOperations::getMidiVisibleRange(*clip).startBeat
+                              : 0.0;
+    const double gridBeat =
+        origin + std::round((beat - origin) / gridResolutionBeats_) * gridResolutionBeats_;
+    return std::abs(gridBeat - beat) < 1e-6 ? gridBeat : beat;
 }
 
 double MidiEditorContent::snapBeatToGrid(double beat) const {

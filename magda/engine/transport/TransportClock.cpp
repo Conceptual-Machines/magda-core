@@ -375,8 +375,9 @@ std::span<const ClockCore::Segment> ClockCore::advance(const TransportSnapshot& 
                                                snapshot.loop.endBeat + kBeatEpsilon;
 
         // Back to the top before anything is rendered, so no samples are ever
-        // taken from past the end.
-        if (insideLoop && untilLoopEnd <= 0) {
+        // taken from past the end. A cursor put down on the end itself did not
+        // reach it, and plays on (#3685).
+        if (insideLoop && untilLoopEnd <= 0 && continuous_) {
             anchorTo(tempo, snapshot.loop.startBeat);
             wrapped_ = continuous_;
             continuous_ = false;

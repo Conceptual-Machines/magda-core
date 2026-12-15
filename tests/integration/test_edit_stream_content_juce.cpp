@@ -208,14 +208,14 @@ class EditStreamContentTest final : public juce::UnitTest {
             clips.addMidiNote(chords, note);
         }
         const auto audio =
-            clips.createAudioClip(a, 12.0, 2.0,
-                                  juce::File::getSpecialLocation(juce::File::tempDirectory)
-                                      .getChildFile("edit-stream-content.wav")
-                                      .getFullPathName());
+            clips.createAudioClipBeats(a, 24.0, 4.0,
+                                       juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                           .getChildFile("edit-stream-content.wav")
+                                           .getFullPathName());
         auto* event = clips.getClip(audio)->primaryEvent();
         event->warpEnabled = true;
         event->warpMarkers = {{0.0, 0.0}, {8.0, 8.0}};
-        const auto launch = clips.createMidiClip(a, 0.0, 4.0, ClipView::Session);
+        const auto launch = clips.createMidiClipBeats(a, 0.0, 8.0, ClipView::Session);
         clips.setClipSceneIndex(launch, 0);
 
         const auto device = [&](TrackId track, const juce::String& id, bool instrument) {

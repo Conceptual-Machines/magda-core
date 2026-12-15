@@ -387,7 +387,8 @@ TEST_CASE("late source metadata does not overwrite extended clip placement",
     REQUIRE(magda::test::audioEvent(clip).interpTotalBeats == Approx(8.0));
 }
 
-TEST_CASE("resizeClip extends looped beat-mode clip placement only", "[clip][bpm][issue-1157]") {
+TEST_CASE("resizeClipBeats extends looped beat-mode clip placement only",
+          "[clip][bpm][issue-1157]") {
     ClipManager::getInstance().shutdown();
 
     auto seed = makeSessionAutoTempoClip();
@@ -399,7 +400,7 @@ TEST_CASE("resizeClip extends looped beat-mode clip placement only", "[clip][bpm
     magda::test::audioEvent(seed).setLoopLengthSeconds(8.0 * 60.0 / 172.0);
     ClipManager::getInstance().restoreClip(seed);
 
-    ClipManager::getInstance().resizeClip(seed.id, 356.0 * 60.0 / PROJECT_BPM, false, PROJECT_BPM);
+    ClipManager::getInstance().resizeClipBeats(seed.id, 356.0, false, PROJECT_BPM);
 
     const auto* c = ClipManager::getInstance().getClip(seed.id);
     REQUIRE(c != nullptr);
@@ -559,8 +560,8 @@ TEST_CASE("A session drop takes the cached detection at once", "[clip][bpm][sess
     // A placeholder file has no thumbnail, so the pool supplies the length.
     SourcePool::getInstance().seedFactsForTesting(path.getFullPathName(), sourceDuration, 44100.0);
 
-    ClipId clipId = ClipManager::getInstance().createAudioClip(
-        1, 0.0, sourceDuration, path.getFullPathName(), ClipView::Session, PROJECT_BPM);
+    ClipId clipId = ClipManager::getInstance().createAudioClipBeats(
+        1, 0.0, sourceDuration * PROJECT_BPM / 60.0, path.getFullPathName(), ClipView::Session);
 
     const auto* c = ClipManager::getInstance().getClip(clipId);
     REQUIRE(c != nullptr);
