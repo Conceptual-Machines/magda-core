@@ -28,6 +28,7 @@
 #include "../ProjectManager.hpp"
 #include "DawProjectArchive.hpp"
 #include "JsonReader.hpp"
+#include "JsonWriter.hpp"
 #include "NativeProjectDocumentAdapter.hpp"
 #include "ProjectMigration.hpp"
 #include "ProjectStore.hpp"
@@ -136,9 +137,10 @@ bool ProjectSerializer::saveToFile(const juce::File& file, const ProjectInfo& in
         const auto json = serializeProject(info, file);
         // A versioned project saves through its store; any other stays one plain document.
         ProjectStore store(file);
-        return store.exists()
-                   ? store.save(json, lastError_)
-                   : writeCompressedText(file, juce::JSON::toString(json, true), lastError_);
+        if (store.exists())
+            return store.save(json, lastError_);
+        return writeCompressedText(
+            file, [&json](juce::OutputStream& out) { ser::writeJson(out, json); }, lastError_);
     } catch (const std::exception& e) {
         lastError_ = "Exception while saving: " + juce::String(e.what());
         return false;
