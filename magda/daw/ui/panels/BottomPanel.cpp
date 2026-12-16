@@ -1042,14 +1042,15 @@ void BottomPanel::drumGridPreferenceChanged(const juce::String& pluginIdentifier
 
 void BottomPanel::timelineStateChanged(const TimelineState& state, ChangeFlags changes) {
     if (hasFlag(changes, ChangeFlags::Display)) {
-        // Editor snap belongs to the editor, while the remaining grid controls
-        // continue to follow the arrangement.
+        // A clip editor's grid is its clip's; only the other views follow the arrangement.
         auto* content = getActiveContent();
         auto* midiEditor = dynamic_cast<daw::ui::MidiEditorContent*>(content);
         if (midiEditor && midiEditor->getEditingClipId() != INVALID_CLIP_ID) {
             return;
         }
         auto* waveEditor = dynamic_cast<daw::ui::WaveformEditorContent*>(content);
+        if (waveEditor && waveEditor->getEditingClipId() != INVALID_CLIP_ID)
+            return;
 
         const auto& gq = state.display.gridQuantize;
         // Sync grid controls from timeline state (e.g. changed from TransportPanel)
@@ -2039,8 +2040,8 @@ void BottomPanel::syncGridControlsFromContent() {
                 gridDenominator_ = std::max(
                     1, static_cast<int>(std::round(4.0 / waveEditor->getGridResolutionBeats())));
             }
+            isSnapEnabled_ = clip->gridSnapEnabled;
         }
-        isSnapEnabled_ = waveEditor->isSnapEnabled();
     } else {
         // Read from arrangement (timeline state)
         syncGridStateFromTimeline();

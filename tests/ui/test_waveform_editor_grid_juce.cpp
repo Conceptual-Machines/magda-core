@@ -19,6 +19,7 @@ class WaveformEditorGridTest final : public juce::UnitTest {
 
     void runTest() override {
         test::runWithCleanJuceState([this] { testGridIsTheClips(); });
+        test::runWithCleanJuceState([this] { testSnapIsTheClips(); });
     }
 
   private:
@@ -51,6 +52,27 @@ class WaveformEditorGridTest final : public juce::UnitTest {
         expect(after.autoGrid == arrangement.autoGrid && after.numerator == arrangement.numerator &&
                    after.denominator == arrangement.denominator,
                "The arrangement grid is untouched");
+    }
+
+    void testSnapIsTheClips() {
+        beginTest("The audio editor's snap is its clip's (#3694)");
+
+        TimelineController controller;
+        const auto track = TrackManager::getInstance().createTrack("Audio", TrackType::Media);
+        auto& clips = ClipManager::getInstance();
+        const auto first = clips.createAudioClipBeats(track, 0.0, 4.0, "missing.wav");
+        const auto second = clips.createAudioClipBeats(track, 8.0, 4.0, "missing.wav");
+
+        daw::ui::WaveformEditorContent editor;
+        editor.setClip(first);
+        editor.setSnapEnabledFromUI(false);
+        const auto* clip = clips.getClip(first);
+        expect(clip != nullptr && !clip->gridSnapEnabled, "The clip keeps the editor's snap");
+
+        editor.setClip(second);
+        expect(editor.isSnapEnabled(), "Another clip snaps as it is set to");
+        editor.setClip(first);
+        expect(!editor.isSnapEnabled(), "and the first comes back without snap");
     }
 };
 

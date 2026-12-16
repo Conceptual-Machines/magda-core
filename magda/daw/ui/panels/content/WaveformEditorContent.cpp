@@ -1150,9 +1150,17 @@ void WaveformEditorContent::applyClipGridSettings() {
     gridComponent_->setGridResolutionBeats(beats);
     if (timeRuler_)
         timeRuler_->setGridResolution(beats);
+    if (clip != nullptr)
+        applySnap(clip->gridSnapEnabled);
 }
 
 void WaveformEditorContent::setSnapEnabledFromUI(bool enabled) {
+    if (editingClipId_ != magda::INVALID_CLIP_ID)
+        magda::ClipManager::getInstance().setClipSnapEnabled(editingClipId_, enabled);
+    applySnap(enabled);
+}
+
+void WaveformEditorContent::applySnap(bool enabled) {
     snapEnabled_ = enabled;
     if (gridComponent_)
         gridComponent_->setSnapEnabled(enabled);

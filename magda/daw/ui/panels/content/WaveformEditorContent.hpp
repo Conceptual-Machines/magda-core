@@ -159,6 +159,7 @@ class WaveformEditorContent : public PanelContent,
     void syncGainEnvelope();
 
     bool snapEnabled_ = false;
+    void applySnap(bool enabled);
 
     /// The clip's manual division, or one that follows the zoom when the clip's grid is Auto.
     void applyClipGridSettings();
