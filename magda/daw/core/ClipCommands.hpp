@@ -69,6 +69,14 @@ BounceRenderRange resolveBounceRenderRange(const ClipInfo& clip, const BounceRan
                                            const TempoMap* tempoMap, bool constrainToClip);
 
 /**
+ * @brief The render a bounce of @p clipId on @p trackId asks for: exactly @p range, with no
+ *        tail past its end (#3693), through the track's effects only when @p trackEffects.
+ */
+OfflineRenderRequest bounceRenderRequest(const BounceRenderRange& range, TrackId trackId,
+                                         ClipId clipId, const juce::File& destination, int bitDepth,
+                                         double sampleRate, bool trackEffects);
+
+/**
  * @brief Replaces a MIDI clip range with a bounced audio file and restores it on undo.
  *
  * The helper owns the source-fragment bookkeeping needed when only the middle

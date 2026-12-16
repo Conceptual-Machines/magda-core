@@ -203,9 +203,6 @@ struct InsertCaptureScope {
     }
 };
 
-/// Rendered past a bounce's range, for reverb and delay tails.
-constexpr double kBounceTailSeconds = 2.0;
-
 struct PlaybackResumeScope {
     explicit PlaybackResumeScope(AudioEngine& engine)
         : engine(engine), resumeWhenDone(engine.isPlaying()) {
@@ -269,6 +266,24 @@ BounceRenderRange resolveBounceRenderRange(const ClipInfo& clip, const BounceRan
 
     return {startBeats, endBeats, timelineSecondsForBeat(startBeats, tempoMap),
             timelineSecondsForBeat(endBeats, tempoMap)};
+}
+
+OfflineRenderRequest bounceRenderRequest(const BounceRenderRange& range, TrackId trackId,
+                                         ClipId clipId, const juce::File& destination, int bitDepth,
+                                         double sampleRate, bool trackEffects) {
+    OfflineRenderRequest request;
+    request.destination = destination;
+    request.bitDepth = bitDepth;
+    request.sampleRate = sampleRate;
+    request.usePlugins = true;
+    request.useMasterPlugins = false;
+    request.useTrackEffects = trackEffects;
+    request.range = {{range.startBeats}, {range.endBeats}};
+    // A tail is kept by selecting past the clip's end.
+    request.tailSeconds = 0.0;
+    request.trackIds = {trackId};
+    request.clipIds = {clipId};
+    return request;
 }
 
 void BounceInPlaceReplacement::setOriginalClip(const ClipInfo& originalClip) {
@@ -2495,8 +2510,8 @@ void BounceInPlaceCommand::render() {
     InsertCaptureScope captureScope;
     if (trackNeedsInsertCapture(clip->trackId)) {
         const double renderRate = ProjectManager::getInstance().getCurrentProjectInfo().sampleRate;
-        if (!runInsertCapturePass(*engine_, bounceRange.startSeconds,
-                                  bounceRange.endSeconds + kBounceTailSeconds, renderRate)) {
+        if (!runInsertCapturePass(*engine_, bounceRange.startSeconds, bounceRange.endSeconds,
+                                  renderRate)) {
             // A user cancel (no recorded error) stays quiet; a real capture
             // failure gets the toast.
             auto* service = engine_->getInsertRenderCapture();
@@ -2520,19 +2535,9 @@ void BounceInPlaceCommand::render() {
     }
 
     const auto& project = ProjectManager::getInstance().getCurrentProjectInfo();
-    OfflineRenderRequest request;
-    request.destination = renderedFile_;
-    request.bitDepth = project.bounceBitDepth;
-    request.sampleRate = project.sampleRate;
-    request.usePlugins = true;
-    request.useMasterPlugins = false;
-
     // The instrument's own output: the effects after it stay out of the bounce.
-    request.useTrackEffects = false;
-    request.range = {{bounceRange.startBeats}, {bounceRange.endBeats}};
-    request.tailSeconds = kBounceTailSeconds;
-    request.trackIds = {clip->trackId};
-    request.clipIds = {clipId_};
+    const auto request = bounceRenderRequest(bounceRange, clip->trackId, clipId_, renderedFile_,
+                                             project.bounceBitDepth, project.sampleRate, false);
 
     // Render
     bool userCancelled = false;
@@ -2675,8 +2680,7 @@ void BounceToNewTrackCommand::render() {
     // External insert returns only exist live — capture them first (#1623).
     InsertCaptureScope captureScope;
     if (trackNeedsInsertCapture(sourceTrackId)) {
-        if (!runInsertCapturePass(*engine_, bounceRange.startSeconds,
-                                  bounceRange.endSeconds + kBounceTailSeconds,
+        if (!runInsertCapturePass(*engine_, bounceRange.startSeconds, bounceRange.endSeconds,
                                   project.sampleRate)) {
             auto* service = engine_->getInsertRenderCapture();
             if (service != nullptr &&
@@ -2689,16 +2693,8 @@ void BounceToNewTrackCommand::render() {
         captureScope.service = engine_->getInsertRenderCapture();
     }
 
-    OfflineRenderRequest request;
-    request.destination = renderedFile_;
-    request.bitDepth = project.bounceBitDepth;
-    request.sampleRate = project.sampleRate;
-    request.usePlugins = true;
-    request.useMasterPlugins = false;
-    request.range = {{bounceRange.startBeats}, {bounceRange.endBeats}};
-    request.tailSeconds = kBounceTailSeconds;
-    request.trackIds = {sourceTrackId};
-    request.clipIds = {clipId_};
+    const auto request = bounceRenderRequest(bounceRange, sourceTrackId, clipId_, renderedFile_,
+                                             project.bounceBitDepth, project.sampleRate, true);
 
     // Render
     bool userCancelled = false;

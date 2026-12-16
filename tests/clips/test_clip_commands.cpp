@@ -16,6 +16,7 @@
 #include "magda/daw/core/ClipPropertyCommands.hpp"
 #include "magda/daw/core/TempoMap.hpp"
 #include "magda/daw/core/TrackManager.hpp"
+#include "magda/daw/engine/AudioEngine.hpp"
 #include "magda/daw/project/ProjectManager.hpp"
 
 /**
@@ -2242,6 +2243,22 @@ TEST_CASE("Bounce render range keeps beats authoritative through tempo conversio
         REQUIRE(range.startBeats == Catch::Approx(4.0));
         REQUIRE(range.endBeats == Catch::Approx(16.0));
     }
+}
+
+TEST_CASE("A bounce renders exactly its range", "[clip][command][bounce][3693]") {
+    // Two bars at 100 BPM: 8 beats, 4.8 seconds, and nothing rendered past them.
+    const BounceRenderRange range{4.0, 12.0, 2.4, 7.2};
+    const auto request =
+        bounceRenderRequest(range, 3, 9, juce::File("/tmp/bounce.wav"), 24, 48000.0, false);
+
+    CHECK(request.range.start.value == Catch::Approx(4.0));
+    CHECK(request.range.end.value == Catch::Approx(12.0));
+    REQUIRE(request.tailSeconds.has_value());
+    CHECK(*request.tailSeconds == 0.0);
+    CHECK(request.trackIds == std::vector<TrackId>{3});
+    CHECK(request.clipIds == std::vector<ClipId>{9});
+    CHECK_FALSE(request.useTrackEffects);
+    CHECK_FALSE(request.useMasterPlugins);
 }
 
 TEST_CASE("BounceInPlaceReplacement preserves unselected source and undo restores it",
