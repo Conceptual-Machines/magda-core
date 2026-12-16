@@ -255,6 +255,7 @@ class SlotLauncherTest final : public juce::UnitTest {
     void runTest() override {
         magda::test::runWithCleanJuceState([this] { testUnquantizedLaunchSounds(); });
         magda::test::runWithCleanJuceState([this] { testQuantizedLaunchWaitsForTheBar(); });
+        magda::test::runWithCleanJuceState([this] { testQuantizedLaunchWaitsWithNoSlotPlaying(); });
         magda::test::runWithCleanJuceState([this] { testOneSlotPerTrack(); });
         magda::test::runWithCleanJuceState([this] { testASceneStartsTogether(); });
         magda::test::runWithCleanJuceState([this] { testStoppingReturnsTheTrack(); });
@@ -547,6 +548,27 @@ class SlotLauncherTest final : public juce::UnitTest {
                "Ownership changes when the handle starts sounding");
     }
 
+    void testQuantizedLaunchWaitsWithNoSlotPlaying() {
+        beginTest("With only the arrangement rolling, a quantized launch waits for the bar");
+
+        Rig rig(1);
+        const auto queued = rig.slotClip(rig.trackIds[0], 0, magda::LaunchQuantize::OneBar);
+        expect(rig.publish(), "The project is published");
+        rig.roll();
+        rig.render(rig.blocksFor(0.5));
+
+        rig.launcher.launch(queued);
+        rig.render(1);
+        rig.launcher.processStateEvents();
+        expect(rig.launcher.playState(queued) == magda::SessionClipPlayState::Queued,
+               "Half a beat in, the slot waits for the bar");
+
+        rig.render(rig.blocksFor(4.0));
+        rig.launcher.processStateEvents();
+        expect(rig.launcher.playState(queued) == magda::SessionClipPlayState::Playing,
+               "and at the bar it starts");
+    }
+
     void testOneSlotPerTrack() {
         beginTest("Launching a slot stops whatever its track was already playing");
 
@@ -674,8 +696,8 @@ class SlotLauncherTest final : public juce::UnitTest {
         const auto first = rig.slotClip(rig.trackIds[0], 0);
         const auto second = rig.slotClip(rig.trackIds[1], 0, magda::LaunchQuantize::OneBar);
         expect(rig.publish(), "The project is published");
-        rig.roll();
         rig.launcher.launchScene(rig.trackIds, 0);
+        rig.roll();
         expect(rig.renderPeak(8) > 0.0f, "The launched scene produces engine output");
         const auto elapsedBeforeStop = rig.reading(rig.trackIds[0], 0).elapsedBeats;
 
@@ -897,8 +919,8 @@ class SlotLauncherTest final : public juce::UnitTest {
         const auto unrelated = rig.slotClip(rig.trackIds[1], 0);
 
         expect(rig.publish(), "The project is published");
-        rig.roll();
         rig.launcher.launch(active);
+        rig.roll();
         rig.render(rig.blocksFor(0.5));
         expect(rig.launcher.playState(active) == magda::SessionClipPlayState::Playing,
                "The selected slot is sounding before its stop is requested");
@@ -996,8 +1018,8 @@ class SlotLauncherTest final : public juce::UnitTest {
                                          quantizedReplacement ? magda::LaunchQuantize::OneBar
                                                               : magda::LaunchQuantize::None);
         expect(rig.publish(), "The project is published");
-        rig.roll();
         rig.launcher.launch(first);
+        rig.roll();
         rig.render(rig.blocksFor(0.5));
         rig.launcher.stopTrack(trackId);
         expect(rig.launcher.stopPending(trackId), "The old run is winding down");
@@ -1080,8 +1102,8 @@ class SlotLauncherTest final : public juce::UnitTest {
         if (auto* clip = magda::ClipManager::getInstance().getClip(clipId); clip != nullptr)
             clip->launchMode = magda::LaunchMode::Toggle;
         expect(rig.publish(), "The project is published");
-        rig.roll();
         rig.launcher.launch(clipId);
+        rig.roll();
         rig.render(rig.blocksFor(0.5));
 
         rig.launcher.launch(clipId);
@@ -1127,8 +1149,8 @@ class SlotLauncherTest final : public juce::UnitTest {
         rig.slotClip(rig.trackIds[0], 1, magda::LaunchQuantize::OneBar);
         rig.slotClip(rig.trackIds[1], 1, magda::LaunchQuantize::OneBar);
         expect(rig.publish(), "The project is published");
-        rig.roll();
         rig.launcher.launchScene(rig.trackIds, 0);
+        rig.roll();
         rig.render(rig.blocksFor(0.5));
 
         Forward forward(rig.launcher);

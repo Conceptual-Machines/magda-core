@@ -654,10 +654,9 @@ std::optional<double> SlotLauncher::dueBeat(const ClipInfo& clip) const {
     if (session == nullptr || clip.launchQuantize == LaunchQuantize::None)
         return std::nullopt;
 
-    // Nothing to be in phase with yet. A first launch into a stopped transport
-    // would otherwise wait out a whole bar of silence before anything sounded,
-    // and the boundary it waited for only arrives once the transport rolls.
-    if (!host_.launchTransportPlaying() || !anythingActive())
+    // A launch into a stopped transport starts it, so there is no bar to wait for.
+    // A rolling transport has one even with no slot playing.
+    if (!host_.launchTransportPlaying())
         return std::nullopt;
 
     const auto period = quantizeBeats(clip.launchQuantize, host_.launchBeatsPerBar());
