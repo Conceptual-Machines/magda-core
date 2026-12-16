@@ -836,6 +836,7 @@ jobs:
         # sccache is deliberately NOT used here: release builds rarely hit the
         # cache (cold after most merges) and sccache's .obj interposition
         # bypasses /FS coordination, reintroducing C1041 PDB races.
+        # The empty launchers keep CMakeLists.txt from adding ccache.
         cmake -B build -G Ninja `
           -DCMAKE_BUILD_TYPE=Release `
           -DCMAKE_SYSTEM_PROCESSOR=x64 `
@@ -844,6 +845,8 @@ jobs:
           -DMAGDA_FULL_VERSION="$env:VERSION" `
           -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
           -DVCPKG_TARGET_TRIPLET=x64-windows `
+          "-DCMAKE_C_COMPILER_LAUNCHER=" `
+          "-DCMAKE_CXX_COMPILER_LAUNCHER=" `
           ${{ steps.dsp-prebuilt.outputs.faust_hit == 'true' && format('-DMAGDA_FAUST_PREBUILT_DIR={0}', steps.dsp-prebuilt.outputs.faust_dir) || '' }} `
           ${{ steps.dsp-prebuilt.outputs.mutable_hit == 'true' && format('-DMAGDA_MUTABLE_PREBUILT_DIR={0}', steps.dsp-prebuilt.outputs.mutable_dir) || '' }}
 

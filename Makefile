@@ -19,7 +19,7 @@ FETCHCONTENT_SOURCE_ARGS = -DFETCHCONTENT_SOURCE_DIR_LUA=$(CURDIR)/cmake-build-d
 CACHE_ROOT = $(CURDIR)/.cache
 # .cache/ccache may link to an external drive; while it is unplugged, build into a local cache.
 CCACHE_ROOT := $(shell d='$(CACHE_ROOT)/ccache'; if [ -L "$$d" ] && [ ! -d "$$d" ]; then echo '$(CACHE_ROOT)/ccache-local'; else echo "$$d"; fi)
-BUILD_ENV = CCACHE_DIR=$(CCACHE_ROOT) TMPDIR=$(CACHE_ROOT)/tmp XDG_CACHE_HOME=$(CACHE_ROOT)/xdg
+BUILD_ENV = CCACHE_DIR=$(CCACHE_ROOT) CCACHE_MAXSIZE=30G TMPDIR=$(CACHE_ROOT)/tmp XDG_CACHE_HOME=$(CACHE_ROOT)/xdg
 TEST_ENV = $(BUILD_ENV) HOME=$(CACHE_ROOT)/home CFFIXED_USER_HOME=$(CACHE_ROOT)/home
 LOG_DIR = logs
 CPU_RUN_LOG = $(LOG_DIR)/run-console-cpu.log

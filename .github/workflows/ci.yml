@@ -800,6 +800,15 @@ jobs:
 
         exit 0
 
+    # Every run starts from empty build folders (see the cleanup step), so ccache, which
+    # CMakeLists.txt turns on when installed, is what keeps them from compiling everything.
+    - name: Point ccache at the persistent cache
+      run: |
+        export CCACHE_DIR="$HOME/magda-ci-cache/ccache"
+        echo "CCACHE_DIR=$CCACHE_DIR" >> "$GITHUB_ENV"
+        echo "CCACHE_MAXSIZE=40G" >> "$GITHUB_ENV"
+        ccache --zero-stats 2>/dev/null || true
+
     - name: Configure CMake (Debug)
       run: |
         "$GITHUB_WORKSPACE/scripts/ci-retry.sh" cmake -B build-debug -G Ninja \
@@ -1016,6 +1025,10 @@ jobs:
           echo "❌ MAGDA.app not found"
           exit 1
         fi
+
+    - name: Show ccache statistics
+      if: always()
+      run: ccache --show-stats 2>/dev/null || true
 
     - name: Clean up build directories
       if: always()
