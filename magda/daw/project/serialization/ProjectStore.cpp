@@ -579,6 +579,14 @@ bool readCompressedJson(const juce::File& file, juce::var& out, juce::String& er
 }
 
 bool writeCompressedText(const juce::File& file, const juce::String& text, juce::String& error) {
+    return writeCompressedText(
+        file, [&text](juce::OutputStream& out) { out.writeText(text, false, false, nullptr); },
+        error);
+}
+
+bool writeCompressedText(const juce::File& file,
+                         const std::function<void(juce::OutputStream&)>& write,
+                         juce::String& error) {
     juce::TemporaryFile temp(file);
     // Closed before the swap: Windows cannot replace a file through an open handle.
     {
@@ -589,7 +597,7 @@ bool writeCompressedText(const juce::File& file, const juce::String& text, juce:
             return false;
         }
         juce::GZIPCompressorOutputStream gzip(output, 9);
-        gzip.writeText(text, false, false, nullptr);
+        write(gzip);
         gzip.flush();
         output.flush();
     }

@@ -141,6 +141,30 @@ TEST_CASE("Project store canonical text is unchanged by the JSON writer", "[proj
     REQUIRE(magda::ProjectStore::canonical(value) == juce::JSON::toString(value, true));
 }
 
+TEST_CASE("A streamed compressed write matches the written text", "[project][json]") {
+    const auto value =
+        object({{"name", juce::String::fromUTF8("x\"y\xc3\xa9")}, {"items", array({1, 2.5, {}})}});
+    const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                         .getChildFile("magda-json-writer-" + juce::Uuid().toString());
+    REQUIRE(dir.createDirectory().wasOk());
+    const auto streamed = dir.getChildFile("streamed.mgd");
+    const auto fromText = dir.getChildFile("text.mgd");
+
+    juce::String error;
+    REQUIRE(magda::writeCompressedText(
+        streamed, [&value](juce::OutputStream& out) { magda::ser::writeJson(out, value); }, error));
+    REQUIRE(magda::writeCompressedText(fromText, toJsonText(value), error));
+
+    const auto decompress = [](const juce::File& file) {
+        juce::FileInputStream input(file);
+        juce::GZIPDecompressorInputStream gzip(input);
+        return gzip.readEntireStreamAsString();
+    };
+    CHECK(decompress(streamed) == juce::JSON::toString(value, true));
+    CHECK(decompress(streamed) == decompress(fromText));
+    dir.deleteRecursively();
+}
+
 TEST_CASE("JSON writer benchmark on a real project", "[.jsonbench]") {
     // MAGDA_BENCH_MGD names a saved .mgd; a large plug-in state shows the difference.
     const auto path = juce::SystemStats::getEnvironmentVariable("MAGDA_BENCH_MGD", {});

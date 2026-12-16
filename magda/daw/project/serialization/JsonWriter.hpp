@@ -5,7 +5,7 @@
  * @file JsonWriter.hpp
  * @brief MAGDA's JSON documents, byte for byte as juce::JSON::toString(value, true) (#3675).
  *
- * JUCE's writer makes a String per escaped character: 14 s for a 134 MB project.
+ * JUCE's writer makes a String per plain character: 14 s for a 134 MB project.
  */
 
 #pragma once

@@ -5,6 +5,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -77,5 +78,9 @@ class ProjectStore {
 bool readCompressedJson(const juce::File& file, juce::var& out, juce::String& error);
 /// Writes @p text gzip-compressed beside @p file, then swaps it in.
 bool writeCompressedText(const juce::File& file, const juce::String& text, juce::String& error);
+/// As above, with @p write streaming the text straight into the gzip stream.
+bool writeCompressedText(const juce::File& file,
+                         const std::function<void(juce::OutputStream&)>& write,
+                         juce::String& error);
 
 }  // namespace magda
