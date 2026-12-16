@@ -1155,6 +1155,21 @@ void sliceClipAtWarpMarkers(ClipId clipId, double tempo);
  */
 void sliceClipAtGrid(ClipId clipId, double gridBeats, double tempo);
 
+/** @brief One pad's region of the source file, and where on the timeline the clip plays it. */
+struct DrumGridSlice {
+    double sourceStart = 0.0;
+    double sourceEnd = 0.0;
+    double timelinePos = 0.0;
+};
+
+/** @brief The clip's audio between its warp markers, cut to what the clip plays. */
+std::vector<DrumGridSlice> drumGridSlicesAtMarkers(const ClipInfo& clip,
+                                                   const std::vector<WarpMarker>& markers,
+                                                   double bpm);
+
+/** @brief The clip's audio between the lines of a @p gridBeats grid. */
+std::vector<DrumGridSlice> drumGridSlicesAtGrid(const ClipInfo& clip, double gridBeats, double bpm);
+
 /**
  * @brief Create a DrumGrid track from an audio clip's warp markers.
  *
@@ -1171,6 +1186,6 @@ void sliceWarpMarkersToDrumGrid(ClipId clipId, double tempo);
  * A MIDI clip is created with notes that trigger each pad in sequence
  * to reproduce the original pattern.
  */
-void sliceAtGridToDrumGrid(ClipId clipId, double gridInterval, double tempo);
+void sliceAtGridToDrumGrid(ClipId clipId, double gridBeats, double tempo);
 
 }  // namespace magda

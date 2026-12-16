@@ -2261,6 +2261,51 @@ TEST_CASE("A bounce renders exactly its range", "[clip][command][bounce][3693]")
     CHECK_FALSE(request.useMasterPlugins);
 }
 
+static ClipInfo makeSliceClip(double startBeats, double lengthBeats) {
+    ClipInfo clip;
+    clip.view = ClipView::Arrangement;
+    clip.setPlacementBeats(startBeats, lengthBeats);
+    test::giveAudioEvent(clip, "slice_source.wav", 30.0);
+    return clip;
+}
+
+TEST_CASE("Slicing to a Drum Grid makes no empty slice", "[clip][command][slice][3654]") {
+    // 100 BPM: a beat is 0.6 s, which no binary fraction holds exactly.
+    constexpr double bpm = 100.0;
+    const auto clip = makeSliceClip(2.0, 8.0);
+    const double clipStart = clip.getTimelineStart(bpm);
+    const double clipEnd = clip.getTimelineEnd(bpm);
+
+    SECTION("at the grid, a slice per line and none of no length") {
+        for (const double gridBeats : {0.25, 1.0 / 3.0}) {
+            const auto slices = drumGridSlicesAtGrid(clip, gridBeats, bpm);
+            CHECK(slices.size() == static_cast<size_t>(std::llround(8.0 / gridBeats)));
+            REQUIRE_FALSE(slices.empty());
+            CHECK(slices.front().timelinePos == Catch::Approx(clipStart));
+            for (const auto& slice : slices)
+                CHECK(slice.sourceEnd - slice.sourceStart ==
+                      Catch::Approx(gridBeats * 60.0 / bpm).epsilon(1.0e-6));
+        }
+    }
+
+    SECTION("at warp markers, cut to what the clip plays") {
+        // The clip plays source 0 to 4.8 s; the outer markers sit past both ends.
+        const std::vector<WarpMarker> markers{{-1.0, -1.0}, {1.0, 1.0}, {2.5, 2.5}, {6.0, 6.0}};
+        const auto slices = drumGridSlicesAtMarkers(clip, markers, bpm);
+        REQUIRE(slices.size() == 3);
+        CHECK(slices[0].sourceStart == Catch::Approx(0.0));
+        CHECK(slices[0].timelinePos == Catch::Approx(clipStart));
+        CHECK(slices[1].sourceStart == Catch::Approx(1.0));
+        CHECK(slices[2].sourceEnd == Catch::Approx(clipEnd - clipStart));
+    }
+
+    SECTION("a marker on the clip's end makes no slice after it") {
+        const std::vector<WarpMarker> markers{{0.0, 0.0}, {2.0, 2.0}, {4.8, 4.8}, {9.0, 9.0}};
+        const auto slices = drumGridSlicesAtMarkers(clip, markers, bpm);
+        CHECK(slices.size() == 2);
+    }
+}
+
 TEST_CASE("BounceInPlaceReplacement preserves unselected source and undo restores it",
           "[clip][command][bounce][undo]") {
     resetState();

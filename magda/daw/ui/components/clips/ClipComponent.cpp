@@ -4423,12 +4423,16 @@ void ClipComponent::showContextMenu() {
 
             case 16: {  // Slice at Grid to Drum Grid
                 double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
-                double gridInterval = 0.0;
+                double gridBeats = 0.0;
                 if (parentPanel_ && parentPanel_->getTimelineController()) {
-                    gridInterval =
-                        parentPanel_->getTimelineController()->getState().getSnapInterval();
+                    const auto& state = parentPanel_->getTimelineController()->getState();
+                    // A seconds grid's lines are seconds.
+                    gridBeats = state.display.timeDisplayMode == TimeDisplayMode::Seconds &&
+                                        state.display.gridQuantize.autoGrid
+                                    ? state.getSnapInterval() * tempo / 60.0
+                                    : state.getSnapBeatFraction();
                 }
-                sliceAtGridToDrumGrid(clipId_, gridInterval, tempo);
+                sliceAtGridToDrumGrid(clipId_, gridBeats, tempo);
                 break;
             }
 

@@ -1492,8 +1492,7 @@ void WaveformEditorContent::sliceAtGridToDrumGrid() {
     if (gridBeats <= 0.0)
         return;
 
-    double gridInterval = gridBeats * 60.0 / bpm;
-    magda::sliceAtGridToDrumGrid(editingClipId_, gridInterval, bpm);
+    magda::sliceAtGridToDrumGrid(editingClipId_, gridBeats, bpm);
 }
 
 }  // namespace magda::daw::ui

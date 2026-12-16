@@ -3270,12 +3270,6 @@ void sliceClipAtGrid(ClipId clipId, double gridBeats, double tempo) {
 
 namespace {
 
-struct SliceRegion {
-    double sourceStart;
-    double sourceEnd;
-    double timelinePos;
-};
-
 void prepareDrumGridAdsrMacros(DeviceInfo& drumGridDevice) {
     static constexpr std::array<const char*, 4> kMacroNames = {"Attack", "Decay", "Sustain",
                                                                "Release"};
@@ -3344,7 +3338,7 @@ void linkAssignedDrumGridSamplerAdsrMacros(DeviceInfo& drumGridDevice, TrackId t
  * Core helper: given pre-computed slice regions, create a DrumGrid
  * track, load each region to a pad, and write a MIDI clip.
  */
-void buildDrumGridFromSlices(const std::vector<SliceRegion>& slices, const ClipInfo& clip,
+void buildDrumGridFromSlices(const std::vector<DrumGridSlice>& slices, const ClipInfo& clip,
                              const juce::File& audioFile, double tempo) {
     if (slices.empty())
         return;
@@ -3444,71 +3438,93 @@ void buildDrumGridFromSlices(const std::vector<SliceRegion>& slices, const ClipI
 
 }  // namespace
 
-void sliceWarpMarkersToDrumGrid(ClipId clipId, double tempo) {
-    auto* clip = ClipManager::getInstance().getClip(clipId);
-    if (!clip || !clip->isAudio() || magda::audioEventRef(*clip).sourceFilePath().isEmpty())
-        return;
+namespace {
 
-    auto markers = getClipWarpMarkers(clipId);
-    if (markers.size() <= 2)
-        return;
+/// Under one sample at any rate: a slice this short holds no audio (#3654).
+constexpr double kMinSliceSeconds = 1.0e-6;
 
-    juce::File audioFile(magda::audioEventRef(*clip).sourceFilePath());
-    if (!audioFile.existsAsFile())
-        return;
+/// Source seconds at a timeline time inside the clip, and back, at the clip's one rate.
+struct LinearSourceMap {
+    double clipStart;
+    double anchor;
+    double sourcePerTimeline;
 
-    const double bpm = resolveTimelineBpm(tempo);
-    double clipStart = clip->getTimelineStart(bpm);
-    double clipEnd = clip->getTimelineEnd(bpm);
-    double clipOffset = magda::audioEventRef(*clip).anchorSeconds();
-
-    // Build sorted interior marker source times
-    std::vector<double> interiorSourceTimes;
-    interiorSourceTimes.reserve(markers.size());
-    for (size_t i = 1; i + 1 < markers.size(); ++i) {
-        interiorSourceTimes.push_back(markers[i].sourceTime);
+    LinearSourceMap(const ClipInfo& clip, double bpm)
+        : clipStart(clip.getTimelineStart(bpm)),
+          anchor(magda::audioEventRef(clip).anchorSeconds()) {
+        const auto& event = magda::audioEventRef(clip);
+        sourcePerTimeline =
+            event.autoTempo && event.interpBpm > 0.0 ? bpm / event.interpBpm : event.speedRatio;
     }
-    std::sort(interiorSourceTimes.begin(), interiorSourceTimes.end());
 
-    // Build region boundaries: [first boundary, interior..., last boundary]
-    double regionStart = markers.front().sourceTime;
-    double regionEnd = markers.back().sourceTime;
+    double toSource(double timeline) const {
+        return anchor + (timeline - clipStart) * sourcePerTimeline;
+    }
+    double toTimeline(double source) const {
+        return clipStart + (source - anchor) / sourcePerTimeline;
+    }
+};
+
+}  // namespace
+
+std::vector<DrumGridSlice> drumGridSlicesAtMarkers(const ClipInfo& clip,
+                                                   const std::vector<WarpMarker>& markers,
+                                                   double bpm) {
+    if (!clip.isAudio() || markers.size() <= 2 || !isValidBpm(bpm))
+        return {};
 
     std::vector<double> boundaries;
-    boundaries.push_back(regionStart);
-    for (double t : interiorSourceTimes) {
-        if (t > regionStart && t < regionEnd)
-            boundaries.push_back(t);
-    }
-    boundaries.push_back(regionEnd);
+    boundaries.reserve(markers.size());
+    for (const auto& marker : markers)
+        boundaries.push_back(marker.sourceTime);
+    std::sort(boundaries.begin(), boundaries.end());
 
-    auto sourceToTimeline = [&](double sourceTime) -> double {
-        double sourceDelta = sourceTime - clipOffset;
-        if (magda::audioEventRef(*clip).autoTempo && magda::audioEventRef(*clip).interpBpm > 0.0)
-            return clipStart + sourceDelta * magda::audioEventRef(*clip).interpBpm / bpm;
-        else
-            return clipStart + sourceDelta / magda::audioEventRef(*clip).speedRatio;
-    };
+    // Cut to what the clip plays: a region outside it would load a pad with nothing heard.
+    const LinearSourceMap map(clip, bpm);
+    const double playedStart = map.toSource(map.clipStart);
+    const double playedEnd = map.toSource(clip.getTimelineEnd(bpm));
 
-    std::vector<SliceRegion> slices;
+    std::vector<DrumGridSlice> slices;
     for (size_t i = 0; i + 1 < boundaries.size(); ++i) {
-        double tlPos = sourceToTimeline(boundaries[i]);
-        if (tlPos >= clipEnd)
-            break;
-        double tlEnd = sourceToTimeline(boundaries[i + 1]);
-        if (tlEnd <= clipStart)
-            continue;
-        slices.push_back({boundaries[i], boundaries[i + 1], tlPos});
+        const double start = std::max(boundaries[i], playedStart);
+        const double end = std::min(boundaries[i + 1], playedEnd);
+        if (end - start > kMinSliceSeconds)
+            slices.push_back({start, end, map.toTimeline(start)});
     }
-
-    buildDrumGridFromSlices(slices, *clip, audioFile, tempo);
+    return slices;
 }
 
-void sliceAtGridToDrumGrid(ClipId clipId, double gridInterval, double tempo) {
-    if (gridInterval <= 0.0)
-        return;
+std::vector<DrumGridSlice> drumGridSlicesAtGrid(const ClipInfo& clip, double gridBeats,
+                                                double bpm) {
+    if (!clip.isAudio() || gridBeats <= 0.0 || !isValidBpm(bpm))
+        return {};
 
-    auto* clip = ClipManager::getInstance().getClip(clipId);
+    const double startBeat = clip.placement.startBeat;
+    const double endBeat = clip.placement.endBeat();
+    const LinearSourceMap map(clip, bpm);
+    const double clipEnd = clip.getTimelineEnd(bpm);
+
+    // Multiples of the grid, as sliceClipAtGrid cuts; a line a rounding error from
+    // either end would cut a slice of no length.
+    const double tolerance = gridBeats * 1.0e-6;
+    std::vector<double> times{map.clipStart};
+    for (double k = std::ceil(startBeat / gridBeats);; k += 1.0) {
+        const double beat = k * gridBeats;
+        if (beat >= endBeat - tolerance)
+            break;
+        if (beat > startBeat + tolerance)
+            times.push_back(map.clipStart + (beat - startBeat) * 60.0 / bpm);
+    }
+    times.push_back(clipEnd);
+
+    std::vector<DrumGridSlice> slices;
+    for (size_t i = 0; i + 1 < times.size(); ++i)
+        slices.push_back({map.toSource(times[i]), map.toSource(times[i + 1]), times[i]});
+    return slices;
+}
+
+void sliceWarpMarkersToDrumGrid(ClipId clipId, double tempo) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
     if (!clip || !clip->isAudio() || magda::audioEventRef(*clip).sourceFilePath().isEmpty())
         return;
 
@@ -3516,41 +3532,22 @@ void sliceAtGridToDrumGrid(ClipId clipId, double gridInterval, double tempo) {
     if (!audioFile.existsAsFile())
         return;
 
-    const double bpm = resolveTimelineBpm(tempo);
-    double clipStart = clip->getTimelineStart(bpm);
-    double clipEnd = clip->getTimelineEnd(bpm);
-    double clipOffset = magda::audioEventRef(*clip).anchorSeconds();
+    buildDrumGridFromSlices(
+        drumGridSlicesAtMarkers(*clip, getClipWarpMarkers(clipId), resolveTimelineBpm(tempo)),
+        *clip, audioFile, tempo);
+}
 
-    // Convert timeline grid lines to source-file boundaries
-    auto timelineToSource = [&](double timelinePos) -> double {
-        double delta = timelinePos - clipStart;
-        if (magda::audioEventRef(*clip).autoTempo && magda::audioEventRef(*clip).interpBpm > 0.0)
-            return clipOffset + delta * bpm / magda::audioEventRef(*clip).interpBpm;
-        else
-            return clipOffset + delta * magda::audioEventRef(*clip).speedRatio;
-    };
+void sliceAtGridToDrumGrid(ClipId clipId, double gridBeats, double tempo) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    if (!clip || !clip->isAudio() || magda::audioEventRef(*clip).sourceFilePath().isEmpty())
+        return;
 
-    // Build timeline grid positions within the clip
-    double startK = std::ceil(clipStart / gridInterval);
-    double iterStart = startK * gridInterval;
+    juce::File audioFile(magda::audioEventRef(*clip).sourceFilePath());
+    if (!audioFile.existsAsFile())
+        return;
 
-    std::vector<double> gridTimes;
-    gridTimes.push_back(clipStart);  // Always start at clip start
-    for (double t = iterStart; t < clipEnd; t += gridInterval) {
-        if (t > clipStart && t < clipEnd)
-            gridTimes.push_back(t);
-    }
-    gridTimes.push_back(clipEnd);  // Always end at clip end
-
-    // Convert to slice regions
-    std::vector<SliceRegion> slices;
-    for (size_t i = 0; i + 1 < gridTimes.size(); ++i) {
-        double srcStart = timelineToSource(gridTimes[i]);
-        double srcEnd = timelineToSource(gridTimes[i + 1]);
-        slices.push_back({srcStart, srcEnd, gridTimes[i]});
-    }
-
-    buildDrumGridFromSlices(slices, *clip, audioFile, tempo);
+    buildDrumGridFromSlices(drumGridSlicesAtGrid(*clip, gridBeats, resolveTimelineBpm(tempo)),
+                            *clip, audioFile, tempo);
 }
 
 }  // namespace magda
