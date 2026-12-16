@@ -300,9 +300,9 @@ bool BounceInPlaceReplacement::replace(ClipManager& clipManager, ClipId sourceCl
     }
 
     clipManager.deleteClip(replacementSourceId);
-    newClipId_ = clipManager.createAudioClipBeats(originalClip_.trackId, range.startBeats,
-                                                  range.lengthBeats(), renderedFilePath,
-                                                  ClipView::Arrangement);
+    newClipId_ = clipManager.createRenderedAudioClip(originalClip_.trackId, range.startBeats,
+                                                     range.lengthBeats(), renderedFilePath,
+                                                     ClipView::Arrangement);
     if (newClipId_ == INVALID_CLIP_ID) {
         restoreOriginalClip(clipManager);
         return false;
@@ -1131,9 +1131,9 @@ void ReplaceWithRenderedClipCommand::join() {
         endBeat = std::max(endBeat, clip.placement.endBeat());
     for (const auto& clip : originals_)
         clipManager.deleteClip(clip.id);
-    joinedId_ = clipManager.createAudioClipBeats(first.trackId, first.placement.startBeat,
-                                                 endBeat - first.placement.startBeat,
-                                                 rendered_.getFullPathName());
+    joinedId_ = clipManager.createRenderedAudioClip(first.trackId, first.placement.startBeat,
+                                                    endBeat - first.placement.startBeat,
+                                                    rendered_.getFullPathName());
     if (auto* joined = clipManager.getClip(joinedId_)) {
         joined->name = first.name;
         joined->colour = first.colour;
@@ -1641,8 +1641,8 @@ void RenderClipCommand::render() {
 
     clipManager.deleteClip(clipId_);
 
-    newClipId_ = clipManager.createAudioClipBeats(trackId, startBeats, lengthBeats,
-                                                  renderedFile_.getFullPathName());
+    newClipId_ = clipManager.createRenderedAudioClip(trackId, startBeats, lengthBeats,
+                                                     renderedFile_.getFullPathName());
 
     // Copy over visual properties to the new clip
     if (auto* newClip = clipManager.getClip(newClipId_)) {
@@ -1792,7 +1792,7 @@ void RenderTimeSelectionCommand::render() {
         // Create new clean clip at selection start with selection length
         juce::Colour colour = trackState.originalClips[0].colour;
 
-        trackState.newClipId = clipManager.createAudioClipBeats(
+        trackState.newClipId = clipManager.createRenderedAudioClip(
             trackId, startBeat_, endBeat_ - startBeat_, trackState.renderedFile.getFullPathName());
 
         if (auto* newClip = clipManager.getClip(trackState.newClipId)) {
@@ -2722,7 +2722,7 @@ void BounceToNewTrackCommand::render() {
     }
 
     // Create audio clip on new track
-    newClipId_ = clipManager.createAudioClipBeats(
+    newClipId_ = clipManager.createRenderedAudioClip(
         newTrackId_, bounceRange.startBeats, bounceRange.lengthBeats(),
         renderedFile_.getFullPathName(), ClipView::Arrangement);
 
