@@ -3491,6 +3491,7 @@ std::vector<DrumGridSlice> drumGridSlicesAtMarkers(const ClipInfo& clip,
         if (end - start > kMinSliceSeconds)
             slices.push_back({start, end, map.toTimeline(start)});
     }
+
     return slices;
 }
 

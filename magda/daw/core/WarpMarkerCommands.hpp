@@ -17,6 +17,16 @@ namespace magda {
 // Both coordinates are seconds, including for clips trimmed into their source.
 std::vector<WarpMarker> getClipWarpMarkers(ClipId clipId);
 
+/**
+ * @brief Identity markers for a source of @p length seconds: its two boundaries, the clip's
+ *        start, and each transient in [@p visibleStart, @p visibleEnd].
+ *
+ * A transient just after the clip's start is the hit that start already marks (#3654).
+ */
+std::vector<WarpMarker> warpMarkersFromTransients(const juce::Array<double>& transients,
+                                                  double length, double visibleStart,
+                                                  double visibleEnd);
+
 /// Seed a newly warped clip with identity markers at the transients it shows, if detected.
 void seedWarpMarkersFromTransients(ClipId clipId, double bpm);
 

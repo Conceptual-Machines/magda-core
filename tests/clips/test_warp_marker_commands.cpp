@@ -123,3 +123,18 @@ TEST_CASE("Warp reposition is one undoable operation without an audio bridge", "
     REQUIRE(undo.redo());
     CHECK(f.displayed == std::vector<WarpMarker>{{0, 0}, {5, 6}, {8, 8}});
 }
+
+TEST_CASE("Markers from transients start on the clip's first hit", "[warp][3654]") {
+    using magda::WarpMarker;
+    using magda::warpMarkersFromTransients;
+
+    SECTION("an onset a few ms after the clip's start is the hit the start marks") {
+        const auto markers = warpMarkersFromTransients({0.0034, 0.5, 1.0}, 6.0, 0.0, 6.0);
+        CHECK(markers == std::vector<WarpMarker>{{0.0, 0.0}, {0.5, 0.5}, {1.0, 1.0}, {6.0, 6.0}});
+    }
+
+    SECTION("a trimmed clip gets a marker on its own start") {
+        const auto markers = warpMarkersFromTransients({0.2, 1.004, 1.5, 3.0}, 6.0, 1.0, 2.0);
+        CHECK(markers == std::vector<WarpMarker>{{0.0, 0.0}, {1.0, 1.0}, {1.5, 1.5}, {6.0, 6.0}});
+    }
+}
