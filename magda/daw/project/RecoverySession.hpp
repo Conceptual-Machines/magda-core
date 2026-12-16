@@ -46,6 +46,10 @@ class RecoverySession {
     std::vector<RecoveryEntry> entries(bool includeLive = false) const;
 
     bool write(RecoveryEntry entry, const std::function<bool(const juce::File&)>& writer);
+    /// Where the next snapshot goes, or none before the session is ready.
+    juce::File nextSnapshot() const;
+    /// Makes @p written, a snapshot written to nextSnapshot(), the session's in place of the last.
+    bool commit(RecoveryEntry entry, const juce::File& written);
     bool adopt(const RecoveryEntry& entry);
     bool markOffered(const RecoveryEntry& entry);
     bool discard(const RecoveryEntry& entry);

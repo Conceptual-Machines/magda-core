@@ -435,6 +435,7 @@ void ProjectManager::startAutoSaveTimer(int intervalMs) {
 ProjectManager::~ProjectManager() {
     autoSaveTimer_.reset();
     joinBackgroundThread();
+    joinAutosaveThread();
 }
 
 void ProjectManager::joinBackgroundThread() {
@@ -1246,6 +1247,8 @@ void ProjectManager::removeListener(ProjectManagerListener* listener) {
 
 void ProjectManager::beginProjectTeardown() {
     ++projectGeneration_;
+    // An autosave in flight is of the project going away, recovery included.
+    ++autosaveEpoch_;
     // The transport first: a listener about to drop what it built for this
     // project should not be dropping it out from under a running render.
     resetTransportForProjectBoundary();
@@ -1624,7 +1627,30 @@ void ProjectManager::setAutoSaveEnabled(bool enabled, int intervalSeconds) {
 }
 
 void ProjectManager::autoSaveTick() {
-    performAutosave();
+    autosaveInBackground();
+}
+
+void ProjectManager::autosaveInBackground() {
+    // One at a time: a tick while the last one writes waits for the next.
+    if (autosaveInFlight_ != juce::File())
+        return;
+    auto pending = prepareAutosave();
+    if (!pending)
+        return;
+
+    joinAutosaveThread();
+    autosaveInFlight_ = pending->target;
+    autosaveThread_ = std::thread([pending = std::move(*pending)]() mutable {
+        const bool written = writeAutosave(pending);
+        juce::MessageManager::callAsync([pending = std::move(pending), written] {
+            ProjectManager::getInstance().commitAutosave(pending, written);
+        });
+    });
+}
+
+void ProjectManager::joinAutosaveThread() {
+    if (autosaveThread_.joinable())
+        autosaveThread_.join();
 }
 
 RecoverySession& ProjectManager::recoverySession() {
@@ -1652,8 +1678,16 @@ juce::File ProjectManager::getAutosaveFile() {
 }
 
 bool ProjectManager::performAutosave() {
+    auto pending = prepareAutosave();
+    return pending && commitAutosave(*pending, writeAutosave(*pending));
+}
+
+std::optional<ProjectManager::PendingAutosave> ProjectManager::prepareAutosave() {
     if (!autoSaveEnabled_ || !isDirty_)
-        return false;
+        return std::nullopt;
+    const auto target = recoverySession().nextSnapshot();
+    if (target == juce::File())
+        return std::nullopt;
     if (onBeforeSave)
         onBeforeSave();
 
@@ -1661,21 +1695,43 @@ bool ProjectManager::performAutosave() {
     info.version = MAGDA_VERSION;
     info.autosaveMediaDirectory =
         currentFile_ == juce::File() ? mediaDirectory_.getFullPathName() : juce::String();
-    RecoveryEntry entry;
-    entry.name = info.name;
-    entry.version = MAGDA_VERSION;
-    entry.originalFile = currentFile_.getFullPathName();
-    entry.mediaDirectory = info.autosaveMediaDirectory;
-    entry.created = info.createdAt;
-    entry.edited = info.lastModified;
-    entry.saved = juce::Time::getCurrentTime();
-    entry.tracks = static_cast<int>(TrackManager::getInstance().getTracks().size());
-    entry.clips = static_cast<int>(ClipManager::getInstance().getClips().size());
-    return recoverySession().write(
-        entry, [&](const juce::File& file) { return ProjectSerializer::saveToFile(file, info); });
+    PendingAutosave pending;
+    pending.target = target;
+    pending.epoch = autosaveEpoch_;
+    pending.entry.name = info.name;
+    pending.entry.version = MAGDA_VERSION;
+    pending.entry.originalFile = currentFile_.getFullPathName();
+    pending.entry.mediaDirectory = info.autosaveMediaDirectory;
+    pending.entry.created = info.createdAt;
+    pending.entry.edited = info.lastModified;
+    pending.entry.saved = juce::Time::getCurrentTime();
+    pending.entry.tracks = static_cast<int>(TrackManager::getInstance().getTracks().size());
+    pending.entry.clips = static_cast<int>(ClipManager::getInstance().getClips().size());
+
+    // A copy of its own: the writer reads it off this thread while the model moves on.
+    pending.document = ProjectSerializer::serializeProject(info, target).clone();
+    return pending;
+}
+
+bool ProjectManager::writeAutosave(const PendingAutosave& pending) {
+    if (ProjectSerializer::writeDocument(pending.target, pending.document))
+        return true;
+    pending.target.deleteFile();
+    return false;
+}
+
+bool ProjectManager::commitAutosave(const PendingAutosave& pending, bool written) {
+    if (autosaveInFlight_ == pending.target)
+        autosaveInFlight_ = juce::File();
+    if (!written || pending.epoch != autosaveEpoch_ || !recoverySession_) {
+        pending.target.deleteFile();
+        return false;
+    }
+    return recoverySession_->commit(pending.entry, pending.target);
 }
 
 void ProjectManager::deleteAutosaveFile() {
+    ++autosaveEpoch_;
     if (recoverySession_) {
         recoverySession_->clear();
         if (recoverySession_->snapshot().existsAsFile())
@@ -1758,6 +1814,13 @@ void ProjectManager::cleanupRecovery() {
 void ProjectManager::prepareForCleanShutdown(const juce::File& copiedDataDirectory) {
     autoSaveEnabled_ = false;
     autoSaveTimer_.reset();
+    // A snapshot still being written is never committed now: its commit would follow the finish.
+    ++autosaveEpoch_;
+    joinAutosaveThread();
+    if (autosaveInFlight_ != juce::File()) {
+        autosaveInFlight_.deleteFile();
+        autosaveInFlight_ = juce::File();
+    }
     bool retainedSnapshot = false;
     if (recoverySession_) {
         recoverySession_->finish(

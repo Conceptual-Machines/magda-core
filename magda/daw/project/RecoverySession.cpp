@@ -195,19 +195,38 @@ RecoveryEntry RecoverySession::projectCandidate(const juce::File& project,
 
 bool RecoverySession::write(RecoveryEntry entry,
                             const std::function<bool(const juce::File&)>& writer) {
-    if (!ready_ || !directory_.isDirectory())
+    const auto target = nextSnapshot();
+    if (target == juce::File())
         return false;
+    if (!writer(target)) {
+        target.deleteFile();
+        return false;
+    }
+    return commit(std::move(entry), target);
+}
+
+juce::File RecoverySession::nextSnapshot() const {
+    if (!ready_ || !directory_.isDirectory())
+        return {};
+    return directory_.getChildFile(juce::Uuid().toString() + ".autosave");
+}
+
+bool RecoverySession::commit(RecoveryEntry entry, const juce::File& written) {
+    if (!ready_ || written.getParentDirectory() != directory_) {
+        written.deleteFile();
+        return false;
+    }
     const auto oldSnapshot = snapshot();
     entry.directory = directory_;
     entry.build = build_;
     entry.running = true;
     entry.offered = false;
-    entry.snapshot = directory_.getChildFile(juce::Uuid().toString() + ".autosave");
-    if (!writer(entry.snapshot) || !save(entry)) {
-        entry.snapshot.deleteFile();
+    entry.snapshot = written;
+    if (!save(entry)) {
+        written.deleteFile();
         return false;
     }
-    if (oldSnapshot != juce::File())
+    if (oldSnapshot != juce::File() && oldSnapshot != written)
         oldSnapshot.deleteFile();
     return true;
 }
