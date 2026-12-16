@@ -3443,28 +3443,6 @@ namespace {
 /// Under one sample at any rate: a slice this short holds no audio (#3654).
 constexpr double kMinSliceSeconds = 1.0e-6;
 
-/// Source seconds at a timeline time inside the clip, and back, at the clip's one rate.
-struct LinearSourceMap {
-    double clipStart;
-    double anchor;
-    double sourcePerTimeline;
-
-    LinearSourceMap(const ClipInfo& clip, double bpm)
-        : clipStart(clip.getTimelineStart(bpm)),
-          anchor(magda::audioEventRef(clip).anchorSeconds()) {
-        const auto& event = magda::audioEventRef(clip);
-        sourcePerTimeline =
-            event.autoTempo && event.interpBpm > 0.0 ? bpm / event.interpBpm : event.speedRatio;
-    }
-
-    double toSource(double timeline) const {
-        return anchor + (timeline - clipStart) * sourcePerTimeline;
-    }
-    double toTimeline(double source) const {
-        return clipStart + (source - anchor) / sourcePerTimeline;
-    }
-};
-
 }  // namespace
 
 std::vector<DrumGridSlice> drumGridSlicesAtMarkers(const ClipInfo& clip,
@@ -3479,17 +3457,33 @@ std::vector<DrumGridSlice> drumGridSlicesAtMarkers(const ClipInfo& clip,
         boundaries.push_back(marker.sourceTime);
     std::sort(boundaries.begin(), boundaries.end());
 
+    // Through the clip's warp: a warped clip reads its source at no single rate.
+    const auto sourceMap =
+        ClipSourceMap::of(clip, bpm, magda::audioEventRef(clip).sourceSampleRate());
+    if (!sourceMap)
+        return {};
+    constexpr int kSteps = 4096;
+    const double lengthBeats = clip.placement.endBeat() - clip.placement.startBeat;
+    const double clipStart = clip.getTimelineStart(bpm);
+
     // Cut to what the clip plays: a region outside it would load a pad with nothing heard.
-    const LinearSourceMap map(clip, bpm);
-    const double playedStart = map.toSource(map.clipStart);
-    const double playedEnd = map.toSource(clip.getTimelineEnd(bpm));
+    double playedStart = std::numeric_limits<double>::infinity();
+    double playedEnd = -std::numeric_limits<double>::infinity();
+    for (int i = 0; i <= kSteps; ++i) {
+        const double source = sourceMap->sourceSecondsAt(lengthBeats * i / kSteps);
+        playedStart = std::min(playedStart, source);
+        playedEnd = std::max(playedEnd, source);
+    }
 
     std::vector<DrumGridSlice> slices;
     for (size_t i = 0; i + 1 < boundaries.size(); ++i) {
         const double start = std::max(boundaries[i], playedStart);
         const double end = std::min(boundaries[i + 1], playedEnd);
-        if (end - start > kMinSliceSeconds)
-            slices.push_back({start, end, map.toTimeline(start)});
+        if (end - start <= kMinSliceSeconds)
+            continue;
+        const auto beats = sourceMap->clipBeatsOf(start, 0.0, lengthBeats, kSteps);
+        const double beat = beats.empty() ? 0.0 : beats.front();
+        slices.push_back({start, end, clipStart + (beat * 60.0 / bpm)});
     }
 
     return slices;
@@ -3500,27 +3494,36 @@ std::vector<DrumGridSlice> drumGridSlicesAtGrid(const ClipInfo& clip, double gri
     if (!clip.isAudio() || gridBeats <= 0.0 || !isValidBpm(bpm))
         return {};
 
+    const auto sourceMap =
+        ClipSourceMap::of(clip, bpm, magda::audioEventRef(clip).sourceSampleRate());
+    if (!sourceMap)
+        return {};
     const double startBeat = clip.placement.startBeat;
-    const double endBeat = clip.placement.endBeat();
-    const LinearSourceMap map(clip, bpm);
-    const double clipEnd = clip.getTimelineEnd(bpm);
+    const double lengthBeats = clip.placement.endBeat() - startBeat;
+    const double clipStart = clip.getTimelineStart(bpm);
 
     // Multiples of the grid, as sliceClipAtGrid cuts; a line a rounding error from
     // either end would cut a slice of no length.
     const double tolerance = gridBeats * 1.0e-6;
-    std::vector<double> times{map.clipStart};
+    std::vector<double> beats{0.0};
     for (double k = std::ceil(startBeat / gridBeats);; k += 1.0) {
-        const double beat = k * gridBeats;
-        if (beat >= endBeat - tolerance)
+        const double beat = (k * gridBeats) - startBeat;
+        if (beat >= lengthBeats - tolerance)
             break;
-        if (beat > startBeat + tolerance)
-            times.push_back(map.clipStart + (beat - startBeat) * 60.0 / bpm);
+        if (beat > tolerance)
+            beats.push_back(beat);
     }
-    times.push_back(clipEnd);
+    beats.push_back(lengthBeats);
 
+    // Through the clip's warp; a slice ending on a loop's wrap reads up to the wrap.
     std::vector<DrumGridSlice> slices;
-    for (size_t i = 0; i + 1 < times.size(); ++i)
-        slices.push_back({map.toSource(times[i]), map.toSource(times[i + 1]), times[i]});
+    for (size_t i = 0; i + 1 < beats.size(); ++i) {
+        const double start = sourceMap->sourceSecondsAt(beats[i]);
+        double end = sourceMap->sourceSecondsAt(beats[i + 1]);
+        if (end <= start)
+            end = sourceMap->sourceSecondsAt(beats[i + 1] - tolerance);
+        slices.push_back({start, end, clipStart + (beats[i] * 60.0 / bpm)});
+    }
     return slices;
 }
 

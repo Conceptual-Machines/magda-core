@@ -2269,6 +2269,19 @@ static ClipInfo makeSliceClip(double startBeats, double lengthBeats) {
     return clip;
 }
 
+/// Four beats at 120 BPM, two seconds of warp time reading source 0 to 4 s, with markers at
+/// source 0, 2, 4 and 8.
+static ClipInfo makeWarpedSliceClip() {
+    auto clip = makeSliceClip(0.0, 4.0);
+    auto& event = *clip.primaryEvent();
+    event.interpBpm = 120.0;
+    event.speedRatio = 1.0;
+    event.autoTempo = false;
+    event.warpEnabled = true;
+    event.warpMarkers = {{0.0, 0.0}, {2.0, 1.0}, {4.0, 2.0}, {8.0, 8.0}};
+    return clip;
+}
+
 TEST_CASE("Slicing to a Drum Grid makes no empty slice", "[clip][command][slice][3654]") {
     // 100 BPM: a beat is 0.6 s, which no binary fraction holds exactly.
     constexpr double bpm = 100.0;
@@ -2303,6 +2316,27 @@ TEST_CASE("Slicing to a Drum Grid makes no empty slice", "[clip][command][slice]
         const std::vector<WarpMarker> markers{{0.0, 0.0}, {2.0, 2.0}, {4.8, 4.8}, {9.0, 9.0}};
         const auto slices = drumGridSlicesAtMarkers(clip, markers, bpm);
         CHECK(slices.size() == 2);
+    }
+
+    SECTION("at warp markers of a warped clip, cut and placed where the warp plays them") {
+        const auto warped = makeWarpedSliceClip();
+        const auto slices =
+            drumGridSlicesAtMarkers(warped, warped.primaryEvent()->warpMarkers, 120.0);
+        REQUIRE(slices.size() == 2);
+        CHECK(slices[0].timelinePos == Catch::Approx(0.0));
+        CHECK(slices[1].sourceStart == Catch::Approx(2.0));
+        CHECK(slices[1].sourceEnd == Catch::Approx(4.0));
+        CHECK(slices[1].timelinePos == Catch::Approx(1.0));
+    }
+
+    SECTION("at the grid of a warped clip, each slice reads what the warp plays there") {
+        const auto slices = drumGridSlicesAtGrid(makeWarpedSliceClip(), 1.0, 120.0);
+        REQUIRE(slices.size() == 4);
+        for (size_t i = 0; i < slices.size(); ++i) {
+            CHECK(slices[i].sourceStart == Catch::Approx(static_cast<double>(i)));
+            CHECK(slices[i].sourceEnd == Catch::Approx(static_cast<double>(i + 1)));
+            CHECK(slices[i].timelinePos == Catch::Approx(0.5 * static_cast<double>(i)));
+        }
     }
 }
 
