@@ -8,6 +8,7 @@
 #include "clip/ClipSnapshot.hpp"
 #include "clip/ClipSnapshotCompiler.hpp"
 #include "clip/EventPlacement.hpp"
+#include "core/ClipDisplayInfo.hpp"
 #include "core/ClipSourceMap.hpp"
 #include "transport/TempoMap.hpp"
 
@@ -118,6 +119,25 @@ TEST_CASE("The arrangement's source map is the one the engine plays",
     }
 
     requireMatchesEngine(clip);
+}
+
+TEST_CASE("A warped clip draws its audio where it plays", "[clip][warp][waveform]") {
+    // A split's right half starts where warp time runs ahead of the source.
+    auto clip = audioClip(4.0, 8.0);
+    eventOf(clip).autoTempo = true;
+    eventOf(clip).warpEnabled = true;
+    eventOf(clip).warpMarkers = {{0.0, 0.0}, {1.0, 1.6}, {3.0, 3.2}, {6.0, 6.0}};
+    eventOf(clip).sourceAnchorSamples = static_cast<std::int64_t>(2.0 * kRate);
+
+    const auto map = ClipSourceMap::of(clip, kBpm, kRate);
+    REQUIRE(map.has_value());
+    const auto display = magda::ClipDisplayInfo::from(clip, kBpm, 10.0);
+    for (double beat = 0.0; beat < clip.placement.lengthBeats; beat += 0.37) {
+        const auto warp = eventOf(clip).warpedSourceSeconds(map->sourceSecondsAt(beat));
+        INFO("beat " << beat);
+        REQUIRE(display.sourceToTimeline(warp - display.warpedOffset) ==
+                Catch::Approx(beat * 60.0 / kBpm).margin(1e-6));
+    }
 }
 
 TEST_CASE("A source point is found once in every loop pass", "[clip][gain-envelope]") {

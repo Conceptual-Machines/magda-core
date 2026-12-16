@@ -715,9 +715,9 @@ bool ClipComponent::previewPlacementBeats(double tempo, double& startBeat,
                           dragMode_ == DragMode::StretchRight ||
                           dragMode_ == DragMode::CrossfadeIn || dragMode_ == DragMode::CrossfadeOut;
 
-    startBeat = previewStartTime_ * tempo / 60.0;
-    lengthBeats = (resizing && previewLength_ > 0.0) ? previewLength_ * tempo / 60.0
-                                                     : clip->placement.lengthBeats;
+    startBeat = previewStartBeats_;
+    lengthBeats =
+        (resizing && previewLengthBeats_ > 0.0) ? previewLengthBeats_ : clip->placement.lengthBeats;
     return true;
 }
 
@@ -1716,7 +1716,6 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
     }
     dragStartBeats_ = clip->placement.startBeat;
     dragStartTrackId_ = clip->trackId;
-    dragStartAudioOffset_ = magda::audioEventRef(*clip).anchorSeconds();
 
     // Which lanes this drag may land on (#2179), worked out once here rather
     // than per frame. A multi-clip drag replaces it in startMultiClipDrag with
@@ -1874,31 +1873,30 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
             // clip meets a non-selected neighbour first. Without this the
             // preview runs straight through clips the user cannot see, and
             // resolveOverlaps silently trims or deletes them on mouse up.
-            multiResizeMaxLeftDelta_ = std::numeric_limits<double>::max();
+            multiResizeMaxLeftBeats_ = std::numeric_limits<double>::max();
             const auto& selectedLeft = SelectionManager::getInstance().getSelectedClips();
             if (selectedLeft.size() > 1 && selectedLeft.count(clipId_)) {
                 auto& cm = ClipManager::getInstance();
-                const double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
                 for (auto cid : selectedLeft) {
                     const auto* c = cm.getClip(cid);
                     if (!c)
                         continue;
 
-                    const double cStart = timelineStartSeconds(*c, tempo);
+                    const double cStart = c->placement.startBeat;
                     // Bar 0 is a hard wall even with no neighbour in the way.
-                    multiResizeMaxLeftDelta_ = juce::jmin(multiResizeMaxLeftDelta_, cStart);
+                    multiResizeMaxLeftBeats_ = juce::jmin(multiResizeMaxLeftBeats_, cStart);
 
                     for (auto otherId : cm.getClipsOnTrack(c->trackId)) {
                         if (selectedLeft.count(otherId))
                             continue;
                         const auto* other = cm.getClip(otherId);
-                        if (other && timelineStartSeconds(*other, tempo) < cStart) {
-                            const double gap = cStart - timelineEndSeconds(*other, tempo);
-                            multiResizeMaxLeftDelta_ = juce::jmin(multiResizeMaxLeftDelta_, gap);
+                        if (other && other->placement.startBeat < cStart) {
+                            const double gap = cStart - other->placement.endBeat();
+                            multiResizeMaxLeftBeats_ = juce::jmin(multiResizeMaxLeftBeats_, gap);
                         }
                     }
                 }
-                multiResizeMaxLeftDelta_ = juce::jmax(0.0, multiResizeMaxLeftDelta_);
+                multiResizeMaxLeftBeats_ = juce::jmax(0.0, multiResizeMaxLeftBeats_);
             }
         }
     } else if (isOnRightEdge(e.x)) {
@@ -2035,9 +2033,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
     auto parentPos = e.getEventRelativeTo(parentPanel_).getPosition();
     const int deltaX = parentPos.x - dragStartPos_.x +
                        static_cast<int>(parentPanel_->getScrollX() - dragStartScrollX_);
-    // deltaX / ppb = deltaBeats, then convert to seconds
     double deltaBeats = deltaX / pixelsPerBeat;
-    double deltaTime = deltaBeats * 60.0 / tempoBPM;
 
     switch (dragMode_) {
         case DragMode::Move: {
@@ -2120,58 +2116,42 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
         }
 
         case DragMode::ResizeLeft: {
-            const double dragStartBeats = dragStartClipSnapshot_.placement.startBeat;
-            const double dragStartLenBeats = dragStartClipSnapshot_.placement.lengthBeats;
-            double rawStartBeats = juce::jmax(0.0, dragStartBeats + deltaBeats);
-            double endBeats = dragStartBeats + dragStartLenBeats;  // End stays fixed
+            // Resizing from the left moves the start only, worked out in beats.
+            const auto& startPlacement = dragStartClipSnapshot_.placement;
+            const double beatsPerSecond = tempoBPM / 60.0;
+            const double endBeats = startPlacement.endBeat();
+            const double rawStartBeats = juce::jmax(0.0, startPlacement.startBeat + deltaBeats);
             double finalStartBeats = rawStartBeats;
-
-            // Magnetic snap for left edge (snap works in seconds, convert)
-            if (snapTimeToGrid) {
-                double rawStartTime = finalStartBeats * 60.0 / tempoBPM;
-                double snappedTime = snapTimeToGrid(rawStartTime);
-                double snappedBeats = snappedTime * tempoBPM / 60.0;
-                double snapDeltaPixels = std::abs(snappedBeats - finalStartBeats) * pixelsPerBeat;
-                if (snapDeltaPixels <= SNAP_THRESHOLD_PIXELS) {
+            if (snapBeatsToGrid) {
+                const double snappedBeats = snapBeatsToGrid(rawStartBeats);
+                if (std::abs(snappedBeats - rawStartBeats) * pixelsPerBeat <= SNAP_THRESHOLD_PIXELS)
                     finalStartBeats = snappedBeats;
-                }
             }
+            finalStartBeats = juce::jmin(
+                finalStartBeats, endBeats - ClipOperations::MIN_CLIP_LENGTH * beatsPerSecond);
 
-            // Ensure minimum length (0.1 seconds in beats)
-            double minLenBeats = 0.1 * tempoBPM / 60.0;
-            finalStartBeats = juce::jmin(finalStartBeats, endBeats - minLenBeats);
-            double finalLenBeats = endBeats - finalStartBeats;
-
-            // Convert to seconds for ClipOperations
-            double finalStartTime = finalStartBeats * 60.0 / tempoBPM;
-            double finalLength = finalLenBeats * 60.0 / tempoBPM;
-
-            // Clamp to file duration for non-looped audio clips
-            if (dragStartFileDuration_ > 0.0 && !clip->loopEnabled) {
-                double maxLength = dragStartLength_ + dragStartAudioOffset_ * dragStartSpeedRatio_;
-                if (finalLength > maxLength) {
-                    finalLength = maxLength;
-                    finalStartTime = (dragStartTime_ + dragStartLength_) - finalLength;
-                    finalStartBeats = finalStartTime * tempoBPM / 60.0;
-                    finalLenBeats = finalLength * tempoBPM / 60.0;
-                }
+            // A non-looped audio clip can't start before its file does.
+            if (dragStartFileDuration_ > 0.0 && !clip->loopEnabled &&
+                dragStartClipSnapshot_.isAudio()) {
+                const auto& event = audioEventRef(dragStartClipSnapshot_);
+                const double beatsBeforeAnchor =
+                    event.sourceInstantToTimelineBeats(event.anchorSeconds(), tempoBPM) -
+                    event.sourceInstantToTimelineBeats(0.0, tempoBPM);
+                finalStartBeats =
+                    juce::jmax(finalStartBeats, startPlacement.startBeat - beatsBeforeAnchor);
             }
 
             // Clamp so no clip in the selection overruns a preceding
             // non-selected clip (or bar 0).
-            if (!dragStartSelectedLengths_.empty()) {
-                const double maxLength = dragStartLength_ + multiResizeMaxLeftDelta_;
-                if (finalLength > maxLength) {
-                    finalLength = maxLength;
-                    finalStartTime = (dragStartTime_ + dragStartLength_) - finalLength;
-                    finalStartBeats = finalStartTime * tempoBPM / 60.0;
-                    finalLenBeats = finalLength * tempoBPM / 60.0;
-                }
-            }
+            if (!dragStartSelectedLengths_.empty())
+                finalStartBeats = juce::jmax(finalStartBeats,
+                                             startPlacement.startBeat - multiResizeMaxLeftBeats_);
 
-            previewStartTime_ = finalStartTime;
-            previewLength_ = finalLength;
-            previewStartBeats_ = endBeats - finalLenBeats;
+            const double finalLenBeats = endBeats - finalStartBeats;
+            previewStartBeats_ = finalStartBeats;
+            previewLengthBeats_ = finalLenBeats;
+            previewStartTime_ = finalStartBeats / beatsPerSecond;
+            previewLength_ = finalLenBeats / beatsPerSecond;
 
             // Compute preview clip from scratch (single source of truth)
             resizePreviewClip_ = dragStartClipSnapshot_;
@@ -2193,7 +2173,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
 
                     // Also preview the other selected clips with the same delta,
                     // each recomputed from its own pre-drag snapshot
-                    const double lengthDeltaBeats = finalLenBeats - dragStartLenBeats;
+                    const double lengthDeltaBeats = finalLenBeats - startPlacement.lengthBeats;
                     for (auto& [cid, origLen] : dragStartSelectedLengths_) {
                         auto snapshotIt = dragStartSelectedClipSnapshots_.find(cid);
                         if (snapshotIt == dragStartSelectedClipSnapshots_.end())
@@ -2242,10 +2222,12 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                                                  finalEndBeats - startPlacement.startBeat);
 
             // A non-looped audio clip can't run past the end of its file.
-            if (dragStartFileDuration_ > 0.0 && !clip->loopEnabled) {
-                const double maxSeconds =
-                    (dragStartFileDuration_ - dragStartAudioOffset_) * dragStartSpeedRatio_;
-                finalLengthBeats = juce::jmin(finalLengthBeats, maxSeconds * beatsPerSecond);
+            if (dragStartFileDuration_ > 0.0 && !clip->loopEnabled &&
+                dragStartClipSnapshot_.isAudio()) {
+                finalLengthBeats =
+                    juce::jmin(finalLengthBeats,
+                               audioEventRef(dragStartClipSnapshot_)
+                                   .beatsRemainingInSource(dragStartFileDuration_, tempoBPM));
             }
 
             // Clamp to avoid overlapping next non-selected clip

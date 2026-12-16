@@ -215,7 +215,6 @@ class ClipComponent : public juce::Component,
 
     // Audio clip drag state
     double dragStartSpeedRatio_ = 1.0;
-    double dragStartAudioOffset_ = 0.0;
     double dragStartFileDuration_ = 0.0;
     ClipInfo dragStartClipSnapshot_;  // Full clip state at drag start (for undo)
     ClipInfo resizePreviewClip_;      // Preview clip state during resize-left drag
@@ -225,8 +224,8 @@ class ClipComponent : public juce::Component,
         dragStartSelectedClipSnapshots_;  // Original full state for multi-resize preview restore
     double multiResizeMaxDelta_ =
         std::numeric_limits<double>::max();  // Max length increase before collision (right edge)
-    double multiResizeMaxLeftDelta_ =
-        std::numeric_limits<double>::max();  // Same, for the left edge moving back
+    double multiResizeMaxLeftBeats_ =
+        std::numeric_limits<double>::max();  // Beats the left edge can move back
     DragThrottle stretchThrottle_{50};
     // Neighbours have to repaint while this clip is dragged: a crossfade is a
     // property of a pair, so the other side's overlay changes too (#2003).

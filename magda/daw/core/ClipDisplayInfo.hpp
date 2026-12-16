@@ -33,10 +33,11 @@ namespace magda {
  */
 struct ClipDisplayInfo {
     // ------- Clip placement on the timeline -------
-    double startTime;  // clip start on timeline (seconds)
-    double length;     // clip duration on timeline (seconds)
-    double endTime;    // startTime + length
-    double offset;     // original source-file offset (seconds)
+    double startTime;     // clip start on timeline (seconds)
+    double length;        // clip duration on timeline (seconds)
+    double endTime;       // startTime + length
+    double offset;        // original source-file offset (seconds)
+    double warpedOffset;  // offset on the warp time scale; equals offset when not warped
     // In autoTempo mode, speedRatio is always 1.0 (the engine handles stretching).
     double speedRatio;  // time stretch ratio
     bool reversed;
@@ -202,6 +203,7 @@ struct ClipDisplayInfo {
         d.length = clipLength;
         d.endTime = clipStart + clipLength;
         d.offset = clipOffset;
+        d.warpedOffset = event.warpedSourceSeconds(clipOffset);
         d.speedRatio = event.speedRatio;
         d.reversed = event.reversed;
 

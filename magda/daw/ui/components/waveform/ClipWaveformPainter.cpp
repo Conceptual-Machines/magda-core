@@ -134,9 +134,13 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
                                  juce::jmin(waveformArea.getWidth(),
                                             secondsToPixels(clipDisplayLength, pixelsPerSecond)),
                                  waveformArea.getHeight());
-        wspec.warpToPixelX = [&](double warpSeconds) {
+        // Markers are in warp time, so the clip's start is measured there too.
+        const double warpOrigin = spec.previewOffset
+                                      ? audioEventRef(clip).warpedSourceSeconds(*spec.previewOffset)
+                                      : di.warpedOffset;
+        wspec.warpToPixelX = [&, warpOrigin](double warpSeconds) {
             return waveformArea.getX() +
-                   di.sourceToTimeline(warpSeconds - displayOffset) * pixelsPerSecond;
+                   di.sourceToTimeline(warpSeconds - warpOrigin) * pixelsPerSecond;
         };
         wspec.fileDuration = fileDuration;
         wspec.colour = waveColour;
