@@ -20,6 +20,7 @@
 #include "io/TakePasses.hpp"
 #include "launch/SessionLauncher.hpp"
 #include "tap/RecordTap.hpp"
+#include "tap/TrackInputTap.hpp"
 #include "transport/TransportState.hpp"
 
 /**
@@ -130,6 +131,9 @@ struct TakeRecorderSettings {
     /// How much the queue holds. Its channel count is the take's.
     RecordStreamSettings stream;
 
+    /// Another track's output as this track's input, read in place of the device's (#3632).
+    /// Held by the take while it lives; @ref channels then name the tap's.
+    TrackInputTap* trackInput = nullptr;
     /// The slot whose run this take follows, instead of the transport (#2464).
     /// Absent for an arrangement take.
     std::optional<SlotRunTarget> slot;
@@ -154,7 +158,7 @@ class TakeRecorder final : public TakeCapture {
     TakeRecorder(const LiveInputFeed& feed, const RenderContext& context, RecordTap& tap,
                  TakeRecorderSettings settings);
 
-    ~TakeRecorder() override = default;
+    ~TakeRecorder() override;
 
     /// Neither copied nor moved: the queue holds a reference to the sink.
     TakeRecorder(const TakeRecorder&) = delete;
@@ -172,6 +176,9 @@ class TakeRecorder final : public TakeCapture {
 
     bool followsArrangement() const override {
         return !settings_.slot.has_value();
+    }
+    bool capturesAfterPlan() const override {
+        return settings_.trackInput != nullptr;
     }
     void punchOut() override;
     bool requestPostRoll() override;

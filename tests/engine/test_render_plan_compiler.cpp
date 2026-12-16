@@ -1266,7 +1266,12 @@ TEST_CASE("An internal audio route reads the source track's post-mute output",
     const auto gate = inputOp(plan, destInput, 1);
     REQUIRE(gate != magda::engine::INVALID_OP_ID);
     CHECK(plan.ops[static_cast<std::size_t>(gate)].key.role == OpRole::InputRouteGate);
-    CHECK(inputOp(plan, gate, 0) == sourceMute);
+
+    // Through the input meter a take records from (#3632).
+    const auto meter = inputOp(plan, gate, 0);
+    REQUIRE(meter != magda::engine::INVALID_OP_ID);
+    CHECK(plan.ops[static_cast<std::size_t>(meter)].key == magda::engine::liveInputMeterKey(2));
+    CHECK(inputOp(plan, meter, 0) == sourceMute);
 }
 
 TEST_CASE("Mute is applied after the meter and the sidechain tap", "[engine][plan][compiler]") {

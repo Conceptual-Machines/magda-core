@@ -674,6 +674,8 @@ set(TEST_SOURCES
     # a recording in flight, and what the three that end one leave behind.
     list(APPEND TEST_SOURCES AllocationWatch.cpp)
     list(APPEND TEST_SOURCES engine/test_take_across_swap.cpp)
+    # A take of another track's output (#3632).
+    list(APPEND TEST_SOURCES engine/test_take_from_track.cpp)
     list(APPEND TEST_SOURCES engine/test_clip_snapshot.cpp)
     list(APPEND TEST_SOURCES engine/test_clip_source_map.cpp)
     list(APPEND TEST_SOURCES engine/test_clip_tempo_engine_sequences.cpp)

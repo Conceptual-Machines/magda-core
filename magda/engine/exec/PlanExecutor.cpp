@@ -470,6 +470,7 @@ void PlanExecutor::reset() {
     midiSourceForOp_.clear();
     meterForOp_.clear();
     measureForOp_.clear();
+    trackInputForOp_.clear();
     boundMeterCount_ = 0;
     midiTapForOp_.clear();
     paramTaps_.clear();
@@ -554,6 +555,7 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
     midiSourceForOp_.assign(numOps, nullptr);
     meterForOp_.assign(numOps, nullptr);
     measureForOp_.assign(numOps, nullptr);
+    trackInputForOp_.assign(numOps, nullptr);
     midiTapForOp_.assign(numOps, nullptr);
     paramWindowForOp_.assign(numOps, ParamTable::DeviceWindow{});
     runSide_.assign(numOps, 0);
@@ -929,6 +931,9 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
                 if (const auto measure = bindings.measureTaps.find(op.key);
                     measure != bindings.measureTaps.end())
                     measureForOp_[i] = measure->second;
+                if (const auto input = bindings.trackInputTaps.find(op.key);
+                    input != bindings.trackInputTaps.end())
+                    trackInputForOp_[i] = input->second;
                 const auto found = bindings.meters.find(op.key);
                 if (found == bindings.meters.end() || found->second == nullptr)
                     break;
@@ -2930,6 +2935,8 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
                 tap->write(audioOutView(id, 0, numSamples));
             if (auto* measure = measureForOp_[i]; measure != nullptr)
                 measure->write(audioOutView(id, 0, numSamples), block);
+            if (auto* input = trackInputForOp_[i]; input != nullptr)
+                input->write(audioOutView(id, 0, numSamples), block);
             break;
         }
 

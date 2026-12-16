@@ -405,6 +405,9 @@ class EngineHost {
     /// Whether this host currently owns any Arrangement recording work.
     bool isRecording() const;
 
+    /// Why Record would not start now, or empty when it would (#3632).
+    juce::String recordingBlocker() const;
+
     void armSessionSlotRecording(TrackId trackId, int sceneIndex);
     void beginArmedSessionSlotRecordings();
     void beginArmedSessionSlotRecordings(double positionSeconds);

@@ -4166,7 +4166,13 @@ HandlerResult transportStop(MagdaApi& api, const juce::var&, const RequestContex
 }
 
 HandlerResult transportSetRecording(MagdaApi& api, const juce::var& input, const RequestContext&) {
-    api.transport().setRecording(static_cast<bool>(input["recording"]));
+    const auto wanted = static_cast<bool>(input["recording"]);
+    api.transport().setRecording(wanted);
+    // A refused Record says why rather than answering recording: false (#3632). A punch-in still
+    // waiting for its start is not refused, and names no reason.
+    if (wanted && !api.transport().isRecording())
+        if (const auto reason = api.transport().recordingBlocker(); !reason.empty())
+            return HandlerResult::fail(ErrorCode::Conflict, juce::String(reason));
     return HandlerResult::ok(toJson(makeTransportDto(api)));
 }
 

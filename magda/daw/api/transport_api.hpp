@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <string>
 
 namespace magda {
 
@@ -36,6 +37,11 @@ class TransportApi {
 
     virtual bool isPlaying() const = 0;
     virtual bool isRecording() const = 0;
+
+    /** Why recording would not start now, or empty when it would or nothing can say. */
+    virtual std::string recordingBlocker() const {
+        return {};
+    }
 
     virtual bool isLoopEnabled() const = 0;
     virtual void setLoopEnabled(bool enabled) = 0;

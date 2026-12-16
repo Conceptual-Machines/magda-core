@@ -80,6 +80,7 @@ MagdaAudioEngine::MagdaAudioEngine(AudioEngineOptions options) : headless_(optio
     api_->setTransportEngineState({
         .playing = [this] { return isPlaying(); },
         .recording = [this] { return isRecording(); },
+        .recordingBlocker = [this] { return host_->recordingBlocker().toStdString(); },
         .looping = [this] { return isLooping(); },
         .positionBeats = [this] { return tempoMap()->timeToBeat(getCurrentPosition()); },
         .beatsPerBar =

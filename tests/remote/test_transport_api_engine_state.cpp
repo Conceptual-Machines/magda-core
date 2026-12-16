@@ -218,3 +218,14 @@ TEST_CASE("Native transport notifications use the replacement state callbacks",
     transport.notifyStateChanged();
     CHECK(notifications == 2);
 }
+
+TEST_CASE("The engine's reason for refusing Record reaches the transport",
+          "[remote][transport][3632]") {
+    magda::TransportApiLive transport;
+    CHECK(transport.recordingBlocker().empty());
+
+    auto state = FakeEngine{}.state();
+    state.recordingBlocker = [] { return std::string("No track is armed for recording."); };
+    transport.setEngineState(std::move(state));
+    CHECK(transport.recordingBlocker() == "No track is armed for recording.");
+}

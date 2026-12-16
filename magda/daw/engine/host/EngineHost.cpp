@@ -16,6 +16,7 @@
 #include <magda/sdk/lockfree/SidechainTriggerBus.hpp>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -1292,13 +1293,61 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
 
     std::optional<std::vector<int>> recordingChannels(const TrackInfo& track) const {
         if (!track.recordArmed || !track.takesExternalInput() || frozen(track.id) ||
-            track.audioInputDevice.isEmpty() || track.audioInputDevice.startsWith("track:"))
+            track.audioInputDevice.isEmpty())
             return std::nullopt;
+
+        // Another track's output: the channels of the tap its input meter feeds (#3632).
+        if (track.audioInputDevice.startsWith("track:")) {
+            const auto* tap = session_ != nullptr ? session_->trackInputTap(track.id) : nullptr;
+            if (tap == nullptr || tap->numChannels() <= 0)
+                return std::nullopt;
+            std::vector<int> channels(static_cast<std::size_t>(tap->numChannels()));
+            std::iota(channels.begin(), channels.end(), 0);
+            return channels;
+        }
 
         const auto input = hardwareInputs_.find(track.audioInputDevice);
         if (input == hardwareInputs_.end() || input->second.empty())
             return std::nullopt;
         return input->second;
+    }
+
+    /// Why Record would not start now, or nothing when it would (#3632).
+    juce::String recordingBlocker() {
+        if (session_ == nullptr || !audioRunning_.load(std::memory_order_acquire))
+            return "The audio device is not running.";
+        if (offlineRenders_ > 0)
+            return "A render or bounce is in progress.";
+
+        sources_.registerAvailableDevices();
+        const auto devices = sources_.deviceSources();
+        juce::StringArray why;
+        bool armed = false;
+        for (const auto& track : TrackManager::getInstance().getTracks()) {
+            if (!track.recordArmed)
+                continue;
+            armed = true;
+            if (recordingChannels(track) || recordingSources(track, devices))
+                return {};
+
+            const auto name = "'" + track.name + "'";
+            if (frozen(track.id))
+                why.add(name + " is frozen");
+            else if (!track.takesExternalInput())
+                why.add(name + " takes no input");
+            else if (track.audioInputDevice.isEmpty() && track.midiInputDevice.isEmpty())
+                why.add(name + " has no input");
+            else if (track.audioInputDevice.startsWith("track:"))
+                why.add(name + " has no signal from its input track");
+            else if (track.audioInputDevice.isNotEmpty())
+                why.add(name + "'s input '" + track.audioInputDevice +
+                        "' is not on this audio interface");
+            else
+                why.add(name + "'s MIDI input '" + track.midiInputDevice + "' is not connected");
+        }
+        if (!armed)
+            return "No track is armed for recording.";
+        return "No armed track can record: " + why.joinIntoString("; ") + ".";
     }
 
     bool previewTakeActive(const engine::TakeKey& key) const {
@@ -1370,10 +1419,14 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
              .scene = sessionScene.value_or(-1),
              .maxPeaks = kRecordingPreviewPeaks},
             [this, channels = std::move(channels), adjustment, sessionScene,
+             fromTrack = track.audioInputDevice.startsWith("track:"),
              trackId = track.id](engine::RecordTap& tap) {
                 engine::TakeRecorderSettings settings;
                 settings.channels = channels;
-                settings.latencySamples = adjustment;
+                // A track's output arrives with the block that made it, so nothing to correct.
+                settings.latencySamples = fromTrack ? 0 : adjustment;
+                if (fromTrack)
+                    settings.trackInput = session_->trackInputTap(trackId);
                 settings.directory = ProjectManager::getInstance().getRecordingsDirectory();
                 settings.name = "Track " + juce::String(trackId);
                 if (sessionScene)
@@ -4978,6 +5031,10 @@ void EngineHost::stopMidiRecording() {
 
 bool EngineHost::isRecording() const {
     return impl_->recording_;
+}
+
+juce::String EngineHost::recordingBlocker() const {
+    return impl_->recordingBlocker();
 }
 
 void EngineHost::armSessionSlotRecording(TrackId trackId, int sceneIndex) {

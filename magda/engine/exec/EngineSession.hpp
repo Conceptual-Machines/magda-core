@@ -546,6 +546,11 @@ class EngineSession {
         return store_.measureTap(key);
     }
 
+    /// A track's input as a take records it, when that input is another track (#3632).
+    TrackInputTap* trackInputTap(TrackId trackId) const {
+        return store_.trackInputTap(liveInputMeterKey(trackId));
+    }
+
     /// Every device slot's meter, by the device it measures (#2570).
     template <typename Visit> void forEachDeviceMeter(Visit&& visit) const {
         store_.forEachDeviceMeter(std::forward<Visit>(visit));

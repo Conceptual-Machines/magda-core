@@ -2101,3 +2101,23 @@ TEST_CASE("Remote session and automation projections use MagdaApi values",
     REQUIRE(operation != nullptr);
     REQUIRE(validateJson(toJson(masterDto), operation->outputSchema).empty());
 }
+
+TEST_CASE("A refused Record says why", "[remote][transport][3632]") {
+    const ScopedMessageThreadAssertionDisabler threadAssertionGuard;
+    magda::test::MockMagdaApi api;
+    const auto* operation = OperationRegistry::instance().find("transport.setRecording");
+    REQUIRE(operation != nullptr);
+    auto input = juce::var(new juce::DynamicObject());
+    input.getDynamicObject()->setProperty("recording", true);
+
+    api.transport_.blocker = "No track is armed for recording.";
+    const auto refused = operation->handler(api, input, {});
+    REQUIRE(refused.failed());
+    CHECK(refused.error->code == ErrorCode::Conflict);
+    CHECK(refused.error->message == "No track is armed for recording.");
+
+    api.transport_.blocker.clear();
+    const auto started = operation->handler(api, input, {});
+    CHECK_FALSE(started.failed());
+    CHECK(api.transport_.isRecording());
+}

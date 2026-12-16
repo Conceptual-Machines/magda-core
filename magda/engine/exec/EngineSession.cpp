@@ -637,8 +637,12 @@ void EngineSession::process(int numSamples, juce::AudioBuffer<float>& output,
         // ended a take stops feeding it on the block that first renders its
         // plan, rather than on whichever later block the publishing thread got
         // the reduced set out by (#2465).
-        if (takes)
+        const auto captureTakes = [&](bool afterPlan) {
+            if (!takes)
+                return;
             for (const auto& entry : *takes.get()) {
+                if (entry.take->capturesAfterPlan() != afterPlan)
+                    continue;
                 const auto named =
                     std::binary_search((*render)->takes.begin(), (*render)->takes.end(), entry.key);
                 if (named || entry.take->capturesPostRoll()) {
@@ -651,17 +655,23 @@ void EngineSession::process(int numSamples, juce::AudioBuffer<float>& output,
                         takeCompletionPending_.store(true, std::memory_order_release);
                 }
             }
+        };
+        captureTakes(false);
 
         const auto reachesPunchOut = transport->punch.recordingRequested &&
                                      transport->punch.valid() && transport->punch.punchOutEnabled &&
                                      segment.insidePunch && !punchCaptureEnded_ &&
                                      segment.block.beats.end >= transport->punch.endBeat;
-        if (reachesPunchOut) {
+        const auto punchOutTakes = [&](bool afterPlan) {
             if (takes)
                 for (const auto& entry : *takes.get())
-                    if (std::binary_search((*render)->takes.begin(), (*render)->takes.end(),
+                    if (entry.take->capturesAfterPlan() == afterPlan &&
+                        std::binary_search((*render)->takes.begin(), (*render)->takes.end(),
                                            entry.key))
                         entry.take->punchOut();
+        };
+        if (reachesPunchOut) {
+            punchOutTakes(false);
             runs_.push({.kind = SlotRunEvent::Kind::captureEnded,
                         .at = segment.block.monotonicSamples.end,
                         .timelineBeat = segment.block.beats.end,
@@ -700,6 +710,11 @@ void EngineSession::process(int numSamples, juce::AudioBuffer<float>& output,
         } else {
             (*render)->executor.process(table, segment.block, piece);
         }
+
+        // A take of another track's output records what the plan just made of this block (#3632).
+        captureTakes(true);
+        if (reachesPunchOut)
+            punchOutTakes(true);
 
         ++lastCallback_.blocks;
         lastCallback_.started |= segment.block.started;

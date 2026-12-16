@@ -53,6 +53,13 @@ TakeRecorder::TakeRecorder(const LiveInputFeed& feed, const RenderContext& conte
 
     if (settings_.latencySamples < 0)
         pad_.setSize(takeChannels(settings_), -settings_.latencySamples, false, true, false);
+    if (settings_.trackInput != nullptr)
+        settings_.trackInput->hold();
+}
+
+TakeRecorder::~TakeRecorder() {
+    if (settings_.trackInput != nullptr)
+        settings_.trackInput->release();
 }
 
 void TakeRecorder::capture(const BlockInfo& block, bool countingIn, const LoopRange& loop) {
@@ -287,8 +294,12 @@ void TakeRecorder::write(const BlockInfo& block, int from, int to) {
     if (numSamples <= 0)
         return;
 
-    input_.render(block, juce::dsp::AudioBlock<float>(scratch_).getSubBlock(
-                             0, static_cast<std::size_t>(numSamples)));
+    const auto into =
+        juce::dsp::AudioBlock<float>(scratch_).getSubBlock(0, static_cast<std::size_t>(numSamples));
+    if (settings_.trackInput != nullptr)
+        settings_.trackInput->read(block.monotonicSamples.start, into);
+    else
+        input_.render(block, into);
 
     const auto captured = juce::dsp::AudioBlock<const float>(std::as_const(scratch_));
 
