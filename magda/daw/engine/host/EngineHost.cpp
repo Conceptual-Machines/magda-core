@@ -3375,6 +3375,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
 
         session_ = std::make_unique<engine::EngineSession>(factory_, &renderPool_, voices_.get());
         session_->setRenderLoad(&renderLoad_);
+        session_->setCallbackRunning(&audioRunning_);
         prepareCapture(context.sampleRate);
         session_->setCaptureRing(captureRing_.get());
         sessionRendersAhead_ = renderAheadBlocks(context) > 0;

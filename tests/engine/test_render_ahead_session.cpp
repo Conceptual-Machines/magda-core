@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <atomic>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -369,4 +371,24 @@ TEST_CASE("A launch moves only when the ahead side cannot hear it on its beat",
     request.kind = LaunchRequest::Kind::loop;
     request.position = 2.0;
     CHECK(aheadPosition(request, 4.2) == 2.0);
+}
+
+TEST_CASE("A publish with no callback attached does not wait for blocks rendered ahead",
+          "[engine][render_ahead][3677]") {
+    Rig rig(kDepth);
+    std::atomic<bool> running{true};
+    rig.session.setCallbackRunning(&running);
+
+    juce::AudioBuffer<float> out(2, kBlockSize);
+    rig.callback(out);
+    REQUIRE(rig.session.renderedAheadThrough() > rig.session.nextBlock());
+
+    // As an offline render does: the callback is gone, and nothing plays out those blocks.
+    running = false;
+    const auto start = std::chrono::steady_clock::now();
+    rig.publishPlan();
+    const auto waited = std::chrono::steady_clock::now() - start;
+
+    // The wait it skips is 250 ms.
+    CHECK(waited < std::chrono::milliseconds(100));
 }

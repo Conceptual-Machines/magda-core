@@ -115,6 +115,13 @@ class EngineSession {
             renderAhead_->setRenderLoad(load);
     }
 
+    /// Whether a callback is attached, the host's, outliving this; null counts it attached. A
+    /// publish waits for the callback to play out what was rendered ahead only while one is
+    /// (#3677).
+    void setCallbackRunning(const std::atomic<bool>* running) {
+        callbackRunning_ = running;
+    }
+
     /// One round of the ahead thread's work, where it does not run in the background.
     int renderAheadOnce();
 
@@ -757,6 +764,7 @@ class EngineSession {
     std::unique_ptr<RenderAhead> renderAhead_;
     CaptureRing* captureRing_ = nullptr;
     RenderLoad* load_ = nullptr;
+    const std::atomic<bool>* callbackRunning_ = nullptr;
     int renderAheadDepth_ = 0;
 
     /// The callback's count of the blocks it has rendered, which numbers each block's
