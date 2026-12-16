@@ -37,6 +37,9 @@ namespace magda {
 
 namespace {
 
+/// How far apart two clip edges may sit and still count as touching.
+constexpr double kAdjacentSeconds = 0.001;
+
 /// Expand a file naming pattern with token substitution.
 /// Tokens: <clip-name>, <track-name>, <project-name>, <date-time>
 juce::String expandPattern(juce::String pattern, const juce::String& clipName,
@@ -435,7 +438,8 @@ bool SplitClipCommand::validateState() const {
 
         // Validate clips are adjacent and continuous
         const double bpm = resolveTimelineBpm(tempo_);
-        if (std::abs(leftClip->getTimelineEnd(bpm) - rightClip->getTimelineStart(bpm)) > 0.001) {
+        if (std::abs(leftClip->placement.endBeat() - rightClip->placement.startBeat) >
+            kAdjacentSeconds * bpm / 60.0) {
             return false;
         }
     }
@@ -1105,7 +1109,8 @@ bool JoinClipsCommand::canExecute() const {
 
     // Must be adjacent (left ends where right starts)
     const double bpm = resolveTimelineBpm(tempo_);
-    return std::abs(left->getTimelineEnd(bpm) - right->getTimelineStart(bpm)) <= 0.001;
+    return std::abs(left->placement.endBeat() - right->placement.startBeat) <=
+           kAdjacentSeconds * bpm / 60.0;
 }
 
 bool JoinClipsCommand::keepsAudio(const ClipInfo& left, const ClipInfo& right, double bpm) {
@@ -1425,7 +1430,8 @@ void JoinClipsCommand::join() {
     left->setPlacementBeats(leftStartBeats, joinedLengthBeats);
     // A non-looped event's region is exactly what it plays, as splitClipAtBeat leaves each half.
     if (auto* event = left->primaryEvent(); event != nullptr && !left->loopEnabled)
-        event->setLoopLengthSeconds(event->timelineToSource(left->getTimelineLength(bpm)));
+        event->setLoopLengthSeconds(
+            event->sourceExtentSeconds(left->placement.lengthBeats, left->getTimelineLength(bpm)));
 
     // Delete right clip
     clipManager.deleteClip(rightClipId_);
@@ -3210,23 +3216,17 @@ void sliceClipAtWarpMarkers(ClipId clipId, double tempo) {
     const double bpm = resolveTimelineBpm(tempo);
     const double clipStart = clip->placement.startBeat;
     const double clipEnd = clip->placement.endBeat();
-    double clipOffset = magda::audioEventRef(*clip).anchorSeconds();
+    const auto& event = magda::audioEventRef(*clip);
+    const double anchorBeats = event.sourceInstantToTimelineBeats(event.anchorSeconds(), bpm);
 
     std::vector<double> splitBeats;
     splitBeats.reserve(markers.size());
 
     // Skip first and last markers (boundary markers at 0 and file end).
-    // Convert each marker's sourceTime to a linear timeline beat using
-    // the inverse of splitClipAtBeat's offset formula.
     for (size_t i = 1; i + 1 < markers.size(); ++i) {
-        double sourceDelta = markers[i].sourceTime - clipOffset;
-        double splitBeat = NAN;
-        if (magda::audioEventRef(*clip).autoTempo && magda::audioEventRef(*clip).interpBpm > 0.0) {
-            splitBeat = clipStart + sourceDelta * magda::audioEventRef(*clip).interpBpm / 60.0;
-        } else {
-            splitBeat =
-                clipStart + sourceDelta / magda::audioEventRef(*clip).speedRatio * bpm / 60.0;
-        }
+        const double splitBeat = clipStart +
+                                 event.sourceInstantToTimelineBeats(markers[i].sourceTime, bpm) -
+                                 anchorBeats;
         if (splitBeat > clipStart && splitBeat < clipEnd) {
             splitBeats.push_back(splitBeat);
         }
@@ -3347,9 +3347,6 @@ void buildDrumGridFromSlices(const std::vector<DrumGridSlice>& slices, const Cli
     numSlices = std::min(numSlices, kPadCount);
 
     // Read before any edit: creating tracks and clips can move the clip's storage.
-    const double bpm = resolveTimelineBpm(tempo);
-    const double clipStart = clip.getTimelineStart(bpm);
-    const double clipEnd = clip.getTimelineEnd(bpm);
     const auto placement = clip.placement;
 
     // Create Instrument track with DrumGridPlugin
@@ -3409,19 +3406,13 @@ void buildDrumGridFromSlices(const std::vector<DrumGridSlice>& slices, const Cli
     if (midiClipId == INVALID_CLIP_ID)
         return;
 
-    double beatsPerSecond = bpm / 60.0;
-
     for (int i = 0; i < numSlices; ++i) {
         const auto& slice = slices[static_cast<size_t>(i)];
-        double noteStartTime = slice.timelinePos - clipStart;
-        double noteStartBeat = noteStartTime * beatsPerSecond;
+        const double noteStartBeat = std::max(slice.clipBeat, 0.0);
+        const double nextBeat = (i + 1 < numSlices) ? slices[static_cast<size_t>(i) + 1].clipBeat
+                                                    : placement.lengthBeats;
+        double noteLengthBeats = nextBeat - slice.clipBeat;
 
-        double nextTimeline =
-            (i + 1 < numSlices) ? slices[static_cast<size_t>(i) + 1].timelinePos : clipEnd;
-        double noteDuration = nextTimeline - slice.timelinePos;
-        double noteLengthBeats = noteDuration * beatsPerSecond;
-
-        noteStartBeat = std::max(noteStartBeat, 0.0);
         if (noteLengthBeats <= 0.0)
             noteLengthBeats = 0.01;
 
@@ -3464,7 +3455,6 @@ std::vector<DrumGridSlice> drumGridSlicesAtMarkers(const ClipInfo& clip,
         return {};
     constexpr int kSteps = 4096;
     const double lengthBeats = clip.placement.endBeat() - clip.placement.startBeat;
-    const double clipStart = clip.getTimelineStart(bpm);
 
     // Cut to what the clip plays: a region outside it would load a pad with nothing heard.
     double playedStart = std::numeric_limits<double>::infinity();
@@ -3483,7 +3473,7 @@ std::vector<DrumGridSlice> drumGridSlicesAtMarkers(const ClipInfo& clip,
             continue;
         const auto beats = sourceMap->clipBeatsOf(start, 0.0, lengthBeats, kSteps);
         const double beat = beats.empty() ? 0.0 : beats.front();
-        slices.push_back({start, end, clipStart + (beat * 60.0 / bpm)});
+        slices.push_back({start, end, beat});
     }
 
     return slices;
@@ -3500,7 +3490,6 @@ std::vector<DrumGridSlice> drumGridSlicesAtGrid(const ClipInfo& clip, double gri
         return {};
     const double startBeat = clip.placement.startBeat;
     const double lengthBeats = clip.placement.endBeat() - startBeat;
-    const double clipStart = clip.getTimelineStart(bpm);
 
     // Multiples of the grid, as sliceClipAtGrid cuts; a line a rounding error from
     // either end would cut a slice of no length.
@@ -3522,7 +3511,7 @@ std::vector<DrumGridSlice> drumGridSlicesAtGrid(const ClipInfo& clip, double gri
         double end = sourceMap->sourceSecondsAt(beats[i + 1]);
         if (end <= start)
             end = sourceMap->sourceSecondsAt(beats[i + 1] - tolerance);
-        slices.push_back({start, end, clipStart + (beats[i] * 60.0 / bpm)});
+        slices.push_back({start, end, beats[i]});
     }
     return slices;
 }

@@ -155,12 +155,7 @@ class ClipComponent : public juce::Component,
     std::function<void(ClipId)> onBounceInPlaceRequested;  // bounce MIDI clip in place (synth only)
     std::function<void(ClipId)>
         onBounceToNewTrackRequested;                // bounce clip to new track (full chain)
-    std::function<double(double)> snapTimeToGrid;   // Optional grid snapping
-    std::function<double(double)> snapBeatsToGrid;  // The same grid, in beats
-
-    // Real-time preview callbacks (called during drag, not just on mouseUp)
-    std::function<void(ClipId, double, double)>
-        onClipDragPreview;  // clipId, previewStartTime, previewLength
+    std::function<double(double)> snapBeatsToGrid;  // Optional grid snapping, in beats
 
     /** @brief A clip on a chord track, drawn as chord blocks rather than notes. */
     static bool isChordClip(const ClipInfo& clip);
@@ -196,14 +191,11 @@ class ClipComponent : public juce::Component,
     juce::Point<int> dragStartPos_;
     double dragStartScrollX_ = 0.0;        // The panel scrolls under a drag; deltas add it back
     juce::Point<int> dragStartBoundsPos_;  // Original bounds position at drag start
-    double dragStartTime_ = 0.0;
-    double dragStartLength_ = 0.0;
+    double dragStartLength_ = 0.0;         // seconds, the fade handles' scale
     double dragStartBeats_ = 0.0;
     TrackId dragStartTrackId_ = INVALID_TRACK_ID;
 
     // Preview state during drag (visual only, not committed until mouseUp)
-    double previewStartTime_ = 0.0;
-    double previewLength_ = 0.0;
     double previewLengthBeats_ = 0.0;  // right-edge resize and stretch: the length, in beats
     double previewStartBeats_ = 0.0;   // move and left-edge drags: the start, kept in beats
     bool isDragging_ = false;
@@ -218,12 +210,10 @@ class ClipComponent : public juce::Component,
     double dragStartFileDuration_ = 0.0;
     ClipInfo dragStartClipSnapshot_;  // Full clip state at drag start (for undo)
     ClipInfo resizePreviewClip_;      // Preview clip state during resize-left drag
-    std::unordered_map<ClipId, double>
-        dragStartSelectedLengths_;  // Original lengths of other selected clips
     std::unordered_map<ClipId, ClipInfo>
-        dragStartSelectedClipSnapshots_;  // Original full state for multi-resize preview restore
-    double multiResizeMaxDelta_ =
-        std::numeric_limits<double>::max();  // Max length increase before collision (right edge)
+        dragStartSelectedClipSnapshots_;  // Other selected clips at drag start, for multi-resize
+    double multiResizeMaxRightBeats_ =
+        std::numeric_limits<double>::max();  // Beats the right edge can move forward
     double multiResizeMaxLeftBeats_ =
         std::numeric_limits<double>::max();  // Beats the left edge can move back
     DragThrottle stretchThrottle_{50};
@@ -327,6 +317,8 @@ class ClipComponent : public juce::Component,
                        const std::vector<BeatRange>& showThrough);
     void paintMidiNotes(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle<int> noteArea,
                         juce::Colour noteColour);
+    /** @brief The length drawn, in beats: the drag preview's while dragging, else the clip's. */
+    double displayLengthBeats(const ClipInfo& clip) const;
     // Chord-track clips render their chordAnnotations as named blocks instead of
     // a MIDI-note preview.
     void paintChordClip(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle<int> bounds);

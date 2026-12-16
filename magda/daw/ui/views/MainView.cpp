@@ -66,20 +66,6 @@ float dbToGain(float db) {
     return std::pow(10.0f, db / 20.0f);
 }
 
-// Route through the position-aware tempo facade when wired (message thread);
-// bpm fallback only before injection.
-double timelineStartSeconds(const ClipInfo& clip, double bpm) {
-    if (auto* tc = TimelineController::getCurrent(); tc && tc->tempoMap())
-        return clip.getTimelineStart(*tc->tempoMap());
-    return clip.getTimelineStart(bpm);
-}
-
-double timelineEndSeconds(const ClipInfo& clip, double bpm) {
-    if (auto* tc = TimelineController::getCurrent(); tc && tc->tempoMap())
-        return clip.getTimelineEnd(*tc->tempoMap());
-    return clip.getTimelineEnd(bpm);
-}
-
 }  // namespace
 
 MainView::MainView(AudioEngine* audioEngine) : horizontalZoom(10.0), audioEngine_(audioEngine) {
@@ -809,7 +795,7 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
             const int viewW = state.zoom.viewportWidth;
             if (viewW > 0) {
                 const double playX =
-                    state.secondsToBeats(playheadPosition) * state.zoom.horizontalZoom +
+                    state.playhead.getCurrentPositionBeats() * state.zoom.horizontalZoom +
                     LayoutConfig::TIMELINE_LEFT_PADDING;
                 const double scrollX = state.zoom.scrollX;
                 const int margin = 48;
@@ -1580,9 +1566,8 @@ bool MainView::keyPressed(const juce::KeyPress& key) {
             if (selectedClipId != INVALID_CLIP_ID) {
                 const auto* clip = ClipManager::getInstance().getClip(selectedClipId);
                 if (clip) {
-                    const double bpm = timelineController->getState().tempo.bpm;
-                    timelineController->dispatch(SetLoopRegionEvent{
-                        timelineStartSeconds(*clip, bpm), timelineEndSeconds(*clip, bpm)});
+                    timelineController->dispatch(SetLoopRegionBeatsEvent{
+                        clip->placement.startBeat, clip->placement.endBeat()});
                 }
             }
         }
@@ -1973,67 +1958,6 @@ bool MainView::PlayheadComponent::hitTest([[maybe_unused]] int x, [[maybe_unused
     return false;
 }
 
-void MainView::PlayheadComponent::mouseDown(const juce::MouseEvent& e) {
-    // Get edit position from controller state
-    const auto& state = owner.timelineController->getState();
-    double editPos = state.playhead.editPosition;
-    double editBeats = state.playhead.editPositionBeats;
-
-    const int editX = state.horizontalMapping().beatToPixel(editBeats, getWidth());
-
-    // Check if click is near the edit cursor triangle (within 10 pixels)
-    if (std::abs(e.x - editX) <= 10) {
-        isDragging = true;
-        dragStartX = e.x;
-        dragStartPosition = editPos;
-    }
-}
-
-void MainView::PlayheadComponent::mouseDrag(const juce::MouseEvent& e) {
-    if (isDragging) {
-        // Calculate the change in position
-        int deltaX = e.x - dragStartX;
-
-        // Convert pixel change to time change
-        // horizontalZoom is ppb: deltaX / ppb = deltaBeats, then convert to seconds
-        const auto& state = owner.timelineController->getState();
-        double deltaBeats = deltaX / owner.horizontalZoom;
-        double deltaTime = state.beatsToSeconds(deltaBeats);
-
-        // Calculate new playhead position
-        double newPosition = dragStartPosition + deltaTime;
-
-        // Clamp to valid range
-        newPosition = juce::jlimit(0.0, owner.timelineLength, newPosition);
-
-        // Update playhead position
-        owner.setPlayheadPosition(newPosition);
-
-        // Notify timeline of position change
-        owner.timeline->setPlayheadPosition(newPosition);
-    }
-}
-
-void MainView::PlayheadComponent::mouseUp([[maybe_unused]] const juce::MouseEvent& event) {
-    isDragging = false;
-    setMouseCursor(juce::MouseCursor::NormalCursor);
-}
-
-void MainView::PlayheadComponent::mouseMove(const juce::MouseEvent& event) {
-    // Get edit position from controller state
-    const auto& state = owner.timelineController->getState();
-    double editBeats = state.playhead.editPositionBeats;
-
-    const int editX = state.horizontalMapping().beatToPixel(editBeats, getWidth());
-
-    // Change cursor when over edit cursor triangle
-    if (std::abs(event.x - editX) <= 10) {
-        setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
-    } else {
-        setMouseCursor(juce::MouseCursor::NormalCursor);
-    }
-}
-
 void MainView::mouseDown(const juce::MouseEvent& event) {
     // Always grab keyboard focus so shortcuts work
     grabKeyboardFocus();
@@ -2252,9 +2176,6 @@ void MainView::createLoopFromSelection() {
 void MainView::setupSelectionCallbacks() {
     // Set up snap to grid callback for track content panel
     // This uses the controller's state for snapping
-    trackContentPanel->snapTimeToGrid = [this](double time) {
-        return timelineController->getState().snapTimeToGrid(time);
-    };
     trackContentPanel->snapBeatsToGrid = [this](double beats) {
         return timelineController->getState().snapBeatsToGrid(beats);
     };

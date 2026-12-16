@@ -416,14 +416,8 @@ class MainView::PlayheadComponent : public juce::Component {
     void paint(juce::Graphics& g) override;
     void setPlayheadPosition(double position);
 
-    // Hit testing to only intercept clicks near the playhead
+    // Display only: clicks pass through to the timeline and tracks.
     bool hitTest(int x, int y) override;
-
-    // Mouse handling for dragging playhead
-    void mouseDown(const juce::MouseEvent& event) override;
-    void mouseDrag(const juce::MouseEvent& event) override;
-    void mouseUp(const juce::MouseEvent& event) override;
-    void mouseMove(const juce::MouseEvent& event) override;
 
   private:
     /// Where the two cursors sit, in component pixels.
@@ -442,10 +436,6 @@ class MainView::PlayheadComponent : public juce::Component {
     Cursors lastCursors_;
     /// Where paint() last drew them, which a scroll or zoom repaint moves without a tick.
     Cursors paintedCursors_;
-    bool isDragging = false;
-    int dragStartX = 0;
-    double dragStartPosition = 0.0;
-
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlayheadComponent)
 };
 

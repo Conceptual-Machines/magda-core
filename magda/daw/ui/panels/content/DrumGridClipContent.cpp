@@ -169,8 +169,8 @@ class DrumGridClipGrid : public juce::Component,
         phasePreviewActive_ = active;
         repaint();
     }
-    void setEditCursorPosition(double positionSeconds, bool blinkVisible) {
-        editCursorPosition_ = positionSeconds;
+    void setEditCursorPosition(double beat, bool blinkVisible) {
+        editCursorBeat_ = beat;
         editCursorVisible_ = blinkVisible;
         repaint();
     }
@@ -622,13 +622,8 @@ class DrumGridClipGrid : public juce::Component,
         paintRepeatStampPreview(g);
 
         // Draw edit cursor line (blinking white)
-        if (editCursorPosition_ >= 0.0 && editCursorVisible_) {
-            double tempo = 120.0;
-            if (auto* controller = magda::TimelineController::getCurrent()) {
-                tempo = controller->getState().tempo.bpm;
-            }
-            double cursorBeat = editCursorPosition_ * (tempo / 60.0);
-            int cursorX = beatToPixel(cursorBeat);
+        if (editCursorBeat_ >= 0.0 && editCursorVisible_) {
+            int cursorX = beatToPixel(editCursorBeat_);
 
             if (cursorX >= 0 && cursorX <= bounds.getWidth()) {
                 g.setColour(juce::Colours::black.withAlpha(0.5f));
@@ -986,17 +981,8 @@ class DrumGridClipGrid : public juce::Component,
         // Grid line click -> set edit cursor position
         if (isEditCursorClick_) {
             isEditCursorClick_ = false;
-            double gridBeat = getNearestGridLineBeat(e.x);
-
-            double tempo = 120.0;
-            if (auto* controller = magda::TimelineController::getCurrent()) {
-                tempo = controller->getState().tempo.bpm;
-            }
-            double positionSeconds = gridBeat * (60.0 / tempo);
-
-            if (onEditCursorSet) {
-                onEditCursorSet(positionSeconds);
-            }
+            if (onEditCursorSet)
+                onEditCursorSet(getNearestGridLineBeat(e.x));
             return;
         }
 
@@ -1245,8 +1231,8 @@ class DrumGridClipGrid : public juce::Component,
     double clipLengthBeats_ = 0.0;
     double timelineLengthBeats_ = 0.0;
     double playheadBeat_ = -1.0;
-    double editCursorPosition_ = -1.0;  // seconds, -1 = hidden
-    bool editCursorVisible_ = true;     // blink state
+    double editCursorBeat_ = -1.0;   // -1 = hidden
+    bool editCursorVisible_ = true;  // blink state
     double gridResolutionBeats_ = 0.25;
     bool snapEnabled_ = true;
     int timeSigNumerator_ = 4;
@@ -2512,9 +2498,7 @@ DrumGridClipContent::DrumGridClipContent() {
     };
 
     // Edit cursor set from grid (Alt+click on grid line) — local to MIDI editor
-    gridComponent_->onEditCursorSet = [this](double positionSeconds) {
-        setLocalEditCursor(positionSeconds);
-    };
+    gridComponent_->onEditCursorSet = [this](double beat) { setLocalEditCursor(beat); };
 
     viewport_->setViewedComponent(gridComponent_.get(), false);
 

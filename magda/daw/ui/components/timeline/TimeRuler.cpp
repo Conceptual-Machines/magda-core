@@ -341,7 +341,7 @@ void TimeRuler::mouseDrag(const juce::MouseEvent& event) {
     if (clipEdgeDrag_ != ClipEdge::None) {
         // A clip keeps at least a sixteenth, and its start stays on the timeline.
         const double minLength = 15.0 / tempo;
-        const double time = snapTimeToGrid(pixelToTime(event.x));
+        const double time = snappedTimeAt(event.x);
         const bool startEdge = clipEdgeDrag_ == ClipEdge::Start;
         auto& edge = startEdge ? clipDragStart_ : clipDragEnd_;
         const double moved = startEdge ? juce::jlimit(clipDragMin_, clipDragEnd_ - minLength, time)
@@ -462,7 +462,7 @@ void TimeRuler::mouseUp(const juce::MouseEvent& event) {
             if (time >= 0.0 && time <= timelineLength) {
                 const bool bypassSnap = event.mods.isAltDown();
                 if (!bypassSnap)
-                    time = snapTimeToGrid(time);
+                    time = snappedTimeAt(event.x);
                 // The lens area above only zooms; a click there places nothing.
                 if (pressOnTicks_ && onPlayheadPositionClicked)
                     onPlayheadPositionClicked(time, bypassSnap);
@@ -491,7 +491,7 @@ void TimeRuler::mouseDoubleClick(const juce::MouseEvent& event) {
     if (time >= 0.0 && time <= timelineLength) {
         const bool bypassSnap = event.mods.isAltDown();
         if (!bypassSnap)
-            time = snapTimeToGrid(time);
+            time = snappedTimeAt(event.x);
         if (onEditCursorRequested)
             onEditCursorRequested(time, bypassSnap);
     }
@@ -1061,15 +1061,18 @@ juce::String TimeRuler::formatBarsBeatsLabel(double time) const {
     return juce::String::formatted("%d.%d", bar, beat);
 }
 
-double TimeRuler::pixelToTime(int pixel) const {
+double TimeRuler::pixelToBeats(int pixel) const {
     // Use linked viewport's position for real-time scroll sync
-    // zoom is ppb, so pixel→beats→seconds
     int currentScrollOffset = linkedViewport ? linkedViewport->getViewPositionX() : scrollOffset;
-    if (zoom > 0 && tempo > 0) {
-        double beats = (pixel + currentScrollOffset - leftPadding) / zoom;
-        return beats * 60.0 / tempo;
-    }
-    return 0.0;
+    return zoom > 0 ? (pixel + currentScrollOffset - leftPadding) / zoom : 0.0;
+}
+
+double TimeRuler::beatsToTime(double beats) const {
+    return tempo > 0 ? beats * 60.0 / tempo : 0.0;
+}
+
+double TimeRuler::pixelToTime(int pixel) const {
+    return beatsToTime(pixelToBeats(pixel));
 }
 
 int TimeRuler::timeToPixel(double time) const {
@@ -1080,15 +1083,24 @@ int TimeRuler::timeToPixel(double time) const {
     return static_cast<int>(std::round(beats * zoom)) - currentScrollOffset + leftPadding;
 }
 
+double TimeRuler::snapBeatsToGrid(double beats) const {
+    if (!snapEnabled || tempo <= 0.0)
+        return beats;
+
+    // The grid counts from the bar origin, where the drawn lines start.
+    const double origin = barOriginSeconds * tempo / 60.0;
+    const double grid = gridResolutionBeats > 0.0 ? gridResolutionBeats : 1.0;
+    return origin + std::round((beats - origin) / grid) * grid;
+}
+
 double TimeRuler::snapTimeToGrid(double time) const {
     if (!snapEnabled || tempo <= 0.0)
         return time;
+    return beatsToTime(snapBeatsToGrid(time * tempo / 60.0));
+}
 
-    // The grid counts from the bar origin, where the drawn lines start.
-    double secondsPerBeat = 60.0 / tempo;
-    double beat = (time - barOriginSeconds) / secondsPerBeat;
-    double grid = gridResolutionBeats > 0.0 ? gridResolutionBeats : 1.0;
-    return barOriginSeconds + std::round(beat / grid) * grid * secondsPerBeat;
+double TimeRuler::snappedTimeAt(int pixel) const {
+    return beatsToTime(snapBeatsToGrid(pixelToBeats(pixel)));
 }
 
 void TimeRuler::initLoopInteraction() {

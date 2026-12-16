@@ -434,6 +434,14 @@ struct AudioEvent {
         return timelineToSource(timelineSeconds);
     }
 
+    /// Source seconds read from the anchor across @p beats lasting @p timelineSeconds.
+    double sourceExtentSeconds(double beats, double timelineSeconds) const {
+        const double anchor = anchorSeconds();
+        return unwarpedSourceSeconds(warpedSourceSeconds(anchor) +
+                                     warpExtentSeconds(beats, timelineSeconds)) -
+               anchor;
+    }
+
     /// Move the anchor @p warpSeconds further along the reading, so a clip
     /// cut there resumes where the uncut one was (#3017).
     void advanceAnchor(double warpSeconds) {
@@ -1675,7 +1683,8 @@ struct ClipInfo {
             } else if (!event->autoTempo && isValidBpm(projectBpm) &&
                        event->loopLengthSamples <= 0) {
                 if (const double seconds = event->sourceDurationSeconds(); seconds > 0.0)
-                    return event->sourceToTimeline(seconds) * projectBpm / 60.0;
+                    return event->sourceInstantToTimelineBeats(seconds, projectBpm) -
+                           event->sourceInstantToTimelineBeats(0.0, projectBpm);
             }
         }
         return placement.lengthBeats;

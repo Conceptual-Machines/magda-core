@@ -34,10 +34,10 @@ class TestAudioEngineListener : public magda::AudioEngineListener {
     void onTempoChanged(double) override {}
     void onTimeSignatureChanged(int, int) override {}
 
-    void onLoopRegionChanged(double startTime, double endTime, bool enabled) override {
+    void onLoopRegionChanged(double startBeat, double endBeat, bool enabled) override {
         ++loopRegionChangedCount;
-        lastLoopStart = startTime;
-        lastLoopEnd = endTime;
+        lastLoopStart = startBeat;
+        lastLoopEnd = endBeat;
         lastLoopEnabled = enabled;
     }
 
@@ -65,6 +65,37 @@ class TestAudioEngineListener : public magda::AudioEngineListener {
 
 }  // namespace
 
+/// 120 BPM for the first eight beats, 60 after.
+class TwoTempoMap final : public magda::TempoMap {
+  public:
+    double beatToTime(double beat) const override {
+        return beat <= 8.0 ? beat * 0.5 : 4.0 + (beat - 8.0);
+    }
+    double timeToBeat(double seconds) const override {
+        return seconds <= 4.0 ? seconds * 2.0 : 8.0 + (seconds - 4.0);
+    }
+    double bpmAt(double beat) const override {
+        return beat < 8.0 ? 120.0 : 60.0;
+    }
+};
+
+TEST_CASE("The engine gets loop and punch in beats across a tempo change",
+          "[timeline][loop][punch][beats]") {
+    TwoTempoMap tempoMap;
+    magda::TimelineController controller;
+    controller.setTempoMap(&tempoMap);
+    TestAudioEngineListener listener;
+    controller.addAudioEngineListener(&listener);
+
+    controller.dispatch(magda::SetLoopRegionBeatsEvent{12.0, 16.0});
+    CHECK(listener.lastLoopStart == Catch::Approx(12.0));
+    CHECK(listener.lastLoopEnd == Catch::Approx(16.0));
+
+    controller.dispatch(magda::SetEditPositionBeatsEvent{10.0});
+    controller.dispatch(magda::StartPlaybackEvent{});
+    CHECK(listener.lastPlayPosition == Catch::Approx(10.0));
+}
+
 TEST_CASE("Native punch schedules Record before the punch marker", "[timeline][punch][native]") {
     magda::TimelineController controller;
     TestAudioEngineListener listener{true};
@@ -75,7 +106,7 @@ TEST_CASE("Native punch schedules Record before the punch marker", "[timeline][p
     controller.dispatch(magda::StartRecordEvent{});
 
     REQUIRE(listener.transportRecordCount == 1);
-    REQUIRE(listener.lastRecordPosition == Catch::Approx(2.0));
+    REQUIRE(listener.lastRecordPosition == Catch::Approx(4.0));
     REQUIRE(listener.transportPlayCount == 0);
     REQUIRE(controller.getState().playhead.isPlaying);
     REQUIRE(controller.getState().playhead.isRecording);
@@ -99,7 +130,7 @@ TEST_CASE("Legacy punch defers Record until the punch marker", "[timeline][punch
 
     controller.dispatch(magda::SetPlaybackPositionBeatsEvent{8.0});
     REQUIRE(listener.transportRecordCount == 1);
-    REQUIRE(listener.lastRecordPosition == Catch::Approx(4.0));
+    REQUIRE(listener.lastRecordPosition == Catch::Approx(8.0));
 }
 
 TEST_CASE("Record cancels native punch scheduled before its marker",
@@ -132,7 +163,7 @@ TEST_CASE("Native punch preserves the live playback cursor", "[timeline][punch][
     controller.dispatch(magda::StartRecordEvent{});
 
     REQUIRE(listener.transportRecordCount == 1);
-    REQUIRE(listener.lastRecordPosition == Catch::Approx(3.0));
+    REQUIRE(listener.lastRecordPosition == Catch::Approx(6.0));
     REQUIRE(listener.transportPlayCount == 1);
     REQUIRE(controller.getState().playhead.playbackPositionBeats == Catch::Approx(6.0));
 }

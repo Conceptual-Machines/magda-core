@@ -183,7 +183,7 @@ class PianoRollGridComponent : public juce::Component,
     bool getPlayheadDisplayX(int& gridLocalX) const;
 
     // Edit cursor position (for drawing blinking edit cursor line)
-    void setEditCursorPosition(double positionSeconds, bool blinkVisible);
+    void setEditCursorPosition(double beat, bool blinkVisible);
 
     // Grid snap settings
     void setGridResolutionBeats(double beats);

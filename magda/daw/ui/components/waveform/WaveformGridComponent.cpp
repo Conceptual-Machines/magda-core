@@ -1046,6 +1046,15 @@ double WaveformGridComponent::snapTimeToGrid(double time) const {
     return snapped;
 }
 
+double WaveformGridComponent::snapBeatsToGrid(double beats) const {
+    const double beatsPerGrid = getGridResolutionBeats();
+    const double bpm = timeRuler_ ? timeRuler_->getTempo() : 0.0;
+    if (beatsPerGrid <= 0.0 || bpm <= 0.0)
+        return beats;
+    const double origin = timeRuler_->getBarOrigin() * bpm / 60.0;
+    return origin + std::round((beats - origin) / beatsPerGrid) * beatsPerGrid;
+}
+
 double WaveformGridComponent::getGridSpacingSeconds() const {
     const double bpm = timeRuler_ ? timeRuler_->getTempo() : 0.0;
     return bpm > 0.0 ? getGridResolutionBeats() * 60.0 / bpm : 0.0;
@@ -1475,9 +1484,7 @@ void WaveformGridComponent::mouseDown(const juce::MouseEvent& event) {
     dragStartAudioOffset_ = clip->loopEnabled ? magda::audioEventRef(*clip).loopStartSeconds()
                                               : magda::audioEventRef(*clip).anchorSeconds();
     const double projectBpm = currentTimelineBpm();
-    dragStartStartTime_ = facadeTimelineStart(*clip, projectBpm);
     dragStartSpeedRatio_ = magda::audioEventRef(*clip).speedRatio;
-    dragStartClipLength_ = facadeTimelineLength(*clip, projectBpm);
     dragStartLengthBeats_ = clip->placement.lengthBeats;
 
     if (dragMode_ == DragMode::PhaseMarker) {
@@ -1659,29 +1666,30 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
             break;
         }
         case DragMode::ResizeRight: {
-            double newLength = dragStartClipLength_ + deltaSeconds;
-            newLength = juce::jmax(magda::ClipOperations::MIN_CLIP_LENGTH, newLength);
+            // The length stays in beats; the source offset and file end convert once.
+            const double bpm = timeRuler_ ? timeRuler_->getTempo() : magda::DEFAULT_BPM;
+            if (!magda::isValidBpm(bpm))
+                break;
+            const double beatsPerPixel = bpm / (60.0 * horizontalZoom_);
+            const double minLengthBeats = magda::ClipOperations::MIN_CLIP_LENGTH * bpm / 60.0;
+            double newLengthBeats = juce::jmax(
+                minLengthBeats, dragStartLengthBeats_ + (event.x - dragStartX_) * beatsPerPixel);
 
-            const double offsetPosition = displayInfo_.sourceToTimeline(dragStartAudioOffset_);
             if (snapEnabled_) {
-                double activeEnd = snapTimeToGrid(offsetPosition + newLength);
-                newLength =
-                    juce::jmax(magda::ClipOperations::MIN_CLIP_LENGTH, activeEnd - offsetPosition);
+                const double offsetBeats =
+                    displayInfo_.sourceToTimeline(dragStartAudioOffset_) * bpm / 60.0;
+                newLengthBeats = juce::jmax(
+                    minLengthBeats, snapBeatsToGrid(offsetBeats + newLengthBeats) - offsetBeats);
             }
 
             if (dragStartFileDuration_ > 0.0) {
-                const double maxSourceLength =
-                    juce::jmax(0.0, dragStartFileDuration_ - dragStartAudioOffset_);
-                const double maxTimelineLength = displayInfo_.sourceToTimeline(maxSourceLength);
-                newLength = juce::jlimit(
-                    magda::ClipOperations::MIN_CLIP_LENGTH,
-                    juce::jmax(magda::ClipOperations::MIN_CLIP_LENGTH, maxTimelineLength),
-                    newLength);
+                const double maxLengthBeats =
+                    magda::audioEventRef(*clip).beatsRemainingInSource(dragStartFileDuration_, bpm);
+                newLengthBeats = juce::jlimit(
+                    minLengthBeats, juce::jmax(minLengthBeats, maxLengthBeats), newLengthBeats);
             }
 
-            double bpm = timeRuler_ ? timeRuler_->getTempo() : 120.0;
-            magda::ClipOperations::resizeContainerFromRightBeats(*clip, newLength * bpm / 60.0,
-                                                                 bpm);
+            magda::ClipOperations::resizeContainerFromRightBeats(*clip, newLengthBeats, bpm);
             break;
         }
         case DragMode::StretchRight: {

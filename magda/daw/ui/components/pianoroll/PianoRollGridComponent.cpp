@@ -265,13 +265,8 @@ void PianoRollGridComponent::paint(juce::Graphics& g) {
 
     // Draw edit cursor line (blinking white)
     if (editCursorPosition_ >= 0.0 && editCursorVisible_) {
-        double tempo = 120.0;
-        if (auto* controller = TimelineController::getCurrent()) {
-            tempo = controller->getState().tempo.bpm;
-        }
-        double secondsPerBeat = 60.0 / tempo;
-        double cursorBeats = editCursorPosition_ / secondsPerBeat;
-        double displayBeat = relativeMode_ ? (cursorBeats - clipStartBeats_) : cursorBeats;
+        double displayBeat =
+            relativeMode_ ? (editCursorPosition_ - clipStartBeats_) : editCursorPosition_;
         int cursorX = beatToPixel(displayBeat);
         if (cursorX >= 0 && cursorX <= bounds.getRight()) {
             g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DARK).withAlpha(0.5f));
@@ -862,15 +857,8 @@ void PianoRollGridComponent::mouseUp(const juce::MouseEvent& e) {
         // In relative mode, convert from relative beat to absolute beat
         double absoluteBeat = relativeMode_ ? (gridBeat + clipStartBeats_) : gridBeat;
 
-        // Convert beats to seconds
-        double tempo = 120.0;
-        if (auto* controller = TimelineController::getCurrent()) {
-            tempo = controller->getState().tempo.bpm;
-        }
-        double positionSeconds = absoluteBeat * (60.0 / tempo);
-
         if (onEditCursorSet) {
-            onEditCursorSet(positionSeconds);
+            onEditCursorSet(absoluteBeat);
         }
         return;
     }
@@ -2724,8 +2712,8 @@ bool PianoRollGridComponent::getPlayheadDisplayX(int& gridLocalX) const {
     return false;
 }
 
-void PianoRollGridComponent::setEditCursorPosition(double positionSeconds, bool blinkVisible) {
-    editCursorPosition_ = positionSeconds;
+void PianoRollGridComponent::setEditCursorPosition(double timelineBeat, bool blinkVisible) {
+    editCursorPosition_ = timelineBeat;
     editCursorVisible_ = blinkVisible;
     repaint();
 }

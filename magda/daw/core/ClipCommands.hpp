@@ -1155,11 +1155,11 @@ void sliceClipAtWarpMarkers(ClipId clipId, double tempo);
  */
 void sliceClipAtGrid(ClipId clipId, double gridBeats, double tempo);
 
-/** @brief One pad's region of the source file, and where on the timeline the clip plays it. */
+/** @brief One pad's region of the source file, and the beat in the clip where it plays. */
 struct DrumGridSlice {
     double sourceStart = 0.0;
     double sourceEnd = 0.0;
-    double timelinePos = 0.0;
+    double clipBeat = 0.0;
 };
 
 /** @brief The clip's audio between its warp markers, cut to what the clip plays. */

@@ -2113,7 +2113,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         return true;
     }
 
-    void beginArmedSessionSlotRecordings(std::optional<double> positionSeconds = {},
+    void beginArmedSessionSlotRecordings(std::optional<double> positionBeat = {},
                                          std::optional<double> dueBeat = {},
                                          std::optional<bool> wasPlaying = {}) {
         handleUpdateNowIfNeeded();
@@ -2137,7 +2137,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                 due = wasPlaying.value_or(request_.playing)
                           ? sync.monotonicAt(*dueBeat)
                           : sync.monotonicBeat + countInBeats() +
-                                (*dueBeat - map_.timeToBeat(positionSeconds.value_or(0.0)));
+                                (*dueBeat - positionBeat.value_or(0.0));
             } else if (wasPlaying.value_or(request_.playing)) {
                 const auto sync = session_->syncPoint();
                 const auto period = launchBeatsPerBar();
@@ -2194,8 +2194,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
 
         if (recording_ && !request_.playing)
             publishRequest({.playing = true,
-                            .locate = positionSeconds.has_value(),
-                            .positionBeat = map_.timeToBeat(positionSeconds.value_or(0.0)),
+                            .locate = positionBeat.has_value(),
+                            .positionBeat = positionBeat.value_or(0.0),
                             .countInBeats = countInBeats()});
     }
 
@@ -2370,7 +2370,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         }
     }
 
-    bool startRecording(double positionSeconds, bool armedSlotsWillLaunch = false) {
+    bool startRecording(double positionBeat, bool armedSlotsWillLaunch = false) {
         if (recording_)
             return recording_;
 
@@ -2421,7 +2421,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         if (!request_.playing)
             publishRequest({.playing = true,
                             .locate = true,
-                            .positionBeat = map_.timeToBeat(positionSeconds),
+                            .positionBeat = positionBeat,
                             .countInBeats = countInBeats()});
         return true;
     }
@@ -5003,25 +5003,28 @@ void EngineHost::stopPlaying() {
 }
 
 void EngineHost::locateSeconds(double seconds) {
+    locateBeat(impl_->tempoMap().timeToBeat(seconds));
+}
+
+void EngineHost::locateBeat(double beat) {
     impl_->stopRecording();
-    impl_->publishRequest({.playing = impl_->request_.playing,
-                           .locate = true,
-                           .positionBeat = impl_->tempoMap().timeToBeat(seconds)});
+    impl_->publishRequest(
+        {.playing = impl_->request_.playing, .locate = true, .positionBeat = beat});
 }
 
 bool EngineHost::isPlaying() const {
     return impl_->request_.playing;
 }
 
-bool EngineHost::startMidiRecording(double positionSeconds) {
-    return impl_->startRecording(positionSeconds);
+bool EngineHost::startMidiRecording(double positionBeat) {
+    return impl_->startRecording(positionBeat);
 }
 
-bool EngineHost::startPunchRecording(double positionSeconds, std::optional<double> punchInBeat) {
+bool EngineHost::startPunchRecording(double positionBeat, std::optional<double> punchInBeat) {
     const auto wasPlaying = impl_->request_.playing;
-    if (!impl_->startRecording(positionSeconds, true))
+    if (!impl_->startRecording(positionBeat, true))
         return false;
-    impl_->beginArmedSessionSlotRecordings(positionSeconds, punchInBeat, wasPlaying);
+    impl_->beginArmedSessionSlotRecordings(positionBeat, punchInBeat, wasPlaying);
     return true;
 }
 
@@ -5045,8 +5048,8 @@ void EngineHost::beginArmedSessionSlotRecordings() {
     impl_->beginArmedSessionSlotRecordings();
 }
 
-void EngineHost::beginArmedSessionSlotRecordings(double positionSeconds) {
-    impl_->beginArmedSessionSlotRecordings(positionSeconds);
+void EngineHost::beginArmedSessionSlotRecordings(double positionBeat) {
+    impl_->beginArmedSessionSlotRecordings(positionBeat);
 }
 
 bool EngineHost::stopSessionSlotRecording(TrackId trackId, bool commit) {

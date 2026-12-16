@@ -353,9 +353,8 @@ void AutomationClipEditorContent::paintTrackGhost(juce::Graphics& g) {
 
         if (c->isMidi()) {
             // Each note as the clip plays it, through the fold the arrangement draws with.
-            const double clipLengthInBeats = cLenSeconds * tempo / 60.0;
             magda::forEachPlayedRange(
-                c->midiFold(), clipLengthInBeats,
+                c->midiFold(), c->placement.lengthBeats,
                 [&](const magda::MidiFoldPass& pass, double from, double to) {
                     for (const auto& note : c->midiNotes) {
                         const double start = juce::jmax(note.startBeat, from);

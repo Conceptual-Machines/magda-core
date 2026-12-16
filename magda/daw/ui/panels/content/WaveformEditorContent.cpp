@@ -43,10 +43,11 @@ double facadeTimelineLength(const magda::ClipInfo& c, double bpm) {
         return c.getTimelineLength(*tc->tempoMap());
     return c.getTimelineLength(bpm);
 }
-double facadeTimelineEnd(const magda::ClipInfo& c, double bpm) {
+// Seconds between two timeline beats through the same facade.
+double facadeSecondsBetween(double fromBeat, double toBeat, double bpm) {
     if (auto* tc = magda::TimelineController::getCurrent(); tc && tc->tempoMap())
-        return c.getTimelineEnd(*tc->tempoMap());
-    return c.getTimelineEnd(bpm);
+        return tc->tempoMap()->beatToTime(toBeat) - tc->tempoMap()->beatToTime(fromBeat);
+    return bpm > 0.0 ? (toBeat - fromBeat) * 60.0 / bpm : 0.0;
 }
 }  // namespace
 
@@ -113,29 +114,26 @@ WaveformEditorContent::PlayheadPositions WaveformEditorContent::playheadDisplayP
 
     const auto& di = cachedDisplayInfo_;
     const double projectBpm = timeRuler_ ? timeRuler_->getTempo() : 120.0;
-    const double clipStart = facadeTimelineStart(*clip, projectBpm);
-    const double clipEnd = facadeTimelineEnd(*clip, projectBpm);
+    const double clipStart = clip->placement.startBeat;
+    const double clipEnd = clip->placement.endBeat();
 
-    // The editor shows source file content, so arrangement time maps to a source position and
+    // The editor shows source file content, so a timeline beat maps to a source position and
     // cursors show only while the arrangement playhead is inside this clip.
-    auto timelineDeltaToSourceDelta = [&](double timelineDelta) {
-        double sourceDuration = magda::audioEventRef(*clip).sourceDurationSeconds();
-        if (magda::audioEventRef(*clip).autoTempo &&
-            magda::audioEventRef(*clip).interpTotalBeats > 0.0 && sourceDuration > 0.0 &&
-            projectBpm > 0.0) {
-            double projectBeats = timelineDelta * projectBpm / 60.0;
-            return projectBeats * sourceDuration / magda::audioEventRef(*clip).interpTotalBeats;
-        }
-        return di.timelineToSource(timelineDelta);
+    auto sourceDeltaSinceClipStart = [&](double timelineBeat) {
+        const auto& event = magda::audioEventRef(*clip);
+        const double sourceDuration = event.sourceDurationSeconds();
+        if (event.autoTempo && event.interpTotalBeats > 0.0 && sourceDuration > 0.0)
+            return (timelineBeat - clipStart) * sourceDuration / event.interpTotalBeats;
+        return di.timelineToSource(facadeSecondsBetween(clipStart, timelineBeat, projectBpm));
     };
-    auto arrangementToDisplay = [&](double arrangementTime) {
-        double sourcePos = magda::audioEventRef(*clip).anchorSeconds() +
-                           timelineDeltaToSourceDelta(arrangementTime - clipStart);
+    auto arrangementToDisplay = [&](double timelineBeat) {
+        double sourcePos =
+            magda::audioEventRef(*clip).anchorSeconds() + sourceDeltaSinceClipStart(timelineBeat);
         return di.sourceToTimeline(sourcePos);
     };
 
-    if (cachedEditPosition_ >= clipStart && cachedEditPosition_ <= clipEnd)
-        positions.edit = arrangementToDisplay(cachedEditPosition_);
+    if (cachedEditPositionBeats_ >= clipStart && cachedEditPositionBeats_ <= clipEnd)
+        positions.edit = arrangementToDisplay(cachedEditPositionBeats_);
 
     if (!cachedIsPlaying_)
         return positions;
@@ -146,13 +144,13 @@ WaveformEditorContent::PlayheadPositions WaveformEditorContent::playheadDisplayP
         return positions;
     }
 
-    const double playPos = cachedPlaybackPosition_;
+    const double playPos = cachedPlaybackPositionBeats_;
     if (playPos < clipStart || playPos > clipEnd)
         return positions;
 
     // Wrap the playhead inside the loop region when looping is enabled
     if (di.isLooped() && di.loopLengthSeconds > 0.0) {
-        double wrapped = std::fmod(di.loopOffset + timelineDeltaToSourceDelta(playPos - clipStart),
+        double wrapped = std::fmod(di.loopOffset + sourceDeltaSinceClipStart(playPos),
                                    di.loopRegionLengthSource);
         if (wrapped < 0.0)
             wrapped += di.loopRegionLengthSource;
@@ -278,11 +276,10 @@ WaveformEditorContent::WaveformEditorContent() {
                 std::make_unique<magda::MoveClipLoopRegionCommand>(editingClipId_, newLoopStart));
         } else if (magda::audioEventRef(*clip).autoTempo &&
                    magda::audioEventRef(*clip).hasInterpretedBpm()) {
-            const double newLoopLengthBeats =
-                newLoopLength * magda::audioEventRef(*clip).interpBpm / 60.0;
+            // Beat mode draws one source beat per ruler beat.
             magda::UndoManager::getInstance().executeCommand(
                 std::make_unique<magda::SetMusicalClipLoopRangeCommand>(
-                    editingClipId_, newLoopStart, newLoopLengthBeats));
+                    editingClipId_, newLoopStart, displayLength * bpm / 60.0));
         } else {
             // Free playback edits a source region. Tagging its ruler beats as
             // musical would change the selected audio immediately when source and project BPM
@@ -423,8 +420,8 @@ WaveformEditorContent::WaveformEditorContent() {
     if (controller) {
         controller->addListener(this);
         const auto& state = controller->getState();
-        cachedEditPosition_ = state.playhead.editPosition;
-        cachedPlaybackPosition_ = state.playhead.playbackPosition;
+        cachedEditPositionBeats_ = state.playhead.editPositionBeats;
+        cachedPlaybackPositionBeats_ = state.playhead.playbackPositionBeats;
         // Session playhead is now per-clip (ClipInfo::sessionPlayheadPos)
         cachedIsPlaying_ = state.playhead.isPlaying;
     }
@@ -934,8 +931,8 @@ void WaveformEditorContent::undoStateChanged() {
 void WaveformEditorContent::timelineStateChanged(const TimelineState& state, ChangeFlags changes) {
     // Playhead changes
     if (hasFlag(changes, ChangeFlags::Playhead)) {
-        cachedEditPosition_ = state.playhead.editPosition;
-        cachedPlaybackPosition_ = state.playhead.playbackPosition;
+        cachedEditPositionBeats_ = state.playhead.editPositionBeats;
+        cachedPlaybackPositionBeats_ = state.playhead.playbackPositionBeats;
         // Session playhead is now per-clip (ClipInfo::sessionPlayheadPos)
         cachedIsPlaying_ = state.playhead.isPlaying;
         refreshPlayhead();

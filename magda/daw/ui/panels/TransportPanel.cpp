@@ -839,8 +839,7 @@ void TransportPanel::showPunchRangePopup() {
         toBeats(cachedPunchStart), toBeats(cachedPunchEnd), timeSignatureNumerator,
         timeSignatureDenominator, boxWidth, [this](double startBeats, double endBeats) {
             if (onPunchRegionEdit)
-                onPunchRegionEdit((startBeats * 60.0) / currentTempo,
-                                  (endBeats * 60.0) / currentTempo);
+                onPunchRegionEdit(startBeats, endBeats);
         });
     const auto anchor = layout_.punchFrame.isEmpty() ? layout_.overflow : layout_.punchFrame;
     juce::CallOutBox::launchAsynchronously(std::move(popup), localAreaToGlobal(anchor), nullptr);
@@ -866,18 +865,14 @@ void TransportPanel::setupTimeDisplayBoxes() {
     // Selection start/end
     setupBBTLabel(selectionStartLabel, accentBlue);
     selectionStartLabel->onValueChange = [this]() {
-        double startBeats = selectionStartLabel->getValue();
-        double startSeconds = (startBeats * 60.0) / currentTempo;
         if (onTimeSelectionEdit)
-            onTimeSelectionEdit(startSeconds, cachedSelectionEnd);
+            onTimeSelectionEdit(selectionStartLabel->getValue(), selectionEndLabel->getValue());
     };
 
     setupBBTLabel(selectionEndLabel, accentBlue);
     selectionEndLabel->onValueChange = [this]() {
-        double endBeats = selectionEndLabel->getValue();
-        double endSeconds = (endBeats * 60.0) / currentTempo;
         if (onTimeSelectionEdit)
-            onTimeSelectionEdit(cachedSelectionStart, endSeconds);
+            onTimeSelectionEdit(selectionStartLabel->getValue(), selectionEndLabel->getValue());
     };
 
     // Loop start/end — always enabled so interaction auto-enables looping
@@ -897,19 +892,15 @@ void TransportPanel::setupTimeDisplayBoxes() {
     setupBBTLabel(loopStartLabel, dimColour);
     loopStartLabel->onValueChange = [this, enableLoopIfNeeded]() {
         enableLoopIfNeeded();
-        double startBeats = loopStartLabel->getValue();
-        double startSeconds = (startBeats * 60.0) / currentTempo;
         if (onLoopRegionEdit)
-            onLoopRegionEdit(startSeconds, cachedLoopEnd);
+            onLoopRegionEdit(loopStartLabel->getValue(), loopEndLabel->getValue());
     };
 
     setupBBTLabel(loopEndLabel, dimColour);
     loopEndLabel->onValueChange = [this, enableLoopIfNeeded]() {
         enableLoopIfNeeded();
-        double endBeats = loopEndLabel->getValue();
-        double endSeconds = (endBeats * 60.0) / currentTempo;
         if (onLoopRegionEdit)
-            onLoopRegionEdit(cachedLoopStart, endSeconds);
+            onLoopRegionEdit(loopStartLabel->getValue(), loopEndLabel->getValue());
     };
 
     // Playhead position

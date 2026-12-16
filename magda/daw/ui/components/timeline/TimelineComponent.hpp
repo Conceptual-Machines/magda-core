@@ -62,6 +62,7 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
 
     // Timeline controls
     void setTimelineLength(double lengthInSeconds);
+    void setTimelineLengthBeats(double lengthBeats);
     void setPlayheadPosition(double position);
     void setPlayheadPositionBeats(double positionBeats);
     void setZoom(double pixelsPerBeat);
@@ -92,11 +93,6 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
     double getSignatureBeatLength() const {
         return signatureBeatLength(timeSignatureDenominator);
     }
-
-    // Conversion helpers
-    double timeToBars(double timeInSeconds) const;
-    double barsToTime(double bars) const;
-    juce::String formatTimePosition(double timeInSeconds) const;
 
     // Mouse interaction
     void mouseDown(const juce::MouseEvent& event) override;
@@ -142,7 +138,6 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
     bool isSnapEnabled() const {
         return snapEnabled;
     }
-    double snapTimeToGrid(double time) const;
     double getSnapInterval() const;  // Returns current snap interval based on zoom and display mode
     double getSnapBeats() const;     // The same interval in beats; 0 on a seconds grid
 
@@ -180,7 +175,7 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
 
     // Local state (cached from controller for quick access during rendering)
     // These are updated via TimelineStateListener callbacks
-    double timelineLength = 300.0;  // 5 minutes
+    double timelineLengthBeats_ = 300.0 * DEFAULT_BPM / 60.0;
     double playheadPositionBeats = 0.0;
     double pixelsPerBeat = 1.0;  // Horizontal zoom
     double scrollX_ = 0.0;       // The ruler is viewport-wide; this is the content offset

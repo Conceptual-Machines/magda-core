@@ -167,8 +167,8 @@ class WaveformEditorContent : public PanelContent,
     // Playhead overlay
     class PlayheadOverlay;
     std::unique_ptr<PlayheadOverlay> playheadOverlay_;
-    double cachedEditPosition_ = 0.0;
-    double cachedPlaybackPosition_ = 0.0;
+    double cachedEditPositionBeats_ = 0.0;
+    double cachedPlaybackPositionBeats_ = 0.0;
     bool cachedIsPlaying_ = false;
     magda::ClipDisplayInfo cachedDisplayInfo_{};  // Cached for playhead overlay positioning
 

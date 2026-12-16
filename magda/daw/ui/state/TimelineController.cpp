@@ -27,12 +27,9 @@ TimelineController::TimelineController() {
     state.timelineLength = state.tempo.barsToTime(project.timelineLengthBars);
 
     // Set default zoom (ppb) to show a reasonable view duration
-    double defaultViewDuration = state.tempo.barsToTime(project.defaults.zoomViewBars);
-    if (defaultViewDuration > 0 && state.zoom.viewportWidth > 0) {
-        double beats = state.secondsToBeats(defaultViewDuration);
-        if (beats > 0)
-            state.zoom.horizontalZoom = state.zoom.viewportWidth / beats;
-    }
+    const double viewBeats = project.defaults.zoomViewBars * state.tempo.beatsPerBar();
+    if (viewBeats > 0 && state.zoom.viewportWidth > 0)
+        state.zoom.horizontalZoom = state.zoom.viewportWidth / viewBeats;
 
     DBG("TimelineController: initialized with timelineLength=" << state.timelineLength);
 }
@@ -121,11 +118,6 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
     return ChangeFlags::Zoom | ChangeFlags::Scroll;
 }
 
-TimelineController::ChangeFlags TimelineController::handleEvent(const SetZoomAnchoredEvent& e) {
-    return handleEvent(SetZoomAnchoredBeatsEvent{
-        e.pixelsPerBeat, state.secondsToBeats(e.anchorTime), e.anchorScreenX});
-}
-
 TimelineController::ChangeFlags TimelineController::handleEvent(const ZoomToFitBeatsEvent& e) {
     if (e.endBeats <= e.startBeats) {
         return ChangeFlags::None;
@@ -144,11 +136,6 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const ZoomToFitB
     clampScrollPosition();
 
     return ChangeFlags::Zoom | ChangeFlags::Scroll;
-}
-
-TimelineController::ChangeFlags TimelineController::handleEvent(const ZoomToFitEvent& e) {
-    return handleEvent(ZoomToFitBeatsEvent{state.secondsToBeats(e.startTime),
-                                           state.secondsToBeats(e.endTime), e.paddingPercent});
 }
 
 TimelineController::ChangeFlags TimelineController::handleEvent(const ResetZoomEvent& /*e*/) {
@@ -237,10 +224,6 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const ScrollToBe
     return ChangeFlags::Scroll;
 }
 
-TimelineController::ChangeFlags TimelineController::handleEvent(const ScrollToTimeEvent& e) {
-    return handleEvent(ScrollToBeatEvent{state.secondsToBeats(e.time), e.center});
-}
-
 // ===== Playhead Event Handlers =====
 
 TimelineController::ChangeFlags TimelineController::handleEvent(
@@ -258,7 +241,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
     }
 
     for (auto* listener : audioEngineListeners) {
-        listener->onEditPositionChanged(state.playhead.editPosition);
+        listener->onEditPositionChanged(state.playhead.editPositionBeats);
     }
 
     return ChangeFlags::Playhead;
@@ -293,7 +276,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
         DBG("SetPlaybackPositionEvent: punch-in triggered at " << state.punch.startTime);
         for (auto* listener : audioEngineListeners)
             if (!listener->hasSampleAccuratePunch())
-                listener->onTransportRecord(state.punch.startTime);
+                listener->onTransportRecord(state.punch.startBeats);
     }
 
     // === Punch Out: stop recording when playhead reaches punch-out point ===
@@ -329,7 +312,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const StartPlayb
     state.playhead.playbackPositionBeats = state.playhead.editPositionBeats;
 
     for (auto* listener : audioEngineListeners) {
-        listener->onTransportPlay(state.playhead.editPosition);
+        listener->onTransportPlay(state.playhead.editPositionBeats);
     }
 
     return ChangeFlags::Playhead;
@@ -370,8 +353,9 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const StartRecor
                                                      : state.playhead.editPositionBeats;
 
         if (startBeats < state.punch.startBeats) {
-            const auto recordPosition = state.playhead.isPlaying ? state.playhead.playbackPosition
-                                                                 : state.playhead.editPosition;
+            const auto recordPosition = state.playhead.isPlaying
+                                            ? state.playhead.playbackPositionBeats
+                                            : state.playhead.editPositionBeats;
             // Playhead is before punch-in point — arm and start playback, defer recording
             DBG("StartRecordEvent: punch-in armed, waiting for position "
                 << state.punch.startTime << " (current beats: " << startBeats << ")");
@@ -398,7 +382,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const StartRecor
                 state.playhead.playbackPosition = state.playhead.editPosition;
                 state.playhead.playbackPositionBeats = state.playhead.editPositionBeats;
                 for (auto* listener : audioEngineListeners) {
-                    listener->onTransportPlay(state.playhead.editPosition);
+                    listener->onTransportPlay(state.playhead.editPositionBeats);
                 }
             }
             return ChangeFlags::Playhead;
@@ -411,7 +395,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const StartRecor
         DBG("StartRecordEvent: punch-in recording at " << state.playhead.playbackPosition);
         state.playhead.isRecording = true;
         for (auto* listener : audioEngineListeners) {
-            listener->onTransportRecord(state.playhead.playbackPosition);
+            listener->onTransportRecord(state.playhead.playbackPositionBeats);
         }
     } else {
         // Start recording from edit position (also starts playback)
@@ -421,7 +405,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const StartRecor
         state.playhead.playbackPosition = state.playhead.editPosition;
         state.playhead.playbackPositionBeats = state.playhead.editPositionBeats;
         for (auto* listener : audioEngineListeners) {
-            listener->onTransportRecord(state.playhead.editPosition);
+            listener->onTransportRecord(state.playhead.editPositionBeats);
         }
     }
 
@@ -459,7 +443,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const StopPlayba
 
     // Notify transport listeners to stop playback
     for (auto* listener : audioEngineListeners) {
-        listener->onTransportStop(state.playhead.editPosition);
+        listener->onTransportStop(state.playhead.editPositionBeats);
     }
 
     return ChangeFlags::Playhead;
@@ -468,10 +452,6 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const StopPlayba
 TimelineController::ChangeFlags TimelineController::handleEvent(
     const MovePlayheadByDeltaBeatsEvent& e) {
     return handleEvent(SetEditPositionBeatsEvent{state.playhead.editPositionBeats + e.deltaBeats});
-}
-
-TimelineController::ChangeFlags TimelineController::handleEvent(const MovePlayheadByDeltaEvent& e) {
-    return handleEvent(MovePlayheadByDeltaBeatsEvent{state.secondsToBeats(e.deltaSeconds)});
 }
 
 TimelineController::ChangeFlags TimelineController::handleEvent(const SetPlaybackStateEvent& e) {
@@ -570,7 +550,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
 
     // Notify audio engine of loop region change
     for (auto* listener : audioEngineListeners) {
-        listener->onLoopRegionChanged(state.loop.startTime, state.loop.endTime, true);
+        listener->onLoopRegionChanged(state.loop.startBeats, state.loop.endBeats, true);
     }
 
     return ChangeFlags::Selection | ChangeFlags::Loop;
@@ -599,7 +579,8 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const SetLoopReg
 
     // Notify audio engine of loop region change
     for (auto* listener : audioEngineListeners) {
-        listener->onLoopRegionChanged(state.loop.startTime, state.loop.endTime, state.loop.enabled);
+        listener->onLoopRegionChanged(state.loop.startBeats, state.loop.endBeats,
+                                      state.loop.enabled);
     }
 
     return ChangeFlags::Loop;
@@ -664,7 +645,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const SetLoopEna
     ProjectManager::getInstance().setLoopSettings(true, state.loop.startBeats, state.loop.endBeats);
 
     for (auto* listener : audioEngineListeners) {
-        listener->onLoopRegionChanged(state.loop.startTime, state.loop.endTime, true);
+        listener->onLoopRegionChanged(state.loop.startBeats, state.loop.endBeats, true);
     }
 
     return ChangeFlags::Loop;
@@ -689,10 +670,6 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const MoveLoopRe
     return ChangeFlags::Loop;
 }
 
-TimelineController::ChangeFlags TimelineController::handleEvent(const MoveLoopRegionEvent& e) {
-    return handleEvent(MoveLoopRegionBeatsEvent{state.secondsToBeats(e.deltaSeconds)});
-}
-
 // ===== Punch In/Out Event Handlers =====
 
 TimelineController::ChangeFlags TimelineController::handleEvent(const SetPunchRegionBeatsEvent& e) {
@@ -715,16 +692,11 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const SetPunchRe
 
     // Notify audio engine of punch region change
     for (auto* listener : audioEngineListeners) {
-        listener->onPunchRegionChanged(state.punch.startTime, state.punch.endTime,
+        listener->onPunchRegionChanged(state.punch.startBeats, state.punch.endBeats,
                                        state.punch.punchInEnabled, state.punch.punchOutEnabled);
     }
 
     return ChangeFlags::Punch;
-}
-
-TimelineController::ChangeFlags TimelineController::handleEvent(const SetPunchRegionEvent& e) {
-    return handleEvent(SetPunchRegionBeatsEvent{state.secondsToBeats(e.startTime),
-                                                state.secondsToBeats(e.endTime)});
 }
 
 TimelineController::ChangeFlags TimelineController::handleEvent(
@@ -813,23 +785,14 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const SetTempoEv
     uint32_t extraFlags = 0;
 
     // --- Edit cursor (split/paste cursor) ---
-    if (state.editCursorPosition >= 0.0) {
-        if (state.editCursorBeats < 0.0) {
-            state.editCursorBeats =
-                magda::TimelineUtils::secondsToBeats(state.editCursorPosition, oldBpm);
-        }
+    if (state.editCursorBeats >= 0.0) {
         state.editCursorPosition =
             magda::TimelineUtils::beatsToSeconds(state.editCursorBeats, newBpm);
         extraFlags |= static_cast<uint32_t>(ChangeFlags::Selection);
     }
 
     // --- Playhead edit position ---
-    if (state.playhead.editPosition > 0.0) {
-        // Migration: calculate beat position if it was never set
-        if (state.playhead.editPositionBeats <= 0.0 && state.playhead.editPosition > 0.0) {
-            state.playhead.editPositionBeats =
-                magda::TimelineUtils::secondsToBeats(state.playhead.editPosition, oldBpm);
-        }
+    if (state.playhead.editPositionBeats > 0.0) {
         state.playhead.editPosition =
             magda::TimelineUtils::beatsToSeconds(state.playhead.editPositionBeats, newBpm);
         if (!state.playhead.isPlaying) {
@@ -840,12 +803,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const SetTempoEv
     }
 
     // --- Playhead playback position ---
-    if (state.playhead.isPlaying && state.playhead.playbackPosition > 0.0) {
-        // Migration: calculate beat position if it was never set.
-        if (state.playhead.playbackPositionBeats <= 0.0) {
-            state.playhead.playbackPositionBeats =
-                magda::TimelineUtils::secondsToBeats(state.playhead.playbackPosition, oldBpm);
-        }
+    if (state.playhead.isPlaying && state.playhead.playbackPositionBeats > 0.0) {
         state.playhead.playbackPosition =
             magda::TimelineUtils::beatsToSeconds(state.playhead.playbackPositionBeats, newBpm);
         extraFlags |= static_cast<uint32_t>(ChangeFlags::Playhead);
@@ -899,14 +857,14 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const SetTempoEv
     // Notify audio engine of updated loop region (the transport needs new time positions)
     if (state.loop.isValid() && state.loop.enabled) {
         for (auto* listener : audioEngineListeners) {
-            listener->onLoopRegionChanged(state.loop.startTime, state.loop.endTime, true);
+            listener->onLoopRegionChanged(state.loop.startBeats, state.loop.endBeats, true);
         }
     }
 
     // Notify audio engine of updated punch region
     if (state.punch.isValid() && state.punch.isEnabled()) {
         for (auto* listener : audioEngineListeners) {
-            listener->onPunchRegionChanged(state.punch.startTime, state.punch.endTime,
+            listener->onPunchRegionChanged(state.punch.startBeats, state.punch.endBeats,
                                            state.punch.punchInEnabled, state.punch.punchOutEnabled);
         }
     }
@@ -1028,11 +986,6 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const AddSection
     return ChangeFlags::Sections;
 }
 
-TimelineController::ChangeFlags TimelineController::handleEvent(const AddSectionEvent& e) {
-    return handleEvent(AddSectionBeatsEvent{e.name, state.secondsToBeats(e.startTime),
-                                            state.secondsToBeats(e.endTime), e.colour});
-}
-
 TimelineController::ChangeFlags TimelineController::handleEvent(const MoveSectionBeatsEvent& e) {
     if (e.index < 0 || e.index >= static_cast<int>(state.sections.size())) {
         return ChangeFlags::None;
@@ -1065,10 +1018,6 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const RemoveSect
     return ChangeFlags::Sections;
 }
 
-TimelineController::ChangeFlags TimelineController::handleEvent(const MoveSectionEvent& e) {
-    return handleEvent(MoveSectionBeatsEvent{e.index, state.secondsToBeats(e.newStartTime)});
-}
-
 TimelineController::ChangeFlags TimelineController::handleEvent(const ResizeSectionBeatsEvent& e) {
     if (e.index < 0 || e.index >= static_cast<int>(state.sections.size())) {
         return ChangeFlags::None;
@@ -1092,11 +1041,6 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const ResizeSect
     section.setFromBeats(start, end, state.tempo.bpm);
 
     return ChangeFlags::Sections;
-}
-
-TimelineController::ChangeFlags TimelineController::handleEvent(const ResizeSectionEvent& e) {
-    return handleEvent(ResizeSectionBeatsEvent{e.index, state.secondsToBeats(e.newStartTime),
-                                               state.secondsToBeats(e.newEndTime)});
 }
 
 TimelineController::ChangeFlags TimelineController::handleEvent(const SelectSectionEvent& e) {
@@ -1140,10 +1084,6 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const AddMarkerB
     state.selectedMarkerId = marker.id;
     ProjectManager::getInstance().markDirty();
     return ChangeFlags::Markers;
-}
-
-TimelineController::ChangeFlags TimelineController::handleEvent(const AddMarkerEvent& e) {
-    return handleEvent(AddMarkerBeatsEvent{state.secondsToBeats(e.positionTime), e.name, e.colour});
 }
 
 TimelineController::ChangeFlags TimelineController::handleEvent(const UpdateMarkerEvent& e) {
@@ -1384,7 +1324,7 @@ void TimelineController::restoreProjectState(double tempo, int timeSigNum, int t
         listener->onTimeSignatureChanged(state.tempo.timeSignatureNumerator,
                                          state.tempo.timeSignatureDenominator);
         if (state.loop.isValid()) {
-            listener->onLoopRegionChanged(state.loop.startTime, state.loop.endTime,
+            listener->onLoopRegionChanged(state.loop.startBeats, state.loop.endBeats,
                                           state.loop.enabled);
         }
     }

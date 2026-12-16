@@ -209,22 +209,27 @@ class TestAudioEngine : public AudioEngine {
 
     void previewNoteOnTrack(const std::string&, int, int, bool) override {}
 
-    void onTransportPlay(double positionSeconds) override {
-        locate(positionSeconds);
+    // The listener speaks timeline beats; this engine keeps seconds at its own tempo.
+    double secondsAt(double beat) const {
+        return beat * 60.0 / getTempo();
+    }
+
+    void onTransportPlay(double positionBeat) override {
+        locate(secondsAt(positionBeat));
         play();
     }
 
-    void onTransportStop(double returnPosition) override {
+    void onTransportStop(double returnBeat) override {
         stop();
-        locate(returnPosition);
+        locate(secondsAt(returnBeat));
     }
 
     void onTransportPause() override {
         pause();
     }
 
-    void onTransportRecord(double positionSeconds) override {
-        locate(positionSeconds);
+    void onTransportRecord(double positionBeat) override {
+        locate(secondsAt(positionBeat));
         record();
     }
 
@@ -232,8 +237,8 @@ class TestAudioEngine : public AudioEngine {
         recording = false;
     }
 
-    void onEditPositionChanged(double positionSeconds) override {
-        locate(positionSeconds);
+    void onEditPositionChanged(double positionBeat) override {
+        locate(secondsAt(positionBeat));
     }
 
     void onTempoChanged(double bpm) override {
@@ -244,9 +249,9 @@ class TestAudioEngine : public AudioEngine {
         setTimeSignature(numerator, denominator);
     }
 
-    void onLoopRegionChanged(double startTime, double endTime, bool enabled) override {
-        loopStart = startTime;
-        loopEnd = endTime;
+    void onLoopRegionChanged(double startBeat, double endBeat, bool enabled) override {
+        loopStart = secondsAt(startBeat);
+        loopEnd = secondsAt(endBeat);
         setLooping(enabled);
     }
 

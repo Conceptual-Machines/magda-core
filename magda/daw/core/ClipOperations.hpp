@@ -405,125 +405,6 @@ class ClipOperations {
         event->setAnchorSeconds(juce::jmax(0.0, event->loopStartSeconds() + phase));
     }
 
-    /**
-     * @brief Trim audio from left edge
-     * Adjusts source offset and timeline beat placement.
-     * @param clip Clip to modify
-     * @param trimAmount Amount to trim in timeline seconds (positive=trim, negative=extend)
-     * @param fileDuration Total file duration for constraint checking (0 = no file constraint)
-     */
-    static inline void trimAudioFromLeft(ClipInfo& clip, double trimAmount,
-                                         double fileDuration = 0.0, double bpm = DEFAULT_BPM) {
-        auto* event = clip.primaryEvent();
-        if (event == nullptr)
-            return;
-        const double oldOffset = event->anchorSeconds();
-        double newOffset = oldOffset + trimAmount * event->speedRatio;
-
-        if (fileDuration > 0.0) {
-            newOffset = juce::jmin(newOffset, fileDuration);
-        }
-        newOffset = juce::jmax(0.0, newOffset);
-
-        const double deltaBeats = (newOffset - oldOffset) / event->speedRatio * bpm / 60.0;
-
-        event->setAnchorSeconds(newOffset);
-        event->loopStartSamples = event->sourceAnchorSamples;
-        setBeatPlacement(clip, clip.placement.startBeat + deltaBeats,
-                         clip.placement.lengthBeats - deltaBeats, bpm);
-    }
-
-    /**
-     * @brief Trim audio from right edge
-     * Adjusts timeline beat placement and loopLength.
-     * @param clip Clip to modify
-     * @param trimAmount Amount to trim in timeline seconds (positive=trim, negative=extend)
-     * @param fileDuration Total file duration for constraint checking (0 = no file constraint)
-     */
-    static inline void trimAudioFromRight(ClipInfo& clip, double trimAmount,
-                                          double fileDuration = 0.0, double bpm = DEFAULT_BPM) {
-        auto* event = clip.primaryEvent();
-        if (event == nullptr)
-            return;
-        double newLengthBeats = clip.placement.lengthBeats - trimAmount * bpm / 60.0;
-
-        if (fileDuration > 0.0) {
-            double maxLength = (fileDuration - event->anchorSeconds()) / event->speedRatio;
-            newLengthBeats = juce::jmin(newLengthBeats, maxLength * bpm / 60.0);
-        }
-
-        setBeatPlacement(clip, clip.placement.startBeat, newLengthBeats, bpm);
-    }
-
-    /**
-     * @brief Stretch audio from right edge
-     * Adjusts timeline beat placement and speedRatio.
-     * @param clip Clip to stretch
-     * @param newLength New timeline length
-     * @param oldLength Original timeline length at drag start
-     * @param originalSpeedRatio Original speed ratio at drag start
-     */
-    static inline void stretchAudioFromRight(ClipInfo& clip, double newLength, double oldLength,
-                                             double originalSpeedRatio, double bpm = DEFAULT_BPM) {
-        auto* event = clip.primaryEvent();
-        if (event == nullptr)
-            return;
-        newLength = juce::jmax(MIN_CLIP_LENGTH, newLength);
-
-        double stretchRatio = newLength / oldLength;
-        double newSpeedRatio = originalSpeedRatio / stretchRatio;
-        newSpeedRatio = juce::jlimit(MIN_SPEED_RATIO, MAX_SPEED_RATIO, newSpeedRatio);
-
-        newLength = oldLength * (originalSpeedRatio / newSpeedRatio);
-
-        setBeatPlacement(clip, clip.placement.startBeat, newLength * bpm / 60.0, bpm);
-        event->speedRatio = newSpeedRatio;
-
-        // Keep the source region in sync for non-looped events
-        if (!clip.loopEnabled)
-            event->setLoopLengthSeconds(event->timelineToSource(clip.getTimelineLength(bpm)));
-    }
-
-    /**
-     * @brief Stretch audio from left edge
-     * Adjusts timeline beat placement and speedRatio to keep the right edge fixed.
-     * @param clip Clip to stretch
-     * @param newLength New timeline length
-     * @param oldLength Original timeline length at drag start
-     * @param originalSpeedRatio Original speed ratio at drag start
-     */
-    static inline void stretchAudioFromLeft(ClipInfo& clip, double newLength, double oldLength,
-                                            double originalSpeedRatio, double bpm = DEFAULT_BPM) {
-        auto* event = clip.primaryEvent();
-        if (event == nullptr)
-            return;
-        const double rightEdgeBeats = clip.placement.endBeat();
-        const double rightEdge = clip.getTimelineEnd(bpm);
-
-        newLength = juce::jmax(MIN_CLIP_LENGTH, newLength);
-
-        double stretchRatio = newLength / oldLength;
-        double newSpeedRatio = originalSpeedRatio / stretchRatio;
-        newSpeedRatio = juce::jlimit(MIN_SPEED_RATIO, MAX_SPEED_RATIO, newSpeedRatio);
-
-        newLength = oldLength * (originalSpeedRatio / newSpeedRatio);
-        if (rightEdge > 0.0 && newLength > rightEdge) {
-            newLength = juce::jmax(MIN_CLIP_LENGTH, rightEdge);
-            stretchRatio = newLength / oldLength;
-            newSpeedRatio =
-                juce::jlimit(MIN_SPEED_RATIO, MAX_SPEED_RATIO, originalSpeedRatio / stretchRatio);
-            newLength = oldLength * (originalSpeedRatio / newSpeedRatio);
-        }
-
-        const double newLengthBeats = newLength * bpm / 60.0;
-        setBeatPlacement(clip, rightEdgeBeats - newLengthBeats, newLengthBeats, bpm);
-        event->speedRatio = newSpeedRatio;
-
-        // Keep the source region in sync for non-looped events
-        if (!clip.loopEnabled)
-            event->setLoopLengthSeconds(event->timelineToSource(clip.getTimelineLength(bpm)));
-    }
-
     // ========================================================================
     // Arrangement Drag Helpers (absolute target state)
     // ========================================================================
@@ -771,6 +652,7 @@ class ClipOperations {
                 } else if (event->sourceDurationSeconds() > 0.0) {
                     naturalSourceDuration = event->sourceDurationSeconds();
                 }
+                // The span it played before beat mode came on, at its speed ratio.
                 const auto sourceSpan = event->timelineToSource(clip.getTimelineLength(bpm));
                 const bool coversFullSource = naturalSourceDuration > 0.0 &&
                                               event->anchorSeconds() <= 0.001 &&

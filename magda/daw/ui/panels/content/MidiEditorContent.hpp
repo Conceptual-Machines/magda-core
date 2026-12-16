@@ -293,7 +293,7 @@ class MidiEditorContent : public PanelContent,
     virtual void setGridPlayheadBeat(double timelineBeat) = 0;
 
     // --- Edit cursor (subclass must forward to its grid component) ---
-    virtual void setGridEditCursorPosition(double positionSeconds, bool visible) = 0;
+    virtual void setGridEditCursorPosition(double timelineBeat, bool visible) = 0;
 
     // --- Optional virtual hooks ---
     virtual void onScrollPositionChanged(int /*scrollX*/, int /*scrollY*/) {}
@@ -340,8 +340,8 @@ class MidiEditorContent : public PanelContent,
     }
 
     // --- Edit cursor (local to MIDI editor, independent from arrangement) ---
-    void setLocalEditCursor(double positionSeconds);
-    double localEditCursorPosition_ = -1.0;  // seconds, -1 = hidden
+    void setLocalEditCursor(double timelineBeat);
+    double localEditCursorBeat_ = -1.0;  // timeline beats, -1 = hidden
     bool editCursorBlinkVisible_ = true;
 
     // Inner timer for edit cursor blink (avoids juce::Timer diamond with subclasses)

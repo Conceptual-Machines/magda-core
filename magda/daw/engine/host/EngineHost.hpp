@@ -387,6 +387,7 @@ class EngineHost {
     void play();
     void stopPlaying();
     void locateSeconds(double seconds);
+    void locateBeat(double beat);
     bool isPlaying() const;
 
     /**
@@ -396,8 +397,8 @@ class EngineHost {
      * rolling, begins at the current cursor. Session clips need no armed input.
      * False means neither an eligible input nor Session material was available.
      */
-    bool startMidiRecording(double positionSeconds);
-    bool startPunchRecording(double positionSeconds, std::optional<double> punchInBeat);
+    bool startMidiRecording(double positionBeat);
+    bool startPunchRecording(double positionBeat, std::optional<double> punchInBeat);
 
     /// Finish Arrangement takes and Session capture without stopping playback.
     void stopMidiRecording();
@@ -410,7 +411,7 @@ class EngineHost {
 
     void armSessionSlotRecording(TrackId trackId, int sceneIndex);
     void beginArmedSessionSlotRecordings();
-    void beginArmedSessionSlotRecordings(double positionSeconds);
+    void beginArmedSessionSlotRecordings(double positionBeat);
     bool stopSessionSlotRecording(TrackId trackId, bool commit);
     bool isSessionSlotRecordArmed(TrackId trackId, int sceneIndex) const;
     bool isSessionSlotRecording(TrackId trackId, int sceneIndex) const;

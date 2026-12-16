@@ -49,30 +49,11 @@ struct SetZoomAnchoredBeatsEvent {
 };
 
 /**
- * @brief Set horizontal timeline zoom while keeping a screen position anchored
- * (compatibility boundary)
- */
-struct SetZoomAnchoredEvent {
-    double pixelsPerBeat;
-    double anchorTime;
-    int anchorScreenX;
-};
-
-/**
  * @brief Zoom to fit a beat range in the viewport
  */
 struct ZoomToFitBeatsEvent {
     double startBeats;
     double endBeats;
-    double paddingPercent = 0.05;  // 5% padding on each side
-};
-
-/**
- * @brief Zoom to fit a time range in the viewport (compatibility boundary)
- */
-struct ZoomToFitEvent {
-    double startTime;
-    double endTime;
     double paddingPercent = 0.05;  // 5% padding on each side
 };
 
@@ -112,14 +93,6 @@ struct ScrollByDeltaEvent {
  */
 struct ScrollToBeatEvent {
     double beat;
-    bool center = true;
-};
-
-/**
- * @brief Scroll to make a time position visible (centered if possible, compatibility boundary)
- */
-struct ScrollToTimeEvent {
-    double time;
     bool center = true;
 };
 
@@ -199,13 +172,6 @@ struct StartRecordEvent {};
  */
 struct MovePlayheadByDeltaBeatsEvent {
     double deltaBeats;
-};
-
-/**
- * @brief Move playhead by a delta amount (in seconds, compatibility boundary)
- */
-struct MovePlayheadByDeltaEvent {
-    double deltaSeconds;
 };
 
 /**
@@ -329,13 +295,6 @@ struct MoveLoopRegionBeatsEvent {
     double deltaBeats;
 };
 
-/**
- * @brief Move entire loop region by a seconds delta (compatibility boundary)
- */
-struct MoveLoopRegionEvent {
-    double deltaSeconds;
-};
-
 // ===== Punch In/Out Events =====
 
 /**
@@ -344,14 +303,6 @@ struct MoveLoopRegionEvent {
 struct SetPunchRegionBeatsEvent {
     double startBeats;
     double endBeats;
-};
-
-/**
- * @brief Set punch in/out region in seconds (compatibility boundary)
- */
-struct SetPunchRegionEvent {
-    double startTime;
-    double endTime;
 };
 
 /**
@@ -446,16 +397,6 @@ struct AddSectionBeatsEvent {
 };
 
 /**
- * @brief Add a new arrangement section in seconds (compatibility boundary)
- */
-struct AddSectionEvent {
-    juce::String name;
-    double startTime;
-    double endTime;
-    juce::Colour colour = juce::Colours::blue;
-};
-
-/**
  * @brief Remove an arrangement section
  */
 struct RemoveSectionEvent {
@@ -471,29 +412,12 @@ struct MoveSectionBeatsEvent {
 };
 
 /**
- * @brief Move an arrangement section in seconds (compatibility boundary)
- */
-struct MoveSectionEvent {
-    int index;
-    double newStartTime;
-};
-
-/**
  * @brief Resize an arrangement section in beats
  */
 struct ResizeSectionBeatsEvent {
     int index;
     double newStartBeats;
     double newEndBeats;
-};
-
-/**
- * @brief Resize an arrangement section in seconds (compatibility boundary)
- */
-struct ResizeSectionEvent {
-    int index;
-    double newStartTime;
-    double newEndTime;
 };
 
 /**
@@ -510,15 +434,6 @@ struct SelectSectionEvent {
  */
 struct AddMarkerBeatsEvent {
     double positionBeats;
-    juce::String name;
-    juce::Colour colour = juce::Colour(0xFF9E9E9E);
-};
-
-/**
- * @brief Add a named timeline marker in seconds (compatibility boundary)
- */
-struct AddMarkerEvent {
-    double positionTime;
     juce::String name;
     juce::Colour colour = juce::Colour(0xFF9E9E9E);
 };
@@ -602,22 +517,22 @@ struct SetTimelineLengthEvent {
 using TimelineEvent = std::variant<
     // Zoom events
     SetZoomEvent, SetZoomCenteredBeatsEvent, SetZoomCenteredEvent, SetZoomAnchoredBeatsEvent,
-    SetZoomAnchoredEvent, ZoomToFitBeatsEvent, ZoomToFitEvent, ResetZoomEvent, ZoomStepEvent,
+    ZoomToFitBeatsEvent, ResetZoomEvent, ZoomStepEvent,
     // Scroll events
-    SetScrollPositionEvent, ScrollByDeltaEvent, ScrollToBeatEvent, ScrollToTimeEvent,
+    SetScrollPositionEvent, ScrollByDeltaEvent, ScrollToBeatEvent,
     // Playhead events
     SetEditPositionBeatsEvent, SetEditPositionEvent, SetPlayheadPositionBeatsEvent,
     SetPlayheadPositionEvent, SetPlaybackPositionBeatsEvent, SetPlaybackPositionEvent,
     StartPlaybackEvent, StopPlaybackEvent, StartRecordEvent, MovePlayheadByDeltaBeatsEvent,
-    MovePlayheadByDeltaEvent, SetPlaybackStateEvent, SetEditCursorEvent,
+    SetPlaybackStateEvent, SetEditCursorEvent,
     // Selection events
     SetTimeSelectionBeatsEvent, SetTimeSelectionEvent, ClearTimeSelectionEvent,
     CreateLoopFromSelectionEvent,
     // Loop events
     SetLoopRegionBeatsEvent, SetLoopRegionEvent, ClearLoopRegionEvent, SetLoopEnabledEvent,
-    MoveLoopRegionBeatsEvent, MoveLoopRegionEvent,
+    MoveLoopRegionBeatsEvent,
     // Punch in/out events
-    SetPunchRegionBeatsEvent, SetPunchRegionEvent, ClearPunchRegionEvent, SetPunchInEnabledEvent,
+    SetPunchRegionBeatsEvent, ClearPunchRegionEvent, SetPunchInEnabledEvent,
     SetPunchOutEnabledEvent,
     // Tempo events
     SetTempoEvent, SetTimeSignatureEvent,
@@ -625,11 +540,11 @@ using TimelineEvent = std::variant<
     SetTimeDisplayModeEvent, SetSnapEnabledEvent, SetArrangementLockedEvent, SetGridQuantizeEvent,
     SetAutoGridDisplayEvent,
     // Section events
-    AddSectionBeatsEvent, AddSectionEvent, RemoveSectionEvent, MoveSectionBeatsEvent,
-    MoveSectionEvent, ResizeSectionBeatsEvent, ResizeSectionEvent, SelectSectionEvent,
+    AddSectionBeatsEvent, RemoveSectionEvent, MoveSectionBeatsEvent, ResizeSectionBeatsEvent,
+    SelectSectionEvent,
     // Marker events
-    AddMarkerBeatsEvent, AddMarkerEvent, UpdateMarkerEvent, RemoveMarkerEvent, SetMarkersEvent,
-    SelectMarkerEvent, GoToMarkerEvent, GoToNextMarkerEvent, GoToPreviousMarkerEvent,
+    AddMarkerBeatsEvent, UpdateMarkerEvent, RemoveMarkerEvent, SetMarkersEvent, SelectMarkerEvent,
+    GoToMarkerEvent, GoToNextMarkerEvent, GoToPreviousMarkerEvent,
     // Viewport events
     ViewportResizedEvent, SetTimelineLengthBeatsEvent, SetTimelineLengthEvent>;
 

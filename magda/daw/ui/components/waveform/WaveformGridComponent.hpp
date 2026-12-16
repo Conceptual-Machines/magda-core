@@ -151,6 +151,9 @@ class WaveformGridComponent : public juce::Component,
     /** Snap a source-file time to the nearest grid line */
     double snapTimeToGrid(double time) const;
 
+    /** Snap display beats, display seconds at the ruler's tempo, to the nearest grid line */
+    double snapBeatsToGrid(double beats) const;
+
     /** One grid division in display seconds; 0 with the grid off */
     double getGridSpacingSeconds() const;
 
@@ -322,7 +325,6 @@ class WaveformGridComponent : public juce::Component,
     DragMode dragMode_ = DragMode::None;
     double dragStartAudioOffset_ = 0.0;
     double dragStartLength_ = 0.0;
-    double dragStartStartTime_ = 0.0;
     double dragStartLoopOffset_ = 0.0;  // Source-seconds phase at start of PhaseMarker drag
     int dragStartX_ = 0;
     int zoomDragStartX_ = 0;
@@ -330,7 +332,6 @@ class WaveformGridComponent : public juce::Component,
     int zoomDragAnchorX_ = 0;
     double dragStartSpeedRatio_ = 1.0;
     double dragStartFileDuration_ = 0.0;
-    double dragStartClipLength_ = 0.0;  // Original clip.length at drag start (for stretch)
     double dragStartLengthBeats_ = 0.0;
 
     // Throttled update for live preview

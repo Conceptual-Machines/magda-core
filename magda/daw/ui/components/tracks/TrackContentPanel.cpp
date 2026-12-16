@@ -347,7 +347,7 @@ void TrackContentPanel::timelineStateChanged(const TimelineState& state, ChangeF
     timeSignatureDenominator = state.tempo.timeSignatureDenominator;
 
     // Manage edit cursor blink timer (unconditional)
-    if (state.editCursorPosition >= 0) {
+    if (state.editCursorBeats >= 0) {
         editCursorBlinkVisible_ = true;
         if (!isTimerRunning()) {
             startTimer(EDIT_CURSOR_BLINK_MS);
@@ -375,13 +375,13 @@ void TrackContentPanel::timelineStateChanged(const TimelineState& state, ChangeF
     if (hasFlag(changes, ChangeFlags::Selection)) {
         editCursorBlinkVisible_ = true;
         // Restart timer so blink phase begins from now
-        if (state.editCursorPosition >= 0) {
+        if (state.editCursorBeats >= 0) {
             stopTimer();
             startTimer(EDIT_CURSOR_BLINK_MS);
         }
         // Bounded repaint: just the cursor strip on the selected track
         if (selectedTrackIndex >= 0 && selectedTrackIndex < static_cast<int>(trackLanes.size())) {
-            int cursorX = timeToPixel(state.editCursorPosition);
+            int cursorX = beatsToPixel(state.editCursorBeats);
             auto trackArea = getTrackLaneArea(selectedTrackIndex);
             repaint(juce::Rectangle<int>(cursorX - 3, trackArea.getY(), 6, trackArea.getHeight()));
         }
@@ -410,8 +410,8 @@ void TrackContentPanel::rebuildGroupExtentCache() {
             for (auto clipId : clipManager.getClipsOnTrack(childId)) {
                 const auto* clip = clipManager.getClip(clipId);
                 if (clip && clip->view == ClipView::Arrangement) {
-                    const double clipStart = clip->getTimelineStart(tempoBPM);
-                    const double clipEnd = clip->getTimelineEnd(tempoBPM);
+                    const double clipStart = clip->placement.startBeat;
+                    const double clipEnd = clip->placement.endBeat();
                     if (!extent.hasClips) {
                         extent.earliest = clipStart;
                         extent.latest = clipEnd;
@@ -498,7 +498,7 @@ void TrackContentPanel::paintOverChildren(juce::Graphics& g) {
 
     // Draw drop indicator for file drag-and-drop
     if (showDropIndicator_) {
-        int dropX = timeToPixel(dropInsertTime_);
+        int dropX = beatsToPixel(dropInsertBeat_);
 
         if (dropTargetTrackIndex_ >= 0 &&
             dropTargetTrackIndex_ < static_cast<int>(trackLanes.size())) {
@@ -525,9 +525,9 @@ void TrackContentPanel::paintOverChildren(juce::Graphics& g) {
 
                 const auto tint = juce::Colour(projectDefaults.colourForIndex(baseIndex + i));
 
-                // Ghost clip: starts at dropX, width derived from file duration.
-                double duration = fileDropGhosts_[static_cast<size_t>(i)].durationSeconds;
-                int clipEndX = timeToPixel(dropInsertTime_ + duration);
+                // Ghost clip: starts at dropX, as long as the import will make it.
+                const double durationBeats = fileDropGhosts_[static_cast<size_t>(i)].durationBeats;
+                int clipEndX = beatsToPixel(dropInsertBeat_ + durationBeats);
                 int clipW = juce::jmax(4, clipEndX - dropX);
 
                 const auto clipRect = cutToView({dropX, y0 + 2, clipW, ghostHeight - 4});
@@ -765,8 +765,8 @@ void TrackContentPanel::paintTrackLane(juce::Graphics& g, const TrackLane& /*lan
             double latest = hasClips ? extentIt->second.latest : 0.0;
 
             if (hasClips && latest > earliest) {
-                int x1 = timeToPixel(earliest);
-                int x2 = timeToPixel(latest);
+                int x1 = beatsToPixel(earliest);
+                int x2 = beatsToPixel(latest);
                 auto extentArea = cutToView(
                     juce::Rectangle<int>(x1, area.getY() + 2, x2 - x1, area.getHeight() - 4));
                 if (!extentArea.intersects(g.getClipBounds()))
@@ -990,11 +990,10 @@ void TrackContentPanel::paintEditCursor(juce::Graphics& g) {
         return;
     }
 
-    const auto& state = timelineController->getState();
-    double editCursorPos = state.editCursorPosition;
+    const double editCursorBeats = timelineController->getState().editCursorBeats;
 
     // Don't draw if position is invalid (< 0 means hidden)
-    if (editCursorPos < 0 || editCursorPos > timelineLength) {
+    if (editCursorBeats < 0 || editCursorBeats > timelineLengthBeats()) {
         return;
     }
 
@@ -1004,7 +1003,7 @@ void TrackContentPanel::paintEditCursor(juce::Graphics& g) {
     }
 
     // Calculate X position
-    int cursorX = timeToPixel(editCursorPos);
+    int cursorX = beatsToPixel(editCursorBeats);
 
     // Only draw on selected track(s)
     auto trackArea = getTrackLaneArea(cursorTrackIndex);
@@ -1124,12 +1123,6 @@ bool TrackContentPanel::isInSelectableArea(int x, int y) const {
     return interaction::panelHit(x, y, makePanelHitSnapshot(x, y)).selectable;
 }
 
-double TrackContentPanel::pixelToTime(int pixel) const {
-    if (currentZoom > 0)
-        return beatsToSeconds(pixelToBeats(pixel));
-    return 0.0;
-}
-
 int TrackContentPanel::beatsToPixel(double beats) const {
     return mapping().beatToBoundsX(beats);
 }
@@ -1150,10 +1143,6 @@ double TrackContentPanel::beatsToSeconds(double beats) const {
     if (tempoBPM > 0)
         return beats * 60.0 / tempoBPM;
     return 0.0;
-}
-
-int TrackContentPanel::timeToPixel(double time) const {
-    return beatsToPixel(secondsToBeats(time));
 }
 
 int TrackContentPanel::getTrackIndexAtY(int y) const {
@@ -1811,8 +1800,6 @@ void TrackContentPanel::mouseUp(const juce::MouseEvent& event) {
         // Apply snap to grid unless Alt/Option is held for precise cursor placement.
         if (!event.mods.isAltDown() && snapBeatsToGrid) {
             clickBeats = snapBeatsToGrid(clickBeats);
-        } else if (!event.mods.isAltDown() && snapTimeToGrid) {
-            clickBeats = snapTimeToGrid(clickBeats * 60.0 / tempoBPM) * tempoBPM / 60.0;
         }
         clickBeats = juce::jlimit(0.0, maxBeats, clickBeats);
 
@@ -1853,8 +1840,6 @@ void TrackContentPanel::mouseUp(const juce::MouseEvent& event) {
                 // Apply snap to grid unless Alt/Option is held for precise cursor placement.
                 if (!event.mods.isAltDown() && snapBeatsToGrid) {
                     clickBeats = snapBeatsToGrid(clickBeats);
-                } else if (!event.mods.isAltDown() && snapTimeToGrid) {
-                    clickBeats = snapTimeToGrid(clickBeats * 60.0 / tempoBPM) * tempoBPM / 60.0;
                 }
                 clickBeats = juce::jlimit(0.0, maxBeats, clickBeats);
 
@@ -2004,8 +1989,6 @@ double TrackContentPanel::snappedBeatForPixel(int x) const {
 
     if (snapBeatsToGrid) {
         beat = snapBeatsToGrid(beat);
-    } else if (snapTimeToGrid && isValidBpm(tempoBPM)) {
-        beat = snapTimeToGrid(beat * 60.0 / tempoBPM) * tempoBPM / 60.0;
     }
 
     return juce::jlimit(0.0, maxBeats, beat);
@@ -2094,7 +2077,7 @@ void TrackContentPanel::showEmptySpaceContextMenu(const juce::MouseEvent& event)
         const auto& state = timelineController->getState();
         hasTimeSelection = state.selection.isVisuallyActive() && !state.selection.automationOnly;
         hasLoop = state.loop.isValid();
-        hasCursor = state.editCursorPosition >= 0.0;
+        hasCursor = state.editCursorBeats >= 0.0;
     }
 
     juce::PopupMenu menu;
@@ -2324,9 +2307,9 @@ void TrackContentPanel::timerCallback() {
     // Bounded repaint: only the cursor strip, not the entire 65000px component
     if (timelineController && selectedTrackIndex >= 0 &&
         selectedTrackIndex < static_cast<int>(trackLanes.size())) {
-        double editCursorPos = timelineController->getState().editCursorPosition;
-        if (editCursorPos >= 0) {
-            int cursorX = timeToPixel(editCursorPos);
+        const double editCursorBeats = timelineController->getState().editCursorBeats;
+        if (editCursorBeats >= 0) {
+            int cursorX = beatsToPixel(editCursorBeats);
             auto trackArea = getTrackLaneArea(selectedTrackIndex);
             repaint(juce::Rectangle<int>(cursorX - 3, trackArea.getY(), 6, trackArea.getHeight()));
         }
@@ -2768,7 +2751,6 @@ void TrackContentPanel::rebuildClipComponents() {
         };
 
         // Wire up grid snapping
-        clipComp->snapTimeToGrid = snapTimeToGrid;
         clipComp->snapBeatsToGrid = snapBeatsToGrid;
 
         addAndMakeVisible(clipComp.get());
@@ -2820,13 +2802,9 @@ void TrackContentPanel::updateClipComponentPositions() {
         int trackIndex = static_cast<int>(std::distance(visibleTrackIds_.begin(), it));
         auto trackArea = getTrackLaneArea(trackIndex);
 
-        // Calculate clip bounds in beat domain (currentZoom is ppb).
-        // Always use beat values when available — avoids seconds→beats
-        // floating point drift that causes position to shift with zoom.
+        // Clip bounds in the beat domain (currentZoom is ppb).
         double startBeats = clip->placement.startBeat;
-        double clipBeats = (clip->placement.lengthBeats > 0.0)
-                               ? clip->placement.lengthBeats
-                               : clip->getTimelineLength(tempoBPM) * tempoBPM / 60.0;
+        double clipBeats = clip->placement.lengthBeats;
         int clipX = beatsToPixel(startBeats);
         int clipWidth = beatsToPixel(startBeats + clipBeats) - clipX;
 
@@ -3493,11 +3471,13 @@ void TrackContentPanel::filesDropped(const juce::StringArray& files, int x, int 
     importFilesAtPosition(files, x, y);
 }
 
+double TrackContentPanel::snappedDropBeat(int x) const {
+    const double beat = juce::jmax(0.0, pixelToBeats(x));
+    return snapBeatsToGrid ? snapBeatsToGrid(beat) : beat;
+}
+
 void TrackContentPanel::beginFilesDropFeedback(const juce::StringArray& files, int x, int y) {
-    dropInsertTime_ = juce::jmax(0.0, pixelToTime(x));
-    if (snapTimeToGrid) {
-        dropInsertTime_ = snapTimeToGrid(dropInsertTime_);
-    }
+    dropInsertBeat_ = snappedDropBeat(x);
     dropTargetTrackIndex_ = getTrackIndexAtY(y);
 
     fileDropGhosts_ = clipFileDropGhosts(files, tempoBPM);
@@ -3519,10 +3499,7 @@ void TrackContentPanel::beginFilesDropFeedback(const juce::StringArray& files, i
 }
 
 void TrackContentPanel::updateFilesDropFeedback(int x, int y) {
-    dropInsertTime_ = juce::jmax(0.0, pixelToTime(x));
-    if (snapTimeToGrid) {
-        dropInsertTime_ = snapTimeToGrid(dropInsertTime_);
-    }
+    dropInsertBeat_ = snappedDropBeat(x);
     const int prevTarget = dropTargetTrackIndex_;
     dropTargetTrackIndex_ = getTrackIndexAtY(y);
 
@@ -3554,11 +3531,7 @@ void TrackContentPanel::importFilesAtPosition(const juce::StringArray& files, in
     if (const auto presets = chainDropPresets(files); !presets.empty())
         addTracksFromPresets(presets);
 
-    // Determine drop position (clamp to timeline start, snap if enabled)
-    double dropBeat = juce::jmax(0.0, pixelToBeats(x));
-    if (snapBeatsToGrid) {
-        dropBeat = snapBeatsToGrid(dropBeat);
-    }
+    const double dropBeat = snappedDropBeat(x);
     const int trackIndex = getTrackIndexAtY(y);
     const bool onTrack = trackIndex >= 0 && trackIndex < static_cast<int>(visibleTrackIds_.size());
     importClipFiles(files,

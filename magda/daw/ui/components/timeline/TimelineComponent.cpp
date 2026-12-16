@@ -46,10 +46,10 @@ bool isXVisible(const juce::Graphics& g, int componentWidth, int x) {
 }  // namespace
 
 TimelineComponent::TimelineComponent() {
-    // Load the project value, converting bars → seconds at default tempo.
-    TempoState defaultTempo;
-    timelineLength = defaultTempo.barsToTime(
-        ProjectManager::getInstance().getCurrentProjectInfo().timelineLengthBars);
+    // Load the project value at the default time signature.
+    timelineLengthBeats_ =
+        ProjectManager::getInstance().getCurrentProjectInfo().timelineLengthBars *
+        TempoState{}.beatsPerBar();
 
     setMouseCursor(juce::MouseCursor::NormalCursor);
     setWantsKeyboardFocus(false);
@@ -67,7 +67,7 @@ void TimelineComponent::setController(TimelineController* controller) {
     if (controller) {
         // Sync initial state
         const auto& state = controller->getState();
-        timelineLength = state.timelineLength;
+        timelineLengthBeats_ = state.timelineLengthBeats;
         pixelsPerBeat = state.zoom.horizontalZoom;
         scrollX_ = state.zoom.scrollX;
         playheadPositionBeats = state.playhead.getCurrentPositionBeats();
@@ -138,8 +138,8 @@ void TimelineComponent::timelineStateChanged(const TimelineState& state, ChangeF
     }
 
     // General cache sync (timeline length, display mode, snap, arrangement lock, grid quantize)
-    if (timelineLength != state.timelineLength) {
-        timelineLength = state.timelineLength;
+    if (timelineLengthBeats_ != state.timelineLengthBeats) {
+        timelineLengthBeats_ = state.timelineLengthBeats;
         needsRepaint = true;
     }
     if (displayMode != state.display.timeDisplayMode) {
@@ -250,7 +250,11 @@ void TimelineComponent::resized() {
 }
 
 void TimelineComponent::setTimelineLength(double lengthInSeconds) {
-    timelineLength = lengthInSeconds;
+    setTimelineLengthBeats(secondsToBeats(lengthInSeconds));
+}
+
+void TimelineComponent::setTimelineLengthBeats(double lengthBeats) {
+    timelineLengthBeats_ = lengthBeats;
     resized();
     repaint();
 }
@@ -291,53 +295,6 @@ void TimelineComponent::setTimeSignature(int numerator, int denominator) {
     timeSignatureNumerator = clampTimeSignatureValue(numerator);
     timeSignatureDenominator = clampTimeSignatureValue(denominator);
     repaint();
-}
-
-double TimelineComponent::timeToBars(double timeInSeconds) const {
-    // Calculate beats per second
-    double beatsPerSecond = tempoBPM / 60.0;
-    // Calculate total beats
-    double totalBeats = timeInSeconds * beatsPerSecond;
-    // Convert to bars (considering time signature)
-    double bars = totalBeats / getBeatsPerBar();
-    return bars;
-}
-
-double TimelineComponent::barsToTime(double bars) const {
-    // Convert bars to beats
-    double totalBeats = bars * getBeatsPerBar();
-    // Calculate seconds per beat
-    double secondsPerBeat = 60.0 / tempoBPM;
-    return totalBeats * secondsPerBeat;
-}
-
-juce::String TimelineComponent::formatTimePosition(double timeInSeconds) const {
-    if (displayMode == TimeDisplayMode::Seconds) {
-        // Format as seconds with appropriate precision
-        if (timeInSeconds < 10.0) {
-            return juce::String(timeInSeconds, 1) + "s";
-        } else if (timeInSeconds < 60.0) {
-            return juce::String(timeInSeconds, 0) + "s";
-        } else {
-            int minutes = static_cast<int>(timeInSeconds) / 60;
-            int seconds = static_cast<int>(timeInSeconds) % 60;
-            return juce::String(minutes) + ":" + juce::String(seconds).paddedLeft('0', 2);
-        }
-    } else {
-        // Format as bar.beat.subdivision (1-indexed)
-        double beatsPerSecond = tempoBPM / 60.0;
-        double totalBeats = timeInSeconds * beatsPerSecond;
-
-        const double sigBeat = getSignatureBeatLength();
-        int bar = static_cast<int>(totalBeats / getBeatsPerBar()) + 1;
-        int beatInBar = static_cast<int>(std::fmod(totalBeats, getBeatsPerBar()) / sigBeat) + 1;
-
-        // Subdivision (16th notes within the signature's beat)
-        double beatFraction = std::fmod(totalBeats, sigBeat);
-        int subdivision = static_cast<int>(beatFraction * 4) + 1;
-
-        return juce::String(bar) + "." + juce::String(beatInBar) + "." + juce::String(subdivision);
-    }
 }
 
 void TimelineComponent::mouseDown(const juce::MouseEvent& event) {
@@ -672,9 +629,9 @@ void TimelineComponent::mouseDrag(const juce::MouseEvent& event) {
         const double minZoomLevel = config.getMinZoomLevel();
         const double maxZoomLevel = config.getMaxZoomLevel();
         double minZoom = minZoomLevel;
-        if (timelineLength > 0 && viewportWidth > 0) {
+        if (timelineLengthBeats_ > 0 && viewportWidth > 0) {
             double availableWidth = viewportWidth - 50.0;
-            minZoom = (availableWidth / timelineLength) * 0.25;
+            minZoom = (availableWidth / timelineLengthBeats_) * 0.25;
             minZoom = juce::jmax(minZoom, minZoomLevel);
         }
 
@@ -858,7 +815,7 @@ double TimelineComponent::beatsToSeconds(double beats) const {
 }
 
 double TimelineComponent::getTimelineLengthBeats() const {
-    return secondsToBeats(timelineLength);
+    return timelineLengthBeats_;
 }
 
 double TimelineComponent::snapBeatsToGrid(double beats) const {
@@ -1044,6 +1001,7 @@ void TimelineComponent::drawTimeMarkers(juce::Graphics& g) {
 
         // Compute visible time range from clip bounds to avoid iterating the entire timeline
         auto clipBounds = g.getClipBounds();
+        const double timelineLength = beatsToSeconds(timelineLengthBeats_);
         double visibleStartTime = juce::jmax(0.0, beatsToSeconds(pixelToBeats(clipBounds.getX())));
         double visibleEndTime =
             juce::jmin(timelineLength, beatsToSeconds(pixelToBeats(clipBounds.getRight())));
@@ -1162,7 +1120,7 @@ void TimelineComponent::drawTimeMarkers(juce::Graphics& g) {
 
         // Compute visible beat range from clip bounds — native beats, no seconds
         auto clipBoundsRect = g.getClipBounds();
-        double totalTimelineBeats = timelineLength * tempoBPM / 60.0;
+        const double totalTimelineBeats = timelineLengthBeats_;
         double visStartBeat = juce::jmax(0.0, pixelToBeats(clipBoundsRect.getX()));
         double visEndBeat = juce::jmin(totalTimelineBeats, pixelToBeats(clipBoundsRect.getRight()));
         double startBeat = std::floor(visStartBeat / markerIntervalBeats) * markerIntervalBeats;
@@ -1532,20 +1490,6 @@ double TimelineComponent::getSnapInterval() const {
             return interval;
     }
     return 1.0;  // Default to 1 second
-}
-
-double TimelineComponent::snapTimeToGrid(double time) const {
-    if (!snapEnabled) {
-        return time;
-    }
-
-    double interval = getSnapInterval();
-    if (interval <= 0) {
-        return time;
-    }
-
-    // Round to nearest grid line
-    return std::round(time / interval) * interval;
 }
 
 void TimelineComponent::setTimeSelectionBeats(double startBeats, double endBeats) {

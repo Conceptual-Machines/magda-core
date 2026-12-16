@@ -82,7 +82,7 @@ MagdaAudioEngine::MagdaAudioEngine(AudioEngineOptions options) : headless_(optio
         .recording = [this] { return isRecording(); },
         .recordingBlocker = [this] { return host_->recordingBlocker().toStdString(); },
         .looping = [this] { return isLooping(); },
-        .positionBeats = [this] { return tempoMap()->timeToBeat(getCurrentPosition()); },
+        .positionBeats = [this] { return host_->positionBeats(); },
         .beatsPerBar =
             [this] {
                 int numerator = 4, denominator = 4;
@@ -313,8 +313,8 @@ void MagdaAudioEngine::pause() {
     host_->stopPlaying();
 }
 void MagdaAudioEngine::record() {
-    host_->beginArmedSessionSlotRecordings(getCurrentPosition());
-    host_->startMidiRecording(getCurrentPosition());
+    host_->beginArmedSessionSlotRecordings(host_->positionBeats());
+    host_->startMidiRecording(host_->positionBeats());
 }
 void MagdaAudioEngine::locate(double positionSeconds) {
     host_->locateSeconds(positionSeconds);
@@ -721,32 +721,31 @@ void MagdaAudioEngine::audition(TrackId trackId, const juce::MidiMessage& messag
 }
 // The UI's own transport, which TimelineController drives. Deliberately not
 // forwarded: the engine's transport is started only by play().
-void MagdaAudioEngine::onTransportPlay(double positionSeconds) {
-    locate(positionSeconds);
+void MagdaAudioEngine::onTransportPlay(double positionBeat) {
+    host_->locateBeat(positionBeat);
     play();
     api_->notifyTransportStateChanged();
 }
-void MagdaAudioEngine::onTransportStop(double returnPositionSeconds) {
+void MagdaAudioEngine::onTransportStop(double returnBeat) {
     stop();
-    locate(returnPositionSeconds);
+    host_->locateBeat(returnBeat);
     api_->notifyTransportStateChanged();
 }
 void MagdaAudioEngine::onTransportPause() {
     pause();
     api_->notifyTransportStateChanged();
 }
-void MagdaAudioEngine::onTransportRecord(double positionSeconds) {
+void MagdaAudioEngine::onTransportRecord(double positionBeat) {
     const auto punch = host_->punch();
     const auto validPunch =
         punch.endBeat > punch.startBeat && (punch.punchInEnabled || punch.punchOutEnabled);
     if (validPunch) {
-        const auto waiting = punch.punchInEnabled &&
-                             host_->tempoMap()->timeToBeat(positionSeconds) < punch.startBeat;
-        host_->startPunchRecording(positionSeconds,
+        const auto waiting = punch.punchInEnabled && positionBeat < punch.startBeat;
+        host_->startPunchRecording(positionBeat,
                                    waiting ? std::optional<double>{punch.startBeat} : std::nullopt);
     } else {
-        host_->beginArmedSessionSlotRecordings(positionSeconds);
-        host_->startMidiRecording(positionSeconds);
+        host_->beginArmedSessionSlotRecordings(positionBeat);
+        host_->startMidiRecording(positionBeat);
     }
     api_->notifyTransportStateChanged();
 }
@@ -754,13 +753,13 @@ void MagdaAudioEngine::onTransportStopRecording() {
     host_->stopMidiRecording();
     api_->notifyTransportStateChanged();
 }
-void MagdaAudioEngine::onEditPositionChanged(double positionSeconds) {
+void MagdaAudioEngine::onEditPositionChanged(double positionBeat) {
     // Only while stopped: this
     // fires whenever the edit cursor moves, and clicking in the piano roll to
     // place a note moves it. Seeking on that would drag the transport out from
     // under whoever is listening.
     if (!isPlaying())
-        locate(positionSeconds);
+        host_->locateBeat(positionBeat);
 }
 void MagdaAudioEngine::onTempoChanged(double bpm) {
     host_->setTempo(bpm);
@@ -768,10 +767,8 @@ void MagdaAudioEngine::onTempoChanged(double bpm) {
 void MagdaAudioEngine::onTimeSignatureChanged(int numerator, int denominator) {
     host_->setTimeSignature(numerator, denominator);
 }
-void MagdaAudioEngine::onLoopRegionChanged(double startSeconds, double endSeconds, bool enabled) {
-    // The UI sends a loop in seconds; the transport is published in beats.
-    const auto* map = host_->tempoMap();
-    host_->setLoop(enabled, map->timeToBeat(startSeconds), map->timeToBeat(endSeconds));
+void MagdaAudioEngine::onLoopRegionChanged(double startBeat, double endBeat, bool enabled) {
+    host_->setLoop(enabled, startBeat, endBeat);
     api_->notifyTransportStateChanged();
 }
 void MagdaAudioEngine::onLoopEnabledChanged(bool enabled) {
@@ -814,11 +811,9 @@ const std::unordered_map<TrackId, RecordingPreview>& MagdaAudioEngine::getRecord
     return host_->recordingPreviews();
 }
 
-void MagdaAudioEngine::onPunchRegionChanged(double startSeconds, double endSeconds,
-                                            bool punchInEnabled, bool punchOutEnabled) {
-    const auto* map = host_->tempoMap();
-    host_->setPunch(map->timeToBeat(startSeconds), map->timeToBeat(endSeconds), punchInEnabled,
-                    punchOutEnabled);
+void MagdaAudioEngine::onPunchRegionChanged(double startBeat, double endBeat, bool punchInEnabled,
+                                            bool punchOutEnabled) {
+    host_->setPunch(startBeat, endBeat, punchInEnabled, punchOutEnabled);
 }
 
 void MagdaAudioEngine::onPunchEnabledChanged(bool punchInEnabled, bool punchOutEnabled) {

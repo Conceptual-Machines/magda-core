@@ -246,10 +246,14 @@ class TimeRuler : public juce::Component, private juce::Timer {
     static juce::String formatTimeLabel(double time, double interval);
     juce::String formatBarsBeatsLabel(double time) const;
 
-    // Coordinate conversion
+    // Coordinate conversion; the ruler is beat-linear at its one tempo.
+    double pixelToBeats(int pixel) const;
+    double beatsToTime(double beats) const;
     double pixelToTime(int pixel) const;
     int timeToPixel(double time) const;
+    double snapBeatsToGrid(double beats) const;
     double snapTimeToGrid(double time) const;
+    double snappedTimeAt(int pixel) const;
 
     // Timer callback for real-time scroll sync
     void timerCallback() override;

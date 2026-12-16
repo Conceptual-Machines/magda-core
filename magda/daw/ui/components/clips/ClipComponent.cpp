@@ -55,26 +55,12 @@ namespace magda {
 
 namespace {
 
-// These route through the position-aware tempo facade (single source of truth)
-// when it's available, falling back to the constant-tempo bpm only before the
-// facade is wired. ClipComponent runs on the message thread, where
-// TimelineController::getCurrent()->tempoMap() is valid.
-double timelineStartSeconds(const ClipInfo& clip, double bpm) {
-    if (auto* tc = TimelineController::getCurrent(); tc && tc->tempoMap())
-        return clip.getTimelineStart(*tc->tempoMap());
-    return clip.getTimelineStart(bpm);
-}
-
+// Through the tempo map when it is wired, else at the constant bpm. Fades are
+// seconds, so their limits are measured here.
 double timelineLengthSeconds(const ClipInfo& clip, double bpm) {
     if (auto* tc = TimelineController::getCurrent(); tc && tc->tempoMap())
         return clip.getTimelineLength(*tc->tempoMap());
     return clip.getTimelineLength(bpm);
-}
-
-double timelineEndSeconds(const ClipInfo& clip, double bpm) {
-    if (auto* tc = TimelineController::getCurrent(); tc && tc->tempoMap())
-        return clip.getTimelineEnd(*tc->tempoMap());
-    return clip.getTimelineEnd(bpm);
 }
 
 // Left-resize moves the clip start, so the preview has to carry the derived
@@ -409,9 +395,7 @@ void ClipComponent::paint(juce::Graphics& g) {
     // to its loop start (V1), or every pass of an audio clip's source region.
     const auto* loopEvent = clip->primaryEvent();
     const double beatsPerSecondForLoop = tempo / 60.0;
-    const double displayLengthForLoop =
-        (isDragging_ && previewLength_ > 0.0) ? previewLength_ : clip->getTimelineLength(tempo);
-    const double clipLengthInBeats = displayLengthForLoop * beatsPerSecondForLoop;
+    const double clipLengthInBeats = displayLengthBeats(*clip);
     const auto fold = clip->midiFold();
     double loopCutLengthBeats = 0.0;
     if (clip->isMidi()) {
@@ -636,16 +620,10 @@ void ClipComponent::paintAudioClip(juce::Graphics& g, const ClipInfo& clip,
     auto waveformArea =
         bounds.reduced(2, 0).withTrimmedTop(headerHeight() + 2).withTrimmedBottom(2);
 
-    double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
-    double clipDisplayLength = clip.getTimelineLength(tempo);
-    if (isDragging_) {
-        bool isResizeMode =
-            (dragMode_ == DragMode::ResizeLeft || dragMode_ == DragMode::ResizeRight);
-        bool isStretchMode =
-            (dragMode_ == DragMode::StretchLeft || dragMode_ == DragMode::StretchRight);
-        if ((isResizeMode || isStretchMode) && previewLength_ > 0.0)
-            clipDisplayLength = previewLength_;
-    }
+    const double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
+    // Seconds for the waveform painter and the fades, which are seconds.
+    const double clipDisplayLength =
+        isValidBpm(tempo) ? displayLengthBeats(clip) * 60.0 / tempo : 0.0;
 
     // Repaint as the thumbnail streams in (progressive fill). Registering a
     // change listener is reliable regardless of mouse hover, unlike the old
@@ -756,12 +734,11 @@ std::vector<ClipId> ClipComponent::selectedClipsInTimelineOrder() const {
     std::vector<ClipId> ordered(selected.begin(), selected.end());
 
     auto& clipManager = ClipManager::getInstance();
-    const double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
-    const auto startSeconds = [&clipManager, tempo](ClipId id) {
+    const auto startBeat = [&clipManager](ClipId id) {
         const auto* clip = clipManager.getClip(id);
-        return clip != nullptr ? timelineStartSeconds(*clip, tempo) : 0.0;
+        return clip != nullptr ? clip->placement.startBeat : 0.0;
     };
-    std::ranges::sort(ordered, {}, startSeconds);
+    std::ranges::sort(ordered, {}, startBeat);
     return ordered;
 }
 
@@ -819,14 +796,16 @@ void ClipComponent::paintMidiClip(juce::Graphics& g, const ClipInfo& clip,
 void ClipComponent::paintMidiNotes(juce::Graphics& g, const ClipInfo& clip,
                                    juce::Rectangle<int> noteArea, juce::Colour noteColour) {
     // Rendering lives in the shared painter (also used by the panel's drag ghosts); this
-    // wrapper supplies the component's tempo and resize-drag preview.
-    const double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
-    const double displayLength =
-        (isDragging_ && previewLength_ > 0.0) ? previewLength_ : clip.getTimelineLength(tempo);
+    // wrapper supplies the resize-drag preview.
     const auto& offsetSource =
         isDragging_ && dragMode_ == DragMode::ResizeLeft ? resizePreviewClip_ : clip;
-    daw::ui::paintClipMidiNotes(g, clip, noteArea, noteColour, displayLength * tempo / 60.0,
+    daw::ui::paintClipMidiNotes(g, clip, noteArea, noteColour, displayLengthBeats(clip),
                                 offsetSource.midiFold());
+}
+
+double ClipComponent::displayLengthBeats(const ClipInfo& clip) const {
+    return isDragging_ && previewLengthBeats_ > 0.0 ? previewLengthBeats_
+                                                    : clip.placement.lengthBeats;
 }
 
 bool ClipComponent::isChordClip(const ClipInfo& clip) {
@@ -850,11 +829,7 @@ void ClipComponent::paintChordClip(juce::Graphics& g, const ClipInfo& clip,
 
     auto blockArea = bounds.withTrimmedTop(headerHeight() + 2).withTrimmedBottom(2).reduced(2, 0);
     if (!clip.chordAnnotations.empty() && blockArea.getHeight() > 5 && blockArea.getWidth() > 2) {
-        const double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
-        const double beatsPerSecond = tempo / 60.0;
-        const double displayLength =
-            (isDragging_ && previewLength_ > 0.0) ? previewLength_ : clip.getTimelineLength(tempo);
-        const double beatRange = juce::jmax(1.0, displayLength * beatsPerSecond);
+        const double beatRange = juce::jmax(1.0, displayLengthBeats(clip));
 
         g.setFont(FontManager::getInstance().getUIFont(11.0f));
         // The chord blocks (glassy card + spine) take the chord track's colour
@@ -1488,7 +1463,6 @@ bool ClipComponent::hitTest(int x, int y) {
 // ============================================================================
 
 void ClipComponent::captureMultiResizeSnapshots() {
-    dragStartSelectedLengths_.clear();
     dragStartSelectedClipSnapshots_.clear();
 
     const auto& selected = SelectionManager::getInstance().getSelectedClips();
@@ -1496,14 +1470,11 @@ void ClipComponent::captureMultiResizeSnapshots() {
         return;
 
     auto& cm = ClipManager::getInstance();
-    const double tempo = parentPanel_ ? parentPanel_->getTempo() : DEFAULT_BPM;
     for (auto cid : selected) {
         if (cid == clipId_)
             continue;
-        if (const auto* c = cm.getClip(cid)) {
-            dragStartSelectedLengths_[cid] = timelineLengthSeconds(*c, tempo);
+        if (const auto* c = cm.getClip(cid))
             dragStartSelectedClipSnapshots_[cid] = *c;
-        }
     }
 }
 
@@ -1709,11 +1680,7 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
         dragStartPos_ = e.getPosition();
     }
     dragStartBoundsPos_ = getBounds().getPosition();
-    {
-        const double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
-        dragStartTime_ = clip->getTimelineStart(tempo);
-        dragStartLength_ = clip->getTimelineLength(tempo);
-    }
+    dragStartLength_ = clip->getTimelineLength(parentPanel_ ? parentPanel_->getTempo() : 120.0);
     dragStartBeats_ = clip->placement.startBeat;
     dragStartTrackId_ = clip->trackId;
 
@@ -1734,8 +1701,6 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
     }
 
     // Initialize preview state
-    previewStartTime_ = dragStartTime_;
-    previewLength_ = dragStartLength_;
     previewLengthBeats_ = clip->placement.lengthBeats;
     previewStartBeats_ = dragStartBeats_;
     isDragging_ = false;
@@ -1909,27 +1874,25 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
             dragStartClipSnapshot_ = *clip;
             // Capture original lengths of other selected clips for multi-resize
             captureMultiResizeSnapshots();
-            multiResizeMaxDelta_ = std::numeric_limits<double>::max();
+            multiResizeMaxRightBeats_ = std::numeric_limits<double>::max();
             const auto& selected = SelectionManager::getInstance().getSelectedClips();
             if (selected.size() > 1 && selected.count(clipId_)) {
                 auto& cm = ClipManager::getInstance();
-                const double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
                 for (auto cid : selected) {
                     const auto* c = cm.getClip(cid);
                     if (!c)
                         continue;
 
                     // Find max resize before hitting next non-selected clip
-                    auto trackClips = cm.getClipsOnTrack(c->trackId);
-                    const double cStart = timelineStartSeconds(*c, tempo);
-                    const double cEnd = timelineEndSeconds(*c, tempo);
-                    for (auto otherId : trackClips) {
+                    const double cStart = c->placement.startBeat;
+                    const double cEnd = c->placement.endBeat();
+                    for (auto otherId : cm.getClipsOnTrack(c->trackId)) {
                         if (selected.count(otherId))
                             continue;
                         const auto* other = cm.getClip(otherId);
-                        if (other && timelineStartSeconds(*other, tempo) > cStart) {
-                            double gap = timelineStartSeconds(*other, tempo) - cEnd;
-                            multiResizeMaxDelta_ = juce::jmin(multiResizeMaxDelta_, gap);
+                        if (other && other->placement.startBeat > cStart) {
+                            const double gap = other->placement.startBeat - cEnd;
+                            multiResizeMaxRightBeats_ = juce::jmin(multiResizeMaxRightBeats_, gap);
                         }
                     }
                 }
@@ -2050,7 +2013,6 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             }
 
             previewStartBeats_ = finalBeats;
-            previewStartTime_ = finalBeats * 60.0 / tempoBPM;
 
             if (isDuplicating_) {
                 // Alt+drag duplicate: show ghost at the NEW position, following the
@@ -2058,8 +2020,9 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                 const auto* clip = getClipInfo();
                 if (clip && parentPanel_) {
                     int ghostX = parentPanel_->beatsToPixel(finalBeats);
-                    double lengthBeats = dragStartLength_ * tempoBPM / 60.0;
-                    int ghostWidth = parentPanel_->beatsToPixel(finalBeats + lengthBeats) - ghostX;
+                    int ghostWidth =
+                        parentPanel_->beatsToPixel(finalBeats + clip->placement.lengthBeats) -
+                        ghostX;
 
                     // Follow the mouse vertically so the ghost lands on whatever
                     // track the copy will drop onto (matches the mouseUp target).
@@ -2082,8 +2045,8 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             } else {
                 // Normal move: update component position
                 int newX = parentPanel_->beatsToPixel(finalBeats);
-                double lengthBeats = dragStartLength_ * tempoBPM / 60.0;
-                int newWidth = parentPanel_->beatsToPixel(finalBeats + lengthBeats) - newX;
+                int newWidth =
+                    parentPanel_->beatsToPixel(finalBeats + clip->placement.lengthBeats) - newX;
                 setExtent({newX, getY(), juce::jmax(10, newWidth), getHeight()});
 
                 // Show ghost on the track the drop will actually use, which is
@@ -2143,15 +2106,13 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
 
             // Clamp so no clip in the selection overruns a preceding
             // non-selected clip (or bar 0).
-            if (!dragStartSelectedLengths_.empty())
+            if (!dragStartSelectedClipSnapshots_.empty())
                 finalStartBeats = juce::jmax(finalStartBeats,
                                              startPlacement.startBeat - multiResizeMaxLeftBeats_);
 
             const double finalLenBeats = endBeats - finalStartBeats;
             previewStartBeats_ = finalStartBeats;
             previewLengthBeats_ = finalLenBeats;
-            previewStartTime_ = finalStartBeats / beatsPerSecond;
-            previewLength_ = finalLenBeats / beatsPerSecond;
 
             // Compute preview clip from scratch (single source of truth)
             resizePreviewClip_ = dragStartClipSnapshot_;
@@ -2174,15 +2135,12 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                     // Also preview the other selected clips with the same delta,
                     // each recomputed from its own pre-drag snapshot
                     const double lengthDeltaBeats = finalLenBeats - startPlacement.lengthBeats;
-                    for (auto& [cid, origLen] : dragStartSelectedLengths_) {
-                        auto snapshotIt = dragStartSelectedClipSnapshots_.find(cid);
-                        if (snapshotIt == dragStartSelectedClipSnapshots_.end())
-                            continue;
+                    for (const auto& [cid, snapshot] : dragStartSelectedClipSnapshots_) {
                         auto* otherClip = cm.getClip(cid);
                         if (!otherClip)
                             continue;
 
-                        ClipInfo otherPreview = snapshotIt->second;
+                        ClipInfo otherPreview = snapshot;
                         ClipOperations::resizeContainerFromLeftBeats(
                             otherPreview, otherPreview.placement.lengthBeats + lengthDeltaBeats,
                             tempoBPM);
@@ -2231,20 +2189,18 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             }
 
             // Clamp to avoid overlapping next non-selected clip
-            if (!dragStartSelectedLengths_.empty()) {
-                finalLengthBeats = juce::jmin(
-                    finalLengthBeats, (dragStartLength_ + multiResizeMaxDelta_) * beatsPerSecond);
+            if (!dragStartSelectedClipSnapshots_.empty()) {
+                finalLengthBeats = juce::jmin(finalLengthBeats, startPlacement.lengthBeats +
+                                                                    multiResizeMaxRightBeats_);
             }
 
-            const double finalLength = finalLengthBeats / beatsPerSecond;
-            previewLength_ = finalLength;
             previewLengthBeats_ = finalLengthBeats;
 
             // Throttled update so waveform editor stays in sync during drag
             if (resizeThrottle_.check()) {
                 auto& cm = magda::ClipManager::getInstance();
                 if (auto* mutableClip = cm.getClip(clipId_)) {
-                    double lengthDelta = finalLength - dragStartLength_;
+                    const double lengthDeltaBeats = finalLengthBeats - startPlacement.lengthBeats;
                     ClipOperations::resizeContainerFromRightBeats(*mutableClip, finalLengthBeats,
                                                                   tempoBPM);
 
@@ -2252,11 +2208,13 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                     changedClips.push_back(clipId_);
 
                     // Also update other selected clips with the same delta
-                    for (auto& [cid, origLen] : dragStartSelectedLengths_) {
+                    for (const auto& [cid, snapshot] : dragStartSelectedClipSnapshots_) {
                         if (auto* otherClip = cm.getClip(cid)) {
-                            double otherLen = juce::jmax(0.1, origLen + lengthDelta);
-                            ClipOperations::resizeContainerFromRightBeats(
-                                *otherClip, otherLen * tempoBPM / 60.0, tempoBPM);
+                            const double otherLenBeats =
+                                juce::jmax(ClipOperations::MIN_CLIP_LENGTH * beatsPerSecond,
+                                           snapshot.placement.lengthBeats + lengthDeltaBeats);
+                            ClipOperations::resizeContainerFromRightBeats(*otherClip, otherLenBeats,
+                                                                          tempoBPM);
                             changedClips.push_back(cid);
                         }
                     }
@@ -2298,7 +2256,6 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             // For audio: compute speed ratio (longer = slower)
             double newSpeedRatio = dragStartSpeedRatio_ / stretchRatio;
 
-            previewLength_ = finalLengthBeats * 60.0 / tempoBPM;
             previewLengthBeats_ = finalLengthBeats;
 
             int newX = parentPanel_->beatsToPixel(startPlacement.startBeat);
@@ -2393,13 +2350,12 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
         case DragMode::CrossfadeIn: {
             // This clip's geometry is fixed; the handle moves the previous
             // clip's end (the overlap end). Overlap start = our start.
-            auto wfArea = extentBounds().reduced(2, headerHeight() + 2);
-            double pps = (dragStartLength_ > 0.0)
-                             ? static_cast<double>(wfArea.getWidth()) / dragStartLength_
-                             : 0.0;
-            if (pps > 0.0) {
+            const auto wfArea = extentBounds().reduced(2, headerHeight() + 2);
+            if (wfArea.getWidth() > 0) {
+                const double beatsPerPixel =
+                    dragStartClipSnapshot_.placement.lengthBeats / wfArea.getWidth();
                 double px = juce::jmax(0.0, static_cast<double>(e.x - wfArea.getX()));
-                double newEndBeat = crossfadeDragPair_.startBeat + (px / pps) * tempoBPM / 60.0;
+                double newEndBeat = crossfadeDragPair_.startBeat + px * beatsPerPixel;
                 ClipManager::getInstance().setCrossfadeRegionBeats(
                     crossfadeDragPair_.leftClipId, crossfadeDragPair_.rightClipId,
                     crossfadeDragPair_.startBeat, newEndBeat, tempoBPM);
@@ -2411,13 +2367,12 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
         case DragMode::CrossfadeOut: {
             // The handle moves the next clip's start (the overlap start).
             // Overlap end = our end.
-            auto wfArea = extentBounds().reduced(2, headerHeight() + 2);
-            double pps = (dragStartLength_ > 0.0)
-                             ? static_cast<double>(wfArea.getWidth()) / dragStartLength_
-                             : 0.0;
-            if (pps > 0.0) {
+            const auto wfArea = extentBounds().reduced(2, headerHeight() + 2);
+            if (wfArea.getWidth() > 0) {
+                const double beatsPerPixel =
+                    dragStartClipSnapshot_.placement.lengthBeats / wfArea.getWidth();
                 double px = juce::jmax(0.0, static_cast<double>(wfArea.getRight() - e.x));
-                double newStartBeat = crossfadeDragPair_.endBeat - (px / pps) * tempoBPM / 60.0;
+                double newStartBeat = crossfadeDragPair_.endBeat - px * beatsPerPixel;
                 ClipManager::getInstance().setCrossfadeRegionBeats(
                     crossfadeDragPair_.leftClipId, crossfadeDragPair_.rightClipId, newStartBeat,
                     crossfadeDragPair_.endBeat, tempoBPM);
@@ -2477,8 +2432,6 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             double newSpeedRatio = dragStartSpeedRatio_ / stretchRatio;
 
             previewStartBeats_ = finalStartBeats;
-            previewStartTime_ = finalStartBeats * 60.0 / tempoBPM;
-            previewLength_ = finalLengthBeats * 60.0 / tempoBPM;
             previewLengthBeats_ = finalLengthBeats;
 
             int newX = parentPanel_->beatsToPixel(finalStartBeats);
@@ -2518,12 +2471,8 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
     }
 
     // Emit real-time preview event via ClipManager (for global listeners like PianoRoll)
-    ClipManager::getInstance().notifyClipDragPreview(clipId_, previewStartTime_, previewLength_);
-
-    // Also call local callback if set
-    if (onClipDragPreview) {
-        onClipDragPreview(clipId_, previewStartTime_, previewLength_);
-    }
+    ClipManager::getInstance().notifyClipDragPreview(clipId_, previewStartBeats_,
+                                                     displayLengthBeats(*clip));
 }
 
 void ClipComponent::mouseUp(const juce::MouseEvent& e) {
@@ -2676,19 +2625,15 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                         restoreLeftResizePreview(*c, dragStartClipSnapshot_, commitTempoBPM);
                     }
                     // Same for the other selected clips previewed during the drag
-                    for (auto& [cid, origLen] : dragStartSelectedLengths_) {
-                        auto snapshotIt = dragStartSelectedClipSnapshots_.find(cid);
-                        if (snapshotIt == dragStartSelectedClipSnapshots_.end())
-                            continue;
+                    for (const auto& [cid, snapshot] : dragStartSelectedClipSnapshots_) {
                         if (auto* c = cm.getClip(cid))
-                            restoreLeftResizePreview(*c, snapshotIt->second, commitTempoBPM);
+                            restoreLeftResizePreview(*c, snapshot, commitTempoBPM);
                     }
                 }
 
                 if (onClipResized) {
                     onClipResized(clipId_, finalLengthBeats, true);
                 }
-                dragStartSelectedLengths_.clear();
                 dragStartSelectedClipSnapshots_.clear();
                 break;
             }
@@ -2712,18 +2657,11 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                             *c, dragStartClipSnapshot_.placement.startBeat,
                             dragStartClipSnapshot_.placement.lengthBeats, commitTempoBPM);
                     }
-                    for (auto& [cid, origLen] : dragStartSelectedLengths_) {
+                    for (const auto& [cid, snapshot] : dragStartSelectedClipSnapshots_) {
                         if (auto* c = cm.getClip(cid)) {
-                            if (auto it = dragStartSelectedClipSnapshots_.find(cid);
-                                it != dragStartSelectedClipSnapshots_.end()) {
-                                ClipOperations::setBeatPlacement(*c, it->second.placement.startBeat,
-                                                                 it->second.placement.lengthBeats,
-                                                                 commitTempoBPM);
-                            } else {
-                                ClipOperations::setBeatPlacement(*c, c->placement.startBeat,
-                                                                 origLen * commitTempoBPM / 60.0,
-                                                                 commitTempoBPM);
-                            }
+                            ClipOperations::setBeatPlacement(*c, snapshot.placement.startBeat,
+                                                             snapshot.placement.lengthBeats,
+                                                             commitTempoBPM);
                         }
                     }
                 }
@@ -2731,7 +2669,6 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                 if (onClipResized) {
                     onClipResized(clipId_, finalLengthBeats, false);
                 }
-                dragStartSelectedLengths_.clear();
                 dragStartSelectedClipSnapshots_.clear();
                 break;
             }
@@ -2862,19 +2799,16 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                 // Capture the final overlap region from the mouse position
                 double finalStart = crossfadeDragPair_.startBeat;
                 double finalEnd = crossfadeDragPair_.endBeat;
-                auto wfArea = extentBounds().reduced(2, headerHeight() + 2);
-                double pps = (dragStartLength_ > 0.0)
-                                 ? static_cast<double>(wfArea.getWidth()) / dragStartLength_
-                                 : 0.0;
-                if (pps > 0.0) {
+                const auto wfArea = extentBounds().reduced(2, headerHeight() + 2);
+                if (wfArea.getWidth() > 0) {
+                    const double beatsPerPixel =
+                        dragStartClipSnapshot_.placement.lengthBeats / wfArea.getWidth();
                     if (isIn) {
                         double px = juce::jmax(0.0, static_cast<double>(e.x - wfArea.getX()));
-                        finalEnd =
-                            crossfadeDragPair_.startBeat + (px / pps) * commitTempoBPM / 60.0;
+                        finalEnd = crossfadeDragPair_.startBeat + px * beatsPerPixel;
                     } else {
                         double px = juce::jmax(0.0, static_cast<double>(wfArea.getRight() - e.x));
-                        finalStart =
-                            crossfadeDragPair_.endBeat - (px / pps) * commitTempoBPM / 60.0;
+                        finalStart = crossfadeDragPair_.endBeat - px * beatsPerPixel;
                     }
                 }
 

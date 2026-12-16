@@ -17,22 +17,23 @@ class AudioEngineListener {
   public:
     virtual ~AudioEngineListener() = default;
 
-    virtual void onTransportPlay(double positionSeconds) = 0;
-    virtual void onTransportStop(double returnPositionSeconds) = 0;
+    // Positions are timeline beats.
+    virtual void onTransportPlay(double positionBeat) = 0;
+    virtual void onTransportStop(double returnBeat) = 0;
     virtual void onTransportPause() = 0;
-    virtual void onTransportRecord(double positionSeconds) = 0;
+    virtual void onTransportRecord(double positionBeat) = 0;
     virtual void onTransportStopRecording() = 0;
-    virtual void onEditPositionChanged(double positionSeconds) = 0;
+    virtual void onEditPositionChanged(double positionBeat) = 0;
 
     virtual void onTempoChanged(double bpm) = 0;
     virtual void onTimeSignatureChanged(int numerator, int denominator) = 0;
 
-    virtual void onLoopRegionChanged(double startSeconds, double endSeconds, bool enabled) = 0;
+    virtual void onLoopRegionChanged(double startBeat, double endBeat, bool enabled) = 0;
     virtual void onLoopEnabledChanged(bool enabled) = 0;
 
-    virtual void onPunchRegionChanged(double startSeconds, double endSeconds, bool punchInEnabled,
+    virtual void onPunchRegionChanged(double startBeat, double endBeat, bool punchInEnabled,
                                       bool punchOutEnabled) {
-        juce::ignoreUnused(startSeconds, endSeconds, punchInEnabled, punchOutEnabled);
+        juce::ignoreUnused(startBeat, endBeat, punchInEnabled, punchOutEnabled);
     }
 
     virtual void onPunchEnabledChanged(bool punchInEnabled, bool punchOutEnabled) {

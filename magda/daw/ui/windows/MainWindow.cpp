@@ -861,7 +861,8 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
         const auto synced = (linkSession_ && linkSession_->isEnabled()) ||
                             (clockFollower_ && clockFollower_->isEnabled());
         if (tm != nullptr && !synced)
-            transportPanel->setLiveTempoDisplay(tm->bpmAt(tm->timeToBeat(position)));
+            transportPanel->setLiveTempoDisplay(tm->bpmAt(
+                mainView->getTimelineController().getState().playhead.getCurrentPositionBeats()));
     };
     mainView->onTimeSelectionChanged = [this](double start, double end, bool hasTimeSelection) {
         transportPanel->setTimeSelection(start, end, hasTimeSelection);
@@ -1451,7 +1452,7 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
 
     // Navigation callbacks
     transportPanel->onGoHome = [this]() {
-        mainView->getTimelineController().dispatch(SetEditPositionEvent{0.0});
+        mainView->getTimelineController().dispatch(SetEditPositionBeatsEvent{0.0});
     };
     transportPanel->onGoToPrev = [this]() {
         mainView->getTimelineController().dispatch(GoToPreviousMarkerEvent{});
@@ -1460,15 +1461,14 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
         mainView->getTimelineController().dispatch(GoToNextMarkerEvent{});
     };
     transportPanel->onPlayheadEdit = [this](double beats) {
-        double bpm = mainView->getTimelineController().getState().tempo.bpm;
-        double seconds = (beats * 60.0) / bpm;
-        mainView->getTimelineController().dispatch(SetEditPositionEvent{seconds});
+        mainView->getTimelineController().dispatch(SetEditPositionBeatsEvent{beats});
     };
-    transportPanel->onLoopRegionEdit = [this](double startSec, double endSec) {
-        mainView->getTimelineController().dispatch(SetLoopRegionEvent{startSec, endSec});
+    transportPanel->onLoopRegionEdit = [this](double startBeats, double endBeats) {
+        mainView->getTimelineController().dispatch(SetLoopRegionBeatsEvent{startBeats, endBeats});
     };
-    transportPanel->onTimeSelectionEdit = [this](double startSec, double endSec) {
-        mainView->getTimelineController().dispatch(SetTimeSelectionEvent{startSec, endSec, {}});
+    transportPanel->onTimeSelectionEdit = [this](double startBeats, double endBeats) {
+        mainView->getTimelineController().dispatch(
+            SetTimeSelectionBeatsEvent{startBeats, endBeats, {}});
     };
     transportPanel->onEditCursorEdit = [this](double positionBeats) {
         mainView->getTimelineController().dispatch(SetEditCursorEvent{positionBeats});
@@ -1481,8 +1481,8 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
     transportPanel->onPunchOutToggle = [this](bool enabled) {
         mainView->getTimelineController().dispatch(SetPunchOutEnabledEvent{enabled});
     };
-    transportPanel->onPunchRegionEdit = [this](double startSec, double endSec) {
-        mainView->getTimelineController().dispatch(SetPunchRegionEvent{startSec, endSec});
+    transportPanel->onPunchRegionEdit = [this](double startBeats, double endBeats) {
+        mainView->getTimelineController().dispatch(SetPunchRegionBeatsEvent{startBeats, endBeats});
     };
 }
 

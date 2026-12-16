@@ -1199,20 +1199,6 @@ TEST_CASE("MIDI loop length command stores beats without seconds reinterpretatio
     REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(3.0));
 }
 
-TEST_CASE("MIDI loop start setter takes seconds and stores clip beats",
-          "[clip][midi][loop][beats]") {
-    resetState();
-    constexpr double bpm = 90.0;
-    TrackId track = createTrack("MIDI");
-    ClipId clipId = createMidi(track, 0.0, 8.0);
-
-    ClipManager::getInstance().setLoopStart(clipId, 4.0, bpm);
-
-    auto* clip = ClipManager::getInstance().getClip(clipId);
-    REQUIRE(clip != nullptr);
-    REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(6.0));
-}
-
 // An audio clip whose loop region follows an 8-beat interpretation at 120 BPM.
 // The source is longer than the region so no sanitize clamp re-tags it.
 static ClipId createInterpretationSizedAudio(int64_t& snapshotSamples) {
@@ -1243,7 +1229,7 @@ TEST_CASE("SetClipLoopLengthCommand - undo keeps the region following the interp
     ClipId clipId = createInterpretationSizedAudio(snapshotSamples);
     auto& cm = ClipManager::getInstance();
 
-    SetClipLoopLengthCommand cmd(clipId, 2.0, 120.0);
+    SetClipLoopLengthCommand cmd(clipId, 2.0);
     cmd.execute();
 
     auto* ev = primaryEventOf(cm.getClip(clipId));
@@ -2294,7 +2280,7 @@ TEST_CASE("Slicing to a Drum Grid makes no empty slice", "[clip][command][slice]
             const auto slices = drumGridSlicesAtGrid(clip, gridBeats, bpm);
             CHECK(slices.size() == static_cast<size_t>(std::llround(8.0 / gridBeats)));
             REQUIRE_FALSE(slices.empty());
-            CHECK(slices.front().timelinePos == Catch::Approx(clipStart));
+            CHECK(slices.front().clipBeat == Catch::Approx(0.0));
             for (const auto& slice : slices)
                 CHECK(slice.sourceEnd - slice.sourceStart ==
                       Catch::Approx(gridBeats * 60.0 / bpm).epsilon(1.0e-6));
@@ -2307,7 +2293,7 @@ TEST_CASE("Slicing to a Drum Grid makes no empty slice", "[clip][command][slice]
         const auto slices = drumGridSlicesAtMarkers(clip, markers, bpm);
         REQUIRE(slices.size() == 3);
         CHECK(slices[0].sourceStart == Catch::Approx(0.0));
-        CHECK(slices[0].timelinePos == Catch::Approx(clipStart));
+        CHECK(slices[0].clipBeat == Catch::Approx(0.0));
         CHECK(slices[1].sourceStart == Catch::Approx(1.0));
         CHECK(slices[2].sourceEnd == Catch::Approx(clipEnd - clipStart));
     }
@@ -2323,10 +2309,10 @@ TEST_CASE("Slicing to a Drum Grid makes no empty slice", "[clip][command][slice]
         const auto slices =
             drumGridSlicesAtMarkers(warped, warped.primaryEvent()->warpMarkers, 120.0);
         REQUIRE(slices.size() == 2);
-        CHECK(slices[0].timelinePos == Catch::Approx(0.0));
+        CHECK(slices[0].clipBeat == Catch::Approx(0.0));
         CHECK(slices[1].sourceStart == Catch::Approx(2.0));
         CHECK(slices[1].sourceEnd == Catch::Approx(4.0));
-        CHECK(slices[1].timelinePos == Catch::Approx(1.0));
+        CHECK(slices[1].clipBeat == Catch::Approx(2.0));
     }
 
     SECTION("at the grid of a warped clip, each slice reads what the warp plays there") {
@@ -2335,7 +2321,7 @@ TEST_CASE("Slicing to a Drum Grid makes no empty slice", "[clip][command][slice]
         for (size_t i = 0; i < slices.size(); ++i) {
             CHECK(slices[i].sourceStart == Catch::Approx(static_cast<double>(i)));
             CHECK(slices[i].sourceEnd == Catch::Approx(static_cast<double>(i + 1)));
-            CHECK(slices[i].timelinePos == Catch::Approx(0.5 * static_cast<double>(i)));
+            CHECK(slices[i].clipBeat == Catch::Approx(static_cast<double>(i)));
         }
     }
 }
