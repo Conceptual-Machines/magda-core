@@ -15,6 +15,7 @@ target_sources(magda_daw PRIVATE
     serialization/ClipSerializer.cpp
     serialization/AutomationModSerializer.cpp
     serialization/JsonReader.cpp
+    serialization/JsonWriter.cpp
     serialization/ProjectMigration.cpp
     # Headers (listed for IDE visibility)
     MarkerEditForm.hpp
@@ -30,6 +31,7 @@ target_sources(magda_daw PRIVATE
     serialization/DawProjectValidator.hpp
     serialization/DawProjectArchive.hpp
     serialization/JsonReader.hpp
+    serialization/JsonWriter.hpp
     serialization/ProjectMigration.hpp
     serialization/AudioEventWireNames.hpp
     serialization/SerializationHelpers.hpp

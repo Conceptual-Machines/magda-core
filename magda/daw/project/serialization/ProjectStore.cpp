@@ -13,6 +13,8 @@
 #include <set>
 #include <vector>
 
+#include "JsonWriter.hpp"
+
 namespace magda {
 namespace {
 
@@ -166,7 +168,7 @@ bool ProjectStore::isManifest(const juce::var& json) {
 }
 
 juce::String ProjectStore::canonical(const juce::var& value) {
-    return juce::JSON::toString(sortedKeys(value), true);
+    return ser::toJsonText(sortedKeys(value));
 }
 
 juce::File ProjectStore::blobFile(const juce::String& hash) const {
@@ -334,7 +336,7 @@ std::optional<juce::var> ProjectStore::writeSlices(const juce::var& document, ju
 }
 
 bool ProjectStore::swapManifest(const juce::var& manifest, juce::String& error) {
-    return writeCompressedText(projectFile_, juce::JSON::toString(manifest, true), error);
+    return writeCompressedText(projectFile_, ser::toJsonText(manifest), error);
 }
 
 bool ProjectStore::save(const juce::var& document, juce::String& error) {
@@ -520,7 +522,7 @@ std::optional<ProjectVersion> ProjectStore::commit(const juce::String& message, 
 
     const auto file = manifestsDirectory().getChildFile("v" + juce::String(version.number));
     if (!manifestsDirectory().createDirectory() ||
-        !writeCompressedText(file, juce::JSON::toString(tip, true), error))
+        !writeCompressedText(file, ser::toJsonText(tip), error))
         return std::nullopt;
     restoredFromFile().deleteFile();
     return version;
