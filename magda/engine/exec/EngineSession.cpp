@@ -212,12 +212,16 @@ EngineSession::Result EngineSession::publish(std::shared_ptr<const RenderPlan> p
     // Modelled in specs/tla/plan_swap.
     // The ahead thread lets go of the epoch it renders first: the new one shares that epoch's
     // carried state, and the callback is about to render it. Then the callback plays out what
-    // was rendered ahead, since that state is already past it. Bounded, for a device that has
-    // stopped calling back: what it never played is skipped when it resumes.
+    // was rendered ahead, since that state is already past it. Not while no callback is attached,
+    // and bounded for one that has stopped calling back: what it never played is skipped when it
+    // resumes.
     if (renderAhead_ != nullptr && live_ != nullptr) {
         renderAhead_->setEpoch({});
+        const auto attached = [this] {
+            return callbackRunning_ == nullptr || callbackRunning_->load(std::memory_order_acquire);
+        };
         const auto deadline = std::chrono::steady_clock::now() + kRenderAheadDrainLimit;
-        while (!live_->executor.reference().handoffsDrained() &&
+        while (attached() && !live_->executor.reference().handoffsDrained() &&
                std::chrono::steady_clock::now() < deadline)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }

@@ -504,16 +504,8 @@ void BottomPanel::setupHeaderControls() {
     gridNumeratorLabel_->onValueChange = [this]() {
         gridNumerator_ = static_cast<int>(std::round(gridNumeratorLabel_->getValue()));
         updateGridDivisionFace();
-        if (!isAutoGrid_) {
-            auto* content = getActiveContent();
-            auto* midiEditor = dynamic_cast<daw::ui::MidiEditorContent*>(content);
-            if (midiEditor && midiEditor->getEditingClipId() != INVALID_CLIP_ID) {
-                midiEditor->setGridSettingsFromUI(isAutoGrid_, gridNumerator_, gridDenominator_);
-            } else if (auto* controller = TimelineController::getCurrent()) {
-                controller->dispatch(
-                    SetGridQuantizeEvent{isAutoGrid_, gridNumerator_, gridDenominator_});
-            }
-        }
+        if (!isAutoGrid_)
+            sendGridToActiveEditor();
     };
     headerBar_->addChildComponent(gridNumeratorLabel_.get());
 
@@ -556,16 +548,8 @@ void BottomPanel::setupHeaderControls() {
         gridDenominatorLabel_->setValue(static_cast<double>(gridDenominator_),
                                         juce::dontSendNotification);
         updateGridDivisionFace();
-        if (!isAutoGrid_) {
-            auto* content = getActiveContent();
-            auto* midiEditor = dynamic_cast<daw::ui::MidiEditorContent*>(content);
-            if (midiEditor && midiEditor->getEditingClipId() != INVALID_CLIP_ID) {
-                midiEditor->setGridSettingsFromUI(isAutoGrid_, gridNumerator_, gridDenominator_);
-            } else if (auto* controller = TimelineController::getCurrent()) {
-                controller->dispatch(
-                    SetGridQuantizeEvent{isAutoGrid_, gridNumerator_, gridDenominator_});
-            }
-        }
+        if (!isAutoGrid_)
+            sendGridToActiveEditor();
     };
     headerBar_->addChildComponent(gridDenominatorLabel_.get());
 
@@ -601,14 +585,7 @@ void BottomPanel::setupHeaderControls() {
         gridDenominatorLabel_->setAlpha(isAutoGrid_ ? 0.6f : 1.0f);
         gridSlashLabel_->setAlpha(isAutoGrid_ ? 0.6f : 1.0f);
         updateGridDivisionFace();
-        auto* content = getActiveContent();
-        auto* midiEditor = dynamic_cast<daw::ui::MidiEditorContent*>(content);
-        if (midiEditor && midiEditor->getEditingClipId() != INVALID_CLIP_ID) {
-            midiEditor->setGridSettingsFromUI(isAutoGrid_, gridNumerator_, gridDenominator_);
-        } else if (auto* controller = TimelineController::getCurrent()) {
-            controller->dispatch(
-                SetGridQuantizeEvent{isAutoGrid_, gridNumerator_, gridDenominator_});
-        }
+        sendGridToActiveEditor();
     };
     headerBar_->addChildComponent(autoGridButton_.get());
 
@@ -1065,14 +1042,15 @@ void BottomPanel::drumGridPreferenceChanged(const juce::String& pluginIdentifier
 
 void BottomPanel::timelineStateChanged(const TimelineState& state, ChangeFlags changes) {
     if (hasFlag(changes, ChangeFlags::Display)) {
-        // Editor snap belongs to the editor, while the remaining grid controls
-        // continue to follow the arrangement.
+        // A clip editor's grid is its clip's; only the other views follow the arrangement.
         auto* content = getActiveContent();
         auto* midiEditor = dynamic_cast<daw::ui::MidiEditorContent*>(content);
         if (midiEditor && midiEditor->getEditingClipId() != INVALID_CLIP_ID) {
             return;
         }
         auto* waveEditor = dynamic_cast<daw::ui::WaveformEditorContent*>(content);
+        if (waveEditor && waveEditor->getEditingClipId() != INVALID_CLIP_ID)
+            return;
 
         const auto& gq = state.display.gridQuantize;
         // Sync grid controls from timeline state (e.g. changed from TransportPanel)
@@ -2053,8 +2031,17 @@ void BottomPanel::syncGridControlsFromContent() {
             isSnapEnabled_ = clip->gridSnapEnabled;
         }
     } else if (auto* waveEditor = dynamic_cast<daw::ui::WaveformEditorContent*>(content)) {
-        syncGridStateFromTimeline();
-        isSnapEnabled_ = waveEditor->isSnapEnabled();
+        if (const auto* clip = ClipManager::getInstance().getClip(waveEditor->getEditingClipId())) {
+            isAutoGrid_ = clip->gridAutoGrid;
+            gridNumerator_ = clip->gridNumerator;
+            gridDenominator_ = clip->gridDenominator;
+            if (isAutoGrid_ && waveEditor->getGridResolutionBeats() > 0.0) {
+                gridNumerator_ = 1;
+                gridDenominator_ = std::max(
+                    1, static_cast<int>(std::round(4.0 / waveEditor->getGridResolutionBeats())));
+            }
+            isSnapEnabled_ = clip->gridSnapEnabled;
+        }
     } else {
         // Read from arrangement (timeline state)
         syncGridStateFromTimeline();
@@ -2093,11 +2080,18 @@ void BottomPanel::setGridDivisionFromPicker(int numerator, int denominator) {
     gridNumeratorLabel_->setValue(num, juce::dontSendNotification);
     gridDenominatorLabel_->setValue(den, juce::dontSendNotification);
     updateGridDivisionFace();
-    if (auto* midiEditor = dynamic_cast<daw::ui::MidiEditorContent*>(getActiveContent());
+    sendGridToActiveEditor();
+}
+
+void BottomPanel::sendGridToActiveEditor() {
+    auto* content = getActiveContent();
+    if (auto* midiEditor = dynamic_cast<daw::ui::MidiEditorContent*>(content);
         midiEditor && midiEditor->getEditingClipId() != INVALID_CLIP_ID) {
-        midiEditor->setGridSettingsFromUI(isAutoGrid_, num, den);
+        midiEditor->setGridSettingsFromUI(isAutoGrid_, gridNumerator_, gridDenominator_);
+    } else if (auto* waveEditor = dynamic_cast<daw::ui::WaveformEditorContent*>(content)) {
+        waveEditor->setGridSettingsFromUI(isAutoGrid_, gridNumerator_, gridDenominator_);
     } else if (auto* controller = TimelineController::getCurrent()) {
-        controller->dispatch(SetGridQuantizeEvent{isAutoGrid_, num, den});
+        controller->dispatch(SetGridQuantizeEvent{isAutoGrid_, gridNumerator_, gridDenominator_});
     }
 }
 

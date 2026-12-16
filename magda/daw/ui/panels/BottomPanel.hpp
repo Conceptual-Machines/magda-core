@@ -183,6 +183,8 @@ class BottomPanel : public daw::ui::TabbedPanel,
     void syncLoopButtonState();
     void syncGainEnvelopeButtonState();
     void setGridDivisionFromPicker(int numerator, int denominator);
+    /// The open editor's own grid for a clip editor; the arrangement's otherwise (#3694).
+    void sendGridToActiveEditor();
     void updateGridDivisionFace();
     void syncClipEnabledButtonState();
 

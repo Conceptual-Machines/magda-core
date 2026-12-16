@@ -203,9 +203,6 @@ struct InsertCaptureScope {
     }
 };
 
-/// Rendered past a bounce's range, for reverb and delay tails.
-constexpr double kBounceTailSeconds = 2.0;
-
 struct PlaybackResumeScope {
     explicit PlaybackResumeScope(AudioEngine& engine)
         : engine(engine), resumeWhenDone(engine.isPlaying()) {
@@ -269,6 +266,24 @@ BounceRenderRange resolveBounceRenderRange(const ClipInfo& clip, const BounceRan
 
     return {startBeats, endBeats, timelineSecondsForBeat(startBeats, tempoMap),
             timelineSecondsForBeat(endBeats, tempoMap)};
+}
+
+OfflineRenderRequest bounceRenderRequest(const BounceRenderRange& range, TrackId trackId,
+                                         ClipId clipId, const juce::File& destination, int bitDepth,
+                                         double sampleRate, bool trackEffects) {
+    OfflineRenderRequest request;
+    request.destination = destination;
+    request.bitDepth = bitDepth;
+    request.sampleRate = sampleRate;
+    request.usePlugins = true;
+    request.useMasterPlugins = false;
+    request.useTrackEffects = trackEffects;
+    request.range = {{range.startBeats}, {range.endBeats}};
+    // A tail is kept by selecting past the clip's end.
+    request.tailSeconds = 0.0;
+    request.trackIds = {trackId};
+    request.clipIds = {clipId};
+    return request;
 }
 
 void BounceInPlaceReplacement::setOriginalClip(const ClipInfo& originalClip) {
@@ -2495,8 +2510,8 @@ void BounceInPlaceCommand::render() {
     InsertCaptureScope captureScope;
     if (trackNeedsInsertCapture(clip->trackId)) {
         const double renderRate = ProjectManager::getInstance().getCurrentProjectInfo().sampleRate;
-        if (!runInsertCapturePass(*engine_, bounceRange.startSeconds,
-                                  bounceRange.endSeconds + kBounceTailSeconds, renderRate)) {
+        if (!runInsertCapturePass(*engine_, bounceRange.startSeconds, bounceRange.endSeconds,
+                                  renderRate)) {
             // A user cancel (no recorded error) stays quiet; a real capture
             // failure gets the toast.
             auto* service = engine_->getInsertRenderCapture();
@@ -2520,19 +2535,9 @@ void BounceInPlaceCommand::render() {
     }
 
     const auto& project = ProjectManager::getInstance().getCurrentProjectInfo();
-    OfflineRenderRequest request;
-    request.destination = renderedFile_;
-    request.bitDepth = project.bounceBitDepth;
-    request.sampleRate = project.sampleRate;
-    request.usePlugins = true;
-    request.useMasterPlugins = false;
-
     // The instrument's own output: the effects after it stay out of the bounce.
-    request.useTrackEffects = false;
-    request.range = {{bounceRange.startBeats}, {bounceRange.endBeats}};
-    request.tailSeconds = kBounceTailSeconds;
-    request.trackIds = {clip->trackId};
-    request.clipIds = {clipId_};
+    const auto request = bounceRenderRequest(bounceRange, clip->trackId, clipId_, renderedFile_,
+                                             project.bounceBitDepth, project.sampleRate, false);
 
     // Render
     bool userCancelled = false;
@@ -2675,8 +2680,7 @@ void BounceToNewTrackCommand::render() {
     // External insert returns only exist live — capture them first (#1623).
     InsertCaptureScope captureScope;
     if (trackNeedsInsertCapture(sourceTrackId)) {
-        if (!runInsertCapturePass(*engine_, bounceRange.startSeconds,
-                                  bounceRange.endSeconds + kBounceTailSeconds,
+        if (!runInsertCapturePass(*engine_, bounceRange.startSeconds, bounceRange.endSeconds,
                                   project.sampleRate)) {
             auto* service = engine_->getInsertRenderCapture();
             if (service != nullptr &&
@@ -2689,16 +2693,8 @@ void BounceToNewTrackCommand::render() {
         captureScope.service = engine_->getInsertRenderCapture();
     }
 
-    OfflineRenderRequest request;
-    request.destination = renderedFile_;
-    request.bitDepth = project.bounceBitDepth;
-    request.sampleRate = project.sampleRate;
-    request.usePlugins = true;
-    request.useMasterPlugins = false;
-    request.range = {{bounceRange.startBeats}, {bounceRange.endBeats}};
-    request.tailSeconds = kBounceTailSeconds;
-    request.trackIds = {sourceTrackId};
-    request.clipIds = {clipId_};
+    const auto request = bounceRenderRequest(bounceRange, sourceTrackId, clipId_, renderedFile_,
+                                             project.bounceBitDepth, project.sampleRate, true);
 
     // Render
     bool userCancelled = false;
@@ -3274,12 +3270,6 @@ void sliceClipAtGrid(ClipId clipId, double gridBeats, double tempo) {
 
 namespace {
 
-struct SliceRegion {
-    double sourceStart;
-    double sourceEnd;
-    double timelinePos;
-};
-
 void prepareDrumGridAdsrMacros(DeviceInfo& drumGridDevice) {
     static constexpr std::array<const char*, 4> kMacroNames = {"Attack", "Decay", "Sustain",
                                                                "Release"};
@@ -3348,7 +3338,7 @@ void linkAssignedDrumGridSamplerAdsrMacros(DeviceInfo& drumGridDevice, TrackId t
  * Core helper: given pre-computed slice regions, create a DrumGrid
  * track, load each region to a pad, and write a MIDI clip.
  */
-void buildDrumGridFromSlices(const std::vector<SliceRegion>& slices, const ClipInfo& clip,
+void buildDrumGridFromSlices(const std::vector<DrumGridSlice>& slices, const ClipInfo& clip,
                              const juce::File& audioFile, double tempo) {
     if (slices.empty())
         return;
@@ -3448,71 +3438,97 @@ void buildDrumGridFromSlices(const std::vector<SliceRegion>& slices, const ClipI
 
 }  // namespace
 
-void sliceWarpMarkersToDrumGrid(ClipId clipId, double tempo) {
-    auto* clip = ClipManager::getInstance().getClip(clipId);
-    if (!clip || !clip->isAudio() || magda::audioEventRef(*clip).sourceFilePath().isEmpty())
-        return;
+namespace {
 
-    auto markers = getClipWarpMarkers(clipId);
-    if (markers.size() <= 2)
-        return;
+/// Under one sample at any rate: a slice this short holds no audio (#3654).
+constexpr double kMinSliceSeconds = 1.0e-6;
 
-    juce::File audioFile(magda::audioEventRef(*clip).sourceFilePath());
-    if (!audioFile.existsAsFile())
-        return;
+}  // namespace
 
-    const double bpm = resolveTimelineBpm(tempo);
-    double clipStart = clip->getTimelineStart(bpm);
-    double clipEnd = clip->getTimelineEnd(bpm);
-    double clipOffset = magda::audioEventRef(*clip).anchorSeconds();
-
-    // Build sorted interior marker source times
-    std::vector<double> interiorSourceTimes;
-    interiorSourceTimes.reserve(markers.size());
-    for (size_t i = 1; i + 1 < markers.size(); ++i) {
-        interiorSourceTimes.push_back(markers[i].sourceTime);
-    }
-    std::sort(interiorSourceTimes.begin(), interiorSourceTimes.end());
-
-    // Build region boundaries: [first boundary, interior..., last boundary]
-    double regionStart = markers.front().sourceTime;
-    double regionEnd = markers.back().sourceTime;
+std::vector<DrumGridSlice> drumGridSlicesAtMarkers(const ClipInfo& clip,
+                                                   const std::vector<WarpMarker>& markers,
+                                                   double bpm) {
+    if (!clip.isAudio() || markers.size() <= 2 || !isValidBpm(bpm))
+        return {};
 
     std::vector<double> boundaries;
-    boundaries.push_back(regionStart);
-    for (double t : interiorSourceTimes) {
-        if (t > regionStart && t < regionEnd)
-            boundaries.push_back(t);
+    boundaries.reserve(markers.size());
+    for (const auto& marker : markers)
+        boundaries.push_back(marker.sourceTime);
+    std::sort(boundaries.begin(), boundaries.end());
+
+    // Through the clip's warp: a warped clip reads its source at no single rate.
+    const auto sourceMap =
+        ClipSourceMap::of(clip, bpm, magda::audioEventRef(clip).sourceSampleRate());
+    if (!sourceMap)
+        return {};
+    constexpr int kSteps = 4096;
+    const double lengthBeats = clip.placement.endBeat() - clip.placement.startBeat;
+    const double clipStart = clip.getTimelineStart(bpm);
+
+    // Cut to what the clip plays: a region outside it would load a pad with nothing heard.
+    double playedStart = std::numeric_limits<double>::infinity();
+    double playedEnd = -std::numeric_limits<double>::infinity();
+    for (int i = 0; i <= kSteps; ++i) {
+        const double source = sourceMap->sourceSecondsAt(lengthBeats * i / kSteps);
+        playedStart = std::min(playedStart, source);
+        playedEnd = std::max(playedEnd, source);
     }
-    boundaries.push_back(regionEnd);
 
-    auto sourceToTimeline = [&](double sourceTime) -> double {
-        double sourceDelta = sourceTime - clipOffset;
-        if (magda::audioEventRef(*clip).autoTempo && magda::audioEventRef(*clip).interpBpm > 0.0)
-            return clipStart + sourceDelta * magda::audioEventRef(*clip).interpBpm / bpm;
-        else
-            return clipStart + sourceDelta / magda::audioEventRef(*clip).speedRatio;
-    };
-
-    std::vector<SliceRegion> slices;
+    std::vector<DrumGridSlice> slices;
     for (size_t i = 0; i + 1 < boundaries.size(); ++i) {
-        double tlPos = sourceToTimeline(boundaries[i]);
-        if (tlPos >= clipEnd)
-            break;
-        double tlEnd = sourceToTimeline(boundaries[i + 1]);
-        if (tlEnd <= clipStart)
+        const double start = std::max(boundaries[i], playedStart);
+        const double end = std::min(boundaries[i + 1], playedEnd);
+        if (end - start <= kMinSliceSeconds)
             continue;
-        slices.push_back({boundaries[i], boundaries[i + 1], tlPos});
+        const auto beats = sourceMap->clipBeatsOf(start, 0.0, lengthBeats, kSteps);
+        const double beat = beats.empty() ? 0.0 : beats.front();
+        slices.push_back({start, end, clipStart + (beat * 60.0 / bpm)});
     }
 
-    buildDrumGridFromSlices(slices, *clip, audioFile, tempo);
+    return slices;
 }
 
-void sliceAtGridToDrumGrid(ClipId clipId, double gridInterval, double tempo) {
-    if (gridInterval <= 0.0)
-        return;
+std::vector<DrumGridSlice> drumGridSlicesAtGrid(const ClipInfo& clip, double gridBeats,
+                                                double bpm) {
+    if (!clip.isAudio() || gridBeats <= 0.0 || !isValidBpm(bpm))
+        return {};
 
-    auto* clip = ClipManager::getInstance().getClip(clipId);
+    const auto sourceMap =
+        ClipSourceMap::of(clip, bpm, magda::audioEventRef(clip).sourceSampleRate());
+    if (!sourceMap)
+        return {};
+    const double startBeat = clip.placement.startBeat;
+    const double lengthBeats = clip.placement.endBeat() - startBeat;
+    const double clipStart = clip.getTimelineStart(bpm);
+
+    // Multiples of the grid, as sliceClipAtGrid cuts; a line a rounding error from
+    // either end would cut a slice of no length.
+    const double tolerance = gridBeats * 1.0e-6;
+    std::vector<double> beats{0.0};
+    for (double k = std::ceil(startBeat / gridBeats);; k += 1.0) {
+        const double beat = (k * gridBeats) - startBeat;
+        if (beat >= lengthBeats - tolerance)
+            break;
+        if (beat > tolerance)
+            beats.push_back(beat);
+    }
+    beats.push_back(lengthBeats);
+
+    // Through the clip's warp; a slice ending on a loop's wrap reads up to the wrap.
+    std::vector<DrumGridSlice> slices;
+    for (size_t i = 0; i + 1 < beats.size(); ++i) {
+        const double start = sourceMap->sourceSecondsAt(beats[i]);
+        double end = sourceMap->sourceSecondsAt(beats[i + 1]);
+        if (end <= start)
+            end = sourceMap->sourceSecondsAt(beats[i + 1] - tolerance);
+        slices.push_back({start, end, clipStart + (beats[i] * 60.0 / bpm)});
+    }
+    return slices;
+}
+
+void sliceWarpMarkersToDrumGrid(ClipId clipId, double tempo) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
     if (!clip || !clip->isAudio() || magda::audioEventRef(*clip).sourceFilePath().isEmpty())
         return;
 
@@ -3520,41 +3536,22 @@ void sliceAtGridToDrumGrid(ClipId clipId, double gridInterval, double tempo) {
     if (!audioFile.existsAsFile())
         return;
 
-    const double bpm = resolveTimelineBpm(tempo);
-    double clipStart = clip->getTimelineStart(bpm);
-    double clipEnd = clip->getTimelineEnd(bpm);
-    double clipOffset = magda::audioEventRef(*clip).anchorSeconds();
+    buildDrumGridFromSlices(
+        drumGridSlicesAtMarkers(*clip, getClipWarpMarkers(clipId), resolveTimelineBpm(tempo)),
+        *clip, audioFile, tempo);
+}
 
-    // Convert timeline grid lines to source-file boundaries
-    auto timelineToSource = [&](double timelinePos) -> double {
-        double delta = timelinePos - clipStart;
-        if (magda::audioEventRef(*clip).autoTempo && magda::audioEventRef(*clip).interpBpm > 0.0)
-            return clipOffset + delta * bpm / magda::audioEventRef(*clip).interpBpm;
-        else
-            return clipOffset + delta * magda::audioEventRef(*clip).speedRatio;
-    };
+void sliceAtGridToDrumGrid(ClipId clipId, double gridBeats, double tempo) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    if (!clip || !clip->isAudio() || magda::audioEventRef(*clip).sourceFilePath().isEmpty())
+        return;
 
-    // Build timeline grid positions within the clip
-    double startK = std::ceil(clipStart / gridInterval);
-    double iterStart = startK * gridInterval;
+    juce::File audioFile(magda::audioEventRef(*clip).sourceFilePath());
+    if (!audioFile.existsAsFile())
+        return;
 
-    std::vector<double> gridTimes;
-    gridTimes.push_back(clipStart);  // Always start at clip start
-    for (double t = iterStart; t < clipEnd; t += gridInterval) {
-        if (t > clipStart && t < clipEnd)
-            gridTimes.push_back(t);
-    }
-    gridTimes.push_back(clipEnd);  // Always end at clip end
-
-    // Convert to slice regions
-    std::vector<SliceRegion> slices;
-    for (size_t i = 0; i + 1 < gridTimes.size(); ++i) {
-        double srcStart = timelineToSource(gridTimes[i]);
-        double srcEnd = timelineToSource(gridTimes[i + 1]);
-        slices.push_back({srcStart, srcEnd, gridTimes[i]});
-    }
-
-    buildDrumGridFromSlices(slices, *clip, audioFile, tempo);
+    buildDrumGridFromSlices(drumGridSlicesAtGrid(*clip, gridBeats, resolveTimelineBpm(tempo)),
+                            *clip, audioFile, tempo);
 }
 
 }  // namespace magda

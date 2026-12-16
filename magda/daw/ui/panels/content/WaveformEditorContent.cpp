@@ -355,12 +355,7 @@ WaveformEditorContent::WaveformEditorContent() {
     gridComponent_->setHorizontalZoom(horizontalZoom_);
     gridComponent_->setTimeRuler(timeRuler_.get());
 
-    // Apply initial grid resolution from num/den defaults
-    if (gridNumerator_ > 0) {
-        double beats = static_cast<double>(gridNumerator_) * (4.0 / gridDenominator_);
-        gridComponent_->setGridResolutionBeats(beats);
-        timeRuler_->setGridResolution(beats);
-    }
+    applyClipGridSettings();
 
     // Create viewport and add grid
     viewport_ = std::make_unique<ScrollNotifyingViewport>();
@@ -814,6 +809,7 @@ void WaveformEditorContent::clipPropertyChanged(magda::ClipId clipId) {
     if (clipId == editingClipId_) {
         const auto* clip = magda::ClipManager::getInstance().getClip(clipId);
         if (clip) {
+            applyClipGridSettings();
             // Issue #1157: read clip position/length through the accessors —
             // for autoTempo clips these compute from beats × projectBPM live,
             // so the loop bar in the waveform editor stays aligned with the
@@ -1120,7 +1116,51 @@ void WaveformEditorContent::setPropertiesPanelOpen(bool open) {
         open ? BinaryData::right_close_svgSize : BinaryData::right_open_svgSize);
 }
 
+void WaveformEditorContent::setGridSettingsFromUI(bool autoGrid, int numerator, int denominator) {
+    if (editingClipId_ == magda::INVALID_CLIP_ID)
+        return;
+    magda::ClipManager::getInstance().setClipGridSettings(editingClipId_, autoGrid, numerator,
+                                                          denominator);
+    applyClipGridSettings();
+}
+
+double WaveformEditorContent::getGridResolutionBeats() const {
+    return gridComponent_ ? gridComponent_->getGridResolutionBeats() : 0.0;
+}
+
+void WaveformEditorContent::applyClipGridSettings() {
+    if (!gridComponent_)
+        return;
+
+    const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
+    double beats = 0.0;
+    if (clip != nullptr && !clip->gridAutoGrid) {
+        beats = 4.0 * clip->gridNumerator / static_cast<double>(clip->gridDenominator);
+    } else {
+        double signatureBeat = 1.0;
+        if (auto* controller = magda::TimelineController::getCurrent())
+            signatureBeat = controller->getState().tempo.signatureBeatLength();
+        const double bpm = cachedBpm_ > 0.0 ? cachedBpm_ : 120.0;
+        constexpr int minPixelSpacing = 20;
+        const double frac = magda::GridConstants::findBeatSubdivision(
+            horizontalZoom_ * 60.0 / bpm, signatureBeat, minPixelSpacing);
+        beats = frac > 0.0 ? frac : signatureBeat;
+    }
+
+    gridComponent_->setGridResolutionBeats(beats);
+    if (timeRuler_)
+        timeRuler_->setGridResolution(beats);
+    if (clip != nullptr)
+        applySnap(clip->gridSnapEnabled);
+}
+
 void WaveformEditorContent::setSnapEnabledFromUI(bool enabled) {
+    if (editingClipId_ != magda::INVALID_CLIP_ID)
+        magda::ClipManager::getInstance().setClipSnapEnabled(editingClipId_, enabled);
+    applySnap(enabled);
+}
+
+void WaveformEditorContent::applySnap(bool enabled) {
     snapEnabled_ = enabled;
     if (gridComponent_)
         gridComponent_->setSnapEnabled(enabled);
@@ -1200,6 +1240,7 @@ void WaveformEditorContent::updateHorizontalScrollBar() {
 void WaveformEditorContent::updateGridSize() {
     if (gridComponent_) {
         gridComponent_->updateGridSize();
+        applyClipGridSettings();
 
         // Update time ruler length
         const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
@@ -1459,8 +1500,7 @@ void WaveformEditorContent::sliceAtGridToDrumGrid() {
     if (gridBeats <= 0.0)
         return;
 
-    double gridInterval = gridBeats * 60.0 / bpm;
-    magda::sliceAtGridToDrumGrid(editingClipId_, gridInterval, bpm);
+    magda::sliceAtGridToDrumGrid(editingClipId_, gridBeats, bpm);
 }
 
 }  // namespace magda::daw::ui

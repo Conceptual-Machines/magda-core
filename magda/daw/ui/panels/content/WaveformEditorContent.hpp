@@ -108,6 +108,11 @@ class WaveformEditorContent : public PanelContent,
         return snapEnabled_;
     }
 
+    /// Stores the grid on the edited clip, as the MIDI editor does; the arrangement's stays
+    /// (#3694).
+    void setGridSettingsFromUI(bool autoGrid, int numerator, int denominator);
+    double getGridResolutionBeats() const;
+
     /// Fired by the rail's panel toggle; the owner shows or hides the properties panel.
     std::function<void()> onTogglePropertiesPanel;
     void setPropertiesPanelOpen(bool open);
@@ -154,8 +159,10 @@ class WaveformEditorContent : public PanelContent,
     void syncGainEnvelope();
 
     bool snapEnabled_ = false;
-    int gridNumerator_ = 1;
-    int gridDenominator_ = 4;
+    void applySnap(bool enabled);
+
+    /// The clip's manual division, or one that follows the zoom when the clip's grid is Auto.
+    void applyClipGridSettings();
 
     // Playhead overlay
     class PlayheadOverlay;

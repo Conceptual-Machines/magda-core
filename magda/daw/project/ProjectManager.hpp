@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -399,8 +400,24 @@ class ProjectManager {
         return autoSaveEnabled_;
     }
 
-    /** Run the same dirty/enabled check and save used by the autosave timer. */
+    /** Run the same dirty/enabled check and save used by the autosave timer, all on this thread. */
     bool performAutosave();
+
+    /** @brief An autosave between its steps: the document built on the message thread, where it
+     *         goes, and the project state it was taken from. */
+    struct PendingAutosave {
+        juce::var document;
+        juce::File target;
+        RecoveryEntry entry;
+        std::uint64_t epoch = 0;
+    };
+
+    /// The autosave's steps (#3675): prepare and commit on the message thread, write on any. The
+    /// timer writes on a thread of its own; a save, open or close in between makes the commit drop
+    /// it.
+    std::optional<PendingAutosave> prepareAutosave();
+    static bool writeAutosave(const PendingAutosave& pending);
+    bool commitAutosave(const PendingAutosave& pending, bool written);
 
     void startRecoverySession();
     juce::File getAutosaveFile();
@@ -545,6 +562,8 @@ class ProjectManager {
     ~ProjectManager();
 
     void joinBackgroundThread();
+    void autosaveInBackground();
+    void joinAutosaveThread();
     /// commitVersion, marking the commit a restore makes first with the version it goes to.
     bool freezeVersion(const juce::String& message, int beforeRestoring);
     void startAutoSaveTimer(int intervalMs);
@@ -577,6 +596,12 @@ class ProjectManager {
     std::vector<ProjectManagerListener*> listeners_;
     juce::String lastError_;
     std::thread loadThread_;
+
+    /// The timer's autosave writer, and the snapshot it is writing until committed or dropped.
+    std::thread autosaveThread_;
+    juce::File autosaveInFlight_;
+    /// Bumped by whatever makes an autosave in flight stale: a save, a project replaced, shutdown.
+    std::uint64_t autosaveEpoch_ = 0;
 
     void clearDirty();
     void beginUndoableMutation();

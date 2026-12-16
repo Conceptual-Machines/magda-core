@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <thread>
 
 #include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
@@ -537,6 +538,84 @@ TEST_CASE("Never-saved projects autosave and recover with their temp media",
     StagedProjectData saved;
     REQUIRE(ProjectSerializer::loadAndStage(savedProject, saved));
     REQUIRE(saved.info.autosaveMediaDirectory.isEmpty());
+}
+
+TEST_CASE("An autosave written off the message thread is the session's once committed",
+          "[project][autosave][3675]") {
+    ScopedTestDataDir dataDir("magda-background-autosave-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    projects.setTempo(133.0);
+
+    auto pending = projects.prepareAutosave();
+    REQUIRE(pending.has_value());
+    // The edit after the document was taken is not in it.
+    projects.setTempo(90.0);
+
+    bool written = false;
+    std::thread writer([&] { written = ProjectManager::writeAutosave(*pending); });
+    writer.join();
+    REQUIRE(written);
+
+    REQUIRE(projects.commitAutosave(*pending, written));
+    REQUIRE(projects.getAutosaveFile() == pending->target);
+    StagedProjectData autosaved;
+    REQUIRE(ProjectSerializer::loadAndStage(pending->target, autosaved));
+    CHECK(autosaved.info.tempo == Approx(133.0));
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
+TEST_CASE("An autosave a save overtakes while it is written is dropped",
+          "[project][autosave][3675]") {
+    ScopedTestDataDir dataDir("magda-stale-autosave-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    projects.setTempo(133.0);
+
+    auto pending = projects.prepareAutosave();
+    REQUIRE(pending.has_value());
+    REQUIRE(ProjectManager::writeAutosave(*pending));
+    REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
+
+    CHECK_FALSE(projects.commitAutosave(*pending, true));
+    CHECK_FALSE(pending->target.existsAsFile());
+    CHECK(projects.getAutosaveFile() == juce::File());
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
+TEST_CASE("An autosave a recovery overtakes does not replace the recovered snapshot",
+          "[project][autosave][3675]") {
+    ScopedTestDataDir dataDir("magda-recovery-overtakes-autosave-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    projects.setTempo(137.0);
+    REQUIRE(projects.performAutosave());
+    const auto legacy = dataDir.dir.getChildFile("autosave/Untitled.autosave");
+    REQUIRE(projects.getAutosaveFile().copyFileTo(legacy));
+
+    projects.setTempo(91.0);
+    auto pending = projects.prepareAutosave();
+    REQUIRE(pending.has_value());
+    REQUIRE(ProjectManager::writeAutosave(*pending));
+
+    const auto entries = projects.getRecoveryEntries();
+    REQUIRE(entries.size() == 1);
+    REQUIRE(projects.recoverProject(entries.front(), nullptr,
+                                    ProjectManager::UnsavedChangesPolicy::Discard));
+    const auto recovered = projects.getAutosaveFile();
+    REQUIRE(recovered.existsAsFile());
+
+    CHECK_FALSE(projects.commitAutosave(*pending, true));
+    CHECK_FALSE(pending->target.existsAsFile());
+    CHECK(projects.getAutosaveFile() == recovered);
+    CHECK(recovered.existsAsFile());
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
 }
 
 TEST_CASE("Clean shutdown removes the never-saved recovery slot", "[project][autosave][1771]") {

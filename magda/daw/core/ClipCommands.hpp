@@ -69,6 +69,14 @@ BounceRenderRange resolveBounceRenderRange(const ClipInfo& clip, const BounceRan
                                            const TempoMap* tempoMap, bool constrainToClip);
 
 /**
+ * @brief The render a bounce of @p clipId on @p trackId asks for: exactly @p range, with no
+ *        tail past its end (#3693), through the track's effects only when @p trackEffects.
+ */
+OfflineRenderRequest bounceRenderRequest(const BounceRenderRange& range, TrackId trackId,
+                                         ClipId clipId, const juce::File& destination, int bitDepth,
+                                         double sampleRate, bool trackEffects);
+
+/**
  * @brief Replaces a MIDI clip range with a bounced audio file and restores it on undo.
  *
  * The helper owns the source-fragment bookkeeping needed when only the middle
@@ -1147,6 +1155,21 @@ void sliceClipAtWarpMarkers(ClipId clipId, double tempo);
  */
 void sliceClipAtGrid(ClipId clipId, double gridBeats, double tempo);
 
+/** @brief One pad's region of the source file, and where on the timeline the clip plays it. */
+struct DrumGridSlice {
+    double sourceStart = 0.0;
+    double sourceEnd = 0.0;
+    double timelinePos = 0.0;
+};
+
+/** @brief The clip's audio between its warp markers, cut to what the clip plays. */
+std::vector<DrumGridSlice> drumGridSlicesAtMarkers(const ClipInfo& clip,
+                                                   const std::vector<WarpMarker>& markers,
+                                                   double bpm);
+
+/** @brief The clip's audio between the lines of a @p gridBeats grid. */
+std::vector<DrumGridSlice> drumGridSlicesAtGrid(const ClipInfo& clip, double gridBeats, double bpm);
+
 /**
  * @brief Create a DrumGrid track from an audio clip's warp markers.
  *
@@ -1163,6 +1186,6 @@ void sliceWarpMarkersToDrumGrid(ClipId clipId, double tempo);
  * A MIDI clip is created with notes that trigger each pad in sequence
  * to reproduce the original pattern.
  */
-void sliceAtGridToDrumGrid(ClipId clipId, double gridInterval, double tempo);
+void sliceAtGridToDrumGrid(ClipId clipId, double gridBeats, double tempo);
 
 }  // namespace magda
