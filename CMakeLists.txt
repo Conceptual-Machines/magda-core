@@ -67,16 +67,15 @@ endif()
 
 project(Magda VERSION ${MAGDA_BUNDLE_VERSION} LANGUAGES C CXX)
 
-# ccache disabled - causes unnecessary rebuilds with Ninja
-# The interaction between ccache, Ninja, and JUCE's glob verification
-# causes all 258+ targets to rebuild on every invocation.
-# TODO: Investigate proper ccache configuration for JUCE projects
-# find_program(CCACHE_PROGRAM ccache)
-# if(CCACHE_PROGRAM)
-#     set(CMAKE_C_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
-#     set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
-#     message(STATUS "Using ccache: ${CCACHE_PROGRAM}")
-# endif()
+# ccache when installed. A configure that names its own launcher, even an empty one, keeps it.
+find_program(CCACHE_PROGRAM ccache)
+if(CCACHE_PROGRAM)
+    foreach(lang C CXX)
+        if(NOT DEFINED CMAKE_${lang}_COMPILER_LAUNCHER)
+            set(CMAKE_${lang}_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
+        endif()
+    endforeach()
+endif()
 
 # Set C++ standard (milestone 28: the declarative lane needs ranges::to)
 set(CMAKE_CXX_STANDARD 23)

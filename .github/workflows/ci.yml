@@ -800,6 +800,15 @@ jobs:
 
         exit 0
 
+    # Every run starts from empty build folders (see the cleanup step), so ccache, which
+    # CMakeLists.txt turns on when installed, is what keeps them from compiling everything.
+    - name: Point ccache at the persistent cache
+      run: |
+        export CCACHE_DIR="$HOME/magda-ci-cache/ccache"
+        echo "CCACHE_DIR=$CCACHE_DIR" >> "$GITHUB_ENV"
+        echo "CCACHE_MAXSIZE=40G" >> "$GITHUB_ENV"
+        ccache --zero-stats 2>/dev/null || true
+
     - name: Configure CMake (Debug)
       run: |
         "$GITHUB_WORKSPACE/scripts/ci-retry.sh" cmake -B build-debug -G Ninja \
@@ -901,14 +910,16 @@ jobs:
             "${{ github.ref_name }}"
 
           git fetch --no-tags --no-recurse-submodules --depth=200 origin \
-            '+refs/heads/main:refs/remotes/origin/main'
+            '+refs/heads/main:refs/remotes/origin/main' \
+            '+refs/heads/dev/*:refs/remotes/origin/dev/*'
 
-          # Only main. Ranging over every remote ref would
-          # let this branch's own ref win the merge-base, and diffing a branch
-          # against itself reports nothing to do.
+          # Only the base branches, main and dev/*, and the closest wins: branches cut
+          # from dev diffed against main analysed all of dev's changes. Ranging over
+          # every remote ref would let this branch's own ref win the merge-base.
           best="" best_count=""
           head_sha=$(git rev-parse HEAD)
-          for ref in $(git for-each-ref --format='%(refname)' refs/remotes/origin/main); do
+          for ref in $(git for-each-ref --format='%(refname)' refs/remotes/origin/main \
+                         refs/remotes/origin/dev); do
             mb=$(git merge-base HEAD "$ref" 2>/dev/null) || continue
             # A ref that already contains HEAD gives no useful range.
             [ "$mb" = "$head_sha" ] && continue
@@ -1016,6 +1027,10 @@ jobs:
           echo "❌ MAGDA.app not found"
           exit 1
         fi
+
+    - name: Show ccache statistics
+      if: always()
+      run: ccache --show-stats 2>/dev/null || true
 
     - name: Clean up build directories
       if: always()
