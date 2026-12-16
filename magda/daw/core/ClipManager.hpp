@@ -126,6 +126,17 @@ class ClipManager {
         ClipOverlapPolicy overlapPolicy = ClipOverlapPolicy::PreserveExisting);
 
     /**
+     * @brief Create the clip for a file MAGDA just rendered. @p renderedBpm, the tempo the render
+     * ran at, is stated as the clip's own, so beat mode never measures the file.
+     */
+    ClipId createRenderedAudioClip(TrackId trackId, double startBeats, double lengthBeats,
+                                   const juce::String& renderedFilePath, double renderedBpm,
+                                   ClipView view = ClipView::Arrangement);
+
+    /** @brief State @p renderedBpm, or the project tempo when invalid, as a rendered clip's own. */
+    void adoptRenderTempo(ClipId clipId, double renderedBpm);
+
+    /**
      * @brief Insert a completed audio recording atomically (#2553).
      *
      * The active source, placement, Session slot and every loop pass are

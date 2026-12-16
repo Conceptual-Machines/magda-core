@@ -11,6 +11,7 @@
 #include "core/ClipManager.hpp"
 #include "core/SourcePool.hpp"
 #include "core/TempoUtils.hpp"
+#include "project/ProjectManager.hpp"
 
 using namespace magda;
 using Catch::Approx;
@@ -774,6 +775,37 @@ TEST_CASE("ClipManager: setSourceTempo and setSourceBeatCount each restate the u
     clips.setSourceBeatCount(clipId, 32.0);
     REQUIRE(clips.getClip(clipId)->primaryEvent()->interpBpm == Approx(32.0 * 60.0 / 5.486));
     REQUIRE(clips.getClip(clipId)->primaryEvent()->interpTotalBeats == Approx(32.0));
+
+    clips.clearAllClips();
+    AudioThumbnailManager::getInstance().clearCache();
+}
+
+// A render knows its tempo; measuring the file read 70 BPM as 140.5.
+TEST_CASE("ClipManager: a rendered clip keeps the tempo it was rendered at",
+          "[clip][event][interpretation][render]") {
+    EventModelFixture fixture;
+    auto& clips = ClipManager::getInstance();
+    clips.clearAllClips();
+    AudioThumbnailManager::getInstance().clearCache();
+
+    juce::TemporaryFile temp(".wav");
+    temp.getFile().replaceWithText("not audio");
+    const auto path = temp.getFile().getFullPathName();
+    // Rendered under tempo automation, away from the project tempo.
+    const double bpm = 70.0;
+    REQUIRE(ProjectManager::getInstance().getCurrentProjectInfo().tempo != bpm);
+    SourcePool::getInstance().seedFactsForTesting(path, 16.0 * 60.0 / bpm, 44100.0);
+    AudioThumbnailManager::getInstance().cacheBPM(path, bpm * 2.0 + 0.5);
+
+    const auto clipId = clips.createRenderedAudioClip(1, 0.0, 16.0, path, bpm);
+    bool ready = false;
+    clips.detectMissingTempo({clipId}, bpm, [&ready] { ready = true; });
+    REQUIRE(ready);
+
+    const auto* event = clips.getClip(clipId)->primaryEvent();
+    REQUIRE(event->interpBpm == Approx(bpm));
+    REQUIRE(event->bpmFrom == Provenance::User);
+    REQUIRE(event->interpTotalBeats == Approx(16.0));
 
     clips.clearAllClips();
     AudioThumbnailManager::getInstance().clearCache();
