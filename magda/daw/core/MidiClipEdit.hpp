@@ -22,24 +22,24 @@ struct MidiClipEdit {
     /// Puts back a start and loop region as saved, for projects, undo and imports.
     static void restore(ClipInfo& clip, double startBeats, double loopStartBeats,
                         double loopLengthBeats) {
-        clip.midiAnchorBeats_ = startBeats;
-        clip.loopStartBeats_ = loopStartBeats;
-        clip.loopLengthBeats_ = std::max(0.0, loopLengthBeats);
+        clip.midiAnchorBeats_ = clean(startBeats);
+        clip.loopStartBeats_ = clean(loopStartBeats);
+        clip.loopLengthBeats_ = clean(std::max(0.0, loopLengthBeats));
     }
 
     /// P4: moves the start; while the loop is on, a start at or past the loop end takes the
     /// region along.
     static void setStart(ClipInfo& clip, double startBeats) {
-        clip.midiAnchorBeats_ = startBeats;
-        if (clip.loopEnabled && hasLoopRegion(clip) && startBeats >= loopEnd(clip))
-            clip.loopStartBeats_ = startBeats;
+        clip.midiAnchorBeats_ = clean(startBeats);
+        if (clip.loopEnabled && hasLoopRegion(clip) && clip.midiAnchorBeats_ >= loopEnd(clip))
+            clip.loopStartBeats_ = clip.midiAnchorBeats_;
     }
 
     /// R1, P4: moves or resizes the loop region; while the loop is on, a loop end at or before
     /// the start takes the start to the new loop start.
     static void setLoopRegion(ClipInfo& clip, double loopStartBeats, double loopLengthBeats) {
-        clip.loopStartBeats_ = std::max(0.0, loopStartBeats);
-        clip.loopLengthBeats_ = std::max(0.0, loopLengthBeats);
+        clip.loopStartBeats_ = clean(std::max(0.0, loopStartBeats));
+        clip.loopLengthBeats_ = clean(std::max(0.0, loopLengthBeats));
         if (clip.loopEnabled && hasLoopRegion(clip) && loopEnd(clip) <= clip.midiAnchorBeats_)
             clip.midiAnchorBeats_ = clip.loopStartBeats_;
     }
@@ -49,7 +49,7 @@ struct MidiClipEdit {
     static void setLoopEnabled(ClipInfo& clip, bool enabled) {
         if (enabled && !hasLoopRegion(clip)) {
             clip.loopStartBeats_ = clip.midiAnchorBeats_;
-            clip.loopLengthBeats_ = clip.getLengthInBeats();
+            clip.loopLengthBeats_ = clean(clip.getLengthInBeats());
         }
         clip.loopEnabled = enabled;
         if (enabled && hasLoopRegion(clip) && clip.midiAnchorBeats_ >= loopEnd(clip))
@@ -62,20 +62,20 @@ struct MidiClipEdit {
     static void moveLeftEdge(ClipInfo& clip, double deltaBeats) {
         const auto fold = clip.midiFold(0.0);
         if (deltaBeats > 0.0) {
-            clip.midiAnchorBeats_ = contentBeatAt(fold, deltaBeats);
+            clip.midiAnchorBeats_ = clean(contentBeatAt(fold, deltaBeats));
         } else if (fold.loops() && clip.midiAnchorBeats_ >= clip.loopStartBeats_) {
             const double length = clip.loopLengthBeats_;
             const double phase = clip.midiAnchorBeats_ - clip.loopStartBeats_ + deltaBeats;
             clip.midiAnchorBeats_ =
-                clip.loopStartBeats_ + (phase - std::floor(phase / length) * length);
+                clean(clip.loopStartBeats_ + (phase - std::floor(phase / length) * length));
         } else {
-            clip.midiAnchorBeats_ += deltaBeats;
+            clip.midiAnchorBeats_ = clean(clip.midiAnchorBeats_ + deltaBeats);
         }
     }
 
     /// S1, C2: @p piece starts at the content @p whole plays @p clipBeat beats into it.
     static void startAt(ClipInfo& piece, const ClipInfo& whole, double clipBeat) {
-        piece.midiAnchorBeats_ = contentBeatAt(whole.midiFold(0.0), clipBeat);
+        piece.midiAnchorBeats_ = clean(contentBeatAt(whole.midiFold(0.0), clipBeat));
         piece.loopStartBeats_ = whole.loopStartBeats_;
         piece.loopLengthBeats_ = whole.loopLengthBeats_;
     }
@@ -90,6 +90,11 @@ struct MidiClipEdit {
     }
 
   private:
+    /// Every stored value goes through here, so float residue never reaches the fold (#3683).
+    static double clean(double beats) {
+        return withoutFoldResidue(beats);
+    }
+
     static bool hasLoopRegion(const ClipInfo& clip) {
         return clip.loopLengthBeats_ > 0.0;
     }

@@ -791,12 +791,13 @@ TEST_CASE("ClipManager: a rendered clip keeps the tempo it was rendered at",
     juce::TemporaryFile temp(".wav");
     temp.getFile().replaceWithText("not audio");
     const auto path = temp.getFile().getFullPathName();
-    const double bpm = ProjectManager::getInstance().getCurrentProjectInfo().tempo;
-    REQUIRE(isValidBpm(bpm));
+    // Rendered under tempo automation, away from the project tempo.
+    const double bpm = 70.0;
+    REQUIRE(ProjectManager::getInstance().getCurrentProjectInfo().tempo != bpm);
     SourcePool::getInstance().seedFactsForTesting(path, 16.0 * 60.0 / bpm, 44100.0);
     AudioThumbnailManager::getInstance().cacheBPM(path, bpm * 2.0 + 0.5);
 
-    const auto clipId = clips.createRenderedAudioClip(1, 0.0, 16.0, path);
+    const auto clipId = clips.createRenderedAudioClip(1, 0.0, 16.0, path, bpm);
     bool ready = false;
     clips.detectMissingTempo({clipId}, bpm, [&ready] { ready = true; });
     REQUIRE(ready);

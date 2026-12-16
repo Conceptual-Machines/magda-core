@@ -99,6 +99,16 @@ double timelineSecondsForBeat(double beat, const TempoMap* tempoMap) {
     return beat * 60.0 / currentProjectBpm();
 }
 
+/// The tempo a render of @p beats over @p seconds ran at, averaged over any tempo change in it.
+double renderedBpm(double beats, double seconds) {
+    return seconds > 0.0 ? beats * 60.0 / seconds : 0.0;
+}
+
+double renderedBpm(double startBeats, double endBeats, const TempoMap* tempoMap) {
+    return renderedBpm(endBeats - startBeats, timelineSecondsForBeat(endBeats, tempoMap) -
+                                                  timelineSecondsForBeat(startBeats, tempoMap));
+}
+
 /**
  * @brief Whether @p trackId hosts an enabled external insert with a send and a return.
  *
@@ -300,9 +310,10 @@ bool BounceInPlaceReplacement::replace(ClipManager& clipManager, ClipId sourceCl
     }
 
     clipManager.deleteClip(replacementSourceId);
-    newClipId_ = clipManager.createRenderedAudioClip(originalClip_.trackId, range.startBeats,
-                                                     range.lengthBeats(), renderedFilePath,
-                                                     ClipView::Arrangement);
+    newClipId_ = clipManager.createRenderedAudioClip(
+        originalClip_.trackId, range.startBeats, range.lengthBeats(), renderedFilePath,
+        renderedBpm(range.lengthBeats(), range.endSeconds - range.startSeconds),
+        ClipView::Arrangement);
     if (newClipId_ == INVALID_CLIP_ID) {
         restoreOriginalClip(clipManager);
         return false;
@@ -1131,9 +1142,11 @@ void ReplaceWithRenderedClipCommand::join() {
         endBeat = std::max(endBeat, clip.placement.endBeat());
     for (const auto& clip : originals_)
         clipManager.deleteClip(clip.id);
-    joinedId_ = clipManager.createRenderedAudioClip(first.trackId, first.placement.startBeat,
-                                                    endBeat - first.placement.startBeat,
-                                                    rendered_.getFullPathName());
+    const auto* tempoMap =
+        TimelineController::getCurrent() ? TimelineController::getCurrent()->tempoMap() : nullptr;
+    joinedId_ = clipManager.createRenderedAudioClip(
+        first.trackId, first.placement.startBeat, endBeat - first.placement.startBeat,
+        rendered_.getFullPathName(), renderedBpm(first.placement.startBeat, endBeat, tempoMap));
     if (auto* joined = clipManager.getClip(joinedId_)) {
         joined->name = first.name;
         joined->colour = first.colour;
@@ -1641,8 +1654,9 @@ void RenderClipCommand::render() {
 
     clipManager.deleteClip(clipId_);
 
-    newClipId_ = clipManager.createRenderedAudioClip(trackId, startBeats, lengthBeats,
-                                                     renderedFile_.getFullPathName());
+    newClipId_ = clipManager.createRenderedAudioClip(
+        trackId, startBeats, lengthBeats, renderedFile_.getFullPathName(),
+        renderedBpm(startBeats, startBeats + lengthBeats, engine_->tempoMap()));
 
     // Copy over visual properties to the new clip
     if (auto* newClip = clipManager.getClip(newClipId_)) {
@@ -1793,7 +1807,8 @@ void RenderTimeSelectionCommand::render() {
         juce::Colour colour = trackState.originalClips[0].colour;
 
         trackState.newClipId = clipManager.createRenderedAudioClip(
-            trackId, startBeat_, endBeat_ - startBeat_, trackState.renderedFile.getFullPathName());
+            trackId, startBeat_, endBeat_ - startBeat_, trackState.renderedFile.getFullPathName(),
+            renderedBpm(startBeat_, endBeat_, engine_->tempoMap()));
 
         if (auto* newClip = clipManager.getClip(trackState.newClipId)) {
             newClip->colour = colour;
@@ -2724,7 +2739,9 @@ void BounceToNewTrackCommand::render() {
     // Create audio clip on new track
     newClipId_ = clipManager.createRenderedAudioClip(
         newTrackId_, bounceRange.startBeats, bounceRange.lengthBeats(),
-        renderedFile_.getFullPathName(), ClipView::Arrangement);
+        renderedFile_.getFullPathName(),
+        renderedBpm(bounceRange.lengthBeats(), bounceRange.endSeconds - bounceRange.startSeconds),
+        ClipView::Arrangement);
 
     if (auto* newClip = clipManager.getClip(newClipId_)) {
         newClip->colour = sourceClipColour;

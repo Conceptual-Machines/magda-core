@@ -1365,8 +1365,7 @@ struct ClipInfo {
 
     /// The fold of this MIDI clip's content, with the clip starting at @p clipStartBeat.
     MidiFold midiFold(double clipStartBeat) const {
-        return {clipStartBeat, withoutFoldResidue(midiAnchorBeats_), loopEnabled,
-                withoutFoldResidue(loopStartBeats_), withoutFoldResidue(loopLengthBeats_)};
+        return {clipStartBeat, midiAnchorBeats_, loopEnabled, loopStartBeats_, loopLengthBeats_};
     }
 
     MidiFold midiFold() const {

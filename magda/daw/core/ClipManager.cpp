@@ -319,18 +319,19 @@ double ClipManager::findNonOverlappingStartBeats(TrackId trackId, double desired
 }
 
 ClipId ClipManager::createRenderedAudioClip(TrackId trackId, double startBeats, double lengthBeats,
-                                            const juce::String& renderedFilePath, ClipView view) {
+                                            const juce::String& renderedFilePath,
+                                            double renderedBpm, ClipView view) {
     const auto id = createAudioClipBeats(trackId, startBeats, lengthBeats, renderedFilePath, view);
-    adoptRenderTempo(id);
+    adoptRenderTempo(id, renderedBpm);
     return id;
 }
 
-void ClipManager::adoptRenderTempo(ClipId clipId) {
+void ClipManager::adoptRenderTempo(ClipId clipId, double renderedBpm) {
     auto* clip = getClip(clipId);
     auto* event = primaryEventOf(clip);
     if (event == nullptr)
         return;
-    const double bpm = currentProjectTempoOrDefault();
+    const double bpm = isValidBpm(renderedBpm) ? renderedBpm : currentProjectTempoOrDefault();
     ensureSourceDurationKnown(*event);
     const double fileSeconds = event->sourceDurationSeconds();
     event->adoptBpm(bpm, Provenance::User);

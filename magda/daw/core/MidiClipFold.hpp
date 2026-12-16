@@ -31,8 +31,8 @@ struct MidiFold {
     }
 };
 
-/// A fold value this close to a 1/960-beat tick is on it: residue left by seconds round trips
-/// in saved clips must not skip the note at a clip's start (#3683).
+/// A MIDI clip's start or loop value this close to a 1/960-beat tick is on it: residue left by
+/// seconds round trips must not skip the note at a clip's start (#3683).
 constexpr double kFoldEpsilon = 1.0e-9;
 
 inline double withoutFoldResidue(double beats) {

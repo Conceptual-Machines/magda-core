@@ -778,6 +778,7 @@ TEST_CASE("A looped clip whose anchor carries float residue plays its first note
     magda::test::setMidiLoopStart(clip, 0.0);
     magda::test::setMidiLoopLength(clip, 2.0);
     magda::test::setMidiStart(clip, 5.684341886080801e-14);
+    REQUIRE(clip.midiFold().anchorBeats == 0.0);
 
     Rig rig;
     rig.publish({clip});
