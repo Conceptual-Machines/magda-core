@@ -31,6 +31,15 @@ struct MidiFold {
     }
 };
 
+/// A fold value this close to a 1/960-beat tick is on it: residue left by seconds round trips
+/// in saved clips must not skip the note at a clip's start (#3683).
+constexpr double kFoldEpsilon = 1.0e-9;
+
+inline double withoutFoldResidue(double beats) {
+    const double tick = std::round(beats * 960.0) / 960.0;
+    return std::abs(beats - tick) < kFoldEpsilon ? tick : beats;
+}
+
 /**
  * @brief One stretch of a timeline range, in one pass of a clip's loop.
  *

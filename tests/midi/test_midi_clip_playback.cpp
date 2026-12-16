@@ -769,6 +769,34 @@ TEST_CASE("The anchor phases the loop", "[engine][clip][midi]") {
     CHECK(recorder.hanging().empty());
 }
 
+TEST_CASE("A looped clip whose anchor carries float residue plays its first note",
+          "[engine][clip][midi][3683]") {
+    // The residue a seconds round trip left in a saved clip at 125 BPM.
+    auto clip = makeMidiClip(1, 2.0, 4.0);
+    clip.midiNotes.push_back(note(36, 0.0, 0.125));
+    clip.loopEnabled = true;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 2.0);
+    magda::test::setMidiStart(clip, 5.684341886080801e-14);
+
+    Rig rig;
+    rig.publish({clip});
+    Recorder recorder;
+
+    SECTION("rolling into the clip") {
+        rig.roll(0, blockOf(6.0) - 1, recorder);
+    }
+    SECTION("starting at the clip's start") {
+        rig.roll(blockOf(2.0), blockOf(6.0) - 1, recorder);
+    }
+
+    const auto ons = recorder.noteOns();
+    REQUIRE(ons.size() == 2);
+    CHECK(ons[0].beat() == Approx(2.0).margin(1e-9));
+    CHECK(ons[1].beat() == Approx(4.0).margin(1e-9));
+    CHECK(recorder.hanging().empty());
+}
+
 TEST_CASE("The anchor moves the origin of a clip that does not loop", "[engine][clip][midi]") {
     auto clip = makeMidiClip(1, 0.0, 4.0);
     clip.midiNotes.push_back(note(60, 2.0, 1.0));
