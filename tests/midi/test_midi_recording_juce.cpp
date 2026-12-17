@@ -260,13 +260,13 @@ class StartRecordEventTest final : public juce::UnitTest {
         tm.setSelectedTrack(trackId);
         tm.setTrackRecordArmed(trackId, true);
 
-        controller.dispatch(SetEditPositionEvent{1.0});
+        controller.dispatch(SetEditPositionBeatsEvent{2.0});
         controller.dispatch(StartRecordEvent{});
 
         auto& state = controller.getState();
         expect(state.playhead.isPlaying, "Should be playing");
         expect(state.playhead.isRecording, "Should be recording");
-        expectEquals(state.playhead.playbackPosition, 1.0);
+        expectEquals(state.playhead.playbackPositionBeats, 2.0);
 
         controller.dispatch(StopPlaybackEvent{});
         tm.setTrackRecordArmed(trackId, false);
@@ -283,13 +283,13 @@ class StartRecordEventTest final : public juce::UnitTest {
         tm.setSelectedTrack(trackId);
         tm.setTrackRecordArmed(trackId, true);
 
-        controller.dispatch(SetEditPositionEvent{2.0});
+        controller.dispatch(SetEditPositionBeatsEvent{4.0});
         controller.dispatch(StartRecordEvent{});
 
         auto& state = controller.getState();
         expect(state.playhead.isPlaying, "Should be playing");
         expect(state.playhead.isRecording, "Should be recording with armed track");
-        expectEquals(state.playhead.playbackPosition, 2.0);
+        expectEquals(state.playhead.playbackPositionBeats, 4.0);
 
         controller.dispatch(StopPlaybackEvent{});
         tm.setTrackRecordArmed(trackId, false);
@@ -301,7 +301,7 @@ class StartRecordEventTest final : public juce::UnitTest {
 
         TimelineController controller;
 
-        controller.dispatch(SetEditPositionEvent{3.0});
+        controller.dispatch(SetEditPositionBeatsEvent{6.0});
         controller.dispatch(StartPlaybackEvent{});
 
         auto& state = controller.getState();

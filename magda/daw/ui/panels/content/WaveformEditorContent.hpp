@@ -131,7 +131,7 @@ class WaveformEditorContent : public PanelContent,
     bool relativeTimeMode_ = true;
 
     // Zoom
-    double horizontalZoom_ = 100.0;  // pixels per second
+    double horizontalZoom_ = 100.0;  // pixels per axis unit: a beat when musical, else a second
     double verticalZoom_ = 1.0;      // amplitude multiplier
     double cachedBpm_ = 120.0;       // last known BPM for zoom scaling on tempo change
     static constexpr double MIN_ZOOM = 5.0;
@@ -167,8 +167,8 @@ class WaveformEditorContent : public PanelContent,
     // Playhead overlay
     class PlayheadOverlay;
     std::unique_ptr<PlayheadOverlay> playheadOverlay_;
-    double cachedEditPosition_ = 0.0;
-    double cachedPlaybackPosition_ = 0.0;
+    double cachedEditPositionBeats_ = 0.0;
+    double cachedPlaybackPositionBeats_ = 0.0;
     bool cachedIsPlaying_ = false;
     magda::ClipDisplayInfo cachedDisplayInfo_{};  // Cached for playhead overlay positioning
 
@@ -195,6 +195,11 @@ class WaveformEditorContent : public PanelContent,
 
     // Scroll to show clip start
     void scrollToClipStart();
+
+    double projectBpm() const;
+    /// The ruler takes pixels per beat; its Unit converts the editor's axis.
+    double pixelsPerBeat() const;
+    void syncRulerZoom();
 
     // Anchor-point zoom
     void performAnchorPointZoom(double zoomFactor, int anchorX);

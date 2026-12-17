@@ -336,13 +336,6 @@ struct TimeSelection {
         startTime = startBeats * 60.0 / validBpm;
         endTime = endBeats * 60.0 / validBpm;
     }
-
-    void setFromSeconds(double start, double end, double bpm) {
-        if (start > end)
-            std::swap(start, end);
-        const double validBpm = clampBpm(bpm);
-        setFromBeats(start * validBpm / 60.0, end * validBpm / 60.0, validBpm);
-    }
 };
 
 /**
@@ -381,13 +374,6 @@ struct LoopRegion {
         const double validBpm = clampBpm(bpm);
         startTime = startBeats * 60.0 / validBpm;
         endTime = endBeats * 60.0 / validBpm;
-    }
-
-    void setFromSeconds(double start, double end, double bpm) {
-        if (start > end)
-            std::swap(start, end);
-        const double validBpm = clampBpm(bpm);
-        setFromBeats(start * validBpm / 60.0, end * validBpm / 60.0, validBpm);
     }
 };
 
@@ -433,13 +419,6 @@ struct PunchRegion {
         startTime = startBeats * 60.0 / validBpm;
         endTime = endBeats * 60.0 / validBpm;
     }
-
-    void setFromSeconds(double start, double end, double bpm) {
-        if (start > end)
-            std::swap(start, end);
-        const double validBpm = clampBpm(bpm);
-        setFromBeats(start * validBpm / 60.0, end * validBpm / 60.0, validBpm);
-    }
 };
 
 /**
@@ -462,11 +441,6 @@ struct TempoState {
     }
     double getSecondsPerBar() const {
         return getSecondsPerBeat() * beatsPerBar();
-    }
-    double timeToBars(double timeInSeconds) const {
-        double beatsPerSecond = bpm / 60.0;
-        double totalBeats = timeInSeconds * beatsPerSecond;
-        return totalBeats / beatsPerBar();
     }
     double barsToTime(double bars) const {
         double totalBeats = bars * beatsPerBar();
@@ -495,12 +469,13 @@ struct ArrangementSection {
     juce::String name;
     juce::Colour colour;
 
-    ArrangementSection(double start = 0.0, double end = 0.0, juce::String sectionName = "Section",
+    ArrangementSection(double startBeatsIn = 0.0, double endBeatsIn = 0.0,
+                       juce::String sectionName = "Section",
                        juce::Colour sectionColour = juce::Colours::blue)
-        : startTime(start),
-          endTime(end),
-          startBeats(start * DEFAULT_BPM / 60.0),
-          endBeats(end * DEFAULT_BPM / 60.0),
+        : startTime(startBeatsIn * 60.0 / DEFAULT_BPM),
+          endTime(endBeatsIn * 60.0 / DEFAULT_BPM),
+          startBeats(startBeatsIn),
+          endBeats(endBeatsIn),
           name(std::move(sectionName)),
           colour(sectionColour) {}
 
@@ -520,13 +495,6 @@ struct ArrangementSection {
         const double validBpm = clampBpm(bpm);
         startTime = startBeats * 60.0 / validBpm;
         endTime = endBeats * 60.0 / validBpm;
-    }
-
-    void setFromSeconds(double start, double end, double bpm) {
-        if (start > end)
-            std::swap(start, end);
-        const double validBpm = clampBpm(bpm);
-        setFromBeats(start * validBpm / 60.0, end * validBpm / 60.0, validBpm);
     }
 };
 
@@ -549,11 +517,6 @@ struct TimelineMarker {
     void setFromBeats(double beats, double bpm) {
         positionBeats = juce::jmax(0.0, beats);
         positionTime = positionBeats * 60.0 / clampBpm(bpm);
-    }
-
-    void setFromSeconds(double seconds, double bpm) {
-        const double validBpm = clampBpm(bpm);
-        setFromBeats(seconds * validBpm / 60.0, validBpm);
     }
 };
 
@@ -622,41 +585,6 @@ struct TimelineState {
 
     // ===== Coordinate conversion helpers =====
     // horizontalZoom is in pixels per beat.
-    // All time↔pixel conversions go through beats.
-
-    /**
-     * Convert a pixel position to time (accounting for scroll and padding)
-     */
-    double pixelToTime(int pixel) const {
-        if (zoom.horizontalZoom > 0)
-            return beatsToSeconds(horizontalMapping().xToBeat(pixel));
-        return 0.0;
-    }
-
-    /**
-     * Convert a pixel position to time (local to component, no scroll adjustment)
-     */
-    double pixelToTimeLocal(int pixel) const {
-        if (zoom.horizontalZoom > 0) {
-            double beats = (pixel - LayoutConfig::TIMELINE_LEFT_PADDING) / zoom.horizontalZoom;
-            return beatsToSeconds(beats);
-        }
-        return 0.0;
-    }
-
-    /** @brief The viewport column of @p time, rounded as the ruler rounds its ticks. */
-    int timeToPixel(double time) const {
-        return horizontalMapping().beatToPixel(secondsToBeats(time), zoom.viewportWidth);
-    }
-
-    /**
-     * Convert time to pixel position (local to component, no scroll adjustment)
-     */
-    int timeToPixelLocal(double time) const {
-        double beats = secondsToBeats(time);
-        return static_cast<int>(std::round(beats * zoom.horizontalZoom)) +
-               LayoutConfig::TIMELINE_LEFT_PADDING;
-    }
 
     /**
      * Convert a time duration to pixels (zoom-dependent, no padding)
@@ -666,43 +594,18 @@ struct TimelineState {
         return static_cast<int>(std::round(beats * zoom.horizontalZoom));
     }
 
-    /**
-     * Snap a time value to the current grid
-     */
-    double snapTimeToGrid(double time) const {
-        if (!display.snapEnabled) {
-            return time;
-        }
-
-        if (display.timeDisplayMode == TimeDisplayMode::BarsBeats && tempo.bpm > 0) {
-            // Snap in the beat domain to avoid floating-point drift from
-            // round-tripping through irrational seconds-per-beat values.
-            double beatFraction = getSnapBeatFraction();
-            if (beatFraction > 0) {
-                double beats = secondsToBeats(time);
-                double snappedBeats = std::round(beats / beatFraction) * beatFraction;
-                return beatsToSeconds(snappedBeats);
-            }
-        }
-
-        double interval = getSnapInterval();
-        if (interval <= 0) {
-            return time;
-        }
-
-        return std::round(time / interval) * interval;
+    /** @brief True when the grid's lines are seconds: an auto grid in the seconds display. */
+    bool usesSecondsGrid() const {
+        return display.timeDisplayMode == TimeDisplayMode::Seconds && display.gridQuantize.autoGrid;
     }
 
-    /**
-     * Snap a beat value directly to the current grid (no seconds conversion)
-     */
+    /** @brief Snaps a beat position to the grid; only a seconds grid goes through seconds. */
     double snapBeatsToGrid(double beats) const {
         if (!display.snapEnabled)
             return beats;
-        // A seconds grid's lines are seconds, so it is the one grid snapped in seconds.
-        if (display.timeDisplayMode != TimeDisplayMode::BarsBeats && display.gridQuantize.autoGrid)
-            return secondsToBeats(snapTimeToGrid(beatsToSeconds(beats)));
-        double beatFraction = getSnapBeatFraction();
+        if (usesSecondsGrid())
+            return secondsToBeats(snapToSecondsGrid(beatsToSeconds(beats)));
+        const double beatFraction = getSnapBeatFraction();
         if (beatFraction > 0)
             return std::round(beats / beatFraction) * beatFraction;
         return beats;
@@ -757,6 +660,12 @@ struct TimelineState {
                                                       minPixelSpacing);
             return tempo.getSecondsPerBar() * mult;
         }
+    }
+
+    /** @brief Rounds @p time to the seconds grid's step. */
+    double snapToSecondsGrid(double time) const {
+        const double interval = getSnapInterval();
+        return interval > 0 ? std::round(time / interval) * interval : time;
     }
 
     /**

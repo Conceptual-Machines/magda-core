@@ -57,7 +57,7 @@ std::pair<float, float> WaveformGridComponent::labelSpan(const magda::LabelRegio
 double WaveformGridComponent::labelSourceAt(int x, bool snap) const {
     auto display = pixelToTime(x);
     if (snap && snapEnabled_)
-        display = snapTimeToGrid(display);
+        display = snapPositionToGrid(display);
     const auto* clip = getClip();
     const auto duration = clip ? magda::audioEventRef(*clip).sourceDurationSeconds() : 0.0;
     const auto source = displayTimeToSource(display);
@@ -196,7 +196,7 @@ bool WaveformGridComponent::labelMouseDrag(const juce::MouseEvent& event) {
             auto start = labelDragOriginal_.sourceStart +
                          (labelSourceAt(event.x, false) - labelDragStartSource_);
             if (snapEnabled_)
-                start = displayTimeToSource(snapTimeToGrid(sourceToDisplayTime(start)));
+                start = displayTimeToSource(snapPositionToGrid(sourceToDisplayTime(start)));
             const auto duration = magda::audioEventRef(*clip).sourceDurationSeconds();
             start = std::clamp(start, 0.0, std::max(0.0, duration - length));
             label.sourceStart = start;

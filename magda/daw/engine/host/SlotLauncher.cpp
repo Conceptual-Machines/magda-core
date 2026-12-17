@@ -196,7 +196,7 @@ void SlotLauncher::stopNow(ClipId clipId) {
     lastState_.erase(clipId);
 
     if (auto* mutableClip = clips.getClip(clipId); mutableClip != nullptr)
-        mutableClip->sessionPlayheadPos = -1.0;
+        mutableClip->sessionPlayheadBeats = -1.0;
 
     syncPlaybackModes();
     clips.notifyClipPlaybackStateChanged(clipId);
@@ -393,7 +393,7 @@ void SlotLauncher::stopEverything() {
 
     for (const auto clipId : stopped) {
         if (auto* clip = clips.getClip(clipId); clip != nullptr)
-            clip->sessionPlayheadPos = -1.0;
+            clip->sessionPlayheadBeats = -1.0;
 
         clips.notifyClipPlaybackStateChanged(clipId);
     }
@@ -453,7 +453,7 @@ bool SlotLauncher::stopPending(TrackId trackId) const {
     return pending != stopping_.end() && pending->second.dueMonotonicBeat.has_value();
 }
 
-double SlotLauncher::playheadSeconds(ClipId clipId) const {
+double SlotLauncher::playheadBeats(ClipId clipId) const {
     if (!host_.launchTransportPlaying())
         return -1.0;
 
@@ -479,17 +479,16 @@ double SlotLauncher::playheadSeconds(ClipId clipId) const {
     else if (!material.looping && material.passBeats > 0.0)
         beats = std::min(beats, material.passBeats);
 
-    const auto bpm = host_.launchTempo().bpmAt(0.0);
-    return bpm > 0.0 ? beats * 60.0 / bpm : -1.0;
+    return beats;
 }
 
 std::unordered_map<ClipId, double> SlotLauncher::playheads() const {
     std::unordered_map<ClipId, double> positions;
 
     for (const auto& clip : ClipManager::getInstance().getSessionClips()) {
-        const auto seconds = playheadSeconds(clip.id);
-        if (seconds >= 0.0)
-            positions[clip.id] = seconds;
+        const auto beats = playheadBeats(clip.id);
+        if (beats >= 0.0)
+            positions[clip.id] = beats;
     }
 
     return positions;
@@ -586,7 +585,7 @@ void SlotLauncher::processStateEvents() {
 
         if (!sounding) {
             if (auto* mutableClip = clips.getClip(clip.id); mutableClip != nullptr)
-                mutableClip->sessionPlayheadPos = -1.0;
+                mutableClip->sessionPlayheadBeats = -1.0;
         }
 
         auto& last = lastState_[clip.id];
@@ -722,7 +721,7 @@ void SlotLauncher::stopForTransport() {
     // arrangement rather than resurrecting it on restart.
     for (const auto& clip : clips.getSessionClips()) {
         if (auto* mutableClip = clips.getClip(clip.id); mutableClip != nullptr)
-            mutableClip->sessionPlayheadPos = -1.0;
+            mutableClip->sessionPlayheadBeats = -1.0;
 
         if (lastState_.contains(clip.id))
             clips.notifyClipPlaybackStateChanged(clip.id);

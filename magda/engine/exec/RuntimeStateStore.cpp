@@ -232,6 +232,16 @@ PlanBindings RuntimeStateStore::realise(const RenderPlan& plan, const RenderCont
                         measure = std::make_unique<MeasureTap>();
                     bindings.measureTaps[op.key] = measure.get();
                 }
+                // Only an input that is another track: a device input is the feed's (#3632).
+                if (op.key.role == OpRole::LiveInputMeter && op.inputs[0].valid() &&
+                    plan.ops[static_cast<std::size_t>(op.inputs[0].op)].kind !=
+                        OpKind::AudioInput) {
+                    auto& input = trackInputTaps_[op.key];
+                    if (input == nullptr)
+                        input = std::make_unique<TrackInputTap>();
+                    input->prepare(context.numChannels, context.sampleRate);
+                    bindings.trackInputTaps[op.key] = input.get();
+                }
                 break;
 
             case OpKind::MergeMidi:
@@ -358,6 +368,10 @@ std::size_t RuntimeStateStore::releaseDeleted(const RenderPlan& livePlan,
         meters_, [&liveMeters](const auto& entry) { return !liveMeters.contains(entry.first); });
     removed += std::erase_if(measureTaps_, [&liveMeters](const auto& entry) {
         return !liveMeters.contains(entry.first);
+    });
+    // A take still reading one keeps it until the take goes (#3632).
+    removed += std::erase_if(trackInputTaps_, [&liveMeters](const auto& entry) {
+        return !liveMeters.contains(entry.first) && !entry.second->held();
     });
     removed += std::erase_if(noteOnTaps_, [&liveMidiOps](const auto& entry) {
         return !liveMidiOps.contains(entry.first);
@@ -595,6 +609,11 @@ ValueTap* RuntimeStateStore::valueTap(const ParamKey& key) const {
 MeasureTap* RuntimeStateStore::measureTap(const OpKey& key) const {
     const auto found = measureTaps_.find(key);
     return found == measureTaps_.end() ? nullptr : found->second.get();
+}
+
+TrackInputTap* RuntimeStateStore::trackInputTap(const OpKey& key) const {
+    const auto found = trackInputTaps_.find(key);
+    return found == trackInputTaps_.end() ? nullptr : found->second.get();
 }
 
 LevelTap* RuntimeStateStore::meterTap(const OpKey& key) const {

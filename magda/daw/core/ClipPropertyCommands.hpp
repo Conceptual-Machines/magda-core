@@ -375,8 +375,8 @@ class SetClipLoopPhaseCommand : public ClipEditCommand {
  */
 class SetClipLoopStartCommand : public ClipEditCommand {
   public:
-    SetClipLoopStartCommand(ClipId clipId, double newLoopStart, double bpm = 120.0)
-        : ClipEditCommand(clipId), clipId_(clipId), newLoopStart_(newLoopStart), bpm_(bpm) {
+    SetClipLoopStartCommand(ClipId clipId, double newLoopStart)
+        : ClipEditCommand(clipId), clipId_(clipId), newLoopStart_(newLoopStart) {
         if (auto* clip = ClipManager::getInstance().getClip(clipId)) {
             if (const auto* ev = clip->primaryEvent())
                 oldLoopStart_ = ev->loopStartSeconds();
@@ -386,15 +386,14 @@ class SetClipLoopStartCommand : public ClipEditCommand {
     }
 
     void apply() override {
-        midiAfter_.apply(clipId_, [this] {
-            ClipManager::getInstance().setLoopStart(clipId_, newLoopStart_, bpm_);
-        });
+        midiAfter_.apply(
+            clipId_, [this] { ClipManager::getInstance().setLoopStart(clipId_, newLoopStart_); });
     }
     void undo() override {
         if (isMidi_)
             ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
         else
-            ClipManager::getInstance().setLoopStart(clipId_, oldLoopStart_, bpm_);
+            ClipManager::getInstance().setLoopStart(clipId_, oldLoopStart_);
     }
     juce::String getDescription() const override {
         return "Set Clip Loop Start";
@@ -409,7 +408,6 @@ class SetClipLoopStartCommand : public ClipEditCommand {
         const auto* o = static_cast<const SetClipLoopStartCommand*>(other);
         midiAfter_ = o->midiAfter_;
         newLoopStart_ = o->newLoopStart_;
-        bpm_ = o->bpm_;
     }
 
   private:
@@ -418,7 +416,6 @@ class SetClipLoopStartCommand : public ClipEditCommand {
     double oldLoopStart_ = 0.0, newLoopStart_;
     bool isMidi_ = false;
     MidiFold oldMidi_;
-    double bpm_;
 };
 
 /**
@@ -429,8 +426,8 @@ class SetClipLoopStartCommand : public ClipEditCommand {
  */
 class SetClipLoopLengthCommand : public ClipEditCommand {
   public:
-    SetClipLoopLengthCommand(ClipId clipId, double newLoopLength, double bpm = 120.0)
-        : ClipEditCommand(clipId), clipId_(clipId), newLoopLength_(newLoopLength), bpm_(bpm) {
+    SetClipLoopLengthCommand(ClipId clipId, double newLoopLength)
+        : ClipEditCommand(clipId), clipId_(clipId), newLoopLength_(newLoopLength) {
         if (auto* clip = ClipManager::getInstance().getClip(clipId)) {
             if (const auto* ev = clip->primaryEvent()) {
                 oldLoopLengthState_ = ev->loopLengthState();
@@ -442,13 +439,12 @@ class SetClipLoopLengthCommand : public ClipEditCommand {
     }
 
     void apply() override {
-        midiAfter_.apply(clipId_, [this] {
-            ClipManager::getInstance().setLoopLength(clipId_, newLoopLength_, bpm_);
-        });
+        midiAfter_.apply(
+            clipId_, [this] { ClipManager::getInstance().setLoopLength(clipId_, newLoopLength_); });
     }
     void undo() override {
         if (isAudio_)
-            ClipManager::getInstance().restoreLoopLength(clipId_, oldLoopLengthState_, bpm_);
+            ClipManager::getInstance().restoreLoopLength(clipId_, oldLoopLengthState_);
         else
             ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
     }
@@ -465,7 +461,6 @@ class SetClipLoopLengthCommand : public ClipEditCommand {
         const auto* o = static_cast<const SetClipLoopLengthCommand*>(other);
         midiAfter_ = o->midiAfter_;
         newLoopLength_ = o->newLoopLength_;
-        bpm_ = o->bpm_;
     }
 
   private:
@@ -475,7 +470,6 @@ class SetClipLoopLengthCommand : public ClipEditCommand {
     bool isAudio_ = false;
     MidiFold oldMidi_;
     double newLoopLength_;
-    double bpm_;
 };
 
 class SetAudioClipLoopLengthBeatsCommand : public ClipEditCommand {
@@ -877,7 +871,7 @@ class SetClipSpeedRatioCommand : public ClipEditCommand {
         cm.setSpeedRatio(clipId_, oldRatio_);
         // The speed write can rewrite an explicit region to the new extent;
         // put the captured samples/extent back on top of the ratio.
-        cm.restoreLoopLength(clipId_, oldLoopLengthState_, 120.0);
+        cm.restoreLoopLength(clipId_, oldLoopLengthState_);
     }
     juce::String getDescription() const override {
         return "Set Clip Speed Ratio";

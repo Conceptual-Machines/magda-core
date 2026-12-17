@@ -114,10 +114,15 @@ void analyse(PhaseWork& work, const std::function<void(double, const juce::Strin
     progress(1.0, {});
 }
 
+/// @p clipEvent maps the clip's source to the timeline, read from @p clipSourceStart.
 juce::var resultJson(ClipId clipId, ClipId referenceId, double startBeat, double endBeat,
-                     const PhaseWork& work, double bpm) {
+                     const PhaseWork& work, const AudioEvent& clipEvent, double clipSourceStart,
+                     double bpm) {
     const auto& found = work.alignment;
     const double seconds = found.offsetSamples / work.sampleRate;
+    const double offsetBeats =
+        clipEvent.sourceInstantToTimelineBeats(clipSourceStart + seconds, bpm) -
+        clipEvent.sourceInstantToTimelineBeats(clipSourceStart, bpm);
     auto* out = new juce::DynamicObject();
     out->setProperty("clipId", clipId);
     out->setProperty("referenceClipId", referenceId);
@@ -126,7 +131,7 @@ juce::var resultJson(ClipId clipId, ClipId referenceId, double startBeat, double
     out->setProperty("sampleRate", work.sampleRate);
     out->setProperty("offsetSamples", rounded(found.offsetSamples, 2));
     out->setProperty("offsetMs", rounded(seconds * 1000.0, 3));
-    out->setProperty("offsetBeats", rounded(seconds * bpm / 60.0, 6));
+    out->setProperty("offsetBeats", rounded(offsetBeats, 6));
     out->setProperty("inverted", found.inverted);
     out->setProperty("correlation", rounded(found.correlation, 2));
     out->setProperty("confidence", rounded(found.confidence, 2));
@@ -187,8 +192,10 @@ HandlerResult clipsAnalyzePhase(MagdaApi& api, const juce::var& input,
         work->maxOffsetMs = static_cast<double>(input["maxOffsetMs"]);
     std::array<double, 2> durations{};
     std::array<const ClipInfo*, 2> clips{reference, clip};
+    std::array<const AudioEvent*, 2> events{};
     for (std::size_t i = 0; i < 2; ++i) {
         const auto* event = eventCovering(*clips[i], first, last, bpm);
+        events[i] = event;
         if (event == nullptr)
             return HandlerResult::fail(ErrorCode::Conflict,
                                        "clip " + juce::String(clips[i]->id) +
@@ -207,7 +214,10 @@ HandlerResult clipsAnalyzePhase(MagdaApi& api, const juce::var& input,
                                    "the clips play their audio at different speeds; analyse "
                                    "clips that are not stretched");
     work->seconds = std::min(durations[0], kMaxSeconds);
-    const double analysedEnd = std::min(last, first + work->seconds * bpm / 60.0);
+    const double analysedEnd = std::min(
+        last, beatOf(*reference, *events[0], work->sources[0].sourceStart + work->seconds, bpm));
+    const AudioEvent clipEvent = *events[1];
+    const double clipSourceStart = work->sources[1].sourceStart;
 
     work->cancelled = std::make_shared<std::atomic_bool>(false);
     const auto jobId = context.jobs->accept(
@@ -237,7 +247,7 @@ HandlerResult clipsAnalyzePhase(MagdaApi& api, const juce::var& input,
         },
         work->cancelled,
         [work, jobs, revision, jobId, owner, before, live, clipId, referenceId, first, analysedEnd,
-         bpm] {
+         clipEvent, clipSourceStart, bpm] {
             if (!jobs)
                 return;
             const auto now =
@@ -267,7 +277,9 @@ HandlerResult clipsAnalyzePhase(MagdaApi& api, const juce::var& input,
                                         "both play",
                                         {}},
                                        now));
-            jobs->complete(jobId, resultJson(clipId, referenceId, first, analysedEnd, *work, bpm),
+            jobs->complete(jobId,
+                           resultJson(clipId, referenceId, first, analysedEnd, *work, clipEvent,
+                                      clipSourceStart, bpm),
                            now);
         });
 

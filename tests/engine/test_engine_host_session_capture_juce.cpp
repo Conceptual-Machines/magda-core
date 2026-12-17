@@ -346,7 +346,7 @@ class EngineHostSessionCaptureTest final : public juce::UnitTest {
         pump(*devices.device, 10);
 
         host.setPunch(0.4, 0.6, true, true);
-        expect(host.startMidiRecording(0.1));
+        expect(host.startMidiRecording(0.2));
         pump(*devices.device, 30);
         settle(host);
 

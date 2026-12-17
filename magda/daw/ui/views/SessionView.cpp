@@ -3366,7 +3366,7 @@ void SessionView::clipPlaybackStateChanged(ClipId clipId) {
     }
     DBG("SessionView::clipPlaybackStateChanged: clip "
         << clipId << " playState=" << (int)playState
-        << " sessionPlayheadPos=" << clip->sessionPlayheadPos);
+        << " sessionPlayheadBeats=" << clip->sessionPlayheadBeats);
 
     const int trackIndex = trackIndexOf(clip->trackId);
 
@@ -3485,24 +3485,17 @@ void SessionView::updateClipSlotAppearance(int trackIndex, int sceneIndex) {
             slot->slotRecordArmed = false;
             slot->slotIsRecording = false;
             slot->isSelected = SelectionManager::getInstance().isClipSelected(clipId);
-            // Issue #1157: read through the accessor — for autoTempo clips
-            // this computes beats × 60 / projectBPM live, so the slot progress
-            // overlay stays correct after a project-tempo change even before the
-            // seconds cache is refreshed. Use the LOOP length (what the playhead
-            // wraps at), not the clip placement length: reinterpreting a clip's
-            // source BPM changes loopLengthBeats without touching
-            // placement.lengthBeats, so getTimelineLength() would leave the bar
-            // out of sync with the playhead position.
+            // The cycle the launcher wraps the playhead at (#1259), not the placement.
             {
                 double sessionBPM =
                     timelineController_ ? timelineController_->getState().tempo.bpm : 120.0;
-                slot->clipLength = clip->getTimelineLoopLength(sessionBPM);
+                slot->cycleBeats = clip->sessionCycleBeats(sessionBPM);
             }
             {
-                auto posIt = clipPlayheadPositions_.find(clipId);
-                slot->sessionPlayheadPos =
-                    (slot->clipIsPlaying && posIt != clipPlayheadPositions_.end()) ? posIt->second
-                                                                                   : -1.0;
+                auto posIt = clipPlayheadBeats_.find(clipId);
+                slot->sessionPlayheadBeats =
+                    (slot->clipIsPlaying && posIt != clipPlayheadBeats_.end()) ? posIt->second
+                                                                               : -1.0;
             }
 
             slot->setButtonText(clip->name);
@@ -3526,8 +3519,8 @@ void SessionView::updateClipSlotAppearance(int trackIndex, int sceneIndex) {
         slot->slotIsRecording =
             audioEngine_ != nullptr && audioEngine_->isSessionSlotRecording(trackId, sceneIndex);
         slot->isSelected = false;
-        slot->clipLength = 0.0;
-        slot->sessionPlayheadPos = -1.0;
+        slot->cycleBeats = 0.0;
+        slot->sessionPlayheadBeats = -1.0;
         slot->setButtonText("");
         slot->setColour(juce::TextButton::buttonColourId,
                         ActiveTheme::getColour(ActiveTheme::SURFACE));
@@ -3589,7 +3582,7 @@ void SessionView::updateAllSceneButtonIcons() {
 // ============================================================================
 
 void SessionView::setSessionPlayheadPositions(const std::unordered_map<ClipId, double>& positions) {
-    clipPlayheadPositions_ = positions;
+    clipPlayheadBeats_ = positions;
 
     // Update playhead positions and reset slots that stopped playing
     for (auto& trackSlots : clipSlots) {
@@ -3598,15 +3591,15 @@ void SessionView::setSessionPlayheadPositions(const std::unordered_map<ClipId, d
             if (!slot || !slot->hasClip)
                 continue;
 
-            double prev = slot->sessionPlayheadPos;
+            double prev = slot->sessionPlayheadBeats;
             if (slot->clipIsPlaying) {
                 auto it = positions.find(slot->clipId);
-                slot->sessionPlayheadPos = (it != positions.end()) ? it->second : -1.0;
+                slot->sessionPlayheadBeats = (it != positions.end()) ? it->second : -1.0;
             } else {
-                slot->sessionPlayheadPos = -1.0;
+                slot->sessionPlayheadBeats = -1.0;
             }
 
-            if (slot->sessionPlayheadPos != prev)
+            if (slot->sessionPlayheadBeats != prev)
                 slot->repaint();
         }
     }

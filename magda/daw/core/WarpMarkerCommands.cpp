@@ -97,7 +97,8 @@ void seedWarpMarkersFromTransients(ClipId clipId, double bpm) {
         const double visibleStart = event->anchorSeconds();
         markers = warpMarkersFromTransients(
             *transients, length, visibleStart,
-            visibleStart + event->timelineToSource(clip->getTimelineLength(bpm)));
+            visibleStart + event->sourceExtentSeconds(clip->placement.lengthBeats,
+                                                      clip->getTimelineLength(bpm)));
     }
     storeMarkers(clipId, markers);
 }

@@ -671,17 +671,17 @@ class SlotLauncherTest final : public juce::UnitTest {
         rig.launcher.launch(clipId);
         rig.render(rig.blocksFor(1.0));
 
-        // A beat at 120 bpm is half a second, inside a four-beat slot.
-        const auto early = rig.launcher.playheadSeconds(clipId);
-        expect(early > 0.0 && early < 2.0, "A beat in, the playhead is inside the pass");
+        // A beat into a four-beat slot.
+        const auto early = rig.launcher.playheadBeats(clipId);
+        expect(early > 0.0 && early < 4.0, "A beat in, the playhead is inside the pass");
         expect(rig.launcher.playheadClip() == clipId, "and the session playhead follows it");
 
         // Five beats: the run is into its second pass, and what the slot is
         // playing is the top of the clip again.
         rig.render(rig.blocksFor(4.0));
 
-        const auto wrapped = rig.launcher.playheadSeconds(clipId);
-        expect(wrapped >= 0.0 && wrapped < 2.0,
+        const auto wrapped = rig.launcher.playheadBeats(clipId);
+        expect(wrapped >= 0.0 && wrapped < 4.0,
                "and past the end of the clip it has wrapped rather than run on");
 
         const auto playing = rig.launcher.playheads();
@@ -704,7 +704,7 @@ class SlotLauncherTest final : public juce::UnitTest {
         rig.stopTransport();
         expect(rig.launcher.playState(first) == magda::SessionClipPlayState::Stopped,
                "The UI reports stopped before the audio callback acknowledges it");
-        expect(rig.launcher.playheadSeconds(first) < 0.0,
+        expect(rig.launcher.playheadBeats(first) < 0.0,
                "The UI hides the stale playhead before acknowledgement");
         rig.render(1);
 
@@ -1249,14 +1249,14 @@ class SlotLauncherTest final : public juce::UnitTest {
         rig.render(rig.blocksFor(5.0));
         expect(rig.launcher.playState(clipId) == magda::SessionClipPlayState::Playing,
                "The slot is still playing beyond its four-beat placement");
-        expect(rig.launcher.playheadSeconds(clipId) > 2.0,
+        expect(rig.launcher.playheadBeats(clipId) > 4.0,
                "Its playhead advances beyond the old four-beat endpoint");
 
         rig.render(rig.blocksFor(12.0));
-        const auto wrapped = rig.launcher.playheadSeconds(clipId);
+        const auto wrapped = rig.launcher.playheadBeats(clipId);
         expect(rig.launcher.playState(clipId) == magda::SessionClipPlayState::Playing,
                "The slot remains active into its next sixteen-beat pass");
-        expect(wrapped >= 0.0 && wrapped < 1.0,
+        expect(wrapped >= 0.0 && wrapped < 2.0,
                "The playhead wraps at sixteen beats rather than four");
     }
 
@@ -1287,7 +1287,7 @@ class SlotLauncherTest final : public juce::UnitTest {
                "The edit does not stop the running slot");
         expect(rig.reading(trackId, 0).elapsedBeats > 4.0,
                "The live handle advances past its former four-beat wrap");
-        expect(rig.launcher.playheadSeconds(clipId) > 2.0,
+        expect(rig.launcher.playheadBeats(clipId) > 4.0,
                "The visible playhead follows the extended live pass");
         const auto quietPeak = rig.renderPeak(rig.blocksFor(0.4));
         expect(quietPeak < 0.001f, "The original note's release is quiet before the later note");
@@ -1296,10 +1296,10 @@ class SlotLauncherTest final : public juce::UnitTest {
                "The extended pass reaches and distinctly sounds the note at beat eight");
 
         rig.render(rig.blocksFor(8.0));
-        const auto wrapped = rig.launcher.playheadSeconds(clipId);
+        const auto wrapped = rig.launcher.playheadBeats(clipId);
         expect(rig.launcher.playState(clipId) == magda::SessionClipPlayState::Playing,
                "The edited slot remains active into its next pass");
-        expect(wrapped >= 0.0 && wrapped < 1.0,
+        expect(wrapped >= 0.0 && wrapped < 2.0,
                "The edited live handle eventually wraps at sixteen beats");
     }
 };

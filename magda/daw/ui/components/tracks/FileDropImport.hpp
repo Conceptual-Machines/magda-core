@@ -19,7 +19,7 @@ namespace magda {
 /** @brief One clip a file drop would make, previewed while dragging. */
 struct FileDropGhost {
     juce::String name;
-    double durationSeconds = 4.0;
+    double durationBeats = 8.0;
 };
 
 /** @brief Whether @p files holds an audio or MIDI file. */

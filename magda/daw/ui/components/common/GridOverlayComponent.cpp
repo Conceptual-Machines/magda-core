@@ -22,7 +22,7 @@ void GridOverlayComponent::setController(TimelineController* controller) {
         const auto& state = controller->getState();
         currentZoom = state.zoom.horizontalZoom;
         scrollX_ = state.zoom.scrollX;
-        timelineLength = state.timelineLength;
+        timelineLengthBeats = state.timelineLengthBeats;
         displayMode = state.display.timeDisplayMode;
         tempoBPM = state.tempo.bpm;
         timeSignatureNumerator = state.tempo.timeSignatureNumerator;
@@ -40,9 +40,9 @@ void GridOverlayComponent::setZoom(double zoom) {
     }
 }
 
-void GridOverlayComponent::setTimelineLength(double length) {
-    if (timelineLength != length) {
-        timelineLength = length;
+void GridOverlayComponent::setTimelineLengthBeats(double lengthBeats) {
+    if (timelineLengthBeats != lengthBeats) {
+        timelineLengthBeats = lengthBeats;
         repaint();
     }
 }
@@ -85,8 +85,8 @@ void GridOverlayComponent::timelineStateChanged(const TimelineState& state, Chan
     }
 
     // General cache sync with dirty checks
-    if (timelineLength != state.timelineLength) {
-        timelineLength = state.timelineLength;
+    if (timelineLengthBeats != state.timelineLengthBeats) {
+        timelineLengthBeats = state.timelineLengthBeats;
         needsRepaint = true;
     }
     if (displayMode != state.display.timeDisplayMode) {
@@ -160,7 +160,8 @@ void GridOverlayComponent::drawSecondsGrid(juce::Graphics& g, juce::Rectangle<in
     double firstVisibleTime = mapping().xToBeat(area.getX()) * 60.0 / juce::jmax(1.0, tempoBPM);
     double lastVisibleTime = mapping().xToBeat(area.getRight()) * 60.0 / juce::jmax(1.0, tempoBPM);
     double startTime = juce::jmax(0.0, std::floor(firstVisibleTime / gridInterval) * gridInterval);
-    double endTime = juce::jmin(lastVisibleTime + gridInterval, timelineLength);
+    const double timelineEndTime = timelineLengthBeats * 60.0 / juce::jmax(1.0, tempoBPM);
+    double endTime = juce::jmin(lastVisibleTime + gridInterval, timelineEndTime);
 
     for (double time = startTime; time <= endTime; time += gridInterval) {
         // Convert time to beats, then to pixels
@@ -205,7 +206,7 @@ void GridOverlayComponent::drawBarsBeatsGrid(juce::Graphics& g, juce::Rectangle<
     markerIntervalBeats = GridConstants::computeGridInterval(
         gridQuantize, currentZoom, barLengthBeats, sigBeat, minPixelSpacing);
 
-    double totalTimelineBeats = timelineLength * tempoBPM / 60.0;
+    const double totalTimelineBeats = timelineLengthBeats;
 
     // Check if grid interval aligns with bar and beat boundaries
     bool alignsWithBars = GridConstants::gridAlignsWithBars(markerIntervalBeats, barLengthBeats);
@@ -284,7 +285,7 @@ void GridOverlayComponent::drawBeatOverlay(juce::Graphics& g, juce::Rectangle<in
     const int beatPixelSpacing = static_cast<int>(currentZoom);
 
     // Only draw beat grid if it's not too dense
-    double totalTimelineBeats = timelineLength * tempoBPM / 60.0;
+    const double totalTimelineBeats = timelineLengthBeats;
     if (beatPixelSpacing >= 10) {
         double firstVisBeat = mapping().xToBeat(area.getX());
         double lastVisBeat = mapping().xToBeat(area.getRight());

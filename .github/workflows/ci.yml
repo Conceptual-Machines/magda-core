@@ -420,6 +420,9 @@ jobs:
     - name: Check SPDX license headers
       run: python3 .pre-commit-hooks/spdx_headers.py
 
+    - name: Check seconds/beats conversions
+      run: python3 scripts/time_beats_guard.py
+
   security-checks:
     name: Security Validation
     runs-on: ubuntu-latest

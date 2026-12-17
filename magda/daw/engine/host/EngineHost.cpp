@@ -16,6 +16,7 @@
 #include <magda/sdk/lockfree/SidechainTriggerBus.hpp>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -1292,13 +1293,61 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
 
     std::optional<std::vector<int>> recordingChannels(const TrackInfo& track) const {
         if (!track.recordArmed || !track.takesExternalInput() || frozen(track.id) ||
-            track.audioInputDevice.isEmpty() || track.audioInputDevice.startsWith("track:"))
+            track.audioInputDevice.isEmpty())
             return std::nullopt;
+
+        // Another track's output: the channels of the tap its input meter feeds (#3632).
+        if (track.audioInputDevice.startsWith("track:")) {
+            const auto* tap = session_ != nullptr ? session_->trackInputTap(track.id) : nullptr;
+            if (tap == nullptr || tap->numChannels() <= 0)
+                return std::nullopt;
+            std::vector<int> channels(static_cast<std::size_t>(tap->numChannels()));
+            std::iota(channels.begin(), channels.end(), 0);
+            return channels;
+        }
 
         const auto input = hardwareInputs_.find(track.audioInputDevice);
         if (input == hardwareInputs_.end() || input->second.empty())
             return std::nullopt;
         return input->second;
+    }
+
+    /// Why Record would not start now, or nothing when it would (#3632).
+    juce::String recordingBlocker() {
+        if (session_ == nullptr || !audioRunning_.load(std::memory_order_acquire))
+            return "The audio device is not running.";
+        if (offlineRenders_ > 0)
+            return "A render or bounce is in progress.";
+
+        sources_.registerAvailableDevices();
+        const auto devices = sources_.deviceSources();
+        juce::StringArray why;
+        bool armed = false;
+        for (const auto& track : TrackManager::getInstance().getTracks()) {
+            if (!track.recordArmed)
+                continue;
+            armed = true;
+            if (recordingChannels(track) || recordingSources(track, devices))
+                return {};
+
+            const auto name = "'" + track.name + "'";
+            if (frozen(track.id))
+                why.add(name + " is frozen");
+            else if (!track.takesExternalInput())
+                why.add(name + " takes no input");
+            else if (track.audioInputDevice.isEmpty() && track.midiInputDevice.isEmpty())
+                why.add(name + " has no input");
+            else if (track.audioInputDevice.startsWith("track:"))
+                why.add(name + " has no signal from its input track");
+            else if (track.audioInputDevice.isNotEmpty())
+                why.add(name + "'s input '" + track.audioInputDevice +
+                        "' is not on this audio interface");
+            else
+                why.add(name + "'s MIDI input '" + track.midiInputDevice + "' is not connected");
+        }
+        if (!armed)
+            return "No track is armed for recording.";
+        return "No armed track can record: " + why.joinIntoString("; ") + ".";
     }
 
     bool previewTakeActive(const engine::TakeKey& key) const {
@@ -1370,10 +1419,14 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
              .scene = sessionScene.value_or(-1),
              .maxPeaks = kRecordingPreviewPeaks},
             [this, channels = std::move(channels), adjustment, sessionScene,
+             fromTrack = track.audioInputDevice.startsWith("track:"),
              trackId = track.id](engine::RecordTap& tap) {
                 engine::TakeRecorderSettings settings;
                 settings.channels = channels;
-                settings.latencySamples = adjustment;
+                // A track's output arrives with the block that made it, so nothing to correct.
+                settings.latencySamples = fromTrack ? 0 : adjustment;
+                if (fromTrack)
+                    settings.trackInput = session_->trackInputTap(trackId);
                 settings.directory = ProjectManager::getInstance().getRecordingsDirectory();
                 settings.name = "Track " + juce::String(trackId);
                 if (sessionScene)
@@ -2060,7 +2113,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         return true;
     }
 
-    void beginArmedSessionSlotRecordings(std::optional<double> positionSeconds = {},
+    void beginArmedSessionSlotRecordings(std::optional<double> positionBeat = {},
                                          std::optional<double> dueBeat = {},
                                          std::optional<bool> wasPlaying = {}) {
         handleUpdateNowIfNeeded();
@@ -2084,7 +2137,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                 due = wasPlaying.value_or(request_.playing)
                           ? sync.monotonicAt(*dueBeat)
                           : sync.monotonicBeat + countInBeats() +
-                                (*dueBeat - map_.timeToBeat(positionSeconds.value_or(0.0)));
+                                (*dueBeat - positionBeat.value_or(0.0));
             } else if (wasPlaying.value_or(request_.playing)) {
                 const auto sync = session_->syncPoint();
                 const auto period = launchBeatsPerBar();
@@ -2141,8 +2194,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
 
         if (recording_ && !request_.playing)
             publishRequest({.playing = true,
-                            .locate = positionSeconds.has_value(),
-                            .positionBeat = map_.timeToBeat(positionSeconds.value_or(0.0)),
+                            .locate = positionBeat.has_value(),
+                            .positionBeat = positionBeat.value_or(0.0),
                             .countInBeats = countInBeats()});
     }
 
@@ -2317,7 +2370,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         }
     }
 
-    bool startRecording(double positionSeconds, bool armedSlotsWillLaunch = false) {
+    bool startRecording(double positionBeat, bool armedSlotsWillLaunch = false) {
         if (recording_)
             return recording_;
 
@@ -2368,7 +2421,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         if (!request_.playing)
             publishRequest({.playing = true,
                             .locate = true,
-                            .positionBeat = map_.timeToBeat(positionSeconds),
+                            .positionBeat = positionBeat,
                             .countInBeats = countInBeats()});
         return true;
     }
@@ -4950,25 +5003,28 @@ void EngineHost::stopPlaying() {
 }
 
 void EngineHost::locateSeconds(double seconds) {
+    locateBeat(impl_->tempoMap().timeToBeat(seconds));
+}
+
+void EngineHost::locateBeat(double beat) {
     impl_->stopRecording();
-    impl_->publishRequest({.playing = impl_->request_.playing,
-                           .locate = true,
-                           .positionBeat = impl_->tempoMap().timeToBeat(seconds)});
+    impl_->publishRequest(
+        {.playing = impl_->request_.playing, .locate = true, .positionBeat = beat});
 }
 
 bool EngineHost::isPlaying() const {
     return impl_->request_.playing;
 }
 
-bool EngineHost::startMidiRecording(double positionSeconds) {
-    return impl_->startRecording(positionSeconds);
+bool EngineHost::startMidiRecording(double positionBeat) {
+    return impl_->startRecording(positionBeat);
 }
 
-bool EngineHost::startPunchRecording(double positionSeconds, std::optional<double> punchInBeat) {
+bool EngineHost::startPunchRecording(double positionBeat, std::optional<double> punchInBeat) {
     const auto wasPlaying = impl_->request_.playing;
-    if (!impl_->startRecording(positionSeconds, true))
+    if (!impl_->startRecording(positionBeat, true))
         return false;
-    impl_->beginArmedSessionSlotRecordings(positionSeconds, punchInBeat, wasPlaying);
+    impl_->beginArmedSessionSlotRecordings(positionBeat, punchInBeat, wasPlaying);
     return true;
 }
 
@@ -4980,6 +5036,10 @@ bool EngineHost::isRecording() const {
     return impl_->recording_;
 }
 
+juce::String EngineHost::recordingBlocker() const {
+    return impl_->recordingBlocker();
+}
+
 void EngineHost::armSessionSlotRecording(TrackId trackId, int sceneIndex) {
     impl_->armSessionSlotRecording(trackId, sceneIndex);
 }
@@ -4988,8 +5048,8 @@ void EngineHost::beginArmedSessionSlotRecordings() {
     impl_->beginArmedSessionSlotRecordings();
 }
 
-void EngineHost::beginArmedSessionSlotRecordings(double positionSeconds) {
-    impl_->beginArmedSessionSlotRecordings(positionSeconds);
+void EngineHost::beginArmedSessionSlotRecordings(double positionBeat) {
+    impl_->beginArmedSessionSlotRecordings(positionBeat);
 }
 
 bool EngineHost::stopSessionSlotRecording(TrackId trackId, bool commit) {
@@ -5360,8 +5420,8 @@ bool EngineHost::sessionTrackStopPending(TrackId trackId) const {
     return impl_->launcher_.stopPending(trackId);
 }
 
-double EngineHost::sessionPlayheadSeconds() const {
-    return impl_->launcher_.playheadSeconds(impl_->launcher_.playheadClip());
+double EngineHost::sessionPlayheadBeats() const {
+    return impl_->launcher_.playheadBeats(impl_->launcher_.playheadClip());
 }
 
 ClipId EngineHost::sessionPlayheadClip() const {

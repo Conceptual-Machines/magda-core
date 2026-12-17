@@ -28,13 +28,6 @@ namespace magda {
 
 namespace {
 
-double clipTimelineLengthBeats(const ClipInfo& clip, double bpm) {
-    if (clip.placement.lengthBeats > 0.0)
-        return clip.placement.lengthBeats;
-    const double resolvedBpm = isValidBpm(bpm) ? bpm : DEFAULT_BPM;
-    return clip.getTimelineLength(resolvedBpm) * resolvedBpm / 60.0;
-}
-
 // Tracks a move may put this selection on, which is the same question a file
 // drop, a keyboard nudge and a clip drag ask, of the same table
 // (TrackTypes.hpp).
@@ -387,8 +380,7 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
                 const double ghostStart =
                     juce::jmax(0.0, dragInfo.originalStartBeat + actualDeltaBeats);
                 int ghostX = beatsToPixel(ghostStart);
-                double ghostBeats = clipTimelineLengthBeats(*clip, tempoBPM);
-                int ghostWidth = beatsToPixel(ghostStart + ghostBeats) - ghostX;
+                int ghostWidth = beatsToPixel(ghostStart + clip->placement.lengthBeats) - ghostX;
                 auto trackArea = getTrackLaneArea(targetTrackIdx);
                 setClipGhost(dragInfo.clipId,
                              {ghostX, trackArea.getY() + 2, juce::jmax(10, ghostWidth),
@@ -406,8 +398,7 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
                 const double ghostStart =
                     juce::jmax(0.0, dragInfo.originalStartBeat + actualDeltaBeats);
                 int ghostX = beatsToPixel(ghostStart);
-                double ghostBeats = clipTimelineLengthBeats(*clip, tempoBPM);
-                int ghostWidth = beatsToPixel(ghostStart + ghostBeats) - ghostX;
+                int ghostWidth = beatsToPixel(ghostStart + clip->placement.lengthBeats) - ghostX;
                 auto trackArea = getTrackLaneArea(targetTrackIdx);
                 setClipGhost(dragInfo.clipId,
                              {ghostX, trackArea.getY() + 2, juce::jmax(10, ghostWidth),
@@ -616,22 +607,15 @@ bool TrackContentPanel::nudgeSelectedClipsHorizontally(int direction) {
             anchorStartBeat = std::min(anchorStartBeat, clip->placement.startBeat);
     }
 
-    // The earliest clip anchors the move so the selection keeps its internal
-    // spacing, the same contract a multi-clip drag has.
-    //
-    // The step comes from whichever grid is actually drawn. In Seconds mode
-    // that is a 1/2/5-based interval in seconds, unrelated to the beat
-    // subdivision getSnapBeatFraction() returns — at 90 BPM and 40 px/beat the
-    // ruler shows 1 s lines while the beat fraction is 2 beats (1.333 s), so
-    // taking beats there would move the clip off every visible line. Resolve
-    // in the displayed domain, then convert the target back to beats.
+    // The earliest clip anchors the move so the selection keeps its internal spacing.
+    // The step follows the drawn grid: only an auto seconds grid steps in seconds.
     const auto& state = timelineController->getState();
     interaction::HorizontalNudge nudge;
     nudge.snapToGrid = state.display.snapEnabled;
     nudge.direction = direction;
 
     double deltaBeats = 0.0;
-    if (state.display.timeDisplayMode == TimeDisplayMode::Seconds) {
+    if (state.usesSecondsGrid()) {
         const double anchorSeconds = beatsToSeconds(anchorStartBeat);
         nudge.anchorPosition = anchorSeconds;
         nudge.gridStep = state.getSnapInterval();
@@ -906,8 +890,7 @@ void TrackContentPanel::moveClipsWithTimeSelection(double deltaBeats) {
                 const auto* clip = ClipManager::getInstance().getClip(info.clipId);
                 if (clip) {
                     int newX = beatsToPixel(startBeats);
-                    double clipBts = clipTimelineLengthBeats(*clip, tempoBPM);
-                    int clipWidth = beatsToPixel(startBeats + clipBts) - newX;
+                    int clipWidth = beatsToPixel(startBeats + clip->placement.lengthBeats) - newX;
                     clipComp->setExtent(
                         {newX, clipComp->getY(), juce::jmax(10, clipWidth), clipComp->getHeight()});
                 }
@@ -964,7 +947,7 @@ void TrackContentPanel::previewSelectionCopy(double deltaBeats) {
         setClipGhost(
             info.clipId,
             {left, laneArea.getY() + 2, juce::jmax(10, right - left), laneArea.getHeight() - 4},
-            clip->colour, (sliceStart - info.originalStartBeat) * 60.0 / tempoBPM);
+            clip->colour, sliceStart - info.originalStartBeat);
     }
 }
 
@@ -1022,21 +1005,20 @@ namespace {
 /** @brief A clip's ghost shows its content dimmed, laid out as on the clip: an audio clip's
  *         waveform, a MIDI clip's notes (#3342). */
 void paintGhostContent(juce::Graphics& g, ClipId clipId, juce::Rectangle<int> ghostBounds,
-                       double contentOffsetSeconds, double tempo, double pixelsPerBeat) {
+                       double contentOffsetBeats, double tempo, double pixelsPerBeat) {
     const auto* clip = ClipManager::getInstance().getClip(clipId);
     if (clip == nullptr || ClipComponent::isChordClip(*clip))
         return;
 
     // The whole clip's extent at the ghost's position; a slice ghost shows only its part.
-    const double pixelsPerSecond = pixelsPerBeat * tempo / 60.0;
-    const double lengthSeconds = clip->getTimelineLength(tempo);
+    const double lengthBeats = clip->placement.lengthBeats;
     // Clamped like a clip's bounds, so a long clip at deep zoom stays inside int.
-    const auto toPixels = [pixelsPerSecond](double seconds) {
+    const auto toPixels = [pixelsPerBeat](double beats) {
         constexpr double limit = (1 << 30) - 1;
-        return static_cast<int>(juce::jlimit(-limit, limit, std::round(seconds * pixelsPerSecond)));
+        return static_cast<int>(juce::jlimit(-limit, limit, std::round(beats * pixelsPerBeat)));
     };
-    const juce::Rectangle<int> content(ghostBounds.getX() - toPixels(contentOffsetSeconds),
-                                       ghostBounds.getY(), toPixels(lengthSeconds),
+    const juce::Rectangle<int> content(ghostBounds.getX() - toPixels(contentOffsetBeats),
+                                       ghostBounds.getY(), toPixels(lengthBeats),
                                        ghostBounds.getHeight());
     const int headerHeight = interaction::ClipMetrics::headerHeightFor(content.getHeight());
     const auto ink = deriveClipInk(clip->colour).withAlpha(0.5f);
@@ -1047,8 +1029,7 @@ void paintGhostContent(juce::Graphics& g, ClipId clipId, juce::Rectangle<int> gh
     if (clip->isMidi()) {
         const auto noteArea =
             content.withTrimmedTop(headerHeight + 3).withTrimmedBottom(3).reduced(1, 0);
-        daw::ui::paintClipMidiNotes(g, *clip, noteArea, ink, lengthSeconds * tempo / 60.0,
-                                    clip->midiFold());
+        daw::ui::paintClipMidiNotes(g, *clip, noteArea, ink, lengthBeats, clip->midiFold());
         return;
     }
 
@@ -1064,19 +1045,19 @@ void paintGhostContent(juce::Graphics& g, ClipId clipId, juce::Rectangle<int> gh
     spec.raw = araPluginForClip(clip->id).has_value();
     daw::ui::paintClipWaveform(
         g, *clip, clipId, waveformArea.reduced(0, juce::jmax(1, waveformArea.getHeight() / 14)),
-        lengthSeconds, spec);
+        lengthBeats, spec);
 }
 
 }  // namespace
 
 void TrackContentPanel::setClipGhost(ClipId clipId, const juce::Rectangle<int>& bounds,
-                                     const juce::Colour& colour, double contentOffsetSeconds) {
+                                     const juce::Colour& colour, double contentOffsetBeats) {
     // Update existing ghost or add new one
     for (auto& ghost : clipGhosts_) {
         if (ghost.clipId == clipId) {
             ghost.bounds = bounds;
             ghost.colour = colour;
-            ghost.contentOffsetSeconds = contentOffsetSeconds;
+            ghost.contentOffsetBeats = contentOffsetBeats;
             repaintVisible();
             return;
         }
@@ -1087,7 +1068,7 @@ void TrackContentPanel::setClipGhost(ClipId clipId, const juce::Rectangle<int>& 
     ghost.clipId = clipId;
     ghost.bounds = bounds;
     ghost.colour = colour;
-    ghost.contentOffsetSeconds = contentOffsetSeconds;
+    ghost.contentOffsetBeats = contentOffsetBeats;
     clipGhosts_.push_back(ghost);
     repaintVisible();
 }
@@ -1129,7 +1110,7 @@ void TrackContentPanel::paintClipGhosts(juce::Graphics& g) {
         // Draw ghost clip with semi-transparent fill
         g.setColour(ghost.colour.withAlpha(0.3f));
         g.fillRoundedRectangle(shape.toFloat(), 4.0f);
-        paintGhostContent(g, ghost.clipId, ghost.bounds, ghost.contentOffsetSeconds, getTempo(),
+        paintGhostContent(g, ghost.clipId, ghost.bounds, ghost.contentOffsetBeats, getTempo(),
                           currentZoom);
 
         // Draw solid border

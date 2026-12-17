@@ -765,9 +765,7 @@ void PianoRollContent::setupGridCallbacks() {
     };
 
     // Edit cursor set from grid (Alt+click on grid line) — local to MIDI editor
-    gridComponent_->onEditCursorSet = [this](double positionSeconds) {
-        setLocalEditCursor(positionSeconds);
-    };
+    gridComponent_->onEditCursorSet = [this](double beat) { setLocalEditCursor(beat); };
 
     // Playhead set from grid — global arrangement transport, matching the timeline
     // ruler. The grid sends the raw beat; snap it to the transport grid here unless
@@ -1253,18 +1251,10 @@ void PianoRollContent::updateGridSize() {
     const auto* clip =
         editingClipId_ != magda::INVALID_CLIP_ID ? clipManager.getClip(editingClipId_) : nullptr;
 
-    // Get tempo to convert between seconds and beats
-    double tempo = 120.0;
-    double timelineLength = 300.0;  // Default 5 minutes
-    if (auto* controller = magda::TimelineController::getCurrent()) {
-        const auto& state = controller->getState();
-        tempo = state.tempo.bpm;
-        timelineLength = state.timelineLength;
-    }
-    double secondsPerBeat = 60.0 / tempo;
-
     // Always use the full arrangement length for the grid
-    double displayLengthBeats = timelineLength / secondsPerBeat;
+    double displayLengthBeats = magda::TimelineState{}.timelineLengthBeats;
+    if (auto* controller = magda::TimelineController::getCurrent())
+        displayLengthBeats = controller->getState().timelineLengthBeats;
 
     // Calculate clip position and length in beats
     double clipStartBeats = 0.0;
@@ -1645,28 +1635,14 @@ void PianoRollContent::clipSelectionChanged(magda::ClipId clipId) {
     }
 }
 
-void PianoRollContent::clipDragPreview(magda::ClipId clipId, double previewStartTime,
-                                       double previewLength) {
-    // Only update if this is the clip we're editing
-    if (clipId != editingClipId_) {
+void PianoRollContent::clipDragPreview(magda::ClipId clipId, double startBeat, double lengthBeats) {
+    if (clipId != editingClipId_)
         return;
-    }
 
-    // Update TimeRuler with preview position in real-time
-    timeRuler_->setTimeOffset(previewStartTime);
-    timeRuler_->setClipLength(previewLength);
-
-    // Also update the grid with preview clip boundaries
-    double tempo = 120.0;
-    if (auto* controller = magda::TimelineController::getCurrent()) {
-        tempo = controller->getState().tempo.bpm;
-    }
-    double secondsPerBeat = 60.0 / tempo;
-    double clipStartBeats = previewStartTime / secondsPerBeat;
-    double clipLengthBeats = previewLength / secondsPerBeat;
-
-    gridComponent_->setClipStartBeats(clipStartBeats);
-    gridComponent_->setClipLengthBeats(clipLengthBeats);
+    gridComponent_->setClipStartBeats(startBeat);
+    gridComponent_->setClipLengthBeats(lengthBeats);
+    timeRuler_->setTimeOffset(startBeat);
+    timeRuler_->setClipLength(lengthBeats);
 }
 
 // ============================================================================

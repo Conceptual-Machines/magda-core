@@ -47,7 +47,7 @@ class GridOverlayComponent : public juce::Component, public TimelineStateListene
 
     // Manual state setters (for use without controller)
     void setZoom(double zoom);
-    void setTimelineLength(double length);
+    void setTimelineLengthBeats(double lengthBeats);
     void setTimeDisplayMode(TimeDisplayMode mode);
     void setTempo(double bpm);
     void setTimeSignature(int numerator, int denominator);
@@ -70,7 +70,7 @@ class GridOverlayComponent : public juce::Component, public TimelineStateListene
 
     // Cached state
     double currentZoom = 1.0;
-    double timelineLength = 300.0;
+    double timelineLengthBeats = 300.0 * DEFAULT_BPM / 60.0;
     TimeDisplayMode displayMode = TimeDisplayMode::BarsBeats;
     double tempoBPM = DEFAULT_BPM;
     int timeSignatureNumerator = DEFAULT_TIME_SIGNATURE_NUMERATOR;

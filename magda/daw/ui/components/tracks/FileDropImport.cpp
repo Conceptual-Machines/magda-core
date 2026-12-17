@@ -242,7 +242,8 @@ std::vector<FileDropGhost> clipFileDropGhosts(const juce::StringArray& files, do
     for (const auto& f : files) {
         const juce::File file(f);
         if (isAudioFile(f)) {
-            ghosts.push_back({file.getFileNameWithoutExtension(), audioFileSeconds(formats, file)});
+            ghosts.push_back({file.getFileNameWithoutExtension(),
+                              audioFileSeconds(formats, file) * tempo / 60.0});
             continue;
         }
         if (!isMidiFile(f))
@@ -250,14 +251,14 @@ std::vector<FileDropGhost> clipFileDropGhosts(const juce::StringArray& files, do
 
         const auto imported = daw::readMidiTracks(file, tempo);
         if (!imported || imported->tracks.empty()) {
-            ghosts.push_back({file.getFileNameWithoutExtension(), 4.0});
+            ghosts.push_back({file.getFileNameWithoutExtension(), 4.0 * tempo / 60.0});
             continue;
         }
         const int listCount = static_cast<int>(imported->tracks.size());
         for (int listIdx = 0; listIdx < listCount; ++listIdx) {
             const auto& list = imported->tracks[static_cast<size_t>(listIdx)];
-            ghosts.push_back({midiClipName(file, list, listIdx, listCount),
-                              midiClipBeats(*imported, list) * 60.0 / tempo});
+            ghosts.push_back(
+                {midiClipName(file, list, listIdx, listCount), midiClipBeats(*imported, list)});
         }
     }
     return ghosts;

@@ -830,17 +830,13 @@ void TransportPanel::setupTransportButtons() {
 }
 
 void TransportPanel::showPunchRangePopup() {
-    const auto toBeats = [this](double seconds) {
-        return seconds >= 0.0 ? (seconds * currentTempo) / 60.0 : 0.0;
-    };
     const auto boxWidth =
         transport::measureTextWidths(timecodeBarDigits_, timeSignatureNumerator).timecodeBox;
     auto popup = std::make_unique<PunchRangePopup>(
-        toBeats(cachedPunchStart), toBeats(cachedPunchEnd), timeSignatureNumerator,
+        juce::jmax(0.0, cachedPunchStart), juce::jmax(0.0, cachedPunchEnd), timeSignatureNumerator,
         timeSignatureDenominator, boxWidth, [this](double startBeats, double endBeats) {
             if (onPunchRegionEdit)
-                onPunchRegionEdit((startBeats * 60.0) / currentTempo,
-                                  (endBeats * 60.0) / currentTempo);
+                onPunchRegionEdit(startBeats, endBeats);
         });
     const auto anchor = layout_.punchFrame.isEmpty() ? layout_.overflow : layout_.punchFrame;
     juce::CallOutBox::launchAsynchronously(std::move(popup), localAreaToGlobal(anchor), nullptr);
@@ -866,18 +862,14 @@ void TransportPanel::setupTimeDisplayBoxes() {
     // Selection start/end
     setupBBTLabel(selectionStartLabel, accentBlue);
     selectionStartLabel->onValueChange = [this]() {
-        double startBeats = selectionStartLabel->getValue();
-        double startSeconds = (startBeats * 60.0) / currentTempo;
         if (onTimeSelectionEdit)
-            onTimeSelectionEdit(startSeconds, cachedSelectionEnd);
+            onTimeSelectionEdit(selectionStartLabel->getValue(), selectionEndLabel->getValue());
     };
 
     setupBBTLabel(selectionEndLabel, accentBlue);
     selectionEndLabel->onValueChange = [this]() {
-        double endBeats = selectionEndLabel->getValue();
-        double endSeconds = (endBeats * 60.0) / currentTempo;
         if (onTimeSelectionEdit)
-            onTimeSelectionEdit(cachedSelectionStart, endSeconds);
+            onTimeSelectionEdit(selectionStartLabel->getValue(), selectionEndLabel->getValue());
     };
 
     // Loop start/end — always enabled so interaction auto-enables looping
@@ -897,19 +889,15 @@ void TransportPanel::setupTimeDisplayBoxes() {
     setupBBTLabel(loopStartLabel, dimColour);
     loopStartLabel->onValueChange = [this, enableLoopIfNeeded]() {
         enableLoopIfNeeded();
-        double startBeats = loopStartLabel->getValue();
-        double startSeconds = (startBeats * 60.0) / currentTempo;
         if (onLoopRegionEdit)
-            onLoopRegionEdit(startSeconds, cachedLoopEnd);
+            onLoopRegionEdit(loopStartLabel->getValue(), loopEndLabel->getValue());
     };
 
     setupBBTLabel(loopEndLabel, dimColour);
     loopEndLabel->onValueChange = [this, enableLoopIfNeeded]() {
         enableLoopIfNeeded();
-        double endBeats = loopEndLabel->getValue();
-        double endSeconds = (endBeats * 60.0) / currentTempo;
         if (onLoopRegionEdit)
-            onLoopRegionEdit(cachedLoopStart, endSeconds);
+            onLoopRegionEdit(loopStartLabel->getValue(), loopEndLabel->getValue());
     };
 
     // Playhead position
@@ -939,7 +927,7 @@ void TransportPanel::setupTimeDisplayBoxes() {
     endOnHover(*loopStartLabel, *loopEndLabel);
 
     // Initialize displays
-    setPlayheadPosition(0.0);
+    setPlayheadPosition(0.0, 0.0);
     setEditCursorPosition(0.0);
 }
 
@@ -1258,34 +1246,29 @@ void TransportPanel::setAbletonLink(bool enabled) {
     linkChip->setOn(enabled);
 }
 
-void TransportPanel::setPlayheadPosition(double positionInSeconds) {
-    cachedPlayheadPosition = positionInSeconds;
-    if (auto text = transport::clockText(positionInSeconds); text != clockText_) {
+void TransportPanel::setPlayheadPosition(double beats, double seconds) {
+    cachedPlayheadBeats = beats;
+    cachedPlayheadSeconds = seconds;
+    if (auto text = transport::clockText(seconds); text != clockText_) {
         clockText_ = text;
         repaint(layout_.clock);
     }
 
-    // Convert seconds to beats
-    double beats = (positionInSeconds * currentTempo) / 60.0;
     playheadPositionLabel->setValue(beats, juce::dontSendNotification);
     refitTimecodes();
 }
 
-void TransportPanel::setEditCursorPosition(double positionInSeconds) {
-    cachedEditCursorPosition = positionInSeconds;
-
-    double beats = (positionInSeconds * currentTempo) / 60.0;
+void TransportPanel::setEditCursorPosition(double beats) {
+    cachedEditCursorBeats = beats;
     editCursorLabel->setValue(beats, juce::dontSendNotification);
 }
 
-void TransportPanel::setTimeSelection(double startTime, double endTime, bool hasSelection) {
-    cachedSelectionStart = startTime;
-    cachedSelectionEnd = endTime;
+void TransportPanel::setTimeSelection(double startBeats, double endBeats, bool hasSelection) {
+    cachedSelectionStart = startBeats;
+    cachedSelectionEnd = endBeats;
     cachedSelectionActive = hasSelection;
 
     if (hasSelection) {
-        double startBeats = (startTime * currentTempo) / 60.0;
-        double endBeats = (endTime * currentTempo) / 60.0;
         selectionStartLabel->setValue(startBeats, juce::dontSendNotification);
         selectionEndLabel->setValue(endBeats, juce::dontSendNotification);
     } else {
@@ -1301,9 +1284,9 @@ void TransportPanel::setTimeSelection(double startTime, double endTime, bool has
     refitTimecodes();
 }
 
-void TransportPanel::setLoopRegion(double startTime, double endTime, bool loopEnabled) {
-    cachedLoopStart = startTime;
-    cachedLoopEnd = endTime;
+void TransportPanel::setLoopRegion(double startBeats, double endBeats, bool loopEnabled) {
+    cachedLoopStart = startBeats;
+    cachedLoopEnd = endBeats;
     cachedLoopEnabled = loopEnabled;
 
     // Sync loop button state
@@ -1312,10 +1295,8 @@ void TransportPanel::setLoopRegion(double startTime, double endTime, bool loopEn
         loopButton->setActive(isLooping);
     }
 
-    bool hasLoop = startTime >= 0 && endTime > startTime;
+    bool hasLoop = startBeats >= 0 && endBeats > startBeats;
     if (hasLoop) {
-        double startBeats = (startTime * currentTempo) / 60.0;
-        double endBeats = (endTime * currentTempo) / 60.0;
         loopStartLabel->setValue(startBeats, juce::dontSendNotification);
         loopEndLabel->setValue(endBeats, juce::dontSendNotification);
     } else {
@@ -1332,10 +1313,10 @@ void TransportPanel::setLoopRegion(double startTime, double endTime, bool loopEn
     refitTimecodes();
 }
 
-void TransportPanel::setPunchRegion(double startTime, double endTime, bool punchInEnabled,
+void TransportPanel::setPunchRegion(double startBeats, double endBeats, bool punchInEnabled,
                                     bool punchOutEnabled) {
-    cachedPunchStart = startTime;
-    cachedPunchEnd = endTime;
+    cachedPunchStart = startBeats;
+    cachedPunchEnd = endBeats;
     cachedPunchInEnabled = punchInEnabled;
     cachedPunchOutEnabled = punchOutEnabled;
 
@@ -1368,8 +1349,8 @@ void TransportPanel::setTimeSignature(int numerator, int denominator) {
         label->setTimeSignature(timeSignatureNumerator, timeSignatureDenominator);
 
     // Refresh all displays with new time signature
-    setPlayheadPosition(cachedPlayheadPosition);
-    setEditCursorPosition(cachedEditCursorPosition);
+    setPlayheadPosition(cachedPlayheadBeats, cachedPlayheadSeconds);
+    setEditCursorPosition(cachedEditCursorBeats);
     setTimeSelection(cachedSelectionStart, cachedSelectionEnd, cachedSelectionActive);
     setLoopRegion(cachedLoopStart, cachedLoopEnd, cachedLoopEnabled);
     setPunchRegion(cachedPunchStart, cachedPunchEnd, cachedPunchInEnabled, cachedPunchOutEnabled);
@@ -1380,13 +1361,6 @@ void TransportPanel::setTimeSignature(int numerator, int denominator) {
 void TransportPanel::setTempo(double bpm) {
     currentTempo = clampBpm(bpm);
     tempoLabel->setValue(currentTempo, juce::dontSendNotification);
-
-    // Refresh all displays with new tempo
-    setPlayheadPosition(cachedPlayheadPosition);
-    setEditCursorPosition(cachedEditCursorPosition);
-    setTimeSelection(cachedSelectionStart, cachedSelectionEnd, cachedSelectionActive);
-    setLoopRegion(cachedLoopStart, cachedLoopEnd, cachedLoopEnabled);
-    setPunchRegion(cachedPunchStart, cachedPunchEnd, cachedPunchInEnabled, cachedPunchOutEnabled);
 }
 
 void TransportPanel::setAutomationWriteEnabled(bool enabled) {
@@ -1466,9 +1440,9 @@ void TransportPanel::setSnapEnabled(bool enabled) {
 
 void TransportPanel::refitTimecodes() {
     const int digits = transport::timecodeBarDigits(
-        {playheadPositionLabel->getValue(), (cachedPunchStart * currentTempo) / 60.0,
-         (cachedPunchEnd * currentTempo) / 60.0, selectionStartLabel->getValue(),
-         selectionEndLabel->getValue(), loopStartLabel->getValue(), loopEndLabel->getValue()},
+        {playheadPositionLabel->getValue(), cachedPunchStart, cachedPunchEnd,
+         selectionStartLabel->getValue(), selectionEndLabel->getValue(), loopStartLabel->getValue(),
+         loopEndLabel->getValue()},
         timeSignatureNumerator, timeSignatureDenominator);
     if (digits == timecodeBarDigits_)
         return;

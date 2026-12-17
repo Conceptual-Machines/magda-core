@@ -111,15 +111,15 @@ class SlotLauncher {
     bool stopPending(TrackId trackId) const;
 
     /** @brief Where @p clipId's run has got to inside its own material, in
-     *         seconds, or -1.0 when it is not sounding. */
-    double playheadSeconds(ClipId clipId) const;
+     *         clip-elapsed beats wrapped at its cycle, or -1.0 when it is not sounding. */
+    double playheadBeats(ClipId clipId) const;
 
     /** @brief The clip the session playhead follows, or INVALID_CLIP_ID. */
     ClipId playheadClip() const {
         return playheadClip_;
     }
 
-    /** @brief Every sounding slot's playhead, in seconds. */
+    /** @brief Every sounding slot's playhead, in clip-elapsed beats. */
     std::unordered_map<ClipId, double> playheads() const;
 
     /**

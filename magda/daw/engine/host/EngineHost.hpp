@@ -387,6 +387,7 @@ class EngineHost {
     void play();
     void stopPlaying();
     void locateSeconds(double seconds);
+    void locateBeat(double beat);
     bool isPlaying() const;
 
     /**
@@ -396,8 +397,8 @@ class EngineHost {
      * rolling, begins at the current cursor. Session clips need no armed input.
      * False means neither an eligible input nor Session material was available.
      */
-    bool startMidiRecording(double positionSeconds);
-    bool startPunchRecording(double positionSeconds, std::optional<double> punchInBeat);
+    bool startMidiRecording(double positionBeat);
+    bool startPunchRecording(double positionBeat, std::optional<double> punchInBeat);
 
     /// Finish Arrangement takes and Session capture without stopping playback.
     void stopMidiRecording();
@@ -405,9 +406,12 @@ class EngineHost {
     /// Whether this host currently owns any Arrangement recording work.
     bool isRecording() const;
 
+    /// Why Record would not start now, or empty when it would (#3632).
+    juce::String recordingBlocker() const;
+
     void armSessionSlotRecording(TrackId trackId, int sceneIndex);
     void beginArmedSessionSlotRecordings();
-    void beginArmedSessionSlotRecordings(double positionSeconds);
+    void beginArmedSessionSlotRecordings(double positionBeat);
     bool stopSessionSlotRecording(TrackId trackId, bool commit);
     bool isSessionSlotRecordArmed(TrackId trackId, int sceneIndex) const;
     bool isSessionSlotRecording(TrackId trackId, int sceneIndex) const;
@@ -551,13 +555,13 @@ class EngineHost {
     /** @brief Whether a quantized stop is in flight on @p trackId. */
     bool sessionTrackStopPending(TrackId trackId) const;
 
-    /** @brief Where the session playhead is, in seconds, or -1.0. */
-    double sessionPlayheadSeconds() const;
+    /** @brief Where the session playhead is, in clip-elapsed beats, or -1.0. */
+    double sessionPlayheadBeats() const;
 
     /** @brief The clip the session playhead follows, or INVALID_CLIP_ID. */
     ClipId sessionPlayheadClip() const;
 
-    /** @brief Every sounding slot's playhead, in seconds. */
+    /** @brief Every sounding slot's playhead, in clip-elapsed beats. */
     std::unordered_map<ClipId, double> sessionPlayheads() const;
 
     /** @brief Turn what the taps say into the model's own state, once a frame. */

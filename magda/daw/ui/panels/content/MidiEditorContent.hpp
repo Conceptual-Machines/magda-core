@@ -203,9 +203,6 @@ class MidiEditorContent : public PanelContent,
     static void setBeatOne(magda::ClipId clipId, double contentBeat);
     /// Where the editor's grid counts from, in content beats: beat 1 in clip view, else 0.
     double gridOriginBeats(magda::ClipId clipId) const;
-    /// A ruler position, which the ruler reports in seconds, in display beats. A position the
-    /// ruler snapped lands exactly on its grid beat instead of next to it.
-    double rulerBeat(double displaySeconds, double bpm) const;
 
     // --- Layout constants ---
     // The compact v1 ruler: loop strip on top, labels beside their lines.
@@ -273,9 +270,9 @@ class MidiEditorContent : public PanelContent,
     double previewLoopLengthBeats_ = 0.0;
 
     // --- Shared zoom methods ---
-    void performAnchorPointZoom(double newZoom, double anchorTime, int anchorScreenX);
+    void performAnchorPointZoom(double newZoom, double anchorBeat, int anchorScreenX);
     void performWheelZoom(double zoomFactor, int mouseXInViewport);
-    void zoomToTimeRange(double startTime, double endTime);
+    void zoomToBeatRange(double startBeat, double endBeat);
 
     // --- Shared TimeRuler method (virtual for subclass extension) ---
     virtual void updateTimeRuler();
@@ -293,7 +290,7 @@ class MidiEditorContent : public PanelContent,
     virtual void setGridPlayheadBeat(double timelineBeat) = 0;
 
     // --- Edit cursor (subclass must forward to its grid component) ---
-    virtual void setGridEditCursorPosition(double positionSeconds, bool visible) = 0;
+    virtual void setGridEditCursorPosition(double timelineBeat, bool visible) = 0;
 
     // --- Optional virtual hooks ---
     virtual void onScrollPositionChanged(int /*scrollX*/, int /*scrollY*/) {}
@@ -340,8 +337,8 @@ class MidiEditorContent : public PanelContent,
     }
 
     // --- Edit cursor (local to MIDI editor, independent from arrangement) ---
-    void setLocalEditCursor(double positionSeconds);
-    double localEditCursorPosition_ = -1.0;  // seconds, -1 = hidden
+    void setLocalEditCursor(double timelineBeat);
+    double localEditCursorBeat_ = -1.0;  // timeline beats, -1 = hidden
     bool editCursorBlinkVisible_ = true;
 
     // Inner timer for edit cursor blink (avoids juce::Timer diamond with subclasses)

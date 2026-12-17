@@ -10,6 +10,7 @@
 #include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "magda/daw/core/ClipCommands.hpp"
+#include "magda/daw/core/ClipDisplayInfo.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/ClipOcclusion.hpp"
 #include "magda/daw/core/ClipOperations.hpp"
@@ -1199,20 +1200,6 @@ TEST_CASE("MIDI loop length command stores beats without seconds reinterpretatio
     REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(3.0));
 }
 
-TEST_CASE("MIDI loop start setter takes seconds and stores clip beats",
-          "[clip][midi][loop][beats]") {
-    resetState();
-    constexpr double bpm = 90.0;
-    TrackId track = createTrack("MIDI");
-    ClipId clipId = createMidi(track, 0.0, 8.0);
-
-    ClipManager::getInstance().setLoopStart(clipId, 4.0, bpm);
-
-    auto* clip = ClipManager::getInstance().getClip(clipId);
-    REQUIRE(clip != nullptr);
-    REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(6.0));
-}
-
 // An audio clip whose loop region follows an 8-beat interpretation at 120 BPM.
 // The source is longer than the region so no sanitize clamp re-tags it.
 static ClipId createInterpretationSizedAudio(int64_t& snapshotSamples) {
@@ -1243,7 +1230,7 @@ TEST_CASE("SetClipLoopLengthCommand - undo keeps the region following the interp
     ClipId clipId = createInterpretationSizedAudio(snapshotSamples);
     auto& cm = ClipManager::getInstance();
 
-    SetClipLoopLengthCommand cmd(clipId, 2.0, 120.0);
+    SetClipLoopLengthCommand cmd(clipId, 2.0);
     cmd.execute();
 
     auto* ev = primaryEventOf(cm.getClip(clipId));
@@ -2294,7 +2281,7 @@ TEST_CASE("Slicing to a Drum Grid makes no empty slice", "[clip][command][slice]
             const auto slices = drumGridSlicesAtGrid(clip, gridBeats, bpm);
             CHECK(slices.size() == static_cast<size_t>(std::llround(8.0 / gridBeats)));
             REQUIRE_FALSE(slices.empty());
-            CHECK(slices.front().timelinePos == Catch::Approx(clipStart));
+            CHECK(slices.front().clipBeat == Catch::Approx(0.0));
             for (const auto& slice : slices)
                 CHECK(slice.sourceEnd - slice.sourceStart ==
                       Catch::Approx(gridBeats * 60.0 / bpm).epsilon(1.0e-6));
@@ -2307,7 +2294,7 @@ TEST_CASE("Slicing to a Drum Grid makes no empty slice", "[clip][command][slice]
         const auto slices = drumGridSlicesAtMarkers(clip, markers, bpm);
         REQUIRE(slices.size() == 3);
         CHECK(slices[0].sourceStart == Catch::Approx(0.0));
-        CHECK(slices[0].timelinePos == Catch::Approx(clipStart));
+        CHECK(slices[0].clipBeat == Catch::Approx(0.0));
         CHECK(slices[1].sourceStart == Catch::Approx(1.0));
         CHECK(slices[2].sourceEnd == Catch::Approx(clipEnd - clipStart));
     }
@@ -2323,10 +2310,10 @@ TEST_CASE("Slicing to a Drum Grid makes no empty slice", "[clip][command][slice]
         const auto slices =
             drumGridSlicesAtMarkers(warped, warped.primaryEvent()->warpMarkers, 120.0);
         REQUIRE(slices.size() == 2);
-        CHECK(slices[0].timelinePos == Catch::Approx(0.0));
+        CHECK(slices[0].clipBeat == Catch::Approx(0.0));
         CHECK(slices[1].sourceStart == Catch::Approx(2.0));
         CHECK(slices[1].sourceEnd == Catch::Approx(4.0));
-        CHECK(slices[1].timelinePos == Catch::Approx(1.0));
+        CHECK(slices[1].clipBeat == Catch::Approx(2.0));
     }
 
     SECTION("at the grid of a warped clip, each slice reads what the warp plays there") {
@@ -2335,7 +2322,7 @@ TEST_CASE("Slicing to a Drum Grid makes no empty slice", "[clip][command][slice]
         for (size_t i = 0; i < slices.size(); ++i) {
             CHECK(slices[i].sourceStart == Catch::Approx(static_cast<double>(i)));
             CHECK(slices[i].sourceEnd == Catch::Approx(static_cast<double>(i + 1)));
-            CHECK(slices[i].timelinePos == Catch::Approx(0.5 * static_cast<double>(i)));
+            CHECK(slices[i].clipBeat == Catch::Approx(static_cast<double>(i)));
         }
     }
 }
@@ -2638,5 +2625,72 @@ TEST_CASE("A range copied from a MIDI clip plays what the range played", "[clip]
         for (size_t i = 0; i < actual.size(); ++i)
             REQUIRE(actual[i] == Catch::Approx(expected[i]));
         cm.deleteClip(pasted.front());
+    }
+}
+
+TEST_CASE("The audio editor works a beat-mode clip in its own beats at any project tempo",
+          "[clip][display][bpm][tempo][waveform]") {
+    resetState();
+    const auto track = createTrack("Audio", TrackType::Media);
+    const auto clipId = createAudio(track, 0.0, 16.0);
+    auto& clips = ClipManager::getInstance();
+    magda::test::setSourceDuration(*clips.getClip(clipId), 10.0, 48000.0);
+    auto* event = primaryEventOf(clips.getClip(clipId));
+    REQUIRE(event != nullptr);
+    // At 96 BPM a source beat is 0.625 s, a whole number of samples.
+    REQUIRE(event->adoptBpm(96.0, Provenance::User));
+    event->setBeatMode(true);
+    REQUIRE(event->autoTempo);
+    clips.getClip(clipId)->loopEnabled = true;
+    event->setLoopStartSeconds(0.0);
+    event->setLoopLengthBeats(8.0);
+
+    const auto infoAt = [&](double projectBpm) {
+        return ClipDisplayInfo::from(*clips.getClip(clipId), projectBpm, 10.0);
+    };
+
+    for (const double projectBpm : {120.0, 133.0}) {
+        const auto info = infoAt(projectBpm);
+        REQUIRE(info.musical);
+        REQUIRE(info.loopLengthSeconds == 8.0);
+        REQUIRE(info.fileExtentTimeline() == 16.0);
+    }
+
+    SECTION("A loop drawn from beat 1 to beat 7 commits six beats") {
+        const auto edit = infoAt(133.0).loopEdit(1.0, 7.0, true);
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Musical);
+        REQUIRE(edit.startSeconds == 0.625);
+        REQUIRE(edit.lengthBeats == 6.0);
+
+        SetMusicalClipLoopRangeCommand cmd(clipId, edit.startSeconds, edit.lengthBeats);
+        cmd.execute();
+        REQUIRE(primaryEventOf(clips.getClip(clipId))->loopLengthBeats() == 6.0);
+        for (const double projectBpm : {120.0, 133.0}) {
+            const auto shown = infoAt(projectBpm);
+            REQUIRE(shown.loopStartPositionSeconds == 1.0);
+            REQUIRE(shown.loopEndPositionSeconds == 7.0);
+        }
+    }
+
+    SECTION("A loop dragged whole moves without a new length") {
+        const auto edit = infoAt(133.0).loopEdit(2.0, 10.0, true);
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Move);
+        REQUIRE(edit.startSeconds == 1.25);
+    }
+
+    SECTION("Set 1 Here on beat 3 reads beat 3 back at any project tempo") {
+        clips.setAudioBeatOne(clipId, infoAt(133.0).timelineToSource(3.0));
+        for (const double projectBpm : {120.0, 133.0})
+            REQUIRE(infoAt(projectBpm).beatOnePositionSeconds == 3.0);
+    }
+
+    SECTION("A free clip's axis stays in seconds") {
+        primaryEventOf(clips.getClip(clipId))->setBeatMode(false);
+        const auto info = infoAt(120.0);
+        REQUIRE_FALSE(info.musical);
+        REQUIRE(info.fileExtentTimeline() == 10.0);
+        const auto edit = info.loopEdit(1.0, 3.0, false);
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Source);
+        REQUIRE(edit.lengthSeconds == 2.0);
     }
 }

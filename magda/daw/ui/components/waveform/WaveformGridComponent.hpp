@@ -74,9 +74,9 @@ class WaveformGridComponent : public juce::Component,
 
     /**
      * @brief Set horizontal zoom level
-     * @param pixelsPerSecond Zoom level in pixels per second of audio
+     * @param pixelsPerUnit Pixels per axis unit: a beat for a musical clip, else a second
      */
-    void setHorizontalZoom(double pixelsPerSecond);
+    void setHorizontalZoom(double pixelsPerUnit);
 
     /**
      * @brief Set vertical zoom level (amplitude scaling)
@@ -148,11 +148,14 @@ class WaveformGridComponent : public juce::Component,
     /** Get grid interval in beats for the current resolution */
     double getGridResolutionBeats() const;
 
-    /** Snap a source-file time to the nearest grid line */
-    double snapTimeToGrid(double time) const;
+    /** Snap an axis position to the nearest grid line */
+    double snapPositionToGrid(double position) const;
 
-    /** One grid division in display seconds; 0 with the grid off */
-    double getGridSpacingSeconds() const;
+    /** Snap beats on the ruler to the nearest grid line, counted from the bar origin */
+    double snapBeatsToGrid(double beats) const;
+
+    /** One grid division on the axis; 0 with the grid off */
+    double getGridSpacing() const;
 
     /** Enable/disable snap-to-grid for drag operations */
     void setSnapEnabled(bool enabled);
@@ -179,16 +182,16 @@ class WaveformGridComponent : public juce::Component,
     // ========================================================================
 
     /**
-     * @brief Convert time (seconds) to pixel position
-     * @param time Time in seconds (absolute timeline or clip-relative depending on mode)
+     * @brief Convert an axis position to pixel position
+     * @param time Position on the axis (ClipDisplayInfo: beats for a musical clip)
      * @return Pixel X position in grid coordinate space
      */
     int timeToPixel(double time) const;
 
     /**
-     * @brief Convert pixel position to time (seconds)
+     * @brief Convert pixel position to an axis position
      * @param x Pixel X position in grid coordinate space
-     * @return Time in seconds (absolute timeline or clip-relative depending on mode)
+     * @return Position on the axis
      */
     double pixelToTime(int x) const;
     double timeToPixelF(double time) const;
@@ -233,7 +236,7 @@ class WaveformGridComponent : public juce::Component,
     std::function<void()> onSliceAtGrid;
     std::function<void()> onSliceWarpMarkersToDrumGrid;
     std::function<void()> onSliceAtGridToDrumGrid;
-    /// Set 1 Here (#3651), at display seconds from the file start.
+    /// Set 1 Here (#3651), at an axis position from the file start.
     std::function<void(double)> onSetBeatOne;
 
     // Zoom drag callback (deltas from start, anchorX in viewport coords)
@@ -244,7 +247,7 @@ class WaveformGridComponent : public juce::Component,
     std::function<void(int takeIndex)> onTakeSelected;
 
     // Fired when the user swipes across a take lane to assign that range of the
-    // comp to that take (comping). Times are source-domain seconds from clip start.
+    // comp to that take (comping). Times are source seconds from the take's start.
     std::function<void(double startSeconds, double endSeconds, int takeIndex)> onCompSectionSet;
 
     // Fired from the context menu to drop the comp and revert to a single take.
@@ -263,7 +266,7 @@ class WaveformGridComponent : public juce::Component,
     std::unique_ptr<GainEnvelopeEditor> gainEnvelopeEditor_;
     void layoutGainEnvelope();
 
-    // GainEnvelopeHost: x is display time, and the editor sits at the grid's left edge.
+    // GainEnvelopeHost: x is the axis position, and the editor sits at the grid's left edge.
     double pixelsPerX() const override;
     double xToPixel(double x) const override;
     double pixelToX(double px) const override;
@@ -283,12 +286,12 @@ class WaveformGridComponent : public juce::Component,
 
     // Timeline mode
     bool relativeMode_ = false;
-    double clipStartTime_ = 0.0;            // Clip start position on timeline (seconds)
-    double clipLength_ = 0.0;               // Clip length (seconds)
+    double clipStartTime_ = 0.0;            // Clip start on the axis
+    double clipLength_ = 0.0;               // Clip length on the axis
     magda::ClipDisplayInfo displayInfo_{};  // Pre-computed display values
 
     // Zoom and scroll
-    double horizontalZoom_ = 100.0;  // pixels per second
+    double horizontalZoom_ = 100.0;  // pixels per axis unit
     double verticalZoom_ = 1.0;      // amplitude multiplier
     int scrollOffsetX_ = 0;
     int scrollOffsetY_ = 0;
@@ -322,7 +325,6 @@ class WaveformGridComponent : public juce::Component,
     DragMode dragMode_ = DragMode::None;
     double dragStartAudioOffset_ = 0.0;
     double dragStartLength_ = 0.0;
-    double dragStartStartTime_ = 0.0;
     double dragStartLoopOffset_ = 0.0;  // Source-seconds phase at start of PhaseMarker drag
     int dragStartX_ = 0;
     int zoomDragStartX_ = 0;
@@ -330,7 +332,6 @@ class WaveformGridComponent : public juce::Component,
     int zoomDragAnchorX_ = 0;
     double dragStartSpeedRatio_ = 1.0;
     double dragStartFileDuration_ = 0.0;
-    double dragStartClipLength_ = 0.0;  // Original clip.length at drag start (for stretch)
     double dragStartLengthBeats_ = 0.0;
 
     // Throttled update for live preview

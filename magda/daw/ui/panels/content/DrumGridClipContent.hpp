@@ -88,7 +88,7 @@ class DrumGridClipContent : public MidiEditorContent, private juce::Timer {
     void updateGridSize() final;
     void setGridPixelsPerBeat(double ppb) override;
     void setGridPlayheadBeat(double timelineBeat) override;
-    void setGridEditCursorPosition(double positionSeconds, bool visible) override;
+    void setGridEditCursorPosition(double beat, bool visible) override;
     void onScrollPositionChanged(int scrollX, int scrollY) override;
     void onGridResolutionChanged() final;
     void setGridPhasePreview(double beats, bool active) override;

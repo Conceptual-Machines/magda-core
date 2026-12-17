@@ -1968,14 +1968,19 @@ void Compiler::emitTrack(const TrackInfo& track) {
         case RouteKind::Track: {
             // An internal route carries the source track's post-mute output.
             // Nothing about it is live, so liveness is left to propagate from
-            // the source rather than asserted here.
+            // the source rather than asserted here. Metered ahead of the gate as
+            // a hardware input is, which is also where a take records it (#3632).
+            const auto metered = [&](PortRef routed) {
+                const auto meter = addOp(OpKind::Meter, liveInputMeterKey(track.id), {routed},
+                                         {SignalKind::Audio});
+                return emitInputRouteGate(track.id, 0, PortRef{meter, 0});
+            };
             if (const auto carried = carriedRoutes_.find(track.id);
                 carried != carriedRoutes_.end()) {
-                audioSources.push_back(
-                    emitInputRouteGate(track.id, 0, emitFeedbackReturn(carried->second)));
+                audioSources.push_back(metered(emitFeedbackReturn(carried->second)));
             } else if (const auto source = trackRoutedOutput_.find(route.trackId);
                        source != trackRoutedOutput_.end()) {
-                audioSources.push_back(emitInputRouteGate(track.id, 0, source->second));
+                audioSources.push_back(metered(source->second));
             } else {
                 diagnose("track " + std::to_string(track.id) + ": audio input track " +
                          std::to_string(route.trackId) + " is not compiled, input not connected");

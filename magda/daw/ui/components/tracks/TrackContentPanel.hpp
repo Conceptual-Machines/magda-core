@@ -141,10 +141,7 @@ class TrackContentPanel : public juce::Component,
     }
 
     // Timeline properties
-    void setTimelineLength(double lengthInSeconds);
-    double getTimelineLength() const {
-        return timelineLength;
-    }
+    void setTimelineLengthBeats(double lengthBeats);
 
     // Time display mode and tempo (for grid drawing)
     void setTimeDisplayMode(TimeDisplayMode mode);
@@ -187,10 +184,6 @@ class TrackContentPanel : public juce::Component,
     double pixelToBeats(int pixel) const;
     double secondsToBeats(double timeInSeconds) const;
     double beatsToSeconds(double beats) const;
-
-    // Time/pixel conversion (convenience wrappers — convert through beats)
-    double pixelToTime(int pixel) const;
-    int timeToPixel(double time) const;
 
     /** @brief @p r cut to the panel plus a bleed, so float shapes stay exact at deep zoom (#3569).
      */
@@ -241,9 +234,7 @@ class TrackContentPanel : public juce::Component,
     // wires this to force a clean overlay repaint each drag tick.
     std::function<void()> onClipDragOverlayRepaint;
     std::function<double(double)>
-        snapTimeToGrid;  // Callback to snap time to grid (provided by MainView)
-    std::function<double(double)>
-        snapBeatsToGrid;  // Callback to snap beats to grid (for automation, provided by MainView)
+        snapBeatsToGrid;  // Callback to snap beats to grid (provided by MainView)
     std::function<double()>
         getGridSpacingBeats;  // Returns current grid spacing in beats (for line stamp tool)
     // Multi-clip drag methods (public for ClipComponent access)
@@ -318,7 +309,7 @@ class TrackContentPanel : public juce::Component,
 
     // Ghost clip methods (for Alt+drag visual feedback)
     void setClipGhost(ClipId clipId, const juce::Rectangle<int>& bounds, const juce::Colour& colour,
-                      double contentOffsetSeconds = 0.0);
+                      double contentOffsetBeats = 0.0);
     void clearClipGhost(ClipId clipId);
     void clearAllClipGhosts();
 
@@ -362,10 +353,10 @@ class TrackContentPanel : public juce::Component,
     TrackRowParts<TrackLaneOverlay> overlays_;
     std::vector<TrackId> visibleTrackIds_;  // Track IDs in display order
     int selectedTrackIndex = -1;
-    double currentZoom = 1.0;     // horizontal zoom in pixels per beat
-    double scrollX_ = 0.0;        // the controller's horizontal scroll, whole pixels
-    double verticalZoom = 1.0;    // track height multiplier
-    double timelineLength = 0.0;  // Will be loaded from config
+    double currentZoom = 1.0;   // horizontal zoom in pixels per beat
+    double scrollX_ = 0.0;      // the controller's horizontal scroll, whole pixels
+    double verticalZoom = 1.0;  // track height multiplier
+    double timelineLengthBeats_ = 0.0;
     /// The timeline's length in beats, as the timeline state holds it.
     double timelineLengthBeats() const;
     ViewMode currentViewMode_ = ViewMode::Arrange;
@@ -610,7 +601,7 @@ class TrackContentPanel : public juce::Component,
         ClipId clipId = INVALID_CLIP_ID;
         juce::Rectangle<int> bounds;
         juce::Colour colour;
-        double contentOffsetSeconds = 0.0;  // where a slice ghost starts in its clip
+        double contentOffsetBeats = 0.0;  // where a slice ghost starts in its clip
     };
     std::vector<ClipGhost> clipGhosts_;
     void paintClipGhosts(juce::Graphics& g);
@@ -640,7 +631,7 @@ class TrackContentPanel : public juce::Component,
     // File Drag-and-Drop State
     // ========================================================================
     bool showDropIndicator_ = false;
-    double dropInsertTime_ = 0.0;
+    double dropInsertBeat_ = 0.0;
     int dropTargetTrackIndex_ = -1;
     std::vector<FileDropGhost> fileDropGhosts_;
 
@@ -648,6 +639,7 @@ class TrackContentPanel : public juce::Component,
     // (FileDragAndDropTarget) and the in-app drop path (DragAndDropTarget with
     // {type:"files", paths:[...]}). The in-app path exists because JUCE's
     // OS-level DnD does not work on Linux/Wayland.
+    double snappedDropBeat(int x) const;  // the beat a file drop at x lands on
     void beginFilesDropFeedback(const juce::StringArray& files, int x, int y);
     void updateFilesDropFeedback(int x, int y);
     void endFilesDropFeedback();
@@ -656,8 +648,8 @@ class TrackContentPanel : public juce::Component,
 
     // Group track extent cache — avoids walking all descendants every paint
     struct GroupExtent {
-        double earliest = 0.0;
-        double latest = 0.0;
+        double earliest = 0.0;  // beats
+        double latest = 0.0;    // beats
         bool hasClips = false;
     };
     std::unordered_map<TrackId, GroupExtent> groupExtentCache_;

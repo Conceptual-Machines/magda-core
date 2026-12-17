@@ -108,8 +108,7 @@ class SessionView : public juce::Component,
     void itemDragExit(const SourceDetails& details) override;
     void itemDropped(const SourceDetails& details) override;
 
-    /** Set the session clip playhead position (looped, in seconds).
-        -1.0 means no session clips are playing. */
+    /** Set each sounding session clip's playhead, in clip-elapsed beats (looped). */
     void setSessionPlayheadPositions(const std::unordered_map<ClipId, double>& positions);
 
     /** Set the timeline controller for tempo access. */
@@ -399,8 +398,8 @@ class SessionView : public juce::Component,
     std::unordered_map<TrackId, MidiActivity> headerMidiActivity_;
     void updateHeaderMidiActivity();
 
-    // Session playhead position (looped, seconds). -1.0 = inactive.
-    std::unordered_map<ClipId, double> clipPlayheadPositions_;
+    // Each sounding session clip's playhead, in clip-elapsed beats (looped).
+    std::unordered_map<ClipId, double> clipPlayheadBeats_;
     /// The clip a play click launched, selected once it sounds rather than at
     /// the click: the editor follows the clip that is playing, not the one
     /// waiting for its bar (#2674).

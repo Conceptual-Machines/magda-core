@@ -434,6 +434,14 @@ struct AudioEvent {
         return timelineToSource(timelineSeconds);
     }
 
+    /// Source seconds read from the anchor across @p beats lasting @p timelineSeconds.
+    double sourceExtentSeconds(double beats, double timelineSeconds) const {
+        const double anchor = anchorSeconds();
+        return unwarpedSourceSeconds(warpedSourceSeconds(anchor) +
+                                     warpExtentSeconds(beats, timelineSeconds)) -
+               anchor;
+    }
+
     /// Move the anchor @p warpSeconds further along the reading, so a clip
     /// cut there resumes where the uncut one was (#3017).
     void advanceAnchor(double warpSeconds) {
@@ -1398,10 +1406,8 @@ struct ClipInfo {
     double followActionDelayBeats = 0.0;
     int followActionLoopCount = 1;
 
-    // Per-clip playhead position (seconds, looped).
-    // Updated by SessionClipScheduler from audio-thread data.
-    // -1.0 = not playing.
-    double sessionPlayheadPos = -1.0;
+    // Session playhead in clip-elapsed beats, wrapped at the cycle; -1.0 = not playing.
+    double sessionPlayheadBeats = -1.0;
 
     // Constants
     static constexpr double MIN_CLIP_LENGTH = 0.1;
@@ -1646,19 +1652,6 @@ struct ClipInfo {
         return tempoMap.beatToTime(placement.endBeat());
     }
 
-    /// Timeline-domain seconds for the looping playback span — the length the
-    /// session playhead sweeps before it wraps. A looping clip wraps at its loop
-    /// length, which is the basis SessionClipScheduler uses for the playhead
-    /// position. This diverges from getTimelineLength() after a source-BPM
-    /// reinterpretation changes loopLengthBeats_ without touching
-    /// placement.lengthBeats; use this (not getTimelineLength) for the slot
-    /// progress overlay so the bar and the playhead stay consistent.
-    double getTimelineLoopLength(double projectBPM) const {
-        if (loopEnabled && isValidBpm(projectBPM))
-            return sessionCycleBeats(projectBPM) * 60.0 / projectBPM;
-        return getTimelineLength(projectBPM);
-    }
-
     /// What one pass of a session slot is worth, in project beats: the loop
     /// region when the clip loops, else the placement. The launcher retriggers
     /// on it and the playhead wraps on it (#2674). An audio region is its two
@@ -1675,7 +1668,8 @@ struct ClipInfo {
             } else if (!event->autoTempo && isValidBpm(projectBpm) &&
                        event->loopLengthSamples <= 0) {
                 if (const double seconds = event->sourceDurationSeconds(); seconds > 0.0)
-                    return event->sourceToTimeline(seconds) * projectBpm / 60.0;
+                    return event->sourceInstantToTimelineBeats(seconds, projectBpm) -
+                           event->sourceInstantToTimelineBeats(0.0, projectBpm);
             }
         }
         return placement.lengthBeats;

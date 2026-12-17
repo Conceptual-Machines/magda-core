@@ -6,6 +6,8 @@
 #include "JuceTestStateGuard.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/TrackManager.hpp"
+#include "magda/daw/ui/components/timeline/TimeRuler.hpp"
+#include "magda/daw/ui/components/waveform/WaveformGridComponent.hpp"
 #include "magda/daw/ui/panels/content/WaveformEditorContent.hpp"
 #include "magda/daw/ui/state/TimelineController.hpp"
 
@@ -20,6 +22,7 @@ class WaveformEditorGridTest final : public juce::UnitTest {
     void runTest() override {
         test::runWithCleanJuceState([this] { testGridIsTheClips(); });
         test::runWithCleanJuceState([this] { testSnapIsTheClips(); });
+        test::runWithCleanJuceState([this] { testBeatAxisSnapsToGridBeats(); });
     }
 
   private:
@@ -73,6 +76,22 @@ class WaveformEditorGridTest final : public juce::UnitTest {
         expect(editor.isSnapEnabled(), "Another clip snaps as it is set to");
         editor.setClip(first);
         expect(!editor.isSnapEnabled(), "and the first comes back without snap");
+    }
+
+    void testBeatAxisSnapsToGridBeats() {
+        beginTest("A beat axis snaps to grid beats from beat 1, whatever the tempo");
+
+        TimeRuler ruler;
+        ruler.setUnit(TimeRuler::Unit::Beats);
+        ruler.setTempo(133.0);
+        ruler.setBarOrigin(3.0);
+        daw::ui::WaveformGridComponent grid;
+        grid.setTimeRuler(&ruler);
+        grid.setGridResolutionBeats(0.25);
+
+        expect(grid.snapPositionToGrid(4.13) == 4.25, "a position lands on a sixteenth");
+        expect(grid.snapPositionToGrid(2.9) == 3.0, "and beat 1 is a grid line");
+        expect(grid.getGridSpacing() == 0.25, "one division is a sixteenth on the axis");
     }
 };
 

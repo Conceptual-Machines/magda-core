@@ -55,12 +55,12 @@ void PlaybackPositionTimer::timerCallback() {
     // listeners update synchronous UI such as the ruler, while grids may repaint later; both must
     // observe the same Session positions rather than opposite sides of this timer callback.
     auto clipPositions =
-        isPlaying ? engine_.getActiveClipPlayheadPositions() : std::unordered_map<ClipId, double>{};
+        isPlaying ? engine_.getActiveClipPlayheadBeats() : std::unordered_map<ClipId, double>{};
     if (!clipPositions.empty()) {
         auto& cm = ClipManager::getInstance();
-        for (const auto& [clipId, pos] : clipPositions) {
+        for (const auto& [clipId, beats] : clipPositions) {
             if (auto* clip = cm.getClip(clipId))
-                clip->sessionPlayheadPos = pos;
+                clip->sessionPlayheadBeats = beats;
         }
     }
 

@@ -1441,8 +1441,11 @@ class MockTransportApi : public TransportApi {
         playing = false;
         recording = false;
     }
+    /// Why Record is refused; empty lets it start.
+    std::string blocker;
+
     void setRecording(bool r) override {
-        recording = r;
+        recording = r && blocker.empty();
         if (recordingChanged)
             recordingChanged(r);
     }
@@ -1451,6 +1454,9 @@ class MockTransportApi : public TransportApi {
     }
     bool isRecording() const override {
         return recording;
+    }
+    std::string recordingBlocker() const override {
+        return blocker;
     }
     bool isLoopEnabled() const override {
         return loopEnabled;
