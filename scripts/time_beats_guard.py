@@ -72,14 +72,18 @@ def scan() -> Counter:
     return seen
 
 
-def read_allowlist() -> Counter:
+def parse_allowlist(text: str) -> Counter:
     allowed = Counter()
-    for raw in ALLOWLIST.read_text().split("\n"):
+    for raw in text.split("\n"):
         if not raw.strip() or raw.startswith("#"):
             continue
         rel, _, line = raw.partition(" | ")
         allowed[(rel, line)] += 1
     return allowed
+
+
+def read_allowlist() -> Counter:
+    return parse_allowlist(ALLOWLIST.read_text())
 
 
 def write_allowlist(entries: Counter) -> None:
@@ -88,19 +92,20 @@ def write_allowlist(entries: Counter) -> None:
     ALLOWLIST.write_text("\n".join(header + body) + "\n")
 
 
-def staged_additions() -> list[str]:
-    """Entries the staged allowlist adds over HEAD."""
+def git_allowlist(revision: str) -> Counter:
+    """The allowlist at a revision ("HEAD", or "" for the index); empty when it has none."""
     rel = ALLOWLIST.relative_to(ROOT).as_posix()
-    diff = subprocess.run(
-        ["git", "diff", "--cached", "--unified=0", "--", rel],
+    shown = subprocess.run(
+        ["git", "show", f"{revision}:{rel}"],
         cwd=ROOT, capture_output=True, text=True, check=False,
-    ).stdout
-    return [
-        line[1:]
-        for line in diff.split("\n")
-        if line.startswith("+") and not line.startswith("+++") and not line[1:].startswith("#")
-        and line[1:].strip()
-    ]
+    )
+    return parse_allowlist(shown.stdout) if shown.returncode == 0 else Counter()
+
+
+def staged_additions() -> list[str]:
+    """Entries the staged allowlist adds over HEAD, counted, so a reorder adds nothing."""
+    added = git_allowlist("") - git_allowlist("HEAD")
+    return [f"{rel} | {line}" for (rel, line), n in sorted(added.items()) for _ in range(n)]
 
 
 def main() -> int:
