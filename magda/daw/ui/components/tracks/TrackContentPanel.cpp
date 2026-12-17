@@ -7,6 +7,7 @@
 #include <cmath>
 #include <functional>
 #include <tuple>
+#include <unordered_set>
 
 #include "../../interaction/ArrangementHitTester.hpp"
 #include "../../panels/state/PanelController.hpp"
@@ -26,6 +27,7 @@
 #include "TrackControlsPolicy.hpp"
 #include "core/AutomationCommands.hpp"
 #include "core/ClipCommands.hpp"
+#include "core/ClipOcclusion.hpp"
 #include "core/ClipPlacementPolicy.hpp"
 #include "core/PasteTargetResolver.hpp"
 #include "core/PresetDrops.hpp"
@@ -167,6 +169,9 @@ std::vector<ClipInfo> TrackContentPanel::previewLaneClips(TrackId trackId) const
         return {};
 
     std::vector<ClipInfo> lane;
+    std::unordered_set<ClipId> placed;
+    std::unordered_set<ClipId> movingWith;
+    bool keepsOverlap = false;
     for (ClipId id : clipManager.getClipsOnTrack(trackId, ClipView::Arrangement)) {
         const auto* clip = clipManager.getClip(id);
         if (clip == nullptr)
@@ -180,10 +185,26 @@ std::vector<ClipInfo> TrackContentPanel::previewLaneClips(TrackId trackId) const
             double lengthBeats = 0.0;
             if (comp->previewPlacementBeats(tempoBPM, startBeat, lengthBeats))
                 previewed.setPlacementBeats(startBeat, lengthBeats);
+            if (comp->movesOnDrop()) {
+                for (ClipId other : clipManager.getClipsOnTrack(trackId, ClipView::Arrangement))
+                    if (const auto* o = clipManager.getClip(other);
+                        o != nullptr && other != id && overlapPlaysThrough(*clip, *o))
+                        movingWith.insert(other);
+            }
+            if (comp->placesOnDrop()) {
+                placed.insert(id);
+                keepsOverlap = keepsOverlap || comp->dropKeepsOverlap();
+                // Clips dragged together never trim each other.
+                if (comp->isPartOfMultiSelection())
+                    for (ClipId selected : SelectionManager::getInstance().getSelectedClips())
+                        placed.insert(selected);
+            }
             break;
         }
         lane.push_back(std::move(previewed));
     }
+    // Drawn as the drop will leave it: trimmed, or crossfading under Cmd (#3664).
+    previewDropOutcome(lane, placed, keepsOverlap, movingWith);
     return lane;
 }
 

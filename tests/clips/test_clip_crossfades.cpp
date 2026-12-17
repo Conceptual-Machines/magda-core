@@ -351,7 +351,8 @@ TEST_CASE("effective fades come from the overlap", "[crossfade]") {
     cm.setOverlapPlaysBoth(b, true);
 
     SECTION("a partial overlap fades each clip over what they share") {
-        cm.moveClipBeats(b, 6.0);  // overlap [6,8] = 2 beats = 1 s at 120 BPM
+        const ClipManager::KeepingOverlaps keeping;  // Cmd at the drop (#3664)
+        cm.moveClipBeats(b, 6.0);                    // overlap [6,8] = 2 beats = 1 s at 120 BPM
 
         CHECK(cm.getEffectiveFades(b, 120.0).fadeInSeconds == Catch::Approx(1.0));
         CHECK(cm.getEffectiveFades(a, 120.0).fadeOutSeconds == Catch::Approx(1.0));
@@ -366,7 +367,10 @@ TEST_CASE("effective fades come from the overlap", "[crossfade]") {
         const ClipId inside = createAudioBeats(trackId, 40.0, 4.0);
         cm.setAutoCrossfade(inside, true);
         cm.setOverlapPlaysBoth(inside, true);
-        cm.moveClipBeats(inside, 2.0);  // -> [2,6], strictly inside A's [0,8]
+        {
+            const ClipManager::KeepingOverlaps keeping;
+            cm.moveClipBeats(inside, 2.0);  // -> [2,6], strictly inside A's [0,8]
+        }
 
         const auto fades = cm.getEffectiveFades(inside, 120.0);
         CHECK(fades.fadeInSeconds == Catch::Approx(2.0));  // 4 beats = 2 s
@@ -633,7 +637,10 @@ TEST_CASE("crossfades can be resolved against a previewed lane", "[crossfade][ov
     cm.setAutoCrossfade(b, true);
     cm.setOverlapPlaysBoth(a, true);
     cm.setOverlapPlaysBoth(b, true);
-    cm.moveClipBeats(b, 6.0);
+    {
+        const ClipManager::KeepingOverlaps keeping;
+        cm.moveClipBeats(b, 6.0);
+    }
 
     auto laneFromModel = [&]() {
         std::vector<ClipInfo> lane;

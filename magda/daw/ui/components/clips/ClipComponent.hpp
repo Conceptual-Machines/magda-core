@@ -100,6 +100,16 @@ class ClipComponent : public juce::Component,
     /// beats. False when it is not being dragged, or when the gesture leaves it
     /// where it is (alt-drag duplicates the clip rather than moving it).
     bool previewPlacementBeats(double tempo, double& startBeat, double& lengthBeats) const;
+    /// Mid-drag: the drop moves or resizes the clip, so it trims or keeps what it lands on.
+    bool placesOnDrop() const;
+    /// Mid-drag: the drop moves the clip, keeping what it already plays through with.
+    bool movesOnDrop() const {
+        return isDragging_ && dragMode_ == DragMode::Move && !isDuplicating_;
+    }
+    /// Mid-drag: Cmd is held, so the drop keeps what the clip lands on (#3664).
+    bool dropKeepsOverlap() const {
+        return dropKeepsOverlap_;
+    }
 
     // Stretches of this clip where a clip it overlaps is playing with it, in
     // timeline beats (#2003). Pushed by the panel because it takes the whole
@@ -205,6 +215,9 @@ class ClipComponent : public juce::Component,
     bool shouldDeselectOnMouseUp_ = false;  // Delayed deselection for multi-selection
     bool pendingCopyDragAction_ =
         false;  // copy-drag modifier: copy on drag, edit cursor on release
+    /// Cmd press: toggles the selection on a plain release, or moves on a drag (#3664).
+    bool pendingSelectionToggle_ = false;
+    bool dropKeepsOverlap_ = false;
     bool pendingCopyDragIsGhost_ = false;  // the pending copy is a ghost copy
 
     // Audio clip drag state

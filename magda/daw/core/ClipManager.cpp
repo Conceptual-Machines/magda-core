@@ -1439,11 +1439,11 @@ void ClipManager::rebuildLinkGroupIndex() {
 void ClipManager::moveClipBeats(ClipId clipId, double newStartBeat, double tempo) {
     if (auto* clip = getClip(clipId)) {
         double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-        ClipOperations::moveContainerBeats(*clip, newStartBeat, bpm);
         // Notes maintain their relative position within the clip (startBeat unchanged)
         // so they move with the clip on the timeline
-        if (clip->view == ClipView::Arrangement)
-            resolveOverlaps(clipId);
+        resolveMove(clipId, [&](ClipInfo& moved) {
+            ClipOperations::moveContainerBeats(moved, newStartBeat, bpm);
+        });
         notifyClipPropertyChanged(clipId);
     }
 }
@@ -1473,10 +1473,11 @@ bool ClipManager::placeArrangementClip(ClipId clipId, TrackId newTrackId, double
     if (!trackChanged && !beatChanged)
         return false;
 
-    clip->trackId = newTrackId;
     const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-    ClipOperations::moveContainerBeats(*clip, newStartBeat, bpm);
-    resolveOverlaps(clipId);
+    resolveMove(clipId, [&](ClipInfo& moved) {
+        moved.trackId = newTrackId;
+        ClipOperations::moveContainerBeats(moved, newStartBeat, bpm);
+    });
     if (trackChanged)
         notifyClipsChanged();
     else
@@ -3333,6 +3334,22 @@ void ClipManager::clearAllClips() {
 // Overlap Resolution
 // ============================================================================
 
+void ClipManager::resolveMove(ClipId clipId, const std::function<void(ClipInfo&)>& move) {
+    auto* clip = getClip(clipId);
+    std::unordered_set<ClipId> playingWith;
+    for (const auto& [id, other] : clips_)
+        if (id != clipId && other.trackId == clip->trackId && other.view == clip->view &&
+            overlapPlaysThrough(*clip, other))
+            playingWith.insert(id);
+
+    move(*clip);
+    if (clip->view != ClipView::Arrangement)
+        return;
+    auto previous = std::exchange(movingWith_, std::move(playingWith));
+    resolveOverlaps(clipId);
+    movingWith_ = std::move(previous);
+}
+
 void ClipManager::resolveOverlaps(ClipId dominantClipId) {
     const auto* dominant = getClip(dominantClipId);
     if (dominant == nullptr || dominant->view != ClipView::Arrangement || resolvingOverlaps_)
@@ -3355,7 +3372,7 @@ void ClipManager::resolveOverlaps(ClipId dominantClipId) {
     std::vector<ClipId> covered;
     for (const auto& [id, clip] : clips_) {
         if (id == top.id || clip.trackId != top.trackId || clip.view != ClipView::Arrangement ||
-            placingTogether_.contains(id) || (top.overlapPlaysBoth && clip.overlapPlaysBoth))
+            placingTogether_.contains(id) || movingWith_.contains(id))
             continue;
         if (clip.placement.startBeat < end - kTouching &&
             clip.placement.endBeat() > start + kTouching)

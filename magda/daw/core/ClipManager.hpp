@@ -940,11 +940,14 @@ class ClipManager {
      * @brief Trim what @p dominantClipId lands on, and put it on top of its lane (#3664).
      *
      * A clip it covers partly loses that part, one it lands inside is split around it, and one it
-     * covers whole is deleted. A clip that already plays through overlaps with it, as both do
-     * after a kept overlap, and clips in a @ref PlacingTogether scope are left alone. Inside an
-     * @ref OverlapsHeld scope it only restacks; inside @ref KeepingOverlaps it keeps them.
+     * covers whole is deleted, whatever a clip's play-through switch says: the drop decides.
+     * A move leaves the clips it was already playing through with; a resize trims them. Clips
+     * in a @ref PlacingTogether scope are left alone. Inside an @ref OverlapsHeld scope it only
+     * restacks; inside @ref KeepingOverlaps it keeps them.
      */
     void resolveOverlaps(ClipId dominantClipId);
+    /// Moves @p clipId by @p move, keeping the clips it plays through with (#3664).
+    void resolveMove(ClipId clipId, const std::function<void(ClipInfo&)>& move);
 
     /// How many placements have trimmed or kept something, so a command can tell whether its
     /// own did.
@@ -1071,6 +1074,7 @@ class ClipManager {
     /// See resolveOverlaps: the clips of the gesture in progress, holds in force, and whether a
     /// trim is under way (its own resizes and splits must not resolve again).
     std::unordered_set<ClipId> placingTogether_;
+    std::unordered_set<ClipId> movingWith_;  // what a moving clip already plays through with
     int overlapsHeld_ = 0;
     int keepingOverlaps_ = 0;
     bool resolvingOverlaps_ = false;
