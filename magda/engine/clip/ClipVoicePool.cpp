@@ -711,11 +711,17 @@ void ClipVoicePool::service() {
                     // priming length; replace it rather than keeping stale audio.
                     const auto how = sourceReadFor(event, context_.sampleRate);
                     const auto setup = stretchSetupFor(*candidate.clip, event, context_);
+                    const auto found = streams_.find(key);
 
-                    if (const auto found = streams_.find(key);
-                        found != streams_.end() && found->second.path == event.filePath &&
+                    // Only the tempo moved: a clip playing through it keeps its stretcher and
+                    // stream. A slot is always taken as playing, and its opening moves instead.
+                    const auto retimed = found != streams_.end() && candidate.sounding &&
+                                         found->second.setup != setup &&
+                                         stretcherServes(found->second.setup, setup);
+
+                    if (found != streams_.end() && found->second.path == event.filePath &&
                         found->second.read == how && found->second.session == candidate.session &&
-                        (!candidate.session ||
+                        (!candidate.session || retimed ||
                          (found->second.setup == setup &&
                           found->second.cueSamples == cueFor(*candidate.clip, event,
                                                              event.span.seconds.start,
@@ -728,7 +734,7 @@ void ClipVoicePool::service() {
                         // the stretcher is replaced; it is state and a warm-up,
                         // both of which a rate or pitch change invalidates
                         // anyway.
-                        if (reuse.setup != setup) {
+                        if (reuse.setup != setup && !retimed) {
                             reuse.setup = setup;
                             reuse.stretcher = makeStretcher(setup);
                             reuse.preRoll = reuse.stretcher != nullptr
@@ -742,9 +748,10 @@ void ClipVoicePool::service() {
                         // already inside is left alone, because a reader that is
                         // playing cannot be pointed elsewhere and the next read
                         // corrects it anyway, at the cost of a seek.
-                        if (const auto cue =
-                                cueFor(*candidate.clip, event, event.span.seconds.start, reuse);
-                            reuse.cueSamples != cue) {
+                        const auto cue =
+                            cueFor(*candidate.clip, event, event.span.seconds.start, reuse);
+                        const auto reopened = candidate.session && reuse.cueSamples != cue;
+                        if (!candidate.session && reuse.cueSamples != cue) {
                             if (reuse.stream != nullptr && !candidate.sounding)
                                 reuse.stream->seek(cue);
 
@@ -755,7 +762,11 @@ void ClipVoicePool::service() {
                             ++unreadable;
 
                         if (reuse.stream != nullptr) {
-                            if (!candidate.loopDestination) {
+                            if (reopened) {
+                                // The stream's cached opening is for the old cue.
+                                prepareLoopDestination(reuse, *candidate.clip, event,
+                                                       event.span.seconds.start, tempo);
+                            } else if (!candidate.loopDestination) {
                                 if (reuse.retainedCount > 0) {
                                     if (reuse.stream->retain({})) {
                                         reuse.retainedStart =

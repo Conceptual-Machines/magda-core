@@ -51,12 +51,8 @@ int samplesOf(juce::dsp::AudioBlock<const float> block) {
     return static_cast<int>(block.getNumSamples());
 }
 
-/// A pre-roll buffer big enough for the rate an event usually runs at, with room
-/// for it to wander. Auto tempo's rate moves with the tempo curve, so the rate at
-/// the moment of a locate is not the rate this was sized for; a quarter again
-/// covers an ordinary tempo ramp, and beyond that priming is short rather than
-/// wrong.
-constexpr double kPreRollHeadroom = 1.25;
+/// A pre-roll buffer big enough for the rate an event usually runs at, with room to wander.
+constexpr double kPreRollHeadroom = kRateHeadroom;
 
 /// The rate buffers are sized for: the peak, and never below the usual rate.
 double sizingRate(const StretchSetup& setup) {
@@ -259,7 +255,10 @@ class SoundTouchClipStretcher final : public ClipStretcher {
         deinterleaved_.resize(static_cast<std::size_t>(stretchWorkSamples(setup.maxBlockSamples)) *
                               channels_);
 
-        allocatePreRoll(channels_, preRollSamples(sizingRate(setup)));
+        // The headroom a kept stretcher may be primed at after a tempo change (stretcherServes).
+        const auto preRollRoom =
+            static_cast<int>(std::ceil(preRollSamples(sizingRate(setup)) * kPreRollHeadroom));
+        allocatePreRoll(channels_, preRollRoom);
 
         // Grow SoundTouch's FIFOs off the audio thread. The front buffer must
         // hold its longest sequence plus the largest input push. clear() keeps
@@ -280,8 +279,8 @@ class SoundTouchClipStretcher final : public ClipStretcher {
             touch_.setTempo(rate);
             // Priming retains its output now, so reserve room for the entire
             // lookahead at each rate as well as for one processing batch.
-            pushSilence(std::max(preRollSamples(sizingRate(setup)),
-                                 touch_.getSetting(SETTING_NOMINAL_INPUT_SEQUENCE) + 1));
+            pushSilence(
+                std::max(preRollRoom, touch_.getSetting(SETTING_NOMINAL_INPUT_SEQUENCE) + 1));
             drainAll();
         }
 
@@ -667,6 +666,15 @@ ClipStretcher::PreRoll ClipStretcher::readPreRoll(PrefetchStream& stream, std::i
     stream.read(until - count, region, count, ReadPurpose::priming);
 
     return {region, stream.missingFrames(ReadPurpose::priming) - owed};
+}
+
+bool stretcherServes(const StretchSetup& built, const StretchSetup& wanted) {
+    if (!built.followsTempo || !wanted.followsTempo)
+        return built == wanted;
+    auto rateless = wanted;
+    rateless.nominalRate = built.nominalRate;
+    rateless.peakRate = built.peakRate;
+    return rateless == built && sizingRate(wanted) <= sizingRate(built) * kRateHeadroom;
 }
 
 std::unique_ptr<ClipStretcher> makeStretcher(const StretchSetup& setup) {

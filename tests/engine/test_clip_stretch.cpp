@@ -15,6 +15,7 @@
 #include "clip/EventPlacement.hpp"
 #include "core/TimeStretchModes.hpp"
 #include "io/SourceReaders.hpp"
+#include "transport/TempoMap.hpp"
 
 /**
  * Playing a clip at a speed and a pitch that are not its file's (#2037).
@@ -1645,4 +1646,130 @@ TEST_CASE("The first 200 ms at unity matches the source with BEAT on and off",
             CHECK(stream.missingFrames(magda::engine::ReadPurpose::priming) == 0);
         }
     }
+}
+
+namespace {
+
+/// A stretcher with an output latency, recording the file samples it is fed. Its read-ahead grows
+/// with the rate, as a real one's does.
+class LatentStretcher final : public magda::engine::ClipStretcher {
+  public:
+    static constexpr int kLatency = 1024;
+
+    int readAheadSamples(double rate) const override {
+        return static_cast<int>(std::ceil(kLatency * rate));
+    }
+    int outputLatencySamples() const override {
+        return kLatency;
+    }
+    int preRollSamples(double) const override {
+        return 0;
+    }
+    void reset() override {}
+
+    std::int64_t prime(PrefetchStream&, std::int64_t, int, double) override {
+        ++primes;
+        return 0;
+    }
+
+    void process(juce::dsp::AudioBlock<const float> input, double, double,
+                 juce::dsp::AudioBlock<float> output) override {
+        if (input.getNumSamples() > 0) {
+            const auto* fed = input.getChannelPointer(0);
+            cells.push_back({static_cast<std::int64_t>(fed[0]),
+                             static_cast<std::int64_t>(fed[input.getNumSamples() - 1]),
+                             static_cast<int>(input.getNumSamples())});
+        }
+        output.clear();
+    }
+
+    struct Fed {
+        std::int64_t first = 0;
+        std::int64_t last = 0;
+        int count = 0;
+    };
+
+    int primes = 0;
+    std::vector<Fed> cells;
+};
+
+BlockInfo blockOn(const magda::engine::TempoMap& map, double startSeconds, bool continuous) {
+    auto block = blockFrom(startSeconds, continuous);
+    block.sampleRate = kSampleRate;
+    block.beats.start = map.timeToBeat(block.seconds.start);
+    block.beats.end = map.timeToBeat(block.seconds.end);
+    block.tempo = &map;
+    return block;
+}
+
+AudioClipPlayback beatSyncedOn(const magda::engine::TempoMap& map) {
+    SnapshotSpan span;
+    span.beats = {0.0, 800.0};
+    span.seconds = {map.beatToTime(0.0), map.beatToTime(800.0)};
+    auto clip = clipOver(1, span, 0);
+    auto& event = clip.events.front();
+    event.autoTempo = true;
+    event.interpBpm = 120.0;
+    event.timeStretchMode = mode::kSignalsmith;
+    return clip;
+}
+
+}  // namespace
+
+TEST_CASE("A beat-synced clip carries on through a tempo change",
+          "[engine][clip][stretch][tempo]") {
+    // The transport keeps the beat and moves the seconds (TransportClock: followTempo), so the
+    // block after the change is continuous. The voice carries on rather than priming again, and
+    // what it feeds the stretcher runs on from where it was.
+    const magda::engine::TempoMap slow({{0.0, 120.0, 0.0f}}, {{0.0, 4, 4}});
+    const magda::engine::TempoMap fast({{0.0, 150.0, 0.0f}}, {{0.0, 4, 4}});
+    REQUIRE(slow.fingerprint() != fast.fingerprint());
+
+    magda::engine::ClipVoice voice;
+    voice.prepare(context());
+
+    PrefetchStream stream(std::make_unique<CountingReader>(), context(), {65536, 8});
+    juce::AudioBuffer<float> scratch(2, magda::engine::stretchScratchSamples(kBlockSize));
+    juce::AudioBuffer<float> out(2, kBlockSize);
+    LatentStretcher stretcher;
+
+    const auto render = [&](const AudioClipPlayback& clip, const BlockInfo& block) {
+        while (stream.fill()) {
+        }
+        out.clear();
+        voice.render(clip, clip.events.front(), block, stream, &stretcher, 0,
+                     juce::dsp::AudioBlock<float>(scratch), juce::dsp::AudioBlock<float>(out));
+        while (stream.fill()) {
+        }
+    };
+
+    const auto before = beatSyncedOn(slow);
+    auto seconds = blockTime(100);
+    for (auto block = 0; block < 20; ++block) {
+        render(before, blockOn(slow, seconds, block > 0));
+        seconds += kBlockSize / kSampleRate;
+    }
+    REQUIRE(stretcher.primes == 1);
+    const auto fedBefore = stretcher.cells.size();
+
+    // The change lands at the beat the cursor stands on.
+    const auto after = beatSyncedOn(fast);
+    seconds = fast.beatToTime(slow.timeToBeat(seconds));
+    for (auto block = 0; block < 200; ++block) {
+        render(after, blockOn(fast, seconds, true));
+        seconds += kBlockSize / kSampleRate;
+    }
+
+    CHECK(stretcher.primes == 1);
+    CHECK(stream.underruns() == 0);
+
+    const auto& cells = stretcher.cells;
+    REQUIRE(cells.size() > fedBefore + 100);
+    for (auto index = fedBefore - 4; index < cells.size(); ++index) {
+        INFO("cell " << index);
+        REQUIRE(cells[index].first == cells[index - 1].last + 1);
+    }
+
+    // Eased onto the new rate, and running at it by the end.
+    CHECK(cells.back().count == 160);
 }
