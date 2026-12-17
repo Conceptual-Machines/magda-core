@@ -561,8 +561,8 @@ class HostedParameterEditsTest final : public juce::UnitTest {
     void testARenderedDeviceIsFencedByItsOwnBlock() {
         beginTest("A rendered device's fence waits for its next real block (#3702)");
 
-        // A long block, so the fence's two-block wait outlasts a busy test machine.
-        Rig rig(4096);
+        // A 1.4 s block, so only a thread unscheduled for 2.7 s sends the fence to its fallback.
+        Rig rig(1 << 16);
         rig.device->setRendered(true);
         expect(rig.device->queueParameterEdit(2, 0.6f).has_value(), "Taken");
         expect(!rig.device->editsFenced(), "Waiting for a block");
