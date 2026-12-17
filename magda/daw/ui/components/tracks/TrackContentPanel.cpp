@@ -2608,22 +2608,16 @@ void TrackContentPanel::rebuildClipComponents() {
         auto clipComp = std::make_unique<ClipComponent>(clip.id, this);
 
         // Set up callbacks - all clip operations go through the undo system
-        clipComp->onClipMoved = [this](ClipId id, double newStartBeat) {
-            auto cmd =
-                std::make_unique<MoveClipCommand>(id, BeatPosition{newStartBeat}, getTempo());
-            UndoManager::getInstance().executeCommand(std::move(cmd));
-        };
-
-        clipComp->onClipMovedToTrack = [](ClipId id, TrackId newTrackId) {
-            // The same question the command asks, asked first so a refused move
-            // is not an undo step that does nothing.
-            const auto* target = TrackManager::getInstance().getTrack(newTrackId);
-            const auto* dragged = ClipManager::getInstance().getClip(id);
-            if (target == nullptr || dragged == nullptr || !trackAcceptsClip(*target, *dragged))
-                return;
-
-            auto cmd = std::make_unique<MoveClipToTrackCommand>(id, newTrackId);
-            UndoManager::getInstance().executeCommand(std::move(cmd));
+        clipComp->onClipMoved = [this](ClipId id, double newStartBeat, TrackId newTrackId) {
+            // A track that refuses the clip leaves it on its own.
+            if (newTrackId != INVALID_TRACK_ID) {
+                const auto* target = TrackManager::getInstance().getTrack(newTrackId);
+                const auto* dragged = ClipManager::getInstance().getClip(id);
+                if (target == nullptr || dragged == nullptr || !trackAcceptsClip(*target, *dragged))
+                    newTrackId = INVALID_TRACK_ID;
+            }
+            UndoManager::getInstance().executeCommand(std::make_unique<MoveClipCommand>(
+                id, BeatPosition{newStartBeat}, getTempo(), newTrackId));
         };
 
         clipComp->onClipResized = [this](ClipId id, double newLengthBeats, bool fromStart) {
@@ -2641,14 +2635,22 @@ void TrackContentPanel::rebuildClipComponents() {
             if (clipsToResize.size() > 1)
                 UndoManager::getInstance().beginCompoundOperation("Resize Clips");
 
+            // Every length comes from the clips as the gesture found them, and none of them
+            // trims another (#3664).
+            std::vector<std::pair<ClipId, double>> lengths;
             for (auto cid : clipsToResize) {
                 const auto* c = ClipManager::getInstance().getClip(cid);
                 if (!c)
                     continue;
                 const double clipLen = juce::jmax(ClipOperations::MIN_CLIP_LENGTH * bpm / 60.0,
                                                   c->placement.lengthBeats + lengthDelta);
+                lengths.emplace_back(cid, clipLen);
+            }
+            for (const auto& [cid, clipLen] : lengths) {
                 auto cmd =
                     std::make_unique<ResizeClipCommand>(cid, BeatDuration{clipLen}, fromStart, bpm);
+                if (clipsToResize.size() > 1)
+                    cmd->setTogether(clipsToResize);
                 UndoManager::getInstance().executeCommand(std::move(cmd));
             }
 

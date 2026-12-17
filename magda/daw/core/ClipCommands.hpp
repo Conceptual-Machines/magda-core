@@ -150,7 +150,11 @@ class SplitClipCommand : public SnapshotCommand<ClipInfo> {
  */
 class MoveClipCommand : public ValidatedCommand {
   public:
-    MoveClipCommand(ClipId clipId, BeatPosition newStartBeat, double tempo = 0.0);
+    /// @p targetTrackId moves it to another track in the same step; @p together are the clips
+    /// moving with it, which it does not trim (ClipManager::resolveOverlaps).
+    MoveClipCommand(ClipId clipId, BeatPosition newStartBeat, double tempo = 0.0,
+                    TrackId targetTrackId = INVALID_TRACK_ID,
+                    std::unordered_set<ClipId> together = {});
 
     juce::String getDescription() const override {
         return "Move Clip";
@@ -167,8 +171,40 @@ class MoveClipCommand : public ValidatedCommand {
     ClipId clipId_;
     double newStartBeat_;
     double tempo_;
+    TrackId targetTrackId_;
+    std::unordered_set<ClipId> together_;
     std::vector<ClipInfo> arrangementSnapshot_;
     ClipStateCapture states_;
+    /// A move that trimmed takes no later move into it: redo replays only the last target.
+    bool trimmed_ = false;
+};
+
+/**
+ * @brief Trim what a gesture's clips landed on, once every one of them is in place (#3664).
+ *
+ * For copies placed with ClipManager::OverlapsHeld: trimming as each landed could cut a source
+ * that a later copy still had to be made from. Takes the copies' commands, from the same compound
+ * step, since a redone copy has a new id.
+ */
+class DuplicateClipCommand;
+
+class TrimUnderClipsCommand : public UndoableCommand {
+  public:
+    explicit TrimUnderClipsCommand(std::vector<const DuplicateClipCommand*> copies);
+
+    juce::String getDescription() const override {
+        return "Trim Under Clips";
+    }
+
+    void execute() override;
+    void undo() override;
+    std::optional<EditForm> editForm() const override;
+
+  private:
+    std::vector<const DuplicateClipCommand*> copies_;
+    std::vector<std::pair<TrackId, std::vector<ClipInfo>>> lanes_;
+    ClipStateCapture states_;
+    bool executed_ = false;
 };
 
 /**
@@ -203,7 +239,8 @@ class MoveSessionClipCommand : public ValidatedCommand {
  */
 class MoveClipToTrackCommand : public ValidatedCommand {
   public:
-    MoveClipToTrackCommand(ClipId clipId, TrackId newTrackId);
+    MoveClipToTrackCommand(ClipId clipId, TrackId newTrackId,
+                           std::unordered_set<ClipId> together = {});
 
     juce::String getDescription() const override {
         return "Move Clip to Track";
@@ -217,6 +254,7 @@ class MoveClipToTrackCommand : public ValidatedCommand {
   private:
     ClipId clipId_;
     TrackId newTrackId_;
+    std::unordered_set<ClipId> together_;
     std::vector<ClipInfo> arrangementSnapshot_;
     ClipStateCapture states_;
 };
@@ -239,6 +277,16 @@ class ResizeClipCommand : public SnapshotCommand<ClipInfo> {
     void mergeWith(const UndoableCommand* other) override;
     std::optional<EditForm> editForm() const override;
 
+    /// Off for a step a later edit finishes, so the clips under it are trimmed once, to its end.
+    void setTrimsUnder(bool trims) {
+        trimsUnder_ = trims;
+    }
+
+    /// The clips resized in the same gesture, which never trim one another.
+    void setTogether(std::unordered_set<ClipId> together) {
+        together_ = std::move(together);
+    }
+
   protected:
     ClipInfo captureState() override;
     void restoreState(const ClipInfo& state) override;
@@ -249,6 +297,12 @@ class ResizeClipCommand : public SnapshotCommand<ClipInfo> {
     double newLengthBeats_;
     bool fromStart_;
     double tempo_;
+    bool trimsUnder_ = true;
+    std::unordered_set<ClipId> together_;
+    /// See MoveClipCommand::trimmed_.
+    bool trimmed_ = false;
+    /// The lane before the resize, which may trim its neighbours.
+    std::vector<ClipInfo> laneBefore_;
     ClipStateCapture states_;
 };
 
@@ -346,8 +400,19 @@ class DuplicateClipCommand : public ValidatedCommand {
     }
     std::optional<EditForm> editForm() const override;
 
+    /// Off for a copy a later edit finishes (ResizeClipCommand::setTrimsUnder).
+    void setTrimsUnder(bool trims) {
+        trimsUnder_ = trims;
+    }
+
   private:
     ClipId sourceClipId_;
+    bool trimsUnder_ = true;
+    /// The arrangement lane the copy lands on, before it trims anything there.
+    TrackId laneTrack_ = INVALID_TRACK_ID;
+    std::vector<ClipInfo> laneBefore_;
+    /// The copy the first run made, which a redo restores under the same id.
+    ClipId madeClipId_ = INVALID_CLIP_ID;
     bool hasExplicitStartBeat_ = false;
     double startBeat_ = 0.0;
     TrackId targetTrackId_;           // INVALID = same track

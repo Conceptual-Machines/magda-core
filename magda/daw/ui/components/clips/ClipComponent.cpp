@@ -1916,10 +1916,6 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
         dragMode_ = DragMode::Move;
     }
 
-    // Bring to front so the dragged/resized clip renders on top of neighbours
-    if (dragMode_ != DragMode::None)
-        toFront(false);
-
     repaint();
 }
 
@@ -1994,7 +1990,10 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
         return;
     }
 
-    // Single clip drag logic
+    // Single clip drag logic. Drawn on top while it moves; a click alone keeps the order that
+    // plays (#3664).
+    if (!isDragging_)
+        toFront(false);
     isDragging_ = true;
 
     // Convert pixel delta to time delta
@@ -2525,11 +2524,12 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
     auto& selectionManager = SelectionManager::getInstance();
     if (isDragging_ && parentPanel_ && selectionManager.getSelectedClipCount() > 1 &&
         selectionManager.isClipSelected(clipId_) && dragMode_ == DragMode::Move) {
-        // Finish multi-clip drag via parent
-        parentPanel_->finishMultiClipDrag();
+        // Finish multi-clip drag via parent. A drop that deletes a clip rebuilds the
+        // components, this one included, so nothing is touched after it.
         dragMode_ = DragMode::None;
         isDragging_ = false;
         shouldDeselectOnMouseUp_ = false;
+        parentPanel_->finishMultiClipDrag();
         return;
     }
 
@@ -2604,14 +2604,14 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                         parentPanel_->clearClipGhost(clipId_);
                     }
 
-                    // Normal move: update original clip position
+                    // Normal move: to the new beat and track in one step, so what it trims is
+                    // only what it lands on.
                     if (onClipMoved) {
-                        onClipMoved(clipId_, finalStartBeats);
+                        onClipMoved(clipId_, finalStartBeats,
+                                    targetTrackId != dragStartTrackId_ ? targetTrackId
+                                                                       : INVALID_TRACK_ID);
                         if (safeThis == nullptr)
                             return;
-                    }
-                    if (targetTrackId != dragStartTrackId_ && onClipMovedToTrack) {
-                        onClipMovedToTrack(clipId_, targetTrackId);
                     }
                 }
                 break;
@@ -2643,10 +2643,10 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                     }
                 }
 
+                dragStartSelectedClipSnapshots_.clear();
                 if (onClipResized) {
                     onClipResized(clipId_, finalLengthBeats, true);
                 }
-                dragStartSelectedClipSnapshots_.clear();
                 break;
             }
 
@@ -2678,10 +2678,10 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                     }
                 }
 
+                dragStartSelectedClipSnapshots_.clear();
                 if (onClipResized) {
                     onClipResized(clipId_, finalLengthBeats, false);
                 }
-                dragStartSelectedClipSnapshots_.clear();
                 break;
             }
 

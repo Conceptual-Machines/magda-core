@@ -133,8 +133,8 @@ class ClipComponent : public juce::Component,
     }
 
     // Callbacks
-    std::function<void(ClipId, double)> onClipMoved;          // clipId, newStartBeat
-    std::function<void(ClipId, TrackId)> onClipMovedToTrack;  // clipId, newTrackId
+    /// clipId, newStartBeat, and the track it moves to, or INVALID_TRACK_ID for its own.
+    std::function<void(ClipId, double, TrackId)> onClipMoved;
     std::function<void(ClipId, double, bool)> onClipResized;  // clipId, newLengthBeats, fromStart
     std::function<void(ClipId)> onClipSelected;
     std::function<void(ClipId)> onClipDoubleClicked;
