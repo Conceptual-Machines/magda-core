@@ -18,6 +18,7 @@
 #include "magda/daw/core/TrackCommands.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/core/UndoManager.hpp"
+#include "tests/ScopedPresetEnvironment.hpp"
 
 using namespace magda;
 
@@ -55,6 +56,7 @@ struct PresetDirectoryScope {
         directory.deleteRecursively();
     }
 
+    magda::test::ScopedPresetEnvironment environment;
     std::string previous;
     juce::File directory;
 };

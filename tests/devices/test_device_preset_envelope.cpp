@@ -19,6 +19,7 @@
 #include "magda/daw/core/PresetManager.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/project/serialization/ProjectSerializer.hpp"
+#include "tests/ScopedPresetEnvironment.hpp"
 
 using namespace magda;
 
@@ -53,6 +54,7 @@ struct ScratchPresets {
                                                                                           ".mps");
     }
 
+    magda::test::ScopedPresetEnvironment environment;
     juce::File root;
     std::string previous;
 };
