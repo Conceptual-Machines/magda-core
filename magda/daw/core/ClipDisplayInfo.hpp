@@ -65,6 +65,7 @@ struct ClipDisplayInfo {
     double loopOffset;                    // phase within the loop region (source-time)
     double loopPhasePositionSeconds;      // phase position on the axis
     double beatOnePositionSeconds = 0.0;  // the clip's beat 1 (#3651), from file start
+    double startEdgeSource = 0.0;         // the source instant at clipEdgeSpan's start
 
     // Active editor span on the original source-file ruler. Reversal mirrors
     // waveform content inside this range without moving the range itself.
@@ -300,8 +301,13 @@ struct ClipDisplayInfo {
         d.loopEndPositionSeconds = d.loopStartPositionSeconds + d.loopLengthSeconds;
 
         d.offsetPositionSeconds = d.sourceToTimeline(clipOffset);
-        d.beatOnePositionSeconds = d.sourceToTimeline(event.beatOneSeconds());
+        d.beatOnePositionSeconds =
+            d.sourceToTimeline(event.warpedSourceSeconds(event.beatOneSeconds()));
         d.loopPhasePositionSeconds = d.loopStartPositionSeconds + d.sourceToTimeline(d.loopOffset);
+        d.startEdgeSource = !d.isLooped() ? clipOffset
+                            : d.loopPhasePositionSeconds < d.loopEndPositionSeconds
+                                ? d.loopRegionStartSource + d.loopOffset
+                                : d.loopRegionStartSource;
 
         d.activeRegionStartPositionSeconds =
             d.isLooped() ? d.loopStartPositionSeconds : d.offsetPositionSeconds;

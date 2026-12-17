@@ -556,6 +556,8 @@ class PianoRollGridComponent : public juce::Component,
     double snapBeatToGridFloor(int mouseX) const;
     /// Display beat of the clip's beat 1 (#3651) in relative mode; 0 on the timeline.
     double barOriginDisplayBeats() const;
+    /// Where @p clipId's left and right borders are drawn, in display beats.
+    std::pair<double, double> clipEdgeDisplayBeats(ClipId clipId) const;
 
     // Note management
     void createNoteComponents();

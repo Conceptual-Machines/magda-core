@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <set>
 #include <utility>
 #include <vector>
@@ -115,6 +116,33 @@ struct GridConstants {
                 return {static_cast<int>(std::round(num)), den};
         }
         return {1, std::max(1, static_cast<int>(std::round(4.0 / beats)))};
+    }
+
+    /** Set 1 Here (#3651) takes a clip edge drawn within this many pixels of the click. */
+    static constexpr double beatOneEdgeCatchPixels = 8.0;
+
+    /** The index of the nearest of @p edges within beatOneEdgeCatchPixels of @p position, or -1. */
+    static int beatOneEdge(double position, std::initializer_list<double> edges,
+                           double pixelsPerUnit) {
+        int best = -1;
+        double bestPixels = beatOneEdgeCatchPixels;
+        int index = 0;
+        for (const double edge : edges) {
+            const double pixels = std::abs(edge - position) * pixelsPerUnit;
+            if (pixels <= bestPixels) {
+                best = index;
+                bestPixels = pixels;
+            }
+            ++index;
+        }
+        return best;
+    }
+
+    /** Set 1 Here's position: the edge beatOneEdge catches, otherwise @p snapped. */
+    static double beatOneAt(double position, double snapped, std::initializer_list<double> edges,
+                            double pixelsPerUnit) {
+        const int edge = beatOneEdge(position, edges, pixelsPerUnit);
+        return edge < 0 ? snapped : *(edges.begin() + edge);
     }
 
     // ===== Grid alignment and classification utilities =====

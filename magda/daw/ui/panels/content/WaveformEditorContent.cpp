@@ -494,8 +494,15 @@ WaveformEditorContent::WaveformEditorContent() {
     gridComponent_->onSliceAtGrid = [this]() { sliceAtGrid(); };
     gridComponent_->onSliceWarpMarkersToDrumGrid = [this]() { sliceWarpMarkersToDrumGrid(); };
     gridComponent_->onSliceAtGridToDrumGrid = [this]() { sliceAtGridToDrumGrid(); };
-    gridComponent_->onSetBeatOne = [this](double displaySeconds) {
-        const auto sourceSeconds = cachedDisplayInfo_.timelineToSource(displaySeconds);
+    gridComponent_->onSetBeatOne = [this](double displaySeconds, bool atStartEdge) {
+        const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
+        if (clip == nullptr || !clip->isAudio())
+            return;
+        // The axis is warp time when warped; beat 1 is kept on the source.
+        const auto sourceSeconds = atStartEdge
+                                       ? cachedDisplayInfo_.startEdgeSource
+                                       : magda::audioEventRef(*clip).unwarpedSourceSeconds(
+                                             cachedDisplayInfo_.timelineToSource(displaySeconds));
         magda::UndoManager::getInstance().executeCommand(
             std::make_unique<magda::SetClipPropertyCommand>(
                 editingClipId_, "Set 1 Here", [sourceSeconds](auto& clips, magda::ClipId id) {

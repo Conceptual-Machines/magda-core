@@ -2302,6 +2302,41 @@ static ClipInfo makeWarpedSliceClip() {
     return clip;
 }
 
+TEST_CASE("Set 1 Here on a warped clip's left border puts bar 1 on the border",
+          "[clip][display][warp][3651]") {
+    auto clip = makeWarpedSliceClip();
+    auto& event = *clip.primaryEvent();
+
+    SECTION("the border is where the anchor's warp time is") {
+        event.setAnchorSeconds(2.0);  // warp time 1 s
+    }
+    SECTION("the file start plays a second into warp time") {
+        event.warpMarkers = {{0.0, 1.0}, {4.0, 5.0}};
+        event.setAnchorSeconds(0.0);
+    }
+
+    const auto info = ClipDisplayInfo::from(clip, 120.0, 30.0);
+    const double border = info.clipEdgeSpan(2.0).first;
+    // As the audio editor stores a caught start border: the clip's own start instant.
+    event.beatOneSamples = event.secondsToSourceSamples(info.startEdgeSource);
+    REQUIRE(event.beatOneSeconds() == event.anchorSeconds());
+    REQUIRE(ClipDisplayInfo::from(clip, 120.0, 30.0).beatOnePositionSeconds ==
+            Catch::Approx(border));
+}
+
+TEST_CASE("A looped clip's start border is its phase within the loop", "[clip][display][3651]") {
+    auto clip = makeSliceClip(0.0, 4.0);
+    clip.loopEnabled = true;
+    auto& event = *clip.primaryEvent();
+    event.setLoopStartSeconds(1.0);
+    event.setLoopLengthSeconds(2.0);
+    event.setAnchorSeconds(4.5);  // wraps to 1.5 s into the loop
+    const auto info = ClipDisplayInfo::from(clip, 120.0, 30.0);
+    REQUIRE(info.startEdgeSource == Catch::Approx(2.5));
+    REQUIRE(info.sourceToTimeline(info.startEdgeSource) ==
+            Catch::Approx(info.clipEdgeSpan(4.0).first));
+}
+
 TEST_CASE("Slicing to a Drum Grid makes no empty slice", "[clip][command][slice][3654]") {
     // 100 BPM: a beat is 0.6 s, which no binary fraction holds exactly.
     constexpr double bpm = 100.0;

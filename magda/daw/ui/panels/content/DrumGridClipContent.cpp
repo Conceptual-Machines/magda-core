@@ -44,6 +44,7 @@
 #include "ui/layout/LayoutConfig.hpp"
 #include "ui/state/TimelineController.hpp"
 #include "ui/state/TimelineEvents.hpp"
+#include "ui/state/TimelineState.hpp"
 
 namespace magda::daw::ui {
 
@@ -839,10 +840,13 @@ class DrumGridClipGrid : public juce::Component,
             }
 
             // The clip's own bars show only in relative mode, so beat 1 is set there.
-            double beatOneDisplay = pixelToBeat(e.x);
-            if (snapEnabled_ && gridResolutionBeats_ > 0.0)
-                beatOneDisplay = roundToGrid(beatOneDisplay, displayOriginBeats());
-            const double beatOne = displayBeatToClipBeat(beatOneDisplay);
+            const double clickBeat = pixelToBeat(e.x);
+            const double snapped = snapEnabled_ && gridResolutionBeats_ > 0.0
+                                       ? roundToGrid(clickBeat, displayOriginBeats())
+                                       : clickBeat;
+            const double clipStart = relativeMode_ ? 0.0 : clipStartBeats_;
+            const double beatOne = displayBeatToClipBeat(magda::GridConstants::beatOneAt(
+                clickBeat, snapped, {clipStart, clipStart + clipLengthBeats_}, pixelsPerBeat_));
             if (relativeMode_) {
                 menu.addSeparator();
                 menu.addItem(16, "Set 1 Here", onSetBeatOne != nullptr);

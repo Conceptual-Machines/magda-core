@@ -3362,7 +3362,7 @@ void linkAssignedDrumGridSamplerAdsrMacros(DeviceInfo& drumGridDevice, TrackId t
  * track, load each region to a pad, and write a MIDI clip.
  */
 void buildDrumGridFromSlices(const std::vector<DrumGridSlice>& slices, const ClipInfo& clip,
-                             const juce::File& audioFile, double tempo) {
+                             const juce::File& audioFile) {
     if (slices.empty())
         return;
 
@@ -3550,7 +3550,7 @@ void sliceWarpMarkersToDrumGrid(ClipId clipId, double tempo) {
 
     buildDrumGridFromSlices(
         drumGridSlicesAtMarkers(*clip, getClipWarpMarkers(clipId), resolveTimelineBpm(tempo)),
-        *clip, audioFile, tempo);
+        *clip, audioFile);
 }
 
 void sliceAtGridToDrumGrid(ClipId clipId, double gridBeats, double tempo) {
@@ -3563,7 +3563,7 @@ void sliceAtGridToDrumGrid(ClipId clipId, double gridBeats, double tempo) {
         return;
 
     buildDrumGridFromSlices(drumGridSlicesAtGrid(*clip, gridBeats, resolveTimelineBpm(tempo)),
-                            *clip, audioFile, tempo);
+                            *clip, audioFile);
 }
 
 }  // namespace magda

@@ -1975,9 +1975,15 @@ double WaveformGridComponent::snapToNearestTransient(double time) const {
 void WaveformGridComponent::showContextMenu(const juce::MouseEvent& event) {
     juce::PopupMenu menu;
 
-    double beatOneTime = pixelToTime(event.x);
-    if (snapEnabled_)
-        beatOneTime = snapPositionToGrid(beatOneTime);
+    // Beat 1 is an axis position from the file start, where the borders sit.
+    const double clickAxis = pixelToTime(event.x) - getDisplayStartTime();
+    const auto [edgeStart, edgeEnd] = displayInfo_.clipEdgeSpan(clipLength_);
+    const int beatOneEdge =
+        magda::GridConstants::beatOneEdge(clickAxis, {edgeStart, edgeEnd}, horizontalZoom_);
+    const double beatOneTime = beatOneEdge == 0   ? edgeStart
+                               : beatOneEdge == 1 ? edgeEnd
+                               : snapEnabled_     ? snapPositionToGrid(clickAxis)
+                                                  : clickAxis;
     menu.addItem(2, "Set 1 Here", onSetBeatOne != nullptr);
     menu.addSeparator();
     menu.addItem(3, "Show Pre-Marker Audio", true, showPreLoop_);
@@ -2016,10 +2022,10 @@ void WaveformGridComponent::showContextMenu(const juce::MouseEvent& event) {
         }
     }
 
-    menu.showMenuAsync(juce::PopupMenu::Options(), [this, markerIndex, deleteLane,
-                                                    beatOneTime](int result) {
+    menu.showMenuAsync(juce::PopupMenu::Options(), [this, markerIndex, deleteLane, beatOneTime,
+                                                    beatOneEdge](int result) {
         if (result == 2 && onSetBeatOne) {
-            onSetBeatOne(beatOneTime);
+            onSetBeatOne(beatOneTime, beatOneEdge == 0);
         } else if (result == 3) {
             showPreLoop_ = !showPreLoop_;
             repaint();

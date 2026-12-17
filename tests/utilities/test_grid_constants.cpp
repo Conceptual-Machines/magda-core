@@ -403,3 +403,18 @@ TEST_CASE("TimelineState snaps beats to the grid the display shows", "[timeline]
         REQUIRE(snapped == Catch::Approx(1.0));
     }
 }
+
+TEST_CASE("Set 1 Here takes a clip border drawn near the click", "[grid][3651]") {
+    using magda::GridConstants;
+    // 40 px a beat: the left border at beat 2.3, the grid lines on whole beats.
+    constexpr double pixelsPerBeat = 40.0;
+
+    SECTION("a click a few pixels off the border lands exactly on it, not on a grid line") {
+        REQUIRE(GridConstants::beatOneAt(2.25, 2.0, {2.3, 6.3}, pixelsPerBeat) == 2.3);
+        REQUIRE(GridConstants::beatOneAt(6.4, 6.0, {2.3, 6.3}, pixelsPerBeat) == 6.3);
+    }
+
+    SECTION("a click away from the borders keeps the grid position") {
+        REQUIRE(GridConstants::beatOneAt(4.1, 4.0, {2.3, 6.3}, pixelsPerBeat) == 4.0);
+    }
+}
