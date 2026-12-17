@@ -92,7 +92,7 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
 
     const double tempo = spec.tempo;
     const double projectBpm = isValidBpm(tempo) ? tempo : DEFAULT_BPM;
-    // Source time reaches the clip's pixels through timeline seconds at the project tempo.
+    // A free clip's source reaches its pixels through timeline seconds at the project tempo.
     const double pixelsPerSecond = pixelsPerBeat * projectBpm / 60.0;
 
     const double fileDuration = thumbnail->getTotalLength();
@@ -103,6 +103,8 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
     // clamp branch is skipped, which leaves loopRegionLengthSource
     // potentially extending past the file.
     auto di = ClipDisplayInfo::from(clip, tempo, fileDuration);
+    // The display info's axis: beats for a musical clip, timeline seconds otherwise.
+    const double pixelsPerUnit = di.musical ? pixelsPerBeat : pixelsPerSecond;
 
     const double displayOffset = spec.previewOffset.value_or(audioEventRef(clip).anchorSeconds());
 
@@ -143,7 +145,7 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
                                       : di.warpedOffset;
         wspec.warpToPixelX = [&, warpOrigin](double warpSeconds) {
             return waveformArea.getX() +
-                   di.sourceToTimeline(warpSeconds - warpOrigin) * pixelsPerSecond;
+                   di.sourceToTimeline(warpSeconds - warpOrigin) * pixelsPerUnit;
         };
         wspec.fileDuration = fileDuration;
         wspec.colour = waveColour;
@@ -155,31 +157,27 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
         daw::ui::drawWarpedWaveform(g, thumbnailManager, audioEventRef(clip).sourceFilePath(),
                                     warpMarkers, wspec);
     } else if (di.isLooped() && !spec.raw) {
-        double sourceDurationForBeats = audioEventRef(clip).sourceDurationSeconds();
-        if (sourceDurationForBeats <= 0.0 && fileDuration > 0.0)
-            sourceDurationForBeats = fileDuration;
-        if (sourceDurationForBeats <= 0.0)
-            sourceDurationForBeats = di.fileExtentSource();
-
-        // Beat mode reads source beats as project beats; otherwise source seconds stretch to
-        // timeline seconds at the project tempo.
-        const bool beatMode = audioEventRef(clip).autoTempo &&
-                              audioEventRef(clip).interpTotalBeats > 0.0 &&
-                              sourceDurationForBeats > 0.0;
+        // A musical clip's source maps straight to beats; a free clip's stretches to timeline
+        // seconds at the project tempo.
         auto beatsToSource = [&](double beats) {
-            if (beatMode)
-                return beats * sourceDurationForBeats / audioEventRef(clip).interpTotalBeats;
+            if (di.musical)
+                return di.timelineToSource(beats);
             return di.timelineToSource(beats * 60.0 / projectBpm);
         };
         auto sourceToBeats = [&](double sourceDelta) {
-            if (beatMode)
-                return sourceDelta * audioEventRef(clip).interpTotalBeats / sourceDurationForBeats;
+            if (di.musical)
+                return di.sourceToTimeline(sourceDelta);
             return di.sourceToTimeline(sourceDelta) * projectBpm / 60.0;
         };
 
-        double loopCycleBeats = di.loopLengthSeconds * projectBpm / 60.0;
-        if (audioEventRef(clip).autoTempo && audioEventRef(clip).loopLengthBeats() > 0.0)
-            loopCycleBeats = audioEventRef(clip).loopLengthBeats();
+        const double cycleBeats = [&] {
+            if (audioEventRef(clip).autoTempo && audioEventRef(clip).loopLengthBeats() > 0.0)
+                return audioEventRef(clip).loopLengthBeats();
+            if (di.musical)
+                return di.loopLengthSeconds;
+            double loopCycleBeats = di.loopLengthSeconds * projectBpm / 60.0;
+            return loopCycleBeats;
+        }();
         // These were named "fileStart/End" but actually hold the loop
         // region's bounds (in source-time). Renamed to match what they
         // really are; per-tile rendering reads from this loop subset, not
@@ -198,7 +196,7 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
         double beatPos = 0.0;
         while (beatPos < displayLengthBeats) {
             double tileFileStart = loopRegionStart;
-            double tileFullDuration = loopCycleBeats;
+            double tileFullDuration = cycleBeats;
             if (isFirstTile) {
                 // Render the partial loop fragment from (loopStart + phase)
                 // to loopRegionEnd. Floating-point wrap edge cases can put
@@ -255,19 +253,25 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
         }
     } else {
         double fileStart = displayOffset;
-        double fileEnd =
-            displayOffset + di.timelineToSource(displayLengthBeats * 60.0 / projectBpm);
-        if (fileDuration > 0.0 && fileEnd > fileDuration)
-            fileEnd = fileDuration;
+        double readEnd = [&] {
+            if (di.musical)
+                return displayOffset + di.timelineToSource(displayLengthBeats);
+            double fileEnd =
+                displayOffset + di.timelineToSource(displayLengthBeats * 60.0 / projectBpm);
+            return fileEnd;
+        }();
+        if (fileDuration > 0.0 && readEnd > fileDuration)
+            readEnd = fileDuration;
         double clampedTimelineDuration =
-            spec.raw ? fileEnd - fileStart : di.sourceToTimeline(fileEnd - fileStart);
-        int drawWidth = toPixels(clampedTimelineDuration, pixelsPerSecond);
+            spec.raw ? readEnd - fileStart : di.sourceToTimeline(readEnd - fileStart);
+        int drawWidth =
+            toPixels(clampedTimelineDuration, spec.raw ? pixelsPerSecond : pixelsPerUnit);
         drawWidth = juce::jmin(drawWidth, waveformArea.getWidth());
         auto drawRect = juce::Rectangle<int>(waveformArea.getX(), waveformArea.getY(), drawWidth,
                                              waveformArea.getHeight());
-        if (clipToVisible(drawRect, fileStart, fileEnd))
+        if (clipToVisible(drawRect, fileStart, readEnd))
             thumbnailManager.drawWaveform(g, drawRect, audioEventRef(clip).sourceFilePath(),
-                                          fileStart, fileEnd, waveColour, gainLinear, true, thick);
+                                          fileStart, readEnd, waveColour, gainLinear, true, thick);
     }
 
     if (mirrored)

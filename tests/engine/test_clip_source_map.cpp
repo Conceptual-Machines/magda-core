@@ -136,7 +136,7 @@ TEST_CASE("A warped clip draws its audio where it plays", "[clip][warp][waveform
         const auto warp = eventOf(clip).warpedSourceSeconds(map->sourceSecondsAt(beat));
         INFO("beat " << beat);
         REQUIRE(display.sourceToTimeline(warp - display.warpedOffset) ==
-                Catch::Approx(beat * 60.0 / kBpm).margin(1e-6));
+                Catch::Approx(beat).margin(1e-6));
     }
 }
 

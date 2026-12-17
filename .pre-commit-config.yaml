@@ -69,6 +69,14 @@ repos:
         always_run: true
         pass_filenames: false
 
+      # Beats are authoritative: a new seconds<->beats conversion fails unless the owner lists it.
+      - id: time-beats-guard
+        name: Time/Beats Conversion Guard
+        entry: scripts/time_beats_guard.py --staged
+        language: system
+        files: ^(magda/.*\.(c|h|hpp|cpp|mm)|scripts/time_beats_(allowlist\.txt|guard\.py))$
+        pass_filenames: false
+
       # Every first-party source names its copyright holder and license.
       - id: spdx-headers
         name: SPDX License Headers

@@ -39,6 +39,12 @@ class TimeRuler : public juce::Component, private juce::Timer {
         return unit_;
     }
     void setZoom(double pixelsPerBeat);
+    double getZoom() const {
+        return zoom;
+    }
+    /// A position in the ruler's Unit as beats, and back; a seconds ruler's beats are its tempo's.
+    double toBeats(double position) const;
+    double fromBeats(double beats) const;
     void setTimelineLength(double length);
     void setDisplayMode(DisplayMode mode);
     /** 22px editor ruler: short ticks and the loop strip on top. */
@@ -246,9 +252,7 @@ class TimeRuler : public juce::Component, private juce::Timer {
     double calculateMarkerInterval() const;
     static juce::String formatTimeLabel(double time, double interval);
 
-    // Coordinate conversion; the axis is beat-linear, and a seconds ruler's beats are its tempo's.
-    double toBeats(double position) const;
-    double fromBeats(double beats) const;
+    // Coordinate conversion; the axis is beat-linear.
     double pixelToBeats(int pixel) const;
     int beatsToPixel(double beats) const;
     double pixelToPosition(int pixel) const;

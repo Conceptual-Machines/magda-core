@@ -1,0 +1,322 @@
+# Seconds<->beats conversions allowed under magda/, one source line per entry, word for word.
+# Format: <path> | <stripped source line>. Checked by scripts/time_beats_guard.py.
+# Only the project owner adds a line. Lines can always be removed (--prune).
+# Recorded 2026-12-17 after the audit (127087516, 06923f6fe). This freezes what exists; it does
+# not certify every line. Known leftovers: WaveformEditorContent commitLoopFromDisplay and
+# WaveformGridComponent's bar origin (bpm / 60 on the audio editor's seconds).
+magda/agents/dsl_interpreter.cpp | double beatDuration = 60.0 / clipBPM;         // seconds per beat
+magda/agents/dsl_interpreter.cpp | return (bar - 1.0) * beatsPerBar * 60.0 / bpm;
+magda/agents/instruction_executor.cpp | return (bar - 1.0) * barsToBeats(1.0) * 60.0 / bpm;
+magda/agents/instruction_executor.cpp | return bars * barsToBeats(1.0) * 60.0 / bpm;
+magda/daw/api/remote_api_projection.cpp | const auto seconds = tempo->beatToTime(clip.placement.endBeat()) - tempo->beatToTime(start);
+magda/daw/api/remote_api_projection.cpp | return seconds > 0.0 ? clip.placement.lengthBeats * 60.0 / seconds : tempo->bpmAt(start);
+magda/daw/api/remote_handlers.cpp | const auto startSeconds = tempo->beatToTime(placement.startBeat);
+magda/daw/api/remote_handlers.cpp | endBeat = tempo->timeToBeat(end);
+magda/daw/api/remote_handlers.cpp | startBeat = tempo->timeToBeat(start);
+magda/daw/api/remote_handlers.cpp | tempo->timeToBeat(startSeconds + durationSeconds) - placement.startBeat;
+magda/daw/api/remote_mix_analysis.cpp | const double startSeconds = tempo->beatToTime(shape.startBeat);
+magda/daw/api/remote_mix_analysis.cpp | end = tempo->timeToBeat(end);
+magda/daw/api/remote_mix_analysis.cpp | rounded(tempo->timeToBeat(startSeconds + segment.endSec), 3));
+magda/daw/api/remote_mix_analysis.cpp | rounded(tempo->timeToBeat(startSeconds + segment.startSec), 3));
+magda/daw/api/remote_mix_analysis.cpp | start = tempo->timeToBeat(start);
+magda/daw/audio/ClipCommands.cpp | kAdjacentSeconds * bpm / 60.0) {
+magda/daw/audio/ClipCommands.cpp | kAdjacentSeconds * bpm / 60.0;
+magda/daw/audio/ClipCommands.cpp | return beat * 60.0 / currentProjectBpm();
+magda/daw/audio/ClipCommands.cpp | return tempoMap->beatToTime(beat);
+magda/daw/audio/CompService.cpp | metadata.beats = static_cast<double>(total) / sampleRate * *metadata.tempo / 60.0;
+magda/daw/audio/RenderFileMetadata.hpp | facts.beats = durationSeconds * project.tempo / 60.0;
+magda/daw/audio/ara/AraMusicalContent.cpp | entries.push_back({.seconds = map.beatToTime(0.0), .quarters = 0.0});
+magda/daw/audio/ara/AraMusicalContent.cpp | entries.push_back({.seconds = map.beatToTime(lastBeat + 1.0), .quarters = lastBeat + 1.0});
+magda/daw/audio/automation/ModulationBaker.cpp | cycles = tempoMap.beatToTime(beat) * static_cast<double>(mod.rate);
+magda/daw/audio/plugins/MidiStrumPlugin.cpp | const double secs = beats * 60.0 / bpm;
+magda/daw/audio/plugins/engine/EngineMagdaDevice.cpp | const auto bar = map_.barsAndBeatsAt(map_.timeToBeat(seconds));
+magda/daw/audio/plugins/engine/EngineMagdaDevice.cpp | return map_.bpmAt(map_.timeToBeat(seconds));
+magda/daw/audio/plugins/engine/EngineMagdaDevice.cpp | return map_.timeToBeat(seconds);
+magda/daw/cli/magda_cli_main.cpp | return seconds ? std::optional(tempo.timeToBeat(*seconds)) : std::nullopt;
+magda/daw/core/ClipDisplayInfo.hpp | const double elapsed = elapsedBeats * 60.0 / bpm;
+magda/daw/core/ClipFades.cpp | const double lengthSeconds = clip.placement.lengthBeats * secondsPerBeat;
+magda/daw/core/ClipFades.cpp | const double secondsPerBeat = 60.0 / bpm;
+magda/daw/core/ClipFades.cpp | fades.fadeInSeconds = xf->lengthBeats() * secondsPerBeat;
+magda/daw/core/ClipFades.cpp | fades.fadeOutSeconds = xf->lengthBeats() * secondsPerBeat;
+magda/daw/core/ClipInfo.hpp | loopLengthSamples = secondsToSourceSamples(interpTotalBeats * 60.0 / interpBpm);
+magda/daw/core/ClipInfo.hpp | loopLengthSamples = secondsToSourceSamples(musicalLoopLengthBeats * 60.0 / interpBpm);
+magda/daw/core/ClipInfo.hpp | return beats * 60.0 / interpBpm;
+magda/daw/core/ClipInfo.hpp | return hasInterpretedBpm() ? anchorSeconds() * interpBpm / 60.0 : 0.0;
+magda/daw/core/ClipInfo.hpp | return hasInterpretedBpm() ? loopLengthSeconds() * interpBpm / 60.0 : 0.0;
+magda/daw/core/ClipInfo.hpp | return hasInterpretedBpm() ? loopStartSeconds() * interpBpm / 60.0 : 0.0;
+magda/daw/core/ClipInfo.hpp | return isValidBpm(projectBPM) ? placement.lengthBeats * 60.0 / projectBPM : 0.0;
+magda/daw/core/ClipInfo.hpp | return isValidBpm(projectBPM) ? placement.startBeat * 60.0 / projectBPM : 0.0;
+magda/daw/core/ClipInfo.hpp | return isValidBpm(projectBpm) ? sourceToTimeline(warped) * projectBpm / 60.0 : 0.0;
+magda/daw/core/ClipInfo.hpp | return tempoMap.beatToTime(placement.endBeat()) - tempoMap.beatToTime(placement.startBeat);
+magda/daw/core/ClipInfo.hpp | return tempoMap.beatToTime(placement.endBeat());
+magda/daw/core/ClipInfo.hpp | return tempoMap.beatToTime(placement.startBeat);
+magda/daw/core/ClipInfo.hpp | return warped * interpBpm / 60.0;
+magda/daw/core/ClipInfo.hpp | setAnchorSeconds(juce::jmax(0.0, beats) * 60.0 / interpBpm);
+magda/daw/core/ClipInfo.hpp | setLoopStartSeconds(juce::jmax(0.0, beats) * 60.0 / interpBpm);
+magda/daw/core/ClipInfo.hpp | std::llround(musicalLoopLengthBeats * 60.0 / interpBpm * sampleRate));
+magda/daw/core/ClipManager.cpp | : event->sourceDurationSeconds() * event->interpBpm / 60.0;
+magda/daw/core/ClipManager.cpp | const double leftLength = leftLengthBeats * 60.0 / bpm;
+magda/daw/core/ClipManager.cpp | const double minBeats = isValidBpm(bpm) ? (ClipInfo::MIN_CLIP_LENGTH * bpm / 60.0) : 0.0;
+magda/daw/core/ClipManager.cpp | const double minLenBeats = ClipInfo::MIN_CLIP_LENGTH * bpm / 60.0;
+magda/daw/core/ClipManager.cpp | isValidBpm(tempoBPM) ? trimFromLeftBeats * 60.0 / tempoBPM : 0.0;
+magda/daw/core/ClipManager.cpp | leftEvent->setLoopLengthSeconds(leftLengthBeats * 60.0 / leftEvent->interpBpm);
+magda/daw/core/ClipManager.cpp | source->durationSeconds = event.interpTotalBeats * 60.0 / event.interpBpm;
+magda/daw/core/ClipOperations.hpp | const double actualDelta = deltaBeats * 60.0 / bpm;
+magda/daw/core/ClipOperations.hpp | event->adoptTotalBeats(fileSeconds * event->interpBpm / 60.0, event->bpmFrom);
+magda/daw/core/ClipOperations.hpp | event->setLoopStartSeconds(loopStartBeats * 60.0 / srcBpm);
+magda/daw/core/ClipOperations.hpp | lengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, lengthBeats);
+magda/daw/core/ClipOperations.hpp | naturalSourceDuration = event->interpTotalBeats * 60.0 / event->interpBpm;
+magda/daw/core/ClipOperations.hpp | newLengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, newLengthBeats);
+magda/daw/core/ClipOperations.hpp | newLengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, newLengthBeats);
+magda/daw/core/ClipOperations.hpp | newLengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, newLengthBeats);
+magda/daw/core/ClipSourceMap.cpp | : event->lengthBeats * 60.0 / projectBpm * map.rate_;
+magda/daw/core/ClipSourceMap.cpp | beatFace_ ? eventBeat * 60.0 / event_.interpBpm : eventBeat * 60.0 / projectBpm_ * rate_;
+magda/daw/core/ClipSourceMap.cpp | map.extent_ = map.beatFace_ ? event->lengthBeats * 60.0 / event->interpBpm
+magda/daw/core/MidiFileReader.cpp | const double beatsPerTick = format > 0 ? 1.0 / format : projectTempo / 60.0;
+magda/daw/core/ModulatorEngine.hpp | double beatsPerSecond = bpm / 60.0;
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond * 2.0);
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond * 4.0);
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond * 8.0);
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / (1.0 / 12.0));
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / (1.0 / 3.0));
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / (1.0 / 6.0));
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / (2.0 / 3.0));
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / (3.0 / 16.0));
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / (3.0 / 8.0));
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / (4.0 / 3.0));
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / 0.75);
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / 1.5);
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / 16.0);
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / 2.0);
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / 3.0);
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / 32.0);
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / 4.0);
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / 64.0);
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond / 8.0);
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond);
+magda/daw/core/ModulatorEngine.hpp | return static_cast<float>(beatsPerSecond);  // Default to quarter note
+magda/daw/core/SelectionManager.cpp | timeRangeSelection_.endTime = timeRangeSelection_.endBeats * 60.0 / bpm;
+magda/daw/core/SelectionManager.cpp | timeRangeSelection_.startTime = timeRangeSelection_.startBeats * 60.0 / bpm;
+magda/daw/core/TempoMap.hpp | virtual double beatToTime(double beat) const = 0;
+magda/daw/core/TempoMap.hpp | virtual double timeToBeat(double seconds) const = 0;
+magda/daw/core/TempoUtils.hpp | const double beats = seconds * bpm / 60.0;
+magda/daw/engine/host/AuditionSources.cpp | const auto end = tempo.timeToBeat(tempo.beatToTime(start) + source.durationSeconds);
+magda/daw/engine/host/EngineHost.cpp | const auto anchorTime = map_.beatToTime(heard ? ring.passBeats.end : playheadBeat());
+magda/daw/engine/host/EngineHost.cpp | const auto errorSeconds = error * 60.0 / bpm_;
+magda/daw/engine/host/EngineHost.cpp | double beatToTime(double beat) const override {
+magda/daw/engine/host/EngineHost.cpp | double timeToBeat(double seconds) const override {
+magda/daw/engine/host/EngineHost.cpp | locateBeat(impl_->tempoMap().timeToBeat(seconds));
+magda/daw/engine/host/EngineHost.cpp | map_.beatToTime(startBeat)));
+magda/daw/engine/host/EngineHost.cpp | return impl_->tempoMap().beatToTime(positionBeats());
+magda/daw/engine/host/EngineHost.cpp | return map_.beatToTime(beat);
+magda/daw/engine/host/EngineHost.cpp | return map_.timeToBeat(anchorTime + static_cast<double>(frame - anchorFrame) / rate);
+magda/daw/engine/host/EngineHost.cpp | return map_.timeToBeat(seconds);
+magda/daw/engine/host/EngineHost.cpp | return tempoMap().beatToTime(positionBeats());
+magda/daw/engine/host/EngineHost.cpp | std::max(ring.pass.start, ring.pass.end - toFrames(map_.beatToTime(ring.passBeats.end) -
+magda/daw/engine/host/EngineHost.cpp | {.playing = false, .locate = true, .positionBeat = tempoMap().timeToBeat(seconds)});
+magda/daw/engine/host/EngineHost.cpp | {.playing = true, .locate = true, .positionBeat = tempoMap().timeToBeat(seconds)});
+magda/daw/engine/host/EngineOfflineRender.cpp | .endSeconds = tempo.beatToTime(request.range.end.value)},
+magda/daw/engine/host/EngineOfflineRender.cpp | 1, samplesFor(runtime.tempo.beatToTime(request.range.end.value) -
+magda/daw/engine/host/EngineOfflineRender.cpp | factory.setInsertWindow({.startSeconds = tempo.beatToTime(request.range.start.value),
+magda/daw/engine/host/EngineOfflineRender.cpp | runtime.tempo.beatToTime(request.range.start.value) +
+magda/daw/engine/host/MasterInputSource.cpp | clip.setPlacementBeats(0.0, tempo.timeToBeat(input.durationSeconds));
+magda/daw/engine/host/TrackFreeze.cpp | clip.setPlacementBeats(0.0, tempo.timeToBeat(frozen.durationSeconds));
+magda/daw/media_db/BeatTracker.cpp | const double beats = sourceSeconds * track.bpm / 60.0;
+magda/daw/media_db/TempoEstimator.cpp | const double beats = durationSeconds * bpm / 60.0;
+magda/daw/project/serialization/DawProjectXmlAdapter.cpp | return inSeconds ? value * tempo / 60.0 : value;
+magda/daw/project/serialization/DawProjectXmlAdapter.cpp | return inSeconds ? value : value * 60.0 / tempo;
+magda/daw/project/serialization/ProjectMigration.cpp | : number(*obj, "startTime") * tempo / 60.0;
+magda/daw/project/serialization/ProjectMigration.cpp | const double secondsPerBeat = beatsAuthoritative ? 60.0 / interpretationBpm : 0.0;
+magda/daw/project/serialization/ProjectMigration.cpp | event.setAnchorSeconds(beatsAuthoritative ? v1.offsetBeats * secondsPerBeat : v1.offsetSeconds);
+magda/daw/project/serialization/ProjectMigration.cpp | event.setLoopLengthSeconds(beatsAuthoritative ? v1.loopLengthBeats * secondsPerBeat
+magda/daw/project/serialization/ProjectMigration.cpp | event.setLoopStartSeconds(beatsAuthoritative ? v1.loopStartBeats * secondsPerBeat
+magda/daw/project/serialization/ProjectMigration.cpp | fallbackDuration = v1.interpTotalBeats * 60.0 / v1.interpBpm;
+magda/daw/project/serialization/ProjectMigration.cpp | length = number(*obj, "length") * tempo / 60.0;
+magda/daw/stem_separation/StemSeparationService.cpp | static_cast<double>(stem.audio.getNumSamples()) / sampleRate * *metadata.tempo / 60.0;
+magda/daw/transcription/TranscriptionService.cpp | const double beatsPerSec = bpm / 60.0;
+magda/daw/ui/components/chain/compiled/CompiledDelayCurveView.cpp | return divisionValue_ * 60.0f / safeBpm;
+magda/daw/ui/components/chain/compiled/CompiledGrainDelayCurveView.cpp | return divisionValue_ * 60.0f / safeBpm;
+magda/daw/ui/components/chain/params/ModulationBakeAction.cpp | cycle = (bpm / 60.0) / static_cast<double>(source.mod.rate);
+magda/daw/ui/components/clips/ClipComponent.cpp | ? waveformArea.getWidth() / lengthBeats * tempo / 60.0
+magda/daw/ui/components/clips/ClipComponent.cpp | ClipOperations::MIN_CLIP_LENGTH * commitTempoBPM / 60.0, endBeats - startBeat);
+magda/daw/ui/components/clips/ClipComponent.cpp | const double beatsPerSecond = tempoBPM / 60.0;
+magda/daw/ui/components/clips/ClipComponent.cpp | const double beatsPerSecond = tempoBPM / 60.0;
+magda/daw/ui/components/clips/ClipComponent.cpp | const double beatsPerSecondForLoop = tempo / 60.0;
+magda/daw/ui/components/clips/ClipComponent.cpp | const double minLengthBeats = ClipOperations::MIN_CLIP_LENGTH * tempoBPM / 60.0;
+magda/daw/ui/components/clips/ClipComponent.cpp | const double startSeconds = state.beatsToSeconds(clipStartBeat);
+magda/daw/ui/components/clips/ClipComponent.cpp | double finalLengthBeats = juce::jmax(ClipOperations::MIN_CLIP_LENGTH * beatsPerSecond,
+magda/daw/ui/components/clips/ClipComponent.cpp | finalStartBeats, endBeats - ClipOperations::MIN_CLIP_LENGTH * beatsPerSecond);
+magda/daw/ui/components/clips/ClipComponent.cpp | finalStartBeats, endBeats - ClipOperations::MIN_CLIP_LENGTH * tempoBPM / 60.0);
+magda/daw/ui/components/clips/ClipComponent.cpp | juce::jmax(ClipOperations::MIN_CLIP_LENGTH * beatsPerSecond,
+magda/daw/ui/components/clips/ClipComponent.cpp | juce::jmax(ClipOperations::MIN_CLIP_LENGTH * commitTempoBPM / 60.0,
+magda/daw/ui/components/clips/ClipComponent.cpp | return state.secondsToBeats(startSeconds + state.getSnapInterval()) - clipStartBeat;
+magda/daw/ui/components/common/GridOverlayComponent.cpp | const double timelineEndTime = timelineLengthBeats * 60.0 / juce::jmax(1.0, tempoBPM);
+magda/daw/ui/components/common/GridOverlayComponent.cpp | double beats = time * tempoBPM / 60.0;
+magda/daw/ui/components/common/GridOverlayComponent.cpp | double firstVisibleTime = mapping().xToBeat(area.getX()) * 60.0 / juce::jmax(1.0, tempoBPM);
+magda/daw/ui/components/common/GridOverlayComponent.cpp | double lastVisibleTime = mapping().xToBeat(area.getRight()) * 60.0 / juce::jmax(1.0, tempoBPM);
+magda/daw/ui/components/common/GridOverlayComponent.cpp | double pps = (tempoBPM > 0) ? currentZoom * tempoBPM / 60.0 : currentZoom;
+magda/daw/ui/components/common/GridOverlayComponent.hpp | double timelineLengthBeats = 300.0 * DEFAULT_BPM / 60.0;
+magda/daw/ui/components/timeline/TimeRuler.cpp | const double endTime = toBeats(timelineLength) * secondsPerBeat;
+magda/daw/ui/components/timeline/TimeRuler.cpp | const double secondsPerBeat = 60.0 / tempo;
+magda/daw/ui/components/timeline/TimeRuler.cpp | double pps = zoom * tempo / 60.0;
+magda/daw/ui/components/timeline/TimeRuler.cpp | double startTime = pixelToBeats(0) * secondsPerBeat;
+magda/daw/ui/components/timeline/TimeRuler.cpp | int x = beatsToPixel(time / secondsPerBeat);
+magda/daw/ui/components/timeline/TimeRuler.cpp | return unit_ == Unit::Beats ? beats : beats * 60.0 / tempo;
+magda/daw/ui/components/timeline/TimeRuler.cpp | return unit_ == Unit::Beats ? position : position * tempo / 60.0;
+magda/daw/ui/components/timeline/TimelineComponent.cpp | barLabelInterval * barLengthBeats * 60.0 / juce::jmax(1.0, tempoBPM);
+magda/daw/ui/components/timeline/TimelineComponent.cpp | const double t = beatValue * 60.0 / juce::jmax(1.0, tempoBPM);
+magda/daw/ui/components/timeline/TimelineComponent.cpp | const double timelineLength = beatsToSeconds(timelineLengthBeats_);
+magda/daw/ui/components/timeline/TimelineComponent.cpp | double TimelineComponent::beatsToSeconds(double beats) const {
+magda/daw/ui/components/timeline/TimelineComponent.cpp | double TimelineComponent::secondsToBeats(double timeInSeconds) const {
+magda/daw/ui/components/timeline/TimelineComponent.cpp | double beats = secondsToBeats(durationSeconds);
+magda/daw/ui/components/timeline/TimelineComponent.cpp | double visibleStartTime = juce::jmax(0.0, beatsToSeconds(pixelToBeats(clipBounds.getX())));
+magda/daw/ui/components/timeline/TimelineComponent.cpp | int x = beatToX(secondsToBeats(time));
+magda/daw/ui/components/timeline/TimelineComponent.cpp | intervalBeats = secondsToBeats(getSnapInterval());
+magda/daw/ui/components/timeline/TimelineComponent.cpp | juce::jmin(timelineLength, beatsToSeconds(pixelToBeats(clipBounds.getRight())));
+magda/daw/ui/components/timeline/TimelineComponent.cpp | return beats * 60.0 / tempoBPM;
+magda/daw/ui/components/timeline/TimelineComponent.cpp | return beats * 60.0 / tempoBPM;
+magda/daw/ui/components/timeline/TimelineComponent.cpp | return timeInSeconds * tempoBPM / 60.0;
+magda/daw/ui/components/timeline/TimelineComponent.hpp | double beatsToSeconds(double beats) const;
+magda/daw/ui/components/timeline/TimelineComponent.hpp | double secondsToBeats(double timeInSeconds) const;
+magda/daw/ui/components/timeline/TimelineComponent.hpp | double timelineLengthBeats_ = 300.0 * DEFAULT_BPM / 60.0;
+magda/daw/ui/components/tracks/FileDropImport.cpp | BeatDuration{secondsToBeats(seconds)}, filePath.toStdString(), ClipView::Arrangement,
+magda/daw/ui/components/tracks/FileDropImport.cpp | audioFileSeconds(formats, file) * tempo / 60.0});
+magda/daw/ui/components/tracks/FileDropImport.cpp | const auto secondsToBeats = [tempo](double seconds) { return seconds * tempo / 60.0; };
+magda/daw/ui/components/tracks/FileDropImport.cpp | ghosts.push_back({file.getFileNameWithoutExtension(), 4.0 * tempo / 60.0});
+magda/daw/ui/components/tracks/FileDropImport.cpp | nextBeat += secondsToBeats(seconds + 0.5);
+magda/daw/ui/components/tracks/TrackContentPanel.cpp | const double clipLen = juce::jmax(ClipOperations::MIN_CLIP_LENGTH * bpm / 60.0,
+magda/daw/ui/components/tracks/TrackContentPanel.cpp | const double minBeats = 0.1 * tempoBPM / 60.0;
+magda/daw/ui/components/tracks/TrackContentPanel.cpp | const double minBeats = 0.1 * tempoBPM / 60.0;
+magda/daw/ui/components/tracks/TrackContentPanel.cpp | double TrackContentPanel::beatsToSeconds(double beats) const {
+magda/daw/ui/components/tracks/TrackContentPanel.cpp | double TrackContentPanel::secondsToBeats(double timeInSeconds) const {
+magda/daw/ui/components/tracks/TrackContentPanel.cpp | if (end - start > 0.01 * tempoBPM / 60.0) {  // At least 10ms selection
+magda/daw/ui/components/tracks/TrackContentPanel.cpp | if (newLength > 0.01 * tempoBPM / 60.0) {  // At least 10ms
+magda/daw/ui/components/tracks/TrackContentPanel.cpp | return beats * 60.0 / tempoBPM;
+magda/daw/ui/components/tracks/TrackContentPanel.cpp | return timeInSeconds * tempoBPM / 60.0;
+magda/daw/ui/components/tracks/TrackContentPanel.cpp | return timelineController->tempoMap()->beatToTime(beats);
+magda/daw/ui/components/tracks/TrackContentPanel.cpp | return timelineController->tempoMap()->timeToBeat(timeInSeconds);
+magda/daw/ui/components/tracks/TrackContentPanel.hpp | double beatsToSeconds(double beats) const;
+magda/daw/ui/components/tracks/TrackContentPanel.hpp | double secondsToBeats(double timeInSeconds) const;
+magda/daw/ui/components/tracks/TrackContentPanelClipDrag.cpp | const double anchorSeconds = beatsToSeconds(anchorStartBeat);
+magda/daw/ui/components/tracks/TrackContentPanelClipDrag.cpp | deltaBeats = secondsToBeats(anchorSeconds + deltaSeconds) - anchorStartBeat;
+magda/daw/ui/components/waveform/ClipWaveformPainter.cpp | const double pixelsPerSecond = pixelsPerBeat * projectBpm / 60.0;
+magda/daw/ui/components/waveform/ClipWaveformPainter.cpp | displayOffset + di.timelineToSource(displayLengthBeats * 60.0 / projectBpm);
+magda/daw/ui/components/waveform/ClipWaveformPainter.cpp | double loopCycleBeats = di.loopLengthSeconds * projectBpm / 60.0;
+magda/daw/ui/components/waveform/ClipWaveformPainter.cpp | return di.sourceToTimeline(sourceDelta) * projectBpm / 60.0;
+magda/daw/ui/components/waveform/ClipWaveformPainter.cpp | return di.timelineToSource(beats * 60.0 / projectBpm);
+magda/daw/ui/components/waveform/WaveformGridComponent.cpp | const double minLengthBeats = magda::ClipOperations::MIN_CLIP_LENGTH * bpm / 60.0;
+magda/daw/ui/panels/content/WaveformEditorContent.cpp | return bpm > 0.0 ? (toBeat - fromBeat) * 60.0 / bpm : 0.0;
+magda/daw/ui/panels/content/WaveformEditorContent.cpp | return tc->tempoMap()->beatToTime(toBeat) - tc->tempoMap()->beatToTime(fromBeat);
+magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | const double displaySeconds = magda::TimelineUtils::beatsToSeconds(displayBeats, bpm);
+magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | primaryClipId(), sourceSecondsOf(newLoopLengthBeats) * interpBpm / 60.0));
+magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | return info.timelineToSource(magda::TimelineUtils::beatsToSeconds(displayBeats, bpm));
+magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | return magda::ClipOperations::MIN_CLIP_LENGTH * validBpm / 60.0;
+magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | return magda::TimelineUtils::secondsToBeats(seconds, bpm);
+magda/daw/ui/panels/content/inspector/clip/ClipInspectorState.cpp | magda::TimelineUtils::secondsToBeats(info.loopEndPositionSeconds, loopBpm) - beatOne,
+magda/daw/ui/panels/content/inspector/clip/ClipInspectorState.cpp | magda::TimelineUtils::secondsToBeats(info.loopStartPositionSeconds, loopBpm) - beatOne,
+magda/daw/ui/panels/content/inspector/clip/ClipInspectorState.cpp | magda::TimelineUtils::secondsToBeats(juce::jmax(0.0, displayPositionSeconds), loopBpm),
+magda/daw/ui/panels/content/inspector/clip/ClipInspectorState.cpp | return magda::TimelineUtils::secondsToBeats(info.beatOnePositionSeconds, projectBPM);
+magda/daw/ui/state/TimelineController.cpp | const double minBeats = state.secondsToBeats(0.01);
+magda/daw/ui/state/TimelineController.cpp | const double minBeats = state.secondsToBeats(0.01);
+magda/daw/ui/state/TimelineController.cpp | const double minLoopBeats = state.secondsToBeats(0.01);
+magda/daw/ui/state/TimelineController.cpp | const double stopPosition = state.beatsToSeconds(stopPositionBeats);
+magda/daw/ui/state/TimelineController.cpp | magda::TimelineUtils::beatsToSeconds(state.editCursorBeats, newBpm);
+magda/daw/ui/state/TimelineController.cpp | magda::TimelineUtils::beatsToSeconds(state.playhead.editPositionBeats, newBpm);
+magda/daw/ui/state/TimelineController.cpp | magda::TimelineUtils::beatsToSeconds(state.playhead.playbackPositionBeats, newBpm);
+magda/daw/ui/state/TimelineController.cpp | return handleEvent(SetPlaybackPositionBeatsEvent{state.secondsToBeats(e.position)});
+magda/daw/ui/state/TimelineController.cpp | state.beatsToSeconds(state.playhead.playbackPositionBeats);
+magda/daw/ui/state/TimelineController.cpp | state.editCursorPosition = newBeats >= 0.0 ? state.beatsToSeconds(newBeats) : -1.0;
+magda/daw/ui/state/TimelineController.cpp | state.editCursorPosition = state.beatsToSeconds(state.editCursorBeats);
+magda/daw/ui/state/TimelineController.cpp | state.playhead.editPosition = state.beatsToSeconds(newBeats);
+magda/daw/ui/state/TimelineController.cpp | state.playhead.editPosition = state.beatsToSeconds(state.playhead.editPositionBeats);
+magda/daw/ui/state/TimelineController.cpp | state.playhead.playbackPosition = state.beatsToSeconds(newBeats);
+magda/daw/ui/state/TimelineController.cpp | state.playhead.playbackPosition = state.beatsToSeconds(state.playhead.playbackPositionBeats);
+magda/daw/ui/state/TimelineController.cpp | state.timelineLength = magda::TimelineUtils::beatsToSeconds(state.timelineLengthBeats, newBpm);
+magda/daw/ui/state/TimelineController.cpp | state.timelineLength = state.beatsToSeconds(newLengthBeats);
+magda/daw/ui/state/TimelineState.hpp | 300.0 * DEFAULT_BPM / 60.0;  // Total length in beats (authoritative for UI)
+magda/daw/ui/state/TimelineState.hpp | : startTime(startBeatsIn * 60.0 / DEFAULT_BPM),
+magda/daw/ui/state/TimelineState.hpp | double beats = secondsToBeats(duration);
+magda/daw/ui/state/TimelineState.hpp | double beatsPerSecond = tempo.bpm / 60.0;
+magda/daw/ui/state/TimelineState.hpp | double beatsToSeconds(double beats) const {
+magda/daw/ui/state/TimelineState.hpp | double getSecondsPerBeat() const {
+magda/daw/ui/state/TimelineState.hpp | double secondsToBeats(double seconds) const {
+magda/daw/ui/state/TimelineState.hpp | double totalBeats = timeInSeconds * beatsPerSecond;
+magda/daw/ui/state/TimelineState.hpp | endTime = endBeats * 60.0 / validBpm;
+magda/daw/ui/state/TimelineState.hpp | endTime = endBeats * 60.0 / validBpm;
+magda/daw/ui/state/TimelineState.hpp | endTime = endBeats * 60.0 / validBpm;
+magda/daw/ui/state/TimelineState.hpp | endTime = endBeats * 60.0 / validBpm;
+magda/daw/ui/state/TimelineState.hpp | endTime(endBeatsIn * 60.0 / DEFAULT_BPM),
+magda/daw/ui/state/TimelineState.hpp | positionTime = beats * 60.0 / DEFAULT_BPM;
+magda/daw/ui/state/TimelineState.hpp | positionTime = positionBeats * 60.0 / clampBpm(bpm);
+magda/daw/ui/state/TimelineState.hpp | return 60.0 / bpm;
+magda/daw/ui/state/TimelineState.hpp | return beats * 60.0 / tempo.bpm;
+magda/daw/ui/state/TimelineState.hpp | return getSecondsPerBeat() * beatsPerBar();
+magda/daw/ui/state/TimelineState.hpp | return seconds * tempo.bpm / 60.0;
+magda/daw/ui/state/TimelineState.hpp | return secondsToBeats(snapToSecondsGrid(beatsToSeconds(beats)));
+magda/daw/ui/state/TimelineState.hpp | return tempo.getSecondsPerBeat() * beatFraction;
+magda/daw/ui/state/TimelineState.hpp | return tempo.getSecondsPerBeat() * frac;
+magda/daw/ui/state/TimelineState.hpp | return tempoMap->beatToTime(beats);
+magda/daw/ui/state/TimelineState.hpp | return tempoMap->timeToBeat(seconds);
+magda/daw/ui/state/TimelineState.hpp | return totalBeats * getSecondsPerBeat();
+magda/daw/ui/state/TimelineState.hpp | startTime = startBeats * 60.0 / validBpm;
+magda/daw/ui/state/TimelineState.hpp | startTime = startBeats * 60.0 / validBpm;
+magda/daw/ui/state/TimelineState.hpp | startTime = startBeats * 60.0 / validBpm;
+magda/daw/ui/state/TimelineState.hpp | startTime = startBeats * 60.0 / validBpm;
+magda/daw/ui/utils/TimelineUtils.hpp | inline double beatsToSeconds(double beats, double bpm) {
+magda/daw/ui/utils/TimelineUtils.hpp | inline double secondsToBeats(double seconds, double bpm) {
+magda/daw/ui/utils/TimelineUtils.hpp | return beats * 60.0 / bpm;
+magda/daw/ui/utils/TimelineUtils.hpp | return seconds * bpm / 60.0;
+magda/daw/ui/views/MainView.cpp | onPlayheadPositionChanged(beats, state.beatsToSeconds(beats));
+magda/daw/ui/views/SessionView.cpp | ClipId newClipId = clipManager.createAudioClipBeats(trackId, 0.0, fileDuration * bpm / 60.0,
+magda/daw/ui/views/SessionView.cpp | const double posBeats = tempoMap != nullptr ? tempoMap->timeToBeat(pos) : 0.0;
+magda/daw/ui/windows/MainWindow.cpp | engine->locate(timeline.getState().beatsToSeconds(beats));
+magda/daw/ui/windows/MainWindowExport.cpp | const double requestedEnd = tempoMap->beatToTime(requestedRange.end.value);
+magda/daw/ui/windows/MainWindowExport.cpp | const double requestedStart = tempoMap->beatToTime(requestedRange.start.value);
+magda/engine/clip/ClipSnapshotCompiler.cpp | : tempoMap.beatToTime(clip.placement.endBeat()) -
+magda/engine/clip/ClipSnapshotCompiler.cpp | envelope.beats.end - tempoMap.timeToBeat(envelope.seconds.end - fadeOut);
+magda/engine/clip/ClipSnapshotCompiler.cpp | midi.events = compileMidiEvents(clip, kCurveFloorSeconds * bpm / 60.0);
+magda/engine/clip/ClipSnapshotCompiler.cpp | return tempoMap.beatToTime(overlap.endBeat) -
+magda/engine/clip/ClipSnapshotCompiler.cpp | span.seconds = {tempoMap.beatToTime(startBeat), tempoMap.beatToTime(endBeat)};
+magda/engine/clip/ClipSnapshotCompiler.cpp | tempoMap.beatToTime(clip.placement.startBeat);
+magda/engine/clip/ClipSnapshotCompiler.cpp | tempoMap.beatToTime(overlap.startBeat);
+magda/engine/clip/ClipSnapshotCompiler.cpp | tempoMap.timeToBeat(envelope.seconds.start + fadeIn) - envelope.beats.start;
+magda/engine/clip/ClipVoicePool.cpp | const auto loopSeconds = loop.valid() ? tempo.beatToTime(loop.startBeat) : -1.0;
+magda/engine/clip/ClipVoicePool.cpp | const auto seconds = tempo.beatToTime(beat);
+magda/engine/clip/ClipVoicePool.cpp | return readingPositionAt(clip, event, seconds, tempo.timeToBeat(seconds),
+magda/engine/clip/ClipVoicePool.cpp | return readingPositionAt(clip, event, seconds, tempo.timeToBeat(seconds), sampleRate);
+magda/engine/clip/EventPlacement.cpp | elapsed = (at - event.span.beats.start) * 60.0 / event.interpBpm;
+magda/engine/clip/EventPlacement.cpp | rate = beats > 0.0 && seconds > 0.0 ? (beats * 60.0 / seconds) / event.interpBpm : 1.0;
+magda/engine/clip/EventPlacement.cpp | return event.span.beats.length() * 60.0 / event.interpBpm;
+magda/engine/exec/OfflineRender.cpp | const auto rangeSamples = samplesBetween(tempo.beatToTime(request.startBeat),
+magda/engine/exec/OfflineRender.cpp | tempo.beatToTime(request.endBeat), context.sampleRate);
+magda/engine/exec/PlanExecutor.cpp | seconds = amount * 60.0 / DEFAULT_BPM;
+magda/engine/exec/RenderContext.hpp | return tempo->beatToTime(beat + materialOrigin.beat) - materialOrigin.seconds;
+magda/engine/exec/RenderContext.hpp | return tempo->timeToBeat(moment + materialOrigin.seconds) - materialOrigin.beat;
+magda/engine/io/MidiTakeRecorder.cpp | return tempo.timeToBeat(moment + origin_.seconds) - origin_.beat;
+magda/engine/io/SourceLoopInfo.cpp | info.numBeats = (durationSeconds / 60.0) * *info.bpm;
+magda/engine/launch/LaunchHandle.cpp | const auto beatsPerSecond =
+magda/engine/launch/LaunchHandle.cpp | const auto seconds = beatsPerSecond > 0.0 ? loopFromBeats_ / beatsPerSecond : 0.0;
+magda/engine/launch/LaunchHandle.hpp | ? tempo->beatToTime(timelineBeat)
+magda/engine/launch/LaunchHandle.hpp | return tempo->timeToBeat(timeAt(at));
+magda/engine/param/ModBridge.cpp | return seconds * timing.bpm / 60.0 /
+magda/engine/param/ModRuntime.cpp | seconds = delay.beats() * 60.0 / magda::DEFAULT_BPM;
+magda/engine/transport/TempoMap.cpp | double TempoMap::beatToTime(double beat) const {
+magda/engine/transport/TempoMap.cpp | double TempoMap::timeToBeat(double seconds) const {
+magda/engine/transport/TempoMap.cpp | return section.startBeat + (seconds - section.startTime) / section.secondsPerBeat;
+magda/engine/transport/TempoMap.cpp | return section.startTime + (beat - section.startBeat) * section.secondsPerBeat;
+magda/engine/transport/TempoMap.cpp | section.secondsPerBeat = 60.0 / section.bpm;
+magda/engine/transport/TempoMap.cpp | time += (endBeat - startBeat) * section.secondsPerBeat;
+magda/engine/transport/TempoMap.hpp | double beatToTime(double beat) const;
+magda/engine/transport/TempoMap.hpp | double secondsPerBeat = 0.5;
+magda/engine/transport/TempoMap.hpp | double timeToBeat(double seconds) const;
+magda/engine/transport/TransportClock.cpp | anchorSeconds_ = tempo.beatToTime(beat);
+magda/engine/transport/TransportClock.cpp | const auto bar = std::llround(quantum * secondsPerBeat * sampleRate_);
+magda/engine/transport/TransportClock.cpp | const auto length = tempo.beatToTime(positionBeat_) - tempo.beatToTime(countFromBeat_);
+magda/engine/transport/TransportClock.cpp | const auto samples = std::llround(wait * secondsPerBeat * sampleRate_);
+magda/engine/transport/TransportClock.cpp | const auto secondsPerBeat = 60.0 / tempo.bpmAt(positionBeat_);
+magda/engine/transport/TransportClock.cpp | const auto target = tempo.beatToTime(beat);
+magda/engine/transport/TransportClock.cpp | const auto target = tempo.beatToTime(beat);
+magda/engine/transport/TransportClock.cpp | count.beats = {tempo.timeToBeat(countStart), tempo.timeToBeat(countEnd)};
+magda/engine/transport/TransportClock.cpp | if (std::abs(error) * secondsPerBeat > kPhaseJumpSeconds) {
+magda/engine/transport/TransportClock.cpp | return tempo.timeToBeat(secondsAfter(samples));
+magda/engine/transport/TransportClock.cpp | tempo.beatToTime(countFromBeat_) + (static_cast<double>(samplesCounted_) / sampleRate_);

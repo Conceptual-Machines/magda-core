@@ -291,7 +291,7 @@ TEST_CASE("ClipDisplayInfo maps session playhead into waveform editor display ti
         REQUIRE(di.sessionPlayheadToDisplayPosition(9.0, 120.0) == Catch::Approx(2.5));
     }
 
-    SECTION("Auto-tempo source BPM maps session playhead in display-time seconds") {
+    SECTION("Auto-tempo maps the session playhead in beats") {
         ClipInfo clip;
         clip.setAudioContent();
         magda::test::audioEvent(clip).autoTempo = true;
@@ -309,14 +309,15 @@ TEST_CASE("ClipDisplayInfo maps session playhead into waveform editor display ti
         const auto di = ClipDisplayInfo::from(
             clip, 120.0, magda::test::audioEvent(clip).sourceDurationSeconds());
 
-        REQUIRE(di.loopLengthSeconds == Catch::Approx(8.0));
-        REQUIRE(di.sessionPlayheadToDisplayPosition(0.0, 120.0) == Catch::Approx(2.0));
-        REQUIRE(di.sessionPlayheadToDisplayPosition(2.0, 120.0) == Catch::Approx(3.0));
+        REQUIRE(di.musical);
+        REQUIRE(di.loopLengthSeconds == 16.0);
+        REQUIRE(di.sessionPlayheadToDisplayPosition(0.0, 120.0) == Catch::Approx(4.0));
+        REQUIRE(di.sessionPlayheadToDisplayPosition(2.0, 120.0) == Catch::Approx(6.0));
         // The anchor is stored in source samples (#1901), so a wrap that
         // lands on the loop start is exact to a fraction of a sample.
         REQUIRE(di.sessionPlayheadToDisplayPosition(12.0, 120.0) ==
                 Catch::Approx(0.0).margin(1.0e-4));
-        REQUIRE(di.sessionPlayheadToDisplayPosition(17.0, 120.0) == Catch::Approx(2.5));
+        REQUIRE(di.sessionPlayheadToDisplayPosition(17.0, 120.0) == Catch::Approx(5.0));
     }
 
     SECTION("Auto-tempo playhead mapping derives from the single source region") {
@@ -342,12 +343,12 @@ TEST_CASE("ClipDisplayInfo maps session playhead into waveform editor display ti
         const auto di = ClipDisplayInfo::from(
             clip, 120.0, magda::test::audioEvent(clip).sourceDurationSeconds());
 
-        REQUIRE(di.loopStartPositionSeconds == Catch::Approx(2.0));
-        REQUIRE(di.loopLengthSeconds == Catch::Approx(4.0));
-        REQUIRE(di.offsetPositionSeconds == Catch::Approx(3.0));
-        REQUIRE(di.sessionPlayheadToDisplayPosition(0.0, 120.0) == Catch::Approx(3.0));
-        REQUIRE(di.sessionPlayheadToDisplayPosition(6.0, 120.0) == Catch::Approx(2.0));
-        REQUIRE(di.sessionPlayheadToDisplayPosition(11.0, 120.0) == Catch::Approx(4.5));
+        REQUIRE(di.loopStartPositionSeconds == Catch::Approx(4.0));
+        REQUIRE(di.loopLengthSeconds == 8.0);
+        REQUIRE(di.offsetPositionSeconds == Catch::Approx(6.0));
+        REQUIRE(di.sessionPlayheadToDisplayPosition(0.0, 120.0) == Catch::Approx(6.0));
+        REQUIRE(di.sessionPlayheadToDisplayPosition(7.0, 120.0) == Catch::Approx(5.0));
+        REQUIRE(di.sessionPlayheadToDisplayPosition(11.0, 120.0) == Catch::Approx(9.0));
     }
 
     SECTION("Auto-tempo display source conversion follows source BPM after Beats edit") {
@@ -371,10 +372,11 @@ TEST_CASE("ClipDisplayInfo maps session playhead into waveform editor display ti
         const auto di = ClipDisplayInfo::from(
             clip, 120.0, magda::test::audioEvent(clip).sourceDurationSeconds());
 
-        REQUIRE(di.fileExtentTimeline() == Catch::Approx(6.0));
-        REQUIRE(di.loopLengthSeconds == Catch::Approx(6.0));
-        REQUIRE(di.offsetPositionSeconds == Catch::Approx(1.5));
-        REQUIRE(di.displayPositionToSourceTime(1.5) == Catch::Approx(1.5 * 120.0 / 129.0));
+        // The axis is the source's beats, whatever the project tempo.
+        REQUIRE(di.fileExtentTimeline() == Catch::Approx(12.0));
+        REQUIRE(di.loopLengthSeconds == 12.0);
+        REQUIRE(di.offsetPositionSeconds == Catch::Approx(3.0));
+        REQUIRE(di.displayPositionToSourceTime(3.0) == Catch::Approx(3.0 * 60.0 / 129.0));
     }
 }
 

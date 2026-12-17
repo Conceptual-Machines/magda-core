@@ -5,6 +5,7 @@
 
 #include <cmath>
 
+#include "../TwoTempoMap.hpp"
 #include "JuceTestStateGuard.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/SelectionManager.hpp"
@@ -40,20 +41,6 @@ TrackId trackOf(ClipId clipId) {
     const auto* clip = ClipManager::getInstance().getClip(clipId);
     return clip ? clip->trackId : INVALID_TRACK_ID;
 }
-
-/// 120 BPM for the first eight beats, 60 after.
-class TwoTempoMap final : public TempoMap {
-  public:
-    double beatToTime(double beat) const override {
-        return beat <= 8.0 ? beat * 0.5 : 4.0 + (beat - 8.0);
-    }
-    double timeToBeat(double seconds) const override {
-        return seconds <= 4.0 ? seconds * 2.0 : 8.0 + (seconds - 4.0);
-    }
-    double bpmAt(double beat) const override {
-        return beat < 8.0 ? 120.0 : 60.0;
-    }
-};
 
 void expectNear(juce::UnitTest& test, double actual, double expected, const juce::String& label) {
     constexpr double tolerance = 1.0e-6;
@@ -244,7 +231,7 @@ class ClipNudgeJuceTest final : public juce::UnitTest {
             "Seconds display mode with a fixed grid nudges by the beat grid under a tempo map");
 
         magda::test::runWithCleanJuceState([this] {
-            TwoTempoMap tempoMap;
+            magda::test::TwoTempoMap tempoMap;
             NudgeFixture f;
             f.controller.setTempoMap(&tempoMap);
             f.controller.dispatch(SetTimeDisplayModeEvent{TimeDisplayMode::Seconds});

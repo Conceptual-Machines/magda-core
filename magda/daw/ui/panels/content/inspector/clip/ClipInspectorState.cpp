@@ -125,6 +125,8 @@ double ClipInspector::beatOneOffsetBeats(const magda::ClipInfo& clip, double pro
         return 0.0;
     const auto info =
         magda::ClipDisplayInfo::from(clip, projectBPM, getAudioFileDurationForInspector(clip));
+    if (info.musical)
+        return info.beatOnePositionSeconds;
     return magda::TimelineUtils::secondsToBeats(info.beatOnePositionSeconds, projectBPM);
 }
 
@@ -150,18 +152,29 @@ void ClipInspector::updateLoopValueDisplays(const magda::ClipInfo& clip, double 
         const bool loopOn = clip.view == magda::ClipView::Session || clip.loopEnabled ||
                             audioEventRef(clip).autoTempo;
 
+        clipLoopPhaseLabel_.setText(loopOn ? "PHASE" : "OFFSET", juce::dontSendNotification);
+        clipLoopPhaseValue_->setRange(0.0, 10000.0, 0.0);
+        const double displayPositionSeconds =
+            loopOn ? info.loopPhasePositionSeconds - info.loopStartPositionSeconds
+                   : info.offsetPositionSeconds;
+
+        // A musical clip's axis is beats already.
+        if (info.musical) {
+            clipLoopStartValue_->setValue(info.loopStartPositionSeconds - beatOne,
+                                          juce::dontSendNotification);
+            clipLoopEndValue_->setValue(info.loopEndPositionSeconds - beatOne,
+                                        juce::dontSendNotification);
+            clipLoopPhaseValue_->setValue(juce::jmax(0.0, displayPositionSeconds),
+                                          juce::dontSendNotification);
+            return;
+        }
+
         clipLoopStartValue_->setValue(
             magda::TimelineUtils::secondsToBeats(info.loopStartPositionSeconds, loopBpm) - beatOne,
             juce::dontSendNotification);
         clipLoopEndValue_->setValue(
             magda::TimelineUtils::secondsToBeats(info.loopEndPositionSeconds, loopBpm) - beatOne,
             juce::dontSendNotification);
-
-        clipLoopPhaseLabel_.setText(loopOn ? "PHASE" : "OFFSET", juce::dontSendNotification);
-        clipLoopPhaseValue_->setRange(0.0, 10000.0, 0.0);
-        const double displayPositionSeconds =
-            loopOn ? info.loopPhasePositionSeconds - info.loopStartPositionSeconds
-                   : info.offsetPositionSeconds;
         clipLoopPhaseValue_->setValue(
             magda::TimelineUtils::secondsToBeats(juce::jmax(0.0, displayPositionSeconds), loopBpm),
             juce::dontSendNotification);

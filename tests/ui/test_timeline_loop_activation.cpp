@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 
+#include "../TwoTempoMap.hpp"
 #include "magda/daw/api/transport_api_live.hpp"
 #include "magda/daw/project/ProjectManager.hpp"
 #include "magda/daw/ui/layout/LayoutConfig.hpp"
@@ -30,7 +31,13 @@ class TestAudioEngineListener : public magda::AudioEngineListener {
     void onTransportStopRecording() override {
         ++transportStopRecordingCount;
     }
-    void onEditPositionChanged(double) override {}
+    void onEditPositionChanged(double beat) override {
+        lastEditPosition = beat;
+    }
+    void onPunchRegionChanged(double startBeat, double endBeat, bool, bool) override {
+        lastPunchStart = startBeat;
+        lastPunchEnd = endBeat;
+    }
     void onTempoChanged(double) override {}
     void onTimeSignatureChanged(int, int) override {}
 
@@ -60,28 +67,18 @@ class TestAudioEngineListener : public magda::AudioEngineListener {
     int loopEnabledChangedCount = 0;
     double lastLoopStart = -1.0;
     double lastLoopEnd = -1.0;
+    double lastEditPosition = -1.0;
+    double lastPunchStart = -1.0;
+    double lastPunchEnd = -1.0;
     bool lastLoopEnabled = false;
 };
 
 }  // namespace
 
-/// 120 BPM for the first eight beats, 60 after.
-class TwoTempoMap final : public magda::TempoMap {
-  public:
-    double beatToTime(double beat) const override {
-        return beat <= 8.0 ? beat * 0.5 : 4.0 + (beat - 8.0);
-    }
-    double timeToBeat(double seconds) const override {
-        return seconds <= 4.0 ? seconds * 2.0 : 8.0 + (seconds - 4.0);
-    }
-    double bpmAt(double beat) const override {
-        return beat < 8.0 ? 120.0 : 60.0;
-    }
-};
-
+// Every position the timeline hands the engine past the tempo change arrives as the same beat.
 TEST_CASE("The engine gets loop and punch in beats across a tempo change",
           "[timeline][loop][punch][beats]") {
-    TwoTempoMap tempoMap;
+    magda::test::TwoTempoMap tempoMap;
     magda::TimelineController controller;
     controller.setTempoMap(&tempoMap);
     TestAudioEngineListener listener;
@@ -91,9 +88,18 @@ TEST_CASE("The engine gets loop and punch in beats across a tempo change",
     CHECK(listener.lastLoopStart == Catch::Approx(12.0));
     CHECK(listener.lastLoopEnd == Catch::Approx(16.0));
 
+    controller.dispatch(magda::SetPunchRegionBeatsEvent{9.0, 13.0});
+    CHECK(listener.lastPunchStart == Catch::Approx(9.0));
+    CHECK(listener.lastPunchEnd == Catch::Approx(13.0));
+
     controller.dispatch(magda::SetEditPositionBeatsEvent{10.0});
+    CHECK(listener.lastEditPosition == Catch::Approx(10.0));
     controller.dispatch(magda::StartPlaybackEvent{});
     CHECK(listener.lastPlayPosition == Catch::Approx(10.0));
+
+    controller.dispatch(magda::SetPlaybackPositionBeatsEvent{11.0});
+    controller.dispatch(magda::StartRecordEvent{});
+    CHECK(listener.lastRecordPosition == Catch::Approx(11.0));
 }
 
 TEST_CASE("Native punch schedules Record before the punch marker", "[timeline][punch][native]") {

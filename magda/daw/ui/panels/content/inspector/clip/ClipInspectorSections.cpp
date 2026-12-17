@@ -54,6 +54,8 @@ double displayBeatsToAudioSourceSeconds(const magda::ClipInfo& clip, double disp
     const double bpm = projectBpm > 0.0 ? projectBpm : 120.0;
     const auto info =
         magda::ClipDisplayInfo::from(clip, bpm, getAudioFileDurationForInspector(clip));
+    if (info.musical)
+        return info.timelineToSource(displayBeats);
     const double displaySeconds = magda::TimelineUtils::beatsToSeconds(displayBeats, bpm);
     return info.timelineToSource(displaySeconds);
 }
@@ -454,15 +456,19 @@ void ClipInspector::initClipSection() {
             return;
         }
 
-        // The loop's display span stays in beats; only a source length leaves them.
-        const bool beatMode = magda::audioEventRef(*clip).autoTempo;
+        // The loop's display span stays in beats; only a source length leaves them. A musical
+        // clip's axis is beats already.
         const double interpBpm = magda::audioEventRef(*clip).interpBpm;
         const auto info =
             magda::ClipDisplayInfo::from(*clip, bpm, getAudioFileDurationForInspector(*clip));
-        const auto toBeats = [bpm](double seconds) {
+        const auto toBeats = [&info, bpm](double seconds) {
+            if (info.musical)
+                return seconds;
             return magda::TimelineUtils::secondsToBeats(seconds, bpm);
         };
         const auto sourceSecondsOf = [&info, bpm](double displayBeats) {
+            if (info.musical)
+                return info.timelineToSource(displayBeats);
             return info.timelineToSource(magda::TimelineUtils::beatsToSeconds(displayBeats, bpm));
         };
         const double loopStartBeats = toBeats(info.loopStartPositionSeconds);
@@ -493,8 +499,7 @@ void ClipInspector::initClipSection() {
                 primaryClipId(), magda::BeatDuration{resizeLengthBeats}, false, bpm));
         }
 
-        if (beatMode && interpBpm > 0.0) {
-            // Beat mode draws one source beat per timeline beat.
+        if (info.musical) {
             batch.execute(std::make_unique<magda::SetAudioClipLoopLengthBeatsCommand>(
                 primaryClipId(), newLoopLengthBeats));
         } else if (interpBpm > 0.0) {

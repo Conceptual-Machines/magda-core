@@ -10,6 +10,7 @@
 #include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "magda/daw/core/ClipCommands.hpp"
+#include "magda/daw/core/ClipDisplayInfo.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/ClipOcclusion.hpp"
 #include "magda/daw/core/ClipOperations.hpp"
@@ -2624,5 +2625,72 @@ TEST_CASE("A range copied from a MIDI clip plays what the range played", "[clip]
         for (size_t i = 0; i < actual.size(); ++i)
             REQUIRE(actual[i] == Catch::Approx(expected[i]));
         cm.deleteClip(pasted.front());
+    }
+}
+
+TEST_CASE("The audio editor works a beat-mode clip in its own beats at any project tempo",
+          "[clip][display][bpm][tempo][waveform]") {
+    resetState();
+    const auto track = createTrack("Audio", TrackType::Media);
+    const auto clipId = createAudio(track, 0.0, 16.0);
+    auto& clips = ClipManager::getInstance();
+    magda::test::setSourceDuration(*clips.getClip(clipId), 10.0, 48000.0);
+    auto* event = primaryEventOf(clips.getClip(clipId));
+    REQUIRE(event != nullptr);
+    // At 96 BPM a source beat is 0.625 s, a whole number of samples.
+    REQUIRE(event->adoptBpm(96.0, Provenance::User));
+    event->setBeatMode(true);
+    REQUIRE(event->autoTempo);
+    clips.getClip(clipId)->loopEnabled = true;
+    event->setLoopStartSeconds(0.0);
+    event->setLoopLengthBeats(8.0);
+
+    const auto infoAt = [&](double projectBpm) {
+        return ClipDisplayInfo::from(*clips.getClip(clipId), projectBpm, 10.0);
+    };
+
+    for (const double projectBpm : {120.0, 133.0}) {
+        const auto info = infoAt(projectBpm);
+        REQUIRE(info.musical);
+        REQUIRE(info.loopLengthSeconds == 8.0);
+        REQUIRE(info.fileExtentTimeline() == 16.0);
+    }
+
+    SECTION("A loop drawn from beat 1 to beat 7 commits six beats") {
+        const auto edit = infoAt(133.0).loopEdit(1.0, 7.0, true);
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Musical);
+        REQUIRE(edit.startSeconds == 0.625);
+        REQUIRE(edit.lengthBeats == 6.0);
+
+        SetMusicalClipLoopRangeCommand cmd(clipId, edit.startSeconds, edit.lengthBeats);
+        cmd.execute();
+        REQUIRE(primaryEventOf(clips.getClip(clipId))->loopLengthBeats() == 6.0);
+        for (const double projectBpm : {120.0, 133.0}) {
+            const auto shown = infoAt(projectBpm);
+            REQUIRE(shown.loopStartPositionSeconds == 1.0);
+            REQUIRE(shown.loopEndPositionSeconds == 7.0);
+        }
+    }
+
+    SECTION("A loop dragged whole moves without a new length") {
+        const auto edit = infoAt(133.0).loopEdit(2.0, 10.0, true);
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Move);
+        REQUIRE(edit.startSeconds == 1.25);
+    }
+
+    SECTION("Set 1 Here on beat 3 reads beat 3 back at any project tempo") {
+        clips.setAudioBeatOne(clipId, infoAt(133.0).timelineToSource(3.0));
+        for (const double projectBpm : {120.0, 133.0})
+            REQUIRE(infoAt(projectBpm).beatOnePositionSeconds == 3.0);
+    }
+
+    SECTION("A free clip's axis stays in seconds") {
+        primaryEventOf(clips.getClip(clipId))->setBeatMode(false);
+        const auto info = infoAt(120.0);
+        REQUIRE_FALSE(info.musical);
+        REQUIRE(info.fileExtentTimeline() == 10.0);
+        const auto edit = info.loopEdit(1.0, 3.0, false);
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Source);
+        REQUIRE(edit.lengthSeconds == 2.0);
     }
 }
