@@ -657,9 +657,7 @@ void ResizeClipCommand::performAction() {
     if (const auto* clip = clipManager.getClip(clipId_))
         states_.watchTrack(clip->trackId);
     states_.captureBefore();
-    const auto* controller = TimelineController::getCurrent();
-    clipManager.resizeClipBeats(clipId_, newLengthBeats_, fromStart_, tempo_,
-                                controller != nullptr ? controller->tempoMap() : nullptr);
+    clipManager.resizeClipBeats(clipId_, newLengthBeats_, fromStart_, tempo_);
     states_.captureAfter();
 }
 
@@ -3243,16 +3241,15 @@ void sliceClipAtWarpMarkers(ClipId clipId, double tempo) {
     const double clipStart = clip->placement.startBeat;
     const double clipEnd = clip->placement.endBeat();
     const auto& event = magda::audioEventRef(*clip);
-    const double anchorBeats = event.sourceInstantToTimelineBeats(event.anchorSeconds(), bpm);
+    const auto* tempoMap = ClipManager::getInstance().tempoMap();
 
     std::vector<double> splitBeats;
     splitBeats.reserve(markers.size());
 
     // Skip first and last markers (boundary markers at 0 and file end).
     for (size_t i = 1; i + 1 < markers.size(); ++i) {
-        const double splitBeat = clipStart +
-                                 event.sourceInstantToTimelineBeats(markers[i].sourceTime, bpm) -
-                                 anchorBeats;
+        const double splitBeat = ClipOperations::unloopedTimelineBeat(
+            *clip, event, markers[i].sourceTime, bpm, tempoMap);
         if (splitBeat > clipStart && splitBeat < clipEnd) {
             splitBeats.push_back(splitBeat);
         }

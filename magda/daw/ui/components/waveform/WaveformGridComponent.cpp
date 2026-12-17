@@ -24,6 +24,11 @@
 namespace magda::daw::ui {
 
 namespace {
+const magda::TempoMap* currentTempoMap() {
+    const auto* controller = magda::TimelineController::getCurrent();
+    return controller != nullptr ? controller->tempoMap() : nullptr;
+}
+
 double currentTimelineBpm() {
     if (auto* controller = magda::TimelineController::getCurrent())
         return controller->getState().tempo.bpm;
@@ -1563,7 +1568,8 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
                 // this handle. Clip length is clamped to the remaining source so
                 // arrangement clips don't extend past the waveform.
                 magda::ClipOperations::setAudioOffsetPreservingSourceRegion(
-                    *clip, newOffset, dragStartFileDuration_, bpm, dragStartLengthBeats_);
+                    *clip, newOffset, dragStartFileDuration_, bpm, dragStartLengthBeats_,
+                    currentTempoMap());
             }
             break;
         }
@@ -1615,8 +1621,9 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
             }
 
             if (dragStartFileDuration_ > 0.0) {
-                const double maxLengthBeats =
-                    magda::audioEventRef(*clip).beatsRemainingInSource(dragStartFileDuration_, bpm);
+                const double maxLengthBeats = magda::ClipOperations::beatsRemainingInSource(
+                    *clip, magda::audioEventRef(*clip), dragStartFileDuration_, bpm,
+                    currentTempoMap());
                 newLengthBeats = juce::jlimit(
                     minLengthBeats, juce::jmax(minLengthBeats, maxLengthBeats), newLengthBeats);
             }

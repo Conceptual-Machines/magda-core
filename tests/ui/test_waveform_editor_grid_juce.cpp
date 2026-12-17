@@ -128,6 +128,7 @@ class WaveformEditorGridTest final : public juce::UnitTest {
         TimelineController controller;
         magda::test::TwoTempoMap tempoMap;
         controller.setTempoMap(&tempoMap);
+        ClipManager::getInstance().setTempoMap(&tempoMap);
         const auto track = TrackManager::getInstance().createTrack("Audio", TrackType::Media);
         auto& clips = ClipManager::getInstance();
         const auto file = writeTenSeconds();
@@ -156,6 +157,7 @@ class WaveformEditorGridTest final : public juce::UnitTest {
                    "and the start flag dragged a beat on trims its start, its end staying put");
         }
         controller.setTempoMap(nullptr);
+        ClipManager::getInstance().setTempoMap(nullptr);
         AudioThumbnailManager::getInstance().invalidateFile(file.getFullPathName());
         file.deleteFile();
     }
@@ -167,6 +169,7 @@ class WaveformEditorGridTest final : public juce::UnitTest {
         TimelineController controller;
         magda::test::TwoTempoMap tempoMap;
         controller.setTempoMap(&tempoMap);
+        ClipManager::getInstance().setTempoMap(&tempoMap);
         const auto track = TrackManager::getInstance().createTrack("Audio", TrackType::Media);
         auto& clips = ClipManager::getInstance();
         const auto file = writeTenSeconds();
@@ -195,6 +198,7 @@ class WaveformEditorGridTest final : public juce::UnitTest {
                    "reading the file from second 2, so the audio stays where it played");
         }
         controller.setTempoMap(nullptr);
+        ClipManager::getInstance().setTempoMap(nullptr);
         AudioThumbnailManager::getInstance().invalidateFile(file.getFullPathName());
         file.deleteFile();
     }

@@ -1217,6 +1217,7 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
     // Inject the position-aware tempo facade (engine -> UI). All beats<->seconds
     // conversions go through this, backed by the engine's tempo sequence.
     mainView->getTimelineController().setTempoMap(engine->tempoMap());
+    ClipManager::getInstance().setTempoMap(engine->tempoMap());
 
     // Create position timer for playhead updates (AudioEngine -> UI)
     // Timer runs continuously and detects play/stop state changes
@@ -1639,6 +1640,7 @@ MainWindow::MainComponent::~MainComponent() {
     bottomResizer.reset();
 
     DBG("    [5n] Destroying internal audioEngine_...");
+    ClipManager::getInstance().setTempoMap(nullptr);
     audioEngine_.reset();
 
     DBG("    [5o] MainComponent::~MainComponent complete");

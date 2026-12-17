@@ -65,6 +65,12 @@ double sliceGridBeats(const TimelineState& state, double clipStartBeat) {
 
 namespace {
 
+/// The timeline's tempo map, when one is wired.
+const TempoMap* currentTempoMap() {
+    const auto* timeline = TimelineController::getCurrent();
+    return timeline != nullptr ? timeline->tempoMap() : nullptr;
+}
+
 // Through the tempo map when it is wired, else at the constant bpm. Fades are
 // seconds, so their limits are measured here.
 double timelineLengthSeconds(const ClipInfo& clip, double bpm) {
@@ -2102,8 +2108,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                 finalStartBeats, endBeats - ClipOperations::MIN_CLIP_LENGTH * beatsPerSecond);
 
             // A non-looped audio clip can't start before its file does.
-            const auto* timeline = TimelineController::getCurrent();
-            const auto* tempoMap = timeline != nullptr ? timeline->tempoMap() : nullptr;
+            const auto* tempoMap = currentTempoMap();
             if (dragStartFileDuration_ > 0.0 && !clip->loopEnabled &&
                 dragStartClipSnapshot_.isAudio())
                 if (const auto fileStart = ClipOperations::timelineBeatForSourceSeconds(
@@ -2190,8 +2195,9 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                 dragStartClipSnapshot_.isAudio()) {
                 finalLengthBeats =
                     juce::jmin(finalLengthBeats,
-                               audioEventRef(dragStartClipSnapshot_)
-                                   .beatsRemainingInSource(dragStartFileDuration_, tempoBPM));
+                               ClipOperations::beatsRemainingInSource(
+                                   dragStartClipSnapshot_, audioEventRef(dragStartClipSnapshot_),
+                                   dragStartFileDuration_, tempoBPM, currentTempoMap()));
             }
 
             // Clamp to avoid overlapping next non-selected clip

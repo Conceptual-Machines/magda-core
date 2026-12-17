@@ -1483,12 +1483,12 @@ bool ClipManager::placeArrangementClip(ClipId clipId, TrackId newTrackId, double
 }
 
 void ClipManager::resizeClipBeats(ClipId clipId, double newLengthBeats, bool fromStart,
-                                  double tempo, const TempoMap* tempoMap) {
+                                  double tempo) {
     if (auto* clip = getClip(clipId)) {
         const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
         auto* event = clip->primaryEvent();
         if (fromStart) {
-            ClipOperations::resizeContainerFromLeftBeats(*clip, newLengthBeats, bpm, tempoMap);
+            ClipOperations::resizeContainerFromLeftBeats(*clip, newLengthBeats, bpm, tempoMap_);
             // Non-loop mode: keep the region anchored at the read position
             if (event != nullptr && !clip->loopEnabled)
                 event->loopStartSamples = event->sourceAnchorSamples;
@@ -1686,7 +1686,8 @@ void ClipManager::setClipLoopEnabled(ClipId clipId, bool enabled, double project
                 const double bpm =
                     isValidBpm(projectBPM) ? projectBPM : currentProjectTempoOrDefault();
                 ClipOperations::setBeatPlacement(*clip, clip->placement.startBeat,
-                                                 event->beatsRemainingInSource(fileDuration, bpm),
+                                                 ClipOperations::beatsRemainingInSource(
+                                                     *clip, *event, fileDuration, bpm, tempoMap_),
                                                  bpm);
 
                 // The new timeline length can exceed the previous loop region,
@@ -2800,17 +2801,20 @@ ClipId ClipManager::findCrossfadeNeighbour(ClipId clipId, bool atStart) const {
     return bestId;
 }
 
-double ClipManager::availableLeftExtensionBeats(const ClipInfo& clip, double bpm) {
+double ClipManager::availableLeftExtensionBeats(const ClipInfo& clip, double bpm,
+                                                const TempoMap* tempoMap) {
     const auto* event = clip.primaryEvent();
     if (event == nullptr)
         return 0.0;
     if (clip.loopEnabled)
         return std::numeric_limits<double>::infinity();
-    return juce::jmax(0.0, event->sourceInstantToTimelineBeats(event->anchorSeconds(), bpm) -
-                               event->sourceInstantToTimelineBeats(0.0, bpm));
+    return juce::jmax(0.0,
+                      clip.placement.startBeat + event->startBeat -
+                          ClipOperations::unloopedTimelineBeat(clip, *event, 0.0, bpm, tempoMap));
 }
 
-double ClipManager::availableRightExtensionBeats(const ClipInfo& clip, double bpm) {
+double ClipManager::availableRightExtensionBeats(const ClipInfo& clip, double bpm,
+                                                 const TempoMap* tempoMap) {
     const auto* event = clip.primaryEvent();
     if (event == nullptr)
         return 0.0;
@@ -2827,8 +2831,9 @@ double ClipManager::availableRightExtensionBeats(const ClipInfo& clip, double bp
     const double sourceDuration = event->sourceDurationSeconds();
     if (sourceDuration <= 0.0)
         return std::numeric_limits<double>::infinity();
-    return juce::jmax(0.0, event->beatsRemainingInSource(sourceDuration, bpm) -
-                               clip.placement.lengthBeats);
+    return juce::jmax(
+        0.0, ClipOperations::beatsRemainingInSource(clip, *event, sourceDuration, bpm, tempoMap) -
+                 clip.placement.lengthBeats);
 }
 
 bool ClipManager::setCrossfadeRegionBeats(ClipId leftId, ClipId rightId, double startBeat,
@@ -2867,8 +2872,9 @@ bool ClipManager::setCrossfadeRegionBeats(ClipId leftId, ClipId rightId, double 
     // Left clip's new right edge: keep it strictly inside the right clip
     // (no containment), keep the left clip at least minimum length, and don't
     // outrun the left clip's source tail.
-    const double maxLeftEnd = juce::jmin(rightEnd - kCrossfadeEdgeGuardBeats,
-                                         leftEnd + availableRightExtensionBeats(*left, bpm));
+    const double maxLeftEnd =
+        juce::jmin(rightEnd - kCrossfadeEdgeGuardBeats,
+                   leftEnd + availableRightExtensionBeats(*left, bpm, tempoMap_));
     const double minLeftEnd = leftStart + minLenBeats;
     if (maxLeftEnd < minLeftEnd)
         return false;
@@ -2877,8 +2883,9 @@ bool ClipManager::setCrossfadeRegionBeats(ClipId leftId, ClipId rightId, double 
     // Right clip's new left edge: strictly after the left clip's start, keep
     // the right clip at least minimum length, and don't read before the start
     // of its source.
-    const double minRightStart = juce::jmax(leftStart + kCrossfadeEdgeGuardBeats,
-                                            rightStart - availableLeftExtensionBeats(*right, bpm));
+    const double minRightStart =
+        juce::jmax(leftStart + kCrossfadeEdgeGuardBeats,
+                   rightStart - availableLeftExtensionBeats(*right, bpm, tempoMap_));
     const double maxRightStart = rightEnd - minLenBeats;
     if (maxRightStart < minRightStart)
         return false;
@@ -2891,7 +2898,7 @@ bool ClipManager::setCrossfadeRegionBeats(ClipId leftId, ClipId rightId, double 
         ClipOperations::resizeContainerFromRightBeats(*left, newEnd - leftStart, bpm);
     }
     if (rightChanged) {
-        ClipOperations::resizeContainerFromLeftBeats(*right, rightEnd - newStart, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(*right, rightEnd - newStart, bpm, tempoMap_);
     }
 
     // Asking for a crossfade here is asking for both clips to be heard over the
@@ -3536,8 +3543,8 @@ void ClipManager::sanitizeAudioClip(ClipInfo& clip) {
         event.clampLoopRegionToSource(fileDuration);
         event.setAnchorSeconds(juce::jlimit(0.0, fileDuration, event.anchorSeconds()));
 
-        ClipOperations::clampToRemainingSource(clip, event, fileDuration,
-                                               currentProjectTempoOrDefault());
+        ClipOperations::clampToRemainingSource(
+            clip, event, fileDuration, currentProjectTempoOrDefault(), getInstance().tempoMap());
     }
 }
 

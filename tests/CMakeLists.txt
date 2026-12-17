@@ -178,6 +178,7 @@ set(TEST_SOURCES
     clips/test_clip_resize_operations.cpp
     midi/test_midi_clip_resize_left.cpp
     clips/test_looped_waveform_tile.cpp
+    clips/test_free_audio_tempo_map.cpp
     project/test_project_serialization.cpp
     project/test_project_store.cpp
     project/test_json_writer.cpp
