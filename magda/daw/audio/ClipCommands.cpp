@@ -657,7 +657,9 @@ void ResizeClipCommand::performAction() {
     if (const auto* clip = clipManager.getClip(clipId_))
         states_.watchTrack(clip->trackId);
     states_.captureBefore();
-    clipManager.resizeClipBeats(clipId_, newLengthBeats_, fromStart_, tempo_);
+    const auto* controller = TimelineController::getCurrent();
+    clipManager.resizeClipBeats(clipId_, newLengthBeats_, fromStart_, tempo_,
+                                controller != nullptr ? controller->tempoMap() : nullptr);
     states_.captureAfter();
 }
 

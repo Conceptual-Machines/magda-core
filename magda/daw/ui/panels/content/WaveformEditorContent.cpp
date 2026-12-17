@@ -225,7 +225,8 @@ WaveformEditorContent::WaveformEditorContent() {
         const auto& di = cachedDisplayInfo_;
         const double sourceSeconds = di.sourceFileStart + di.timelineToSource(time);
         const auto beat = magda::ClipOperations::timelineBeatForSourceSeconds(
-            *clip, sourceSeconds, state.playhead.getCurrentPositionBeats(), bpm);
+            *clip, sourceSeconds, state.playhead.getCurrentPositionBeats(), bpm,
+            controller->tempoMap());
         if (beat)
             controller->dispatch(magda::SetPlayheadPositionBeatsEvent{juce::jmax(0.0, *beat)});
     };
@@ -286,8 +287,10 @@ WaveformEditorContent::WaveformEditorContent() {
         // A warped ruler shows warp time; edges are not mirrored by reverse.
         const double source = magda::audioEventRef(*clip).unwarpedSourceSeconds(
             info.sourceFileStart + info.timelineToSource(axis));
+        const auto* controller = magda::TimelineController::getCurrent();
         const auto beat = magda::ClipOperations::timelineBeatForSourceSeconds(
-            *clip, source, clip->placement.startBeat, bpm);
+            *clip, source, clip->placement.startBeat, bpm,
+            controller != nullptr ? controller->tempoMap() : nullptr);
         if (!beat)
             return;
         // An arrangement start before beat 0 would move the end instead; a session clip's

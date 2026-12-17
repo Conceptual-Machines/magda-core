@@ -2102,15 +2102,13 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                 finalStartBeats, endBeats - ClipOperations::MIN_CLIP_LENGTH * beatsPerSecond);
 
             // A non-looped audio clip can't start before its file does.
+            const auto* timeline = TimelineController::getCurrent();
+            const auto* tempoMap = timeline != nullptr ? timeline->tempoMap() : nullptr;
             if (dragStartFileDuration_ > 0.0 && !clip->loopEnabled &&
-                dragStartClipSnapshot_.isAudio()) {
-                const auto& event = audioEventRef(dragStartClipSnapshot_);
-                const double beatsBeforeAnchor =
-                    event.sourceInstantToTimelineBeats(event.anchorSeconds(), tempoBPM) -
-                    event.sourceInstantToTimelineBeats(0.0, tempoBPM);
-                finalStartBeats =
-                    juce::jmax(finalStartBeats, startPlacement.startBeat - beatsBeforeAnchor);
-            }
+                dragStartClipSnapshot_.isAudio())
+                if (const auto fileStart = ClipOperations::timelineBeatForSourceSeconds(
+                        dragStartClipSnapshot_, 0.0, startPlacement.startBeat, tempoBPM, tempoMap))
+                    finalStartBeats = juce::jmax(finalStartBeats, *fileStart);
 
             // Clamp so no clip in the selection overruns a preceding
             // non-selected clip (or bar 0).
@@ -2125,7 +2123,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             // Compute preview clip from scratch (single source of truth)
             resizePreviewClip_ = dragStartClipSnapshot_;
             ClipOperations::resizeContainerFromLeftBeats(resizePreviewClip_, finalLenBeats,
-                                                         tempoBPM);
+                                                         tempoBPM, tempoMap);
             if (!resizePreviewClip_.loopEnabled && resizePreviewClip_.isAudio()) {
                 if (auto* previewEvent = resizePreviewClip_.primaryEvent())
                     previewEvent->loopStartSamples = previewEvent->sourceAnchorSamples;
@@ -2151,7 +2149,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                         ClipInfo otherPreview = snapshot;
                         ClipOperations::resizeContainerFromLeftBeats(
                             otherPreview, otherPreview.placement.lengthBeats + lengthDeltaBeats,
-                            tempoBPM);
+                            tempoBPM, tempoMap);
                         if (auto* otherEvent = otherPreview.primaryEvent();
                             otherEvent != nullptr && !otherPreview.loopEnabled) {
                             otherEvent->loopStartSamples = otherEvent->sourceAnchorSamples;

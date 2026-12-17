@@ -1483,12 +1483,12 @@ bool ClipManager::placeArrangementClip(ClipId clipId, TrackId newTrackId, double
 }
 
 void ClipManager::resizeClipBeats(ClipId clipId, double newLengthBeats, bool fromStart,
-                                  double tempo) {
+                                  double tempo, const TempoMap* tempoMap) {
     if (auto* clip = getClip(clipId)) {
         const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
         auto* event = clip->primaryEvent();
         if (fromStart) {
-            ClipOperations::resizeContainerFromLeftBeats(*clip, newLengthBeats, bpm);
+            ClipOperations::resizeContainerFromLeftBeats(*clip, newLengthBeats, bpm, tempoMap);
             // Non-loop mode: keep the region anchored at the read position
             if (event != nullptr && !clip->loopEnabled)
                 event->loopStartSamples = event->sourceAnchorSamples;

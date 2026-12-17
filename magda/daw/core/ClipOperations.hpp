@@ -167,12 +167,12 @@ class ClipOperations {
      *
      * Unlooped, audio outside the clip maps to where it would play if the clip
      * reached it. Looped, the pass @p nearTimelineBeat is in; nullopt for audio
-     * outside the loop region, which never plays.
+     * outside the loop region, which never plays. With @p tempoMap, an unlooped arrangement
+     * clip that does not follow tempo plays its file in real seconds across tempo changes.
      */
-    static inline std::optional<double> timelineBeatForSourceSeconds(const ClipInfo& clip,
-                                                                     double sourceSeconds,
-                                                                     double nearTimelineBeat,
-                                                                     double bpm) {
+    static inline std::optional<double> timelineBeatForSourceSeconds(
+        const ClipInfo& clip, double sourceSeconds, double nearTimelineBeat, double bpm,
+        const TempoMap* tempoMap = nullptr) {
         const auto* event = clip.primaryEvent();
         if (!clip.isAudio() || event == nullptr || !isValidBpm(bpm))
             return std::nullopt;
@@ -184,8 +184,18 @@ class ClipOperations {
         const double anchorBeats = beatsAt(event->anchorSeconds());
         const double sampleRate = event->sourceSampleRate();
         const auto loopSamples = event->resolvedLoopLengthSamples(sampleRate);
-        if (!clip.loopEnabled || loopSamples <= 0)
-            return start + beatsAt(sourceSeconds) - anchorBeats;
+        if (!clip.loopEnabled || loopSamples <= 0) {
+            const bool followsTempo =
+                (event->autoTempo || event->warpEnabled) && event->hasInterpretedBpm();
+            // A session clip's placement is not an arrangement position.
+            if (tempoMap == nullptr || followsTempo || clip.view != ClipView::Arrangement)
+                return start + beatsAt(sourceSeconds) - anchorBeats;
+            // The engine reads it from the span's start in seconds (EventPlacement.cpp).
+            const double elapsed =
+                event->sourceToTimeline(event->warpedSourceSeconds(sourceSeconds) -
+                                        event->warpedSourceSeconds(event->anchorSeconds()));
+            return tempoMap->timeToBeat(tempoMap->beatToTime(start) + elapsed);
+        }
 
         const double loopStart = event->loopStartSeconds();
         const double loopEnd = loopStart + static_cast<double>(loopSamples) / sampleRate;
@@ -282,7 +292,8 @@ class ClipOperations {
      * put a note at the start just before it.
      */
     static inline void resizeContainerFromLeftBeats(ClipInfo& clip, double newLengthBeats,
-                                                    double bpm = DEFAULT_BPM) {
+                                                    double bpm = DEFAULT_BPM,
+                                                    const TempoMap* tempoMap = nullptr) {
         if (!isValidBpm(bpm))
             return;
         newLengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, newLengthBeats);
@@ -293,7 +304,12 @@ class ClipOperations {
         const double newStartBeat =
             clip.view == ClipView::Session ? movedStart : juce::jmax(0.0, movedStart);
         const double deltaBeats = newStartBeat - startBeat;
-        const double actualDelta = deltaBeats * 60.0 / bpm;
+        // Free audio reads real seconds, so an arrangement trim across a tempo change advances
+        // by them.
+        const double actualDelta =
+            tempoMap != nullptr && clip.view == ClipView::Arrangement
+                ? tempoMap->beatToTime(newStartBeat) - tempoMap->beatToTime(startBeat)
+                : deltaBeats * 60.0 / bpm;
 
         // Container resizing leaves the loop's own source or musical authority alone.
 

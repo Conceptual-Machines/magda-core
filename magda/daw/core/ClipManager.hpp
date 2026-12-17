@@ -331,9 +331,9 @@ class ClipManager {
     bool placeArrangementClip(ClipId clipId, TrackId newTrackId, double newStartBeat,
                               double tempo = 0.0);
 
-    /** @brief Resize clip to a new beat length. */
+    /** @brief Resize clip to a new beat length; @p tempoMap times a left trim of free audio. */
     void resizeClipBeats(ClipId clipId, double newLengthBeats, bool fromStart = false,
-                         double tempo = 0.0);
+                         double tempo = 0.0, const TempoMap* tempoMap = nullptr);
 
     /** @brief Split a clip at a specific beat position. */
     ClipId splitClipAtBeat(ClipId clipId, double splitBeat, double tempo = 0.0);
