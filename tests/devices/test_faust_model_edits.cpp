@@ -17,6 +17,7 @@
 #include "magda/daw/core/DeviceState.hpp"
 #include "magda/daw/core/PresetManager.hpp"
 #include "magda/daw/core/TrackManager.hpp"
+#include "tests/ScopedPresetEnvironment.hpp"
 
 using namespace magda;
 using Catch::Approx;
@@ -53,6 +54,7 @@ struct ScratchPresets {
         directory.deleteRecursively();
     }
 
+    magda::test::ScopedPresetEnvironment environment;
     std::string previous;
     juce::File directory;
 };

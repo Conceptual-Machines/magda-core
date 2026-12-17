@@ -9,6 +9,7 @@
 #include "magda/daw/core/AppPaths.hpp"
 #include "magda/daw/core/Config.hpp"
 #include "magda/daw/core/PresetManager.hpp"
+#include "tests/ScopedPresetEnvironment.hpp"
 
 namespace {
 
@@ -30,6 +31,7 @@ struct PresetDirectoryScope {
         directory.deleteRecursively();
     }
 
+    magda::test::ScopedPresetEnvironment environment;
     std::string previous;
     juce::File directory;
 };
