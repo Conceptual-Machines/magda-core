@@ -138,9 +138,10 @@ WaveformEditorContent::PlayheadPositions WaveformEditorContent::playheadDisplayP
     if (!cachedIsPlaying_)
         return positions;
 
-    // Session mode: each clip owns its playhead via ClipInfo::sessionPlayheadPos
-    if (clip->sessionPlayheadPos >= 0.0) {
-        positions.playback = di.sessionPlayheadToDisplayPosition(clip->sessionPlayheadPos);
+    // Session mode: each clip owns its playhead via ClipInfo::sessionPlayheadBeats
+    if (clip->sessionPlayheadBeats >= 0.0) {
+        positions.playback =
+            di.sessionPlayheadToDisplayPosition(clip->sessionPlayheadBeats, projectBpm);
         return positions;
     }
 
@@ -422,7 +423,7 @@ WaveformEditorContent::WaveformEditorContent() {
         const auto& state = controller->getState();
         cachedEditPositionBeats_ = state.playhead.editPositionBeats;
         cachedPlaybackPositionBeats_ = state.playhead.playbackPositionBeats;
-        // Session playhead is now per-clip (ClipInfo::sessionPlayheadPos)
+        // Session playhead is now per-clip (ClipInfo::sessionPlayheadBeats)
         cachedIsPlaying_ = state.playhead.isPlaying;
     }
 
@@ -933,7 +934,7 @@ void WaveformEditorContent::timelineStateChanged(const TimelineState& state, Cha
     if (hasFlag(changes, ChangeFlags::Playhead)) {
         cachedEditPositionBeats_ = state.playhead.editPositionBeats;
         cachedPlaybackPositionBeats_ = state.playhead.playbackPositionBeats;
-        // Session playhead is now per-clip (ClipInfo::sessionPlayheadPos)
+        // Session playhead is now per-clip (ClipInfo::sessionPlayheadBeats)
         cachedIsPlaying_ = state.playhead.isPlaying;
         refreshPlayhead();
     }
@@ -1306,8 +1307,6 @@ void WaveformEditorContent::updateDisplayInfo(const magda::ClipInfo& clip) {
         double loopStartPos = info.loopStartPositionSeconds;
         double loopLen = info.loopLengthSeconds;
         timeRuler_->setLoopRegion(loopStartPos, loopLen, showMarkers, loopIsActive);
-
-        timeRuler_->setClipContentOffset(0.0);
 
         // Offset marker is shown on the waveform grid; no separate ruler marker needed
         timeRuler_->setLoopPhaseMarker(0.0, false);

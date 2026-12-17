@@ -849,11 +849,11 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
     focusTracker_->addRegion(*rightPanel, daw::ui::FocusRegion::Right);
 
     // Wire up callbacks between views and transport
-    mainView->onLoopRegionChanged = [this](double start, double end, bool enabled) {
-        transportPanel->setLoopRegion(start, end, enabled);
+    mainView->onLoopRegionChanged = [this](double startBeats, double endBeats, bool enabled) {
+        transportPanel->setLoopRegion(startBeats, endBeats, enabled);
     };
-    mainView->onPlayheadPositionChanged = [this](double position) {
-        transportPanel->setPlayheadPosition(position);
+    mainView->onPlayheadPositionChanged = [this](double beats, double seconds) {
+        transportPanel->setPlayheadPosition(beats, seconds);
         // Follow the tempo curve: show the BPM at the playhead, not a static
         // scalar. Walks the tempo map (constant tempo -> unchanged readout).
         // Not under a sync source: the tempo is flat, and the map carries its phase nudges.
@@ -861,11 +861,11 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
         const auto synced = (linkSession_ && linkSession_->isEnabled()) ||
                             (clockFollower_ && clockFollower_->isEnabled());
         if (tm != nullptr && !synced)
-            transportPanel->setLiveTempoDisplay(tm->bpmAt(
-                mainView->getTimelineController().getState().playhead.getCurrentPositionBeats()));
+            transportPanel->setLiveTempoDisplay(tm->bpmAt(beats));
     };
-    mainView->onTimeSelectionChanged = [this](double start, double end, bool hasTimeSelection) {
-        transportPanel->setTimeSelection(start, end, hasTimeSelection);
+    mainView->onTimeSelectionChanged = [this](double startBeats, double endBeats,
+                                              bool hasTimeSelection) {
+        transportPanel->setTimeSelection(startBeats, endBeats, hasTimeSelection);
         // Refresh menu enabled state so Copy/Duplicate/Delete reflect time selection
         bool hasSelection = hasTimeSelection;
         if (!hasSelection) {
@@ -885,12 +885,12 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
             false, false, hasSelection, hasEditCursor, leftPanelVisible, rightPanelVisible,
             bottomPanelVisible, isPlaying, isRecording, isLooping);
     };
-    mainView->onEditCursorChanged = [this](double position) {
-        transportPanel->setEditCursorPosition(position);
+    mainView->onEditCursorChanged = [this](double beats) {
+        transportPanel->setEditCursorPosition(beats);
     };
-    mainView->onPunchRegionChanged = [this](double start, double end, bool punchInEnabled,
+    mainView->onPunchRegionChanged = [this](double startBeats, double endBeats, bool punchInEnabled,
                                             bool punchOutEnabled) {
-        transportPanel->setPunchRegion(start, end, punchInEnabled, punchOutEnabled);
+        transportPanel->setPunchRegion(startBeats, endBeats, punchInEnabled, punchOutEnabled);
     };
     mainView->onGridQuantizeChanged = [this](bool autoGrid, int numerator, int denominator,
                                              bool isBars) {

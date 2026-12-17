@@ -1406,10 +1406,8 @@ struct ClipInfo {
     double followActionDelayBeats = 0.0;
     int followActionLoopCount = 1;
 
-    // Per-clip playhead position (seconds, looped).
-    // Updated by SessionClipScheduler from audio-thread data.
-    // -1.0 = not playing.
-    double sessionPlayheadPos = -1.0;
+    // Session playhead in clip-elapsed beats, wrapped at the cycle; -1.0 = not playing.
+    double sessionPlayheadBeats = -1.0;
 
     // Constants
     static constexpr double MIN_CLIP_LENGTH = 0.1;
@@ -1652,19 +1650,6 @@ struct ClipInfo {
     /// Timeline-domain end position.
     double getTimelineEnd(const TempoMap& tempoMap) const {
         return tempoMap.beatToTime(placement.endBeat());
-    }
-
-    /// Timeline-domain seconds for the looping playback span — the length the
-    /// session playhead sweeps before it wraps. A looping clip wraps at its loop
-    /// length, which is the basis SessionClipScheduler uses for the playhead
-    /// position. This diverges from getTimelineLength() after a source-BPM
-    /// reinterpretation changes loopLengthBeats_ without touching
-    /// placement.lengthBeats; use this (not getTimelineLength) for the slot
-    /// progress overlay so the bar and the playhead stay consistent.
-    double getTimelineLoopLength(double projectBPM) const {
-        if (loopEnabled && isValidBpm(projectBPM))
-            return sessionCycleBeats(projectBPM) * 60.0 / projectBPM;
-        return getTimelineLength(projectBPM);
     }
 
     /// What one pass of a session slot is worth, in project beats: the loop

@@ -132,7 +132,7 @@ class ProjectBoundaryResetEngine : public AudioEngine {
         return recording;
     }
 
-    double getSessionPlayheadPosition() const override {
+    double getSessionPlayheadBeats() const override {
         return -1.0;
     }
 
@@ -140,7 +140,7 @@ class ProjectBoundaryResetEngine : public AudioEngine {
         return INVALID_CLIP_ID;
     }
 
-    std::unordered_map<ClipId, double> getActiveClipPlayheadPositions() const override {
+    std::unordered_map<ClipId, double> getActiveClipPlayheadBeats() const override {
         return {};
     }
 

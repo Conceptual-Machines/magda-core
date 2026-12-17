@@ -44,20 +44,6 @@ namespace {
 
 constexpr double kZoomStepFactor = 1.5;
 
-// Route through the position-aware tempo facade when wired (message thread);
-// bpm fallback only before injection.
-double timelineStartSeconds(const ClipInfo& clip, double bpm) {
-    if (auto* tc = TimelineController::getCurrent(); tc && tc->tempoMap())
-        return clip.getTimelineStart(*tc->tempoMap());
-    return clip.getTimelineStart(bpm);
-}
-
-double timelineEndSeconds(const ClipInfo& clip, double bpm) {
-    if (auto* tc = TimelineController::getCurrent(); tc && tc->tempoMap())
-        return clip.getTimelineEnd(*tc->tempoMap());
-    return clip.getTimelineEnd(bpm);
-}
-
 ViewMode getNextCycledViewMode(ViewMode mode, bool forward) {
     switch (mode) {
         case ViewMode::Live:
@@ -1801,9 +1787,8 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
             if (selectedClipId != INVALID_CLIP_ID) {
                 const auto* clip = clipManager.getClip(selectedClipId);
                 if (clip && mainView) {
-                    double tempo = mainView->getTimelineController().getState().tempo.bpm;
-                    mainView->getTimelineController().dispatch(SetLoopRegionEvent{
-                        timelineStartSeconds(*clip, tempo), timelineEndSeconds(*clip, tempo)});
+                    mainView->getTimelineController().dispatch(SetLoopRegionBeatsEvent{
+                        clip->placement.startBeat, clip->placement.endBeat()});
                 }
             }
             return true;

@@ -5420,8 +5420,8 @@ bool EngineHost::sessionTrackStopPending(TrackId trackId) const {
     return impl_->launcher_.stopPending(trackId);
 }
 
-double EngineHost::sessionPlayheadSeconds() const {
-    return impl_->launcher_.playheadSeconds(impl_->launcher_.playheadClip());
+double EngineHost::sessionPlayheadBeats() const {
+    return impl_->launcher_.playheadBeats(impl_->launcher_.playheadClip());
 }
 
 ClipId EngineHost::sessionPlayheadClip() const {

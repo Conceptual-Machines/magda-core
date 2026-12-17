@@ -30,7 +30,7 @@ namespace {
 
 /**
  * Replicates the playhead position calculation from
- * SessionClipScheduler::getSessionPlayheadPosition().
+ * SlotLauncher::playheadBeats().
  *
  * The real implementation reads transport position from the engine; here we
  * accept elapsed time directly so we can test the math in isolation.

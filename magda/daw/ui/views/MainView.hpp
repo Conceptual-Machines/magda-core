@@ -62,10 +62,6 @@ class MainView : public juce::Component,
     // Track management
     void selectTrack(int trackIndex);
 
-    // Timeline controls
-    void setTimelineLength(double lengthInSeconds);
-    void setPlayheadPosition(double position);
-
     // Arrangement controls
     void toggleArrangementLock();
     bool isArrangementLocked() const;
@@ -83,13 +79,14 @@ class MainView : public juce::Component,
 
     // Callbacks for external components
     std::function<void(double, double, bool)>
-        onLoopRegionChanged;                                // (startTime, endTime, loopEnabled)
-    std::function<void(double)> onPlayheadPositionChanged;  // (positionInSeconds)
+        onLoopRegionChanged;  // (startBeats, endBeats, loopEnabled)
+    std::function<void(double, double)>
+        onPlayheadPositionChanged;  // (beats, seconds through the tempo map)
     std::function<void(double, double, bool)>
-        onTimeSelectionChanged;  // (startTime, endTime, hasSelection)
+        onTimeSelectionChanged;  // (startBeats, endBeats, hasSelection)
     std::function<void(double, double, bool, bool)>
-        onPunchRegionChanged;  // (startTime, endTime, punchInEnabled, punchOutEnabled)
-    std::function<void(double)> onEditCursorChanged;  // (positionInSeconds)
+        onPunchRegionChanged;  // (startBeats, endBeats, punchInEnabled, punchOutEnabled)
+    std::function<void(double)> onEditCursorChanged;  // (beats)
     std::function<void(bool, int, int, bool)>
         onGridQuantizeChanged;                   // (autoGrid, numerator, denominator, isBars)
     std::function<void(double)> onTempoChanged;  // (bpm)
@@ -246,8 +243,6 @@ class MainView : public juce::Component,
     // These are updated when TimelineStateListener callbacks are called
     double horizontalZoom = 1.0;  // Pixels per beat
     double verticalZoom = 1.0;    // Track height multiplier
-    double timelineLength = 0.0;  // Total timeline length in seconds
-    double playheadPosition = 0.0;
 
     // Synchronization guards to prevent infinite recursion
     bool isUpdatingTrackSelection = false;
@@ -414,7 +409,8 @@ class MainView::PlayheadComponent : public juce::Component {
     ~PlayheadComponent() override;
 
     void paint(juce::Graphics& g) override;
-    void setPlayheadPosition(double position);
+    /// Repaints the edit and play cursors where the state now puts them.
+    void refreshCursors();
 
     // Display only: clicks pass through to the timeline and tracks.
     bool hitTest(int x, int y) override;
@@ -432,7 +428,6 @@ class MainView::PlayheadComponent : public juce::Component {
     void repaintCursors(const Cursors& cursors);
 
     MainView& owner;
-    double playheadPosition = 0.0;
     Cursors lastCursors_;
     /// Where paint() last drew them, which a scroll or zoom repaint moves without a tick.
     Cursors paintedCursors_;

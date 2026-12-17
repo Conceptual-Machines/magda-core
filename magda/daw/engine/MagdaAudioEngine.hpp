@@ -61,9 +61,9 @@ class MagdaAudioEngine final : public AudioEngine,
     double getCurrentPosition() const override;
     bool isPlaying() const override;
     bool isRecording() const override;
-    double getSessionPlayheadPosition() const override;
+    double getSessionPlayheadBeats() const override;
     ClipId getSessionPlayheadClipId() const override;
-    std::unordered_map<ClipId, double> getActiveClipPlayheadPositions() const override;
+    std::unordered_map<ClipId, double> getActiveClipPlayheadBeats() const override;
     SessionClipPlayState getSessionClipPlayState(ClipId clipId) const override;
     void stopSessionTrack(TrackId trackId) override;
     bool isSessionTrackStopPending(TrackId trackId) const override;

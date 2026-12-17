@@ -41,6 +41,20 @@ TrackId trackOf(ClipId clipId) {
     return clip ? clip->trackId : INVALID_TRACK_ID;
 }
 
+/// 120 BPM for the first eight beats, 60 after.
+class TwoTempoMap final : public TempoMap {
+  public:
+    double beatToTime(double beat) const override {
+        return beat <= 8.0 ? beat * 0.5 : 4.0 + (beat - 8.0);
+    }
+    double timeToBeat(double seconds) const override {
+        return seconds <= 4.0 ? seconds * 2.0 : 8.0 + (seconds - 4.0);
+    }
+    double bpmAt(double beat) const override {
+        return beat < 8.0 ? 120.0 : 60.0;
+    }
+};
+
 void expectNear(juce::UnitTest& test, double actual, double expected, const juce::String& label) {
     constexpr double tolerance = 1.0e-6;
     test.expect(std::abs(actual - expected) <= tolerance, label + " expected " +
@@ -94,6 +108,7 @@ class ClipNudgeJuceTest final : public juce::UnitTest {
         testAdjacentSelectedClipsSurviveAVerticalNudge();
         testFrozenTracksRefuseNudges();
         testSecondsModeFollowsTheDisplayedGrid();
+        testSecondsModeFixedGridStepsInBeats();
         testHorizontalNudgeMovesSelection();
         testHorizontalNudgeKeepsSelectionSpacing();
         testHorizontalNudgeIsOneUndoStepPerPress();
@@ -221,6 +236,26 @@ class ClipNudgeJuceTest final : public juce::UnitTest {
             expect(f.panel.nudgeSelectedClipsHorizontally(1), "nudge reported no move");
             expectNear(*this, startBeatOf(clip), 1.5,
                        "clip should land on the next second-grid line, not the beat fraction");
+        });
+    }
+
+    void testSecondsModeFixedGridStepsInBeats() {
+        beginTest(
+            "Seconds display mode with a fixed grid nudges by the beat grid under a tempo map");
+
+        magda::test::runWithCleanJuceState([this] {
+            TwoTempoMap tempoMap;
+            NudgeFixture f;
+            f.controller.setTempoMap(&tempoMap);
+            f.controller.dispatch(SetTimeDisplayModeEvent{TimeDisplayMode::Seconds});
+
+            // At beat 8 the map runs at 60 BPM, so a 1-beat step is 1 s, not the flat 0.5 s.
+            const ClipId clip = f.addClip(f.topTrack, 8.0);
+            SelectionManager::getInstance().selectClips({clip});
+
+            expect(f.panel.nudgeSelectedClipsHorizontally(1), "nudge reported no move");
+            expectNear(*this, startBeatOf(clip), 9.0, "clip should move one grid beat");
+            f.controller.setTempoMap(nullptr);
         });
     }
 

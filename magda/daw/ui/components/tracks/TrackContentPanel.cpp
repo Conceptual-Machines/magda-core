@@ -79,10 +79,8 @@ DrawOrder clipDrawOrder(const ClipInfo& clip) {
 }  // namespace
 
 TrackContentPanel::TrackContentPanel() {
-    // Load the project value, converting bars → seconds at default tempo.
-    TempoState defaultTempo;
-    timelineLength = defaultTempo.barsToTime(
-        ProjectManager::getInstance().getCurrentProjectInfo().timelineLengthBars);
+    timelineLengthBeats_ = TempoState{}.beatsPerBar() *
+                           ProjectManager::getInstance().getCurrentProjectInfo().timelineLengthBars;
 
     // Set up the component
     setSize(1000, 200);
@@ -288,7 +286,7 @@ void TrackContentPanel::setController(TimelineController* controller) {
 
         // Sync initial state
         const auto& state = timelineController->getState();
-        timelineLength = state.timelineLength;
+        timelineLengthBeats_ = state.timelineLengthBeats;
         currentZoom = state.zoom.horizontalZoom;
         scrollX_ = state.zoom.scrollX;
         displayMode = state.display.timeDisplayMode;
@@ -318,8 +316,8 @@ void TrackContentPanel::timelineStateChanged(const TimelineState& state, ChangeF
     }
 
     // General cache sync with dirty checks
-    if (timelineLength != state.timelineLength) {
-        timelineLength = state.timelineLength;
+    if (timelineLengthBeats_ != state.timelineLengthBeats) {
+        timelineLengthBeats_ = state.timelineLengthBeats;
         needsRepaint = true;
     }
     if (displayMode != state.display.timeDisplayMode) {
@@ -675,8 +673,8 @@ void TrackContentPanel::setVerticalZoom(double zoom) {
     repaintVisible();
 }
 
-void TrackContentPanel::setTimelineLength(double lengthInSeconds) {
-    timelineLength = lengthInSeconds;
+void TrackContentPanel::setTimelineLengthBeats(double lengthBeats) {
+    timelineLengthBeats_ = lengthBeats;
     resized();
     repaintVisible();
 }
@@ -1980,7 +1978,7 @@ void TrackContentPanel::createMidiClipAtPosition(TrackId trackId, double startBe
 double TrackContentPanel::timelineLengthBeats() const {
     if (timelineController != nullptr)
         return timelineController->getState().timelineLengthBeats;
-    return isValidBpm(tempoBPM) ? timelineLength * tempoBPM / 60.0 : 0.0;
+    return timelineLengthBeats_;
 }
 
 double TrackContentPanel::snappedBeatForPixel(int x) const {

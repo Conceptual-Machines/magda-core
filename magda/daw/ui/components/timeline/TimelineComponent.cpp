@@ -249,18 +249,10 @@ void TimelineComponent::resized() {
     initLoopInteraction();
 }
 
-void TimelineComponent::setTimelineLength(double lengthInSeconds) {
-    setTimelineLengthBeats(secondsToBeats(lengthInSeconds));
-}
-
 void TimelineComponent::setTimelineLengthBeats(double lengthBeats) {
     timelineLengthBeats_ = lengthBeats;
     resized();
     repaint();
-}
-
-void TimelineComponent::setPlayheadPosition(double position) {
-    setPlayheadPositionBeats(secondsToBeats(position));
 }
 
 void TimelineComponent::setPlayheadPositionBeats(double positionBeats) {

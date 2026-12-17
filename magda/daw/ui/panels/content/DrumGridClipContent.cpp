@@ -648,7 +648,7 @@ class DrumGridClipGrid : public juce::Component,
             const auto contentBeat =
                 playheadClip->view == magda::ClipView::Session
                     ? magda::ClipOperations::contentBeatAtSessionBeat(
-                          *playheadClip, playheadClip->sessionPlayheadPos * tempo / 60.0, tempo)
+                          *playheadClip, playheadClip->sessionPlayheadBeats, tempo)
                     : magda::ClipOperations::contentBeatAtTimelineBeat(*playheadClip, playheadBeat_,
                                                                        tempo);
             if (contentBeat) {
@@ -2972,15 +2972,9 @@ void DrumGridClipContent::updateGridSize() {
     const auto* clip =
         editingClipId_ != magda::INVALID_CLIP_ID ? clipManager.getClip(editingClipId_) : nullptr;
 
-    double tempo = 120.0;
-    double timelineLength = 300.0;
-    if (auto* controller = magda::TimelineController::getCurrent()) {
-        const auto& state = controller->getState();
-        tempo = state.tempo.bpm;
-        timelineLength = state.timelineLength;
-    }
-    double secondsPerBeat = 60.0 / tempo;
-    double displayLengthBeats = timelineLength / secondsPerBeat;
+    double displayLengthBeats = magda::TimelineState{}.timelineLengthBeats;
+    if (auto* controller = magda::TimelineController::getCurrent())
+        displayLengthBeats = controller->getState().timelineLengthBeats;
 
     double clipStartBeats = 0.0;
     double clipLengthBeats = 0.0;

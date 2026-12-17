@@ -555,13 +555,13 @@ class EngineHost {
     /** @brief Whether a quantized stop is in flight on @p trackId. */
     bool sessionTrackStopPending(TrackId trackId) const;
 
-    /** @brief Where the session playhead is, in seconds, or -1.0. */
-    double sessionPlayheadSeconds() const;
+    /** @brief Where the session playhead is, in clip-elapsed beats, or -1.0. */
+    double sessionPlayheadBeats() const;
 
     /** @brief The clip the session playhead follows, or INVALID_CLIP_ID. */
     ClipId sessionPlayheadClip() const;
 
-    /** @brief Every sounding slot's playhead, in seconds. */
+    /** @brief Every sounding slot's playhead, in clip-elapsed beats. */
     std::unordered_map<ClipId, double> sessionPlayheads() const;
 
     /** @brief Turn what the taps say into the model's own state, once a frame. */

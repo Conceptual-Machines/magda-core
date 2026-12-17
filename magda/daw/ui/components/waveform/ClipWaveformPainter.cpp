@@ -18,26 +18,27 @@ namespace magda::daw::ui {
 
 namespace {
 /**
- * @brief Converts a time offset to a pixel position, rounding half up.
+ * @brief Converts an offset to a pixel position, rounding half up.
  */
-int secondsToPixels(double seconds, double pixelsPerSecond) {
+int toPixels(double offset, double pixelsPerUnit) {
     // Half up, not juce::roundToInt's half to even. These are non-negative pixel
     // positions, and the two disagree at tile edges.
     // NOLINTNEXTLINE(bugprone-incorrect-roundings)
-    return static_cast<int>(seconds * pixelsPerSecond + 0.5);
+    return static_cast<int>(offset * pixelsPerUnit + 0.5);
 }
 }  // namespace
 
 void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
-                       juce::Rectangle<int> waveformArea, double clipDisplayLength,
+                       juce::Rectangle<int> waveformArea, double displayLengthBeats,
                        const ClipWaveformSpec& spec) {
     auto& thumbnailManager = AudioThumbnailManager::getInstance();
 
-    double pixelsPerSecond = (clipDisplayLength > 0.0)
-                                 ? static_cast<double>(waveformArea.getWidth()) / clipDisplayLength
-                                 : 0.0;
+    const double pixelsPerBeat =
+        (displayLengthBeats > 0.0)
+            ? static_cast<double>(waveformArea.getWidth()) / displayLengthBeats
+            : 0.0;
 
-    if (pixelsPerSecond <= 0.0)
+    if (pixelsPerBeat <= 0.0)
         return;
 
     // Visible X range from graphics clip region — skip waveform tiles that are off-screen
@@ -90,6 +91,9 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
     }
 
     const double tempo = spec.tempo;
+    const double projectBpm = isValidBpm(tempo) ? tempo : DEFAULT_BPM;
+    // Source time reaches the clip's pixels through timeline seconds at the project tempo.
+    const double pixelsPerSecond = pixelsPerBeat * projectBpm / 60.0;
 
     const double fileDuration = thumbnail->getTotalLength();
 
@@ -129,11 +133,10 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
         }
 
         daw::ui::WarpedWaveformSpec wspec;
-        wspec.clipArea =
-            juce::Rectangle<int>(waveformArea.getX(), waveformArea.getY(),
-                                 juce::jmin(waveformArea.getWidth(),
-                                            secondsToPixels(clipDisplayLength, pixelsPerSecond)),
-                                 waveformArea.getHeight());
+        wspec.clipArea = juce::Rectangle<int>(
+            waveformArea.getX(), waveformArea.getY(),
+            juce::jmin(waveformArea.getWidth(), toPixels(displayLengthBeats, pixelsPerBeat)),
+            waveformArea.getHeight());
         // Markers are in warp time, so the clip's start is measured there too.
         const double warpOrigin = spec.previewOffset
                                       ? audioEventRef(clip).warpedSourceSeconds(*spec.previewOffset)
@@ -157,30 +160,26 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
             sourceDurationForBeats = fileDuration;
         if (sourceDurationForBeats <= 0.0)
             sourceDurationForBeats = di.fileExtentSource();
-        const double projectBpm = isValidBpm(tempo) ? tempo : DEFAULT_BPM;
 
-        auto timelineDeltaToPreviewSource = [&](double timelineDelta) {
-            if (audioEventRef(clip).autoTempo && audioEventRef(clip).interpTotalBeats > 0.0 &&
-                sourceDurationForBeats > 0.0) {
-                double projectBeats = timelineDelta * projectBpm / 60.0;
-                return projectBeats * sourceDurationForBeats / audioEventRef(clip).interpTotalBeats;
-            }
-            return di.timelineToSource(timelineDelta);
+        // Beat mode reads source beats as project beats; otherwise source seconds stretch to
+        // timeline seconds at the project tempo.
+        const bool beatMode = audioEventRef(clip).autoTempo &&
+                              audioEventRef(clip).interpTotalBeats > 0.0 &&
+                              sourceDurationForBeats > 0.0;
+        auto beatsToSource = [&](double beats) {
+            if (beatMode)
+                return beats * sourceDurationForBeats / audioEventRef(clip).interpTotalBeats;
+            return di.timelineToSource(beats * 60.0 / projectBpm);
+        };
+        auto sourceToBeats = [&](double sourceDelta) {
+            if (beatMode)
+                return sourceDelta * audioEventRef(clip).interpTotalBeats / sourceDurationForBeats;
+            return di.sourceToTimeline(sourceDelta) * projectBpm / 60.0;
         };
 
-        auto sourceDeltaToPreviewTimeline = [&](double sourceDelta) {
-            if (audioEventRef(clip).autoTempo && audioEventRef(clip).interpTotalBeats > 0.0 &&
-                sourceDurationForBeats > 0.0) {
-                double sourceBeats =
-                    sourceDelta * audioEventRef(clip).interpTotalBeats / sourceDurationForBeats;
-                return sourceBeats * 60.0 / projectBpm;
-            }
-            return di.sourceToTimeline(sourceDelta);
-        };
-
-        double loopCycle = di.loopLengthSeconds;
+        double loopCycleBeats = di.loopLengthSeconds * projectBpm / 60.0;
         if (audioEventRef(clip).autoTempo && audioEventRef(clip).loopLengthBeats() > 0.0)
-            loopCycle = audioEventRef(clip).loopLengthBeats() * 60.0 / projectBpm;
+            loopCycleBeats = audioEventRef(clip).loopLengthBeats();
         // These were named "fileStart/End" but actually hold the loop
         // region's bounds (in source-time). Renamed to match what they
         // really are; per-tile rendering reads from this loop subset, not
@@ -194,13 +193,12 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
             phaseSource =
                 wrapPhase(*spec.previewOffset - *spec.previewLoopStart, di.loopRegionLengthSource);
         }
-        double phaseTimeline = sourceDeltaToPreviewTimeline(phaseSource);
-        bool isFirstTile = (phaseTimeline > 0.001);
+        bool isFirstTile = sourceToBeats(phaseSource) > 0.001;
 
-        double timePos = 0.0;
-        while (timePos < clipDisplayLength) {
+        double beatPos = 0.0;
+        while (beatPos < displayLengthBeats) {
             double tileFileStart = loopRegionStart;
-            double tileFullDuration = loopCycle;
+            double tileFullDuration = loopCycleBeats;
             if (isFirstTile) {
                 // Render the partial loop fragment from (loopStart + phase)
                 // to loopRegionEnd. Floating-point wrap edge cases can put
@@ -208,8 +206,7 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
                 // fragment — fall through to the regular tile so we still
                 // draw the rest of the clip instead of breaking out.
                 const double partialStart = loopRegionStart + phaseSource;
-                const double partialDuration =
-                    sourceDeltaToPreviewTimeline(loopRegionEnd - partialStart);
+                const double partialDuration = sourceToBeats(loopRegionEnd - partialStart);
                 if (partialDuration > 0.0001) {
                     tileFileStart = partialStart;
                     tileFullDuration = partialDuration;
@@ -218,9 +215,9 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
             }
             if (tileFullDuration <= 0.0001)
                 break;
-            double cycleEnd = juce::jmin(timePos + tileFullDuration, clipDisplayLength);
-            double remainingTileDuration = cycleEnd - timePos;
-            double segmentTime = timePos;
+            double cycleEnd = juce::jmin(beatPos + tileFullDuration, displayLengthBeats);
+            double remainingTileDuration = cycleEnd - beatPos;
+            double segmentBeat = beatPos;
             double segmentSourceStart = tileFileStart;
             int safety = 0;
             while (remainingTileDuration > 0.0001 && safety++ < 128) {
@@ -228,44 +225,43 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
                     segmentSourceStart = loopRegionStart;
 
                 double remainingSource = loopRegionEnd - segmentSourceStart;
-                double fullSegmentDuration = sourceDeltaToPreviewTimeline(remainingSource);
+                double fullSegmentDuration = sourceToBeats(remainingSource);
                 if (remainingSource <= 0.0001 || fullSegmentDuration <= 0.0001)
                     break;
 
                 double segmentDuration = juce::jmin(remainingTileDuration, fullSegmentDuration);
-                double segmentEnd = segmentTime + segmentDuration;
-                int segmentX = waveformArea.getX() + secondsToPixels(segmentTime, pixelsPerSecond);
-                int segmentRight =
-                    waveformArea.getX() + secondsToPixels(segmentEnd, pixelsPerSecond);
+                double segmentEnd = segmentBeat + segmentDuration;
+                int segmentX = waveformArea.getX() + toPixels(segmentBeat, pixelsPerBeat);
+                int segmentRight = waveformArea.getX() + toPixels(segmentEnd, pixelsPerBeat);
                 auto segmentRect =
                     juce::Rectangle<int>(segmentX, waveformArea.getY(), segmentRight - segmentX,
                                          waveformArea.getHeight());
 
-                double segmentSourceEnd =
-                    segmentSourceStart + timelineDeltaToPreviewSource(segmentDuration);
+                double segmentSourceEnd = segmentSourceStart + beatsToSource(segmentDuration);
                 segmentSourceEnd = juce::jmin(segmentSourceEnd, loopRegionEnd);
                 if (clipToVisible(segmentRect, segmentSourceStart, segmentSourceEnd))
                     thumbnailManager.drawWaveform(
                         g, segmentRect, audioEventRef(clip).sourceFilePath(), segmentSourceStart,
                         segmentSourceEnd, waveColour, gainLinear, true, thick);
 
-                segmentTime = segmentEnd;
+                segmentBeat = segmentEnd;
                 remainingTileDuration -= segmentDuration;
                 if (segmentDuration >= fullSegmentDuration - 0.0001)
                     segmentSourceStart = loopRegionStart;
                 else
                     segmentSourceStart = segmentSourceEnd;
             }
-            timePos += tileFullDuration;
+            beatPos += tileFullDuration;
         }
     } else {
         double fileStart = displayOffset;
-        double fileEnd = displayOffset + di.timelineToSource(clipDisplayLength);
+        double fileEnd =
+            displayOffset + di.timelineToSource(displayLengthBeats * 60.0 / projectBpm);
         if (fileDuration > 0.0 && fileEnd > fileDuration)
             fileEnd = fileDuration;
         double clampedTimelineDuration =
             spec.raw ? fileEnd - fileStart : di.sourceToTimeline(fileEnd - fileStart);
-        int drawWidth = secondsToPixels(clampedTimelineDuration, pixelsPerSecond);
+        int drawWidth = toPixels(clampedTimelineDuration, pixelsPerSecond);
         drawWidth = juce::jmin(drawWidth, waveformArea.getWidth());
         auto drawRect = juce::Rectangle<int>(waveformArea.getX(), waveformArea.getY(), drawWidth,
                                              waveformArea.getHeight());

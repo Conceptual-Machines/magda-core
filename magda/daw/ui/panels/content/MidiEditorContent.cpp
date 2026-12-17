@@ -80,17 +80,6 @@ void MidiEditorContent::applyFold() {
 }
 
 namespace {
-double currentBpm() {
-    const auto* controller = magda::TimelineController::getCurrent();
-    const double bpm = controller ? controller->getState().tempo.bpm : DEFAULT_BPM;
-    return isValidBpm(bpm) ? bpm : DEFAULT_BPM;
-}
-
-// The ruler's seconds for a timeline beat, at the ruler's one tempo; negative stays hidden.
-double rulerSecondsOrHidden(double timelineBeat) {
-    return timelineBeat < 0.0 ? -1.0 : timelineBeat * 60.0 / currentBpm();
-}
-
 // A looped or session clip's ruler shows its content from zero; otherwise it shows the timeline.
 bool rulerShowsTimeline(const magda::ClipInfo& clip, bool relativeMode) {
     return !relativeMode && !clip.loopEnabled && clip.view != magda::ClipView::Session;
@@ -103,40 +92,40 @@ double rulerOriginBeats(const magda::ClipInfo& clip, bool relativeMode) {
 }
 
 // Where the ruler draws the content heard at a timeline beat; nullopt outside the clip.
-std::optional<double> rulerSecondsForTimelineBeat(double timelineBeat, const magda::ClipInfo& clip,
-                                                  double bpm, bool relativeMode) {
+std::optional<double> rulerBeatForTimelineBeat(double timelineBeat, const magda::ClipInfo& clip,
+                                               double bpm, bool relativeMode) {
     const auto contentBeat =
         magda::ClipOperations::contentBeatAtTimelineBeat(clip, timelineBeat, bpm);
     if (!contentBeat)
         return std::nullopt;
-    return (rulerOriginBeats(clip, relativeMode) + *contentBeat) * 60.0 / bpm;
+    return rulerOriginBeats(clip, relativeMode) + *contentBeat;
 }
 
 // Where the ruler draws the content heard at a Session clip-elapsed beat.
-std::optional<double> rulerSecondsForSessionBeat(double elapsedBeat, const magda::ClipInfo& clip,
-                                                 double bpm, bool relativeMode) {
+std::optional<double> rulerBeatForSessionBeat(double elapsedBeat, const magda::ClipInfo& clip,
+                                              double bpm, bool relativeMode) {
     const auto contentBeat =
         magda::ClipOperations::contentBeatAtSessionBeat(clip, elapsedBeat, bpm);
     if (!contentBeat)
         return std::nullopt;
-    return (rulerOriginBeats(clip, relativeMode) + *contentBeat) * 60.0 / bpm;
+    return rulerOriginBeats(clip, relativeMode) + *contentBeat;
 }
 
-double timelineBeatForRulerSeconds(double rulerSeconds, double nearTimelineBeat,
-                                   const magda::ClipInfo& clip, double bpm, bool relativeMode) {
-    const double contentBeat = rulerSeconds * bpm / 60.0 - rulerOriginBeats(clip, relativeMode);
+double timelineBeatForRulerBeat(double rulerBeat, double nearTimelineBeat,
+                                const magda::ClipInfo& clip, double bpm, bool relativeMode) {
+    const double contentBeat = rulerBeat - rulerOriginBeats(clip, relativeMode);
     return magda::ClipOperations::timelineBeatForContentBeat(clip, contentBeat, nearTimelineBeat,
                                                              bpm);
 }
 
 // The edit-position handle stays on a timeline ruler outside the clip, and hides on a content one.
-double rulerHandleSeconds(double timelineBeat, const magda::ClipInfo* clip, double bpm,
-                          bool relativeMode) {
+double rulerHandleBeat(double timelineBeat, const magda::ClipInfo* clip, double bpm,
+                       bool relativeMode) {
     if (clip == nullptr)
-        return timelineBeat * 60.0 / bpm;
-    if (const auto seconds = rulerSecondsForTimelineBeat(timelineBeat, *clip, bpm, relativeMode))
-        return *seconds;
-    return rulerShowsTimeline(*clip, relativeMode) ? timelineBeat * 60.0 / bpm : -1.0;
+        return timelineBeat;
+    if (const auto beat = rulerBeatForTimelineBeat(timelineBeat, *clip, bpm, relativeMode))
+        return *beat;
+    return rulerShowsTimeline(*clip, relativeMode) ? timelineBeat : -1.0;
 }
 }  // namespace
 
@@ -219,6 +208,7 @@ MidiEditorContent::MidiEditorContent() {
     // Create time ruler
     timeRuler_ = std::make_unique<magda::TimeRuler>();
     timeRuler_->setDisplayMode(magda::TimeRuler::DisplayMode::BarsBeats);
+    timeRuler_->setUnit(magda::TimeRuler::Unit::Beats);
     timeRuler_->setCompact(true);
     timeRuler_->setLeftPadding(GRID_LEFT_PADDING);
     timeRuler_->setRelativeMode(relativeTimeMode_);
@@ -238,8 +228,8 @@ MidiEditorContent::MidiEditorContent() {
     timeRuler_->setLinkedViewport(viewport_.get());
 
     // TimeRuler zoom callback (drag up/down to zoom)
-    timeRuler_->onZoomChanged = [this](double newZoom, double anchorTime, int anchorScreenX) {
-        performAnchorPointZoom(newZoom, anchorTime, anchorScreenX);
+    timeRuler_->onZoomChanged = [this](double newZoom, double anchorBeat, int anchorScreenX) {
+        performAnchorPointZoom(newZoom, anchorBeat, anchorScreenX);
     };
 
     // TimeRuler scroll callback (drag left/right to scroll)
@@ -250,12 +240,10 @@ MidiEditorContent::MidiEditorContent() {
     };
 
     // A double-click on the ruler's ticks sets the local edit cursor (independent from arrangement)
-    timeRuler_->onEditCursorRequested = [this](double time, bool) {
-        setLocalEditCursor(rulerBeat(time, currentBpm()));
-    };
+    timeRuler_->onEditCursorRequested = [this](double beat, bool) { setLocalEditCursor(beat); };
 
     // TimeRuler lower strip click callback — set the global arrangement playhead.
-    timeRuler_->onPlayheadPositionClicked = [this](double time, bool bypassSnap) {
+    timeRuler_->onPlayheadPositionClicked = [this](double rulerBeat, bool bypassSnap) {
         auto* controller = magda::TimelineController::getCurrent();
         if (!controller)
             return;
@@ -269,9 +257,9 @@ MidiEditorContent::MidiEditorContent() {
                                ? magda::ClipManager::getInstance().getClip(editingClipId_)
                                : nullptr;
         double positionBeats =
-            clip ? timelineBeatForRulerSeconds(time, state.playhead.getCurrentPositionBeats(),
-                                               *clip, tempo, relativeTimeMode_)
-                 : time * tempo / 60.0;
+            clip ? timelineBeatForRulerBeat(rulerBeat, state.playhead.getCurrentPositionBeats(),
+                                            *clip, tempo, relativeTimeMode_)
+                 : rulerBeat;
         positionBeats = juce::jmax(0.0, positionBeats);
         if (!bypassSnap)
             positionBeats = snapBeatToGrid(positionBeats);
@@ -279,36 +267,29 @@ MidiEditorContent::MidiEditorContent() {
     };
 
     // TimeRuler double-click on loop strip → zoom to loop region
-    timeRuler_->onZoomToLoopRequested = [this](double startTime, double endTime) {
-        zoomToTimeRange(startTime, endTime);
+    timeRuler_->onZoomToLoopRequested = [this](double startBeat, double endBeat) {
+        zoomToBeatRange(startBeat, endBeat);
     };
 
     // TimeRuler loop region drag callback — visual preview only (no ClipManager commit)
-    timeRuler_->onLoopRegionChanged = [this](double displayStart, double displayEnd) {
+    timeRuler_->onLoopRegionChanged = [this](double startBeat, double endBeat) {
         if (editingClipId_ == magda::INVALID_CLIP_ID)
             return;
         const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
         if (!clip || !clip->loopEnabled)
             return;
 
-        double bpm = 120.0;
-        if (auto* controller = magda::TimelineController::getCurrent())
-            bpm = controller->getState().tempo.bpm;
-
         // The same beats the drag's end commits.
-        const double startBeat = rulerBeat(displayStart, bpm);
         const double loopStart =
             relativeTimeMode_ ? startBeat : startBeat - clip->placement.startBeat;
-        const double loopLength = rulerBeat(displayEnd, bpm) - startBeat;
-        const double secondsPerBeat = 60.0 / bpm;
+        const double loopLength = endBeat - startBeat;
 
         // Update TimeRuler's loop state so the background tint follows the drag
-        timeRuler_->setLoopRegion(loopStart * secondsPerBeat, loopLength * secondsPerBeat, true);
+        timeRuler_->setLoopRegion(loopStart, loopLength, true);
         // The end flag is the loop end; a loop end at or before the start takes the start.
         const double anchor = clip->midiFold().anchorBeats;
         const double loopEnd = loopStart + loopLength;
-        timeRuler_->setClipMarkerSpan(std::pair{
-            (loopEnd <= anchor ? loopStart : anchor) * secondsPerBeat, loopEnd * secondsPerBeat});
+        timeRuler_->setClipMarkerSpan(std::pair{loopEnd <= anchor ? loopStart : anchor, loopEnd});
 
         // Update grid loop region visually (lightweight — no note rebuild)
         previewLoopStartBeats_ = loopStart;
@@ -319,7 +300,7 @@ MidiEditorContent::MidiEditorContent() {
     };
 
     // TimeRuler loop drag ended — commit to ClipManager
-    timeRuler_->onLoopDragEnded = [this](double displayStart, double displayEnd) {
+    timeRuler_->onLoopDragEnded = [this](double startBeat, double endBeat) {
         draggingLoopRegion_ = false;
 
         if (editingClipId_ == magda::INVALID_CLIP_ID)
@@ -328,29 +309,24 @@ MidiEditorContent::MidiEditorContent() {
         if (!clip || !clip->loopEnabled)
             return;
 
-        double bpm = 120.0;
-        if (auto* controller = magda::TimelineController::getCurrent())
-            bpm = controller->getState().tempo.bpm;
-
-        const double startBeat = rulerBeat(displayStart, bpm);
         const double loopStart =
             relativeTimeMode_ ? startBeat : startBeat - clip->placement.startBeat;
         magda::UndoManager::getInstance().executeCommand(
-            std::make_unique<magda::SetMidiClipLoopRegionBeatsCommand>(
-                editingClipId_, loopStart, rulerBeat(displayEnd, bpm) - startBeat));
+            std::make_unique<magda::SetMidiClipLoopRegionBeatsCommand>(editingClipId_, loopStart,
+                                                                       endBeat - startBeat));
     };
 
     // A clip edge marker dragged: move that edge of the clip as it goes, notes staying where they
     // sound. The resizes of one edge merge into one undo step.
-    timeRuler_->onClipEdgeDragged = [this](bool startEdge, double displayTime, bool finished) {
+    timeRuler_->onClipEdgeDragged = [this](bool startEdge, double rulerBeat, bool finished) {
         const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
         auto* controller = magda::TimelineController::getCurrent();
         if (clip == nullptr || controller == nullptr) {
             clipEdgeDrag_.reset();
             return;
         }
-        // The ruler is beat-linear at its one tempo. A session clip's ruler counts from its own
-        // start, a relative one from the clip's placement start.
+        // A session clip's ruler counts from its own start, a relative one from the clip's
+        // placement start.
         const double bpm = controller->getState().tempo.bpm;
         const bool session = clip->view == magda::ClipView::Session;
         if (clip->loopEnabled) {
@@ -358,14 +334,13 @@ MidiEditorContent::MidiEditorContent() {
             // loop end.
             if (finished)
                 clipEdgeDrag_.reset();
-            const double beat = rulerBeat(displayTime, bpm);
             const auto fold = clip->midiFold();
             auto& undo = magda::UndoManager::getInstance();
             if (startEdge) {
-                if (std::abs(beat - fold.anchorBeats) > 1e-9)
+                if (std::abs(rulerBeat - fold.anchorBeats) > 1e-9)
                     undo.executeCommand(std::make_unique<magda::SetClipLoopPhaseCommand>(
-                        editingClipId_, beat - fold.loopStartBeats));
-            } else if (const double length = beat - fold.loopStartBeats;
+                        editingClipId_, rulerBeat - fold.loopStartBeats));
+            } else if (const double length = rulerBeat - fold.loopStartBeats;
                        length > 0.0 && std::abs(length - fold.loopLengthBeats) > 1e-9) {
                 undo.executeCommand(std::make_unique<magda::SetMidiClipLoopLengthBeatsCommand>(
                     editingClipId_, length));
@@ -381,7 +356,7 @@ MidiEditorContent::MidiEditorContent() {
                                       clip->placement.startBeat, clip->placement.endBeat()};
         }
         const auto frame = *clipEdgeDrag_;
-        const double beat = frame.originBeat + rulerBeat(displayTime, bpm);
+        const double beat = frame.originBeat + rulerBeat;
         const double length = startEdge ? frame.endBeat - beat : beat - frame.startBeat;
         if (finished)
             clipEdgeDrag_.reset();
@@ -395,18 +370,13 @@ MidiEditorContent::MidiEditorContent() {
     };
 
     // TimeRuler phase marker drag callback — visual preview only
-    timeRuler_->onPhaseMarkerChanged = [this](double phaseSeconds) {
-        // Update ruler phase marker visually during drag
-        timeRuler_->setLoopPhaseMarker(phaseSeconds, true);
-
-        // Update grid phase marker preview
-        auto* controller = magda::TimelineController::getCurrent();
-        double bpm = controller ? controller->getState().tempo.bpm : 120.0;
-        setGridPhasePreview(rulerBeat(phaseSeconds, bpm), true);
+    timeRuler_->onPhaseMarkerChanged = [this](double phaseBeats) {
+        timeRuler_->setLoopPhaseMarker(phaseBeats, true);
+        setGridPhasePreview(phaseBeats, true);
     };
 
     // Phase marker drag ended — commit to ClipManager
-    timeRuler_->onPhaseDragEnded = [this](double phaseSeconds) {
+    timeRuler_->onPhaseDragEnded = [this](double phaseBeats) {
         setGridPhasePreview(0.0, false);
 
         if (editingClipId_ == magda::INVALID_CLIP_ID)
@@ -414,10 +384,6 @@ MidiEditorContent::MidiEditorContent() {
         const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
         if (!clip || !clip->loopEnabled)
             return;
-
-        auto* controller = magda::TimelineController::getCurrent();
-        double bpm = controller ? controller->getState().tempo.bpm : 120.0;
-        const double phaseBeats = rulerBeat(phaseSeconds, bpm);
 
         // The marker is the content beat the clip's start reads.
         magda::UndoManager::getInstance().executeCommand(
@@ -431,8 +397,7 @@ MidiEditorContent::MidiEditorContent() {
         bool visible = localEditCursorBeat_ >= 0.0;
         setGridEditCursorPosition(localEditCursorBeat_, visible && editCursorBlinkVisible_);
         if (timeRuler_) {
-            timeRuler_->setEditCursorPosition(rulerSecondsOrHidden(localEditCursorBeat_),
-                                              editCursorBlinkVisible_);
+            timeRuler_->setEditCursorPosition(localEditCursorBeat_, editCursorBlinkVisible_);
         }
     };
 
@@ -535,18 +500,11 @@ void MidiEditorContent::handleMidiNoteEvent(magda::TrackId trackId,
 // Zoom
 // ============================================================================
 
-void MidiEditorContent::performAnchorPointZoom(double newZoom, double anchorTime,
+void MidiEditorContent::performAnchorPointZoom(double newZoom, double anchorBeat,
                                                int anchorScreenX) {
-    double tempo = 120.0;
-    if (auto* controller = magda::TimelineController::getCurrent()) {
-        tempo = controller->getState().tempo.bpm;
-    }
-    double secondsPerBeat = 60.0 / tempo;
-
     double newPixelsPerBeat = juce::jlimit(MIN_HORIZONTAL_ZOOM, MAX_HORIZONTAL_ZOOM, newZoom);
 
     if (newPixelsPerBeat != horizontalZoom_) {
-        double anchorBeat = anchorTime / secondsPerBeat;
         int savedScrollY = viewport_->getViewPositionY();
 
         horizontalZoom_ = newPixelsPerBeat;
@@ -597,21 +555,13 @@ void MidiEditorContent::performWheelZoom(double zoomFactor, int mouseXInViewport
 }
 
 // ============================================================================
-// Zoom to time range
+// Zoom to beat range
 // ============================================================================
 
-void MidiEditorContent::zoomToTimeRange(double startTime, double endTime) {
-    if (endTime <= startTime || !viewport_)
+void MidiEditorContent::zoomToBeatRange(double startBeats, double endBeats) {
+    if (endBeats <= startBeats || !viewport_)
         return;
 
-    double tempo = 120.0;
-    if (auto* controller = magda::TimelineController::getCurrent()) {
-        tempo = controller->getState().tempo.bpm;
-    }
-    double secondsPerBeat = 60.0 / tempo;
-
-    double startBeats = startTime / secondsPerBeat;
-    double endBeats = endTime / secondsPerBeat;
     double durationBeats = endBeats - startBeats;
     double padding = durationBeats * 0.05;
 
@@ -646,7 +596,7 @@ void MidiEditorContent::setLocalEditCursor(double timelineBeat) {
 
     setGridEditCursorPosition(timelineBeat, true);
     if (timeRuler_) {
-        timeRuler_->setEditCursorPosition(rulerSecondsOrHidden(timelineBeat), true);
+        timeRuler_->setEditCursorPosition(timelineBeat, true);
     }
 }
 
@@ -672,26 +622,21 @@ void MidiEditorContent::updateTimeRuler() {
         clip && relativeTimeMode_ ? magda::ClipOperations::midiBeatOne(*clip) -
                                         magda::ClipOperations::getMidiVisibleRange(*clip).startBeat
                                   : 0.0;
-    timeRuler_->setBarOrigin(beatOneDisplay * 60.0 / tempo);
+    timeRuler_->setBarOrigin(beatOneDisplay);
 
-    // Get timeline length
-    double timelineLength = 300.0;
-    if (auto* controller = magda::TimelineController::getCurrent()) {
-        timelineLength = controller->getState().timelineLength;
-    }
-    timeRuler_->setTimelineLength(timelineLength);
+    if (auto* controller = magda::TimelineController::getCurrent())
+        timeRuler_->setTimelineLength(controller->getState().timelineLengthBeats);
 
     // Set zoom and grid resolution (pixels per beat)
     timeRuler_->setZoom(horizontalZoom_);
     timeRuler_->setGridResolution(gridResolutionBeats_);
     timeRuler_->setSnapEnabled(snapEnabled_);
 
-    // Looped and session clips show their content from bar 1. The ruler is beat-linear at its
-    // one tempo, so clip beats convert at that tempo.
+    // Looped and session clips show their content from bar 1.
     if (clip) {
         const bool content = clip->loopEnabled || clip->view == magda::ClipView::Session;
-        timeRuler_->setTimeOffset(content ? 0.0 : clip->placement.startBeat * 60.0 / tempo);
-        timeRuler_->setClipLength(clip->placement.lengthBeats * 60.0 / tempo);
+        timeRuler_->setTimeOffset(content ? 0.0 : clip->placement.startBeat);
+        timeRuler_->setClipLength(clip->placement.lengthBeats);
     } else {
         timeRuler_->setTimeOffset(0.0);
         timeRuler_->setClipLength(0.0);
@@ -708,10 +653,9 @@ void MidiEditorContent::updateTimeRuler() {
     if (looped) {
         const auto fold = clip->midiFold();
         startFloor = 0.0;
-        markerSpan = std::pair{fold.anchorBeats * 60.0 / tempo,
-                               (fold.loopStartBeats + fold.loopLengthBeats) * 60.0 / tempo};
+        markerSpan = std::pair{fold.anchorBeats, fold.loopStartBeats + fold.loopLengthBeats};
     } else if (session) {
-        startFloor = -std::max(0.0, clip->midiFold().anchorBeats) * 60.0 / tempo;
+        startFloor = -std::max(0.0, clip->midiFold().anchorBeats);
     }
     timeRuler_->setClipStartFloor(startFloor);
     timeRuler_->setClipMarkerSpan(markerSpan);
@@ -721,8 +665,7 @@ void MidiEditorContent::updateTimeRuler() {
             const auto* other = magda::ClipManager::getInstance().getClip(id);
             if (other == nullptr || id == editingClipId_)
                 continue;
-            others.emplace_back(other->placement.startBeat * 60.0 / tempo,
-                                other->placement.endBeat() * 60.0 / tempo);
+            others.emplace_back(other->placement.startBeat, other->placement.endBeat());
         }
     }
     timeRuler_->setOtherClipSpans(std::move(others));
@@ -732,12 +675,8 @@ void MidiEditorContent::updateTimeRuler() {
 
     // Set loop region markers and phase marker
     if (clip) {
-        // A MIDI clip's loop is clip beats, so it converts to the ruler's
-        // seconds through the project tempo rather than a source rate.
-        const double secondsPerBeat = 60.0 / tempo;
         const auto fold = clip->midiFold();
-        timeRuler_->setLoopRegion(fold.loopStartBeats * secondsPerBeat,
-                                  fold.loopLengthBeats * secondsPerBeat, clip->loopEnabled);
+        timeRuler_->setLoopRegion(fold.loopStartBeats, fold.loopLengthBeats, clip->loopEnabled);
         // The start flag marks a looped clip's start, so the ruler draws no phase marker.
         timeRuler_->setLoopPhaseMarker(0.0, false);
     } else {
@@ -748,7 +687,7 @@ void MidiEditorContent::updateTimeRuler() {
     if (auto* controller = magda::TimelineController::getCurrent()) {
         const auto& state = controller->getState();
         timeRuler_->setPlayheadHandlePosition(
-            rulerHandleSeconds(state.playhead.editPositionBeats, clip, tempo, relativeTimeMode_));
+            rulerHandleBeat(state.playhead.editPositionBeats, clip, tempo, relativeTimeMode_));
     }
 }
 
@@ -942,20 +881,19 @@ void MidiEditorContent::timelineStateChanged(const magda::TimelineState& state,
 
         setGridPlayheadBeat(playheadBeat);
         if (timeRuler_) {
-            std::optional<double> rulerSeconds;
+            std::optional<double> rulerBeat;
             if (editClip && playheadBeat >= 0.0) {
                 if (editClip->view == magda::ClipView::Session) {
-                    if (editClip->sessionPlayheadPos >= 0.0)
-                        rulerSeconds =
-                            rulerSecondsForSessionBeat(editClip->sessionPlayheadPos * bpm / 60.0,
-                                                       *editClip, bpm, relativeTimeMode_);
+                    if (editClip->sessionPlayheadBeats >= 0.0)
+                        rulerBeat = rulerBeatForSessionBeat(editClip->sessionPlayheadBeats,
+                                                            *editClip, bpm, relativeTimeMode_);
                 } else {
-                    rulerSeconds = rulerSecondsForTimelineBeat(playheadBeat, *editClip, bpm,
-                                                               relativeTimeMode_);
+                    rulerBeat =
+                        rulerBeatForTimelineBeat(playheadBeat, *editClip, bpm, relativeTimeMode_);
                 }
             }
-            timeRuler_->setPlayheadPosition(rulerSeconds.value_or(-1.0));
-            timeRuler_->setPlayheadHandlePosition(rulerHandleSeconds(
+            timeRuler_->setPlayheadPosition(rulerBeat.value_or(-1.0));
+            timeRuler_->setPlayheadHandlePosition(rulerHandleBeat(
                 state.playhead.editPositionBeats, editClip, bpm, relativeTimeMode_));
         }
     }
@@ -1027,20 +965,6 @@ void MidiEditorContent::setBeatOne(magda::ClipId clipId, double contentBeat) {
 double MidiEditorContent::gridOriginBeats(magda::ClipId clipId) const {
     const auto* clip = magda::ClipManager::getInstance().getClip(clipId);
     return clip && relativeTimeMode_ ? magda::ClipOperations::midiBeatOne(*clip) : 0.0;
-}
-
-double MidiEditorContent::rulerBeat(double displaySeconds, double bpm) const {
-    const double beat = displaySeconds * bpm / 60.0;
-    if (!snapEnabled_ || gridResolutionBeats_ <= 0.0)
-        return beat;
-    const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
-    const double origin = clip && relativeTimeMode_
-                              ? magda::ClipOperations::midiBeatOne(*clip) -
-                                    magda::ClipOperations::getMidiVisibleRange(*clip).startBeat
-                              : 0.0;
-    const double gridBeat =
-        origin + std::round((beat - origin) / gridResolutionBeats_) * gridResolutionBeats_;
-    return std::abs(gridBeat - beat) < 1e-6 ? gridBeat : beat;
 }
 
 double MidiEditorContent::snapBeatToGrid(double beat) const {

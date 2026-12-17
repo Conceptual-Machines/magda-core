@@ -100,11 +100,6 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
     return ChangeFlags::Zoom | ChangeFlags::Scroll;
 }
 
-TimelineController::ChangeFlags TimelineController::handleEvent(const SetZoomCenteredEvent& e) {
-    return handleEvent(
-        SetZoomCenteredBeatsEvent{e.pixelsPerBeat, state.secondsToBeats(e.centerTime)});
-}
-
 TimelineController::ChangeFlags TimelineController::handleEvent(
     const SetZoomAnchoredBeatsEvent& e) {
     double newZoom = clampZoom(e.pixelsPerBeat);
@@ -247,17 +242,9 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
     return ChangeFlags::Playhead;
 }
 
-TimelineController::ChangeFlags TimelineController::handleEvent(const SetEditPositionEvent& e) {
-    return handleEvent(SetEditPositionBeatsEvent{state.secondsToBeats(e.position)});
-}
-
 TimelineController::ChangeFlags TimelineController::handleEvent(
     const SetPlayheadPositionBeatsEvent& e) {
     return handleEvent(SetEditPositionBeatsEvent{e.positionBeats});
-}
-
-TimelineController::ChangeFlags TimelineController::handleEvent(const SetPlayheadPositionEvent& e) {
-    return handleEvent(SetEditPositionBeatsEvent{state.secondsToBeats(e.position)});
 }
 
 TimelineController::ChangeFlags TimelineController::handleEvent(
@@ -517,12 +504,6 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
     return ChangeFlags::Selection;
 }
 
-TimelineController::ChangeFlags TimelineController::handleEvent(const SetTimeSelectionEvent& e) {
-    return handleEvent(SetTimeSelectionBeatsEvent{state.secondsToBeats(e.startTime),
-                                                  state.secondsToBeats(e.endTime), e.trackIndices,
-                                                  e.automationOnly, e.automationLaneIds});
-}
-
 TimelineController::ChangeFlags TimelineController::handleEvent(
     const ClearTimeSelectionEvent& /*e*/) {
     if (!state.selection.isActive()) {
@@ -584,11 +565,6 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const SetLoopReg
     }
 
     return ChangeFlags::Loop;
-}
-
-TimelineController::ChangeFlags TimelineController::handleEvent(const SetLoopRegionEvent& e) {
-    return handleEvent(SetLoopRegionBeatsEvent{state.secondsToBeats(e.startTime),
-                                               state.secondsToBeats(e.endTime)});
 }
 
 TimelineController::ChangeFlags TimelineController::handleEvent(const ClearLoopRegionEvent& /*e*/) {
@@ -1264,10 +1240,6 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
     clampScrollPosition();
 
     return ChangeFlags::Timeline | ChangeFlags::Zoom | ChangeFlags::Scroll;
-}
-
-TimelineController::ChangeFlags TimelineController::handleEvent(const SetTimelineLengthEvent& e) {
-    return handleEvent(SetTimelineLengthBeatsEvent{state.secondsToBeats(e.lengthInSeconds)});
 }
 
 // ===== Project Restore =====

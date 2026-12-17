@@ -273,7 +273,7 @@ TEST_CASE("Timeline edit cursor is beat-authoritative across tempo changes",
     magda::TimelineController controller;
 
     controller.dispatch(magda::SetTempoEvent{120.0});
-    controller.dispatch(magda::SetTimelineLengthEvent{100.0});
+    controller.dispatch(magda::SetTimelineLengthBeatsEvent{200.0});
     controller.dispatch(magda::SetEditCursorEvent{8.0});
 
     const auto& state = controller.getState();
@@ -302,7 +302,7 @@ TEST_CASE("Hiding an already hidden edit cursor is still announced", "[timeline]
     } recorder;
 
     magda::TimelineController controller;
-    controller.dispatch(magda::SetTimelineLengthEvent{100.0});
+    controller.dispatch(magda::SetTimelineLengthBeatsEvent{200.0});
     controller.addListener(&recorder);
 
     controller.dispatch(magda::SetEditCursorEvent{-1.0});

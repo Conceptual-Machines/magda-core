@@ -141,10 +141,7 @@ class TrackContentPanel : public juce::Component,
     }
 
     // Timeline properties
-    void setTimelineLength(double lengthInSeconds);
-    double getTimelineLength() const {
-        return timelineLength;
-    }
+    void setTimelineLengthBeats(double lengthBeats);
 
     // Time display mode and tempo (for grid drawing)
     void setTimeDisplayMode(TimeDisplayMode mode);
@@ -356,10 +353,10 @@ class TrackContentPanel : public juce::Component,
     TrackRowParts<TrackLaneOverlay> overlays_;
     std::vector<TrackId> visibleTrackIds_;  // Track IDs in display order
     int selectedTrackIndex = -1;
-    double currentZoom = 1.0;     // horizontal zoom in pixels per beat
-    double scrollX_ = 0.0;        // the controller's horizontal scroll, whole pixels
-    double verticalZoom = 1.0;    // track height multiplier
-    double timelineLength = 0.0;  // Will be loaded from config
+    double currentZoom = 1.0;   // horizontal zoom in pixels per beat
+    double scrollX_ = 0.0;      // the controller's horizontal scroll, whole pixels
+    double verticalZoom = 1.0;  // track height multiplier
+    double timelineLengthBeats_ = 0.0;
     /// The timeline's length in beats, as the timeline state holds it.
     double timelineLengthBeats() const;
     ViewMode currentViewMode_ = ViewMode::Arrange;

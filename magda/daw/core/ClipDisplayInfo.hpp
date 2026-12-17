@@ -123,22 +123,22 @@ struct ClipDisplayInfo {
         return loopEnabled && loopRegionLengthSource > 0.0;
     }
 
-    /// Where on the editor's timeline ruler the session playhead is for a
-    /// given session-time. Looped clips wrap around the loop region.
-    double sessionPlayheadToDisplayPosition(double sessionPlayheadSeconds) const {
-        if (sessionPlayheadSeconds < 0.0)
+    /// Where on the editor's ruler a Session run @p elapsedBeats into the clip is. The ruler is
+    /// timeline seconds at @p bpm, the factory's tempo; looped clips wrap around the loop region.
+    double sessionPlayheadToDisplayPosition(double elapsedBeats, double bpm) const {
+        if (elapsedBeats < 0.0 || !isValidBpm(bpm))
             return -1.0;
+        const double elapsed = elapsedBeats * 60.0 / bpm;
 
         if (isLooped() && loopLengthSeconds > 0.0) {
             const double phaseDisplay = loopPhasePositionSeconds - loopStartPositionSeconds;
-            double wrappedDisplay =
-                std::fmod(phaseDisplay + sessionPlayheadSeconds, loopLengthSeconds);
+            double wrappedDisplay = std::fmod(phaseDisplay + elapsed, loopLengthSeconds);
             if (wrappedDisplay < 0.0)
                 wrappedDisplay += loopLengthSeconds;
             return loopStartPositionSeconds + wrappedDisplay;
         }
 
-        return offsetPositionSeconds + sessionPlayheadSeconds;
+        return offsetPositionSeconds + elapsed;
     }
 
     /// Convert an editor-ruler position to original-file time. Outside the

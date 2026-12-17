@@ -2701,8 +2701,7 @@ bool PianoRollGridComponent::getPlayheadDisplayX(int& gridLocalX) const {
             continue;
         const auto contentBeat =
             clip->view == ClipView::Session
-                ? ClipOperations::contentBeatAtSessionBeat(
-                      *clip, clip->sessionPlayheadPos * bpm / 60.0, bpm)
+                ? ClipOperations::contentBeatAtSessionBeat(*clip, clip->sessionPlayheadBeats, bpm)
                 : ClipOperations::contentBeatAtTimelineBeat(*clip, playheadBeat_, bpm);
         if (contentBeat) {
             gridLocalX = beatToPixel(displayBeatForClipBeat(clipId, *contentBeat));

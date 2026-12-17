@@ -200,7 +200,6 @@ class TimelineController {
 
     ChangeFlags handleEvent(const SetZoomEvent& e);
     ChangeFlags handleEvent(const SetZoomCenteredBeatsEvent& e);
-    ChangeFlags handleEvent(const SetZoomCenteredEvent& e);
     ChangeFlags handleEvent(const SetZoomAnchoredBeatsEvent& e);
     ChangeFlags handleEvent(const ZoomToFitBeatsEvent& e);
     ChangeFlags handleEvent(const ResetZoomEvent& e);
@@ -211,9 +210,7 @@ class TimelineController {
     ChangeFlags handleEvent(const ScrollToBeatEvent& e);
 
     ChangeFlags handleEvent(const SetEditPositionBeatsEvent& e);
-    ChangeFlags handleEvent(const SetEditPositionEvent& e);
     ChangeFlags handleEvent(const SetPlayheadPositionBeatsEvent& e);
-    ChangeFlags handleEvent(const SetPlayheadPositionEvent& e);
     ChangeFlags handleEvent(const SetPlaybackPositionBeatsEvent& e);
     ChangeFlags handleEvent(const SetPlaybackPositionEvent& e);
     ChangeFlags handleEvent(const StartPlaybackEvent& e);
@@ -224,12 +221,10 @@ class TimelineController {
     ChangeFlags handleEvent(const SetEditCursorEvent& e);
 
     ChangeFlags handleEvent(const SetTimeSelectionBeatsEvent& e);
-    ChangeFlags handleEvent(const SetTimeSelectionEvent& e);
     ChangeFlags handleEvent(const ClearTimeSelectionEvent& e);
     ChangeFlags handleEvent(const CreateLoopFromSelectionEvent& e);
 
     ChangeFlags handleEvent(const SetLoopRegionBeatsEvent& e);
-    ChangeFlags handleEvent(const SetLoopRegionEvent& e);
     ChangeFlags handleEvent(const ClearLoopRegionEvent& e);
     ChangeFlags handleEvent(const SetLoopEnabledEvent& e);
     ChangeFlags handleEvent(const MoveLoopRegionBeatsEvent& e);
@@ -265,7 +260,6 @@ class TimelineController {
 
     ChangeFlags handleEvent(const ViewportResizedEvent& e);
     ChangeFlags handleEvent(const SetTimelineLengthBeatsEvent& e);
-    ChangeFlags handleEvent(const SetTimelineLengthEvent& e);
 
     // ===== Notification Helpers =====
 

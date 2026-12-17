@@ -376,7 +376,7 @@ class ClipComponent : public juce::Component,
 
     static size_t computeWaveformHash(const ClipInfo& clip);
     void paintAudioClipDirect(juce::Graphics& g, const ClipInfo& clip,
-                              juce::Rectangle<int> waveformArea, double clipDisplayLength,
+                              juce::Rectangle<int> waveformArea, double lengthBeats,
                               juce::Colour waveColourOverride = {});
     void timerCallback() override;
 

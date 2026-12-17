@@ -607,22 +607,15 @@ bool TrackContentPanel::nudgeSelectedClipsHorizontally(int direction) {
             anchorStartBeat = std::min(anchorStartBeat, clip->placement.startBeat);
     }
 
-    // The earliest clip anchors the move so the selection keeps its internal
-    // spacing, the same contract a multi-clip drag has.
-    //
-    // The step comes from whichever grid is actually drawn. In Seconds mode
-    // that is a 1/2/5-based interval in seconds, unrelated to the beat
-    // subdivision getSnapBeatFraction() returns — at 90 BPM and 40 px/beat the
-    // ruler shows 1 s lines while the beat fraction is 2 beats (1.333 s), so
-    // taking beats there would move the clip off every visible line. Resolve
-    // in the displayed domain, then convert the target back to beats.
+    // The earliest clip anchors the move so the selection keeps its internal spacing.
+    // The step follows the drawn grid: only an auto seconds grid steps in seconds.
     const auto& state = timelineController->getState();
     interaction::HorizontalNudge nudge;
     nudge.snapToGrid = state.display.snapEnabled;
     nudge.direction = direction;
 
     double deltaBeats = 0.0;
-    if (state.display.timeDisplayMode == TimeDisplayMode::Seconds) {
+    if (state.usesSecondsGrid()) {
         const double anchorSeconds = beatsToSeconds(anchorStartBeat);
         nudge.anchorPosition = anchorSeconds;
         nudge.gridStep = state.getSnapInterval();
@@ -1052,7 +1045,7 @@ void paintGhostContent(juce::Graphics& g, ClipId clipId, juce::Rectangle<int> gh
     spec.raw = araPluginForClip(clip->id).has_value();
     daw::ui::paintClipWaveform(
         g, *clip, clipId, waveformArea.reduced(0, juce::jmax(1, waveformArea.getHeight() / 14)),
-        clip->getTimelineLength(tempo), spec);
+        lengthBeats, spec);
 }
 
 }  // namespace

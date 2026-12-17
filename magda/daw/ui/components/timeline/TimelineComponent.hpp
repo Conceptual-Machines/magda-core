@@ -61,9 +61,7 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
     }
 
     // Timeline controls
-    void setTimelineLength(double lengthInSeconds);
     void setTimelineLengthBeats(double lengthBeats);
-    void setPlayheadPosition(double position);
     void setPlayheadPositionBeats(double positionBeats);
     void setZoom(double pixelsPerBeat);
     void setScrollX(double scrollX);   // Content pixels left of x = 0, for use without a controller

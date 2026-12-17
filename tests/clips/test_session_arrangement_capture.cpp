@@ -64,7 +64,7 @@ ClipInfo sessionMidi(TrackId trackId) {
     source.followAction = FollowAction::PlayNext;
     source.followActionDelayBeats = 7.0;
     source.followActionLoopCount = 3;
-    source.sessionPlayheadPos = 1.25;
+    source.sessionPlayheadBeats = 1.25;
     return source;
 }
 
@@ -115,7 +115,7 @@ TEST_CASE("Captured MIDI keeps content and begins at the heard loop phase",
     CHECK(captured->followAction == FollowAction::None);
     CHECK(captured->followActionDelayBeats == 0.0);
     CHECK(captured->followActionLoopCount == 1);
-    CHECK(captured->sessionPlayheadPos == -1.0);
+    CHECK(captured->sessionPlayheadBeats == -1.0);
 
     clips.clearAllClips();
 }

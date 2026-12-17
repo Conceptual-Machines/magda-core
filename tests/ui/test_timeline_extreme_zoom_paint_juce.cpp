@@ -33,7 +33,7 @@ class TimelineExtremeZoomPaintTest final : public juce::UnitTest {
 
         magda::TimelineComponent timeline;
         timeline.setTempo(120.0);
-        timeline.setTimelineLength(600.0);
+        timeline.setTimelineLengthBeats(1200.0);
         timeline.setZoom(10000.0);
         timeline.setSize(kViewportWidth, getTimelinePaintHeight());
         timeline.addSectionBeats("Long section", 0.0, 1200.0, juce::Colours::blue);

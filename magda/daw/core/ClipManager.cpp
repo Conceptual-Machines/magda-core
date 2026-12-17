@@ -675,7 +675,7 @@ ClipId ClipManager::createCapturedSessionClip(const ClipInfo& source, double sta
     captured.followAction = FollowAction::None;
     captured.followActionDelayBeats = 0.0;
     captured.followActionLoopCount = 1;
-    captured.sessionPlayheadPos = -1.0;
+    captured.sessionPlayheadBeats = -1.0;
 
     ClipOperations::setBeatPlacement(captured, startBeat, lengthBeats, bpm);
     if (captured.isAudio()) {

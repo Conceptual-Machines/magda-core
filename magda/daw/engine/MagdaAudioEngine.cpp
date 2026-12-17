@@ -330,13 +330,13 @@ bool MagdaAudioEngine::isRecording() const {
 }
 // The session launcher, off the handle the engine publishes per slot and the
 // tap the block that advanced it wrote (#2552). SlotLauncher.hpp is the whole of it.
-double MagdaAudioEngine::getSessionPlayheadPosition() const {
-    return host_->sessionPlayheadSeconds();
+double MagdaAudioEngine::getSessionPlayheadBeats() const {
+    return host_->sessionPlayheadBeats();
 }
 ClipId MagdaAudioEngine::getSessionPlayheadClipId() const {
     return host_->sessionPlayheadClip();
 }
-std::unordered_map<ClipId, double> MagdaAudioEngine::getActiveClipPlayheadPositions() const {
+std::unordered_map<ClipId, double> MagdaAudioEngine::getActiveClipPlayheadBeats() const {
     return host_->sessionPlayheads();
 }
 SessionClipPlayState MagdaAudioEngine::getSessionClipPlayState(ClipId clipId) const {

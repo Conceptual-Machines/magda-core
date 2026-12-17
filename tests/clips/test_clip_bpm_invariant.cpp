@@ -152,14 +152,10 @@ TEST_CASE("setSourceTempo - a typed tempo restates the beat count from the file"
     REQUIRE(event->interpBpm == Approx(DETECTED_BPM));
 }
 
-TEST_CASE("getTimelineLoopLength tracks the loop wrap after a BPM reinterpretation",
+TEST_CASE("sessionCycleBeats tracks the loop wrap after a BPM reinterpretation",
           "[clip][bpm][issue-1259]") {
-    // Regression: the session slot playhead wraps at the loop length, but the
-    // progress-bar denominator used getTimelineLength() (placement-based). After
-    // a source-BPM reinterpretation, loopLengthBeats changes while
-    // placement.lengthBeats does not, so the bar drifted out of sync with the
-    // playhead (visual only — audio loops correctly). getTimelineLoopLength()
-    // must follow the loop, matching SessionClipScheduler's playhead basis.
+    // The slot progress bar divides the playhead by this, so it follows the loop, not the
+    // placement, after a source-BPM reinterpretation changes only the loop's beats.
     ClipManager::getInstance().shutdown();
 
     auto seed = makeSessionAutoTempoClip();
@@ -169,8 +165,8 @@ TEST_CASE("getTimelineLoopLength tracks the loop wrap after a BPM reinterpretati
 
     {
         const auto* c = ClipManager::getInstance().getClip(seed.id);
-        REQUIRE(c->getTimelineLength(PROJECT_BPM) == Approx(4.0));
-        REQUIRE(c->getTimelineLoopLength(PROJECT_BPM) == Approx(2.0));
+        REQUIRE(c->placement.lengthBeats == Approx(8.0));
+        REQUIRE(c->sessionCycleBeats(PROJECT_BPM) == Approx(4.0));
     }
 
     // Reinterpret the 2s source at 240 BPM: the loop is 8 beats, the clip 16.
@@ -180,10 +176,7 @@ TEST_CASE("getTimelineLoopLength tracks the loop wrap after a BPM reinterpretati
     REQUIRE(c != nullptr);
     REQUIRE(primaryEventOf(c)->loopLengthBeats() == Approx(8.0));
     REQUIRE(c->lengthBeats == Approx(16.0));
-
-    REQUIRE(c->getTimelineLength(PROJECT_BPM) == Approx(8.0));
-    // The playhead wraps on the loop, fmod(elapsed, loopLengthBeats) in the scheduler.
-    REQUIRE(c->getTimelineLoopLength(PROJECT_BPM) == Approx(4.0));
+    REQUIRE(c->sessionCycleBeats(PROJECT_BPM) == Approx(8.0));
 }
 
 TEST_CASE("setLengthBeats - beat-length edit preserves detected BPM", "[clip][bpm][issue-1157]") {

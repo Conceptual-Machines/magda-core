@@ -54,6 +54,16 @@
 namespace magda {
 
 namespace {
+/// A seconds grid's lines are seconds: its step in beats is taken where the clip starts.
+double sliceGridBeats(const TimelineState& state, double clipStartBeat) {
+    if (!state.usesSecondsGrid())
+        return state.getSnapBeatFraction();
+    const double startSeconds = state.beatsToSeconds(clipStartBeat);
+    return state.secondsToBeats(startSeconds + state.getSnapInterval()) - clipStartBeat;
+}
+}  // namespace
+
+namespace {
 
 // Through the tempo map when it is wired, else at the constant bpm. Fades are
 // seconds, so their limits are measured here.
@@ -593,8 +603,7 @@ void ClipComponent::timerCallback() {
 }
 
 void ClipComponent::paintAudioClipDirect(juce::Graphics& g, const ClipInfo& clip,
-                                         juce::Rectangle<int> waveformArea,
-                                         double clipDisplayLength,
+                                         juce::Rectangle<int> waveformArea, double lengthBeats,
                                          juce::Colour waveColourOverride) {
     // Rendering lives in the shared painter (also used by the automation
     // clip editor's track ghost); this wrapper supplies the arrangement
@@ -608,7 +617,7 @@ void ClipComponent::paintAudioClipDirect(juce::Graphics& g, const ClipInfo& clip
         spec.previewOffset = audioEventRef(resizePreviewClip_).anchorSeconds();
         spec.previewLoopStart = audioEventRef(resizePreviewClip_).loopStartSeconds();
     }
-    daw::ui::paintClipWaveform(g, clip, clipId_, waveformArea, clipDisplayLength, spec);
+    daw::ui::paintClipWaveform(g, clip, clipId_, waveformArea, lengthBeats, spec);
 }
 
 void ClipComponent::paintAudioClip(juce::Graphics& g, const ClipInfo& clip,
@@ -621,9 +630,7 @@ void ClipComponent::paintAudioClip(juce::Graphics& g, const ClipInfo& clip,
         bounds.reduced(2, 0).withTrimmedTop(headerHeight() + 2).withTrimmedBottom(2);
 
     const double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
-    // Seconds for the waveform painter and the fades, which are seconds.
-    const double clipDisplayLength =
-        isValidBpm(tempo) ? displayLengthBeats(clip) * 60.0 / tempo : 0.0;
+    const double lengthBeats = displayLengthBeats(clip);
 
     // Repaint as the thumbnail streams in (progressive fill). Registering a
     // change listener is reliable regardless of mouse hover, unlike the old
@@ -665,7 +672,7 @@ void ClipComponent::paintAudioClip(juce::Graphics& g, const ClipInfo& clip,
 
         // Headroom: peaks stop short of the lane edges.
         const auto peaks = waveformArea.reduced(0, juce::jmax(1, waveformArea.getHeight() / 14));
-        paintAudioClipDirect(g, clip, peaks, clipDisplayLength, waveColour);
+        paintAudioClipDirect(g, clip, peaks, lengthBeats, waveColour);
     }
 
     g.setColour(deriveTrackSwatch(colour, 0.9f));
@@ -674,9 +681,10 @@ void ClipComponent::paintAudioClip(juce::Graphics& g, const ClipInfo& clip,
     // Fade overlays (crossfaded edges show the overlap-derived fade, #1499)
     const auto fades = computeEffectiveFades(clip);
     if (fades.fadeInSeconds > 0.0 || fades.fadeOutSeconds > 0.0) {
-        double pps = (clipDisplayLength > 0.0)
-                         ? static_cast<double>(waveformArea.getWidth()) / clipDisplayLength
-                         : 0.0;
+        // Fades are seconds, drawn at the project tempo.
+        const double pps = lengthBeats > 0.0 && isValidBpm(tempo)
+                               ? waveformArea.getWidth() / lengthBeats * tempo / 60.0
+                               : 0.0;
         if (pps > 0.0)
             paintFadeOverlays(g, clip, fades, waveformArea, pps);
     }
@@ -4310,12 +4318,9 @@ void ClipComponent::showContextMenu() {
                 double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
                 double gridBeats = 0.0;
                 if (parentPanel_ && parentPanel_->getTimelineController()) {
-                    const auto& state = parentPanel_->getTimelineController()->getState();
-                    // A seconds grid's lines are seconds.
-                    gridBeats = state.display.timeDisplayMode == TimeDisplayMode::Seconds &&
-                                        state.display.gridQuantize.autoGrid
-                                    ? state.getSnapInterval() * tempo / 60.0
-                                    : state.getSnapBeatFraction();
+                    const auto* clip = getClipInfo();
+                    gridBeats = sliceGridBeats(parentPanel_->getTimelineController()->getState(),
+                                               clip ? clip->placement.startBeat : 0.0);
                 }
                 if (selectionManager.getSelectedClipCount() > 1) {
                     UndoManager::getInstance().beginCompoundOperation("Slice Clips at Grid");
@@ -4341,12 +4346,9 @@ void ClipComponent::showContextMenu() {
                 double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
                 double gridBeats = 0.0;
                 if (parentPanel_ && parentPanel_->getTimelineController()) {
-                    const auto& state = parentPanel_->getTimelineController()->getState();
-                    // A seconds grid's lines are seconds.
-                    gridBeats = state.display.timeDisplayMode == TimeDisplayMode::Seconds &&
-                                        state.display.gridQuantize.autoGrid
-                                    ? state.getSnapInterval() * tempo / 60.0
-                                    : state.getSnapBeatFraction();
+                    const auto* clip = getClipInfo();
+                    gridBeats = sliceGridBeats(parentPanel_->getTimelineController()->getState(),
+                                               clip ? clip->placement.startBeat : 0.0);
                 }
                 sliceAtGridToDrumGrid(clipId_, gridBeats, tempo);
                 break;

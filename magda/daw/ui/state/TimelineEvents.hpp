@@ -32,14 +32,6 @@ struct SetZoomCenteredBeatsEvent {
 };
 
 /**
- * @brief Set horizontal timeline zoom centered at a specific time position (compatibility boundary)
- */
-struct SetZoomCenteredEvent {
-    double pixelsPerBeat;
-    double centerTime;
-};
-
-/**
  * @brief Set horizontal timeline zoom while keeping a beat position anchored
  */
 struct SetZoomAnchoredBeatsEvent {
@@ -109,26 +101,10 @@ struct SetEditPositionBeatsEvent {
 };
 
 /**
- * @brief Set edit position in seconds (compatibility boundary)
- */
-struct SetEditPositionEvent {
-    double position;
-};
-
-/**
- * @brief Set playhead position in beats (backwards compatible alias)
- *
- * For backwards compatibility, this behaves like SetEditPositionEvent.
+ * @brief Set playhead position in beats; behaves like SetEditPositionBeatsEvent.
  */
 struct SetPlayheadPositionBeatsEvent {
     double positionBeats;
-};
-
-/**
- * @brief Set playhead position in seconds (compatibility boundary)
- */
-struct SetPlayheadPositionEvent {
-    double position;
 };
 
 /**
@@ -227,26 +203,6 @@ struct SetTimeSelectionBeatsEvent {
 };
 
 /**
- * @brief Set time selection range in seconds (compatibility boundary)
- */
-struct SetTimeSelectionEvent {
-    SetTimeSelectionEvent(double startTimeIn, double endTimeIn, std::set<int> trackIndicesIn,
-                          bool automationOnlyIn = false,
-                          std::set<AutomationLaneId> automationLaneIdsIn = {})
-        : startTime(startTimeIn),
-          endTime(endTimeIn),
-          trackIndices(std::move(trackIndicesIn)),
-          automationOnly(automationOnlyIn),
-          automationLaneIds(std::move(automationLaneIdsIn)) {}
-
-    double startTime;
-    double endTime;
-    std::set<int> trackIndices;
-    bool automationOnly = false;
-    std::set<AutomationLaneId> automationLaneIds;
-};
-
-/**
  * @brief Clear time selection
  */
 struct ClearTimeSelectionEvent {};
@@ -266,14 +222,6 @@ struct SetLoopRegionBeatsEvent {
     double endBeats;
     /// A gesture that draws a loop also turns it on; the Remote API leaves it as it was.
     bool enable = true;
-};
-
-/**
- * @brief Set loop region in seconds (compatibility boundary)
- */
-struct SetLoopRegionEvent {
-    double startTime;
-    double endTime;
 };
 
 /**
@@ -499,13 +447,6 @@ struct SetTimelineLengthBeatsEvent {
     double lengthBeats;
 };
 
-/**
- * @brief Set timeline length in seconds (compatibility boundary)
- */
-struct SetTimelineLengthEvent {
-    double lengthInSeconds;
-};
-
 // ===== The unified TimelineEvent variant =====
 
 /**
@@ -516,21 +457,18 @@ struct SetTimelineLengthEvent {
  */
 using TimelineEvent = std::variant<
     // Zoom events
-    SetZoomEvent, SetZoomCenteredBeatsEvent, SetZoomCenteredEvent, SetZoomAnchoredBeatsEvent,
-    ZoomToFitBeatsEvent, ResetZoomEvent, ZoomStepEvent,
+    SetZoomEvent, SetZoomCenteredBeatsEvent, SetZoomAnchoredBeatsEvent, ZoomToFitBeatsEvent,
+    ResetZoomEvent, ZoomStepEvent,
     // Scroll events
     SetScrollPositionEvent, ScrollByDeltaEvent, ScrollToBeatEvent,
     // Playhead events
-    SetEditPositionBeatsEvent, SetEditPositionEvent, SetPlayheadPositionBeatsEvent,
-    SetPlayheadPositionEvent, SetPlaybackPositionBeatsEvent, SetPlaybackPositionEvent,
-    StartPlaybackEvent, StopPlaybackEvent, StartRecordEvent, MovePlayheadByDeltaBeatsEvent,
-    SetPlaybackStateEvent, SetEditCursorEvent,
+    SetEditPositionBeatsEvent, SetPlayheadPositionBeatsEvent, SetPlaybackPositionBeatsEvent,
+    SetPlaybackPositionEvent, StartPlaybackEvent, StopPlaybackEvent, StartRecordEvent,
+    MovePlayheadByDeltaBeatsEvent, SetPlaybackStateEvent, SetEditCursorEvent,
     // Selection events
-    SetTimeSelectionBeatsEvent, SetTimeSelectionEvent, ClearTimeSelectionEvent,
-    CreateLoopFromSelectionEvent,
+    SetTimeSelectionBeatsEvent, ClearTimeSelectionEvent, CreateLoopFromSelectionEvent,
     // Loop events
-    SetLoopRegionBeatsEvent, SetLoopRegionEvent, ClearLoopRegionEvent, SetLoopEnabledEvent,
-    MoveLoopRegionBeatsEvent,
+    SetLoopRegionBeatsEvent, ClearLoopRegionEvent, SetLoopEnabledEvent, MoveLoopRegionBeatsEvent,
     // Punch in/out events
     SetPunchRegionBeatsEvent, ClearPunchRegionEvent, SetPunchInEnabledEvent,
     SetPunchOutEnabledEvent,
@@ -546,6 +484,6 @@ using TimelineEvent = std::variant<
     AddMarkerBeatsEvent, UpdateMarkerEvent, RemoveMarkerEvent, SetMarkersEvent, SelectMarkerEvent,
     GoToMarkerEvent, GoToNextMarkerEvent, GoToPreviousMarkerEvent,
     // Viewport events
-    ViewportResizedEvent, SetTimelineLengthBeatsEvent, SetTimelineLengthEvent>;
+    ViewportResizedEvent, SetTimelineLengthBeatsEvent>;
 
 }  // namespace magda

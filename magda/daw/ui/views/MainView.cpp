@@ -176,8 +176,6 @@ void MainView::syncStateFromController() {
 
     // Update cached values
     horizontalZoom = state.zoom.horizontalZoom;
-    timelineLength = state.timelineLength;
-    playheadPosition = state.playhead.getPosition();
 
     // Update selection and loop caches
     timeSelection = state.selection;
@@ -730,8 +728,8 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
     // length, so push the new value to them (e.g. from Project Settings). The
     // Zoom flag that accompanies a length change handles the resize/scrollbars.
     if (hasFlag(changes, ChangeFlags::Timeline)) {
-        timeline->setTimelineLength(state.timelineLength);
-        trackContentPanel->setTimelineLength(state.timelineLength);
+        timeline->setTimelineLengthBeats(state.timelineLengthBeats);
+        trackContentPanel->setTimelineLengthBeats(state.timelineLengthBeats);
     }
 
     // Zoom/scroll changes
@@ -773,8 +771,7 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
 
     // Playhead changes
     if (hasFlag(changes, ChangeFlags::Playhead)) {
-        playheadPosition = state.playhead.getPosition();
-        playheadComponent->setPlayheadPosition(playheadPosition);
+        playheadComponent->refreshCursors();
 
         // Repaint recording overlay when playhead moves during recording
         if (state.playhead.isRecording) {
@@ -807,7 +804,8 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
         }
 
         if (onPlayheadPositionChanged) {
-            onPlayheadPositionChanged(playheadPosition);
+            const double beats = state.playhead.getCurrentPositionBeats();
+            onPlayheadPositionChanged(beats, state.beatsToSeconds(beats));
         }
     }
 
@@ -826,12 +824,12 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
         }
 
         if (onTimeSelectionChanged) {
-            onTimeSelectionChanged(timeSelection.startTime, timeSelection.endTime,
+            onTimeSelectionChanged(timeSelection.startBeats, timeSelection.endBeats,
                                    timeSelection.isActive());
         }
 
         if (onEditCursorChanged) {
-            onEditCursorChanged(state.editCursorPosition);
+            onEditCursorChanged(state.editCursorBeats);
         }
     }
 
@@ -856,7 +854,7 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
 
         if (onLoopRegionChanged) {
             if (loopRegion.isValid()) {
-                onLoopRegionChanged(loopRegion.startTime, loopRegion.endTime, loopRegion.enabled);
+                onLoopRegionChanged(loopRegion.startBeats, loopRegion.endBeats, loopRegion.enabled);
             } else {
                 onLoopRegionChanged(-1.0, -1.0, false);
             }
@@ -896,7 +894,7 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
     if (hasFlag(changes, ChangeFlags::Punch)) {
         if (onPunchRegionChanged) {
             if (state.punch.isValid()) {
-                onPunchRegionChanged(state.punch.startTime, state.punch.endTime,
+                onPunchRegionChanged(state.punch.startBeats, state.punch.endBeats,
                                      state.punch.punchInEnabled, state.punch.punchOutEnabled);
             } else {
                 onPunchRegionChanged(-1.0, -1.0, false, false);
@@ -1443,7 +1441,7 @@ void MainView::applyInitialZoomForProject(const ProjectInfo& info) {
     const double viewBeats = info.defaults.zoomViewBars * state.tempo.beatsPerBar();
     const double zoom =
         juce::jmax(viewBeats > 0.0 ? static_cast<double>(availableWidth) / viewBeats : 10.0, 0.5);
-    timelineController->dispatch(SetZoomCenteredEvent{zoom, 0.0});
+    timelineController->dispatch(SetZoomCenteredBeatsEvent{zoom, 0.0});
     initialZoomSet = true;
 }
 
@@ -1470,20 +1468,6 @@ void MainView::scrollToTrack(int trackIndex) {
 void MainView::selectTrack(int trackIndex) {
     trackHeadersPanel->selectTrack(trackIndex);
     trackContentPanel->selectTrack(trackIndex);
-}
-
-void MainView::setTimelineLength(double lengthInSeconds) {
-    // Dispatch to controller
-    timelineController->dispatch(SetTimelineLengthEvent{lengthInSeconds});
-
-    // Update child components directly (will eventually be handled by listener)
-    timeline->setTimelineLength(lengthInSeconds);
-    trackContentPanel->setTimelineLength(lengthInSeconds);
-}
-
-void MainView::setPlayheadPosition(double position) {
-    // Dispatch to controller
-    timelineController->dispatch(SetPlayheadPositionEvent{position});
 }
 
 void MainView::dispatchUserPlayheadPositionBeats(double positionBeats, bool bypassSnap) {
@@ -1910,13 +1894,14 @@ void MainView::PlayheadComponent::paint(juce::Graphics& g) {
     const auto& state = owner.timelineController->getState();
     const auto cursors = currentCursors();
     paintedCursors_ = cursors;
-    const double editPos = state.playhead.editPosition;
-    const double playbackPos = state.playhead.playbackPosition;
+    const double editPos = state.playhead.editPositionBeats;
+    const double playbackPos = state.playhead.playbackPositionBeats;
+    const double lengthBeats = state.timelineLengthBeats;
     const int editX = cursors.editX;
     const int playX = cursors.playX;
 
     // Edit cursor (triangle), always visible. Neutral near-white, hue-agnostic over any clip.
-    if (editPos >= 0 && editPos <= owner.timelineLength && editX >= 0 && editX < getWidth()) {
+    if (editPos >= 0 && editPos <= lengthBeats && editX >= 0 && editX < getWidth()) {
         g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY)
                         .withAlpha(cursors.editDimmed ? 0.55f : 1.0f));
         // Fill the playhead row: top edge at y0, tip at the row bottom.
@@ -1927,7 +1912,7 @@ void MainView::PlayheadComponent::paint(juce::Graphics& g) {
     }
 
     // Play cursor (vertical line), only during playback, from below the playhead row down.
-    if (cursors.playing && playbackPos >= 0 && playbackPos <= owner.timelineLength && playX >= 0 &&
+    if (cursors.playing && playbackPos >= 0 && playbackPos <= lengthBeats && playX >= 0 &&
         playX < getWidth()) {
         const auto lineTop = static_cast<float>(LayoutConfig::getInstance().playheadRowHeight);
         daw::ui::paintPlayheadLine(g, static_cast<float>(playX), lineTop,
@@ -1935,9 +1920,7 @@ void MainView::PlayheadComponent::paint(juce::Graphics& g) {
     }
 }
 
-void MainView::PlayheadComponent::setPlayheadPosition(double position) {
-    playheadPosition = position;
-
+void MainView::PlayheadComponent::refreshCursors() {
     // The overlay spans the arrangement, so only the cursors' own strips are invalidated:
     // a full repaint redraws every visible clip on every playback tick. A scroll or zoom
     // repaint draws them where no tick put them, and only macOS merges the strips into one
@@ -2132,8 +2115,9 @@ void MainView::resetZoomToFitTimeline() {
     // Dispatch to controller
     timelineController->dispatch(ResetZoomEvent{});
 
-    DBG("ZOOM RESET: timelineLength=" << timelineController->getState().timelineLength << ", zoom="
-                                      << timelineController->getState().zoom.horizontalZoom);
+    DBG("ZOOM RESET: timelineLengthBeats=" << timelineController->getState().timelineLengthBeats
+                                           << ", zoom="
+                                           << timelineController->getState().zoom.horizontalZoom);
 }
 
 void MainView::zoomToSelection() {

@@ -35,10 +35,10 @@ struct ClipWaveformSpec {
 
 /**
  * @brief Draw a clip's audio waveform (warp-aware, loop-tiled) into
- *        waveformArea, whose width represents clipDisplayLength seconds.
+ *        waveformArea, whose width represents displayLengthBeats project beats.
  */
 void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
-                       juce::Rectangle<int> waveformArea, double clipDisplayLength,
+                       juce::Rectangle<int> waveformArea, double displayLengthBeats,
                        const ClipWaveformSpec& spec);
 
 }  // namespace magda::daw::ui

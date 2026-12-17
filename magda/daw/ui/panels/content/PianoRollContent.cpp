@@ -1251,18 +1251,10 @@ void PianoRollContent::updateGridSize() {
     const auto* clip =
         editingClipId_ != magda::INVALID_CLIP_ID ? clipManager.getClip(editingClipId_) : nullptr;
 
-    // Get tempo to convert between seconds and beats
-    double tempo = 120.0;
-    double timelineLength = 300.0;  // Default 5 minutes
-    if (auto* controller = magda::TimelineController::getCurrent()) {
-        const auto& state = controller->getState();
-        tempo = state.tempo.bpm;
-        timelineLength = state.timelineLength;
-    }
-    double secondsPerBeat = 60.0 / tempo;
-
     // Always use the full arrangement length for the grid
-    double displayLengthBeats = timelineLength / secondsPerBeat;
+    double displayLengthBeats = magda::TimelineState{}.timelineLengthBeats;
+    if (auto* controller = magda::TimelineController::getCurrent())
+        displayLengthBeats = controller->getState().timelineLengthBeats;
 
     // Calculate clip position and length in beats
     double clipStartBeats = 0.0;
@@ -1649,13 +1641,8 @@ void PianoRollContent::clipDragPreview(magda::ClipId clipId, double startBeat, d
 
     gridComponent_->setClipStartBeats(startBeat);
     gridComponent_->setClipLengthBeats(lengthBeats);
-
-    // The ruler takes seconds.
-    double tempo = 120.0;
-    if (auto* controller = magda::TimelineController::getCurrent())
-        tempo = controller->getState().tempo.bpm;
-    timeRuler_->setTimeOffset(startBeat * 60.0 / tempo);
-    timeRuler_->setClipLength(lengthBeats * 60.0 / tempo);
+    timeRuler_->setTimeOffset(startBeat);
+    timeRuler_->setClipLength(lengthBeats);
 }
 
 // ============================================================================
