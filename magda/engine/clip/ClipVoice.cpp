@@ -110,6 +110,16 @@ bool ClipVoice::renderThroughCells(const AudioClipPlayback& clip, const AudioEve
     // would be sent backwards every block.
     auto* stretcher = &handed;
     auto needsPrime = primed_ != stretcher || !block.continuous || !pending_;
+    const auto tempo = block.tempo != nullptr ? block.tempo->fingerprint() : 0;
+
+    // A tempo change keeps the beat and moves the seconds (TransportClock.cpp: followTempo), so
+    // the block carries on. The grid moves with the window, and a stretcher's reading eases onto
+    // the new map: its pipe holds material read at the old rate.
+    if (!needsPrime && tempo != cellTempo_) {
+        nextCell_ += sampleAt(block.timeForBeat(cellBeat_) * sampleRate_) - cellSample_;
+        easeNext_ = stretcher->outputLatencySamples() > 0;
+    }
+    cellTempo_ = tempo;
 
     if (needsPrime) {
         // Back to the cell boundary at or before where playback resumes, and
@@ -124,6 +134,8 @@ bool ClipVoice::renderThroughCells(const AudioClipPlayback& clip, const AudioEve
         pendingCount_ = 0;
         pendingRead_ = 0;
         skip_ = static_cast<int>(windowStartSample - nextCell_);
+        easeNext_ = false;
+        easeLeft_ = 0;
 
         // Primed off the audio thread for exactly this cell, which leaves nothing to do here.
         if (auto* adopted = adoptStandby(standby, clip, event, block, handed, preRoll, snapshot)) {
@@ -170,11 +182,33 @@ bool ClipVoice::renderThroughCells(const AudioClipPlayback& clip, const AudioEve
             stretchReadAt(*stretcher, preRoll, cellStartSeconds, sampleRate_, positionAt);
         const auto readEnd =
             stretchReadAt(*stretcher, preRoll, cellEndSeconds, sampleRate_, positionAt);
-        const auto readFrom = read.from;
-        const auto readTo = readEnd.from;
+        auto readFrom = read.from;
+        auto readTo = readEnd.from;
 
         // The rate of what is fed, which is heard a latency later than this cell.
-        const auto step = (readEnd.heard - read.heard) / kCellSamples;
+        auto step = (readEnd.heard - read.heard) / kCellSamples;
+
+        if (easeNext_) {
+            // At most a tenth of a cell more or less per cell, and over no less than 50 ms. A lag
+            // past 100 ms is a jump, not a read-ahead moving, and is sought instead.
+            easeLag_ = static_cast<double>(readFrom - lastReadTo_);
+            easeCells_ =
+                std::max(static_cast<int>(std::ceil(0.05 * sampleRate_ / kCellSamples)),
+                         static_cast<int>(std::ceil(std::abs(easeLag_) / (0.1 * kCellSamples))));
+            easeLeft_ = std::abs(easeLag_) <= 0.1 * sampleRate_ ? easeCells_ : 0;
+            easeNext_ = false;
+        }
+        if (easeLeft_ > 0) {
+            const auto lagAt = [&](int left) {
+                return static_cast<std::int64_t>(std::llround(easeLag_ * left / easeCells_));
+            };
+            const auto opensLag = lagAt(easeLeft_);
+            const auto closesLag = lagAt(--easeLeft_);
+            readFrom -= opensLag;
+            readTo -= closesLag;
+            step += static_cast<double>(opensLag - closesLag) / kCellSamples;
+        }
+        lastReadTo_ = readTo;
 
         // The ceiling every buffer downstream was sized against. Auto tempo alone
         // can ask past it, and such a cell reads short and seeks after.
@@ -223,6 +257,8 @@ bool ClipVoice::renderThroughCells(const AudioClipPlayback& clip, const AudioEve
             full = false;
     }
 
+    cellSample_ = windowStartSample + count;
+    cellBeat_ = block.beatAtTime(static_cast<double>(cellSample_) / sampleRate_);
     return full;
 }
 
