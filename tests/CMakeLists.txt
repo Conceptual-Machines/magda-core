@@ -141,6 +141,7 @@ set(TEST_SOURCES
     devices/test_device_ui_context.cpp
     devices/test_device_telemetry_sources.cpp
     ui/test_levels_ui.cpp
+    ui/test_envelope_mask.cpp
     ui/test_drum_voice_layout.cpp
     ../magda/daw/ui/components/chain/compiled/DrumVoiceLayout.cpp
     # LevelsUI builds into magda_daw_app, so magda_tests needs its implementation
@@ -177,6 +178,7 @@ set(TEST_SOURCES
     clips/test_clip_resize_operations.cpp
     midi/test_midi_clip_resize_left.cpp
     clips/test_looped_waveform_tile.cpp
+    clips/test_free_audio_tempo_map.cpp
     project/test_project_serialization.cpp
     project/test_project_store.cpp
     project/test_json_writer.cpp

@@ -19,8 +19,6 @@ magda/daw/api/remote_mix_analysis.cpp | end = tempo->timeToBeat(end);
 magda/daw/api/remote_mix_analysis.cpp | rounded(tempo->timeToBeat(startSeconds + segment.endSec), 3));
 magda/daw/api/remote_mix_analysis.cpp | rounded(tempo->timeToBeat(startSeconds + segment.startSec), 3));
 magda/daw/api/remote_mix_analysis.cpp | start = tempo->timeToBeat(start);
-magda/daw/audio/ClipCommands.cpp | kAdjacentSeconds * bpm / 60.0) {
-magda/daw/audio/ClipCommands.cpp | kAdjacentSeconds * bpm / 60.0;
 magda/daw/audio/ClipCommands.cpp | return beat * 60.0 / currentProjectBpm();
 magda/daw/audio/ClipCommands.cpp | return tempoMap->beatToTime(beat);
 magda/daw/audio/CompService.cpp | metadata.beats = static_cast<double>(total) / sampleRate * *metadata.tempo / 60.0;
@@ -61,7 +59,8 @@ magda/daw/core/ClipManager.cpp | const double minLenBeats = ClipInfo::MIN_CLIP_L
 magda/daw/core/ClipManager.cpp | isValidBpm(tempoBPM) ? trimFromLeftBeats * 60.0 / tempoBPM : 0.0;
 magda/daw/core/ClipManager.cpp | leftEvent->setLoopLengthSeconds(leftLengthBeats * 60.0 / leftEvent->interpBpm);
 magda/daw/core/ClipManager.cpp | source->durationSeconds = event.interpTotalBeats * 60.0 / event.interpBpm;
-magda/daw/core/ClipOperations.hpp | const double actualDelta = deltaBeats * 60.0 / bpm;
+magda/daw/core/ClipOperations.hpp | : deltaBeats * 60.0 / bpm;
+magda/daw/core/ClipOperations.hpp | ? tempoMap->beatToTime(newStartBeat) - tempoMap->beatToTime(startBeat)
 magda/daw/core/ClipOperations.hpp | event->adoptTotalBeats(fileSeconds * event->interpBpm / 60.0, event->bpmFrom);
 magda/daw/core/ClipOperations.hpp | event->setLoopStartSeconds(loopStartBeats * 60.0 / srcBpm);
 magda/daw/core/ClipOperations.hpp | lengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, lengthBeats);
@@ -69,6 +68,8 @@ magda/daw/core/ClipOperations.hpp | naturalSourceDuration = event->interpTotalBe
 magda/daw/core/ClipOperations.hpp | newLengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, newLengthBeats);
 magda/daw/core/ClipOperations.hpp | newLengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, newLengthBeats);
 magda/daw/core/ClipOperations.hpp | newLengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, newLengthBeats);
+magda/daw/core/ClipOperations.hpp | return seconds != nullptr ? seconds->beatToTime(beat) : beat;
+magda/daw/core/ClipOperations.hpp | return seconds != nullptr ? seconds->timeToBeat(axis) : axis;
 magda/daw/core/ClipSourceMap.cpp | : event->lengthBeats * 60.0 / projectBpm * map.rate_;
 magda/daw/core/ClipSourceMap.cpp | beatFace_ ? eventBeat * 60.0 / event_.interpBpm : eventBeat * 60.0 / projectBpm_ * rate_;
 magda/daw/core/ClipSourceMap.cpp | map.extent_ = map.beatFace_ ? event->lengthBeats * 60.0 / event->interpBpm
@@ -209,7 +210,6 @@ magda/daw/ui/panels/content/WaveformEditorContent.cpp | return bpm > 0.0 ? (toBe
 magda/daw/ui/panels/content/WaveformEditorContent.cpp | return tc->tempoMap()->beatToTime(toBeat) - tc->tempoMap()->beatToTime(fromBeat);
 magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | const double displaySeconds = magda::TimelineUtils::beatsToSeconds(displayBeats, bpm);
 magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | primaryClipId(), sourceSecondsOf(newLoopLengthBeats) * interpBpm / 60.0));
-magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | return info.timelineToSource(magda::TimelineUtils::beatsToSeconds(displayBeats, bpm));
 magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | return magda::ClipOperations::MIN_CLIP_LENGTH * validBpm / 60.0;
 magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | return magda::TimelineUtils::secondsToBeats(seconds, bpm);
 magda/daw/ui/panels/content/inspector/clip/ClipInspectorState.cpp | magda::TimelineUtils::secondsToBeats(info.loopEndPositionSeconds, loopBpm) - beatOne,

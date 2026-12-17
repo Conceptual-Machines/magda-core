@@ -12,6 +12,7 @@
 
 #include "../../state/TimelineController.hpp"
 #include "../../state/TimelineEvents.hpp"
+#include "../../state/TimelineState.hpp"
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/CursorManager.hpp"
 #include "../../utils/SelectionPolicy.hpp"
@@ -83,12 +84,6 @@ void PianoRollGridComponent::paint(juce::Graphics& g) {
     if (clipIds_.size() > 1) {
         auto& clipManager = ClipManager::getInstance();
 
-        // Get tempo for beat conversion
-        double tempo = 120.0;
-        if (auto* controller = TimelineController::getCurrent()) {
-            tempo = controller->getState().tempo.bpm;
-        }
-
         // Collect selected clip regions to exclude from dimming
         struct ClipRegion {
             int startX, endX;
@@ -101,15 +96,7 @@ void PianoRollGridComponent::paint(juce::Graphics& g) {
                 continue;
             }
 
-            double clipStartBeats = timelineStartBeats(*clip, tempo);
-            double clipEndBeats = timelineEndBeats(*clip, tempo);
-
-            // In relative mode, offset from the earliest clip start
-            if (relativeMode_) {
-                clipStartBeats -= clipStartBeats_;
-                clipEndBeats -= clipStartBeats_;
-            }
-
+            const auto [clipStartBeats, clipEndBeats] = clipEdgeDisplayBeats(clipId);
             int startX = beatToPixel(clipStartBeats);
             int endX = beatToPixel(clipEndBeats);
 
@@ -140,19 +127,8 @@ void PianoRollGridComponent::paint(juce::Graphics& g) {
             }
         }
     } else if (clipLengthBeats_ > 0) {
-        // One clip: its edges where the ruler marks them, a looped clip's at its start and loop
-        // end. Outside them is dimmed.
-        const double origin = relativeMode_ ? 0.0 : clipStartBeats_;
-        double startBeat = origin;
-        double endBeat = origin + clipLengthBeats_;
-        // The loop region follows a loop drag; a loop end at or before the start takes the start.
-        if (loopEnabled_)
-            if (const auto* looped = ClipManager::getInstance().getClip(clipId_)) {
-                const double loopEnd = loopOffsetBeats_ + loopLengthBeats_;
-                const double anchor = looped->midiFold().anchorBeats;
-                startBeat = origin + (loopEnd <= anchor ? loopOffsetBeats_ : anchor);
-                endBeat = origin + loopEnd;
-            }
+        // One clip: its edges where the ruler marks them. Outside them is dimmed.
+        const auto [startBeat, endBeat] = clipEdgeDisplayBeats(clipId_);
         const int startX = beatToPixel(startBeat);
         const int endX = beatToPixel(endBeat);
 
@@ -673,8 +649,11 @@ void PianoRollGridComponent::mouseDown(const juce::MouseEvent& e) {
             menu.addItem(15, "Slice...", !selectedIndices.empty());
 
             // The clip's own bars show only in relative mode, so beat 1 is set there.
-            const double beatOne =
-                clipBeatForDisplayBeat(clipId_, snapBeatToGrid(pixelToBeat(e.x)));
+            const double clickBeat = pixelToBeat(e.x);
+            const auto [edgeStart, edgeEnd] = clipEdgeDisplayBeats(clipId_);
+            const double beatOne = clipBeatForDisplayBeat(
+                clipId_, GridConstants::beatOneAt(clickBeat, snapBeatToGrid(clickBeat),
+                                                  {edgeStart, edgeEnd}, pixelsPerBeat_));
             if (relativeMode_) {
                 menu.addSeparator();
                 menu.addItem(16, "Set 1 Here", onSetBeatOne != nullptr);
@@ -1887,6 +1866,29 @@ double PianoRollGridComponent::barOriginDisplayBeats() const {
         return 0.0;
     const auto* clip = ClipManager::getInstance().getClip(clipId_);
     return clip ? displayBeatForClipBeat(clipId_, ClipOperations::midiBeatOne(*clip)) : 0.0;
+}
+
+std::pair<double, double> PianoRollGridComponent::clipEdgeDisplayBeats(ClipId clipId) const {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    if (clipIds_.size() > 1) {
+        if (clip == nullptr)
+            return {0.0, 0.0};
+        double tempo = 120.0;
+        if (auto* controller = TimelineController::getCurrent())
+            tempo = controller->getState().tempo.bpm;
+        // Relative mode counts from the earliest clip's start.
+        const double shift = relativeMode_ ? clipStartBeats_ : 0.0;
+        return {timelineStartBeats(*clip, tempo) - shift, timelineEndBeats(*clip, tempo) - shift};
+    }
+    const double origin = relativeMode_ ? 0.0 : clipStartBeats_;
+    // A looped clip's edges are its start and loop end, following a loop drag; a loop end at or
+    // before the start takes the start.
+    if (loopEnabled_ && clip != nullptr) {
+        const double loopEnd = loopOffsetBeats_ + loopLengthBeats_;
+        const double anchor = clip->midiFold().anchorBeats;
+        return {origin + (loopEnd <= anchor ? loopOffsetBeats_ : anchor), origin + loopEnd};
+    }
+    return {origin, origin + clipLengthBeats_};
 }
 
 double PianoRollGridComponent::snapBeatToGrid(double beat) const {

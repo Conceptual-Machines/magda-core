@@ -121,7 +121,7 @@ double ClipInspector::beatOneOffsetBeats(const magda::ClipInfo& clip, double pro
     if (clip.isMidi())
         return clip.midi().beatOneBeats.value_or(0.0);
     const auto* event = clip.primaryEvent();
-    if (event == nullptr || event->beatOneSamples == 0)
+    if (event == nullptr)
         return 0.0;
     const auto info =
         magda::ClipDisplayInfo::from(clip, projectBPM, getAudioFileDurationForInspector(clip));

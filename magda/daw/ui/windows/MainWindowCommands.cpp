@@ -1579,11 +1579,13 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                 double tempo =
                     mainView ? mainView->getTimelineController().getState().tempo.bpm : 120.0;
 
-                const auto joined =
+                const auto join =
                     joinClipsInApp(std::vector<ClipId>(selectedClips.begin(), selectedClips.end()),
                                    getAudioEngine(), tempo);
-                if (joined != INVALID_CLIP_ID)
-                    selectionManager.selectClips({joined});
+                if (join.joined != INVALID_CLIP_ID)
+                    selectionManager.selectClips({join.joined});
+                else if (join.refusal.isNotEmpty())
+                    daw::ui::Toast::showGlobal(join.refusal);
             }
             return true;
 

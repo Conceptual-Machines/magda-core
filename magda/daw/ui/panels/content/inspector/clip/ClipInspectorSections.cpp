@@ -49,15 +49,19 @@ double getAudioFileDurationForInspector(const magda::ClipInfo& clip) {
     return audioEventRef(clip).sourceDurationSeconds();
 }
 
-double displayBeatsToAudioSourceSeconds(const magda::ClipInfo& clip, double displayBeats,
-                                        double projectBpm) {
+magda::ClipDisplayInfo inspectorDisplayInfo(const magda::ClipInfo& clip, double projectBpm) {
     const double bpm = projectBpm > 0.0 ? projectBpm : 120.0;
-    const auto info =
-        magda::ClipDisplayInfo::from(clip, bpm, getAudioFileDurationForInspector(clip));
+    return magda::ClipDisplayInfo::from(clip, bpm, getAudioFileDurationForInspector(clip));
+}
+
+/// An inspector value in beats on @p info's axis: beats when musical, otherwise seconds.
+double displayBeatsToAxis(const magda::ClipDisplayInfo& info, double displayBeats,
+                          double projectBpm) {
+    const double bpm = projectBpm > 0.0 ? projectBpm : 120.0;
     if (info.musical)
-        return info.timelineToSource(displayBeats);
+        return displayBeats;
     const double displaySeconds = magda::TimelineUtils::beatsToSeconds(displayBeats, bpm);
-    return info.timelineToSource(displaySeconds);
+    return displaySeconds;
 }
 
 double minClipLengthBeats(double bpm) {
@@ -417,8 +421,9 @@ void ClipInspector::initClipSection() {
 
         double currentPhase = magda::audioEventRef(*clip).anchorSeconds() -
                               magda::audioEventRef(*clip).loopStartSeconds();
+        const auto info = inspectorDisplayInfo(*clip, bpm);
         double newLoopStartSeconds =
-            displayBeatsToAudioSourceSeconds(*clip, newLoopStartBeats, bpm);
+            info.axisToSource(displayBeatsToAxis(info, newLoopStartBeats, bpm));
         newLoopStartSeconds = std::max(newLoopStartSeconds, 0.0);
         double newOffset = newLoopStartSeconds + currentPhase;
         // Atomic: change loopStart, then place offset to preserve phase. Undo
@@ -467,9 +472,7 @@ void ClipInspector::initClipSection() {
             return magda::TimelineUtils::secondsToBeats(seconds, bpm);
         };
         const auto sourceSecondsOf = [&info, bpm](double displayBeats) {
-            if (info.musical)
-                return info.timelineToSource(displayBeats);
-            return info.timelineToSource(magda::TimelineUtils::beatsToSeconds(displayBeats, bpm));
+            return info.loopSourceLengthFor(displayBeatsToAxis(info, displayBeats, bpm));
         };
         const double loopStartBeats = toBeats(info.loopStartPositionSeconds);
         double newLoopLengthBeats =
@@ -500,8 +503,12 @@ void ClipInspector::initClipSection() {
         }
 
         if (info.musical) {
+            // A warped loop's beats are its source's: the span it reads through the warp.
             batch.execute(std::make_unique<magda::SetAudioClipLoopLengthBeatsCommand>(
-                primaryClipId(), newLoopLengthBeats));
+                primaryClipId(),
+                info.warpMarkers.empty()
+                    ? newLoopLengthBeats
+                    : info.sourceToTimeline(info.loopSourceLengthFor(newLoopLengthBeats))));
         } else if (interpBpm > 0.0) {
             batch.execute(std::make_unique<magda::SetAudioClipLoopLengthBeatsCommand>(
                 primaryClipId(), sourceSecondsOf(newLoopLengthBeats) * interpBpm / 60.0));
@@ -541,8 +548,12 @@ void ClipInspector::initClipSection() {
                     std::make_unique<magda::SetClipOffsetCommand>(primaryClipId(),
                                                                   newPhaseOrOffsetBeats));
         } else {
-            double newSeconds =
-                displayBeatsToAudioSourceSeconds(*clip, newPhaseOrOffsetBeats, projectBpm());
+            const auto info = inspectorDisplayInfo(*clip, projectBpm());
+            const double axis = displayBeatsToAxis(info, newPhaseOrOffsetBeats, projectBpm());
+            // PHASE is measured on the axis from the loop start, OFFSET from the file start.
+            const double newSeconds = loopOn
+                                          ? info.loopPhaseAt(info.loopStartPositionSeconds + axis)
+                                          : info.axisToSource(axis);
             if (loopOn) {
                 magda::UndoManager::getInstance().executeCommand(
                     std::make_unique<magda::SetClipLoopPhaseCommand>(primaryClipId(), newSeconds));

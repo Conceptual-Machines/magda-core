@@ -225,7 +225,8 @@ WaveformEditorContent::WaveformEditorContent() {
         const auto& di = cachedDisplayInfo_;
         const double sourceSeconds = di.sourceFileStart + di.timelineToSource(time);
         const auto beat = magda::ClipOperations::timelineBeatForSourceSeconds(
-            *clip, sourceSeconds, state.playhead.getCurrentPositionBeats(), bpm);
+            *clip, sourceSeconds, state.playhead.getCurrentPositionBeats(), bpm,
+            controller->tempoMap());
         if (beat)
             controller->dispatch(magda::SetPlayheadPositionBeatsEvent{juce::jmax(0.0, *beat)});
     };
@@ -258,6 +259,51 @@ WaveformEditorContent::WaveformEditorContent() {
     // Push every drag tick through to ClipManager so the looped audio reflects the new region
     // immediately.
     timeRuler_->onLoopRegionChanged = commitLoopFromDisplay;
+
+    // A clip edge flag dragged moves that edge as it goes, as in the MIDI editors. A looped
+    // clip's flags are its start (the loop phase) and its loop end.
+    timeRuler_->onClipEdgeDragged = [this, commitLoopFromDisplay](bool startEdge, double position,
+                                                                  bool /*finished*/) {
+        const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
+        if (clip == nullptr)
+            return;
+        const auto& info = cachedDisplayInfo_;
+        if (info.isLooped()) {
+            if (!startEdge) {
+                commitLoopFromDisplay(info.loopStartPositionSeconds, position);
+                return;
+            }
+            const double loopSource = info.loopRegionLengthSource;
+            const double phase = info.loopPhaseAt(position);
+            const double wrapped = std::fmod(std::fmod(phase, loopSource) + loopSource, loopSource);
+            magda::UndoManager::getInstance().executeCommand(
+                std::make_unique<magda::SetClipLoopPhaseCommand>(editingClipId_, wrapped));
+            return;
+        }
+        // The edge goes to the beat that plays the audio under the flag; the other edge stays
+        // put, and the file's end bounds the clip's end.
+        const double bpm = projectBpm();
+        const double axis = startEdge ? position : std::min(position, info.fileEndOnAxis());
+        // A warped ruler shows warp time; edges are not mirrored by reverse.
+        const double source = magda::audioEventRef(*clip).unwarpedSourceSeconds(
+            info.sourceFileStart + info.timelineToSource(axis));
+        const auto* controller = magda::TimelineController::getCurrent();
+        const auto beat = magda::ClipOperations::timelineBeatForSourceSeconds(
+            *clip, source, clip->placement.startBeat, bpm,
+            controller != nullptr ? controller->tempoMap() : nullptr);
+        if (!beat)
+            return;
+        // An arrangement start before beat 0 would move the end instead; a session clip's
+        // placement is not a timeline position.
+        const double startBeat =
+            clip->view == magda::ClipView::Arrangement ? std::max(0.0, *beat) : *beat;
+        const double lengthBeats =
+            startEdge ? clip->placement.endBeat() - startBeat : *beat - clip->placement.startBeat;
+        if (lengthBeats <= 0.0 || std::abs(lengthBeats - clip->placement.lengthBeats) <= 1e-9)
+            return;
+        magda::UndoManager::getInstance().executeCommand(std::make_unique<magda::ResizeClipCommand>(
+            editingClipId_, magda::BeatDuration{lengthBeats}, startEdge, bpm));
+    };
 
     addAndMakeVisible(timeRuler_.get());
 
@@ -448,8 +494,15 @@ WaveformEditorContent::WaveformEditorContent() {
     gridComponent_->onSliceAtGrid = [this]() { sliceAtGrid(); };
     gridComponent_->onSliceWarpMarkersToDrumGrid = [this]() { sliceWarpMarkersToDrumGrid(); };
     gridComponent_->onSliceAtGridToDrumGrid = [this]() { sliceAtGridToDrumGrid(); };
-    gridComponent_->onSetBeatOne = [this](double displaySeconds) {
-        const auto sourceSeconds = cachedDisplayInfo_.timelineToSource(displaySeconds);
+    gridComponent_->onSetBeatOne = [this](double displaySeconds, bool atStartEdge) {
+        const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
+        if (clip == nullptr || !clip->isAudio())
+            return;
+        // The axis is warp time when warped; beat 1 is kept on the source.
+        const auto sourceSeconds = atStartEdge
+                                       ? cachedDisplayInfo_.startEdgeSource
+                                       : magda::audioEventRef(*clip).unwarpedSourceSeconds(
+                                             cachedDisplayInfo_.timelineToSource(displaySeconds));
         magda::UndoManager::getInstance().executeCommand(
             std::make_unique<magda::SetClipPropertyCommand>(
                 editingClipId_, "Set 1 Here", [sourceSeconds](auto& clips, magda::ClipId id) {
@@ -1245,8 +1298,11 @@ void WaveformEditorContent::updateDisplayInfo(const magda::ClipInfo& clip) {
         double loopLen = info.loopLengthSeconds;
         timeRuler_->setLoopRegion(loopStartPos, loopLen, showMarkers, loopIsActive);
 
-        // Offset marker is shown on the waveform grid; no separate ruler marker needed
+        // The start flag marks a looped clip's start, so the ruler draws no phase marker.
         timeRuler_->setLoopPhaseMarker(0.0, false);
+        timeRuler_->setClipMarkersEnabled(true);
+        timeRuler_->setClipStartFloor(0.0);
+        timeRuler_->setClipMarkerSpan(info.clipEdgeSpan(axisClipLength(clip, bpm)));
     }
 }
 

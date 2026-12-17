@@ -271,6 +271,71 @@ struct WarpMarker {
     bool operator==(const WarpMarker&) const = default;
 };
 
+/// The warp seconds @p markers read a source instant at: piecewise linear between markers, slope 1
+/// past them, identity with none.
+inline double warpedSeconds(const std::vector<WarpMarker>& markers, double sourceSeconds) {
+    if (markers.empty())
+        return sourceSeconds;
+
+    // Storage order is not guaranteed (the renderer sorts by warpTime for
+    // its own purposes), so bracket by value rather than by index.
+    const WarpMarker* below = nullptr;
+    const WarpMarker* above = nullptr;
+    for (const auto& marker : markers) {
+        if (marker.sourceTime <= sourceSeconds &&
+            (below == nullptr || marker.sourceTime > below->sourceTime)) {
+            below = &marker;
+        }
+        if (marker.sourceTime >= sourceSeconds &&
+            (above == nullptr || marker.sourceTime < above->sourceTime)) {
+            above = &marker;
+        }
+    }
+
+    if (below == nullptr)
+        return sourceSeconds + (above->warpTime - above->sourceTime);
+    if (above == nullptr)
+        return sourceSeconds + (below->warpTime - below->sourceTime);
+
+    const double span = above->sourceTime - below->sourceTime;
+    if (span <= 0.0)
+        return below->warpTime;
+
+    const double t = (sourceSeconds - below->sourceTime) / span;
+    return below->warpTime + t * (above->warpTime - below->warpTime);
+}
+
+/// The inverse of warpedSeconds: the source instant a warp position reads.
+inline double unwarpedSeconds(const std::vector<WarpMarker>& markers, double warpSeconds) {
+    if (markers.empty())
+        return warpSeconds;
+
+    const WarpMarker* below = nullptr;
+    const WarpMarker* above = nullptr;
+    for (const auto& marker : markers) {
+        if (marker.warpTime <= warpSeconds &&
+            (below == nullptr || marker.warpTime > below->warpTime)) {
+            below = &marker;
+        }
+        if (marker.warpTime >= warpSeconds &&
+            (above == nullptr || marker.warpTime < above->warpTime)) {
+            above = &marker;
+        }
+    }
+
+    if (below == nullptr)
+        return warpSeconds + (above->sourceTime - above->warpTime);
+    if (above == nullptr)
+        return warpSeconds + (below->sourceTime - below->warpTime);
+
+    const double span = above->warpTime - below->warpTime;
+    if (span <= 0.0)
+        return below->sourceTime;
+
+    const double t = (warpSeconds - below->warpTime) / span;
+    return below->sourceTime + t * (above->sourceTime - below->sourceTime);
+}
+
 /**
  * @brief A named, coloured range of the source (#2316). Annotation only: playback never reads it.
  *
@@ -363,66 +428,12 @@ struct AudioEvent {
     /// slope 1. Identity when warp is off or no markers exist, which makes
     /// every caller below warp-agnostic.
     double warpedSourceSeconds(double sourceSeconds) const {
-        if (!warpEnabled || warpMarkers.empty())
-            return sourceSeconds;
-
-        // Storage order is not guaranteed (the renderer sorts by warpTime for
-        // its own purposes), so bracket by value rather than by index.
-        const WarpMarker* below = nullptr;
-        const WarpMarker* above = nullptr;
-        for (const auto& marker : warpMarkers) {
-            if (marker.sourceTime <= sourceSeconds &&
-                (below == nullptr || marker.sourceTime > below->sourceTime)) {
-                below = &marker;
-            }
-            if (marker.sourceTime >= sourceSeconds &&
-                (above == nullptr || marker.sourceTime < above->sourceTime)) {
-                above = &marker;
-            }
-        }
-
-        if (below == nullptr)
-            return sourceSeconds + (above->warpTime - above->sourceTime);
-        if (above == nullptr)
-            return sourceSeconds + (below->warpTime - below->sourceTime);
-
-        const double span = above->sourceTime - below->sourceTime;
-        if (span <= 0.0)
-            return below->warpTime;
-
-        const double t = (sourceSeconds - below->sourceTime) / span;
-        return below->warpTime + t * (above->warpTime - below->warpTime);
+        return warpEnabled ? warpedSeconds(warpMarkers, sourceSeconds) : sourceSeconds;
     }
 
     /// The inverse of warpedSourceSeconds: the source instant a warp position reads.
     double unwarpedSourceSeconds(double warpSeconds) const {
-        if (!warpEnabled || warpMarkers.empty())
-            return warpSeconds;
-
-        const WarpMarker* below = nullptr;
-        const WarpMarker* above = nullptr;
-        for (const auto& marker : warpMarkers) {
-            if (marker.warpTime <= warpSeconds &&
-                (below == nullptr || marker.warpTime > below->warpTime)) {
-                below = &marker;
-            }
-            if (marker.warpTime >= warpSeconds &&
-                (above == nullptr || marker.warpTime < above->warpTime)) {
-                above = &marker;
-            }
-        }
-
-        if (below == nullptr)
-            return warpSeconds + (above->sourceTime - above->warpTime);
-        if (above == nullptr)
-            return warpSeconds + (below->sourceTime - below->warpTime);
-
-        const double span = above->warpTime - below->warpTime;
-        if (span <= 0.0)
-            return below->sourceTime;
-
-        const double t = (warpSeconds - below->warpTime) / span;
-        return below->sourceTime + t * (above->sourceTime - below->sourceTime);
+        return warpEnabled ? unwarpedSeconds(warpMarkers, warpSeconds) : warpSeconds;
     }
 
     /// Warp seconds the event reads across a timeline span of @p beats lasting
@@ -461,13 +472,6 @@ struct AudioEvent {
             return warped * interpBpm / 60.0;
 
         return isValidBpm(projectBpm) ? sourceToTimeline(warped) * projectBpm / 60.0 : 0.0;
-    }
-
-    /// Timeline beats from the anchor to the end of a @p fileDurationSeconds
-    /// source: as long as the event can play without looping.
-    double beatsRemainingInSource(double fileDurationSeconds, double projectBpm) const {
-        return sourceInstantToTimelineBeats(fileDurationSeconds, projectBpm) -
-               sourceInstantToTimelineBeats(anchorSeconds(), projectBpm);
     }
 
     /// Re-express the source-domain positions at a different sample rate.

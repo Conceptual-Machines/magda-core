@@ -127,11 +127,23 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
         // path below, which ignores warp markers entirely. Looped warp clips now
         // tile the warped content; non-looped draw a single pass. The transform is
         // tempo-aware (sourceToTimeline), matching the editor.
-        double minWarp = warpMarkers.front().warpTime;
-        double maxWarp = warpMarkers.front().warpTime;
-        for (const auto& m : warpMarkers) {
-            minWarp = std::min(minWarp, m.warpTime);
-            maxWarp = std::max(maxWarp, m.warpTime);
+        // Markers are in warp time, so the clip's start is measured there too.
+        double warpOrigin = spec.previewOffset
+                                ? audioEventRef(clip).warpedSourceSeconds(*spec.previewOffset)
+                                : di.warpedOffset;
+        double cycleWarp = 0.0;
+        if (di.isLooped()) {
+            // Playback folds a warped loop in warp time (EventPlacement.cpp: warpLoopOf): one
+            // cycle is the loop region there, and the clip starts at its phase within it.
+            const double loopStart = spec.previewLoopStart.value_or(di.loopRegionStartSource);
+            const double startWarp = warpedSeconds(warpMarkers, loopStart);
+            cycleWarp =
+                warpedSeconds(warpMarkers, loopStart + di.loopRegionLengthSource) - startWarp;
+            if (cycleWarp > 0.0) {
+                warpOrigin = startWarp + wrapPhase(warpOrigin - startWarp, cycleWarp);
+                warpMarkers =
+                    daw::ui::loopCycleMarkers(warpMarkers, startWarp, startWarp + cycleWarp);
+            }
         }
 
         daw::ui::WarpedWaveformSpec wspec;
@@ -139,10 +151,6 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
             waveformArea.getX(), waveformArea.getY(),
             juce::jmin(waveformArea.getWidth(), toPixels(displayLengthBeats, pixelsPerBeat)),
             waveformArea.getHeight());
-        // Markers are in warp time, so the clip's start is measured there too.
-        const double warpOrigin = spec.previewOffset
-                                      ? audioEventRef(clip).warpedSourceSeconds(*spec.previewOffset)
-                                      : di.warpedOffset;
         wspec.warpToPixelX = [&, warpOrigin](double warpSeconds) {
             return waveformArea.getX() +
                    di.sourceToTimeline(warpSeconds - warpOrigin) * pixelsPerUnit;
@@ -152,8 +160,8 @@ void paintClipWaveform(juce::Graphics& g, const ClipInfo& clip, ClipId clipId,
         wspec.verticalScale = gainLinear;
         wspec.useHighRes = true;
         wspec.thick = thick;
-        wspec.looped = di.isLooped();
-        wspec.cycleWarp = maxWarp - minWarp;
+        wspec.looped = cycleWarp > 0.0;
+        wspec.cycleWarp = cycleWarp;
         daw::ui::drawWarpedWaveform(g, thumbnailManager, audioEventRef(clip).sourceFilePath(),
                                     warpMarkers, wspec);
     } else if (di.isLooped() && !spec.raw) {

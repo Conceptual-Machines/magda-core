@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <vector>
 
 #include "ClipInfo.hpp"
 #include "TempoUtils.hpp"
@@ -36,7 +37,9 @@ struct ClipDisplayInfo {
     // A musical clip reads source beats at its interpreted tempo, so every position and
     // length below is beats; otherwise it is timeline seconds.
     bool musical = false;
-    double warpedOffset;  // offset on the warp time scale; equals offset when not warped
+    double warpedOffset;         // offset on the warp time scale; equals offset when not warped
+    double warpedFileEnd = 0.0;  // the file's end on the warp time scale
+    std::vector<WarpMarker> warpMarkers;  // the event's warp map; empty when it does not warp
     bool reversed;
 
     // ------- Source file extent (the only "what to draw" answer) -------
@@ -64,6 +67,7 @@ struct ClipDisplayInfo {
     double loopOffset;                    // phase within the loop region (source-time)
     double loopPhasePositionSeconds;      // phase position on the axis
     double beatOnePositionSeconds = 0.0;  // the clip's beat 1 (#3651), from file start
+    double startEdgeSource = 0.0;         // the source instant at clipEdgeSpan's start
 
     // Active editor span on the original source-file ruler. Reversal mirrors
     // waveform content inside this range without moving the range itself.
@@ -85,6 +89,34 @@ struct ClipDisplayInfo {
         return timelineDelta * sourcePerUnit;
     }
 
+    /// A source instant on the axis, which is warp time when warped.
+    double sourceToAxis(double sourceSeconds) const {
+        return sourceToTimeline(warpedSeconds(warpMarkers, sourceSeconds));
+    }
+
+    /// The source instant an axis position reads.
+    double axisToSource(double axis) const {
+        return unwarpedSeconds(warpMarkers, timelineToSource(axis));
+    }
+
+    /// The source length a loop @p axisLength long from the loop start reads.
+    double loopSourceLengthFor(double axisLength) const {
+        if (warpMarkers.empty())
+            return timelineToSource(axisLength);
+        return axisToSource(loopStartPositionSeconds + axisLength) - loopRegionStartSource;
+    }
+
+    /// The loop phase, source seconds from the loop start, that plays at @p axis. A warped loop
+    /// folds in warp time, as playback folds it (EventPlacement.cpp: warpLoopOf).
+    double loopPhaseAt(double axis) const {
+        if (warpMarkers.empty())
+            return timelineToSource(axis - loopStartPositionSeconds);
+        const double into = loopLengthSeconds > 0.0
+                                ? wrapPhase(axis - loopStartPositionSeconds, loopLengthSeconds)
+                                : axis - loopStartPositionSeconds;
+        return axisToSource(loopStartPositionSeconds + into) - loopRegionStartSource;
+    }
+
     /// Total source file extent in source-time.
     double fileExtentSource() const {
         return sourceFileEnd - sourceFileStart;
@@ -97,6 +129,24 @@ struct ClipDisplayInfo {
 
     bool isLooped() const {
         return loopEnabled && loopRegionLengthSource > 0.0;
+    }
+
+    /// Where the file ends on the axis, which is warp time when warped.
+    double fileEndOnAxis() const {
+        return sourceToTimeline(warpedFileEnd);
+    }
+
+    /// The clip's edges on the axis, where the editor's flags and borders sit: a looped clip's
+    /// start and loop end, otherwise its start and end within the file. @p axisLength is the
+    /// clip's length on the axis.
+    std::pair<double, double> clipEdgeSpan(double axisLength) const {
+        if (isLooped())
+            return {loopPhasePositionSeconds < loopEndPositionSeconds ? loopPhasePositionSeconds
+                                                                      : loopStartPositionSeconds,
+                    loopEndPositionSeconds};
+        // The axis is warp time when warped.
+        const double start = sourceToTimeline(warpedOffset);
+        return {start, std::min(start + axisLength, fileEndOnAxis())};
     }
 
     /// Where on the axis a Session run @p elapsedBeats into the clip is; a free clip's axis is
@@ -166,16 +216,23 @@ struct ClipDisplayInfo {
     /// Beat mode keeps a resized loop's length in beats; anything else edits a source region.
     LoopEdit loopEdit(double start, double end, bool beatMode) const {
         LoopEdit edit;
-        edit.startSeconds = timelineToSource(start);
+        edit.startSeconds = axisToSource(start);
         const double length = end - start;
-        if (std::abs(length - loopLengthSeconds) <= 1.0e-6) {
+        // A warped loop's source length is what its drawn span reads through the warp.
+        const double sourceLength =
+            warpMarkers.empty() ? timelineToSource(length) : axisToSource(end) - edit.startSeconds;
+        // A warped loop moved at the same axis length can still read a different source length.
+        const bool sameLength = warpMarkers.empty()
+                                    ? std::abs(length - loopLengthSeconds) <= 1.0e-6
+                                    : std::abs(sourceLength - loopRegionLengthSource) <= 1.0e-9;
+        if (sameLength) {
             edit.kind = LoopEdit::Kind::Move;
         } else if (beatMode) {
             edit.kind = LoopEdit::Kind::Musical;
-            edit.lengthBeats = length;
+            edit.lengthBeats = warpMarkers.empty() ? length : sourceToTimeline(sourceLength);
         } else {
             edit.kind = LoopEdit::Kind::Source;
-            edit.lengthSeconds = timelineToSource(length);
+            edit.lengthSeconds = sourceLength;
         }
         return edit;
     }
@@ -208,6 +265,8 @@ struct ClipDisplayInfo {
         const double clipLoopLength = event.loopLengthSeconds();
 
         d.warpedOffset = event.warpedSourceSeconds(clipOffset);
+        if (event.warpEnabled)
+            d.warpMarkers = event.warpMarkers;
         d.reversed = event.reversed;
 
         d.musical = isMusical(event);
@@ -230,6 +289,7 @@ struct ClipDisplayInfo {
             d.sourceFileEnd =
                 std::max(clipOffset + d.timelineToSource(clipLength), clipOffset + 0.001);
         }
+        d.warpedFileEnd = event.warpedSourceSeconds(d.sourceFileEnd);
 
         // ---- Loop region ----
         d.loopEnabled = clip.loopEnabled;
@@ -268,26 +328,42 @@ struct ClipDisplayInfo {
                 : 0.0;
 
         // ---- Editor regions on the axis, from the file start ----
-        d.loopStartPositionSeconds = d.sourceToTimeline(d.loopRegionStartSource);
-        d.loopLengthSeconds = d.sourceToTimeline(d.loopRegionLengthSource);
+        // A warped loop sits where playback folds it, in warp time.
+        const bool warped = !d.warpMarkers.empty();
+        d.loopStartPositionSeconds = d.sourceToAxis(d.loopRegionStartSource);
+        d.loopLengthSeconds =
+            warped ? d.sourceToAxis(d.loopRegionStartSource + d.loopRegionLengthSource) -
+                         d.loopStartPositionSeconds
+                   : d.sourceToTimeline(d.loopRegionLengthSource);
         // A musical length is authored in beats; its samples only approximate it. A region the
         // file cut short by more than a sample keeps the file's length.
         const double sampleRate = event.sourceSampleRate();
-        if (d.musical && event.loopExtent == RegionExtent::Explicit &&
+        if (!warped && d.musical && event.loopExtent == RegionExtent::Explicit &&
             event.loopLengthIntent == LoopLengthIntent::Musical && sampleRate > 0.0 &&
             (clipLoopLength - d.loopRegionLengthSource) * sampleRate < 1.0)
             d.loopLengthSeconds = event.loopLengthBeats();
         d.loopEndPositionSeconds = d.loopStartPositionSeconds + d.loopLengthSeconds;
 
-        d.offsetPositionSeconds = d.sourceToTimeline(clipOffset);
-        d.beatOnePositionSeconds = d.sourceToTimeline(event.beatOneSeconds());
-        d.loopPhasePositionSeconds = d.loopStartPositionSeconds + d.sourceToTimeline(d.loopOffset);
+        d.offsetPositionSeconds = d.sourceToAxis(clipOffset);
+        d.beatOnePositionSeconds = d.sourceToAxis(event.beatOneSeconds());
+        d.loopPhasePositionSeconds =
+            warped && d.loopLengthSeconds > 0.0
+                ? d.loopStartPositionSeconds +
+                      wrapPhase(d.offsetPositionSeconds - d.loopStartPositionSeconds,
+                                d.loopLengthSeconds)
+                : d.loopStartPositionSeconds + d.sourceToTimeline(d.loopOffset);
+        const double phaseSource = warped ? d.axisToSource(d.loopPhasePositionSeconds)
+                                          : d.loopRegionStartSource + d.loopOffset;
+        d.startEdgeSource = !d.isLooped() ? clipOffset
+                            : d.loopPhasePositionSeconds < d.loopEndPositionSeconds
+                                ? phaseSource
+                                : d.loopRegionStartSource;
 
         d.activeRegionStartPositionSeconds =
             d.isLooped() ? d.loopStartPositionSeconds : d.offsetPositionSeconds;
         d.activeRegionEndPositionSeconds =
             d.isLooped() ? d.loopEndPositionSeconds
-                         : std::min(d.offsetPositionSeconds + clipLength, d.fileExtentTimeline());
+                         : std::min(d.offsetPositionSeconds + clipLength, d.fileEndOnAxis());
 
         return d;
     }

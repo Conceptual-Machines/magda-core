@@ -154,7 +154,7 @@ void analyse(SpeechWork& work,
 }
 
 /// The regions in timeline beats, each segment's clamped to the beats its event plays.
-juce::var resultJson(const ClipInfo& clip, const SpeechWork& work, double bpm,
+juce::var resultJson(const ClipInfo& clip, const SpeechWork& work, const ClipTempo& tempo,
                      const juce::var& targetLoudness) {
     juce::Array<juce::var> phrases;
     juce::Array<juce::var> breaths;
@@ -167,9 +167,10 @@ juce::var resultJson(const ClipInfo& clip, const SpeechWork& work, double bpm,
             continue;
         const auto span = [&](double start, double end) {
             const auto beat = [&](double seconds) {
-                return rounded(std::clamp(beatOf(clip, *event, segment.sourceStart + seconds, bpm),
-                                          segment.firstBeat, segment.lastBeat),
-                               4);
+                return rounded(
+                    std::clamp(beatOf(clip, *event, segment.sourceStart + seconds, tempo),
+                               segment.firstBeat, segment.lastBeat),
+                    4);
             };
             auto* object = new juce::DynamicObject();
             object->setProperty("startBeat", beat(start));
@@ -266,15 +267,15 @@ HandlerResult clipsAnalyzeSpeech(MagdaApi& api, const juce::var& input,
         return HandlerResult::fail(ErrorCode::ValidationFailed,
                                    "breathMaxSeconds must be greater than breathMinSeconds");
 
-    const double bpm = bpmAt(api, *clip);
-    if (!isValidBpm(bpm))
+    const auto tempo = clipTempo(api, *clip);
+    if (!isValidBpm(tempo.bpm))
         return HandlerResult::fail(ErrorCode::Conflict, "the project has no tempo at the clip");
     for (const auto& event : clip->events())
         if (event.reversed)
             return HandlerResult::fail(ErrorCode::Conflict,
                                        "a reversed clip plays its audio backwards; un-reverse it "
                                        "first");
-    work->segments = playedSegments(*clip, rangeStart, rangeEnd, bpm);
+    work->segments = playedSegments(*clip, rangeStart, rangeEnd, tempo);
     if (work->segments.empty())
         return HandlerResult::fail(ErrorCode::Conflict, "the clip plays no audio in that range");
 
@@ -338,7 +339,7 @@ HandlerResult clipsAnalyzeSpeech(MagdaApi& api, const juce::var& input,
                 return void(jobs->fail(
                     jobId, {ErrorCode::Conflict, "the clip changed while it was analysed", {}},
                     now));
-            auto result = resultJson(*current, *work, bpmAt(*live, *current), targetLoudness);
+            auto result = resultJson(*current, *work, clipTempo(*live, *current), targetLoudness);
             if (juce::JSON::toString(result, true).getNumBytesAsUTF8() > kMaxResultBytes)
                 return void(jobs->fail(jobId,
                                        {ErrorCode::ValidationFailed,

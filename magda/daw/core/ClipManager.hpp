@@ -110,6 +110,14 @@ class ClipManager {
         sessionSlotIndex_.clear();
     }
 
+    /// The project's tempo map, which places free audio across tempo changes. Not owned.
+    void setTempoMap(const TempoMap* tempoMap) {
+        tempoMap_ = tempoMap;
+    }
+    const TempoMap* tempoMap() const {
+        return tempoMap_;
+    }
+
     // ========================================================================
     // Clip Creation
     // ========================================================================
@@ -954,6 +962,8 @@ class ClipManager {
     juce::String clipboardSourcePathFor(const AudioEvent& event) const;
 
   private:
+    const TempoMap* tempoMap_ = nullptr;
+
     ClipManager();
     ~ClipManager() = default;
 
@@ -974,8 +984,11 @@ class ClipManager {
     // (bounded by the source read offset), right = past its current end
     // (bounded by the source duration). Unbounded (infinity) for looping
     // clips and when the source duration is unknown.
-    static double availableLeftExtensionBeats(const ClipInfo& clip, double bpm);
-    static double availableRightExtensionBeats(const ClipInfo& clip, double bpm);
+    /// Beats a clip can grow before it reads past its file; @p tempoMap times free audio.
+    static double availableLeftExtensionBeats(const ClipInfo& clip, double bpm,
+                                              const TempoMap* tempoMap = nullptr);
+    static double availableRightExtensionBeats(const ClipInfo& clip, double bpm,
+                                               const TempoMap* tempoMap = nullptr);
 
     // Unified clip storage — ClipView is a property, not storage identity
     std::unordered_map<ClipId, ClipInfo> clips_;

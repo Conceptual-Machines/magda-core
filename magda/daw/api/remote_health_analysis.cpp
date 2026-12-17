@@ -90,7 +90,7 @@ juce::var finding(const char* kind) {
 }
 
 /// One clip's measurements over every event it plays, the worst of each, and its findings.
-juce::var clipResultJson(const ClipInfo& clip, const HealthClip& health, double bpm,
+juce::var clipResultJson(const ClipInfo& clip, const HealthClip& health, const ClipTempo& tempo,
                          double engineRate) {
     double peak = -120.0;
     double dc = -120.0;
@@ -109,8 +109,8 @@ juce::var clipResultJson(const ClipInfo& clip, const HealthClip& health, double 
         rates.insert(health.rates[i]);
         for (const auto& span : result.clipped) {
             ++regionCount;
-            const auto start = segmentBeat(clip, health.segments[i], span.start, bpm);
-            const auto end = segmentBeat(clip, health.segments[i], span.end, bpm);
+            const auto start = segmentBeat(clip, health.segments[i], span.start, tempo);
+            const auto end = segmentBeat(clip, health.segments[i], span.end, tempo);
             if (regions.size() >= kMaxRegions || !start || !end)
                 continue;
             auto* region = new juce::DynamicObject();
@@ -205,12 +205,12 @@ HandlerResult clipsAnalyzeHealth(MagdaApi& api, const juce::var& input,
         const auto* clip = api.clips().getClip(clipId);
         if (auto error = refusal(clip, clipId))
             return HandlerResult::fail(std::move(*error));
-        const double bpm = bpmAt(api, *clip);
-        if (!isValidBpm(bpm))
+        const auto tempo = clipTempo(api, *clip);
+        if (!isValidBpm(tempo.bpm))
             return HandlerResult::fail(ErrorCode::Conflict, "the project has no tempo at the clip");
         HealthClip health{.clipId = clipId,
                           .segments = playedSegments(*clip, clip->placement.startBeat,
-                                                     clip->placement.endBeat(), bpm)};
+                                                     clip->placement.endBeat(), tempo)};
         if (health.segments.empty())
             return HandlerResult::fail(ErrorCode::Conflict,
                                        "clip " + juce::String(clipId) + " plays no audio");
@@ -273,7 +273,7 @@ HandlerResult clipsAnalyzeHealth(MagdaApi& api, const juce::var& input,
             const double engineRate = engineJobs ? engineJobs->deviceSampleRate() : 0.0;
             juce::Array<juce::var> clips;
             for (std::size_t i = 0; i < work->clips.size(); ++i)
-                clips.add(clipResultJson(*current[i], work->clips[i], bpmAt(*live, *current[i]),
+                clips.add(clipResultJson(*current[i], work->clips[i], clipTempo(*live, *current[i]),
                                          engineRate));
             auto* out = new juce::DynamicObject();
             out->setProperty("engineSampleRate",

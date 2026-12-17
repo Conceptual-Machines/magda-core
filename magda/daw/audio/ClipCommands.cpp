@@ -38,7 +38,7 @@ namespace magda {
 namespace {
 
 /// How far apart two clip edges may sit and still count as touching.
-constexpr double kAdjacentSeconds = 0.001;
+constexpr double kAdjacentBeats = 0.001;
 
 /// Expand a file naming pattern with token substitution.
 /// Tokens: <clip-name>, <track-name>, <project-name>, <date-time>
@@ -437,9 +437,8 @@ bool SplitClipCommand::validateState() const {
         }
 
         // Validate clips are adjacent and continuous
-        const double bpm = resolveTimelineBpm(tempo_);
         if (std::abs(leftClip->placement.endBeat() - rightClip->placement.startBeat) >
-            kAdjacentSeconds * bpm / 60.0) {
+            kAdjacentBeats) {
             return false;
         }
     }
@@ -1108,9 +1107,7 @@ bool JoinClipsCommand::canExecute() const {
         return false;
 
     // Must be adjacent (left ends where right starts)
-    const double bpm = resolveTimelineBpm(tempo_);
-    return std::abs(left->placement.endBeat() - right->placement.startBeat) <=
-           kAdjacentSeconds * bpm / 60.0;
+    return std::abs(left->placement.endBeat() - right->placement.startBeat) <= kAdjacentBeats;
 }
 
 bool JoinClipsCommand::keepsAudio(const ClipInfo& left, const ClipInfo& right, double bpm) {
@@ -1258,23 +1255,46 @@ bool ReplaceWithRenderedClipCommand::fillRender(OfflineRenderRequest& request,
     return true;
 }
 
-ClipId joinClipsInApp(std::vector<ClipId> clipIds, AudioEngine* engine, double bpm) {
+std::optional<juce::String> joinRefusal(const std::vector<ClipId>& clipIds) {
     auto& clipManager = ClipManager::getInstance();
-    if (clipIds.size() < 2 ||
-        std::ranges::any_of(clipIds, [&](ClipId id) { return clipManager.getClip(id) == nullptr; }))
-        return INVALID_CLIP_ID;
+    std::vector<const ClipInfo*> clips;
+    for (const auto id : clipIds)
+        if (const auto* clip = clipManager.getClip(id))
+            clips.push_back(clip);
+    if (clips.size() < 2 || clips.size() != clipIds.size())
+        return juce::String("Select two or more clips to join.");
+    std::ranges::sort(clips, {}, [](const ClipInfo* clip) { return clip->placement.startBeat; });
+
+    if (std::ranges::any_of(
+            clips, [](const ClipInfo* clip) { return clip->view != ClipView::Arrangement; }))
+        return juce::String("Only clips in the arrangement join.");
+    for (size_t i = 1; i < clips.size(); ++i) {
+        if (clips[i]->trackId != clips[0]->trackId)
+            return juce::String("Only clips on one track join.");
+        if (clips[i]->getType() != clips[0]->getType())
+            return juce::String("Audio and MIDI clips do not join.");
+        if (clips[0]->isMidi() && std::abs(clips[i - 1]->placement.endBeat() -
+                                           clips[i]->placement.startBeat) > kAdjacentBeats)
+            return juce::String("MIDI clips join only where each one ends as the next starts.");
+    }
+    return std::nullopt;
+}
+
+JoinResult joinClipsInApp(std::vector<ClipId> clipIds, AudioEngine* engine, double bpm) {
+    const auto refuse = [](const juce::String& why) { return JoinResult{.refusal = why}; };
+    if (const auto why = joinRefusal(clipIds))
+        return refuse(*why);
+
+    auto& clipManager = ClipManager::getInstance();
     std::ranges::sort(clipIds, {}, [&clipManager](ClipId id) {
         return clipManager.getClip(id)->placement.startBeat;
     });
 
     bool keepsAudio = true;
-    for (size_t i = 1; i < clipIds.size(); ++i) {
-        if (!JoinClipsCommand(clipIds[i - 1], clipIds[i], bpm).canExecute())
-            return INVALID_CLIP_ID;
-        keepsAudio =
-            keepsAudio && JoinClipsCommand::keepsAudio(*clipManager.getClip(clipIds[i - 1]),
-                                                       *clipManager.getClip(clipIds[i]), bpm);
-    }
+    for (size_t i = 1; i < clipIds.size(); ++i)
+        keepsAudio = keepsAudio && JoinClipsCommand(clipIds[i - 1], clipIds[i], bpm).canExecute() &&
+                     JoinClipsCommand::keepsAudio(*clipManager.getClip(clipIds[i - 1]),
+                                                  *clipManager.getClip(clipIds[i]), bpm);
 
     auto& undo = UndoManager::getInstance();
     if (keepsAudio) {
@@ -1283,26 +1303,30 @@ ClipId joinClipsInApp(std::vector<ClipId> clipIds, AudioEngine* engine, double b
             undo.executeCommand(
                 std::make_unique<JoinClipsCommand>(clipIds.front(), clipIds[i], bpm));
         undo.endCompoundOperation();
-        return clipIds.front();
+        return {.joined = clipIds.front()};
     }
 
+    // Rendered, so an overlap joins as it sounds and a gap joins as silence.
+    if (engine == nullptr || !engine->hasActiveEdit())
+        return refuse("Joining these clips needs the audio engine.");
+    if (!ReplaceWithRenderedClipCommand::spanHoldsOnly(clipIds))
+        return refuse("Another clip lies in the range to join. Select it too, or move it.");
     OfflineRenderRequest request;
-    if (engine == nullptr || !engine->hasActiveEdit() ||
-        !ReplaceWithRenderedClipCommand::spanHoldsOnly(clipIds) ||
-        !ReplaceWithRenderedClipCommand::fillRender(request, clipIds))
-        return INVALID_CLIP_ID;
+    if (!ReplaceWithRenderedClipCommand::fillRender(request, clipIds))
+        return {};
     auto session = engine->createOfflineRenderSession(engine->isPlaying());
     if (!session)
-        return INVALID_CLIP_ID;
+        return refuse("The render that joins these clips could not start.");
     RenderProgressWindow progress("Joining clips...", session->createTask(request));
-    if (!progress.runThread() || !progress.wasSuccessful()) {
+    const bool finished = progress.runThread();
+    if (!finished || !progress.wasSuccessful()) {
         request.destination.deleteFile();
-        return INVALID_CLIP_ID;
+        return finished ? refuse("The render that joins these clips failed.") : JoinResult{};
     }
     auto command = std::make_unique<ReplaceWithRenderedClipCommand>(clipIds, request.destination);
     auto* raw = command.get();
     undo.executeCommand(std::move(command));
-    return raw->getJoinedClipId();
+    return {.joined = raw->getJoinedClipId()};
 }
 
 JoinClipsState JoinClipsCommand::captureState() {
@@ -3217,16 +3241,15 @@ void sliceClipAtWarpMarkers(ClipId clipId, double tempo) {
     const double clipStart = clip->placement.startBeat;
     const double clipEnd = clip->placement.endBeat();
     const auto& event = magda::audioEventRef(*clip);
-    const double anchorBeats = event.sourceInstantToTimelineBeats(event.anchorSeconds(), bpm);
+    const auto* tempoMap = ClipManager::getInstance().tempoMap();
 
     std::vector<double> splitBeats;
     splitBeats.reserve(markers.size());
 
     // Skip first and last markers (boundary markers at 0 and file end).
     for (size_t i = 1; i + 1 < markers.size(); ++i) {
-        const double splitBeat = clipStart +
-                                 event.sourceInstantToTimelineBeats(markers[i].sourceTime, bpm) -
-                                 anchorBeats;
+        const double splitBeat = ClipOperations::unloopedTimelineBeat(
+            *clip, event, markers[i].sourceTime, bpm, tempoMap);
         if (splitBeat > clipStart && splitBeat < clipEnd) {
             splitBeats.push_back(splitBeat);
         }
@@ -3339,7 +3362,7 @@ void linkAssignedDrumGridSamplerAdsrMacros(DeviceInfo& drumGridDevice, TrackId t
  * track, load each region to a pad, and write a MIDI clip.
  */
 void buildDrumGridFromSlices(const std::vector<DrumGridSlice>& slices, const ClipInfo& clip,
-                             const juce::File& audioFile, double tempo) {
+                             const juce::File& audioFile) {
     if (slices.empty())
         return;
 
@@ -3527,7 +3550,7 @@ void sliceWarpMarkersToDrumGrid(ClipId clipId, double tempo) {
 
     buildDrumGridFromSlices(
         drumGridSlicesAtMarkers(*clip, getClipWarpMarkers(clipId), resolveTimelineBpm(tempo)),
-        *clip, audioFile, tempo);
+        *clip, audioFile);
 }
 
 void sliceAtGridToDrumGrid(ClipId clipId, double gridBeats, double tempo) {
@@ -3540,7 +3563,7 @@ void sliceAtGridToDrumGrid(ClipId clipId, double gridBeats, double tempo) {
         return;
 
     buildDrumGridFromSlices(drumGridSlicesAtGrid(*clip, gridBeats, resolveTimelineBpm(tempo)),
-                            *clip, audioFile, tempo);
+                            *clip, audioFile);
 }
 
 }  // namespace magda

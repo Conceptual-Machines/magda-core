@@ -47,11 +47,12 @@ double rounded(double value, int places) {
 }
 
 /// The event that plays all of [@p first, @p last], or null.
-const AudioEvent* eventCovering(const ClipInfo& clip, double first, double last, double bpm) {
+const AudioEvent* eventCovering(const ClipInfo& clip, double first, double last,
+                                const ClipTempo& tempo) {
     for (const auto& event : clip.events()) {
         const double start = clip.placement.startBeat + event.startBeat;
         const double end = std::min(clip.placement.startBeat + event.endBeat(),
-                                    beatOf(clip, event, event.sourceDurationSeconds(), bpm));
+                                    beatOf(clip, event, event.sourceDurationSeconds(), tempo));
         if (start <= first + kBeatEpsilon && last <= end + kBeatEpsilon)
             return &event;
     }
@@ -114,17 +115,16 @@ void analyse(PhaseWork& work, const std::function<void(double, const juce::Strin
     progress(1.0, {});
 }
 
-/// @p clipEvent maps the clip's source to the timeline, read from @p clipSourceStart.
-juce::var resultJson(ClipId clipId, ClipId referenceId, double startBeat, double endBeat,
+/// @p clipEvent maps @p clip's source to the timeline, read from @p clipSourceStart.
+juce::var resultJson(const ClipInfo& clip, ClipId referenceId, double startBeat, double endBeat,
                      const PhaseWork& work, const AudioEvent& clipEvent, double clipSourceStart,
-                     double bpm) {
+                     const ClipTempo& tempo) {
     const auto& found = work.alignment;
     const double seconds = found.offsetSamples / work.sampleRate;
-    const double offsetBeats =
-        clipEvent.sourceInstantToTimelineBeats(clipSourceStart + seconds, bpm) -
-        clipEvent.sourceInstantToTimelineBeats(clipSourceStart, bpm);
+    const double offsetBeats = beatOf(clip, clipEvent, clipSourceStart + seconds, tempo) -
+                               beatOf(clip, clipEvent, clipSourceStart, tempo);
     auto* out = new juce::DynamicObject();
-    out->setProperty("clipId", clipId);
+    out->setProperty("clipId", clip.id);
     out->setProperty("referenceClipId", referenceId);
     out->setProperty("startBeat", rounded(startBeat, 4));
     out->setProperty("endBeat", rounded(endBeat, 4));
@@ -174,8 +174,8 @@ HandlerResult clipsAnalyzePhase(MagdaApi& api, const juce::var& input,
     if (context.jobs == nullptr || context.engineJobs == nullptr)
         return HandlerResult::fail(ErrorCode::InternalError,
                                    "engine file services are unavailable");
-    const double bpm = bpmAt(api, *reference);
-    if (!isValidBpm(bpm))
+    const auto tempo = clipTempo(api, *reference);
+    if (!isValidBpm(tempo.bpm))
         return HandlerResult::fail(ErrorCode::Conflict, "the project has no tempo at the clips");
 
     const double first = std::max({clip->placement.startBeat, reference->placement.startBeat,
@@ -194,7 +194,7 @@ HandlerResult clipsAnalyzePhase(MagdaApi& api, const juce::var& input,
     std::array<const ClipInfo*, 2> clips{reference, clip};
     std::array<const AudioEvent*, 2> events{};
     for (std::size_t i = 0; i < 2; ++i) {
-        const auto* event = eventCovering(*clips[i], first, last, bpm);
+        const auto* event = eventCovering(*clips[i], first, last, tempo);
         events[i] = event;
         if (event == nullptr)
             return HandlerResult::fail(ErrorCode::Conflict,
@@ -202,8 +202,8 @@ HandlerResult clipsAnalyzePhase(MagdaApi& api, const juce::var& input,
                                            " changes event inside the range; give a startBeat "
                                            "and endBeat inside one event of each clip");
         const double duration = event->sourceDurationSeconds();
-        const double start = secondsAt(*clips[i], *event, first, bpm, duration);
-        durations[i] = secondsAt(*clips[i], *event, last, bpm, duration) - start;
+        const double start = secondsAt(*clips[i], *event, first, tempo, duration);
+        durations[i] = secondsAt(*clips[i], *event, last, tempo, duration) - start;
         work->sources[i] = {.file = juce::File(event->sourceFilePath()),
                             .sourceStart = start,
                             .left = event->leftChannelActive,
@@ -215,7 +215,7 @@ HandlerResult clipsAnalyzePhase(MagdaApi& api, const juce::var& input,
                                    "clips that are not stretched");
     work->seconds = std::min(durations[0], kMaxSeconds);
     const double analysedEnd = std::min(
-        last, beatOf(*reference, *events[0], work->sources[0].sourceStart + work->seconds, bpm));
+        last, beatOf(*reference, *events[0], work->sources[0].sourceStart + work->seconds, tempo));
     const AudioEvent clipEvent = *events[1];
     const double clipSourceStart = work->sources[1].sourceStart;
 
@@ -247,7 +247,7 @@ HandlerResult clipsAnalyzePhase(MagdaApi& api, const juce::var& input,
         },
         work->cancelled,
         [work, jobs, revision, jobId, owner, before, live, clipId, referenceId, first, analysedEnd,
-         clipEvent, clipSourceStart, bpm] {
+         clipEvent, clipSourceStart] {
             if (!jobs)
                 return;
             const auto now =
@@ -278,8 +278,8 @@ HandlerResult clipsAnalyzePhase(MagdaApi& api, const juce::var& input,
                                         {}},
                                        now));
             jobs->complete(jobId,
-                           resultJson(clipId, referenceId, first, analysedEnd, *work, clipEvent,
-                                      clipSourceStart, bpm),
+                           resultJson(*current, referenceId, first, analysedEnd, *work, clipEvent,
+                                      clipSourceStart, clipTempo(*live, *currentReference)),
                            now);
         });
 

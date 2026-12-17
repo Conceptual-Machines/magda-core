@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../core/ClipInfo.hpp"
+#include "../core/ClipOperations.hpp"
 #include "../core/TempoMap.hpp"
 #include "clip_api.hpp"
 #include "magda_api.hpp"
@@ -24,9 +25,15 @@
 
 namespace magda::remote::handlers {
 
-inline double bpmAt(MagdaApi& api, const ClipInfo& clip) {
+/// The tempo a clip's audio meets the timeline by: @p map places free audio across tempo changes.
+struct ClipTempo {
+    double bpm = 0.0;
+    const TempoMap* map = nullptr;
+};
+
+inline ClipTempo clipTempo(MagdaApi& api, const ClipInfo& clip) {
     const auto* tempo = api.project().tempoMap();
-    return tempo != nullptr ? tempo->bpmAt(clip.placement.startBeat) : 0.0;
+    return {tempo != nullptr ? tempo->bpmAt(clip.placement.startBeat) : 0.0, tempo};
 }
 
 /// The clip as the API reports it; a job compares it before and after to catch an edit.
@@ -35,24 +42,23 @@ inline juce::var clipJson(MagdaApi& api, const ClipInfo& clip) {
 }
 
 /// The timeline beat that plays @p seconds of @p event in an unlooped clip.
-inline double beatOf(const ClipInfo& clip, const AudioEvent& event, double seconds, double bpm) {
-    return clip.placement.startBeat + event.startBeat +
-           event.sourceInstantToTimelineBeats(seconds, bpm) -
-           event.sourceInstantToTimelineBeats(event.anchorSeconds(), bpm);
+inline double beatOf(const ClipInfo& clip, const AudioEvent& event, double seconds,
+                     const ClipTempo& tempo) {
+    return ClipOperations::unloopedTimelineBeat(clip, event, seconds, tempo.bpm, tempo.map);
 }
 
 /// The source second heard at @p beat; beatOf rises with the source, so bisection finds it.
-inline double secondsAt(const ClipInfo& clip, const AudioEvent& event, double beat, double bpm,
-                        double duration) {
+inline double secondsAt(const ClipInfo& clip, const AudioEvent& event, double beat,
+                        const ClipTempo& tempo, double duration) {
     double low = 0.0;
     double high = duration;
-    if (beatOf(clip, event, low, bpm) >= beat)
+    if (beatOf(clip, event, low, tempo) >= beat)
         return low;
-    if (beatOf(clip, event, high, bpm) <= beat)
+    if (beatOf(clip, event, high, tempo) <= beat)
         return high;
     for (int i = 0; i < 60; ++i) {
         const double middle = 0.5 * (low + high);
-        (beatOf(clip, event, middle, bpm) < beat ? low : high) = middle;
+        (beatOf(clip, event, middle, tempo) < beat ? low : high) = middle;
     }
     return 0.5 * (low + high);
 }
@@ -71,21 +77,21 @@ struct PlayedSegment {
 
 /// What each event of an unlooped clip plays between @p rangeStart and @p rangeEnd.
 inline std::vector<PlayedSegment> playedSegments(const ClipInfo& clip, double rangeStart,
-                                                 double rangeEnd, double bpm) {
+                                                 double rangeEnd, const ClipTempo& tempo) {
     std::vector<PlayedSegment> segments;
     for (const auto& event : clip.events()) {
         const double duration = event.sourceDurationSeconds();
         const double clipStart = clip.placement.startBeat;
         const double firstBeat = std::max(rangeStart, clipStart + event.startBeat);
         const double lastBeat =
-            std::min({rangeEnd, clipStart + event.endBeat(), beatOf(clip, event, duration, bpm)});
+            std::min({rangeEnd, clipStart + event.endBeat(), beatOf(clip, event, duration, tempo)});
         if (duration <= 0.0 || lastBeat <= firstBeat)
             continue;
         segments.push_back({
             .eventId = event.id,
             .file = juce::File(event.sourceFilePath()),
-            .sourceStart = secondsAt(clip, event, firstBeat, bpm, duration),
-            .sourceEnd = secondsAt(clip, event, lastBeat, bpm, duration),
+            .sourceStart = secondsAt(clip, event, firstBeat, tempo, duration),
+            .sourceEnd = secondsAt(clip, event, lastBeat, tempo, duration),
             .firstBeat = firstBeat,
             .lastBeat = lastBeat,
             .left = event.leftChannelActive,
@@ -98,12 +104,12 @@ inline std::vector<PlayedSegment> playedSegments(const ClipInfo& clip, double ra
 /// The timeline beat of @p seconds into @p segment, clamped to the beats it plays; empty when its
 /// event is gone.
 inline std::optional<double> segmentBeat(const ClipInfo& clip, const PlayedSegment& segment,
-                                         double seconds, double bpm) {
+                                         double seconds, const ClipTempo& tempo) {
     const auto& events = clip.events();
     const auto event = std::ranges::find(events, segment.eventId, &AudioEvent::id);
     if (event == events.end())
         return std::nullopt;
-    return std::clamp(beatOf(clip, *event, segment.sourceStart + seconds, bpm), segment.firstBeat,
+    return std::clamp(beatOf(clip, *event, segment.sourceStart + seconds, tempo), segment.firstBeat,
                       segment.lastBeat);
 }
 

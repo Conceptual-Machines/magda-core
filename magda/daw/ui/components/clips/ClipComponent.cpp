@@ -65,6 +65,12 @@ double sliceGridBeats(const TimelineState& state, double clipStartBeat) {
 
 namespace {
 
+/// The timeline's tempo map, when one is wired.
+const TempoMap* currentTempoMap() {
+    const auto* timeline = TimelineController::getCurrent();
+    return timeline != nullptr ? timeline->tempoMap() : nullptr;
+}
+
 // Through the tempo map when it is wired, else at the constant bpm. Fades are
 // seconds, so their limits are measured here.
 double timelineLengthSeconds(const ClipInfo& clip, double bpm) {
@@ -2102,15 +2108,12 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                 finalStartBeats, endBeats - ClipOperations::MIN_CLIP_LENGTH * beatsPerSecond);
 
             // A non-looped audio clip can't start before its file does.
+            const auto* tempoMap = currentTempoMap();
             if (dragStartFileDuration_ > 0.0 && !clip->loopEnabled &&
-                dragStartClipSnapshot_.isAudio()) {
-                const auto& event = audioEventRef(dragStartClipSnapshot_);
-                const double beatsBeforeAnchor =
-                    event.sourceInstantToTimelineBeats(event.anchorSeconds(), tempoBPM) -
-                    event.sourceInstantToTimelineBeats(0.0, tempoBPM);
-                finalStartBeats =
-                    juce::jmax(finalStartBeats, startPlacement.startBeat - beatsBeforeAnchor);
-            }
+                dragStartClipSnapshot_.isAudio())
+                if (const auto fileStart = ClipOperations::timelineBeatForSourceSeconds(
+                        dragStartClipSnapshot_, 0.0, startPlacement.startBeat, tempoBPM, tempoMap))
+                    finalStartBeats = juce::jmax(finalStartBeats, *fileStart);
 
             // Clamp so no clip in the selection overruns a preceding
             // non-selected clip (or bar 0).
@@ -2125,7 +2128,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             // Compute preview clip from scratch (single source of truth)
             resizePreviewClip_ = dragStartClipSnapshot_;
             ClipOperations::resizeContainerFromLeftBeats(resizePreviewClip_, finalLenBeats,
-                                                         tempoBPM);
+                                                         tempoBPM, tempoMap);
             if (!resizePreviewClip_.loopEnabled && resizePreviewClip_.isAudio()) {
                 if (auto* previewEvent = resizePreviewClip_.primaryEvent())
                     previewEvent->loopStartSamples = previewEvent->sourceAnchorSamples;
@@ -2151,7 +2154,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                         ClipInfo otherPreview = snapshot;
                         ClipOperations::resizeContainerFromLeftBeats(
                             otherPreview, otherPreview.placement.lengthBeats + lengthDeltaBeats,
-                            tempoBPM);
+                            tempoBPM, tempoMap);
                         if (auto* otherEvent = otherPreview.primaryEvent();
                             otherEvent != nullptr && !otherPreview.loopEnabled) {
                             otherEvent->loopStartSamples = otherEvent->sourceAnchorSamples;
@@ -2192,8 +2195,9 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                 dragStartClipSnapshot_.isAudio()) {
                 finalLengthBeats =
                     juce::jmin(finalLengthBeats,
-                               audioEventRef(dragStartClipSnapshot_)
-                                   .beatsRemainingInSource(dragStartFileDuration_, tempoBPM));
+                               ClipOperations::beatsRemainingInSource(
+                                   dragStartClipSnapshot_, audioEventRef(dragStartClipSnapshot_),
+                                   dragStartFileDuration_, tempoBPM, currentTempoMap()));
             }
 
             // Clamp to avoid overlapping next non-selected clip
@@ -3492,17 +3496,8 @@ void ClipComponent::showContextMenu() {
         menu.addSeparator();
     }
 
-    // Join Clips (need 2+ adjacent clips on same track)
-    bool canJoin = false;
-    if (selectionManager.getSelectedClipCount() >= 2) {
-        const auto sorted = selectedClipsInTimelineOrder();
-        canJoin = true;
-        for (size_t i = 1; i < sorted.size() && canJoin; ++i) {
-            JoinClipsCommand testCmd(sorted[i - 1], sorted[i]);
-            canJoin = testCmd.canExecute();
-        }
-    }
-    menu.addItem(8, "Join Clips", canJoin && !isFrozen);
+    // A join that cannot run says why when chosen (#3652).
+    menu.addItem(8, "Join Clips", selectionManager.getSelectedClipCount() >= 2 && !isFrozen);
     menu.addSeparator();
 
     // Crossfades (#1499): create at a butt joint / remove an existing one
@@ -4135,26 +4130,14 @@ void ClipComponent::showContextMenu() {
             }
 
             case 8: {  // Join Clips
-                if (selectionManager.getSelectedClipCount() >= 2) {
-                    const auto sorted = selectedClipsInTimelineOrder();
-
-                    if (sorted.size() > 2)
-                        UndoManager::getInstance().beginCompoundOperation("Join Clips");
-
-                    ClipId leftId = sorted[0];
-                    for (size_t i = 1; i < sorted.size(); ++i) {
-                        double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
-                        auto cmd = std::make_unique<JoinClipsCommand>(leftId, sorted[i], tempo);
-                        if (cmd->canExecute()) {
-                            UndoManager::getInstance().executeCommand(std::move(cmd));
-                        }
-                    }
-
-                    if (sorted.size() > 2)
-                        UndoManager::getInstance().endCompoundOperation();
-
-                    selectionManager.selectClips({leftId});
-                }
+                const double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
+                const auto join =
+                    joinClipsInApp(selectedClipsInTimelineOrder(),
+                                   parentPanel_ ? parentPanel_->getAudioEngine() : nullptr, tempo);
+                if (join.joined != INVALID_CLIP_ID)
+                    selectionManager.selectClips({join.joined});
+                else if (join.refusal.isNotEmpty())
+                    daw::ui::Toast::showGlobal(join.refusal);
                 break;
             }
 

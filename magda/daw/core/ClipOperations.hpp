@@ -162,52 +162,101 @@ class ClipOperations {
         return juce::jlimit(start, end, target);
     }
 
+    /// Where an audio event's file sits on the timeline: in seconds on the tempo map for free
+    /// arrangement audio, which the engine reads from its span's start (EventPlacement.cpp);
+    /// otherwise in beats.
+    struct SourceAxis {
+        const AudioEvent& event;
+        double bpm;
+        const TempoMap* seconds;
+
+        double toAxis(double beat) const {
+            return seconds != nullptr ? seconds->beatToTime(beat) : beat;
+        }
+        double toBeat(double axis) const {
+            return seconds != nullptr ? seconds->timeToBeat(axis) : axis;
+        }
+        double at(double sourceSeconds) const {
+            return seconds != nullptr
+                       ? event.sourceToTimeline(event.warpedSourceSeconds(sourceSeconds))
+                       : event.sourceInstantToTimelineBeats(sourceSeconds, bpm);
+        }
+    };
+
+    static inline SourceAxis sourceAxisOf(const ClipInfo& clip, const AudioEvent& event, double bpm,
+                                          const TempoMap* tempoMap) {
+        const bool followsTempo =
+            (event.autoTempo || event.warpEnabled) && event.hasInterpretedBpm();
+        // A session clip's placement is not an arrangement position.
+        const bool free =
+            tempoMap != nullptr && !followsTempo && clip.view == ClipView::Arrangement;
+        return {event, bpm, free ? tempoMap : nullptr};
+    }
+
+    /// The beat that plays @p sourceSeconds of @p event's file if the clip does not loop.
+    static inline double unloopedTimelineBeat(const ClipInfo& clip, const AudioEvent& event,
+                                              double sourceSeconds, double bpm,
+                                              const TempoMap* tempoMap = nullptr) {
+        const auto axis = sourceAxisOf(clip, event, bpm, tempoMap);
+        const double start = axis.toAxis(clip.placement.startBeat + event.startBeat);
+        return axis.toBeat(start + axis.at(sourceSeconds) - axis.at(event.anchorSeconds()));
+    }
+
+    /// Beats from @p event's start until its file runs out, unlooped.
+    static inline double beatsRemainingInSource(const ClipInfo& clip, const AudioEvent& event,
+                                                double fileDuration, double bpm,
+                                                const TempoMap* tempoMap = nullptr) {
+        return unloopedTimelineBeat(clip, event, fileDuration, bpm, tempoMap) -
+               (clip.placement.startBeat + event.startBeat);
+    }
+
     /**
      * @brief The timeline beat that plays @p sourceSeconds of an audio clip's file.
      *
      * Unlooped, audio outside the clip maps to where it would play if the clip
      * reached it. Looped, the pass @p nearTimelineBeat is in; nullopt for audio
-     * outside the loop region, which never plays.
+     * outside the loop region, which never plays. @p tempoMap places free audio (SourceAxis).
      */
-    static inline std::optional<double> timelineBeatForSourceSeconds(const ClipInfo& clip,
-                                                                     double sourceSeconds,
-                                                                     double nearTimelineBeat,
-                                                                     double bpm) {
+    static inline std::optional<double> timelineBeatForSourceSeconds(
+        const ClipInfo& clip, double sourceSeconds, double nearTimelineBeat, double bpm,
+        const TempoMap* tempoMap = nullptr) {
         const auto* event = clip.primaryEvent();
         if (!clip.isAudio() || event == nullptr || !isValidBpm(bpm))
             return std::nullopt;
 
-        const auto beatsAt = [&](double seconds) {
-            return event->sourceInstantToTimelineBeats(seconds, bpm);
-        };
-        const double start = clip.placement.startBeat + event->startBeat;
-        const double anchorBeats = beatsAt(event->anchorSeconds());
         const double sampleRate = event->sourceSampleRate();
         const auto loopSamples = event->resolvedLoopLengthSamples(sampleRate);
         if (!clip.loopEnabled || loopSamples <= 0)
-            return start + beatsAt(sourceSeconds) - anchorBeats;
+            return unloopedTimelineBeat(clip, *event, sourceSeconds, bpm, tempoMap);
+
+        const auto axis = sourceAxisOf(clip, *event, bpm, tempoMap);
+        const auto toAxis = [&](double beat) { return axis.toAxis(beat); };
+        const auto axisAt = [&](double seconds) { return axis.at(seconds); };
+        const double start = toAxis(clip.placement.startBeat + event->startBeat);
+        const double anchor = axisAt(event->anchorSeconds());
 
         const double loopStart = event->loopStartSeconds();
         const double loopEnd = loopStart + static_cast<double>(loopSamples) / sampleRate;
         if (sourceSeconds < loopStart || sourceSeconds > loopEnd)
             return std::nullopt;
 
-        const double loopStartBeats = beatsAt(loopStart);
-        const double loopLength = beatsAt(loopEnd) - loopStartBeats;
+        const double loopStartAxis = axisAt(loopStart);
+        const double loopLength = axisAt(loopEnd) - loopStartAxis;
         if (loopLength <= 0.0)
             return std::nullopt;
 
         // Cycles are passes through the loop region; take the one the playhead is in.
-        const double anchorPhase = anchorBeats - loopStartBeats;
-        const double clickedPhase = beatsAt(sourceSeconds) - loopStartBeats;
-        const double cycle = std::floor((nearTimelineBeat - start + anchorPhase) / loopLength);
-        const double end = clip.placement.endBeat();
+        const double anchorPhase = anchor - loopStartAxis;
+        const double clickedPhase = axisAt(sourceSeconds) - loopStartAxis;
+        const double cycle =
+            std::floor((toAxis(nearTimelineBeat) - start + anchorPhase) / loopLength);
+        const double end = toAxis(clip.placement.endBeat());
         double target = start + cycle * loopLength + clickedPhase - anchorPhase;
         while (target < start)
             target += loopLength;
         while (target > end)
             target -= loopLength;
-        return target >= start ? std::optional{target} : std::nullopt;
+        return target >= start ? std::optional{axis.toBeat(target)} : std::nullopt;
     }
 
     /// A note keeps its place and length whatever the clip's span; it only starts at or after
@@ -249,10 +298,11 @@ class ClipOperations {
     /// A clip that does not loop ends where its source does, whether it plays
     /// at its own rate or follows the tempo in beat mode.
     static inline void clampToRemainingSource(ClipInfo& clip, const AudioEvent& event,
-                                              double fileDuration, double bpm) {
+                                              double fileDuration, double bpm,
+                                              const TempoMap* tempoMap = nullptr) {
         if (clip.loopEnabled || fileDuration <= 0.0 || !isValidBpm(bpm))
             return;
-        const double maxBeats = event.beatsRemainingInSource(fileDuration, bpm);
+        const double maxBeats = beatsRemainingInSource(clip, event, fileDuration, bpm, tempoMap);
         if (clip.placement.lengthBeats > maxBeats)
             setBeatPlacement(clip, clip.placement.startBeat, maxBeats, bpm);
     }
@@ -282,18 +332,26 @@ class ClipOperations {
      * put a note at the start just before it.
      */
     static inline void resizeContainerFromLeftBeats(ClipInfo& clip, double newLengthBeats,
-                                                    double bpm = DEFAULT_BPM) {
+                                                    double bpm = DEFAULT_BPM,
+                                                    const TempoMap* tempoMap = nullptr) {
         if (!isValidBpm(bpm))
             return;
         newLengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, newLengthBeats);
         const double startBeat = clip.placement.startBeat;
-        const double clipLength = clip.getTimelineLength(bpm);
+        const double clipLength = tempoMap != nullptr && clip.view == ClipView::Arrangement
+                                      ? clip.getTimelineLength(*tempoMap)
+                                      : clip.getTimelineLength(bpm);
         const double movedStart = startBeat + (clip.placement.lengthBeats - newLengthBeats);
         // A session clip's placement start is not a timeline position, so nothing floors it.
         const double newStartBeat =
             clip.view == ClipView::Session ? movedStart : juce::jmax(0.0, movedStart);
         const double deltaBeats = newStartBeat - startBeat;
-        const double actualDelta = deltaBeats * 60.0 / bpm;
+        // Free audio reads real seconds, so an arrangement trim across a tempo change advances
+        // by them.
+        const double actualDelta =
+            tempoMap != nullptr && clip.view == ClipView::Arrangement
+                ? tempoMap->beatToTime(newStartBeat) - tempoMap->beatToTime(startBeat)
+                : deltaBeats * 60.0 / bpm;
 
         // Container resizing leaves the loop's own source or musical authority alone.
 
@@ -366,7 +424,8 @@ class ClipOperations {
      * must not mirror it to offset.
      */
     static inline void sanitizeAudioToSourceDuration(ClipInfo& clip, double fileDuration,
-                                                     double bpm = DEFAULT_BPM) {
+                                                     double bpm = DEFAULT_BPM,
+                                                     const TempoMap* tempoMap = nullptr) {
         auto* event = clip.primaryEvent();
         if (event == nullptr || fileDuration <= 0.0)
             return;
@@ -374,7 +433,7 @@ class ClipOperations {
         event->clampLoopRegionToSource(fileDuration);
         event->setAnchorSeconds(juce::jlimit(0.0, fileDuration, event->anchorSeconds()));
 
-        clampToRemainingSource(clip, *event, fileDuration, bpm);
+        clampToRemainingSource(clip, *event, fileDuration, bpm, tempoMap);
     }
 
     /// @p lengthBeats, when given, is the length to clamp from: a drag passes the length it
@@ -382,7 +441,8 @@ class ClipOperations {
     static inline void setAudioOffsetPreservingSourceRegion(ClipInfo& clip, double newOffset,
                                                             double fileDuration = 0.0,
                                                             double bpm = DEFAULT_BPM,
-                                                            double lengthBeats = -1.0) {
+                                                            double lengthBeats = -1.0,
+                                                            const TempoMap* tempoMap = nullptr) {
         auto* event = clip.primaryEvent();
         if (event == nullptr)
             return;
@@ -394,7 +454,7 @@ class ClipOperations {
         if (lengthBeats > 0.0 && !clip.loopEnabled && isValidBpm(bpm))
             setBeatPlacement(clip, clip.placement.startBeat, lengthBeats, bpm);
 
-        clampToRemainingSource(clip, *event, fileDuration, bpm);
+        clampToRemainingSource(clip, *event, fileDuration, bpm, tempoMap);
     }
 
     static inline void setAudioLoopPhaseClamped(ClipInfo& clip, double phase) {
