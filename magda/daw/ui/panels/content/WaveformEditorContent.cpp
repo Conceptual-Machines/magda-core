@@ -259,6 +259,49 @@ WaveformEditorContent::WaveformEditorContent() {
     // immediately.
     timeRuler_->onLoopRegionChanged = commitLoopFromDisplay;
 
+    // A clip edge flag dragged moves that edge as it goes, as in the MIDI editors. A looped
+    // clip's flags are its start (the loop phase) and its loop end.
+    timeRuler_->onClipEdgeDragged = [this, commitLoopFromDisplay](bool startEdge, double position,
+                                                                  bool /*finished*/) {
+        const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
+        if (clip == nullptr)
+            return;
+        const auto& info = cachedDisplayInfo_;
+        if (info.isLooped()) {
+            if (!startEdge) {
+                commitLoopFromDisplay(info.loopStartPositionSeconds, position);
+                return;
+            }
+            const double loopSource = info.loopRegionLengthSource;
+            const double phase = info.timelineToSource(position - info.loopStartPositionSeconds);
+            const double wrapped = std::fmod(std::fmod(phase, loopSource) + loopSource, loopSource);
+            magda::UndoManager::getInstance().executeCommand(
+                std::make_unique<magda::SetClipLoopPhaseCommand>(editingClipId_, wrapped));
+            return;
+        }
+        // The edge goes to the beat that plays the audio under the flag; the other edge stays
+        // put, and the file's end bounds the clip's end.
+        const double bpm = projectBpm();
+        const double axis = startEdge ? position : std::min(position, info.fileEndOnAxis());
+        // A warped ruler shows warp time; edges are not mirrored by reverse.
+        const double source = magda::audioEventRef(*clip).unwarpedSourceSeconds(
+            info.sourceFileStart + info.timelineToSource(axis));
+        const auto beat = magda::ClipOperations::timelineBeatForSourceSeconds(
+            *clip, source, clip->placement.startBeat, bpm);
+        if (!beat)
+            return;
+        // An arrangement start before beat 0 would move the end instead; a session clip's
+        // placement is not a timeline position.
+        const double startBeat =
+            clip->view == magda::ClipView::Arrangement ? std::max(0.0, *beat) : *beat;
+        const double lengthBeats =
+            startEdge ? clip->placement.endBeat() - startBeat : *beat - clip->placement.startBeat;
+        if (lengthBeats <= 0.0 || std::abs(lengthBeats - clip->placement.lengthBeats) <= 1e-9)
+            return;
+        magda::UndoManager::getInstance().executeCommand(std::make_unique<magda::ResizeClipCommand>(
+            editingClipId_, magda::BeatDuration{lengthBeats}, startEdge, bpm));
+    };
+
     addAndMakeVisible(timeRuler_.get());
 
     propertiesToggle_ = std::make_unique<magda::SvgButton>(
@@ -1245,8 +1288,11 @@ void WaveformEditorContent::updateDisplayInfo(const magda::ClipInfo& clip) {
         double loopLen = info.loopLengthSeconds;
         timeRuler_->setLoopRegion(loopStartPos, loopLen, showMarkers, loopIsActive);
 
-        // Offset marker is shown on the waveform grid; no separate ruler marker needed
+        // The start flag marks a looped clip's start, so the ruler draws no phase marker.
         timeRuler_->setLoopPhaseMarker(0.0, false);
+        timeRuler_->setClipMarkersEnabled(true);
+        timeRuler_->setClipStartFloor(0.0);
+        timeRuler_->setClipMarkerSpan(info.clipEdgeSpan(axisClipLength(clip, bpm)));
     }
 }
 

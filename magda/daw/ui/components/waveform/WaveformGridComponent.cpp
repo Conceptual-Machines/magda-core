@@ -730,33 +730,10 @@ void WaveformGridComponent::paintClipBoundaries(juce::Graphics& g) {
     }
 
     auto bounds = getLocalBounds();
-    bool isLooped = displayInfo_.isLooped();
-    const auto* clip = getClip();
-    const bool canResizeClipEnd = clip && !clip->loopEnabled;
-
-    double baseTime = getDisplayStartTime();
-    const double sampleStart = getSampleStartPositionSeconds();
-    const double offsetPosition = displayInfo_.offsetPositionSeconds;
-
-    // Loop boundaries are shown by the endpoint caps in the ruler strip above;
-    // no full-height loop lines are drawn over the waveform content.
-
-    const bool hasVisibleLoopPhase = isLooped && displayInfo_.loopLengthSeconds > 0.0;
-
-    // Offset marker — only meaningful in non-loop mode. In loop mode
-    // offset is represented by the phase marker inside the loop region.
-    if (!isLooped) {
-        int offsetX = timeToPixel(baseTime + offsetPosition);
-        auto offsetColour = ActiveTheme::getColour(ActiveTheme::OFFSET_MARKER);
-        float offsetAlpha = 0.8f;
-        g.setColour(offsetColour.withAlpha(offsetAlpha));
-        g.fillRect(offsetX - 1, 0, 2, bounds.getHeight());
-        g.setFont(FontManager::getInstance().getUIFont(10.0f));
-        g.drawText("O", offsetX + 3, 2, 12, 12, juce::Justification::centredLeft, false);
-    }
+    const double baseTime = getDisplayStartTime();
 
     // Loop phase marker — only visible when looped, shows phase within loop region
-    if (hasVisibleLoopPhase) {
+    if (displayInfo_.isLooped() && displayInfo_.loopLengthSeconds > 0.0) {
         int phaseX = timeToPixel(baseTime + displayInfo_.loopPhasePositionSeconds);
         auto phaseColour = ActiveTheme::getColour(ActiveTheme::OFFSET_MARKER);
         g.setColour(phaseColour.withAlpha(0.8f));
@@ -765,70 +742,28 @@ void WaveformGridComponent::paintClipBoundaries(juce::Graphics& g) {
         g.drawText("P", phaseX + 3, 2, 12, 12, juce::Justification::centredLeft, false);
     }
 
-    // Ghost overlays — dim everything outside the active source region
-    // When pre/post loop visibility is off, use fully opaque overlay to hide those regions
-    {
-        float leftGhostAlpha = showPreLoop_ ? 0.7f : 1.0f;
-        float rightGhostAlpha = showPostLoop_ ? 0.7f : 1.0f;
-        auto bgColour = ActiveTheme::getColour(ActiveTheme::MIDI_LANE);
-        int clipStartX = timeToPixel(baseTime + sampleStart);
-
-        // In loop mode, the right boundary is the loop end.
-        // In non-loop/non-beat mode, the right boundary is the active clip end
-        // (offset + length), so the unselected source tail is greyed out while
-        // the fixed source-file end marker remains visible.
-        int rightBoundaryX = 0;
-        if (isLooped) {
-            rightBoundaryX = timeToPixel(baseTime + displayInfo_.loopEndPositionSeconds);
-        } else if (canResizeClipEnd && clipLength_ > 0.0) {
-            const double activeClipEnd =
-                juce::jmin(displayInfo_.offsetPositionSeconds + clipLength_,
-                           displayInfo_.fileExtentTimeline());
-            rightBoundaryX = timeToPixel(baseTime + activeClipEnd);
-        } else {
-            rightBoundaryX = timeToPixel(baseTime + displayInfo_.fileExtentTimeline());
-        }
-
-        // Left ghost: dim everything before the active region start
-        // In loop mode: grey out before loop start (offset is phase, not trim)
-        // In non-loop mode: grey out before clip start (offset)
-        {
-            int leftBoundaryX = 0;
-            if (isLooped) {
-                leftBoundaryX = timeToPixel(baseTime + displayInfo_.loopStartPositionSeconds);
-            } else if (canResizeClipEnd) {
-                leftBoundaryX = timeToPixel(baseTime + offsetPosition);
-            } else {
-                leftBoundaryX = clipStartX;
-            }
-            int leftEdge = bounds.getX();
-            if (leftBoundaryX > leftEdge) {
-                g.setColour(bgColour.withAlpha(leftGhostAlpha));
-                g.fillRect(juce::Rectangle<int>(leftEdge, bounds.getY(), leftBoundaryX - leftEdge,
-                                                bounds.getHeight()));
-            }
-        }
-
-        // Right ghost: everything after the active region boundary
-        int rightEdge = bounds.getRight();
-        if (rightBoundaryX < rightEdge) {
-            g.setColour(bgColour.withAlpha(rightGhostAlpha));
-            g.fillRect(juce::Rectangle<int>(rightBoundaryX, bounds.getY(),
-                                            rightEdge - rightBoundaryX, bounds.getHeight()));
-        }
+    // The clip's edges where the ruler flags them, as the MIDI editors draw them. Outside is
+    // ghosted, fully when pre/post loop visibility is off; a loop before its phase still plays.
+    const auto [spanStart, spanEnd] = displayInfo_.clipEdgeSpan(clipLength_);
+    const int startX = timeToPixel(baseTime + spanStart);
+    const int endX = timeToPixel(baseTime + spanEnd);
+    const int ghostX = displayInfo_.isLooped()
+                           ? timeToPixel(baseTime + displayInfo_.loopStartPositionSeconds)
+                           : startX;
+    const auto ghost = ActiveTheme::getColour(ActiveTheme::MIDI_LANE);
+    if (ghostX > bounds.getX()) {
+        g.setColour(ghost.withAlpha(showPreLoop_ ? 0.7f : 1.0f));
+        g.fillRect(bounds.getX(), bounds.getY(), ghostX - bounds.getX(), bounds.getHeight());
+    }
+    if (endX < bounds.getRight()) {
+        g.setColour(ghost.withAlpha(showPostLoop_ ? 0.7f : 1.0f));
+        g.fillRect(endX, bounds.getY(), bounds.getRight() - endX, bounds.getHeight());
     }
 
-    // The active end, drawn after the ghosts. The file's own edges are the waveform border.
-    if (!isLooped && canResizeClipEnd) {
-        const double activeClipEnd = offsetPosition + clipLength_;
-        if (activeClipEnd > offsetPosition &&
-            activeClipEnd < displayInfo_.fileExtentTimeline() - 0.0001) {
-            int activeClipEndX = timeToPixel(baseTime + activeClipEnd);
-            auto activeEndColour = ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY);
-            g.setColour(activeEndColour.withAlpha(0.9f));
-            g.fillRect(activeClipEndX - 1, 0, 2, bounds.getHeight());
-        }
-    }
+    g.setColour(ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY));
+    for (const int x : {startX, endX})
+        if (x >= 0 && x <= bounds.getRight())
+            g.fillRect(x - 1, 0, 2, bounds.getHeight());
 }
 
 void WaveformGridComponent::paintTransientMarkers(juce::Graphics& g, const magda::ClipInfo& clip) {

@@ -36,7 +36,8 @@ struct ClipDisplayInfo {
     // A musical clip reads source beats at its interpreted tempo, so every position and
     // length below is beats; otherwise it is timeline seconds.
     bool musical = false;
-    double warpedOffset;  // offset on the warp time scale; equals offset when not warped
+    double warpedOffset;         // offset on the warp time scale; equals offset when not warped
+    double warpedFileEnd = 0.0;  // the file's end on the warp time scale
     bool reversed;
 
     // ------- Source file extent (the only "what to draw" answer) -------
@@ -97,6 +98,24 @@ struct ClipDisplayInfo {
 
     bool isLooped() const {
         return loopEnabled && loopRegionLengthSource > 0.0;
+    }
+
+    /// Where the file ends on the axis, which is warp time when warped.
+    double fileEndOnAxis() const {
+        return sourceToTimeline(warpedFileEnd);
+    }
+
+    /// The clip's edges on the axis, where the editor's flags and borders sit: a looped clip's
+    /// start and loop end, otherwise its start and end within the file. @p axisLength is the
+    /// clip's length on the axis.
+    std::pair<double, double> clipEdgeSpan(double axisLength) const {
+        if (isLooped())
+            return {loopPhasePositionSeconds < loopEndPositionSeconds ? loopPhasePositionSeconds
+                                                                      : loopStartPositionSeconds,
+                    loopEndPositionSeconds};
+        // The axis is warp time when warped.
+        const double start = sourceToTimeline(warpedOffset);
+        return {start, std::min(start + axisLength, fileEndOnAxis())};
     }
 
     /// Where on the axis a Session run @p elapsedBeats into the clip is; a free clip's axis is
@@ -230,6 +249,7 @@ struct ClipDisplayInfo {
             d.sourceFileEnd =
                 std::max(clipOffset + d.timelineToSource(clipLength), clipOffset + 0.001);
         }
+        d.warpedFileEnd = event.warpedSourceSeconds(d.sourceFileEnd);
 
         // ---- Loop region ----
         d.loopEnabled = clip.loopEnabled;
