@@ -424,7 +424,7 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
     }
 }
 
-void TrackContentPanel::finishMultiClipDrag() {
+void TrackContentPanel::finishMultiClipDrag(bool keepsOverlap) {
     if (!isMovingMultipleClips_ || multiClipDragInfos_.empty()) {
         isMovingMultipleClips_ = false;
         return;
@@ -473,9 +473,11 @@ void TrackContentPanel::finishMultiClipDrag() {
             }
         }
 
-        if (!made.empty())
-            UndoManager::getInstance().executeCommand(
-                std::make_unique<TrimUnderClipsCommand>(std::move(made)));
+        if (!made.empty()) {
+            auto trim = std::make_unique<TrimUnderClipsCommand>(std::move(made));
+            trim->setKeepsOverlap(keepsOverlap);
+            UndoManager::getInstance().executeCommand(std::move(trim));
+        }
         UndoManager::getInstance().endCompoundOperation();
     } else {
         // Normal move: apply to original clips through undo system
@@ -505,8 +507,10 @@ void TrackContentPanel::finishMultiClipDrag() {
                 targetTrackId = INVALID_TRACK_ID;
             }
 
-            UndoManager::getInstance().executeCommand(std::make_unique<MoveClipCommand>(
-                dragInfo.clipId, BeatPosition{newStartBeat}, getTempo(), targetTrackId, moving));
+            auto move = std::make_unique<MoveClipCommand>(
+                dragInfo.clipId, BeatPosition{newStartBeat}, getTempo(), targetTrackId, moving);
+            move->setKeepsOverlap(keepsOverlap);
+            UndoManager::getInstance().executeCommand(std::move(move));
         }
 
         if (isCompound) {
@@ -907,7 +911,7 @@ void TrackContentPanel::moveClipsWithTimeSelection(double deltaBeats) {
     }
 }
 
-void TrackContentPanel::commitClipsInTimeSelection(double deltaBeats) {
+void TrackContentPanel::commitClipsInTimeSelection(double deltaBeats, bool keepsOverlap) {
     if (clipsInTimeSelection_.empty()) {
         return;
     }
@@ -925,6 +929,7 @@ void TrackContentPanel::commitClipsInTimeSelection(double deltaBeats) {
         const double newStartBeat = juce::jmax(0.0, info.originalStartBeat + deltaBeats);
         auto cmd = std::make_unique<MoveClipCommand>(info.clipId, BeatPosition{newStartBeat},
                                                      getTempo(), INVALID_TRACK_ID, moving);
+        cmd->setKeepsOverlap(keepsOverlap);
         UndoManager::getInstance().executeCommand(std::move(cmd));
     }
 
@@ -961,7 +966,7 @@ void TrackContentPanel::previewSelectionCopy(double deltaBeats) {
     }
 }
 
-void TrackContentPanel::commitSelectionCopy(double deltaBeats) {
+void TrackContentPanel::commitSelectionCopy(double deltaBeats, bool keepsOverlap) {
     clearAllClipGhosts();
     auto& clipManager = ClipManager::getInstance();
     auto& undoManager = UndoManager::getInstance();
@@ -1011,8 +1016,11 @@ void TrackContentPanel::commitSelectionCopy(double deltaBeats) {
         }
         copies.insert(copy);
     }
-    if (!copyCommands.empty())
-        undoManager.executeCommand(std::make_unique<TrimUnderClipsCommand>(copyCommands));
+    if (!copyCommands.empty()) {
+        auto trim = std::make_unique<TrimUnderClipsCommand>(copyCommands);
+        trim->setKeepsOverlap(keepsOverlap);
+        undoManager.executeCommand(std::move(trim));
+    }
     undoManager.endCompoundOperation();
 
     clipsInTimeSelection_.clear();

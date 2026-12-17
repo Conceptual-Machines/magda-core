@@ -1752,9 +1752,9 @@ void TrackContentPanel::mouseUp(const juce::MouseEvent& event) {
         }
 
         if (!isCopyingSelection_) {
-            commitClipsInTimeSelection(deltaBeats);
+            commitClipsInTimeSelection(deltaBeats, event.mods.isCommandDown());
         } else if (!needsSplitOnFirstDrag_) {
-            commitSelectionCopy(deltaBeats);
+            commitSelectionCopy(deltaBeats, event.mods.isCommandDown());
         } else if (timelineController) {
             // The copy modifier released without a drag places the edit cursor, as on a clip.
             double cursorBeats = pixelToBeats(event.x);
@@ -2497,6 +2497,16 @@ void TrackContentPanel::modifierKeysChanged(const juce::ModifierKeys& modifiers)
     // tool button follows it. The cursor swaps without waiting for a mouse move.
     EditToolState::arrangement().setAltHeld(modifiers.isAltDown());
     refreshCursorFromMouse();
+
+    // Cmd on a time-selection move or copy keeps what it lands on (#3664).
+    if (isMovingSelection && juce::Component::isMouseButtonDownAnywhere()) {
+        if (modifiers.isCommandDown()) {
+            setMouseCursor(interaction::toJuceCursor(interaction::CursorKind::Overlap));
+        } else {
+            const auto pos = getMouseXYRelative();
+            updateCursorForPosition(pos.x, pos.y);
+        }
+    }
 }
 
 void TrackContentPanel::mouseExit(const juce::MouseEvent& event) {
@@ -2608,7 +2618,8 @@ void TrackContentPanel::rebuildClipComponents() {
         auto clipComp = std::make_unique<ClipComponent>(clip.id, this);
 
         // Set up callbacks - all clip operations go through the undo system
-        clipComp->onClipMoved = [this](ClipId id, double newStartBeat, TrackId newTrackId) {
+        clipComp->onClipMoved = [this](ClipId id, double newStartBeat, TrackId newTrackId,
+                                       bool keepsOverlap) {
             // A track that refuses the clip leaves it on its own.
             if (newTrackId != INVALID_TRACK_ID) {
                 const auto* target = TrackManager::getInstance().getTrack(newTrackId);
@@ -2616,11 +2627,14 @@ void TrackContentPanel::rebuildClipComponents() {
                 if (target == nullptr || dragged == nullptr || !trackAcceptsClip(*target, *dragged))
                     newTrackId = INVALID_TRACK_ID;
             }
-            UndoManager::getInstance().executeCommand(std::make_unique<MoveClipCommand>(
-                id, BeatPosition{newStartBeat}, getTempo(), newTrackId));
+            auto move = std::make_unique<MoveClipCommand>(id, BeatPosition{newStartBeat},
+                                                          getTempo(), newTrackId);
+            move->setKeepsOverlap(keepsOverlap);
+            UndoManager::getInstance().executeCommand(std::move(move));
         };
 
-        clipComp->onClipResized = [this](ClipId id, double newLengthBeats, bool fromStart) {
+        clipComp->onClipResized = [this](ClipId id, double newLengthBeats, bool fromStart,
+                                         bool keepsOverlap) {
             const auto* draggedClip = ClipManager::getInstance().getClip(id);
             if (!draggedClip)
                 return;
@@ -2651,6 +2665,7 @@ void TrackContentPanel::rebuildClipComponents() {
                     std::make_unique<ResizeClipCommand>(cid, BeatDuration{clipLen}, fromStart, bpm);
                 if (clipsToResize.size() > 1)
                     cmd->setTogether(clipsToResize);
+                cmd->setKeepsOverlap(keepsOverlap);
                 UndoManager::getInstance().executeCommand(std::move(cmd));
             }
 

@@ -496,15 +496,18 @@ void MoveClipCommand::execute() {
     if (changesTrack)
         states_.watchTrack(targetTrackId_);
     states_.captureBefore();
-    const auto trimsBefore = clipManager.overlapTrims();
+    const auto trimsBefore = clipManager.overlapEdits();
     {
         const ClipManager::PlacingTogether moving(together_);
+        std::optional<ClipManager::KeepingOverlaps> keeping;
+        if (keepsOverlap_)
+            keeping.emplace();
         if (changesTrack)
             clipManager.placeArrangementClip(clipId_, targetTrackId_, newStartBeat_, tempo_);
         else
             clipManager.moveClipBeats(clipId_, newStartBeat_, tempo_);
     }
-    trimmed_ = clipManager.overlapTrims() != trimsBefore;
+    trimmed_ = clipManager.overlapEdits() != trimsBefore;
     states_.captureAfter();
     executed_ = true;
 }
@@ -532,7 +535,8 @@ void MoveClipCommand::undo() {
 bool MoveClipCommand::canMergeWith(const UndoableCommand* other) const {
     const auto* otherMove = dynamic_cast<const MoveClipCommand*>(other);
     return otherMove != nullptr && !trimmed_ && otherMove->clipId_ == clipId_ &&
-           otherMove->targetTrackId_ == targetTrackId_ && otherMove->together_ == together_;
+           otherMove->targetTrackId_ == targetTrackId_ && otherMove->together_ == together_ &&
+           otherMove->keepsOverlap_ == keepsOverlap_;
 }
 
 void MoveClipCommand::mergeWith(const UndoableCommand* other) {
@@ -577,6 +581,9 @@ void TrimUnderClipsCommand::execute() {
     states_.captureBefore();
     {
         const ClipManager::PlacingTogether placing({placed.begin(), placed.end()});
+        std::optional<ClipManager::KeepingOverlaps> keeping;
+        if (keepsOverlap_)
+            keeping.emplace();
         for (const auto id : placed)
             clipManager.resolveOverlaps(id);
     }
@@ -756,15 +763,18 @@ void ResizeClipCommand::performAction() {
             laneBefore_ = laneOf(clipManager, clip->trackId);
     }
     states_.captureBefore();
-    const auto trimsBefore = clipManager.overlapTrims();
+    const auto trimsBefore = clipManager.overlapEdits();
     {
         const ClipManager::PlacingTogether resizing(together_);
+        std::optional<ClipManager::KeepingOverlaps> keeping;
+        if (keepsOverlap_)
+            keeping.emplace();
         std::optional<ClipManager::OverlapsHeld> held;
         if (!trimsUnder_)
             held.emplace();
         clipManager.resizeClipBeats(clipId_, newLengthBeats_, fromStart_, tempo_);
     }
-    trimmed_ = clipManager.overlapTrims() != trimsBefore;
+    trimmed_ = clipManager.overlapEdits() != trimsBefore;
     states_.captureAfter();
 }
 
@@ -776,7 +786,7 @@ bool ResizeClipCommand::canMergeWith(const UndoableCommand* other) const {
     const auto* otherResize = dynamic_cast<const ResizeClipCommand*>(other);
     return otherResize != nullptr && !trimmed_ && otherResize->clipId_ == clipId_ &&
            otherResize->fromStart_ == fromStart_ && otherResize->trimsUnder_ == trimsUnder_ &&
-           otherResize->together_ == together_;
+           otherResize->together_ == together_ && otherResize->keepsOverlap_ == keepsOverlap_;
 }
 
 void ResizeClipCommand::mergeWith(const UndoableCommand* other) {
@@ -967,6 +977,9 @@ void DuplicateClipCommand::execute() {
         laneBefore_ = laneOf(clipManager, laneTrack_);
     }
     states_.captureBefore();
+    std::optional<ClipManager::KeepingOverlaps> keeping;
+    if (keepsOverlap_)
+        keeping.emplace();
     std::optional<ClipManager::OverlapsHeld> held;
     if (!trimsUnder_)
         held.emplace();

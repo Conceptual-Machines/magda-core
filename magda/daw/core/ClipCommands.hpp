@@ -167,11 +167,17 @@ class MoveClipCommand : public ValidatedCommand {
     void mergeWith(const UndoableCommand* other) override;
     std::optional<EditForm> editForm() const override;
 
+    /// Cmd at the drop: keep what it lands on, both clips playing (#3664).
+    void setKeepsOverlap(bool keeps) {
+        keepsOverlap_ = keeps;
+    }
+
   private:
     ClipId clipId_;
     double newStartBeat_;
     double tempo_;
     TrackId targetTrackId_;
+    bool keepsOverlap_ = false;
     std::unordered_set<ClipId> together_;
     std::vector<ClipInfo> arrangementSnapshot_;
     ClipStateCapture states_;
@@ -200,8 +206,14 @@ class TrimUnderClipsCommand : public UndoableCommand {
     void undo() override;
     std::optional<EditForm> editForm() const override;
 
+    /// Cmd at the drop: keep what it lands on, both clips playing (#3664).
+    void setKeepsOverlap(bool keeps) {
+        keepsOverlap_ = keeps;
+    }
+
   private:
     std::vector<const DuplicateClipCommand*> copies_;
+    bool keepsOverlap_ = false;
     std::vector<std::pair<TrackId, std::vector<ClipInfo>>> lanes_;
     ClipStateCapture states_;
     bool executed_ = false;
@@ -287,6 +299,11 @@ class ResizeClipCommand : public SnapshotCommand<ClipInfo> {
         together_ = std::move(together);
     }
 
+    /// Cmd at the drop: keep what it lands on, both clips playing (#3664).
+    void setKeepsOverlap(bool keeps) {
+        keepsOverlap_ = keeps;
+    }
+
   protected:
     ClipInfo captureState() override;
     void restoreState(const ClipInfo& state) override;
@@ -298,6 +315,7 @@ class ResizeClipCommand : public SnapshotCommand<ClipInfo> {
     bool fromStart_;
     double tempo_;
     bool trimsUnder_ = true;
+    bool keepsOverlap_ = false;
     std::unordered_set<ClipId> together_;
     /// See MoveClipCommand::trimmed_.
     bool trimmed_ = false;
@@ -405,6 +423,11 @@ class DuplicateClipCommand : public ValidatedCommand {
         trimsUnder_ = trims;
     }
 
+    /// Cmd at the drop: keep what it lands on, both clips playing (#3664).
+    void setKeepsOverlap(bool keeps) {
+        keepsOverlap_ = keeps;
+    }
+
   private:
     ClipId sourceClipId_;
     bool trimsUnder_ = true;
@@ -413,6 +436,7 @@ class DuplicateClipCommand : public ValidatedCommand {
     std::vector<ClipInfo> laneBefore_;
     /// The copy the first run made, which a redo restores under the same id.
     ClipId madeClipId_ = INVALID_CLIP_ID;
+    bool keepsOverlap_ = false;
     bool hasExplicitStartBeat_ = false;
     double startBeat_ = 0.0;
     TrackId targetTrackId_;           // INVALID = same track

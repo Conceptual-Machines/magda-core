@@ -3344,6 +3344,10 @@ void ClipManager::resolveOverlaps(ClipId dominantClipId) {
 
     // A copy: the splits below add clips, which can move every ClipInfo in the map.
     const ClipInfo top = *dominant;
+    if (keepingOverlaps_ > 0) {
+        keepOverlapsOf(top);
+        return;
+    }
     const double start = top.placement.startBeat;
     const double end = top.placement.endBeat();
     constexpr double kTouching = 1.0e-9;
@@ -3351,7 +3355,7 @@ void ClipManager::resolveOverlaps(ClipId dominantClipId) {
     std::vector<ClipId> covered;
     for (const auto& [id, clip] : clips_) {
         if (id == top.id || clip.trackId != top.trackId || clip.view != ClipView::Arrangement ||
-            placingTogether_.contains(id) || overlapPlaysThrough(top, clip))
+            placingTogether_.contains(id) || (top.overlapPlaysBoth && clip.overlapPlaysBoth))
             continue;
         if (clip.placement.startBeat < end - kTouching &&
             clip.placement.endBeat() > start + kTouching)
@@ -3394,7 +3398,7 @@ void ClipManager::resolveOverlaps(ClipId dominantClipId) {
     resolvingOverlaps_ = false;
     if (covered.empty())
         return;
-    ++overlapTrims_;
+    ++overlapEdits_;
 
     // The selection lives apart from the clips, so what the trim removed leaves it here.
     auto& selection = SelectionManager::getInstance();
@@ -3420,6 +3424,73 @@ ClipManager::OverlapsHeld::~OverlapsHeld() {
     --ClipManager::getInstance().overlapsHeld_;
 }
 
+ClipManager::KeepingOverlaps::KeepingOverlaps() {
+    ++ClipManager::getInstance().keepingOverlaps_;
+}
+
+ClipManager::KeepingOverlaps::~KeepingOverlaps() {
+    --ClipManager::getInstance().keepingOverlaps_;
+}
+
+void ClipManager::keepOverlapsOf(const ClipInfo& top) {
+    std::vector<ClipId> changed;
+    const auto plays = [&changed](ClipInfo& clip, bool crossfades) {
+        if (clip.overlapPlaysBoth && (!crossfades || clip.autoCrossfade))
+            return;
+        clip.overlapPlaysBoth = true;
+        clip.autoCrossfade = clip.autoCrossfade || crossfades;
+        changed.push_back(clip.id);
+    };
+
+    for (auto& [id, clip] : clips_) {
+        if (id == top.id || clip.trackId != top.trackId || clip.view != ClipView::Arrangement ||
+            placingTogether_.contains(id) ||
+            !(clip.placement.startBeat < top.placement.endBeat()) ||
+            !(clip.placement.endBeat() > top.placement.startBeat))
+            continue;
+        const bool crossfades = clip.isAudio() && top.isAudio();
+        plays(clip, crossfades);
+        plays(*getClip(top.id), crossfades);
+    }
+    if (changed.empty())
+        return;
+
+    ++overlapEdits_;
+    stackMidiPlayingTogether(top.id);
+    for (const auto id : changed)
+        notifyClipPropertyChanged(id);
+}
+
+void ClipManager::stackMidiPlayingTogether(ClipId clipId) {
+    const auto* seed = getClip(clipId);
+    if (seed == nullptr || !seed->isMidi() || seed->view != ClipView::Arrangement)
+        return;
+
+    // Every MIDI clip reached through overlaps that play both, from this one.
+    std::vector<ClipInfo*> group{getClip(clipId)};
+    for (size_t i = 0; i < group.size(); ++i)
+        for (auto& [id, clip] : clips_)
+            if (clip.isMidi() && clip.trackId == seed->trackId &&
+                clip.view == ClipView::Arrangement && !std::ranges::contains(group, &clip) &&
+                overlapPlaysThrough(*group[i], clip))
+                group.push_back(&clip);
+    if (group.size() < 2)
+        return;
+
+    // The group keeps the stack places it holds, handed out so the later start sits lower.
+    std::vector<int> places;
+    for (const auto* clip : group)
+        places.push_back(clip->stackOrder);
+    std::ranges::sort(places);
+    std::ranges::sort(group, [](const ClipInfo* a, const ClipInfo* b) {
+        if (a->placement.startBeat != b->placement.startBeat)
+            return a->placement.startBeat > b->placement.startBeat;
+        return a->id < b->id;
+    });
+    for (size_t i = 0; i < group.size(); ++i)
+        group[i]->stackOrder = places[i];
+}
+
 // ============================================================================
 // Private Helpers
 // ============================================================================
@@ -3428,6 +3499,7 @@ void ClipManager::bringToFrontOfStack(ClipInfo& clip) {
     if (clip.view != ClipView::Arrangement)
         return;
     clip.stackOrder = nextStackOrder_++;
+    stackMidiPlayingTogether(clip.id);
 }
 
 void ClipManager::notifyClipsChanged() {

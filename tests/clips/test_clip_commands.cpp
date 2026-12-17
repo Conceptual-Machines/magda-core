@@ -2095,13 +2095,23 @@ TEST_CASE("resolveOverlaps - a clip landing on another trims it", "[clip][overla
         CHECK(cm.getClip(covered)->placement.lengthBeats == Catch::Approx(6.0));
     }
 
-    SECTION("clips set to play through it are left alone") {
+    SECTION("a pair that both play through is left alone") {
+        ClipId covered = createAudio(track, 0.0, 8.0);
+        ClipId mover = createAudio(track, 16.0, 8.0);
+        cm.setOverlapPlaysBoth(covered, true);
+        cm.setOverlapPlaysBoth(mover, true);
+        cm.moveClipBeats(mover, 4.0, 120.0);
+
+        CHECK(cm.getClip(covered)->placement.lengthBeats == Catch::Approx(8.0));
+    }
+
+    SECTION("a clip that once kept an overlap still trims a fresh one") {
         ClipId covered = createAudio(track, 0.0, 8.0);
         ClipId mover = createAudio(track, 16.0, 8.0);
         cm.setOverlapPlaysBoth(mover, true);
         cm.moveClipBeats(mover, 4.0, 120.0);
 
-        CHECK(cm.getClip(covered)->placement.lengthBeats == Catch::Approx(8.0));
+        CHECK(cm.getClip(covered)->placement.lengthBeats == Catch::Approx(4.0));
     }
 
     SECTION("clips in the same gesture do not trim each other") {
@@ -2373,6 +2383,69 @@ TEST_CASE("resolveOverlaps - a clip trimmed away leaves the selection", "[clip][
     CHECK_FALSE(selection.isClipSelected(covered));
     CHECK(selection.isClipSelected(kept));
     selection.clearSelection();
+}
+
+TEST_CASE("Cmd at the drop keeps the overlap, both clips playing", "[clip][overlap][3664]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+
+    SECTION("MIDI: the clip on the right stacks below") {
+        ClipId left = createMidi(track, 0.0, 8.0);
+        ClipId right = createMidi(track, 16.0, 8.0);
+
+        MoveClipCommand move(right, BeatPosition{4.0}, 120.0);
+        move.setKeepsOverlap(true);
+        move.execute();
+
+        const auto* l = cm.getClip(left);
+        const auto* r = cm.getClip(right);
+        CHECK(l->placement.lengthBeats == Catch::Approx(8.0));
+        CHECK((l->overlapPlaysBoth && r->overlapPlaysBoth));
+        CHECK(clipSitsBelow(*r, *l));
+
+        // Moved again without Cmd and still over it, it stays below.
+        MoveClipCommand nudge(right, BeatPosition{5.0}, 120.0);
+        nudge.execute();
+        CHECK(clipSitsBelow(*cm.getClip(right), *cm.getClip(left)));
+
+        nudge.undo();
+        move.undo();
+        CHECK_FALSE(cm.getClip(left)->overlapPlaysBoth);
+        CHECK_FALSE(cm.getClip(right)->overlapPlaysBoth);
+    }
+
+    SECTION("audio: the overlap crossfades") {
+        ClipId left = createAudio(track, 0.0, 8.0);
+        ClipId right = createAudio(track, 16.0, 8.0);
+        cm.setAutoCrossfade(left, false);
+        cm.setAutoCrossfade(right, false);
+
+        ResizeClipCommand grow(left, BeatDuration{18.0}, false, 120.0);  // over [16,18]
+        grow.setKeepsOverlap(true);
+        grow.execute();
+
+        CHECK(cm.getClip(right)->placement.startBeat == Catch::Approx(16.0));
+        const auto fade = cm.getCrossfadeAtStart(right);
+        REQUIRE(fade.has_value());
+        CHECK(fade->leftClipId == left);
+        CHECK(fade->endBeat == Catch::Approx(18.0));
+    }
+
+    SECTION("copies keep what they land on") {
+        ClipId under = createMidi(track, 0.0, 8.0);
+        ClipId source = createMidi(track, 16.0, 4.0);
+        DuplicateClipCommand copy(source, BeatPosition{2.0}, track, 120.0);
+        copy.setTrimsUnder(false);
+        copy.execute();
+        TrimUnderClipsCommand keep({&copy});
+        keep.setKeepsOverlap(true);
+        keep.execute();
+
+        CHECK(cm.getClip(under)->placement.lengthBeats == Catch::Approx(8.0));
+        CHECK(cm.getClipsOnTrack(track).size() == 3);
+        CHECK(cm.getClip(copy.getDuplicatedClipId())->overlapPlaysBoth);
+    }
 }
 
 // ============================================================================

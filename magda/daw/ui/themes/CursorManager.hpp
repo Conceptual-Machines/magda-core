@@ -49,6 +49,10 @@ class CursorManager {
     const juce::MouseCursor& getGhostCopyCursor() const {
         return ghostCopyCursor;
     }
+    /// Shown while Cmd is held on a clip drag: the drop keeps what it overlaps (#3664).
+    const juce::MouseCursor& getOverlapCursor() const {
+        return overlapCursor;
+    }
     /// Shown while Alt is held over a glide segment that can be bent (#2198).
     const juce::MouseCursor& getCurveBendCursor() const {
         return curveBendCursor;
@@ -66,6 +70,7 @@ class CursorManager {
                                               juce::Point<float> hotspot);
     static juce::MouseCursor createNoteRepeatCursor();
     static juce::MouseCursor createGhostCopyCursor();
+    static juce::MouseCursor createOverlapCursor();
     static juce::MouseCursor createCurveBendCursor();
 
     juce::MouseCursor zoomCursor;
@@ -78,6 +83,7 @@ class CursorManager {
     juce::MouseCursor bladeCursor;
     juce::MouseCursor glueCursor;
     juce::MouseCursor ghostCopyCursor;
+    juce::MouseCursor overlapCursor;
     juce::MouseCursor curveBendCursor;
 };
 

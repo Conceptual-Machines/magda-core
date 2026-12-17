@@ -55,6 +55,7 @@ enum class CursorKind {
     Erase,      // CursorManager::getEraseCursor()
     Blade,      // CursorManager::getBladeCursor()
     GhostCopy,  // CursorManager::getGhostCopyCursor() — link glyph, Alt+Shift copy-drag
+    Overlap,    // CursorManager::getOverlapCursor() — Cmd on a clip drag keeps the overlap
 };
 
 /** Plain-bool modifier snapshot so tests don't need juce::ModifierKeys. */

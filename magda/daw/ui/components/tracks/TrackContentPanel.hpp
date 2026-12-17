@@ -243,7 +243,8 @@ class TrackContentPanel : public juce::Component,
     // Multi-clip drag methods (public for ClipComponent access)
     void startMultiClipDrag(ClipId anchorClipId, const juce::Point<int>& startPos);
     void updateMultiClipDrag(const juce::Point<int>& currentPos);
-    void finishMultiClipDrag();
+    /// @p keepsOverlap: Cmd at the drop, so what the clips land on is kept (#3664).
+    void finishMultiClipDrag(bool keepsOverlap = false);
 
     // ------------------------------------------------------------------
     // Clip drag destinations (#2179)
@@ -435,11 +436,11 @@ class TrackContentPanel : public juce::Component,
     void splitClipsAtSelectionBoundaries();
     void captureClipsInTimeSelection();
     void moveClipsWithTimeSelection(double deltaBeats);
-    void commitClipsInTimeSelection(double deltaBeats);
+    void commitClipsInTimeSelection(double deltaBeats, bool keepsOverlap = false);
     /** @brief Ghost each captured clip's selected slice at its drop position. */
     void previewSelectionCopy(double deltaBeats);
     /** @brief Copy each captured clip's selected slice @p deltaBeats later, leaving it whole. */
-    void commitSelectionCopy(double deltaBeats);
+    void commitSelectionCopy(double deltaBeats, bool keepsOverlap = false);
 
     // Clips captured during time selection resize (for trim-on-drag)
     struct ClipOriginalData {

@@ -134,8 +134,10 @@ class ClipComponent : public juce::Component,
 
     // Callbacks
     /// clipId, newStartBeat, and the track it moves to, or INVALID_TRACK_ID for its own.
-    std::function<void(ClipId, double, TrackId)> onClipMoved;
-    std::function<void(ClipId, double, bool)> onClipResized;  // clipId, newLengthBeats, fromStart
+    /// clipId, newStartBeat, targetTrack, keepsOverlap (Cmd at the drop)
+    std::function<void(ClipId, double, TrackId, bool)> onClipMoved;
+    /// clipId, newLengthBeats, fromStart, keepsOverlap
+    std::function<void(ClipId, double, bool, bool)> onClipResized;
     std::function<void(ClipId)> onClipSelected;
     std::function<void(ClipId)> onClipDoubleClicked;
     std::function<void(ClipId, double)> onClipSplit;          // clipId, splitBeat (Alt+click)
@@ -216,6 +218,8 @@ class ClipComponent : public juce::Component,
         std::numeric_limits<double>::max();  // Beats the right edge can move forward
     double multiResizeMaxLeftBeats_ =
         std::numeric_limits<double>::max();  // Beats the left edge can move back
+    /// The same limit counting only bar 0, for a Cmd resize that keeps overlaps (#3664).
+    double multiResizeMaxLeftToZeroBeats_ = std::numeric_limits<double>::max();
     DragThrottle stretchThrottle_{50};
     // Neighbours have to repaint while this clip is dragged: a crossfade is a
     // property of a pair, so the other side's overlay changes too (#2003).
@@ -349,6 +353,8 @@ class ClipComponent : public juce::Component,
     // both derive from interaction::clipHit() so they can never disagree.
     interaction::ClipSnapshot makeHitSnapshot() const;
     void updateCursor(const juce::ModifierKeys& mods = {});
+    /// The overlap cursor while Cmd is held on a move or resize drag; false when not dragging.
+    bool updateDragCursor(const juce::ModifierKeys& mods);
     // Reactive recompute (#1720): re-derive hover flags + cursor from the
     // current mouse position when hit-test inputs change without a mouse
     // event (selection state, gesture end). No-op unless idle-hovering.

@@ -493,9 +493,9 @@ void ClipComponent::paint(juce::Graphics& g) {
                            static_cast<float>(region.getY()), 1.0f);
             }
 
-            // Edges of the covered stretch, so a cover starting or ending inside
-            // this clip has a readable boundary.
-            g.setColour(juce::Colours::white.withAlpha(0.28f));
+            // Edges of the stretch both play, so where the overlap starts and ends reads at a
+            // glance.
+            g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_ATTENTION).withAlpha(0.85f));
             g.drawVerticalLine(region.getX(), static_cast<float>(region.getY()),
                                static_cast<float>(region.getBottom()));
             g.drawVerticalLine(region.getRight() - 1, static_cast<float>(region.getY()),
@@ -599,7 +599,8 @@ size_t ClipComponent::computeWaveformHash(const ClipInfo& clip) {
 void ClipComponent::timerCallback() {
     if (mouseIsOver_) {
         const auto mods = juce::ModifierKeys::currentModifiers;
-        updateCursor(mods);
+        if (!updateDragCursor(mods))
+            updateCursor(mods);
         startTimer(50);
     } else {
         stopTimer();
@@ -1853,6 +1854,7 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
             // preview runs straight through clips the user cannot see, and
             // resolveOverlaps silently trims or deletes them on mouse up.
             multiResizeMaxLeftBeats_ = std::numeric_limits<double>::max();
+            multiResizeMaxLeftToZeroBeats_ = std::numeric_limits<double>::max();
             const auto& selectedLeft = SelectionManager::getInstance().getSelectedClips();
             if (selectedLeft.size() > 1 && selectedLeft.count(clipId_)) {
                 auto& cm = ClipManager::getInstance();
@@ -1864,6 +1866,8 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
                     const double cStart = c->placement.startBeat;
                     // Bar 0 is a hard wall even with no neighbour in the way.
                     multiResizeMaxLeftBeats_ = juce::jmin(multiResizeMaxLeftBeats_, cStart);
+                    multiResizeMaxLeftToZeroBeats_ =
+                        juce::jmin(multiResizeMaxLeftToZeroBeats_, cStart);
 
                     for (auto otherId : cm.getClipsOnTrack(c->trackId)) {
                         if (selectedLeft.count(otherId))
@@ -1987,6 +1991,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             // Continue multi-clip drag
             parentPanel_->updateMultiClipDrag(e.getEventRelativeTo(parentPanel_).getPosition());
         }
+        updateDragCursor(e.mods);
         return;
     }
 
@@ -1995,6 +2000,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
     if (!isDragging_)
         toFront(false);
     isDragging_ = true;
+    updateDragCursor(e.mods);
 
     // Convert pixel delta to time delta
     // getZoom() returns pixels per beat (ppb)
@@ -2115,10 +2121,12 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                     finalStartBeats = juce::jmax(finalStartBeats, *fileStart);
 
             // Clamp so no clip in the selection overruns a preceding
-            // non-selected clip (or bar 0).
+            // non-selected clip (or bar 0). Cmd keeps the overlap, so only bar 0 stops it (#3664).
             if (!dragStartSelectedClipSnapshots_.empty())
-                finalStartBeats = juce::jmax(finalStartBeats,
-                                             startPlacement.startBeat - multiResizeMaxLeftBeats_);
+                finalStartBeats = juce::jmax(
+                    finalStartBeats, startPlacement.startBeat -
+                                         (e.mods.isCommandDown() ? multiResizeMaxLeftToZeroBeats_
+                                                                 : multiResizeMaxLeftBeats_));
 
             const double finalLenBeats = endBeats - finalStartBeats;
             previewStartBeats_ = finalStartBeats;
@@ -2199,8 +2207,8 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
                                    dragStartFileDuration_, tempoBPM, currentTempoMap()));
             }
 
-            // Clamp to avoid overlapping next non-selected clip
-            if (!dragStartSelectedClipSnapshots_.empty()) {
+            // Clamp to avoid overlapping next non-selected clip, unless Cmd keeps it (#3664)
+            if (!dragStartSelectedClipSnapshots_.empty() && !e.mods.isCommandDown()) {
                 finalLengthBeats = juce::jmin(finalLengthBeats, startPlacement.lengthBeats +
                                                                     multiResizeMaxRightBeats_);
             }
@@ -2529,7 +2537,7 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
         dragMode_ = DragMode::None;
         isDragging_ = false;
         shouldDeselectOnMouseUp_ = false;
-        parentPanel_->finishMultiClipDrag();
+        parentPanel_->finishMultiClipDrag(e.mods.isCommandDown());
         return;
     }
 
@@ -2542,6 +2550,8 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
         isDragging_ = false;
         isCommitting_ = true;
         const double commitTempoBPM = parentPanel_ ? parentPanel_->getTempo() : 120.0;
+        // Cmd at the drop keeps what the clip lands on, both playing (#3664).
+        const bool keepsOverlap = e.mods.isCommandDown();
 
         // SafePointer guard: any commit below can trigger rebuildClipComponents()
         // (overlap resolution, model listeners relayouting the arrangement),
@@ -2583,6 +2593,7 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                     auto cmd = std::make_unique<DuplicateClipCommand>(
                         clipId_, BeatPosition{finalStartBeats}, targetTrackId, dupTempo, -1,
                         isDuplicatingGhost_);
+                    cmd->setKeepsOverlap(keepsOverlap);
                     auto* cmdPtr = cmd.get();
                     UndoManager::getInstance().executeCommand(std::move(cmd));
                     // Select the duplicate — must happen before SafePointer check
@@ -2609,7 +2620,8 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                     if (onClipMoved) {
                         onClipMoved(clipId_, finalStartBeats,
                                     targetTrackId != dragStartTrackId_ ? targetTrackId
-                                                                       : INVALID_TRACK_ID);
+                                                                       : INVALID_TRACK_ID,
+                                    keepsOverlap);
                         if (safeThis == nullptr)
                             return;
                     }
@@ -2645,7 +2657,7 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
 
                 dragStartSelectedClipSnapshots_.clear();
                 if (onClipResized) {
-                    onClipResized(clipId_, finalLengthBeats, true);
+                    onClipResized(clipId_, finalLengthBeats, true, keepsOverlap);
                 }
                 break;
             }
@@ -2680,7 +2692,7 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
 
                 dragStartSelectedClipSnapshots_.clear();
                 if (onClipResized) {
-                    onClipResized(clipId_, finalLengthBeats, false);
+                    onClipResized(clipId_, finalLengthBeats, false, keepsOverlap);
                 }
                 break;
             }
@@ -3043,6 +3055,7 @@ void ClipComponent::modifierKeysChanged(const juce::ModifierKeys& mods) {
     // cursor table is enough. During a drag the gesture owns the cursor.
     if (mouseIsOver_ && !juce::Component::isMouseButtonDownAnywhere())
         updateCursor(mods);
+    updateDragCursor(mods);
     if (mouseIsOver_)
         repaintVolumeHandle();
     juce::Component::modifierKeysChanged(mods);
@@ -3260,6 +3273,18 @@ interaction::ClipSnapshot ClipComponent::makeHitSnapshot() const {
         s.mixHandles = !magda::araPluginForClip(clip->id).has_value();
     }
     return s;
+}
+
+bool ClipComponent::updateDragCursor(const juce::ModifierKeys& mods) {
+    const bool placing = dragMode_ == DragMode::Move || dragMode_ == DragMode::ResizeLeft ||
+                         dragMode_ == DragMode::ResizeRight;
+    if (!isDragging_ || !placing)
+        return false;
+    if (mods.isCommandDown())
+        setMouseCursor(interaction::toJuceCursor(interaction::CursorKind::Overlap));
+    else
+        updateCursor(mods);
+    return true;
 }
 
 void ClipComponent::updateCursor(const juce::ModifierKeys& mods) {

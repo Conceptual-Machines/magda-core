@@ -940,15 +940,16 @@ class ClipManager {
      * @brief Trim what @p dominantClipId lands on, and put it on top of its lane (#3664).
      *
      * A clip it covers partly loses that part, one it lands inside is split around it, and one it
-     * covers whole is deleted. Clips set to play through it, and clips in a
-     * @ref PlacingTogether scope, are left alone. Inside an @ref OverlapsHeld scope it only
-     * restacks.
+     * covers whole is deleted. A clip that already plays through overlaps with it, as both do
+     * after a kept overlap, and clips in a @ref PlacingTogether scope are left alone. Inside an
+     * @ref OverlapsHeld scope it only restacks; inside @ref KeepingOverlaps it keeps them.
      */
     void resolveOverlaps(ClipId dominantClipId);
 
-    /// How many placements have trimmed something, so a command can tell whether its own did.
-    std::uint64_t overlapTrims() const {
-        return overlapTrims_;
+    /// How many placements have trimmed or kept something, so a command can tell whether its
+    /// own did.
+    std::uint64_t overlapEdits() const {
+        return overlapEdits_;
     }
 
     /// Clips placed in one gesture, which move as a block and never trim one another.
@@ -970,6 +971,15 @@ class ClipManager {
         ~OverlapsHeld();
         OverlapsHeld(const OverlapsHeld&) = delete;
         OverlapsHeld& operator=(const OverlapsHeld&) = delete;
+    };
+
+    /// Placements that keep what they overlap, both clips playing; audio pairs crossfade.
+    class KeepingOverlaps {
+      public:
+        KeepingOverlaps();
+        ~KeepingOverlaps();
+        KeepingOverlaps(const KeepingOverlaps&) = delete;
+        KeepingOverlaps& operator=(const KeepingOverlaps&) = delete;
     };
 
     /// Move every event off @p from and onto @p to. Used when a relink target
@@ -1062,8 +1072,9 @@ class ClipManager {
     /// trim is under way (its own resizes and splits must not resolve again).
     std::unordered_set<ClipId> placingTogether_;
     int overlapsHeld_ = 0;
+    int keepingOverlaps_ = 0;
     bool resolvingOverlaps_ = false;
-    std::uint64_t overlapTrims_ = 0;
+    std::uint64_t overlapEdits_ = 0;
     ClipId selectedClipId_ = INVALID_CLIP_ID;
     ClipId lastTriggeredSessionClipId_ = INVALID_CLIP_ID;
 
@@ -1072,6 +1083,12 @@ class ClipManager {
     /// user touched last — and the clip they just dropped is the one that owns
     /// the span it landed on.
     void bringToFrontOfStack(ClipInfo& clip);
+
+    /// MIDI clips that play over one another stack by start, the later one below.
+    void stackMidiPlayingTogether(ClipId clipId);
+
+    /// Both sides of every overlap of @p top play, and audio pairs crossfade.
+    void keepOverlapsOf(const ClipInfo& top);
 
     /// Assign a fresh link group to the clip if it has none. Returns the group id, 0 when
     /// the link group ranges are spent.
