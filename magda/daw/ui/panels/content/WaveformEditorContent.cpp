@@ -274,7 +274,7 @@ WaveformEditorContent::WaveformEditorContent() {
                 return;
             }
             const double loopSource = info.loopRegionLengthSource;
-            const double phase = info.timelineToSource(position - info.loopStartPositionSeconds);
+            const double phase = info.loopPhaseAt(position);
             const double wrapped = std::fmod(std::fmod(phase, loopSource) + loopSource, loopSource);
             magda::UndoManager::getInstance().executeCommand(
                 std::make_unique<magda::SetClipLoopPhaseCommand>(editingClipId_, wrapped));

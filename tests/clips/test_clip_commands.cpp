@@ -19,6 +19,7 @@
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/engine/AudioEngine.hpp"
 #include "magda/daw/project/ProjectManager.hpp"
+#include "magda/daw/ui/components/waveform/WarpedWaveformRenderer.hpp"
 
 /**
  * Tests for ClipCommand undo/redo operations
@@ -2322,6 +2323,65 @@ TEST_CASE("Set 1 Here on a warped clip's left border puts bar 1 on the border",
     REQUIRE(event.beatOneSeconds() == event.anchorSeconds());
     REQUIRE(ClipDisplayInfo::from(clip, 120.0, 30.0).beatOnePositionSeconds ==
             Catch::Approx(border));
+}
+
+TEST_CASE("A warped loop sits on the axis where playback folds it", "[clip][display][warp][loop]") {
+    // Markers (0,0) (2,1) (4,2) (8,8) at 120 BPM: an axis beat is half a warp second.
+    auto clip = makeWarpedSliceClip();
+    clip.loopEnabled = true;
+    auto& event = *clip.primaryEvent();
+    event.setLoopStartSeconds(2.0);   // warp 1 s, beat 2
+    event.setLoopLengthSeconds(2.0);  // to source 4 s, warp 2 s, beat 4
+    event.setAnchorSeconds(3.0);      // warp 1.5 s, beat 3
+    const auto info = ClipDisplayInfo::from(clip, 120.0, 30.0);
+
+    REQUIRE(info.loopStartPositionSeconds == Catch::Approx(2.0));
+    REQUIRE(info.loopEndPositionSeconds == Catch::Approx(4.0));
+    REQUIRE(info.loopPhasePositionSeconds == Catch::Approx(3.0));
+    REQUIRE(info.clipEdgeSpan(4.0).first == Catch::Approx(3.0));
+
+    SECTION("the loop drawn where it is moves nothing") {
+        const auto edit = info.loopEdit(2.0, 4.0, false);
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Move);
+        REQUIRE(edit.startSeconds == Catch::Approx(2.0));
+    }
+
+    SECTION("a loop end dragged reads the source through the warp") {
+        const auto edit = info.loopEdit(2.0, 6.0, false);  // to warp 3 s, source 4 2/3 s
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Source);
+        REQUIRE(edit.lengthSeconds == Catch::Approx(2.0 + 2.0 / 3.0));
+        REQUIRE(info.loopEdit(2.0, 6.0, true).lengthBeats ==
+                Catch::Approx(2.0 * (2.0 + 2.0 / 3.0)));
+    }
+
+    SECTION("a loop moved along the warp keeps its ends where they were drawn") {
+        const auto edit = info.loopEdit(4.0, 6.0, false);  // warp 2 to 3 s
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Source);
+        REQUIRE(edit.startSeconds == Catch::Approx(4.0));
+        REQUIRE(edit.lengthSeconds == Catch::Approx(2.0 / 3.0));
+    }
+
+    SECTION("a phase dragged to an axis position plays the audio under it") {
+        REQUIRE(info.loopPhaseAt(3.0) == Catch::Approx(1.0));
+        REQUIRE(info.loopPhaseAt(5.0) == Catch::Approx(1.0));  // a cycle later
+    }
+
+    SECTION("Set 1 Here on the loop's start border puts bar 1 there") {
+        event.beatOneSamples = event.secondsToSourceSamples(info.startEdgeSource);
+        REQUIRE(ClipDisplayInfo::from(clip, 120.0, 30.0).beatOnePositionSeconds ==
+                Catch::Approx(3.0));
+    }
+
+    SECTION("the arrangement draws one cycle of the loop, bounded by the warp map") {
+        const auto cycle = daw::ui::loopCycleMarkers(event.warpMarkers, 1.0, 2.0);
+        REQUIRE(cycle.size() == 2);
+        REQUIRE(cycle.front().sourceTime == Catch::Approx(2.0));
+        REQUIRE(cycle.back().sourceTime == Catch::Approx(4.0));
+        const auto wider = daw::ui::loopCycleMarkers(event.warpMarkers, 0.5, 3.0);
+        REQUIRE(wider.size() == 4);
+        REQUIRE(wider.front().sourceTime == Catch::Approx(1.0));
+        REQUIRE(wider.back().sourceTime == Catch::Approx(4.0 + 4.0 / 6.0));
+    }
 }
 
 TEST_CASE("A looped clip's start border is its phase within the loop", "[clip][display][3651]") {

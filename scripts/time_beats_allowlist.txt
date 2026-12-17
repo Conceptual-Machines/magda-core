@@ -68,6 +68,8 @@ magda/daw/core/ClipOperations.hpp | naturalSourceDuration = event->interpTotalBe
 magda/daw/core/ClipOperations.hpp | newLengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, newLengthBeats);
 magda/daw/core/ClipOperations.hpp | newLengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, newLengthBeats);
 magda/daw/core/ClipOperations.hpp | newLengthBeats = juce::jmax(MIN_CLIP_LENGTH * bpm / 60.0, newLengthBeats);
+magda/daw/core/ClipOperations.hpp | return seconds != nullptr ? seconds->beatToTime(beat) : beat;
+magda/daw/core/ClipOperations.hpp | return seconds != nullptr ? seconds->timeToBeat(axis) : axis;
 magda/daw/core/ClipSourceMap.cpp | : event->lengthBeats * 60.0 / projectBpm * map.rate_;
 magda/daw/core/ClipSourceMap.cpp | beatFace_ ? eventBeat * 60.0 / event_.interpBpm : eventBeat * 60.0 / projectBpm_ * rate_;
 magda/daw/core/ClipSourceMap.cpp | map.extent_ = map.beatFace_ ? event->lengthBeats * 60.0 / event->interpBpm
@@ -208,7 +210,6 @@ magda/daw/ui/panels/content/WaveformEditorContent.cpp | return bpm > 0.0 ? (toBe
 magda/daw/ui/panels/content/WaveformEditorContent.cpp | return tc->tempoMap()->beatToTime(toBeat) - tc->tempoMap()->beatToTime(fromBeat);
 magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | const double displaySeconds = magda::TimelineUtils::beatsToSeconds(displayBeats, bpm);
 magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | primaryClipId(), sourceSecondsOf(newLoopLengthBeats) * interpBpm / 60.0));
-magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | return info.timelineToSource(magda::TimelineUtils::beatsToSeconds(displayBeats, bpm));
 magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | return magda::ClipOperations::MIN_CLIP_LENGTH * validBpm / 60.0;
 magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp | return magda::TimelineUtils::secondsToBeats(seconds, bpm);
 magda/daw/ui/panels/content/inspector/clip/ClipInspectorState.cpp | magda::TimelineUtils::secondsToBeats(info.loopEndPositionSeconds, loopBpm) - beatOne,
@@ -319,5 +320,3 @@ magda/engine/transport/TransportClock.cpp | count.beats = {tempo.timeToBeat(coun
 magda/engine/transport/TransportClock.cpp | if (std::abs(error) * secondsPerBeat > kPhaseJumpSeconds) {
 magda/engine/transport/TransportClock.cpp | return tempo.timeToBeat(secondsAfter(samples));
 magda/engine/transport/TransportClock.cpp | tempo.beatToTime(countFromBeat_) + (static_cast<double>(samplesCounted_) / sampleRate_);
-magda/daw/core/ClipOperations.hpp | return seconds != nullptr ? seconds->beatToTime(beat) : beat;
-magda/daw/core/ClipOperations.hpp | return seconds != nullptr ? seconds->timeToBeat(axis) : axis;

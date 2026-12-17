@@ -1424,18 +1424,8 @@ void WaveformGridComponent::mouseDown(const juce::MouseEvent& event) {
     dragStartSpeedRatio_ = magda::audioEventRef(*clip).speedRatio;
     dragStartLengthBeats_ = clip->placement.lengthBeats;
 
-    if (dragMode_ == DragMode::PhaseMarker) {
-        double phase = magda::audioEventRef(*clip).anchorSeconds() -
-                       magda::audioEventRef(*clip).loopStartSeconds();
-        if (magda::audioEventRef(*clip).loopLengthSeconds() > 0.0) {
-            phase = std::fmod(std::fmod(phase, magda::audioEventRef(*clip).loopLengthSeconds()) +
-                                  magda::audioEventRef(*clip).loopLengthSeconds(),
-                              magda::audioEventRef(*clip).loopLengthSeconds());
-        } else {
-            phase = juce::jmax(0.0, phase);
-        }
-        dragStartLoopOffset_ = phase;
-    }
+    if (dragMode_ == DragMode::PhaseMarker)
+        dragStartPhaseAxis_ = displayInfo_.loopPhasePositionSeconds;
 
     // Use full file extent (timeline-time) for resize operations — that's
     // the visual boundary in the waveform editor. Falls back to clip
@@ -1545,19 +1535,14 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
     // Calculate absolute values from original drag start values
     switch (dragMode_) {
         case DragMode::ResizeLeft: {
-            double fileDelta = displayInfo_.timelineToSource(deltaOnAxis);
-            double newOffset = dragStartAudioOffset_ + fileDelta;
+            // The edge moves on the axis, which is warp time when warped.
+            double edgeAxis = displayInfo_.sourceToAxis(dragStartAudioOffset_) + deltaOnAxis;
+            if (snapEnabled_)
+                edgeAxis = snapPositionToGrid(edgeAxis);
+            double newOffset = displayInfo_.axisToSource(edgeAxis);
             if (dragStartFileDuration_ > 0.0)
                 newOffset = juce::jmin(newOffset, dragStartFileDuration_);
             newOffset = juce::jmax(0.0, newOffset);
-            if (snapEnabled_) {
-                double timelineOffset = displayInfo_.sourceToTimeline(newOffset);
-                timelineOffset = snapPositionToGrid(timelineOffset);
-                newOffset = displayInfo_.timelineToSource(timelineOffset);
-                if (dragStartFileDuration_ > 0.0)
-                    newOffset = juce::jmin(newOffset, dragStartFileDuration_);
-                newOffset = juce::jmax(0.0, newOffset);
-            }
 
             double bpm = timeRuler_ ? timeRuler_->getTempo() : magda::DEFAULT_BPM;
             if (clip->loopEnabled) {
@@ -1574,32 +1559,15 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
             break;
         }
         case DragMode::PhaseMarker: {
-            // Phase is in source seconds, wrapped into [0, loopLength). Convert the timeline-
-            // pixel delta to a source-time delta and add it to the captured start phase.
-            double timelineDelta = (event.x - dragStartX_) / horizontalZoom_;
-            double sourceDelta = displayInfo_.timelineToSource(timelineDelta);
-            double newPhase = dragStartLoopOffset_ + sourceDelta;
-            if (magda::audioEventRef(*clip).loopLengthSeconds() > 0.0) {
-                newPhase =
-                    std::fmod(std::fmod(newPhase, magda::audioEventRef(*clip).loopLengthSeconds()) +
-                                  magda::audioEventRef(*clip).loopLengthSeconds(),
-                              magda::audioEventRef(*clip).loopLengthSeconds());
-            } else {
-                newPhase = juce::jmax(0.0, newPhase);
-            }
-            if (snapEnabled_) {
-                double timelinePhase = displayInfo_.sourceToTimeline(newPhase);
-                timelinePhase = snapPositionToGrid(timelinePhase);
-                newPhase = displayInfo_.timelineToSource(timelinePhase);
-                if (magda::audioEventRef(*clip).loopLengthSeconds() > 0.0) {
-                    newPhase = std::fmod(
-                        std::fmod(newPhase, magda::audioEventRef(*clip).loopLengthSeconds()) +
-                            magda::audioEventRef(*clip).loopLengthSeconds(),
-                        magda::audioEventRef(*clip).loopLengthSeconds());
-                } else {
-                    newPhase = juce::jmax(0.0, newPhase);
-                }
-            }
+            // The marker moves on the axis and snaps to the lines drawn there; the phase is the
+            // source seconds from the loop start it then plays, wrapped into the loop.
+            double phaseAxis = dragStartPhaseAxis_ + deltaOnAxis;
+            if (snapEnabled_)
+                phaseAxis = snapPositionToGrid(phaseAxis);
+            double newPhase = displayInfo_.loopPhaseAt(phaseAxis);
+            const double loopLength = magda::audioEventRef(*clip).loopLengthSeconds();
+            newPhase = loopLength > 0.0 ? magda::wrapPhase(newPhase, loopLength)
+                                        : juce::jmax(0.0, newPhase);
             magda::ClipOperations::setAudioLoopPhaseClamped(*clip, newPhase);
             break;
         }
@@ -1615,7 +1583,7 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
 
             if (snapEnabled_) {
                 const double offsetBeats =
-                    timeRuler_->toBeats(displayInfo_.sourceToTimeline(dragStartAudioOffset_));
+                    timeRuler_->toBeats(displayInfo_.sourceToAxis(dragStartAudioOffset_));
                 newLengthBeats = juce::jmax(
                     minLengthBeats, snapBeatsToGrid(offsetBeats + newLengthBeats) - offsetBeats);
             }

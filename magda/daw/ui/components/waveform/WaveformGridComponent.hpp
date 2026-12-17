@@ -326,7 +326,7 @@ class WaveformGridComponent : public juce::Component,
     DragMode dragMode_ = DragMode::None;
     double dragStartAudioOffset_ = 0.0;
     double dragStartLength_ = 0.0;
-    double dragStartLoopOffset_ = 0.0;  // Source-seconds phase at start of PhaseMarker drag
+    double dragStartPhaseAxis_ = 0.0;  // the phase marker's axis position at drag start
     int dragStartX_ = 0;
     int zoomDragStartX_ = 0;
     int zoomDragStartY_ = 0;
