@@ -438,6 +438,12 @@ class AudioEngine : public AudioEngineListener {
         return std::nullopt;
     }
 
+    /// Blocks a hosted plugin was skipped because it was suspended or held by the control side
+    /// (#3702), counted since launch. Nullopt for an engine that does not count them.
+    virtual std::optional<std::uint64_t> skippedPluginBlocks() const {
+        return std::nullopt;
+    }
+
     /**
      * @brief Every parameter the plugin at @p devicePath reports (#2629).
      *

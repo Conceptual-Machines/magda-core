@@ -5,10 +5,12 @@
 #include <juce_events/juce_events.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 #include "core/DeviceInfo.hpp"
@@ -170,8 +172,8 @@ class Window {
 
 constexpr int kBlockSize = 64;
 
-engine::RenderContext contextFor() {
-    return {.sampleRate = 48000.0, .maxBlockSize = kBlockSize, .numChannels = 2};
+engine::RenderContext contextFor(int maxBlockSize = kBlockSize) {
+    return {.sampleRate = 48000.0, .maxBlockSize = maxBlockSize, .numChannels = 2};
 }
 
 class HostedParameterEditsTest final : public juce::UnitTest {
@@ -198,6 +200,8 @@ class HostedParameterEditsTest final : public juce::UnitTest {
         testAFailedRestoreReportsNothing();
         testAnUnchangedTableValueStillWinsAfterAnEdit();
         testAPluginThatCannotRunIsNotFenced();
+        testARenderedDeviceIsFencedByItsOwnBlock();
+        testARenderedDeviceNoBlockReachesIsFencedBySilence();
         testASlotHeldInTheEditorIsNotWrittenOver();
         testADrivenValueSkippedByAGestureLandsOnRelease();
     }
@@ -205,13 +209,13 @@ class HostedParameterEditsTest final : public juce::UnitTest {
   private:
     /// One device, its plugin, and what it reported.
     struct Rig {
-        Rig() {
+        explicit Rig(int maxBlockSize = kBlockSize) {
             auto instance = std::make_unique<StubPlugin>();
             plugin = instance.get();
 
             device = std::make_unique<adapter::EngineExternalDevice>(std::move(instance),
                                                                      magda::DeviceInfo{}, false);
-            device->prepare(contextFor());
+            device->prepare(contextFor(maxBlockSize));
             device->listenForPluginEdits([this] { ++wakes; });
         }
 
@@ -552,6 +556,48 @@ class HostedParameterEditsTest final : public juce::UnitTest {
         // Never prepared, so there is no block to process the edit with.
         expect(device.queueParameterEdit(2, 0.4f).has_value(), "Taken");
         expect(!device.fenceParameterEdits(), "Refused, so the capture fails");
+    }
+
+    void testARenderedDeviceIsFencedByItsOwnBlock() {
+        beginTest("A rendered device's fence waits for its next real block (#3702)");
+
+        // A long block, so the fence's two-block wait outlasts a busy test machine.
+        Rig rig(4096);
+        rig.device->setRendered(true);
+        expect(rig.device->queueParameterEdit(2, 0.6f).has_value(), "Taken");
+        expect(!rig.device->editsFenced(), "Waiting for a block");
+
+        std::atomic<bool> stop{false};
+        int renders = 0;
+        std::thread audio([&] {
+            while (!stop.load()) {
+                rig.render(Window{});
+                ++renders;
+            }
+        });
+
+        const auto fenced = rig.device->fenceParameterEdits();
+        stop.store(true);
+        audio.join();
+
+        expect(fenced, "Fenced");
+        expect(rig.plugin->blocksProcessed == renders, "By real blocks only, none made up");
+        expect(rig.device->skippedBlocks() == 0, "And none of them skipped");
+        expectWithinAbsoluteError(rig.plugin->parameters[0]->getValue(), 0.6f, 1.0e-6f);
+    }
+
+    void testARenderedDeviceNoBlockReachesIsFencedBySilence() {
+        beginTest("A rendered device no block reaches is fenced by a silent block");
+
+        Rig rig;
+        rig.device->setRendered(true);
+        expect(rig.device->queueParameterEdit(2, 0.6f).has_value(), "Taken");
+
+        const auto blocksBefore = rig.plugin->blocksProcessed;
+        expect(rig.device->fenceParameterEdits(), "Fenced");
+        expect(rig.plugin->blocksProcessed == blocksBefore + 1, "By one silent block");
+        expect(rig.device->editsFenced(), "Nothing left for a capture to miss");
+        expectWithinAbsoluteError(rig.plugin->parameters[0]->getValue(), 0.6f, 1.0e-6f);
     }
 
     void testAStateAppliedOverADrivenSlotGivesItBack() {

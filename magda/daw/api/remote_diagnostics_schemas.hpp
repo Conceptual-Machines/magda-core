@@ -19,6 +19,7 @@ inline constexpr const char* kEngineHealthOutputSchema = R"json({
         "callbackLoad":{"type":["number","null"],"minimum":0},
         "renderAheadMisses":{"type":["integer","null"],"minimum":0},
         "renderAheadDiscards":{"type":["integer","null"],"minimum":0},
+        "pluginBlocksSkipped":{"type":["integer","null"],"minimum":0},
         "problemCoverage":{"type":"string","enum":["audioIoObservations","unavailable"]},
         "problems":{"type":"array","maxItems":32,"items":{
             "type":"object","properties":{
@@ -55,7 +56,7 @@ inline constexpr const char* kEngineHealthOutputSchema = R"json({
     },
     "required":["engine","observedAtMs","sinceMs","projectBound",
                 "audioDeviceOpen","xrunCount","dropoutCount","callbackLoad",
-                "renderAheadMisses","renderAheadDiscards",
+                "renderAheadMisses","renderAheadDiscards","pluginBlocksSkipped",
                 "problemCoverage","problems","discardedProblemCount"],
     "additionalProperties":false
 })json";

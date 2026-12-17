@@ -4967,6 +4967,10 @@ std::pair<int, std::uint64_t> EngineHost::renderAheadCounters() const {
     return impl_->renderAheadCounters();
 }
 
+std::uint64_t EngineHost::skippedPluginBlocks() const {
+    return adapter::EngineExternalDevice::totalSkippedBlocks();
+}
+
 void EngineHost::invalidateParameterWritesAt(const ChainNodePath& devicePath) const {
     impl_->invalidateParameterWritesAt(devicePath);
 }

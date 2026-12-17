@@ -336,6 +336,9 @@ class EngineHost {
     /// The live session's render-ahead misses and discards; zeros without one. Message thread.
     std::pair<int, std::uint64_t> renderAheadCounters() const;
 
+    /// Blocks hosted plugins skipped since launch, every instance included (#3702).
+    std::uint64_t skippedPluginBlocks() const;
+
     /// @brief Rewrites every parameter of the MAGDA device at @p devicePath on its next block.
     /// For a state restored onto the rendered instance, which resets its parameters.
     void invalidateParameterWritesAt(const ChainNodePath& devicePath) const;

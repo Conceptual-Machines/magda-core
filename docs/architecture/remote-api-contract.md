@@ -80,7 +80,11 @@ was loaded. `callbackLoad` is JUCE's approximate 0–1 share of the callback
 deadline. `renderAheadMisses` and `renderAheadDiscards` count, for the live
 plan since it was published, callback blocks render-ahead could not hand over and
 times the callback dropped what was rendered ahead to render a block itself; both
-are `null` without render-ahead. `sinceMs` marks the project boundary. The bounded `problems` list
+are `null` without render-ahead. `pluginBlocksSkipped` counts, since the project was loaded,
+blocks a hosted plugin did not render because MAGDA held it: a preset load, a state restore, a bus
+change, or edits run into it before a save. The callback still finished on time, so these are not
+xruns. `sinceMs` marks
+the project boundary. The bounded `problems` list
 records observed xrun increments, counter resets, and unavailable audio devices;
 `discardedProblemCount` reports older entries removed after 32.
 
