@@ -534,8 +534,9 @@ ClipId ClipManager::createRecordedAudioClip(TrackId trackId, RecordedAudioClipDa
     const auto clipId = clip.id;
     clips_[clipId] = std::move(clip);
     addToSessionSlotIndex(clips_[clipId]);
+    // Takes stack, as comping needs: a take goes on top and trims nothing.
     if (view == ClipView::Arrangement && overlapPolicy == ClipOverlapPolicy::ResolveOverlaps)
-        resolveOverlaps(clipId);
+        bringToFrontOfStack(clips_[clipId]);
     notifyClipsChanged();
     return clipId;
 }
@@ -640,8 +641,9 @@ ClipId ClipManager::createRecordedMidiClip(TrackId trackId, RecordedMidiClipData
     const auto clipId = clip.id;
     clips_[clipId] = std::move(clip);
     addToSessionSlotIndex(clips_[clipId]);
+    // Takes stack, as comping needs: a take goes on top and trims nothing.
     if (view == ClipView::Arrangement && overlapPolicy == ClipOverlapPolicy::ResolveOverlaps)
-        resolveOverlaps(clipId);
+        bringToFrontOfStack(clips_[clipId]);
     notifyClipsChanged();
     return clipId;
 }
