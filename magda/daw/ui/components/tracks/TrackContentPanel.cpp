@@ -22,6 +22,7 @@
 #include "../clips/ClipNotePainter.hpp"
 #include "../common/EditTool.hpp"
 #include "../common/InternalFileDrag.hpp"
+#include "../common/Toast.hpp"
 #include "TrackControlsPolicy.hpp"
 #include "core/AutomationCommands.hpp"
 #include "core/ClipCommands.hpp"
@@ -2464,9 +2465,11 @@ bool TrackContentPanel::handleToolMouseDown(const juce::MouseEvent& event) {
         }
     }
     if (nextId != INVALID_CLIP_ID) {
-        const auto joined = joinClipsInApp({clipId, nextId}, audioEngine_, bpm);
-        if (joined != INVALID_CLIP_ID)
-            SelectionManager::getInstance().selectClip(joined);
+        const auto join = joinClipsInApp({clipId, nextId}, audioEngine_, bpm);
+        if (join.joined != INVALID_CLIP_ID)
+            SelectionManager::getInstance().selectClip(join.joined);
+        else if (join.refusal.isNotEmpty())
+            daw::ui::Toast::showGlobal(join.refusal);
     }
     return true;
 }

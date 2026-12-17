@@ -3492,17 +3492,8 @@ void ClipComponent::showContextMenu() {
         menu.addSeparator();
     }
 
-    // Join Clips (need 2+ adjacent clips on same track)
-    bool canJoin = false;
-    if (selectionManager.getSelectedClipCount() >= 2) {
-        const auto sorted = selectedClipsInTimelineOrder();
-        canJoin = true;
-        for (size_t i = 1; i < sorted.size() && canJoin; ++i) {
-            JoinClipsCommand testCmd(sorted[i - 1], sorted[i]);
-            canJoin = testCmd.canExecute();
-        }
-    }
-    menu.addItem(8, "Join Clips", canJoin && !isFrozen);
+    // A join that cannot run says why when chosen (#3652).
+    menu.addItem(8, "Join Clips", selectionManager.getSelectedClipCount() >= 2 && !isFrozen);
     menu.addSeparator();
 
     // Crossfades (#1499): create at a butt joint / remove an existing one
@@ -4135,26 +4126,14 @@ void ClipComponent::showContextMenu() {
             }
 
             case 8: {  // Join Clips
-                if (selectionManager.getSelectedClipCount() >= 2) {
-                    const auto sorted = selectedClipsInTimelineOrder();
-
-                    if (sorted.size() > 2)
-                        UndoManager::getInstance().beginCompoundOperation("Join Clips");
-
-                    ClipId leftId = sorted[0];
-                    for (size_t i = 1; i < sorted.size(); ++i) {
-                        double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
-                        auto cmd = std::make_unique<JoinClipsCommand>(leftId, sorted[i], tempo);
-                        if (cmd->canExecute()) {
-                            UndoManager::getInstance().executeCommand(std::move(cmd));
-                        }
-                    }
-
-                    if (sorted.size() > 2)
-                        UndoManager::getInstance().endCompoundOperation();
-
-                    selectionManager.selectClips({leftId});
-                }
+                const double tempo = parentPanel_ ? parentPanel_->getTempo() : 120.0;
+                const auto join =
+                    joinClipsInApp(selectedClipsInTimelineOrder(),
+                                   parentPanel_ ? parentPanel_->getAudioEngine() : nullptr, tempo);
+                if (join.joined != INVALID_CLIP_ID)
+                    selectionManager.selectClips({join.joined});
+                else if (join.refusal.isNotEmpty())
+                    daw::ui::Toast::showGlobal(join.refusal);
                 break;
             }
 

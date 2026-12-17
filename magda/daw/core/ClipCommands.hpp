@@ -6,6 +6,7 @@
 #include <juce_core/juce_core.h>
 
 #include <memory>
+#include <optional>
 #include <unordered_set>
 #include <vector>
 
@@ -512,14 +513,23 @@ class ReplaceWithRenderedClipCommand : public UndoableCommand {
     ClipStateCapture states_;
 };
 
+/// Why @p clipIds cannot join, or nothing when they can. Audio clips join across gaps and
+/// overlaps; MIDI clips only where each ends as the next begins (#3652).
+std::optional<juce::String> joinRefusal(const std::vector<ClipId>& clipIds);
+
+/// The clip a join made, or INVALID_CLIP_ID and why; no reason when the user cancelled it.
+struct JoinResult {
+    ClipId joined = INVALID_CLIP_ID;
+    juce::String refusal;
+};
+
 /**
  * @brief Joins clips as Glue and Join Clips do (#3345).
  *
  * Lengthens the first where every clip carries on the one before in one file, and otherwise
- * renders them into a new file behind a progress window. INVALID_CLIP_ID when they do not meet
- * or the render does not finish.
+ * renders them into a new file behind a progress window.
  */
-ClipId joinClipsInApp(std::vector<ClipId> clipIds, AudioEngine* engine, double bpm);
+JoinResult joinClipsInApp(std::vector<ClipId> clipIds, AudioEngine* engine, double bpm);
 
 /**
  * @brief Command for stretching a clip (time-stretch)

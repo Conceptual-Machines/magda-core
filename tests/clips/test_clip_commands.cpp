@@ -793,6 +793,39 @@ TEST_CASE("JoinClipsCommand - canExecute validation", "[clip][command][join]") {
     }
 }
 
+TEST_CASE("Audio clips join across a gap or an overlap; a refused join says why (#3652)",
+          "[clip][command][join]") {
+    resetState();
+    const TrackId track = createTrack("Audio");
+    const TrackId other = createTrack("Other");
+
+    SECTION("Audio clips with a gap between them join") {
+        CHECK_FALSE(joinRefusal({createAudio(track, 0.0, 4.0), createAudio(track, 6.0, 4.0)}));
+    }
+
+    SECTION("Overlapping audio clips join") {
+        CHECK_FALSE(joinRefusal({createAudio(track, 0.0, 4.0), createAudio(track, 3.0, 4.0)}));
+    }
+
+    SECTION("MIDI clips with a gap between them are refused with a reason") {
+        CHECK(joinRefusal({createMidi(track, 0.0, 4.0), createMidi(track, 6.0, 4.0)}));
+        CHECK_FALSE(joinRefusal({createMidi(track, 0.0, 4.0), createMidi(track, 4.0, 4.0)}));
+    }
+
+    SECTION("Clips on two tracks or of two kinds are refused with a reason") {
+        CHECK(joinRefusal({createAudio(track, 0.0, 4.0), createAudio(other, 4.0, 4.0)}));
+        CHECK(joinRefusal({createMidi(track, 0.0, 4.0), createAudio(track, 4.0, 4.0)}));
+        CHECK(joinRefusal({createAudio(track, 0.0, 4.0)}));
+    }
+
+    SECTION("Session clips are refused with a reason") {
+        auto& clips = ClipManager::getInstance();
+        const auto a = clips.createAudioClipBeats(track, 0.0, 4.0, "test.wav", ClipView::Session);
+        const auto b = clips.createAudioClipBeats(track, 0.0, 4.0, "test.wav", ClipView::Session);
+        CHECK(joinRefusal({a, b}));
+    }
+}
+
 TEST_CASE("JoinClipsCommand - undo/redo", "[clip][command][join][undo]") {
     resetState();
     TrackId track = createTrack();

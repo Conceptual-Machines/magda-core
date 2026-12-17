@@ -113,6 +113,9 @@ class TrackContentPanel : public juce::Component,
     void setAudioEngine(AudioEngine* engine) {
         audioEngine_ = engine;
     }
+    AudioEngine* getAudioEngine() const {
+        return audioEngine_;
+    }
 
     // Set the controller reference (called by MainView after construction)
     void setController(TimelineController* controller);

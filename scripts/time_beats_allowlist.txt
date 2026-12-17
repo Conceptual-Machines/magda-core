@@ -19,8 +19,6 @@ magda/daw/api/remote_mix_analysis.cpp | end = tempo->timeToBeat(end);
 magda/daw/api/remote_mix_analysis.cpp | rounded(tempo->timeToBeat(startSeconds + segment.endSec), 3));
 magda/daw/api/remote_mix_analysis.cpp | rounded(tempo->timeToBeat(startSeconds + segment.startSec), 3));
 magda/daw/api/remote_mix_analysis.cpp | start = tempo->timeToBeat(start);
-magda/daw/audio/ClipCommands.cpp | kAdjacentSeconds * bpm / 60.0) {
-magda/daw/audio/ClipCommands.cpp | kAdjacentSeconds * bpm / 60.0;
 magda/daw/audio/ClipCommands.cpp | return beat * 60.0 / currentProjectBpm();
 magda/daw/audio/ClipCommands.cpp | return tempoMap->beatToTime(beat);
 magda/daw/audio/CompService.cpp | metadata.beats = static_cast<double>(total) / sampleRate * *metadata.tempo / 60.0;
