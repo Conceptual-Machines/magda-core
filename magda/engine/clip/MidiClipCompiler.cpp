@@ -591,9 +591,10 @@ void addGeneratedEvents(MidiEventList& list, const std::vector<GeneratedMidiEven
         list.events.push_back(compiled);
     }
 
-    // Stable, so at one beat and kind the clip's own events stay first.
+    // At one beat and kind a generated event goes first, so a keyswitch sets up the note it
+    // shares a beat with.
     std::ranges::stable_sort(list.events, {}, [](const MidiClipEvent& event) {
-        return std::tuple{event.beat, rankOf(event.status)};
+        return std::tuple{event.beat, rankOf(event.status), !event.generated};
     });
     list.controllers.clear();
     list.polyAftertouch.clear();

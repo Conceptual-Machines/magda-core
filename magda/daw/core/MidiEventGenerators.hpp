@@ -7,7 +7,8 @@
  *
  * Message thread only. The engine asks for a clip's events each time it compiles the clips it
  * plays, so playback, loops, locates, freeze and render all hear the same events. They are not
- * in the clip, so MIDI export and consolidate leave them out unless they call generate().
+ * in the clip: MIDI export writes them through bakeInto(), and anything else that copies a clip's
+ * events leaves them out.
  */
 #pragma once
 
@@ -37,6 +38,14 @@ class MidiEventGenerators : public juce::ChangeBroadcaster {
 
     /** @brief Every generator's events for a MIDI clip, in generator id order. */
     std::vector<GeneratedMidiEvent> generate(const ClipInfo& clip) const;
+
+    /**
+     * @brief Adds the clip's generated events to its own, as playback hears them.
+     *
+     * Generated notes go before the clip's own, so a keyswitch stays ahead of a note on its beat.
+     * The model has no channel per event, so each lands on the channel the clip is written on.
+     */
+    void bakeInto(ClipInfo& clip) const;
 
   private:
     std::map<juce::String, Generator> generators_;

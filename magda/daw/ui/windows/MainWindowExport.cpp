@@ -16,6 +16,7 @@
 #include "core/ClipManager.hpp"
 #include "core/ClipOperations.hpp"
 #include "core/Config.hpp"
+#include "core/MidiEventGenerators.hpp"
 #include "core/MidiFileWriter.hpp"
 #include "core/StringTable.hpp"
 #include "core/TechnicalText.hpp"
@@ -603,8 +604,11 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
     for (const auto& clip : clips) {
         if (!clip.isMidi())
             continue;
-        if (clip.midiNotes.empty() && clip.midiCCData.empty() && clip.midiPitchBendData.empty() &&
-            clip.midiProgramChangeData.empty())
+        // What playback sends, extensions' generated events included (#3640).
+        auto played = clip;
+        MidiEventGenerators::getInstance().bakeInto(played);
+        if (played.midiNotes.empty() && played.midiCCData.empty() &&
+            played.midiPitchBendData.empty() && played.midiProgramChangeData.empty())
             continue;
 
         // Check if clip overlaps with range
@@ -620,7 +624,6 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
         }
         // What the clip plays, from its start: its notes are content, read through its start and
         // loop.
-        auto played = clip;
         ClipOperations::flattenMidiClip(played);
         td.clips.push_back({clipStartBeats, std::move(played.midiNotes),
                             std::move(played.midiCCData), std::move(played.midiPitchBendData),

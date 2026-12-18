@@ -1993,3 +1993,18 @@ TEST_CASE("A session slot plays its clip's generated events", "[engine][clip][mi
     REQUIRE(midi.front().events.events.size() == 2);
     CHECK(midi.front().events.events.front().generated);
 }
+
+TEST_CASE("A generated keyswitch plays before a note on its beat", "[engine][clip][midi][3640]") {
+    auto clip = makeMidiClip(1, 0.0, 4.0);
+    clip.midiNotes.push_back(note(60, 1.0, 1.0));
+
+    auto list = compileMidiEvents(clip, 0.0);
+    magda::engine::addGeneratedEvents(list, {generatedNote(24, 1.0, 0.25)});
+
+    REQUIRE(list.events.size() == 4);
+    REQUIRE(list.events[0].isNoteOn());
+    CHECK(list.events[0].generated);
+    CHECK(list.events[0].data1 == 24);
+    CHECK(list.events[1].isNoteOn());
+    CHECK(list.events[1].data1 == 60);
+}

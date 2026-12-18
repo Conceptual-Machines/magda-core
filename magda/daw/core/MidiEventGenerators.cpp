@@ -37,4 +37,43 @@ std::vector<GeneratedMidiEvent> MidiEventGenerators::generate(const ClipInfo& cl
     return events;
 }
 
+void MidiEventGenerators::bakeInto(ClipInfo& clip) const {
+    std::vector<MidiNote> notes;
+    for (const auto& event : generate(clip)) {
+        switch (event.status & 0xf0) {
+            case 0x90:
+                if (event.lengthBeats > 0.0 && event.data2 > 0)
+                    notes.push_back({.noteNumber = event.data1,
+                                     .velocity = event.data2,
+                                     .startBeat = event.beat,
+                                     .lengthBeats = event.lengthBeats});
+                break;
+            case 0xb0:
+                clip.midiCCData.push_back(
+                    {.controller = event.data1, .value = event.data2, .beatPosition = event.beat});
+                break;
+            case 0xe0:
+                clip.midiPitchBendData.push_back(
+                    {.value = event.data1 | (event.data2 << 7), .beatPosition = event.beat});
+                break;
+            case 0xc0:
+                clip.midiProgramChangeData.push_back(
+                    {.program = event.data1, .beatPosition = event.beat});
+                break;
+            case 0xd0:
+                clip.midiChannelPressureData.push_back(
+                    {.value = event.data1, .beatPosition = event.beat});
+                break;
+            case 0xa0:
+                clip.midiPolyAftertouchData.push_back(
+                    {.noteNumber = event.data1, .value = event.data2, .beatPosition = event.beat});
+                break;
+            default:
+                break;  // a note-off: the note-on's length places it
+        }
+    }
+    clip.midiNotes.insert(clip.midiNotes.begin(), notes.begin(), notes.end());
+    clip.ensureMidiEventIds();
+}
+
 }  // namespace magda

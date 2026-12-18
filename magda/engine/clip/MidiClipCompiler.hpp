@@ -81,7 +81,11 @@ constexpr int kMaxCurveStepsPerSegment = 4096;
  */
 MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats);
 
-/** @brief Merges an extension's events into a compiled list in playback order, marked (#3640). */
+/**
+ * @brief Merges an extension's events into a compiled list in playback order, marked (#3640).
+ *
+ * At one beat and kind they play before the clip's own, as a keyswitch has to.
+ */
 void addGeneratedEvents(MidiEventList& list, const std::vector<GeneratedMidiEvent>& generated);
 
 }  // namespace magda::engine

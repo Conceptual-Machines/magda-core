@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "magda/daw/core/ClipOperations.hpp"
 #include "magda/daw/core/MidiEventGenerators.hpp"
 
 // Extensions that add MIDI events to clip playback (#3640).
@@ -67,4 +69,48 @@ TEST_CASE("An audio clip and a removed generator give nothing", "[extensions][mi
 
     f.generators.remove("a");
     CHECK(f.generators.generate(midiClip(1)).empty());
+}
+
+TEST_CASE("Export bakes generated events into the clip, keyswitches first",
+          "[extensions][midi-generators]") {
+    Fixture f;
+    f.generators.add("a", [](const ClipInfo&) {
+        return std::vector<GeneratedMidiEvent>{{0.0, 0x90, 24, 100, 0.25},
+                                               {0.0, 0xb0, 1, 64, 0.0},
+                                               {1.0, 0xe0, 0x00, 0x50, 0.0},
+                                               {2.0, 0x80, 24, 0, 0.0}};
+    });
+
+    auto clip = midiClip(3);
+    MidiNote authored;
+    authored.noteNumber = 60;
+    authored.startBeat = 0.0;
+    clip.midiNotes.push_back(authored);
+
+    f.generators.bakeInto(clip);
+    REQUIRE(clip.midiNotes.size() == 2);
+    CHECK(clip.midiNotes[0].noteNumber == 24);
+    CHECK(clip.midiNotes[0].lengthBeats == Catch::Approx(0.25));
+    CHECK(clip.midiNotes[1].noteNumber == 60);
+    REQUIRE(clip.midiCCData.size() == 1);
+    CHECK(clip.midiCCData[0].value == 64);
+    REQUIRE(clip.midiPitchBendData.size() == 1);
+    CHECK(clip.midiPitchBendData[0].value == (0x50 << 7));
+}
+
+TEST_CASE("A baked keyswitch repeats on every loop pass", "[extensions][midi-generators]") {
+    Fixture f;
+    f.generators.add("a", [](const ClipInfo&) {
+        return std::vector<GeneratedMidiEvent>{{0.0, 0x90, 24, 100, 0.25}};
+    });
+
+    auto clip = midiClip(4);
+    clip.setPlacementBeats(0.0, 8.0);
+    clip.loopEnabled = true;
+    MidiClipEdit::restore(clip, 0.0, 0.0, 2.0);
+
+    f.generators.bakeInto(clip);
+    ClipOperations::flattenMidiClip(clip);
+    REQUIRE(clip.midiNotes.size() == 4);
+    CHECK(clip.midiNotes[3].startBeat == Catch::Approx(6.0));
 }
