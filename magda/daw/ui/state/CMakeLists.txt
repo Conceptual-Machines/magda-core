@@ -14,6 +14,8 @@ target_sources(magda_daw PRIVATE
     TrackRowExtensions.hpp
     RackViewExtensions.cpp
     RackViewExtensions.hpp
+    TransportExtensions.cpp
+    TransportExtensions.hpp
     ExpandedFaceplate.cpp
     ExpandedFaceplate.hpp
 )

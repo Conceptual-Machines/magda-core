@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <memory>
+#include <vector>
 
 #include "../../core/AutomationTypes.hpp"
 #include "../../engine/AudioEngine.hpp"
@@ -21,6 +22,7 @@
 #include "core/MixAnalysisService.hpp"
 #include "core/TempoUtils.hpp"
 #include "project/ProjectManager.hpp"
+#include "ui/state/TransportExtensions.hpp"
 
 namespace magda {
 
@@ -30,7 +32,8 @@ class QwertyMidiKeyboard;
 // the edit (#886) -- playback is blocked then, so the controls shouldn't look live.
 class TransportPanel : public juce::Component,
                        public juce::TooltipClient,
-                       public MixAnalysisService::Listener {
+                       public MixAnalysisService::Listener,
+                       private juce::ChangeListener {
   public:
     TransportPanel();
     ~TransportPanel() override;
@@ -183,6 +186,17 @@ class TransportPanel : public juce::Component,
     // collapsible item is hidden; hidden when everything fits.
     std::unique_ptr<SvgButton> overflowButton;
     void showOverflowMenu();
+
+    // Buttons extensions add (#3673), in the registry's order.
+    struct ExtensionButton {
+        juce::String id;
+        juce::String iconSvg;
+        std::unique_ptr<SvgButton> button;
+    };
+    std::vector<ExtensionButton> extensionButtons_;
+    void syncExtensionButtons();
+    void paintExtensionStatus(juce::Graphics& g) const;
+    void changeListenerCallback(juce::ChangeBroadcaster* source) override;
 
     // Punch in/out button
     std::unique_ptr<SvgButton> punchInButton;

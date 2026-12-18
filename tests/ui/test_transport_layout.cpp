@@ -300,3 +300,68 @@ TEST_CASE("MEM switches from its dot and caption, not its meter", "[ui][transpor
 
     REQUIRE(memorySwitch(at(400)).isEmpty());
 }
+
+// ---------------------------------------------------------------------------
+// Buttons extensions add (#3673).
+// ---------------------------------------------------------------------------
+
+namespace {
+
+Layout withExtensions(int width, int buttons) {
+    return compute(width, defaultTransportHeight(), nominalText(), 1.0f, buttons);
+}
+
+}  // namespace
+
+TEST_CASE("Extension buttons sit in the right-hand cluster, in their order",
+          "[ui][transport-layout][extensions]") {
+    const auto l = withExtensions(kWide, 3);
+    REQUIRE(l.extensions.size() == 3);
+    for (size_t i = 0; i < l.extensions.size(); ++i) {
+        const auto& r = l.extensions[i];
+        REQUIRE(r.getWidth() == l.qwerty.getWidth());
+        REQUIRE(r.getY() == l.qwerty.getY());
+        REQUIRE(r.getX() >= l.gridFrame.getRight());
+        REQUIRE(r.getRight() <= l.memoryFrame.getX());
+        if (i > 0)
+            REQUIRE(l.extensions[i - 1].getRight() < r.getX());
+    }
+}
+
+TEST_CASE("With no extension buttons the bar is unchanged", "[ui][transport-layout][extensions]") {
+    for (int width = 400; width <= kWide; width += 11) {
+        const auto before = at(width);
+        const auto after = withExtensions(width, 0);
+        INFO("width " << width);
+        REQUIRE(after.extensions.empty());
+        REQUIRE(after.rightClusterVisible == before.rightClusterVisible);
+        REQUIRE(after.qwerty == before.qwerty);
+        REQUIRE(after.cpu == before.cpu);
+        REQUIRE(after.gridFrame == before.gridFrame);
+    }
+}
+
+TEST_CASE("Extension buttons go into the overflow menu with the right-hand cluster",
+          "[ui][transport-layout][extensions]") {
+    bool sawOverflowOnlyWithButtons = false;
+    for (int width = 300; width <= kWide; width += 3) {
+        const auto l = withExtensions(width, 4);
+        INFO("width " << width);
+        REQUIRE(l.overflowVisible == !l.rightClusterVisible);
+        REQUIRE(l.extensions.size() == (l.rightClusterVisible ? 4u : 0u));
+        if (l.overflowVisible && !at(width).overflowVisible)
+            sawOverflowOnlyWithButtons = true;
+
+        auto groups = groupsOf(l);
+        groups.insert(groups.end(), l.extensions.begin(), l.extensions.end());
+        std::sort(groups.begin(), groups.end(),
+                  [](const auto& a, const auto& b) { return a.getX() < b.getX(); });
+        if (width >= 600) {
+            REQUIRE(groups.back().getRight() <= width);
+            for (size_t i = 1; i < groups.size(); ++i)
+                REQUIRE(groups[i - 1].getRight() <= groups[i].getX());
+        }
+    }
+    // The buttons take room, so the cluster folds at a width that held it without them.
+    REQUIRE(sawOverflowOnlyWithButtons);
+}
