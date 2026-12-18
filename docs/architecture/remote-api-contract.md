@@ -493,6 +493,29 @@ an `id`, a `name`, a `beat` and a `colourArgb`. `markers.create`,
 move onto a taken position fails with `conflict`. An update that changes nothing
 is revision-neutral.
 
+### Images of the session
+
+`timeline.image` and `ui.screenshot` are reads that return images (#3699). Each
+image is an object with `mimeType`, `width`, `height` and base64 `data`. Over MCP
+the image goes out as `image` content as well, so the model sees it, and the
+text copy and `structuredContent` carry the same object with `data` replaced by
+a note.
+
+`timeline.image` draws the arrangement from the model with the arrange view's own
+clip painters, so the picture does not depend on scroll, zoom or window size. It
+takes `startBeat` and `endBeat` (default: the whole song plus a bar), `width` and
+`trackHeight`, and returns a PNG with the range as `start` and `end` positions
+(`beat`, `bar`, `beatInBar`), `trackRows`, `clipCount`, and
+`clipsWithoutWaveform`: audio clips whose peaks had not loaded yet, which the
+next call shows.
+
+`ui.screenshot` captures MAGDA's main window as a JPEG, or with `windows: "all"`
+every MAGDA window, plugin editors included, at most 8, each at most `maxWidth`
+wide. `uncapturedWindowNames` lists the windows it could not capture, such as
+minimised ones. Off Windows, native plugin editors are not captured.
+
+Both fail with `conflict` when MAGDA's window is not open.
+
 ### Device telemetry
 
 `devices.readTelemetry` takes a `devicePath` and returns what the device

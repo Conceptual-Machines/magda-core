@@ -39,6 +39,7 @@
 #include "magda/daw/api/track_api.hpp"
 #include "magda/daw/api/transport_api.hpp"
 #include "magda/daw/api/undo_api.hpp"
+#include "magda/daw/api/view_api_live.hpp"
 #include "magda/daw/core/ClipInfo.hpp"
 #include "magda/daw/core/ClipTypes.hpp"
 #include "magda/daw/core/ParameterUtils.hpp"
@@ -2084,6 +2085,8 @@ class MockMagdaApi : public MagdaApi {
     MockPluginApi plugins_;
     MockDeviceApi devices_;
     MockGrooveApi grooves_;
+    /// Empty unless a test installs hooks, as in an app without its UI.
+    ViewApiLive view_;
 
     SelectionApi& selection() override {
         return selection_;
@@ -2126,6 +2129,9 @@ class MockMagdaApi : public MagdaApi {
     }
     GrooveApi& grooves() override {
         return grooves_;
+    }
+    ViewApi& view() override {
+        return view_;
     }
 };
 

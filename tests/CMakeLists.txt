@@ -420,6 +420,7 @@ set(TEST_SOURCES
     remote/test_remote_service.cpp
     remote/test_remote_mpe_expression.cpp
     remote/test_remote_markers.cpp
+    remote/test_remote_view.cpp
     remote/test_remote_track_roles.cpp
     remote/test_remote_track_volume_db.cpp
     remote/test_remote_device_telemetry.cpp
@@ -1149,6 +1150,9 @@ target_sources(magda_juce_tests PRIVATE
     ui/test_view_mode_rebuild_juce.cpp
     ui/test_track_row_extensions_juce.cpp
     ui/test_gain_envelope_editor_juce.cpp
+    # timeline.image draws the arrangement with the clip painters (#3699).
+    ui/test_timeline_image_juce.cpp
+    ../magda/daw/ui/components/timeline/TimelineImage.cpp
     ../magda/daw/ui/components/waveform/WaveformGridComponent.cpp
     ../magda/daw/ui/components/waveform/WaveformGridLabels.cpp
     ../magda/daw/ui/components/waveform/GainEnvelopeEditor.cpp
