@@ -61,17 +61,25 @@ std::vector<Link> retargeted(const std::vector<Link>& links, const DeviceInfo& f
     return out;
 }
 
-/// @p voice's own macros or modulators become @p source's, keeping the links to its region.
+/// @p voice's own macros or modulators become @p source's, keeping the links to its region: one
+/// past the end of @p source stays, with only those.
 template <typename Array>
 void replaceOwn(Array& own, const Array& source, const DeviceInfo& from, const DeviceInfo& voice,
                 const ChainNodePath& voicePath) {
     auto replaced = source;
-    for (size_t i = 0; i < replaced.size(); ++i) {
-        replaced[i].links = retargeted(source[i].links, from, voicePath);
-        if (i < own.size())
-            for (const auto& link : own[i].links)
-                if (isRegionLink(link.target, voice))
-                    replaced[i].links.push_back(link);
+    for (auto& slot : replaced)
+        slot.links = retargeted(slot.links, from, voicePath);
+    for (size_t i = 0; i < own.size(); ++i) {
+        auto region = own[i].links;
+        std::erase_if(region, [&](const auto& link) { return !isRegionLink(link.target, voice); });
+        if (region.empty())
+            continue;
+        while (replaced.size() <= i) {
+            auto kept = own[replaced.size()];
+            kept.links.clear();
+            replaced.push_back(std::move(kept));
+        }
+        replaced[i].links.insert(replaced[i].links.end(), region.begin(), region.end());
     }
     own = std::move(replaced);
 }
@@ -231,9 +239,11 @@ bool copyEffectsToSiblings(const ChainNodePath& gridPath, int fromPad) {
                 else
                     tm.removeDeviceFromChainByPath(path);
             }
+            auto moved = from;
+            movePadLinks(moved, gridPath.getDeviceId(), from.id, chainId);
             std::vector<ChainElement> copies;
-            for (size_t i = 1; i < from.elements.size(); ++i)
-                copies.push_back(deepCopyElement(from.elements[i]));
+            for (size_t i = 1; i < moved.elements.size(); ++i)
+                copies.push_back(deepCopyElement(moved.elements[i]));
             if (!copies.empty())
                 tm.insertChainElementsByPath(chainPath, std::move(copies), 1);
         }

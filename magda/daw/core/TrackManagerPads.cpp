@@ -402,7 +402,7 @@ bool TrackManager::copyPad(const ChainNodePath& gridPath, int fromPad, int toPad
     const auto* source = getPad(gridPath, fromPad);
     if (source == nullptr || !padHasDevices(*source))
         return false;
-    const ChainInfo from = *source;
+    ChainInfo from = *source;
     float volume = from.volume;
     float pan = from.pan;
     if (const auto* channel = getPadChannel(gridPath, fromPad)) {
@@ -426,6 +426,7 @@ bool TrackManager::copyPad(const ChainNodePath& gridPath, int fromPad, int toPad
     to->chokeGroup = from.chokeGroup;
     to->noteDelay = from.noteDelay;
 
+    movePadLinks(from, gridPath.getDeviceId(), from.id, toId);
     std::vector<ChainElement> elements;
     elements.reserve(from.elements.size());
     for (const auto& element : from.elements)

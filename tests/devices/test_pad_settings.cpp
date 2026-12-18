@@ -202,3 +202,50 @@ TEST_CASE("Copying a pad's effects replaces those on every other pad", "[drumgri
     // A pad with nothing after its voice has no effects to copy.
     CHECK_FALSE(pad_settings::copyEffectsToSiblings(g.path, 2));
 }
+
+TEST_CASE("A sibling's modulator on its slice stays when the source has none",
+          "[drumgrid][pads][3656]") {
+    Grid g;
+    g.tm.addMod(g.voices[1], 0, ModType::LFO);
+    g.tm.setModLinkAmount(g.voices[1], 0, g.target(1, Sampler::kSampleStart), 0.3f);
+    g.tm.setModLinkAmount(g.voices[1], 0, g.target(1, Sampler::kAttack), 0.3f);
+
+    pad_settings::copySettingsToSiblings(g.path, 0);
+
+    REQUIRE(g.voice(1).mods.size() == 1);
+    CHECK(g.voice(1).mods[0].getLink(g.target(1, Sampler::kSampleStart)) != nullptr);
+    CHECK(g.voice(1).mods[0].getLink(g.target(1, Sampler::kAttack)) == nullptr);
+
+    pad_settings::resetPadSettings(g.path, 1);
+    REQUIRE(g.voice(1).mods.size() == 1);
+    CHECK(g.voice(1).mods[0].links.size() == 1);
+}
+
+TEST_CASE("A copied effect's links name the pad it lands on", "[drumgrid][pads][3656]") {
+    Grid g;
+    const auto chainOf = [&](int pad) {
+        return TrackManager::padChainPath(g.path, g.tm.getPad(g.path, pad)->id);
+    };
+    std::vector<ChainElement> eq;
+    eq.emplace_back(device("eq", false));
+    g.tm.insertChainElementsByPath(chainOf(0), std::move(eq), 1);
+    const auto eqPath = chainOf(0).withDevice(g.tm.getPad(g.path, 0)->getDevices()[1]->id);
+    g.tm.addMod(eqPath, 0, ModType::LFO);
+    g.tm.setModLinkAmount(eqPath, 0, ControlTarget::pluginParam(eqPath, 2), 0.5f);
+
+    const auto selfLinked = [&](int pad) {
+        const auto* copy = g.tm.getPad(g.path, pad)->getDevices()[1];
+        const auto path = chainOf(pad).withDevice(copy->id);
+        return copy->mods.size() == 1 &&
+               copy->mods[0].getLink(ControlTarget::pluginParam(path, 2)) != nullptr;
+    };
+
+    SECTION("copying the effects") {
+        REQUIRE(pad_settings::copyEffectsToSiblings(g.path, 0));
+        CHECK(selfLinked(1));
+    }
+    SECTION("copying the whole pad") {
+        REQUIRE(g.tm.copyPad(g.path, 0, 5));
+        CHECK(selfLinked(5));
+    }
+}
