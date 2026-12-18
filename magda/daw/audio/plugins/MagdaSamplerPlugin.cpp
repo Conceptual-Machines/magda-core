@@ -7,7 +7,13 @@
 #include <cmath>
 #include <memory>
 
+#include "core/SamplerDevices.hpp"
+
 namespace magda::daw::audio {
+
+static_assert(sampler_devices::kRegionParameters ==
+              std::array<int, 4>{MagdaSamplerPlugin::kSampleStart, MagdaSamplerPlugin::kSampleEnd,
+                                 MagdaSamplerPlugin::kLoopStart, MagdaSamplerPlugin::kLoopEnd});
 
 namespace {
 

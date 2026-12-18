@@ -113,6 +113,11 @@ const ChainInfo* findPadChainById(const RackInfo& pads, ChainId chainId);
 /// True when @p pad's chain holds an element.
 bool padHasDevices(const ChainInfo& pad);
 
+/// Links inside @p pad's devices that name grid @p gridId's pad chain @p from name @p to
+/// instead. A copy's ids are remapped, but a pad chain id is not, so a copy moved onto another
+/// pad needs this.
+void movePadLinks(ChainInfo& pad, DeviceId gridId, ChainId from, ChainId to);
+
 /// The device a pad sampler needs to play @p samplePath, rooted on @p rootNote.
 ///
 /// Model state, not a live plugin: the sample path and the root note are the

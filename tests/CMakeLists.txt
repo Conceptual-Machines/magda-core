@@ -63,6 +63,7 @@ set(TEST_SOURCES
     devices/test_chain_fingerprint.cpp
     devices/test_chain_info_copy.cpp
     devices/test_drum_grid_pad_commands.cpp
+    devices/test_pad_settings.cpp
     devices/test_drum_grid_pad_channels.cpp
     audio/test_track_meters.cpp
     devices/test_pad_path_types.cpp

@@ -61,6 +61,7 @@ target_sources(magda_daw PRIVATE
     StepPatternCommands.cpp
     TrackCommands.cpp
     PadCommands.cpp
+    PadSettings.cpp
     TrackPropertyCommands.cpp
     AutomationCommands.cpp
     TempoAutomationCommands.cpp
@@ -155,6 +156,7 @@ target_sources(magda_daw PRIVATE
     WarpMarkerCommands.hpp
     TrackCommands.hpp
     PadCommands.hpp
+    PadSettings.hpp
     TrackPropertyCommands.hpp
     AutomationCommands.hpp
     MidiNoteCommands.hpp

@@ -100,6 +100,11 @@ class DrumGridUI : public juce::Component,
     /** Called when the user explicitly asks to analyse a pad sample role. (padIndex) */
     std::function<void(int)> onAnalyzePadRoleRequested;
 
+    /// The pad menu's tools (#3656), each one undo step. (padIndex)
+    std::function<void(int)> onCopySettingsRequested;
+    std::function<void(int)> onCopyEffectsRequested;
+    std::function<void(int)> onResetSettingsRequested;
+
     /** Called when a pad is dragged and dropped onto another pad. (sourcePad, targetPad) */
     std::function<void(int, int)> onPadsSwapped;
     /** Called when a pad is dropped onto another with Alt held: a copy. (sourcePad, targetPad) */
