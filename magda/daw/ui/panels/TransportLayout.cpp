@@ -3,6 +3,7 @@
 
 #include "TransportLayout.hpp"
 
+#include <algorithm>
 #include <vector>
 
 namespace magda::daw::ui::transport {
@@ -103,7 +104,11 @@ struct Metrics {
     int cpuValue = 0;
     int banner = 0;
 
-    int extensionButtons = 0;
+    std::vector<TransportSlot> extensionSlots;
+
+    bool hasExtensionsIn(TransportSlot slot) const {
+        return std::ranges::find(extensionSlots, slot) != extensionSlots.end();
+    }
 };
 
 int scaled(int basePx, float densityScale) {
@@ -111,7 +116,7 @@ int scaled(int basePx, float densityScale) {
 }
 
 Metrics metricsFor(int width, int height, const TextWidths& text, float densityScale,
-                   int extensionButtons) {
+                   const std::vector<TransportSlot>& extensionSlots) {
     Metrics m;
     m.width = width;
     m.height = height;
@@ -154,7 +159,7 @@ Metrics metricsFor(int width, int height, const TextWidths& text, float densityS
     m.cpuTitle = text.cpuTitle;
     m.cpuValue = text.cpuValue;
     m.banner = text.banner;
-    m.extensionButtons = juce::jmax(0, extensionButtons);
+    m.extensionSlots = extensionSlots;
     return m;
 }
 
@@ -178,10 +183,13 @@ enum class Group : std::uint8_t {
     Selection,
     Loop,
     Grid,
-    Extensions,
+    ExtensionsBeforeMemory,
     Memory,
+    ExtensionsBeforeQwerty,
     Qwerty,
+    ExtensionsBeforeCpu,
     Cpu,
+    ExtensionsAfterCpu,
     Overflow,
 };
 
@@ -322,11 +330,14 @@ int buildMemory(Layout& l, const Metrics& m, int x) {
     return x - x0;
 }
 
-int buildExtensions(Layout& l, const Metrics& m, int x) {
+// The buttons of one slot, in their order; l.extensions keeps every button's place by its index.
+int buildExtensions(Layout& l, const Metrics& m, int x, TransportSlot slot) {
     const int x0 = x;
-    l.extensions.clear();
-    for (int i = 0; i < m.extensionButtons; ++i) {
-        l.extensions.push_back({x, m.buttonY, m.buttonSize, m.buttonSize});
+    l.extensions.resize(m.extensionSlots.size());
+    for (std::size_t i = 0; i < m.extensionSlots.size(); ++i) {
+        if (m.extensionSlots[i] != slot)
+            continue;
+        l.extensions[i] = {x, m.buttonY, m.buttonSize, m.buttonSize};
         x += m.buttonSize + m.buttonGap;
     }
     return x - x0 - m.buttonGap;
@@ -367,8 +378,14 @@ int build(Group group, Layout& l, const Metrics& m, int x) {
             return buildLoop(l, m, x);
         case Group::Grid:
             return buildGrid(l, m, x);
-        case Group::Extensions:
-            return buildExtensions(l, m, x);
+        case Group::ExtensionsBeforeMemory:
+            return buildExtensions(l, m, x, TransportSlot::BeforeMemory);
+        case Group::ExtensionsBeforeQwerty:
+            return buildExtensions(l, m, x, TransportSlot::BeforeQwerty);
+        case Group::ExtensionsBeforeCpu:
+            return buildExtensions(l, m, x, TransportSlot::BeforeCpu);
+        case Group::ExtensionsAfterCpu:
+            return buildExtensions(l, m, x, TransportSlot::AfterCpu);
         case Group::Memory:
             return buildMemory(l, m, x);
         case Group::Qwerty:
@@ -426,11 +443,17 @@ Runs runsFor(const Layout& l, const Metrics& m) {
     if (l.gridVisible)
         runs.right.push_back(Group::Grid);
     if (l.rightClusterVisible) {
-        if (m.extensionButtons > 0)
-            runs.right.push_back(Group::Extensions);
+        const auto extensionsIn = [&](TransportSlot slot, Group group) {
+            if (m.hasExtensionsIn(slot))
+                runs.right.push_back(group);
+        };
+        extensionsIn(TransportSlot::BeforeMemory, Group::ExtensionsBeforeMemory);
         runs.right.push_back(Group::Memory);
+        extensionsIn(TransportSlot::BeforeQwerty, Group::ExtensionsBeforeQwerty);
         runs.right.push_back(Group::Qwerty);
+        extensionsIn(TransportSlot::BeforeCpu, Group::ExtensionsBeforeCpu);
         runs.right.push_back(Group::Cpu);
+        extensionsIn(TransportSlot::AfterCpu, Group::ExtensionsAfterCpu);
     } else {
         runs.right.push_back(Group::Overflow);
     }
@@ -532,8 +555,8 @@ void arrange(Layout& l, const Metrics& m) {
 }  // namespace
 
 Layout compute(int width, int height, const TextWidths& text, float densityScale,
-               int extensionButtons) {
-    const Metrics m = metricsFor(width, height, text, densityScale, extensionButtons);
+               const std::vector<TransportSlot>& extensionSlots) {
+    const Metrics m = metricsFor(width, height, text, densityScale, extensionSlots);
 
     Layout l;
     for (auto section : kDropOrder) {
