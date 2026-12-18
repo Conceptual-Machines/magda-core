@@ -76,6 +76,38 @@ TEST_CASE("GestureRouter: arrangement default bindings", "[gesture]") {
     }
 }
 
+TEST_CASE("GestureRouter: the arrangement ruler's wheel is bound apart from the tracks",
+          "[gesture][3706]") {
+    auto& router = GestureRouter::getInstance();
+    router.resetToDefaults();
+    const auto cmd = juce::ModifierKeys(juce::ModifierKeys::commandModifier);
+
+    // By default the ruler wheels as the tracks do.
+    for (const auto& mods : {juce::ModifierKeys(), cmd}) {
+        const auto tracks =
+            router.resolve(GestureContext::Arrangement, wheel(0.0f, 0.2f), mods, kAnchor);
+        const auto ruler = router.resolve(GestureContext::Arrangement, GestureArea::Ruler,
+                                          wheel(0.0f, 0.2f), mods, kAnchor);
+        CHECK(ruler.type == tracks.type);
+        CHECK(ruler.magnitude == Catch::Approx(tracks.magnitude));
+    }
+
+    // Zoom on the ruler's plain wheel leaves the tracks scrolling.
+    router.setBinding(
+        GestureContext::Arrangement,
+        {GestureInputKind::Wheel, GestureArea::Ruler, GestureAxis::Vertical, GestureMod_None},
+        {GestureActionType::ZoomHorizontal, 1.0f, false});
+    CHECK(router
+              .resolve(GestureContext::Arrangement, GestureArea::Ruler, wheel(0.0f, 0.2f),
+                       juce::ModifierKeys(), kAnchor)
+              .type == GestureActionType::ZoomHorizontal);
+    CHECK(
+        router
+            .resolve(GestureContext::Arrangement, wheel(0.0f, 0.2f), juce::ModifierKeys(), kAnchor)
+            .type == GestureActionType::ScrollVertical);
+    router.resetToDefaults();
+}
+
 TEST_CASE("GestureRouter: editor context defaults (#1350)", "[gesture]") {
     auto& router = GestureRouter::getInstance();
     router.resetToDefaults();

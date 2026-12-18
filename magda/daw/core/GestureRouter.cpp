@@ -192,6 +192,12 @@ void GestureRouter::installDefaults() {
                {GestureActionType::ZoomHorizontal, kZoomSensitivity, false});
     setBinding(GestureContext::Arrangement, GestureAxis::Vertical, GestureMod_Alt,
                {GestureActionType::ZoomVertical, kZoomSensitivity, false});
+    // The arrangement's ruler wheels as the tracks do until it is bound on its own (#3706).
+    for (const auto axis : {GestureAxis::Vertical, GestureAxis::Horizontal})
+        for (const auto modifiers : kAllModifierMasks)
+            if (const auto* tracks = findBinding(GestureContext::Arrangement, axis, modifiers))
+                setWheelBinding(GestureContext::Arrangement, GestureArea::Ruler, axis, modifiers,
+                                *tracks);
 
     // MIDI editors share the same navigation vocabulary as arrangement:
     // ordinary wheel scrolls vertically, Shift+wheel scrolls horizontally,

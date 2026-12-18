@@ -3486,8 +3486,8 @@ class ShortcutsPage {
                                          : GestureAxis::Vertical;
             const auto kind =
                 wheel.isSmooth ? GestureInputKind::SmoothWheel : GestureInputKind::Wheel;
-            learnInput(*capturingRow_,
-                       {kind, GestureArea::Main, axis, gestureModifierMaskFrom(e.mods)});
+            learnInput(*capturingRow_, {kind, learnedWheelAreaFor(*capturingRow_), axis,
+                                        gestureModifierMaskFrom(e.mods)});
             setCapturingRow(nullptr);
             return true;
         }
@@ -3657,8 +3657,9 @@ class ShortcutsPage {
         }
 
         static bool hasRulerWheelBindings(GestureContext context) {
-            return context == GestureContext::PianoRoll || context == GestureContext::DrumGrid ||
-                   context == GestureContext::CurveEditor || context == GestureContext::Waveform;
+            return context == GestureContext::Arrangement || context == GestureContext::PianoRoll ||
+                   context == GestureContext::DrumGrid || context == GestureContext::CurveEditor ||
+                   context == GestureContext::Waveform;
         }
 
         static juce::String contextName(GestureContext context) {
@@ -4080,6 +4081,15 @@ class ShortcutsPage {
             row.sensitivity.setValue(tuned.sensitivity, juce::dontSendNotification);
             row.invert.setToggleState(tuned.invert, juce::dontSendNotification);
             row.learnButton.setButtonText(learnButtonText());
+        }
+
+        /// A ruler row learns a wheel on the ruler, not on the view it belongs to (#3706).
+        static GestureArea learnedWheelAreaFor(const GestureRow& row) {
+            const auto area =
+                row.currentInput.area != GestureArea::Main ? row.currentInput.area : row.input.area;
+            return area == GestureArea::Ruler && hasRulerWheelBindings(row.context)
+                       ? GestureArea::Ruler
+                       : GestureArea::Main;
         }
 
         static GestureArea learnedDragAreaFor(const GestureRow& row) {
