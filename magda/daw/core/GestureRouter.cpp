@@ -473,6 +473,15 @@ bool GestureRouter::isDuplicateAsGhostOnDrag(GestureContext context,
     return binding != nullptr && binding->action == GestureActionType::DuplicateAsGhostOnDrag;
 }
 
+namespace {
+
+/// An entry naming the blob's format instead of a binding. Format 2 binds the arrangement
+/// ruler's wheel apart from the tracks' (#3706); a blob without it predates that.
+constexpr const char* kFormatProperty = "format";
+constexpr int kRulerSplitFormat = 2;
+
+}  // namespace
+
 juce::var GestureRouter::toVar() const {
     // Emit only bindings that differ from (or are absent in) the defaults, so
     // config.json stores user overrides and code stays the source of truth.
@@ -492,6 +501,11 @@ juce::var GestureRouter::toVar() const {
         obj->setProperty("sensitivity", binding.sensitivity);
         obj->setProperty("invert", binding.invert);
         overrides.add(juce::var(obj));
+    }
+    if (!overrides.isEmpty()) {
+        auto* format = new juce::DynamicObject();
+        format->setProperty(kFormatProperty, kRulerSplitFormat);
+        overrides.insert(0, juce::var(format));
     }
     return overrides;
 }
@@ -523,8 +537,14 @@ void GestureRouter::loadFromVar(const juce::var& v) {
     // no one else claims still applies — that is the user disabling a default
     // drag gesture (e.g. moving copy-on-drag off Alt).
     std::unordered_set<uint64_t> claimedKeys;
+    bool rulerSplit = false;
     for (const auto& entry : *arr) {
         if (auto* obj = entry.getDynamicObject()) {
+            if (obj->hasProperty(kFormatProperty)) {
+                rulerSplit =
+                    static_cast<int>(obj->getProperty(kFormatProperty)) >= kRulerSplitFormat;
+                continue;
+            }
             const auto action =
                 static_cast<GestureActionType>(static_cast<int>(obj->getProperty("action")));
             if (action != GestureActionType::None) {
@@ -536,7 +556,7 @@ void GestureRouter::loadFromVar(const juce::var& v) {
 
     for (const auto& entry : *arr) {
         auto* obj = entry.getDynamicObject();
-        if (obj == nullptr)
+        if (obj == nullptr || obj->hasProperty(kFormatProperty))
             continue;
 
         const auto [context, input] = decode(*obj);
@@ -554,6 +574,14 @@ void GestureRouter::loadFromVar(const juce::var& v) {
             continue;
         }
         setBinding(context, input, binding);
+
+        // Saved before the split, a wheel set for the tracks was the ruler's too.
+        auto ruler = input;
+        ruler.area = GestureArea::Ruler;
+        if (!rulerSplit && context == GestureContext::Arrangement &&
+            input.area == GestureArea::Main && input.kind != GestureInputKind::Drag &&
+            claimedKeys.count(makeKey(context, ruler)) == 0)
+            setBinding(context, ruler, binding);
     }
 }
 

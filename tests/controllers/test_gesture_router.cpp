@@ -108,6 +108,55 @@ TEST_CASE("GestureRouter: the arrangement ruler's wheel is bound apart from the 
     router.resetToDefaults();
 }
 
+TEST_CASE("GestureRouter: wheels saved before the ruler split reach the ruler once",
+          "[gesture][3706]") {
+    auto& router = GestureRouter::getInstance();
+    router.resetToDefaults();
+    const GestureInput tracksWheel{GestureInputKind::Wheel, GestureArea::Main,
+                                   GestureAxis::Vertical, GestureMod_None};
+    const GestureInput rulerWheel{GestureInputKind::Wheel, GestureArea::Ruler,
+                                  GestureAxis::Vertical, GestureMod_Shift};
+    auto rulerOf = [](GestureInput input) {
+        input.area = GestureArea::Ruler;
+        return input;
+    };
+
+    router.setBinding(GestureContext::Arrangement, tracksWheel,
+                      {GestureActionType::ZoomHorizontal, 3.0f, true});
+    router.setBinding(GestureContext::Arrangement, rulerWheel,
+                      {GestureActionType::ZoomVertical, 4.0f, false});
+    auto shiftTracks = rulerWheel;
+    shiftTracks.area = GestureArea::Main;
+    router.setBinding(GestureContext::Arrangement, shiftTracks,
+                      {GestureActionType::ScrollVertical, 5.0f, false});
+    const auto saved = router.toVar();
+
+    SECTION("an old blob copies the tracks' wheels to the ruler, keeping ruler overrides") {
+        juce::Array<juce::var> old;
+        for (const auto& entry : *saved.getArray())
+            if (!entry.getDynamicObject()->hasProperty("format"))
+                old.add(entry);
+        router.loadFromVar(old);
+
+        const auto* ruler = router.findBinding(GestureContext::Arrangement, rulerOf(tracksWheel));
+        REQUIRE(ruler != nullptr);
+        CHECK(ruler->action == GestureActionType::ZoomHorizontal);
+        CHECK(ruler->sensitivity == 3.0f);
+        CHECK(ruler->invert);
+        CHECK(router.findBinding(GestureContext::Arrangement, rulerWheel)->action ==
+              GestureActionType::ZoomVertical);
+    }
+
+    SECTION("a current blob leaves the ruler as saved") {
+        router.loadFromVar(saved);
+        CHECK(router.findBinding(GestureContext::Arrangement, rulerOf(tracksWheel))->action ==
+              GestureActionType::ScrollVertical);
+        CHECK(router.findBinding(GestureContext::Arrangement, rulerWheel)->action ==
+              GestureActionType::ZoomVertical);
+    }
+    router.resetToDefaults();
+}
+
 TEST_CASE("GestureRouter: editor context defaults (#1350)", "[gesture]") {
     auto& router = GestureRouter::getInstance();
     router.resetToDefaults();
@@ -393,7 +442,7 @@ TEST_CASE("GestureRouter: persistence stores only overrides", "[gesture]") {
         router.setBinding(GestureContext::Arrangement, GestureAxis::Vertical, GestureMod_None,
                           {GestureActionType::ScrollHorizontal, 99.0f, true});
         auto v = router.toVar();
-        REQUIRE(v.getArray()->size() == 1);
+        REQUIRE(v.getArray()->size() == 2);  // the format entry and the override
 
         // A fresh load from the serialized var must reconstruct the override
         // on top of clean defaults.
@@ -423,7 +472,7 @@ TEST_CASE("GestureRouter: persistence stores only overrides", "[gesture]") {
                           {GestureActionType::ZoomHorizontal, 44.0f, true});
 
         auto v = router.toVar();
-        REQUIRE(v.getArray()->size() == 1);
+        REQUIRE(v.getArray()->size() == 2);  // the format entry and the override
 
         router.resetToDefaults();
         router.loadFromVar(v);
