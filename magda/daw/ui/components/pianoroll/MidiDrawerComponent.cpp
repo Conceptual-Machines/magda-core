@@ -13,12 +13,29 @@
 #include "NoteExpressionLaneComponent.hpp"
 #include "ProgramChangeLaneComponent.hpp"
 #include "VelocityLaneComponent.hpp"
+#include "core/ClipManager.hpp"
+#include "core/ClipOperations.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
+#include "ui/state/DrawerLaneExtensions.hpp"
 
 namespace magda {
 
+namespace {
+
+/// Extension lane ids in the add-lane menu start here.
+constexpr int kFirstExtensionItem = 1000;
+
+std::unique_ptr<juce::Drawable> iconFor(const juce::String& svg) {
+    return svg.isEmpty()
+               ? nullptr
+               : juce::Drawable::createFromImageData(svg.toRawUTF8(), svg.getNumBytesAsUTF8());
+}
+
+}  // namespace
+
 MidiDrawerComponent::MidiDrawerComponent() {
     setName("MidiDrawer");
+    DrawerLaneExtensions::getInstance().addChangeListener(this);
 
     // Create the permanent velocity lane
     velocityLane_ = std::make_unique<VelocityLaneComponent>();
@@ -92,11 +109,15 @@ MidiDrawerComponent::MidiDrawerComponent() {
     setLaneMode(LaneMode::Velocity);
 }
 
-MidiDrawerComponent::~MidiDrawerComponent() = default;
+MidiDrawerComponent::~MidiDrawerComponent() {
+    DrawerLaneExtensions::getInstance().removeChangeListener(this);
+}
 
 juce::Component* MidiDrawerComponent::TabInfo::component() const {
     if (ccLane)
         return ccLane.get();
+    if (extensionLane)
+        return extensionLane.get();
     return programLane.get();
 }
 
@@ -132,6 +153,7 @@ void MidiDrawerComponent::setClip(ClipId clipId) {
     for (auto& lane : expressionLanes_)
         lane->setClip(clipId);
     forEachTabLane([&](auto& lane) { lane.setClip(clipId); });
+    syncExtensionLanes();
 }
 
 void MidiDrawerComponent::setSelectedNoteIndices(const std::vector<size_t>& indices) {
@@ -150,6 +172,7 @@ void MidiDrawerComponent::setPixelsPerBeat(double ppb) {
     for (auto& lane : expressionLanes_)
         lane->setPixelsPerBeat(ppb);
     forEachTabLane([&](auto& lane) { lane.setPixelsPerBeat(ppb); });
+    syncExtensionLanes();
 }
 
 void MidiDrawerComponent::setScrollOffset(int offsetX) {
@@ -158,6 +181,7 @@ void MidiDrawerComponent::setScrollOffset(int offsetX) {
     for (auto& lane : expressionLanes_)
         lane->setScrollOffset(offsetX);
     forEachTabLane([&](auto& lane) { lane.setScrollOffset(offsetX); });
+    syncExtensionLanes();
 }
 
 void MidiDrawerComponent::setLeftPadding(int padding) {
@@ -166,6 +190,12 @@ void MidiDrawerComponent::setLeftPadding(int padding) {
     for (auto& lane : expressionLanes_)
         lane->setLeftPadding(padding);
     forEachTabLane([&](auto& lane) { lane.setLeftPadding(padding); });
+    syncExtensionLanes();
+}
+
+void MidiDrawerComponent::setGridBeats(double beats) {
+    gridBeats_ = beats;
+    syncExtensionLanes();
 }
 
 void MidiDrawerComponent::setRelativeMode(bool relative) {
@@ -174,6 +204,7 @@ void MidiDrawerComponent::setRelativeMode(bool relative) {
     for (auto& lane : expressionLanes_)
         lane->setRelativeMode(relative);
     forEachTabLane([&](auto& lane) { lane.setRelativeMode(relative); });
+    syncExtensionLanes();
 }
 
 void MidiDrawerComponent::setClipStartBeats(double startBeats) {
@@ -182,12 +213,14 @@ void MidiDrawerComponent::setClipStartBeats(double startBeats) {
     for (auto& lane : expressionLanes_)
         lane->setClipStartBeats(startBeats);
     forEachTabLane([&](auto& lane) { lane.setClipStartBeats(startBeats); });
+    syncExtensionLanes();
 }
 
 void MidiDrawerComponent::setClipLengthBeats(double lengthBeats) {
     clipLengthBeats_ = lengthBeats;
     velocityLane_->setClipLengthBeats(lengthBeats);
     forEachTabLane([&](auto& lane) { lane.setClipLengthBeats(lengthBeats); });
+    syncExtensionLanes();
 }
 
 void MidiDrawerComponent::setLoopRegion(double offsetBeats, double lengthBeats, bool enabled) {
@@ -196,6 +229,7 @@ void MidiDrawerComponent::setLoopRegion(double offsetBeats, double lengthBeats, 
     loopEnabled_ = enabled;
     velocityLane_->setLoopRegion(offsetBeats, lengthBeats, enabled);
     forEachTabLane([&](auto& lane) { lane.setLoopRegion(offsetBeats, lengthBeats, enabled); });
+    syncExtensionLanes();
 }
 
 void MidiDrawerComponent::refreshAll() {
@@ -203,6 +237,7 @@ void MidiDrawerComponent::refreshAll() {
     for (auto& lane : expressionLanes_)
         lane->refreshNotes();
     forEachTabLane([&](auto& lane) { lane.refreshEvents(); });
+    syncExtensionLanes();
 }
 
 // ============================================================================
@@ -337,9 +372,19 @@ void MidiDrawerComponent::paintLaneHeaders(juce::Graphics& g) {
             continue;
         const int top = juce::jmax(row.getY() + 4, RESIZE_HANDLE_HEIGHT + PICKER_HEIGHT);
 
+        auto& tab = ccTabs_[static_cast<size_t>(lane)];
+        int nameX = 6;
+        if (tab.icon != nullptr) {
+            tab.icon->replaceColour(tab.iconTint, textColour);
+            tab.iconTint = textColour;
+            tab.icon->drawWithin(
+                g, juce::Rectangle<float>(6.0f, static_cast<float>(top + 1), 12.0f, 12.0f),
+                juce::RectanglePlacement::centred, 1.0f);
+            nameX += 16;
+        }
         g.setFont(fonts.getUIFont(10.0f));
         g.setColour(textColour);
-        g.drawText(ccTabs_[static_cast<size_t>(lane)].name, 6, top, leftMargin_ - 26, 14,
+        g.drawText(tab.name, nameX, top, leftMargin_ - 20 - nameX, 14,
                    juce::Justification::centredLeft, true);
 
         g.setColour(textColour.withAlpha(0.6f));
@@ -550,7 +595,24 @@ void MidiDrawerComponent::showAddLaneMenu() {
     menu.addSeparator();
     menu.addItem(100, "Custom CC...");
 
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this](int result) {
+    const auto& extensionLanes = DrawerLaneExtensions::getInstance().lanes();
+    juce::StringArray listedLanes;
+    if (!extensionLanes.empty()) {
+        menu.addSectionHeader("Extensions");
+        for (size_t i = 0; i < extensionLanes.size(); ++i) {
+            juce::PopupMenu::Item item(extensionLanes[i].lane.name);
+            item.itemID = kFirstExtensionItem + static_cast<int>(i);
+            listedLanes.add(extensionLanes[i].id);
+            item.image = iconFor(extensionLanes[i].lane.iconSvg);
+            if (item.image != nullptr)
+                item.image->replaceColour(juce::Colours::black,
+                                          ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
+            menu.addItem(std::move(item));
+        }
+    }
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this, listedLanes](
+                                                                                 int result) {
         switch (result) {
             case 1:
                 addPitchBendTab();
@@ -590,9 +652,71 @@ void MidiDrawerComponent::showAddLaneMenu() {
                 break;
             }
             default:
+                // By the id listed: the registry may have changed while the menu was open.
+                if (result >= kFirstExtensionItem)
+                    addExtensionTab(listedLanes[result - kFirstExtensionItem]);
                 break;
         }
     });
+}
+
+void MidiDrawerComponent::addExtensionTab(const juce::String& id) {
+    const auto* lane = DrawerLaneExtensions::getInstance().find(id);
+    if (lane == nullptr || !lane->create ||
+        std::ranges::any_of(ccTabs_, [&](const TabInfo& tab) { return tab.extensionId == id; }))
+        return;
+
+    TabInfo tab;
+    tab.extensionId = id;
+    tab.name = lane->name;
+    tab.icon = iconFor(lane->iconSvg);
+    tab.extensionLane = lane->create();
+    if (tab.extensionLane == nullptr)
+        return;
+    tab.extensionLane->setView(extensionView());
+    addTab(std::move(tab));
+}
+
+DrawerLaneView MidiDrawerComponent::extensionView() const {
+    const auto* clip = ClipManager::getInstance().getClip(clipId_);
+    const auto origin = clip ? ClipOperations::getMidiVisibleRange(*clip).startBeat : 0.0;
+    return {.clipId = clipId_,
+            .pixelsPerBeat = pixelsPerBeat_,
+            .scrollOffsetX = scrollOffsetX_,
+            .leftPadding = leftPadding_,
+            .gridBeats = gridBeats_,
+            .displayOffsetBeats = (relativeMode_ ? 0.0 : clipStartBeats_) - origin,
+            .clipLengthBeats = clipLengthBeats_,
+            .loopOffsetBeats = loopOffsetBeats_,
+            .loopLengthBeats = loopLengthBeats_,
+            .loopEnabled = loopEnabled_};
+}
+
+void MidiDrawerComponent::syncExtensionLanes() {
+    if (std::ranges::none_of(ccTabs_,
+                             [](const TabInfo& tab) { return tab.extensionLane != nullptr; }))
+        return;
+    const auto view = extensionView();
+    for (auto& tab : ccTabs_)
+        if (tab.extensionLane)
+            tab.extensionLane->setView(view);
+}
+
+void MidiDrawerComponent::changeListenerCallback(juce::ChangeBroadcaster*) {
+    auto& registry = DrawerLaneExtensions::getInstance();
+    for (int i = static_cast<int>(ccTabs_.size()) - 1; i >= 0; --i) {
+        auto& tab = ccTabs_[static_cast<size_t>(i)];
+        if (tab.extensionId.isEmpty())
+            continue;
+        if (const auto* lane = registry.find(tab.extensionId)) {
+            tab.name = lane->name;
+            tab.icon = iconFor(lane->iconSvg);
+            tab.iconTint = juce::Colours::black;
+        } else {
+            removeTab(i);
+        }
+    }
+    repaint();
 }
 
 }  // namespace magda

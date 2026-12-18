@@ -18,6 +18,8 @@ class VelocityLaneComponent;
 class CCLaneComponent;
 class NoteExpressionLaneComponent;
 class ProgramChangeLaneComponent;
+class DrawerLaneComponent;
+struct DrawerLaneView;
 class SvgButton;
 
 /**
@@ -25,10 +27,10 @@ class SvgButton;
  *
  * The picker at the top of the left column chooses what the lane shows. CC mode stacks the
  * added CC/pitchbend lanes, each named in the left column with a close button, and "+"
- * adds one. MPE mode stacks the selected note's slide and pressure. Forwards
- * clip/zoom/scroll to all lanes.
+ * adds one, an extension's lane included (#3639). MPE mode stacks the selected note's slide and
+ * pressure. Forwards clip/zoom/scroll to all lanes.
  */
-class MidiDrawerComponent : public juce::Component {
+class MidiDrawerComponent : public juce::Component, private juce::ChangeListener {
   public:
     MidiDrawerComponent();
     ~MidiDrawerComponent() override;
@@ -44,6 +46,8 @@ class MidiDrawerComponent : public juce::Component {
     void setPixelsPerBeat(double ppb);
     void setScrollOffset(int offsetX);
     void setLeftPadding(int padding);
+    /// The editor's grid step, which extension lanes snap to.
+    void setGridBeats(double beats);
 
     // Display mode
     void setRelativeMode(bool relative);
@@ -116,6 +120,10 @@ class MidiDrawerComponent : public juce::Component {
         bool isVelocity = false;
         std::unique_ptr<CCLaneComponent> ccLane;
         std::unique_ptr<ProgramChangeLaneComponent> programLane;
+        juce::String extensionId;
+        std::unique_ptr<DrawerLaneComponent> extensionLane;
+        std::unique_ptr<juce::Drawable> icon;
+        juce::Colour iconTint{juce::Colours::black};
 
         juce::Component* component() const;
     };
@@ -136,6 +144,7 @@ class MidiDrawerComponent : public juce::Component {
     double loopOffsetBeats_ = 0.0;
     double loopLengthBeats_ = 0.0;
     bool loopEnabled_ = false;
+    double gridBeats_ = 0.25;
 
     // Components
     std::unique_ptr<VelocityLaneComponent> velocityLane_;
@@ -170,6 +179,10 @@ class MidiDrawerComponent : public juce::Component {
     void addCCTab(int ccNumber);
     void addPitchBendTab();
     void addProgramChangeTab();
+    void addExtensionTab(const juce::String& id);
+    DrawerLaneView extensionView() const;
+    void syncExtensionLanes();
+    void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void addTab(TabInfo tab);
     void removeTab(int ccIdx);
     void growDrawerForLanes();

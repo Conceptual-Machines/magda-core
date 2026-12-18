@@ -65,7 +65,8 @@ class MixerView : public juce::Component,
                   public SelectionManagerListener,
                   public MidiBridge::Listener,
                   private HardwareChannels::Listener,
-                  private ConfigListener {
+                  private ConfigListener,
+                  private juce::ChangeListener {
   public:
     explicit MixerView(AudioEngine* audioEngine = nullptr);
     ~MixerView() override;
@@ -189,6 +190,9 @@ class MixerView : public juce::Component,
         // Callback when send area is resized (triggers relayout of all strips)
         std::function<void()> onSendAreaResized;
 
+        /** @brief Re-reads the track's decorations: tooltip, lock and badge room (#3674). */
+        void applyDecorations();
+
       private:
         int trackId_;
         TrackType trackType_;
@@ -206,6 +210,9 @@ class MixerView : public juce::Component,
         float meterLevel = 0.0f;
         juce::Colour trackColour_;
         juce::String trackName_;
+        juce::String unavailable_;        // Missing devices, the tooltip's first line (#3101)
+        juce::Rectangle<int> badgeArea_;  // Extension badges in the head (#3674)
+        void paintDecorations(juce::Graphics& g) const;
 
         std::unique_ptr<juce::Label> trackLabel;
         std::unique_ptr<TrackRoleIcon> roleIcon_;  // Null on the master and chord strips (#3504)
@@ -401,6 +408,8 @@ class MixerView : public juce::Component,
     // Spectrum Analyzer post-FX device to match the mixer rail toggles.
     static void reconcileAnalysisDevices();
     bool isResizeDragging_ = false;
+    bool highlighting_ = false;  // A decoration highlight was fading on the last tick
+    void changeListenerCallback(juce::ChangeBroadcaster* source) override;
     bool wasPlaying_ = false;             // tracks transport edge to auto-reset peak holds
     std::uint64_t seenPublishCount_ = 0;  // the engine publish the analysers last re-read at
     TrackNamesSnapshot namesAtBuild_;

@@ -215,7 +215,8 @@ class TrackHeadersPanel : public juce::Component,
         float volume = 0.8f;
         float pan = 0.0f;
         int height = DEFAULT_TRACK_HEIGHT;
-        int accessoryHeight = 0;  // Extension accessories below the controls (#3577)
+        int accessoryHeight = 0;         // Extension accessories below the controls (#3577)
+        juce::Rectangle<int> badgeArea;  // Extension badges in the name row (#3674)
 
         // Routing enables (for right-click menu)
         bool audioInEnabled = true;
@@ -279,6 +280,9 @@ class TrackHeadersPanel : public juce::Component,
     // Before trackHeaders: their labels hold it until they go.
     RoleSlotHoverListener roleHoverListener_;
     void refreshRoleHover();
+    void applyDecorations(TrackHeader& header);
+    void paintDecorations(juce::Graphics& g);
+    bool highlighting_ = false;
     std::vector<std::unique_ptr<TrackHeader>> trackHeaders;
     TrackRowParts<TrackHeaderAccessory> accessories_;
     std::vector<TrackId> visibleTrackIds_;  // Track IDs in display order

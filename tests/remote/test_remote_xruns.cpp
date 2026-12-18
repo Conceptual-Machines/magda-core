@@ -85,6 +85,7 @@ TEST_CASE("An xrun problem with its callbacks fits engine.health's schema",
     health->setProperty("callbackLoad", 0.3);
     health->setProperty("renderAheadMisses", 0);
     health->setProperty("renderAheadDiscards", 0);
+    health->setProperty("pluginBlocksSkipped", 3);
     health->setProperty("problemCoverage", "audioIoObservations");
     health->setProperty("problems", list);
     health->setProperty("discardedProblemCount", 0);

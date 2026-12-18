@@ -45,6 +45,7 @@
 #include "../../core/ClipManager.hpp"
 #include "../../core/Config.hpp"
 #include "../../core/DrumGridPads.hpp"
+#include "../../core/MidiEventGenerators.hpp"
 #include "../../core/MidiNoteCommands.hpp"
 #include "../../core/OpenProjectAddressing.hpp"
 #include "../../core/SelectionManager.hpp"
@@ -436,6 +437,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                                 private ProjectManagerListener,
                                 private BindingRegistryListener,
                                 private SelectionManagerListener,
+                                private juce::ChangeListener,
                                 public OfflineRenderHost,
                                 public LaunchHost,
                                 public InsertCaptureHost {
@@ -757,6 +759,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         TrackManager::getInstance().addListener(this);
         AutomationManager::getInstance().addListener(this);
         ClipManager::getInstance().addListener(this);
+        MidiEventGenerators::getInstance().addChangeListener(this);
         ProjectManager::getInstance().addListener(this);
         BindingRegistry::getInstance().addListener(this);
         SelectionManager::getInstance().addListener(this);
@@ -777,6 +780,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         SelectionManager::getInstance().removeListener(this);
         BindingRegistry::getInstance().removeListener(this);
         ProjectManager::getInstance().removeListener(this);
+        MidiEventGenerators::getInstance().removeChangeListener(this);
         ClipManager::getInstance().removeListener(this);
         AutomationManager::getInstance().removeListener(this);
         TrackManager::getInstance().removeListener(this);
@@ -2876,6 +2880,10 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     void clipPropertyChanged(ClipId) override {
         wantClips();
     }
+    /// An extension's MIDI generators changed what clips play (#3640).
+    void changeListenerCallback(juce::ChangeBroadcaster*) override {
+        wantClips();
+    }
 
     /// The session grid's launches, which is the one model signal that is an
     /// order rather than an edit: it asks for something to happen at a beat
@@ -4965,6 +4973,10 @@ std::uint64_t EngineHost::publishCount() const {
 
 std::pair<int, std::uint64_t> EngineHost::renderAheadCounters() const {
     return impl_->renderAheadCounters();
+}
+
+std::uint64_t EngineHost::skippedPluginBlocks() const {
+    return adapter::EngineExternalDevice::totalSkippedBlocks();
 }
 
 void EngineHost::invalidateParameterWritesAt(const ChainNodePath& devicePath) const {

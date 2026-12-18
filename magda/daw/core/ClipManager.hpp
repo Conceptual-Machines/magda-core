@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "ClipFades.hpp"
@@ -935,20 +937,53 @@ class ClipManager {
     void clearAllClips();
 
     /**
-     * @brief Settle a lane after placing/moving a dominant clip
+     * @brief Trim what @p dominantClipId lands on, and put it on top of its lane (#3664).
      *
-     * The dominant goes to the top of its lane's stack and owns the span it
-     * covers, but nothing underneath is cut for it (#2003): covered clips keep
-     * their placement and content, and computeAudibleSpans decides what each of
-     * them plays, so moving the dominant away fills the gap by itself.
-     *
-     * Nothing else changes the model: no trim, no split, no delete, at any
-     * overlap shape. A drop landing strictly inside another audio clip used to
-     * split it into head / covered slice / tail; the clip snapshot now carries
-     * silenced ranges instead (#1890), so that case keeps whole clips too.
-     * Called internally by move methods and explicit opt-in creation paths.
+     * A clip it covers partly loses that part, one it lands inside is split around it, and one it
+     * covers whole is deleted, whatever a clip's play-through switch says: the drop decides.
+     * A move leaves the clips it was already playing through with; a resize trims them. Clips
+     * in a @ref PlacingTogether scope are left alone. Inside an @ref OverlapsHeld scope it only
+     * restacks; inside @ref KeepingOverlaps it keeps them.
      */
     void resolveOverlaps(ClipId dominantClipId);
+    /// Moves @p clipId by @p move, keeping the clips it plays through with (#3664).
+    void resolveMove(ClipId clipId, const std::function<void(ClipInfo&)>& move);
+
+    /// How many placements have trimmed or kept something, so a command can tell whether its
+    /// own did.
+    std::uint64_t overlapEdits() const {
+        return overlapEdits_;
+    }
+
+    /// Clips placed in one gesture, which move as a block and never trim one another.
+    class PlacingTogether {
+      public:
+        explicit PlacingTogether(std::unordered_set<ClipId> clips);
+        ~PlacingTogether();
+        PlacingTogether(const PlacingTogether&) = delete;
+        PlacingTogether& operator=(const PlacingTogether&) = delete;
+
+      private:
+        std::unordered_set<ClipId> previous_;
+    };
+
+    /// Placements that trim nothing, for a step whose final shape a later edit decides.
+    class OverlapsHeld {
+      public:
+        OverlapsHeld();
+        ~OverlapsHeld();
+        OverlapsHeld(const OverlapsHeld&) = delete;
+        OverlapsHeld& operator=(const OverlapsHeld&) = delete;
+    };
+
+    /// Placements that keep what they overlap, both clips playing; audio pairs crossfade.
+    class KeepingOverlaps {
+      public:
+        KeepingOverlaps();
+        ~KeepingOverlaps();
+        KeepingOverlaps(const KeepingOverlaps&) = delete;
+        KeepingOverlaps& operator=(const KeepingOverlaps&) = delete;
+    };
 
     /// Move every event off @p from and onto @p to. Used when a relink target
     /// turns out to be pooled already, so one file keeps one source.
@@ -1035,6 +1070,15 @@ class ClipManager {
     IdAllocator clipIds_;
     IdAllocator linkGroupIds_;
     int nextStackOrder_ = 1;
+
+    /// See resolveOverlaps: the clips of the gesture in progress, holds in force, and whether a
+    /// trim is under way (its own resizes and splits must not resolve again).
+    std::unordered_set<ClipId> placingTogether_;
+    std::unordered_set<ClipId> movingWith_;  // what a moving clip already plays through with
+    int overlapsHeld_ = 0;
+    int keepingOverlaps_ = 0;
+    bool resolvingOverlaps_ = false;
+    std::uint64_t overlapEdits_ = 0;
     ClipId selectedClipId_ = INVALID_CLIP_ID;
     ClipId lastTriggeredSessionClipId_ = INVALID_CLIP_ID;
 
@@ -1043,6 +1087,12 @@ class ClipManager {
     /// user touched last — and the clip they just dropped is the one that owns
     /// the span it landed on.
     void bringToFrontOfStack(ClipInfo& clip);
+
+    /// MIDI clips that play over one another stack by start, the later one below.
+    void stackMidiPlayingTogether(ClipId clipId);
+
+    /// Both sides of every overlap of @p top play, and audio pairs crossfade.
+    void keepOverlapsOf(const ClipInfo& top);
 
     /// Assign a fresh link group to the clip if it has none. Returns the group id, 0 when
     /// the link group ranges are spent.

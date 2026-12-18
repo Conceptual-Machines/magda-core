@@ -170,6 +170,14 @@
               "minimum": 0,
               "maximum": 2147483647
             },
+            "pluginBlocksSkipped": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 2147483647
+            },
             "problemCoverage": {
               "type": "string",
               "enum": [
@@ -325,6 +333,7 @@
             "callbackLoad",
             "renderAheadMisses",
             "renderAheadDiscards",
+            "pluginBlocksSkipped",
             "problemCoverage",
             "problems",
             "discardedProblemCount"

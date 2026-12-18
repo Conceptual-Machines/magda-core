@@ -446,12 +446,37 @@ bool SplitClipCommand::validateState() const {
     return true;
 }
 
+namespace {
+
+/// The arrangement clips of @p track, for an edit whose trims stay on that lane.
+std::vector<ClipInfo> laneOf(const ClipManager& clipManager, TrackId track) {
+    auto lane = clipManager.getArrangementClips();
+    std::erase_if(lane, [track](const ClipInfo& clip) { return clip.trackId != track; });
+    return lane;
+}
+
+/// Put @p track's arrangement lane back as @p lane held it: trims, splits and deletes undone.
+void restoreLane(ClipManager& clipManager, TrackId track, const std::vector<ClipInfo>& lane) {
+    const ClipManager::BatchScope batch;
+    for (const auto& clip : laneOf(clipManager, track))
+        clipManager.deleteClip(clip.id);
+    for (const auto& clip : lane)
+        clipManager.restoreClip(clip);
+}
+
+}  // namespace
+
 // ============================================================================
 // MoveClipCommand
 // ============================================================================
 
-MoveClipCommand::MoveClipCommand(ClipId clipId, BeatPosition newStartBeat, double tempo)
-    : clipId_(clipId), newStartBeat_(newStartBeat.value), tempo_(tempo) {}
+MoveClipCommand::MoveClipCommand(ClipId clipId, BeatPosition newStartBeat, double tempo,
+                                 TrackId targetTrackId, std::unordered_set<ClipId> together)
+    : clipId_(clipId),
+      newStartBeat_(newStartBeat.value),
+      tempo_(tempo),
+      targetTrackId_(targetTrackId),
+      together_(std::move(together)) {}
 
 void MoveClipCommand::execute() {
     auto& clipManager = ClipManager::getInstance();
@@ -463,10 +488,26 @@ void MoveClipCommand::execute() {
 
     // The track, since resolving overlaps trims or deletes its other clips.
     states_.watchClip(clipId_);
-    if (const auto* clip = clipManager.getClip(clipId_))
+    const auto* clip = clipManager.getClip(clipId_);
+    const bool changesTrack =
+        clip != nullptr && targetTrackId_ != INVALID_TRACK_ID && clip->trackId != targetTrackId_;
+    if (clip != nullptr)
         states_.watchTrack(clip->trackId);
+    if (changesTrack)
+        states_.watchTrack(targetTrackId_);
     states_.captureBefore();
-    clipManager.moveClipBeats(clipId_, newStartBeat_, tempo_);
+    const auto trimsBefore = clipManager.overlapEdits();
+    {
+        const ClipManager::PlacingTogether moving(together_);
+        std::optional<ClipManager::KeepingOverlaps> keeping;
+        if (keepsOverlap_)
+            keeping.emplace();
+        if (changesTrack)
+            clipManager.placeArrangementClip(clipId_, targetTrackId_, newStartBeat_, tempo_);
+        else
+            clipManager.moveClipBeats(clipId_, newStartBeat_, tempo_);
+    }
+    trimmed_ = clipManager.overlapEdits() != trimsBefore;
     states_.captureAfter();
     executed_ = true;
 }
@@ -493,7 +534,9 @@ void MoveClipCommand::undo() {
 
 bool MoveClipCommand::canMergeWith(const UndoableCommand* other) const {
     const auto* otherMove = dynamic_cast<const MoveClipCommand*>(other);
-    return otherMove != nullptr && otherMove->clipId_ == clipId_;
+    return otherMove != nullptr && !trimmed_ && otherMove->clipId_ == clipId_ &&
+           otherMove->targetTrackId_ == targetTrackId_ && otherMove->together_ == together_ &&
+           otherMove->keepsOverlap_ == keepsOverlap_;
 }
 
 void MoveClipCommand::mergeWith(const UndoableCommand* other) {
@@ -501,11 +544,64 @@ void MoveClipCommand::mergeWith(const UndoableCommand* other) {
     if (otherMove) {
         // Keep our original snapshot, just update the target position
         newStartBeat_ = otherMove->newStartBeat_;
+        trimmed_ = otherMove->trimmed_;
         states_.adoptAfter(otherMove->states_);
     }
 }
 
 std::optional<EditForm> MoveClipCommand::editForm() const {
+    return executed_ ? states_.form() : EditForm{};
+}
+
+// ============================================================================
+// TrimUnderClipsCommand
+// ============================================================================
+
+TrimUnderClipsCommand::TrimUnderClipsCommand(std::vector<const DuplicateClipCommand*> copies)
+    : copies_(std::move(copies)) {}
+
+void TrimUnderClipsCommand::execute() {
+    auto& clipManager = ClipManager::getInstance();
+    std::vector<ClipId> placed;
+    for (const auto* copy : copies_)
+        if (copy->getDuplicatedClipId() != INVALID_CLIP_ID)
+            placed.push_back(copy->getDuplicatedClipId());
+
+    lanes_.clear();
+    for (const auto id : placed) {
+        const auto* clip = clipManager.getClip(id);
+        if (clip == nullptr || clip->view != ClipView::Arrangement ||
+            std::ranges::any_of(lanes_,
+                                [clip](const auto& lane) { return lane.first == clip->trackId; }))
+            continue;
+        lanes_.emplace_back(clip->trackId, laneOf(clipManager, clip->trackId));
+        states_.watchTrack(clip->trackId);
+    }
+
+    states_.captureBefore();
+    {
+        const ClipManager::PlacingTogether placing({placed.begin(), placed.end()});
+        std::optional<ClipManager::KeepingOverlaps> keeping;
+        if (keepsOverlap_)
+            keeping.emplace();
+        for (const auto id : placed)
+            clipManager.resolveOverlaps(id);
+    }
+    states_.captureAfter();
+    clipManager.forceNotifyClipsChanged();
+    executed_ = true;
+}
+
+void TrimUnderClipsCommand::undo() {
+    if (!executed_)
+        return;
+    auto& clipManager = ClipManager::getInstance();
+    for (const auto& [track, lane] : lanes_)
+        restoreLane(clipManager, track, lane);
+    clipManager.forceNotifyClipsChanged();
+}
+
+std::optional<EditForm> TrimUnderClipsCommand::editForm() const {
     return executed_ ? states_.form() : EditForm{};
 }
 
@@ -571,8 +667,9 @@ void MoveSessionClipCommand::undo() {
 // MoveClipToTrackCommand
 // ============================================================================
 
-MoveClipToTrackCommand::MoveClipToTrackCommand(ClipId clipId, TrackId newTrackId)
-    : clipId_(clipId), newTrackId_(newTrackId) {}
+MoveClipToTrackCommand::MoveClipToTrackCommand(ClipId clipId, TrackId newTrackId,
+                                               std::unordered_set<ClipId> together)
+    : clipId_(clipId), newTrackId_(newTrackId), together_(std::move(together)) {}
 
 bool MoveClipToTrackCommand::canExecute() const {
     auto* clip = ClipManager::getInstance().getClip(clipId_);
@@ -603,7 +700,10 @@ void MoveClipToTrackCommand::execute() {
         states_.watchTrack(clip->trackId);
     states_.watchTrack(newTrackId_);
     states_.captureBefore();
-    clipManager.moveClipToTrack(clipId_, newTrackId_);
+    {
+        const ClipManager::PlacingTogether moving(together_);
+        clipManager.moveClipToTrack(clipId_, newTrackId_);
+    }
     states_.captureAfter();
     executed_ = true;
 }
@@ -645,7 +745,10 @@ ClipInfo ResizeClipCommand::captureState() {
 
 void ResizeClipCommand::restoreState(const ClipInfo& state) {
     auto& clipManager = ClipManager::getInstance();
-    if (auto* clip = clipManager.getClip(clipId_)) {
+    if (state.view == ClipView::Arrangement && !laneBefore_.empty()) {
+        restoreLane(clipManager, state.trackId, laneBefore_);
+        clipManager.forceNotifyClipsChanged();
+    } else if (auto* clip = clipManager.getClip(clipId_)) {
         *clip = state;
         clipManager.forceNotifyClipsChanged();
     }
@@ -654,10 +757,24 @@ void ResizeClipCommand::restoreState(const ClipInfo& state) {
 void ResizeClipCommand::performAction() {
     auto& clipManager = ClipManager::getInstance();
     states_.watchClip(clipId_);
-    if (const auto* clip = clipManager.getClip(clipId_))
+    if (const auto* clip = clipManager.getClip(clipId_)) {
         states_.watchTrack(clip->trackId);
+        if (clip->view == ClipView::Arrangement)
+            laneBefore_ = laneOf(clipManager, clip->trackId);
+    }
     states_.captureBefore();
-    clipManager.resizeClipBeats(clipId_, newLengthBeats_, fromStart_, tempo_);
+    const auto trimsBefore = clipManager.overlapEdits();
+    {
+        const ClipManager::PlacingTogether resizing(together_);
+        std::optional<ClipManager::KeepingOverlaps> keeping;
+        if (keepsOverlap_)
+            keeping.emplace();
+        std::optional<ClipManager::OverlapsHeld> held;
+        if (!trimsUnder_)
+            held.emplace();
+        clipManager.resizeClipBeats(clipId_, newLengthBeats_, fromStart_, tempo_);
+    }
+    trimmed_ = clipManager.overlapEdits() != trimsBefore;
     states_.captureAfter();
 }
 
@@ -667,8 +784,9 @@ std::optional<EditForm> ResizeClipCommand::editForm() const {
 
 bool ResizeClipCommand::canMergeWith(const UndoableCommand* other) const {
     const auto* otherResize = dynamic_cast<const ResizeClipCommand*>(other);
-    return otherResize != nullptr && otherResize->clipId_ == clipId_ &&
-           otherResize->fromStart_ == fromStart_;
+    return otherResize != nullptr && !trimmed_ && otherResize->clipId_ == clipId_ &&
+           otherResize->fromStart_ == fromStart_ && otherResize->trimsUnder_ == trimsUnder_ &&
+           otherResize->together_ == together_ && otherResize->keepsOverlap_ == keepsOverlap_;
 }
 
 void ResizeClipCommand::mergeWith(const UndoableCommand* other) {
@@ -676,6 +794,7 @@ void ResizeClipCommand::mergeWith(const UndoableCommand* other) {
     if (otherResize) {
         // Update to their new length
         newLengthBeats_ = otherResize->newLengthBeats_;
+        trimmed_ = otherResize->trimmed_;
         states_.adoptAfter(otherResize->states_);
     }
 }
@@ -836,16 +955,34 @@ bool DuplicateClipCommand::canExecute() const {
 }
 
 void DuplicateClipCommand::execute() {
+    auto& clipManager = ClipManager::getInstance();
+    // A redo puts back what the first run made, so later steps find the copy by its id.
+    if (madeClipId_ != INVALID_CLIP_ID) {
+        states_.restoreAfter();
+        duplicatedClipId_ = madeClipId_;
+        executed_ = true;
+        clipManager.forceNotifyClipsChanged();
+        return;
+    }
     if (!canExecute())
         return;
-
-    auto& clipManager = ClipManager::getInstance();
 
     states_.watchClip(sourceClipId_);
     if (const auto* source = clipManager.getClip(sourceClipId_))
         states_.watchTrack(source->trackId);
     states_.watchTrack(targetTrackId_);
+    if (const auto* source = clipManager.getClip(sourceClipId_);
+        source != nullptr && source->view == ClipView::Arrangement) {
+        laneTrack_ = targetTrackId_ != INVALID_TRACK_ID ? targetTrackId_ : source->trackId;
+        laneBefore_ = laneOf(clipManager, laneTrack_);
+    }
     states_.captureBefore();
+    std::optional<ClipManager::KeepingOverlaps> keeping;
+    if (keepsOverlap_)
+        keeping.emplace();
+    std::optional<ClipManager::OverlapsHeld> held;
+    if (!trimsUnder_)
+        held.emplace();
     if (asGhost_) {
         const auto* source = clipManager.getClip(sourceClipId_);
         sourceWasUnlinked_ = source != nullptr && source->linkGroupId == 0;
@@ -871,6 +1008,7 @@ void DuplicateClipCommand::execute() {
 
     states_.watchClip(duplicatedClipId_);
     states_.captureAfter();
+    madeClipId_ = duplicatedClipId_;
     executed_ = true;
 }
 
@@ -884,7 +1022,10 @@ void DuplicateClipCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    if (duplicatedClipId_ != INVALID_CLIP_ID)
+    // Restoring the lane takes the copy away too, and gives back what it trimmed.
+    if (laneTrack_ != INVALID_TRACK_ID)
+        restoreLane(clipManager, laneTrack_, laneBefore_);
+    else if (duplicatedClipId_ != INVALID_CLIP_ID)
         clipManager.deleteClip(duplicatedClipId_);
 
     // If the ghost duplicate created the source's link group, revert the
@@ -1405,6 +1546,7 @@ void JoinClipsCommand::join() {
         left->midiChannelPressureData = std::move(flattenedLeft.midiChannelPressureData);
         left->midiPolyAftertouchData = std::move(flattenedLeft.midiPolyAftertouchData);
         left->midiProgramChangeData = std::move(flattenedLeft.midiProgramChangeData);
+        left->extensionLanes = std::move(flattenedLeft.extensionLanes);
 
         for (const auto& note : flattenedRight.midiNotes) {
             MidiNote adjustedNote = note;
@@ -1439,6 +1581,11 @@ void JoinClipsCommand::join() {
             adjusted.beatPosition += beatOffset;
             left->midiProgramChangeData.push_back(adjusted);
         }
+        for (const auto& [id, events] : flattenedRight.extensionLanes)
+            for (auto adjusted : events) {
+                adjusted.beatPosition += beatOffset;
+                left->extensionLanes[id].push_back(std::move(adjusted));
+            }
 
         MidiClipEdit::clear(*left);
     } else if (auto* event = left->primaryEvent()) {
@@ -3001,6 +3148,7 @@ void FlattenClipStackCommand::run() {
     std::vector<MidiChannelPressureData> mergedChannelPressure;
     std::vector<MidiPolyAftertouchData> mergedPolyAftertouch;
     std::vector<MidiProgramChangeData> mergedProgramChanges;
+    ExtensionLanes mergedExtensionLanes;
 
     for (const auto& member : members) {
         // Unroll first: what a looped clip plays is its expanded note list, and
@@ -3061,6 +3209,15 @@ void FlattenClipStackCommand::run() {
             moved.beatPosition = timelineBeat - mergedStart;
             mergedProgramChanges.push_back(moved);
         }
+        for (const auto& [id, events] : flattened.extensionLanes)
+            for (const auto& event : events) {
+                const double timelineBeat = flattened.placement.startBeat + event.beatPosition;
+                if (!playsAt(span, timelineBeat))
+                    continue;
+                auto moved = event;
+                moved.beatPosition = timelineBeat - mergedStart;
+                mergedExtensionLanes[id].push_back(std::move(moved));
+            }
     }
 
     std::sort(mergedNotes.begin(), mergedNotes.end(),
@@ -3085,6 +3242,9 @@ void FlattenClipStackCommand::run() {
     target->midiChannelPressureData = std::move(mergedChannelPressure);
     target->midiPolyAftertouchData = std::move(mergedPolyAftertouch);
     target->midiProgramChangeData = std::move(mergedProgramChanges);
+    for (auto& [id, events] : mergedExtensionLanes)
+        std::ranges::stable_sort(events, {}, &ExtensionLaneEvent::beatPosition);
+    target->extensionLanes = std::move(mergedExtensionLanes);
     // The members numbered their events apart, so the merged set repeats ids.
     target->ensureMidiEventIds();
     MidiClipEdit::clear(*target);
