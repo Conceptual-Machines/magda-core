@@ -29,6 +29,7 @@ CursorManager::CursorManager() {
     bladeCursor =
         createIconCursor(BinaryData::meslice_svg, BinaryData::meslice_svgSize, {24.0f, 24.0f});
     ghostCopyCursor = createGhostCopyCursor();
+    overlapCursor = createOverlapCursor();
     curveBendCursor = createCurveBendCursor();
 }
 
@@ -140,6 +141,30 @@ juce::MouseCursor CursorManager::createGhostCopyCursor() {
     g.strokePath(links, bodyStroke);
 
     // Hotspot at the joint between the two links (glyph centre).
+    return {img, 14, 14};
+}
+
+juce::MouseCursor CursorManager::createOverlapCursor() {
+    // Two clip outlines overlapping on the diagonal, filled where they meet. White outline and
+    // black body, like the other tool cursors.
+    const int size = 28;
+    juce::Image img(juce::Image::ARGB, size, size, true);
+    juce::Graphics g(img);
+
+    const juce::Rectangle<float> back(3.0f, 5.0f, 14.0f, 9.0f);
+    const juce::Rectangle<float> front(11.0f, 14.0f, 14.0f, 9.0f);
+    const auto shared = back.getIntersection(front);
+    juce::Path clips;
+    clips.addRoundedRectangle(back, 2.0f);
+    clips.addRoundedRectangle(front, 2.0f);
+
+    g.setColour(juce::Colours::white);
+    g.strokePath(clips, juce::PathStrokeType(4.0f));
+    g.fillRect(shared.expanded(1.5f));
+    g.setColour(juce::Colours::black);
+    g.strokePath(clips, juce::PathStrokeType(1.6f));
+    g.fillRect(shared);
+
     return {img, 14, 14};
 }
 

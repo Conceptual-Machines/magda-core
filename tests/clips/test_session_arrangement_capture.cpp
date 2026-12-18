@@ -575,15 +575,21 @@ TEST_CASE("Captured material overwrites only its Arrangement span",
     const auto* captured = clips.getClip(capturedId);
     REQUIRE(existing != nullptr);
     REQUIRE(captured != nullptr);
-    CHECK(existing->placement.startBeat == Approx(4.0));
-    CHECK(existing->placement.lengthBeats == Approx(8.0));
     CHECK(captured->placement.startBeat == Approx(6.0));
     CHECK(captured->placement.lengthBeats == Approx(2.0));
 
-    const auto audible = computeAudibleSpans({*existing, *captured});
-    REQUIRE(audible.at(existingId).silenced.size() == 1);
-    CHECK(audible.at(existingId).silenced.front().start.value == Approx(6.0));
-    CHECK(audible.at(existingId).silenced.front().end.value == Approx(8.0));
+    // The clip it lands in is split around it (#3664): [4,6] and [8,12].
+    CHECK(existing->placement.startBeat == Approx(4.0));
+    CHECK(existing->placement.lengthBeats == Approx(2.0));
+    const auto lane = clips.getClipsOnTrack(74, ClipView::Arrangement);
+    REQUIRE(lane.size() == 3);
+    auto tailFound = false;
+    for (const auto id : lane)
+        if (const auto* clip = clips.getClip(id); clip->placement.startBeat == Approx(8.0)) {
+            CHECK(clip->placement.lengthBeats == Approx(4.0));
+            tailFound = true;
+        }
+    CHECK(tailFound);
 
     clips.clearAllClips();
 }

@@ -15,6 +15,7 @@
 #include "magda/daw/core/ClipOcclusion.hpp"
 #include "magda/daw/core/ClipOperations.hpp"
 #include "magda/daw/core/ClipPropertyCommands.hpp"
+#include "magda/daw/core/SelectionManager.hpp"
 #include "magda/daw/core/TempoMap.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/engine/AudioEngine.hpp"
@@ -2054,30 +2055,11 @@ TEST_CASE("A Session MIDI clip pastes into the arrangement as its start and one 
 }
 
 // ============================================================================
-// resolveOverlaps - covering a clip never destroys it (#2003)
+// resolveOverlaps - a placed clip trims what it lands on (#3664)
 // ============================================================================
 
-/// What a clip plays once the clips stacked over it are taken into account. The
-/// model keeps every clip whole, so a cover only shows up here.
-static AudibleSpan audibleSpanFor(ClipId clipId) {
-    auto& cm = ClipManager::getInstance();
-    const auto* clip = cm.getClip(clipId);
-    REQUIRE(clip != nullptr);
-
-    std::vector<ClipInfo> lane;
-    for (ClipId other : cm.getClipsOnTrack(clip->trackId, ClipView::Arrangement)) {
-        if (const auto* c = cm.getClip(other))
-            lane.push_back(*c);
-    }
-    return computeAudibleSpans(lane).at(clipId);
-}
-
-// Moving a clip used to read as an eraser: whatever it landed on top of was
-// trimmed back or deleted outright. Nothing is cut now — a covered clip keeps
-// its placement and its content and simply stops being heard, so dragging the
-// covering clip away fills the gap with no restore step.
-TEST_CASE("resolveOverlaps - covering a clip leaves it whole and gives it back",
-          "[clip][overlap][regression]") {
+// A clip placed over others trims them, so one clip has material at each beat (#3664).
+TEST_CASE("resolveOverlaps - a clip landing on another trims it", "[clip][overlap][3664]") {
     resetState();
     auto& proj = ProjectManager::getInstance();
     const double originalTempo = proj.getCurrentProjectInfo().tempo;
@@ -2086,50 +2068,90 @@ TEST_CASE("resolveOverlaps - covering a clip leaves it whole and gives it back",
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack("Track", TrackType::Media);
 
-    SECTION("covered end to end") {
+    SECTION("covered end to end, it is deleted") {
         ClipId covered = createAudio(track, 4.0, 4.0);  // [4,8] beats
         ClipId mover = createAudio(track, 16.0, 16.0);  // [16,32] beats
-        // AUTO-XFADE off on both: with it on these two would fade into each
-        // other instead, which is its own test in test_clip_crossfades.
-        cm.setAutoCrossfade(covered, false);
-        cm.setAutoCrossfade(mover, false);
-        cm.moveClipBeats(mover, 0.0, 120.0);  // -> [0,16], swallows it
+        cm.moveClipBeats(mover, 0.0, 120.0);            // -> [0,16], swallows it
 
-        REQUIRE(cm.getClipsOnTrack(track).size() == 2);
-        const auto* still = cm.getClip(covered);
-        REQUIRE(still != nullptr);
-        CHECK(still->enabled);
-        CHECK(still->placement.startBeat == Catch::Approx(4.0));
-        CHECK(still->placement.lengthBeats == Catch::Approx(4.0));
-        CHECK_FALSE(audibleSpanFor(covered).audible);
-
-        cm.moveClipBeats(mover, 32.0, 120.0);
-        CHECK(audibleSpanFor(covered).lengthBeats == Catch::Approx(4.0));
+        CHECK(cm.getClip(covered) == nullptr);
+        CHECK(cm.getClipsOnTrack(track) == std::vector<ClipId>{mover});
     }
 
-    SECTION("covered at one edge") {
+    SECTION("covered at its tail, it ends where the clip begins") {
         ClipId covered = createMidi(track, 0.0, 8.0);  // [0,8] beats
         ClipId mover = createMidi(track, 16.0, 8.0);   // [16,24] beats
-        cm.moveClipBeats(mover, 4.0, 120.0);           // -> [4,12], covers the tail
+        cm.moveClipBeats(mover, 4.0, 120.0);           // -> [4,12]
 
-        const auto* still = cm.getClip(covered);
-        REQUIRE(still != nullptr);
-        CHECK(still->placement.lengthBeats == Catch::Approx(8.0));
-        CHECK(audibleSpanFor(covered).lengthBeats == Catch::Approx(4.0));
+        CHECK(cm.getClip(covered)->placement.startBeat == Catch::Approx(0.0));
+        CHECK(cm.getClip(covered)->placement.lengthBeats == Catch::Approx(4.0));
+    }
 
-        cm.moveClipBeats(mover, 16.0, 120.0);
-        CHECK(audibleSpanFor(covered).lengthBeats == Catch::Approx(8.0));
+    SECTION("covered at its head, it starts where the clip ends") {
+        ClipId covered = createAudio(track, 8.0, 8.0);  // [8,16] beats
+        ClipId mover = createAudio(track, 20.0, 4.0);   // [20,24] beats
+        cm.moveClipBeats(mover, 6.0, 120.0);            // -> [6,10]
+
+        CHECK(cm.getClip(covered)->placement.startBeat == Catch::Approx(10.0));
+        CHECK(cm.getClip(covered)->placement.lengthBeats == Catch::Approx(6.0));
+    }
+
+    SECTION("clips that kept an overlap before are trimmed by a normal drop") {
+        ClipId covered = createAudio(track, 0.0, 8.0);
+        ClipId mover = createAudio(track, 16.0, 8.0);
+        cm.setOverlapPlaysBoth(covered, true);
+        cm.setOverlapPlaysBoth(mover, true);
+        cm.moveClipBeats(mover, 4.0, 120.0);
+
+        CHECK(cm.getClip(covered)->placement.lengthBeats == Catch::Approx(4.0));
+    }
+
+    SECTION("a move keeps the crossfade the clip already had; a resize trims it") {
+        ClipId left = createAudio(track, 0.0, 8.0);
+        ClipId right = createAudio(track, 16.0, 8.0);
+        {
+            const ClipManager::KeepingOverlaps keeping;
+            cm.moveClipBeats(right, 6.0, 120.0);
+        }
+        REQUIRE(cm.getCrossfadeAtStart(right).has_value());
+
+        cm.moveClipBeats(right, 5.0, 120.0);
+        CHECK(cm.getClip(left)->placement.lengthBeats == Catch::Approx(8.0));
+        CHECK(cm.getCrossfadeAtStart(right).has_value());
+
+        cm.resizeClipBeats(right, 10.0, true, 120.0);  // left edge to 3
+        CHECK(cm.getClip(left)->placement.lengthBeats == Catch::Approx(3.0));
+    }
+
+    SECTION("clips in the same gesture do not trim each other") {
+        ClipId first = createAudio(track, 0.0, 4.0);   // [0,4]
+        ClipId second = createAudio(track, 4.0, 4.0);  // [4,8]
+        {
+            const ClipManager::PlacingTogether together({first, second});
+            cm.moveClipBeats(first, 2.0, 120.0);  // over where second still sits
+            cm.moveClipBeats(second, 6.0, 120.0);
+        }
+
+        CHECK(cm.getClip(first)->placement.lengthBeats == Catch::Approx(4.0));
+        CHECK(cm.getClip(second)->placement.lengthBeats == Catch::Approx(4.0));
+    }
+
+    SECTION("a held placement only restacks") {
+        ClipId covered = createAudio(track, 0.0, 8.0);
+        ClipId mover = createAudio(track, 16.0, 8.0);
+        {
+            const ClipManager::OverlapsHeld held;
+            cm.moveClipBeats(mover, 4.0, 120.0);
+        }
+
+        CHECK(cm.getClip(covered)->placement.lengthBeats == Catch::Approx(8.0));
+        CHECK(cm.getClip(mover)->stackOrder > cm.getClip(covered)->stackOrder);
     }
 
     proj.setTempo(originalTempo);
 }
 
-// The last case that used to cut: a drop landing strictly inside an audio clip
-// split it into head, covered slice and tail. The native engine carries the
-// silenced range on the clip snapshot (#1890), so nothing on a lane is cut now,
-// at any shape.
-TEST_CASE("resolveOverlaps - a clip dropped inside another leaves it whole",
-          "[clip][overlap][regression]") {
+TEST_CASE("resolveOverlaps - a clip dropped inside another splits it around the drop",
+          "[clip][overlap][3664]") {
     resetState();
     auto& proj = ProjectManager::getInstance();
     const double originalTempo = proj.getCurrentProjectInfo().tempo;
@@ -2141,43 +2163,31 @@ TEST_CASE("resolveOverlaps - a clip dropped inside another leaves it whole",
 
     ClipId longClip = createAudio(trackC, 0.0, 16.0);  // [0,16] beats
     ClipId source = createAudio(trackS, 0.0, 4.0);     // [0,4] beats
-
-    cm.setAutoCrossfade(longClip, false);
-    cm.setAutoCrossfade(source, false);
+    const auto anchor = cm.getClip(longClip)->primaryEvent()->sourceAnchorSamples;
 
     ClipId dropped = cm.duplicateClipAtBeats(source, 6.0, trackC, 120.0);  // [6,10]
     REQUIRE(dropped != INVALID_CLIP_ID);
-    cm.setAutoCrossfade(dropped, false);
 
-    // Two clips, and the long one is untouched: no split, no lost material.
-    REQUIRE(cm.getClipsOnTrack(trackC).size() == 2);
-    const auto* whole = cm.getClip(longClip);
-    REQUIRE(whole != nullptr);
-    CHECK(whole->placement.startBeat == Catch::Approx(0.0));
-    CHECK(whole->placement.lengthBeats == Catch::Approx(16.0));
+    const auto onTrack = cm.getClipsOnTrack(trackC);
+    REQUIRE(onTrack.size() == 3);
+    const auto* head = cm.getClip(longClip);
+    CHECK(head->placement.startBeat == Catch::Approx(0.0));
+    CHECK(head->placement.lengthBeats == Catch::Approx(6.0));
 
-    // It plays around the drop: full span, one hole where the drop sits.
-    const auto span = audibleSpanFor(longClip);
-    CHECK(span.lengthBeats == Catch::Approx(16.0));
-    REQUIRE(span.silenced.size() == 1);
-    CHECK(span.silenced[0].start.value == Catch::Approx(6.0));
-    CHECK(span.silenced[0].end.value == Catch::Approx(10.0));
-
-    // Move the drop away and the hole closes, with no restore step.
-    cm.moveClipBeats(dropped, 40.0, 120.0);
-    CHECK(audibleSpanFor(longClip).silenced.empty());
-    CHECK(cm.getClipsOnTrack(trackC).size() == 2);
+    const ClipInfo* tail = nullptr;
+    for (const auto id : onTrack)
+        if (id != longClip && id != dropped)
+            tail = cm.getClip(id);
+    REQUIRE(tail != nullptr);
+    CHECK(tail->placement.startBeat == Catch::Approx(10.0));
+    CHECK(tail->placement.lengthBeats == Catch::Approx(6.0));
+    // It reads on from where it was cut, not from the file's start.
+    CHECK(tail->primaryEvent()->sourceAnchorSamples > anchor);
 
     proj.setTempo(originalTempo);
 }
 
-// The reported loss: a clip dropped into the middle of a MIDI part used to
-// split it into pieces and delete the covered slice, taking the notes in that
-// span with it. MIDI clips are not split at all now — the part stays one clip
-// with every note still on it, and the notes under the drop simply are not
-// played until the drop moves away.
-TEST_CASE("resolveOverlaps - dropping a clip inside a MIDI clip keeps it whole",
-          "[clip][overlap][regression]") {
+TEST_CASE("resolveOverlaps - undo gives back what a move trimmed", "[clip][overlap][3664]") {
     resetState();
     auto& proj = ProjectManager::getInstance();
     const double originalTempo = proj.getCurrentProjectInfo().tempo;
@@ -2185,34 +2195,273 @@ TEST_CASE("resolveOverlaps - dropping a clip inside a MIDI clip keeps it whole",
 
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack("Track", TrackType::Media);
+    TrackId other = createTrack("Other", TrackType::Media);
 
-    // [0,16] beats with a note before, under and after the drop.
+    // [0,16] with a note before, under and after where the drop lands.
     ClipId part = createMidi(track, 0.0, 16.0, {2.0, 8.0, 14.0});
-    ClipId dropped = cm.createMidiClipBeats(track, 6.0, 4.0, ClipView::Arrangement,
-                                            ClipOverlapPolicy::ResolveOverlaps);
-    REQUIRE(dropped != INVALID_CLIP_ID);
+    ClipId mover = createMidi(other, 0.0, 4.0);
 
-    // No split: two clips, and the part is untouched.
-    REQUIRE(cm.getClipsOnTrack(track).size() == 2);
-    const auto* whole = cm.getClip(part);
-    REQUIRE(whole != nullptr);
-    CHECK(whole->placement.startBeat == Catch::Approx(0.0));
-    CHECK(whole->placement.lengthBeats == Catch::Approx(16.0));
-    CHECK(whole->midiNotes.size() == 3);
+    SECTION("moved to another track and beat in one step") {
+        MoveClipCommand move(mover, BeatPosition{6.0}, 120.0, track);
+        move.execute();
+        REQUIRE(cm.getClipsOnTrack(track).size() == 3);
+        CHECK(cm.getClipsOnTrack(other).empty());
+        // The source track is not trimmed on the way.
+        CHECK(cm.getClip(mover)->trackId == track);
 
-    // It plays around the drop: full span, one hole where the drop sits.
-    const auto span = audibleSpanFor(part);
-    CHECK(span.lengthBeats == Catch::Approx(16.0));
-    REQUIRE(span.silenced.size() == 1);
-    CHECK(span.silenced[0].start.value == Catch::Approx(6.0));
-    CHECK(span.silenced[0].end.value == Catch::Approx(10.0));
+        move.undo();
+        CHECK(cm.getClipsOnTrack(track) == std::vector<ClipId>{part});
+        CHECK(cm.getClip(part)->placement.lengthBeats == Catch::Approx(16.0));
+        CHECK(cm.getClip(part)->midiNotes.size() == 3);
+    }
 
-    // Move the drop away and the hole closes on its own.
-    cm.moveClipBeats(dropped, 40.0, 120.0);
-    CHECK(audibleSpanFor(part).silenced.empty());
-    CHECK(cm.getClip(part)->midiNotes.size() == 3);
+    SECTION("resized over it") {
+        ClipId beside = createMidi(track, 16.0, 4.0);                       // [16,20]
+        ResizeClipCommand resize(beside, BeatDuration{12.0}, true, 120.0);  // -> [8,20]
+        resize.execute();
+        CHECK(cm.getClip(part)->placement.lengthBeats == Catch::Approx(8.0));
+
+        resize.undo();
+        CHECK(cm.getClip(part)->placement.lengthBeats == Catch::Approx(16.0));
+        CHECK(cm.getClip(beside)->placement.startBeat == Catch::Approx(16.0));
+    }
+
+    SECTION("duplicated onto it") {
+        DuplicateClipCommand duplicate(mover, BeatPosition{0.0}, track, 120.0);
+        duplicate.execute();
+        CHECK(cm.getClip(part)->placement.startBeat == Catch::Approx(4.0));
+
+        duplicate.undo();
+        CHECK(cm.getClipsOnTrack(track) == std::vector<ClipId>{part});
+        CHECK(cm.getClip(part)->placement.startBeat == Catch::Approx(0.0));
+    }
 
     proj.setTempo(originalTempo);
+}
+
+TEST_CASE("resolveOverlaps - a gesture's copies are all made before any trims",
+          "[clip][overlap][3664]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+
+    // Copying [A][B] one clip-length right: A's copy lands on B, which still has to be copied.
+    ClipId a = createAudio(track, 0.0, 4.0);
+    ClipId b = createAudio(track, 4.0, 4.0);
+
+    DuplicateClipCommand copyA(a, BeatPosition{4.0}, track, 120.0);
+    DuplicateClipCommand copyB(b, BeatPosition{8.0}, track, 120.0);
+    copyA.setTrimsUnder(false);
+    copyB.setTrimsUnder(false);
+    copyA.execute();
+    copyB.execute();
+    REQUIRE(copyB.getDuplicatedClipId() != INVALID_CLIP_ID);
+
+    TrimUnderClipsCommand trim({&copyA, &copyB});
+    trim.execute();
+    CHECK(cm.getClip(b) == nullptr);
+    CHECK(cm.getClipsOnTrack(track).size() == 3);
+
+    trim.undo();
+    CHECK(cm.getClip(b) != nullptr);
+    CHECK(cm.getClipsOnTrack(track).size() == 4);
+
+    // Redone, each copy comes back under its id, so steps that named it still find it.
+    const ClipId firstCopy = copyA.getDuplicatedClipId();
+    copyB.undo();
+    copyA.undo();
+    copyA.execute();
+    copyB.execute();
+    CHECK(copyA.getDuplicatedClipId() == firstCopy);
+    trim.execute();
+    CHECK(cm.getClip(b) == nullptr);
+    CHECK(cm.getClipsOnTrack(track).size() == 3);
+}
+
+TEST_CASE("resolveOverlaps - a move that trimmed is its own undo step", "[clip][overlap][3664]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+
+    ClipId covered = createAudio(track, 4.0, 4.0);
+    ClipId mover = createAudio(track, 16.0, 4.0);
+
+    MoveClipCommand onto(mover, BeatPosition{4.0}, 120.0);
+    onto.execute();
+    REQUIRE(cm.getClip(covered) == nullptr);
+
+    // Merged, redo would replay only the move away and never delete the covered clip.
+    MoveClipCommand away(mover, BeatPosition{20.0}, 120.0);
+    away.execute();
+    CHECK_FALSE(onto.canMergeWith(&away));
+}
+
+TEST_CASE("resolveOverlaps - a leftover shorter than a clip can be is removed",
+          "[clip][overlap][3664]") {
+    resetState();
+    auto& proj = ProjectManager::getInstance();
+    const double originalTempo = proj.getCurrentProjectInfo().tempo;
+    proj.setTempo(120.0);
+
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+    ClipId covered = createAudio(track, 3.0, 1.0);  // [3,4]
+    ClipId mover = createAudio(track, 8.0, 3.9);
+    cm.moveClipBeats(mover, 0.0, 120.0);  // [0,3.9] leaves a tenth of a beat
+
+    CHECK(cm.getClip(covered) == nullptr);
+    proj.setTempo(originalTempo);
+}
+
+TEST_CASE("resolveOverlaps - a split's short tail never reaches past the clip",
+          "[clip][overlap][3664]") {
+    resetState();
+    auto& proj = ProjectManager::getInstance();
+    const double originalTempo = proj.getCurrentProjectInfo().tempo;
+    proj.setTempo(120.0);
+
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+    ClipId longClip = createAudio(track, 0.0, 8.0);
+    ClipId neighbour = createAudio(track, 8.0, 4.0);
+    ClipId mover = createAudio(track, 20.0, 5.9);
+    cm.moveClipBeats(mover, 2.0, 120.0);  // [2,7.9] leaves a tenth of a beat inside [0,8]
+
+    CHECK(cm.getClip(longClip)->placement.lengthBeats == Catch::Approx(2.0));
+    CHECK(cm.getClip(neighbour)->placement.startBeat == Catch::Approx(8.0));
+    CHECK(cm.getClip(neighbour)->placement.lengthBeats == Catch::Approx(4.0));
+    CHECK(cm.getClipsOnTrack(track).size() == 3);
+    proj.setTempo(originalTempo);
+}
+
+TEST_CASE("resolveOverlaps - a paste trims what it lands on", "[clip][overlap][3664]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+    ClipId under = createMidi(track, 0.0, 8.0);
+    ClipId source = createMidi(track, 16.0, 2.0);
+    ClipId second = createMidi(track, 19.0, 2.0);
+
+    cm.copyToClipboard({source, second});
+    const auto pasted = cm.pasteFromClipboardBeats(2.0, track);
+    REQUIRE(pasted.size() == 2);
+
+    // [2,4] and [5,7] land inside [0,8], leaving [0,2], [4,5] and [7,8].
+    CHECK(cm.getClip(under)->placement.lengthBeats == Catch::Approx(2.0));
+    CHECK(cm.getClipsOnTrack(track).size() == 7);
+    for (const auto id : pasted)
+        CHECK(cm.getClip(id)->placement.lengthBeats == Catch::Approx(2.0));
+}
+
+TEST_CASE("resolveOverlaps - clips resized together never trim each other",
+          "[clip][overlap][3664]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+    ClipId a = createMidi(track, 0.0, 4.0);
+    ClipId b = createMidi(track, 4.0, 4.0);
+    ClipId after = createMidi(track, 8.0, 4.0);
+    const std::unordered_set<ClipId> together{a, b};
+
+    ResizeClipCommand growA(a, BeatDuration{6.0}, false, 120.0);
+    ResizeClipCommand growB(b, BeatDuration{6.0}, false, 120.0);
+    growA.setTogether(together);
+    growB.setTogether(together);
+    growA.execute();
+    growB.execute();
+
+    CHECK(cm.getClip(b)->placement.startBeat == Catch::Approx(4.0));
+    CHECK(cm.getClip(b)->placement.lengthBeats == Catch::Approx(6.0));
+    // A clip outside the gesture is still trimmed.
+    CHECK(cm.getClip(after)->placement.startBeat == Catch::Approx(10.0));
+}
+
+TEST_CASE("resolveOverlaps - a clip trimmed away leaves the selection", "[clip][overlap][3664]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    auto& selection = SelectionManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+    ClipId covered = createMidi(track, 4.0, 2.0);
+    ClipId kept = createMidi(track, 12.0, 2.0);
+    ClipId mover = createMidi(track, 20.0, 4.0);
+    selection.selectClips({covered, kept});
+
+    cm.moveClipBeats(mover, 3.0, 120.0);
+
+    CHECK_FALSE(selection.isClipSelected(covered));
+    CHECK(selection.isClipSelected(kept));
+    selection.clearSelection();
+}
+
+TEST_CASE("Cmd at the drop keeps the overlap, both clips playing", "[clip][overlap][3664]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+
+    SECTION("MIDI: the clip on the right stacks below") {
+        ClipId left = createMidi(track, 0.0, 8.0);
+        ClipId right = createMidi(track, 16.0, 8.0);
+
+        MoveClipCommand move(right, BeatPosition{4.0}, 120.0);
+        move.setKeepsOverlap(true);
+        move.execute();
+
+        const auto* l = cm.getClip(left);
+        const auto* r = cm.getClip(right);
+        CHECK(l->placement.lengthBeats == Catch::Approx(8.0));
+        CHECK((l->overlapPlaysBoth && r->overlapPlaysBoth));
+        CHECK(clipSitsBelow(*r, *l));
+
+        // Moved again with Cmd and still over it, it stays below.
+        MoveClipCommand nudge(right, BeatPosition{5.0}, 120.0);
+        nudge.setKeepsOverlap(true);
+        nudge.execute();
+        CHECK(clipSitsBelow(*cm.getClip(right), *cm.getClip(left)));
+
+        // Moved without Cmd, it keeps the overlap it already had, still below.
+        MoveClipCommand plain(right, BeatPosition{6.0}, 120.0);
+        plain.execute();
+        CHECK(cm.getClip(left)->placement.lengthBeats == Catch::Approx(8.0));
+        CHECK(clipSitsBelow(*cm.getClip(right), *cm.getClip(left)));
+
+        plain.undo();
+        nudge.undo();
+        move.undo();
+        CHECK_FALSE(cm.getClip(left)->overlapPlaysBoth);
+        CHECK_FALSE(cm.getClip(right)->overlapPlaysBoth);
+    }
+
+    SECTION("audio: the overlap crossfades") {
+        ClipId left = createAudio(track, 0.0, 8.0);
+        ClipId right = createAudio(track, 16.0, 8.0);
+        cm.setAutoCrossfade(left, false);
+        cm.setAutoCrossfade(right, false);
+
+        ResizeClipCommand grow(left, BeatDuration{18.0}, false, 120.0);  // over [16,18]
+        grow.setKeepsOverlap(true);
+        grow.execute();
+
+        CHECK(cm.getClip(right)->placement.startBeat == Catch::Approx(16.0));
+        const auto fade = cm.getCrossfadeAtStart(right);
+        REQUIRE(fade.has_value());
+        CHECK(fade->leftClipId == left);
+        CHECK(fade->endBeat == Catch::Approx(18.0));
+    }
+
+    SECTION("copies keep what they land on") {
+        ClipId under = createMidi(track, 0.0, 8.0);
+        ClipId source = createMidi(track, 16.0, 4.0);
+        DuplicateClipCommand copy(source, BeatPosition{2.0}, track, 120.0);
+        copy.setTrimsUnder(false);
+        copy.execute();
+        TrimUnderClipsCommand keep({&copy});
+        keep.setKeepsOverlap(true);
+        keep.execute();
+
+        CHECK(cm.getClip(under)->placement.lengthBeats == Catch::Approx(8.0));
+        CHECK(cm.getClipsOnTrack(track).size() == 3);
+        CHECK(cm.getClip(copy.getDuplicatedClipId())->overlapPlaysBoth);
+    }
 }
 
 // ============================================================================
@@ -2530,8 +2779,13 @@ TEST_CASE("FlattenClipStackCommand - commits what the stack plays into one clip"
     // [0,16] with notes at 2, 8 and 14; the drop covers [6,10], so the note at
     // 8 is the one nobody hears.
     ClipId part = createMidi(track, 0.0, 16.0, {2.0, 8.0, 14.0});
-    ClipId dropped = cm.createMidiClipBeats(track, 6.0, 4.0, ClipView::Arrangement,
-                                            ClipOverlapPolicy::ResolveOverlaps);
+    ClipId dropped = INVALID_CLIP_ID;
+    {
+        // A stack is an overlap kept on purpose, which a held placement makes.
+        const ClipManager::OverlapsHeld held;
+        dropped = cm.createMidiClipBeats(track, 6.0, 4.0, ClipView::Arrangement,
+                                         ClipOverlapPolicy::ResolveOverlaps);
+    }
     REQUIRE(dropped != INVALID_CLIP_ID);
     // One note inside the dropped clip, at timeline beat 7.
     cm.addMidiNote(dropped, {72, 100, 1.0, 1.0});
@@ -2606,11 +2860,13 @@ TEST_CASE("FlattenClipStackCommand - only offers itself when there is a stack to
     SECTION("an audio clip in the way refuses — that is what Bounce is for") {
         ClipId midi = createMidi(track, 0.0, 16.0, {0.0});
         ClipId audio = createAudio(track, 4.0, 8.0);
+        const ClipManager::OverlapsHeld held;
         cm.moveClipBeats(audio, 8.0, 120.0);
         CHECK(FlattenClipStackCommand::collectStack(midi).empty());
     }
 
     SECTION("a chain of overlaps folds in one go") {
+        const ClipManager::OverlapsHeld held;
         ClipId a = createMidi(track, 0.0, 16.0, {0.0});
         ClipId b = cm.createMidiClipBeats(track, 12.0, 16.0, ClipView::Arrangement,
                                           ClipOverlapPolicy::ResolveOverlaps);

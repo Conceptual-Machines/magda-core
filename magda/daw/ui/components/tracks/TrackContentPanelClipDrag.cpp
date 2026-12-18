@@ -424,7 +424,7 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
     }
 }
 
-void TrackContentPanel::finishMultiClipDrag() {
+void TrackContentPanel::finishMultiClipDrag(bool keepsOverlap) {
     if (!isMovingMultipleClips_ || multiClipDragInfos_.empty()) {
         isMovingMultipleClips_ = false;
         return;
@@ -442,13 +442,13 @@ void TrackContentPanel::finishMultiClipDrag() {
     std::unordered_set<ClipId> duplicatedClipIds;
 
     if (isMultiClipDuplicating_) {
-        // Copy-on-drag: create duplicates at final positions through undo system
-        if (isCompound) {
-            UndoManager::getInstance().beginCompoundOperation(
-                isMultiClipGhosting_ ? "Duplicate Clips as Ghosts" : "Duplicate Clips");
-        }
+        // Copy-on-drag: create duplicates at final positions through undo system. One step even
+        // for one clip, since the trim under the copies is a step of its own.
+        UndoManager::getInstance().beginCompoundOperation(
+            isMultiClipGhosting_ ? "Duplicate Clips as Ghosts" : "Duplicate Clips");
 
         std::vector<std::unique_ptr<DuplicateClipCommand>> commands;
+        std::vector<const DuplicateClipCommand*> made;
         for (const auto& dragInfo : multiClipDragInfos_) {
             const double newStartBeat =
                 juce::jmax(0.0, dragInfo.originalStartBeat + actualDeltaBeats);
@@ -456,50 +456,61 @@ void TrackContentPanel::finishMultiClipDrag() {
             auto cmd = std::make_unique<DuplicateClipCommand>(
                 dragInfo.clipId, BeatPosition{newStartBeat}, targetTrackId, getTempo(), -1,
                 isMultiClipGhosting_);
+            // Every copy is made before any is trimmed under, so none cuts a later source.
+            cmd->setTrimsUnder(false);
             commands.push_back(std::move(cmd));
         }
 
         for (auto& cmd : commands) {
             DuplicateClipCommand* cmdPtr = cmd.get();
-            UndoManager::getInstance().executeCommand(std::move(cmd));
+            // A command that changed nothing is dropped, and its pointer with it.
+            if (!UndoManager::getInstance().executeCommand(std::move(cmd)))
+                continue;
             ClipId dupId = cmdPtr->getDuplicatedClipId();
             if (dupId != INVALID_CLIP_ID) {
                 duplicatedClipIds.insert(dupId);
+                made.push_back(cmdPtr);
             }
         }
 
-        if (isCompound) {
-            UndoManager::getInstance().endCompoundOperation();
+        if (!made.empty()) {
+            auto trim = std::make_unique<TrimUnderClipsCommand>(std::move(made));
+            trim->setKeepsOverlap(keepsOverlap);
+            UndoManager::getInstance().executeCommand(std::move(trim));
         }
+        UndoManager::getInstance().endCompoundOperation();
     } else {
         // Normal move: apply to original clips through undo system
         if (isCompound) {
             UndoManager::getInstance().beginCompoundOperation("Move Clips");
         }
 
+        // One command each, to its track and beat together: the clips move as a block, so none
+        // trims another on the way (ClipManager::resolveOverlaps).
+        std::unordered_set<ClipId> moving;
+        for (const auto& dragInfo : multiClipDragInfos_)
+            moving.insert(dragInfo.clipId);
+
         for (const auto& dragInfo : multiClipDragInfos_) {
             const double newStartBeat =
                 juce::jmax(0.0, dragInfo.originalStartBeat + actualDeltaBeats);
-            auto cmd = std::make_unique<MoveClipCommand>(dragInfo.clipId,
-                                                         BeatPosition{newStartBeat}, getTempo());
-            UndoManager::getInstance().executeCommand(std::move(cmd));
 
-            // Move to new track if needed
+            // A track that refuses the clip leaves it on its own track. Asked here, not left to
+            // the command, so a refused move is not an empty undo step.
             TrackId targetTrackId = clipDragTargetTrackId(dragInfo.originalTrackId, slotDelta);
             if (targetTrackId != dragInfo.originalTrackId) {
-                // Asked before the command is built, not because the command
-                // would let it through -- it refuses the same targets -- but
-                // because a refused command is still an undo step that does
-                // nothing, and the clip stays where it was either way.
                 const auto* target = TrackManager::getInstance().getTrack(targetTrackId);
                 const auto* dragged = ClipManager::getInstance().getClip(dragInfo.clipId);
-                if (target != nullptr && dragged != nullptr &&
-                    trackAcceptsClip(*target, *dragged)) {
-                    auto trackCmd =
-                        std::make_unique<MoveClipToTrackCommand>(dragInfo.clipId, targetTrackId);
-                    UndoManager::getInstance().executeCommand(std::move(trackCmd));
-                }
+                if (target == nullptr || dragged == nullptr || !trackAcceptsClip(*target, *dragged))
+                    targetTrackId = INVALID_TRACK_ID;
+            } else {
+                targetTrackId = INVALID_TRACK_ID;
             }
+
+            auto move = std::make_unique<MoveClipCommand>(
+                dragInfo.clipId, BeatPosition{newStartBeat}, getTempo(), targetTrackId, moving);
+            move->setKeepsOverlap(keepsOverlap);
+            UndoManager::getInstance().executeCommand(std::move(move));
         }
 
         if (isCompound) {
@@ -900,7 +911,7 @@ void TrackContentPanel::moveClipsWithTimeSelection(double deltaBeats) {
     }
 }
 
-void TrackContentPanel::commitClipsInTimeSelection(double deltaBeats) {
+void TrackContentPanel::commitClipsInTimeSelection(double deltaBeats, bool keepsOverlap) {
     if (clipsInTimeSelection_.empty()) {
         return;
     }
@@ -910,11 +921,15 @@ void TrackContentPanel::commitClipsInTimeSelection(double deltaBeats) {
         UndoManager::getInstance().beginCompoundOperation("Move Clips");
     }
 
-    // Commit all clip moves through the undo system
+    // Commit all clip moves through the undo system, as one block that trims only what it lands on
+    std::unordered_set<ClipId> moving;
+    for (const auto& info : clipsInTimeSelection_)
+        moving.insert(info.clipId);
     for (const auto& info : clipsInTimeSelection_) {
         const double newStartBeat = juce::jmax(0.0, info.originalStartBeat + deltaBeats);
-        auto cmd =
-            std::make_unique<MoveClipCommand>(info.clipId, BeatPosition{newStartBeat}, getTempo());
+        auto cmd = std::make_unique<MoveClipCommand>(info.clipId, BeatPosition{newStartBeat},
+                                                     getTempo(), INVALID_TRACK_ID, moving);
+        cmd->setKeepsOverlap(keepsOverlap);
         UndoManager::getInstance().executeCommand(std::move(cmd));
     }
 
@@ -951,12 +966,13 @@ void TrackContentPanel::previewSelectionCopy(double deltaBeats) {
     }
 }
 
-void TrackContentPanel::commitSelectionCopy(double deltaBeats) {
+void TrackContentPanel::commitSelectionCopy(double deltaBeats, bool keepsOverlap) {
     clearAllClipGhosts();
     auto& clipManager = ClipManager::getInstance();
     auto& undoManager = UndoManager::getInstance();
     const double bpm = getTempo();
     std::unordered_set<ClipId> copies;
+    std::vector<const DuplicateClipCommand*> copyCommands;
 
     // Each copy is the whole clip, trimmed to the slice with the commands a selection-edge trim
     // uses, so its content offset comes out as that trim would leave it.
@@ -972,22 +988,38 @@ void TrackContentPanel::commitSelectionCopy(double deltaBeats) {
         if (sliceEnd <= sliceStart)
             continue;
 
+        // Nothing is trimmed until every copy is made: a copy could land on a later source.
+        const bool trimsEnd = sliceEnd < clipEnd;
+        const bool trimsStart = sliceStart > clipStart;
         auto duplicate = std::make_unique<DuplicateClipCommand>(
             info.clipId, BeatPosition{clipStart + deltaBeats}, clip->trackId, bpm);
+        duplicate->setTrimsUnder(false);
         auto* duplicateCommand = duplicate.get();
         if (!undoManager.executeCommand(std::move(duplicate)))
             continue;
         const ClipId copy = duplicateCommand->getDuplicatedClipId();
         if (copy == INVALID_CLIP_ID)
             continue;
+        copyCommands.push_back(duplicateCommand);
 
-        if (sliceEnd < clipEnd)
-            undoManager.executeCommand(std::make_unique<ResizeClipCommand>(
-                copy, BeatDuration{sliceEnd - clipStart}, false, bpm));
-        if (sliceStart > clipStart)
-            undoManager.executeCommand(std::make_unique<ResizeClipCommand>(
-                copy, BeatDuration{sliceEnd - sliceStart}, true, bpm));
+        if (trimsEnd) {
+            auto resize = std::make_unique<ResizeClipCommand>(
+                copy, BeatDuration{sliceEnd - clipStart}, false, bpm);
+            resize->setTrimsUnder(false);
+            undoManager.executeCommand(std::move(resize));
+        }
+        if (trimsStart) {
+            auto resize = std::make_unique<ResizeClipCommand>(
+                copy, BeatDuration{sliceEnd - sliceStart}, true, bpm);
+            resize->setTrimsUnder(false);
+            undoManager.executeCommand(std::move(resize));
+        }
         copies.insert(copy);
+    }
+    if (!copyCommands.empty()) {
+        auto trim = std::make_unique<TrimUnderClipsCommand>(copyCommands);
+        trim->setKeepsOverlap(keepsOverlap);
+        undoManager.executeCommand(std::move(trim));
     }
     undoManager.endCompoundOperation();
 

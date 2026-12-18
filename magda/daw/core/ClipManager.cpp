@@ -16,6 +16,7 @@
 
 #include "../project/ProjectManager.hpp"
 #include "ChordProgressionConverter.hpp"
+#include "ClipOcclusion.hpp"
 #include "ClipOperations.hpp"
 #include "ClipPlacementPolicy.hpp"
 #include "ClipStateCapture.hpp"
@@ -25,6 +26,7 @@
 #include "MidiClipEdit.hpp"
 #include "MidiFileWriter.hpp"
 #include "RangesHelpers.hpp"
+#include "SelectionManager.hpp"
 #include "TempoUtils.hpp"
 #include "TimeStretchModes.hpp"
 #include "TrackManager.hpp"
@@ -532,8 +534,9 @@ ClipId ClipManager::createRecordedAudioClip(TrackId trackId, RecordedAudioClipDa
     const auto clipId = clip.id;
     clips_[clipId] = std::move(clip);
     addToSessionSlotIndex(clips_[clipId]);
+    // Takes stack, as comping needs: a take goes on top and trims nothing.
     if (view == ClipView::Arrangement && overlapPolicy == ClipOverlapPolicy::ResolveOverlaps)
-        resolveOverlaps(clipId);
+        bringToFrontOfStack(clips_[clipId]);
     notifyClipsChanged();
     return clipId;
 }
@@ -638,8 +641,9 @@ ClipId ClipManager::createRecordedMidiClip(TrackId trackId, RecordedMidiClipData
     const auto clipId = clip.id;
     clips_[clipId] = std::move(clip);
     addToSessionSlotIndex(clips_[clipId]);
+    // Takes stack, as comping needs: a take goes on top and trims nothing.
     if (view == ClipView::Arrangement && overlapPolicy == ClipOverlapPolicy::ResolveOverlaps)
-        resolveOverlaps(clipId);
+        bringToFrontOfStack(clips_[clipId]);
     notifyClipsChanged();
     return clipId;
 }
@@ -1437,11 +1441,11 @@ void ClipManager::rebuildLinkGroupIndex() {
 void ClipManager::moveClipBeats(ClipId clipId, double newStartBeat, double tempo) {
     if (auto* clip = getClip(clipId)) {
         double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-        ClipOperations::moveContainerBeats(*clip, newStartBeat, bpm);
         // Notes maintain their relative position within the clip (startBeat unchanged)
         // so they move with the clip on the timeline
-        if (clip->view == ClipView::Arrangement)
-            resolveOverlaps(clipId);
+        resolveMove(clipId, [&](ClipInfo& moved) {
+            ClipOperations::moveContainerBeats(moved, newStartBeat, bpm);
+        });
         notifyClipPropertyChanged(clipId);
     }
 }
@@ -1471,10 +1475,11 @@ bool ClipManager::placeArrangementClip(ClipId clipId, TrackId newTrackId, double
     if (!trackChanged && !beatChanged)
         return false;
 
-    clip->trackId = newTrackId;
     const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-    ClipOperations::moveContainerBeats(*clip, newStartBeat, bpm);
-    resolveOverlaps(clipId);
+    resolveMove(clipId, [&](ClipInfo& moved) {
+        moved.trackId = newTrackId;
+        ClipOperations::moveContainerBeats(moved, newStartBeat, bpm);
+    });
     if (trackChanged)
         notifyClipsChanged();
     else
@@ -1690,12 +1695,9 @@ void ClipManager::setClipLoopEnabled(ClipId clipId, bool enabled, double project
                                                      *clip, *event, fileDuration, bpm, tempoMap_),
                                                  bpm);
 
-                // The new timeline length can exceed the previous loop region,
-                // which on the arrangement view can push the clip into a
-                // neighbour. Match the policy other length-changing setters
-                // (resizeClipBeats / trimClipBeats) already enforce.
-                if (clip->view == ClipView::Arrangement)
-                    resolveOverlaps(clipId);
+                // A property edit puts the clip on top of what it grows over and trims
+                // nothing: its undo restores the property, not the lane.
+                bringToFrontOfStack(*clip);
             }
         }
 
@@ -2416,8 +2418,7 @@ void ClipManager::setAnalogPitch(ClipId clipId, bool enabled) {
                 event->speedRatio = pitchFactor;
                 ClipOperations::setBeatPlacement(*clip, clip->placement.startBeat, lengthBeats,
                                                  bpm);
-                if (clip->view == ClipView::Arrangement)
-                    resolveOverlaps(clipId);
+                bringToFrontOfStack(*clip);
             }
             notifyClipPropertyChanged(clipId);
         }
@@ -2446,8 +2447,7 @@ void ClipManager::setPitchChange(ClipId clipId, float semitones) {
                 ClipOperations::setBeatPlacement(
                     *clip, clip->placement.startBeat,
                     clip->placement.lengthBeats * oldSpeedRatio / newFactor, bpm);
-                if (clip->view == ClipView::Arrangement)
-                    resolveOverlaps(clipId);
+                bringToFrontOfStack(*clip);
             }
 
             notifyClipPropertyChanged(clipId);
@@ -3336,24 +3336,178 @@ void ClipManager::clearAllClips() {
 // Overlap Resolution
 // ============================================================================
 
+void ClipManager::resolveMove(ClipId clipId, const std::function<void(ClipInfo&)>& move) {
+    auto* clip = getClip(clipId);
+    std::unordered_set<ClipId> playingWith;
+    for (const auto& [id, other] : clips_)
+        if (id != clipId && other.trackId == clip->trackId && other.view == clip->view &&
+            overlapPlaysThrough(*clip, other))
+            playingWith.insert(id);
+
+    move(*clip);
+    if (clip->view != ClipView::Arrangement)
+        return;
+    auto previous = std::exchange(movingWith_, std::move(playingWith));
+    resolveOverlaps(clipId);
+    movingWith_ = std::move(previous);
+}
+
 void ClipManager::resolveOverlaps(ClipId dominantClipId) {
-    auto* dominant = getClip(dominantClipId);
-    if (!dominant || dominant->view != ClipView::Arrangement) {
+    const auto* dominant = getClip(dominantClipId);
+    if (dominant == nullptr || dominant->view != ClipView::Arrangement || resolvingOverlaps_)
+        return;
+
+    bringToFrontOfStack(*getClip(dominantClipId));
+    if (overlapsHeld_ > 0)
+        return;
+
+    // A copy: the splits below add clips, which can move every ClipInfo in the map.
+    const ClipInfo top = *dominant;
+    if (keepingOverlaps_ > 0) {
+        keepOverlapsOf(top);
         return;
     }
+    const double start = top.placement.startBeat;
+    const double end = top.placement.endBeat();
+    constexpr double kTouching = 1.0e-9;
 
-    // Every path that places or moves an arrangement clip lands here, so this
-    // is where "the clip you touched last is on top" gets decided (#2003).
-    // That is now the whole job: nothing on the lane is trimmed, split or
-    // deleted to make room. A clip keeps its placement and its content whatever
-    // lands on it, computeAudibleSpans decides what each of them plays, and
-    // moving the covering clip away brings the covered part back on its own.
-    //
-    // The one edit that survived until now was splitting an audio clip a drop
-    // landed inside, into head / covered slice / tail. The clip snapshot
-    // carries the silenced ranges directly (#1890), so the split has nothing
-    // left to buy and the lane keeps whole clips in every case.
-    bringToFrontOfStack(*dominant);
+    std::vector<ClipId> covered;
+    for (const auto& [id, clip] : clips_) {
+        if (id == top.id || clip.trackId != top.trackId || clip.view != ClipView::Arrangement ||
+            placingTogether_.contains(id) || movingWith_.contains(id))
+            continue;
+        if (clip.placement.startBeat < end - kTouching &&
+            clip.placement.endBeat() > start + kTouching)
+            covered.push_back(id);
+    }
+    std::ranges::sort(covered);
+
+    resolvingOverlaps_ = true;
+    for (const auto id : covered) {
+        const auto* clip = getClip(id);
+        const double clipStart = clip->placement.startBeat;
+        const double clipEnd = clip->placement.endBeat();
+        const bool keepsHead = clipStart < start - kTouching;
+        const bool keepsTail = clipEnd > end + kTouching;
+
+        if (!keepsHead && !keepsTail) {
+            deleteClip(id);
+            continue;
+        }
+        const auto tail = keepsHead && keepsTail ? splitClipAtBeat(id, end, 0.0) : INVALID_CLIP_ID;
+        if (keepsHead)
+            resizeClipBeats(id, start - clipStart, false, 0.0);
+        else
+            resizeClipBeats(id, clipEnd - end, true, 0.0);
+
+        // A remnant under the shortest clip is held at that length, which overlaps the placed
+        // clip or reaches past where the clip ended.
+        for (const auto piece : {id, tail}) {
+            const auto* left = getClip(piece);
+            if (left == nullptr)
+                continue;
+            const double leftStart = left->placement.startBeat;
+            const double leftEnd = left->placement.endBeat();
+            const bool overlaps = leftStart < end - kTouching && leftEnd > start + kTouching;
+            const bool outgrew = leftStart < clipStart - kTouching || leftEnd > clipEnd + kTouching;
+            if (overlaps || outgrew)
+                deleteClip(piece);
+        }
+    }
+    resolvingOverlaps_ = false;
+    if (covered.empty())
+        return;
+    ++overlapEdits_;
+
+    // The selection lives apart from the clips, so what the trim removed leaves it here.
+    auto& selection = SelectionManager::getInstance();
+    for (const auto id : covered)
+        if (getClip(id) == nullptr && selection.isClipSelected(id))
+            selection.removeClipFromSelection(id);
+}
+
+ClipManager::PlacingTogether::PlacingTogether(std::unordered_set<ClipId> clips) {
+    auto& manager = ClipManager::getInstance();
+    previous_ = std::exchange(manager.placingTogether_, std::move(clips));
+}
+
+ClipManager::PlacingTogether::~PlacingTogether() {
+    ClipManager::getInstance().placingTogether_ = std::move(previous_);
+}
+
+ClipManager::OverlapsHeld::OverlapsHeld() {
+    ++ClipManager::getInstance().overlapsHeld_;
+}
+
+ClipManager::OverlapsHeld::~OverlapsHeld() {
+    --ClipManager::getInstance().overlapsHeld_;
+}
+
+ClipManager::KeepingOverlaps::KeepingOverlaps() {
+    ++ClipManager::getInstance().keepingOverlaps_;
+}
+
+ClipManager::KeepingOverlaps::~KeepingOverlaps() {
+    --ClipManager::getInstance().keepingOverlaps_;
+}
+
+void ClipManager::keepOverlapsOf(const ClipInfo& top) {
+    std::vector<ClipId> changed;
+    const auto plays = [&changed](ClipInfo& clip, bool crossfades) {
+        if (clip.overlapPlaysBoth && (!crossfades || clip.autoCrossfade))
+            return;
+        clip.overlapPlaysBoth = true;
+        clip.autoCrossfade = clip.autoCrossfade || crossfades;
+        changed.push_back(clip.id);
+    };
+
+    for (auto& [id, clip] : clips_) {
+        if (id == top.id || clip.trackId != top.trackId || clip.view != ClipView::Arrangement ||
+            placingTogether_.contains(id) ||
+            !(clip.placement.startBeat < top.placement.endBeat()) ||
+            !(clip.placement.endBeat() > top.placement.startBeat))
+            continue;
+        const bool crossfades = clip.isAudio() && top.isAudio();
+        plays(clip, crossfades);
+        plays(*getClip(top.id), crossfades);
+    }
+    if (changed.empty())
+        return;
+
+    ++overlapEdits_;
+    stackMidiPlayingTogether(top.id);
+    for (const auto id : changed)
+        notifyClipPropertyChanged(id);
+}
+
+void ClipManager::stackMidiPlayingTogether(ClipId clipId) {
+    const auto* seed = getClip(clipId);
+    if (seed == nullptr || !seed->isMidi() || seed->view != ClipView::Arrangement)
+        return;
+
+    // Every MIDI clip reached through overlaps that play both, from this one.
+    std::vector<ClipInfo*> group{getClip(clipId)};
+    for (size_t i = 0; i < group.size(); ++i)
+        for (auto& [id, clip] : clips_)
+            if (clip.isMidi() && clip.trackId == seed->trackId &&
+                clip.view == ClipView::Arrangement && !std::ranges::contains(group, &clip) &&
+                overlapPlaysThrough(*group[i], clip))
+                group.push_back(&clip);
+    if (group.size() < 2)
+        return;
+
+    // The group keeps the stack places it holds, handed out so the later start sits lower.
+    std::vector<int> places;
+    for (const auto* clip : group)
+        places.push_back(clip->stackOrder);
+    std::ranges::sort(places);
+    std::ranges::sort(group, [](const ClipInfo* a, const ClipInfo* b) {
+        if (a->placement.startBeat != b->placement.startBeat)
+            return a->placement.startBeat > b->placement.startBeat;
+        return a->id < b->id;
+    });
+    for (size_t i = 0; i < group.size(); ++i)
+        group[i]->stackOrder = places[i];
 }
 
 // ============================================================================
@@ -3364,6 +3518,7 @@ void ClipManager::bringToFrontOfStack(ClipInfo& clip) {
     if (clip.view != ClipView::Arrangement)
         return;
     clip.stackOrder = nextStackOrder_++;
+    stackMidiPlayingTogether(clip.id);
 }
 
 void ClipManager::notifyClipsChanged() {
@@ -3662,6 +3817,9 @@ std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, Track
     // a caller skipped that resolver (the #1670 class of bug). Surfaced below.
     int droppedForNoTrack = 0;
 
+    // The pasted clips trim what they land on once each has its final length, and never each
+    // other (#3664).
+    std::optional<OverlapsHeld> pasting(std::in_place);
     for (const auto& clipData : clipboard_) {
         // Calculate new start beat maintaining relative position
         const double newStartBeat = clipData.placement.startBeat + beatOffset;
@@ -3866,13 +4024,18 @@ std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, Track
                     }
                 }
 
-                if (newClip->view == ClipView::Arrangement)
-                    resolveOverlaps(newClipId);
                 forceNotifyClipPropertyChanged(newClipId);
             }
 
             newClips.push_back(newClipId);
         }
+    }
+
+    pasting.reset();
+    {
+        const PlacingTogether together({newClips.begin(), newClips.end()});
+        for (const auto id : newClips)
+            resolveOverlaps(id);
     }
 
     if (droppedForNoTrack > 0) {

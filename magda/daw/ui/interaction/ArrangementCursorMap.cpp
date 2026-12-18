@@ -36,6 +36,8 @@ juce::MouseCursor toJuceCursor(CursorKind kind) {
             return CursorManager::getInstance().getBladeCursor();
         case CursorKind::GhostCopy:
             return CursorManager::getInstance().getGhostCopyCursor();
+        case CursorKind::Overlap:
+            return CursorManager::getInstance().getOverlapCursor();
     }
     return juce::MouseCursor::NormalCursor;
 }
