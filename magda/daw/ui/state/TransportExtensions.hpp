@@ -21,6 +21,14 @@
 
 namespace magda {
 
+/** @brief Where in the transport's right-hand cluster a button sits (#3714). */
+enum class TransportSlot {
+    BeforeMemory,
+    BeforeQwerty,
+    BeforeCpu,
+    AfterCpu,
+};
+
 /** @brief A button an extension adds to the transport bar. */
 struct TransportButton {
     juce::String tooltip;
@@ -30,6 +38,8 @@ struct TransportButton {
     std::optional<ColourRole> status;
     /// Gets the button's screen bounds, or the overflow button's when picked from its menu.
     std::function<void(juce::Rectangle<int> screenBounds)> onClick;
+    /// Buttons in one slot keep the order they were added in.
+    TransportSlot slot = TransportSlot::BeforeMemory;
 };
 
 /** @brief The registered transport buttons, in the order they were first added. */

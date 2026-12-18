@@ -474,10 +474,16 @@ void TransportPanel::resized() {
     // through the same code that places it, then sections collapse or drop in
     // the declared priority order until the survivors fit. Nothing here
     // decides what fits.
-    layout_ = transport::compute(
-        getWidth(), getHeight(),
-        transport::measureTextWidths(timecodeBarDigits_, timeSignatureNumerator),
-        LayoutConfig::getInstance().densityScale, static_cast<int>(extensionButtons_.size()));
+    std::vector<TransportSlot> extensionSlots;
+    for (const auto& placed : extensionButtons_) {
+        const auto* registered = TransportExtensions::getInstance().find(placed.id);
+        extensionSlots.push_back(registered != nullptr ? registered->slot
+                                                       : TransportSlot::BeforeMemory);
+    }
+    layout_ =
+        transport::compute(getWidth(), getHeight(),
+                           transport::measureTextWidths(timecodeBarDigits_, timeSignatureNumerator),
+                           LayoutConfig::getInstance().densityScale, extensionSlots);
     const auto& l = layout_;
 
     // Visibility first: a dropped section keeps the empty rectangle the layout

@@ -17,6 +17,7 @@
 #include "magda/daw/ui/panels/TransportLayout.hpp"
 
 using magda::LayoutConfig;
+using magda::TransportSlot;
 using namespace magda::daw::ui::transport;
 
 namespace {
@@ -308,7 +309,13 @@ TEST_CASE("MEM switches from its dot and caption, not its meter", "[ui][transpor
 namespace {
 
 Layout withExtensions(int width, int buttons) {
-    return compute(width, defaultTransportHeight(), nominalText(), 1.0f, buttons);
+    return compute(
+        width, defaultTransportHeight(), nominalText(), 1.0f,
+        std::vector<TransportSlot>(static_cast<std::size_t>(buttons), TransportSlot::BeforeMemory));
+}
+
+Layout withSlots(int width, std::vector<TransportSlot> slots) {
+    return compute(width, defaultTransportHeight(), nominalText(), 1.0f, slots);
 }
 
 }  // namespace
@@ -326,6 +333,27 @@ TEST_CASE("Extension buttons sit in the right-hand cluster, in their order",
         if (i > 0)
             REQUIRE(l.extensions[i - 1].getRight() < r.getX());
     }
+}
+
+TEST_CASE("Each extension button sits in the slot it names, in its order",
+          "[ui][transport-layout][extensions]") {
+    using enum TransportSlot;
+    const auto l = withSlots(kWide, {BeforeCpu, AfterCpu, BeforeMemory, BeforeQwerty, BeforeCpu});
+    REQUIRE(l.extensions.size() == 5);
+    for (const auto& r : l.extensions) {
+        REQUIRE(r.getWidth() == l.qwerty.getWidth());
+        REQUIRE(r.getY() == l.qwerty.getY());
+    }
+    const auto& e = l.extensions;
+    REQUIRE(e[2].getX() >= l.gridFrame.getRight());
+    REQUIRE(e[2].getRight() <= l.memoryFrame.getX());
+    REQUIRE(e[3].getX() >= l.memoryFrame.getRight());
+    REQUIRE(e[3].getRight() <= l.qwerty.getX());
+    REQUIRE(e[0].getX() >= l.qwerty.getRight());
+    REQUIRE(e[0].getRight() < e[4].getX());
+    REQUIRE(e[4].getRight() <= l.cpu.getX());
+    REQUIRE(e[1].getX() >= l.cpu.getRight());
+    REQUIRE(e[1].getRight() <= kWide);
 }
 
 TEST_CASE("With no extension buttons the bar is unchanged", "[ui][transport-layout][extensions]") {
