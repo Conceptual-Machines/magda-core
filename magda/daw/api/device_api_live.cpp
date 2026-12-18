@@ -319,7 +319,7 @@ std::optional<DeviceInfo> deviceFromCatalogId(const juce::String& catalogId) {
     // External plugins are loaded from the scan record, which carries the
     // fileOrIdentifier the host needs and the catalogue deliberately omits.
     PluginApiLive plugins;
-    for (const auto& scanned : plugins.getExternalPlugins()) {
+    for (const auto& scanned : plugins.getAllExternalPlugins()) {
         if (scanned.pluginId == catalogId || scanned.uniqueId == catalogId)
             return scanned;
     }
@@ -633,7 +633,7 @@ ApplyDevicePresetResult commitPresetState(const ChainNodePath& devicePath, const
 
 }  // namespace
 
-std::vector<DeviceCatalogEntry> DeviceApiLive::getCatalog() const {
+std::vector<DeviceCatalogEntry> DeviceApiLive::getCatalog(CatalogFormats formats) const {
     std::vector<DeviceCatalogEntry> catalog;
 
     for (const auto* spec : daw::audio::compiled::getAllCompiledPluginSpecs()) {
@@ -651,7 +651,8 @@ std::vector<DeviceCatalogEntry> DeviceApiLive::getCatalog() const {
         catalog.push_back(std::move(entry));
 
     PluginApiLive plugins;
-    for (const auto& device : plugins.getExternalPlugins())
+    for (const auto& device : formats == CatalogFormats::Every ? plugins.getAllExternalPlugins()
+                                                               : plugins.getExternalPlugins())
         catalog.push_back(entryFromScannedPlugin(device));
 
     // A device pack and a scanned plugin can claim the same id. Keep the first,
@@ -673,7 +674,7 @@ std::optional<DeviceCatalogEntry> DeviceApiLive::findCatalogEntry(
     if (catalogId.isEmpty())
         return std::nullopt;
 
-    for (const auto& entry : getCatalog()) {
+    for (const auto& entry : getCatalog(CatalogFormats::Every)) {
         if (entry.catalogId == catalogId)
             return entry;
     }

@@ -45,6 +45,9 @@ namespace magda::daw::ui {
 
 namespace {
 
+/// First "Add as <format>" item id in an entry's menu; folder items take 100 and up.
+constexpr int kAddAsFormatItemBase = 10000;
+
 juce::String preferenceIdentifierForPlugin(const PluginBrowserInfo& plugin) {
     return plugin.uniqueId.isNotEmpty() ? plugin.uniqueId : plugin.name;
 }
@@ -124,6 +127,33 @@ magda::DeviceInfo deviceForPlugin(const PluginBrowserInfo& plugin) {
 
 bool isRackEntry(const PluginBrowserInfo& plugin) {
     return plugin.category == kRackBrowserCategory;
+}
+
+/// The short format name an entry shows: JUCE names AU "AudioUnit".
+juce::String formatLabel(const juce::String& pluginFormatName) {
+    switch (magda::maybePluginFormatFromName(pluginFormatName)
+                .value_or(magda::PluginFormat::Internal)) {
+        case magda::PluginFormat::VST3:
+            return "VST3";
+        case magda::PluginFormat::AU:
+            return "AU";
+        case magda::PluginFormat::LV2:
+            return "LV2";
+        case magda::PluginFormat::Internal:
+            break;
+    }
+    return pluginFormatName;
+}
+
+/// The scanned formats of @p plugin that the Prefer format setting leaves out of the list.
+juce::Array<juce::PluginDescription> hiddenFormatsOf(const PluginBrowserInfo& plugin) {
+    if (!plugin.isExternal)
+        return {};
+    const auto known = PluginService::getInstance().knownTypes();
+    for (const auto& description : known)
+        if (description.createIdentifierString() == plugin.uniqueId)
+            return magda::PluginPreferences::getInstance().hiddenFormatsOf(description, known);
+    return {};
 }
 
 bool isMultibandRackEntry(const PluginBrowserInfo& plugin) {
@@ -278,7 +308,8 @@ class PluginBrowserContent::PluginTreeItem : public juce::TreeViewItem {
         }
         g.setColour(ActiveTheme::getSecondaryTextColour());
         g.setFont(FontManager::getInstance().getUIFont(9.0f));
-        g.drawText(plugin_.parentId.isNotEmpty() ? juce::String("Preset") : plugin_.format,
+        g.drawText(plugin_.parentId.isNotEmpty() ? juce::String("Preset")
+                                                 : formatLabel(plugin_.format),
                    formatBounds, juce::Justification::centredRight);
     }
 
@@ -694,7 +725,8 @@ void PluginBrowserContent::changeListenerCallback(juce::ChangeBroadcaster* /*sou
     refreshPluginList();
 }
 
-void PluginBrowserContent::externalPluginFormatPreferenceChanged(magda::PluginFormat preference) {
+void PluginBrowserContent::externalPluginFormatPreferenceChanged(
+    std::optional<magda::PluginFormat> preference) {
     juce::ignoreUnused(preference);
     refreshPluginList();
 }
@@ -884,7 +916,12 @@ void PluginBrowserContent::showPluginContextMenu(const PluginBrowserInfo& plugin
     if (hasChain) {
         menu.addItem(2, "Add to Selected Chain");
     }
-    if (hasTrack || hasChain) {
+    // The formats the Prefer format setting hides stay addable from here (#3629).
+    const auto hiddenFormats = hiddenFormatsOf(plugin);
+    for (int i = 0; i < hiddenFormats.size(); ++i)
+        menu.addItem(kAddAsFormatItemBase + i,
+                     "Add as " + formatLabel(hiddenFormats[i].pluginFormatName), hasTrack);
+    if (hasTrack || hasChain || !hiddenFormats.isEmpty()) {
         menu.addSeparator();
     }
 
@@ -950,8 +987,13 @@ void PluginBrowserContent::showPluginContextMenu(const PluginBrowserInfo& plugin
 
     menu.showMenuAsync(
         juce::PopupMenu::Options().withTargetScreenArea({position.x, position.y, 1, 1}),
-        [this, plugin](int result) {
+        [this, plugin, hiddenFormats](int result) {
             auto& tm = magda::TrackManager::getInstance();
+            if (const int format = result - kAddAsFormatItemBase;
+                format >= 0 && format < hiddenFormats.size()) {
+                addToSelectedTrack(PluginBrowserInfo::fromPluginDescription(hiddenFormats[format]));
+                return;
+            }
 
             switch (result) {
                 case 1:

@@ -8,6 +8,7 @@
 #include <juce_events/juce_events.h>
 
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -29,7 +30,7 @@ class PluginPreferences {
         virtual void drumGridPreferenceChanged(const juce::String& pluginIdentifier) {
             juce::ignoreUnused(pluginIdentifier);
         }
-        virtual void externalPluginFormatPreferenceChanged(PluginFormat preference) {
+        virtual void externalPluginFormatPreferenceChanged(std::optional<PluginFormat> preference) {
             juce::ignoreUnused(preference);
         }
         virtual void aiSoundDesignerPreferenceChanged(const juce::String& pluginIdentifier) {
@@ -58,15 +59,19 @@ class PluginPreferences {
     void setBrowserCategoryOverride(const juce::String& pluginIdentifier,
                                     const juce::String& categoryOverride);
 
-    /** Preferred format when the same external plugin is available as both
-     *  VST3 and AudioUnit. Used only for browser/default lookup presentation;
-     *  exact saved plugin identifiers remain loadable. */
-    PluginFormat externalPluginFormatPreference() const;
-    void setExternalPluginFormatPreference(PluginFormat preference);
+    /** The format listed when an external plugin is scanned in several; none lists every one
+     *  (#3629). A default for browsing only: every scanned format stays addable. */
+    std::optional<PluginFormat> externalPluginFormatPreference() const;
+    void setExternalPluginFormatPreference(std::optional<PluginFormat> preference);
 
-    /** Returns KnownPluginList entries with AU/VST3 duplicates collapsed to
-     *  the preferred format when both are available. */
+    /** @p plugins with each plugin's other formats left out where it is scanned in the
+     *  preferred one. */
     juce::Array<juce::PluginDescription> preferredExternalPlugins(
+        const juce::Array<juce::PluginDescription>& plugins) const;
+
+    /** The formats of @p listed among @p plugins that preferredExternalPlugins() leaves out. */
+    juce::Array<juce::PluginDescription> hiddenFormatsOf(
+        const juce::PluginDescription& listed,
         const juce::Array<juce::PluginDescription>& plugins) const;
 
     /** Compatibility helper for the legacy MIDI FX category override. */
@@ -109,7 +114,7 @@ class PluginPreferences {
     void loadUnlocked();
     void saveUnlocked() const;
     void notifyDrumGridPreferenceChanged(const juce::String& pluginIdentifier);
-    void notifyExternalPluginFormatPreferenceChanged(PluginFormat preference);
+    void notifyExternalPluginFormatPreferenceChanged(std::optional<PluginFormat> preference);
     void notifyAiSoundDesignerPreferenceChanged(const juce::String& pluginIdentifier);
 
     mutable std::mutex mutex_;
@@ -119,7 +124,7 @@ class PluginPreferences {
     std::unordered_set<juce::String> aiSoundDesignerHidden_;
     std::unordered_map<juce::String, juce::String> categoryOverrides_;
     std::unordered_map<juce::String, std::vector<magda::KitRow>> defaultKits_;
-    PluginFormat externalFormatPreference_ = PluginFormat::VST3;
+    std::optional<PluginFormat> externalFormatPreference_ = PluginFormat::VST3;
     juce::ListenerList<Listener> listeners_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginPreferences)

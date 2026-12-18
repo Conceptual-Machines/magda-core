@@ -39,6 +39,12 @@ struct DeviceCatalogEntry {
     bool operator==(const DeviceCatalogEntry&) const = default;
 };
 
+/** Which formats of a plug-in scanned in several the catalogue lists. */
+enum class CatalogFormats {
+    Preferred,  ///< The Prefer format setting's choice, as the browser lists them.
+    Every,      ///< Every scanned format, whatever the preference (#3629).
+};
+
 /** One path-free preset address for a particular live device. */
 struct DevicePresetEntry {
     juce::String id;
@@ -309,10 +315,13 @@ class DeviceApi {
   public:
     virtual ~DeviceApi() = default;
 
-    /** Every device the user can add — internal, compiled, and external. */
-    virtual std::vector<DeviceCatalogEntry> getCatalog() const = 0;
+    /** Every device the user can add: internal, compiled, and external in @p formats. */
+    virtual std::vector<DeviceCatalogEntry> getCatalog(CatalogFormats formats) const = 0;
+    std::vector<DeviceCatalogEntry> getCatalog() const {
+        return getCatalog(CatalogFormats::Preferred);
+    }
 
-    /** One catalogue entry, or nullopt if `catalogId` names nothing. */
+    /** One catalogue entry in any scanned format, or nullopt if `catalogId` names nothing. */
     virtual std::optional<DeviceCatalogEntry> findCatalogEntry(
         const juce::String& catalogId) const = 0;
 

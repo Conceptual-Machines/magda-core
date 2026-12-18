@@ -1881,7 +1881,8 @@ void AIChatConsoleContent::viewModeChanged(magda::ViewMode mode, const magda::Au
     updateAnalysisChip();
 }
 
-void AIChatConsoleContent::externalPluginFormatPreferenceChanged(magda::PluginFormat preference) {
+void AIChatConsoleContent::externalPluginFormatPreferenceChanged(
+    std::optional<magda::PluginFormat> preference) {
     juce::ignoreUnused(preference);
     buildAliasList();
     hideAutocomplete();

@@ -4050,12 +4050,13 @@ OperationRegistry::OperationRegistry() {
                                                                                           schema);
          },
          &operationInputSchema, &arraySchema, devicePathSchema(), padSchema(), okResult});
-    // The kinds a client may add, as opposed to devices.list's instances. Read
-    // rather than write, and answered from the same catalogue `addDevice` takes
-    // its `catalogId` from — so what this lists is exactly what can be asked for.
+    // The kinds a client may add, as opposed to devices.list's instances. devices.add takes the
+    // id of every scanned format, including those the Prefer format setting leaves out (#3629).
     add("devices.catalog",
         "List devices that can be added, by catalogue id; filter by name, first letter, "
-        "manufacturer, category, format, type, and instrument, and page with offset and limit",
+        "manufacturer, category, format, type, and instrument, and page with offset and limit. "
+        "A plug-in scanned in several formats is listed in the Prefer format setting's format; "
+        "a format filter lists that format whatever the setting",
         OperationAccess::Read, &handlers::devicesCatalog, operationInputSchema(R"json({
             "type":"object",
             "properties":{

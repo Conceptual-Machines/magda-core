@@ -1590,6 +1590,8 @@ class MockPluginApi : public PluginApi {
 class MockDeviceApi : public DeviceApi {
   public:
     std::vector<DeviceCatalogEntry> catalog;
+    /// Scanned formats the Prefer format setting leaves out of `catalog`.
+    std::vector<DeviceCatalogEntry> hiddenFormats;
     std::map<ChainNodePath, std::vector<DevicePresetEntry>> presets;
     std::vector<std::pair<ChainNodePath, juce::String>> appliedPresets;
     ApplyDevicePresetResult applyPresetResult{ApplyDevicePresetStatus::Applied, {}};
@@ -1618,12 +1620,16 @@ class MockDeviceApi : public DeviceApi {
     std::vector<std::pair<ChainNodePath, SidechainPatch>> sidechainWrites;
     SetSidechainResult setSidechainResult{SetSidechainStatus::Applied, std::nullopt, {}};
 
-    std::vector<DeviceCatalogEntry> getCatalog() const override {
-        return catalog;
+    using DeviceApi::getCatalog;
+    std::vector<DeviceCatalogEntry> getCatalog(CatalogFormats formats) const override {
+        auto entries = catalog;
+        if (formats == CatalogFormats::Every)
+            entries.insert(entries.end(), hiddenFormats.begin(), hiddenFormats.end());
+        return entries;
     }
     std::optional<DeviceCatalogEntry> findCatalogEntry(
         const juce::String& catalogId) const override {
-        for (const auto& entry : catalog) {
+        for (const auto& entry : getCatalog(CatalogFormats::Every)) {
             if (entry.catalogId == catalogId)
                 return entry;
         }

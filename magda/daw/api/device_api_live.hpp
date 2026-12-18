@@ -11,7 +11,8 @@ namespace magda {
 /// registries, and resolves live devices through TrackManager::getInstance().
 class DeviceApiLive : public DeviceApi {
   public:
-    std::vector<DeviceCatalogEntry> getCatalog() const override;
+    using DeviceApi::getCatalog;
+    std::vector<DeviceCatalogEntry> getCatalog(CatalogFormats formats) const override;
     std::optional<DeviceCatalogEntry> findCatalogEntry(
         const juce::String& catalogId) const override;
     const DeviceInfo* getDevice(const ChainNodePath& devicePath) const override;

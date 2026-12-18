@@ -1515,6 +1515,34 @@ TEST_CASE("devices.catalog filters by name, letter, maker, category, format, and
     REQUIRE_FALSE(run(service, "devices.catalog", object({{"format", "clap"}})).ok);
 }
 
+TEST_CASE("devices.catalog lists a format by name whatever the preference hides",
+          "[remote][service][devices][3629]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    TrackInfo track;
+    track.id = 1;
+    api.tracks_.tracks.push_back(track);
+    api.devices_.catalog = {{"VST3-Surge", "Surge XT", "Surge Synth Team", "Synth", "",
+                             PluginFormat::VST3, DeviceType::Instrument, true}};
+    api.devices_.hiddenFormats = {{"AudioUnit-Surge", "Surge XT", "Surge Synth Team", "Synth", "",
+                                   PluginFormat::AU, DeviceType::Instrument, true}};
+    RemoteApiService service(api);
+
+    const auto preferred = run(service, "devices.catalog", object({}));
+    REQUIRE(preferred.ok);
+    REQUIRE(preferred.result.size() == 1);
+
+    const auto au = run(service, "devices.catalog", object({{"format", "au"}}));
+    REQUIRE(au.ok);
+    REQUIRE(au.result.size() == 1);
+    REQUIRE(au.result[0]["catalogId"].toString() == "AudioUnit-Surge");
+
+    const auto added =
+        run(service, "devices.add", object({{"trackId", 1}, {"catalogId", "AudioUnit-Surge"}}));
+    REQUIRE(added.ok);
+    REQUIRE(api.devices_.added.front().catalogId == "AudioUnit-Surge");
+}
+
 TEST_CASE("devicePresets.list returns opaque path-free metadata",
           "[remote][service][devices][presets]") {
     const MessageThreadRelaxation relaxation;
