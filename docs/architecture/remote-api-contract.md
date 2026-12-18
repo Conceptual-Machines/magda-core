@@ -460,6 +460,19 @@ its devices. An engine that cannot plan the freeze reports the job
 the unload preference is off, the freeze closes those devices, so a plugin an
 unfreeze brings back loads after that write has returned.
 
+`tracks.bounce` renders what a track plays between `startBeat` and `endBeat`,
+clips or none (#3633), as a job, without the progress window the app shows.
+`inPlace` renders the track's instrument without its effects and replaces the
+track's clips in the range with the render; it is refused on a track with no
+instrument or a frozen one. `newTrack` renders the track's output with its
+effects, what reaches it from other tracks and the tracks keying its
+sidechains, onto a new media track after it. The job's result is the new clip;
+one undo takes the bounce back. A clip in the range that changes while it
+renders fails the job with nothing changed. A track
+with nothing to play in the range, the master, the chord track and a track
+whose external insert needs the live capture pass are refused with `conflict`
+before a job starts.
+
 ### Project lifecycle
 
 `project.new` creates an untitled project; `project.close` closes the current

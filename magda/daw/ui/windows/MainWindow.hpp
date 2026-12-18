@@ -25,6 +25,7 @@
 
 namespace magda {
 
+enum class TrackBounceTarget;
 class TransportPanel;
 class CapturePanel;
 class ThemeFileWatcher;
@@ -248,6 +249,11 @@ class MainWindow::MainComponent : public juce::Component,
     }
 
   private:
+    /// The tracks the arrangement time selection covers, in view order.
+    std::vector<TrackId> timeSelectionTrackIds() const;
+    /// Bounces the time selection's tracks over its range (#3633); false when there is none.
+    bool bounceTimeSelection(TrackBounceTarget target);
+
     // Command manager for keyboard shortcuts and menu commands
     juce::ApplicationCommandManager commandManager;
 

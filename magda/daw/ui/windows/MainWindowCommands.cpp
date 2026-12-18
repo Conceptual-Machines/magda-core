@@ -647,6 +647,36 @@ void MainWindow::MainComponent::getCommandInfo(juce::CommandID commandID,
     }
 }
 
+std::vector<TrackId> MainWindow::MainComponent::timeSelectionTrackIds() const {
+    std::vector<TrackId> trackIds;
+    if (!mainView)
+        return trackIds;
+    const auto& sel = mainView->getTimelineController().getState().selection;
+    auto visibleTracks = TrackManager::getInstance().getVisibleTracks(
+        ViewModeController::getInstance().getViewMode());
+    if (sel.isAllTracks())
+        return visibleTracks;
+    for (int idx : sel.trackIndices) {
+        if (idx >= 0 && idx < static_cast<int>(visibleTracks.size()))
+            trackIds.push_back(visibleTracks[idx]);
+    }
+    return trackIds;
+}
+
+bool MainWindow::MainComponent::bounceTimeSelection(TrackBounceTarget target) {
+    if (!mainView)
+        return false;
+    const auto& selection = mainView->getTimelineController().getState().selection;
+    if (!selection.isVisuallyActive() || selection.automationOnly)
+        return false;
+    const BounceRange range{selection.startBeats, selection.endBeats};
+    if (const auto error =
+            bounceTracksInApp(timeSelectionTrackIds(), range, target, getAudioEngine());
+        error.isNotEmpty())
+        daw::ui::Toast::showGlobal(error, 5000);
+    return true;
+}
+
 bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
     using namespace CommandIDs;
 
@@ -654,24 +684,7 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
     auto& selectionManager = SelectionManager::getInstance();
     auto selectedClips = selectionManager.getSelectedClips();
 
-    // Helper: resolve time selection track indices to TrackIds
-    auto resolveTimeSelectionTrackIds = [this]() -> std::vector<TrackId> {
-        std::vector<TrackId> trackIds;
-        if (!mainView)
-            return trackIds;
-        const auto& sel = mainView->getTimelineController().getState().selection;
-        auto visibleTracks = TrackManager::getInstance().getVisibleTracks(
-            ViewModeController::getInstance().getViewMode());
-        if (sel.isAllTracks()) {
-            trackIds = std::move(visibleTracks);
-        } else {
-            for (int idx : sel.trackIndices) {
-                if (idx >= 0 && idx < static_cast<int>(visibleTracks.size()))
-                    trackIds.push_back(visibleTracks[idx]);
-            }
-        }
-        return trackIds;
-    };
+    auto resolveTimeSelectionTrackIds = [this] { return timeSelectionTrackIds(); };
 
     // Helper: check if time selection is active and visible
     auto hasActiveTimeSelection = [this]() -> bool {

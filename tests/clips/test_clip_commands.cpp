@@ -2755,6 +2755,185 @@ TEST_CASE("BounceInPlaceReplacement preserves unselected source and undo restore
 }
 
 // ============================================================================
+// BounceTrackRangeCommand - what a track plays over a range, clips or none (#3633)
+// ============================================================================
+
+static TrackId createInstrumentTrack(const char* name = "Synth") {
+    const auto trackId = createTrack(name);
+    DeviceInfo synth;
+    synth.name = "Synth";
+    synth.pluginId = "synth";
+    synth.isInstrument = true;
+    REQUIRE(TrackManager::getInstance().addDeviceToTrack(trackId, synth) != INVALID_DEVICE_ID);
+    return trackId;
+}
+
+static juce::File renderedBounceFile() {
+    auto file = juce::File::createTempFile(".wav");
+    file.replaceWithText("rendered");
+    return file;
+}
+
+TEST_CASE("A track bounce refuses a track with nothing to bounce",
+          "[clip][command][bounce][3633]") {
+    resetState();
+    const auto synth = createInstrumentTrack();
+    const auto audio = createTrack("Audio");
+    const BounceRange range{4.0, 12.0};
+    using Target = TrackBounceTarget;
+
+    // An instrument plays without clips, so its track bounces either way.
+    CHECK(BounceTrackRangeCommand::refusal(synth, range, Target::InPlace).isEmpty());
+    CHECK(BounceTrackRangeCommand::refusal(synth, range, Target::NewTrack).isEmpty());
+
+    CHECK(BounceTrackRangeCommand::refusal(audio, range, Target::NewTrack).isNotEmpty());
+    createAudio(audio, 10.0, 4.0);
+    CHECK(BounceTrackRangeCommand::refusal(audio, range, Target::NewTrack).isEmpty());
+    CHECK(BounceTrackRangeCommand::refusal(audio, range, Target::InPlace).isNotEmpty());
+
+    CHECK(BounceTrackRangeCommand::refusal(synth, {8.0, 8.0}, Target::NewTrack).isNotEmpty());
+    CHECK(BounceTrackRangeCommand::refusal(MASTER_TRACK_ID, range, Target::NewTrack).isNotEmpty());
+    TrackManager::getInstance().getTrack(synth)->frozen = true;
+    CHECK(BounceTrackRangeCommand::refusal(synth, range, Target::InPlace).isNotEmpty());
+}
+
+TEST_CASE("A track bounce renders the whole track over its range",
+          "[clip][command][bounce][3633]") {
+    resetState();
+    auto& tracks = TrackManager::getInstance();
+    const auto group = createTrack("Group", TrackType::Group);
+    const auto child = createInstrumentTrack("Child");
+    tracks.addTrackToGroup(child, group);
+    const juce::File destination("/tmp/track-bounce.wav");
+    const BounceRange range{2.0, 10.0};
+
+    SECTION("in place: the instrument alone, every clip on the track") {
+        const auto request = trackBounceRenderRequest(child, range, TrackBounceTarget::InPlace,
+                                                      destination, 24, 48000.0);
+        CHECK(request.trackIds == std::vector<TrackId>{child});
+        CHECK(request.clipIds.empty());
+        CHECK_FALSE(request.useTrackEffects);
+        CHECK(request.stemTrackId == INVALID_TRACK_ID);
+        CHECK(request.range.start.value == Catch::Approx(2.0));
+        CHECK(request.range.end.value == Catch::Approx(10.0));
+        REQUIRE(request.tailSeconds.has_value());
+        CHECK(*request.tailSeconds == 0.0);
+    }
+
+    SECTION("to a new track: the group's output, its child included") {
+        CHECK(
+            BounceTrackRangeCommand::refusal(group, range, TrackBounceTarget::NewTrack).isEmpty());
+        const auto request = trackBounceRenderRequest(group, range, TrackBounceTarget::NewTrack,
+                                                      destination, 24, 48000.0);
+        CHECK(std::ranges::find(request.trackIds, group) != request.trackIds.end());
+        CHECK(std::ranges::find(request.trackIds, child) != request.trackIds.end());
+        CHECK(request.clipIds.empty());
+        CHECK(request.useTrackEffects);
+        CHECK_FALSE(request.useMasterPlugins);
+        CHECK(request.stemTrackId == group);
+    }
+}
+
+TEST_CASE("A track bounce to a new track renders the tracks keying its sidechains",
+          "[clip][command][bounce][3633]") {
+    resetState();
+    auto& tracks = TrackManager::getInstance();
+    const auto bass = createInstrumentTrack("Bass");
+    const auto kick = createTrack("Kick");
+    DeviceInfo compressor;
+    compressor.name = "Compressor";
+    compressor.pluginId = "compressor";
+    compressor.sidechain.type = SidechainConfig::Type::Audio;
+    compressor.sidechain.sourceTrackId = kick;
+    REQUIRE(tracks.addDeviceToTrack(bass, compressor) != INVALID_DEVICE_ID);
+
+    const BounceRange range{0.0, 4.0};
+    const juce::File destination("/tmp/track-bounce.wav");
+    const auto toNewTrack = trackBounceRenderRequest(bass, range, TrackBounceTarget::NewTrack,
+                                                     destination, 24, 48000.0);
+    CHECK(std::ranges::find(toNewTrack.trackIds, kick) != toNewTrack.trackIds.end());
+    CHECK(toNewTrack.stemTrackId == bass);
+
+    // In place renders no effect, so no key.
+    const auto inPlace =
+        trackBounceRenderRequest(bass, range, TrackBounceTarget::InPlace, destination, 24, 48000.0);
+    CHECK(inPlace.trackIds == std::vector<TrackId>{bass});
+}
+
+TEST_CASE("A track bounce in place replaces the range and undo restores it",
+          "[clip][command][bounce][undo][3633]") {
+    resetState();
+    auto& clipManager = ClipManager::getInstance();
+    const auto synth = createInstrumentTrack();
+    const auto midi = createMidi(synth, 0.0, 16.0);
+    const auto file = renderedBounceFile();
+
+    BounceTrackRangeCommand cmd(synth, {4.0, 12.0}, TrackBounceTarget::InPlace, file);
+    cmd.execute();
+
+    const auto bounced = cmd.getNewClipId();
+    const auto* clip = clipManager.getClip(bounced);
+    REQUIRE(clip != nullptr);
+    CHECK(clip->isAudio());
+    CHECK(clip->trackId == synth);
+    CHECK(clip->placement.startBeat == Catch::Approx(4.0));
+    CHECK(clip->placement.lengthBeats == Catch::Approx(8.0));
+
+    std::vector<std::pair<double, double>> midiPieces;
+    for (const auto id : clipManager.getClipsOnTrack(synth))
+        if (const auto* piece = clipManager.getClip(id); piece != nullptr && piece->isMidi())
+            midiPieces.emplace_back(piece->placement.startBeat, piece->placement.endBeat());
+    std::ranges::sort(midiPieces);
+    REQUIRE(midiPieces.size() == 2);
+    CHECK(midiPieces[0].first == Catch::Approx(0.0));
+    CHECK(midiPieces[0].second == Catch::Approx(4.0));
+    CHECK(midiPieces[1].first == Catch::Approx(12.0));
+    CHECK(midiPieces[1].second == Catch::Approx(16.0));
+
+    cmd.undo();
+    REQUIRE(clipManager.getClipsOnTrack(synth).size() == 1);
+    REQUIRE(clipManager.getClip(midi) != nullptr);
+    CHECK(clipManager.getClip(midi)->placement.lengthBeats == Catch::Approx(16.0));
+
+    cmd.execute();
+    CHECK(clipManager.getClip(bounced) != nullptr);
+    file.deleteFile();
+}
+
+TEST_CASE("A track bounce to a new track adds one after the source and undo removes it",
+          "[clip][command][bounce][undo][3633]") {
+    resetState();
+    auto& tracks = TrackManager::getInstance();
+    auto& clipManager = ClipManager::getInstance();
+    const auto synth = createInstrumentTrack();
+    const auto after = createTrack("After");
+    const auto file = renderedBounceFile();
+    const auto trackCount = tracks.getTracks().size();
+
+    BounceTrackRangeCommand cmd(synth, {2.0, 6.0}, TrackBounceTarget::NewTrack, file);
+    cmd.execute();
+
+    const auto* clip = clipManager.getClip(cmd.getNewClipId());
+    REQUIRE(clip != nullptr);
+    CHECK(clip->placement.startBeat == Catch::Approx(2.0));
+    CHECK(clip->placement.lengthBeats == Catch::Approx(4.0));
+    const auto newTrack = clip->trackId;
+    CHECK(newTrack != synth);
+    CHECK(tracks.getTracks().size() == trackCount + 1);
+    CHECK(tracks.getTrackIndex(newTrack) == tracks.getTrackIndex(synth) + 1);
+    CHECK(tracks.getTrackIndex(after) == tracks.getTrackIndex(newTrack) + 1);
+    CHECK(clipManager.getClipsOnTrack(synth).empty());
+
+    cmd.undo();
+    CHECK(tracks.getTrack(newTrack) == nullptr);
+    CHECK(tracks.getTracks().size() == trackCount);
+
+    cmd.execute();
+    CHECK(tracks.getTrack(newTrack) != nullptr);
+    file.deleteFile();
+}
+
+// ============================================================================
 // FlattenClipStackCommand - fold overlapping MIDI clips into one (#2003)
 // ============================================================================
 

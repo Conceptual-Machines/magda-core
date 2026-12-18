@@ -1094,6 +1094,80 @@ class BounceToNewTrackCommand : public UndoableCommand {
     }
 };
 
+/** @brief Where a track bounce puts its audio (#3633). */
+enum class TrackBounceTarget { InPlace, NewTrack };
+
+/**
+ * @brief The render a bounce of @p trackId over @p range asks for: no clip filter, no tail; the
+ *        instrument alone in place, the track's output with its sources to a new track.
+ */
+OfflineRenderRequest trackBounceRenderRequest(TrackId trackId, const BounceRange& range,
+                                              TrackBounceTarget target,
+                                              const juce::File& destination, int bitDepth,
+                                              double sampleRate);
+
+/**
+ * @brief Puts what a track output over a beat range, already rendered, on the timeline (#3633).
+ *
+ * In place replaces the track's clips in the range with the render; to a new track adds a media
+ * track after the source. Undo takes it back; the rendered file stays for a redo.
+ */
+class BounceTrackRangeCommand : public UndoableCommand {
+  public:
+    BounceTrackRangeCommand(TrackId trackId, BounceRange range, TrackBounceTarget target,
+                            juce::File rendered);
+
+    juce::String getDescription() const override {
+        return target_ == TrackBounceTarget::InPlace ? "Bounce In Place" : "Bounce To New Track";
+    }
+
+    void execute() override;
+    void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return newClipId_ != INVALID_CLIP_ID;
+    }
+
+    ClipId getNewClipId() const {
+        return newClipId_;
+    }
+
+    /// Why @p trackId cannot bounce to @p target over @p range, or empty when it can.
+    static juce::String refusal(TrackId trackId, const BounceRange& range,
+                                TrackBounceTarget target);
+
+    /// trackBounceRenderRequest() into a free file in the project's renders folder. Returns
+    /// refusal(), or why the folder cannot take the file.
+    static juce::String fillRender(OfflineRenderRequest& request, TrackId trackId,
+                                   const BounceRange& range, TrackBounceTarget target);
+
+    /// Whether a rendered track has an external insert, whose return only the live capture
+    /// pass records (#1623).
+    static bool needsInsertCapture(TrackId trackId, TrackBounceTarget target);
+
+  private:
+    void bounceInPlace();
+    void bounceToNewTrack();
+
+    TrackId trackId_;
+    BounceRange range_;
+    TrackBounceTarget target_;
+    juce::File rendered_;
+    ClipId newClipId_ = INVALID_CLIP_ID;
+    ClipStateCapture states_;
+    /// The track a bounce to a new track made, with its clip, which redo puts back.
+    std::optional<TrackRestore> made_;
+};
+
+/**
+ * @brief Bounces each of @p trackIds over @p range behind a progress window, as one undo step
+ *        (#3633). Tracks the bounce refuses are skipped.
+ *
+ * @return Why nothing or not everything bounced; empty on success or when the user cancelled.
+ */
+juce::String bounceTracksInApp(const std::vector<TrackId>& trackIds, const BounceRange& range,
+                               TrackBounceTarget target, AudioEngine* engine);
+
 /**
  * @brief Command for flattening a MIDI clip (expand loops/offsets into a flat note list)
  *

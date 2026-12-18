@@ -16,6 +16,7 @@
 #include "../core/RangesHelpers.hpp"
 #include "../engine/AudioEngine.hpp"
 #include "../engine/RenderProgressWindow.hpp"
+#include "../engine/host/StemRender.hpp"
 #include "../project/ProjectManager.hpp"
 #include "../ui/state/TimelineController.hpp"
 #include "audio/insert_capture/InsertRenderCapture.hpp"
@@ -2090,6 +2091,67 @@ bool trimLoopedClip(ClipManager& clipManager, const ClipInfo& clip, double selSt
 
     return true;
 }
+
+/// Removes what @p trackIds (all when empty) hold between the beats, without moving what follows.
+void clearBeatRange(double startBeat, double endBeat, const std::vector<TrackId>& trackIds,
+                    double tempo) {
+    auto& clipManager = ClipManager::getInstance();
+    const double durationBeats = endBeat - startBeat;
+    const double bpm = resolveTimelineBpm(tempo);
+
+    auto isAffectedTrack = [&trackIds](TrackId trackId) {
+        return trackIds.empty() || std::ranges::find(trackIds, trackId) != trackIds.end();
+    };
+
+    std::vector<ClipId> clipsToDelete;
+    // Trimmed in place, so they need a property notification for the engine to take the new
+    // length: forceNotifyClipsChanged() only reconciles add, remove and move.
+    std::vector<ClipId> clipsToResync;
+
+    for (const auto& clip : clipManager.getArrangementClips()) {
+        if (!isAffectedTrack(clip.trackId))
+            continue;
+
+        const double clipStart = clip.placement.startBeat;
+        const double clipEnd = clip.placement.endBeat();
+        if (clipStart >= endBeat || clipEnd <= startBeat)
+            continue;
+
+        // Looped clips: just adjust boundaries, don't split/delete notes
+        if (trimLoopedClip(clipManager, clip, startBeat, endBeat, false, durationBeats,
+                           clipsToDelete, clipsToResync, tempo))
+            continue;
+
+        const bool startsBeforeSel = clipStart < startBeat;
+        const bool endsAfterSel = clipEnd > endBeat;
+
+        if (startsBeforeSel && endsAfterSel) {
+            // Keep both sides: split at each edge and delete the middle piece.
+            const ClipId rightId = clipManager.splitClipAtBeat(clip.id, startBeat, tempo);
+            if (rightId != INVALID_CLIP_ID) {
+                clipManager.splitClipAtBeat(rightId, endBeat, tempo);
+                clipsToDelete.push_back(rightId);
+            }
+        } else if (startsBeforeSel) {
+            if (auto* liveClip = clipManager.getClip(clip.id)) {
+                ClipOperations::setBeatPlacement(*liveClip, liveClip->placement.startBeat,
+                                                 startBeat - clipStart, bpm);
+                clipsToResync.push_back(clip.id);
+            }
+        } else if (endsAfterSel) {
+            clipManager.splitClipAtBeat(clip.id, endBeat, tempo);
+            clipsToDelete.push_back(clip.id);
+        } else {
+            clipsToDelete.push_back(clip.id);
+        }
+    }
+
+    for (const auto clipId : clipsToDelete)
+        clipManager.deleteClip(clipId);
+
+    clipManager.forceNotifyClipsChanged();
+    clipManager.forceNotifyMultipleClipPropertiesChanged(clipsToResync);
+}
 }  // namespace
 
 // ============================================================================
@@ -2118,88 +2180,11 @@ std::optional<EditForm> DeleteTimeSelectionCommand::editForm() const {
 }
 
 void DeleteTimeSelectionCommand::run() {
-    auto& clipManager = ClipManager::getInstance();
-
     // Snapshot all arrangement clips for reliable undo
-    snapshot_ = clipManager.getArrangementClips();
-
-    const double durationBeats = endBeat_ - startBeat_;
-    if (durationBeats <= 0.0)
+    snapshot_ = ClipManager::getInstance().getArrangementClips();
+    if (endBeat_ <= startBeat_)
         return;
-    const double bpm = resolveTimelineBpm(tempo_);
-
-    auto isAffectedTrack = [this](TrackId trackId) {
-        if (trackIds_.empty())
-            return true;
-        return std::find(trackIds_.begin(), trackIds_.end(), trackId) != trackIds_.end();
-    };
-
-    std::vector<ClipId> clipsToDelete;
-    // Clips whose placement is trimmed in place (not split/deleted). These need
-    // an explicit property notification so ClipSynchronizer pushes the new
-    // length/position to the engine — forceNotifyClipsChanged() below only
-    // reconciles add/remove/move topology, so a clean end-trim would otherwise
-    // update the UI but leave the engine clip playing its original length.
-    std::vector<ClipId> clipsToResync;
-
-    auto allClips = clipManager.getArrangementClips();
-    for (const auto& clip : allClips) {
-        if (!isAffectedTrack(clip.trackId))
-            continue;
-
-        const double clipStart = clip.placement.startBeat;
-        const double clipEnd = clip.placement.endBeat();
-
-        // No overlap
-        if (clipStart >= endBeat_ || clipEnd <= startBeat_)
-            continue;
-
-        // Looped clips: just adjust boundaries, don't split/delete notes
-        if (trimLoopedClip(clipManager, clip, startBeat_, endBeat_, false, durationBeats,
-                           clipsToDelete, clipsToResync, tempo_))
-            continue;
-
-        bool startsBeforeSel = clipStart < startBeat_;
-        bool endsAfterSel = clipEnd > endBeat_;
-
-        if (startsBeforeSel && endsAfterSel) {
-            // Clip spans both boundaries: split at startBeat_, split again at endBeat_,
-            // delete the middle piece. Preserves both left and right portions.
-            ClipId rightId = clipManager.splitClipAtBeat(clip.id, startBeat_, tempo_);
-            if (rightId != INVALID_CLIP_ID) {
-                ClipId tailId = clipManager.splitClipAtBeat(rightId, endBeat_, tempo_);
-                clipsToDelete.push_back(rightId);
-                // tailId stays at endBeat_ (no shift, non-ripple)
-                juce::ignoreUnused(tailId);
-            }
-        } else if (startsBeforeSel) {
-            // Clip spans left boundary: trim right edge to startBeat_
-            auto* liveClip = clipManager.getClip(clip.id);
-            if (liveClip) {
-                ClipOperations::setBeatPlacement(*liveClip, liveClip->placement.startBeat,
-                                                 startBeat_ - clipStart, bpm);
-                clipsToResync.push_back(clip.id);
-            }
-        } else if (endsAfterSel) {
-            // Clip spans right boundary: split at endBeat_, delete left portion
-            ClipId tailId = clipManager.splitClipAtBeat(clip.id, endBeat_, tempo_);
-            clipsToDelete.push_back(clip.id);
-            // tailId stays at endBeat_ (no shift, non-ripple)
-            juce::ignoreUnused(tailId);
-        } else {
-            // Fully inside selection: delete
-            clipsToDelete.push_back(clip.id);
-        }
-    }
-
-    for (auto clipId : clipsToDelete) {
-        clipManager.deleteClip(clipId);
-    }
-
-    // No ripple shift — clips after selection stay where they are
-
-    clipManager.forceNotifyClipsChanged();
-    clipManager.forceNotifyMultipleClipPropertiesChanged(clipsToResync);
+    clearBeatRange(startBeat_, endBeat_, trackIds_, tempo_);
     executed_ = true;
 }
 
@@ -2954,6 +2939,313 @@ std::optional<EditForm> BounceToNewTrackCommand::editForm() const {
         form.forward.push_back(std::move(*pooled));
     form.append(trackCreationForm(*made_));
     return form;
+}
+
+// ============================================================================
+// BounceTrackRangeCommand
+// ============================================================================
+
+namespace {
+
+/// The tracks keying a sidechain on a device or rack of @p track.
+std::vector<TrackId> sidechainKeys(const TrackInfo& track) {
+    std::vector<TrackId> keys;
+    const auto collect = [&keys](const SidechainConfig& sidechain) {
+        if (sidechain.isActive())
+            keys.push_back(sidechain.sourceTrackId);
+    };
+    chain_walk::forEachNode(
+        track.chain.fxChainElements, ChainNodePath::trackLevel(track.id), chain_walk::Pads::Enter,
+        [&](const DeviceInfo& device, const ChainNodePath&) { collect(device.sidechain); },
+        [&](const RackInfo& rack, const ChainNodePath&) {
+            collect(rack.sidechain);
+            return chain_walk::Descend::Into;
+        });
+    for (const auto& element : track.chain.postFxChainElements)
+        collect(element.device.sidechain);
+    return keys;
+}
+
+/**
+ * @brief The tracks a track bounce renders: the track alone in place; to a new track, its stem's
+ *        sources and whatever keys their sidechains, which the stem render keeps out of its output.
+ */
+std::vector<TrackId> trackBounceSources(TrackId trackId, TrackBounceTarget target) {
+    if (target == TrackBounceTarget::InPlace)
+        return {trackId};
+    auto& trackManager = TrackManager::getInstance();
+    const auto& tracks = trackManager.getTracks();
+    auto sources = daw::engine_host::stemSources(tracks, trackId);
+    for (size_t i = 0; i < sources.size(); ++i) {
+        const auto* track = trackManager.getTrack(sources[i]);
+        if (track == nullptr)
+            continue;
+        for (const auto key : sidechainKeys(*track))
+            for (const auto source : daw::engine_host::stemSources(tracks, key))
+                if (std::ranges::find(sources, source) == sources.end())
+                    sources.push_back(source);
+    }
+    return sources;
+}
+
+const TempoMap* currentTempoMap() {
+    auto* controller = TimelineController::getCurrent();
+    return controller != nullptr ? controller->tempoMap() : nullptr;
+}
+
+}  // namespace
+
+OfflineRenderRequest trackBounceRenderRequest(TrackId trackId, const BounceRange& range,
+                                              TrackBounceTarget target,
+                                              const juce::File& destination, int bitDepth,
+                                              double sampleRate) {
+    const bool toNewTrack = target == TrackBounceTarget::NewTrack;
+    OfflineRenderRequest request;
+    request.destination = destination;
+    request.bitDepth = bitDepth;
+    request.sampleRate = sampleRate;
+    request.usePlugins = true;
+    request.useMasterPlugins = false;
+    request.useTrackEffects = toNewTrack;
+    request.range = {{range.startBeats}, {range.endBeats}};
+    // A tail is kept by selecting past the end, as for a clip bounce (#3693).
+    request.tailSeconds = 0.0;
+    request.trackIds = trackBounceSources(trackId, target);
+    request.stemTrackId = toNewTrack ? trackId : INVALID_TRACK_ID;
+    return request;
+}
+
+BounceTrackRangeCommand::BounceTrackRangeCommand(TrackId trackId, BounceRange range,
+                                                 TrackBounceTarget target, juce::File rendered)
+    : trackId_(trackId), range_(range), target_(target), rendered_(std::move(rendered)) {}
+
+juce::String BounceTrackRangeCommand::refusal(TrackId trackId, const BounceRange& range,
+                                              TrackBounceTarget target) {
+    if (!range.isValid())
+        return "The range to bounce is empty.";
+    auto& trackManager = TrackManager::getInstance();
+    const auto* track = trackManager.getTrack(trackId);
+    if (track == nullptr)
+        return "The track to bounce is gone.";
+    if (track->type == TrackType::Master || !traitsOf(track->type).isRendered)
+        return track->name + " can't be bounced.";
+
+    if (target == TrackBounceTarget::InPlace) {
+        if (track->frozen)
+            return track->name + " is frozen, so it can't be bounced in place.";
+        if (!traitsOf(track->type).hasTimeline || !track->hasInstrument())
+            return "Bounce In Place needs an instrument on " + track->name + ".";
+    }
+
+    // Without a clip or an instrument among the rendered tracks the render is silence.
+    const auto sources = trackBounceSources(trackId, target);
+    const bool sounds = std::ranges::any_of(sources, [&](TrackId id) {
+        const auto* source = trackManager.getTrack(id);
+        return source != nullptr && (source->hasInstrument() ||
+                                     !ClipManager::getInstance()
+                                          .getClipsInRange(id, range.startBeats, range.endBeats)
+                                          .empty());
+    });
+    if (!sounds)
+        return "Nothing plays on " + track->name + " in the range to bounce.";
+    return {};
+}
+
+juce::String BounceTrackRangeCommand::fillRender(OfflineRenderRequest& request, TrackId trackId,
+                                                 const BounceRange& range,
+                                                 TrackBounceTarget target) {
+    if (auto why = refusal(trackId, range, target); why.isNotEmpty())
+        return why;
+
+    // In the project's media tree, so save and collect keep the file the clip plays.
+    const auto rendersDir = ProjectManager::getInstance().getRendersDirectory();
+    if (rendersDir == juce::File() || rendersDir.createDirectory().failed() ||
+        !rendersDir.hasWriteAccess())
+        return "Bounce failed: can't write to the renders folder:\n" + rendersDir.getFullPathName();
+
+    const auto trackName = TrackManager::getInstance().getTrack(trackId)->name;
+    const auto& project = ProjectManager::getInstance().getCurrentProjectInfo();
+    request =
+        trackBounceRenderRequest(trackId, range, target,
+                                 rendersDir.getNonexistentChildFile(
+                                     expandBouncePattern(trackName, trackName), ".wav", false),
+                                 project.bounceBitDepth, project.sampleRate);
+    return {};
+}
+
+bool BounceTrackRangeCommand::needsInsertCapture(TrackId trackId, TrackBounceTarget target) {
+    return std::ranges::any_of(trackBounceSources(trackId, target), trackNeedsInsertCapture);
+}
+
+void BounceTrackRangeCommand::bounceInPlace() {
+    auto& clipManager = ClipManager::getInstance();
+    const auto* track = TrackManager::getInstance().getTrack(trackId_);
+    if (track == nullptr || !rendered_.existsAsFile())
+        return;
+
+    clearBeatRange(range_.startBeats, range_.endBeats, {trackId_}, resolveTimelineBpm(0.0));
+    newClipId_ = clipManager.createRenderedAudioClip(
+        trackId_, range_.startBeats, range_.endBeats - range_.startBeats,
+        rendered_.getFullPathName(),
+        renderedBpm(range_.startBeats, range_.endBeats, currentTempoMap()));
+    if (auto* clip = clipManager.getClip(newClipId_)) {
+        clip->name = track->name;
+        clip->colour = track->colour;
+    }
+    clipManager.forceNotifyClipsChanged();
+}
+
+void BounceTrackRangeCommand::bounceToNewTrack() {
+    auto& trackManager = TrackManager::getInstance();
+    const auto* source = trackManager.getTrack(trackId_);
+    if (source == nullptr || !rendered_.existsAsFile())
+        return;
+    const auto sourceName = source->name;
+    const auto sourceColour = source->colour;
+
+    const auto newTrackId = trackManager.createTrack(sourceName + " (bounced)", TrackType::Media);
+    if (newTrackId == INVALID_TRACK_ID)
+        return;
+    if (const int sourceIndex = trackManager.getTrackIndex(trackId_); sourceIndex >= 0)
+        trackManager.moveTrack(newTrackId, sourceIndex + 1);
+
+    auto& clipManager = ClipManager::getInstance();
+    newClipId_ = clipManager.createRenderedAudioClip(
+        newTrackId, range_.startBeats, range_.endBeats - range_.startBeats,
+        rendered_.getFullPathName(),
+        renderedBpm(range_.startBeats, range_.endBeats, currentTempoMap()));
+    if (auto* clip = clipManager.getClip(newClipId_)) {
+        clip->name = sourceName;
+        clip->colour = sourceColour;
+    }
+    clipManager.forceNotifyClipsChanged();
+    made_ = TrackRestore{newTrackId, collectTrackSubtree(newTrackId), {}};
+}
+
+void BounceTrackRangeCommand::execute() {
+    // A redo puts back what the first run made, ids included.
+    if (target_ == TrackBounceTarget::NewTrack) {
+        if (made_)
+            restoreTracks(*made_);
+        else
+            bounceToNewTrack();
+        return;
+    }
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchTracks({trackId_});
+    states_.captureBefore();
+    bounceInPlace();
+    states_.captureAfter();
+}
+
+void BounceTrackRangeCommand::undo() {
+    // The rendered file stays: a redo or a copy that applied the step plays it.
+    if (target_ == TrackBounceTarget::NewTrack) {
+        if (made_)
+            TrackManager::getInstance().deleteTrack(made_->rootId);
+        return;
+    }
+    states_.restoreBefore();
+}
+
+std::optional<EditForm> BounceTrackRangeCommand::editForm() const {
+    if (target_ == TrackBounceTarget::InPlace)
+        return states_.formWithSources();
+    if (!made_)
+        return EditForm{};
+    EditForm form;
+    if (auto pooled = sourcesRestoreOperation(made_->tracks.front().clips))
+        form.forward.push_back(std::move(*pooled));
+    form.append(trackCreationForm(*made_));
+    return form;
+}
+
+juce::String bounceTracksInApp(const std::vector<TrackId>& trackIds, const BounceRange& range,
+                               TrackBounceTarget target, AudioEngine* engine) {
+    if (engine == nullptr || !engine->hasActiveEdit())
+        return "Bouncing needs the audio engine.";
+
+    struct Rendered {
+        TrackId trackId;
+        juce::File file;
+    };
+    std::vector<Rendered> rendered;
+    juce::String firstRefusal;
+    bool cancelled = false;
+    {
+        // Stopped before a capture pass or render, and resumed once every one is done.
+        PlaybackResumeScope playbackScope(*engine);
+        const auto* tempoMap = currentTempoMap();
+        const auto& project = ProjectManager::getInstance().getCurrentProjectInfo();
+        int index = 0;
+        for (const auto trackId : trackIds) {
+            ++index;
+            OfflineRenderRequest request;
+            if (auto why = BounceTrackRangeCommand::fillRender(request, trackId, range, target);
+                why.isNotEmpty()) {
+                if (firstRefusal.isEmpty())
+                    firstRefusal = why;
+                continue;
+            }
+
+            InsertCaptureScope captureScope;
+            if (BounceTrackRangeCommand::needsInsertCapture(trackId, target)) {
+                if (!runInsertCapturePass(
+                        *engine, timelineSecondsForBeat(range.startBeats, tempoMap),
+                        timelineSecondsForBeat(range.endBeats, tempoMap), project.sampleRate)) {
+                    auto* service = engine->getInsertRenderCapture();
+                    cancelled = service == nullptr ||
+                                service->getLastPassError() == InsertRenderCapture::PassError::None;
+                    if (!cancelled && firstRefusal.isEmpty())
+                        firstRefusal =
+                            "Bounce failed: couldn't capture the external insert return.";
+                    break;
+                }
+                captureScope.service = engine->getInsertRenderCapture();
+            }
+
+            const auto* track = TrackManager::getInstance().getTrack(trackId);
+            auto title = (target == TrackBounceTarget::InPlace ? "Bouncing In Place: "
+                                                               : "Bouncing To New Track: ") +
+                         (track != nullptr ? track->name : juce::String());
+            if (trackIds.size() > 1)
+                title << " (" << index << " of " << static_cast<int>(trackIds.size()) << ")";
+            auto session = engine->createOfflineRenderSession(false);
+            RenderProgressWindow progress(title, session ? session->createTask(request) : nullptr);
+            const bool finished = progress.runThread();
+            if (!finished || !progress.wasSuccessful()) {
+                request.destination.deleteFile();
+                cancelled = !finished;
+                if (finished && firstRefusal.isEmpty())
+                    firstRefusal = "Bounce failed: couldn't write the audio file "
+                                   "(the disk may be full or unwritable):\n" +
+                                   request.destination.getFullPathName();
+                if (cancelled)
+                    break;
+                continue;
+            }
+            rendered.push_back({trackId, request.destination});
+        }
+    }
+
+    // A cancel keeps nothing, so one undo never holds half a selection.
+    if (cancelled) {
+        for (const auto& [trackId, file] : rendered)
+            file.deleteFile();
+        return {};
+    }
+
+    auto& undo = UndoManager::getInstance();
+    undo.beginCompoundOperation(target == TrackBounceTarget::InPlace ? "Bounce In Place"
+                                                                     : "Bounce To New Track");
+    for (const auto& [trackId, file] : rendered)
+        undo.executeCommand(
+            std::make_unique<BounceTrackRangeCommand>(trackId, range, target, file));
+    undo.endCompoundOperation();
+    return firstRefusal;
 }
 
 // ============================================================================
