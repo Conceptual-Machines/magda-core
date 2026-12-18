@@ -194,13 +194,15 @@ class AudioIOService : public AudioIOControl, private juce::ChangeListener {
     /** @brief @p wanted cut to the interfaces present and the channels they have. */
     AudioIOSettings fit(const std::optional<AudioIOSettings>& wanted);
 
-    juce::String openFitted(const AudioIOSettings& fitted);
+    /// @p settle false when whenSettled() already waited, so a timed-out switch is not
+    /// waited out again on the message thread.
+    juce::String openFitted(const AudioIOSettings& fitted, bool settle = true);
 
     /** @brief Open @p settings and save them when they open; no rollback. */
-    juce::String openAndSave(const AudioIOSettings& settings);
+    juce::String openAndSave(const AudioIOSettings& settings, bool settle = true);
 
     /** @brief Reopen @p previous after a failed apply; what to append to its error. */
-    juce::String restore(const AudioIOSettings& previous);
+    juce::String restore(const AudioIOSettings& previous, bool settle = true);
 
     /** @brief Run @p then once a CoreAudio rate switch for @p fitted is waited out off thread. */
     void whenSettled(const AudioIOSettings& fitted, std::function<void()> then);

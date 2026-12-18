@@ -125,8 +125,8 @@ juce::String AudioIOService::apply(const AudioIOSettings& settings) {
     return error;
 }
 
-juce::String AudioIOService::openAndSave(const AudioIOSettings& settings) {
-    auto error = openFitted(fit(settings));
+juce::String AudioIOService::openAndSave(const AudioIOSettings& settings, bool settle) {
+    auto error = openFitted(fit(settings), settle);
     if (error.isNotEmpty()) {
         log("could not apply " + juce::String(settings.outputInterface) + ": " + error);
         return error;
@@ -138,13 +138,13 @@ juce::String AudioIOService::openAndSave(const AudioIOSettings& settings) {
     return {};
 }
 
-juce::String AudioIOService::restore(const AudioIOSettings& previous) {
+juce::String AudioIOService::restore(const AudioIOSettings& previous, bool settle) {
     if (previous.backend.empty()) {
         manager_.closeAudioDevice();
         return {};
     }
 
-    const auto error = openFitted(previous);
+    const auto error = openFitted(previous, settle);
     if (error.isEmpty())
         return {};
     log("could not restore " + juce::String(previous.outputInterface) + ": " + error);
@@ -449,7 +449,7 @@ AudioIOSettings AudioIOService::fit(const std::optional<AudioIOSettings>& wanted
     return fitted;
 }
 
-juce::String AudioIOService::openFitted(const AudioIOSettings& fitted) {
+juce::String AudioIOService::openFitted(const AudioIOSettings& fitted, bool settle) {
     // The XML path is the one JUCE call that picks a backend without first opening that
     // backend's default interface. Whatever MIDI the manager holds is carried over.
     auto xml = manager_.createStateXml();
@@ -476,7 +476,8 @@ juce::String AudioIOService::openFitted(const AudioIOSettings& fitted) {
         device != nullptr && device->getTypeName() != juce::String(fitted.backend))
         manager_.closeAudioDevice();
 
-    settleCoreAudioRate(fitted);
+    if (settle)
+        settleCoreAudioRate(fitted);
 
     auto error = manager_.initialise(0, 0, xml.get(), false);
     if (const auto active = getActiveConfiguration(); active.backend.isEmpty()) {
@@ -538,14 +539,14 @@ void AudioIOService::applyAsync(const AudioIOSettings& settings,
     // Read before anything closes the interface, or a failure has nothing to go back to.
     const auto previous = openSettings();
     whenSettled(fit(settings), [this, settings, previous, done = std::move(done)]() mutable {
-        auto error = openAndSave(settings);
+        auto error = openAndSave(settings, false);
         if (error.isEmpty()) {
             done(error);
             return;
         }
         // The failed open may have switched the old interface's rate too.
         whenSettled(previous, [this, previous, error, done = std::move(done)]() mutable {
-            done(error + restore(previous));
+            done(error + restore(previous, false));
         });
     });
 }
