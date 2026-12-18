@@ -1,10 +1,10 @@
-# Copies a test executable's runtime beside it (#3718): FILES into DEST, the contents of DIRS
-# into DEST and those of FAUST_DIRS into DEST/faustlibraries. Each list is '|'-separated.
+# Copies a test executable's runtime beside it (#3718). LISTS sets FILES, copied into DEST, and
+# DIRS and FAUST_DIRS, whose contents go into DEST and DEST/faustlibraries.
 # The test executables share DEST and link in parallel; on Windows two writers of one DLL fail.
+include("${LISTS}")
 file(LOCK "${DEST}/.runtime.lock" GUARD PROCESS TIMEOUT 600)
 
 foreach(_var FILES DIRS FAUST_DIRS)
-    string(REPLACE "|" ";" ${_var} "${${_var}}")
     list(FILTER ${_var} EXCLUDE REGEX "^$")
 endforeach()
 

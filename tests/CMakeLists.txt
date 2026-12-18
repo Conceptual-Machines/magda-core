@@ -907,23 +907,29 @@ function(magda_stage_test_runtime target)
     set(_files)
     set(_dirs)
     if(WIN32)
-        set(_files "$<JOIN:$<TARGET_RUNTIME_DLLS:${target}>,|>")
+        set(_files "$<TARGET_RUNTIME_DLLS:${target}>")
         # Pinned ONNX Runtime: a stray system copy on PATH makes GetApi() return null.
         if(MAGDA_HAVE_CLAP)
-            string(APPEND _files "|${ONNXRUNTIME_LIB_DIR}/onnxruntime.dll"
-                "|${ONNXRUNTIME_LIB_DIR}/onnxruntime_providers_shared.dll")
+            string(APPEND _files ";${ONNXRUNTIME_LIB_DIR}/onnxruntime.dll"
+                ";${ONNXRUNTIME_LIB_DIR}/onnxruntime_providers_shared.dll")
         endif()
     endif()
     # llama.cpp is shared here.
     if(MAGDA_LLAMA_RUNTIME_DIR)
         set(_dirs "${MAGDA_LLAMA_RUNTIME_DIR}")
     endif()
+    # In a file rather than on the command line: Windows runs the step through cmd.exe, whose
+    # nested quoting no list separator survives.
+    set(_lists "${CMAKE_CURRENT_BINARY_DIR}/${target}_runtime.cmake")
+    file(GENERATE OUTPUT "${_lists}" CONTENT
+        "set(FILES [==[${_files}]==])
+set(DIRS [==[${_dirs}]==])
+set(FAUST_DIRS [==[${CMAKE_SOURCE_DIR}/third_party/faust/libraries;${MAGDA_FAUST_LIB_DIR}]==])
+")
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND ${CMAKE_COMMAND}
             "-DDEST=$<TARGET_FILE_DIR:${target}>"
-            "-DFILES=${_files}"
-            "-DDIRS=${_dirs}"
-            "-DFAUST_DIRS=${CMAKE_SOURCE_DIR}/third_party/faust/libraries|${MAGDA_FAUST_LIB_DIR}"
+            "-DLISTS=${_lists}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/StageTestRuntime.cmake"
         COMMENT "Staging the runtime beside ${target}"
         VERBATIM)
@@ -935,13 +941,17 @@ set(_magda_test_executable_names)
 foreach(_area IN LISTS MAGDA_TEST_AREAS)
     set(_target magda_${_area}_tests)
     add_executable(${_target} ${_magda_test_sources_${_area}})
-    target_link_libraries(${_target} PRIVATE
-        magda_test_always magda_test_support Catch2::Catch2WithMain)
     # Every executable runs against the app as it ships, extensions' devices included.
     get_property(_magda_extension_targets GLOBAL PROPERTY MAGDA_EXTENSION_TARGETS)
     foreach(_extension IN LISTS _magda_extension_targets)
         target_link_libraries(${_target} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${_extension}>")
     endforeach()
+    # GNU ld reads archives once, in order: the support library after the extensions that call
+    # its app sources, and the libraries named directly so magda_daw precedes and follows
+    # magda_engine_host, which each call into the other.
+    get_target_property(_magda_test_libraries magda_test_settings INTERFACE_LINK_LIBRARIES)
+    target_link_libraries(${_target} PRIVATE
+        magda_test_always magda_test_support Catch2::Catch2WithMain ${_magda_test_libraries})
     # Before discovery, which runs the executable and is the later POST_BUILD step.
     magda_stage_test_runtime(${_target})
     catch_discover_tests(${_target})
