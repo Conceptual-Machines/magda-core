@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "magda/daw/audio/io/AudioDeviceOpenMark.hpp"
 #include "magda/daw/audio/io/AudioIOService.hpp"
@@ -55,6 +56,8 @@ struct OpenRequest {
     /// The AudioDeviceOpenMark file, and whether it was there while the driver opened (#3090).
     juce::File mark;
     bool marked = false;
+    /// Every interface refuses to open, as one taken by another app does.
+    bool refuse = false;
 };
 
 class FakeInterface final : public juce::AudioIODevice {
@@ -82,7 +85,7 @@ class FakeInterface final : public juce::AudioIODevice {
     }
     juce::String open(const juce::BigInteger& inputs, const juce::BigInteger& outputs,
                       double sampleRate, int bufferSize) override {
-        if (getName() == "Broken")
+        if (getName() == "Broken" || request_->refuse)
             return "The interface refused to open";
 
         // Like ASIO after a modal panel: the driver's block size, whatever was asked.
@@ -99,7 +102,8 @@ class FakeInterface final : public juce::AudioIODevice {
                      .created = request_->created,
                      .panel = request_->panel,
                      .mark = request_->mark,
-                     .marked = request_->mark.existsAsFile()};
+                     .marked = request_->mark.existsAsFile(),
+                     .refuse = request_->refuse};
         inputs_ = inputs;
         outputs_ = outputs;
         sampleRate_ = sampleRate;
@@ -354,6 +358,60 @@ class AudioIOServiceTest final : public juce::UnitTest {
 
             expect(rig.service->apply(savedOn("Stereo", {}, {1})).isEmpty());
             expect(rig.request->outputs == channels({1}));
+        }
+
+        beginTest("a failed apply reopens the interface that was open and keeps the choice");
+        {
+            auto saved = savedOn("Stereo", {0}, {0, 1});
+            saved.backend = "Fake Exclusive";
+            Rig rig(saved);
+            rig.service->open();
+
+            const auto error = rig.service->apply(savedOn("Broken", {}, {0, 1}));
+            expect(error.contains("refused"));
+            expect(!error.contains("could not be restored"));
+
+            const auto active = rig.service->getActiveConfiguration();
+            expectEquals(active.backend, juce::String("Fake Exclusive"));
+            expectEquals(active.outputInterface, juce::String("Stereo"));
+            expect(active.inputChannels == channels({0}));
+            expect(active.outputChannels == channels({0, 1}));
+            expect(magda::Config::getInstance().getAudioIO() == saved);
+        }
+
+        beginTest("a failed apply with nothing open leaves no device behind");
+        {
+            Rig rig(std::nullopt);
+
+            expect(rig.service->apply(savedOn("Broken", {}, {0, 1})).isNotEmpty());
+            expect(rig.service->getDeviceManager().getCurrentAudioDevice() == nullptr);
+            expect(!magda::Config::getInstance().getAudioIO().has_value());
+        }
+
+        beginTest("an interface that cannot be reopened either is named in the error");
+        {
+            Rig rig(savedOn("Stereo", {}, {0, 1}));
+            rig.service->open();
+            rig.request->refuse = true;
+
+            const auto error = rig.service->apply(savedOn("Virtual", {}, {0, 1}));
+            expect(error.contains("previous interface could not be restored: The interface "
+                                  "refused to open"));
+        }
+
+        beginTest("an async apply that fails reopens the interface that was open");
+        {
+            Rig rig(savedOn("Stereo", {}, {0, 1}));
+            rig.service->open();
+
+            std::optional<juce::String> error;
+            rig.service->applyAsync(savedOn("Broken", {}, {0, 1}),
+                                    [&](juce::String result) { error = std::move(result); });
+            dispatchUntil([&] { return error.has_value(); });
+
+            expect(error.has_value() && error->contains("refused"));
+            expectEquals(rig.service->getActiveConfiguration().outputInterface,
+                         juce::String("Stereo"));
         }
 
         beginTest("apply opens exactly what it is given and saves it");
