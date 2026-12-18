@@ -153,6 +153,9 @@ ClipSnapshot compileClipSnapshot(const std::vector<ClipLane>& lanes,
                 // would run at eight hertz at thirty BPM.
                 const auto bpm = tempoMap.bpmAt(clip.placement.startBeat);
                 midi.events = compileMidiEvents(clip, kCurveFloorSeconds * bpm / 60.0);
+                if (const auto generated = lane.generatedMidi.find(clip.id);
+                    generated != lane.generatedMidi.end())
+                    addGeneratedEvents(midi.events, generated->second);
 
                 // Dynamics play on a straight curve too (#3225).
                 const auto& dynamics = clip.timeBend.dynamics;
@@ -434,6 +437,9 @@ ClipSnapshot compileClipSnapshot(const std::vector<ClipLane>& lanes,
             ClipLane slotLane;
             slotLane.trackId = lane.trackId;
             slotLane.clips.push_back(normalised);
+            if (const auto generated = lane.generatedMidi.find(clip.id);
+                generated != lane.generatedMidi.end())
+                slotLane.generatedMidi.insert(*generated);
 
             auto compiled = compileClipSnapshot({slotLane}, sources, tempoMap);
 

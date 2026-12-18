@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace magda::daw::ui::transport {
 
@@ -43,7 +44,7 @@ enum class Section : std::uint8_t {
     Clock,          // the seconds clock beside the playhead
     LinkLettering,  // the Link chip shrinks to its LED
     RangeEnd,       // selection and loop show their starts, the ends in the tooltip
-    RightCluster,   // memory, QWERTY toggle and CPU; the overflow button takes their place
+    RightCluster,   // extension buttons, memory, QWERTY toggle and CPU; overflow replaces them
     Grid,           // grid division + AUTO/SNAP
     Punch,          // punch in/out
     LoopBack,       // loop + back-to-arrangement
@@ -70,7 +71,7 @@ struct Layout {
     bool rangeEndVisible = true;
     bool gridVisible = true;
     bool memoryMeterVisible = true;   // false shows only the dot and capture button
-    bool rightClusterVisible = true;  // memory + QWERTY toggle + CPU
+    bool rightClusterVisible = true;  // extension buttons + memory + QWERTY toggle + CPU
     bool overflowVisible = false;
     bool automationWriteLabelFits = false;
 
@@ -91,6 +92,7 @@ struct Layout {
     juce::Rectangle<int> gridDivision, autoGrid, snap;
     juce::Rectangle<int> memoryDot, memoryCaption, memoryMeter, memoryTime, capture;
     juce::Rectangle<int> qwerty, overflow;
+    std::vector<juce::Rectangle<int>> extensions;  // buttons extensions add, in their order
     juce::Rectangle<int> automationWriteLabel;
     juce::Rectangle<int> cpu, cpuTitle, cpuValue;
 };
@@ -119,9 +121,11 @@ inline int ledOnlyWidthForHeight(int height) {
 /** Resolves the whole bar: measures every group from the same code that
  *  places it, collapses and drops sections in kDropOrder until the survivors
  *  fit, then centres the time and tempo groups in the slack. densityScale is
- *  the user's spacing density (LayoutConfig).
+ *  the user's spacing density (LayoutConfig); extensionButtons is how many
+ *  buttons extensions have added (#3673).
  */
-Layout compute(int width, int height, const TextWidths& text, float densityScale);
+Layout compute(int width, int height, const TextWidths& text, float densityScale,
+               int extensionButtons = 0);
 
 /// What turns the capture buffer on and off: MEM's dot and caption, not the meter beside them.
 juce::Rectangle<int> memorySwitch(const Layout& layout);

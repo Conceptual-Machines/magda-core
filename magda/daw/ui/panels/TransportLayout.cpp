@@ -102,13 +102,16 @@ struct Metrics {
     int cpuTitle = 0;
     int cpuValue = 0;
     int banner = 0;
+
+    int extensionButtons = 0;
 };
 
 int scaled(int basePx, float densityScale) {
     return juce::roundToInt(static_cast<float>(basePx) * densityScale);
 }
 
-Metrics metricsFor(int width, int height, const TextWidths& text, float densityScale) {
+Metrics metricsFor(int width, int height, const TextWidths& text, float densityScale,
+                   int extensionButtons) {
     Metrics m;
     m.width = width;
     m.height = height;
@@ -151,6 +154,7 @@ Metrics metricsFor(int width, int height, const TextWidths& text, float densityS
     m.cpuTitle = text.cpuTitle;
     m.cpuValue = text.cpuValue;
     m.banner = text.banner;
+    m.extensionButtons = juce::jmax(0, extensionButtons);
     return m;
 }
 
@@ -174,6 +178,7 @@ enum class Group : std::uint8_t {
     Selection,
     Loop,
     Grid,
+    Extensions,
     Memory,
     Qwerty,
     Cpu,
@@ -317,6 +322,16 @@ int buildMemory(Layout& l, const Metrics& m, int x) {
     return x - x0;
 }
 
+int buildExtensions(Layout& l, const Metrics& m, int x) {
+    const int x0 = x;
+    l.extensions.clear();
+    for (int i = 0; i < m.extensionButtons; ++i) {
+        l.extensions.push_back({x, m.buttonY, m.buttonSize, m.buttonSize});
+        x += m.buttonSize + m.buttonGap;
+    }
+    return x - x0 - m.buttonGap;
+}
+
 int buildQwerty(Layout& l, const Metrics& m, int x) {
     l.qwerty = {x, m.buttonY, m.buttonSize, m.buttonSize};
     return m.buttonSize;
@@ -352,6 +367,8 @@ int build(Group group, Layout& l, const Metrics& m, int x) {
             return buildLoop(l, m, x);
         case Group::Grid:
             return buildGrid(l, m, x);
+        case Group::Extensions:
+            return buildExtensions(l, m, x);
         case Group::Memory:
             return buildMemory(l, m, x);
         case Group::Qwerty:
@@ -393,7 +410,7 @@ struct Runs {
     std::vector<Group> left, centre, right;
 };
 
-Runs runsFor(const Layout& l) {
+Runs runsFor(const Layout& l, const Metrics& m) {
     Runs runs;
     runs.left.push_back(Group::Buttons);
     if (l.punchVisible)
@@ -409,6 +426,8 @@ Runs runsFor(const Layout& l) {
     if (l.gridVisible)
         runs.right.push_back(Group::Grid);
     if (l.rightClusterVisible) {
+        if (m.extensionButtons > 0)
+            runs.right.push_back(Group::Extensions);
         runs.right.push_back(Group::Memory);
         runs.right.push_back(Group::Qwerty);
         runs.right.push_back(Group::Cpu);
@@ -426,7 +445,7 @@ int packedWidth(const std::vector<Group>& run, const Layout& l, const Metrics& m
 }
 
 int requiredWidth(const Layout& l, const Metrics& m) {
-    const auto runs = runsFor(l);
+    const auto runs = runsFor(l, m);
     return (2 * m.edgePad) + packedWidth(runs.left, l, m) + packedWidth(runs.centre, l, m) +
            packedWidth(runs.right, l, m) + (2 * m.groupGap);
 }
@@ -497,7 +516,7 @@ void placeBanner(Layout& l, const Metrics& m, const std::vector<juce::Range<int>
 }
 
 void arrange(Layout& l, const Metrics& m) {
-    const auto runs = runsFor(l);
+    const auto runs = runsFor(l, m);
     const int slack = juce::jmax(0, m.width - requiredWidth(l, m));
     std::vector<juce::Range<int>> spans;
 
@@ -512,8 +531,9 @@ void arrange(Layout& l, const Metrics& m) {
 
 }  // namespace
 
-Layout compute(int width, int height, const TextWidths& text, float densityScale) {
-    const Metrics m = metricsFor(width, height, text, densityScale);
+Layout compute(int width, int height, const TextWidths& text, float densityScale,
+               int extensionButtons) {
+    const Metrics m = metricsFor(width, height, text, densityScale, extensionButtons);
 
     Layout l;
     for (auto section : kDropOrder) {

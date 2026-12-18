@@ -49,6 +49,9 @@ struct MidiClipEvent {
     std::uint8_t data1 = 0;
     std::uint8_t data2 = 0;
 
+    /// Added by an extension rather than authored in the clip (#3640). Sits in padding.
+    bool generated = false;
+
     /// Note-ons only: the beat this note stops sounding at.
     ///
     /// The only field with no counterpart in the model, and what makes
@@ -84,6 +87,8 @@ struct MidiClipEvent {
         return static_cast<int>(status & 0x0fu) + 1;
     }
 };
+
+static_assert(sizeof(MidiClipEvent) == 24, "walked every block; keep it small");
 
 /**
  * @brief Every controller of one kind on one channel, in order.

@@ -3883,6 +3883,7 @@ std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, Track
                     newClip->midiChannelPressureData = clipData.midiChannelPressureData;
                     newClip->midiPolyAftertouchData = clipData.midiPolyAftertouchData;
                     newClip->midiProgramChangeData = clipData.midiProgramChangeData;
+                    newClip->extensionLanes = clipData.extensionLanes;
                 }
 
                 // Copy audio properties — but NOT when pasting arrangement→session,

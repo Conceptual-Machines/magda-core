@@ -31,7 +31,9 @@ double MidiFileWriter::appendClipInRange(juce::MidiMessageSequence& seq,
                                          const std::vector<MidiPitchBendData>& pitchBendData,
                                          double clipStartBeats, double rangeLengthBeats,
                                          int channel,
-                                         const std::vector<MidiProgramChangeData>& programChanges) {
+                                         const std::vector<MidiProgramChangeData>& programChanges,
+                                         const std::vector<MidiChannelPressureData>& pressure,
+                                         const std::vector<MidiPolyAftertouchData>& aftertouch) {
     const double rangeEndTick = rangeLengthBeats * ticksPerQuarter;
     auto toTick = [&](double clipBeats) { return (clipStartBeats + clipBeats) * ticksPerQuarter; };
     double maxTick = 0.0;
@@ -78,6 +80,14 @@ double MidiFileWriter::appendClipInRange(juce::MidiMessageSequence& seq,
 
     for (const auto& pb : pitchBendData)
         addPointEvent(juce::MidiMessage::pitchWheel(channel, pb.value), pb.beatPosition);
+
+    for (const auto& event : pressure)
+        addPointEvent(juce::MidiMessage::channelPressureChange(channel, event.value),
+                      event.beatPosition);
+
+    for (const auto& event : aftertouch)
+        addPointEvent(juce::MidiMessage::aftertouchChange(channel, event.noteNumber, event.value),
+                      event.beatPosition);
 
     return maxTick;
 }

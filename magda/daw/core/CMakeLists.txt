@@ -31,6 +31,8 @@ target_sources(magda_daw PRIVATE
     TrackAvailability.cpp
     ModulatorEngine.cpp
     ClipManager.cpp
+    MidiEventGenerators.cpp
+    ExtensionLaneEdits.cpp
     AutomationStateCapture.cpp
     ClipStateCapture.cpp
     SourceRestore.cpp
@@ -131,6 +133,9 @@ target_sources(magda_daw PRIVATE
     TrackViewSettings.hpp
     ClipTypes.hpp
     ClipInfo.hpp
+    GeneratedMidiEvent.hpp
+    MidiEventGenerators.hpp
+    ExtensionLaneEdits.hpp
     ClipBatchEdit.hpp
     ClipManager.hpp
     AutomationStateCapture.hpp

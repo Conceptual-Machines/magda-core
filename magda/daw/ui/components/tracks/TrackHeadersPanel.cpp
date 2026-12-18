@@ -47,6 +47,7 @@
 #include "../mixer/RoutingSyncHelper.hpp"
 #include "BinaryData.h"
 #include "FileDropImport.hpp"
+#include "TrackDecorationPaint.hpp"
 #include "TrackSeparatorView.hpp"
 
 namespace magda {
@@ -501,6 +502,7 @@ TrackHeadersPanel::TrackHeadersPanel(AudioEngine* audioEngine) : audioEngine_(au
     AutomationManager::getInstance().addListener(this);
     Config::getInstance().addListener(this);
     TrackRowExtensions::getInstance().addChangeListener(this);
+    TrackDecorations::getInstance().addChangeListener(this);
     showIORouting_ = Config::getInstance().getShowTrackIORouting();
 
     // Set up MIDI activity monitoring
@@ -547,10 +549,18 @@ TrackHeadersPanel::~TrackHeadersPanel() {
     ViewModeController::getInstance().removeListener(this);
     AutomationManager::getInstance().removeListener(this);
     Config::getInstance().removeListener(this);
+    TrackDecorations::getInstance().removeChangeListener(this);
     TrackRowExtensions::getInstance().removeChangeListener(this);
 }
 
 void TrackHeadersPanel::timerCallback() {
+    // A highlight fades on the meter clock; one more frame clears its last step.
+    const bool highlighting =
+        TrackDecorations::getInstance().anyHighlightAt(juce::Time::getMillisecondCounterHiRes());
+    if (highlighting || highlighting_)
+        repaint();
+    highlighting_ = highlighting;
+
     // Get metering data from the audio engine (30 FPS timer)
     if (!audioEngine_)
         return;
@@ -1054,7 +1064,14 @@ void TrackHeadersPanel::tracksChanged() {
     repaint();
 }
 
-void TrackHeadersPanel::changeListenerCallback(juce::ChangeBroadcaster* /*source*/) {
+void TrackHeadersPanel::changeListenerCallback(juce::ChangeBroadcaster* source) {
+    if (source == &TrackDecorations::getInstance()) {
+        for (auto& header : trackHeaders)
+            applyDecorations(*header);
+        updateTrackHeaderLayout();
+        repaint();
+        return;
+    }
     const auto& extensions = TrackRowExtensions::getInstance();
     for (auto& header : trackHeaders)
         header->accessoryHeight = extensions.accessoryHeight(header->trackId);
@@ -1276,8 +1293,62 @@ void TrackHeadersPanel::refreshAvailability(TrackHeader& header) {
     auto& tracks = TrackManager::getInstance();
     header.enabled = tracks.isTrackEnabled(header.trackId);
     header.unavailable = unavailableDevicesText(tracks.getUnavailableDeviceNames(header.trackId));
-    if (header.nameLabel != nullptr)
-        header.nameLabel->setTooltip(header.unavailable);
+    applyDecorations(header);
+}
+
+/// A lock leaves the controls in view but takes no input; selection and menus still work.
+void TrackHeadersPanel::applyDecorations(TrackHeader& header) {
+    if (header.nameLabel == nullptr)
+        return;
+    header.nameLabel->setTooltip(track_decoration::tooltipWith(header.unavailable, header.trackId));
+    const bool locked = TrackDecorations::getInstance().isLocked(header.trackId);
+    header.nameLabel->setEditable(false, !locked);
+
+    std::vector<juce::Component*> controls{
+        header.muteButton.get(),          header.masterMuteButton.get(),
+        header.chordAuditionButton.get(), header.soloButton.get(),
+        header.recordButton.get(),        header.monitorButton.get(),
+        header.volumeLabel.get(),         header.panLabel.get(),
+        header.automationButton.get(),    header.audioInputSelector.get(),
+        header.inputSelector.get(),       header.outputSelector.get(),
+        header.midiOutputSelector.get(),  header.sessionModeButton.get(),
+    };
+    for (auto& send : header.sendLabels)
+        controls.push_back(send.get());
+    for (auto* control : controls) {
+        if (control == nullptr)
+            continue;
+        control->setInterceptsMouseClicks(!locked, !locked);
+        control->setAlpha(locked ? track_decoration::kLockedAlpha : 1.0f);
+    }
+}
+
+void TrackHeadersPanel::paintDecorations(juce::Graphics& g) {
+    auto& registry = TrackDecorations::getInstance();
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    for (size_t i = 0; i < trackHeaders.size(); ++i) {
+        const auto& header = *trackHeaders[i];
+        if (header.isSeparator)
+            continue;
+        const auto decorations = registry.on(header.trackId);
+        const auto glow = registry.highlightAt(header.trackId, now);
+        if (decorations.empty() && !glow)
+            continue;
+
+        auto area = getTrackHeaderArea(static_cast<int>(i));
+        if (!area.intersects(getLocalBounds()))
+            continue;
+        if (showIORouting_)
+            SideColumn(headersOnRight_).removeFrom(area, IO_COLUMN_WIDTH);
+        const auto bgArea = SideColumn(!headersOnRight_).trimmed(area, headerIndent(header));
+
+        track_decoration::paintEdges(g, bgArea, !headersOnRight_, decorations);
+        track_decoration::paintBadges(g, header.badgeArea, decorations,
+                                      registry.isLocked(header.trackId),
+                                      ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
+        if (glow)
+            track_decoration::paintHighlight(g, bgArea, *glow);
+    }
 }
 
 /// Over the controls, so the whole head reads as off; the band says why (#3101).
@@ -1311,6 +1382,7 @@ void TrackHeadersPanel::paintDisabledHeaders(juce::Graphics& g) {
 
 void TrackHeadersPanel::paintOverChildren(juce::Graphics& g) {
     paintDisabledHeaders(g);
+    paintDecorations(g);
 
     // Full bar selection: one light rim in the bar's tone round the whole header, drawn over the
     // children so the meter on the outer edge sits inside it. A selected group's rim takes in
@@ -1957,8 +2029,11 @@ void TrackHeadersPanel::setupTrackHeaderWithId(TrackHeader& header, int trackId)
     auto getEditTargets = [](TrackId clickedId) -> std::vector<TrackId> {
         auto& sel = SelectionManager::getInstance();
         if (sel.isTrackSelected(clickedId) && sel.getSelectedTrackCount() > 1) {
-            const auto& set = sel.getSelectedTracks();
-            return {set.begin(), set.end()};
+            std::vector<TrackId> targets;
+            for (auto tid : sel.getSelectedTracks())
+                if (!TrackDecorations::getInstance().isLocked(tid))
+                    targets.push_back(tid);
+            return targets;
         }
         return {clickedId};
     };
@@ -2035,7 +2110,8 @@ void TrackHeadersPanel::setupTrackHeaderWithId(TrackHeader& header, int trackId)
             if (multiTrackBaseVolumes_.empty()) {
                 auto& tm = TrackManager::getInstance();
                 for (auto tid : sel.getSelectedTracks())
-                    if (auto* t = tm.getTrack(tid))
+                    if (auto* t = tm.getTrack(tid);
+                        t != nullptr && !TrackDecorations::getInstance().isLocked(tid))
                         multiTrackBaseVolumes_[tid] = t->volume;
                 multiTrackDragStartDb_ = header.volumeLabel->getValue();
             }
@@ -2103,7 +2179,8 @@ void TrackHeadersPanel::setupTrackHeaderWithId(TrackHeader& header, int trackId)
             if (multiTrackBasePans_.empty()) {
                 auto& tm = TrackManager::getInstance();
                 for (auto tid : sel.getSelectedTracks())
-                    if (auto* t = tm.getTrack(tid))
+                    if (auto* t = tm.getTrack(tid);
+                        t != nullptr && !TrackDecorations::getInstance().isLocked(tid))
                         multiTrackBasePans_[tid] = t->pan;
                 multiTrackDragStartPan_ = header.panLabel->getValue();
             }
@@ -2228,6 +2305,7 @@ void TrackHeadersPanel::rebuildSendLabels(TrackHeader& header, TrackId trackId) 
         addChildComponent(*label);  // Hidden by default, layout will show if space allows
         header.sendLabels.push_back(std::move(label));
     }
+    applyDecorations(header);
 }
 
 void TrackHeadersPanel::paintTrackHeader(juce::Graphics& g, const TrackHeader& header,
@@ -2772,6 +2850,8 @@ void TrackHeadersPanel::updateTrackHeaderLayout() {
             auto fullArea = headerArea;
             const auto ioArea = showIORouting_ ? outer.removeFrom(fullArea, IO_COLUMN_WIDTH)
                                                : juce::Rectangle<int>();
+            const auto decorations = TrackDecorations::getInstance().on(header.trackId);
+            outer.removeFrom(fullArea, track_decoration::edgesWidth(decorations));
             layoutMeterColumn(header, fullArea, outer);
             auto workArea = fullArea.reduced(4);
 
@@ -2808,6 +2888,11 @@ void TrackHeadersPanel::updateTrackHeaderLayout() {
                     header.sessionModeButton->setVisible(!header.isChordTrack);
                     header.sessionModeButton->toFront(false);
                 }
+                const int badges = track_decoration::badgesWidth(
+                    decorations, TrackDecorations::getInstance().isLocked(header.trackId));
+                header.badgeArea = badges > 0
+                                       ? nameRow.removeFromRight(badges + 2).withTrimmedRight(2)
+                                       : juce::Rectangle<int>();
                 if (header.isGroup) {
                     // Clear the colour spine on the outer edge before the chevron
                     // so it doesn't collide with it.
