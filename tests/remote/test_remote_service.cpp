@@ -85,6 +85,7 @@ TEST_CASE("Diagnostic reads are bounded, schema-valid, and revision neutral",
                            {"callbackLoad", 0.25},
                            {"renderAheadMisses", 0},
                            {"renderAheadDiscards", 1},
+                           {"pluginBlocksSkipped", 0},
                            {"problemCoverage", "audioIoObservations"},
                            {"problems", juce::Array<juce::var>{}},
                            {"discardedProblemCount", 0}});

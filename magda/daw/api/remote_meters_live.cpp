@@ -97,6 +97,7 @@ class LiveDiagnosticsSource final : public DiagnosticsSource {
         auto* io = engine_.getAudioIO();
         lastXruns_ = io != nullptr ? io->status().xruns : 0;
         accumulatedXruns_ = 0;
+        skippedAtStart_ = engine_.skippedPluginBlocks().value_or(0);
         xrunProblems_.reset();
         XrunLog::Event stale;
         while (io != nullptr && io->xrunLog().pop(stale)) {
@@ -158,6 +159,11 @@ class LiveDiagnosticsSource final : public DiagnosticsSource {
         obj->setProperty("renderAheadDiscards",
                          ahead ? juce::var(static_cast<juce::int64>(ahead->discards))
                                : juce::var());
+        const auto skipped = engine_.skippedPluginBlocks();
+        obj->setProperty("pluginBlocksSkipped",
+                         projectBound && skipped
+                             ? juce::var(static_cast<juce::int64>(*skipped - skippedAtStart_))
+                             : juce::var());
         obj->setProperty("problemCoverage", "audioIoObservations");
         juce::Array<juce::var> problems;
         for (const auto& problem : problems_)
@@ -228,6 +234,7 @@ class LiveDiagnosticsSource final : public DiagnosticsSource {
     std::shared_ptr<MeterSource> meters_;
     juce::int64 sinceMs_ = 0;
     juce::int64 accumulatedXruns_ = 0;
+    std::uint64_t skippedAtStart_ = 0;
     int lastXruns_ = 0;
     XrunProblems xrunProblems_;
     bool missingDeviceReported_ = false;

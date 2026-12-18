@@ -79,8 +79,8 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
     /**
      * @brief What the plugin holds now: chunk, parameter values, VST3 records.
      *
-     * Call on the control executor (#2270): the read suspends the plugin, and
-     * process() honours that. Nullopt when the plugin throws describing itself.
+     * Call on the control executor (#2270). The plugin keeps processing during the
+     * read (#3702). Nullopt when the plugin throws describing itself.
      */
     std::optional<magda::ExternalPluginSnapshot> captureState();
 
@@ -278,13 +278,19 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
     /**
      * @brief Make a capture carry every edit accepted before it.
      *
-     * Applies what the mailbox holds and, if the plugin has not processed an
-     * applied edit, runs it over one silent block nobody hears: some formats
-     * hand a set value to their processor only on a process call. False when
-     * the plugin cannot be run, so the capture fails rather than saves stale
-     * state. Control executor.
+     * Some formats hand a set value to their processor only on a process call. A rendered
+     * device waits up to two blocks for its next real one; otherwise, or when none comes, the
+     * edits are applied here and run over one silent block, which the audio thread then skips
+     * (#3702). False when the plugin cannot be run, so the capture fails rather than saves
+     * stale state. Control executor.
      */
     bool fenceParameterEdits();
+
+    /// Blocks process() skipped because the plugin was suspended or held by the control side.
+    std::uint64_t skippedBlocks() const;
+
+    /// The same, summed over every instance in the process. Any thread.
+    static std::uint64_t totalSkippedBlocks();
 
     /// What the live parameter at @p slot holds now. Absent for the wrapper
     /// pair and a slot with no live parameter.
@@ -449,6 +455,11 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
 
     /// An edit was applied and the plugin has not processed a block since.
     std::atomic<bool> awaitingBlock_{false};
+
+    std::atomic<std::uint64_t> skippedBlocks_{0};
+
+    /// Wait for process() to take and run the queued edits. False after two blocks without.
+    bool awaitRenderedBlock() const;
 
     /// What describeParameters() last read off the instance, values aside.
     mutable std::optional<magda::HostParameters> catalog_;

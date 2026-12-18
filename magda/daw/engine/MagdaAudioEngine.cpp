@@ -525,6 +525,12 @@ std::optional<AudioEngine::RenderAheadCounters> MagdaAudioEngine::renderAheadCou
     return RenderAheadCounters{misses, discards};
 }
 
+std::optional<std::uint64_t> MagdaAudioEngine::skippedPluginBlocks() const {
+    if (host_ == nullptr)
+        return std::nullopt;
+    return host_->skippedPluginBlocks();
+}
+
 /** @brief The host's instances, which are the only ones there are (#2579). */
 HostParameters MagdaAudioEngine::describeDeviceParameters(const ChainNodePath& devicePath) const {
     return host_ != nullptr ? host_->describeDeviceParameters(devicePath) : HostParameters{};
