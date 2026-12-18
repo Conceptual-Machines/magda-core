@@ -1,13 +1,20 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cstdlib>
+#include <optional>
+#include <vector>
 
+#include "magda/daw/api/device_api_live.hpp"
 #include "magda/daw/core/AppPaths.hpp"
+#include "magda/daw/core/AutomationManager.hpp"
 #include "magda/daw/core/Config.hpp"
 #include "magda/daw/core/PluginPreferences.hpp"
 #include "magda/daw/core/TrackManager.hpp"
+#include "magda/daw/core/UndoManager.hpp"
+#include "magda/daw/engine/PluginService.hpp"
 #include "magda/daw/project/serialization/ProjectSerializer.hpp"
 
 namespace {
@@ -55,6 +62,38 @@ struct DataDirScope {
 
     juce::String previousDataDir;
     juce::File tempDir;
+};
+
+juce::PluginDescription scanned(const juce::String& name, const juce::String& format, int uid) {
+    juce::PluginDescription description;
+    description.name = name;
+    description.manufacturerName = "Maker";
+    description.pluginFormatName = format;
+    description.fileOrIdentifier = "/plugins/" + name + "." + format;
+    description.uniqueId = uid;
+    description.deprecatedUid = uid;
+    return description;
+}
+
+juce::StringArray identifiers(const juce::Array<juce::PluginDescription>& descriptions) {
+    juce::StringArray ids;
+    for (const auto& description : descriptions)
+        ids.add(description.createIdentifierString());
+    return ids;
+}
+
+/// The preference and the plugin list are app-wide; each test puts back what it found.
+struct FormatPreferenceScope {
+    juce::ScopedJuceInitialiser_GUI gui;  // the plugin list's listeners are message-thread only
+
+    ~FormatPreferenceScope() {
+        magda::PluginPreferences::getInstance().setExternalPluginFormatPreference(previous);
+        magda::PluginService::getInstance().testAttachList(previousList);
+    }
+
+    std::optional<magda::PluginFormat> previous =
+        magda::PluginPreferences::getInstance().externalPluginFormatPreference();
+    juce::KnownPluginList* previousList = magda::PluginService::getInstance().knownList();
 };
 
 }  // namespace
@@ -143,4 +182,84 @@ TEST_CASE("Device serialization keeps browser category override separate from te
     REQUIRE(restored.isInstrument);
     REQUIRE(restored.deviceType == magda::DeviceType::Instrument);
     REQUIRE(restored.browserCategoryOverride == "MIDI FX");
+}
+
+TEST_CASE("No format preference lists every scanned format", "[plugin_preferences][3629]") {
+    DataDirScope dataDir;
+    FormatPreferenceScope scope;
+    auto& prefs = magda::PluginPreferences::getInstance();
+
+    const auto surgeVst3 = scanned("Surge", "VST3", 1);
+    const auto surgeAu = scanned("Surge", "AudioUnit", 2);
+    const auto vst3Only = scanned("Dexed", "VST3", 3);
+    const auto auOnly = scanned("Valhalla", "AudioUnit", 4);
+    const juce::Array<juce::PluginDescription> plugins{surgeVst3, surgeAu, vst3Only, auOnly};
+
+    prefs.setExternalPluginFormatPreference(magda::PluginFormat::VST3);
+    REQUIRE(identifiers(prefs.preferredExternalPlugins(plugins)) ==
+            identifiers({surgeVst3, vst3Only, auOnly}));
+    REQUIRE(identifiers(prefs.hiddenFormatsOf(surgeVst3, plugins)) == identifiers({surgeAu}));
+    REQUIRE(prefs.hiddenFormatsOf(auOnly, plugins).isEmpty());
+
+    prefs.setExternalPluginFormatPreference(magda::PluginFormat::AU);
+    REQUIRE(identifiers(prefs.hiddenFormatsOf(surgeAu, plugins)) == identifiers({surgeVst3}));
+
+    prefs.setExternalPluginFormatPreference(std::nullopt);
+    REQUIRE_FALSE(prefs.externalPluginFormatPreference().has_value());
+    REQUIRE(identifiers(prefs.preferredExternalPlugins(plugins)) == identifiers(plugins));
+    REQUIRE(prefs.hiddenFormatsOf(surgeVst3, plugins).isEmpty());
+
+    const auto saved = juce::JSON::parse(magda::paths::pluginPreferencesFile());
+    REQUIRE(saved["payload"]["externalPluginFormatPreference"].toString() == "None");
+
+    // LV2 is offered in Settings, so it stays chosen rather than turning into VST3.
+    prefs.setExternalPluginFormatPreference(magda::PluginFormat::LV2);
+    REQUIRE(prefs.externalPluginFormatPreference() == magda::PluginFormat::LV2);
+}
+
+TEST_CASE("A format the preference hides can still be added by its catalogue id",
+          "[plugin_preferences][device-api][3629]") {
+    DataDirScope dataDir;
+    juce::KnownPluginList list;  // outlives the scope, which detaches it
+    FormatPreferenceScope scope;
+    magda::PluginPreferences::getInstance().setExternalPluginFormatPreference(
+        magda::PluginFormat::VST3);
+
+    const auto surgeVst3 = scanned("Surge", "VST3", 1);
+    const auto surgeAu = scanned("Surge", "AudioUnit", 2);
+    list.addType(surgeVst3);
+    list.addType(surgeAu);
+    magda::PluginService::getInstance().testAttachList(&list);
+
+    const auto vst3Id = surgeVst3.createIdentifierString();
+    const auto auId = surgeAu.createIdentifierString();
+    const auto listed = [](const std::vector<magda::DeviceCatalogEntry>& catalog,
+                           const juce::String& id) {
+        return std::ranges::contains(catalog, id, &magda::DeviceCatalogEntry::catalogId);
+    };
+
+    const magda::DeviceApiLive devices;
+    REQUIRE(listed(devices.getCatalog(), vst3Id));
+    REQUIRE_FALSE(listed(devices.getCatalog(), auId));
+    REQUIRE(listed(devices.getCatalog(magda::CatalogFormats::Every), auId));
+
+    const auto entry = devices.findCatalogEntry(auId);
+    REQUIRE(entry.has_value());
+    REQUIRE(entry->format == magda::PluginFormat::AU);
+
+    auto& tracks = magda::TrackManager::getInstance();
+    magda::AutomationManager::getInstance().clearAll();
+    tracks.clearAllTracks();
+    magda::UndoManager::getInstance().clearHistory();
+    const auto trackId = tracks.createTrack("Synth", magda::TrackType::Media);
+
+    magda::DeviceApiLive api;
+    const auto deviceId = api.addDevice(magda::ChainNodePath::trackLevel(trackId), auId, -1);
+    REQUIRE(deviceId != magda::INVALID_DEVICE_ID);
+    const auto* device = api.getDevice(magda::ChainNodePath::topLevelDevice(trackId, deviceId));
+    REQUIRE(device != nullptr);
+    REQUIRE(device->format == magda::PluginFormat::AU);
+    REQUIRE(device->uniqueId == auId);
+
+    tracks.clearAllTracks();
 }

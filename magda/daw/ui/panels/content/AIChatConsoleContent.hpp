@@ -100,7 +100,8 @@ class AIChatConsoleContent : public PanelContent,
 
     // PluginPreferences::Listener: keep @plugin autocomplete aligned with the
     // preferred AU/VST3 presentation list.
-    void externalPluginFormatPreferenceChanged(magda::PluginFormat preference) override;
+    void externalPluginFormatPreferenceChanged(
+        std::optional<magda::PluginFormat> preference) override;
 
     // SelectionManagerListener
     void selectionTypeChanged(magda::SelectionType newType) override;

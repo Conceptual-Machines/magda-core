@@ -383,6 +383,7 @@
     "option.prefer_vst3": "Prefer {0}",
     "option.prefer_au": "Prefer {0}",
     "option.prefer_lv2": "Prefer {0}",
+    "option.no_format_preference": "No preference",
     "dialog.select_directory": "Select Plugin Directory",
     "column.plugin": "Plugin",
     "column.reason": "Reason",

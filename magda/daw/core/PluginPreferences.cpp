@@ -3,6 +3,8 @@
 
 #include "PluginPreferences.hpp"
 
+#include <algorithm>
+
 #include "AppPaths.hpp"
 #include "version.hpp"
 
@@ -16,6 +18,7 @@ constexpr const char* kMidiFxCategoryOverride = "MIDI FX";
 constexpr const char* kFormatVST3 = "VST3";
 constexpr const char* kFormatAU = "AU";
 constexpr const char* kFormatLV2 = "LV2";
+constexpr const char* kNoFormatPreference = "None";
 
 // Plugins whose per-instance kit should NOT be mirrored to a user-global
 // default. Internal DrumGrid is the canonical case: its kit is built
@@ -25,8 +28,10 @@ bool hasGlobalKitDefault(const juce::String& pluginIdentifier) {
     return pluginIdentifier != kDrumGridBuiltinId;
 }
 
-juce::String formatPreferenceToString(PluginFormat preference) {
-    switch (preference) {
+juce::String formatPreferenceToString(std::optional<PluginFormat> preference) {
+    if (!preference)
+        return kNoFormatPreference;
+    switch (*preference) {
         case PluginFormat::AU:
             return kFormatAU;
         case PluginFormat::LV2:
@@ -36,7 +41,9 @@ juce::String formatPreferenceToString(PluginFormat preference) {
     }
 }
 
-PluginFormat formatPreferenceFromString(const juce::String& value) {
+std::optional<PluginFormat> formatPreferenceFromString(const juce::String& value) {
+    if (value == kNoFormatPreference)
+        return std::nullopt;
     // Only the external formats are valid preferences; anything else (including
     // Internal, and any stored value from a future build) falls back to VST3.
     switch (pluginFormatFromName(value)) {
@@ -156,13 +163,14 @@ void PluginPreferences::setBrowserCategoryOverride(const juce::String& pluginIde
         saveUnlocked();
 }
 
-PluginFormat PluginPreferences::externalPluginFormatPreference() const {
+std::optional<PluginFormat> PluginPreferences::externalPluginFormatPreference() const {
     std::scoped_lock lock(mutex_);
     return externalFormatPreference_;
 }
 
-void PluginPreferences::setExternalPluginFormatPreference(PluginFormat preference) {
-    preference = preference == PluginFormat::AU ? PluginFormat::AU : PluginFormat::VST3;
+void PluginPreferences::setExternalPluginFormatPreference(std::optional<PluginFormat> preference) {
+    if (preference == PluginFormat::Internal)
+        preference = PluginFormat::VST3;
     bool changed = false;
     {
         std::scoped_lock lock(mutex_);
@@ -179,6 +187,8 @@ void PluginPreferences::setExternalPluginFormatPreference(PluginFormat preferenc
 juce::Array<juce::PluginDescription> PluginPreferences::preferredExternalPlugins(
     const juce::Array<juce::PluginDescription>& plugins) const {
     const auto preferred = externalPluginFormatPreference();
+    if (!preferred)
+        return plugins;
 
     // Which plugins ship in the preferred format at all. A plugin only gets
     // filtered when the user's choice is actually available for it, so a
@@ -209,6 +219,23 @@ juce::Array<juce::PluginDescription> PluginPreferences::preferredExternalPlugins
     return result;
 }
 
+juce::Array<juce::PluginDescription> PluginPreferences::hiddenFormatsOf(
+    const juce::PluginDescription& listed,
+    const juce::Array<juce::PluginDescription>& plugins) const {
+    const auto preferred = preferredExternalPlugins(plugins);
+    const auto isListed = [&preferred](const juce::PluginDescription& desc) {
+        return std::ranges::any_of(preferred, [&desc](const juce::PluginDescription& other) {
+            return other.createIdentifierString() == desc.createIdentifierString();
+        });
+    };
+
+    juce::Array<juce::PluginDescription> hidden;
+    for (const auto& desc : plugins)
+        if (duplicateGroupKey(desc) == duplicateGroupKey(listed) && !isListed(desc))
+            hidden.add(desc);
+    return hidden;
+}
+
 juce::String PluginPreferences::identifierForDevice(const DeviceInfo& device) {
     return device.uniqueId.isNotEmpty() ? device.uniqueId : device.pluginId;
 }
@@ -227,7 +254,8 @@ void PluginPreferences::notifyDrumGridPreferenceChanged(const juce::String& plug
     });
 }
 
-void PluginPreferences::notifyExternalPluginFormatPreferenceChanged(PluginFormat preference) {
+void PluginPreferences::notifyExternalPluginFormatPreferenceChanged(
+    std::optional<PluginFormat> preference) {
     listeners_.call([preference](Listener& listener) {
         listener.externalPluginFormatPreferenceChanged(preference);
     });
