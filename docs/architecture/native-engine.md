@@ -650,7 +650,7 @@ the clip through that one fold.
 
 **The corpus** ([#2040](https://github.com/Conceptual-Machines/magda-core/issues/2040), `tests/NullDiff*`)
 is a set of projects built as model values and rendered offline by the native leg
-(`tests/NullDiffNativeLeg.cpp`), runs in `magda_tests` under `[nulldiff]`, and prints its case
+(`tests/NullDiffNativeLeg.cpp`), runs in `magda_engine_tests` under `[nulldiff]`, and prints its case
 count in the canonical report. Nothing is golden: no reference render is checked in. The material
 is chosen per case, never the tolerance: impulses and steps where sample-exact placement is
 asserted, band-limited material where an interpolator or stretcher sits in the path.
@@ -679,13 +679,13 @@ phase of the cell grid. Internal-device projects are held to bit identity; a pro
 external plugin is compared within an epsilon it declares, refused on a project with no plugin.
 
 **Properties over generated edits** ([#2077](https://github.com/Conceptual-Machines/magda-core/issues/2077),
-`tests/PlanEdit*`, `magda_tests`): a seeded generator strings together the edits a user can
+`tests/PlanEdit*`, `magda_engine_tests`): a seeded generator strings together the edits a user can
 perform, each addressed by the id of what it touches, and failures shrink to the edits that
 caused them. Four properties: carry (checked both ways against a signature built from the two
 plans), retirement (`carriedFrom` is a partial injection whose complement is `retired`),
 alignment (every fan-in arrives at one latency), and the null (a track no edit reaches records
 the same samples with or without those edits). The ordinary run takes about eight seconds; the
-deep sweep, `./magda_tests "[deep]"`, is four thousand sequences of forty edits and takes about
+deep sweep, `./magda_engine_tests "[deep]"`, is four thousand sequences of forty edits and takes about
 eight minutes. Use it when the differ or the crossfade pass changes.
 
 **Plan goldens** ([#2076](https://github.com/Conceptual-Machines/magda-core/issues/2076)) pin
@@ -734,16 +734,16 @@ make test
 Its tests are ordinary Catch2 model-level tests, tagged `[engine]`:
 
 ```
-./cmake-build-debug/tests/magda_tests "[engine]"
+./cmake-build-debug/tests/magda_engine_tests "[engine]"
 ```
 
 Useful narrower tags while working on one part: `[plan]`, `[clip]`, `[exec]`, `[io]`,
 `[transport]`, `[session]`, `[tap]`, `[offline]`, and inside those `[compiler]`, `[diff]`,
 `[pdc]`, `[crossfade]`, `[voice]`, `[pool]`, `[stretch]`.
 
-The corpus and its gates are in `magda_tests` too: `[nulldiff]` holds the comparators against
+The corpus and its gates are in `magda_engine_tests` too: `[nulldiff]` holds the comparators against
 known-bad pairs, the corpus's declarations and the native leg, and `[blocksize]` inside it renders
-the whole corpus four times and is the slowest thing in `magda_tests`. The trimmed-launch checks
+the whole corpus four times and is the slowest thing in `magda_engine_tests`. The trimmed-launch checks
 run in `magda_juce_tests`:
 
 ```

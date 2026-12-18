@@ -388,7 +388,21 @@ test-juce: test-juce-build
 test: test-build
 	@echo "🧪 Running all tests..."
 	@mkdir -p $(CACHE_ROOT)/home $(CACHE_ROOT)/tmp $(CACHE_ROOT)/xdg
-	cd $(BUILD_DIR) && $(TEST_ENV) ./tests/magda_tests
+	cd $(BUILD_DIR) && $(TEST_ENV) $(CURDIR)/scripts/run-tests.sh .
+
+# One test executable per area of tests/ (#3718), e.g. make test-engine TEST="[parallel]".
+TEST_AREAS = engine device daw ui api extension
+define test_area_rule
+.PHONY: test-$(1)
+test-$(1): submodules
+	@mkdir -p $$(BUILD_DIR) $$(CCACHE_ROOT) $$(CACHE_ROOT)/tmp $$(CACHE_ROOT)/xdg $$(CACHE_ROOT)/home
+	@if [ ! -f $$(BUILD_DIR)/CMakeCache.txt ]; then \
+		cd $$(BUILD_DIR) && $$(BUILD_ENV) cmake -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DMAGDA_BUILD_TESTS=ON $$(CMAKE_EXTRA_ARGS) ..; \
+	fi
+	cd $$(BUILD_DIR) && $$(BUILD_ENV) ninja magda_$(1)_tests
+	cd $$(BUILD_DIR) && $$(TEST_ENV) ./tests/magda_$(1)_tests $$(if $$(TEST),"$$(TEST)",)
+endef
+$(foreach area,$(TEST_AREAS),$(eval $(call test_area_rule,$(area))))
 
 # Live-model evals of the AI console (tests tagged [.eval]); CI runs them in evals.yml.
 # PROVIDER=anthropic|openai picks the CI model, MODEL= overrides it. The key is
@@ -409,7 +423,7 @@ eval: test-build
 	cd $(BUILD_DIR) && $(TEST_ENV) MAGDA_EVAL_API_KEY="$$key" \
 		MAGDA_EVAL_PROVIDER=$(EVAL_PROVIDER_$(PROVIDER)) \
 		MAGDA_EVAL_MODEL=$(or $(MODEL),$(EVAL_MODEL_$(PROVIDER))) \
-		../scripts/run-evals.sh ./tests/magda_tests $(PROVIDER)
+		../scripts/run-evals.sh ./tests/magda_api_tests $(PROVIDER)
 
 
 
@@ -436,7 +450,7 @@ test-tsan-build:
 test-tsan: test-tsan-build
 	@echo "🧵 Running tests with ThreadSanitizer..."
 	@mkdir -p $(CACHE_ROOT)/home $(CACHE_ROOT)/tmp $(CACHE_ROOT)/xdg
-	cd $(BUILD_DIR_TSAN) && $(TEST_ENV) ./tests/magda_tests $(if $(TEST),"$(TEST)",)
+	cd $(BUILD_DIR_TSAN) && $(TEST_ENV) $(CURDIR)/scripts/run-tests.sh . $(if $(TEST),"$(TEST)",)
 
 # Run tests using CTest
 .PHONY: test-ctest
@@ -450,35 +464,35 @@ test-ctest: test-build
 test-verbose: test-build
 	@echo "🧪 Running tests (verbose)..."
 	@mkdir -p $(CACHE_ROOT)/home $(CACHE_ROOT)/tmp $(CACHE_ROOT)/xdg
-	cd $(BUILD_DIR) && $(TEST_ENV) ./tests/magda_tests -s
+	cd $(BUILD_DIR) && $(TEST_ENV) $(CURDIR)/scripts/run-tests.sh . -s
 
 # Run plugin window manager tests only
 .PHONY: test-window
 test-window: test-build
 	@echo "🪟 Running plugin window tests..."
 	@mkdir -p $(CACHE_ROOT)/home $(CACHE_ROOT)/tmp $(CACHE_ROOT)/xdg
-	cd $(BUILD_DIR) && $(TEST_ENV) ./tests/magda_tests "[ui][plugin][window]"
+	cd $(BUILD_DIR) && $(TEST_ENV) $(CURDIR)/scripts/run-tests.sh . "[ui][plugin][window]"
 
 # Run shutdown sequence tests only
 .PHONY: test-shutdown
 test-shutdown: test-build
 	@echo "🔚 Running shutdown tests..."
 	@mkdir -p $(CACHE_ROOT)/home $(CACHE_ROOT)/tmp $(CACHE_ROOT)/xdg
-	cd $(BUILD_DIR) && $(TEST_ENV) ./tests/magda_tests "[ui][shutdown]"
+	cd $(BUILD_DIR) && $(TEST_ENV) $(CURDIR)/scripts/run-tests.sh . "[ui][shutdown]"
 
 # Run thread safety tests only
 .PHONY: test-threading
 test-threading: test-build
 	@echo "🧵 Running thread safety tests..."
 	@mkdir -p $(CACHE_ROOT)/home $(CACHE_ROOT)/tmp $(CACHE_ROOT)/xdg
-	cd $(BUILD_DIR) && $(TEST_ENV) ./tests/magda_tests "[threading]"
+	cd $(BUILD_DIR) && $(TEST_ENV) $(CURDIR)/scripts/run-tests.sh . "[threading]"
 
 # List all available tests
 .PHONY: test-list
 test-list: test-build
 	@echo "📋 Available tests:"
 	@mkdir -p $(CACHE_ROOT)/home $(CACHE_ROOT)/tmp $(CACHE_ROOT)/xdg
-	cd $(BUILD_DIR) && $(TEST_ENV) ./tests/magda_tests --list-tests
+	cd $(BUILD_DIR) && $(TEST_ENV) $(CURDIR)/scripts/run-tests.sh . --list-tests
 
 # Drive a running MAGDA over every remote transport (#2059).
 #

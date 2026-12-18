@@ -4,7 +4,7 @@
 // Socket lifecycle for the OSC control-surface listener (#1757), and the real
 // datagrams that reach it.
 //
-// Lives in the JUCE target rather than magda_tests because juce::OSCReceiver
+// Lives in the JUCE target rather than magda_api_tests because juce::OSCReceiver
 // constructs a MessageListener, which asserts without a MessageManager. That is
 // not a detail worth working around: the thing under test here is a live
 // receive thread delivering packets, and the environment it runs in should be

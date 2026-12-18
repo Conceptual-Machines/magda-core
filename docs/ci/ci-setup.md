@@ -45,7 +45,7 @@ cmake -B build -G Ninja \
 cmake --build build -j$(nproc)
 
 # Run tests
-cd build && ./tests/magda_tests
+scripts/run-tests.sh build
 ```
 
 ### Code Quality Checks
