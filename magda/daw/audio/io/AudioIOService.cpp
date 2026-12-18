@@ -118,6 +118,14 @@ void AudioIOService::open() {
 }
 
 juce::String AudioIOService::apply(const AudioIOSettings& settings) {
+    const auto previous = openSettings();
+    auto error = openAndSave(settings);
+    if (error.isNotEmpty())
+        error += restore(previous);
+    return error;
+}
+
+juce::String AudioIOService::openAndSave(const AudioIOSettings& settings) {
     auto error = openFitted(fit(settings));
     if (error.isNotEmpty()) {
         log("could not apply " + juce::String(settings.outputInterface) + ": " + error);
@@ -128,6 +136,19 @@ juce::String AudioIOService::apply(const AudioIOSettings& settings) {
     config.setAudioIO(settings);
     config.save();
     return {};
+}
+
+juce::String AudioIOService::restore(const AudioIOSettings& previous) {
+    if (previous.backend.empty()) {
+        manager_.closeAudioDevice();
+        return {};
+    }
+
+    const auto error = openFitted(previous);
+    if (error.isEmpty())
+        return {};
+    log("could not restore " + juce::String(previous.outputInterface) + ": " + error);
+    return "; previous interface could not be restored: " + error;
 }
 
 juce::StringArray AudioIOService::getBackendNames() {
@@ -514,21 +535,36 @@ void AudioIOService::settleCoreAudioRate(const AudioIOSettings& fitted) {
 
 void AudioIOService::applyAsync(const AudioIOSettings& settings,
                                 std::function<void(juce::String)> done) {
-    auto interfaces = interfacesChangingRate(fit(settings));
+    // Read before anything closes the interface, or a failure has nothing to go back to.
+    const auto previous = openSettings();
+    whenSettled(fit(settings), [this, settings, previous, done = std::move(done)]() mutable {
+        auto error = openAndSave(settings);
+        if (error.isEmpty()) {
+            done(error);
+            return;
+        }
+        // The failed open may have switched the old interface's rate too.
+        whenSettled(previous, [this, previous, error, done = std::move(done)]() mutable {
+            done(error + restore(previous));
+        });
+    });
+}
+
+void AudioIOService::whenSettled(const AudioIOSettings& fitted, std::function<void()> then) {
+    auto interfaces = interfacesChangingRate(fitted);
     if (interfaces.empty()) {
-        done(apply(settings));
+        then();
         return;
     }
 
     manager_.closeAudioDevice();
-    juce::Thread::launch([interfaces = std::move(interfaces), settings, alive = alive_,
-                          done = std::move(done), this]() mutable {
-        settleRate(interfaces, settings.sampleRate);
-        juce::MessageManager::callAsync(
-            [settings, alive = std::move(alive), done = std::move(done), this] {
-                if (*alive)
-                    done(apply(settings));
-            });
+    juce::Thread::launch([interfaces = std::move(interfaces), rate = fitted.sampleRate,
+                          alive = alive_, then = std::move(then)]() mutable {
+        settleRate(interfaces, rate);
+        juce::MessageManager::callAsync([alive = std::move(alive), then = std::move(then)] {
+            if (*alive)
+                then();
+        });
     });
 }
 

@@ -72,7 +72,11 @@ class AudioIOService : public AudioIOControl, private juce::ChangeListener {
      */
     void open();
 
-    /** @brief Open @p settings and save them as the user's choice; returns the open error. */
+    /**
+     * @brief Open @p settings and save them as the user's choice; returns the open error.
+     *
+     * A failure reopens what was open before, or closes the device if nothing was (#3709).
+     */
     juce::String apply(const AudioIOSettings& settings) override;
 
     /** @brief apply(), with a CoreAudio rate switch waited out off the message thread. */
@@ -191,6 +195,15 @@ class AudioIOService : public AudioIOControl, private juce::ChangeListener {
     AudioIOSettings fit(const std::optional<AudioIOSettings>& wanted);
 
     juce::String openFitted(const AudioIOSettings& fitted);
+
+    /** @brief Open @p settings and save them when they open; no rollback. */
+    juce::String openAndSave(const AudioIOSettings& settings);
+
+    /** @brief Reopen @p previous after a failed apply; what to append to its error. */
+    juce::String restore(const AudioIOSettings& previous);
+
+    /** @brief Run @p then once a CoreAudio rate switch for @p fitted is waited out off thread. */
+    void whenSettled(const AudioIOSettings& fitted, std::function<void()> then);
 
     /** @brief The CoreAudio interfaces @p fitted opens at a rate they are not at. */
     static std::vector<std::string> interfacesChangingRate(const AudioIOSettings& fitted);
