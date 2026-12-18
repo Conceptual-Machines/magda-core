@@ -946,6 +946,8 @@ class ClipOperations {
             clip.midiPolyAftertouchData,
             [](const MidiPolyAftertouchData& at) { return at.noteNumber; }, sounding);
         clip.midiProgramChangeData = flattenPoints(clip.midiProgramChangeData, one, always);
+        for (auto& [id, events] : clip.extensionLanes)
+            events = flattenPoints(events, one, always);
         clip.midiNotes = std::move(notes);
 
         MidiClipEdit::clear(clip);

@@ -1546,6 +1546,7 @@ void JoinClipsCommand::join() {
         left->midiChannelPressureData = std::move(flattenedLeft.midiChannelPressureData);
         left->midiPolyAftertouchData = std::move(flattenedLeft.midiPolyAftertouchData);
         left->midiProgramChangeData = std::move(flattenedLeft.midiProgramChangeData);
+        left->extensionLanes = std::move(flattenedLeft.extensionLanes);
 
         for (const auto& note : flattenedRight.midiNotes) {
             MidiNote adjustedNote = note;
@@ -1580,6 +1581,11 @@ void JoinClipsCommand::join() {
             adjusted.beatPosition += beatOffset;
             left->midiProgramChangeData.push_back(adjusted);
         }
+        for (const auto& [id, events] : flattenedRight.extensionLanes)
+            for (auto adjusted : events) {
+                adjusted.beatPosition += beatOffset;
+                left->extensionLanes[id].push_back(std::move(adjusted));
+            }
 
         MidiClipEdit::clear(*left);
     } else if (auto* event = left->primaryEvent()) {
@@ -3142,6 +3148,7 @@ void FlattenClipStackCommand::run() {
     std::vector<MidiChannelPressureData> mergedChannelPressure;
     std::vector<MidiPolyAftertouchData> mergedPolyAftertouch;
     std::vector<MidiProgramChangeData> mergedProgramChanges;
+    ExtensionLanes mergedExtensionLanes;
 
     for (const auto& member : members) {
         // Unroll first: what a looped clip plays is its expanded note list, and
@@ -3202,6 +3209,15 @@ void FlattenClipStackCommand::run() {
             moved.beatPosition = timelineBeat - mergedStart;
             mergedProgramChanges.push_back(moved);
         }
+        for (const auto& [id, events] : flattened.extensionLanes)
+            for (const auto& event : events) {
+                const double timelineBeat = flattened.placement.startBeat + event.beatPosition;
+                if (!playsAt(span, timelineBeat))
+                    continue;
+                auto moved = event;
+                moved.beatPosition = timelineBeat - mergedStart;
+                mergedExtensionLanes[id].push_back(std::move(moved));
+            }
     }
 
     std::sort(mergedNotes.begin(), mergedNotes.end(),
@@ -3226,6 +3242,9 @@ void FlattenClipStackCommand::run() {
     target->midiChannelPressureData = std::move(mergedChannelPressure);
     target->midiPolyAftertouchData = std::move(mergedPolyAftertouch);
     target->midiProgramChangeData = std::move(mergedProgramChanges);
+    for (auto& [id, events] : mergedExtensionLanes)
+        std::ranges::stable_sort(events, {}, &ExtensionLaneEvent::beatPosition);
+    target->extensionLanes = std::move(mergedExtensionLanes);
     // The members numbered their events apart, so the merged set repeats ids.
     target->ensureMidiEventIds();
     MidiClipEdit::clear(*target);

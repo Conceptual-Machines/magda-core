@@ -32,6 +32,7 @@ target_sources(magda_daw PRIVATE
     ModulatorEngine.cpp
     ClipManager.cpp
     MidiEventGenerators.cpp
+    ExtensionLaneEdits.cpp
     AutomationStateCapture.cpp
     ClipStateCapture.cpp
     SourceRestore.cpp
@@ -134,6 +135,7 @@ target_sources(magda_daw PRIVATE
     ClipInfo.hpp
     GeneratedMidiEvent.hpp
     MidiEventGenerators.hpp
+    ExtensionLaneEdits.hpp
     ClipBatchEdit.hpp
     ClipManager.hpp
     AutomationStateCapture.hpp

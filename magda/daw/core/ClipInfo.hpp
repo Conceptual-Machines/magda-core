@@ -104,6 +104,9 @@ struct MidiNote {
     bool keyswitch = false;
     EventId id = INVALID_EVENT_ID;
 
+    /// Extension data by drawer lane id (#3639). Replaced, never changed in place: copies share it.
+    std::map<juce::String, juce::var> extensionData;
+
     bool hasPitchExpression() const {
         return !pitchExpression.empty();
     }
@@ -225,6 +228,18 @@ struct MidiProgramChangeData {
     bool operator==(const MidiProgramChangeData&) const = default;
 };
 
+/** @brief One value on an extension's drawer lane, held from its beat until the next (#3639). */
+struct ExtensionLaneEvent {
+    double beatPosition = 0.0;  ///< In the clip's content, like a program change.
+    /// Replaced, never changed in place: copies of the clip share it.
+    juce::var value;
+
+    bool operator==(const ExtensionLaneEvent&) const = default;
+};
+
+/// Each extension lane's events, by lane id, sorted by beat.
+using ExtensionLanes = std::map<juce::String, std::vector<ExtensionLaneEvent>>;
+
 /** The complete editable MIDI-event state of one clip. */
 struct MidiEventState {
     std::vector<MidiNote> notes;
@@ -233,6 +248,7 @@ struct MidiEventState {
     std::vector<MidiChannelPressureData> channelPressure;
     std::vector<MidiPolyAftertouchData> polyAftertouch;
     std::vector<MidiProgramChangeData> programChanges;
+    ExtensionLanes extensionLanes;
     EventId nextEventId = 1;
 
     bool operator==(const MidiEventState&) const = default;
@@ -1274,6 +1290,8 @@ struct ClipInfo {
     std::vector<MidiChannelPressureData> midiChannelPressureData;
     std::vector<MidiPolyAftertouchData> midiPolyAftertouchData;
     std::vector<MidiProgramChangeData> midiProgramChangeData;
+    /// Kept for lanes no installed extension provides.
+    ExtensionLanes extensionLanes;
 
     MidiEventState midiEventState() const {
         MidiEventState state;
@@ -1283,6 +1301,7 @@ struct ClipInfo {
         state.channelPressure = midiChannelPressureData;
         state.polyAftertouch = midiPolyAftertouchData;
         state.programChanges = midiProgramChangeData;
+        state.extensionLanes = extensionLanes;
         state.nextEventId = isMidi() ? midi().nextEventId : 1;
         return state;
     }
@@ -1296,6 +1315,7 @@ struct ClipInfo {
         midiChannelPressureData = std::move(state.channelPressure);
         midiPolyAftertouchData = std::move(state.polyAftertouch);
         midiProgramChangeData = std::move(state.programChanges);
+        extensionLanes = std::move(state.extensionLanes);
         midi().nextEventId = state.nextEventId;
         ensureMidiEventIds();
     }
@@ -1544,6 +1564,7 @@ struct ClipInfo {
         midiChannelPressureData = src.midiChannelPressureData;
         midiPolyAftertouchData = src.midiPolyAftertouchData;
         midiProgramChangeData = src.midiProgramChangeData;
+        extensionLanes = src.extensionLanes;
         chordAnnotations = src.chordAnnotations;
         nextChordGroupId = src.nextChordGroupId;
         timeBend = src.timeBend;
@@ -1559,8 +1580,8 @@ struct ClipInfo {
             midiChannelPressureData != src.midiChannelPressureData ||
             midiPolyAftertouchData != src.midiPolyAftertouchData ||
             midiProgramChangeData != src.midiProgramChangeData ||
-            chordAnnotations != src.chordAnnotations || nextChordGroupId != src.nextChordGroupId ||
-            !(timeBend == src.timeBend)) {
+            extensionLanes != src.extensionLanes || chordAnnotations != src.chordAnnotations ||
+            nextChordGroupId != src.nextChordGroupId || !(timeBend == src.timeBend)) {
             return false;
         }
 

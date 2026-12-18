@@ -51,6 +51,7 @@ set(TEST_SOURCES
     extensions/test_transport_extensions.cpp
     extensions/test_track_decorations.cpp
     extensions/test_midi_event_generators.cpp
+    extensions/test_drawer_lanes.cpp
     # An extension's device faceplates (#3535)
     ui/test_device_faceplate_registry.cpp
     ui/test_registered_presentation.cpp

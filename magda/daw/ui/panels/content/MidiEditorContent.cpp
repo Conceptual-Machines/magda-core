@@ -1161,6 +1161,7 @@ void MidiEditorContent::updateMidiDrawer() {
 
     midiDrawer_->setClip(editingClipId_);
     midiDrawer_->setPixelsPerBeat(horizontalZoom_);
+    midiDrawer_->setGridBeats(gridResolutionBeats_);
     midiDrawer_->setRelativeMode(relativeTimeMode_);
 
     const auto* clip = editingClipId_ != magda::INVALID_CLIP_ID

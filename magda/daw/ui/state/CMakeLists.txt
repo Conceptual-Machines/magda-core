@@ -18,6 +18,8 @@ target_sources(magda_daw PRIVATE
     TransportExtensions.hpp
     TrackDecorations.cpp
     TrackDecorations.hpp
+    DrawerLaneExtensions.cpp
+    DrawerLaneExtensions.hpp
     ExpandedFaceplate.cpp
     ExpandedFaceplate.hpp
 )

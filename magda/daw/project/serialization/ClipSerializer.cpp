@@ -260,6 +260,42 @@ void readAudioTakesAndComp(const ser::ObjectReader& audio, ClipInfo& outClip) {
     content.compActive = !content.comp.empty() && compActive;
 }
 
+/// Extension lanes by id (#3639), or void when there are none.
+juce::var writeExtensionLanes(const ExtensionLanes& lanes) {
+    auto* obj = new juce::DynamicObject();
+    for (const auto& [id, events] : lanes) {
+        if (events.empty())
+            continue;
+        juce::Array<juce::var> list;
+        for (const auto& event : events) {
+            auto* item = new juce::DynamicObject();
+            item->setProperty("beatPosition", event.beatPosition);
+            item->setProperty("value", event.value);
+            list.add(juce::var(item));
+        }
+        obj->setProperty(id, list);
+    }
+    const juce::var result(obj);
+    return obj->getProperties().isEmpty() ? juce::var() : result;
+}
+
+ExtensionLanes readExtensionLanes(const ser::ObjectReader& in, const juce::Identifier& key) {
+    ExtensionLanes lanes;
+    const auto lanesObject = in.optionalObject(key);
+    if (!lanesObject || lanesObject->dynamicObject() == nullptr)
+        return lanes;
+    for (const auto& lane : lanesObject->dynamicObject()->getProperties()) {
+        auto& events = lanes[lane.name.toString()];
+        lanesObject->forEachObject(lane.name, [&events](const ser::ObjectReader& item) {
+            ExtensionLaneEvent event;
+            item.required("beatPosition", event.beatPosition);
+            event.value = item.get("value");
+            events.push_back(std::move(event));
+        });
+    }
+    return lanes;
+}
+
 }  // namespace
 
 juce::var ProjectSerializer::serializeClipInfo(const ClipInfo& clip) {
@@ -454,6 +490,8 @@ juce::var ProjectSerializer::serializeClipInfo(const ClipInfo& clip) {
             changeArray.add(serializeMidiProgramChangeData(change));
         obj->setProperty("midiProgramChangeData", juce::var(changeArray));
     }
+    if (const auto lanes = writeExtensionLanes(clip.extensionLanes); !lanes.isVoid())
+        obj->setProperty("extensionLanes", lanes);
 
     // Chord annotations
     if (!clip.chordAnnotations.empty()) {
@@ -611,6 +649,7 @@ void ProjectSerializer::read(const ser::ObjectReader& raw, ClipInfo& outClip, do
                    outClip.midiProgramChangeData,
                    {"midiNotes", "midiCCData", "midiPitchBendData", "midiChannelPressureData",
                     "midiPolyAftertouchData", "midiProgramChangeData"});
+    outClip.extensionLanes = readExtensionLanes(in, "extensionLanes");
 
     in.forEachObject("chordAnnotations", [&outClip](const ser::ObjectReader& item) {
         ClipInfo::ChordAnnotation annotation;
@@ -735,6 +774,8 @@ juce::DynamicObject* ProjectSerializer::writeMidiEvents(
 juce::var ProjectSerializer::serializeMidiEventState(const MidiEventState& state) {
     auto* obj = writeMidiEvents(state.notes, state.cc, state.pitchBend, state.channelPressure,
                                 state.polyAftertouch, state.programChanges);
+    if (const auto lanes = writeExtensionLanes(state.extensionLanes); !lanes.isVoid())
+        obj->setProperty("extensionLanes", lanes);
     obj->setProperty("nextEventId", static_cast<juce::int64>(state.nextEventId));
     return juce::var(obj);
 }
@@ -746,6 +787,7 @@ bool ProjectSerializer::deserializeMidiEventState(const juce::var& json, MidiEve
             in, outState.notes, outState.cc, outState.pitchBend, outState.channelPressure,
             outState.polyAftertouch, outState.programChanges,
             {"notes", "cc", "pitchBend", "channelPressure", "polyAftertouch", "programChanges"});
+        outState.extensionLanes = readExtensionLanes(in, "extensionLanes");
         in.required("nextEventId", outState.nextEventId);
     });
 }
@@ -778,6 +820,12 @@ juce::var ProjectSerializer::serializeMidiNote(const MidiNote& data) {
         obj->setProperty("keyswitch", true);
     if (data.id != INVALID_EVENT_ID)
         obj->setProperty("id", data.id);
+    if (!data.extensionData.empty()) {
+        auto* extension = new juce::DynamicObject();
+        for (const auto& [id, value] : data.extensionData)
+            extension->setProperty(id, value);
+        obj->setProperty("extensionData", juce::var(extension));
+    }
     return {obj};
 }
 
@@ -789,6 +837,9 @@ void ProjectSerializer::read(const ser::ObjectReader& in, MidiNote& data) {
     DESER_OPT(chordGroup);
     DESER_OPT(keyswitch);
     DESER_OPT(id);
+    if (const auto* extension = in.get("extensionData").getDynamicObject())
+        for (const auto& entry : extension->getProperties())
+            data.extensionData[entry.name.toString()] = entry.value;
     in.forEachObject("pitchExpression", [&data](const ser::ObjectReader& item) {
         MidiPitchExpressionPoint point;
         item.required("beat", point.beat);

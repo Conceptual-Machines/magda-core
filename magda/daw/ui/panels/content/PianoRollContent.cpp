@@ -864,6 +864,8 @@ void PianoRollContent::onScrollPositionChanged(int scrollX, int scrollY) {
 }
 
 void PianoRollContent::onGridResolutionChanged() {
+    if (midiDrawer_)
+        midiDrawer_->setGridBeats(gridResolutionBeats_);
     if (gridComponent_) {
         gridComponent_->setGridResolutionBeats(gridResolutionBeats_);
         gridComponent_->setSnapEnabled(snapEnabled_);
