@@ -742,10 +742,10 @@ void TimelineComponent::mouseUp(const juce::MouseEvent& event) {
 
 void TimelineComponent::mouseWheelMove(const juce::MouseEvent& event,
                                        const juce::MouseWheelDetails& wheel) {
-    // Wheel over the ruler resolves through the same GestureRouter path as the
-    // track content (#21/#26). The ruler is viewport-wide, so its position is the zoom anchor.
-    const auto gesture = GestureRouter::getInstance().resolve(GestureContext::Arrangement, wheel,
-                                                              event.mods, event.getPosition());
+    // The ruler's own bindings, apart from the track content's (#3706). The ruler is
+    // viewport-wide, so its position is the zoom anchor.
+    const auto gesture = GestureRouter::getInstance().resolve(
+        GestureContext::Arrangement, GestureArea::Ruler, wheel, event.mods, event.getPosition());
 
     if (!gesture.isNone() && onArrangementGesture) {
         onArrangementGesture(gesture);
