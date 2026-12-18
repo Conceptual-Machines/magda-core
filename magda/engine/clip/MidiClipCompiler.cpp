@@ -271,6 +271,56 @@ int expressionWireAt(const std::vector<MidiNoteExpressionPoint>& points, double 
     return mpe::wireForValue(evaluateNoteExpressionCurve(points, relativeBeat));
 }
 
+void indexStreams(MidiEventList& list) {
+    for (std::size_t i = 0; i < list.events.size(); ++i) {
+        const auto& event = list.events[i];
+        const auto kind = event.kind();
+        if (kind != kControlChange && kind != kPitchWheel && kind != kChannelPressure &&
+            kind != kProgramChange)
+            continue;
+
+        // Channel pressure is indexed with the rest. It is per-channel state a
+        // synth holds exactly as it holds a controller, so a locate has to
+        // restore it: an MPE member channel is reused round robin, and a note
+        // located into on a channel still carrying another note's pressure is
+        // the same staleness the compile emits a resting value at every note
+        // start to avoid.
+        const auto controller = kind == kPitchWheel        ? MidiControllerStream::kPitchBend
+                                : kind == kChannelPressure ? MidiControllerStream::kChannelPressure
+                                : kind == kProgramChange   ? MidiControllerStream::kProgram
+                                                           : static_cast<int>(event.data1);
+
+        const auto isThisStream = [&](const MidiControllerStream& stream) {
+            return stream.channel == event.channel() && stream.controller == controller;
+        };
+        auto found = std::ranges::find_if(list.controllers, isThisStream);
+
+        if (found == list.controllers.end()) {
+            list.controllers.push_back(MidiControllerStream{event.channel(), controller, {}});
+            found = std::prev(list.controllers.end());
+        }
+
+        found->events.push_back(static_cast<std::int32_t>(i));
+    }
+
+    for (std::size_t i = 0; i < list.events.size(); ++i) {
+        const auto& event = list.events[i];
+        if (!event.isPolyAftertouch())
+            continue;
+
+        const auto note = static_cast<int>(event.data1);
+        const auto isThisStream = [&](const MidiPolyAftertouchStream& stream) {
+            return stream.channel == event.channel() && stream.note == note;
+        };
+        auto found = std::ranges::find_if(list.polyAftertouch, isThisStream);
+        if (found == list.polyAftertouch.end()) {
+            list.polyAftertouch.push_back({event.channel(), note, {}});
+            found = std::prev(list.polyAftertouch.end());
+        }
+        found->events.push_back(static_cast<std::int32_t>(i));
+    }
+}
+
 }  // namespace
 
 MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
@@ -324,7 +374,7 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
                 pending.push_back(PendingEvent{
                     MidiClipEvent{note.startBeat, statusFor(kPitchWheel, channel),
                                   static_cast<std::uint8_t>(kPitchWheelRest & 0x7f),
-                                  static_cast<std::uint8_t>((kPitchWheelRest >> 7) & 0x7f), 0.0},
+                                  static_cast<std::uint8_t>((kPitchWheelRest >> 7) & 0x7f)},
                     -1});
                 state.lastWheel = kPitchWheelRest;
             }
@@ -374,23 +424,22 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
         if (list.mpe) {
             pending.push_back(PendingEvent{
                 MidiClipEvent{note.startBeat, statusFor(kControlChange, channel),
-                              kMpeTimbreController, static_cast<std::uint8_t>(timbreAtStart), 0.0},
+                              kMpeTimbreController, static_cast<std::uint8_t>(timbreAtStart)},
                 pairId});
             pending.push_back(
                 PendingEvent{MidiClipEvent{note.startBeat, statusFor(kChannelPressure, channel),
-                                           static_cast<std::uint8_t>(pressureAtStart), 0, 0.0},
+                                           static_cast<std::uint8_t>(pressureAtStart), 0},
                              pairId});
         }
 
-        pending.push_back(PendingEvent{
-            MidiClipEvent{note.startBeat, statusFor(kNoteOn, channel), number, velocity, endBeat},
-            pairId});
+        pending.push_back(PendingEvent{MidiClipEvent{note.startBeat, statusFor(kNoteOn, channel),
+                                                     number, velocity, false, endBeat},
+                                       pairId});
 
         if (endedBySelf)
-            pending.push_back(
-                PendingEvent{MidiClipEvent{note.startBeat + note.lengthBeats,
-                                           statusFor(kNoteOff, channel), number, 0, 0.0},
-                             pairId});
+            pending.push_back(PendingEvent{MidiClipEvent{note.startBeat + note.lengthBeats,
+                                                         statusFor(kNoteOff, channel), number, 0},
+                                           pairId});
 
         list.longestNoteBeats = std::max(list.longestNoteBeats, note.lengthBeats);
 
@@ -415,7 +464,7 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
                     pending.push_back(PendingEvent{
                         MidiClipEvent{note.startBeat + beat, statusFor(kPitchWheel, channel),
                                       static_cast<std::uint8_t>(value & 0x7f),
-                                      static_cast<std::uint8_t>((value >> 7) & 0x7f), 0.0},
+                                      static_cast<std::uint8_t>((value >> 7) & 0x7f)},
                         -1});
                     channelState.lastWheel = value;
                 });
@@ -426,19 +475,19 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
                 expressionWireAt, [&](double beat, int value) {
                     pending.push_back(PendingEvent{
                         MidiClipEvent{note.startBeat + beat, statusFor(kControlChange, channel),
-                                      kMpeTimbreController, static_cast<std::uint8_t>(value), 0.0},
+                                      kMpeTimbreController, static_cast<std::uint8_t>(value)},
                         -1});
                 });
 
         if (!note.pressureExpression.empty())
-            walkNoteCurve(
-                note.pressureExpression, note.lengthBeats, curveFloorBeats, pressureAtStart,
-                expressionWireAt, [&](double beat, int value) {
-                    pending.push_back(PendingEvent{
-                        MidiClipEvent{note.startBeat + beat, statusFor(kChannelPressure, channel),
-                                      static_cast<std::uint8_t>(value), 0, 0.0},
-                        -1});
-                });
+            walkNoteCurve(note.pressureExpression, note.lengthBeats, curveFloorBeats,
+                          pressureAtStart, expressionWireAt, [&](double beat, int value) {
+                              pending.push_back(
+                                  PendingEvent{MidiClipEvent{note.startBeat + beat,
+                                                             statusFor(kChannelPressure, channel),
+                                                             static_cast<std::uint8_t>(value), 0},
+                                               -1});
+                          });
     }
 
     // ---- Controllers -------------------------------------------------------
@@ -453,7 +502,7 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
             densify(std::move(events), 127, curveFloorBeats, [&](double beat, int value) {
                 pending.push_back(
                     PendingEvent{MidiClipEvent{beat, statusFor(kControlChange, 1), number,
-                                               static_cast<std::uint8_t>(value), 0.0},
+                                               static_cast<std::uint8_t>(value)},
                                  -1});
             });
         }
@@ -471,7 +520,7 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
                 pending.push_back(
                     PendingEvent{MidiClipEvent{beat, statusFor(kPitchWheel, 1),
                                                static_cast<std::uint8_t>(value & 0x7f),
-                                               static_cast<std::uint8_t>((value >> 7) & 0x7f), 0.0},
+                                               static_cast<std::uint8_t>((value >> 7) & 0x7f)},
                                  -1});
             });
         }
@@ -480,7 +529,7 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
     for (const auto& pressure : clip.midiChannelPressureData) {
         pending.push_back(PendingEvent{
             MidiClipEvent{pressure.beatPosition, statusFor(kChannelPressure, 1),
-                          static_cast<std::uint8_t>(std::clamp(pressure.value, 0, 127)), 0, 0.0},
+                          static_cast<std::uint8_t>(std::clamp(pressure.value, 0, 127)), 0},
             -1});
     }
 
@@ -488,7 +537,7 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
         pending.push_back(PendingEvent{
             MidiClipEvent{aftertouch.beatPosition, statusFor(kPolyAftertouch, 1),
                           static_cast<std::uint8_t>(std::clamp(aftertouch.noteNumber, 0, 127)),
-                          static_cast<std::uint8_t>(std::clamp(aftertouch.value, 0, 127)), 0.0},
+                          static_cast<std::uint8_t>(std::clamp(aftertouch.value, 0, 127))},
             -1});
     }
 
@@ -497,14 +546,14 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
             if (value >= 0)
                 pending.push_back(PendingEvent{
                     MidiClipEvent{change.beatPosition, statusFor(kControlChange, 1), controller,
-                                  static_cast<std::uint8_t>(std::min(value, 127)), 0.0},
+                                  static_cast<std::uint8_t>(std::min(value, 127))},
                     -1});
         };
         bankSelect(0, change.bankMsb);
         bankSelect(32, change.bankLsb);
         pending.push_back(PendingEvent{
             MidiClipEvent{change.beatPosition, statusFor(kProgramChange, 1),
-                          static_cast<std::uint8_t>(std::clamp(change.program, 0, 127)), 0, 0.0},
+                          static_cast<std::uint8_t>(std::clamp(change.program, 0, 127)), 0},
             -1});
     }
 
@@ -519,57 +568,36 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
     for (const auto& entry : pending)
         list.events.push_back(entry.event);
 
-    // ---- Index the controllers ----------------------------------------------
-
-    for (std::size_t i = 0; i < list.events.size(); ++i) {
-        const auto& event = list.events[i];
-        const auto kind = event.kind();
-        if (kind != kControlChange && kind != kPitchWheel && kind != kChannelPressure &&
-            kind != kProgramChange)
-            continue;
-
-        // Channel pressure is indexed with the rest. It is per-channel state a
-        // synth holds exactly as it holds a controller, so a locate has to
-        // restore it: an MPE member channel is reused round robin, and a note
-        // located into on a channel still carrying another note's pressure is
-        // the same staleness the compile emits a resting value at every note
-        // start to avoid.
-        const auto controller = kind == kPitchWheel        ? MidiControllerStream::kPitchBend
-                                : kind == kChannelPressure ? MidiControllerStream::kChannelPressure
-                                : kind == kProgramChange   ? MidiControllerStream::kProgram
-                                                           : static_cast<int>(event.data1);
-
-        const auto isThisStream = [&](const MidiControllerStream& stream) {
-            return stream.channel == event.channel() && stream.controller == controller;
-        };
-        auto found = std::ranges::find_if(list.controllers, isThisStream);
-
-        if (found == list.controllers.end()) {
-            list.controllers.push_back(MidiControllerStream{event.channel(), controller, {}});
-            found = std::prev(list.controllers.end());
-        }
-
-        found->events.push_back(static_cast<std::int32_t>(i));
-    }
-
-    for (std::size_t i = 0; i < list.events.size(); ++i) {
-        const auto& event = list.events[i];
-        if (!event.isPolyAftertouch())
-            continue;
-
-        const auto note = static_cast<int>(event.data1);
-        const auto isThisStream = [&](const MidiPolyAftertouchStream& stream) {
-            return stream.channel == event.channel() && stream.note == note;
-        };
-        auto found = std::ranges::find_if(list.polyAftertouch, isThisStream);
-        if (found == list.polyAftertouch.end()) {
-            list.polyAftertouch.push_back({event.channel(), note, {}});
-            found = std::prev(list.polyAftertouch.end());
-        }
-        found->events.push_back(static_cast<std::int32_t>(i));
-    }
-
+    indexStreams(list);
     return list;
+}
+
+void addGeneratedEvents(MidiEventList& list, const std::vector<GeneratedMidiEvent>& generated) {
+    if (generated.empty())
+        return;
+
+    for (const auto& event : generated) {
+        MidiClipEvent compiled{event.beat, event.status, event.data1, event.data2, true};
+        if (compiled.isNoteOff())
+            continue;  // the note-on's length places it
+        if (compiled.isNoteOn()) {
+            if (event.lengthBeats <= 0.0)
+                continue;
+            compiled.endBeat = event.beat + event.lengthBeats;
+            list.events.push_back(MidiClipEvent{
+                compiled.endBeat, statusFor(kNoteOff, compiled.channel()), event.data1, 0, true});
+            list.longestNoteBeats = std::max(list.longestNoteBeats, event.lengthBeats);
+        }
+        list.events.push_back(compiled);
+    }
+
+    // Stable, so at one beat and kind the clip's own events stay first.
+    std::ranges::stable_sort(list.events, {}, [](const MidiClipEvent& event) {
+        return std::tuple{event.beat, rankOf(event.status)};
+    });
+    list.controllers.clear();
+    list.polyAftertouch.clear();
+    indexStreams(list);
 }
 
 }  // namespace magda::engine
