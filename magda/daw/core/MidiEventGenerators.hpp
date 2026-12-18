@@ -42,7 +42,8 @@ class MidiEventGenerators : public juce::ChangeBroadcaster {
     /**
      * @brief Adds the clip's generated events to its own, as playback hears them.
      *
-     * Generated notes go before the clip's own, so a keyswitch stays ahead of a note on its beat.
+     * At one beat a generated event goes before the clip's own, as playback sends it, so a
+     * keyswitch stays ahead of its note and the clip's own controller value is the one left.
      * The model has no channel per event, so each lands on the channel the clip is written on.
      */
     void bakeInto(ClipInfo& clip) const;

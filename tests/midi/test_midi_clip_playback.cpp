@@ -2008,3 +2008,46 @@ TEST_CASE("A generated keyswitch plays before a note on its beat", "[engine][cli
     CHECK(list.events[1].isNoteOn());
     CHECK(list.events[1].data1 == 60);
 }
+
+TEST_CASE("A generated note under a clip note of its pitch does not cut it",
+          "[engine][clip][midi][3640]") {
+    SECTION("the generated note first") {
+        auto clip = makeMidiClip(1, 0.0, 8.0);
+        clip.midiNotes.push_back(note(60, 1.0, 3.0));
+        ClipLane lane{kTrack, {clip}};
+        lane.generatedMidi[clip.id] = {generatedNote(60, 0.0, 2.0)};
+
+        auto list = compileMidiEvents(clip, 0.0);
+        magda::engine::addGeneratedEvents(list, lane.generatedMidi[clip.id]);
+        std::vector<double> offs;
+        for (const auto& event : list.events)
+            if (event.isNoteOff())
+                offs.push_back(event.beat);
+        REQUIRE(offs.size() == 1);
+        CHECK(offs.front() == Approx(4.0));
+        CHECK(list.events.front().endBeat == Approx(1.0));
+
+        Rig rig;
+        rig.publishLane(lane);
+        Recorder recorder;
+        rig.roll(0, blockOf(8.0) - 1, recorder);
+        CHECK(recorder.hanging().empty());
+        REQUIRE(recorder.noteOffs().size() == 1);
+        CHECK(recorder.noteOffs().front().beat() == Approx(4.0).margin(1e-9));
+    }
+
+    SECTION("the clip note first") {
+        auto clip = makeMidiClip(1, 0.0, 8.0);
+        clip.midiNotes.push_back(note(60, 0.0, 4.0));
+        ClipLane lane{kTrack, {clip}};
+        lane.generatedMidi[clip.id] = {generatedNote(60, 1.0, 1.0)};
+
+        Rig rig;
+        rig.publishLane(lane);
+        Recorder recorder;
+        rig.roll(0, blockOf(8.0) - 1, recorder);
+        CHECK(recorder.hanging().empty());
+        REQUIRE(recorder.noteOffs().size() == 1);
+        CHECK(recorder.noteOffs().front().beat() == Approx(2.0).margin(1e-9));
+    }
+}

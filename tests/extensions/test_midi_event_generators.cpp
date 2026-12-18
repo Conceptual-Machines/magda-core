@@ -114,3 +114,22 @@ TEST_CASE("A baked keyswitch repeats on every loop pass", "[extensions][midi-gen
     REQUIRE(clip.midiNotes.size() == 4);
     CHECK(clip.midiNotes[3].startBeat == Catch::Approx(6.0));
 }
+
+TEST_CASE("A baked controller leaves the clip's own value last, as playback does",
+          "[extensions][midi-generators]") {
+    Fixture f;
+    f.generators.add("a", [](const ClipInfo&) {
+        return std::vector<GeneratedMidiEvent>{{1.0, 0xb0, 1, 20, 0.0}, {3.0, 0xb0, 1, 30, 0.0}};
+    });
+
+    auto clip = midiClip(5);
+    clip.midiCCData.push_back({.controller = 1, .value = 100, .beatPosition = 1.0});
+    clip.midiCCData.push_back({.controller = 1, .value = 110, .beatPosition = 2.0});
+
+    f.generators.bakeInto(clip);
+    REQUIRE(clip.midiCCData.size() == 4);
+    CHECK(clip.midiCCData[0].value == 20);
+    CHECK(clip.midiCCData[1].value == 100);
+    CHECK(clip.midiCCData[2].value == 110);
+    CHECK(clip.midiCCData[3].value == 30);
+}

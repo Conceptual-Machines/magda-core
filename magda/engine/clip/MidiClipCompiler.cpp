@@ -8,7 +8,9 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <set>
 #include <tuple>
+#include <utility>
 
 #include "core/MpeWire.hpp"
 #include "core/PitchExpressionCurve.hpp"
@@ -572,10 +574,62 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
     return list;
 }
 
+namespace {
+
+using NoteKey = std::pair<int, std::uint8_t>;
+
+/**
+ * @brief Places the note-offs of each pitch again over every note on it, the clip's and generated.
+ *
+ * The rule compileMidiEvents applies: a note struck again before it ends loses its note-off and
+ * sounds until the retrigger. A clip note whose own off was dropped already sounds until the next.
+ */
+void endNotesAgain(MidiEventList& list, const std::set<NoteKey>& keys) {
+    for (const auto& [channel, pitch] : keys) {
+        const auto isKey = [&](const MidiClipEvent& event) {
+            return event.channel() == channel && event.data1 == pitch;
+        };
+
+        std::multiset<double> ownOffs;
+        for (const auto& event : list.events)
+            if (event.isNoteOff() && isKey(event))
+                ownOffs.insert(event.beat);
+        std::erase_if(list.events, [&](const MidiClipEvent& event) {
+            return event.isNoteOff() && isKey(event);
+        });
+
+        std::vector<std::size_t> ons;
+        for (std::size_t i = 0; i < list.events.size(); ++i)
+            if (list.events[i].isNoteOn() && isKey(list.events[i]))
+                ons.push_back(i);
+        std::ranges::stable_sort(ons, {}, [&](std::size_t i) {
+            return std::tuple{list.events[i].beat, !list.events[i].generated};
+        });
+
+        std::vector<MidiClipEvent> offs;
+        for (std::size_t k = 0; k < ons.size(); ++k) {
+            auto& on = list.events[ons[k]];
+            const bool endsItself = on.generated || ownOffs.contains(on.endBeat);
+            const double end = endsItself ? on.endBeat : std::numeric_limits<double>::infinity();
+            if (k + 1 < ons.size() && list.events[ons[k + 1]].beat < end) {
+                on.endBeat = list.events[ons[k + 1]].beat;
+                continue;
+            }
+            if (endsItself)
+                offs.push_back(
+                    MidiClipEvent{end, statusFor(kNoteOff, channel), pitch, 0, on.generated});
+        }
+        list.events.insert(list.events.end(), offs.begin(), offs.end());
+    }
+}
+
+}  // namespace
+
 void addGeneratedEvents(MidiEventList& list, const std::vector<GeneratedMidiEvent>& generated) {
     if (generated.empty())
         return;
 
+    std::set<NoteKey> struck;
     for (const auto& event : generated) {
         MidiClipEvent compiled{event.beat, event.status, event.data1, event.data2, true};
         if (compiled.isNoteOff())
@@ -584,12 +638,12 @@ void addGeneratedEvents(MidiEventList& list, const std::vector<GeneratedMidiEven
             if (event.lengthBeats <= 0.0)
                 continue;
             compiled.endBeat = event.beat + event.lengthBeats;
-            list.events.push_back(MidiClipEvent{
-                compiled.endBeat, statusFor(kNoteOff, compiled.channel()), event.data1, 0, true});
+            struck.insert({compiled.channel(), compiled.data1});
             list.longestNoteBeats = std::max(list.longestNoteBeats, event.lengthBeats);
         }
         list.events.push_back(compiled);
     }
+    endNotesAgain(list, struck);
 
     // At one beat and kind a generated event goes first, so a keyswitch sets up the note it
     // shares a beat with.

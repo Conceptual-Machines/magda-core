@@ -594,6 +594,8 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
         std::vector<MidiCCData> midiCCData;
         std::vector<MidiPitchBendData> midiPitchBendData;
         std::vector<MidiProgramChangeData> midiProgramChangeData;
+        std::vector<MidiChannelPressureData> midiChannelPressureData;
+        std::vector<MidiPolyAftertouchData> midiPolyAftertouchData;
     };
     struct TrackMidiData {
         juce::String trackName;
@@ -608,7 +610,8 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
         auto played = clip;
         MidiEventGenerators::getInstance().bakeInto(played);
         if (played.midiNotes.empty() && played.midiCCData.empty() &&
-            played.midiPitchBendData.empty() && played.midiProgramChangeData.empty())
+            played.midiPitchBendData.empty() && played.midiProgramChangeData.empty() &&
+            played.midiChannelPressureData.empty() && played.midiPolyAftertouchData.empty())
             continue;
 
         // Check if clip overlaps with range
@@ -625,9 +628,10 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
         // What the clip plays, from its start: its notes are content, read through its start and
         // loop.
         ClipOperations::flattenMidiClip(played);
-        td.clips.push_back({clipStartBeats, std::move(played.midiNotes),
-                            std::move(played.midiCCData), std::move(played.midiPitchBendData),
-                            std::move(played.midiProgramChangeData)});
+        td.clips.push_back(
+            {clipStartBeats, std::move(played.midiNotes), std::move(played.midiCCData),
+             std::move(played.midiPitchBendData), std::move(played.midiProgramChangeData),
+             std::move(played.midiChannelPressureData), std::move(played.midiPolyAftertouchData)});
     }
 
     DBG("Track data count: " << trackData.size());
@@ -692,7 +696,8 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
             const double lastTick = daw::MidiFileWriter::appendClipInRange(
                 seq, clip.midiNotes, clip.midiCCData, clip.midiPitchBendData,
                 clip.startBeats - capturedRangeStartBeats, rangeLengthBeats, channel,
-                clip.midiProgramChangeData);
+                clip.midiProgramChangeData, clip.midiChannelPressureData,
+                clip.midiPolyAftertouchData);
             maxTick = std::max(maxTick, lastTick);
         };
 

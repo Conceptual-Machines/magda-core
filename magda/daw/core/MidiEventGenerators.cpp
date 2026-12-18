@@ -3,7 +3,23 @@
 
 #include "MidiEventGenerators.hpp"
 
+#include <algorithm>
+
 namespace magda {
+
+namespace {
+
+/// @p own with @p added merged in by beat; at one beat @p added goes first, as playback sends it.
+template <typename Event, typename Beat>
+void mergeFirst(std::vector<Event>& own, std::vector<Event> added, Beat beat) {
+    if (added.empty())
+        return;
+    added.insert(added.end(), own.begin(), own.end());
+    std::ranges::stable_sort(added, {}, beat);
+    own = std::move(added);
+}
+
+}  // namespace
 
 MidiEventGenerators& MidiEventGenerators::getInstance() {
     static MidiEventGenerators instance;
@@ -39,6 +55,11 @@ std::vector<GeneratedMidiEvent> MidiEventGenerators::generate(const ClipInfo& cl
 
 void MidiEventGenerators::bakeInto(ClipInfo& clip) const {
     std::vector<MidiNote> notes;
+    std::vector<MidiCCData> cc;
+    std::vector<MidiPitchBendData> pitchBend;
+    std::vector<MidiProgramChangeData> programs;
+    std::vector<MidiChannelPressureData> pressure;
+    std::vector<MidiPolyAftertouchData> aftertouch;
     for (const auto& event : generate(clip)) {
         switch (event.status & 0xf0) {
             case 0x90:
@@ -49,30 +70,36 @@ void MidiEventGenerators::bakeInto(ClipInfo& clip) const {
                                      .lengthBeats = event.lengthBeats});
                 break;
             case 0xb0:
-                clip.midiCCData.push_back(
+                cc.push_back(
                     {.controller = event.data1, .value = event.data2, .beatPosition = event.beat});
                 break;
             case 0xe0:
-                clip.midiPitchBendData.push_back(
+                pitchBend.push_back(
                     {.value = event.data1 | (event.data2 << 7), .beatPosition = event.beat});
                 break;
             case 0xc0:
-                clip.midiProgramChangeData.push_back(
-                    {.program = event.data1, .beatPosition = event.beat});
+                programs.push_back({.program = event.data1, .beatPosition = event.beat});
                 break;
             case 0xd0:
-                clip.midiChannelPressureData.push_back(
-                    {.value = event.data1, .beatPosition = event.beat});
+                pressure.push_back({.value = event.data1, .beatPosition = event.beat});
                 break;
             case 0xa0:
-                clip.midiPolyAftertouchData.push_back(
+                aftertouch.push_back(
                     {.noteNumber = event.data1, .value = event.data2, .beatPosition = event.beat});
                 break;
             default:
                 break;  // a note-off: the note-on's length places it
         }
     }
-    clip.midiNotes.insert(clip.midiNotes.begin(), notes.begin(), notes.end());
+    mergeFirst(clip.midiNotes, std::move(notes), &MidiNote::startBeat);
+    mergeFirst(clip.midiCCData, std::move(cc), &MidiCCData::beatPosition);
+    mergeFirst(clip.midiPitchBendData, std::move(pitchBend), &MidiPitchBendData::beatPosition);
+    mergeFirst(clip.midiProgramChangeData, std::move(programs),
+               &MidiProgramChangeData::beatPosition);
+    mergeFirst(clip.midiChannelPressureData, std::move(pressure),
+               &MidiChannelPressureData::beatPosition);
+    mergeFirst(clip.midiPolyAftertouchData, std::move(aftertouch),
+               &MidiPolyAftertouchData::beatPosition);
     clip.ensureMidiEventIds();
 }
 

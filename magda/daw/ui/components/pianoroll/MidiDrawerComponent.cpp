@@ -596,11 +596,13 @@ void MidiDrawerComponent::showAddLaneMenu() {
     menu.addItem(100, "Custom CC...");
 
     const auto& extensionLanes = DrawerLaneExtensions::getInstance().lanes();
+    juce::StringArray listedLanes;
     if (!extensionLanes.empty()) {
         menu.addSectionHeader("Extensions");
         for (size_t i = 0; i < extensionLanes.size(); ++i) {
             juce::PopupMenu::Item item(extensionLanes[i].lane.name);
             item.itemID = kFirstExtensionItem + static_cast<int>(i);
+            listedLanes.add(extensionLanes[i].id);
             item.image = iconFor(extensionLanes[i].lane.iconSvg);
             if (item.image != nullptr)
                 item.image->replaceColour(juce::Colours::black,
@@ -609,7 +611,8 @@ void MidiDrawerComponent::showAddLaneMenu() {
         }
     }
 
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this](int result) {
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this, listedLanes](
+                                                                                 int result) {
         switch (result) {
             case 1:
                 addPitchBendTab();
@@ -649,12 +652,9 @@ void MidiDrawerComponent::showAddLaneMenu() {
                 break;
             }
             default:
-                if (result >= kFirstExtensionItem) {
-                    const auto& lanes = DrawerLaneExtensions::getInstance().lanes();
-                    const auto index = static_cast<size_t>(result - kFirstExtensionItem);
-                    if (index < lanes.size())
-                        addExtensionTab(lanes[index].id);
-                }
+                // By the id listed: the registry may have changed while the menu was open.
+                if (result >= kFirstExtensionItem)
+                    addExtensionTab(listedLanes[result - kFirstExtensionItem]);
                 break;
         }
     });

@@ -1311,7 +1311,7 @@ void TrackHeadersPanel::applyDecorations(TrackHeader& header) {
         header.volumeLabel.get(),         header.panLabel.get(),
         header.automationButton.get(),    header.audioInputSelector.get(),
         header.inputSelector.get(),       header.outputSelector.get(),
-        header.midiOutputSelector.get(),
+        header.midiOutputSelector.get(),  header.sessionModeButton.get(),
     };
     for (auto& send : header.sendLabels)
         controls.push_back(send.get());
