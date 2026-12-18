@@ -5398,6 +5398,115 @@ HandlerResult clipsJoin(MagdaApi& api, const juce::var& input, const RequestCont
     return HandlerResult::ok(clipJson(api, *joined));
 }
 
+HandlerResult tracksBounce(MagdaApi& api, const juce::var& input, const RequestContext& context) {
+    if (context.jobs == nullptr || context.engineJobs == nullptr)
+        return HandlerResult::fail(ErrorCode::InternalError,
+                                   "engine file services are unavailable");
+    const auto trackId = static_cast<TrackId>(static_cast<int>(input["trackId"]));
+    if (api.tracks().getTrack(trackId) == nullptr)
+        return notFound("track", trackId);
+    const BounceRange range{static_cast<double>(input["startBeat"]),
+                            static_cast<double>(input["endBeat"])};
+    if (!range.isValid())
+        return HandlerResult::fail(ErrorCode::ValidationFailed, "endBeat must follow startBeat");
+    const auto target = input["target"].toString() == "inPlace" ? TrackBounceTarget::InPlace
+                                                                : TrackBounceTarget::NewTrack;
+    // The app plays the range live to record a hardware return first; a job cannot (#1623).
+    if (BounceTrackRangeCommand::needsInsertCapture(trackId, target))
+        return HandlerResult::fail(
+            ErrorCode::Conflict,
+            "an external insert's return records only in real time; bounce this track in the app");
+    OfflineRenderRequest request;
+    if (const auto why = BounceTrackRangeCommand::fillRender(request, trackId, range, target);
+        why.isNotEmpty())
+        return HandlerResult::fail(ErrorCode::Conflict, why);
+
+    // What the rendered tracks play in the range, so a render that lands after an edit there
+    // replaces nothing.
+    const auto renderedTracks = request.trackIds;
+    const auto playedInRange = [renderedTracks, range](MagdaApi& model) {
+        juce::String played;
+        for (const auto id : renderedTracks)
+            for (const auto clipId : model.clips().getClipsOnTrack(id))
+                if (const auto* clip = model.clips().getClip(clipId);
+                    clip != nullptr && clip->view == ClipView::Arrangement &&
+                    clip->placement.startBeat < range.endBeats &&
+                    clip->placement.endBeat() > range.startBeats)
+                    played << juce::JSON::toString(clipJson(model, *clip), true) << "\n";
+        return played;
+    };
+    const auto before = playedInRange(api);
+
+    auto cancelled = std::make_shared<std::atomic_bool>(false);
+    const auto jobId =
+        context.jobs->accept({.kind = "tracks.bounce",
+                              .ownerClientId = context.clientId,
+                              .requiredScope = Scope::Edit,
+                              .acceptedRevision = context.revision,
+                              .revisionPolicy = JobRevisionPolicy::CheckAtStartOnly,
+                              .projectBound = true,
+                              .cancellable = true},
+                             [cancelled] { cancelled->store(true, std::memory_order_release); });
+    if (jobId.isEmpty())
+        return HandlerResult::fail(ErrorCode::InternalError, "bounce job was not accepted");
+
+    auto jobs = context.jobsOwner;
+    auto revision = context.revisionOwner;
+    const auto owner = context.clientId;
+    const auto rendered = request.destination;
+    auto* live = &api;
+    const auto started = context.engineJobs->renderRange(
+        std::move(request), cancelled,
+        [jobs, jobId](double progress) {
+            if (jobs)
+                jobs->reportProgress(jobId, std::clamp(progress, 0.0, 1.0));
+        },
+        [jobs, revision, jobId, owner, rendered, live, trackId, range, target, playedInRange,
+         before](EngineJobResult result) {
+            if (!jobs)
+                return;
+            const auto now = [&revision] {
+                return revision ? revision->load(std::memory_order_acquire) : INITIAL_REVISION;
+            };
+            const auto refuse = [&](Error error) {
+                rendered.deleteFile();
+                jobs->fail(jobId, std::move(error), now());
+            };
+            if (result.status == EngineJobResultStatus::Cancelled)
+                return refuse({ErrorCode::Cancelled, "bounce was cancelled", {}});
+            if (result.status != EngineJobResultStatus::Succeeded)
+                return refuse({ErrorCode::InternalError, "bounce render failed", {}});
+            Error lookup;
+            const auto job = jobs->get(jobId, owner, allScopes(), lookup);
+            if (!job ||
+                (job->state != RemoteJobState::Accepted && job->state != RemoteJobState::Running)) {
+                rendered.deleteFile();
+                return;
+            }
+            if (const auto why = BounceTrackRangeCommand::refusal(trackId, range, target);
+                why.isNotEmpty())
+                return refuse({ErrorCode::Conflict, why, {}});
+            if (playedInRange(*live) != before)
+                return refuse({ErrorCode::Conflict, "the track changed while it rendered", {}});
+            const auto clipId = runCommandAndRead<BounceTrackRangeCommand>(
+                *live,
+                [](const BounceTrackRangeCommand& command) { return command.getNewClipId(); },
+                trackId, range, target, rendered);
+            const auto* clip = live->clips().getClip(clipId);
+            if (clip == nullptr)
+                return refuse({ErrorCode::InternalError, "the bounced clip was not created", {}});
+            jobs->complete(jobId, clipJson(*live, *clip), now());
+        });
+
+    if (started == EngineJobStartStatus::Started)
+        context.jobs->markRunning(jobId);
+    else
+        context.jobs->fail(jobId, engineStartError(started), context.revision);
+    Error error;
+    const auto job = currentJob(*context.jobs, jobId, context, error);
+    return !job.isVoid() ? HandlerResult::unchanged(job) : HandlerResult::fail(std::move(error));
+}
+
 HandlerResult clipsTranspose(MagdaApi& api, const juce::var& input, const RequestContext&) {
     const auto clipId = static_cast<ClipId>(static_cast<int>(input["clipId"]));
     HandlerResult failure = HandlerResult::fail(ErrorCode::InternalError, "unreachable");

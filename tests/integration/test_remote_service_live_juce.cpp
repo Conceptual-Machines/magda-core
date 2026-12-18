@@ -180,10 +180,14 @@ class SampleWritingEngineJobs final : public EngineJobSource {
         lastRequest = request;
         writeSample(request.destination,
                     (request.range.end.value - request.range.start.value) * 60.0 / 120.0);
-        if (onComplete)
+        if (deferRender)
+            pendingRender = std::move(onComplete);
+        else if (onComplete)
             onComplete({EngineJobResultStatus::Succeeded});
         return EngineJobStartStatus::Started;
     }
+    bool deferRender = false;
+    CompletionCallback pendingRender;
     EngineJobStartStatus freezeTrack(TrackId, std::shared_ptr<std::atomic_bool>, ProgressCallback,
                                      CompletionCallback, juce::String&) override {
         return EngineJobStartStatus::Unavailable;
@@ -1747,6 +1751,80 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             expect(UndoManager::getInstance().undo());
             expectEquals(clipsOnTrack(), 2);
             expect(ClipManager::getInstance().getClip(static_cast<ClipId>(leftId)) != nullptr);
+            dir.deleteRecursively();
+        }
+
+        beginTest("A track bounces over a beat range to a new track as a job (#3633)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            const auto engine = std::make_shared<SampleWritingEngineJobs>();
+            fixture.service.setEngineJobSource(engine);
+            const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                 .getChildFile("magda-track-bounce-test");
+            dir.createDirectory();
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Drums"}, {"type", "audio"}}))
+                    .result["id"]);
+            auto owner = fullyGrantedContext();
+            owner.clientId = "bounce-client";
+            const auto bounce = [&](int track, double start, double end, const char* target) {
+                return fixture.run("tracks.bounce",
+                                   object({{"trackId", track},
+                                           {"startBeat", start},
+                                           {"endBeat", end},
+                                           {"target", target}}),
+                                   owner);
+            };
+
+            const auto silent = bounce(trackId, 0.0, 4.0, "newTrack");
+            expect(!silent.ok && silent.error.code == ErrorCode::Conflict);
+
+            const auto sample = writeSample(dir.getChildFile("loop.wav"), 4.0);
+            fixture.run("clips.loadSample",
+                        object({{"samplePath", sample.getFullPathName()},
+                                {"placement", arrangementDestination(trackId, 0.0)}}));
+            const auto noInstrument = bounce(trackId, 2.0, 6.0, "inPlace");
+            expect(!noInstrument.ok && noInstrument.error.code == ErrorCode::Conflict);
+
+            const auto tracksBefore = TrackManager::getInstance().getTracks().size();
+            const auto bounced = bounce(trackId, 2.0, 6.0, "newTrack");
+            expect(bounced.ok, bounced.error.message);
+            expect(bounced.result["kind"].toString() == "tracks.bounce");
+            expect(bounced.result["state"].toString() == "completed",
+                   bounced.result["state"].toString());
+            const auto& clip = bounced.result["result"];
+            expect(static_cast<int>(clip["trackId"]) != trackId);
+            expectWithinAbsoluteError(static_cast<double>(clip["startBeat"]), 2.0, 1e-9);
+            expectWithinAbsoluteError(static_cast<double>(clip["lengthBeats"]), 4.0, 1e-6);
+            expect(engine->lastRequest.clipIds.empty() && engine->lastRequest.useTrackEffects);
+            expect(engine->lastRequest.stemTrackId == static_cast<TrackId>(trackId));
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()),
+                         static_cast<int>(tracksBefore) + 1);
+
+            expect(UndoManager::getInstance().undo());
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()),
+                         static_cast<int>(tracksBefore));
+
+            // An edit in the range while it renders leaves the track as edited.
+            engine->deferRender = true;
+            const auto pending = bounce(trackId, 2.0, 6.0, "newTrack");
+            expect(pending.ok && pending.result["state"].toString() == "running",
+                   pending.result["state"].toString());
+            const auto clipId = ClipManager::getInstance().getClipsOnTrack(
+                static_cast<TrackId>(trackId), ClipView::Arrangement)[0];
+            expect(fixture
+                       .run("clips.updateAudio",
+                            object({{"clipId", static_cast<int>(clipId)}, {"fadeInSeconds", 0.1}}))
+                       .ok);
+            engine->pendingRender({EngineJobResultStatus::Succeeded});
+            const auto stale = fixture.run(
+                "jobs.get", object({{"jobId", pending.result["id"].toString()}}), owner);
+            expect(stale.result["state"].toString() == "failed", stale.result["state"].toString());
+            expect(!engine->lastRequest.destination.existsAsFile());
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()),
+                         static_cast<int>(tracksBefore));
             dir.deleteRecursively();
         }
 

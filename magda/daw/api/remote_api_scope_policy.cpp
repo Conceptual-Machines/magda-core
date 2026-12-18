@@ -28,6 +28,7 @@ constexpr ScopePolicy kWriteScopes[] = {
     {"engine.renderRange", Scope::Edit},
     {"tracks.freeze", Scope::Edit},
     {"tracks.unfreeze", Scope::Edit},
+    {"tracks.bounce", Scope::Edit},
     {"engine.masterCapture.start", Scope::Edit},
     {"engine.masterCapture.stop", Scope::Edit},
     {"capture.recentMaster", Scope::Edit},

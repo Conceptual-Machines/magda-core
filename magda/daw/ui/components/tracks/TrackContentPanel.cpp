@@ -2126,6 +2126,11 @@ void TrackContentPanel::showEmptySpaceContextMenu(const juce::MouseEvent& event)
     rangeMenu.addItem(18, "Paste (Ripple)", !isFrozen && hasClipboard);
     menu.addSubMenu("Range Editing", rangeMenu);
 
+    // What each selected track plays over the range, clips or none (#3633).
+    menu.addSeparator();
+    menu.addItem(19, "Bounce In Place", hasTimeSelection);
+    menu.addItem(20, "Bounce To New Track", hasTimeSelection);
+
     menu.addSeparator();
     menu.addItem(11, "Split All Tracks at Cursor", !isFrozen && hasCursor);
     menu.addItem(3, "Select All");
@@ -2259,6 +2264,12 @@ void TrackContentPanel::showEmptySpaceContextMenu(const juce::MouseEvent& event)
             case 18:  // Paste (Ripple)
                 if (safeThis && safeThis->onPasteRippleRequested)
                     safeThis->onPasteRippleRequested();
+                break;
+            case 19:
+            case 20:
+                if (safeThis && safeThis->onBounceTimeSelectionRequested)
+                    safeThis->onBounceTimeSelectionRequested(
+                        result == 19 ? TrackBounceTarget::InPlace : TrackBounceTarget::NewTrack);
                 break;
             default:  // menu dismissed
                 break;

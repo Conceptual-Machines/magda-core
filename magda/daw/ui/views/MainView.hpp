@@ -31,6 +31,7 @@ namespace magda {
 
 // Forward declaration
 class AudioEngine;
+enum class TrackBounceTarget;
 class CurrentEditToolButton;
 struct ProjectInfo;
 class SongNavigatorPanel;
@@ -107,6 +108,7 @@ class MainView : public juce::Component,
     std::function<void()> onPasteRippleRequested;      // Ripple-insert clipboard span, then paste
     std::function<void(ClipId)> onBounceInPlaceRequested;     // Bounce MIDI clip in place
     std::function<void(ClipId)> onBounceToNewTrackRequested;  // Bounce clip to new track
+    std::function<void(TrackBounceTarget)> onBounceTimeSelectionRequested;  // #3633
 
     // ScrollBar::Listener implementation
     void scrollBarMoved(juce::ScrollBar* scrollBarThatHasMoved, double newRangeStart) override;

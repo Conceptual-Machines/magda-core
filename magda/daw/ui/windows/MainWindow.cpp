@@ -1001,19 +1001,8 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
         getCommandManager().invokeDirectly(CommandIDs::pasteRipple, false);
     };
 
-    // Time selections and clip placement are authoritative in beats. Keep the
-    // bounce range in beats until ClipCommands converts it for the
-    // seconds-based renderer.
-    auto getBounceRange = [this]() -> BounceRange {
-        BounceRange timeSelection;
-        bool hasActiveTimeSelection = false;
-        if (mainView) {
-            const auto& selection = mainView->getTimelineController().getState().selection;
-            hasActiveTimeSelection = selection.isVisuallyActive() && !selection.automationOnly;
-            if (hasActiveTimeSelection)
-                timeSelection = {selection.startBeats, selection.endBeats};
-        }
-
+    // Without a time selection a clip bounce covers the selected clips.
+    auto getBounceRange = []() -> BounceRange {
         std::vector<ClipInfo> selectedArrangementClips;
         for (const auto clipId : SelectionManager::getInstance().getSelectedClips()) {
             const auto* clip = ClipManager::getInstance().getClip(clipId);
@@ -1021,12 +1010,18 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
                 continue;
             selectedArrangementClips.push_back(*clip);
         }
-        return resolveBounceSelectionRange(timeSelection, hasActiveTimeSelection,
-                                           selectedArrangementClips);
+        return resolveBounceSelectionRange({}, false, selectedArrangementClips);
     };
 
     // Wire bounce callbacks
+    mainView->onBounceTimeSelectionRequested = [this](TrackBounceTarget target) {
+        bounceTimeSelection(target);
+    };
+
+    // With a time selection, the clip menu's bounces print the selected tracks (#3633).
     mainView->onBounceInPlaceRequested = [this, getBounceRange](ClipId clipId) {
+        if (bounceTimeSelection(TrackBounceTarget::InPlace))
+            return;
         auto* engine = getAudioEngine();
         if (!engine) {
             DBG("BounceInPlace: no audio engine available");
@@ -1042,6 +1037,8 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
     };
 
     mainView->onBounceToNewTrackRequested = [this, getBounceRange](ClipId clipId) {
+        if (bounceTimeSelection(TrackBounceTarget::NewTrack))
+            return;
         auto* engine = getAudioEngine();
         if (!engine) {
             DBG("BounceToNewTrack: no audio engine available");

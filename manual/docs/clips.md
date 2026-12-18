@@ -307,4 +307,11 @@ These operations render a track or clip's output to audio, useful for reducing C
 - **Bounce In Place** — On a MIDI clip on a track with an instrument, right-click and choose **Bounce In Place** to render it through the instrument only, with no effects, and replace it with an audio clip on the same track.
 - **Bounce To New Track** — Right-click any clip and choose **Bounce To New Track** to render it through the track's full chain, instrument and effects, onto a new audio track below. The original is left unchanged. With several clips selected, each gets its own track.
 
-Bounces cover the time selection when there is one, and otherwise the selected clips.
+Without a time selection, a bounce covers the selected clips.
+
+If there is a time selection, the bounce covers each track in the time selection over its range. It renders what the track plays, with or without clips. Use this for an instrument that plays by itself, for example an arpeggiator or a generative instrument. Right-click a clip or an empty part of a track and choose **Bounce In Place** or **Bounce To New Track**.
+
+- **Bounce In Place** renders the instrument of each track, with no effects. The audio clip replaces the clips of the track in the range. A track with no instrument is skipped.
+- **Bounce To New Track** renders the output of each track, with its effects. For a group track, the output includes its child tracks. Each track gets a new audio track below it.
+
+A track that plays nothing in the range is skipped. One undo removes the bounce of all the tracks.

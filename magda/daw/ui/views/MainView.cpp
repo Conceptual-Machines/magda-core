@@ -2237,6 +2237,10 @@ void MainView::setupSelectionCallbacks() {
         if (onBounceToNewTrackRequested)
             onBounceToNewTrackRequested(id);
     };
+    trackContentPanel->onBounceTimeSelectionRequested = [this](TrackBounceTarget target) {
+        if (onBounceTimeSelectionRequested)
+            onBounceTimeSelectionRequested(target);
+    };
     // Keep the transparent grid overlay clean while a clip is being dragged —
     // the incremental repaint from the clip's setBounds doesn't reach this
     // sibling, leaving a trail of grid lines over the vacated area.

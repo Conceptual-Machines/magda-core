@@ -3158,6 +3158,20 @@ OperationRegistry::OperationRegistry() {
         OperationAccess::Control, &handlers::tracksFreeze, trackIdInput, remoteJobSchema());
     add("tracks.unfreeze", "Unfreeze a track so its devices play live again",
         OperationAccess::Write, &handlers::tracksUnfreeze, trackIdInput, trackSchema());
+    add("tracks.bounce",
+        "Render what a track plays over a beat range, clips or none, in place or to a new track",
+        OperationAccess::Control, &handlers::tracksBounce, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "trackId":{"type":"integer","minimum":0},
+                "startBeat":{"type":"number","minimum":0,"maximum":1000000},
+                "endBeat":{"type":"number","exclusiveMinimum":0,"maximum":1000000},
+                "target":{"type":"string","enum":["inPlace","newTrack"]}
+            },
+            "required":["trackId","startBeat","endBeat","target"],
+            "additionalProperties":false
+        })json"),
+        remoteJobSchema());
     const auto masterCaptureInput = operationInputSchema(R"json({
         "type":"object","properties":{
             "path":{"type":"string","minLength":1,"maxLength":4096},
