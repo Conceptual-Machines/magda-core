@@ -42,6 +42,7 @@
 #include "core/DrumGridPads.hpp"
 #include "core/MidiFileWriter.hpp"
 #include "core/PadCommands.hpp"
+#include "core/PadSettings.hpp"
 #include "core/PresetDrops.hpp"
 #include "core/RackDevices.hpp"
 #include "core/SelectionManager.hpp"
@@ -1557,6 +1558,28 @@ bool DeviceCustomUIManager::createDrumGridUI(const magda::DeviceInfo& device,
             cb.onLayoutChanged();
     };
     drumGridUI_->onPageChanged = drumGridUI_->onLayoutChanged;
+
+    // The pad tools edit every pad, so the shown pad's chain is built again after them.
+    using PadTool = void (*)(const magda::ChainNodePath&, int);
+    const auto padTool = [this, gridPath](PadTool tool) {
+        return [this, gridPath, tool](int padIndex) {
+            juce::MessageManager::callAsync(
+                [safeUi = juce::Component::SafePointer<DrumGridUI>(drumGridUI_.get()),
+                 grid = gridPath(), tool, padIndex] {
+                    if (!grid.isValid())
+                        return;
+                    tool(grid, padIndex);
+                    if (safeUi != nullptr)
+                        safeUi->refreshPadChain();
+                });
+        };
+    };
+    drumGridUI_->onCopySettingsRequested = padTool(&magda::pad_settings::copySettingsToSiblings);
+    drumGridUI_->onResetSettingsRequested = padTool(&magda::pad_settings::resetPadSettings);
+    drumGridUI_->onCopyEffectsRequested =
+        padTool([](const magda::ChainNodePath& grid, int padIndex) {
+            magda::pad_settings::copyEffectsToSiblings(grid, padIndex);
+        });
 
     drumGridUI_->onAnalyzePadRoleRequested = [this, cb = callbacks, gridPath](int padIndex) {
         if (!cb.getNodePath)

@@ -863,17 +863,41 @@ void DrumGridUI::showPadContextMenu(int padIndex, juce::Point<int> screenPos) {
     menu.addItem(3, "Rename");
     menu.addItem(1, "Analyze pad role");
     menu.addSeparator();
+    menu.addItem(4, "Copy settings to all pads");
+    menu.addItem(5, "Copy effects to all pads");
+    menu.addItem(6, "Reset settings");
+    menu.addSeparator();
     menu.addItem(2, "Delete");
 
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(
                            juce::Rectangle<int>(screenPos.x, screenPos.y, 1, 1)),
                        [this, padIndex](int result) {
-                           if (result == 1 && onAnalyzePadRoleRequested)
-                               onAnalyzePadRoleRequested(padIndex);
-                           else if (result == 2 && onClearRequested)
-                               onClearRequested(padIndex);
-                           else if (result == 3)
-                               startRenamePad(padIndex);
+                           const auto call = [padIndex](const std::function<void(int)>& f) {
+                               if (f)
+                                   f(padIndex);
+                           };
+                           switch (result) {
+                               case 1:
+                                   call(onAnalyzePadRoleRequested);
+                                   break;
+                               case 2:
+                                   call(onClearRequested);
+                                   break;
+                               case 3:
+                                   startRenamePad(padIndex);
+                                   break;
+                               case 4:
+                                   call(onCopySettingsRequested);
+                                   break;
+                               case 5:
+                                   call(onCopyEffectsRequested);
+                                   break;
+                               case 6:
+                                   call(onResetSettingsRequested);
+                                   break;
+                               default:
+                                   break;
+                           }
                        });
 }
 

@@ -5,6 +5,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <array>
 #include <vector>
 
 namespace magda::sampler_devices {
@@ -33,6 +34,10 @@ struct Layout {
 
 /// The Sampler's plugin id.
 inline constexpr const char* kSamplerPluginId = "magdasampler";
+
+/// The Sampler parameters that place its sample in its own order: start, end, loop start and end.
+/// MagdaSamplerPlugin checks them against its ParamIndex.
+inline constexpr std::array<int, 4> kRegionParameters{7, 8, 9, 10};
 
 /// Register @p pluginId as built on the Sampler. Message thread, before its devices load.
 void registerDevice(const juce::String& pluginId, Layout layout);
