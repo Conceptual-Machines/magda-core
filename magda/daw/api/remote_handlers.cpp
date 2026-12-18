@@ -1345,7 +1345,7 @@ HandlerResult projectOpen(MagdaApi& api, const juce::var& input, const RequestCo
                                                           : ProjectOpenAutosavePolicy::Fail;
     options.allowMissingMedia = input["missingMediaPolicy"].toString() == "allow";
     options.allowUnavailableDevices = input["unavailableDevicePolicy"].toString() == "allow";
-    for (const auto& device : api.devices().getCatalog())
+    for (const auto& device : api.devices().getCatalog(CatalogFormats::Every))
         options.availableDeviceCatalogIds.push_back(device.catalogId);
     options.cancelled = cancelled;
 
@@ -2906,8 +2906,10 @@ HandlerResult padsUpdate(MagdaApi& api, const juce::var& input, const RequestCon
 
 HandlerResult devicesCatalog(MagdaApi& api, const juce::var& input, const RequestContext&) {
     const auto query = input["query"].toString();
+    // A format asked for by name is listed whatever the Prefer format setting hides (#3629).
+    const auto formats = has(input, "format") ? CatalogFormats::Every : CatalogFormats::Preferred;
     std::vector<juce::var> items;
-    for (const auto& entry : api.devices().getCatalog()) {
+    for (const auto& entry : api.devices().getCatalog(formats)) {
         const auto dto = makeDeviceCatalogEntryDto(entry);
         if (query.isNotEmpty() && !dto.name.containsIgnoreCase(query) &&
             !dto.manufacturer.containsIgnoreCase(query))

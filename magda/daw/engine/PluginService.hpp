@@ -227,6 +227,10 @@ class PluginService : private juce::ChangeListener {
     void testBeginScan() {
         scanning_ = true;
     }
+    /// Lists @p list as the scanned plugins, without loading the saved scan.
+    void testAttachList(juce::KnownPluginList* list) {
+        attachList(list);
+    }
     std::uint64_t testAttachment() const {
         return attachment_;
     }

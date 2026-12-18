@@ -68,7 +68,8 @@ class PluginBrowserContent : public PanelContent,
 
     // ChangeListener — auto-refresh when KnownPluginList changes (e.g. after scan)
     void changeListenerCallback(juce::ChangeBroadcaster* source) override;
-    void externalPluginFormatPreferenceChanged(magda::PluginFormat preference) override;
+    void externalPluginFormatPreferenceChanged(
+        std::optional<magda::PluginFormat> preference) override;
     void rackPresetsChanged() override;
 
     PanelContentType getContentType() const override {

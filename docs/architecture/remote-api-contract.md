@@ -568,6 +568,12 @@ Factory presets ship with MAGDA in a read-only folder laid out like the user's
 presets folder. They list and apply like the user's own; a user preset at the
 same name and category takes the factory one's place.
 
+`devices.catalog` lists a plug-in scanned in several formats in the format of
+the Prefer format setting. With a `format` filter it lists that format, whatever
+the setting. `devices.add`, `devices.replace` and `pads.setDevice` accept the
+catalogue id of every scanned format, including the formats the setting leaves
+out of the unfiltered list.
+
 `devices.replace` takes an existing `devicePath`, a `catalogId` from
 `devices.catalog`, and an optional opaque `presetId`. It stages the replacement
 and preset while the current device is still live, then exchanges them in the same
