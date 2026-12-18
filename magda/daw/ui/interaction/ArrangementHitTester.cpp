@@ -278,6 +278,10 @@ CursorKind clipCursor(const ClipHit& hit, bool selected, const ModifierSnapshot&
     if (hit.lowerHalf)
         return CursorKind::IBeam;
 
+    // Cmd: a drag from here keeps what the clip lands on (#3664).
+    if (mods.command && !mods.shift && !mods.ctrl)
+        return CursorKind::Overlap;
+
     if (selected && (hit.onLeftEdge || hit.onRightEdge))
         return mods.shift ? CursorKind::UpDownLeftRightResize : CursorKind::LeftRightResize;
     if (selected)

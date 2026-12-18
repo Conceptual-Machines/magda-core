@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -355,4 +356,92 @@ TEST_CASE("occlusion - a clip that swallows another shows it through",
 
         CHECK(computeShowThroughRanges(unflagged, 2).empty());
     }
+}
+
+TEST_CASE("drop preview - a plain drop trims what the clip lands on (#3664)", "[clip][occlusion]") {
+    auto left = makeClip(1, 0.0, 8.0, 1);
+    auto right = makeClip(2, 6.0, 8.0, 2);
+    left.overlapPlaysBoth = right.overlapPlaysBoth = true;  // kept by an earlier Cmd drop
+    left.autoCrossfade = right.autoCrossfade = true;
+    std::vector<ClipInfo> lane{left, right, makeClip(3, 20.0, 4.0, 3), makeClip(4, 30.0, 2.0, 4)};
+    lane[3].setPlacementBeats(28.0, 2.0);
+
+    previewDropOutcome(lane, {2}, false);
+
+    CHECK(computeBothPlayRanges(lane, 2).empty());
+    CHECK(computeBothPlayRanges(lane, 1).empty());
+    const auto* trimmed = &*std::ranges::find(lane, ClipId{1}, &ClipInfo::id);
+    CHECK(trimmed->placement.lengthBeats == Catch::Approx(6.0));
+}
+
+TEST_CASE("drop preview - a clip covered whole is gone, one landed in is split",
+          "[clip][occlusion]") {
+    std::vector<ClipInfo> lane{makeClip(1, 0.0, 16.0, 1), makeClip(2, 4.0, 4.0, 2),
+                               makeClip(3, 20.0, 2.0, 3)};
+    lane[2].setPlacementBeats(5.0, 2.0);
+
+    previewDropOutcome(lane, {2}, false);
+
+    CHECK(std::ranges::find(lane, ClipId{3}, &ClipInfo::id) == lane.end());
+    const auto* head = &*std::ranges::find(lane, ClipId{1}, &ClipInfo::id);
+    CHECK(head->placement.lengthBeats == Catch::Approx(4.0));
+    const auto tail = std::ranges::find(lane, INVALID_CLIP_ID, &ClipInfo::id);
+    REQUIRE(tail != lane.end());
+    CHECK(tail->placement.startBeat == Catch::Approx(8.0));
+    CHECK(tail->placement.lengthBeats == Catch::Approx(8.0));
+}
+
+TEST_CASE("drop preview - under Cmd the overlap plays both and audio crossfades",
+          "[clip][occlusion]") {
+    std::vector<ClipInfo> lane{makeClip(1, 0.0, 8.0, 1), makeClip(2, 6.0, 8.0, 2)};
+
+    previewDropOutcome(lane, {2}, true);
+
+    CHECK(lane[0].placement.lengthBeats == Catch::Approx(8.0));
+    CHECK(lane[0].autoCrossfade);
+    CHECK(lane[1].autoCrossfade);
+    REQUIRE(computeBothPlayRanges(lane, 2).size() == 1);
+}
+
+TEST_CASE("drop preview - clips placed together never trim each other", "[clip][occlusion]") {
+    std::vector<ClipInfo> lane{makeClip(1, 0.0, 8.0, 1), makeClip(2, 6.0, 8.0, 2)};
+
+    previewDropOutcome(lane, {1, 2}, false);
+
+    CHECK(lane[0].placement.lengthBeats == Catch::Approx(8.0));
+    CHECK(lane[1].placement.lengthBeats == Catch::Approx(8.0));
+}
+
+TEST_CASE("drop preview - a move keeps the crossfade it already had", "[clip][occlusion]") {
+    std::vector<ClipInfo> lane{makeClip(1, 0.0, 8.0, 1), makeClip(2, 5.0, 8.0, 2)};
+    lane[0].overlapPlaysBoth = lane[1].overlapPlaysBoth = true;
+
+    previewDropOutcome(lane, {2}, false, {1});
+
+    CHECK(lane[0].placement.lengthBeats == Catch::Approx(8.0));
+    REQUIRE(computeBothPlayRanges(lane, 2).size() == 1);
+}
+
+TEST_CASE("drop preview - a second clip dropped in trims the first one's tail",
+          "[clip][occlusion]") {
+    std::vector<ClipInfo> lane{makeClip(1, 0.0, 20.0, 1), makeClip(2, 4.0, 4.0, 2),
+                               makeClip(3, 12.0, 4.0, 3)};
+
+    previewDropOutcome(lane, {2, 3}, false);
+
+    double covered = 0.0;
+    for (const auto& clip : lane)
+        if (clip.id == 1 || clip.id == INVALID_CLIP_ID)
+            covered += clip.placement.lengthBeats;
+    CHECK(covered == Catch::Approx(12.0));  // [0,4] [8,12] [16,20]
+}
+
+TEST_CASE("drop preview - clips dropped together under Cmd don't play through each other",
+          "[clip][occlusion]") {
+    std::vector<ClipInfo> lane{makeClip(1, 0.0, 8.0, 1), makeClip(2, 6.0, 8.0, 2)};
+
+    previewDropOutcome(lane, {1, 2}, true);
+
+    CHECK_FALSE(lane[0].overlapPlaysBoth);
+    CHECK_FALSE(lane[1].overlapPlaysBoth);
 }

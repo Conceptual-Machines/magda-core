@@ -100,6 +100,16 @@ class ClipComponent : public juce::Component,
     /// beats. False when it is not being dragged, or when the gesture leaves it
     /// where it is (alt-drag duplicates the clip rather than moving it).
     bool previewPlacementBeats(double tempo, double& startBeat, double& lengthBeats) const;
+    /// Mid-drag: the drop moves or resizes the clip, so it trims or keeps what it lands on.
+    bool placesOnDrop() const;
+    /// Mid-drag: the drop moves the clip, keeping what it already plays through with.
+    bool movesOnDrop() const {
+        return isDragging_ && dragMode_ == DragMode::Move && !isDuplicating_;
+    }
+    /// Mid-drag: Cmd is held, so the drop keeps what the clip lands on (#3664).
+    bool dropKeepsOverlap() const {
+        return dropKeepsOverlap_;
+    }
 
     // Stretches of this clip where a clip it overlaps is playing with it, in
     // timeline beats (#2003). Pushed by the panel because it takes the whole
@@ -133,9 +143,11 @@ class ClipComponent : public juce::Component,
     }
 
     // Callbacks
-    std::function<void(ClipId, double)> onClipMoved;          // clipId, newStartBeat
-    std::function<void(ClipId, TrackId)> onClipMovedToTrack;  // clipId, newTrackId
-    std::function<void(ClipId, double, bool)> onClipResized;  // clipId, newLengthBeats, fromStart
+    /// clipId, newStartBeat, and the track it moves to, or INVALID_TRACK_ID for its own.
+    /// clipId, newStartBeat, targetTrack, keepsOverlap (Cmd at the drop)
+    std::function<void(ClipId, double, TrackId, bool)> onClipMoved;
+    /// clipId, newLengthBeats, fromStart, keepsOverlap
+    std::function<void(ClipId, double, bool, bool)> onClipResized;
     std::function<void(ClipId)> onClipSelected;
     std::function<void(ClipId)> onClipDoubleClicked;
     std::function<void(ClipId, double)> onClipSplit;          // clipId, splitBeat (Alt+click)
@@ -203,6 +215,9 @@ class ClipComponent : public juce::Component,
     bool shouldDeselectOnMouseUp_ = false;  // Delayed deselection for multi-selection
     bool pendingCopyDragAction_ =
         false;  // copy-drag modifier: copy on drag, edit cursor on release
+    /// Cmd press: toggles the selection on a plain release, or moves on a drag (#3664).
+    bool pendingSelectionToggle_ = false;
+    bool dropKeepsOverlap_ = false;
     bool pendingCopyDragIsGhost_ = false;  // the pending copy is a ghost copy
 
     // Audio clip drag state
@@ -216,6 +231,8 @@ class ClipComponent : public juce::Component,
         std::numeric_limits<double>::max();  // Beats the right edge can move forward
     double multiResizeMaxLeftBeats_ =
         std::numeric_limits<double>::max();  // Beats the left edge can move back
+    /// The same limit counting only bar 0, for a Cmd resize that keeps overlaps (#3664).
+    double multiResizeMaxLeftToZeroBeats_ = std::numeric_limits<double>::max();
     DragThrottle stretchThrottle_{50};
     // Neighbours have to repaint while this clip is dragged: a crossfade is a
     // property of a pair, so the other side's overlay changes too (#2003).
@@ -349,6 +366,8 @@ class ClipComponent : public juce::Component,
     // both derive from interaction::clipHit() so they can never disagree.
     interaction::ClipSnapshot makeHitSnapshot() const;
     void updateCursor(const juce::ModifierKeys& mods = {});
+    /// The overlap cursor while Cmd is held on a move or resize drag; false when not dragging.
+    bool updateDragCursor(const juce::ModifierKeys& mods);
     // Reactive recompute (#1720): re-derive hover flags + cursor from the
     // current mouse position when hit-test inputs change without a mouse
     // event (selection state, gesture end). No-op unless idle-hovering.

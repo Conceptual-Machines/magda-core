@@ -382,3 +382,14 @@ TEST_CASE("Clip: modifier tools override every zone", "[hit-tester]") {
     const auto onHandle = clipHit(51, 20, s);
     REQUIRE(clipCursor(onHandle, true, ERASE) == CursorKind::Erase);
 }
+
+TEST_CASE("Clip: Cmd shows the overlap cursor before the press (#3664)", "[hit-tester]") {
+    const auto s = makeAudioClip();
+    constexpr ModifierSnapshot CMD{false, false, false, true};
+
+    REQUIRE(clipCursor(clipHit(100, 10, s), true, CMD) == CursorKind::Overlap);
+    REQUIRE(clipCursor(clipHit(100, 10, s), false, CMD) == CursorKind::Overlap);
+    REQUIRE(clipCursor(clipHit(3, 10, s), true, CMD) == CursorKind::Overlap);
+    // The lower band stays a time selection.
+    REQUIRE(clipCursor(clipHit(100, 45, s), true, CMD) == CursorKind::IBeam);
+}
