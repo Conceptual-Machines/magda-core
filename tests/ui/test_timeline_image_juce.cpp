@@ -57,6 +57,29 @@ class TimelineImageTests final : public juce::UnitTest {
         request.startBeat = 0.0;
         request.endBeat = 4.0;
         expectEquals(drawTimelineImage(request, state).clipCount, 0);
+
+        beginTest("A start past the song's end still draws forwards");
+        request.startBeat = 100.0;
+        request.endBeat.reset();
+        const auto past = drawTimelineImage(request, state);
+        expectEquals(past.startBeat, 100.0);
+        expectEquals(past.endBeat, 104.0);
+
+        beginTest("Overlapping clips are drawn in the arrangement's stack order");
+        const auto older = clips.createMidiClipBeats(keys, 20.0, 4.0);
+        const auto newer = clips.createMidiClipBeats(keys, 26.0, 4.0);
+        // The older clip on top, so an order by id would draw the wrong one last.
+        clips.getClip(newer)->placement.startBeat = 20.0;
+        clips.getClip(newer)->colour = juce::Colours::red;
+        clips.getClip(newer)->stackOrder = 0;
+        clips.getClip(older)->colour = juce::Colours::blue;
+        clips.getClip(older)->stackOrder = 1;
+        request.startBeat = 16.0;
+        request.endBeat = 28.0;
+        const auto stacked = drawTimelineImage(request, state);
+        const int overlapX = 190 + juce::roundToInt(6.0 / 12.0 * (800 - 190));
+        expect(stacked.image.getPixelAt(overlapX, lastRowY + 40) ==
+               deriveClipTint(juce::Colours::blue));
     }
 };
 

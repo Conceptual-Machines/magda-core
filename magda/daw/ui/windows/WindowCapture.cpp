@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 
 #if JUCE_WINDOWS
     #ifndef NOMINMAX
@@ -51,14 +52,17 @@ juce::Image printWindow(HWND hwnd) {
         auto* previous = SelectObject(memory, bitmap);
         constexpr UINT renderFullContent = 2;
         if (PrintWindow(hwnd, memory, renderFullContent)) {
-            image = juce::Image(juce::Image::RGB, w, h, false, juce::SoftwareImageType());
+            // The DIB is BGRA, JUCE's ARGB layout here; PrintWindow leaves alpha undefined.
+            image = juce::Image(juce::Image::ARGB, w, h, false, juce::SoftwareImageType());
             juce::Image::BitmapData data(image, juce::Image::BitmapData::writeOnly);
             const auto* source = static_cast<const juce::uint8*>(bits);
-            for (int y = 0; y < h; ++y)
-                for (int x = 0; x < w; ++x) {
-                    const auto* p = source + (static_cast<std::size_t>(y) * w + x) * 4;
-                    data.setPixelColour(x, y, juce::Colour(p[2], p[1], p[0]));
-                }
+            const auto rowBytes = static_cast<std::size_t>(w) * 4;
+            for (int y = 0; y < h; ++y) {
+                auto* line = data.getLinePointer(y);
+                std::memcpy(line, source + static_cast<std::size_t>(y) * rowBytes, rowBytes);
+                for (std::size_t alpha = 3; alpha < rowBytes; alpha += 4)
+                    line[alpha] = 0xFF;
+            }
         }
         SelectObject(memory, previous);
     }

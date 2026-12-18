@@ -16,6 +16,7 @@
 #include "audio/AraTracks.hpp"
 #include "audio/AudioThumbnailManager.hpp"
 #include "core/ClipManager.hpp"
+#include "core/ClipOcclusion.hpp"
 #include "core/TrackManager.hpp"
 
 namespace magda {
@@ -53,14 +54,16 @@ int depthOf(const TrackInfo& track) {
 
 TimelineImage drawTimelineImage(const TimelineImageRequest& request, const TimelineState& state) {
     const double beatsPerBar = state.tempo.beatsPerBar();
-    const auto clips = ClipManager::getInstance().getArrangementClips();
+    // Bottom to top, as the arrange view stacks overlapping clips (#3664).
+    auto clips = ClipManager::getInstance().getArrangementClips();
+    std::ranges::sort(clips, clipSitsBelow);
     double lastBeat = beatsPerBar * 8.0;
     for (const auto& clip : clips)
         lastBeat = std::max(lastBeat, clip.placement.endBeat());
 
     TimelineImage result;
     result.startBeat = std::max(0.0, request.startBeat);
-    result.endBeat = request.endBeat.value_or(lastBeat + beatsPerBar);
+    result.endBeat = request.endBeat.value_or(std::max(lastBeat, result.startBeat) + beatsPerBar);
 
     auto& tracks = TrackManager::getInstance();
     std::vector<const TrackInfo*> rows;
