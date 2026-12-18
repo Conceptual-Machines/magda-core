@@ -18,6 +18,7 @@
 #include "track_api_live.hpp"
 #include "transport_api_live.hpp"
 #include "undo_api_live.hpp"
+#include "view_api_live.hpp"
 
 namespace magda {
 
@@ -67,6 +68,9 @@ class MagdaApiLive : public MagdaApi {
     }
     GrooveApi& grooves() override {
         return grooves_;
+    }
+    ViewApi& view() override {
+        return view_;
     }
 
     /** Wire the MidiBridge into the live MidiApi. Owned externally by the
@@ -135,6 +139,11 @@ class MagdaApiLive : public MagdaApi {
     void setProjectLoopRangeDispatcher(std::function<void(double, double)> fn) {
         project_.setLoopRangeDispatcher(std::move(fn));
     }
+    /** The arrangement image and window capture, which need the app's UI (#3699). */
+    void setViewHooks(ViewApiLive::TimelineFn timeline, ViewApiLive::CaptureFn capture) {
+        view_.setHooks(std::move(timeline), std::move(capture));
+    }
+
     void setProjectMarkersAccess(std::function<std::vector<ProjectTimelineMarker>()> read,
                                  std::function<void(std::vector<ProjectTimelineMarker>)> write) {
         project_.setMarkersAccess(std::move(read), std::move(write));
@@ -155,6 +164,7 @@ class MagdaApiLive : public MagdaApi {
     PluginApiLive plugins_;
     DeviceApiLive devices_;
     GrooveApiLive grooves_;
+    ViewApiLive view_;
 };
 
 }  // namespace magda

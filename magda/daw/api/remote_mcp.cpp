@@ -73,6 +73,35 @@ juce::var textContent(const juce::String& text) {
     return block;
 }
 
+/**
+ * @brief The `image` / `images` of a result as MCP image content blocks.
+ *
+ * @p structured keeps each image's metadata, its data replaced by a note, so the bytes are
+ * not sent twice: once as text the model cannot see and once as the image.
+ */
+juce::Array<juce::var> imageContent(juce::var& structured) {
+    juce::Array<juce::var> blocks;
+    if (!structured.hasProperty("image") && !structured.hasProperty("images"))
+        return blocks;
+    structured = structured.clone();
+    const auto take = [&blocks](const juce::var& image) {
+        auto* fields = image.getDynamicObject();
+        if (fields == nullptr || !image["data"].isString())
+            return;
+        auto block = makeObject();
+        setProperty(block, "type", "image");
+        setProperty(block, "data", image["data"]);
+        setProperty(block, "mimeType", image["mimeType"]);
+        blocks.add(block);
+        fields->setProperty("data", "(sent as MCP image content)");
+    };
+    take(structured["image"]);
+    if (const auto* list = structured["images"].getArray())
+        for (const auto& image : *list)
+            take(image);
+    return blocks;
+}
+
 /// Whether an operation's declared output is a JSON array rather than an object.
 bool hasArrayOutput(const OperationDescriptor& operation) {
     return operation.outputSchema["type"].toString() == "array";
@@ -875,8 +904,9 @@ void McpEndpoint::callTool(const Call& call, const Completion& onComplete) {
                 // `structuredContent` as an object and a client rejects anything
                 // else. The wrap matches the tool's declared `outputSchema` exactly,
                 // so the two never disagree.
-                const auto structured =
-                    wrapResult ? wrapArrayResult(response.result) : response.result;
+                auto structured = wrapResult ? wrapArrayResult(response.result) : response.result;
+                // Images travel as MCP image content, so the model sees them (#3699).
+                const auto images = imageContent(structured);
 
                 // The serialized JSON goes in `content` as well as in
                 // `structuredContent`. The specification asks for it, and the reason
@@ -885,6 +915,7 @@ void McpEndpoint::callTool(const Call& call, const Completion& onComplete) {
                 // tool result for a call that succeeded. It carries the same wrapped
                 // shape, so text and structure never describe different things.
                 content.add(textContent(juce::JSON::toString(structured, true)));
+                content.addArray(images);
                 setProperty(result, "structuredContent", structured);
                 setProperty(result, "isError", false);
             } else {

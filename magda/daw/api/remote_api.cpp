@@ -3321,6 +3321,52 @@ OperationRegistry::OperationRegistry() {
             "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295}
         },"required":["id","name","beat","colourArgb"],"additionalProperties":false
     })json");
+    // Images of the session (#3699): sent to MCP clients as image content.
+    const auto imageSchema = parseSchema(R"json({"type":"object","properties":{
+        "mimeType":{"type":"string","enum":["image/png","image/jpeg"]},
+        "width":{"type":"integer"},"height":{"type":"integer"},"data":{"type":"string"}
+    },"required":["mimeType","width","height","data"],"additionalProperties":false})json");
+    const auto barPositionSchema = parseSchema(R"json({"type":"object","properties":{
+        "beat":{"type":"number"},"bar":{"type":"integer"},"beatInBar":{"type":"number"}
+    },"required":["beat","bar","beatInBar"],"additionalProperties":false})json");
+    auto timelineImageResult = parseSchema(R"json({"type":"object","properties":{
+        "trackRows":{"type":"integer"},"clipCount":{"type":"integer"},
+        "clipsWithoutWaveform":{"type":"array","items":{"type":"integer"}}
+    },"required":["start","end","trackRows","clipCount","clipsWithoutWaveform","image"],
+    "additionalProperties":false})json");
+    timelineImageResult["properties"].getDynamicObject()->setProperty("start", barPositionSchema);
+    timelineImageResult["properties"].getDynamicObject()->setProperty("end", barPositionSchema);
+    timelineImageResult["properties"].getDynamicObject()->setProperty("image", imageSchema);
+    add("timeline.image",
+        "An image (PNG) of the arrangement drawn as the arrange view draws it: tracks, clips with "
+        "their waveforms or notes, bar ruler, markers and loop, for a beat range (default: the "
+        "whole song). Clips listed in clipsWithoutWaveform had not loaded yet; ask again",
+        OperationAccess::Read, &handlers::timelineImage, operationInputSchema(R"json({
+            "type":"object","properties":{
+                "startBeat":{"type":"number","minimum":0},
+                "endBeat":{"type":"number","minimum":0},
+                "width":{"type":"integer","minimum":400,"maximum":4000},
+                "trackHeight":{"type":"integer","minimum":24,"maximum":200}
+            },"additionalProperties":false
+        })json"),
+        timelineImageResult);
+    auto screenshotResult = parseSchema(R"json({"type":"object","properties":{
+        "windowNames":{"type":"array","items":{"type":"string"}},
+        "uncapturedWindowNames":{"type":"array","items":{"type":"string"}}
+    },"required":["windowNames","uncapturedWindowNames","images"],
+    "additionalProperties":false})json");
+    screenshotResult["properties"].getDynamicObject()->setProperty("images",
+                                                                   arraySchema(imageSchema));
+    add("ui.screenshot",
+        "A screenshot (JPEG) of MAGDA's main window, or with windows all of every open MAGDA "
+        "window, plugin editors included (at most 8)",
+        OperationAccess::Read, &handlers::uiScreenshot, operationInputSchema(R"json({
+            "type":"object","properties":{
+                "windows":{"type":"string","enum":["main","all"]},
+                "maxWidth":{"type":"integer","minimum":320,"maximum":3840}
+            },"additionalProperties":false
+        })json"),
+        screenshotResult);
     add("markers.list", "List the project's timeline markers by position", OperationAccess::Read,
         &handlers::markersList, emptyObjectSchema(), arraySchema(markerSchema));
     add("markers.create", "Add a named timeline marker at a beat; one marker per position",

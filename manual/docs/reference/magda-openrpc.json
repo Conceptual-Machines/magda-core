@@ -4342,6 +4342,305 @@
       "x-transport-scoped": false
     },
     {
+      "name": "timeline.image",
+      "summary": "An image (PNG) of the arrangement drawn as the arrange view draws it: tracks, clips with their waveforms or notes, bar ruler, markers and loop, for a beat range (default: the whole song). Clips listed in clipsWithoutWaveform had not loaded yet; ask again",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "startBeat",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "endBeat",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "width",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 4000
+          }
+        },
+        {
+          "name": "trackHeight",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 24,
+            "maximum": 200
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "trackRows": {
+              "type": "integer",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            "clipCount": {
+              "type": "integer",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            "clipsWithoutWaveform": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": -2147483648,
+                "maximum": 2147483647
+              }
+            },
+            "start": {
+              "type": "object",
+              "properties": {
+                "beat": {
+                  "type": "number"
+                },
+                "bar": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "beatInBar": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "beat",
+                "bar",
+                "beatInBar"
+              ],
+              "additionalProperties": false
+            },
+            "end": {
+              "type": "object",
+              "properties": {
+                "beat": {
+                  "type": "number"
+                },
+                "bar": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "beatInBar": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "beat",
+                "bar",
+                "beatInBar"
+              ],
+              "additionalProperties": false
+            },
+            "image": {
+              "type": "object",
+              "properties": {
+                "mimeType": {
+                  "type": "string",
+                  "enum": [
+                    "image/png",
+                    "image/jpeg"
+                  ]
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "data": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mimeType",
+                "width",
+                "height",
+                "data"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "start",
+            "end",
+            "trackRows",
+            "clipCount",
+            "clipsWithoutWaveform",
+            "image"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "read",
+      "x-required-scope": "read",
+      "x-transport-scoped": false
+    },
+    {
+      "name": "ui.screenshot",
+      "summary": "A screenshot (JPEG) of MAGDA's main window, or with windows all of every open MAGDA window, plugin editors included (at most 8)",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "windows",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "main",
+              "all"
+            ],
+            "maxLength": 16384
+          }
+        },
+        {
+          "name": "maxWidth",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 320,
+            "maximum": 3840
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "windowNames": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "uncapturedWindowNames": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "images": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "mimeType": {
+                    "type": "string",
+                    "enum": [
+                      "image/png",
+                      "image/jpeg"
+                    ]
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647
+                  },
+                  "data": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "mimeType",
+                  "width",
+                  "height",
+                  "data"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "windowNames",
+            "uncapturedWindowNames",
+            "images"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "read",
+      "x-required-scope": "read",
+      "x-transport-scoped": false
+    },
+    {
       "name": "markers.list",
       "summary": "List the project's timeline markers by position",
       "paramStructure": "by-name",

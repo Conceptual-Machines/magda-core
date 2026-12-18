@@ -1,0 +1,175 @@
+// SPDX-FileCopyrightText: Conceptual Machines
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "MockMagdaApi.hpp"
+#include "RemoteTestScopes.hpp"
+#include "magda/daw/api/remote_mcp.hpp"
+#include "magda/daw/api/remote_service.hpp"
+
+using namespace magda;
+using namespace magda::remote;
+using magda::test::fullyGrantedContext;
+using magda::test::MockMagdaApi;
+
+namespace {
+
+juce::var object(std::initializer_list<std::pair<const char*, juce::var>> fields) {
+    auto* result = new juce::DynamicObject();
+    for (const auto& [key, value] : fields)
+        result->setProperty(key, value);
+    return result;
+}
+
+Response run(RemoteApiService& service, const juce::String& name, const juce::var& input) {
+    Response captured;
+    service.dispatch(name, input, fullyGrantedContext(),
+                     [&](Response response) { captured = std::move(response); });
+    return captured;
+}
+
+juce::Image solid(int width, int height) {
+    juce::Image image(juce::Image::RGB, width, height, true, juce::SoftwareImageType());
+    juce::Graphics(image).fillAll(juce::Colours::orange);
+    return image;
+}
+
+juce::Image decoded(const juce::var& image) {
+    juce::MemoryOutputStream bytes;
+    REQUIRE(juce::Base64::convertFromBase64(bytes, image["data"].toString()));
+    return juce::ImageFileFormat::loadFrom(bytes.getData(), bytes.getDataSize());
+}
+
+void installHooks(MockMagdaApi& api, TimelineImageRequest* seen = nullptr) {
+    api.view_.setHooks(
+        [seen](const TimelineImageRequest& request) {
+            if (seen != nullptr)
+                *seen = request;
+            TimelineImage drawn;
+            drawn.image = solid(64, 32);
+            drawn.startBeat = request.startBeat;
+            drawn.endBeat = request.endBeat.value_or(32.0);
+            drawn.trackRows = 2;
+            drawn.clipCount = 3;
+            drawn.clipsWithoutWaveform = {7};
+            return std::optional(drawn);
+        },
+        [](bool allWindows, int) {
+            WindowCapture captured;
+            captured.windows.push_back({"MAGDA", solid(40, 30)});
+            if (allWindows)
+                captured.uncapturedWindowNames.add("Minimised Editor");
+            return std::optional(captured);
+        });
+}
+
+}  // namespace
+
+TEST_CASE("timeline.image returns the drawn arrangement with its positions in bars (#3699)",
+          "[remote][view]") {
+    const ScopedMessageThreadAssertionDisabler relaxation;
+    MockMagdaApi api;
+    TimelineImageRequest seen;
+    installHooks(api, &seen);
+    RemoteApiService service(api);
+
+    const auto response = run(service, "timeline.image",
+                              object({{"startBeat", 6.0}, {"endBeat", 40.0}, {"width", 800}}));
+    REQUIRE(response.ok);
+    CHECK(seen.startBeat == 6.0);
+    CHECK(seen.endBeat == 40.0);
+    CHECK(seen.width == 800);
+
+    const auto& result = response.result;
+    CHECK(static_cast<double>(result["start"]["beat"]) == 6.0);
+    CHECK(static_cast<int>(result["start"]["bar"]) == 2);
+    CHECK(static_cast<double>(result["start"]["beatInBar"]) == 3.0);
+    CHECK(static_cast<int>(result["end"]["bar"]) == 11);
+    CHECK(static_cast<int>(result["trackRows"]) == 2);
+    CHECK(static_cast<int>(result["clipCount"]) == 3);
+    REQUIRE(result["clipsWithoutWaveform"].size() == 1);
+    CHECK(static_cast<int>(result["clipsWithoutWaveform"][0]) == 7);
+    CHECK(result["image"]["mimeType"].toString() == "image/png");
+    const auto image = decoded(result["image"]);
+    CHECK(image.getWidth() == 64);
+    CHECK(image.getHeight() == 32);
+    CHECK(validateJson(result, OperationRegistry::instance().find("timeline.image")->outputSchema)
+              .empty());
+}
+
+TEST_CASE("timeline.image refuses an empty range", "[remote][view]") {
+    const ScopedMessageThreadAssertionDisabler relaxation;
+    MockMagdaApi api;
+    installHooks(api);
+    RemoteApiService service(api);
+
+    const auto response =
+        run(service, "timeline.image", object({{"startBeat", 8.0}, {"endBeat", 8.0}}));
+    REQUIRE_FALSE(response.ok);
+    CHECK(response.error.code == ErrorCode::ValidationFailed);
+}
+
+TEST_CASE("The image tools fail cleanly without the app's window", "[remote][view]") {
+    const ScopedMessageThreadAssertionDisabler relaxation;
+    MockMagdaApi api;
+    RemoteApiService service(api);
+
+    for (const char* name : {"timeline.image", "ui.screenshot"}) {
+        const auto response = run(service, name, object({}));
+        REQUIRE_FALSE(response.ok);
+        CHECK(response.error.code == ErrorCode::Conflict);
+    }
+}
+
+TEST_CASE("ui.screenshot returns each captured window as a JPEG", "[remote][view]") {
+    const ScopedMessageThreadAssertionDisabler relaxation;
+    MockMagdaApi api;
+    installHooks(api);
+    RemoteApiService service(api);
+
+    const auto response = run(service, "ui.screenshot", object({{"windows", "all"}}));
+    REQUIRE(response.ok);
+    const auto& result = response.result;
+    REQUIRE(result["images"].size() == 1);
+    CHECK(result["images"][0]["mimeType"].toString() == "image/jpeg");
+    CHECK(decoded(result["images"][0]).getWidth() == 40);
+    CHECK(result["windowNames"][0].toString() == "MAGDA");
+    CHECK(result["uncapturedWindowNames"][0].toString() == "Minimised Editor");
+    CHECK(validateJson(result, OperationRegistry::instance().find("ui.screenshot")->outputSchema)
+              .empty());
+}
+
+TEST_CASE("MCP sends a result's image as image content, and its text without the bytes",
+          "[remote][view][mcp]") {
+    const ScopedMessageThreadAssertionDisabler relaxation;
+    MockMagdaApi api;
+    installHooks(api);
+    RemoteApiService service(api);
+    McpEndpoint endpoint{service, McpEndpoint::Options{}};
+
+    McpEndpoint::Call call;
+    call.method = "tools/call";
+    call.params = object({{"name", "timeline.image"}, {"arguments", object({})}});
+    call.clientId = "mcp-test";
+    call.clientName = "mcp-test";
+    call.scopes = allScopes();
+    call.era = McpEra::Legacy;
+    call.protocolVersion = "2025-11-25";
+    call.idempotencyScope = "session-1";
+
+    McpReply reply;
+    endpoint.handle(call, [&](McpReply answer) { reply = std::move(answer); });
+    REQUIRE_FALSE(reply.failed());
+    REQUIRE_FALSE(static_cast<bool>(reply.result["isError"]));
+
+    const auto& content = reply.result["content"];
+    REQUIRE(content.size() == 2);
+    CHECK(content[0]["type"].toString() == "text");
+    CHECK_FALSE(content[0]["text"].toString().contains("iVBORw0KGgo"));  // a PNG's base64
+    CHECK(content[1]["type"].toString() == "image");
+    CHECK(content[1]["mimeType"].toString() == "image/png");
+    CHECK(decoded(content[1]).getWidth() == 64);
+    CHECK(reply.result["structuredContent"]["image"]["data"].toString() ==
+          "(sent as MCP image content)");
+}

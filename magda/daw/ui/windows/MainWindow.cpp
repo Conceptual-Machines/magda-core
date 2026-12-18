@@ -17,6 +17,7 @@
 #include "../../engine/AudioEngine.hpp"
 #include "../../profiling/PerformanceProfiler.hpp"
 #include "../components/common/ResizeSeam.hpp"
+#include "../components/timeline/TimelineImage.hpp"
 #include "../debug/DebugDialog.hpp"
 #include "../debug/DebugSettings.hpp"
 #include "../dialogs/ExportAudioDialog.hpp"
@@ -48,6 +49,7 @@
 #include "AppShortcuts.hpp"
 #include "CpuLoadWindow.hpp"
 #include "FloatingWindows.hpp"
+#include "WindowCapture.hpp"
 #include "audio/MidiBridge.hpp"
 #include "audio/midi/QwertyMidiKeyboard.hpp"
 #include "audio/plugins/engine/EngineExternalDevice.hpp"
@@ -1308,6 +1310,17 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
             mainView->getTimelineController().dispatch(
                 SetLoopRegionBeatsEvent{startBeats, endBeats, false});
         });
+        live->setViewHooks(
+            [this](const TimelineImageRequest& request) {
+                return std::optional(
+                    drawTimelineImage(request, mainView->getTimelineController().getState()));
+            },
+            [this](bool allWindows, int maxWidth) -> std::optional<WindowCapture> {
+                auto* window = getTopLevelComponent();
+                if (window == nullptr || !window->isOnDesktop())
+                    return std::nullopt;
+                return captureWindows(*window, allWindows, maxWidth);
+            });
         live->setProjectMarkersAccess(
             [this] {
                 std::vector<ProjectTimelineMarker> markers;
