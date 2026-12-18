@@ -13,12 +13,12 @@ param([Parameter(Mandatory = $true)][string]$TestExe)
 # Fifteen went the same way at 11:32. Debug MSVC runs this suite about ten
 # times slower than a Debug clang build does, so this is the step that meets
 # every addition first.
-$testExe = Get-Item -LiteralPath $TestExe -ErrorAction SilentlyContinue
-if (-not $testExe) {
+$exeItem = Get-Item -LiteralPath $TestExe -ErrorAction SilentlyContinue
+if (-not $exeItem) {
   Write-Error "$TestExe not found"
   exit 1
 }
-$name = $testExe.BaseName
+$name = $exeItem.BaseName
 # Catch2 runs one process on one core, which serialized 7000+ cases
 # while the rest of the machine idled. Shards are disjoint by
 # construction, and each is its own process, so suite wall time drops
@@ -62,7 +62,7 @@ function Start-Shard([int]$index, [string]$tag) {
   # Durations, so a shard killed mid-run says which case it was in:
   # Catch2 prints nothing per case otherwise, and a killed shard would
   # leave an empty file behind.
-  $p = Start-Process -FilePath $testExe.FullName `
+  $p = Start-Process -FilePath $exeItem.FullName `
     -ArgumentList "--abort", "--durations", "yes", "--shard-count", "$shards", "--shard-index", "$index" `
     -NoNewWindow -PassThru `
     -RedirectStandardOutput (Join-Path $outDir "$tag-$index.out") `
