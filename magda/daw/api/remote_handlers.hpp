@@ -80,6 +80,10 @@ HandlerResult markersUpdate(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult markersDelete(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult markersSetAll(MagdaApi&, const juce::var&, const RequestContext&);
 
+// Images of the session (#3699)
+HandlerResult timelineImage(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult uiScreenshot(MagdaApi&, const juce::var&, const RequestContext&);
+
 // Saved track-chain presets
 HandlerResult trackPresetsList(MagdaApi&, const juce::var&, const RequestContext&);
 

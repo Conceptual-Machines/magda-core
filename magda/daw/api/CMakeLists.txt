@@ -27,6 +27,7 @@ target_sources(magda_daw PRIVATE
     remote_parameter_handlers.cpp
     remote_control_handlers.cpp
     remote_marker_handlers.cpp
+    remote_view_handlers.cpp
     remote_sidechain_handlers.cpp
     remote_speech_analysis.cpp
     remote_phase_analysis.cpp
@@ -78,6 +79,8 @@ target_sources(magda_daw PRIVATE
     project_api_live.hpp
     undo_api.hpp
     undo_api_live.hpp
+    view_api.hpp
+    view_api_live.hpp
     midi_api.hpp
     midi_api_live.hpp
     transport_api.hpp
