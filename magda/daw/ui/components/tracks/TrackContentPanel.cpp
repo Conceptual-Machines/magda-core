@@ -486,7 +486,8 @@ juce::RectangleList<int> TrackContentPanel::getVisibleClipBounds(
         if (clip == nullptr || !clip->isVisible())
             continue;
         auto area = clip->getBounds();
-        if (area.getRight() <= within.getX() || area.getX() >= within.getRight())
+        // A clip sits 2 px inside its lane (updateClipComponentPositions).
+        if (!area.expanded(0, 2).intersects(within))
             continue;
         if (const int lane = getTrackIndexAtY(area.getCentreY()); lane >= 0) {
             const auto laneArea = getTrackLaneArea(lane);
