@@ -81,8 +81,8 @@ MidiFilterMonitorPanel::Row MidiFilterMonitorPanel::describe(const Entry& entry)
 }
 
 MidiFilterMonitorPanel::MidiFilterMonitorPanel() {
-    pauseButton_ = std::make_unique<magda::SvgButton>("Pause", BinaryData::pause_svg,
-                                                      BinaryData::pause_svgSize);
+    pauseButton_ = std::make_unique<magda::SvgButton>("Pause", BinaryData::pause_glyph_svg,
+                                                      BinaryData::pause_glyph_svgSize);
     pauseButton_->setTooltip("Pause the monitor");
     pauseButton_->setNormalColor(ActiveTheme::TEXT_SECONDARY);
     pauseButton_->setActiveColor(ActiveTheme::DEVICE_BLUE);
