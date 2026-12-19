@@ -1114,14 +1114,18 @@ class ClipManager {
     // ClipInfo structs) are reconciled in the notify funnels: per-clip in
     // notifyClipPropertyChanged, full rebuild in notifyClipsChanged. Project
     // load funnels through clearAllClips + restoreClip, which rebuild it.
-    std::unordered_map<int, std::vector<ClipId>> linkGroupMembers_;
-    std::unordered_map<ClipId, int> indexedGroupOf_;  // group recorded per clip
+    mutable std::unordered_map<int, std::vector<ClipId>> linkGroupMembers_;
+    mutable std::unordered_map<ClipId, int> indexedGroupOf_;  // group recorded per clip
+    /// A structural change inside a batch defers the rebuild to the next read (#3745).
+    mutable bool linkGroupIndexStale_ = false;
 
     /// Record `clipId` as belonging to `groupId` (0 = unlinked), moving it
     /// between member buckets as needed. No-op when already recorded.
     void indexClipGroup(ClipId clipId, int groupId);
     /// Rebuild both maps from clips_ (silent-write reconciliation).
-    void rebuildLinkGroupIndex();
+    void rebuildLinkGroupIndex() const;
+    /// Rebuilds the index first if a batched structural change left it stale.
+    void freshenLinkGroupIndex() const;
 
     // Notification helpers (public so scheduler can emit state changes)
   public:

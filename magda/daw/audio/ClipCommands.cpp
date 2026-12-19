@@ -885,6 +885,7 @@ void CreateClipCommand::undo() {
         return;
 
     auto& clipManager = ClipManager::getInstance();
+    const ClipManager::BatchScope batch;
 
     // The arrangement snapshot does not hold Session clips.
     if (view_ == ClipView::Session && createdClipId_ != INVALID_CLIP_ID)
