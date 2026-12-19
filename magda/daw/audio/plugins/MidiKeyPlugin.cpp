@@ -116,6 +116,10 @@ void MidiKeyPlugin::process(DeviceProcessContext& context) {
         held_.clear();
         out.setAllNotesOff(true);
     }
+    bool overflowed = false;
+    const auto emit = [&out, &overflowed](const sdk::MidiEvent& event) {
+        overflowed |= !out.addEvent(event);
+    };
 
     const auto& scales = music::scaleIntervals;
     const int scaleIndex =
@@ -137,11 +141,9 @@ void MidiKeyPlugin::process(DeviceProcessContext& context) {
                 if (target == sent)
                     return;
                 if (const int ended = held_.silence(channel, note); ended >= 0)
-                    out.addEvent(midi_rules::noteEvent(false, channel, ended, 0, source));
-                if (target >= 0) {
-                    held_.sound(channel, note, target);
-                    out.addEvent(midi_rules::noteEvent(true, channel, target, velocity, source));
-                }
+                    emit(midi_rules::noteEvent(false, channel, ended, 0, source));
+                if (target >= 0 && held_.sound(channel, note, target))
+                    emit(midi_rules::noteEvent(true, channel, target, velocity, source));
             });
         appliedKey_ = key;
         appliedScale_ = scaleIndex;
@@ -150,7 +152,7 @@ void MidiKeyPlugin::process(DeviceProcessContext& context) {
     for (int i = 0; i < in.size(); ++i) {
         auto event = in.event(i);
         if (event.numBytes < 2) {
-            out.addEvent(event);
+            emit(event);
             continue;
         }
         const int type = event.bytes[0] & 0xF0;
@@ -163,16 +165,16 @@ void MidiKeyPlugin::process(DeviceProcessContext& context) {
             // A repeated note-on ends the note it started before.
             if (held_.isPressed(channel, note)) {
                 if (const int previous = held_.noteOff(channel, note); previous >= 0)
-                    out.addEvent(midi_rules::noteEvent(false, channel, previous, 0, event.sourceId,
-                                                       event.sample));
+                    emit(midi_rules::noteEvent(false, channel, previous, 0, event.sourceId,
+                                               event.sample));
             }
             held_.press(channel, note, event.bytes[2], event.sourceId);
             const int sent = midi_rules::keyNote(note, key, scale);
-            if (sent < 0)
+            // A note another input note already sounds isn't started twice.
+            if (sent < 0 || !held_.sound(channel, note, sent))
                 continue;
-            held_.sound(channel, note, sent);
             event.bytes[1] = static_cast<std::uint8_t>(sent);
-            out.addEvent(event);
+            emit(event);
         } else if (noteOff) {
             // A note-off with no note-on here started before the device did: key it as it stands.
             const int sent = held_.isPressed(channel, note) ? held_.noteOff(channel, note)
@@ -180,16 +182,23 @@ void MidiKeyPlugin::process(DeviceProcessContext& context) {
             if (sent < 0)
                 continue;
             event.bytes[1] = static_cast<std::uint8_t>(sent);
-            out.addEvent(event);
+            emit(event);
         } else if (type == 0xA0) {
             const int sent = held_.sentNote(channel, note);
             if (sent < 0)
                 continue;
             event.bytes[1] = static_cast<std::uint8_t>(sent);
-            out.addEvent(event);
+            emit(event);
         } else {
-            out.addEvent(event);
+            if (midi_rules::endsChannelNotes({event.bytes.data(), event.numBytes}))
+                held_.clearChannel(channel);
+            emit(event);
         }
+    }
+    // A full output loses note-offs, so every note ends rather than hang.
+    if (overflowed) {
+        held_.clear();
+        out.setAllNotesOff(true);
     }
     sounding_.store(held_.soundingPitchClasses(), std::memory_order_relaxed);
 }

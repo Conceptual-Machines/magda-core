@@ -175,6 +175,11 @@ void MidiFilterPlugin::process(DeviceProcessContext& context) {
     for (int kind = 0; kind < static_cast<int>(filter.kinds.size()); ++kind)
         filter.kinds[static_cast<size_t>(kind)] = displayIndex(kNotes + kind) != 0;
 
+    bool overflowed = false;
+    const auto emit = [&out, &overflowed](const sdk::MidiEvent& event) {
+        overflowed |= !out.addEvent(event);
+    };
+
     // A change re-judges the notes already held, so it is heard at once, not on the next note.
     if (filter != appliedFilter_) {
         held_.forEachPressed(
@@ -185,10 +190,9 @@ void MidiFilterPlugin::process(DeviceProcessContext& context) {
                 const bool passes = midi_rules::filterPasses(pressed, filter);
                 if (sent >= 0 && !passes) {
                     if (const int ended = held_.silence(channel, note); ended >= 0)
-                        out.addEvent(midi_rules::noteEvent(false, channel, ended, 0, source));
-                } else if (sent < 0 && passes) {
-                    held_.sound(channel, note, note);
-                    out.addEvent(midi_rules::noteEvent(true, channel, note, velocity, source));
+                        emit(midi_rules::noteEvent(false, channel, ended, 0, source));
+                } else if (sent < 0 && passes && held_.sound(channel, note, note)) {
+                    emit(midi_rules::noteEvent(true, channel, note, velocity, source));
                 }
             });
         appliedFilter_ = filter;
@@ -219,8 +223,8 @@ void MidiFilterPlugin::process(DeviceProcessContext& context) {
         } else if (noteOn) {
             if (held_.isPressed(channel, note)) {
                 if (const int previous = held_.noteOff(channel, note); previous >= 0)
-                    out.addEvent(midi_rules::noteEvent(false, channel, previous, 0, event.sourceId,
-                                                       event.sample));
+                    emit(midi_rules::noteEvent(false, channel, previous, 0, event.sourceId,
+                                               event.sample));
             }
             held_.press(channel, note, event.bytes[2], event.sourceId);
             passes = midi_rules::filterPasses(bytes, filter);
@@ -228,10 +232,18 @@ void MidiFilterPlugin::process(DeviceProcessContext& context) {
                 held_.sound(channel, note, note);
         } else {
             passes = midi_rules::filterPasses(bytes, filter);
+            // Only an All Notes Off that reaches the instrument ends the notes held here.
+            if (passes && midi_rules::endsChannelNotes(bytes))
+                held_.clearChannel(channel);
         }
         if (passes)
-            out.addEvent(event);
+            emit(event);
         monitor(event, passes);
+    }
+    // A full output loses note-offs, so every note ends rather than hang.
+    if (overflowed) {
+        held_.clear();
+        out.setAllNotesOff(true);
     }
 }
 

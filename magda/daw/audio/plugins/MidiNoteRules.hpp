@@ -164,6 +164,11 @@ constexpr bool filterPasses(std::span<const std::uint8_t> bytes,
  * change; a sounding one ends at the pitch it went out at. Two input notes on one output note are
  * counted, so the output note ends with the last of them. Fixed size: it lives on the audio thread.
  */
+/// Whether @p bytes is a channel mode message that ends the channel's notes (CC 120, 123-127).
+constexpr bool endsChannelNotes(std::span<const std::uint8_t> bytes) {
+    return bytes.size() >= 2 && (bytes[0] & 0xF0) == 0xB0 && (bytes[1] == 120 || bytes[1] >= 123);
+}
+
 class HeldNotes {
   public:
     static constexpr int kNoNote = -1;
@@ -175,13 +180,16 @@ class HeldNotes {
         source_[i] = sourceId;
     }
 
-    /// Records that pressed input @p note on @p channel now sounds as @p sent.
-    void sound(int channel, int note, int sent) noexcept {
+    /**
+     * @brief Records that pressed input @p note on @p channel now sounds as @p sent: true when
+     *        @p sent starts, false when another input note already holds it.
+     */
+    bool sound(int channel, int note, int sent) noexcept {
         auto& slot = sent_[index(channel, note)];
         if (slot != kNoNote)
             release(channel, slot);
         slot = static_cast<std::int8_t>(sent);
-        ++counts_[index(channel, sent)];
+        return ++counts_[index(channel, sent)] == 1;
     }
 
     /**
@@ -236,6 +244,14 @@ class HeldNotes {
                 if (counts_[index(channel, note)] > 0)
                     classes |= static_cast<std::uint16_t>(1u << (note % 12));
         return classes;
+    }
+
+    /// Forgets every note on @p channel, as after an All Notes Off there.
+    void clearChannel(int channel) noexcept {
+        const auto first = index(channel, 0);
+        std::fill_n(sent_.begin() + first, 128, static_cast<std::int8_t>(kNoNote));
+        std::fill_n(counts_.begin() + first, 128, std::uint8_t{0});
+        std::fill_n(velocity_.begin() + first, 128, std::uint8_t{0});
     }
 
     void clear() noexcept {

@@ -14,11 +14,13 @@ namespace {
 namespace audio = magda::daw::audio;
 
 magda::test::DeviceMidiBuffer run(audio::MagdaDevice& device,
-                                  std::initializer_list<juce::MidiMessage> input) {
+                                  std::initializer_list<juce::MidiMessage> input,
+                                  std::size_t capacity = static_cast<std::size_t>(-1)) {
     magda::test::DeviceMidiBuffer in;
     for (const auto& message : input)
         in.events.push_back({message, 5});
     magda::test::DeviceMidiBuffer out;
+    out.capacity = capacity;
     juce::AudioBuffer<float> audioBuffer(1, 256);
     audioBuffer.clear();
     magda::test::DeviceTestBlock block(audioBuffer);
@@ -148,4 +150,56 @@ TEST_CASE("Filter's monitor shows every message and whether it passed", "[midi][
     CHECK_FALSE(entries[0].passed);
     CHECK(entries[1].passed);
     CHECK(filter.readMonitor(entries) == 0);
+}
+
+TEST_CASE("Key starts an output note two input notes share once, and ends it once",
+          "[midi][key][3756]") {
+    audio::MidiKeyPlugin key;
+    prepare(key);
+    setReal(key, audio::MidiKeyPlugin::kOutOfScale, 1.0f);  // Nearest: C# goes to C
+    auto started = run(key, {on(1, 60), on(1, 61)});
+    REQUIRE(started.size() == 1);
+    CHECK(started.message(0).getNoteNumber() == 60);
+    CHECK(run(key, {off(1, 60)}).size() == 0);
+    auto ended = run(key, {off(1, 61)});
+    REQUIRE(ended.size() == 1);
+    CHECK(ended.message(0).isNoteOff());
+}
+
+TEST_CASE("An All Notes Off forgets the held notes, so a change doesn't bring them back",
+          "[midi][3756]") {
+    audio::MidiKeyPlugin key;
+    prepare(key);
+    run(key, {on(1, 60), juce::MidiMessage::allNotesOff(1)});
+    setReal(key, audio::MidiKeyPlugin::kSemitones, 2.0f);
+    CHECK(run(key, {}).size() == 0);
+
+    audio::MidiFilterPlugin filter;
+    prepare(filter);
+    run(filter, {on(1, 60), juce::MidiMessage::allNotesOff(1)});
+    setReal(filter, audio::MidiFilterPlugin::kNotes, 0.0f);
+    CHECK(run(filter, {}).size() == 0);
+    setReal(filter, audio::MidiFilterPlugin::kNotes, 1.0f);
+    CHECK(run(filter, {}).size() == 0);
+}
+
+TEST_CASE("MIDI Filter keeps the held notes when it blocks their All Notes Off", "[midi][3756]") {
+    audio::MidiFilterPlugin filter;
+    prepare(filter);
+    setReal(filter, audio::MidiFilterPlugin::kControllers, 0.0f);
+    run(filter, {on(1, 60), juce::MidiMessage::allNotesOff(1)});
+    CHECK(run(filter, {off(1, 60)}).size() == 1);
+}
+
+TEST_CASE("A full output ends every note rather than lose note-offs", "[midi][key][3756]") {
+    audio::MidiKeyPlugin key;
+    prepare(key);
+    run(key, {on(1, 60), on(1, 62), on(1, 64)});
+    setReal(key, audio::MidiKeyPlugin::kSemitones, 1.0f);
+    auto moved = run(key, {}, 2);
+    CHECK(moved.allNotesOff);
+    // Forgotten, the notes' own note-offs pass keyed as the settings stand.
+    CHECK(run(key, {off(1, 60)}).size() == 1);
+    setReal(key, audio::MidiKeyPlugin::kSemitones, 2.0f);
+    CHECK(run(key, {}).size() == 0);
 }
