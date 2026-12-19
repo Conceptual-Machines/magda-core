@@ -155,6 +155,22 @@ std::vector<ProjectManager::MissingMediaFile> stillReferenced(
     return files;
 }
 
+/// What Save As does once the file is written: report a failure, or list the project as recent.
+void savedAs(bool saved) {
+    auto& projectManager = ProjectManager::getInstance();
+    if (!saved) {
+        juce::AlertWindow::showMessageBoxAsync(
+            juce::AlertWindow::WarningIcon, tr("dialogs.save_project_as"),
+            tr("dialogs.error.save_failed") + " " + projectManager.getLastError());
+        return;
+    }
+    // The saved path, which Save As may have wrapped in a folder.
+    auto& config = Config::getInstance();
+    config.addRecentProject(projectManager.getCurrentProjectFile().getFullPathName().toStdString());
+    config.save();
+    MenuManager::getInstance().menuItemsChanged();
+}
+
 }  // namespace
 
 bool MainWindow::isCurrentProjectGeneration(std::uint64_t generation) const {
@@ -716,29 +732,19 @@ void MainWindow::setupMenuCallbacks() {
                     file = file.withFileExtension(".mgd");
                 }
 
-                auto& projectManager = ProjectManager::getInstance();
-                if (!projectManager.saveProjectAs(file)) {
-                    juce::AlertWindow::showMessageBoxAsync(
-                        juce::AlertWindow::WarningIcon, tr("dialogs.save_project_as"),
-                        tr("dialogs.error.save_failed") + " " + projectManager.getLastError());
-                } else {
-                    // Use actual saved path (saveProjectAs may wrap in subdirectory)
-                    auto& config = Config::getInstance();
-                    config.addRecentProject(
-                        projectManager.getCurrentProjectFile().getFullPathName().toStdString());
-                    config.save();
-                    MenuManager::getInstance().menuItemsChanged();
-                }
+                ProjectManager::getInstance().saveProjectInBackground(file, savedAs);
             });
             return;
         }
 
         // File path exists, just save
-        if (!projectManager.saveProject()) {
-            juce::AlertWindow::showMessageBoxAsync(
-                juce::AlertWindow::WarningIcon, tr("dialogs.save_project"),
-                tr("dialogs.error.save_failed") + " " + projectManager.getLastError());
-        }
+        projectManager.saveProjectInBackground([](bool saved) {
+            if (!saved)
+                juce::AlertWindow::showMessageBoxAsync(
+                    juce::AlertWindow::WarningIcon, tr("dialogs.save_project"),
+                    tr("dialogs.error.save_failed") + " " +
+                        ProjectManager::getInstance().getLastError());
+        });
     };
 
     callbacks.onSaveProjectAs = [this]() {
@@ -775,19 +781,7 @@ void MainWindow::setupMenuCallbacks() {
                 file = file.withFileExtension(".mgd");
             }
 
-            auto& projectManager = ProjectManager::getInstance();
-            if (!projectManager.saveProjectAs(file)) {
-                juce::AlertWindow::showMessageBoxAsync(
-                    juce::AlertWindow::WarningIcon, "Save Project As",
-                    "Failed to save project: " + projectManager.getLastError());
-            } else {
-                // Use actual saved path (saveProjectAs may wrap in subdirectory)
-                auto& config = Config::getInstance();
-                config.addRecentProject(
-                    projectManager.getCurrentProjectFile().getFullPathName().toStdString());
-                config.save();
-                MenuManager::getInstance().menuItemsChanged();
-            }
+            ProjectManager::getInstance().saveProjectInBackground(file, savedAs);
         });
     };
 

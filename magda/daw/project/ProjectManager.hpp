@@ -150,6 +150,8 @@ class ProjectManager {
      * @return true on success, false if no current file or save failed
      */
     bool saveProject();
+    /// saveProject() with the write off the message thread; @p onDone gets the result.
+    void saveProjectInBackground(std::function<void(bool)> onDone);
 
     /// A v0 project must be saved into a separate v1 project folder.
     bool requiresV1ProjectCopy() const;
@@ -175,6 +177,15 @@ class ProjectManager {
      * @return true on success
      */
     bool saveProjectAs(const juce::File& file, MediaTransfer transfer = MediaTransfer::Move);
+
+    /**
+     * @brief Save As whose compression and disk write run off the message thread (#3738).
+     *
+     * The model is read here; @p onDone gets the result on the message thread. An edit made
+     * while the file is written leaves the project dirty.
+     */
+    void saveProjectInBackground(const juce::File& file, std::function<void(bool)> onDone,
+                                 MediaTransfer transfer = MediaTransfer::Move);
 
     /** Resolve the on-disk .mgd written by Save As, including its wrapper folder. */
     static juce::File saveTargetFor(const juce::File& file);
@@ -417,6 +428,20 @@ class ProjectManager {
     /// timer writes on a thread of its own; a save, open or close in between makes the commit drop
     /// it.
     std::optional<PendingAutosave> prepareAutosave();
+
+    /** @brief A save between its steps, as autosave splits them. */
+    struct PendingSave {
+        juce::var document;
+        juce::File file;
+        juce::String name;
+        juce::File oldMediaDirectory;
+        juce::File mediaDirectory;
+        std::uint64_t generation = 0;
+        std::uint64_t revision = 0;
+    };
+    std::optional<PendingSave> prepareSave(const juce::File& file, MediaTransfer transfer);
+    static bool writeSave(const PendingSave& pending, juce::String& error);
+    bool commitSave(PendingSave pending, bool written, const juce::String& error);
     static bool writeAutosave(const PendingAutosave& pending);
     bool commitAutosave(const PendingAutosave& pending, bool written);
 
@@ -597,6 +622,12 @@ class ProjectManager {
     std::vector<ProjectManagerListener*> listeners_;
     juce::String lastError_;
     std::thread loadThread_;
+
+    /// A background save's writer, running from prepareSave until its commit.
+    std::thread saveThread_;
+    bool saveInFlight_ = false;
+    void joinSaveThread();
+    bool canSaveInPlace();
 
     /// The timer's autosave writer, and the snapshot it is writing until committed or dropped.
     std::thread autosaveThread_;

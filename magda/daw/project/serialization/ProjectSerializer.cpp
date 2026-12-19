@@ -134,12 +134,7 @@ bool ProjectSerializer::saveToFile(const juce::File& file, const ProjectInfo& in
             return false;
         }
 
-        const auto json = serializeProject(info, file);
-        // A versioned project saves through its store; any other stays one plain document.
-        ProjectStore store(file);
-        if (store.exists())
-            return store.save(json, lastError_);
-        return writeDocument(file, json);
+        return writeProject(file, serializeProject(info, file));
     } catch (const std::exception& e) {
         lastError_ = "Exception while saving: " + juce::String(e.what());
         return false;
@@ -147,6 +142,14 @@ bool ProjectSerializer::saveToFile(const juce::File& file, const ProjectInfo& in
         lastError_ = "Unknown exception while saving";
         return false;
     }
+}
+
+bool ProjectSerializer::writeProject(const juce::File& file, const juce::var& json) {
+    // A versioned project saves through its store; any other stays one plain document.
+    ProjectStore store(file);
+    if (store.exists())
+        return store.save(json, lastError_);
+    return writeDocument(file, json);
 }
 
 bool ProjectSerializer::writeDocument(const juce::File& file, const juce::var& json) {

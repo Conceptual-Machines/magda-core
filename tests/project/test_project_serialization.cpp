@@ -640,6 +640,35 @@ TEST_CASE("Autosave skips a tick with no edit since its last snapshot",
     projects.setAutoSaveEnabled(true, 60);
 }
 
+TEST_CASE("A save written off the thread leaves the project dirty after an edit made meanwhile",
+          "[project][save][3738]") {
+    ScopedTestDataDir dataDir("magda-background-save-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    const auto target = fixture.createTempProjectFile(".mgd");
+
+    projects.setTempo(121.0);
+    auto quiet = projects.prepareSave(target, ProjectManager::MediaTransfer::Move);
+    REQUIRE(quiet.has_value());
+    juce::String error;
+    REQUIRE(ProjectManager::writeSave(*quiet, error));
+    REQUIRE(projects.commitSave(std::move(*quiet), true, error));
+    CHECK_FALSE(projects.isDirty());
+    CHECK(projects.getCurrentProjectFile().existsAsFile());
+
+    projects.setTempo(122.0);
+    auto edited =
+        projects.prepareSave(projects.getCurrentProjectFile(), ProjectManager::MediaTransfer::Move);
+    REQUIRE(edited.has_value());
+    projects.setTempo(123.0);
+    REQUIRE(ProjectManager::writeSave(*edited, error));
+    REQUIRE(projects.commitSave(std::move(*edited), true, error));
+    CHECK(projects.isDirty());
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
 TEST_CASE("Clean shutdown removes the never-saved recovery slot", "[project][autosave][1771]") {
     ScopedTestDataDir dataDir("magda-untitled-autosave-shutdown-test");
     ProjectTestFixture fixture;
