@@ -681,6 +681,12 @@ std::optional<ProjectManager::PendingSave> ProjectManager::prepareSave(const juc
     if (oldMediaDir != juce::File() && oldMediaDir != targetMediaDir && oldMediaDir.isDirectory()) {
         migrateMediaFiles(oldMediaDir, targetMediaDir, transfer);
     }
+    // Switched now, not at the commit: media recorded while the file is written lands with the
+    // rest (#3738).
+    mediaDirectory_ = targetMediaDir;
+    // A comp render still running was stitched from the old folder; it is dropped when it lands.
+    if (oldMediaDir != mediaDirectory_)
+        CompService::getInstance().rerenderPending();
 
     if (requiresV1ProjectCopy() &&
         daw::audio::convertFourOscDevices(TrackManager::getInstance()) > 0)
@@ -697,9 +703,8 @@ std::optional<ProjectManager::PendingSave> ProjectManager::prepareSave(const juc
     PendingSave pending;
     pending.file = std::move(actualFile);
     pending.name = std::move(projectName);
-    pending.oldMediaDirectory = std::move(oldMediaDir);
-    pending.mediaDirectory = std::move(targetMediaDir);
     pending.generation = projectGeneration_;
+    pending.sequence = ++saveSequence_;
 
     ProjectInfo info = currentProject_;
     info.filePath = pending.file.getFullPathName();
@@ -735,9 +740,11 @@ bool ProjectManager::commitSave(PendingSave pending, bool written, const juce::S
             "The project could not be saved. Please check disk space and file permissions.";
         return false;
     }
-    // The file is written; a project closed or replaced since then keeps its own state.
-    if (pending.generation != projectGeneration_)
+    // The file is written; a project closed or replaced since, or a later save already committed,
+    // keeps its own state.
+    if (pending.generation != projectGeneration_ || pending.sequence < committedSaveSequence_)
         return true;
+    committedSaveSequence_ = pending.sequence;
 
     const bool wasOpen = isProjectOpen_;
     currentProject_.filePath = pending.file.getFullPathName();
@@ -749,11 +756,6 @@ bool ProjectManager::commitSave(PendingSave pending, bool written, const juce::S
     isProjectOpen_ = true;
     if (!wasOpen)
         interactiveRecoveryAllowedForCurrentOpen_ = true;
-    mediaDirectory_ = std::move(pending.mediaDirectory);
-    // A comp render still running was stitched from the old folder; it is dropped when it lands.
-    if (pending.oldMediaDirectory != mediaDirectory_)
-        CompService::getInstance().rerenderPending();
-
     // An edit made while the file was written is not in it, so the project stays dirty.
     if (mutationRevision_ == pending.revision) {
         clearDirty();

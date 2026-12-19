@@ -669,6 +669,39 @@ TEST_CASE("A save written off the thread leaves the project dirty after an edit 
     projects.setAutoSaveEnabled(true, 60);
 }
 
+TEST_CASE("A save prepared earlier never commits over a later one", "[project][save][3738]") {
+    ScopedTestDataDir dataDir("magda-save-order-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    // Saved once first: the first save opens the project, which alone would drop the older commit.
+    REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
+    const auto first = testTempRoot().getNonexistentChildFile("SaveOrderFirst", ".mgd");
+    const auto second = testTempRoot().getNonexistentChildFile("SaveOrderSecond", ".mgd");
+    const juce::ScopeGuard removeSaves{[&] {
+        first.getSiblingFile(first.getFileNameWithoutExtension()).deleteRecursively();
+        second.getSiblingFile(second.getFileNameWithoutExtension()).deleteRecursively();
+    }};
+
+    auto older = projects.prepareSave(first, ProjectManager::MediaTransfer::Move);
+    REQUIRE(older.has_value());
+    // Media recorded while the file is written goes where the saved project expects it.
+    CHECK(projects.getMediaDirectory().getParentDirectory() == older->file.getParentDirectory());
+
+    auto newer = projects.prepareSave(second, ProjectManager::MediaTransfer::Move);
+    REQUIRE(newer.has_value());
+    const auto newerFile = newer->file;
+    juce::String error;
+    REQUIRE(ProjectManager::writeSave(*older, error));
+    REQUIRE(ProjectManager::writeSave(*newer, error));
+    REQUIRE(projects.commitSave(std::move(*newer), true, error));
+    REQUIRE(projects.commitSave(std::move(*older), true, error));
+    CHECK(projects.getCurrentProjectFile() == newerFile);
+    CHECK(projects.getMediaDirectory().getParentDirectory() == newerFile.getParentDirectory());
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
 TEST_CASE("Clean shutdown removes the never-saved recovery slot", "[project][autosave][1771]") {
     ScopedTestDataDir dataDir("magda-untitled-autosave-shutdown-test");
     ProjectTestFixture fixture;

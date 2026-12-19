@@ -434,10 +434,9 @@ class ProjectManager {
         juce::var document;
         juce::File file;
         juce::String name;
-        juce::File oldMediaDirectory;
-        juce::File mediaDirectory;
         std::uint64_t generation = 0;
         std::uint64_t revision = 0;
+        std::uint64_t sequence = 0;
     };
     std::optional<PendingSave> prepareSave(const juce::File& file, MediaTransfer transfer);
     static bool writeSave(const PendingSave& pending, juce::String& error);
@@ -626,6 +625,9 @@ class ProjectManager {
     /// A background save's writer, running from prepareSave until its commit.
     std::thread saveThread_;
     bool saveInFlight_ = false;
+    /// Saves in the order they were prepared; one prepared earlier never commits over a later one.
+    std::uint64_t saveSequence_ = 0;
+    std::uint64_t committedSaveSequence_ = 0;
     void joinSaveThread();
     bool canSaveInPlace();
 
