@@ -638,6 +638,14 @@ void TrackManager::deleteTrack(TrackId trackId) {
     if (track->padLink)
         padChannelStash_[{track->padLink->gridId, track->padLink->padId}] = *track;
 
+    // Copied out: the calls below change tracks_, which can move or remove this entry (#3732).
+    const auto parentId = track->hasParent() ? track->parentId : INVALID_TRACK_ID;
+    std::vector<DeviceId> multiOutDevices;
+    for (const auto& element : track->chain.fxChainElements)
+        if (isDevice(element) && magda::getDevice(element).multiOut.isMultiOut)
+            multiOutDevices.push_back(magda::getDevice(element).id);
+    track = nullptr;
+
     auto& clipManager = magda::ClipManager::getInstance();
     auto clipIds = clipManager.getClipsOnTrack(trackId);
     DBG("TrackManager::deleteTrack clip cleanup trackId=" << trackId
@@ -648,25 +656,19 @@ void TrackManager::deleteTrack(TrackId trackId) {
         << trackId << " remainingClipIds=" << formatClipIds(clipManager.getClipsOnTrack(trackId)));
 
     // If this track has a parent, remove it from parent's children
-    if (track->hasParent()) {
-        if (auto* parent = getTrack(track->parentId)) {
+    if (parentId != INVALID_TRACK_ID) {
+        if (auto* parent = getTrack(parentId)) {
             std::erase(parent->childIds, trackId);
         }
     }
 
     // Clean up multi-out pairs for any instruments on this track
-    for (const auto& element : track->chain.fxChainElements) {
-        if (isDevice(element)) {
-            const auto& device = magda::getDevice(element);
-            if (device.multiOut.isMultiOut) {
-                deactivateAllMultiOutPairs(trackId, device.id);
-            }
-        }
-    }
+    for (const auto deviceId : multiOutDevices)
+        deactivateAllMultiOutPairs(trackId, deviceId);
 
     // If this is a group or instrument with children, recursively delete all children
-    if (track->hasChildren()) {
-        auto childrenCopy = track->childIds;
+    if (const auto* remaining = getTrack(trackId); remaining && remaining->hasChildren()) {
+        const auto childrenCopy = remaining->childIds;
         for (auto childId : childrenCopy) {
             deleteTrack(childId);
         }
