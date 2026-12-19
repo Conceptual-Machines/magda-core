@@ -90,8 +90,8 @@ class MediaDbIndexer {
         ForceAll,
     };
 
-    using TextEncoderProvider = std::function<ClapTextEncoder*()>;
-    using TokenizerProvider = std::function<RobertaTokenizer*()>;
+    using TextEncoderProvider = std::function<std::shared_ptr<ClapTextEncoder>()>;
+    using TokenizerProvider = std::function<std::shared_ptr<RobertaTokenizer>()>;
 
     // db: required. encoder: nullable, controls whether the post-scan
     // embedding backfill can run. textEncoderProvider + tokenizerProvider:
@@ -102,7 +102,7 @@ class MediaDbIndexer {
     // returning null (or providers themselves left empty) disable the
     // CLAP zero-shot tagging side of the embedding pass while still
     // producing audio embeddings (issue #1319).
-    MediaDbIndexer(MediaDatabase& db, ClapAudioEncoder* encoder,
+    MediaDbIndexer(MediaDatabase& db, std::shared_ptr<ClapAudioEncoder> encoder,
                    TextEncoderProvider textEncoderProvider = {},
                    TokenizerProvider tokenizerProvider = {});
     ~MediaDbIndexer();
@@ -152,9 +152,12 @@ class MediaDbIndexer {
 
   private:
     MediaDatabase& db_;
-    ClapAudioEncoder* encoder_;
+    std::shared_ptr<ClapAudioEncoder> encoder_;
     TextEncoderProvider textEncoderProvider_;
     TokenizerProvider tokenizerProvider_;
+    // What zeroShotTagger_ refers to, held for as long as it lives.
+    std::shared_ptr<ClapTextEncoder> textEncoder_;
+    std::shared_ptr<RobertaTokenizer> tokenizer_;
     // Built lazily on the first embedding pass that actually has pending
     // files. Held as a unique_ptr so the header doesn't have to pull in
     // MediaDbZeroShotTags.hpp.

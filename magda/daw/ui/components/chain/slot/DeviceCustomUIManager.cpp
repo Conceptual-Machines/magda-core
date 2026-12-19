@@ -1624,9 +1624,10 @@ bool DeviceCustomUIManager::createDrumGridUI(const magda::DeviceInfo& device,
             return;
         }
 
-        auto* audioEncoder = mediaCtx.audioEncoder();
-        auto* textEncoder = mediaCtx.textEncoder();
-        auto* tokenizer = mediaCtx.tokenizer();
+        // Held by the thread below, so an unload while it runs cannot free them (#3734).
+        auto audioEncoder = mediaCtx.audioEncoder();
+        auto textEncoder = mediaCtx.textEncoder();
+        auto tokenizer = mediaCtx.tokenizer();
         if (audioEncoder == nullptr || textEncoder == nullptr || tokenizer == nullptr)
             return;
 

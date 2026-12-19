@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 
 #include "PresetDbIndexer.hpp"
 
@@ -93,9 +94,10 @@ class MediaDbContext {
     void resetForReopen();
 
     MediaDatabase& db();
-    ClapAudioEncoder* audioEncoder() noexcept;
-    ClapTextEncoder* textEncoder() noexcept;
-    RobertaTokenizer* tokenizer() noexcept;
+    // Shared, so a job keeps its model alive through an unload (#3734). Loads on first use.
+    std::shared_ptr<ClapAudioEncoder> audioEncoder() noexcept;
+    std::shared_ptr<ClapTextEncoder> textEncoder() noexcept;
+    std::shared_ptr<RobertaTokenizer> tokenizer() noexcept;
 
     // Path helpers. The DB file is fixed at dataDir/MediaDB/media.db; model
     // files live in dataDir/MediaDB/models/ (Phase F's download UI will place
@@ -116,9 +118,20 @@ class MediaDbContext {
     ~MediaDbContext();
 
     std::unique_ptr<MediaDatabase> db_;
-    std::unique_ptr<ClapAudioEncoder> audioEnc_;
-    std::unique_ptr<ClapTextEncoder> textEnc_;
-    std::unique_ptr<RobertaTokenizer> tokenizer_;
+    template <typename Model, typename File>
+    std::shared_ptr<Model> loadModel(std::shared_ptr<Model>& slot, std::mutex& loading,
+                                     File&& fileOf) noexcept;
+    void dropModels() noexcept;
+
+    // The three slots are read and written under modelsMutex_; each load holds its own mutex
+    // too, so two threads never build the same model.
+    mutable std::mutex modelsMutex_;
+    std::mutex audioLoading_;
+    std::mutex textLoading_;
+    std::mutex tokenizerLoading_;
+    std::shared_ptr<ClapAudioEncoder> audioEnc_;
+    std::shared_ptr<ClapTextEncoder> textEnc_;
+    std::shared_ptr<RobertaTokenizer> tokenizer_;
     bool initAttempted_ = false;
     // Counter rather than bool so concurrent loads (audio + text + tokenizer
     // from preloadModels, or a worker triggering text-encoder load while
