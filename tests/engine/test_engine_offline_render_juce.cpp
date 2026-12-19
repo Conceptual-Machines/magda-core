@@ -27,7 +27,7 @@
  * @file test_engine_offline_render_juce.cpp
  * @brief A render on magda::engine, read back off disk (#2555).
  *
- * Here rather than in magda_tests because the render reads the project out of
+ * Here rather than in magda_engine_tests because the render reads the project out of
  * TrackManager and ClipManager, and no live session runs: the host is never put
  * on a device, so every device is built for the render.
  */

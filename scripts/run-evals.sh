@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Runs the [.eval] Catch2 suite for one provider and writes its results to the job summary.
-# Usage: run-evals.sh <magda_tests binary> <label>. MAGDA_EVAL_* come from the environment.
+# Usage: run-evals.sh <magda_api_tests binary> <label>. MAGDA_EVAL_* come from the environment.
 set -uo pipefail
 
-bin="${1:?Usage: run-evals.sh <magda_tests binary> <label>}"
-label="${2:?Usage: run-evals.sh <magda_tests binary> <label>}"
+bin="${1:?Usage: run-evals.sh <magda_api_tests binary> <label>}"
+label="${2:?Usage: run-evals.sh <magda_api_tests binary> <label>}"
 summary="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 model="${MAGDA_EVAL_MODEL:-default}"
 

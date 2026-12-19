@@ -34,7 +34,7 @@
  *
  * When a change to the plan is intended:
  *
- *     MAGDA_UPDATE_PLAN_GOLDENS=1 ./magda_tests "[goldens]"
+ *     MAGDA_UPDATE_PLAN_GOLDENS=1 ./magda_engine_tests "[goldens]"
  *
  * That rewrites every file under tests/goldens/plan and passes. The diff is
  * then the reviewable artefact, which is the entire point: a golden that is

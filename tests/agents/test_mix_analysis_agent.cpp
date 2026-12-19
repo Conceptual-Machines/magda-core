@@ -16,7 +16,7 @@ using namespace magda;
 //     heaviest-case payload size, so we can watch token cost as we iterate;
 //   * a hidden [.]-tagged live test that actually calls the configured LLM and
 //     prints the analysis. Run it explicitly:
-//       ./cmake-build-debug/tests/magda_tests "[mix_analysis][llm]"
+//       ./cmake-build-debug/tests/magda_api_tests "[mix_analysis][llm]"
 //     It is skipped from the normal suite (no keys / cost / nondeterminism).
 // ============================================================================
 

@@ -23,6 +23,7 @@ Always use Makefile targets. Never use `cmake` or `ninja` directly.
 |---------|---------|
 | `make test` | Build and run all tests |
 | `make test-build` | Build tests only |
+| `make test-engine` (`device`, `daw`, `ui`, `api`, `extension`) | Build and run one test executable; `TEST=` filters |
 | `make test-verbose` | Run tests with verbose output |
 | `make test-list` | List all available tests |
 | `make test-window` | Plugin window tests only |
@@ -54,7 +55,7 @@ Always use Makefile targets. Never use `cmake` or `ninja` directly.
 ## Key Notes
 
 - Debug build directory is `cmake-build-debug`, NOT `build/`
-- Test binary is at `cmake-build-debug/tests/magda_tests`
+- The Catch2 tests are one executable per area, `cmake-build-debug/tests/magda_<area>_tests`; `scripts/run-tests.sh` runs them all
 - App bundle is at `cmake-build-debug/magda/daw/magda_daw_app_artefacts/Debug/MAGDA.app`
 - Pre-commit hooks run clang-format automatically; if commit fails due to formatting, re-stage and commit again
 

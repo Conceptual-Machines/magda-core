@@ -1208,8 +1208,8 @@ TEST_CASE("The differ properties, swept deeply", "[.][deep][engine][plan][diff][
     // reach for when the differ or the crossfade pass changes, and the one a
     // recorded seed is expected to come out of:
     //
-    //     ./magda_tests "[deep]"
-    //     MAGDA_DIFFER_SEQUENCE=60 MAGDA_DIFFER_PLAN_SEEDS=20000 ./magda_tests "[deep]"
+    //     ./magda_engine_tests "[deep]"
+    //     MAGDA_DIFFER_SEQUENCE=60 MAGDA_DIFFER_PLAN_SEEDS=20000 ./magda_engine_tests "[deep]"
     //
     // Longer sequences are worth more than more of them: a project fourteen
     // edits old is a project that still looks like the one it started as, and

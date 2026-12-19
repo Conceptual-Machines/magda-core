@@ -6,22 +6,38 @@ This guide covers testing strategies for MAGDA, a JUCE-based DAW with its own na
 
 ## Testing Framework
 
-There are four test executables, all defined in `tests/CMakeLists.txt`:
+The test executables are all defined in `tests/CMakeLists.txt`. The model-level Catch2 tests
+build into one executable per area of `tests/`, picked by the directory of each source:
+
+| Target | Directories |
+| --- | --- |
+| `magda_engine_tests` | `engine/` (the native engine, `[engine]`) |
+| `magda_device_tests` | `devices/`, `dsp/` |
+| `magda_daw_tests` | `audio/`, `automation/`, `clips/`, `core/`, `media/`, `midi/`, `project/`, `routing/`, `utilities/` |
+| `magda_ui_tests` | `ui/` |
+| `magda_api_tests` | `agents/`, `controllers/`, `integration/`, `remote/` |
+| `magda_extension_tests` | `extensions/`, and the tests that extensions add |
+
+The fixtures at the top of `tests/` build into `magda_test_support`, which each of them links.
+A new directory of tests goes into an area in `MAGDA_TEST_AREA_DIRS_*`; configure fails until it
+does. The build target `magda_tests` builds them all.
+
+The other executables:
 
 | Target | Framework | What it holds |
 | --- | --- | --- |
-| `magda_tests` | Catch2 | model-level tests, including the native engine (`[engine]`) |
 | `magda_juce_tests` | `juce::UnitTest` | tests that need a real message thread, a shared engine or UI components |
 | `magda_transport_api_tests` | Catch2 | the native transport API |
 | `magda_saved_state_tests` | Catch2 | saved device state |
 
 ```bash
-make test                                  # build and run magda_tests
+make test                                  # build and run every Catch2 executable
+make test-engine TEST="[parallel]"         # one executable: engine, device, daw, ui, api, extension
 make test-juce                             # build and run magda_juce_tests
 make test-juce JUCE_TEST="Null Diff"       # one JUCE test class
 ctest --test-dir cmake-build-debug -R 'transport_api_native|saved_device_state_native'
 
-./cmake-build-debug/tests/magda_tests "[engine]"
+./cmake-build-debug/tests/magda_engine_tests "[engine]"
 ```
 
 Prefer model-level Catch2 tests; reach for `magda_juce_tests` only when the test needs a
@@ -358,27 +374,27 @@ anything involving signals.
 make test-build
 
 # Run all tests
+make test
+
+# Run tests with a tag, in every executable
 cd cmake-build-debug
-./tests/magda_tests
+../scripts/run-tests.sh . "[plugin]"
 
-# Run tests with tag
-./tests/magda_tests "[plugin]"
-
-# Run specific test case
-./tests/magda_tests "Plugin lookup by uniqueId"
+# Run a specific test case
+./tests/magda_device_tests "Plugin lookup by uniqueId"
 
 # List all tests
-./tests/magda_tests --list-tests
+../scripts/run-tests.sh . --list-tests
 
 # Run with verbose output
-./tests/magda_tests -s
+./tests/magda_device_tests -s
 ```
 
 ## Debugging Failed Tests
 
 ```bash
 # Run test with debugger
-lldb ./tests/magda_tests
+lldb ./tests/magda_device_tests
 (lldb) run "[failing-test]"
 
 # Run with breakpoints
@@ -386,7 +402,7 @@ lldb ./tests/magda_tests
 (lldb) run
 
 # Check memory leaks (macOS)
-leaks --atExit -- ./tests/magda_tests
+leaks --atExit -- ./tests/magda_device_tests
 ```
 
 ## Coverage Analysis
@@ -397,7 +413,7 @@ cmake -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON ..
 cmake --build .
 
 # Run tests
-./tests/magda_tests
+../scripts/run-tests.sh .
 
 # Generate coverage report
 lcov --capture --directory . --output-file coverage.info
