@@ -240,6 +240,21 @@ TEST_CASE("A zone of a list plays its own markers", "[devices][sampler][3098]") 
     CHECK(fromParameters.play(60, 1.0f, 8).getSample(0, 0) == Catch::Approx(501.0f));
 }
 
+TEST_CASE("A playing note keeps the Sample Start it began with", "[devices][sampler][3731]") {
+    auto zone = rampZone(1024);
+    zone.regionFromParameters = true;
+    ZoneSynth synth({zone});
+    CHECK(synth.play(60, 1.0f, 8).getSample(0, 0) == Catch::Approx(1.0f));
+
+    // Moved past where the note is reading, for the next note: this one plays on.
+    synth.voice().setParameterRegion({.start = 500 / 44100.0});
+    juce::AudioBuffer<float> next(1, 8);
+    next.clear();
+    juce::MidiBuffer none;
+    synth.synth.renderNextBlock(next, none, 0, 8);
+    CHECK(next.getSample(0, 0) == Catch::Approx(9.0f));
+}
+
 TEST_CASE("Short sampler notes render between their MIDI edges",
           "[devices][sampler][short-notes]") {
     using namespace magda::daw::audio;
