@@ -4,7 +4,6 @@
 #pragma once
 
 #include <array>
-#include <bitset>
 #include <cstdint>
 #include <span>
 
@@ -85,7 +84,7 @@ class MidiFilterPlugin : public MidiMagdaDevice {
     std::array<float, kNumParams> values_{};
     std::array<ParameterUtils::ParameterDomain, kNumParams> domains_{};
     midi_rules::HeldNotes held_;
-    std::bitset<16 * 128> blocked_;  ///< Note-ons blocked, so their note-offs are too.
+    midi_rules::FilterSettings appliedFilter_;  ///< What the held notes were judged by.
 
     juce::AbstractFifo monitorFifo_{kMonitorCapacity};
     std::array<MonitorEntry, kMonitorCapacity> monitorEntries_{};

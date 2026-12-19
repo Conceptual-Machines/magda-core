@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <magda/sdk/device/Midi.hpp>
 #include <span>
 
 namespace magda::daw::audio::midi_rules {
@@ -19,6 +20,7 @@ struct KeySettings {
     int steps = 0;  ///< Scale degrees.
     int semitones = 0;
     int octaves = 0;
+    bool operator==(const KeySettings&) const = default;
 };
 
 namespace detail {
@@ -87,6 +89,15 @@ constexpr int keyNote(int note, const KeySettings& key, std::span<const int> sca
     return note >= 0 && note <= 127 ? note : -1;
 }
 
+/// A note-on (velocity above 0) or note-off at @p sample of the block.
+inline sdk::MidiEvent noteEvent(bool on, int channel, int note, int velocity,
+                                std::uint32_t sourceId, std::int32_t sample = 0) {
+    const std::array<std::uint8_t, 3> bytes{
+        static_cast<std::uint8_t>((on ? 0x90 : 0x80) | (channel & 0x0F)),
+        static_cast<std::uint8_t>(note & 0x7F), static_cast<std::uint8_t>(on ? velocity : 0)};
+    return sdk::MidiEvent::fromBytes(bytes.data(), 3, sample, 0.0f, sourceId);
+}
+
 /// The message kinds the Filter switches on and off.
 enum class MessageKind { Note, Controller, PitchBend, Pressure, Program, Other };
 
@@ -117,6 +128,7 @@ struct FilterSettings {
     int velocityHigh = 127;
     int channel = 0;                                                ///< 1-16; 0 is every channel.
     std::array<bool, 6> kinds{true, true, true, true, true, true};  ///< By MessageKind.
+    bool operator==(const FilterSettings&) const = default;
 };
 
 /**
@@ -146,18 +158,25 @@ constexpr bool filterPasses(std::span<const std::uint8_t> bytes,
 }
 
 /**
- * @brief The notes a device has sent on, by input channel and note, so each note-off goes out at
- *        the pitch its note-on did.
+ * @brief The notes pressed into a device, by input channel and note, and what each sounds as.
  *
- * Two input notes that land on one output note are counted, so the output note ends with the last
- * of them. Fixed size: it lives on the audio thread.
+ * A pressed note may be silent (dropped or blocked) and start later, when the device's settings
+ * change; a sounding one ends at the pitch it went out at. Two input notes on one output note are
+ * counted, so the output note ends with the last of them. Fixed size: it lives on the audio thread.
  */
 class HeldNotes {
   public:
     static constexpr int kNoNote = -1;
 
-    /// Records that input @p note on @p channel (0-15) went out as @p sent.
-    void noteOn(int channel, int note, int sent) noexcept {
+    /// Records input @p note on @p channel (0-15) as pressed, silent until sound().
+    void press(int channel, int note, int velocity, std::uint32_t sourceId) noexcept {
+        const auto i = index(channel, note);
+        velocity_[i] = static_cast<std::uint8_t>(velocity);
+        source_[i] = sourceId;
+    }
+
+    /// Records that pressed input @p note on @p channel now sounds as @p sent.
+    void sound(int channel, int note, int sent) noexcept {
         auto& slot = sent_[index(channel, note)];
         if (slot != kNoNote)
             release(channel, slot);
@@ -166,16 +185,26 @@ class HeldNotes {
     }
 
     /**
-     * @brief The note input @p note on @p channel went out as and forgets it: kNoNote when it
-     *        never went out, or when another input note still holds that output note.
+     * @brief Stops input @p note on @p channel sounding, keeping it pressed: the output note to
+     *        end, or kNoNote when it was silent or another input note still holds that note.
      */
-    int noteOff(int channel, int note) noexcept {
+    int silence(int channel, int note) noexcept {
         auto& slot = sent_[index(channel, note)];
         const int sent = slot;
         slot = kNoNote;
         if (sent == kNoNote)
             return kNoNote;
         return release(channel, sent) ? sent : kNoNote;
+    }
+
+    /// Releases input @p note on @p channel: as silence(), and it is no longer pressed.
+    int noteOff(int channel, int note) noexcept {
+        velocity_[index(channel, note)] = 0;
+        return silence(channel, note);
+    }
+
+    bool isPressed(int channel, int note) const noexcept {
+        return velocity_[index(channel, note)] != 0;
     }
 
     /// Whether input @p note on @p channel is sounding.
@@ -188,18 +217,21 @@ class HeldNotes {
         return sent_[index(channel, note)];
     }
 
-    /// Calls @p sendOff(channel, note) for every note still sounding, then forgets them all.
-    template <typename SendOff> void releaseAll(SendOff&& sendOff) {
+    /// Calls @p visit(channel, note, sent, velocity, sourceId) for every pressed note.
+    template <typename Visit> void forEachPressed(Visit&& visit) const {
         for (int channel = 0; channel < 16; ++channel)
-            for (int note = 0; note < 128; ++note)
-                if (counts_[index(channel, note)] > 0)
-                    sendOff(channel, note);
-        clear();
+            for (int note = 0; note < 128; ++note) {
+                const auto i = index(channel, note);
+                if (velocity_[i] != 0)
+                    visit(channel, note, static_cast<int>(sent_[i]), static_cast<int>(velocity_[i]),
+                          source_[i]);
+            }
     }
 
     void clear() noexcept {
         sent_.fill(kNoNote);
         counts_.fill(0);
+        velocity_.fill(0);
     }
 
     HeldNotes() noexcept {
@@ -220,6 +252,8 @@ class HeldNotes {
 
     std::array<std::int8_t, 16 * 128> sent_{};
     std::array<std::uint8_t, 16 * 128> counts_{};
+    std::array<std::uint8_t, 16 * 128> velocity_{};  ///< 0 when not pressed.
+    std::array<std::uint32_t, 16 * 128> source_{};
 };
 
 }  // namespace magda::daw::audio::midi_rules

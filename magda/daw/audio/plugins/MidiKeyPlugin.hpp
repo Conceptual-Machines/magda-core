@@ -57,6 +57,8 @@ class MidiKeyPlugin : public MidiMagdaDevice {
     std::array<float, kNumParams> values_{};
     std::array<ParameterUtils::ParameterDomain, kNumParams> domains_{};
     midi_rules::HeldNotes held_;
+    midi_rules::KeySettings appliedKey_;  ///< What the held notes are keyed by.
+    int appliedScale_ = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MidiKeyPlugin)
 };

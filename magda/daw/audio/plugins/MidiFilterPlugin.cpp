@@ -131,7 +131,6 @@ int MidiFilterPlugin::displayIndex(int index) const {
 
 void MidiFilterPlugin::reset() {
     held_.clear();
-    blocked_.reset();
 }
 
 void MidiFilterPlugin::monitor(const sdk::MidiEvent& event, bool passed) {
@@ -163,7 +162,6 @@ void MidiFilterPlugin::process(DeviceProcessContext& context) {
 
     if (in.isAllNotesOff()) {
         held_.clear();
-        blocked_.reset();
         out.setAllNotesOff(true);
     }
 
@@ -177,38 +175,59 @@ void MidiFilterPlugin::process(DeviceProcessContext& context) {
     for (int kind = 0; kind < static_cast<int>(filter.kinds.size()); ++kind)
         filter.kinds[static_cast<size_t>(kind)] = displayIndex(kNotes + kind) != 0;
 
+    // A change re-judges the notes already held, so it is heard at once, not on the next note.
+    if (filter != appliedFilter_) {
+        held_.forEachPressed(
+            [&](int channel, int note, int sent, int velocity, std::uint32_t source) {
+                const std::array<std::uint8_t, 3> pressed{static_cast<std::uint8_t>(0x90 | channel),
+                                                          static_cast<std::uint8_t>(note),
+                                                          static_cast<std::uint8_t>(velocity)};
+                const bool passes = midi_rules::filterPasses(pressed, filter);
+                if (sent >= 0 && !passes) {
+                    if (const int ended = held_.silence(channel, note); ended >= 0)
+                        out.addEvent(midi_rules::noteEvent(false, channel, ended, 0, source));
+                } else if (sent < 0 && passes) {
+                    held_.sound(channel, note, note);
+                    out.addEvent(midi_rules::noteEvent(true, channel, note, velocity, source));
+                }
+            });
+        appliedFilter_ = filter;
+    }
+
     for (int i = 0; i < in.size(); ++i) {
         const auto& event = in.event(i);
         const std::span<const std::uint8_t> bytes =
             event.numBytes > 0 ? std::span<const std::uint8_t>(event.bytes.data(), event.numBytes)
                                : std::span<const std::uint8_t>(event.longData, event.longSize);
+        const int type = event.numBytes >= 2 ? event.bytes[0] & 0xF0 : 0;
+        const int channel = event.bytes[0] & 0x0F;
+        const int note = event.bytes[1];
+        const bool noteOn = type == 0x90 && event.numBytes > 2 && event.bytes[2] > 0;
+        const bool noteOff = type == 0x80 || (type == 0x90 && !noteOn);
+
         bool passes = false;
-        if (event.numBytes >= 2 &&
-            ((event.bytes[0] & 0xF0) == 0x80 ||
-             ((event.bytes[0] & 0xF0) == 0x90 && (event.numBytes < 3 || event.bytes[2] == 0)))) {
-            const int channel = event.bytes[0] & 0x0F;
-            const int note = event.bytes[1];
+        if (noteOff) {
             // A note-off follows its note-on; one whose note-on came before the device is judged
             // on its own, without velocity.
-            const auto slot = static_cast<std::size_t>(channel * 128 + note);
-            if (held_.isHeld(channel, note)) {
+            if (held_.isPressed(channel, note)) {
                 passes = held_.noteOff(channel, note) >= 0;
-            } else if (blocked_.test(slot)) {
-                blocked_.reset(slot);
             } else {
                 auto unjudged = filter;
                 unjudged.velocityLow = 0;
                 passes = midi_rules::filterPasses(bytes, unjudged);
             }
+        } else if (noteOn) {
+            if (held_.isPressed(channel, note)) {
+                if (const int previous = held_.noteOff(channel, note); previous >= 0)
+                    out.addEvent(midi_rules::noteEvent(false, channel, previous, 0, event.sourceId,
+                                                       event.sample));
+            }
+            held_.press(channel, note, event.bytes[2], event.sourceId);
+            passes = midi_rules::filterPasses(bytes, filter);
+            if (passes)
+                held_.sound(channel, note, note);
         } else {
             passes = midi_rules::filterPasses(bytes, filter);
-            const bool noteOn = event.numBytes == 3 && (event.bytes[0] & 0xF0) == 0x90;
-            if (noteOn) {
-                const int channel = event.bytes[0] & 0x0F;
-                blocked_.set(static_cast<std::size_t>(channel * 128 + event.bytes[1]), !passes);
-                if (passes)
-                    held_.noteOn(channel, event.bytes[1], event.bytes[1]);
-            }
         }
         if (passes)
             out.addEvent(event);

@@ -117,9 +117,9 @@ void MidiKeyPlugin::process(DeviceProcessContext& context) {
     }
 
     const auto& scales = music::scaleIntervals;
-    const auto& scale = scales[static_cast<size_t>(juce::jlimit(
-                                   0, static_cast<int>(scales.size()) - 1, displayIndex(kScale)))]
-                            .notes;
+    const int scaleIndex =
+        juce::jlimit(0, static_cast<int>(scales.size()) - 1, displayIndex(kScale));
+    const auto& scale = scales[static_cast<size_t>(scaleIndex)].notes;
     const midi_rules::KeySettings key{
         .root = displayIndex(kRoot),
         .outOfScale = static_cast<midi_rules::OutOfScale>(displayIndex(kOutOfScale)),
@@ -127,6 +127,24 @@ void MidiKeyPlugin::process(DeviceProcessContext& context) {
         .semitones = displayIndex(kSemitones),
         .octaves = displayIndex(kOctaves),
     };
+
+    // A change moves the notes already held, so it is heard at once, not on the next note.
+    if (key != appliedKey_ || scaleIndex != appliedScale_) {
+        held_.forEachPressed(
+            [&](int channel, int note, int sent, int velocity, std::uint32_t source) {
+                const int target = midi_rules::keyNote(note, key, scale);
+                if (target == sent)
+                    return;
+                if (const int ended = held_.silence(channel, note); ended >= 0)
+                    out.addEvent(midi_rules::noteEvent(false, channel, ended, 0, source));
+                if (target >= 0) {
+                    held_.sound(channel, note, target);
+                    out.addEvent(midi_rules::noteEvent(true, channel, target, velocity, source));
+                }
+            });
+        appliedKey_ = key;
+        appliedScale_ = scaleIndex;
+    }
 
     for (int i = 0; i < in.size(); ++i) {
         auto event = in.event(i);
@@ -142,24 +160,22 @@ void MidiKeyPlugin::process(DeviceProcessContext& context) {
 
         if (noteOn) {
             // A repeated note-on ends the note it started before.
-            if (held_.isHeld(channel, note)) {
-                if (const int previous = held_.noteOff(channel, note); previous >= 0) {
-                    auto off = event;
-                    off.bytes = {static_cast<std::uint8_t>(0x80 | channel),
-                                 static_cast<std::uint8_t>(previous), 0};
-                    out.addEvent(off);
-                }
+            if (held_.isPressed(channel, note)) {
+                if (const int previous = held_.noteOff(channel, note); previous >= 0)
+                    out.addEvent(midi_rules::noteEvent(false, channel, previous, 0, event.sourceId,
+                                                       event.sample));
             }
+            held_.press(channel, note, event.bytes[2], event.sourceId);
             const int sent = midi_rules::keyNote(note, key, scale);
             if (sent < 0)
                 continue;
-            held_.noteOn(channel, note, sent);
+            held_.sound(channel, note, sent);
             event.bytes[1] = static_cast<std::uint8_t>(sent);
             out.addEvent(event);
         } else if (noteOff) {
             // A note-off with no note-on here started before the device did: key it as it stands.
-            const int sent = held_.isHeld(channel, note) ? held_.noteOff(channel, note)
-                                                         : midi_rules::keyNote(note, key, scale);
+            const int sent = held_.isPressed(channel, note) ? held_.noteOff(channel, note)
+                                                            : midi_rules::keyNote(note, key, scale);
             if (sent < 0)
                 continue;
             event.bytes[1] = static_cast<std::uint8_t>(sent);

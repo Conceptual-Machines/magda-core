@@ -107,28 +107,40 @@ TEST_CASE("Filter checks the note range, velocity and channel", "[midi][filter][
 
 TEST_CASE("Held notes end at the pitch they went out at", "[midi][3756]") {
     rules::HeldNotes held;
-    held.noteOn(0, 61, 62);
+    held.press(0, 61, 100, 7);
+    held.sound(0, 61, 62);
     CHECK(held.isHeld(0, 61));
     CHECK(held.noteOff(0, 61) == 62);
-    CHECK_FALSE(held.isHeld(0, 61));
+    CHECK_FALSE(held.isPressed(0, 61));
     CHECK(held.noteOff(0, 61) == rules::HeldNotes::kNoNote);
 }
 
 TEST_CASE("Two input notes on one output note end with the last of them", "[midi][3756]") {
     rules::HeldNotes held;
-    held.noteOn(0, 60, 60);
-    held.noteOn(0, 61, 60);
+    held.press(0, 60, 100, 0);
+    held.sound(0, 60, 60);
+    held.press(0, 61, 100, 0);
+    held.sound(0, 61, 60);
     CHECK(held.noteOff(0, 60) == rules::HeldNotes::kNoNote);
     CHECK(held.noteOff(0, 61) == 60);
 }
 
-TEST_CASE("Releasing all held notes ends each output note once", "[midi][3756]") {
+TEST_CASE("A silenced note stays pressed with its velocity and source", "[midi][3756]") {
     rules::HeldNotes held;
-    held.noteOn(0, 60, 60);
-    held.noteOn(0, 61, 60);
-    held.noteOn(9, 36, 38);
-    int offs = 0;
-    held.releaseAll([&offs](int, int) { ++offs; });
-    CHECK(offs == 2);
-    CHECK_FALSE(held.isHeld(0, 60));
+    held.press(9, 36, 90, 7);
+    held.sound(9, 36, 38);
+    CHECK(held.silence(9, 36) == 38);
+    CHECK(held.isPressed(9, 36));
+    CHECK_FALSE(held.isHeld(9, 36));
+    int visits = 0;
+    held.forEachPressed(
+        [&visits](int channel, int note, int sent, int velocity, std::uint32_t source) {
+            ++visits;
+            CHECK(channel == 9);
+            CHECK(note == 36);
+            CHECK(sent == rules::HeldNotes::kNoNote);
+            CHECK(velocity == 90);
+            CHECK(source == 7);
+        });
+    CHECK(visits == 1);
 }

@@ -46,21 +46,36 @@ juce::MidiMessage off(int channel, int note) {
 }
 }  // namespace
 
-TEST_CASE("Key moves a note and ends it where it went, after the key changes",
-          "[midi][key][3756]") {
+TEST_CASE("Key moves a held note as soon as the key changes", "[midi][key][3756]") {
     audio::MidiKeyPlugin key;
     prepare(key);
     setReal(key, audio::MidiKeyPlugin::kSteps, 2.0f);  // C major, two degrees up
 
-    auto first = run(key, {on(1, 60)});
+    auto first = run(key, {on(1, 60, 90)});
     REQUIRE(first.size() == 1);
     CHECK(first.message(0).getNoteNumber() == 64);
 
-    setReal(key, audio::MidiKeyPlugin::kSteps, 0.0f);
-    auto second = run(key, {off(1, 60)});
-    REQUIRE(second.size() == 1);
-    CHECK(second.message(0).isNoteOff());
-    CHECK(second.message(0).getNoteNumber() == 64);
+    setReal(key, audio::MidiKeyPlugin::kSteps, 4.0f);
+    auto moved = run(key, {});
+    REQUIRE(moved.size() == 2);
+    CHECK(moved.message(0).isNoteOff());
+    CHECK(moved.message(0).getNoteNumber() == 64);
+    CHECK(moved.message(1).isNoteOn());
+    CHECK(moved.message(1).getNoteNumber() == 67);
+    CHECK(moved.message(1).getVelocity() == 90);
+    CHECK(moved.sourceId(1) == 5);
+
+    auto released = run(key, {off(1, 60)});
+    REQUIRE(released.size() == 1);
+    CHECK(released.message(0).getNoteNumber() == 67);
+}
+
+TEST_CASE("Key leaves a held note alone when a change doesn't move it", "[midi][key][3756]") {
+    audio::MidiKeyPlugin key;
+    prepare(key);
+    run(key, {on(1, 60)});
+    setReal(key, audio::MidiKeyPlugin::kOutOfScale, 1.0f);  // C is in the scale either way
+    CHECK(run(key, {}).size() == 0);
 }
 
 TEST_CASE("Key passes what isn't a note and keeps its source", "[midi][key][3756]") {
@@ -74,13 +89,17 @@ TEST_CASE("Key passes what isn't a note and keeps its source", "[midi][key][3756
     CHECK(out.sourceId(1) == 5);
 }
 
-TEST_CASE("Key drops a note outside the scale and its note-off with it", "[midi][key][3756]") {
+TEST_CASE("Key drops a note outside the scale and starts it once the scale lets it",
+          "[midi][key][3756]") {
     audio::MidiKeyPlugin key;
     prepare(key);
     setReal(key, audio::MidiKeyPlugin::kOutOfScale, 4.0f);  // Drop
     CHECK(run(key, {on(1, 61)}).size() == 0);
     setReal(key, audio::MidiKeyPlugin::kOutOfScale, 0.0f);
-    // Keyed as it stands now, the stray note-off is C#: harmless, and it ends nothing held.
+    auto started = run(key, {});
+    REQUIRE(started.size() == 1);
+    CHECK(started.message(0).isNoteOn());
+    CHECK(started.message(0).getNoteNumber() == 61);
     CHECK(run(key, {off(1, 61)}).size() == 1);
 }
 
@@ -95,12 +114,18 @@ TEST_CASE("Filter blocks by range and lets the note-off of a passed note through
     REQUIRE(first.size() == 1);
     CHECK(first.message(0).getNoteNumber() == 36);
 
-    // The range moves while the kick is held: its note-off still goes out.
+    // The range moves while both are held: the kick ends and the snare starts, at once.
     setReal(filter, audio::MidiFilterPlugin::kNoteLow, 38.0f);
     setReal(filter, audio::MidiFilterPlugin::kNoteHigh, 38.0f);
-    auto second = run(filter, {off(10, 36)});
-    REQUIRE(second.size() == 1);
-    CHECK(second.message(0).isNoteOff());
+    auto moved = run(filter, {});
+    REQUIRE(moved.size() == 2);
+    CHECK(moved.message(0).isNoteOff());
+    CHECK(moved.message(0).getNoteNumber() == 36);
+    CHECK(moved.message(1).isNoteOn());
+    CHECK(moved.message(1).getNoteNumber() == 38);
+
+    CHECK(run(filter, {off(10, 36)}).size() == 0);
+    CHECK(run(filter, {off(10, 38)}).size() == 1);
 }
 
 TEST_CASE("Filter blocks a note-on by velocity and its note-off with it", "[midi][filter][3756]") {
