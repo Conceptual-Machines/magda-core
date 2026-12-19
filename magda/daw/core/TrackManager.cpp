@@ -683,6 +683,10 @@ void TrackManager::deleteTrack(TrackId trackId) {
     const juce::String trackInputId = "track:" + juce::String(trackId);
     std::vector<TrackId> audioInputListeners;
     std::vector<TrackId> midiInputListeners;
+    // First, so clearing an audio input below does not put back a MIDI input naming this track.
+    for (auto& t : tracks_)
+        if (t.midiInputBeforeAudio == trackInputId)
+            t.midiInputBeforeAudio = {};
     for (const auto& t : tracks_) {
         if (t.audioInputDevice == trackInputId)
             audioInputListeners.push_back(t.id);
@@ -986,9 +990,11 @@ ExternalTrackRouting TrackManager::externalRoutingInto(const std::vector<TrackId
         });
         if (sendsIn || listensToADoomedTrack(track.audioInputDevice) ||
             listensToADoomedTrack(track.midiInputDevice) ||
-            listensToADoomedTrack(track.midiOutputDevice))
+            listensToADoomedTrack(track.midiOutputDevice) ||
+            listensToADoomedTrack(track.midiInputBeforeAudio))
             routing.tracks.push_back({track.id, track.sends, track.audioInputDevice,
-                                      track.midiInputDevice, track.midiOutputDevice});
+                                      track.midiInputDevice, track.midiOutputDevice,
+                                      track.midiInputBeforeAudio});
 
         collectSidechainsInto(track.chain.fxChainElements, ChainNodePath::trackLevel(track.id),
                               doomed, routing.sidechains);
@@ -1011,6 +1017,8 @@ void TrackManager::restoreExternalRouting(const ExternalTrackRouting& routing) {
         // Through the setters, so the engine follows the routing back.
         setTrackAudioInput(entry.trackId, entry.audioInputDevice);
         setTrackMidiInput(entry.trackId, entry.midiInputDevice);
+        if (auto* track = getTrack(entry.trackId))
+            track->midiInputBeforeAudio = entry.midiInputBeforeAudio;
         if (entry.midiOutputDevice.startsWith("track:"))
             setTrackMidiOutput(entry.trackId, entry.midiOutputDevice);
     }
@@ -1797,6 +1805,9 @@ void TrackManager::setTrackMidiInput(TrackId trackId, const juce::String& device
         }
     }
 
+    // A MIDI input chosen here replaces the one an audio input put aside.
+    track->midiInputBeforeAudio = {};
+
     // Audio and MIDI input are mutually exclusive — clear audio input when enabling MIDI
     if (!deviceId.isEmpty() && !track->audioInputDevice.isEmpty()) {
         DBG("  -> Clearing audio input (mutually exclusive with MIDI)");
@@ -1918,12 +1929,14 @@ void TrackManager::setTrackAudioInput(TrackId trackId, const juce::String& devic
     // Audio and MIDI input are mutually exclusive — clear MIDI input when enabling audio
     if (!deviceId.isEmpty() && !track->midiInputDevice.isEmpty()) {
         DBG("  -> Clearing MIDI input (mutually exclusive with audio)");
+        const auto midiInput = track->midiInputDevice;
         setTrackMidiInput(trackId, "");
         // Re-fetch: setTrackMidiInput triggers notifyTrackPropertyChanged which may
         // cause listeners to modify the tracks_ vector, invalidating our pointer.
         track = getTrack(trackId);
         if (!track)
             return;
+        track->midiInputBeforeAudio = midiInput;
     }
 
     // Update track state
@@ -1932,6 +1945,12 @@ void TrackManager::setTrackAudioInput(TrackId trackId, const juce::String& devic
     notifyTrackAudioInputChanged(trackId);
     notifyTrackPropertyChanged(trackId);
     syncMultiOutChildOutputsForSource(trackId);
+
+    track = getTrack(trackId);
+    if (deviceId.isEmpty() && track != nullptr && track->midiInputBeforeAudio.isNotEmpty()) {
+        const auto midiInput = track->midiInputBeforeAudio;
+        setTrackMidiInput(trackId, midiInput);
+    }
 }
 
 void TrackManager::setTrackAudioOutput(TrackId trackId, const juce::String& routing) {
@@ -1979,6 +1998,12 @@ bool TrackManager::applyTrackRoutingStates(const std::vector<TrackRoutingState>&
     // listeners may read other tracks synchronously from their callbacks.
     for (const auto& state : states) {
         auto* track = getTrack(state.trackId);
+        // A state is whole: one that sets the MIDI input or clears the audio input drops what was
+        // put aside, and one that turns the audio input on puts the MIDI input aside.
+        if (state.midiInput.isNotEmpty() || state.audioInput.isEmpty())
+            track->midiInputBeforeAudio = {};
+        else if (track->audioInputDevice.isEmpty() && track->midiInputDevice.isNotEmpty())
+            track->midiInputBeforeAudio = track->midiInputDevice;
         track->audioInputDevice = state.audioInput;
         track->midiInputDevice = state.midiInput;
         track->audioOutputDevice = state.audioOutput;

@@ -121,6 +121,8 @@ struct TrackInfo {
     juce::String audioOutputDevice;  // Audio output routing (default: "master")
     int midiInputChannel = 0;        // Channel the MIDI input passes, 1-16, or 0 for any (#2209)
     int midiOutputChannel = 0;       // Channel the MIDI Out rewrites to, 1-16, or 0 to leave as is
+    /// The MIDI input the audio input cleared, put back when the audio input goes back to none.
+    juce::String midiInputBeforeAudio;
 
     TrackRoutingState routingState() const {
         return {id,
@@ -200,6 +202,7 @@ struct TrackInfo {
             mixerFaderTopInset = other.mixerFaderTopInset;
             activeSessionClipId = other.activeSessionClipId;
             midiInputDevice = other.midiInputDevice;
+            midiInputBeforeAudio = other.midiInputBeforeAudio;
             midiOutputDevice = other.midiOutputDevice;
             audioInputDevice = other.audioInputDevice;
             audioOutputDevice = other.audioOutputDevice;
@@ -315,6 +318,7 @@ struct TrackInfo {
             recordArmed = false;
             inputMonitor = InputMonitorMode::Off;
             midiInputDevice = "";
+            midiInputBeforeAudio = "";
             midiInputChannel = 0;
             audioInputDevice = "";
         }

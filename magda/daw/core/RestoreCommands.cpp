@@ -29,7 +29,8 @@ juce::var routingToVar(const ExternalTrackRouting& routing) {
                                {"sends", sends},
                                {"audioInputDevice", track.audioInputDevice},
                                {"midiInputDevice", track.midiInputDevice},
-                               {"midiOutputDevice", track.midiOutputDevice}}));
+                               {"midiOutputDevice", track.midiOutputDevice},
+                               {"midiInputBeforeAudio", track.midiInputBeforeAudio}}));
     }
     juce::Array<juce::var> sidechains;
     for (const auto& sidechain : routing.sidechains)
@@ -60,6 +61,7 @@ bool routingFromVar(const juce::var& json, ExternalTrackRouting& routing, juce::
         track.audioInputDevice = entry["audioInputDevice"].toString();
         track.midiInputDevice = entry["midiInputDevice"].toString();
         track.midiOutputDevice = entry["midiOutputDevice"].toString();
+        track.midiInputBeforeAudio = entry["midiInputBeforeAudio"].toString();
         routing.tracks.push_back(std::move(track));
     }
     for (const auto& entry : listAt(json, "sidechains")) {

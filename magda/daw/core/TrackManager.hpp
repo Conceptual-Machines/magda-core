@@ -213,6 +213,7 @@ struct ExternalTrackRouting {
         juce::String audioInputDevice;
         juce::String midiInputDevice;
         juce::String midiOutputDevice;
+        juce::String midiInputBeforeAudio;
     };
 
     /// One device or rack that was sidechained to a deleted track.

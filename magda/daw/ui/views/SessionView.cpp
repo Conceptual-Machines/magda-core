@@ -792,7 +792,6 @@ class SessionView::MiniIOStrip : public juce::Component {
         audioInSelector_->onEnabledChanged = [this](bool enabled) {
             if (enabled) {
                 midiInSelector_->setEnabled(false);
-                TrackManager::getInstance().setTrackMidiInput(trackId_, "");
                 auto* trackInfo = TrackManager::getInstance().getTrack(trackId_);
                 if (trackInfo && trackInfo->audioInputDevice.startsWith("track:"))
                     TrackManager::getInstance().setTrackAudioInput(trackId_,
