@@ -259,7 +259,10 @@ void PianoRollGridComponent::paint(juce::Graphics& g) {
     // Draw playhead line if playing
     {
         int playheadX = 0;
-        if (getPlayheadDisplayX(playheadX) && playheadX >= 0 && playheadX <= bounds.getRight()) {
+        const bool sounding = getPlayheadDisplayX(playheadX);
+        daw::ui::notePlayheadDrawn(g, sounding ? std::optional<int>(playheadX) : std::nullopt,
+                                   drawnPlayheadX_);
+        if (sounding && playheadX >= 0 && playheadX <= bounds.getRight()) {
             daw::ui::paintPlayheadLine(g, static_cast<float>(playheadX), 0.0f,
                                        static_cast<float>(bounds.getHeight()));
         }
@@ -2681,10 +2684,11 @@ void PianoRollGridComponent::setPhasePreview(double beats, bool active) {
 }
 
 void PianoRollGridComponent::setPlayheadBeat(double timelineBeat) {
-    if (playheadBeat_ != timelineBeat) {
-        playheadBeat_ = timelineBeat;
-        repaint();
-    }
+    // A session clip's playhead moves with the clip, so the beat given can be unchanged.
+    playheadBeat_ = timelineBeat;
+    int x = 0;
+    daw::ui::repaintPlayheadMove(*this, drawnPlayheadX_,
+                                 getPlayheadDisplayX(x) ? std::optional<int>(x) : std::nullopt);
 }
 
 bool PianoRollGridComponent::getPlayheadDisplayX(int& gridLocalX) const {
