@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../content/PanelContent.hpp"
+#include "unreleased_features.hpp"
 
 namespace magda::daw::ui {
 
@@ -107,8 +108,9 @@ inline AllPanelStates getDefaultPanelStates() {
 
     // Right Panel: Inspector, AI Chat, Versions
     states.rightPanel.location = PanelLocation::Right;
-    states.rightPanel.tabs = {PanelContentType::Inspector, PanelContentType::AIChatConsole,
-                              PanelContentType::Versions};
+    states.rightPanel.tabs = {PanelContentType::Inspector, PanelContentType::AIChatConsole};
+    if (kUnreleasedFeatures)
+        states.rightPanel.tabs.push_back(PanelContentType::Versions);
     states.rightPanel.activeTabIndex = 0;
     states.rightPanel.collapsed = false;
 

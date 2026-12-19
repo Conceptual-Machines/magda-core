@@ -11,6 +11,7 @@
 #include "core/TechnicalText.hpp"
 #include "core/TrackManager.hpp"
 #include "core/UndoManager.hpp"
+#include "unreleased_features.hpp"
 
 namespace magda {
 
@@ -382,10 +383,11 @@ void MenuManager::addBuiltInItems(juce::PopupMenu& menu, int builtIn) {
                          trEllipsis("menu.file.save_project_as") +
                              keyHint(CommandIDs::saveProjectAs),
                          true, false);
-            menu.addItem(CommitVersion,
-                         trEllipsis("menu.file.commit_version") +
-                             keyHint(CommandIDs::commitVersion),
-                         true, false);
+            if (kUnreleasedFeatures)
+                menu.addItem(CommitVersion,
+                             trEllipsis("menu.file.commit_version") +
+                                 keyHint(CommandIDs::commitVersion),
+                             true, false);
             menu.addSeparator();
             menu.addItem(ProjectSettings,
                          trEllipsis("menu.file.project_settings") +
