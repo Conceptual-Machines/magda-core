@@ -177,7 +177,10 @@ void ClipMidiSource::startNote(juce::MidiBuffer& out, const BlockInfo& block,
 
     // A pitch struck again while it still sounds ends where the new note begins: the compile
     // dropped the first note's off, and a receiver may ignore a note-on for a held key (#3729).
-    if (active_.active(channel, note) && active_.owner(channel, note) == clip.clipId)
+    // A generated note and a clip note of one pitch share the key instead (#3640).
+    const bool sharesKey = event.generated || active_.generated(channel, note);
+    if (active_.active(channel, note) && active_.owner(channel, note) == clip.clipId &&
+        (std::isfinite(endBeat) || !sharesKey))
         endNote(out, block.eventForBeat(timelineBeat), channel, note);
 
     // The dynamics scale the velocity as it plays; the clip keeps the one written.
@@ -190,7 +193,7 @@ void ClipMidiSource::startNote(juce::MidiBuffer& out, const BlockInfo& block,
     if (!active_.active(channel, note))
         ++activeCount_;
 
-    active_.start(channel, note, clip.clipId, timelineBeat, endBeat);
+    active_.start(channel, note, clip.clipId, timelineBeat, endBeat, event.generated);
 }
 
 void ClipMidiSource::collectBentHits(const MidiClipPlayback& clip, const MidiFoldPass& pass,
