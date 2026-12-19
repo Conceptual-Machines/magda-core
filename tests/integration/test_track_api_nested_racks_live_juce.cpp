@@ -10,7 +10,7 @@
 // real `TrackManager` rather than a mock.
 //
 // test_track_api_nested_racks.cpp covers the same operations through
-// `MockTrackApi`, which is worth having — it is what stops the mock quietly
+// `MockTrackApi`, which is worth having - it is what stops the mock quietly
 // agreeing with a facade that has lost depth again. But a mock I wrote passing
 // tests I wrote proves the mock, not the forwarding. These run the same shapes
 // through `TrackApiLive`, so what is asserted is that the real model answers.
@@ -69,7 +69,7 @@ class TrackApiNestedRacksLiveTest final : public juce::UnitTest {
             expect(magda::isDevice(withDevice->elements.front()));
 
             // The triple form cannot see the inner rack, because there is no
-            // triple that names it — the limitation this issue is about.
+            // triple that names it - the limitation this issue is about.
             expect(api.getRack(track, innerRack) == nullptr);
         }
 
@@ -157,7 +157,7 @@ class TrackApiNestedRacksLiveTest final : public juce::UnitTest {
             // could not catch: it failed closed at the first miss while the
             // real resolver carried the last rack it had seen forward, so a
             // write through `outer > missingChain > missingRack` landed on
-            // `outer` — a mutation of a node the caller never named.
+            // `outer` - a mutation of a node the caller never named.
             const auto brokenMiddle = rackPath.withChain(9999).withRack(9998);
             expect(api.getRackByPath(brokenMiddle) == nullptr);
 
@@ -208,7 +208,7 @@ class TrackApiNestedRacksLiveTest final : public juce::UnitTest {
             const auto pathB = ChainNodePath::rack(track, rackB);
 
             // Rack after Rack. `rackB` is a *sibling* of `rackA`, not inside
-            // it — with the chain context cleared, the second step used to
+            // it - with the chain context cleared, the second step used to
             // search the track list again and find it.
             expect(api.getRackByPath(pathA.withRack(rackB)) == nullptr);
 
@@ -263,8 +263,8 @@ class TrackApiNestedRacksLiveTest final : public juce::UnitTest {
 
         beginTest("A device is not reachable through a sideways route either");
         {
-            // Device paths are the ones a remote client supplies verbatim —
-            // `toChainNodePath` builds them from whatever steps arrive — so a
+            // Device paths are the ones a remote client supplies verbatim -
+            // `toChainNodePath` builds them from whatever steps arrive - so a
             // malformed route here reaches a real device in a part of the tree
             // the caller never named.
             //

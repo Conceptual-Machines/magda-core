@@ -19,7 +19,7 @@
  *
  * That is what aux returns did. They gained their own fixed strip below the
  * arrangement, the header column learned to skip them, and the content column
- * kept giving them a lane — so it rendered every aux track twice and pushed the
+ * kept giving them a lane - so it rendered every aux track twice and pushed the
  * rest of its lanes down. It survived six months because it needs an aux track
  * to exist with something below it, and nothing in the UI creates one by
  * default.
@@ -92,7 +92,7 @@ class ArrangementRowAlignmentTest final : public juce::UnitTest {
         expect(secondRowY > 0, "the second lane should sit below the first");
 
         // The same two audio tracks, with an aux return created between them.
-        // Its row must not exist, so the second audio track keeps its position —
+        // Its row must not exist, so the second audio track keeps its position -
         // which is what keeps it level with its header.
         test::resetJuceProjectState();
         trackManager.createTrack("First", TrackType::Media);

@@ -168,7 +168,7 @@ TEST_CASE("add_arpeggio - second inversion down", "[dsl][arpeggio]") {
     magda::MagdaApiLive api;
     dsl::Interpreter interp(api);
 
-    // C major second inversion: G4(67), C5(72), E5(76) — down: E5, C5, G4
+    // C major second inversion: G4(67), C5(72), E5(76) - down: E5, C5, G4
     REQUIRE(interp.execute("track(name=\"Test\", type=\"midi\")"
                            ".clip.new(bar=1, length_bars=4)"
                            ".notes.add_arpeggio(root=C4, quality=major, beat=0, step=0.5, "
@@ -350,7 +350,7 @@ TEST_CASE("add_arpeggio - beats parameter for exact duration", "[dsl][arpeggio][
     magda::MagdaApiLive api;
     dsl::Interpreter interp(api);
 
-    // Fill only 2 beats of a 4-bar clip — step=0.5 → 4 notes
+    // Fill only 2 beats of a 4-bar clip - step=0.5 → 4 notes
     REQUIRE(
         interp.execute("track(name=\"Test\", type=\"midi\")"
                        ".clip.new(bar=1, length_bars=4)"
@@ -451,7 +451,7 @@ TEST_CASE("add_arpeggio - 9th chord", "[dsl][arpeggio]") {
     magda::MagdaApiLive api;
     dsl::Interpreter interp(api);
 
-    // C dom9 = C4(60), E4(64), G4(67), Bb4(70), D5(74) — 5 notes
+    // C dom9 = C4(60), E4(64), G4(67), Bb4(70), D5(74) - 5 notes
     REQUIRE(interp.execute("track(name=\"Test\", type=\"midi\")"
                            ".clip.new(bar=1, length_bars=4)"
                            ".notes.add_arpeggio(root=C4, quality=dom9, beat=0, step=0.5)"));
@@ -635,7 +635,7 @@ TEST_CASE("add_arpeggio - no clip context", "[dsl][arpeggio][error]") {
     magda::MagdaApiLive api;
     dsl::Interpreter interp(api);
 
-    // Create track but no clip — arpeggio should fail
+    // Create track but no clip - arpeggio should fail
     bool result = interp.execute("track(name=\"Test\", type=\"midi\")"
                                  ".notes.add_arpeggio(root=C4, quality=major, beat=0, step=0.5)");
     REQUIRE_FALSE(result);
@@ -711,7 +711,7 @@ TEST_CASE("add_arpeggio - updown with triad (3 notes)", "[dsl][arpeggio]") {
 }
 
 // ============================================================================
-// track(new=true) — forced creation
+// track(new=true) - forced creation
 // ============================================================================
 
 TEST_CASE("add_arpeggio - new=true creates separate track", "[dsl][arpeggio][track]") {

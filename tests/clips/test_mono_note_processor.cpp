@@ -274,7 +274,7 @@ TEST_CASE("Tie step with no playing note acts as normal trigger", "[mono][tie]")
     auto params = defaultParams();
     std::vector<MidiOutput> out;
 
-    // Step 0 is tie but no note playing — should play normally
+    // Step 0 is tie but no note playing - should play normally
     StepEvent evt{0, 0.001};
     proc.processBlock(&evt, 1, steps.data(), 4, params, out);
 
@@ -297,21 +297,21 @@ TEST_CASE("Tie chain: multiple ties hold the note", "[mono][tie]") {
     proc.processBlock(&evt0, 1, steps, 4, params, out);
     REQUIRE(proc.lastPlayedNote() == 60);
 
-    // Step 1: tie — holds
+    // Step 1: tie - holds
     out.clear();
     StepEvent evt1{1, 0.001};
     proc.processBlock(&evt1, 1, steps, 4, params, out);
     REQUIRE(proc.lastPlayedNote() == 60);
     REQUIRE(countNoteOns(out) == 0);
 
-    // Step 2: tie — still holds
+    // Step 2: tie - still holds
     out.clear();
     StepEvent evt2{2, 0.001};
     proc.processBlock(&evt2, 1, steps, 4, params, out);
     REQUIRE(proc.lastPlayedNote() == 60);
     REQUIRE(countNoteOns(out) == 0);
 
-    // Step 3: normal — kills old, plays new
+    // Step 3: normal - kills old, plays new
     out.clear();
     StepEvent evt3{3, 0.001};
     proc.processBlock(&evt3, 1, steps, 4, params, out);
@@ -380,7 +380,7 @@ TEST_CASE("Countdown fires before step event: note-off emitted", "[mono][countdo
     params.gateLength = 0.1f;  // Very short gate
     std::vector<MidiOutput> out;
 
-    // Play step 0 — short gate so countdown is small
+    // Play step 0 - short gate so countdown is small
     StepEvent evt0{0, 0.0};
     proc.processBlock(&evt0, 1, steps.data(), 4, params, out);
 
@@ -415,7 +415,7 @@ TEST_CASE("Step fires before countdown: step handles transition", "[mono][countd
     // (In real code this happens when countdown > bufferSamples)
     out.clear();
 
-    // Next block with step 1 at start — step fires first
+    // Next block with step 1 at start - step fires first
     StepEvent evt1{1, 0.0001};
     proc.processBlock(&evt1, 1, steps.data(), 4, params, out);
 
@@ -442,7 +442,7 @@ TEST_CASE("Countdown fires but next step is tie: note holds", "[mono][countdown]
     StepEvent evt1{1, 0.005};
     proc.processBlock(&evt1, 1, steps.data(), 4, params, out);
 
-    // Tie should hold the note — no note-off
+    // Tie should hold the note - no note-off
     REQUIRE(proc.lastPlayedNote() == 60);
     REQUIRE(countNoteOffs(out) == 0);
 }
@@ -557,7 +557,7 @@ TEST_CASE("Stuck note killed after 5 silent blocks", "[mono][safety]") {
         REQUIRE(proc.noteOffCountdown() == 0);
     }
 
-    // Now run 5 empty blocks — safety should kill the note
+    // Now run 5 empty blocks - safety should kill the note
     out.clear();
     runEmptyBlocks(proc, steps.data(), 4, params, 5, out);
     REQUIRE(countNoteOffs(out) == 1);
@@ -595,7 +595,7 @@ TEST_CASE("Silent block counter resets when step events fire", "[mono][safety]")
 }
 
 // ============================================================================
-// Edge case: tie then rest — note must die
+// Edge case: tie then rest - note must die
 // ============================================================================
 
 TEST_CASE("Tie followed by rest kills note", "[mono][tie][rest]") {
@@ -625,7 +625,7 @@ TEST_CASE("Tie followed by rest kills note", "[mono][tie][rest]") {
 }
 
 // ============================================================================
-// Edge case: glide to rest — note should die at rest
+// Edge case: glide to rest - note should die at rest
 // ============================================================================
 
 TEST_CASE("Glide into rest step kills note at rest", "[mono][glide][rest]") {
@@ -662,7 +662,7 @@ TEST_CASE("Pattern wrap-around: last step checks first for tie", "[mono][wrap]")
     auto params = defaultParams();
     std::vector<MidiOutput> out;
 
-    // Step 1 plays — next is step 0 which is tie → 100% gate
+    // Step 1 plays - next is step 0 which is tie → 100% gate
     StepEvent evt{1, 0.0};
     proc.processBlock(&evt, 1, steps, 2, params, out);
     REQUIRE(proc.noteOffCountdown() == params.stepDurationSamples - params.bufferSamples);
@@ -745,7 +745,7 @@ TEST_CASE("Full pattern with ties: all notes resolve", "[mono][full][tie]") {
     steps[2] = {64, 0, true, false, false, true};   // tie
     steps[3] = {65, 0, true, false, false, false};  // normal
     auto params = defaultParams();
-    // Use 100% gate on step 0 since next is tie — this is what the real code does.
+    // Use 100% gate on step 0 since next is tie - this is what the real code does.
     // Note: nextIsTie in the processor forces 100% gate, so countdown will be large.
     // But after the tie sets countdown=0, we need to ensure steps arrive
     // within the safety window (5 blocks) so the note doesn't get killed.
@@ -759,7 +759,7 @@ TEST_CASE("Full pattern with ties: all notes resolve", "[mono][full][tie]") {
     // Run 2 empty blocks (within safety window since countdown is still active)
     runEmptyBlocks(proc, steps, 4, params, 2, allOutput);
 
-    // Step 1: tie — holds note 60
+    // Step 1: tie - holds note 60
     StepEvent evt1{1, 0.001};
     proc.processBlock(&evt1, 1, steps, 4, params, allOutput);
     REQUIRE(proc.lastPlayedNote() == 60);
@@ -767,7 +767,7 @@ TEST_CASE("Full pattern with ties: all notes resolve", "[mono][full][tie]") {
     // Run 2 empty blocks (countdown=0, but within 5-block safety grace)
     runEmptyBlocks(proc, steps, 4, params, 2, allOutput);
 
-    // Step 2: tie — holds note 60
+    // Step 2: tie - holds note 60
     StepEvent evt2{2, 0.001};
     proc.processBlock(&evt2, 1, steps, 4, params, allOutput);
     REQUIRE(proc.lastPlayedNote() == 60);
@@ -775,7 +775,7 @@ TEST_CASE("Full pattern with ties: all notes resolve", "[mono][full][tie]") {
     // Run 2 empty blocks
     runEmptyBlocks(proc, steps, 4, params, 2, allOutput);
 
-    // Step 3: normal — kills 60, plays 65
+    // Step 3: normal - kills 60, plays 65
     StepEvent evt3{3, 0.001};
     proc.processBlock(&evt3, 1, steps, 4, params, allOutput);
     REQUIRE(proc.lastPlayedNote() == 65);

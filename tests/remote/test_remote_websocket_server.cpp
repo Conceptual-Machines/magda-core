@@ -35,7 +35,7 @@ constexpr const char* kToken = "spike-token-9f3a";
 constexpr const char* kOrigin = "http://localhost:5173";
 
 /// Reads MagdaApi live state, which asserts the message thread. The Catch2
-/// runner has no MessageManager, so suspend that assertion — the same
+/// runner has no MessageManager, so suspend that assertion - the same
 /// accommodation the other remote tests make. With no message thread to hop to,
 /// dispatch also runs inline on the connection's own thread, which makes these
 /// tests deterministic rather than timing-dependent.
@@ -393,7 +393,7 @@ TEST_CASE("Shutdown closes live connections and joins every thread",
     // Stopping with a client still connected is the bounded case: nothing can
     // interrupt a reader blocked in read(), so stop() marks the connection and
     // waits for the reader to come up for air on its own. It must not touch the
-    // socket itself — close() reads as well as writes, and a second reader on
+    // socket itself - close() reads as well as writes, and a second reader on
     // one buffered stream is a data race, not merely a slow shutdown.
     server.stop();
 
@@ -444,7 +444,7 @@ TEST_CASE("meta.deadlineMs may only shorten the deadline", "[remote][websocket][
     REQUIRE(client.connect());
 
     // A negative value used to win the min() against the server's default, and
-    // a non-positive deadline then read as "no deadline at all" — so the way to
+    // a non-positive deadline then read as "no deadline at all" - so the way to
     // escape the bound was to ask for less than none of it.
     SECTION("negative is refused") {
         REQUIRE(
@@ -501,7 +501,7 @@ TEST_CASE("A numeric id and the same digits as a string are different requests",
 
     // JSON-RPC treats the number 1 and the string "1" as distinct identifiers.
     // Flattening both to `1` in the idempotency key made the second write replay
-    // the first one's response instead of executing — and the cache is keyed on
+    // the first one's response instead of executing - and the cache is keyed on
     // the request id alone, not the method, so the mutation vanished silently.
     REQUIRE(api.project_.info.tempo == 140.0);
 }
@@ -558,7 +558,7 @@ TEST_CASE("A malformed upgrade cannot strand a connection slot", "[remote][webso
     // Authenticated, addressed to the endpoint, and carrying an Upgrade header,
     // but with a key cpp-httplib rejects: it wants 24 base64 characters. These
     // fall through to a 404 without ever reaching the WebSocket handler, so a
-    // slot claimed before the handshake would never be given back — and enough
+    // slot claimed before the handshake would never be given back - and enough
     // of them would answer every honest client with 503 until restart.
     httplib::Client http("127.0.0.1", server.boundPort());
     const httplib::Headers malformed{{"Authorization", std::string("Bearer ") + kToken},
@@ -595,7 +595,7 @@ TEST_CASE("Numbers in meta must be whole and in range", "[remote][websocket][fra
 
     // JSON has one numeric type, so any of these arrives as a double. Casting
     // that to int truncates a fraction silently and is undefined behaviour when
-    // it does not fit — neither is acceptable on a path fed by whatever a client
+    // it does not fit - neither is acceptable on a path fed by whatever a client
     // decided to send.
     REQUIRE(send(R"({"deadlineMs":250.5})") == -32600);
     REQUIRE(send(R"({"deadlineMs":1e18})") == -32600);
@@ -626,7 +626,7 @@ TEST_CASE("method must be a string", "[remote][websocket][framing][errors]") {
     REQUIRE(client.connect());
 
     // Converting whatever arrived would make `123` the operation name "123" and
-    // report it as unknown — telling the client it asked for something that does
+    // report it as unknown - telling the client it asked for something that does
     // not exist, when what it actually did was send something malformed.
     REQUIRE(errorCodeOf(roundTrip(client, R"({"jsonrpc":"2.0","id":1,"method":123})")) == -32600);
     REQUIRE(errorCodeOf(roundTrip(client, R"({"jsonrpc":"2.0","id":1,"method":true})")) == -32600);
@@ -776,7 +776,7 @@ TEST_CASE("A transport with no subscription support says so",
     MessageThreadRelaxation relax;
     MockMagdaApi api;
     RemoteApiService service(api);
-    // Deliberately no hub — the configuration an embedder gets by leaving the
+    // Deliberately no hub - the configuration an embedder gets by leaving the
     // argument off.
     RemoteWebSocketServer server(service, testOptions());
     REQUIRE(server.start());

@@ -112,7 +112,7 @@ TEST_CASE("Unigram tokenizer wraps words with CLS/SEP and tracks first subwords"
     CHECK(enc.firstSubword == std::vector<int>{1, 2, 3, 4, 5, 6});
 
     // "Krunchy" splits into three pieces, so the following word's read-out
-    // index must shift by three — the alignment bug this test exists to catch.
+    // index must shift by three - the alignment bug this test exists to catch.
     const auto multi = tok.encodeWords({"Krunchy", "Kick"}, 64);
     CHECK(multi.inputIds == std::vector<int64_t>{1, 1148, 5571, 20623, 20994, 2});
     CHECK(multi.firstSubword == std::vector<int>{1, 4});

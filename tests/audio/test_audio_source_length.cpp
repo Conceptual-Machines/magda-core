@@ -27,7 +27,7 @@
  */
 
 // ============================================================================
-// File extent — independent of loop state
+// File extent - independent of loop state
 // ============================================================================
 
 TEST_CASE("ClipDisplayInfo - file extent always covers the full source file",
@@ -146,7 +146,7 @@ TEST_CASE("ClipDisplayInfo - sourcePerUnit drives both directions", "[clip][disp
 }
 
 // ============================================================================
-// Loop region — independent of file extent
+// Loop region - independent of file extent
 // ============================================================================
 
 TEST_CASE("ClipDisplayInfo - loop region tracks magda::test::audioEvent(clip).loopStartSeconds() / "
@@ -157,7 +157,7 @@ TEST_CASE("ClipDisplayInfo - loop region tracks magda::test::audioEvent(clip).lo
     SECTION("loopEnabled with loopLength=0: sentinel falls back to remaining source") {
         // Older clips, freshly-toggled loops, and the session scheduler
         // treat (loopEnabled=true, loopLength=0) as "loop the whole
-        // source from loopStart". The editor must mirror that — without
+        // source from loopStart". The editor must mirror that - without
         // the fallback the clip would play looped in audio while the
         // overlay drew it as non-looped.
         ClipInfo clip;

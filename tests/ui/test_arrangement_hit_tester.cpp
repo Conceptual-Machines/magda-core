@@ -124,7 +124,7 @@ TEST_CASE("Panel: selection edges win within the threshold, left first", "[hit-t
     REQUIRE(panelZone(100 + SELECTION_EDGE_THRESHOLD + 1, 20, s) == PanelZone::SelectionBody);
     REQUIRE(panelZone(300 + SELECTION_EDGE_THRESHOLD + 1, 20, s) == PanelZone::EmptyLaneUpper);
 
-    // A degenerate selection: both boundaries within threshold of x — the
+    // A degenerate selection: both boundaries within threshold of x - the
     // left edge is checked first (historical isOnSelectionEdge order).
     const auto tiny = makePanelWithSelection(100.0, 104.0);
     REQUIRE(panelZone(102, 20, tiny) == PanelZone::SelectionEdgeLeft);
@@ -154,7 +154,7 @@ TEST_CASE("Panel: panelHit exposes the raw facts gesture code branches on", "[hi
     const auto s = makePanelWithSelection(100.0, 300.0);
 
     // A point just inside the left boundary is BOTH on the edge (zone) and
-    // inside the selection rectangle — gesture code needs the raw fact, the
+    // inside the selection rectangle - gesture code needs the raw fact, the
     // cursor needs the priority. The old duplicated predicates kept these
     // subtly different; panelHit carries both.
     const auto nearEdgeInside = panelHit(103, 20, s);
@@ -271,7 +271,7 @@ TEST_CASE("Clip: fade handles exist on selected audio clips only", "[hit-tester]
     REQUIRE(clipCursor(onHandle, true, NO_MODS) == CursorKind::PointingHand);
 
     // Fade-out handle at the waveform right edge; it also overlaps the
-    // resize edge — the fade handle wins (historical cursor priority).
+    // resize edge - the fade handle wins (historical cursor priority).
     const auto onFadeOut = clipHit(197, 20, s);
     REQUIRE(onFadeOut.onFadeOut);
     REQUIRE(onFadeOut.onRightEdge);

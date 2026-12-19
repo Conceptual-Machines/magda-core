@@ -39,7 +39,7 @@ TEST_CASE("Piano roll note position - absolute mode", "[pianoroll][display]") {
         double original = computeAbsoluteDisplayBeat(8.0, 1.0, 0.0);
         REQUIRE(original == Catch::Approx(9.0));
 
-        // Drag clip to beat 16 (bar 5) — clipStartBeats_ changes to 16
+        // Drag clip to beat 16 (bar 5) - clipStartBeats_ changes to 16
         double dragged = computeAbsoluteDisplayBeat(16.0, 1.0, 0.0);
         REQUIRE(dragged == Catch::Approx(17.0));
 
@@ -67,13 +67,13 @@ TEST_CASE("Piano roll note position - absolute mode", "[pianoroll][display]") {
 
 TEST_CASE("Piano roll note position - relative mode", "[pianoroll][display]") {
     SECTION("Note position is content-relative regardless of clip position") {
-        // Note at beat 2 within clip — position is always 2 regardless of
+        // Note at beat 2 within clip - position is always 2 regardless of
         // where the clip sits on the timeline
         REQUIRE(computeRelativeDisplayBeat(2.0) == Catch::Approx(2.0));
     }
 
     SECTION("Clip position has no effect in relative mode") {
-        // Same note, different clip positions — display beat unchanged
+        // Same note, different clip positions - display beat unchanged
         double pos1 = computeRelativeDisplayBeat(3.0);
         double pos2 = computeRelativeDisplayBeat(3.0);
         REQUIRE(pos1 == pos2);
@@ -115,7 +115,7 @@ TEST_CASE("Pencil insert floors to containing cell", "[pianoroll][snap]") {
 
     SECTION("Click on a line whose pixel rounded down lands on its cell") {
         // At 93 px/beat the 0.25 line renders at round(23.25) = pixel 23,
-        // which maps back to 23/93 = 0.2473 — below the true boundary. The
+        // which maps back to 23/93 = 0.2473 - below the true boundary. The
         // cell decision must follow the rendered pixel, not the raw beat.
         REQUIRE(beatToPixel(0.25, 93.0) == 23);
         REQUIRE(snapBeatToGridFloor(23, 0.25, 93.0) == Catch::Approx(0.25));
@@ -141,7 +141,7 @@ TEST_CASE("Pencil insert floors to containing cell", "[pianoroll][snap]") {
                     REQUIRE(snapBeatToGridFloor(lineX, grid, ppb) ==
                             Catch::Approx(boundary).margin(1e-9));
 
-                    // One pixel left of the line: the preceding cell —
+                    // One pixel left of the line: the preceding cell -
                     // unless that pixel is itself the previous rendered line
                     // (adjacent lines at very low zoom).
                     const double prev = boundary - grid;

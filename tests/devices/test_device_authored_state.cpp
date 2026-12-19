@@ -18,7 +18,7 @@ using namespace magda;
 namespace ds = magda::device_state;
 
 // ============================================================================
-// #2317 — authored-state edits on the model. No live engine in this binary:
+// #2317 - authored-state edits on the model. No live engine in this binary:
 // TrackManager has no audio engine, so the projection is skipped and what is
 // under test is exactly the model-side contract.
 // ============================================================================
@@ -220,7 +220,7 @@ TEST_CASE("Authored-state edits refuse what they cannot read", "[device-authored
 }
 
 // ============================================================================
-// #2663 — an analyser's Time, Color and FFT are authored state like every other
+// #2663 - an analyser's Time, Color and FFT are authored state like every other
 // faceplate's settings. They used to live only on the live device, where the
 // native engine never captured them back and a save lost them.
 // ============================================================================

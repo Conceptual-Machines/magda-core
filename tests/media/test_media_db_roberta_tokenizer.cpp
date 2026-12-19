@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Phase D3 tests — RoBERTa BPE tokenizer (issue #768).
+// Phase D3 tests - RoBERTa BPE tokenizer (issue #768).
 //
 // Splits the tokenizer into pieces that can be tested without the 1.4 MB
 // tokenizer.json. End-to-end encoding against the real file is gated on
@@ -46,7 +46,7 @@ TEST_CASE("RobertaTokenizer encodes from real tokenizer.json",
         REQUIRE(e.attentionMask.size() == 77);
         REQUIRE(e.inputIds.front() == 0);  // BOS
 
-        // Find EOS — first occurrence in inputIds. Everything after is PAD.
+        // Find EOS - first occurrence in inputIds. Everything after is PAD.
         std::size_t eosAt = 0;
         for (std::size_t i = 1; i < e.inputIds.size(); ++i) {
             if (e.inputIds[i] == 2) {

@@ -64,7 +64,7 @@ TEST_CASE("Native Drum Grid pad-to-note mapping is invertible", "[drumgrid][mapp
 // ============================================================================
 
 TEST_CASE("Native Drum Grid pan law is linear with unity at centre", "[drumgrid][pan]") {
-    // Calls the production gain calculation directly — the audio path in
+    // Calls the production gain calculation directly - the audio path in
     // the native executor uses this same function, so the two cannot drift apart.
     auto computeGains = [](float panValue, float levelLinear = 1.0f) -> std::pair<float, float> {
         float leftGain = 0.0f;

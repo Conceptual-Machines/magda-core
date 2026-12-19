@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Phase D2 tests — CLAP text encoder (issue #768).
+// Phase D2 tests - CLAP text encoder (issue #768).
 //
 // Same pattern as test_media_db_clap_encoder.cpp: most assertions exercise
 // the surrounding plumbing (error on missing model, etc.); the end-to-end
@@ -53,7 +53,7 @@ TEST_CASE("ClapTextEncoder embeds tokens to a 512-dim normalized vector",
 
     // RoBERTa BOS=0, EOS=2, PAD=1. A minimal valid input: just BOS+EOS, the
     // rest padding. The model doesn't care what the content is for this test
-    // — we only check the output shape + normalization.
+    // - we only check the output shape + normalization.
     constexpr int kSeqLen = 77;
     std::vector<int64_t> ids(kSeqLen, 1);   // pad
     std::vector<int64_t> mask(kSeqLen, 0);  // attention masked out

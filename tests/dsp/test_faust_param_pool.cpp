@@ -10,7 +10,7 @@ using namespace magda::daw::audio;
 namespace {
 
 // Build a minimal HarvestedControl. Caller fills label / metadata as
-// needed for the test. `zone` is left nullptr — we only check the slot
+// needed for the test. `zone` is left nullptr - we only check the slot
 // table from these tests; real zones come in Phase 3.
 HarvestedControl makeContinuous(const juce::String& label, float min = 0.0f, float max = 1.0f) {
     HarvestedControl h;
@@ -243,7 +243,7 @@ TEST_CASE("FaustParamPool - rebind deactivates previously-active slots", "[faust
     });
     REQUIRE(pool.activeCount() == 3);
 
-    // New harvest with only one control — slots 1 and 2 should go
+    // New harvest with only one control - slots 1 and 2 should go
     // inactive even though they were filled before.
     pool.rebindFromHarvest({makeContinuous("Only")});
     REQUIRE(pool.activeCount() == 1);

@@ -8,7 +8,7 @@
 using magda::normalizeOpenAIBaseUrl;
 
 // ============================================================================
-// normalizeOpenAIBaseUrl — collapse any user-entered shape to exactly one
+// normalizeOpenAIBaseUrl - collapse any user-entered shape to exactly one
 // trailing "/v1" with no trailing slash, so OpenAI-Chat (+"/chat/completions")
 // and discovery (+"/models") build correct paths.
 // ============================================================================

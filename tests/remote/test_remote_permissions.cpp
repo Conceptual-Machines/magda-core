@@ -10,8 +10,8 @@
 //  - `RemoteClientRegistry`: grants, defaults, connections, disconnection.
 //  - `RemoteApiService`: the enforcement itself, and what it records.
 //
-// What the *transports* do with all of this — the query parameter, `clientInfo`,
-// and whether a denial survives the round trip — is in
+// What the *transports* do with all of this - the query parameter, `clientInfo`,
+// and whether a denial survives the round trip - is in
 // test_remote_permission_conformance.cpp, which drives both of them over real
 // sockets against the same table of cases.
 
@@ -126,7 +126,7 @@ TEST_CASE("Scopes serialise as names and survive the round trip", "[remote][perm
     REQUIRE(json.getArray()->size() == 2);
     REQUIRE(scopesFromJson(json) == original);
 
-    // Unknown names are dropped, known ones kept — a mixed array from a newer
+    // Unknown names are dropped, known ones kept - a mixed array from a newer
     // build downgrades rather than failing.
     juce::Array<juce::var> mixed;
     mixed.add("edit");
@@ -431,7 +431,7 @@ TEST_CASE("A read-only client cannot mutate", "[remote][permissions][service]") 
 
     REQUIRE_FALSE(response.ok);
     REQUIRE(response.error.code == ErrorCode::PermissionDenied);
-    // The scope that would have allowed it, by name — a client should be able
+    // The scope that would have allowed it, by name - a client should be able
     // to tell the user what to grant rather than just that it failed.
     REQUIRE(response.error.message.contains("edit"));
     // And nothing happened.
@@ -456,13 +456,13 @@ TEST_CASE("Each write scope admits only its own operations", "[remote][permissio
 
     for (const auto& testCase : cases) {
         // Granted: it runs. Whether the handler then succeeds is not this
-        // test's business — only that it was not refused for permission.
+        // test's business - only that it was not refused for permission.
         const auto allowed = run(service, testCase.operation, testCase.input,
                                  contextWith(ScopeSet{Scope::Read, testCase.required}));
         REQUIRE(allowed.error.code != ErrorCode::PermissionDenied);
 
         // Every other write scope: refused. This is the property that makes the
-        // split worth having — a transport grant must not become an edit grant.
+        // split worth having - a transport grant must not become an edit grant.
         for (const auto other : allScopeValues()) {
             if (other == testCase.required || other == Scope::Read)
                 continue;
@@ -485,7 +485,7 @@ TEST_CASE("Permission is checked before the input is validated", "[remote][permi
                              contextWith(defaultClientScopes()));
     REQUIRE(garbage.error.code == ErrorCode::PermissionDenied);
 
-    // With the scope, the same payload fails validation — so the two checks are
+    // With the scope, the same payload fails validation - so the two checks are
     // genuinely in this order rather than the input happening to be valid.
     const auto validated = run(service, "project.setTempo", object({{"nonsense", true}}),
                                contextWith(ScopeSet{Scope::Read, Scope::Edit}));
@@ -574,13 +574,13 @@ TEST_CASE("A dispatched request is recorded with its outcome", "[remote][permiss
 
     REQUIRE(entries[1].operation == "project.setTempo");
     REQUIRE(entries[1].outcome == AuditOutcome::Denied);
-    // The scope that would have allowed it — the one word a user would act on.
+    // The scope that would have allowed it - the one word a user would act on.
     REQUIRE(entries[1].detail == "edit");
 }
 
 TEST_CASE("A failure is recorded by code, never by message", "[remote][permissions][audit]") {
     // A validation message quotes the offending value, which is client input
-    // and may be anything at all — including something the client should not
+    // and may be anything at all - including something the client should not
     // have sent and the user should not have in a buffer they may screenshot.
     const MessageThreadRelaxation relaxation;
     MockMagdaApi api;
@@ -700,7 +700,7 @@ TEST_CASE("A secret too short to be one is refused", "[remote][permissions][reda
 
 TEST_CASE("An audit detail is redacted on the way in", "[remote][permissions][redaction]") {
     // At the one point every entry passes through, rather than at each call
-    // site — where each new one is a chance to forget.
+    // site - where each new one is a chance to forget.
     forgetAllRemoteSecrets();
     const juce::String token = "abcdef0123456789";  // gitleaks:allow, a test fixture
     registerRemoteSecret(token);

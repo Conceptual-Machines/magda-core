@@ -1185,7 +1185,7 @@ TEST_CASE("Remote API input validation returns structured issues",
 
     SECTION("exactly one of deltaBeats and deltaBars") {
         // transport.seekRelative is the first schema to use oneOf, and the
-        // validator ignores keywords it does not implement — so an advertised
+        // validator ignores keywords it does not implement - so an advertised
         // constraint that is not enforced would let both of these through to
         // the handler, where "neither" is a silent no-op and "both" silently
         // prefers one.

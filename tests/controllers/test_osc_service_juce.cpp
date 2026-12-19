@@ -175,7 +175,7 @@ class OscServiceTest final : public juce::UnitTest {
         beginTest("Reapplying unchanged config keeps the established socket");
 
         // Every config save reaches every listener. Rebinding on each one would
-        // drop a surface mid-gesture because an unrelated setting changed — and
+        // drop a surface mid-gesture because an unrelated setting changed - and
         // with an ephemeral port configured, comparing the *bound* port against
         // the configured 0 would find a mismatch every single time.
         const ScopedOscConfig config(true, 0);
@@ -363,7 +363,7 @@ class OscServiceTest final : public juce::UnitTest {
         expect(ours.send(juce::OSCMessage("/magda/master/volume", 0.5f)));
         expect(h.waitForAccepted(1));
 
-        // All three came from loopback, so they are one peer by design — and
+        // All three came from loopback, so they are one peer by design - and
         // that peer is answerable only because the third was understood.
         const auto peers = h.router->peers().snapshot();
         expect(peers.size() == 1);

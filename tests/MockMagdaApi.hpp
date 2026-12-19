@@ -4,7 +4,7 @@
 #pragma once
 
 // Header-only test double for magda::MagdaApi. Provides minimal
-// implementations of every sub-interface — Selection, Track, Clip,
+// implementations of every sub-interface - Selection, Track, Clip,
 // Session, Project, and Undo are functional enough for tests; Automation
 // and Alias are inert stubs that abort on use (the binding tests don't touch them).
 //
@@ -48,7 +48,7 @@
 #include "magda/daw/core/TypeIds.hpp"
 // UndoableCommand's full definition lives in UndoManager.hpp; undo_api.hpp
 // only forward-declares it. We need the complete type because StubUndoApi
-// takes std::unique_ptr<UndoableCommand> by value — MSVC instantiates
+// takes std::unique_ptr<UndoableCommand> by value - MSVC instantiates
 // ~unique_ptr eagerly when parsing the inline body, and the default
 // deleter static_asserts on a complete type.
 #include "magda/daw/api/remote_project_commands.hpp"
@@ -177,7 +177,7 @@ class StubUndoApi : public UndoApi {
 
     /// Retained, not dropped: callers read ids off the raw pointer after this
     /// returns, so destroying the command here would dangle them. Deliberately
-    /// not executed — commands act on the real singletons, which a mock-facade
+    /// not executed - commands act on the real singletons, which a mock-facade
     /// test is not driving.
     std::vector<std::unique_ptr<UndoableCommand>> commands;
 
@@ -423,7 +423,7 @@ class MockTrackApi : public TrackApi {
         return static_cast<int>(tracks.size());
     }
     /// Counted so a test can assert how often the model was read, not only what
-    /// came back — the subscription hub promises one projection per flush no
+    /// came back - the subscription hub promises one projection per flush no
     /// matter how many clients are watching.
     mutable int getTracksCalls = 0;
 
@@ -635,7 +635,7 @@ class MockTrackApi : public TrackApi {
     //
     // Every one of these used to return `INVALID_*_ID` or nullptr. That made
     // the mock agree with a facade that could not address nested racks (#1993)
-    // — it had nothing to disagree with — so the gap was invisible from the
+    // - it had nothing to disagree with - so the gap was invisible from the
     // tests. Modelling it properly is what stops it coming back: a facade that
     // silently loses depth now fails here rather than in a bug report.
     // -----------------------------------------------------------------------
@@ -716,7 +716,7 @@ class MockTrackApi : public TrackApi {
         if (chainPath.steps.empty() || chainPath.steps.back().type != ChainStepType::Chain)
             return nullptr;
         // A chain hangs directly off a rack. Resolving the prefix is not enough
-        // by itself — for `rack > chain1 > chain2` the prefix is legal, and the
+        // by itself - for `rack > chain1 > chain2` the prefix is legal, and the
         // search below would find `chain2` beside `chain1` in the same rack.
         // Mirrors the same guard in `TrackManager::getChainByPath`.
         if (chainPath.steps.size() < 2 ||
@@ -739,7 +739,7 @@ class MockTrackApi : public TrackApi {
         RackInfo rack;
         rack.id = nextRackId++;
         rack.name = name;
-        // A new rack comes with one chain, like the real thing — otherwise a
+        // A new rack comes with one chain, like the real thing - otherwise a
         // test that nests two racks has nowhere to put the second.
         ChainInfo defaultChain;
         defaultChain.id = nextChainId++;
@@ -881,7 +881,7 @@ class MockTrackApi : public TrackApi {
         return id;
     }
 
-    // The triple-based surface, as shims — the same shape `TrackApiLive` uses,
+    // The triple-based surface, as shims - the same shape `TrackApiLive` uses,
     // so a test driving either form exercises one model.
     DeviceId addDeviceToChain(TrackId trackId, RackId rackId, ChainId chainId,
                               const DeviceInfo& device) override {
@@ -1943,7 +1943,7 @@ class MockDeviceApi : public DeviceApi {
                 continue;
             if (value < info.minValue || value > info.maxValue)
                 return false;
-            // The live manager updates the model synchronously — and stores the
+            // The live manager updates the model synchronously - and stores the
             // model-domain value, which for a configured external parameter is
             // TE-native, not the display value the caller sent.
             const auto model = ParameterUtils::realToModelValue(value, info);

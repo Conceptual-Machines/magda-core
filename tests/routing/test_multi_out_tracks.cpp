@@ -81,7 +81,7 @@ TEST_CASE("Multi-out child tracks inherit parent output", "[multi_out][routing]"
         auto* parent = fixture.tm().getTrack(trackId);
         REQUIRE(parent->audioOutputDevice == "track:" + juce::String(groupId));
 
-        // Activate a multi-out pair — child should inherit parent's output
+        // Activate a multi-out pair - child should inherit parent's output
         auto childId = fixture.tm().activateMultiOutPair(trackId, deviceId, 1);
         REQUIRE(childId != INVALID_TRACK_ID);
 
