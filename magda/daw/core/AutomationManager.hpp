@@ -455,11 +455,8 @@ class AutomationManager : public TrackManagerListener {
     void addListener(AutomationManagerListener* listener);
     void removeListener(AutomationManagerListener* listener);
 
-    // Coalesce automationPointsChanged notifications across a batch. While
-    // suppression is active, notifyPointsChanged() records the affected lane
-    // IDs and returns without firing. The outermost endBatch() fires one
-    // notification per distinct lane. Nestable via a counter — safe to call
-    // from compound undo ops that themselves wrap other batched work.
+    // Hold back lane, lane-property, clip and point notifications until the outermost batch
+    // ends, which fires one of each per lane still present. Nestable.
     void beginNotificationBatch();
     void endNotificationBatch();
 
@@ -614,6 +611,9 @@ class AutomationManager : public TrackManagerListener {
     void noteClipIds(const AutomationClipInfo& clip);
 
     int notificationBatchDepth_ = 0;
+    bool pendingLanesChanged_ = false;
+    std::vector<AutomationLaneId> pendingLanePropertyLanes_;
+    std::vector<AutomationLaneId> pendingClipsChangedLanes_;
     std::vector<AutomationLaneId> pendingPointsChangedLanes_;
 
     bool globalLaneVisibilityEnabled_ = true;

@@ -819,6 +819,28 @@ TEST_CASE("The anchor moves the origin of a clip that does not loop", "[engine][
     CHECK(recorder.hanging().empty());
 }
 
+TEST_CASE("A note the anchor puts an ulp from a block edge is still played",
+          "[engine][clip][midi][3730]") {
+    // Anchored at 0.7, content beat 2.9499999999999997 lies below the content end of the block
+    // ending at 2.25, while the same note in timeline beats rounds to 2.25 itself.
+    auto clip = makeMidiClip(1, 0.0, 4.0);
+    clip.midiNotes.push_back(note(60, 2.9499999999999997, 0.5));
+    magda::test::setMidiStart(clip, 0.7);
+
+    Rig rig;
+    rig.publish({clip});
+
+    Recorder recorder;
+    rig.roll(0, blockOf(4.0), recorder);
+
+    const auto ons = recorder.noteOns();
+    REQUIRE(ons.size() == 1);
+    // The block before the edge owns it, so it sounds on that block's last sample.
+    CHECK(ons.front().beat() == Approx(2.25).margin(kBeatsPerBlock / kBlockSize));
+    CHECK(recorder.noteOffs().size() == 1);
+    CHECK(recorder.hanging().empty());
+}
+
 TEST_CASE("Turning looping off does not shorten the clip", "[engine][clip][midi]") {
     // MidiClip::disableLooping truncates the clip to one loop length, which is
     // why flattening a looped MIDI clip today plays only its first cycle.
@@ -1068,6 +1090,32 @@ TEST_CASE("A swap that hands a sounding pitch to another clip does not hang it",
     // the second clip's own off was legal when it came.
     CHECK(recorder.noteOns().size() == 2);
     CHECK(recorder.noteOffs().size() == 2);
+    CHECK(recorder.hanging().empty());
+}
+
+TEST_CASE("A pitch struck again while it sounds is released before the new note-on",
+          "[engine][clip][midi][3729]") {
+    auto clip = makeMidiClip(1, 0.0, 4.0);
+    clip.midiNotes.push_back(note(60, 0.0, 2.0));
+    clip.midiNotes.push_back(note(60, 1.0, 1.0));
+
+    Rig rig;
+    rig.publish({clip});
+
+    Recorder recorder;
+    rig.roll(0, blockOf(4.0), recorder);
+
+    std::vector<std::string> sequence;
+    for (const auto& entry : recorder.captured) {
+        if (entry.message.isNoteOn())
+            sequence.push_back("on@" + std::to_string(entry.beat()));
+        else if (entry.message.isNoteOff())
+            sequence.push_back("off@" + std::to_string(entry.beat()));
+    }
+
+    CHECK(sequence ==
+          std::vector<std::string>{"on@" + std::to_string(0.0), "off@" + std::to_string(1.0),
+                                   "on@" + std::to_string(1.0), "off@" + std::to_string(2.0)});
     CHECK(recorder.hanging().empty());
 }
 

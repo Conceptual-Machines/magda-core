@@ -298,6 +298,11 @@ class RemoteApiService {
     std::shared_ptr<class RemoteSessionRecordings> sessionRecordings_;
     std::shared_ptr<std::atomic<Revision>> revision_ =
         std::make_shared<std::atomic<Revision>>(INITIAL_REVISION);
+    /// Moves with every change but a selection: what a job stable until completion watches.
+    std::shared_ptr<std::atomic<Revision>> contentRevision_ =
+        std::make_shared<std::atomic<Revision>>(INITIAL_REVISION);
+    /// Set on the executing thread when a handler's own mutation reports a content change.
+    bool handlerChangedContent_ = false;
     std::atomic<bool> shutdown_{false};
     std::atomic<bool> projectReplacementInProgress_{false};
 

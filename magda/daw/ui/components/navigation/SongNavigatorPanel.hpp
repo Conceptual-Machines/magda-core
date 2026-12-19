@@ -55,6 +55,7 @@ class SongNavigatorPanel : public juce::Component,
     void clipPropertiesChanged(const std::vector<ClipId>& clipIds) override;
 
   private:
+    int paintedPlayheadX_ = -1;  ///< where paint() last put the playhead marker
     enum class DragMode { None, MoveViewport, ResizeLeft, ResizeRight };
 
     double totalBeats() const;

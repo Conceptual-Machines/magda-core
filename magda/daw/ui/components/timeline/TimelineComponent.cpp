@@ -165,11 +165,9 @@ void TimelineComponent::timelineStateChanged(const TimelineState& state, ChangeF
         needsRepaint = true;
     }
 
-    // Playhead and tempo/time-sig don't affect cached pixel positions (ppb zoom) directly.
-    if (hasFlag(changes, ChangeFlags::Playhead)) {
+    // The ruler draws no playhead (MainView's playhead component does), so a move repaints nothing.
+    if (hasFlag(changes, ChangeFlags::Playhead))
         playheadPositionBeats = state.playhead.getCurrentPositionBeats();
-        needsRepaint = true;
-    }
     tempoBPM = state.tempo.bpm;
     timeSignatureNumerator = state.tempo.timeSignatureNumerator;
     timeSignatureDenominator = state.tempo.timeSignatureDenominator;

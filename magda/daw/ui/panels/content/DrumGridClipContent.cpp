@@ -142,8 +142,9 @@ class DrumGridClipGrid : public juce::Component,
         }
     }
     void setPlayheadBeat(double timelineBeat) {
+        // A session clip's playhead moves with the clip, so the beat given can be unchanged.
         playheadBeat_ = timelineBeat;
-        repaint();
+        magda::daw::ui::repaintPlayheadMove(*this, drawnPlayheadX_, playheadDisplayX());
     }
     void setGridResolutionBeats(double beats) {
         if (gridResolutionBeats_ != beats) {
@@ -639,27 +640,11 @@ class DrumGridClipGrid : public juce::Component,
         }
 
         // Draw playhead where the note being heard is drawn
-        const auto* playheadClip =
-            playheadBeat_ >= 0.0 ? magda::ClipManager::getInstance().getClip(clipId_) : nullptr;
-        if (playheadClip) {
-            double tempo = 120.0;
-            if (auto* controller = magda::TimelineController::getCurrent()) {
-                tempo = controller->getState().tempo.bpm;
-            }
-            const auto contentBeat =
-                playheadClip->view == magda::ClipView::Session
-                    ? magda::ClipOperations::contentBeatAtSessionBeat(
-                          *playheadClip, playheadClip->sessionPlayheadBeats, tempo)
-                    : magda::ClipOperations::contentBeatAtTimelineBeat(*playheadClip, playheadBeat_,
-                                                                       tempo);
-            if (contentBeat) {
-                int playheadX = beatToPixel(clipBeatToDisplayBeat(*contentBeat));
-                if (playheadX >= 0 && playheadX <= bounds.getWidth()) {
-                    paintPlayheadLine(g, static_cast<float>(playheadX), 0.0f,
-                                      static_cast<float>(numRows * rowHeight_));
-                }
-            }
-        }
+        const auto playheadX = playheadDisplayX();
+        magda::daw::ui::notePlayheadDrawn(g, playheadX, drawnPlayheadX_);
+        if (playheadX && *playheadX >= 0 && *playheadX <= bounds.getWidth())
+            paintPlayheadLine(g, static_cast<float>(*playheadX), 0.0f,
+                              static_cast<float>(numRows * rowHeight_));
 
         // Draw rubber band selection rectangle
         if (isDragSelecting_) {
@@ -1188,6 +1173,25 @@ class DrumGridClipGrid : public juce::Component,
         return static_cast<int>(std::round(beat * pixelsPerBeat_)) + GRID_LEFT_PADDING;
     }
 
+    /// Where the note being heard is drawn, if the clip is sounding.
+    std::optional<int> playheadDisplayX() const {
+        const auto* clip =
+            playheadBeat_ >= 0.0 ? magda::ClipManager::getInstance().getClip(clipId_) : nullptr;
+        if (clip == nullptr)
+            return std::nullopt;
+        double tempo = 120.0;
+        if (auto* controller = magda::TimelineController::getCurrent())
+            tempo = controller->getState().tempo.bpm;
+        const auto contentBeat =
+            clip->view == magda::ClipView::Session
+                ? magda::ClipOperations::contentBeatAtSessionBeat(*clip, clip->sessionPlayheadBeats,
+                                                                  tempo)
+                : magda::ClipOperations::contentBeatAtTimelineBeat(*clip, playheadBeat_, tempo);
+        if (!contentBeat)
+            return std::nullopt;
+        return beatToPixel(clipBeatToDisplayBeat(*contentBeat));
+    }
+
     double pixelToBeat(int x) const {
         return static_cast<double>(x - GRID_LEFT_PADDING) / pixelsPerBeat_;
     }
@@ -1235,8 +1239,9 @@ class DrumGridClipGrid : public juce::Component,
     double clipLengthBeats_ = 0.0;
     double timelineLengthBeats_ = 0.0;
     double playheadBeat_ = -1.0;
-    double editCursorBeat_ = -1.0;   // -1 = hidden
-    bool editCursorVisible_ = true;  // blink state
+    std::optional<int> drawnPlayheadX_;  ///< where paint() last drew the playhead line
+    double editCursorBeat_ = -1.0;       // -1 = hidden
+    bool editCursorVisible_ = true;      // blink state
     double gridResolutionBeats_ = 0.25;
     bool snapEnabled_ = true;
     int timeSigNumerator_ = 4;

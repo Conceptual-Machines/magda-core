@@ -39,8 +39,9 @@ class GridOverlayComponent : public juce::Component, public TimelineStateListene
         return false;
     }
 
-    // Areas the grid leaves bare (the clips), in this component's coordinates.
-    std::function<juce::RectangleList<int>()> getOccludedAreas;
+    // Areas the grid leaves bare (the clips) within the given area, in this component's
+    // coordinates.
+    std::function<juce::RectangleList<int>(juce::Rectangle<int>)> getOccludedAreas;
 
     // Connect to timeline controller for state updates
     void setController(TimelineController* controller);

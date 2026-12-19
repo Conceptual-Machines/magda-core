@@ -2047,7 +2047,7 @@ void MediaDbBrowserContent::startAnalyzingFileIds(std::vector<std::int64_t> file
         try {
             magda::media::MediaDatabase bgDb(magda::media::MediaDbContext::getInstance().dbPath());
             auto& ctx = magda::media::MediaDbContext::getInstance();
-            auto* encoder = ctx.audioEncoder();
+            auto encoder = ctx.audioEncoder();
             // The indexer writes CLAP zero-shot tags during the embedding
             // pass when the text encoder + tokenizer are available (issue
             // #1319). Pass providers rather than already-loaded pointers so
@@ -2305,9 +2305,9 @@ void MediaDbBrowserContent::runSearch() {
             // First call from a worker also pays the lazy-load cost
             // (multi-second). Subsequent calls are cheap; ORT Session::Run
             // is documented thread-safe so a shared encoder pointer is OK.
-            auto* textEnc = ctx.textEncoder();
-            auto* tok = ctx.tokenizer();
-            magda::media::MediaDbQuery query(*self->searchDb_, textEnc, tok);
+            const auto textEnc = ctx.textEncoder();
+            const auto tok = ctx.tokenizer();
+            magda::media::MediaDbQuery query(*self->searchDb_, textEnc.get(), tok.get());
             results = query.search(std::optional<std::string>{text}, filters, kPageSize, offset, {},
                                    sort);
         } catch (...) {
@@ -2698,19 +2698,19 @@ void MediaDbBrowserContent::runIndexing(const juce::File& dir,
             if (!ctx.isAudioEncoderLoaded() && std::filesystem::exists(ctx.audioModelPath())) {
                 postStatus("Loading Sample Tagger audio model...");
             }
-            auto* encoder = ctx.audioEncoder();
+            auto encoder = ctx.audioEncoder();
 
             // Wrap the text encoder + tokenizer getters so the first access
             // (driven by zero-shot tagging inside the embed loop) surfaces a
             // status message before its own multi-second load.
-            auto textEncoderGetter = [postStatus]() -> magda::media::ClapTextEncoder* {
+            auto textEncoderGetter = [postStatus]() {
                 auto& c = magda::media::MediaDbContext::getInstance();
                 if (!c.isTextEncoderLoaded() && std::filesystem::exists(c.textModelPath())) {
                     postStatus("Loading Sample Tagger text model...");
                 }
                 return c.textEncoder();
             };
-            auto tokenizerGetter = [postStatus]() -> magda::media::RobertaTokenizer* {
+            auto tokenizerGetter = [postStatus]() {
                 auto& c = magda::media::MediaDbContext::getInstance();
                 if (!c.isTokenizerLoaded() && std::filesystem::exists(c.tokenizerJsonPath())) {
                     postStatus("Loading Sample Tagger tokenizer...");

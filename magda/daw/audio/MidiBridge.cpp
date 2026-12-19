@@ -7,6 +7,7 @@
 #include <iterator>
 #include <memory>
 #include <ranges>
+#include <utility>
 #include <vector>
 
 #include "../core/Config.hpp"
@@ -62,7 +63,6 @@ void MidiBridge::forgetEngine(const void* owner) {
     onActiveInputsChanged = nullptr;
     virtualInputs_ = nullptr;
     meters_.store(nullptr, std::memory_order_release);
-    setRecordingQueue(nullptr, nullptr);
 
     // Outputs after inputs, so any in-flight controller-feedback sends from listener
     // callbacks have already drained.
@@ -445,9 +445,7 @@ void MidiBridge::resetTestState() {
     trackMidiChannels_.clear();
     monitoredTracks_.clear();
     globalEventQueue_.clear();
-    recordingQueue_.store(nullptr, std::memory_order_release);
-    transportPosition_.store(nullptr, std::memory_order_release);
-    onNoteEvent = nullptr;
+    noteListeners_.clear();
     onCCEvent = nullptr;
 
     const juce::ScopedLock clockLock(clockLock_);
@@ -569,33 +567,10 @@ void MidiBridge::handleIncomingMidiMessage(juce::MidiInput* source,
                     onCCEvent(trackId, ccEvent);
                 }
             }
-
-            // Push note events to recording queue for real-time preview
-            if (message.isNoteOn() || message.isNoteOff()) {
-                auto* trackInfo = TrackManager::getInstance().getTrack(trackId);
-                auto* queue = recordingQueue_.load(std::memory_order_acquire);
-                auto* position = transportPosition_.load(std::memory_order_acquire);
-                if (queue && position && trackInfo && trackInfo->recordArmed) {
-                    RecordingNoteEvent evt;
-                    evt.trackId = trackId;
-                    evt.noteNumber = message.getNoteNumber();
-                    evt.velocity = message.getVelocity();
-                    evt.isNoteOn = message.isNoteOn();
-                    evt.transportSeconds = position->load(std::memory_order_relaxed);
-                    queue->push(evt);
-                    DBG("RecPreview::push: note=" << evt.noteNumber << " on=" << (int)evt.isNoteOn
-                                                  << " t=" << evt.transportSeconds);
-                }
-            }
         }
     }
 
     activeCallbacks_.fetch_sub(1, std::memory_order_acq_rel);
-}
-
-void MidiBridge::setRecordingQueue(RecordingNoteQueue* queue, std::atomic<double>* transportPos) {
-    recordingQueue_.store(queue, std::memory_order_release);
-    transportPosition_.store(transportPos, std::memory_order_release);
 }
 
 void MidiBridge::addRawMidiListener(RawMidiListener* listener) {
@@ -608,16 +583,39 @@ void MidiBridge::removeRawMidiListener(RawMidiListener* listener) {
     rawMidiListeners_.removeAllInstancesOf(listener);
 }
 
+void MidiBridge::addNoteListener(const void* owner, NoteListener listener) {
+    NoteListener replaced;  // destroyed outside the lock
+    juce::ScopedLock lock(routingLock_);
+    const auto found =
+        std::ranges::find(noteListeners_, owner, &decltype(noteListeners_)::value_type::first);
+    if (found != noteListeners_.end())
+        replaced = std::exchange(found->second, std::move(listener));
+    else
+        noteListeners_.emplace_back(owner, std::move(listener));
+}
+
+void MidiBridge::removeNoteListener(const void* owner) {
+    NoteListener removed;  // destroyed outside the lock
+    juce::ScopedLock lock(routingLock_);
+    const auto found =
+        std::ranges::find(noteListeners_, owner, &decltype(noteListeners_)::value_type::first);
+    if (found == noteListeners_.end())
+        return;
+    removed = std::move(found->second);
+    noteListeners_.erase(found);
+}
+
 void MidiBridge::notifyNoteEventIfMonitored(TrackId trackId, int noteNumber, int velocity,
                                             bool isNoteOn) {
-    if (monitoredTracks_.find(trackId) == monitoredTracks_.end() || !onNoteEvent)
+    if (monitoredTracks_.find(trackId) == monitoredTracks_.end() || noteListeners_.empty())
         return;
 
     MidiNoteEvent noteEvent;
     noteEvent.noteNumber = noteNumber;
     noteEvent.velocity = velocity;
     noteEvent.isNoteOn = isNoteOn;
-    onNoteEvent(trackId, noteEvent);
+    for (const auto& [owner, listener] : noteListeners_)
+        listener(trackId, noteEvent);
 }
 
 void MidiBridge::broadcastSynthesizedNote(const juce::String& sourceDeviceId, int noteNumber,
@@ -641,23 +639,6 @@ void MidiBridge::broadcastSynthesizedNote(const juce::String& sourceDeviceId, in
         // Mirror the physical-MIDI note callback so monitored UI (e.g. the
         // piano roll keyboard highlight) reacts to QWERTY-synthesized notes too.
         notifyNoteEventIfMonitored(trackId, noteNumber, velocity, isNoteOn);
-
-        // Preview queue push is armed-only.
-        auto* queue = recordingQueue_.load(std::memory_order_acquire);
-        auto* position = transportPosition_.load(std::memory_order_acquire);
-        if (queue == nullptr || position == nullptr)
-            continue;
-        auto* trackInfo = TrackManager::getInstance().getTrack(trackId);
-        if (!trackInfo || !trackInfo->recordArmed)
-            continue;
-
-        RecordingNoteEvent evt;
-        evt.trackId = trackId;
-        evt.noteNumber = noteNumber;
-        evt.velocity = velocity;
-        evt.isNoteOn = isNoteOn;
-        evt.transportSeconds = position->load(std::memory_order_relaxed);
-        queue->push(evt);
     }
 }
 

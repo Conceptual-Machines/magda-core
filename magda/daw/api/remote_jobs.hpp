@@ -5,9 +5,11 @@
 
 #include <juce_core/juce_core.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -132,6 +134,15 @@ class RemoteJobManager {
 
     void setChangeCallback(ChangeCallback callback);
 
+    /**
+     * @brief What `StableUntilCompletion` compares: a revision that moves for project content
+     *        and not for selection (#3743). Without one, the revision passed to complete() is.
+     */
+    void trackContent(std::shared_ptr<const std::atomic<Revision>> content);
+
+    /// False once a `StableUntilCompletion` job's project content has changed.
+    bool isStable(const juce::String& id);
+
   private:
     struct Entry;
 
@@ -147,6 +158,7 @@ class RemoteJobManager {
     std::mutex mutex_;
     std::vector<Entry> entries_;
     ChangeCallback changed_;
+    std::shared_ptr<const std::atomic<Revision>> content_;
     bool shutdown_ = false;
 };
 

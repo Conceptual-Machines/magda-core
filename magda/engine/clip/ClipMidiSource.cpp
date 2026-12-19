@@ -175,9 +175,12 @@ void ClipMidiSource::startNote(juce::MidiBuffer& out, const BlockInfo& block,
         active_.startBeat(channel, note) == timelineBeat)
         return;
 
-    // A bend strikes a pitch again while it still sounds; the old one ends where the new begins.
-    if (std::isfinite(endBeat) && active_.active(channel, note) &&
-        active_.owner(channel, note) == clip.clipId)
+    // A pitch struck again while it still sounds ends where the new note begins: the compile
+    // dropped the first note's off, and a receiver may ignore a note-on for a held key (#3729).
+    // A generated note and a clip note of one pitch share the key instead (#3640).
+    const bool sharesKey = event.generated || active_.generated(channel, note);
+    if (active_.active(channel, note) && active_.owner(channel, note) == clip.clipId &&
+        (std::isfinite(endBeat) || !sharesKey))
         endNote(out, block.eventForBeat(timelineBeat), channel, note);
 
     // The dynamics scale the velocity as it plays; the clip keeps the one written.
@@ -190,7 +193,7 @@ void ClipMidiSource::startNote(juce::MidiBuffer& out, const BlockInfo& block,
     if (!active_.active(channel, note))
         ++activeCount_;
 
-    active_.start(channel, note, clip.clipId, timelineBeat, endBeat);
+    active_.start(channel, note, clip.clipId, timelineBeat, endBeat, event.generated);
 }
 
 void ClipMidiSource::collectBentHits(const MidiClipPlayback& clip, const MidiFoldPass& pass,
@@ -444,10 +447,9 @@ void ClipMidiSource::renderClip(juce::MidiBuffer& out, const BlockInfo& block,
                 if ((isOn || isOff || followsNotes) != (phase == 1))
                     continue;
 
+                // The search above decided this block owns the event. Filtering again on the
+                // timeline beat can round the other way and lose it between two blocks (#3730).
                 const auto timelineBeat = pass.timelineOfContentZero + event.beat;
-
-                if (timelineBeat < from || timelineBeat >= to)
-                    continue;
 
                 if (isOn) {
                     // Past its own pass. The pass end below has already ended

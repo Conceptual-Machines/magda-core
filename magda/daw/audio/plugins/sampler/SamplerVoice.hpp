@@ -242,6 +242,9 @@ class SamplerVoice : public juce::SynthesiserVoice {
     float noteVelocity = 1.0f;
     double pitchRatio = 1.0;
     double sourceSamplePosition = 0.0;
+    /// The first frame this note plays, fixed at its start so a moving Sample Start cannot
+    /// silence it (#3731).
+    int noteFirstFrame = 0;
     float velocityGain = 0.0f;
     float velAmount = 1.0f;
     float pitchSemitones = 0.0f;

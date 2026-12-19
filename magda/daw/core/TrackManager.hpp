@@ -213,6 +213,7 @@ struct ExternalTrackRouting {
         juce::String audioInputDevice;
         juce::String midiInputDevice;
         juce::String midiOutputDevice;
+        juce::String midiInputBeforeAudio;
     };
 
     /// One device or rack that was sidechained to a deleted track.
@@ -347,7 +348,10 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
      * created empty (no plugins / racks / chain elements), giving a clean
      * slate for workflows that want content-only duplication.
      */
-    TrackId duplicateTrack(TrackId trackId, bool includeDevices = true);
+    /// Rewrites a path on the source track to the duplicate's track, device, rack and chain ids.
+    using DuplicatePathRemap = std::function<void(ChainNodePath&)>;
+    TrackId duplicateTrack(TrackId trackId, bool includeDevices = true,
+                           DuplicatePathRemap* remapPath = nullptr);
     /// Put a track back. Both orders matter: a track deleted from the middle of
     /// a project and restored at the end has moved, and a child restored at the
     /// end of its group's `childIds` has changed the group's order even when its

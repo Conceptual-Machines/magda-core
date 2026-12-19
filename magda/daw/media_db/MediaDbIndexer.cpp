@@ -1162,11 +1162,11 @@ std::vector<std::filesystem::path> pathsForIds(sqlite3* db,
 
 // ---- Public --------------------------------------------------------------
 
-MediaDbIndexer::MediaDbIndexer(MediaDatabase& db, ClapAudioEncoder* encoder,
+MediaDbIndexer::MediaDbIndexer(MediaDatabase& db, std::shared_ptr<ClapAudioEncoder> encoder,
                                TextEncoderProvider textEncoderProvider,
                                TokenizerProvider tokenizerProvider)
     : db_(db),
-      encoder_(encoder),
+      encoder_(std::move(encoder)),
       textEncoderProvider_(std::move(textEncoderProvider)),
       tokenizerProvider_(std::move(tokenizerProvider)) {}
 
@@ -1181,6 +1181,8 @@ namespace {
 // loop degrades to "audio embedding only", reporting the failure once via
 // the failure callback so the per-file path stays quiet.
 ZeroShotTagger* ensureZeroShotTagger(std::unique_ptr<ZeroShotTagger>& slot,
+                                     std::shared_ptr<ClapTextEncoder>& textEncoder,
+                                     std::shared_ptr<RobertaTokenizer>& tokenizer,
                                      const MediaDbIndexer::TextEncoderProvider& textProvider,
                                      const MediaDbIndexer::TokenizerProvider& tokenizerProvider,
                                      const MediaDbIndexer::FailureFn& failure) {
@@ -1190,8 +1192,8 @@ ZeroShotTagger* ensureZeroShotTagger(std::unique_ptr<ZeroShotTagger>& slot,
     if (!textProvider || !tokenizerProvider) {
         return nullptr;
     }
-    auto* textEncoder = textProvider();
-    auto* tokenizer = tokenizerProvider();
+    textEncoder = textProvider();
+    tokenizer = tokenizerProvider();
     if (textEncoder == nullptr || tokenizer == nullptr) {
         return nullptr;
     }
@@ -1403,8 +1405,8 @@ MediaDbIndexer::EmbeddingStats MediaDbIndexer::embedMissingAudio(
     // the load cost for nothing.
     ZeroShotTagger* tagger = nullptr;
     if (!files.empty()) {
-        tagger = ensureZeroShotTagger(zeroShotTagger_, textEncoderProvider_, tokenizerProvider_,
-                                      failure_);
+        tagger = ensureZeroShotTagger(zeroShotTagger_, textEncoder_, tokenizer_,
+                                      textEncoderProvider_, tokenizerProvider_, failure_);
     }
 
     int done = 0;
@@ -1478,8 +1480,8 @@ MediaDbIndexer::EmbeddingStats MediaDbIndexer::embedAudioFileIds(
 
     ZeroShotTagger* tagger = nullptr;
     if (!files.empty()) {
-        tagger = ensureZeroShotTagger(zeroShotTagger_, textEncoderProvider_, tokenizerProvider_,
-                                      failure_);
+        tagger = ensureZeroShotTagger(zeroShotTagger_, textEncoder_, tokenizer_,
+                                      textEncoderProvider_, tokenizerProvider_, failure_);
     }
 
     int done = 0;

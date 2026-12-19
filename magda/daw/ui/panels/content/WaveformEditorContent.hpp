@@ -179,8 +179,13 @@ class WaveformEditorContent : public PanelContent,
     };
     PlayheadPositions playheadDisplayPositions() const;
     int displayPositionToX(double displayPosition) const;
+    /// The playback line's x, when the arrangement playhead is inside the clip.
+    std::optional<int> playbackX() const;
+    void updateRulerPlayhead();
     /// Moves the ruler's playhead head and edit handle, and redraws the playhead line.
     void refreshPlayhead();
+    /// As refreshPlayhead, redrawing only the line's old and new strips.
+    void movePlayhead();
 
     // Virtual scroll position (replaces viewport-based horizontal scrolling)
     int virtualScrollX_ = 0;

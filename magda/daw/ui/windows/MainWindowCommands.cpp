@@ -1564,9 +1564,14 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                 focusTracker_ ? focusTracker_->getActiveRegion() : FocusRegion::None;
             if (region == FocusRegion::Left || region == FocusRegion::Right)
                 return true;
-            // If a note selection is active, select all notes in that clip
-            if (region != FocusRegion::Content && selectionManager.hasNoteSelection()) {
-                auto clipId = selectionManager.getNoteSelection().clipId;
+            // The notes of the clip with a note selection, else of the clip open in the
+            // editor when the editor has focus (#3749).
+            ClipId clipId = INVALID_CLIP_ID;
+            if (region != FocusRegion::Content && selectionManager.hasNoteSelection())
+                clipId = selectionManager.getNoteSelection().clipId;
+            else if (region == FocusRegion::Bottom)
+                clipId = selectionManager.getClipInEditor();
+            if (clipId != INVALID_CLIP_ID) {
                 const auto* clip = clipManager.getClip(clipId);
                 if (clip && clip->isMidi()) {
                     std::vector<size_t> allIndices;

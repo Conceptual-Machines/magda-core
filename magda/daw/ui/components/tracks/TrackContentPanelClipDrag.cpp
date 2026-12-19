@@ -529,6 +529,7 @@ void TrackContentPanel::finishMultiClipDrag(bool keepsOverlap) {
     endClipDragTargets();
 
     // Refresh positions from ClipManager
+    updateClipOverlapRanges();
     updateClipComponentPositions();
 
     // Select duplicated clips instead of originals.
@@ -941,6 +942,7 @@ void TrackContentPanel::commitClipsInTimeSelection(double deltaBeats, bool keeps
     clipsInTimeSelection_.clear();
 
     // Refresh positions from ClipManager
+    updateClipOverlapRanges();
     updateClipComponentPositions();
 }
 

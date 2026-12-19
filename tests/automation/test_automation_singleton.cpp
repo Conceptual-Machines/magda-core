@@ -414,6 +414,43 @@ TEST_CASE("A Linear segment's shaper handle bends the evaluated value", "[automa
 }
 
 namespace {
+struct CountingAutomationListener : AutomationManagerListener {
+    int lanesChanged = 0;
+    std::vector<AutomationLaneId> pointLanes;
+    void automationLanesChanged() override {
+        ++lanesChanged;
+    }
+    void automationPointsChanged(AutomationLaneId laneId) override {
+        pointLanes.push_back(laneId);
+    }
+};
+}  // namespace
+
+TEST_CASE("A batch tells lane listeners once, and only about lanes that remain",
+          "[automation][batch][3746]") {
+    resetState();
+    auto& mgr = AutomationManager::getInstance();
+    const auto trackId = makeTrack("Batch");
+
+    CountingAutomationListener listener;
+    mgr.addListener(&listener);
+    AutomationLaneId kept = INVALID_AUTOMATION_LANE_ID;
+    {
+        AutomationManager::BatchScope batch;
+        kept = mgr.createLane(volumeTarget(trackId), AutomationLaneType::Absolute);
+        const auto removed = mgr.createLane(panTarget(trackId), AutomationLaneType::Absolute);
+        mgr.addPoint(kept, 1.0, 0.5);
+        mgr.addPoint(removed, 1.0, 0.5);
+        mgr.deleteLane(removed);
+        CHECK(listener.lanesChanged == 0);
+    }
+    mgr.removeListener(&listener);
+
+    CHECK(listener.lanesChanged == 1);
+    CHECK(listener.pointLanes == std::vector<AutomationLaneId>{kept});
+}
+
+namespace {
 struct ThrowingPointsListener : AutomationManagerListener {
     bool called = false;
     void automationLanesChanged() override {}

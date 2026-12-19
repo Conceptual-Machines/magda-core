@@ -55,12 +55,14 @@ class RecoverySession {
     bool discard(const RecoveryEntry& entry);
     void clear();
     void finish(const juce::File& copiedRoot = {});
-    void pruneEmptySessions(juce::Time cutoff);
+    /// Removes every unlocked session that holds no snapshot and is a minute older than @p now.
+    void pruneEmptySessions(juce::Time now = juce::Time::getCurrentTime());
 
   private:
     static RecoveryEntry read(const juce::File& directory);
     static bool save(const RecoveryEntry& entry);
     bool belongsToStore(const RecoveryEntry& entry) const;
+    void removeIfEmpty();
 
     juce::File root_;
     juce::File directory_;

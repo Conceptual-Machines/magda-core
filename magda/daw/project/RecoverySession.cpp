@@ -154,7 +154,18 @@ RecoverySession::RecoverySession(const juce::File& root, juce::String build)
 }
 
 // Destruction alone is not a clean quit; the OS also releases this lock on a crash.
-RecoverySession::~RecoverySession() = default;
+RecoverySession::~RecoverySession() {
+    removeIfEmpty();
+}
+
+void RecoverySession::removeIfEmpty() {
+    // A session with no snapshot has nothing to offer; left behind, they pile up (#3740).
+    if (lock_ == nullptr || read(directory_).snapshot.existsAsFile())
+        return;
+    lock_.reset();
+    ready_ = false;
+    directory_.deleteRecursively();
+}
 
 juce::File RecoverySession::snapshot() const {
     return read(directory_).snapshot;
@@ -303,13 +314,17 @@ void RecoverySession::finish(const juce::File& copiedRoot) {
     if (save(entry))
         clear();
     ready_ = false;
+    removeIfEmpty();
 }
 
-void RecoverySession::pruneEmptySessions(juce::Time cutoff) {
+void RecoverySession::pruneEmptySessions(juce::Time now) {
+    // The grace covers a session made but not yet locked by another process.
+    const auto settled = now - juce::RelativeTime::minutes(1);
     for (const auto& directory : root_.findChildFiles(juce::File::findDirectories, false)) {
+        // Read before locking: making the lock file moves the folder's time.
+        const auto modified = directory.getLastModificationTime();
         RecoverySessionLock guard(directory);
-        if (guard && directory.getLastModificationTime() < cutoff &&
-            !read(directory).snapshot.existsAsFile())
+        if (guard && modified < settled && !read(directory).snapshot.existsAsFile())
             directory.deleteRecursively();
     }
 }

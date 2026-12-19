@@ -100,16 +100,20 @@ class WaveformEditorContent::PlayheadOverlay : public juce::Component {
     }
 
     void paint(juce::Graphics& g) override {
-        const auto playhead = owner_.playheadDisplayPositions().playback;
-        if (!playhead)
-            return;
-        const int x = owner_.displayPositionToX(*playhead);
-        if (x >= 0 && x < getWidth())
-            paintPlayheadLine(g, static_cast<float>(x), 0.0f, static_cast<float>(getHeight()));
+        const auto x = owner_.playbackX();
+        notePlayheadDrawn(g, x, drawnX_);
+        if (x && *x >= 0 && *x < getWidth())
+            paintPlayheadLine(g, static_cast<float>(*x), 0.0f, static_cast<float>(getHeight()));
+    }
+
+    /// Redraws only the line's strips: where it was drawn and where it is now (#3748).
+    void followPlayhead() {
+        repaintPlayheadMove(*this, drawnX_, owner_.playbackX());
     }
 
   private:
     WaveformEditorContent& owner_;
+    std::optional<int> drawnX_;
 };
 
 int WaveformEditorContent::displayPositionToX(double displayPosition) const {
@@ -157,14 +161,29 @@ WaveformEditorContent::PlayheadPositions WaveformEditorContent::playheadDisplayP
     return positions;
 }
 
-void WaveformEditorContent::refreshPlayhead() {
+std::optional<int> WaveformEditorContent::playbackX() const {
+    const auto playback = playheadDisplayPositions().playback;
+    return playback ? std::optional<int>(displayPositionToX(*playback)) : std::nullopt;
+}
+
+void WaveformEditorContent::updateRulerPlayhead() {
     const auto positions = playheadDisplayPositions();
     if (timeRuler_) {
         timeRuler_->setPlayheadPosition(positions.playback.value_or(-1.0));
         timeRuler_->setPlayheadHandlePosition(positions.edit.value_or(-1.0));
     }
+}
+
+void WaveformEditorContent::refreshPlayhead() {
+    updateRulerPlayhead();
     if (playheadOverlay_)
         playheadOverlay_->repaint();
+}
+
+void WaveformEditorContent::movePlayhead() {
+    updateRulerPlayhead();
+    if (playheadOverlay_)
+        playheadOverlay_->followPlayhead();
 }
 
 // ============================================================================
@@ -935,7 +954,7 @@ void WaveformEditorContent::timelineStateChanged(const TimelineState& state, Cha
         cachedPlaybackPositionBeats_ = state.playhead.playbackPositionBeats;
         // Session playhead is now per-clip (ClipInfo::sessionPlayheadBeats)
         cachedIsPlaying_ = state.playhead.isPlaying;
-        refreshPlayhead();
+        movePlayhead();
     }
 
     // Tempo changes - BPM zoom scaling + ruler sync

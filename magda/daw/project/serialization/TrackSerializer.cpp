@@ -87,6 +87,8 @@ juce::var ProjectSerializer::serializeTrackInfo(const TrackInfo& track) {
 
     // Routing
     obj->setProperty("midiInputDevice", track.midiInputDevice);
+    if (track.midiInputBeforeAudio.isNotEmpty())
+        obj->setProperty("midiInputBeforeAudio", track.midiInputBeforeAudio);
     obj->setProperty("midiOutputDevice", track.midiOutputDevice);
     obj->setProperty("audioInputDevice", track.audioInputDevice);
     obj->setProperty("audioOutputDevice", track.audioOutputDevice);
@@ -224,6 +226,7 @@ void ProjectSerializer::read(const ser::ObjectReader& in, TrackInfo& outTrack) {
     }
 
     in.required("midiInputDevice", outTrack.midiInputDevice);
+    in.optional("midiInputBeforeAudio", outTrack.midiInputBeforeAudio);
     in.required("midiOutputDevice", outTrack.midiOutputDevice);
     in.required("audioInputDevice", outTrack.audioInputDevice);
     in.required("audioOutputDevice", outTrack.audioOutputDevice);

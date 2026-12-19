@@ -7,6 +7,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <atomic>
+#include <bitset>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -345,6 +346,9 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
     void processThroughScratch(magda::engine::DeviceBlock& block, int numSamples, int destChannels);
 
     void readMidiIn(const juce::MidiBuffer& in, bool allNotesOff);
+    /// Notes what in a skipped block would end sound, to send with the next processed one.
+    void holdReleases(const juce::MidiBuffer& in, bool allNotesOff);
+    void sendHeldReleases();
     void writeMidiOut(juce::MidiBuffer& out, int numSamples) const;
 
     /// The plugin's further output pairs, onto the ports the plan opened.
@@ -507,6 +511,12 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
     juce::AudioBuffer<float> dryScratch_;
 
     juce::MidiBuffer midi_;
+
+    /// Audio thread. Releases from blocks the plugin skipped (#3742): per channel and note.
+    std::bitset<16 * 128> heldNoteOffs_;
+    std::bitset<16> heldSustainUps_;
+    std::bitset<16> heldSustainDowns_;  ///< the pedal went back down after a held lift
+    std::bitset<16> heldAllNotesOffs_;
 
     double sampleRate_ = 44100.0;
 

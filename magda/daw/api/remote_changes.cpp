@@ -46,6 +46,11 @@ bool isContinuousTopic(Topic topic) {
     return topic == Topic::Meters || topic == Topic::Playhead;
 }
 
+bool isContentTopic(Topic topic) {
+    return !isContinuousTopic(topic) && topic != Topic::Selection && topic != Topic::Transport &&
+           topic != Topic::Jobs;
+}
+
 std::optional<Topic> parseTopic(juce::StringRef topic) {
     const juce::String name(topic);
     for (std::size_t index = 0; index < TOPIC_COUNT; ++index) {
