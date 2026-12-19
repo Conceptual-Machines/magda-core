@@ -880,6 +880,27 @@ void deleteTracksFromMenu(TrackId clicked) {
 // DuplicateTrackCommand
 // ============================================================================
 
+namespace {
+void capturePluginStatesUnder(const std::vector<ChainElement>& elements,
+                              const ChainNodePath& chainPath);
+
+/// Reads back the plugins of one track only, not the whole project (#3735).
+void captureTrackPluginStates(TrackId trackId) {
+    const auto* track = TrackManager::getInstance().getTrack(trackId);
+    if (track == nullptr)
+        return;
+    // Copied: a capture writes into the model and can move the track.
+    const auto chain = track->chain;
+    capturePluginStatesUnder(chain.fxChainElements, ChainNodePath::trackLevel(trackId));
+    for (const auto& element : chain.postFxChainElements)
+        PluginService::getInstance().capturePluginStateAt(
+            ChainNodePath::postFxDevice(trackId, element.device.id));
+    for (const auto& element : chain.mixerAnalysisElements)
+        PluginService::getInstance().capturePluginStateAt(
+            ChainNodePath::mixerAnalysisDevice(trackId, element.device.id));
+}
+}  // namespace
+
 DuplicateTrackCommand::DuplicateTrackCommand(TrackId sourceTrackId, bool duplicateContent,
                                              bool duplicateDevices)
     : sourceTrackId_(sourceTrackId),
@@ -906,7 +927,7 @@ void DuplicateTrackCommand::execute() {
     // Capture current plugin state so the duplicate gets the source's live settings.
     // Skipped when we're stripping the FX chain anyway — nothing to carry over.
     if (duplicateDevices_)
-        PluginService::getInstance().captureAllPluginStates();
+        captureTrackPluginStates(sourceTrackId_);
 
     duplicatedTrackId_ = trackManager.duplicateTrack(sourceTrackId_, duplicateDevices_);
 
