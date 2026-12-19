@@ -11,7 +11,6 @@
 #include <optional>
 
 #include "JuceTestStateGuard.hpp"
-#include "magda/daw/audio/midi/RecordingNoteQueue.hpp"
 #include "magda/daw/audio/plugins/compiled/MagdaPolySynthCompiledPlugin.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/TrackManager.hpp"

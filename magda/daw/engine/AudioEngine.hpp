@@ -15,7 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "../audio/midi/RecordingNoteQueue.hpp"
+#include "../audio/midi/RecordingPreview.hpp"
 #include "../audio/plugin_manager/ExternalPluginState.hpp"
 #include "../core/ChainNodePath.hpp"
 #include "../core/ClipGainEnvelope.hpp"
