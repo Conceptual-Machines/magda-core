@@ -283,10 +283,8 @@ void AraTrackEditing::sync(Document& document) {
     std::map<TrackId, bool> hasPlugin;
     const auto onTrack = [&](TrackId track) {
         const auto [it, added] = hasPlugin.try_emplace(track, tracks.contains(track));
-        if (added && !it->second) {
-            const auto type = araPluginTypeOnTrack(track);
-            it->second = type && type->name == document.name && type->format == document.format;
-        }
+        if (added && !it->second)
+            it->second = hasAraPlugin(track, {.name = document.name, .format = document.format});
         return it->second;
     };
 

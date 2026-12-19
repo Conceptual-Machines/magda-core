@@ -303,14 +303,17 @@ class AraTrackEditingTest final : public juce::UnitTest {
         auto& clips = magda::ClipManager::getInstance();
         const auto waiting = tracks.createTrack("Muted vocal");
         const auto elsewhere = tracks.createTrack("AU vocal");
-        magda::DeviceInfo device;
-        device.name = plugin_.name;
-        device.format = magda::PluginFormat::VST3;
-        device.uniqueId = plugin_.createIdentifierString();
-        tracks.addDeviceToTrack(waiting, device);
-        device.format = magda::PluginFormat::AU;
-        device.uniqueId = otherFormat.createIdentifierString();
-        tracks.addDeviceToTrack(elsewhere, device);
+        magda::DeviceInfo vst3;
+        vst3.name = plugin_.name;
+        vst3.format = magda::PluginFormat::VST3;
+        vst3.uniqueId = plugin_.createIdentifierString();
+        auto au = vst3;
+        au.format = magda::PluginFormat::AU;
+        au.uniqueId = otherFormat.createIdentifierString();
+        // Another ARA plugin ahead of this one does not hide it.
+        tracks.addDeviceToTrack(waiting, au);
+        tracks.addDeviceToTrack(waiting, vst3);
+        tracks.addDeviceToTrack(elsewhere, au);
         const auto waitingClip =
             clips.createAudioClipBeats(waiting, 0.0, 4.0, file.getFullPathName());
         const auto elsewhereClip =

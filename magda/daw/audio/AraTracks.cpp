@@ -3,6 +3,8 @@
 
 #include "AraTracks.hpp"
 
+#include <functional>
+
 #include "core/ChainWalk.hpp"
 #include "core/ClipManager.hpp"
 #include "core/TrackManager.hpp"
@@ -26,28 +28,47 @@ std::optional<AraPluginType> araType(const DeviceInfo& device) {
 
 }  // namespace
 
-std::optional<AraPluginType> araPluginTypeOnTrack(TrackId trackId) {
+namespace {
+
+/** @brief Calls @p visit with each ARA plugin on @p trackId, in chain order, until it returns
+ * false. */
+void forEachAraPlugin(TrackId trackId, const std::function<bool(AraPluginType)>& visit) {
     const auto* track = TrackManager::getInstance().getTrack(trackId);
     if (track == nullptr)
-        return std::nullopt;
+        return;
 
-    std::optional<AraPluginType> found;
-    const auto visit = [&found](const DeviceInfo& device, const ChainNodePath&) {
-        found = araType(device);
-        return !found.has_value();
+    bool going = true;
+    const auto check = [&](const DeviceInfo& device) {
+        if (auto type = araType(device))
+            going = visit(std::move(*type));
+        return going;
     };
-    chain_walk::forEachDevice(track->chain.fxChainElements, ChainNodePath::trackLevel(trackId),
-                              chain_walk::Pads::Skip, visit);
+    chain_walk::forEachDevice(
+        track->chain.fxChainElements, ChainNodePath::trackLevel(trackId), chain_walk::Pads::Skip,
+        [&check](const DeviceInfo& device, const ChainNodePath&) { return check(device); });
     for (const auto& element : track->chain.postFxChainElements)
-        if (!found)
-            found = araType(element.device);
+        if (going)
+            check(element.device);
+}
+
+}  // namespace
+
+bool hasAraPlugin(TrackId trackId, const AraPluginType& plugin) {
+    bool found = false;
+    forEachAraPlugin(trackId, [&](const AraPluginType& type) {
+        found = type.name == plugin.name && type.format == plugin.format;
+        return !found;
+    });
     return found;
 }
 
 std::optional<juce::String> araPluginOnTrack(TrackId trackId) {
-    if (auto type = araPluginTypeOnTrack(trackId))
-        return std::move(type->name);
-    return std::nullopt;
+    std::optional<juce::String> found;
+    forEachAraPlugin(trackId, [&found](AraPluginType type) {
+        found = std::move(type.name);
+        return false;
+    });
+    return found;
 }
 
 std::optional<juce::String> araPluginForClip(ClipId clipId) {
