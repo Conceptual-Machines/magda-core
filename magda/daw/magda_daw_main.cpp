@@ -37,6 +37,7 @@
 #include "core/ModulatorEngine.hpp"
 #include "core/PluginPreferences.hpp"
 #include "core/PresetManager.hpp"
+#include "core/ProcessExit.hpp"
 #include "core/StringTable.hpp"
 #include "core/TrackManager.hpp"
 #include "core/UIScale.hpp"
@@ -694,11 +695,9 @@ class MagdaDAWApplication : public JUCEApplication {
         DBG("MAGDA shutdown complete");
         DBG("=== SHUTDOWN END ===");
 
-        // Use _exit() to skip static destructors of loaded plugin dylibs.
-        // Some third-party plugins (e.g. "Kick 3") have buggy static destructors
-        // that cause heap corruption during normal exit(). Since all our own
-        // cleanup is already done above, _exit() is safe here.
-        std::_Exit(0);
+        // Plugins' static destructors (e.g. "Kick 3") can corrupt the heap; all our own
+        // cleanup is done above, so the process ends without them.
+        magda::exitWithoutTeardown(getApplicationReturnValue());
     }
 
     void anotherInstanceStarted(const String& commandLine) override {

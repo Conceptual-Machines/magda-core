@@ -14,6 +14,7 @@ target_sources(magda_daw PRIVATE
     ControlTarget.cpp
     MixerStripOrder.cpp
     UIScale.cpp
+    ProcessExit.cpp
     UpdateChecker.cpp
     ViewModeController.cpp
     ConsoleRouting.cpp
