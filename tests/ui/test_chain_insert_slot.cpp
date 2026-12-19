@@ -69,3 +69,16 @@ TEST_CASE("No slot over a device header, a device body, or past the last device"
     CHECK_FALSE(findChainInsertSlot(kNodes, {520, 100}, kHeader));
     CHECK_FALSE(findChainInsertSlot({}, {0, 100}, kHeader));
 }
+
+TEST_CASE("An open slot is found again from the devices laid out with its gap open",
+          "[ui][chain][3635]") {
+    using magda::daw::ui::openChainInsertSlot;
+    const auto closed = findChainInsertSlot(kNodes, {156, 100}, kHeader);
+    REQUIRE(closed);
+
+    auto open = kNodes;
+    for (std::size_t i = 1; i < open.size(); ++i)
+        open[i].translate(chain_insert::kOpenWidth, 0);
+    CHECK(openChainInsertSlot(open, 1, kHeader) == closed);
+    CHECK_FALSE(openChainInsertSlot(open, 3, kHeader));
+}

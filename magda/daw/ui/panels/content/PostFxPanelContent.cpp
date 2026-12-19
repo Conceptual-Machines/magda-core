@@ -451,8 +451,7 @@ void PostFxPanelContent::showAddDeviceMenu() {
     if (trackId_ == magda::INVALID_TRACK_ID)
         return;
 
-    // Nothing generates sound after the fader, and the post-fx section holds no racks.
-    showDeviceAddPopup({.instruments = false, .racks = false}, addButton_,
+    showDeviceAddPopup({.postFader = true}, addButton_,
                        [trackId = trackId_](const magda::DeviceInfo& device) {
                            magda::UndoManager::getInstance().executeCommand(
                                std::make_unique<magda::AddDeviceByPathCommand>(

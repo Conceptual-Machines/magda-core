@@ -247,6 +247,9 @@ juce::String PluginBrowserInfo::generateAlias(const juce::String& pluginName) {
 //==============================================================================
 class PluginBrowserContent::PluginTreeItem : public juce::TreeViewItem {
   public:
+    /// A picker opens an entry's presets from its arrow; a click elsewhere picks the entry.
+    static constexpr int kDisclosureWidth = 16;
+
     PluginTreeItem(PluginBrowserInfo plugin, PluginBrowserContent& owner)
         : plugin_(std::move(plugin)), owner_(owner) {}
 
@@ -269,7 +272,7 @@ class PluginBrowserContent::PluginTreeItem : public juce::TreeViewItem {
             g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
             g.setFont(FontManager::getInstance().getUIFont(10.0f));
             g.drawText(isOpen() ? juce::String::fromUTF8("▼") : juce::String::fromUTF8("▶"),
-                       bounds.removeFromLeft(16), juce::Justification::centred);
+                       bounds.removeFromLeft(kDisclosureWidth), juce::Justification::centred);
         } else if (plugin_.isFavorite) {
             g.setColour(juce::Colours::gold);
             g.setFont(FontManager::getInstance().getUIFont(10.0f));
@@ -318,7 +321,7 @@ class PluginBrowserContent::PluginTreeItem : public juce::TreeViewItem {
         if (e.mods.isRightButtonDown()) {
             if (!owner_.picker_)
                 owner_.showPluginContextMenu(plugin_, e.getScreenPosition());
-        } else if (getNumSubItems() > 0) {
+        } else if (getNumSubItems() > 0 && (!owner_.picker_ || e.x < kDisclosureWidth)) {
             setOpen(!isOpen());
         } else if (owner_.picker_) {
             owner_.pick(plugin_);
@@ -466,6 +469,8 @@ class PluginBrowserContent::FolderTreeItem : public CategoryTreeItem {
 
     void itemClicked(const juce::MouseEvent& e) override {
         if (e.mods.isPopupMenu()) {
+            if (owner_.picker_)
+                return;
             owner_.showFolderContextMenu(isUserFolder_ ? getUniqueName() : juce::String(),
                                          e.getScreenPosition());
             return;

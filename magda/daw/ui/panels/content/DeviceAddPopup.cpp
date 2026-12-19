@@ -6,7 +6,8 @@
 #include <memory>
 
 #include "PluginBrowserContent.hpp"
-#include "PluginBrowserOrder.hpp"
+#include "PluginBrowserIcons.hpp"
+#include "audio/plugins/InternalPluginRegistry.hpp"
 
 namespace magda::daw::ui {
 
@@ -37,17 +38,24 @@ class PopupFrame : public juce::Component {
 
 }  // namespace
 
+namespace {
+
+/// The device's own type decides, as TrackManager checks it, not the browser's category override.
+bool postFaderAccepts(const PluginBrowserInfo& entry) {
+    const bool sidechain =
+        !entry.isExternal && audio::internalPluginHasTag(entry.uniqueId, "sidechain");
+    return entry.category != "Instrument" && !isRackBrowserEntry(entry) && !sidechain;
+}
+
+}  // namespace
+
 void showDeviceAddPopup(DeviceAddFilter filter, juce::Component& anchor,
                         std::function<void(const magda::DeviceInfo&)> onPick,
                         std::function<void()> onClose) {
-    PluginBrowserContent::Picker picker{.keep =
-                                            [filter](const PluginBrowserInfo& entry) {
-                                                const auto folder = categoryFolderFor(entry);
-                                                return (filter.instruments ||
-                                                        folder != "Instrument") &&
-                                                       (filter.racks || folder != "Tools");
-                                            },
-                                        .onPick = std::move(onPick)};
+    PluginBrowserContent::Picker picker;
+    if (filter.postFader)
+        picker.keep = postFaderAccepts;
+    picker.onPick = std::move(onPick);
     juce::CallOutBox::launchAsynchronously(
         std::make_unique<PopupFrame>(std::move(picker), std::move(onClose)),
         anchor.getScreenBounds(), nullptr);

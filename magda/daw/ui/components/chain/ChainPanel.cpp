@@ -458,6 +458,8 @@ void ChainPanel::resizedContent(juce::Rectangle<int> /*contentArea*/) {
 
     ChainInsertStrip::place(
         addDeviceButton_, {x, 0, getScaledWidth(APPEND_ZONE_WIDTH), containerHeight}, slideLayout_);
+    if (insertStrip_ != nullptr && !slideLayout_)
+        insertStrip_->devicesMoved();
     scrollBar_->sync();
 }
 
@@ -675,7 +677,8 @@ magda::ChainNodePath ChainPanel::expansionTargetIn(const magda::ChainNodePath& c
 }
 
 void ChainPanel::rebuildElementSlots() {
-    insertStrip_->release();
+    if (insertStrip_ != nullptr)
+        insertStrip_->release();
     if (!hasChain_) {
         unfocusAllComponents();
         elementSlots_.clear();

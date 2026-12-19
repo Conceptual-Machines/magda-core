@@ -1842,6 +1842,8 @@ void TrackChainContent::layoutChainContent() {
                                 slideLayout_);
     }
     addDeviceButton_.toFront(false);
+    if (insertStrip_ != nullptr && !slideLayout_)
+        insertStrip_->devicesMoved();
     chainContainer_->repaint();
 }
 
@@ -2641,7 +2643,8 @@ void TrackChainContent::hideHeaderControls() {
 void TrackChainContent::rebuildNodeComponents() {
     // Save node states (collapsed, expanded chains) BEFORE anything is dropped
     saveNodeStates();
-    insertStrip_->release();
+    if (insertStrip_ != nullptr)
+        insertStrip_->release();
 
     if (selectedTrackId_ == magda::INVALID_TRACK_ID) {
         unfocusAllComponents();

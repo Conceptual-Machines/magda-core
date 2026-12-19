@@ -13,8 +13,8 @@ namespace magda::daw::ui {
 
 /** @brief Which entries a chain's add popup offers. */
 struct DeviceAddFilter {
-    bool instruments = true;
-    bool racks = true;
+    /// Leaves out what the post-fader section refuses: instruments, racks and the Sidechain device.
+    bool postFader = false;
 };
 
 /**

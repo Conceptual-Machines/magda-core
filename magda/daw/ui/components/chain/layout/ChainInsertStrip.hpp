@@ -38,6 +38,9 @@ class ChainInsertStrip : public juce::Component, private juce::Timer {
     /** @brief Hides the strip, once whatever its click opened is done. */
     void release();
 
+    /** @brief Follows the devices after a layout that moved them, as a zoom does. */
+    void devicesMoved();
+
     void paint(juce::Graphics& g) override;
     void mouseUp(const juce::MouseEvent& e) override;
 

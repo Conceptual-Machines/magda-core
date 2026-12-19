@@ -56,6 +56,21 @@ void ChainInsertStrip::release() {
     hide();
 }
 
+void ChainInsertStrip::devicesMoved() {
+    if (!shown_)
+        return;
+    const auto nodes = nodeBounds_();
+    const auto slot =
+        openChainInsertSlot(nodes, shown_->index, DeviceSlotComponent::HEADER_BAR_HEIGHT);
+    if (!slot) {
+        held_ = false;
+        hide();
+        return;
+    }
+    shown_ = slot;
+    setBounds(slot->strip);
+}
+
 void ChainInsertStrip::place(juce::Component& component, juce::Rectangle<int> bounds, bool slide) {
     auto& animator = juce::Desktop::getInstance().getAnimator();
     if (slide) {
