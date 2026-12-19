@@ -1014,6 +1014,31 @@ TEST_CASE("A swung note-off past its loop pass is held back to the wrap", "[engi
     CHECK(recorder.hanging().empty());
 }
 
+TEST_CASE("A swung note a swap strikes still ends where its swing ends it",
+          "[engine][clip][midi][3726]") {
+    // A swung note carries its end with it, since no note-off in the list says where it is.
+    // One struck by a swap, here a pitch changed while it sounds, must carry it too.
+    auto clip = makeMidiClip(1, 0.0, 8.0);
+    clip.midiNotes.push_back(note(64, 0.5, 0.4));  // swung to 0.665, ends at 1.065
+    clip.timeBend = swingBend();
+
+    Rig rig;
+    rig.publish({clip});
+    Recorder recorder;
+    rig.roll(0, blockOf(0.8), recorder);
+
+    auto moved = clip;
+    moved.midiNotes.front() = note(65, 0.5, 0.4);
+    rig.publish({moved});
+    rig.roll(blockOf(0.8) + 1, blockOf(4.0), recorder);
+
+    const auto offs = recorder.ofKind(
+        [](const juce::MidiMessage& m) { return m.isNoteOff() && m.getNoteNumber() == 65; });
+    REQUIRE(offs.size() == 1);
+    CHECK(offs.front().beat() == Approx(1.065).margin(1.0e-3));
+    CHECK(recorder.hanging().empty());
+}
+
 TEST_CASE("A swap that hands a sounding pitch to another clip does not hang it",
           "[engine][clip][midi]") {
     // The reconcile agrees on the owner as well as the pitch. A bare
