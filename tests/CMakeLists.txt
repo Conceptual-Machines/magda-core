@@ -269,6 +269,8 @@ set(TEST_SOURCES
     utilities/test_non_ascii_string_literals.cpp
     # Arrangement pointer hit tester (#1719)
     ui/test_arrangement_hit_tester.cpp
+    # Where a chain's insert strip shows (#3635)
+    ui/test_chain_insert_slot.cpp
     # Curve-view readout stays inside the plot (#2072)
     automation/test_curve_label_layout.cpp
     # Transport sections measure themselves instead of estimating (#2071/#2074).

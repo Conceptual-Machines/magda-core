@@ -16,6 +16,7 @@
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/FontManager.hpp"
 #include "../../themes/SmallComboBoxLookAndFeel.hpp"
+#include "PluginBrowserIcons.hpp"
 #include "PluginBrowserMetadataMerge.hpp"
 #include "PluginBrowserOrder.hpp"
 #include "audio/plugins/ArpeggiatorPlugin.hpp"
@@ -107,28 +108,6 @@ void applyRawPluginFieldsToDevice(const PluginBrowserInfo& plugin, magda::Device
     device.browserCategoryOverride = plugin.categoryOverride;
 }
 
-magda::DeviceInfo deviceForPlugin(const PluginBrowserInfo& plugin) {
-    magda::DeviceInfo device;
-    applyRawPluginFieldsToDevice(plugin, device);
-    device.uniqueId = plugin.uniqueId;
-    device.fileOrIdentifier = plugin.fileOrIdentifier;
-
-    if (plugin.format == "VST3") {
-        device.format = magda::PluginFormat::VST3;
-    } else if (plugin.format == "AU" || plugin.format == "AudioUnit") {
-        device.format = magda::PluginFormat::AU;
-    } else if (plugin.format == "LV2") {
-        device.format = magda::PluginFormat::LV2;
-    } else if (plugin.format == "Internal") {
-        device.format = magda::PluginFormat::Internal;
-    }
-    return device;
-}
-
-bool isRackEntry(const PluginBrowserInfo& plugin) {
-    return plugin.category == kRackBrowserCategory;
-}
-
 /// The short format name an entry shows: JUCE names AU "AudioUnit".
 juce::String formatLabel(const juce::String& pluginFormatName) {
     switch (magda::maybePluginFormatFromName(pluginFormatName)
@@ -156,11 +135,6 @@ juce::Array<juce::PluginDescription> hiddenFormatsOf(const PluginBrowserInfo& pl
     return {};
 }
 
-bool isMultibandRackEntry(const PluginBrowserInfo& plugin) {
-    return plugin.uniqueId == magda::kMultibandRackDeviceId ||
-           plugin.parentId == magda::kMultibandRackDeviceId;
-}
-
 PluginBrowserInfo rackEntry(const juce::String& name, const juce::String& deviceId,
                             const juce::String& searchKeywords) {
     auto entry = PluginBrowserInfo::createInternal(name, deviceId, false, kRackBrowserCategory,
@@ -183,6 +157,44 @@ std::vector<PluginBrowserInfo> rackEntries() {
         entries.push_back(std::move(entry));
     }
     return entries;
+}
+
+/// The preferred scanned plugins, with their stored metadata where the store answers.
+std::vector<PluginBrowserInfo> externalEntries() {
+    const auto pluginTypes = PluginService::getInstance().preferredTypes();
+    if (pluginTypes.isEmpty())
+        return {};
+
+    try {
+        const auto records = magda::PluginMetadataStore::defaultForCurrentThread().query();
+        return mergeExternalPluginMetadata(pluginTypes, records);
+    } catch (const std::exception& e) {
+        DBG("Failed to query plugin metadata for browser: " << e.what()
+                                                            << "; using KnownPluginList");
+    }
+
+    std::vector<PluginBrowserInfo> entries;
+    for (const auto& description : pluginTypes)
+        entries.push_back(PluginBrowserInfo::fromPluginDescription(description));
+    return entries;
+}
+
+magda::DeviceInfo deviceForPlugin(const PluginBrowserInfo& plugin) {
+    magda::DeviceInfo device;
+    applyRawPluginFieldsToDevice(plugin, device);
+    device.uniqueId = plugin.uniqueId;
+    device.fileOrIdentifier = plugin.fileOrIdentifier;
+
+    if (plugin.format == "VST3") {
+        device.format = magda::PluginFormat::VST3;
+    } else if (plugin.format == "AU" || plugin.format == "AudioUnit") {
+        device.format = magda::PluginFormat::AU;
+    } else if (plugin.format == "LV2") {
+        device.format = magda::PluginFormat::LV2;
+    } else if (plugin.format == "Internal") {
+        device.format = magda::PluginFormat::Internal;
+    }
+    return device;
 }
 
 }  // namespace
@@ -271,19 +283,8 @@ class PluginBrowserContent::PluginTreeItem : public juce::TreeViewItem {
         // dominate the row height)
         auto iconArea = bounds.removeFromLeft(18);
         auto iconBounds = iconArea.toFloat().withSizeKeepingCentre(12.0f, 12.0f);
-        const auto effectiveSubcategory = effectiveSubcategoryForPlugin(plugin_);
-        if (isRackEntry(plugin_)) {
-            if (const auto& icon =
-                    isMultibandRackEntry(plugin_) ? owner_.multibandRackIcon_ : owner_.rackIcon_)
-                icon->drawWithin(g, iconBounds, juce::RectanglePlacement::centred, 1.0f);
-        } else if (effectiveSubcategory == "MIDI" && owner_.midiIcon_) {
-            owner_.midiIcon_->drawWithin(g, iconBounds, juce::RectanglePlacement::centred, 1.0f);
-        } else if (effectiveIsInstrument(plugin_) && owner_.instrumentIcon_) {
-            owner_.instrumentIcon_->drawWithin(g, iconBounds, juce::RectanglePlacement::centred,
-                                               1.0f);
-        } else if (owner_.effectIcon_) {
-            owner_.effectIcon_->drawWithin(g, iconBounds, juce::RectanglePlacement::centred, 1.0f);
-        }
+        if (const auto& icon = owner_.icons_[static_cast<std::size_t>(browserIconFor(plugin_))])
+            icon->drawWithin(g, iconBounds, juce::RectanglePlacement::centred, 1.0f);
         bounds.removeFromLeft(2);
 
         // Format badge on the right (reserve space before drawing name)
@@ -314,14 +315,21 @@ class PluginBrowserContent::PluginTreeItem : public juce::TreeViewItem {
     }
 
     void itemClicked(const juce::MouseEvent& e) override {
-        if (e.mods.isRightButtonDown())
-            owner_.showPluginContextMenu(plugin_, e.getScreenPosition());
-        else if (getNumSubItems() > 0)
+        if (e.mods.isRightButtonDown()) {
+            if (!owner_.picker_)
+                owner_.showPluginContextMenu(plugin_, e.getScreenPosition());
+        } else if (getNumSubItems() > 0) {
             setOpen(!isOpen());
+        } else if (owner_.picker_) {
+            owner_.pick(plugin_);
+        }
     }
 
     void itemDoubleClicked(const juce::MouseEvent&) override {
-        owner_.addToSelectedTrack(plugin_);
+        if (owner_.picker_)
+            owner_.pick(plugin_);
+        else
+            owner_.addToSelectedTrack(plugin_);
     }
 
     int getItemHeight() const override {
@@ -334,6 +342,8 @@ class PluginBrowserContent::PluginTreeItem : public juce::TreeViewItem {
 
     // Enable drag-and-drop from plugin browser
     juce::var getDragSourceDescription() override {
+        if (owner_.picker_)
+            return {};
         // Encode plugin info as a DynamicObject for drop targets
         auto* obj = new juce::DynamicObject();
         obj->setProperty("type", "plugin");
@@ -505,12 +515,14 @@ void PluginBrowserContent::saveViewMode() const {
     }
 }
 
-PluginBrowserContent::PluginBrowserContent() {
+PluginBrowserContent::PluginBrowserContent(std::optional<Picker> picker)
+    : picker_(std::move(picker)) {
     setName("Plugin Browser");
 
     // Setup search box
     searchBox_.onTextChange = [this]() { filterBySearch(searchBox_.getText()); };
-    searchBox_.shareSearchTerm();
+    if (!picker_)
+        searchBox_.shareSearchTerm();
     addAndMakeVisible(searchBox_);
 
     // Setup view mode selector, opening on the grouping the user last chose
@@ -541,10 +553,13 @@ PluginBrowserContent::PluginBrowserContent() {
     // Build internal plugins and tree (external plugins are loaded when engine is set)
     magda::PluginPreferences::getInstance().addListener(this);
     magda::PresetManager::getInstance().addListener(this);
-    buildInternalPluginList();
+    plugins_ = getInternalPlugins();
+    std::ranges::move(rackEntries(), std::back_inserter(plugins_));
     std::ranges::stable_sort(plugins_, browserEntryBefore);
     loadFolders();
     rebuildTree();
+    if (picker_)
+        refreshPluginList();
 }
 
 void PluginBrowserContent::applyThemeColours() {
@@ -561,22 +576,9 @@ void PluginBrowserContent::applyThemeColours() {
 }
 
 void PluginBrowserContent::loadCategoryIcons() {
-    const auto tint = ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY);
-    const auto loadIcon = [tint](const char* data, int size) {
-        auto icon = juce::Drawable::createFromImageData(data, size);
-        if (icon) {
-            icon->replaceColour(juce::Colour(0xFFB3B3B3), tint);
-            ActiveTheme::applyToSvgIcon(*icon);
-        }
-        return icon;
-    };
-
-    instrumentIcon_ =
-        loadIcon(BinaryData::instrumentdevice_svg, BinaryData::instrumentdevice_svgSize);
-    effectIcon_ = loadIcon(BinaryData::audiodevice_svg, BinaryData::audiodevice_svgSize);
-    midiIcon_ = loadIcon(BinaryData::mididevice_svg, BinaryData::mididevice_svgSize);
-    rackIcon_ = loadIcon(BinaryData::iconracksboldm_svg, BinaryData::iconracksboldm_svgSize);
-    multibandRackIcon_ = loadIcon(BinaryData::multibandrack_svg, BinaryData::multibandrack_svgSize);
+    static_assert(std::tuple_size_v<decltype(icons_)> == kBrowserIconCount);
+    for (std::size_t i = 0; i < icons_.size(); ++i)
+        icons_[i] = loadBrowserIcon(static_cast<BrowserIcon>(i));
 }
 
 void PluginBrowserContent::lookAndFeelChanged() {
@@ -597,6 +599,16 @@ void PluginBrowserContent::paint(juce::Graphics& g) {
 
 void PluginBrowserContent::resized() {
     auto bounds = getLocalBounds().reduced(8);
+
+    // The picker puts its view selector on top, the search under it.
+    if (picker_) {
+        viewModeSelector_.setBounds(bounds.removeFromTop(26));
+        bounds.removeFromTop(6);
+        searchBox_.setBounds(bounds.removeFromTop(28));
+        bounds.removeFromTop(6);
+        pluginTree_.setBounds(bounds);
+        return;
+    }
 
     // Top row: search box and view mode selector, stacked when the panel is narrow (#3117)
     constexpr int kSelectorWidth = 130;
@@ -681,36 +693,6 @@ std::vector<PluginBrowserInfo> PluginBrowserContent::getInternalPlugins() {
     return list;
 }
 
-void PluginBrowserContent::buildInternalPluginList() {
-    auto internals = getInternalPlugins();
-    plugins_.insert(plugins_.end(), internals.begin(), internals.end());
-    auto racks = rackEntries();
-    plugins_.insert(plugins_.end(), racks.begin(), racks.end());
-}
-
-void PluginBrowserContent::loadExternalPlugins() {
-    const auto pluginTypes = PluginService::getInstance().preferredTypes();
-    if (pluginTypes.isEmpty())
-        return;
-
-    try {
-        const auto records = magda::PluginMetadataStore::defaultForCurrentThread().query();
-        auto mergedPlugins = mergeExternalPluginMetadata(pluginTypes, records);
-        for (auto& plugin : mergedPlugins)
-            plugins_.push_back(std::move(plugin));
-        DBG("Merged " << records.size() << " plugin metadata records across " << pluginTypes.size()
-                      << " preferred plugins");
-        return;
-    } catch (const std::exception& e) {
-        DBG("Failed to query plugin metadata for browser: " << e.what()
-                                                            << "; using KnownPluginList");
-    }
-
-    for (const auto& description : pluginTypes)
-        plugins_.push_back(PluginBrowserInfo::fromPluginDescription(description));
-    DBG("Loaded " << pluginTypes.size() << " external plugins from KnownPluginList fallback");
-}
-
 PluginBrowserContent::~PluginBrowserContent() {
     magda::PluginPreferences::getInstance().removeListener(this);
     magda::PresetManager::getInstance().removeListener(this);
@@ -735,15 +717,22 @@ void PluginBrowserContent::rackPresetsChanged() {
     refreshPluginList();
 }
 
-void PluginBrowserContent::refreshPluginList() {
-    plugins_.clear();
-    buildInternalPluginList();
-    loadExternalPlugins();
-    std::ranges::stable_sort(plugins_, browserEntryBefore);
+std::vector<PluginBrowserInfo> PluginBrowserContent::listEntries() {
+    auto entries = getInternalPlugins();
+    std::ranges::move(rackEntries(), std::back_inserter(entries));
+    std::ranges::move(externalEntries(), std::back_inserter(entries));
+    std::ranges::stable_sort(entries, browserEntryBefore);
     auto& prefs = magda::PluginPreferences::getInstance();
-    for (auto& plugin : plugins_)
+    for (auto& plugin : entries)
         plugin.categoryOverride =
             prefs.browserCategoryOverride(preferenceIdentifierForPlugin(plugin));
+    return entries;
+}
+
+void PluginBrowserContent::refreshPluginList() {
+    plugins_ = listEntries();
+    if (picker_ && picker_->keep)
+        std::erase_if(plugins_, [this](const auto& plugin) { return !picker_->keep(plugin); });
     loadFavorites();
     loadAliases();
     loadFolders();
@@ -764,7 +753,7 @@ void PluginBrowserContent::rebuildTree() {
     const auto addEntry = [&](juce::TreeViewItem& folder, const PluginBrowserInfo& plugin) {
         auto* item = new PluginTreeItem(plugin, *this);
         folder.addSubItem(item);
-        if (isRackEntry(plugin) && plugin.parentId.isEmpty())
+        if (isRackBrowserEntry(plugin) && plugin.parentId.isEmpty())
             rackItems[plugin.uniqueId] = item;
     };
 
@@ -893,6 +882,14 @@ void PluginBrowserContent::filterBySearch(const juce::String& searchText) {
     rootItem_->setOpen(true);
 }
 
+void PluginBrowserContent::pick(const PluginBrowserInfo& plugin) {
+    const auto onPick = picker_->onPick;
+    if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
+        box->dismiss();
+    if (onPick)
+        onPick(deviceForPlugin(plugin));
+}
+
 void PluginBrowserContent::addToSelectedTrack(const PluginBrowserInfo& plugin) {
     auto& tm = magda::TrackManager::getInstance();
     const auto selectedTrack = tm.getSelectedTrack();
@@ -926,7 +923,7 @@ void PluginBrowserContent::showPluginContextMenu(const PluginBrowserInfo& plugin
     }
 
     // A rack has no parameters of its own and no alias to load it by.
-    const bool isRack = isRackEntry(plugin);
+    const bool isRack = isRackBrowserEntry(plugin);
     if (!isRack) {
         menu.addItem(3, "Configure Parameters...");
         if (plugin.isExternal)
