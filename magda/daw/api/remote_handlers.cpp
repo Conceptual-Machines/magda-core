@@ -996,6 +996,14 @@ HandlerResult engineRenderRange(MagdaApi& api, const juce::var& input,
                            currentRevision);
                 return;
             }
+            // Checked before the destination is replaced, so a conflict keeps the old file (#3743).
+            if (!jobs->isStable(jobId)) {
+                jobs->fail(
+                    jobId,
+                    {ErrorCode::Conflict, "project changed while the render was running", {}},
+                    currentRevision);
+                return;
+            }
             if (!temporary->overwriteTargetFileWithTemporary()) {
                 jobs->fail(jobId, {ErrorCode::InternalError, "render could not be finalised", {}},
                            currentRevision);
