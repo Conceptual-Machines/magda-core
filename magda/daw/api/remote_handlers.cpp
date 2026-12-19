@@ -4669,7 +4669,8 @@ HandlerResult automationSetPoints(MagdaApi& api, const juce::var& input, const R
         point.curveType = *curve;
         points.push_back(point);
     }
-    std::ranges::sort(points, {}, &AutomationPoint::beatPosition);
+    // Stable: points at one beat keep the order they were sent in (#3744).
+    std::ranges::stable_sort(points, {}, &AutomationPoint::beatPosition);
 
     const auto samePoint = [](const AutomationPoint& current, const AutomationPoint& requested) {
         return current.beatPosition == requested.beatPosition && current.value == requested.value &&
