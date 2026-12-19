@@ -347,6 +347,8 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
                    .browserCategory = "Synth",
                    .description = "An electric piano, tine or reed, by modal synthesis.",
                    .createMode = InternalPluginCreateMode::FreshValueTree,
+                   // Off in release builds: not in the browser, nor the agents' catalog.
+                   .canCreateOnTrack = kUnreleasedFeatures,
                    .showInBrowser = kUnreleasedFeatures,
                    .isInstrument = true,
                    .createDevice = createDevice<KeysPlugin>});
