@@ -441,30 +441,22 @@ void MidiEditorContent::installMidiNoteMonitor() {
     if (midiNoteMonitorInstalled_)
         return;
 
-    auto& midiBridge = magda::MidiBridge::getInstance();
-    previousMidiNoteCallback_ = midiBridge.onNoteEvent;
     juce::Component::SafePointer<MidiEditorContent> safeThis(this);
-    auto previousCallback = previousMidiNoteCallback_;
-
-    midiBridge.onNoteEvent = [safeThis, previousCallback](magda::TrackId trackId,
-                                                          const magda::MidiNoteEvent& event) {
-        if (previousCallback)
-            previousCallback(trackId, event);
-
-        juce::MessageManager::callAsync([safeThis, trackId, event]() {
-            if (auto* self = safeThis.getComponent())
-                self->handleMidiNoteEvent(trackId, event);
+    magda::MidiBridge::getInstance().addNoteListener(
+        this, [safeThis](magda::TrackId trackId, const magda::MidiNoteEvent& event) {
+            juce::MessageManager::callAsync([safeThis, trackId, event]() {
+                if (auto* self = safeThis.getComponent())
+                    self->handleMidiNoteEvent(trackId, event);
+            });
         });
-    };
     midiNoteMonitorInstalled_ = true;
 }
 
 void MidiEditorContent::uninstallMidiNoteMonitor() {
     if (midiNoteMonitorInstalled_)
-        magda::MidiBridge::getInstance().onNoteEvent = previousMidiNoteCallback_;
+        magda::MidiBridge::getInstance().removeNoteListener(this);
 
     midiNoteMonitorInstalled_ = false;
-    previousMidiNoteCallback_ = nullptr;
 }
 
 void MidiEditorContent::handleMidiNoteEvent(magda::TrackId trackId,

@@ -596,7 +596,8 @@ bool writeCompressedText(const juce::File& file,
                 "Failed to open temporary file for writing: " + temp.getFile().getFullPathName();
             return false;
         }
-        juce::GZIPCompressorOutputStream gzip(output, 9);
+        // zlib's default level: 9 spends far longer for a file only slightly smaller (#3738).
+        juce::GZIPCompressorOutputStream gzip(output, 6);
         write(gzip);
         gzip.flush();
         output.flush();

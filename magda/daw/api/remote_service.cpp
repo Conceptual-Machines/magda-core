@@ -180,6 +180,7 @@ RemoteApiService::RemoteApiService(MagdaApi& api)
     state_->service = this;
     sessionRecordings_ = std::make_shared<RemoteSessionRecordings>(api_, jobs_, revision_);
     jobs_->setChangeCallback([this] { changes_.markChanged(Topic::Jobs, currentRevision()); });
+    jobs_->trackContent(contentRevision_);
     // Edit steps name devices in the wire form (#3524).
     setDevicePathWriter([](const ChainNodePath& path) { return toJson(makeDevicePathDto(path)); });
 }
@@ -494,6 +495,7 @@ Response RemoteApiService::executeFull(const OperationDescriptor& operation, con
         // those re-entrant callbacks apart from a genuine concurrent UI edit,
         // so one request produces one revision instead of one per notification.
         const ScopedExecutingThread marker(executingThread_);
+        handlerChangedContent_ = false;
         if (isWrite && !isProjectLifecycle && !movesHistory) {
             const ScopedUndoStep step(api_.undo(), operation.summary, undoAuthor(context));
             result = operation.handler(api_, input, handlerContext);
@@ -517,8 +519,13 @@ Response RemoteApiService::executeFull(const OperationDescriptor& operation, con
     const bool committed = isWrite && result.mutated && !isProjectLifecycle;
     if (committed) {
         revision = revision_->fetch_add(1, std::memory_order_acq_rel) + 1;
-        for (const auto topic : topicsFor(operation.name, input))
+        bool content = handlerChangedContent_;
+        for (const auto topic : topicsFor(operation.name, input)) {
             changes_.markChanged(topic, revision);
+            content = content || isContentTopic(topic);
+        }
+        if (content)
+            contentRevision_->fetch_add(1, std::memory_order_acq_rel);
     }
     if (isProjectLifecycle)
         revision = currentRevision();
@@ -616,6 +623,7 @@ void RemoteApiService::projectReplaced() {
     // continuous topics are excluded because nothing marks them — a meter
     // reading is sampled, not invalidated.
     const auto revision = revision_->fetch_add(1, std::memory_order_acq_rel) + 1;
+    contentRevision_->fetch_add(1, std::memory_order_acq_rel);
     changes_.discardPending();
     for (std::size_t index = 0; index < TOPIC_COUNT; ++index) {
         const auto topic = static_cast<Topic>(index);
@@ -655,15 +663,19 @@ void RemoteApiService::noteModelChanged(std::initializer_list<Topic> topics) {
     // revision for the whole request when the handler returns, so bumping again
     // here would advance it two or more times for one logical write. The topics
     // are still marked, so subscribers see the change either way.
+    const bool content = std::ranges::any_of(topics, isContentTopic);
     if (isExecutingOnThisThread()) {
         for (const auto topic : topics)
             changes_.markChanged(topic, currentRevision() + 1);
+        handlerChangedContent_ = handlerChangedContent_ || content;
         return;
     }
 
     const auto revision = revision_->fetch_add(1, std::memory_order_acq_rel) + 1;
     for (const auto topic : topics)
         changes_.markChanged(topic, revision);
+    if (content)
+        contentRevision_->fetch_add(1, std::memory_order_acq_rel);
 }
 
 Revision RemoteApiService::noteUndoStep() {
@@ -672,6 +684,7 @@ Revision RemoteApiService::noteUndoStep() {
         return currentRevision() + 1;
     if (shutdown_.load(std::memory_order_acquire))
         return currentRevision();
+    contentRevision_->fetch_add(1, std::memory_order_acq_rel);
     return revision_->fetch_add(1, std::memory_order_acq_rel) + 1;
 }
 

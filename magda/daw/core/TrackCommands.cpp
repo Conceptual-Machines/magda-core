@@ -880,6 +880,92 @@ void deleteTracksFromMenu(TrackId clicked) {
 // DuplicateTrackCommand
 // ============================================================================
 
+namespace {
+void capturePluginStatesUnder(const std::vector<ChainElement>& elements,
+                              const ChainNodePath& chainPath);
+
+/// Reads back the plugins of one track only, not the whole project (#3735).
+void captureTrackPluginStates(TrackId trackId) {
+    const auto* track = TrackManager::getInstance().getTrack(trackId);
+    if (track == nullptr)
+        return;
+    // Copied: a capture writes into the model and can move the track.
+    const auto chain = track->chain;
+    capturePluginStatesUnder(chain.fxChainElements, ChainNodePath::trackLevel(trackId));
+    for (const auto& element : chain.postFxChainElements)
+        PluginService::getInstance().capturePluginStateAt(
+            ChainNodePath::postFxDevice(trackId, element.device.id));
+    for (const auto& element : chain.mixerAnalysisElements)
+        PluginService::getInstance().capturePluginStateAt(
+            ChainNodePath::mixerAnalysisDevice(trackId, element.device.id));
+}
+/// The source track's lanes a duplicate gets. A lane on a device is left out when it has no
+/// devices.
+std::vector<AutomationLaneState> lanesToDuplicate(TrackId sourceTrackId, bool withDevices) {
+    std::vector<AutomationLaneState> lanes;
+    for (const auto laneId : AutomationManager::getInstance().getLanesForTrack(sourceTrackId)) {
+        auto state = readAutomationLane(laneId);
+        if (!state)
+            continue;
+        const auto& path = state->lane.target.devicePath;
+        if (!path.isTrackLevel && (!withDevices || path.isPostFx() || path.isMixerAnalysis()))
+            continue;
+        lanes.push_back(std::move(*state));
+    }
+    return lanes;
+}
+
+/// Whether the lane, clip and point id ranges have room for a copy of @p lanes.
+bool canCopyLanes(const std::vector<AutomationLaneState>& lanes) {
+    std::size_t clipCount = 0;
+    std::size_t pointCount = 0;
+    for (const auto& state : lanes) {
+        clipCount += state.clips.size();
+        pointCount += state.lane.absolutePoints.size();
+        for (const auto& clip : state.clips)
+            pointCount += clip.points.size();
+    }
+    auto& automation = AutomationManager::getInstance();
+    return automation.idAllocator(IdKind::AutomationLane)
+               ->canTake(static_cast<int>(lanes.size())) &&
+           automation.idAllocator(IdKind::AutomationClip)->canTake(static_cast<int>(clipCount)) &&
+           automation.idAllocator(IdKind::AutomationPoint)->canTake(static_cast<int>(pointCount));
+}
+
+/// Address @p lanes to the duplicate and give them fresh lane, clip and point ids.
+void readdressLanes(std::vector<AutomationLaneState>& lanes,
+                    const TrackManager::DuplicatePathRemap& remap) {
+    auto& automation = AutomationManager::getInstance();
+    auto& laneIds = *automation.idAllocator(IdKind::AutomationLane);
+    auto& clipIds = *automation.idAllocator(IdKind::AutomationClip);
+    auto& pointIds = *automation.idAllocator(IdKind::AutomationPoint);
+    auto index = static_cast<int>(automation.getLanes().size());
+    for (auto& state : lanes) {
+        auto& lane = state.lane;
+        remap(lane.target.devicePath);
+        lane.id = laneIds.take();
+        for (auto& point : lane.absolutePoints)
+            point.id = pointIds.take();
+        lane.clipIds.clear();
+        for (auto& clip : state.clips) {
+            clip.id = clipIds.take();
+            clip.laneId = lane.id;
+            for (auto& point : clip.points)
+                point.id = pointIds.take();
+            lane.clipIds.push_back(clip.id);
+        }
+        state.index = index++;
+    }
+}
+
+std::vector<AutomationLaneId> laneIdsOf(const std::vector<AutomationLaneState>& lanes) {
+    std::vector<AutomationLaneId> ids;
+    for (const auto& state : lanes)
+        ids.push_back(state.lane.id);
+    return ids;
+}
+}  // namespace
+
 DuplicateTrackCommand::DuplicateTrackCommand(TrackId sourceTrackId, bool duplicateContent,
                                              bool duplicateDevices)
     : sourceTrackId_(sourceTrackId),
@@ -900,15 +986,23 @@ void DuplicateTrackCommand::execute() {
         trackManager.restoreTrack(storedTrack_, storedPosition_);
         for (const auto& clip : storedClips_)
             clipManager.restoreClip(clip);
+        applyAutomationStates(storedLanes_, {});
         return;
     }
 
     // Capture current plugin state so the duplicate gets the source's live settings.
     // Skipped when we're stripping the FX chain anyway — nothing to carry over.
     if (duplicateDevices_)
-        PluginService::getInstance().captureAllPluginStates();
+        captureTrackPluginStates(sourceTrackId_);
 
-    duplicatedTrackId_ = trackManager.duplicateTrack(sourceTrackId_, duplicateDevices_);
+    // Automation is content: it comes with the clips. Checked first, so a copy never lacks it.
+    auto lanes = duplicateContent_ ? lanesToDuplicate(sourceTrackId_, duplicateDevices_)
+                                   : std::vector<AutomationLaneState>{};
+    if (!canCopyLanes(lanes))
+        return;
+
+    TrackManager::DuplicatePathRemap remapPath;
+    duplicatedTrackId_ = trackManager.duplicateTrack(sourceTrackId_, duplicateDevices_, &remapPath);
 
     if (duplicateContent_ && duplicatedTrackId_ != INVALID_TRACK_ID) {
         auto clipIds = clipManager.getClipsOnTrack(sourceTrackId_);
@@ -923,6 +1017,11 @@ void DuplicateTrackCommand::execute() {
         }
     }
 
+    if (duplicatedTrackId_ != INVALID_TRACK_ID && !lanes.empty()) {
+        readdressLanes(lanes, remapPath);
+        applyAutomationStates(lanes, {});
+    }
+
     // What it made, so a redo can make exactly that again.
     if (const auto* made = trackManager.getTrack(duplicatedTrackId_)) {
         storedTrack_ = *made;
@@ -931,6 +1030,11 @@ void DuplicateTrackCommand::execute() {
         for (auto clipId : clipManager.getClipsOnTrack(duplicatedTrackId_))
             if (const auto* clip = clipManager.getClip(clipId))
                 storedClips_.push_back(*clip);
+        storedLanes_.clear();
+        for (const auto laneId :
+             AutomationManager::getInstance().getLanesForTrack(duplicatedTrackId_))
+            if (auto lane = readAutomationLane(laneId))
+                storedLanes_.push_back(std::move(*lane));
     }
 
     executed_ = true;
@@ -941,6 +1045,8 @@ void DuplicateTrackCommand::undo() {
     if (!executed_ || duplicatedTrackId_ == INVALID_TRACK_ID) {
         return;
     }
+
+    applyAutomationStates({}, laneIdsOf(storedLanes_));
 
     // Delete all clips on the duplicated track before deleting the track
     auto& clipManager = ClipManager::getInstance();
@@ -956,8 +1062,10 @@ void DuplicateTrackCommand::undo() {
 std::optional<EditForm> DuplicateTrackCommand::editForm() const {
     if (!executed_ || duplicatedTrackId_ == INVALID_TRACK_ID)
         return EditForm{};
-    return trackCreationForm(
+    auto form = trackCreationForm(
         {duplicatedTrackId_, {{storedTrack_, storedPosition_, storedClips_}}, {}});
+    form.append(automationStatesForm({}, storedLanes_));
+    return form;
 }
 
 // ============================================================================

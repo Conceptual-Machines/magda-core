@@ -95,6 +95,8 @@ struct RemoteJobManager::Entry {
     Scope requiredScope = Scope::Read;
     CancelCallback cancel;
     std::chrono::steady_clock::time_point terminalAt;
+    /// The content revision when accepted, when the manager tracks one.
+    Revision acceptedContent = INITIAL_REVISION;
 };
 
 namespace {
@@ -132,6 +134,21 @@ juce::String RemoteJobManager::makeId() {
 void RemoteJobManager::setChangeCallback(ChangeCallback callback) {
     const std::scoped_lock lock(mutex_);
     changed_ = std::move(callback);
+}
+
+void RemoteJobManager::trackContent(std::shared_ptr<const std::atomic<Revision>> content) {
+    const std::scoped_lock lock(mutex_);
+    content_ = std::move(content);
+}
+
+bool RemoteJobManager::isStable(const juce::String& id) {
+    const std::scoped_lock lock(mutex_);
+    const auto found =
+        std::ranges::find(entries_, id, [](const Entry& entry) { return entry.dto.id; });
+    if (found == entries_.end() || content_ == nullptr ||
+        found->dto.revisionPolicy != JobRevisionPolicy::StableUntilCompletion)
+        return true;
+    return content_->load(std::memory_order_acquire) == found->acceptedContent;
 }
 
 void RemoteJobManager::notifyChanged() {
@@ -185,6 +202,8 @@ juce::String RemoteJobManager::accept(RemoteJobSpec spec, CancelCallback cancel)
         const std::scoped_lock lock(mutex_);
         if (shutdown_)
             return {};
+        if (content_ != nullptr)
+            entry.acceptedContent = content_->load(std::memory_order_acquire);
         pruneLocked();
         // A collision is fantastically unlikely, but an opaque id must still
         // never address two records if the entropy provider misbehaves.
@@ -249,9 +268,13 @@ bool RemoteJobManager::finish(const juce::String& id, RemoteJobState state, juce
         if (found == entries_.end() || isTerminal(found->dto.state))
             return false;
 
+        const bool changedUnderneath =
+            content_ != nullptr
+                ? content_->load(std::memory_order_acquire) != found->acceptedContent
+                : currentRevision != found->dto.acceptedRevision;
         if (state == RemoteJobState::Completed &&
             found->dto.revisionPolicy == JobRevisionPolicy::StableUntilCompletion &&
-            currentRevision != found->dto.acceptedRevision) {
+            changedUnderneath) {
             state = RemoteJobState::Failed;
             result = juce::var();
             artifacts.clear();

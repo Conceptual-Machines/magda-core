@@ -30,7 +30,7 @@
 #include "../../audio/MidiBridge.hpp"
 #include "../../audio/io/CallbackLoad.hpp"
 #include "../../audio/io/XrunLog.hpp"
-#include "../../audio/midi/RecordingNoteQueue.hpp"
+#include "../../audio/midi/RecordingPreview.hpp"
 #include "../../audio/plugin_manager/ExternalPluginState.hpp"
 #include "../../audio/plugins/DeviceStateDocument.hpp"
 #include "../../audio/plugins/engine/ControlExecutor.hpp"

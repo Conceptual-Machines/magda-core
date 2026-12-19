@@ -1339,6 +1339,7 @@ std::vector<ClipId> ClipManager::getLinkGroupSiblings(ClipId clipId) const {
     auto it = clips_.find(clipId);
     if (it == clips_.end() || it->second.linkGroupId == 0)
         return {};
+    freshenLinkGroupIndex();
     auto groupIt = linkGroupMembers_.find(it->second.linkGroupId);
     if (groupIt == linkGroupMembers_.end())
         return {};
@@ -1354,6 +1355,7 @@ bool ClipManager::isGhostClip(ClipId clipId) const {
     auto it = clips_.find(clipId);
     if (it == clips_.end() || it->second.linkGroupId == 0)
         return false;
+    freshenLinkGroupIndex();
     auto groupIt = linkGroupMembers_.find(it->second.linkGroupId);
     return groupIt != linkGroupMembers_.end() && groupIt->second.size() > 1;
 }
@@ -1362,6 +1364,7 @@ int ClipManager::getLinkGroupIndex(ClipId clipId) const {
     auto it = clips_.find(clipId);
     if (it == clips_.end() || it->second.linkGroupId == 0)
         return 0;
+    freshenLinkGroupIndex();
     auto groupIt = linkGroupMembers_.find(it->second.linkGroupId);
     if (groupIt == linkGroupMembers_.end() || groupIt->second.size() < 2)
         return 0;
@@ -1376,6 +1379,7 @@ std::vector<ClipId> ClipManager::propagateLinkGroupContent(ClipId clipId) {
     auto* clip = getClip(clipId);
     if (clip == nullptr || clip->linkGroupId == 0)
         return {};
+    freshenLinkGroupIndex();
     auto groupIt = linkGroupMembers_.find(clip->linkGroupId);
     if (groupIt == linkGroupMembers_.end())
         return {};
@@ -1399,6 +1403,8 @@ std::vector<ClipId> ClipManager::propagateLinkGroupContent(ClipId clipId) {
 }
 
 void ClipManager::indexClipGroup(ClipId clipId, int groupId) {
+    if (linkGroupIndexStale_)
+        return;  // the rebuild reads clips_, which already holds this change
     const auto recorded = indexedGroupOf_.find(clipId);
     const int oldGroup = recorded != indexedGroupOf_.end() ? recorded->second : 0;
     if (oldGroup == groupId)
@@ -1421,7 +1427,13 @@ void ClipManager::indexClipGroup(ClipId clipId, int groupId) {
     }
 }
 
-void ClipManager::rebuildLinkGroupIndex() {
+void ClipManager::freshenLinkGroupIndex() const {
+    if (linkGroupIndexStale_)
+        rebuildLinkGroupIndex();
+}
+
+void ClipManager::rebuildLinkGroupIndex() const {
+    linkGroupIndexStale_ = false;
     linkGroupMembers_.clear();
     indexedGroupOf_.clear();
     for (const auto& [id, clip] : clips_) {
@@ -3123,6 +3135,10 @@ std::vector<ClipInfo> ClipManager::getArrangementClips() const {
            toStd<std::vector<ClipInfo>>();
 }
 
+int ClipManager::countArrangementClips() const {
+    return static_cast<int>(std::ranges::count_if(clips_ | std::views::values, isArrangementClip));
+}
+
 std::vector<ClipInfo> ClipManager::getSessionClips() const {
     return clips_ | std::views::values | std::views::filter(isSessionClip) |
            toStd<std::vector<ClipInfo>>();
@@ -3157,6 +3173,7 @@ void ClipManager::restoreClipCollection(const std::vector<ClipInfo>& clips) {
     sessionSlotIndex_.clear();
     linkGroupMembers_.clear();
     indexedGroupOf_.clear();
+    linkGroupIndexStale_ = false;
 
     for (const auto& clip : clips) {
         clips_[clip.id] = clip;
@@ -3525,12 +3542,12 @@ void ClipManager::notifyClipsChanged() {
     // Structural changes may have assigned whole ClipInfo structs outside the
     // manager (undo snapshot restores); re-derive the link-group index before
     // listeners query it.
-    rebuildLinkGroupIndex();
-
     if (batchDepth_ > 0) {
+        linkGroupIndexStale_ = true;
         batchedStructuralChange_ = true;
         return;
     }
+    rebuildLinkGroupIndex();
 
     // Make a copy because listeners may be removed during iteration
     // (e.g., ClipComponent destroyed when TrackContentPanel rebuilds)

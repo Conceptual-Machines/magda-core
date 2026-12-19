@@ -363,6 +363,7 @@ class PianoRollGridComponent : public juce::Component,
 
     // Playhead position (in seconds)
     double playheadBeat_ = -1.0;
+    std::optional<int> drawnPlayheadX_;  ///< where paint() last drew the playhead line
 
     // Edit cursor position (in seconds)
     double editCursorPosition_ = -1.0;  // -1 = hidden

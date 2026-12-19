@@ -1279,6 +1279,87 @@ TEST_CASE("A panic on the port reaches the plugin as MIDI", "[engine][external][
         CHECK(!event.getMessage().isAllNotesOff());
 }
 
+TEST_CASE("Releases in a block the plugin skipped reach it with the next one",
+          "[engine][external][3742]") {
+    auto plugin = std::make_unique<StubPlugin>();
+    auto* raw = plugin.get();
+
+    adapter::EngineExternalDevice device(std::move(plugin), externalDevice(), false);
+    const auto context = contextFor();
+    device.prepare(context);
+
+    ParamArena arena({0.0f, 1.0f, 1.0f, 0.0f});
+    Block block(context, 2);
+    juce::MidiBuffer out;
+    auto deviceBlock = block.deviceBlock(arena.params(context.maxBlockSize));
+    deviceBlock.midiOut = &out;
+
+    juce::MidiBuffer skipped;
+    skipped.addEvent(juce::MidiMessage::noteOff(2, 60), 5);
+    skipped.addEvent(juce::MidiMessage::controllerEvent(2, 64, 0), 6);
+    skipped.addEvent(juce::MidiMessage::noteOn(2, 62, 0.8f), 7);
+    raw->suspendProcessing(true);
+    deviceBlock.midiIn = &skipped;
+    device.process(deviceBlock);
+
+    raw->suspendProcessing(false);
+    raw->midiSeen.clear();
+    juce::MidiBuffer next;
+    next.addEvent(juce::MidiMessage::noteOn(2, 60, 0.8f), 0);
+    deviceBlock.midiIn = &next;
+    device.process(deviceBlock);
+
+    std::vector<juce::MidiMessage> seen;
+    for (const auto event : raw->midiSeen)
+        seen.push_back(event.getMessage());
+    REQUIRE(seen.size() == 3);
+    CHECK(seen[0].isSustainPedalOff());
+    CHECK(seen[1].isNoteOff());
+    CHECK(seen[1].getNoteNumber() == 60);
+    CHECK(seen[1].getChannel() == 2);
+    CHECK(seen[2].isNoteOn());
+
+    raw->midiSeen.clear();
+    device.process(deviceBlock);
+    CHECK(raw->midiSeen.getNumEvents() == 1);
+}
+
+TEST_CASE("A pedal lifted and pressed again in skipped blocks still ends what it sustained",
+          "[engine][external][3742]") {
+    auto plugin = std::make_unique<StubPlugin>();
+    auto* raw = plugin.get();
+
+    adapter::EngineExternalDevice device(std::move(plugin), externalDevice(), false);
+    const auto context = contextFor();
+    device.prepare(context);
+
+    ParamArena arena({0.0f, 1.0f, 1.0f, 0.0f});
+    Block block(context, 2);
+    juce::MidiBuffer out;
+    auto deviceBlock = block.deviceBlock(arena.params(context.maxBlockSize));
+    deviceBlock.midiOut = &out;
+
+    juce::MidiBuffer skipped;
+    skipped.addEvent(juce::MidiMessage::controllerEvent(1, 64, 0), 3);
+    skipped.addEvent(juce::MidiMessage::controllerEvent(1, 64, 127), 9);
+    raw->suspendProcessing(true);
+    deviceBlock.midiIn = &skipped;
+    device.process(deviceBlock);
+
+    raw->suspendProcessing(false);
+    raw->midiSeen.clear();
+    juce::MidiBuffer none;
+    deviceBlock.midiIn = &none;
+    device.process(deviceBlock);
+
+    std::vector<juce::MidiMessage> seen;
+    for (const auto event : raw->midiSeen)
+        seen.push_back(event.getMessage());
+    REQUIRE(seen.size() == 2);
+    CHECK(seen[0].isSustainPedalOff());
+    CHECK(seen[1].isSustainPedalOn());
+}
+
 TEST_CASE("A plugin with no MIDI of its own hands none back", "[engine][external][2348]") {
     // JUCE's AU path only clears the shared buffer under wantsMidiMessages, so
     // a plugin that neither accepts nor produces MIDI leaves the input sitting

@@ -948,7 +948,6 @@ void MixerView::ChannelStrip::setupRoutingCallbacks() {
     audioInSelector->onEnabledChanged = [this](bool enabled) {
         if (enabled) {
             midiInSelector->setEnabled(false);
-            TrackManager::getInstance().setTrackMidiInput(trackId_, "");
             auto* trackInfo = TrackManager::getInstance().getTrack(trackId_);
             if (trackInfo && trackInfo->audioInputDevice.startsWith("track:"))
                 TrackManager::getInstance().setTrackAudioInput(trackId_,

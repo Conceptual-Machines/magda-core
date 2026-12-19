@@ -21,7 +21,6 @@
 #include "../core/MidiTypes.hpp"
 #include "../core/TypeIds.hpp"
 #include "midi/MidiEventQueue.hpp"
-#include "midi/RecordingNoteQueue.hpp"
 
 namespace magda {
 
@@ -280,12 +279,14 @@ class MidiBridge : public juce::MidiInputCallback {
     // MIDI Monitoring (for visualization)
     // =========================================================================
 
+    using NoteListener = std::function<void(TrackId, const MidiNoteEvent&)>;
+
     /**
-     * @brief Callback when MIDI note event received on a track
-     * Parameters: (trackId, noteEvent)
-     * Called from audio thread - keep handlers lightweight!
+     * @brief Calls @p listener for each note on a monitored track, on the MIDI input thread: keep
+     *        it light. One listener per @p owner; adding again replaces it (#3733).
      */
-    std::function<void(TrackId, const MidiNoteEvent&)> onNoteEvent;
+    void addNoteListener(const void* owner, NoteListener listener);
+    void removeNoteListener(const void* owner);
 
     /**
      * @brief Callback when MIDI CC event received on a track
@@ -317,8 +318,6 @@ class MidiBridge : public juce::MidiInputCallback {
     MidiEventQueue& getGlobalEventQueue() {
         return globalEventQueue_;
     }
-
-    void setRecordingQueue(RecordingNoteQueue* queue, std::atomic<double>* transportPos);
 
     // =========================================================================
     // Raw MIDI listener (for ControllerRouter)
@@ -421,6 +420,8 @@ class MidiBridge : public juce::MidiInputCallback {
 
     // Synchronization for UI thread access
     mutable juce::CriticalSection routingLock_;
+    /// Guarded by routingLock_.
+    std::vector<std::pair<const void*, NoteListener>> noteListeners_;
 
     // A std::vector: the instance is never destroyed, and a StringArray would count as a leak.
     std::vector<juce::String> surfaceOnlyInputs_;
@@ -428,10 +429,6 @@ class MidiBridge : public juce::MidiInputCallback {
 
     // Global MIDI event queue for debug monitor (audio thread → UI thread)
     MidiEventQueue globalEventQueue_;
-
-    // Recording note queue for real-time MIDI preview
-    std::atomic<RecordingNoteQueue*> recordingQueue_{nullptr};
-    std::atomic<std::atomic<double>*> transportPosition_{nullptr};
 
     // Shutdown guard: prevents CoreMIDI callbacks from accessing destroyed state
     std::atomic<bool> isShuttingDown_{false};

@@ -623,6 +623,85 @@ TEST_CASE("An autosave a recovery overtakes does not replace the recovered snaps
     projects.setAutoSaveEnabled(true, 60);
 }
 
+TEST_CASE("Autosave skips a tick with no edit since its last snapshot",
+          "[project][autosave][3739]") {
+    ScopedTestDataDir dataDir("magda-autosave-unchanged-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    projects.setTempo(133.0);
+    REQUIRE(projects.performAutosave());
+    REQUIRE(projects.isDirty());
+
+    CHECK_FALSE(projects.prepareAutosave().has_value());
+    projects.setTempo(97.0);
+    CHECK(projects.prepareAutosave().has_value());
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
+TEST_CASE("A save written off the thread leaves the project dirty after an edit made meanwhile",
+          "[project][save][3738]") {
+    ScopedTestDataDir dataDir("magda-background-save-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    const auto target = fixture.createTempProjectFile(".mgd");
+
+    projects.setTempo(121.0);
+    auto quiet = projects.prepareSave(target, ProjectManager::MediaTransfer::Move);
+    REQUIRE(quiet.has_value());
+    juce::String error;
+    REQUIRE(ProjectManager::writeSave(*quiet, error));
+    REQUIRE(projects.commitSave(std::move(*quiet), true, error));
+    CHECK_FALSE(projects.isDirty());
+    CHECK(projects.getCurrentProjectFile().existsAsFile());
+
+    projects.setTempo(122.0);
+    auto edited =
+        projects.prepareSave(projects.getCurrentProjectFile(), ProjectManager::MediaTransfer::Move);
+    REQUIRE(edited.has_value());
+    projects.setTempo(123.0);
+    REQUIRE(ProjectManager::writeSave(*edited, error));
+    REQUIRE(projects.commitSave(std::move(*edited), true, error));
+    CHECK(projects.isDirty());
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
+TEST_CASE("A save prepared earlier never commits over a later one", "[project][save][3738]") {
+    ScopedTestDataDir dataDir("magda-save-order-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    // Saved once first: the first save opens the project, which alone would drop the older commit.
+    REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
+    const auto first = testTempRoot().getNonexistentChildFile("SaveOrderFirst", ".mgd");
+    const auto second = testTempRoot().getNonexistentChildFile("SaveOrderSecond", ".mgd");
+    const juce::ScopeGuard removeSaves{[&] {
+        first.getSiblingFile(first.getFileNameWithoutExtension()).deleteRecursively();
+        second.getSiblingFile(second.getFileNameWithoutExtension()).deleteRecursively();
+    }};
+
+    auto older = projects.prepareSave(first, ProjectManager::MediaTransfer::Move);
+    REQUIRE(older.has_value());
+    // Media recorded while the file is written goes where the saved project expects it.
+    CHECK(projects.getMediaDirectory().getParentDirectory() == older->file.getParentDirectory());
+
+    auto newer = projects.prepareSave(second, ProjectManager::MediaTransfer::Move);
+    REQUIRE(newer.has_value());
+    const auto newerFile = newer->file;
+    juce::String error;
+    REQUIRE(ProjectManager::writeSave(*older, error));
+    REQUIRE(ProjectManager::writeSave(*newer, error));
+    REQUIRE(projects.commitSave(std::move(*newer), true, error));
+    REQUIRE(projects.commitSave(std::move(*older), true, error));
+    CHECK(projects.getCurrentProjectFile() == newerFile);
+    CHECK(projects.getMediaDirectory().getParentDirectory() == newerFile.getParentDirectory());
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
 TEST_CASE("Clean shutdown removes the never-saved recovery slot", "[project][autosave][1771]") {
     ScopedTestDataDir dataDir("magda-untitled-autosave-shutdown-test");
     ProjectTestFixture fixture;

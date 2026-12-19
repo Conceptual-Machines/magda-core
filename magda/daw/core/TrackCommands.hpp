@@ -5,6 +5,7 @@
 
 #include <vector>
 
+#include "AutomationStateCapture.hpp"
 #include "ClipInfo.hpp"
 #include "ReferenceImpact.hpp"
 #include "RestoreCommands.hpp"
@@ -232,6 +233,8 @@ class DuplicateTrackCommand : public UndoableCommand {
     /// replays what it materialised and a wrap reuses its rack's id (#2229).
     TrackInfo storedTrack_;
     std::vector<ClipInfo> storedClips_;
+    /// The source's automation lanes as the duplicate got them, ids included (#3752).
+    std::vector<AutomationLaneState> storedLanes_;
     TrackRestorePosition storedPosition_;
     bool executed_ = false;
 };

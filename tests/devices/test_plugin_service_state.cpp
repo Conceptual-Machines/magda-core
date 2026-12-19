@@ -3,8 +3,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <memory>
+#include <vector>
 
 #include "magda/daw/core/ChainNodePath.hpp"
+#include "magda/daw/core/TrackCommands.hpp"
+#include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/engine/PluginService.hpp"
 
 namespace {
@@ -18,6 +21,7 @@ class RecordingStateProvider final : public magda::PluginStateProvider {
     void capturePluginStateAt(const magda::ChainNodePath& devicePath) override {
         ++captureOneCalls;
         lastCaptured = devicePath;
+        captured.push_back(devicePath);
     }
 
     void applyPluginStateAt(const magda::ChainNodePath& devicePath) override {
@@ -37,6 +41,7 @@ class RecordingStateProvider final : public magda::PluginStateProvider {
     magda::ChainNodePath lastCaptured;
     magda::ChainNodePath lastApplied;
     magda::ChainNodePath lastProjected;
+    std::vector<magda::ChainNodePath> captured;
 };
 
 class ScopedStateProvider {
@@ -115,4 +120,37 @@ TEST_CASE("PluginService never falls back to a replaced renderer", "[plugin][sta
     temporary.reset();
     service.captureAllPluginStates();
     CHECK(first.captureAllCalls == 0);
+}
+
+TEST_CASE("Duplicating a track reads back only that track's plugins",
+          "[plugin][state-service][3735]") {
+    using namespace magda;
+    auto& tm = TrackManager::getInstance();
+    tm.clearAllTracks();
+    DeviceInfo effect;
+    effect.name = "Delay";
+    effect.pluginId = "delay";
+    effect.format = PluginFormat::Internal;
+
+    const auto source = tm.createTrack("Source");
+    const auto top = tm.addDeviceToTrack(source, effect);
+    const auto rack = tm.addRackToTrack(source, "Rack");
+    const auto chain = tm.addChainToRack(ChainNodePath::rack(source, rack));
+    const auto nested =
+        tm.addDeviceToChainByPath(ChainNodePath::chain(source, rack, chain), effect);
+    const auto other = tm.createTrack("Other");
+    tm.addDeviceToTrack(other, effect);
+
+    RecordingStateProvider provider;
+    ScopedStateProvider registration(provider);
+    DuplicateTrackCommand duplicate(source);
+    duplicate.execute();
+
+    CHECK(provider.captureAllCalls == 0);
+    REQUIRE(provider.captured.size() == 2);
+    for (const auto& path : provider.captured)
+        CHECK(path.trackId == source);
+    CHECK(provider.captured[0].getDeviceId() == top);
+    CHECK(provider.captured[1].getDeviceId() == nested);
+    tm.clearAllTracks();
 }

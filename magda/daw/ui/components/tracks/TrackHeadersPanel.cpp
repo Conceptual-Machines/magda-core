@@ -721,7 +721,6 @@ void TrackHeadersPanel::setupRoutingCallbacks(TrackHeader& header, TrackId track
                     break;
                 }
             }
-            TrackManager::getInstance().setTrackMidiInput(trackId, "");
             // Preserve existing track input if already set, otherwise default
             auto* trackInfo = TrackManager::getInstance().getTrack(trackId);
             if (trackInfo && trackInfo->audioInputDevice.startsWith("track:"))

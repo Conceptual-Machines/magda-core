@@ -8,6 +8,7 @@
 #include <iterator>
 #include <magda/sdk/curve/AutomationCurve.hpp>
 #include <ranges>
+#include <utility>
 
 #include "ClipLaneFlattener.hpp"
 #include "GridDivision.hpp"
@@ -1141,25 +1142,41 @@ void AutomationManager::removeListener(AutomationManagerListener* listener) {
     listeners_.remove(listener);
 }
 
+namespace {
+void notePending(std::vector<AutomationLaneId>& pending, AutomationLaneId laneId) {
+    if (std::ranges::find(pending, laneId) == pending.end())
+        pending.push_back(laneId);
+}
+}  // namespace
+
 void AutomationManager::notifyLanesChanged() {
+    if (notificationBatchDepth_ > 0) {
+        pendingLanesChanged_ = true;
+        return;
+    }
     listeners_.call([](AutomationManagerListener& l) { l.automationLanesChanged(); });
 }
 
 void AutomationManager::notifyLanePropertyChanged(AutomationLaneId laneId) {
+    if (notificationBatchDepth_ > 0) {
+        notePending(pendingLanePropertyLanes_, laneId);
+        return;
+    }
     listeners_.call(
         [laneId](AutomationManagerListener& l) { l.automationLanePropertyChanged(laneId); });
 }
 
 void AutomationManager::notifyClipsChanged(AutomationLaneId laneId) {
+    if (notificationBatchDepth_ > 0) {
+        notePending(pendingClipsChangedLanes_, laneId);
+        return;
+    }
     listeners_.call([laneId](AutomationManagerListener& l) { l.automationClipsChanged(laneId); });
 }
 
 void AutomationManager::notifyPointsChanged(AutomationLaneId laneId) {
     if (notificationBatchDepth_ > 0) {
-        if (std::ranges::find(pendingPointsChangedLanes_, laneId) ==
-            pendingPointsChangedLanes_.end()) {
-            pendingPointsChangedLanes_.push_back(laneId);
-        }
+        notePending(pendingPointsChangedLanes_, laneId);
         return;
     }
     listeners_.call([laneId](AutomationManagerListener& l) { l.automationPointsChanged(laneId); });
@@ -1175,12 +1192,25 @@ void AutomationManager::endNotificationBatch() {
     --notificationBatchDepth_;
     if (notificationBatchDepth_ > 0)
         return;
-    auto pending = std::move(pendingPointsChangedLanes_);
-    pendingPointsChangedLanes_.clear();
-    for (auto laneId : pending) {
+    const bool lanesChanged = std::exchange(pendingLanesChanged_, false);
+    const auto properties = std::exchange(pendingLanePropertyLanes_, {});
+    const auto clips = std::exchange(pendingClipsChangedLanes_, {});
+    const auto points = std::exchange(pendingPointsChangedLanes_, {});
+
+    // Lanes first, so a listener has the lanes the later calls name. A lane removed in the
+    // batch is covered by lanesChanged and gets no per-lane call (#3746).
+    if (lanesChanged)
+        listeners_.call([](AutomationManagerListener& l) { l.automationLanesChanged(); });
+    const auto exists = [this](AutomationLaneId laneId) { return getLane(laneId) != nullptr; };
+    for (const auto laneId : properties | std::views::filter(exists))
+        listeners_.call(
+            [laneId](AutomationManagerListener& l) { l.automationLanePropertyChanged(laneId); });
+    for (const auto laneId : clips | std::views::filter(exists))
+        listeners_.call(
+            [laneId](AutomationManagerListener& l) { l.automationClipsChanged(laneId); });
+    for (const auto laneId : points | std::views::filter(exists))
         listeners_.call(
             [laneId](AutomationManagerListener& l) { l.automationPointsChanged(laneId); });
-    }
 }
 
 void AutomationManager::notifyValueChanged(AutomationLaneId laneId, double normalizedValue) {

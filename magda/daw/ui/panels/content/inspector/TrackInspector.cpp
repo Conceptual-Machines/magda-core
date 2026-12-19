@@ -1918,7 +1918,6 @@ void TrackInspector::populateRoutingSelectors() {
         if (enabled) {
             // Disable MIDI input (mutually exclusive)
             inputSelector_->setEnabled(false);
-            magda::TrackManager::getInstance().setTrackMidiInput(selectedTrackId_, "");
             // Preserve existing track input if already set, otherwise default
             auto* trackInfo = magda::TrackManager::getInstance().getTrack(selectedTrackId_);
             if (trackInfo && trackInfo->audioInputDevice.startsWith("track:"))

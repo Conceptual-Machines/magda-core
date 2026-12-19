@@ -93,6 +93,10 @@ class ProjectSerializer {
      *         model, so it runs on any thread (#3675). */
     static bool writeDocument(const juce::File& file, const juce::var& json);
 
+    /** @brief Writes @p json to @p file through its store when it is versioned, else as one
+     *         document. Reads no model, so it runs on any thread (#3738). */
+    static bool writeProject(const juce::File& file, const juce::var& json);
+
     /** @brief Turns a plain project file into a versioned one, whose saves go through its
      *  ProjectStore (#3130). A versioned file is left as it is. */
     static bool convertToStore(const juce::File& file);
