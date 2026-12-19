@@ -317,9 +317,9 @@ void RecoverySession::finish(const juce::File& copiedRoot) {
     removeIfEmpty();
 }
 
-void RecoverySession::pruneEmptySessions() {
+void RecoverySession::pruneEmptySessions(juce::Time now) {
     // The grace covers a session made but not yet locked by another process.
-    const auto settled = juce::Time::getCurrentTime() - juce::RelativeTime::minutes(1);
+    const auto settled = now - juce::RelativeTime::minutes(1);
     for (const auto& directory : root_.findChildFiles(juce::File::findDirectories, false)) {
         // Read before locking: making the lock file moves the folder's time.
         const auto modified = directory.getLastModificationTime();

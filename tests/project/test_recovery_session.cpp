@@ -141,11 +141,10 @@ TEST_CASE("Startup removes an unlocked empty session whatever its age",
     RecoveryFixture fixture;
     const auto orphan = fixture.root.getChildFile(juce::Uuid().toString());
     REQUIRE(orphan.createDirectory());
-    REQUIRE(orphan.setLastModificationTime(juce::Time::getCurrentTime() -
-                                           juce::RelativeTime::minutes(5)));
 
+    // Five minutes on, past the grace: Windows will not set a folder's time to age it instead.
     RecoverySession live(fixture.root, "build A");
-    live.pruneEmptySessions();
+    live.pruneEmptySessions(juce::Time::getCurrentTime() + juce::RelativeTime::minutes(5));
     CHECK_FALSE(orphan.exists());
     CHECK(live.entries(true).empty());
     CHECK(fixture.root.findChildFiles(juce::File::findDirectories, false).size() == 1);
