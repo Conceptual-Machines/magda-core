@@ -7,6 +7,7 @@
 #include <set>
 #include <tuple>
 
+#include "AraTracks.hpp"
 #include "EngineProject.hpp"
 #include "EngineRuntimeFactory.hpp"
 #include "ara/AraDocument.hpp"
@@ -67,6 +68,7 @@ auto shapeOf(const std::vector<ara::AraRegionSpec>& regions) {
 struct AraTrackEditing::Document {
     juce::String id;
     juce::String name;
+    juce::String format;
     EngineFileReaders files;
     std::unique_ptr<ara::AraDocument> ara;
     std::vector<Binding*> bindings;
@@ -259,6 +261,7 @@ std::shared_ptr<AraTrackEditing::Document> AraTrackEditing::documentFor(
     auto document = std::make_shared<Document>();
     document->id = id;
     document->name = description.name;
+    document->format = description.pluginFormatName;
     document->ara = ara::AraDocument::create(std::move(*factory), std::move(anchor),
                                              description.name, document->files);
     if (document->ara == nullptr) {
@@ -272,15 +275,24 @@ std::shared_ptr<AraTrackEditing::Document> AraTrackEditing::documentFor(
 }
 
 void AraTrackEditing::sync(Document& document) {
-    // Every arrangement clip on a track that has this plugin, timed as the engine plays it.
+    // Every arrangement clip on a track that has this plugin, timed as the engine plays it. A
+    // track whose instance binds later counts too: the archive is restored once, for all of them.
     std::set<TrackId> tracks;
     for (const auto* binding : document.bindings)
         tracks.insert(binding->track());
+    std::map<TrackId, bool> hasPlugin;
+    const auto onTrack = [&](TrackId track) {
+        const auto [it, added] = hasPlugin.try_emplace(track, tracks.contains(track));
+        if (added && !it->second)
+            it->second = hasAraPlugin(track, {.name = document.name, .format = document.format});
+        return it->second;
+    };
 
     std::vector<engine::ClipLane> lanes;
     for (const auto& clip : ClipManager::getInstance().getArrangementClips()) {
-        if (!clip.isAudio() || !tracks.contains(clip.trackId))
+        if (!clip.isAudio() || !onTrack(clip.trackId))
             continue;
+        tracks.insert(clip.trackId);
         auto lane = std::ranges::find(lanes, clip.trackId, &engine::ClipLane::trackId);
         if (lane == lanes.end())
             lane = lanes.insert(lanes.end(), engine::ClipLane{.trackId = clip.trackId});
@@ -365,7 +377,8 @@ void AraTrackEditing::saveArchives(const juce::File& media) {
     for (const auto& [id, document] : documents_) {
         if (document->bindings.empty())
             continue;
-        const auto data = document->ara->store();
+        const auto data = document->ara->store(
+            [](ClipId clip) { return ClipManager::getInstance().getClip(clip) != nullptr; });
         if (!data || !writeArchive(archiveFile(media, id), document->ara->archiveId(), *data))
             report(document->name + "'s edits could not be saved with the project");
     }

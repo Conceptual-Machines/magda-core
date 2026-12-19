@@ -5,6 +5,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -83,9 +84,10 @@ class AraDocument {
     /**
      * @brief Bring the document to exactly @p regions, in one edit.
      *
-     * Regions, modifications and sources no spec names are removed; a source whose path moved
-     * is recreated with everything on it. Returns a line per spec whose file could not be
-     * opened, which gets no region.
+     * Regions no spec names are removed. Their modifications, which hold the plugin's edits, and
+     * those modifications' sources stay, so an event that comes back (an undone delete) gets its
+     * edits back. A source whose path moved to a different file is recreated with everything on
+     * it. Returns a line per spec whose file could not be opened, which gets no region.
      */
     std::vector<std::string> syncRegions(const std::vector<AraRegionSpec>& regions);
 
@@ -133,6 +135,9 @@ class AraDocument {
         return regions_.size();
     }
 
+    /** @brief The modification for one event, kept or with a region, or null. */
+    const juce::ARAHostModel::AudioModification* modification(ClipId clip, EventId event) const;
+
     ARA::Host::DocumentController& controller() const;
 
     /** @brief The event a modification the plugin reported on belongs to, if it is still here. */
@@ -147,8 +152,12 @@ class AraDocument {
     /** @brief Whether this plugin can read an archive written under @p id. */
     bool canRead(const std::string& id) const;
 
-    /** @brief The whole document as the plugin archives it, or nothing when it refuses. */
-    std::optional<juce::MemoryBlock> store();
+    /**
+     * @brief The document as the plugin archives it, or nothing when it refuses.
+     *
+     * With @p clipExists, a modification whose clip is gone, kept only for an undo, is left out.
+     */
+    std::optional<juce::MemoryBlock> store(const std::function<bool(ClipId)>& clipExists = {});
 
     /**
      * @brief Build @p regions and inject @p archive's state into them, in one edit.

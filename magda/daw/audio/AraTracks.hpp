@@ -20,6 +20,16 @@
 
 namespace magda {
 
+/** @brief An installed ARA plugin, as its scan names it. */
+struct AraPluginType {
+    juce::String name;
+    juce::String format;
+};
+
+/** @brief Whether @p plugin is on @p track, at any depth of its chain, among any other ARA plugins.
+ */
+bool hasAraPlugin(TrackId track, const AraPluginType& plugin);
+
 /** @brief The name of an ARA plugin on @p track, at any depth of its chain, or nothing. */
 std::optional<juce::String> araPluginOnTrack(TrackId track);
 
