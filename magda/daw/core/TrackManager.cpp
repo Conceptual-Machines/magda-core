@@ -1078,7 +1078,8 @@ void TrackManager::restoreTrack(const TrackInfo& trackInfo, TrackRestorePosition
     DBG("Restored track: " << trackInfo.name << " (id=" << trackInfo.id << ")");
 }
 
-TrackId TrackManager::duplicateTrack(TrackId trackId, bool includeDevices) {
+TrackId TrackManager::duplicateTrack(TrackId trackId, bool includeDevices,
+                                     DuplicatePathRemap* remapPath) {
     const auto matchesId = [trackId](const TrackInfo& t) { return t.id == trackId; };
     auto it = std::ranges::find_if(tracks_, matchesId);
 
@@ -1189,6 +1190,9 @@ TrackId TrackManager::duplicateTrack(TrackId trackId, bool includeDevices) {
 
     // Register for MIDI input monitoring (no-op for input-less tracks).
     startMidiMonitoring(newTrack, newTrack.midiInputDevice);
+
+    if (remapPath != nullptr)
+        *remapPath = [remap](ChainNodePath& path) { remapDuplicatedPath(path, remap); };
 
     notifyTracksChanged();
     DBG("Duplicated track: " << newTrack.name << " (id=" << newId << ")");

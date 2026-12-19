@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "StructuralRoundTrip.hpp"
+#include "magda/daw/core/AutomationManager.hpp"
 #include "magda/daw/core/DrumGridPads.hpp"
 #include "magda/daw/core/RackInfo.hpp"
 #include "magda/daw/core/SelectionManager.hpp"
@@ -308,6 +309,56 @@ TEST_CASE("Redoing a track duplication reproduces the track it made",
     tm.createTrack("After");
 
     requireUndoRoundTrip(std::make_unique<DuplicateTrackCommand>(trackId));
+}
+
+TEST_CASE("Duplicating a track copies its automation to the duplicate (#3752)",
+          "[structural][undo][automation]") {
+    resetState();
+    auto& tm = TrackManager::getInstance();
+    auto& automation = AutomationManager::getInstance();
+    automation.clearAll();
+
+    const auto trackId = tm.createTrack("Track");
+    const auto deviceId = tm.addDeviceToTrack(trackId, effect("Delay"));
+    const auto volumeLane =
+        automation.createLane(ControlTarget::trackVolume(trackId), AutomationLaneType::Absolute);
+    automation.addPoint(volumeLane, 4.0, 0.25);
+    const auto paramLane = automation.createLane(
+        ControlTarget::pluginParam(ChainNodePath::topLevelDevice(trackId, deviceId), 2),
+        AutomationLaneType::ClipBased);
+    const auto clipId = automation.createClip(paramLane, 8.0, 4.0);
+    automation.addPointToClip(clipId, 1.0, 0.75);
+
+    auto& undo = UndoManager::getInstance();
+    undo.executeCommand(std::make_unique<DuplicateTrackCommand>(trackId));
+    const auto copyId = tm.getTracks()[1].id;
+    REQUIRE(copyId != trackId);
+
+    const auto copiedLanes = automation.getLanesForTrack(copyId);
+    REQUIRE(copiedLanes.size() == 2);
+    const auto copiedVolume = automation.getLaneForTarget(ControlTarget::trackVolume(copyId));
+    REQUIRE(copiedVolume != INVALID_AUTOMATION_LANE_ID);
+    CHECK(automation.getLane(copiedVolume)->absolutePoints.size() ==
+          automation.getLane(volumeLane)->absolutePoints.size());
+
+    const auto copyDeviceId = getDevice(tm.getTrack(copyId)->chain.fxChainElements.front()).id;
+    REQUIRE(copyDeviceId != deviceId);
+    const auto copiedParam = automation.getLaneForTarget(
+        ControlTarget::pluginParam(ChainNodePath::topLevelDevice(copyId, copyDeviceId), 2));
+    REQUIRE(copiedParam != INVALID_AUTOMATION_LANE_ID);
+    const auto& copiedClips = automation.getLane(copiedParam)->clipIds;
+    REQUIRE(copiedClips.size() == 1);
+    CHECK(copiedClips.front() != clipId);
+    CHECK(automation.getClip(copiedClips.front())->points.size() ==
+          automation.getClip(clipId)->points.size());
+
+    REQUIRE(undo.undo());
+    CHECK(automation.getLanesForTrack(copyId).empty());
+    CHECK(automation.getLanesForTrack(trackId).size() == 2);
+
+    REQUIRE(undo.redo());
+    CHECK(automation.getLanesForTrack(copyId) == copiedLanes);
+    automation.clearAll();
 }
 
 TEST_CASE("Undoing a track deletion puts the track back in its place",
