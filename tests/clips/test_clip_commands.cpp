@@ -1042,6 +1042,28 @@ TEST_CASE("MoveClipCommand - undo/redo", "[clip][command][move][undo]") {
 // which the next BPM change then translated into a wrong position — clips
 // snapping to bizarre positions. The fix has moveClip read the live project
 // tempo from ProjectManager when no explicit tempo is passed.
+TEST_CASE("Undoing a move tells listeners once, however many clips the arrangement has",
+          "[clip][command][move][undo][3745]") {
+    resetState();
+    TrackId track = createTrack();
+    ClipId moved = INVALID_CLIP_ID;
+    for (int index = 0; index < 20; ++index)
+        moved = createMidi(track, index * 4.0, 2.0);
+
+    MoveClipCommand cmd(moved, BeatPosition{100.0});
+    cmd.execute();
+
+    RecordingClipListener listener;
+    auto& cm = ClipManager::getInstance();
+    cm.addListener(&listener);
+    cmd.undo();
+    cm.removeListener(&listener);
+
+    REQUIRE(cm.getArrangementClips().size() == 20);
+    REQUIRE(cm.getClip(moved)->placement.startBeat == Catch::Approx(76.0));
+    REQUIRE(listener.clipsChangedCount == 1);
+}
+
 TEST_CASE("MoveClipCommand - startBeats derived from live project tempo, not 120",
           "[clip][command][move][bpm-snap-regression]") {
     resetState();

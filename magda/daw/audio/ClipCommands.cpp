@@ -223,6 +223,16 @@ struct PlaybackResumeScope {
     bool resumeWhenDone = false;
 };
 
+/// Puts the arrangement back to @p snapshot as one change, not one per clip (#3745).
+void replaceArrangement(ClipManager& clipManager, const std::vector<ClipInfo>& snapshot) {
+    const ClipManager::BatchScope batch;
+    for (const auto& clip : clipManager.getArrangementClips())
+        clipManager.deleteClip(clip.id);
+    for (const auto& clip : snapshot)
+        clipManager.restoreClip(clip);
+    clipManager.forceNotifyClipsChanged();
+}
+
 }  // namespace
 
 BounceRange resolveBounceSelectionRange(const BounceRange& timeSelection,
@@ -519,18 +529,7 @@ void MoveClipCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    // Delete all current arrangement clips
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    // Restore from snapshot
-    for (const auto& clip : arrangementSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, arrangementSnapshot_);
 }
 
 bool MoveClipCommand::canMergeWith(const UndoableCommand* other) const {
@@ -719,16 +718,7 @@ void MoveClipToTrackCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    for (const auto& clip : arrangementSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, arrangementSnapshot_);
 }
 
 // ============================================================================
@@ -900,17 +890,8 @@ void CreateClipCommand::undo() {
     if (view_ == ClipView::Session && createdClipId_ != INVALID_CLIP_ID)
         clipManager.deleteClip(createdClipId_);
 
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    for (const auto& clip : arrangementSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
+    replaceArrangement(clipManager, arrangementSnapshot_);
     createdClipId_ = INVALID_CLIP_ID;
-    clipManager.forceNotifyClipsChanged();
 }
 
 // ============================================================================
@@ -1205,26 +1186,15 @@ void PasteClipCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    // Restore arrangement clips
-    auto currentArrangement = clipManager.getArrangementClips();
-    for (const auto& clip : currentArrangement) {
-        clipManager.deleteClip(clip.id);
+    {
+        const ClipManager::BatchScope batch;
+        for (const auto& clip : clipManager.getSessionClips())
+            clipManager.deleteClip(clip.id);
+        for (const auto& clip : sessionSnapshot_)
+            clipManager.restoreClip(clip);
+        replaceArrangement(clipManager, arrangementSnapshot_);
     }
-    for (const auto& clip : arrangementSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    // Restore session clips
-    auto currentSession = clipManager.getSessionClips();
-    for (const auto& clip : currentSession) {
-        clipManager.deleteClip(clip.id);
-    }
-    for (const auto& clip : sessionSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
     pastedClipIds_.clear();
-    clipManager.forceNotifyClipsChanged();
 }
 
 // ============================================================================
@@ -1299,6 +1269,7 @@ void ReplaceWithRenderedClipCommand::join() {
     double endBeat = first.placement.endBeat();
     for (const auto& clip : originals_)
         endBeat = std::max(endBeat, clip.placement.endBeat());
+    const ClipManager::BatchScope batch;
     for (const auto& clip : originals_)
         clipManager.deleteClip(clip.id);
     const auto* tempoMap =
@@ -2194,16 +2165,7 @@ void DeleteTimeSelectionCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    for (const auto& clip : snapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, snapshot_);
     // Re-trimmed/kept clips keep their engine mapping, so forceNotifyClipsChanged
     // (topology only) won't restore their length/position. Push every restored
     // clip's placement back to the engine; unchanged clips are cheap no-ops.
@@ -2322,18 +2284,7 @@ void InsertTimeCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    // Delete all current arrangement clips
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    // Restore from snapshot
-    for (const auto& clip : snapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, snapshot_);
     // Push every restored placement back to the engine so shifted/split clips
     // return to their pre-insert positions; unchanged clips are cheap no-ops.
     clipManager.forceNotifyMultipleClipPropertiesChanged(
@@ -2408,18 +2359,7 @@ void SplitClipsAtBeatCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    // Delete all current arrangement clips
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    // Restore from snapshot
-    for (const auto& clip : snapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, snapshot_);
     // Re-merged clips keep their engine mapping, so push every restored
     // placement back to the engine; unchanged clips are cheap no-ops.
     clipManager.forceNotifyMultipleClipPropertiesChanged(
@@ -2575,16 +2515,7 @@ void RippleDeleteRangeCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    for (const auto& clip : snapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, snapshot_);
     clipManager.forceNotifyMultipleClipPropertiesChanged(
         snapshot_ | std::views::transform(&ClipInfo::id) | toStd<std::vector<ClipId>>());
     executed_ = false;
@@ -3553,15 +3484,7 @@ void FlattenClipStackCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-    for (const auto& clip : arrangementSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, arrangementSnapshot_);
     executed_ = false;
 }
 
@@ -3583,14 +3506,7 @@ void RecordSessionToArrangementCommand::execute() {
         snapshotCaptured_ = true;
     } else {
         // Redo: restore post-recording state
-        auto currentClips = clipManager.getArrangementClips();
-        for (const auto& clip : currentClips) {
-            clipManager.deleteClip(clip.id);
-        }
-        for (const auto& clip : postRecordSnapshot_) {
-            clipManager.restoreClip(clip);
-        }
-        clipManager.forceNotifyClipsChanged();
+        replaceArrangement(clipManager, postRecordSnapshot_);
     }
 }
 
@@ -3598,14 +3514,7 @@ void RecordSessionToArrangementCommand::undo() {
     auto& clipManager = ClipManager::getInstance();
 
     // Restore arrangement to pre-recording state
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-    for (const auto& clip : preRecordSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, preRecordSnapshot_);
 }
 
 // ============================================================================
@@ -3640,6 +3549,7 @@ void RecordTakeCommand::undo() {
 
 void RecordTakeCommand::replaceWith(const std::vector<ClipInfo>& clips) {
     auto& clipManager = ClipManager::getInstance();
+    const ClipManager::BatchScope batch;
     for (const auto clipId : clipManager.getClipsOnTrack(trackId_, view_))
         clipManager.deleteClip(clipId);
     for (const auto& clip : clips)
