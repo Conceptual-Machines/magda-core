@@ -106,11 +106,11 @@ std::vector<std::string> AraDocument::syncRegions(const std::vector<AraRegionSpe
             dropSource(spec.sourceId);
     }
 
-    for (auto it = regions_.begin(); it != regions_.end();) {
-        const auto key = (it++)->first;
-        if (!wantedEvents.contains(key))
-            dropEvent(key);
-    }
+    // The modification stays: it holds the plugin's edits, which an undone delete brings back.
+    std::erase_if(regions_,
+                  [&wantedEvents](const auto& r) { return !wantedEvents.contains(r.first); });
+    for (const auto& [key, modification] : modifications_)
+        wantedSources.insert(modification.sourceId);
 
     for (auto it = sources_.begin(); it != sources_.end();) {
         const auto id = (it++)->first;
@@ -383,9 +383,30 @@ bool AraDocument::canRead(const std::string& id) const {
     return false;
 }
 
-std::optional<juce::MemoryBlock> AraDocument::store() {
+std::optional<juce::MemoryBlock> AraDocument::store(const std::function<bool(ClipId)>& clipExists) {
+    std::vector<ARA::ARAAudioModificationRef> modificationRefs;
+    std::set<SourceId> sourceIds;
+    for (const auto& [key, entry] : modifications_)
+        if (!clipExists || clipExists(key.first)) {
+            modificationRefs.push_back(entry.modification->getPluginRef());
+            sourceIds.insert(entry.sourceId);
+        }
+    std::vector<ARA::ARAAudioSourceRef> sourceRefs;
+    for (const auto id : sourceIds)
+        if (const auto found = sources_.find(id); found != sources_.end())
+            sourceRefs.push_back(found->second->source->getPluginRef());
+
+    auto filter = juce::makeARASizedStruct(&ARA::ARAStoreObjectsFilter::audioModificationRefs);
+    filter.documentData = ARA::kARATrue;
+    filter.audioSourceRefsCount = sourceRefs.size();
+    filter.audioSourceRefs = sourceRefs.data();
+    filter.audioModificationRefsCount = modificationRefs.size();
+    filter.audioModificationRefs = modificationRefs.data();
+    const bool partial = modificationRefs.size() < modifications_.size();
+
     juce::MemoryOutputStream stream;
-    if (!controller().storeObjectsToArchive(AraArchiveOutConverter::toHostRef(&stream), nullptr))
+    if (!controller().storeObjectsToArchive(AraArchiveOutConverter::toHostRef(&stream),
+                                            partial ? &filter : nullptr))
         return std::nullopt;
     return stream.getMemoryBlock();
 }
@@ -431,6 +452,12 @@ std::vector<AraDocument::EventKey> AraDocument::takeNewRegions() {
         if (regions_.contains(key))
             created.push_back(key);
     return created;
+}
+
+const juce::ARAHostModel::AudioModification* AraDocument::modification(ClipId clip,
+                                                                       EventId event) const {
+    const auto found = modifications_.find({clip, event});
+    return found == modifications_.end() ? nullptr : found->second.modification.get();
 }
 
 juce::ARAHostModel::PlaybackRegion* AraDocument::region(ClipId clip, EventId event) const {

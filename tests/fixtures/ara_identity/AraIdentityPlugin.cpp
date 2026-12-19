@@ -71,7 +71,7 @@ class IdentityRenderer final : public juce::ARAPlaybackRenderer {
 };
 
 /**
- * @brief Archives its sources' and modifications' persistent IDs and nothing else.
+ * @brief Archives its sources' and modifications' persistent IDs, as the host's filter picks them.
  *
  * The render is a function of the source alone; the IDs are there so a host test can see its
  * own objects come back out of an archive. A restore fails on an archive it did not write, or
@@ -104,13 +104,19 @@ class IdentityDocument final : public juce::ARADocumentControllerSpecialisation 
     }
 
     bool doStoreObjectsToStream(juce::ARAOutputStream& output,
-                                const juce::ARAStoreObjectsFilter*) noexcept override {
+                                const juce::ARAStoreObjectsFilter* filter) noexcept override {
         juce::StringArray sources, modifications;
-        for (auto* source : getDocument()->getAudioSources()) {
-            sources.add(source->getPersistentID());
-            for (auto* modification : source->getAudioModifications())
+        if (filter != nullptr) {
+            for (const auto* source : filter->getAudioSourcesToStore())
+                sources.add(source->getPersistentID());
+            for (const auto* modification : filter->getAudioModificationsToStore())
                 modifications.add(modification->getPersistentID());
-        }
+        } else
+            for (auto* source : getDocument()->getAudioSources()) {
+                sources.add(source->getPersistentID());
+                for (auto* modification : source->getAudioModifications())
+                    modifications.add(modification->getPersistentID());
+            }
 
         output.writeString(kMagic);
         for (const auto* ids : {&sources, &modifications}) {
