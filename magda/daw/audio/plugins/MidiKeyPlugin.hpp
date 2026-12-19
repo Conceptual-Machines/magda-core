@@ -4,6 +4,8 @@
 #pragma once
 
 #include <array>
+#include <atomic>
+#include <cstdint>
 
 #include "core/ParameterUtils.hpp"
 #include "plugins/MidiMagdaDevice.hpp"
@@ -48,6 +50,11 @@ class MidiKeyPlugin : public MidiMagdaDevice {
         return kNumParams;
     }
     sdk::ParameterDescriptor parameterDescriptor(int index) const override;
+
+    /// Message thread: the pitch classes the device is sounding, as bits 0 (C) to 11 (B).
+    std::uint16_t soundingPitchClasses() const {
+        return sounding_.load(std::memory_order_relaxed);
+    }
     float parameterValue(int index) const override;
     void setParameterValue(int index, float value) override;
 
@@ -59,6 +66,7 @@ class MidiKeyPlugin : public MidiMagdaDevice {
     midi_rules::HeldNotes held_;
     midi_rules::KeySettings appliedKey_;  ///< What the held notes are keyed by.
     int appliedScale_ = 0;
+    std::atomic<std::uint16_t> sounding_{0};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MidiKeyPlugin)
 };

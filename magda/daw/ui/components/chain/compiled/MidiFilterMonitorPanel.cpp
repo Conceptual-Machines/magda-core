@@ -160,13 +160,21 @@ void MidiFilterMonitorPanel::paint(juce::Graphics& g) {
 }
 
 const CompiledPresentationSpec& getMidiFilterPresentation() {
+    // The ranges and channel above, the message kinds' switches below.
+    static constexpr int kKnobSlots[] = {
+        Filter::kNoteLow,     Filter::kNoteHigh,     Filter::kChannel,
+        Filter::kVelocityLow, Filter::kVelocityHigh, -1,
+        Filter::kNotes,       Filter::kControllers,  Filter::kPitchBend,
+        Filter::kPressure,    Filter::kProgram,      Filter::kOther};
     static const CompiledPresentationSpec kSpec{
         .pluginId = Filter::xmlTypeName,
         .layoutCellCount = Filter::kNumParams,
-        .layoutCellsPerRow = 4,
+        .layoutCellsPerRow = 3,
         .createPanel = [](juce::String) -> std::unique_ptr<CompiledDevicePanel> {
             return std::make_unique<MidiFilterMonitorPanel>();
         },
+        .knobSlots = kKnobSlots,
+        .knobColumns = 3,
         .keepsSlotsInGrid = true,
     };
     return kSpec;

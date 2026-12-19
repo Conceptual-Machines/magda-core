@@ -144,3 +144,13 @@ TEST_CASE("A silenced note stays pressed with its velocity and source", "[midi][
         });
     CHECK(visits == 1);
 }
+
+TEST_CASE("Sounding notes are reported by pitch class", "[midi][3756]") {
+    rules::HeldNotes held;
+    held.press(0, 60, 100, 0);
+    held.sound(0, 60, 62);  // D
+    held.press(9, 36, 100, 0);
+    held.sound(9, 36, 47);      // B
+    held.press(0, 61, 100, 0);  // pressed, silent
+    CHECK(held.soundingPitchClasses() == ((1u << 2) | (1u << 11)));
+}

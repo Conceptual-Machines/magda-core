@@ -228,6 +228,16 @@ class HeldNotes {
             }
     }
 
+    /// The pitch classes sounding, as bits 0 (C) to 11 (B).
+    std::uint16_t soundingPitchClasses() const noexcept {
+        std::uint16_t classes = 0;
+        for (int channel = 0; channel < 16; ++channel)
+            for (int note = 0; note < 128; ++note)
+                if (counts_[index(channel, note)] > 0)
+                    classes |= static_cast<std::uint16_t>(1u << (note % 12));
+        return classes;
+    }
+
     void clear() noexcept {
         sent_.fill(kNoNote);
         counts_.fill(0);

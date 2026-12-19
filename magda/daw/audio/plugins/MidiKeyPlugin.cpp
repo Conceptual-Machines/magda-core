@@ -103,6 +103,7 @@ int MidiKeyPlugin::displayIndex(int index) const {
 
 void MidiKeyPlugin::reset() {
     held_.clear();
+    sounding_.store(0, std::memory_order_relaxed);
 }
 
 void MidiKeyPlugin::process(DeviceProcessContext& context) {
@@ -190,6 +191,7 @@ void MidiKeyPlugin::process(DeviceProcessContext& context) {
             out.addEvent(event);
         }
     }
+    sounding_.store(held_.soundingPitchClasses(), std::memory_order_relaxed);
 }
 
 }  // namespace magda::daw::audio
