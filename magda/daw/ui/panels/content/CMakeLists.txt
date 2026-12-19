@@ -1,6 +1,8 @@
 target_sources(magda_daw_app PRIVATE
     PanelContentFactory.cpp
     PluginBrowserContent.cpp
+    PluginBrowserIcons.cpp
+    DeviceAddPopup.cpp
     MediaExplorerContent.cpp
     SearchTextEditor.cpp
     MediaDbBrowserContent.cpp
@@ -30,6 +32,8 @@ target_sources(magda_daw_app PRIVATE
     PanelContentFactory.hpp
     PluginBrowserContent.hpp
     PluginBrowserOrder.hpp
+    PluginBrowserIcons.hpp
+    DeviceAddPopup.hpp
     MediaExplorerContent.hpp
     PresetBrowserContent.hpp
     EmptyContent.hpp

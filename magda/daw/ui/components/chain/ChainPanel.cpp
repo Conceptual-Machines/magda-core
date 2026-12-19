@@ -25,10 +25,9 @@
 #include "core/TrackCommands.hpp"
 #include "core/UndoManager.hpp"
 #include "engine/AudioEngine.hpp"
-#include "engine/PluginService.hpp"
 #include "ui/components/common/InternalFileDrag.hpp"
 #include "ui/debug/DebugSettings.hpp"
-#include "ui/panels/content/PluginBrowserContent.hpp"
+#include "ui/panels/content/DeviceAddPopup.hpp"
 #include "ui/state/ExpandedFaceplate.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 
@@ -380,8 +379,28 @@ ChainPanel::ChainPanel()
 
     // The add slot ends the chain, so an empty chain shows only it.
     addDeviceButton_.setTooltip("Add a device to this chain");
-    addDeviceButton_.onClick = [this]() { onAddDeviceClicked(); };
+    addDeviceButton_.onClick = [this]() { showAddDeviceMenu(std::nullopt, addDeviceButton_); };
     elementSlotsContainer_->addAndMakeVisible(addDeviceButton_);
+
+    insertStrip_ = std::make_unique<ChainInsertStrip>(*elementSlotsContainer_, [this]() {
+        std::vector<juce::Rectangle<int>> bounds;
+        for (const auto& slot : elementSlots_)
+            bounds.push_back(slot->getBounds());
+        return bounds;
+    });
+    insertStrip_->isSuppressed = [this]() {
+        return dragOriginalIndex_ >= 0 || dropInsertIndex_ >= 0;
+    };
+    insertStrip_->onInsert = [this](int index) { showAddDeviceMenu(index, *insertStrip_); };
+    insertStrip_->onGapChanged = [this](std::optional<int> index) {
+        if (openInsertGap_ == index)
+            return;
+        openInsertGap_ = index;
+        slideLayout_ = true;
+        resized();
+        slideLayout_ = false;
+    };
+    elementSlotsContainer_->addChildComponent(*insertStrip_);
     lookAndFeelChanged();
 
     setVisible(false);
@@ -416,8 +435,10 @@ void ChainPanel::resizedContent(juce::Rectangle<int> /*contentArea*/) {
     scrollBar_->setBounds(contentArea.getX(), contentArea.getBottom(), contentArea.getWidth(),
                           PADDING);
 
-    // Set container size and update element slots reference for arrow painting
-    elementSlotsContainer_->setSize(totalWidth, containerHeight);
+    // Set container size and update element slots reference for arrow painting. The insert
+    // strip's open gap widens the container only, so the rack keeps its width.
+    const int gapWidth = openInsertGap_ ? chain_insert::kOpenWidth : 0;
+    elementSlotsContainer_->setSize(totalWidth + gapWidth, containerHeight);
     elementSlotsContainer_->setElementSlots(&elementSlots_);
 
     // Add left padding during drag/drop to show insertion indicator before first element
@@ -426,13 +447,19 @@ void ChainPanel::resizedContent(juce::Rectangle<int> /*contentArea*/) {
 
     // Layout element slots inside the container with zoom applied
     int scaledArrowWidth = getScaledWidth(ARROW_WIDTH);
-    for (auto& slot : elementSlots_) {
+    for (std::size_t i = 0; i < elementSlots_.size(); ++i) {
+        if (openInsertGap_ == static_cast<int>(i))
+            x += gapWidth;
+        auto& slot = elementSlots_[i];
         int slotWidth = getScaledWidth(slot->getPreferredWidth());
-        slot->setBounds(x, 0, slotWidth, containerHeight);
+        ChainInsertStrip::place(*slot, {x, 0, slotWidth, containerHeight}, slideLayout_);
         x += slotWidth + scaledArrowWidth;
     }
 
-    addDeviceButton_.setBounds(x, 0, getScaledWidth(APPEND_ZONE_WIDTH), containerHeight);
+    ChainInsertStrip::place(
+        addDeviceButton_, {x, 0, getScaledWidth(APPEND_ZONE_WIDTH), containerHeight}, slideLayout_);
+    if (insertStrip_ != nullptr && !slideLayout_)
+        insertStrip_->devicesMoved();
     scrollBar_->sync();
 }
 
@@ -650,6 +677,8 @@ magda::ChainNodePath ChainPanel::expansionTargetIn(const magda::ChainNodePath& c
 }
 
 void ChainPanel::rebuildElementSlots() {
+    if (insertStrip_ != nullptr)
+        insertStrip_->release();
     if (!hasChain_) {
         unfocusAllComponents();
         elementSlots_.clear();
@@ -794,109 +823,34 @@ void ChainPanel::rebuildElementSlots() {
     applyMaxWidthToSlots();
 }
 
-void ChainPanel::onAddDeviceClicked() {
-    if (!hasChain_)
+void ChainPanel::showAddDeviceMenu(std::optional<int> insertIndex, juce::Component& anchor) {
+    if (!hasChain_) {
+        insertStrip_->release();
         return;
-
-    juce::PopupMenu menu;
-
-    // --- Internal (built-in) plugins from shared list ---
-    auto internals = magda::daw::ui::PluginBrowserContent::getInternalPlugins();
-    juce::PopupMenu internalMenu;
-    int itemId = 1;
-    for (const auto& entry : internals) {
-        internalMenu.addItem(itemId++, entry.name);
     }
-    menu.addSubMenu("Internal", internalMenu);
-
-    // --- External plugins from KnownPluginList ---
-    const auto externalPlugins = magda::PluginService::getInstance().preferredTypes();
-
-    if (!externalPlugins.isEmpty()) {
-        // Group by manufacturer
-        std::map<juce::String, juce::PopupMenu> byManufacturer;
-        for (int i = 0; i < externalPlugins.size(); ++i) {
-            const auto& desc = externalPlugins[i];
-            auto manufacturer = desc.manufacturerName.isEmpty() ? "Unknown" : desc.manufacturerName;
-            byManufacturer[manufacturer].addItem(1000 + static_cast<int>(i), desc.name);
-        }
-        for (auto& [manufacturer, subMenu] : byManufacturer) {
-            menu.addSubMenu(manufacturer, subMenu);
-        }
-    }
-
-    menu.addSeparator();
-    menu.addItem(10000, "Create Rack");
 
     auto safeThis = juce::Component::SafePointer<ChainPanel>(this);
-    auto chainPath = chainPath_;
-
-    auto capturedPlugins =
-        std::make_shared<juce::Array<juce::PluginDescription>>(std::move(externalPlugins));
-    auto capturedInternals =
-        std::make_shared<std::vector<magda::daw::ui::PluginBrowserInfo>>(std::move(internals));
-
-    menu.showMenuAsync(juce::PopupMenu::Options(), [safeThis, chainPath, capturedPlugins,
-                                                    capturedInternals](int result) {
-        if (result == 0)
-            return;
-
-        if (result == 10000) {
-            magda::TrackManager::getInstance().addRackToChainByPath(chainPath);
-            if (safeThis != nullptr) {
-                safeThis->rebuildElementSlots();
-                safeThis->resized();
-                safeThis->repaint();
-            }
-            return;
-        }
-
-        magda::DeviceInfo device;
-
-        if (result >= 1 && result <= static_cast<int>(capturedInternals->size())) {
-            // Internal plugin
-            const auto& entry = (*capturedInternals)[static_cast<size_t>(result - 1)];
-            device.name = entry.name;
-            device.manufacturer = "MAGDA";
-            device.pluginId = entry.uniqueId;
-            device.isInstrument = entry.category == "Instrument";
-            if (entry.subcategory == "MIDI")
-                device.deviceType = magda::DeviceType::MIDI;
-            else if (entry.category == "Instrument")
-                device.deviceType = magda::DeviceType::Instrument;
-            device.format = magda::PluginFormat::Internal;
-        } else if (result >= 1000) {
-            // External plugin
-            int idx = result - 1000;
-            if (idx < 0 || idx >= static_cast<int>(capturedPlugins->size()))
-                return;
-            const auto& desc = (*capturedPlugins)[idx];
-            device.name = desc.name;
-            device.manufacturer = desc.manufacturerName;
-            device.pluginId = desc.createIdentifierString();
-            device.isInstrument = desc.isInstrument;
-            device.uniqueId = desc.createIdentifierString();
-            device.fileOrIdentifier = desc.fileOrIdentifier;
-            if (desc.pluginFormatName == "VST3")
-                device.format = magda::PluginFormat::VST3;
-            else if (desc.pluginFormatName == "AU" || desc.pluginFormatName == "AudioUnit")
-                device.format = magda::PluginFormat::AU;
-            else if (desc.pluginFormatName == "LV2")
-                device.format = magda::PluginFormat::LV2;
+    const auto releaseStrip = [safeThis]() {
+        if (safeThis != nullptr)
+            safeThis->insertStrip_->release();
+    };
+    showDeviceAddPopup(
+        {}, anchor,
+        [safeThis, chainPath = chainPath_, insertIndex](const magda::DeviceInfo& device) {
+            auto& tracks = magda::TrackManager::getInstance();
+            if (insertIndex)
+                tracks.addDeviceToChainByPath(chainPath, device, *insertIndex);
             else
-                device.format = magda::PluginFormat::Internal;
-        } else {
-            return;
-        }
-
-        magda::TrackManager::getInstance().addDeviceToChainByPath(chainPath, device);
-        if (safeThis != nullptr) {
+                tracks.addDeviceToChainByPath(chainPath, device);
+            if (safeThis == nullptr)
+                return;
             safeThis->rebuildElementSlots();
             safeThis->resized();
             safeThis->repaint();
-            safeThis->scrollToEndAsync();
-        }
-    });
+            if (!insertIndex)
+                safeThis->scrollToEndAsync();
+        },
+        releaseStrip);
 }
 
 void ChainPanel::scrollToEndAsync() {

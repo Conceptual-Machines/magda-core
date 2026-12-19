@@ -22,7 +22,7 @@
 #include "../../themes/FontManager.hpp"
 #include "../../themes/MixerMetrics.hpp"
 #include "../../themes/SmallButtonLookAndFeel.hpp"
-#include "PluginBrowserContent.hpp"
+#include "DeviceAddPopup.hpp"
 #include "core/AutomationInfo.hpp"
 #include "core/Config.hpp"
 #include "core/DeviceInfo.hpp"
@@ -37,7 +37,6 @@
 #include "core/TrackPropertyCommands.hpp"
 #include "core/UndoManager.hpp"
 #include "engine/AudioEngine.hpp"
-#include "engine/PluginService.hpp"
 #include "ui/components/chain/DeviceSlotComponent.hpp"
 #include "ui/components/chain/NodeComponent.hpp"
 #include "ui/components/chain/PluginDrop.hpp"
@@ -748,9 +747,29 @@ TrackChainContent::TrackChainContent()
                                ActiveTheme::getColour(ActiveTheme::DEVICE_ICON_HOVER_BG));
     addDeviceButton_.setColour(juce::TextButton::textColourOffId,
                                ActiveTheme::getColour(ActiveTheme::DEVICE_VALUE_TEXT));
-    addDeviceButton_.onClick = [this]() { onAddDeviceClicked(); };
+    addDeviceButton_.onClick = [this]() { showAddDeviceMenu(std::nullopt, addDeviceButton_); };
     addDeviceButton_.setLookAndFeel(&SmallButtonLookAndFeel::getInstance());
     chainContainer_->addAndMakeVisible(addDeviceButton_);
+
+    insertStrip_ = std::make_unique<ChainInsertStrip>(*chainContainer_, [this]() {
+        std::vector<juce::Rectangle<int>> bounds;
+        for (const auto& node : nodeComponents_)
+            bounds.push_back(node->getBounds());
+        return bounds;
+    });
+    insertStrip_->isSuppressed = [this]() {
+        return dragOriginalIndex_ >= 0 || dropInsertIndex_ >= 0 || isZoomDragging_;
+    };
+    insertStrip_->onInsert = [this](int index) { showAddDeviceMenu(index, *insertStrip_); };
+    insertStrip_->onGapChanged = [this](std::optional<int> index) {
+        if (openInsertGap_ == index)
+            return;
+        openInsertGap_ = index;
+        slideLayout_ = true;
+        layoutChainContent();
+        slideLayout_ = false;
+    };
+    chainContainer_->addChildComponent(*insertStrip_);
 
     // No selection label
     noSelectionLabel_.setText("Select a track to view its signal chain",
@@ -1788,13 +1807,18 @@ void TrackChainContent::layoutChainContent() {
     const int visibleWidth = juce::jmax(1, availableWidth - scaledArrowWidth - scaledSlotSpacing -
                                                getScaledWidth(APPEND_ZONE_WIDTH));
 
-    // Layout all node components horizontally (with zoom applied)
-    for (auto& node : nodeComponents_) {
+    // Layout all node components horizontally (with zoom applied). The insert strip's open gap
+    // shifts the nodes after it without narrowing what they fit to.
+    int gapOffset = 0;
+    for (std::size_t i = 0; i < nodeComponents_.size(); ++i) {
+        auto& node = nodeComponents_[i];
+        if (openInsertGap_ == static_cast<int>(i))
+            gapOffset = chain_insert::kOpenWidth;
         const int remaining = visibleWidth - x;
         node->setAvailableWidth(remaining >= node->getMinimumWidth() ? remaining : visibleWidth);
 
         int nodeWidth = getScaledWidth(node->getPreferredWidth());
-        node->setBounds(x, 0, nodeWidth, chainHeight);
+        ChainInsertStrip::place(*node, {x + gapOffset, 0, nodeWidth, chainHeight}, slideLayout_);
         x += nodeWidth + scaledArrowWidth + scaledSlotSpacing;
     }
 
@@ -1813,10 +1837,13 @@ void TrackChainContent::layoutChainContent() {
                                    target.getCentreY() - buttonSize + 2, buttonSize, buttonSize);
     } else {
         constexpr int buttonSize = 20;
-        addDeviceButton_.setBounds(
-            appendSlotBounds().withSizeKeepingCentre(buttonSize, buttonSize));
+        ChainInsertStrip::place(addDeviceButton_,
+                                appendSlotBounds().withSizeKeepingCentre(buttonSize, buttonSize),
+                                slideLayout_);
     }
     addDeviceButton_.toFront(false);
+    if (insertStrip_ != nullptr && !slideLayout_)
+        insertStrip_->devicesMoved();
     chainContainer_->repaint();
 }
 
@@ -1856,6 +1883,8 @@ int TrackChainContent::calculateTotalContentWidth() const {
     }
 
     totalWidth += getScaledWidth(APPEND_ZONE_WIDTH);
+    if (openInsertGap_)
+        totalWidth += chain_insert::kOpenWidth;
 
     return totalWidth;
 }
@@ -2614,6 +2643,8 @@ void TrackChainContent::hideHeaderControls() {
 void TrackChainContent::rebuildNodeComponents() {
     // Save node states (collapsed, expanded chains) BEFORE anything is dropped
     saveNodeStates();
+    if (insertStrip_ != nullptr)
+        insertStrip_->release();
 
     if (selectedTrackId_ == magda::INVALID_TRACK_ID) {
         unfocusAllComponents();
@@ -2868,87 +2899,31 @@ bool TrackChainContent::hasSelectedChain() const {
            selectedRackId_ != magda::INVALID_RACK_ID && selectedChainId_ != magda::INVALID_CHAIN_ID;
 }
 
-void TrackChainContent::onAddDeviceClicked() {
-    if (!hasSelectedTrack())
+void TrackChainContent::showAddDeviceMenu(std::optional<int> insertIndex, juce::Component& anchor) {
+    if (!hasSelectedTrack()) {
+        insertStrip_->release();
         return;
-
-    juce::PopupMenu menu;
-
-    auto internals = magda::daw::ui::PluginBrowserContent::getInternalPlugins();
-    juce::PopupMenu internalMenu;
-    int itemId = 1;
-    for (const auto& entry : internals) {
-        internalMenu.addItem(itemId++, entry.name);
-    }
-    menu.addSubMenu("Internal", internalMenu);
-
-    const auto externalPlugins = magda::PluginService::getInstance().preferredTypes();
-
-    if (!externalPlugins.isEmpty()) {
-        std::map<juce::String, juce::PopupMenu> byManufacturer;
-        for (int i = 0; i < externalPlugins.size(); ++i) {
-            const auto& desc = externalPlugins[i];
-            auto manufacturer = desc.manufacturerName.isEmpty() ? "Unknown" : desc.manufacturerName;
-            byManufacturer[manufacturer].addItem(1000 + static_cast<int>(i), desc.name);
-        }
-        for (auto& [manufacturer, subMenu] : byManufacturer) {
-            menu.addSubMenu(manufacturer, subMenu);
-        }
     }
 
     auto safeThis = juce::Component::SafePointer<TrackChainContent>(this);
-    auto trackId = selectedTrackId_;
-    auto capturedPlugins =
-        std::make_shared<juce::Array<juce::PluginDescription>>(std::move(externalPlugins));
-    auto capturedInternals =
-        std::make_shared<std::vector<magda::daw::ui::PluginBrowserInfo>>(std::move(internals));
-
-    menu.showMenuAsync(juce::PopupMenu::Options(), [safeThis, trackId, capturedPlugins,
-                                                    capturedInternals](int result) {
-        if (result == 0)
-            return;
-
-        magda::DeviceInfo device;
-
-        if (result >= 1 && result <= static_cast<int>(capturedInternals->size())) {
-            const auto& entry = (*capturedInternals)[static_cast<size_t>(result - 1)];
-            device.name = entry.name;
-            device.manufacturer = "MAGDA";
-            device.pluginId = entry.uniqueId;
-            device.isInstrument = entry.category == "Instrument";
-            if (entry.subcategory == "MIDI")
-                device.deviceType = magda::DeviceType::MIDI;
-            else if (entry.category == "Instrument")
-                device.deviceType = magda::DeviceType::Instrument;
-            device.format = magda::PluginFormat::Internal;
-        } else if (result >= 1000) {
-            int idx = result - 1000;
-            if (idx < 0 || idx >= static_cast<int>(capturedPlugins->size()))
-                return;
-            const auto& desc = (*capturedPlugins)[idx];
-            device.name = desc.name;
-            device.manufacturer = desc.manufacturerName;
-            device.pluginId = desc.createIdentifierString();
-            device.isInstrument = desc.isInstrument;
-            device.uniqueId = desc.createIdentifierString();
-            device.fileOrIdentifier = desc.fileOrIdentifier;
-            if (desc.pluginFormatName == "VST3")
-                device.format = magda::PluginFormat::VST3;
-            else if (desc.pluginFormatName == "AU" || desc.pluginFormatName == "AudioUnit")
-                device.format = magda::PluginFormat::AU;
-            else if (desc.pluginFormatName == "LV2")
-                device.format = magda::PluginFormat::LV2;
+    const auto releaseStrip = [safeThis]() {
+        if (safeThis != nullptr)
+            safeThis->insertStrip_->release();
+    };
+    showDeviceAddPopup(
+        {}, anchor,
+        [safeThis, trackId = selectedTrackId_, insertIndex](const magda::DeviceInfo& device) {
+            if (safeThis != nullptr) {
+                safeThis->scrollToEndAfterNextDeviceChange_ = !insertIndex;
+                safeThis->suppressNextImplicitScrollToEnd_ = insertIndex.has_value();
+            }
+            auto& tracks = magda::TrackManager::getInstance();
+            if (insertIndex)
+                tracks.addDeviceToTrack(trackId, device, *insertIndex);
             else
-                device.format = magda::PluginFormat::Internal;
-        } else {
-            return;
-        }
-
-        if (safeThis != nullptr) {
-            safeThis->scrollToEndAfterNextDeviceChange_ = true;
-        }
-        magda::TrackManager::getInstance().addDeviceToTrack(trackId, device);
-    });
+                tracks.addDeviceToTrack(trackId, device);
+        },
+        releaseStrip);
 }
 
 void TrackChainContent::addDeviceToSelectedTrack(const magda::DeviceInfo& device) {

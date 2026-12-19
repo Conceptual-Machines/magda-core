@@ -50,6 +50,7 @@ target_sources(magda_daw_app PRIVATE
     params/ParamWidgetSetup.cpp
     params/PagedControlPanel.cpp
     layout/DeviceShellPainter.cpp
+    layout/ChainInsertStrip.cpp
     layout/StandardDeviceLayout.cpp
     layout/FaustDeviceLayout.cpp
     layout/CompiledFaustDeviceLayout.cpp
@@ -176,6 +177,8 @@ target_sources(magda_daw_app PRIVATE
     params/PagedControlPanel.hpp
     layout/DeviceParamLayout.hpp
     layout/DeviceShellPainter.hpp
+    layout/ChainInsertSlot.hpp
+    layout/ChainInsertStrip.hpp
     layout/StandardDeviceLayout.hpp
     layout/FaustDeviceLayout.hpp
     layout/CompiledFaustDeviceLayout.hpp

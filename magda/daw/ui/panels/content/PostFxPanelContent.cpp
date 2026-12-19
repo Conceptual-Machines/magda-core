@@ -3,15 +3,12 @@
 
 #include "PostFxPanelContent.hpp"
 
-#include <map>
-
-#include "PluginBrowserContent.hpp"
+#include "DeviceAddPopup.hpp"
 #include "core/ChainNodePath.hpp"
 #include "core/RackDevices.hpp"
 #include "core/TrackCommands.hpp"
 #include "core/UndoManager.hpp"
 #include "engine/AudioEngine.hpp"
-#include "engine/PluginService.hpp"
 #include "ui/components/chain/DeviceSlotComponent.hpp"
 #include "ui/components/chain/NodeComponent.hpp"
 #include "ui/components/chain/PluginDrop.hpp"
@@ -454,81 +451,12 @@ void PostFxPanelContent::showAddDeviceMenu() {
     if (trackId_ == magda::INVALID_TRACK_ID)
         return;
 
-    juce::PopupMenu menu;
-
-    // Internal devices (skip instruments — nothing generates sound post-fader).
-    auto internals = magda::daw::ui::PluginBrowserContent::getInternalPlugins();
-    juce::PopupMenu internalMenu;
-    std::vector<magda::daw::ui::PluginBrowserInfo> internalEffects;
-    for (const auto& entry : internals) {
-        if (entry.category == "Instrument")
-            continue;
-        internalEffects.push_back(entry);
-        internalMenu.addItem(static_cast<int>(internalEffects.size()), entry.name);
-    }
-    menu.addSubMenu("Internal", internalMenu);
-
-    const auto externalPlugins = magda::PluginService::getInstance().preferredTypes();
-    if (!externalPlugins.isEmpty()) {
-        std::map<juce::String, juce::PopupMenu> byManufacturer;
-        for (int i = 0; i < externalPlugins.size(); ++i) {
-            const auto& desc = externalPlugins[i];
-            if (desc.isInstrument)
-                continue;
-            auto manufacturer = desc.manufacturerName.isEmpty() ? "Unknown" : desc.manufacturerName;
-            byManufacturer[manufacturer].addItem(1000 + i, desc.name);
-        }
-        for (auto& [manufacturer, subMenu] : byManufacturer)
-            menu.addSubMenu(manufacturer, subMenu);
-    }
-
-    auto safeThis = juce::Component::SafePointer<PostFxPanelContent>(this);
-    auto trackId = trackId_;
-    auto capturedExternal =
-        std::make_shared<juce::Array<juce::PluginDescription>>(std::move(externalPlugins));
-    auto capturedInternal = std::make_shared<std::vector<magda::daw::ui::PluginBrowserInfo>>(
-        std::move(internalEffects));
-
-    menu.showMenuAsync(juce::PopupMenu::Options(), [safeThis, trackId, capturedExternal,
-                                                    capturedInternal](int result) {
-        if (result == 0 || safeThis == nullptr)
-            return;
-
-        magda::DeviceInfo device;
-        if (result >= 1 && result <= static_cast<int>(capturedInternal->size())) {
-            const auto& entry = (*capturedInternal)[static_cast<size_t>(result - 1)];
-            device.name = entry.name;
-            device.manufacturer = "MAGDA";
-            device.pluginId = entry.uniqueId;
-            if (entry.subcategory == "MIDI")
-                device.deviceType = magda::DeviceType::MIDI;
-            device.format = magda::PluginFormat::Internal;
-        } else if (result >= 1000) {
-            const int idx = result - 1000;
-            if (idx < 0 || idx >= capturedExternal->size())
-                return;
-            const auto& desc = (*capturedExternal)[idx];
-            device.name = desc.name;
-            device.manufacturer = desc.manufacturerName;
-            device.pluginId = desc.createIdentifierString();
-            device.uniqueId = desc.createIdentifierString();
-            device.fileOrIdentifier = desc.fileOrIdentifier;
-            if (desc.pluginFormatName == "VST3")
-                device.format = magda::PluginFormat::VST3;
-            else if (desc.pluginFormatName == "AU" || desc.pluginFormatName == "AudioUnit")
-                device.format = magda::PluginFormat::AU;
-            else if (desc.pluginFormatName == "LV2")
-                device.format = magda::PluginFormat::LV2;
-            else
-                device.format = magda::PluginFormat::Internal;
-        } else {
-            return;
-        }
-
-        magda::UndoManager::getInstance().executeCommand(
-            std::make_unique<magda::AddDeviceByPathCommand>(
-                magda::ChainNodePath::postFxSection(trackId), device));
-    });
+    showDeviceAddPopup({.postFader = true}, addButton_,
+                       [trackId = trackId_](const magda::DeviceInfo& device) {
+                           magda::UndoManager::getInstance().executeCommand(
+                               std::make_unique<magda::AddDeviceByPathCommand>(
+                                   magda::ChainNodePath::postFxSection(trackId), device));
+                       });
 }
 
 }  // namespace magda::daw::ui
