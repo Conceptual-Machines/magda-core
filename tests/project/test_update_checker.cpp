@@ -11,7 +11,7 @@
 using namespace magda;
 
 // ============================================================================
-// compareVersions — semver precedence, tolerant of a leading "v", build
+// compareVersions - semver precedence, tolerant of a leading "v", build
 // metadata and git-describe tails.
 // ============================================================================
 
@@ -39,9 +39,9 @@ TEST_CASE("compareVersions - missing components default to zero", "[update-check
 }
 
 TEST_CASE("compareVersions - git-describe suffixes are stripped", "[update-checker]") {
-    // Running "0.4.8-10-g83eb35e0" against released "0.4.8" — same version.
+    // Running "0.4.8-10-g83eb35e0" against released "0.4.8" - same version.
     REQUIRE(UpdateChecker::compareVersions("0.4.8-10-g83eb35e0", "0.4.8") == 0);
-    // Same numeric prefix with different hashes — still equal.
+    // Same numeric prefix with different hashes - still equal.
     REQUIRE(UpdateChecker::compareVersions("0.4.8-1-gaaaaaaa", "0.4.8-99-gbbbbbbb") == 0);
     // Numeric component still dominates the comparison.
     REQUIRE(UpdateChecker::compareVersions("0.4.8-10-g83eb35e0", "0.5.0") < 0);
@@ -92,11 +92,11 @@ TEST_CASE("compareVersions - leading and trailing whitespace", "[update-checker]
 
 TEST_CASE("compareVersions - real MAGDA version tags", "[update-checker]") {
     // Scenarios that mirror actual git tags + running binaries.
-    // User on tagged 0.4.8 vs released 0.5.0 — update available.
+    // User on tagged 0.4.8 vs released 0.5.0 - update available.
     REQUIRE(UpdateChecker::compareVersions("0.4.8", "v0.5.0") < 0);
-    // User on dev build of 0.5.0 vs released 0.4.9 — running ahead.
+    // User on dev build of 0.5.0 vs released 0.4.9 - running ahead.
     REQUIRE(UpdateChecker::compareVersions("0.5.0-10-gdeadbee", "v0.4.9") > 0);
-    // User on released 0.5.0 vs released 0.5.0 — up to date.
+    // User on released 0.5.0 vs released 0.5.0 - up to date.
     REQUIRE(UpdateChecker::compareVersions("0.5.0", "v0.5.0") == 0);
 }
 
@@ -110,7 +110,7 @@ TEST_CASE("isPreRelease - suffix decides, git-describe tail does not", "[update-
 }
 
 // ============================================================================
-// newestRelease — /releases/latest returns one object, /releases a list.
+// newestRelease - /releases/latest returns one object, /releases a list.
 // ============================================================================
 
 TEST_CASE("newestRelease - single release object", "[update-checker]") {

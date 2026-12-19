@@ -261,7 +261,7 @@ class RemoteWebSocketLiveTest final : public juce::UnitTest {
             Fixture fixture;
             const auto before = fixture.service.currentRevision();
 
-            // Not through the API — this is the user doing something in MAGDA
+            // Not through the API - this is the user doing something in MAGDA
             // while a client is connected, which is what the model bridge is for.
             TrackManager::getInstance().createTrack("By hand", TrackType::Media);
 
@@ -283,7 +283,7 @@ class RemoteWebSocketLiveTest final : public juce::UnitTest {
             // Everything else in the remote suite drives the coalescing window by
             // hand, because the Catch2 runner has no MessageManager for a timer
             // to live on. Here there is one, so this is the only place the 30 Hz
-            // pump — and the hop from a model listener to a socket write — is
+            // pump - and the hop from a model listener to a socket write - is
             // actually exercised.
             const auto pushed = fixture.subscribeThenObserve({"tracks"}, [] {
                 TrackManager::getInstance().createTrack("By hand", TrackType::Media);
@@ -305,7 +305,7 @@ class RemoteWebSocketLiveTest final : public juce::UnitTest {
             // `selection`, `session`, and `transport` all project through
             // helpers that assert the message thread, and this target does not
             // relax that assertion. Subscribing arrives on a connection thread,
-            // so a hub that projected where the request landed would trip here —
+            // so a hub that projected where the request landed would trip here -
             // which is the whole reason handle() answers through a callback.
             juce::Array<juce::var> topics;
             topics.add("selection");
@@ -326,7 +326,7 @@ class RemoteWebSocketLiveTest final : public juce::UnitTest {
         {
             Fixture fixture;
 
-            // Nothing in the model ever says the playhead moved — it moves with
+            // Nothing in the model ever says the playhead moved - it moves with
             // the transport and notifies no one. A sample arriving at all is the
             // sampling timer working, which is the half of #1857 that no model
             // notification can drive.
@@ -359,7 +359,7 @@ class RemoteWebSocketLiveTest final : public juce::UnitTest {
             SubscriptionHub::Options hubOptions;
             // Faster than the shipping 20 Hz so a sampling test spends less of
             // its budget waiting. It is still the real timer, on the real
-            // message thread — which is the part being exercised.
+            // message thread - which is the part being exercised.
             hubOptions.samplingIntervalMs = 10;
             subscriptions = std::make_unique<SubscriptionHub>(api, service, hubOptions);
 

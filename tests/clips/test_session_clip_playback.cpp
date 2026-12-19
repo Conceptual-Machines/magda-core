@@ -89,7 +89,7 @@ TEST_CASE("Session playhead wraps at loop boundary when looping", "[session][pla
     }
 
     SECTION("Playhead wraps at loop length, not clip length") {
-        // This is the key distinction — fmod uses loopLength, not clipLength
+        // This is the key distinction - fmod uses loopLength, not clipLength
         double pos = computeSessionPlayhead(3.0, loopLength, clipLength, looping);
         REQUIRE(pos == Catch::Approx(1.0));
         REQUIRE(pos < loopLength);
@@ -141,7 +141,7 @@ TEST_CASE("Session playhead runs to clip end when loop is off",
     SECTION("Playhead reaches full clip duration, not loop length") {
         double pos = computeSessionPlayhead(5.0, loopLength, clipLength, looping);
         REQUIRE(pos == Catch::Approx(5.0));
-        // Must exceed the loop length — the old bug would clamp/wrap at 2.0
+        // Must exceed the loop length - the old bug would clamp/wrap at 2.0
         REQUIRE(pos > loopLength);
     }
 }
@@ -164,19 +164,19 @@ TEST_CASE("Waveform effective length uses loop boundary when looping",
           "[waveform][loop][dimming]") {
     double clipLength = 8.0;
 
-    SECTION("No loop — effective length is full clip") {
+    SECTION("No loop - effective length is full clip") {
         REQUIRE(computeEffectiveLength(clipLength, 0.0) == Catch::Approx(8.0));
     }
 
-    SECTION("Loop shorter than clip — effective length is loop end") {
+    SECTION("Loop shorter than clip - effective length is loop end") {
         REQUIRE(computeEffectiveLength(clipLength, 2.0) == Catch::Approx(2.0));
     }
 
-    SECTION("Loop equal to clip — effective length is clip length") {
+    SECTION("Loop equal to clip - effective length is clip length") {
         REQUIRE(computeEffectiveLength(clipLength, 8.0) == Catch::Approx(8.0));
     }
 
-    SECTION("Loop longer than clip — clamped to clip length") {
+    SECTION("Loop longer than clip - clamped to clip length") {
         REQUIRE(computeEffectiveLength(clipLength, 12.0) == Catch::Approx(8.0));
     }
 }
@@ -308,7 +308,7 @@ TEST_CASE("Session clip trigger/stop state transitions", "[session][clip][state]
 // MIDI clip creation and management
 // =============================================================================
 
-TEST_CASE("CreateMidiClip — create via ClipManager and verify type", "[session][midi][create]") {
+TEST_CASE("CreateMidiClip - create via ClipManager and verify type", "[session][midi][create]") {
     ClipManager::getInstance().shutdown();
 
     ClipId clipId = ClipManager::getInstance().createMidiClipBeats(1, 0.0, 4.0, ClipView::Session);
@@ -323,7 +323,7 @@ TEST_CASE("CreateMidiClip — create via ClipManager and verify type", "[session
     REQUIRE(clip->midiNotes.empty());
 }
 
-TEST_CASE("AddMidiNotes — add notes and verify storage", "[session][midi][notes]") {
+TEST_CASE("AddMidiNotes - add notes and verify storage", "[session][midi][notes]") {
     ClipManager::getInstance().shutdown();
 
     ClipId clipId = ClipManager::getInstance().createMidiClipBeats(1, 0.0, 8.0, ClipView::Session);
@@ -358,7 +358,7 @@ TEST_CASE("AddMidiNotes — add notes and verify storage", "[session][midi][note
     REQUIRE(clip->midiNotes[2].lengthBeats == Catch::Approx(2.0));
 }
 
-TEST_CASE("SyncMidiClipToSlot — verify ClipManager state for MIDI session clip",
+TEST_CASE("SyncMidiClipToSlot - verify ClipManager state for MIDI session clip",
           "[session][midi][sync]") {
     // Note: Full engine sync requires a running engine. This test verifies the
     // ClipManager side: creating a MIDI clip and assigning it to a session slot.
@@ -385,7 +385,7 @@ TEST_CASE("SyncMidiClipToSlot — verify ClipManager state for MIDI session clip
     REQUIRE(slotClipId == clipId);
 }
 
-TEST_CASE("LaunchMidiClip — verify launch/stop cycle via ClipManager state",
+TEST_CASE("LaunchMidiClip - verify launch/stop cycle via ClipManager state",
           "[session][midi][launch]") {
     // Note: Actual audio playback requires the engine. This test verifies the
     // ClipManager state transitions for MIDI clips match audio clips.
@@ -414,7 +414,7 @@ TEST_CASE("LaunchMidiClip — verify launch/stop cycle via ClipManager state",
     }
 }
 
-TEST_CASE("StopMidiClipSendsAllNotesOff — verify MIDI clip type is detectable for all-notes-off",
+TEST_CASE("StopMidiClipSendsAllNotesOff - verify MIDI clip type is detectable for all-notes-off",
           "[session][midi][allnotesoff]") {
     // Note: Actual MIDI message sending requires the running engine.
     // This test verifies the clip type detection that gates the all-notes-off logic.
@@ -440,7 +440,7 @@ TEST_CASE("StopMidiClipSendsAllNotesOff — verify MIDI clip type is detectable 
     REQUIRE((audioClip->isMidi()) == false);
 }
 
-TEST_CASE("MidiClipSlotAppearance — clip slot shows as occupied after MIDI clip creation",
+TEST_CASE("MidiClipSlotAppearance - clip slot shows as occupied after MIDI clip creation",
           "[session][midi][appearance]") {
     ClipManager::getInstance().shutdown();
 
@@ -470,7 +470,7 @@ TEST_CASE("getClipInSlot stays correct across mutation paths",
           "[session][slot][index][regression]") {
     // The slot-index cache must stay in sync with clips_ on every mutation
     // path (create / setSceneIndex / moveClipToTrack / delete / clearAll).
-    // Pre-index, getClipInSlot scanned every clip — the failure mode here was
+    // Pre-index, getClipInSlot scanned every clip - the failure mode here was
     // performance, not correctness. With the cache, a missing hook would
     // return a stale or empty result.
     auto& cm = ClipManager::getInstance();
@@ -752,7 +752,7 @@ TEST_CASE("Shrinking clip end clamps loop length", "[session][clip][clamp][end]"
     cm.setMidiLoopStartBeats(id, 0.0, bpm);
     cm.setMidiLoopLengthBeats(id, 8.0, bpm);
 
-    SECTION("Shrink clip to 6 beats — loop length clamped to 6") {
+    SECTION("Shrink clip to 6 beats - loop length clamped to 6") {
         applyClipEnd(cm, id, 6.0, bpm);
         auto* clip = cm.getClip(id);
         REQUIRE(clip->placement.lengthBeats == Catch::Approx(6.0));
@@ -760,7 +760,7 @@ TEST_CASE("Shrinking clip end clamps loop length", "[session][clip][clamp][end]"
         REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(0.0));
     }
 
-    SECTION("Shrink clip to 4 beats — loop length clamped to 4") {
+    SECTION("Shrink clip to 4 beats - loop length clamped to 4") {
         applyClipEnd(cm, id, 4.0, bpm);
         auto* clip = cm.getClip(id);
         REQUIRE(clip->placement.lengthBeats == Catch::Approx(4.0));
@@ -778,7 +778,7 @@ TEST_CASE("Shrinking clip end clamps loop with offset", "[session][clip][clamp][
     cm.setMidiLoopStartBeats(id, 2.0, bpm);
     cm.setMidiLoopLengthBeats(id, 4.0, bpm);
 
-    SECTION("Shrink clip to 5 — loop end was 6, clamp length to 3") {
+    SECTION("Shrink clip to 5 - loop end was 6, clamp length to 3") {
         applyClipEnd(cm, id, 5.0, bpm);
         auto* clip = cm.getClip(id);
         REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(2.0));
@@ -787,14 +787,14 @@ TEST_CASE("Shrinking clip end clamps loop with offset", "[session][clip][clamp][
         REQUIRE(loopEnd <= 5.0 + 0.001);
     }
 
-    SECTION("Shrink clip to 3 — loop end was 6, clamp length to 1") {
+    SECTION("Shrink clip to 3 - loop end was 6, clamp length to 1") {
         applyClipEnd(cm, id, 3.0, bpm);
         auto* clip = cm.getClip(id);
         REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(2.0));
         REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(1.0));
     }
 
-    SECTION("Shrink clip past loop offset — offset pulled back") {
+    SECTION("Shrink clip past loop offset - offset pulled back") {
         applyClipEnd(cm, id, 1.0, bpm);
         auto* clip = cm.getClip(id);
         // Offset must be pulled back so loop fits
@@ -815,7 +815,7 @@ TEST_CASE("Shrinking clip end does not affect loop when loop is inside",
     cm.setMidiLoopStartBeats(id, 1.0, bpm);
     cm.setMidiLoopLengthBeats(id, 2.0, bpm);
 
-    // Shrink clip to 5 — loop end is 3, still within bounds
+    // Shrink clip to 5 - loop end is 3, still within bounds
     applyClipEnd(cm, id, 5.0, bpm);
     auto* clip = cm.getClip(id);
 
@@ -833,13 +833,13 @@ TEST_CASE("Loop pos clamped to keep loop within clip", "[session][clip][clamp][p
     cm.setMidiLoopStartBeats(id, 0.0, bpm);
     cm.setMidiLoopLengthBeats(id, 4.0, bpm);
 
-    SECTION("Move loop pos to 4 — loop end 8 == clip end, allowed") {
+    SECTION("Move loop pos to 4 - loop end 8 == clip end, allowed") {
         applyLoopPos(cm, id, 4.0, bpm);
         auto* clip = cm.getClip(id);
         REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(4.0));
     }
 
-    SECTION("Move loop pos to 6 — loop end would be 10, clamped to 4") {
+    SECTION("Move loop pos to 6 - loop end would be 10, clamped to 4") {
         applyLoopPos(cm, id, 6.0, bpm);
         auto* clip = cm.getClip(id);
         REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(4.0));
@@ -864,14 +864,14 @@ TEST_CASE("Shrinking loop length does not shrink clip", "[session][clip][clamp][
     cm.setMidiLoopStartBeats(id, 0.0, bpm);
     cm.setMidiLoopLengthBeats(id, 8.0, bpm);
 
-    SECTION("Shrink loop to 4 — clip stays at 8") {
+    SECTION("Shrink loop to 4 - clip stays at 8") {
         applyLoopLength(cm, id, 4.0, bpm);
         auto* clip = cm.getClip(id);
         REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(4.0));
         REQUIRE(clip->placement.lengthBeats == Catch::Approx(8.0));
     }
 
-    SECTION("Shrink loop to 2 — clip stays at 8") {
+    SECTION("Shrink loop to 2 - clip stays at 8") {
         applyLoopLength(cm, id, 2.0, bpm);
         auto* clip = cm.getClip(id);
         REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(2.0));
@@ -908,14 +908,14 @@ TEST_CASE("Growing loop length when NOT aligned clamps to clip end",
     cm.setMidiLoopStartBeats(id, 0.0, bpm);
     cm.setMidiLoopLengthBeats(id, 4.0, bpm);
 
-    SECTION("Grow loop to 6 — within clip, allowed") {
+    SECTION("Grow loop to 6 - within clip, allowed") {
         applyLoopLength(cm, id, 6.0, bpm);
         auto* clip = cm.getClip(id);
         REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(6.0));
         REQUIRE(clip->placement.lengthBeats == Catch::Approx(8.0));
     }
 
-    SECTION("Grow loop to 10 — exceeds clip, clamped to 8") {
+    SECTION("Grow loop to 10 - exceeds clip, clamped to 8") {
         applyLoopLength(cm, id, 10.0, bpm);
         auto* clip = cm.getClip(id);
         REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(8.0));
@@ -986,7 +986,7 @@ TEST_CASE("AutoTempo session clip timing: 172bpm clip in 120bpm project",
     SECTION("Wall-clock duration scales with project BPM in beat mode") {
         auto [clipLen, loopLen] = computeAutoTempoTimings(clip, PROJECT_BPM);
         // lengthBeats × 60 / projectBPM = 8 × 60 / 120 = 4s. The original
-        // ~2.79s duration is no longer relevant — the clip has been retuned
+        // ~2.79s duration is no longer relevant - the clip has been retuned
         // to play at the project tempo.
         REQUIRE(clipLen == Catch::Approx(8.0 * 60.0 / PROJECT_BPM));
         REQUIRE(loopLen == Catch::Approx(8.0 * 60.0 / PROJECT_BPM));
@@ -1016,7 +1016,7 @@ TEST_CASE("AutoTempo session clip timing: 172bpm clip in 120bpm project",
         // The original ~2.79 s
         magda::test::audioEvent(rawClip).setLoopLengthSeconds(8.0 * 60.0 / 172.0);
         auto [clipLen, loopLen] = computeTimeBasedTimings(rawClip, PROJECT_BPM);
-        // Would wrap at ~2.79s — incorrect for a 120bpm playback
+        // Would wrap at ~2.79s - incorrect for a 120bpm playback
         REQUIRE(loopLen < 3.0);
     }
 }

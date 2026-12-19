@@ -157,7 +157,7 @@ TEST_CASE("CuratedAliasLoader - replaceLayer clears old JSON entries on reload",
     CuratedAliasLoader::loadFromString(kIndexJson, testResolver);
     REQUIRE(reg.lookupStored("test_eq.low_shelf_freq").has_value());
 
-    // Reload with empty index — JSON-driven entries must be gone, even though
+    // Reload with empty index - JSON-driven entries must be gone, even though
     // code-driven internal aliases (eq.*, compressor.*) are still seeded.
     CuratedAliasLoader::loadFromString(R"({"version":1,"plugins":[]})", testResolver);
     REQUIRE_FALSE(reg.lookupStored("test_eq.low_shelf_freq").has_value());
@@ -196,7 +196,7 @@ TEST_CASE("CuratedAliasLoader - internal plugin aliases load from code without J
 
     auto noopResolver = [](const juce::String&) -> juce::String { return {}; };
 
-    // Empty index, empty resolver — yet the internal devices' aliases must be
+    // Empty index, empty resolver - yet the internal devices' aliases must be
     // present, because they are declared next to each device in code and
     // collected by InternalPluginAliases.cpp, not read from JSON.
     CuratedAliasLoader::loadFromString(R"({"version":1,"plugins":[]})", noopResolver);

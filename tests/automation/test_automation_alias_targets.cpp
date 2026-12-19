@@ -113,7 +113,7 @@ TEST_CASE("AutomationExecutor: unresolvable @alias target fails gracefully",
     MagdaApiLive api;
     AutomationExecutor exec(api);
 
-    // No registry entry for @ghost.param, no chain context — resolution fails.
+    // No registry entry for @ghost.param, no chain context - resolution fails.
     auto ir = parseOrFail(parser, "AUTO sin start=0 end=4 min=0 max=1 target=@ghost.param");
     REQUIRE_FALSE(exec.execute(ir));
     REQUIRE(exec.getError().isNotEmpty());

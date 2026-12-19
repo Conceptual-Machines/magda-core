@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The MCP protocol layer (#1858), with no sockets involved. What a request
-// becomes on the wire — headers, status codes, SSE — belongs to
+// becomes on the wire - headers, status codes, SSE - belongs to
 // test_remote_mcp_server.cpp; this is the mapping from MAGDA's shared operation
 // registry into MCP's vocabulary, and back.
 
@@ -23,7 +23,7 @@ using magda::test::MockMagdaApi;
 namespace {
 
 /// Reads MagdaApi live state, which asserts the message thread. The Catch2
-/// runner has no MessageManager, so suspend that assertion — the same
+/// runner has no MessageManager, so suspend that assertion - the same
 /// accommodation the other remote tests make. With no message thread to hop to,
 /// dispatch runs inline, which makes every call below synchronous.
 struct MessageThreadRelaxation {
@@ -41,7 +41,7 @@ juce::var object(std::initializer_list<std::pair<const char*, juce::var>> fields
  * @brief The fields every call here shares.
  *
  * Assigned by name rather than positionally. `Call` is a plain aggregate, so a
- * braced list silently re-maps when a field is inserted — which is exactly what
+ * braced list silently re-maps when a field is inserted - which is exactly what
  * happened when `clientName` and `scopes` landed in the middle of it (#1860) and
  * `idempotencyScope` quietly became the client's name.
  *
@@ -226,7 +226,7 @@ TEST_CASE("Every executable operation is exposed as a tool, and nothing else is"
 
         // Both schemas must be object schemas. MCP constrains `inputSchema` and
         // `outputSchema` to `type: "object"`, and a client validates the whole
-        // `tools/list` response against that — so a single tool declaring an
+        // `tools/list` response against that - so a single tool declaring an
         // array-valued output does not go merely unvalidated, it rejects the
         // entire response and the server appears to have no tools at all. A real
         // host did exactly that over `tracks.list`, which is why the
@@ -352,7 +352,7 @@ TEST_CASE("An array-valued operation is wrapped, schema and result together", "[
     REQUIRE_FALSE(reply.failed());
     REQUIRE_FALSE(static_cast<bool>(reply.result["isError"]));
 
-    // An object, not an array — the thing a host actually enforces.
+    // An object, not an array - the thing a host actually enforces.
     const auto structured = reply.result["structuredContent"];
     REQUIRE_FALSE(structured.isArray());
     REQUIRE(structured.getDynamicObject() != nullptr);
@@ -581,7 +581,7 @@ TEST_CASE("An operation failure is a tool execution error, not a protocol error"
     // an error object does not satisfy it.
     REQUIRE(invalid.result["structuredContent"].isVoid());
 
-    // A missing track is the same kind of thing — actionable, so isError.
+    // A missing track is the same kind of thing - actionable, so isError.
     const auto missing = run(
         harness.endpoint,
         modernCall("tools/call",
@@ -590,7 +590,7 @@ TEST_CASE("An operation failure is a tool execution error, not a protocol error"
     REQUIRE(static_cast<bool>(missing.result["isError"]));
     REQUIRE((*missing.result["content"].getArray())[0]["text"].toString().contains("not_found"));
 
-    // An unknown tool is not actionable — no arguments would fix it — so it is a
+    // An unknown tool is not actionable - no arguments would fix it - so it is a
     // protocol error.
     const auto unknown =
         run(harness.endpoint, modernCall("tools/call", object({{"name", "tracks.teleport"}})));
@@ -758,7 +758,7 @@ TEST_CASE("expectedRevision rides in _meta under a vendor prefix", "[remote-api]
     REQUIRE((*stale.result["content"].getArray())[0]["text"].toString().contains("conflict"));
 
     // A value that is not a whole number is the client's mistake, and it is
-    // reported rather than quietly ignored — silently dropping it would run the
+    // reported rather than quietly ignored - silently dropping it would run the
     // write unconditionally, which is the opposite of what was asked for.
     auto malformed = modernCall("tools/call", object({{"name", "project.setTempo"},
                                                       {"arguments", object({{"tempo", 130.0}})}}));
@@ -802,7 +802,7 @@ TEST_CASE("Idempotency is opt-in and scoped by the client's own key", "[remote-a
     // Without a key there is no caching at all. MCP has no session and every
     // client behind the one bearer token looks alike from here, so deriving a
     // key from the JSON-RPC id would let two clients that both counted from 1
-    // receive each other's writes — a silent wrong answer, which is worse than
+    // receive each other's writes - a silent wrong answer, which is worse than
     // no idempotency.
     run(harness.endpoint, setTempo(111.0, nullptr));
     run(harness.endpoint, setTempo(122.0, nullptr));

@@ -3,8 +3,8 @@
 
 // Tests for the Phase A SQLite skeleton (issue #768).
 //
-// Mirrors the Python prototype's tests/test_db.py — schema creation, blob
-// layout, FK cascade, kind CHECK constraint — and adds an FTS5 smoke test
+// Mirrors the Python prototype's tests/test_db.py - schema creation, blob
+// layout, FK cascade, kind CHECK constraint - and adds an FTS5 smoke test
 // because the C++ runtime depends on FTS being compiled into the bundled
 // SQLite library.
 
@@ -109,7 +109,7 @@ TEST_CASE("media_embedding cascades on file delete", "[media_db][fk]") {
                "(path, kind, format, size_bytes, mtime_ns, indexed_at) "
                "VALUES ('x', 'audio', 'wav', 0, 0, 0)");
 
-    // Bind a 4-element float32 vector as the embedding blob — this is the
+    // Bind a 4-element float32 vector as the embedding blob - this is the
     // exact byte layout the Python pack_vector function writes, so the
     // schema check is end-to-end with the prototype.
     const float vec[4] = {1.0F, -1.0F, 0.5F, 0.0F};

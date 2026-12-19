@@ -24,7 +24,7 @@ TEST_CASE("A pointer over a usable lane resolves to that lane", "[clip_drag_targ
 }
 
 TEST_CASE("A pointer over a refusing lane resolves past it", "[clip_drag_targets]") {
-    // Lane 1 refuses — a chord track between two media tracks.
+    // Lane 1 refuses - a chord track between two media tracks.
     const std::vector<int> hostLanes{0, 2};
 
     // Exactly between the two, so the tie-break decides: the upper lane.
@@ -75,7 +75,7 @@ TEST_CASE("A selection reaching the end of the stack slides against it", "[clip_
 
 TEST_CASE("The selection keeps its spread rather than piling up", "[clip_drag_targets]") {
     // Two clips three slots apart in a stack of five. Dragged hard downwards
-    // the pair moves as one and stops with the lower clip on the last slot —
+    // the pair moves as one and stops with the lower clip on the last slot -
     // the delta the *block* can take, not the delta each clip could take on its
     // own, which would put both of them on the same lane and flatten a spread
     // only undo could restore.

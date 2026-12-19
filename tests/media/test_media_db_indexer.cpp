@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Phase E1 tests — MediaDbIndexer (issue #768).
+// Phase E1 tests - MediaDbIndexer (issue #768).
 //
 // Spins up a temp dir with a few tiny WAVs, indexes against an in-memory DB,
 // and asserts the expected rows appear. Encoder is null (semantic embedding
@@ -339,7 +339,7 @@ TEST_CASE("indexer: walks recursively and respects file kinds", "[media_db][inde
     TempDir dir;
     writeMonoWav(dir.path() / "Drums" / "Kicks" / "kick_120bpm.wav", 0.4, 80.0);
     writeMonoWav(dir.path() / "Pads" / "warm_Cm.wav", 3.0, 220.0);
-    // A MIDI file — counts as kind=clip but has no audio features.
+    // A MIDI file - counts as kind=clip but has no audio features.
     fs::create_directories(dir.path() / "Clips");
     std::ofstream(dir.path() / "Clips" / "groove.mid") << "MThd";
 

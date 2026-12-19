@@ -161,7 +161,7 @@ TEST_CASE("A reused tool-call id in a later run is not answered from cache",
 
     // Providers number tool calls per response, so two runs both open with
     // "call_0". The service caches writes by clientId + requestId, and the
-    // surface's clientId never changes — only the executor's per-run namespace
+    // surface's clientId never changes - only the executor's per-run namespace
     // keeps the second write from replaying the first one's cached response.
     RemoteAgentToolExecutor firstRun(service, surface);
     const auto first =

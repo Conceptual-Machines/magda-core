@@ -235,18 +235,18 @@ TEST_CASE("ClipOperations - Sequential resizes maintain correct audio offset",
         REQUIRE(clip.placement.startBeat == Catch::Approx(6.0));
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() == Catch::Approx(1.0));
 
-        // Expand from right — audio offset unchanged
+        // Expand from right - audio offset unchanged
         ClipOperations::resizeContainerFromRightBeats(clip, 7.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
         REQUIRE(clip.placement.startBeat == Catch::Approx(6.0));
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() == Catch::Approx(1.0));
 
-        // Expand from left — reveals earlier audio (reduces offset)
+        // Expand from left - reveals earlier audio (reduces offset)
         ClipOperations::resizeContainerFromLeftBeats(clip, 9.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
         REQUIRE(clip.placement.startBeat == Catch::Approx(2.0));
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() ==
                 Catch::Approx(0.0));  // Reduced by 1.0 (clamped from -1.0 to 0.0)
 
-        // Shrink from right — audio offset unchanged
+        // Shrink from right - audio offset unchanged
         ClipOperations::resizeContainerFromRightBeats(clip, 5.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
         REQUIRE(clip.placement.startBeat == Catch::Approx(2.0));
         REQUIRE(magda::test::audioEvent(clip).anchorSeconds() == Catch::Approx(0.0));
@@ -697,7 +697,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - loopStart unchanged for loo
 
         ClipOperations::resizeContainerFromLeftBeats(clip, 6.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
-        // loopStart must NOT change — it's the user-defined loop anchor
+        // loopStart must NOT change - it's the user-defined loop anchor
         REQUIRE(magda::test::audioEvent(clip).loopStartSeconds() ==
                 Catch::Approx(originalLoopStart));
         // offset should have been adjusted (wrapped within loop region)
@@ -764,7 +764,7 @@ TEST_CASE("ClipOperations::resizeContainerFromLeft - loopStart unchanged for loo
         clip.loopEnabled = true;
         magda::test::audioEvent(clip).speedRatio = 1.0;
 
-        // Shrink by 3 seconds — phaseDelta = 3.0, wraps within loopLength=2.0
+        // Shrink by 3 seconds - phaseDelta = 3.0, wraps within loopLength=2.0
         ClipOperations::resizeContainerFromLeftBeats(clip, 5.0 * DEFAULT_BPM / 60.0, DEFAULT_BPM);
 
         // offset should wrap: relOffset = 1.0-0.0 = 1.0, phaseDelta = 3.0
@@ -934,7 +934,7 @@ TEST_CASE("Multi-clip left-resize preview recomputes every clip from its snapsho
         REQUIRE(otherPreview.getTimelineStart(bpm) == Catch::Approx(11.0));
         REQUIRE(otherPreview.getTimelineLength(bpm) == Catch::Approx(5.0));
 
-        // Ends stay pinned — left resize only moves the start
+        // Ends stay pinned - left resize only moves the start
         REQUIRE(draggedPreview.getTimelineEnd(bpm) == Catch::Approx(4.0));
         REQUIRE(otherPreview.getTimelineEnd(bpm) == Catch::Approx(16.0));
 

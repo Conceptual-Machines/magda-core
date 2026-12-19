@@ -5,7 +5,7 @@
 //
 // `juce::String(const char*)` decodes through `CharPointer_ASCII`, one byte to
 // one character. A source literal is UTF-8, so an em dash's three bytes become
-// three Latin-1 characters and "Listening — MCP" renders as "Listening â€" MCP".
+// three Latin-1 characters and "Listening \xe2\x80\x94 MCP" renders as "Listening â€" MCP".
 // JUCE's own constructor documents this and asserts on it in debug, but the
 // assertion fires far from the literal and nothing fails in a headless build,
 // so these accumulate: this test was written after finding fourteen of them,
@@ -41,14 +41,14 @@ struct Finding {
  *
  * - **Comments.** This codebase writes prose in them and uses em dashes
  *   throughout; they never reach a `juce::String`.
- * - **Raw strings** (`R"(...)"`). They are handed to a consumer verbatim — the
+ * - **Raw strings** (`R"(...)"`). They are handed to a consumer verbatim - the
  *   agent system prompts are `const char*` that callers wrap in `fromUTF8`
- *   themselves — so the bytes survive.
+ *   themselves - so the bytes survive.
  * - **Anything already wrapped.** Adjacent literals concatenate before any
  *   conversion happens, so one `fromUTF8(` covers the whole run and only the
  *   first literal in it is preceded by the call.
  * - **Anything marked `utf8-ok`.** A lexical scan cannot see the type a literal
- *   is assigned to, and `std::string` keeps the bytes exactly as written — so
+ *   is assigned to, and `std::string` keeps the bytes exactly as written - so
  *   two of these are correct as they stand. The marker is deliberately a
  *   comment a human has to type: it records that someone checked the
  *   destination, and it greps.
@@ -86,7 +86,7 @@ std::vector<Finding> scan(const juce::File& file) {
 
     // Byte comparison, not juce::String: that constructor's size argument counts
     // *characters*, so truncating a prefix at a byte offset lands in the wrong
-    // place as soon as anything earlier in the file is multi-byte — which, in a
+    // place as soon as anything earlier in the file is multi-byte - which, in a
     // file that has non-ASCII literals, it always is.
     const auto endsWithWrapper = [&](int offset) {
         auto i = offset;
@@ -210,18 +210,20 @@ TEST_CASE("The scanner recognises what it is supposed to skip", "[encoding][sour
         return scan(scratch.getFile());
     };
 
-    REQUIRE(write("// a comment — with an em dash\n").empty());
-    REQUIRE(write("/* a block comment — with one */\n").empty());
-    REQUIRE(write("const char* p = R\"X(raw — text)X\";\n").empty());
-    REQUIRE(write("auto s = juce::String::fromUTF8(\"already — wrapped\");\n").empty());
-    REQUIRE(write("auto s = juce::String(juce::CharPointer_UTF8(\"wrapped — too\"));\n").empty());
+    REQUIRE(write("// a comment \xe2\x80\x94 with an em dash\n").empty());
+    REQUIRE(write("/* a block comment \xe2\x80\x94 with one */\n").empty());
+    REQUIRE(write("const char* p = R\"X(raw \xe2\x80\x94 text)X\";\n").empty());
+    REQUIRE(write("auto s = juce::String::fromUTF8(\"already \xe2\x80\x94 wrapped\");\n").empty());
+    REQUIRE(write("auto s = juce::String(juce::CharPointer_UTF8(\"wrapped \xe2\x80\x94 too\"));\n")
+                .empty());
     REQUIRE(write("auto s = \"plain ascii\";\n").empty());
 
     // The run rule: one wrapper covers every literal it concatenates with.
-    REQUIRE(write("auto s = juce::String::fromUTF8(\"first \"\n\"second — dash\");\n").empty());
+    REQUIRE(write("auto s = juce::String::fromUTF8(\"first \"\n\"second \xe2\x80\x94 dash\");\n")
+                .empty());
 
     // And the thing it must actually catch, including inside a run whose first
     // literal is innocent.
-    REQUIRE(write("auto s = juce::String(\"bare — dash\");\n").size() == 1);
-    REQUIRE(write("label.setText(\"plain \"\n\"then — dash\");\n").size() == 1);
+    REQUIRE(write("auto s = juce::String(\"bare \xe2\x80\x94 dash\");\n").size() == 1);
+    REQUIRE(write("label.setText(\"plain \"\n\"then \xe2\x80\x94 dash\");\n").size() == 1);
 }

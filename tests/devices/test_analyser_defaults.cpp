@@ -13,7 +13,7 @@
 #include "../../magda/daw/core/DeviceState.hpp"
 
 /**
- * #2663 — the track header's analysis toggle deletes the device and adds a new
+ * #2663 - the track header's analysis toggle deletes the device and adds a new
  * one, so nothing the device itself held survives turning an analyser off and
  * on. What survives is the last-used setting, and the native engine builds its
  * devices detached: with no session registry to ask, it had nowhere to read one

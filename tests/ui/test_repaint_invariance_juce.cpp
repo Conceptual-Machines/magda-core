@@ -17,8 +17,8 @@
  * A clip dragged or nudged across the timeline invalidates only the rectangle
  * it left behind. Painting that reads its geometry from g.getClipBounds() draws
  * its outlines around that damage instead of around the thing being drawn, so
- * every position the clip passed through kept a thin box — the lane border, the
- * clip outline, the rounded corners — and nothing ever repainted it away.
+ * every position the clip passed through kept a thin box - the lane border, the
+ * clip outline, the rounded corners - and nothing ever repainted it away.
  *
  * The invariant: the damaged region decides WHETHER to paint, never WHAT. These
  * tests render each component whole, then again through a series of narrow
@@ -57,7 +57,7 @@ juce::Image renderWhole(juce::Component& component) {
     return image;
 }
 
-/// The same pixels, reached through a series of narrow partial repaints — what
+/// The same pixels, reached through a series of narrow partial repaints - what
 /// a clip moving across the arrangement leaves behind as damage.
 juce::Image renderInStrips(juce::Component& component, int width) {
     auto image = blankRenderTarget(component);

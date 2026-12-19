@@ -14,7 +14,7 @@ namespace magda::test {
  * `RequestContext::scopes` is empty by default and empty denies everything
  * (#1860), which is the behaviour the permission tests exist to pin down. Every
  * *other* remote test is about revisions, idempotency, deadlines, or schemas,
- * and would otherwise have to restate a full grant at each call site — burying
+ * and would otherwise have to restate a full grant at each call site - burying
  * the thing each test is actually asserting under permission setup that is never
  * the point.
  *
@@ -54,7 +54,7 @@ inline void grantEverything(remote::RemoteClientRegistry& registry,
  * option is a parameter rather than something baked into the server.
  *
  * `unknown` is the name a client that sends no identity gets, and none of these
- * tests send one — so granting that one entry is what makes the whole file's
+ * tests send one - so granting that one entry is what makes the whole file's
  * traffic admissible.
  *
  * A function-local static in an inline function: one instance across every test
@@ -73,7 +73,7 @@ inline remote::RemoteClientRegistry& permissiveRegistry() {
         //
         // A name missing from this list does not silently pass: it gets the
         // read-only default, so its reads work and its writes come back
-        // `permission_denied` — which is a clear failure pointing here rather
+        // `permission_denied` - which is a clear failure pointing here rather
         // than a mysterious one.
         grantEverything(registry, remote::ANONYMOUS_CLIENT);
         grantEverything(registry, "catch2");

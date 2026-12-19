@@ -16,7 +16,7 @@
  * bindings, the remote API's `transport.seekRelative`, and the OSC namespace's
  * `/magda/transport/seek` all reach the code under test here.
  *
- * What an implementation supplies is `beatsAtBarOffset` — how long a bar is,
+ * What an implementation supplies is `beatsAtBarOffset` - how long a bar is,
  * which is the project's business. The mock answers with a fixed meter so the
  * arithmetic is checkable; the live one walks the tempo sequence.
  */
@@ -103,8 +103,8 @@ TEST_CASE("A zero bar offset leaves the playhead alone", "[transport][seek][api]
 }
 
 TEST_CASE("An out-of-range bar offset is bounded before it is narrowed", "[transport][seek][api]") {
-    // Every surface reads this number from outside MAGDA — a Lua integer, a
-    // JSON number, an OSC float — so the count arrives 64-bit and is bounded
+    // Every surface reads this number from outside MAGDA - a Lua integer, a
+    // JSON number, an OSC float - so the count arrives 64-bit and is bounded
     // here rather than narrowed at three different edges. Past the bound the
     // answer is one end of the project, which is what a clamp gives.
     MockTransportApi transport;

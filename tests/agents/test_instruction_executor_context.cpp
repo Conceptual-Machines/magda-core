@@ -52,7 +52,7 @@ std::vector<Instruction> parseOrFail(CompactParser& p, const juce::String& text)
 }  // namespace
 
 // ============================================================================
-// MUTE / SOLO — implicit (no arg)
+// MUTE / SOLO - implicit (no arg)
 // ============================================================================
 
 TEST_CASE("InstructionExecutor: bare MUTE mutes the selected track", "[compact][context]") {
@@ -100,7 +100,7 @@ TEST_CASE("InstructionExecutor: bare MUTE with no selection fails with a helpful
 }
 
 // ============================================================================
-// MUTE / SOLO — by index
+// MUTE / SOLO - by index
 // ============================================================================
 
 TEST_CASE("InstructionExecutor: MUTE 2 mutes the second track by 1-based index",
@@ -122,7 +122,7 @@ TEST_CASE("InstructionExecutor: MUTE 2 mutes the second track by 1-based index",
 }
 
 // ============================================================================
-// MUTE / SOLO — by name (multi-match preserved)
+// MUTE / SOLO - by name (multi-match preserved)
 // ============================================================================
 
 TEST_CASE("InstructionExecutor: MUTE <name> mutes every track with matching name",
@@ -179,7 +179,7 @@ TEST_CASE("InstructionExecutor: SELECT with empty match does not crash follow-up
     // Predicate matches nothing. SELECT succeeds with an empty set; the
     // follow-up bare MUTE has no implicit track context and fails. The
     // batch executor still returns true when at least one instruction
-    // succeeded — the important invariant is that no track got muted.
+    // succeeded - the important invariant is that no track got muted.
     auto ir = parseOrFail(parser, "SELECT TRACKS WHERE name = NoSuchTrack\nMUTE");
     exec.execute(ir);
     auto& tm = TrackManager::getInstance();

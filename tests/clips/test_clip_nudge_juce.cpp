@@ -18,8 +18,8 @@
 /**
  * Keyboard clip nudging (#1957)
  *
- * Drives TrackContentPanel's real nudge entry points — the ones the Shift+arrow
- * commands call — rather than the pure delta model underneath (that is covered
+ * Drives TrackContentPanel's real nudge entry points - the ones the Shift+arrow
+ * commands call - rather than the pure delta model underneath (that is covered
  * headless in test_clip_nudge.cpp). What is pinned here is everything the pure
  * model cannot see: which clips a nudge picks up, which tracks it steps
  * through, and that each press is a single undo step.
@@ -73,8 +73,8 @@ struct NudgeFixture {
 
         // A fixed 1-beat grid: auto-grid would tie the nudge distance to zoom.
         // Leaving auto seeds the manual grid from the last auto-computed value
-        // and ignores the requested fraction, so it takes a second dispatch —
-        // now already manual — to pin the grid to 1/4.
+        // and ignores the requested fraction, so it takes a second dispatch -
+        // now already manual - to pin the grid to 1/4.
         controller.dispatch(SetGridQuantizeEvent{false, 1, 4});
         controller.dispatch(SetGridQuantizeEvent{false, 1, 4});
         controller.dispatch(SetSnapEnabledEvent{true});
@@ -109,7 +109,7 @@ class ClipNudgeJuceTest final : public juce::UnitTest {
     // Each MoveClipCommand commits immediately and ClipManager resolves
     // overlaps against every other clip on the track, selected or not. Without
     // ordering the moves back-to-front, the leader lands on its still-unmoved
-    // neighbour and deletes it — and which one survived came down to
+    // neighbour and deletes it - and which one survived came down to
     // unordered_set iteration order.
     void testAdjacentSelectedClipsSurviveANudge() {
         beginTest("Nudging two touching selected clips does not destroy either");

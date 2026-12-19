@@ -247,7 +247,7 @@ TEST_CASE("BindingRegistry - hasActiveStaticBindingForMacro excludes resolver bi
     ChainNodePath devicePath = ChainNodePath::topLevelDevice(1, 10);
     ControllerId cid = juce::Uuid();
 
-    // Resolver binding (focused.macro automap profile) — counts as active
+    // Resolver binding (focused.macro automap profile) - counts as active
     // for hasActiveBindingFor but NOT for hasActiveStaticBindingForMacro,
     // since it isn't a user-mapped Learn target.
     Binding bResolver = makeBinding(cid, BindingMsgType::CC, 1, 20);
@@ -259,7 +259,7 @@ TEST_CASE("BindingRegistry - hasActiveStaticBindingForMacro excludes resolver bi
 
     REQUIRE_FALSE(reg.hasActiveStaticBindingForMacro(devicePath, 3));
 
-    // Add an explicit DeviceMacro ControlTarget — now Learn'd, helper returns true.
+    // Add an explicit DeviceMacro ControlTarget - now Learn'd, helper returns true.
     Binding bMacro = makeBinding(cid, BindingMsgType::CC, 1, 21);
     bMacro.id = juce::Uuid();
     ControlTarget stMacro;

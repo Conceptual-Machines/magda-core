@@ -1372,7 +1372,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
                 INVALID_CLIP_ID);
         REQUIRE(projectManager.saveProjectAs(tempFile));
 
-        // The referenced bounce is gone — deleted outside MAGDA, say — and an
+        // The referenced bounce is gone - deleted outside MAGDA, say - and an
         // unrelated render happens to carry the same name.
         REQUIRE(bounceFile.deleteFile());
         mediaDir.getChildFile("bounces").deleteRecursively();
@@ -1879,7 +1879,7 @@ TEST_CASE("Clip enabled state roundtrips and missing property defaults to enable
     REQUIRE(restored != nullptr);
     REQUIRE_FALSE(restored->enabled);
 
-    // Projects saved before the flag existed have no "enabled" property —
+    // Projects saved before the flag existed have no "enabled" property -
     // they must load with the clip enabled.
     clipObj->removeProperty("enabled");
     ProjectInfo legacy;
@@ -3003,7 +3003,7 @@ TEST_CASE("Error Handling", "[project][serialization][errors]") {
         auto& projectManager = ProjectManager::getInstance();
 
         // Use a path inside a regular file (not a directory) so directory
-        // creation fails — you can't create a subdirectory inside a file.
+        // creation fails - you can't create a subdirectory inside a file.
         auto blockingFile = testTempRoot().getChildFile("blocking_file_for_project_test");
         blockingFile.create();
         auto invalidFile = blockingFile.getChildFile("sub").getChildFile("test.mgd");
@@ -3169,7 +3169,7 @@ TEST_CASE("Project metadata fields roundtrip", "[project][serialization][metadat
         ProjectInfo info;
         info.name = "Old Project";
         info.tempo = 120.0;
-        // Don't set sampleRate, keyRoot, keyQuality — use defaults
+        // Don't set sampleRate, keyRoot, keyQuality - use defaults
 
         auto json = ProjectSerializer::serializeProject(info);
 

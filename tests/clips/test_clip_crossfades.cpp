@@ -148,7 +148,7 @@ TEST_CASE("changing the overlap default leaves existing clips alone", "[crossfad
 }
 
 // ============================================================================
-// setCrossfadeBeats — creation, resize, removal
+// setCrossfadeBeats - creation, resize, removal
 // ============================================================================
 
 TEST_CASE("setCrossfadeBeats creates an overlap at a butt joint and flags both clips",
@@ -276,7 +276,7 @@ TEST_CASE("setCrossfadeRegionBeats respects source material bounds", "[crossfade
 }
 
 // ============================================================================
-// resolveOverlaps — crossfade-aware overlap policy
+// resolveOverlaps - crossfade-aware overlap policy
 // ============================================================================
 
 TEST_CASE("moving an auto-crossfade clip onto a neighbour keeps the overlap", "[crossfade]") {
@@ -362,7 +362,7 @@ TEST_CASE("effective fades come from the overlap", "[crossfade]") {
     // One fade per clip per overlap: the clip on the left of a pair fades out,
     // the one on the right fades in. A clip swallowed by another has that clip
     // on its left at both ends, so it fades IN over what they share and holds
-    // — fading it back out of itself drew two curves on one clip (#2003).
+    // - fading it back out of itself drew two curves on one clip (#2003).
     SECTION("a swallowed clip fades in and holds") {
         const ClipId inside = createAudioBeats(trackId, 40.0, 4.0);
         cm.setAutoCrossfade(inside, true);
@@ -425,7 +425,7 @@ TEST_CASE("auto-crossfade never applies to MIDI clips", "[crossfade]") {
     CHECK_FALSE(cm.getCrossfadeAtStart(b).has_value());
 }
 // AUTO-XFADE is the switch that decides what an overlap means, whatever shape
-// it has. Flagged, two audio clips fade into each other — including when one
+// it has. Flagged, two audio clips fade into each other - including when one
 // ends up wholly inside the other, which used to silence it and take the
 // crossfade off screen with it (#2003).
 TEST_CASE("a clip covered end to end still crossfades while AUTO-XFADE is on", "[crossfade]") {
@@ -452,7 +452,7 @@ TEST_CASE("a clip covered end to end still crossfades while AUTO-XFADE is on", "
     CHECK(covered->placement.lengthBeats == Catch::Approx(2.0));
     CHECK(audibleSpanFor(a).audible);
 
-    // And the crossfade is still there to draw — over everything they share,
+    // And the crossfade is still there to draw - over everything they share,
     // which for a swallowed clip is the whole of it.
     auto xf = cm.getCrossfadeAtStart(a);
     REQUIRE(xf.has_value());
@@ -486,7 +486,7 @@ TEST_CASE("an existing crossfade survives edits to other clips on the track", "[
     const ClipId b = createAudioBeats(trackId, 8.0, 8.0);
     REQUIRE(cm.setCrossfadeBeats(a, b, 2.0));
 
-    // A third clip lands elsewhere on the track — the A/B crossfade is untouched
+    // A third clip lands elsewhere on the track - the A/B crossfade is untouched
     const ClipId c = createAudioBeats(trackId, 30.0, 4.0);
     cm.moveClipBeats(c, 20.0);
 
@@ -496,7 +496,7 @@ TEST_CASE("an existing crossfade survives edits to other clips on the track", "[
 }
 
 // ============================================================================
-// SetCrossfadeCommand — undo/redo
+// SetCrossfadeCommand - undo/redo
 // ============================================================================
 
 TEST_CASE("SetCrossfadeCommand undo restores both clips exactly", "[crossfade]") {
@@ -621,7 +621,7 @@ TEST_CASE("dropping a clip inside another splits it around the drop", "[crossfad
     }
 }
 // While a clip is being dragged the model still holds where it started, so the
-// overlay has to be asked against the previewed lane instead — otherwise the
+// overlay has to be asked against the previewed lane instead - otherwise the
 // crossfade a clip is dragging itself out of stays drawn until the mouse comes
 // up, and one it is dragging itself into does not appear at all (#2003).
 TEST_CASE("crossfades can be resolved against a previewed lane", "[crossfade][overlap]") {

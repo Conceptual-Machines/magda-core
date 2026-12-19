@@ -20,7 +20,7 @@ namespace ds = magda::device_state;
 namespace hydration = magda::daw::audio::device_state_hydration;
 
 // ============================================================================
-// #2317 — one-time hydration of DeviceInfo::parameters from pre-#2317 device
+// #2317 - one-time hydration of DeviceInfo::parameters from pre-#2317 device
 // state documents. The model array is the sole parameter authority; these are
 // the chronology rules that read every older document era into it exactly once.
 // ============================================================================

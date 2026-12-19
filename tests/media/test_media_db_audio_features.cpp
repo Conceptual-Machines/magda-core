@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Tests for the Phase C audio feature extractor (issue #768).
-// Mirrors prototypes/media_db/tests/test_features.py — synthetic 440 Hz sine
-// and silence — and adds end-to-end coverage of where a key and a tempo come
+// Mirrors prototypes/media_db/tests/test_features.py - synthetic 440 Hz sine
+// and silence - and adds end-to-end coverage of where a key and a tempo come
 // from: the name for a key, the audio for a tempo (#2674).
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -153,7 +153,7 @@ TEST_CASE("AudioFeatures: a filename BPM is not a tempo on its own", "[media_db]
 TEST_CASE("AudioFeatures: filename key trumps chroma DSP", "[media_db][audio_features]") {
     TempDir dir;
     constexpr int kSr = 44100;
-    // Audio content is a C-ish sine; filename says F#m — filename must win.
+    // Audio content is a C-ish sine; filename says F#m - filename must win.
     auto samples = generateSine(523.25, 2.0, kSr, 0.3F);  // C5
     auto wav = dir.path() / "synth_F#m.wav";
     writeMonoWav(wav, samples, kSr);

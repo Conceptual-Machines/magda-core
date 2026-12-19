@@ -145,7 +145,7 @@ TEST_CASE("ClipDisplayInfo - looped source file ranges", "[clip][display][loop]"
     SECTION("loopEnabled with loopLength=0: sentinel falls back to remaining file") {
         // Older clips and freshly-toggled loops can land in this state.
         // The session scheduler treats it as "loop the whole source from
-        // loopStart" so the editor must too — otherwise the clip plays
+        // loopStart" so the editor must too - otherwise the clip plays
         // looped while the overlay draws it as non-looped.
         ClipInfo clip;
         clip.setAudioContent();

@@ -114,7 +114,7 @@ TEST_CASE("AudioEvent::seedInterpretation - fills gaps only", "[clip][auto-tempo
 }
 
 // ─────────────────────────────────────────────────────────────
-// ClipOperations::setAutoTempo — with real detected BPM
+// ClipOperations::setAutoTempo - with real detected BPM
 // When source interpretation BPM differs from project BPM, it's a real detected
 // BPM and should NOT be calibrated. lengthBeats preserves the
 // clip's current timeline length (not source beats).
@@ -147,7 +147,7 @@ TEST_CASE("setAutoTempo - preserves real detected BPM", "[clip][auto-tempo]") {
         ClipOperations::setAutoTempo(clip, true, PROJECT_BPM);
         // Slight tolerance because AMEN_DURATION (1.513s) doesn't exactly
         // round-trip through AMEN_ORIGINAL_BPM (158.6) to give 4.0 source
-        // beats — within a thousandth.
+        // beats - within a thousandth.
         REQUIRE(clip.lengthBeats ==
                 Approx(magda::test::audioEvent(clip).loopLengthBeats()).margin(0.01));
     }
@@ -172,7 +172,7 @@ TEST_CASE("setAutoTempo - preserves real detected BPM", "[clip][auto-tempo]") {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Source interpretation calibration — only when BPM approximately matches project BPM
+// Source interpretation calibration - only when BPM approximately matches project BPM
 // (i.e. interpretation BPM was defaulted from project, not detected)
 // ─────────────────────────────────────────────────────────────
 
@@ -202,7 +202,7 @@ TEST_CASE("setAutoTempo - calibrates when source interpretation BPM matches proj
 }
 
 // ─────────────────────────────────────────────────────────────
-// getAutoTempoBeatRange — returns stored source beats
+// getAutoTempoBeatRange - returns stored source beats
 // ─────────────────────────────────────────────────────────────
 
 TEST_CASE("getAutoTempoBeatRange - source beat range", "[clip][auto-tempo][te-sync]") {
@@ -240,7 +240,7 @@ TEST_CASE("getAutoTempoBeatRange - source beat range", "[clip][auto-tempo][te-sy
 }
 
 // ─────────────────────────────────────────────────────────────
-// getEndBeats — consistent with model state
+// getEndBeats - consistent with model state
 // ─────────────────────────────────────────────────────────────
 
 TEST_CASE("getEndBeats - consistent in auto-tempo mode", "[clip][auto-tempo]") {
@@ -253,7 +253,7 @@ TEST_CASE("getEndBeats - consistent in auto-tempo mode", "[clip][auto-tempo]") {
 }
 
 // ─────────────────────────────────────────────────────────────
-// setAutoTempo with offset — preserves loop region
+// setAutoTempo with offset - preserves loop region
 // ─────────────────────────────────────────────────────────────
 
 TEST_CASE("setAutoTempo - with offset preserves loop start", "[clip][auto-tempo][offset]") {
@@ -278,7 +278,7 @@ TEST_CASE("setAutoTempo - with offset preserves loop start", "[clip][auto-tempo]
 }
 
 // ─────────────────────────────────────────────────────────────
-// setAutoTempo — existing loop preserved
+// setAutoTempo - existing loop preserved
 // ─────────────────────────────────────────────────────────────
 
 TEST_CASE("setAutoTempo - respects existing loop region", "[clip][auto-tempo][loop]") {
@@ -425,7 +425,7 @@ TEST_CASE("setAutoTempo - enabling again does not recalibrate a clip that starte
 }
 
 // ─────────────────────────────────────────────────────────────
-// setAutoTempo — beat mode already granted by a detection
+// setAutoTempo - beat mode already granted by a detection
 // ─────────────────────────────────────────────────────────────
 
 // A clip that asked for beat mode is granted it the moment a tempo is adopted
@@ -484,7 +484,7 @@ TEST_CASE("setAutoTempo - transitions a clip a detection already granted", "[cli
 }
 
 // ─────────────────────────────────────────────────────────────
-// stretchAbsolute — a beat-mode stretch is the user's interpretation
+// stretchAbsolute - a beat-mode stretch is the user's interpretation
 // ─────────────────────────────────────────────────────────────
 
 TEST_CASE("stretchAbsolute - beat-mode stretch becomes the user's interpretation",
@@ -525,7 +525,7 @@ TEST_CASE("stretchAbsolute - beat-mode stretch becomes the user's interpretation
 }
 
 // ─────────────────────────────────────────────────────────────
-// Calibration at different project BPMs — only applies when
+// Calibration at different project BPMs - only applies when
 // Source interpretation BPM matches project BPM (defaulted, not detected)
 // ─────────────────────────────────────────────────────────────
 
@@ -587,7 +587,7 @@ TEST_CASE("Regression: loop wrapping past file end", "[clip][auto-tempo][regress
 }
 
 // ─────────────────────────────────────────────────────────────
-// setAutoTempoPlacementLengthBeats — edits timeline placement only
+// setAutoTempoPlacementLengthBeats - edits timeline placement only
 // ─────────────────────────────────────────────────────────────
 
 TEST_CASE("setAutoTempoPlacementLengthBeats - extends placement without rewriting source",

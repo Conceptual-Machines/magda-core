@@ -37,7 +37,7 @@
 // assert on what actually happens to the project rather than on what a mock
 // recorded. They live in the JUCE target because executing an undoable command
 // constructs ProjectManager through UndoableMutationScope, whose constructor
-// starts a timer — that needs an initialised message system to be valid, which
+// starts a timer - that needs an initialised message system to be valid, which
 // the Catch2 runner does not have.
 
 namespace {
@@ -1136,7 +1136,7 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             Fixture fixture;
             const auto before = fixture.service.currentRevision();
             // Not routed through the dispatcher, so the re-entrancy guard must
-            // not suppress it — this is what the bridge exists for.
+            // not suppress it - this is what the bridge exists for.
             TrackManager::getInstance().createTrack("By hand", TrackType::Media);
             expect(fixture.service.currentRevision() > before);
         }
@@ -3184,7 +3184,7 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             const auto response =
                 fixture.run("automation.clearLane", object({{"laneId", static_cast<int>(laneId)}}));
 
-            // Succeeds — the lane is in the requested state — but nothing
+            // Succeeds - the lane is in the requested state - but nothing
             // changed, so the revision holds.
             expect(response.ok);
             expect(fixture.service.currentRevision() == before);

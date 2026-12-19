@@ -649,7 +649,7 @@ TEST_CASE("Cutoff modulation example from plan", "[parameter][example]") {
 }
 
 // ============================================================================
-// scaleAnchor — places a chosen real value at normalized 0.5.
+// scaleAnchor - places a chosen real value at normalized 0.5.
 // These pin the invariants the automation lane + sliders rely on.
 // ============================================================================
 
@@ -688,7 +688,7 @@ TEST_CASE("scaleAnchor - unset falls back to geometric mean (log)", "[parameter]
     info.minValue = 20.0f;
     info.maxValue = 20000.0f;
     info.scale = ParameterScale::Logarithmic;
-    // scaleAnchor left at 0.0 — pure exponential.
+    // scaleAnchor left at 0.0 - pure exponential.
 
     // norm 0.5 should map to sqrt(20 * 20000) = 632.455 Hz.
     REQUIRE(ParameterUtils::normalizedToReal(0.5f, info) ==
@@ -697,12 +697,12 @@ TEST_CASE("scaleAnchor - unset falls back to geometric mean (log)", "[parameter]
 
 TEST_CASE("scaleAnchor - Linear with bipolar anchor", "[parameter][anchor]") {
     // An EQ-style gain range where 0 dB is anchored at midpoint even though
-    // the range is asymmetric — e.g. -24..+12 dB.
+    // the range is asymmetric - e.g. -24..+12 dB.
     ParameterInfo info;
     info.minValue = -24.0f;
     info.maxValue = 12.0f;
     info.scale = ParameterScale::Linear;
-    info.scaleAnchor = 0.0f;  // would mean "unset" — use a non-zero asymmetry.
+    info.scaleAnchor = 0.0f;  // would mean "unset" - use a non-zero asymmetry.
 
     // Override with an explicit anchor.
     info.scaleAnchor = -6.0f;  // -6 dB at midpoint
@@ -713,7 +713,7 @@ TEST_CASE("scaleAnchor - Linear with bipolar anchor", "[parameter][anchor]") {
 }
 
 // ============================================================================
-// formatValue — dispatch on DisplayFormat.
+// formatValue - dispatch on DisplayFormat.
 // ============================================================================
 
 TEST_CASE("formatValue - DisplayFormat Decibels", "[parameter][format]") {
@@ -775,7 +775,7 @@ TEST_CASE("formatValue - Default dispatches on Hz unit", "[parameter][format]") 
 }
 
 // ============================================================================
-// parseValue — strict contract: returns nullopt on unparseable input, clamps
+// parseValue - strict contract: returns nullopt on unparseable input, clamps
 // to [min, max] otherwise.
 // ============================================================================
 

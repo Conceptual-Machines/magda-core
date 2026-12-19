@@ -25,7 +25,7 @@ using magda::test::MockMagdaApi;
 namespace {
 
 /// Reads MagdaApi live state, which asserts the message thread. The Catch2
-/// runner has no MessageManager, so suspend that assertion for the file — the
+/// runner has no MessageManager, so suspend that assertion for the file - the
 /// same accommodation the existing projection tests make.
 struct MessageThreadRelaxation {
     ScopedMessageThreadAssertionDisabler disabler;
@@ -715,7 +715,7 @@ TEST_CASE("One mutating request opens one named undo step", "[remote][service][u
 
     // Uses a write with no command behind it, so this stays a test of the
     // dispatcher's compound bracketing. That a command-backed write is actually
-    // undoable is asserted against the real UndoManager in the live tests — a
+    // undoable is asserted against the real UndoManager in the live tests - a
     // stub cannot answer that question, since it does not run commands.
     const auto response = run(service, "project.setTempo", object({{"tempo", 90.0}}));
 
@@ -1352,7 +1352,7 @@ TEST_CASE("Concurrent dispatch from many threads keeps revisions unique",
     REQUIRE(failures.load() == 0);
     REQUIRE(revisions.size() == static_cast<std::size_t>(threadCount * perThread));
 
-    // Every committed write got its own revision — none reused, none skipped.
+    // Every committed write got its own revision - none reused, none skipped.
     std::sort(revisions.begin(), revisions.end());
     REQUIRE(std::adjacent_find(revisions.begin(), revisions.end()) == revisions.end());
     REQUIRE(revisions.front() == 1);
@@ -1394,7 +1394,7 @@ TEST_CASE("Concurrent change marks never lose the newest revision",
 namespace {
 
 /// An external plugin with two parameters, only the first opted in to AI
-/// control — the shape devices.setParameter's allowlist gate cares about.
+/// control - the shape devices.setParameter's allowlist gate cares about.
 DeviceInfo makeFilterDevice() {
     DeviceInfo device;
     device.id = 5;
@@ -2191,7 +2191,7 @@ TEST_CASE("devices.setParameterConfig updates the customization and echoes the p
     REQUIRE(items != nullptr);
     REQUIRE(items->size() == 2);
     // Both parameters are now agent-controllable, and the device holds the
-    // update — the next setParameter on Drive must succeed.
+    // update - the next setParameter on Drive must succeed.
     REQUIRE(static_cast<bool>((*items)[1]["aiAgentEnabled"]));
     const auto& device = api.devices_.devices.at(path);
     REQUIRE(device.aiSoundDesignerParameters == std::vector<int>{0, 1});
@@ -2487,7 +2487,7 @@ TEST_CASE("clips.update with an unknown groove applies none of the patch",
 
     // The rename is valid on its own; the groove is not. A failed handler does
     // not roll back the compound, so the groove has to be refused before the
-    // rename runs — otherwise the request fails after changing the project.
+    // rename runs - otherwise the request fails after changing the project.
     const auto response =
         run(service, "clips.update",
             object({{"clipId", 7}, {"name", "Hook"}, {"grooveTemplate", "No Such Groove"}}));
@@ -2596,7 +2596,7 @@ TEST_CASE("tracks.group goes through the undo stack, not the facade", "[remote][
 
     // One command enqueued and no direct facade write: the grouping lands on
     // the undo stack. The stub retains commands without executing them (they
-    // act on the real singletons), so the created id — and the success path —
+    // act on the real singletons), so the created id - and the success path -
     // are asserted where the singletons are live, in the WebSocket live suite.
     REQUIRE(api.undo_.executeCalls == 1);
     REQUIRE(api.tracks_.groupWrites.empty());

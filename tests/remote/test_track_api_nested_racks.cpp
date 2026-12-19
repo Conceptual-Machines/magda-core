@@ -5,7 +5,7 @@
 //
 // `TrackApi` addressed racks and chains by a `(trackId, rackId, chainId)`
 // triple, which names exactly one level of nesting. The model nests
-// arbitrarily — `Track > Rack > Chain > Rack > Chain > Device` — so nothing
+// arbitrarily - `Track > Rack > Chain > Rack > Chain > Device` - so nothing
 // inside a nested rack was reachable through the facade at all: there is no
 // triple that names the inner chain. A caller could already address a *device*
 // at depth, because `DevicePathDto` has carried a full route since #1991, but
@@ -160,7 +160,7 @@ TEST_CASE("Rack setters reach a nested rack", "[track-api][racks][nesting]") {
     REQUIRE(rack->bypassed);
     REQUIRE(rack->volume == -3.0f);
 
-    // And the outer rack is untouched — a path that resolved to the wrong level
+    // And the outer rack is untouched - a path that resolved to the wrong level
     // would be the failure mode worth catching.
     const auto* outer = api.tracks().getRackByPath(top.rackPath());
     REQUIRE(outer != nullptr);
@@ -247,7 +247,7 @@ TEST_CASE("A structurally impossible route is refused, even with real ids",
     // Harder than a missing id: every step here names something real, and only
     // the shape is wrong. The model alternates `Rack > Chain > Rack > Chain`,
     // so two consecutive steps of the same kind walk sideways through the tree
-    // on ids that all resolve — which is how a write reaches a node on the
+    // on ids that all resolve - which is how a write reaches a node on the
     // other side of it. The live suite asserts the same shapes against the real
     // resolver.
     MockMagdaApi api;

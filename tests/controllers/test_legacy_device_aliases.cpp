@@ -195,7 +195,7 @@ TEST_CASE("EQ bands become the first four compiled bands", "[devices][legacy][al
     CHECK(slot(device, 18).value() == Approx(-2.0f));
 
     // The two mids are bells, enabled even though the project stored no values
-    // for them — Tracktion always ran all four filters.
+    // for them - Tracktion always ran all four filters.
     CHECK(slot(device, 6).value() == Approx(2.0f));
     CHECK(slot(device, 11).value() == Approx(2.0f));
     CHECK(slot(device, 7) == std::nullopt);

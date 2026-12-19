@@ -230,7 +230,7 @@ TEST_CASE("Opening a project drops the previous project's undo history", "[proje
     undoManager.clearHistory();
 
     // Save after the edit so the load below starts from a clean project and
-    // does not raise the unsaved-changes prompt — the history must survive the
+    // does not raise the unsaved-changes prompt - the history must survive the
     // save and be dropped only by the project boundary.
     undoManager.executeCommand(std::make_unique<NoOpCommand>());
     saveToCleanState(tempProject.file());
