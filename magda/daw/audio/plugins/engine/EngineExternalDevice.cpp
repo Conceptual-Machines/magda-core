@@ -30,6 +30,9 @@ std::atomic<std::uint64_t> skippedEverywhere{0};
 constexpr int kMidiEventOverheadBytes =
     magda::engine::kMidiShortMessageBytes - 3;  // a short message is three bytes of data
 
+/// The most the held releases add to a block: every note and both controllers on each channel.
+constexpr int kHeldReleaseBytes = 16 * (128 + 2) * magda::engine::kMidiShortMessageBytes;
+
 /// Below this the dry level is off and the mix is skipped.
 constexpr float kDryLevelFloor = 0.00004f;
 
@@ -699,7 +702,7 @@ void EngineExternalDevice::prepare(const magda::engine::RenderContext& context) 
 
     // What comes in, plus room for a plugin that answers with more.
     midi_.ensureSize(static_cast<std::size_t>(midiInputBoundBytes_) +
-                     magda::engine::kMaxMidiBytesPerPort);
+                     magda::engine::kMaxMidiBytesPerPort + kHeldReleaseBytes);
 }
 
 void EngineExternalDevice::reset() {
@@ -715,7 +718,7 @@ void EngineExternalDevice::setMidiInputBoundBytes(int bytes) {
 
     if (prepared_)
         midi_.ensureSize(static_cast<std::size_t>(midiInputBoundBytes_) +
-                         magda::engine::kMaxMidiBytesPerPort);
+                         magda::engine::kMaxMidiBytesPerPort + kHeldReleaseBytes);
 }
 
 void EngineExternalDevice::setMidiOutputBoundBytes(int bytes) {
@@ -793,9 +796,51 @@ void EngineExternalDevice::readMidiIn(const juce::MidiBuffer& in, bool allNotesO
     if (allNotesOff)
         for (int channel = 1; channel <= 16; ++channel)
             midi_.addEvent(juce::MidiMessage::allNotesOff(channel), 0);
+    sendHeldReleases();
 
     for (const auto metadata : in)
         midi_.addEvent(metadata.data, metadata.numBytes, metadata.samplePosition);
+}
+
+void EngineExternalDevice::holdReleases(const juce::MidiBuffer& in, bool allNotesOff) {
+    if (allNotesOff)
+        heldAllNotesOffs_.set();
+
+    for (const auto metadata : in) {
+        if (metadata.numBytes < 3)
+            continue;
+        const auto type = metadata.data[0] & 0xf0;
+        const auto channel = static_cast<std::size_t>(metadata.data[0] & 0x0f);
+        const auto data1 = metadata.data[1] & 0x7f;
+        const auto data2 = metadata.data[2] & 0x7f;
+        if (type == 0x80 || (type == 0x90 && data2 == 0)) {
+            heldNoteOffs_.set(channel * 128 + static_cast<std::size_t>(data1));
+        } else if (type == 0xb0 && data1 == 64) {
+            // A pedal put back down before the plugin heard it lift was never released.
+            heldSustainUps_.set(channel, data2 < 64);
+        } else if (type == 0xb0 && (data1 == 120 || data1 == 123)) {
+            heldAllNotesOffs_.set(channel);
+        }
+    }
+}
+
+void EngineExternalDevice::sendHeldReleases() {
+    if (heldNoteOffs_.none() && heldSustainUps_.none() && heldAllNotesOffs_.none())
+        return;
+
+    for (int channel = 0; channel < 16; ++channel) {
+        const auto index = static_cast<std::size_t>(channel);
+        if (heldAllNotesOffs_.test(index))
+            midi_.addEvent(juce::MidiMessage::allNotesOff(channel + 1), 0);
+        if (heldSustainUps_.test(index))
+            midi_.addEvent(juce::MidiMessage::controllerEvent(channel + 1, 64, 0), 0);
+        for (int note = 0; note < 128; ++note)
+            if (heldNoteOffs_.test(index * 128 + static_cast<std::size_t>(note)))
+                midi_.addEvent(juce::MidiMessage::noteOff(channel + 1, note), 0);
+    }
+    heldNoteOffs_.reset();
+    heldSustainUps_.reset();
+    heldAllNotesOffs_.reset();
 }
 
 void EngineExternalDevice::writeMidiOut(juce::MidiBuffer& out, int numSamples) const {
@@ -944,6 +989,8 @@ void EngineExternalDevice::process(magda::engine::DeviceBlock& block) {
     if (!guard.isLocked() || instance_->isSuspended()) {
         skippedBlocks_.fetch_add(1, std::memory_order_relaxed);
         skippedEverywhere.fetch_add(1, std::memory_order_relaxed);
+        if (block.midiIn != nullptr)
+            holdReleases(*block.midiIn, block.midiInAllNotesOff);
         return;
     }
 
@@ -956,10 +1003,12 @@ void EngineExternalDevice::process(magda::engine::DeviceBlock& block) {
 
     playHead_->setBlock(block.block, sampleRate_);
 
-    if (block.midiIn != nullptr)
+    if (block.midiIn != nullptr) {
         readMidiIn(*block.midiIn, block.midiInAllNotesOff);
-    else
+    } else {
         midi_.clear();
+        sendHeldReleases();
+    }
 
     if (destChannels == processChannels_ && sidechainInputChannels_ == 0 &&
         outputChannels_ >= destChannels && block.extraOutputs.empty()) {
