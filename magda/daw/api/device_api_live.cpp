@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -345,11 +347,41 @@ std::optional<ChainNodePath> owningGridPath(const ChainNodePath& padPath) {
     return result;
 }
 
-juce::String pluginPresetId(const DeviceInfo& device, const juce::File& file) {
+/// A preset file's content hash, read again only when its size or time changes (#3736).
+juce::String presetContentHash(const juce::File& file) {
+    struct Hashed {
+        juce::int64 size = 0;
+        juce::Time modified;
+        juce::String hash;
+    };
+    static std::mutex mutex;
+    static std::map<juce::String, Hashed> hashes;
+
+    const auto path = file.getFullPathName();
+    const auto size = file.getSize();
+    const auto modified = file.getLastModificationTime();
+    {
+        const std::scoped_lock lock(mutex);
+        const auto found = hashes.find(path);
+        if (found != hashes.end() && found->second.size == size &&
+            found->second.modified == modified)
+            return found->second.hash;
+    }
     auto stream = file.createInputStream();
     if (stream == nullptr)
         return {};
-    const auto contentHash = juce::SHA256(*stream).toHexString();
+    auto hash = juce::SHA256(*stream).toHexString();
+    const std::scoped_lock lock(mutex);
+    if (hashes.size() >= 8192)
+        hashes.clear();
+    hashes[path] = {size, modified, hash};
+    return hash;
+}
+
+juce::String pluginPresetId(const DeviceInfo& device, const juce::File& file) {
+    const auto contentHash = presetContentHash(file);
+    if (contentHash.isEmpty())
+        return {};
     const auto identity = device.getFormatString() + "|" + device.manufacturer + "|" + device.name +
                           "|" + device.pluginId + "|" + contentHash;
     return "plugin-preset:" + juce::SHA256(identity.toUTF8()).toHexString();
