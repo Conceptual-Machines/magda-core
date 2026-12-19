@@ -1377,35 +1377,25 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v7
-      with:
-        fetch-depth: 0
-
-    - name: Generate changelog from commits
-      id: changelog
-      run: |
-        # Find previous tag
-        CURRENT_TAG="v${{ needs.build-macos.outputs.version }}"
-        PREV_TAG=$(git tag --sort=-v:refname | grep -v "$CURRENT_TAG" | head -1)
-        if [ -z "$PREV_TAG" ]; then
-          # No previous tag - list all commits
-          RANGE="HEAD"
-        else
-          RANGE="${PREV_TAG}..HEAD"
-        fi
-        # Build commit log
-        {
-          echo 'body<<CHANGELOG_EOF'
-          echo '## Commits'
-          echo ''
-          git log --format='- %s (%h)' "$RANGE"
-          echo 'CHANGELOG_EOF'
-        } >> "$GITHUB_OUTPUT"
 
     - name: Download all artifacts
       uses: actions/download-artifact@v8
 
     - name: List artifacts
       run: find . -type f | sort
+
+    # A re-run keeps the body of the draft it finds: generated notes would replace its highlights.
+    - name: Check for an existing release
+      id: existing
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: v${{ needs.build-macos.outputs.version }}
+      run: |
+        if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          echo "found=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "found=false" >> "$GITHUB_OUTPUT"
+        fi
 
     # One step and one file list for betas and stable releases: with two, the
     # pre-release list missed the Intel DMG when #3258 started building it for betas.
@@ -1414,10 +1404,10 @@ jobs:
       with:
         tag_name: v${{ needs.build-macos.outputs.version }}
         name: MAGDA v${{ needs.build-macos.outputs.version }}
-        body: ${{ steps.changelog.outputs.body }}
-        draft: false
+        # A draft, for its highlights to be written above the PR list GitHub generates (.github/release.yml).
+        draft: true
         prerelease: ${{ contains(needs.build-macos.outputs.version, '-') }}
-        generate_release_notes: true
+        generate_release_notes: ${{ steps.existing.outputs.found != 'true' }}
         fail_on_unmatched_files: true
         files: |
           macos-release/MAGDA-*-macOS-arm64.dmg
