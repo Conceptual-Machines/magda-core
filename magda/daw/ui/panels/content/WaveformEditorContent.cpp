@@ -107,7 +107,7 @@ class WaveformEditorContent::PlayheadOverlay : public juce::Component {
     }
 
     /// Redraws only the line's strips: where it was drawn and where it is now (#3748).
-    void move() {
+    void followPlayhead() {
         repaintPlayheadMove(*this, drawnX_, owner_.playbackX());
     }
 
@@ -183,7 +183,7 @@ void WaveformEditorContent::refreshPlayhead() {
 void WaveformEditorContent::movePlayhead() {
     updateRulerPlayhead();
     if (playheadOverlay_)
-        playheadOverlay_->move();
+        playheadOverlay_->followPlayhead();
 }
 
 // ============================================================================
