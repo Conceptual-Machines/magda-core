@@ -1,0 +1,64 @@
+// SPDX-FileCopyrightText: Conceptual Machines
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <array>
+
+#include "core/ParameterUtils.hpp"
+#include "plugins/MidiMagdaDevice.hpp"
+#include "plugins/MidiNoteRules.hpp"
+
+namespace magda::daw::audio {
+
+/**
+ * @brief MIDI Key: fits notes to a root and scale, then moves them by scale steps, semitones and
+ *        octaves (#3756).
+ *
+ * Everything else passes through. A note-off goes out at the pitch its note-on did, so a change
+ * while a note is held leaves no note hanging.
+ */
+class MidiKeyPlugin : public MidiMagdaDevice {
+  public:
+    MidiKeyPlugin();
+
+    static const char* getPluginName() {
+        return "Key";
+    }
+    static const char* xmlTypeName;
+
+    /// FROZEN slot order: saved links address these by index.
+    enum ParamIndex { kRoot = 0, kScale, kOutOfScale, kSteps, kSemitones, kOctaves, kNumParams };
+
+    DeviceProperties properties() const override {
+        return {
+            .pluginId = xmlTypeName,
+            .name = getPluginName(),
+            .shortName = "Key",
+            .takesMidiInput = true,
+            .producesMidi = true,
+            .forwardsMidiInput = true,
+        };
+    }
+
+    void reset() override;
+    void process(DeviceProcessContext& context) override;
+
+    int parameterCount() const override {
+        return kNumParams;
+    }
+    sdk::ParameterDescriptor parameterDescriptor(int index) const override;
+    float parameterValue(int index) const override;
+    void setParameterValue(int index, float value) override;
+
+  private:
+    int displayIndex(int index) const;
+
+    std::array<float, kNumParams> values_{};
+    std::array<ParameterUtils::ParameterDomain, kNumParams> domains_{};
+    midi_rules::HeldNotes held_;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MidiKeyPlugin)
+};
+
+}  // namespace magda::daw::audio

@@ -18,6 +18,8 @@
 #include "plugins/MagdaConvolutionPlugin.hpp"
 #include "plugins/MagdaSamplerPlugin.hpp"
 #include "plugins/MidiChordEnginePlugin.hpp"
+#include "plugins/MidiFilterPlugin.hpp"
+#include "plugins/MidiKeyPlugin.hpp"
 #include "plugins/MidiStrumPlugin.hpp"
 #include "plugins/OscilloscopePlugin.hpp"
 #include "plugins/PolyStepSequencerPlugin.hpp"
@@ -83,6 +85,8 @@ constexpr const char* kDrumGridTags[] = {"drum-grid"};
 constexpr const char* kChordEngineTags[] = {"chord-engine"};
 constexpr const char* kArpeggiatorTags[] = {"arpeggiator", "midi-generator"};
 constexpr const char* kStrumTags[] = {"strum"};
+constexpr const char* kMidiKeyTags[] = {"midi-key"};
+constexpr const char* kMidiFilterTags[] = {"midi-filter"};
 // "expandable-faceplate": the slot offers to lend the faceplate to the arrangement's area.
 constexpr const char* kSamplerTags[] = {"expandable-faceplate"};
 constexpr const char* kStepSequencerTags[] = {"step-sequencer", "midi-generator",
@@ -220,6 +224,26 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
                    .tags = kStrumTags,
                    .tagCount = static_cast<int>(std::size(kStrumTags)),
                    .createDevice = createDevice<MidiStrumPlugin>});
+    add(registry, {.pluginId = MidiKeyPlugin::xmlTypeName,
+                   .displayName = "Key",
+                   .browserCategory = "MIDI",
+                   .description = "Fits notes to a root and scale, then moves them by scale steps, "
+                                  "semitones and octaves.",
+                   .createMode = InternalPluginCreateMode::SavedStateOrFresh,
+                   .showInBrowser = true,
+                   .tags = kMidiKeyTags,
+                   .tagCount = static_cast<int>(std::size(kMidiKeyTags)),
+                   .createDevice = createDevice<MidiKeyPlugin>});
+    add(registry, {.pluginId = MidiFilterPlugin::xmlTypeName,
+                   .displayName = "MIDI Filter",
+                   .browserCategory = "MIDI",
+                   .description = "Passes or blocks MIDI by note range, velocity, channel and "
+                                  "message type, and shows the messages it sees.",
+                   .createMode = InternalPluginCreateMode::SavedStateOrFresh,
+                   .showInBrowser = true,
+                   .tags = kMidiFilterTags,
+                   .tagCount = static_cast<int>(std::size(kMidiFilterTags)),
+                   .createDevice = createDevice<MidiFilterPlugin>});
     add(registry,
         {.pluginId = StepSequencerPlugin::xmlTypeName,
          .displayName = "Step Sequencer",

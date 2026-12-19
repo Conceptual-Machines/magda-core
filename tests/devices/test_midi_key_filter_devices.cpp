@@ -1,0 +1,126 @@
+// SPDX-FileCopyrightText: Conceptual Machines
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <array>
+#include <catch2/catch_test_macros.hpp>
+#include <initializer_list>
+
+#include "DeviceTestBlock.hpp"
+#include "TestDeviceMidiBuffer.hpp"
+#include "magda/daw/audio/plugins/MidiFilterPlugin.hpp"
+#include "magda/daw/audio/plugins/MidiKeyPlugin.hpp"
+
+namespace {
+namespace audio = magda::daw::audio;
+
+magda::test::DeviceMidiBuffer run(audio::MagdaDevice& device,
+                                  std::initializer_list<juce::MidiMessage> input) {
+    magda::test::DeviceMidiBuffer in;
+    for (const auto& message : input)
+        in.events.push_back({message, 5});
+    magda::test::DeviceMidiBuffer out;
+    juce::AudioBuffer<float> audioBuffer(1, 256);
+    audioBuffer.clear();
+    magda::test::DeviceTestBlock block(audioBuffer);
+    block.context.midiIn = &in;
+    block.context.midiOut = &out;
+    device.process(block.context);
+    return out;
+}
+
+void prepare(audio::MagdaDevice& device) {
+    device.prepare({.sampleRate = 48000.0, .maximumBlockSize = 256});
+}
+
+/// Sets @p index to its real value @p value through the parameter's own range.
+void setReal(audio::MagdaDevice& device, int index, float value) {
+    const auto info = device.parameterDescriptor(index);
+    device.setParameterValue(index, (value - info.minValue) / (info.maxValue - info.minValue));
+}
+
+juce::MidiMessage on(int channel, int note, int velocity = 100) {
+    return juce::MidiMessage::noteOn(channel, note, static_cast<juce::uint8>(velocity));
+}
+juce::MidiMessage off(int channel, int note) {
+    return juce::MidiMessage::noteOff(channel, note);
+}
+}  // namespace
+
+TEST_CASE("Key moves a note and ends it where it went, after the key changes",
+          "[midi][key][3756]") {
+    audio::MidiKeyPlugin key;
+    prepare(key);
+    setReal(key, audio::MidiKeyPlugin::kSteps, 2.0f);  // C major, two degrees up
+
+    auto first = run(key, {on(1, 60)});
+    REQUIRE(first.size() == 1);
+    CHECK(first.message(0).getNoteNumber() == 64);
+
+    setReal(key, audio::MidiKeyPlugin::kSteps, 0.0f);
+    auto second = run(key, {off(1, 60)});
+    REQUIRE(second.size() == 1);
+    CHECK(second.message(0).isNoteOff());
+    CHECK(second.message(0).getNoteNumber() == 64);
+}
+
+TEST_CASE("Key passes what isn't a note and keeps its source", "[midi][key][3756]") {
+    audio::MidiKeyPlugin key;
+    prepare(key);
+    setReal(key, audio::MidiKeyPlugin::kSemitones, 3.0f);
+    auto out = run(key, {juce::MidiMessage::controllerEvent(1, 74, 64), on(1, 60)});
+    REQUIRE(out.size() == 2);
+    CHECK(out.message(0).isController());
+    CHECK(out.message(1).getNoteNumber() == 63);
+    CHECK(out.sourceId(1) == 5);
+}
+
+TEST_CASE("Key drops a note outside the scale and its note-off with it", "[midi][key][3756]") {
+    audio::MidiKeyPlugin key;
+    prepare(key);
+    setReal(key, audio::MidiKeyPlugin::kOutOfScale, 4.0f);  // Drop
+    CHECK(run(key, {on(1, 61)}).size() == 0);
+    setReal(key, audio::MidiKeyPlugin::kOutOfScale, 0.0f);
+    // Keyed as it stands now, the stray note-off is C#: harmless, and it ends nothing held.
+    CHECK(run(key, {off(1, 61)}).size() == 1);
+}
+
+TEST_CASE("Filter blocks by range and lets the note-off of a passed note through",
+          "[midi][filter][3756]") {
+    audio::MidiFilterPlugin filter;
+    prepare(filter);
+    setReal(filter, audio::MidiFilterPlugin::kNoteLow, 36.0f);
+    setReal(filter, audio::MidiFilterPlugin::kNoteHigh, 36.0f);
+
+    auto first = run(filter, {on(10, 36), on(10, 38)});
+    REQUIRE(first.size() == 1);
+    CHECK(first.message(0).getNoteNumber() == 36);
+
+    // The range moves while the kick is held: its note-off still goes out.
+    setReal(filter, audio::MidiFilterPlugin::kNoteLow, 38.0f);
+    setReal(filter, audio::MidiFilterPlugin::kNoteHigh, 38.0f);
+    auto second = run(filter, {off(10, 36)});
+    REQUIRE(second.size() == 1);
+    CHECK(second.message(0).isNoteOff());
+}
+
+TEST_CASE("Filter blocks a note-on by velocity and its note-off with it", "[midi][filter][3756]") {
+    audio::MidiFilterPlugin filter;
+    prepare(filter);
+    setReal(filter, audio::MidiFilterPlugin::kVelocityLow, 64.0f);
+    CHECK(run(filter, {on(1, 60, 30), off(1, 60)}).size() == 0);
+    CHECK(run(filter, {on(1, 60, 90), off(1, 60)}).size() == 2);
+}
+
+TEST_CASE("Filter's monitor shows every message and whether it passed", "[midi][filter][3756]") {
+    audio::MidiFilterPlugin filter;
+    prepare(filter);
+    setReal(filter, audio::MidiFilterPlugin::kProgram, 0.0f);
+    run(filter, {juce::MidiMessage::programChange(1, 12), on(1, 60)});
+
+    std::array<audio::MidiFilterPlugin::MonitorEntry, 8> entries{};
+    REQUIRE(filter.readMonitor(entries) == 2);
+    CHECK((entries[0].bytes[0] & 0xF0) == 0xC0);
+    CHECK_FALSE(entries[0].passed);
+    CHECK(entries[1].passed);
+    CHECK(filter.readMonitor(entries) == 0);
+}
