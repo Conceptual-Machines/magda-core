@@ -30,6 +30,7 @@
 #include "plugins/mutable/MutableCloudsPlugin.hpp"
 #include "plugins/mutable/MutableElementsPlugin.hpp"
 #include "plugins/mutable/MutableRingsPlugin.hpp"
+#include "unreleased_features.hpp"
 
 namespace magda::daw::audio {
 
@@ -346,7 +347,7 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
                    .browserCategory = "Synth",
                    .description = "An electric piano, tine or reed, by modal synthesis.",
                    .createMode = InternalPluginCreateMode::FreshValueTree,
-                   .showInBrowser = true,
+                   .showInBrowser = kUnreleasedFeatures,
                    .isInstrument = true,
                    .createDevice = createDevice<KeysPlugin>});
     add(registry,

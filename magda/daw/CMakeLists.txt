@@ -5,6 +5,13 @@
 
 # Generate version header from project version
 configure_file(version.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/generated/version.hpp" @ONLY)
+# A header of its own, so flipping MAGDA_UNRELEASED_FEATURES rebuilds only what reads it.
+set(MAGDA_UNRELEASED_FEATURES_VALUE false)
+if(MAGDA_UNRELEASED_FEATURES)
+    set(MAGDA_UNRELEASED_FEATURES_VALUE true)
+endif()
+configure_file(unreleased_features.hpp.in
+               "${CMAKE_CURRENT_BINARY_DIR}/generated/unreleased_features.hpp" @ONLY)
 
 # Safety net: detect git-lfs pointer files before juce_add_binary_data embeds
 # them. Without this, a clone without git-lfs would build successfully but

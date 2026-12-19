@@ -277,6 +277,8 @@ add_custom_target(magda_compiled_dsps
 )
 add_dependencies(magda_base_devices magda_compiled_dsps)
 target_include_directories(magda_base_devices PRIVATE "${CMAKE_BINARY_DIR}/compiled_dsps")
+# unreleased_features.hpp (magda/daw/CMakeLists.txt)
+target_include_directories(magda_base_devices PRIVATE "${CMAKE_BINARY_DIR}/magda/daw/generated")
 
 set(_magda_device_sdk_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/DeviceParameterHandle.hpp"
