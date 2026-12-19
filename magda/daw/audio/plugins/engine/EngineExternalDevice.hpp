@@ -515,6 +515,7 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
     /// Audio thread. Releases from blocks the plugin skipped (#3742): per channel and note.
     std::bitset<16 * 128> heldNoteOffs_;
     std::bitset<16> heldSustainUps_;
+    std::bitset<16> heldSustainDowns_;  ///< the pedal went back down after a held lift
     std::bitset<16> heldAllNotesOffs_;
 
     double sampleRate_ = 44100.0;

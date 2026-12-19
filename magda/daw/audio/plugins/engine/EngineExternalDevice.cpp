@@ -31,7 +31,7 @@ constexpr int kMidiEventOverheadBytes =
     magda::engine::kMidiShortMessageBytes - 3;  // a short message is three bytes of data
 
 /// The most the held releases add to a block: every note and both controllers on each channel.
-constexpr int kHeldReleaseBytes = 16 * (128 + 2) * magda::engine::kMidiShortMessageBytes;
+constexpr int kHeldReleaseBytes = 16 * (128 + 3) * magda::engine::kMidiShortMessageBytes;
 
 /// Below this the dry level is off and the mix is skipped.
 constexpr float kDryLevelFloor = 0.00004f;
@@ -816,8 +816,11 @@ void EngineExternalDevice::holdReleases(const juce::MidiBuffer& in, bool allNote
         if (type == 0x80 || (type == 0x90 && data2 == 0)) {
             heldNoteOffs_.set(channel * 128 + static_cast<std::size_t>(data1));
         } else if (type == 0xb0 && data1 == 64) {
-            // A pedal put back down before the plugin heard it lift was never released.
-            heldSustainUps_.set(channel, data2 < 64);
+            // A lift is kept even if the pedal goes down again: it ends what it was sustaining.
+            const bool down = data2 >= 64;
+            if (!down)
+                heldSustainUps_.set(channel);
+            heldSustainDowns_.set(channel, down && heldSustainUps_.test(channel));
         } else if (type == 0xb0 && (data1 == 120 || data1 == 123)) {
             heldAllNotesOffs_.set(channel);
         }
@@ -827,6 +830,7 @@ void EngineExternalDevice::holdReleases(const juce::MidiBuffer& in, bool allNote
 void EngineExternalDevice::sendHeldReleases() {
     if (heldNoteOffs_.none() && heldSustainUps_.none() && heldAllNotesOffs_.none())
         return;
+    // Same-time events keep the order they are added: lift, note-offs, then the pedal back down.
 
     for (int channel = 0; channel < 16; ++channel) {
         const auto index = static_cast<std::size_t>(channel);
@@ -837,9 +841,12 @@ void EngineExternalDevice::sendHeldReleases() {
         for (int note = 0; note < 128; ++note)
             if (heldNoteOffs_.test(index * 128 + static_cast<std::size_t>(note)))
                 midi_.addEvent(juce::MidiMessage::noteOff(channel + 1, note), 0);
+        if (heldSustainDowns_.test(index))
+            midi_.addEvent(juce::MidiMessage::controllerEvent(channel + 1, 64, 127), 0);
     }
     heldNoteOffs_.reset();
     heldSustainUps_.reset();
+    heldSustainDowns_.reset();
     heldAllNotesOffs_.reset();
 }
 
