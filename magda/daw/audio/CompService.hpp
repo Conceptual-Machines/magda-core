@@ -5,6 +5,7 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include <functional>
 #include <memory>
 
 #include "core/ClipTypes.hpp"
@@ -37,6 +38,9 @@ class CompService {
 
     /** Re-render the clip's existing comp (e.g. after project load). */
     void renderComp(ClipId clipId);
+
+    /** @brief Call @p fn on the message thread once every render queued before it has landed. */
+    void afterQueuedRenders(std::function<void()> fn);
 
   private:
     CompService();
