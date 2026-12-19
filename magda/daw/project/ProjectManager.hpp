@@ -410,6 +410,7 @@ class ProjectManager {
         juce::File target;
         RecoveryEntry entry;
         std::uint64_t epoch = 0;
+        std::uint64_t revision = 0;
     };
 
     /// The autosave's steps (#3675): prepare and commit on the message thread, write on any. The
@@ -602,6 +603,8 @@ class ProjectManager {
     juce::File autosaveInFlight_;
     /// Bumped by whatever makes an autosave in flight stale: a save, a project replaced, shutdown.
     std::uint64_t autosaveEpoch_ = 0;
+    /// The mutation revision the session's snapshot holds; a tick with nothing newer is skipped.
+    std::optional<std::uint64_t> autosavedRevision_;
 
     void clearDirty();
     void beginUndoableMutation();

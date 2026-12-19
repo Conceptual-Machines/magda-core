@@ -623,6 +623,23 @@ TEST_CASE("An autosave a recovery overtakes does not replace the recovered snaps
     projects.setAutoSaveEnabled(true, 60);
 }
 
+TEST_CASE("Autosave skips a tick with no edit since its last snapshot",
+          "[project][autosave][3739]") {
+    ScopedTestDataDir dataDir("magda-autosave-unchanged-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    projects.setTempo(133.0);
+    REQUIRE(projects.performAutosave());
+    REQUIRE(projects.isDirty());
+
+    CHECK_FALSE(projects.prepareAutosave().has_value());
+    projects.setTempo(97.0);
+    CHECK(projects.prepareAutosave().has_value());
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
 TEST_CASE("Clean shutdown removes the never-saved recovery slot", "[project][autosave][1771]") {
     ScopedTestDataDir dataDir("magda-untitled-autosave-shutdown-test");
     ProjectTestFixture fixture;

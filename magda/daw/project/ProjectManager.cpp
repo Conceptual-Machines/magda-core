@@ -1253,6 +1253,7 @@ void ProjectManager::beginProjectTeardown() {
     ++projectGeneration_;
     // An autosave in flight is of the project going away, recovery included.
     ++autosaveEpoch_;
+    autosavedRevision_.reset();
     // The transport first: a listener about to drop what it built for this
     // project should not be dropping it out from under a running render.
     resetTransportForProjectBoundary();
@@ -1689,6 +1690,9 @@ bool ProjectManager::performAutosave() {
 std::optional<ProjectManager::PendingAutosave> ProjectManager::prepareAutosave() {
     if (!autoSaveEnabled_ || !isDirty_)
         return std::nullopt;
+    // Nothing changed since the last snapshot, so capturing again would only cost time (#3739).
+    if (autosavedRevision_ == mutationRevision_ && recoverySession().snapshot().existsAsFile())
+        return std::nullopt;
     const auto target = recoverySession().nextSnapshot();
     if (target == juce::File())
         return std::nullopt;
@@ -1702,6 +1706,7 @@ std::optional<ProjectManager::PendingAutosave> ProjectManager::prepareAutosave()
     PendingAutosave pending;
     pending.target = target;
     pending.epoch = autosaveEpoch_;
+    pending.revision = mutationRevision_;
     pending.entry.name = info.name;
     pending.entry.version = MAGDA_VERSION;
     pending.entry.originalFile = currentFile_.getFullPathName();
@@ -1731,11 +1736,15 @@ bool ProjectManager::commitAutosave(const PendingAutosave& pending, bool written
         pending.target.deleteFile();
         return false;
     }
-    return recoverySession_->commit(pending.entry, pending.target);
+    if (!recoverySession_->commit(pending.entry, pending.target))
+        return false;
+    autosavedRevision_ = pending.revision;
+    return true;
 }
 
 void ProjectManager::deleteAutosaveFile() {
     ++autosaveEpoch_;
+    autosavedRevision_.reset();
     if (recoverySession_) {
         recoverySession_->clear();
         if (recoverySession_->snapshot().existsAsFile())
@@ -1812,7 +1821,7 @@ void ProjectManager::cleanupRecovery() {
     for (const auto& entry : getRecoveryEntries())
         if (entry.saved < cutoff)
             discardRecovery(entry);
-    recoverySession().pruneEmptySessions(cutoff);
+    recoverySession().pruneEmptySessions();
 }
 
 void ProjectManager::prepareForCleanShutdown(const juce::File& copiedDataDirectory) {
