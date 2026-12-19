@@ -642,12 +642,14 @@ void SetAutomationLanePointsCommand::apply() {
     if (lane == nullptr || !lane->isAbsolute())
         return;
 
-    // One batch so listeners see the replacement as a single change rather than
-    // a clear followed by N inserts.
-    AutomationManager::BatchScope batch;
-    mgr.clearLanePoints(laneId_);
+    // One replacement sorts the lane once; a point at a time sorted it per point (#3744).
+    std::vector<AutomationPoint> points;
+    points.reserve(points_.size());
     for (const auto& point : points_)
-        mgr.addPoint(laneId_, point.beatPosition, point.value, point.curveType);
+        points.push_back({.beatPosition = point.beatPosition,
+                          .value = point.value,
+                          .curveType = point.curveType});
+    mgr.replaceLanePoints(laneId_, points);
 
     applied_ = true;
 }
