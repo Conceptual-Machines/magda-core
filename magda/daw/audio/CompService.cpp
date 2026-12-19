@@ -62,9 +62,11 @@ struct CompSnapshot {
     engine::AudioFileMetadata metadata;
 };
 
-// A render applies only to the comp it was stitched from, in the project that asked for it.
+// A render applies only to the comp it was stitched from, in the project folder that asked for it.
 bool isCurrentComp(const CompSnapshot& snap) {
-    if (ProjectManager::getInstance().getProjectGeneration() != snap.projectGeneration)
+    const auto& projects = ProjectManager::getInstance();
+    if (projects.getProjectGeneration() != snap.projectGeneration ||
+        snap.outputFile.getParentDirectory() != projects.getRendersDirectory())
         return false;
     const auto* clip = ClipManager::getInstance().getClip(snap.clipId);
     if (!clip || !clip->isAudio() || !clip->audio().compActive ||
@@ -292,17 +294,23 @@ void CompService::renderComp(ClipId clipId) {
     snap.outputFile = rendersDir.getChildFile("comp_" + juce::String(static_cast<int>(clipId)) +
                                               "_" + juce::Uuid().toDashedString() + ".wav");
 
+    ++pending_[clipId];
     pool_->addJob([snap]() {
         const double dur = stitchComp(snap);
-        if (dur <= 0.0) {
-            snap.outputFile.deleteFile();
-            return;
-        }
         juce::MessageManager::callAsync([snap, dur]() {
-            if (!applyCompRender(snap, dur))
+            auto& pending = getInstance().pending_;
+            if (auto it = pending.find(snap.clipId); it != pending.end() && --it->second <= 0)
+                pending.erase(it);
+            if (dur <= 0.0 || !applyCompRender(snap, dur))
                 snap.outputFile.deleteFile();
         });
     });
+}
+
+void CompService::rerenderPending() {
+    const auto clipIds = pending_ | std::views::keys | toStd<std::vector<ClipId>>();
+    for (const auto clipId : clipIds)
+        renderComp(clipId);
 }
 
 void CompService::afterQueuedRenders(std::function<void()> fn) {

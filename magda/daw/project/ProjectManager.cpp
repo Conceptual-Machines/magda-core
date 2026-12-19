@@ -13,6 +13,7 @@
 #include <unordered_set>
 
 #include "../audio/AudioThumbnailManager.hpp"
+#include "../audio/CompService.hpp"
 #include "../audio/FourOscMigration.hpp"
 #include "../audio/sampling/SamplerMedia.hpp"
 #include "../core/AppPaths.hpp"
@@ -658,6 +659,9 @@ bool ProjectManager::saveProjectAs(const juce::File& file, MediaTransfer transfe
     if (!wasOpen)
         interactiveRecoveryAllowedForCurrentOpen_ = true;
     mediaDirectory_ = std::move(targetMediaDir);
+    // A comp render still running was stitched from the old folder; it is dropped when it lands.
+    if (oldMediaDir != mediaDirectory_)
+        CompService::getInstance().rerenderPending();
 
     clearDirty();
     deleteAutosaveFile();

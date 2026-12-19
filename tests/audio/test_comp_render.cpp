@@ -6,6 +6,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <memory>
+#include <vector>
 
 #include "magda/daw/audio/CompService.hpp"
 #include "magda/daw/core/ClipManager.hpp"
@@ -32,18 +34,20 @@ void writeConstant(const juce::File& file, float value) {
     REQUIRE(writer->writeFromAudioSampleBuffer(buf, 0, buf.getNumSamples()));
 }
 
-/** @brief A message loop, two half-second takes, and a recorded clip holding them. */
+/** @brief A message loop, a fresh project, and a recorded clip holding two half-second takes. */
 struct CompFixture {
     juce::ScopedJuceInitialiser_GUI gui;
-    juce::File dir;
+    std::vector<juce::File> dirs;
     ClipId clipId = INVALID_CLIP_ID;
 
     CompFixture() {
-        dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                  .getChildFile("magda_comp_" + juce::Uuid().toString());
-        REQUIRE(dir.createDirectory());
-        const auto first = dir.getChildFile("take_1.wav");
-        const auto second = dir.getChildFile("take_2.wav");
+        auto& projects = ProjectManager::getInstance();
+        REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+        dirs.push_back(projects.getRendersDirectory().getParentDirectory());
+        const auto recordings = projects.getRecordingsDirectory();
+        REQUIRE(recordings.createDirectory());
+        const auto first = recordings.getChildFile("take_1.wav");
+        const auto second = recordings.getChildFile("take_2.wav");
         writeConstant(first, 0.25f);
         writeConstant(second, 0.5f);
 
@@ -63,11 +67,19 @@ struct CompFixture {
     }
 
     ~CompFixture() {
-        settle();
-        for (const auto& file : compFiles())
-            file.deleteFile();
+        waitForRenders();
         ClipManager::getInstance().clearAllClips();
-        dir.deleteRecursively();
+        ProjectManager::getInstance().newProject(ProjectManager::UnsavedChangesPolicy::Discard);
+        for (const auto& dir : dirs)
+            dir.deleteRecursively();
+    }
+
+    /** @brief A project file to save as; its folder goes at teardown. */
+    juce::File saveTarget() {
+        const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                .getChildFile("magda_comp_" + juce::Uuid().toString());
+        dirs.push_back(folder);
+        return folder.getChildFile("comp.mgd");
     }
 
     ClipInfo& clip() {
@@ -84,14 +96,14 @@ struct CompFixture {
             "comp_" + juce::String(static_cast<int>(clipId)) + "_*.wav");
     }
 
-    // Wait until every queued render has been applied or dropped.
-    static void settle() {
-        bool landed = false;
-        CompService::getInstance().afterQueuedRenders([&landed] { landed = true; });
+    // True once every queued render has been applied or dropped.
+    static bool waitForRenders() {
+        auto landed = std::make_shared<bool>(false);
+        CompService::getInstance().afterQueuedRenders([landed] { *landed = true; });
         const auto deadline = juce::Time::getMillisecondCounter() + 10000;
-        while (!landed && juce::Time::getMillisecondCounter() < deadline)
+        while (!*landed && juce::Time::getMillisecondCounter() < deadline)
             juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
-        REQUIRE(landed);
+        return *landed;
     }
 };
 
@@ -100,7 +112,7 @@ struct CompFixture {
 TEST_CASE("A comp render plays once it lands", "[comp][3710]") {
     CompFixture f;
     CompService::getInstance().setSection(f.clipId, 0.0, 0.25, 0);
-    CompFixture::settle();
+    REQUIRE(CompFixture::waitForRenders());
 
     const auto files = f.compFiles();
     REQUIRE(files.size() == 1);
@@ -112,7 +124,7 @@ TEST_CASE("A comp render that lands after the comp changed is dropped", "[comp][
     const auto before = f.sourcePath();
     CompService::getInstance().setSection(f.clipId, 0.0, 0.25, 0);
     f.clip().audio().comp.back().takeIndex = 0;
-    CompFixture::settle();
+    REQUIRE(CompFixture::waitForRenders());
 
     CHECK(f.sourcePath() == before);
     CHECK(f.compFiles().isEmpty());
@@ -122,9 +134,22 @@ TEST_CASE("Two queued comp renders write two files and the newer one plays", "[c
     CompFixture f;
     CompService::getInstance().setSection(f.clipId, 0.0, 0.25, 0);
     CompService::getInstance().setSection(f.clipId, 0.25, 0.5, 0);
-    CompFixture::settle();
+    REQUIRE(CompFixture::waitForRenders());
 
     const auto files = f.compFiles();
     REQUIRE(files.size() == 1);
     CHECK(f.sourcePath() == files.getFirst().getFullPathName());
+}
+
+TEST_CASE("A comp render running across Save As plays from the saved project", "[comp][3710]") {
+    CompFixture f;
+    CompService::getInstance().setSection(f.clipId, 0.0, 0.25, 0);
+    REQUIRE(ProjectManager::getInstance().saveProjectAs(f.saveTarget()));
+    REQUIRE(CompFixture::waitForRenders());
+
+    const auto renders = ProjectManager::getInstance().getRendersDirectory();
+    const juce::File source(f.sourcePath());
+    CHECK(source.getParentDirectory() == renders);
+    CHECK(source.getFileName().startsWith("comp_"));
+    CHECK(source.existsAsFile());
 }
