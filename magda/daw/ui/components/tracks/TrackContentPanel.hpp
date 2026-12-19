@@ -57,8 +57,8 @@ class TrackContentPanel : public juce::Component,
     void paint(juce::Graphics& g) override;
     void paintOverChildren(juce::Graphics& g) override;
 
-    /** The visible clips' bounds in this panel's coordinates. */
-    juce::RectangleList<int> getVisibleClipBounds() const;
+    /** The bounds of the visible clips that meet @p within, in this panel's coordinates. */
+    juce::RectangleList<int> getVisibleClipBounds(juce::Rectangle<int> within) const;
     void resized() final;
 
     // Keyboard handling
@@ -478,6 +478,7 @@ class TrackContentPanel : public juce::Component,
     std::vector<std::unique_ptr<ClipComponent>> clipComponents_;
     void rebuildClipComponents();
     void updateClipComponentPositions();
+    void updateClipOverlapRanges();
     /** @brief Match child z-order to the lane stacking order (#2003) without a rebuild. */
     void restackClipComponents();
     void createClipFromTimeSelection();  // Called on double-click with selection
@@ -659,6 +660,16 @@ class TrackContentPanel : public juce::Component,
         bool hasClips = false;
     };
     std::unordered_map<TrackId, GroupExtent> groupExtentCache_;
+
+    /// The track properties a lane and its clips draw; any other change repaints nothing.
+    struct LaneLook {
+        TrackType type{};
+        bool frozen = false;
+        TrackPlaybackMode playbackMode{};
+        juce::uint32 colour = 0;
+        bool operator==(const LaneLook&) const = default;
+    };
+    std::unordered_map<TrackId, LaneLook> laneLooks_;
     bool groupExtentCacheDirty_ = true;
     void rebuildGroupExtentCache();
 

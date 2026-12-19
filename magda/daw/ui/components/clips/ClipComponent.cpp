@@ -609,16 +609,14 @@ size_t ClipComponent::computeWaveformHash(const ClipInfo& clip) {
 }
 
 void ClipComponent::timerCallback() {
+    // Polls the cursor only: what hovering draws is repainted by the event that changes it (#3747).
     if (mouseIsOver_) {
         const auto mods = juce::ModifierKeys::currentModifiers;
         if (!updateDragCursor(mods))
             updateCursor(mods);
-        startTimer(50);
     } else {
         stopTimer();
     }
-
-    repaint();
 }
 
 void ClipComponent::paintAudioClipDirect(juce::Graphics& g, const ClipInfo& clip,

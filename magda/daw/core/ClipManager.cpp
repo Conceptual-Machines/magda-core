@@ -3123,6 +3123,10 @@ std::vector<ClipInfo> ClipManager::getArrangementClips() const {
            toStd<std::vector<ClipInfo>>();
 }
 
+int ClipManager::countArrangementClips() const {
+    return static_cast<int>(std::ranges::count_if(clips_ | std::views::values, isArrangementClip));
+}
+
 std::vector<ClipInfo> ClipManager::getSessionClips() const {
     return clips_ | std::views::values | std::views::filter(isSessionClip) |
            toStd<std::vector<ClipInfo>>();
