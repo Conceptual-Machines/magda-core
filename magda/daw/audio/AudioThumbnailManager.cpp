@@ -3,6 +3,7 @@
 
 #include "AudioThumbnailManager.hpp"
 
+#include "EnvelopeMask.hpp"
 #include "SpectrogramCache.hpp"
 #include "WarpMarkerManager.hpp"
 #include "WaveformPeakCache.hpp"
@@ -16,106 +17,6 @@
 // clang-format on
 
 namespace magda {
-
-namespace {
-
-/**
- * @brief Coverage mask for min/max envelopes: filled per pixel, drawn in one blit.
- *
- * Filling an envelope as a path measured 15.6 ms per stereo clip at 2x scale; this is 0.35 ms.
- */
-class EnvelopeMask {
-  public:
-    EnvelopeMask(const juce::Graphics& g, juce::Rectangle<int> bounds)
-        : scale_(juce::jlimit(1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor())) {
-        // Peaks boosted past the bounds still show, up to the damaged region.
-        const auto clip = g.getClipBounds();
-        area_ = clip.getIntersection(bounds.withTop(clip.getY()).withBottom(clip.getBottom()));
-        if (!area_.isEmpty())
-            image_ = juce::Image(juce::Image::SingleChannel,
-                                 juce::roundToInt(std::ceil(area_.getWidth() * scale_)),
-                                 juce::roundToInt(std::ceil(area_.getHeight() * scale_)), true);
-    }
-
-    /**
-     * @brief Adds the shape between two polylines, whose vertex i is at x = @p firstX + i.
-     * @param top Upper edge y per vertex; @p bottom the lower edge, never above it.
-     */
-    void add(int firstX, const std::vector<float>& top, const std::vector<float>& bottom) {
-        if (!image_.isValid() || top.size() < 2)
-            return;
-
-        juce::Image::BitmapData pixels(image_, juce::Image::BitmapData::readWrite);
-        const int height = image_.getHeight();
-        const auto lastVertex = static_cast<float>(top.size() - 1);
-        const auto originY = static_cast<float>(area_.getY());
-        const auto edgeAt = [&](const std::vector<float>& edge, float x) {
-            const auto i = juce::jmin(static_cast<std::size_t>(x), edge.size() - 2);
-            const float y = edge[i] + (x - static_cast<float>(i)) * (edge[i + 1] - edge[i]);
-            return (y - originY) * scale_;
-        };
-
-        for (int px = 0; px < image_.getWidth(); ++px) {
-            const float left =
-                static_cast<float>(area_.getX() - firstX) + static_cast<float>(px) / scale_;
-            const float right = juce::jmin(left + 1.0f / scale_, lastVertex);
-            if (right <= 0.0f || left >= lastVertex)
-                continue;
-            const float from = juce::jmax(left, 0.0f);
-
-            // Coverage ramps over the rows an edge crosses within the column.
-            const auto [topLo, topHi] = std::minmax(edgeAt(top, from), edgeAt(top, right));
-            const auto [botLo, botHi] = std::minmax(edgeAt(bottom, from), edgeAt(bottom, right));
-            const float topSlope = 1.0f / (topHi - topLo + 1.0f);
-            const float botSlope = 1.0f / (botHi - botLo + 1.0f);
-
-            const int firstRow = juce::jmax(0, static_cast<int>(std::floor(topLo)));
-            const int endRow = juce::jmin(height, static_cast<int>(std::ceil(botHi)));
-            for (int y = firstRow; y < endRow; ++y) {
-                const auto row = static_cast<float>(y);
-                const float below = juce::jmin(1.0f, (row + 1.0f - topLo) * topSlope);
-                const float above = juce::jmin(1.0f, (botHi - row) * botSlope);
-                const float coverage = below + above - 1.0f;
-                if (coverage <= 0.0f)
-                    continue;
-                auto* pixel = pixels.getPixelPointer(px, y);
-                *pixel = static_cast<juce::uint8>(
-                    juce::jmin(255, *pixel + juce::roundToInt(coverage * 255.0f)));
-            }
-        }
-    }
-
-    /** @brief Composites the mask over itself one point lower, the selected clip's heavier ink. */
-    void thicken() {
-        if (!image_.isValid())
-            return;
-        juce::Image::BitmapData pixels(image_, juce::Image::BitmapData::readWrite);
-        const int shift = juce::roundToInt(scale_);
-        for (int y = image_.getHeight() - 1; y >= shift; --y) {
-            auto* row = pixels.getLinePointer(y);
-            const auto* above = pixels.getLinePointer(y - shift);
-            for (int x = 0; x < image_.getWidth(); ++x)
-                row[x] = static_cast<juce::uint8>(row[x] + above[x] * (255 - row[x]) / 255);
-        }
-    }
-
-    /** @brief Draws the mask in the context's current colour. */
-    void draw(juce::Graphics& g) const {
-        if (image_.isValid())
-            g.drawImageTransformed(
-                image_,
-                juce::AffineTransform::scale(1.0f / scale_)
-                    .translated(static_cast<float>(area_.getX()), static_cast<float>(area_.getY())),
-                true);
-    }
-
-  private:
-    float scale_;
-    juce::Rectangle<int> area_;
-    juce::Image image_;
-};
-
-}  // namespace
 
 AudioThumbnailManager::AudioThumbnailManager() {
     // Register standard audio formats
@@ -426,18 +327,20 @@ void AudioThumbnailManager::drawWaveformFromSamples(
 
     const double sampleRate = reader->sampleRate;
     const juce::int64 totalFileLength = reader->lengthInSamples;
-    const auto startSample = juce::jlimit<juce::int64>(
-        0, totalFileLength, static_cast<juce::int64>(startTime * sampleRate));
-    const auto endSample = juce::jlimit<juce::int64>(
-        startSample, totalFileLength, static_cast<juce::int64>(endTime * sampleRate));
-    const juce::int64 totalSamples = endSample - startSample;
-
-    if (totalSamples <= 0)
+    const double startPos = std::max(0.0, startTime * sampleRate);
+    const double endPos = std::min(static_cast<double>(totalFileLength), endTime * sampleRate);
+    if (endPos <= startPos)
         return;
+
+    const auto startSample =
+        juce::jlimit<juce::int64>(0, totalFileLength, static_cast<juce::int64>(startPos));
+    const auto endSample =
+        juce::jlimit<juce::int64>(startSample, totalFileLength, static_cast<juce::int64>(endPos));
+    const juce::int64 totalSamples = endSample - startSample;
 
     const auto midY = static_cast<float>(bounds.getCentreY());
     const float halfHeight = static_cast<float>(height) * 0.5f * verticalZoom;
-    const double samplesPerPixel = static_cast<double>(totalSamples) / width;
+    const double samplesPerPixel = (endPos - startPos) / width;
 
     g.setColour(colour);
 
@@ -448,14 +351,13 @@ void AudioThumbnailManager::drawWaveformFromSamples(
         // LINE MODE: more pixels than samples — draw a smooth interpolated line per channel.
         // Read samples with 1 extra on each side for interpolation at edges.
         const juce::int64 readStart = std::max<juce::int64>(0, startSample - 1);
-        const juce::int64 readEnd = std::min(endSample + 1, totalFileLength);
+        const juce::int64 readEnd = std::min(endSample + 2, totalFileLength);
         const int readCount = static_cast<int>(readEnd - readStart);
+        if (readCount <= 0)
+            return;
 
         juce::AudioBuffer<float> buffer(numChannels, readCount);
         reader->read(&buffer, 0, readCount, readStart, true, true);
-
-        // Offset into buffer where our startSample begins
-        const int bufferOffset = static_cast<int>(startSample - readStart);
 
         for (int ch = 0; ch < numChannels; ++ch) {
             const float* samples = buffer.getReadPointer(ch);
@@ -472,11 +374,11 @@ void AudioThumbnailManager::drawWaveformFromSamples(
             juce::Path path;
 
             for (int x = 0; x < width; ++x) {
-                double samplePos = static_cast<double>(x) * totalSamples / width;
-                int idx = static_cast<int>(samplePos);
-                double frac = samplePos - idx;
+                // Fractional: at deep zoom a sample spans many pixels (#3569).
+                const double samplePos = startPos + x * samplesPerPixel - readStart;
+                const auto bufIdx = static_cast<int>(std::floor(samplePos));
+                const double frac = samplePos - bufIdx;
 
-                int bufIdx = bufferOffset + idx;
                 float s0 = samples[juce::jlimit(0, readCount - 1, bufIdx)];
                 float s1 = samples[juce::jlimit(0, readCount - 1, bufIdx + 1)];
                 float val = s0 + static_cast<float>(frac) * (s1 - s0);

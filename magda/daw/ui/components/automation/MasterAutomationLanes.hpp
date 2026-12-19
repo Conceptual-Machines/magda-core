@@ -61,10 +61,8 @@ class MasterAutomationHeaderPanel : public juce::Component, public AutomationMan
 };
 
 /**
- * @brief Scrolling content for the master automation band: hosts an
- *        AutomationLaneComponent (curve editor) per master lane, stacked
- *        vertically and sized to the full timeline width so the enclosing
- *        viewport scrolls it horizontally in lock-step with the arrangement.
+ * @brief Content for the master automation band: an AutomationLaneComponent per master
+ *        lane, stacked vertically, as wide as the view and scrolled with the arrangement.
  */
 class MasterAutomationContentPanel : public juce::Component, public AutomationManagerListener {
   public:
@@ -75,6 +73,7 @@ class MasterAutomationContentPanel : public juce::Component, public AutomationMa
     void setTempoBPM(double bpm);
     void setVerticalZoom(double zoom);
     void setTimelineWidth(int widthPx);
+    void setScrollX(double scrollX);
 
     // Fired when the band's total height changes (lane added/removed/resized)
     // so MainView can re-run its arrangement layout.
@@ -105,6 +104,7 @@ class MasterAutomationContentPanel : public juce::Component, public AutomationMa
     double tempoBPM_ = 120.0;
     double verticalZoom_ = 1.0;
     int timelineWidth_ = 0;
+    double scrollX_ = 0.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MasterAutomationContentPanel)
 };

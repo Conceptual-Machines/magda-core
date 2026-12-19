@@ -77,8 +77,7 @@ class PianoRollContent : public MidiEditorContent,
     void clipsChanged() override;
     void clipPropertyChanged(magda::ClipId clipId) override;
     void clipSelectionChanged(magda::ClipId clipId) override;
-    void clipDragPreview(magda::ClipId clipId, double previewStartTime,
-                         double previewLength) override;
+    void clipDragPreview(magda::ClipId clipId, double startBeat, double lengthBeats) override;
 
     // SelectionManagerListener
     void selectionTypeChanged(magda::SelectionType newType) override;
@@ -175,13 +174,14 @@ class PianoRollContent : public MidiEditorContent,
 
   private:
     // MidiEditorContent virtual implementations
+    std::vector<magda::ClipId> shownClipIds() const override;
     int getLeftPanelWidth() const override {
         return SIDEBAR_WIDTH + ZOOM_STRIP_WIDTH + OCTAVE_LABEL_WIDTH + KEYBOARD_WIDTH;
     }
     void updateGridSize() final;
     void setGridPixelsPerBeat(double ppb) override;
     void setGridPlayheadBeat(double timelineBeat) override;
-    void setGridEditCursorPosition(double positionSeconds, bool visible) override;
+    void setGridEditCursorPosition(double beat, bool visible) override;
     void onScrollPositionChanged(int scrollX, int scrollY) override;
     void onGridResolutionChanged() final;
     void updateGridLoopRegion() override;

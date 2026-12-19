@@ -16,6 +16,7 @@
 #include "../../magda/agents/llm_presets.hpp"
 #include "../../magda/agents/model_downloader.hpp"
 #include "../../magda/agents/speech_transcriber.hpp"
+#include "../../magda/agents/user_agents.hpp"
 #include "api/magda_api_live.hpp"
 #include "api/osc_command_sink_live.hpp"
 #include "api/osc_feedback_live.hpp"
@@ -197,9 +198,16 @@ class MagdaDAWApplication : public JUCEApplication {
         audio device (most ASIO drivers are single-client, so the second one
         gets no audio at all) and race each other writing the shared config,
         log and caches under the user data dir.
+
+        A build with MAGDA_ALLOW_MULTIPLE_INSTANCES on lets every launch run on
+        its own, for testing two instances side by side (#3658).
     */
     bool moreThanOneInstanceAllowed() override {
+#if MAGDA_ALLOW_MULTIPLE_INSTANCES
+        return true;
+#else
         return false;
+#endif
     }
 
     void initialise(const String& commandLine) override {
@@ -222,6 +230,18 @@ class MagdaDAWApplication : public JUCEApplication {
         //    path overrides.
         magda::paths::resolve();
 
+        // The configured language, before the first window that shows text.
+        if (const auto lang = juce::String(magda::Config::getInstance().getLanguage());
+            lang != "en")
+            magda::StringTable::getInstance().loadLanguage(lang);
+
+        // Extensions before the log header and the splash, which name the edition.
+        magda::extensions::createExtensions();
+        const auto& edition = magda::extensions::currentEdition();
+        auto editionVersion = edition.productName + " " + edition.displayVersion();
+        if (edition.version.isNotEmpty())
+            editionVersion << " (MAGDA " << MAGDA_VERSION << ")";
+
         // 2. File logger — set up only NOW so it lands in the configured
         //    data dir / Logs. The 4-5 ms of pre-logger init below this
         //    runs without logging, which is fine; nothing of substance
@@ -233,10 +253,13 @@ class MagdaDAWApplication : public JUCEApplication {
             logDir.createDirectory();
         }
         fileLogger_ = std::make_unique<juce::FileLogger>(
-            logDir.getChildFile("magda.log"), "MAGDA v" + getApplicationVersion(), 1024 * 512);
+            logDir.getChildFile("magda.log"), edition.productName + " v" + edition.displayVersion(),
+            1024 * 512);
         juce::Logger::setCurrentLogger(fileLogger_.get());
         removeRetiredDebugLogs(magda::paths::logsDir());
-        juce::Logger::writeToLog("=== MAGDA " + getApplicationVersion() + " starting ===");
+        juce::Logger::writeToLog("=== " + editionVersion + " starting ===");
+        for (const auto& id : magda::extensions::loadedExtensionIds())
+            juce::Logger::writeToLog("[extensions] Loaded " + id);
         juce::Logger::writeToLog("OS: " + juce::SystemStats::getOperatingSystemName());
         juce::Logger::writeToLog("Command line: " + commandLine);
         juce::Logger::writeToLog(
@@ -285,14 +308,6 @@ class MagdaDAWApplication : public JUCEApplication {
         const double uiScale = magda::resolveStartupScale();
         juce::Desktop::getInstance().setGlobalScaleFactor(static_cast<float>(uiScale));
         juce::Logger::writeToLog("UI scale: " + juce::String(uiScale, 2) + "x");
-
-        // The configured language, before the first window that shows text.
-        if (const auto lang = juce::String(magda::Config::getInstance().getLanguage());
-            lang != "en")
-            magda::StringTable::getInstance().loadLanguage(lang);
-
-        // 2b. Extensions before the splash, which shows the edition they name.
-        magda::extensions::createExtensions();
 
         // 2c. Show splash screen
         splashScreen_ = magda::SplashScreen::create();
@@ -385,9 +400,6 @@ class MagdaDAWApplication : public JUCEApplication {
         mainWindow_ = std::make_unique<magda::MainWindow>(daw_engine_.get());
         juce::Logger::writeToLog("MainWindow created");
 
-        magda::extensions::AppContext extensionContext{*daw_engine_, *mainWindow_};
-        magda::extensions::startExtensions(extensionContext);
-
         // 4b. Remote API (#1856). Off unless configuration says otherwise, and
         // it opens nothing at all when disabled. After the window, because the
         // model bridge attaches to managers the engine has finished setting up.
@@ -404,6 +416,10 @@ class MagdaDAWApplication : public JUCEApplication {
             return magda::remote::Transcription{juce::String::fromUTF8(result.text.c_str()),
                                                 juce::String::fromUTF8(result.error.c_str())};
         });
+        magda::remote::setMcpPromptSource([] {
+            return magda::agent::toMcpPrompts(magda::agent::loadAgents(
+                magda::paths::stockAgentsDir(), magda::paths::agentsDir()));
+        });
         remoteApi_ = std::make_unique<magda::remote::RemoteApiHost>(daw_engine_->getMagdaApi(),
                                                                     daw_engine_.get());
         if (remoteApi_->start()) {
@@ -413,6 +429,10 @@ class MagdaDAWApplication : public JUCEApplication {
             juce::Logger::writeToLog("Remote API token written to " +
                                      magda::remote::redactedFileName(remoteApi_->tokenFile()));
         }
+
+        magda::extensions::AppContext extensionContext{*daw_engine_, *mainWindow_,
+                                                       remoteApi_->service()};
+        magda::extensions::startExtensions(extensionContext);
 
         // 4c. OSC control surfaces (#1757). Also off unless configuration says
         // otherwise. Parameter control goes through the engine-neutral model
@@ -556,7 +576,7 @@ class MagdaDAWApplication : public JUCEApplication {
 
         juce::Logger::writeToLog("=== MAGDA is ready! ===");
 
-        // Silent GitHub release check. Rate-limited to once per 24h via
+        // Silent release check, on GitHub or the edition's feed. Rate-limited to once per 24h via
         // Config; never blocks startup and only surfaces UI when an update
         // is actually available.
         if (magda::UpdateChecker::shouldAutoCheck()) {
@@ -568,9 +588,10 @@ class MagdaDAWApplication : public JUCEApplication {
                 magda::UpdateChecker::markChecked();
                 if (!r.updateAvailable)
                     return;
+                const auto product = magda::extensions::currentEdition().productName;
                 juce::AlertWindow::showOkCancelBox(
-                    juce::AlertWindow::InfoIcon, "MAGDA " + r.latestVersion + " available",
-                    "A new version of MAGDA is available (" + r.latestVersion +
+                    juce::AlertWindow::InfoIcon, product + " " + r.latestVersion + " available",
+                    "A new version of " + product + " is available (" + r.latestVersion +
                         "). You're running " + r.currentVersion + ".",
                     "View release", "Later", nullptr,
                     juce::ModalCallbackFunction::create([url = r.releaseUrl](int result) {
@@ -599,7 +620,11 @@ class MagdaDAWApplication : public JUCEApplication {
         // Keeps what has downloaded; Settings offers to resume it next launch (#1830).
         magda::ModelDownloadManager::getInstance().shutdown();
 
-        // Feedback first of all: it holds a tap on the OSC router, a listener
+        // Extensions hold the Remote API and UI attached to the window, so they go first.
+        DBG("[0] Destroying extensions...");
+        magda::extensions::destroyExtensions();
+
+        // Then feedback: it holds a tap on the OSC router, a listener
         // on the remote API's change source and a sink on the controller
         // router, and every one of those outlives it below.
         DBG("[0] OSC feedback shutdown...");
@@ -631,10 +656,6 @@ class MagdaDAWApplication : public JUCEApplication {
         // are still intact. Component destructors trigger removeChildComponent() →
         // repaint() chains that need valid heap state. If singletons are cleared
         // first, freed data + dangling listener references cause heap corruption.
-        // Extensions may hold UI attached to the window, so they go first.
-        DBG("[3] Destroying extensions...");
-        magda::extensions::destroyExtensions();
-
         DBG("[3a] Destroying MainWindow...");
         mainWindow_.reset();
         magda::daw::ui::SpeechModel::getInstance().shutdown();

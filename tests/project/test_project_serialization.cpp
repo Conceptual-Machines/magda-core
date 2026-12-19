@@ -11,7 +11,9 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <thread>
 
+#include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "magda/daw/audio/DeviceMeters.hpp"
 #include "magda/daw/audio/TrackMeters.hpp"
@@ -19,6 +21,7 @@
 #include "magda/daw/core/AppPaths.hpp"
 #include "magda/daw/core/AutomationManager.hpp"
 #include "magda/daw/core/ChainWalk.hpp"
+#include "magda/daw/core/ClipDisplayInfo.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/Config.hpp"
 #include "magda/daw/core/DeviceState.hpp"
@@ -129,7 +132,7 @@ class ProjectBoundaryResetEngine : public AudioEngine {
         return recording;
     }
 
-    double getSessionPlayheadPosition() const override {
+    double getSessionPlayheadBeats() const override {
         return -1.0;
     }
 
@@ -137,7 +140,7 @@ class ProjectBoundaryResetEngine : public AudioEngine {
         return INVALID_CLIP_ID;
     }
 
-    std::unordered_map<ClipId, double> getActiveClipPlayheadPositions() const override {
+    std::unordered_map<ClipId, double> getActiveClipPlayheadBeats() const override {
         return {};
     }
 
@@ -273,22 +276,27 @@ class ProjectBoundaryResetEngine : public AudioEngine {
 
     void previewNoteOnTrack(const std::string&, int, int, bool) override {}
 
-    void onTransportPlay(double positionSeconds) override {
-        locate(positionSeconds);
+    // The listener speaks timeline beats; this engine keeps seconds at its own tempo.
+    double secondsAt(double beat) const {
+        return beat * 60.0 / getTempo();
+    }
+
+    void onTransportPlay(double positionBeat) override {
+        locate(secondsAt(positionBeat));
         play();
     }
 
-    void onTransportStop(double returnPosition) override {
+    void onTransportStop(double returnBeat) override {
         stop();
-        locate(returnPosition);
+        locate(secondsAt(returnBeat));
     }
 
     void onTransportPause() override {
         pause();
     }
 
-    void onTransportRecord(double positionSeconds) override {
-        locate(positionSeconds);
+    void onTransportRecord(double positionBeat) override {
+        locate(secondsAt(positionBeat));
         record();
     }
 
@@ -296,8 +304,8 @@ class ProjectBoundaryResetEngine : public AudioEngine {
         recording = false;
     }
 
-    void onEditPositionChanged(double positionSeconds) override {
-        locate(positionSeconds);
+    void onEditPositionChanged(double positionBeat) override {
+        locate(secondsAt(positionBeat));
     }
 
     void onTempoChanged(double bpm) override {
@@ -308,9 +316,9 @@ class ProjectBoundaryResetEngine : public AudioEngine {
         setTimeSignature(numerator, denominator);
     }
 
-    void onLoopRegionChanged(double startTime, double endTime, bool enabled) override {
-        loopStart = startTime;
-        loopEnd = endTime;
+    void onLoopRegionChanged(double startBeat, double endBeat, bool enabled) override {
+        loopStart = secondsAt(startBeat);
+        loopEnd = secondsAt(endBeat);
         setLooping(enabled);
     }
 
@@ -484,7 +492,7 @@ TEST_CASE("Never-saved projects autosave and recover with their temp media",
 
     if (projects.isDirty())
         REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
-    REQUIRE(projects.newProject());
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
     projects.setTempo(137.0);
 
     const auto crashedMediaDirectory = projects.getMediaDirectory();
@@ -537,13 +545,91 @@ TEST_CASE("Never-saved projects autosave and recover with their temp media",
     REQUIRE(saved.info.autosaveMediaDirectory.isEmpty());
 }
 
+TEST_CASE("An autosave written off the message thread is the session's once committed",
+          "[project][autosave][3675]") {
+    ScopedTestDataDir dataDir("magda-background-autosave-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    projects.setTempo(133.0);
+
+    auto pending = projects.prepareAutosave();
+    REQUIRE(pending.has_value());
+    // The edit after the document was taken is not in it.
+    projects.setTempo(90.0);
+
+    bool written = false;
+    std::thread writer([&] { written = ProjectManager::writeAutosave(*pending); });
+    writer.join();
+    REQUIRE(written);
+
+    REQUIRE(projects.commitAutosave(*pending, written));
+    REQUIRE(projects.getAutosaveFile() == pending->target);
+    StagedProjectData autosaved;
+    REQUIRE(ProjectSerializer::loadAndStage(pending->target, autosaved));
+    CHECK(autosaved.info.tempo == Approx(133.0));
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
+TEST_CASE("An autosave a save overtakes while it is written is dropped",
+          "[project][autosave][3675]") {
+    ScopedTestDataDir dataDir("magda-stale-autosave-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    projects.setTempo(133.0);
+
+    auto pending = projects.prepareAutosave();
+    REQUIRE(pending.has_value());
+    REQUIRE(ProjectManager::writeAutosave(*pending));
+    REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
+
+    CHECK_FALSE(projects.commitAutosave(*pending, true));
+    CHECK_FALSE(pending->target.existsAsFile());
+    CHECK(projects.getAutosaveFile() == juce::File());
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
+TEST_CASE("An autosave a recovery overtakes does not replace the recovered snapshot",
+          "[project][autosave][3675]") {
+    ScopedTestDataDir dataDir("magda-recovery-overtakes-autosave-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    projects.setTempo(137.0);
+    REQUIRE(projects.performAutosave());
+    const auto legacy = dataDir.dir.getChildFile("autosave/Untitled.autosave");
+    REQUIRE(projects.getAutosaveFile().copyFileTo(legacy));
+
+    projects.setTempo(91.0);
+    auto pending = projects.prepareAutosave();
+    REQUIRE(pending.has_value());
+    REQUIRE(ProjectManager::writeAutosave(*pending));
+
+    const auto entries = projects.getRecoveryEntries();
+    REQUIRE(entries.size() == 1);
+    REQUIRE(projects.recoverProject(entries.front(), nullptr,
+                                    ProjectManager::UnsavedChangesPolicy::Discard));
+    const auto recovered = projects.getAutosaveFile();
+    REQUIRE(recovered.existsAsFile());
+
+    CHECK_FALSE(projects.commitAutosave(*pending, true));
+    CHECK_FALSE(pending->target.existsAsFile());
+    CHECK(projects.getAutosaveFile() == recovered);
+    CHECK(recovered.existsAsFile());
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
 TEST_CASE("Clean shutdown removes the never-saved recovery slot", "[project][autosave][1771]") {
     ScopedTestDataDir dataDir("magda-untitled-autosave-shutdown-test");
     ProjectTestFixture fixture;
     auto& projects = ProjectManager::getInstance();
     if (projects.isDirty())
         REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
-    REQUIRE(projects.newProject());
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
     projects.setTempo(129.0);
 
     const auto mediaDirectory = projects.getMediaDirectory();
@@ -910,7 +996,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
 
     SECTION("Save As serializes migrated media paths") {
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
 
@@ -947,7 +1033,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
         // Stem splits nest one level below their root, and the pre-#2170
         // migration iterator was non-recursive, so they were left behind.
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
 
@@ -979,7 +1065,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
 
     SECTION("A saved project declares exactly the three media roots") {
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto tempFile = fixture.createTempProjectFile(".mgd");
         REQUIRE(projectManager.saveProjectAs(tempFile));
@@ -995,7 +1081,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
 
     SECTION("Loading folds the retired media roots and relinks the clips") {
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
 
@@ -1077,7 +1163,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
         // it before the migration would freeze the pre-move paths into the
         // .mgd, leaving those samples missing when the project is reopened.
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto sourceFile = projectManager.getImportedDirectory().getChildFile("sample.wav");
         REQUIRE(sourceFile.getParentDirectory().createDirectory());
@@ -1103,7 +1189,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
 
     SECTION("Folding leaves a colliding legacy file where it is") {
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
 
@@ -1147,7 +1233,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
         // then the next load has to learn where the file went from the record
         // the fold left behind.
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
 
@@ -1189,7 +1275,7 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
         // replacement root that happens to share its name is a different file,
         // and relinking to it would silently play unrelated audio.
         auto& projectManager = ProjectManager::getInstance();
-        REQUIRE(projectManager.newProject());
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
         auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
 
@@ -1424,6 +1510,34 @@ TEST_CASE("A device's parameter selections are saved as slots", "[project][seria
     CHECK(restored.aiSoundDesignerParameters == std::vector<int>{5});
 }
 
+TEST_CASE("A Drum Grid keeps the page and pad it showed (#3482)", "[project][serialization]") {
+    using magda::DeviceInfo;
+    using magda::ProjectSerializer;
+
+    DeviceInfo device;
+    device.id = 1;
+    device.name = "Drum Grid";
+    device.pluginId = "drumgrid";
+
+    SECTION("A page never turned stays unset, so the grid opens on its default") {
+        DeviceInfo restored;
+        REQUIRE(ProjectSerializer::deserializeDeviceInfo(
+            ProjectSerializer::serializeDeviceInfo(device), restored));
+        CHECK_FALSE(restored.padPage.has_value());
+        CHECK_FALSE(restored.selectedPad.has_value());
+    }
+
+    SECTION("A turned page and a selected pad come back") {
+        device.padPage = 1;
+        device.selectedPad = 14;
+        DeviceInfo restored;
+        REQUIRE(ProjectSerializer::deserializeDeviceInfo(
+            ProjectSerializer::serializeDeviceInfo(device), restored));
+        CHECK(restored.padPage == 1);
+        CHECK(restored.selectedPad == 14);
+    }
+}
+
 TEST_CASE("An older project's parameter selections are read as positions",
           "[project][serialization]") {
     using magda::DeviceInfo;
@@ -1444,7 +1558,7 @@ TEST_CASE("An older project's parameter selections are read as positions",
     auto savedJson = ProjectSerializer::serializeDeviceInfo(saved);
     auto* json = savedJson.getDynamicObject();
     for (const char* key :
-         {"visibleParameterSlots", "miniMixerParameterSlots", "aiSoundDesignerParameterSlots"})
+         {"shownParameterSlots", "miniMixerParameterSlots", "aiSoundDesignerParameterSlots"})
         json->removeProperty(key);
     json->setProperty("visibleParameters", juce::var(juce::Array<juce::var>{1, 3}));
     json->setProperty("miniMixerParameters", juce::var(juce::Array<juce::var>{0}));
@@ -1457,6 +1571,59 @@ TEST_CASE("An older project's parameter selections are read as positions",
     CHECK(restored.visibleParameters == std::vector<int>{3, 5});
     CHECK(restored.miniMixerParameters == std::vector<int>{2});
     CHECK(restored.aiSoundDesignerParameters.empty());
+}
+
+TEST_CASE("An older project's hosted plugin with no selection shows every parameter",
+          "[project][serialization][3218]") {
+    using magda::DeviceInfo;
+    using magda::ProjectSerializer;
+
+    // An empty selection showed every parameter until it came to show none.
+    const auto legacy = [](magda::PluginFormat format, juce::Array<juce::var> slots) {
+        DeviceInfo saved;
+        saved.name = "Plugin";
+        saved.pluginId = "com.example.plugin";
+        saved.format = format;
+        auto json = ProjectSerializer::serializeDeviceInfo(saved);
+        auto* object = json.getDynamicObject();
+        object->removeProperty("shownParameterSlots");
+        object->setProperty("visibleParameterSlots", juce::var(slots));
+        DeviceInfo restored;
+        REQUIRE(ProjectSerializer::deserializeDeviceInfo(json, restored));
+        return restored;
+    };
+
+    const auto empty = legacy(magda::PluginFormat::VST3, {});
+    CHECK(empty.showEveryParameterOnLoad);
+    CHECK(empty.visibleParameters.empty());
+
+    const auto chosen = legacy(magda::PluginFormat::VST3, {3, 5});
+    CHECK_FALSE(chosen.showEveryParameterOnLoad);
+    CHECK(chosen.visibleParameters == std::vector<int>{3, 5});
+
+    CHECK_FALSE(legacy(magda::PluginFormat::Internal, {}).showEveryParameterOnLoad);
+
+    // Saved again before the plugin loaded, it still owes the plugin every parameter.
+    DeviceInfo again;
+    REQUIRE(ProjectSerializer::deserializeDeviceInfo(ProjectSerializer::serializeDeviceInfo(empty),
+                                                     again));
+    CHECK(again.showEveryParameterOnLoad);
+}
+
+TEST_CASE("A hosted plugin saved with no knobs loads with none", "[project][serialization][3218]") {
+    using magda::DeviceInfo;
+    using magda::ProjectSerializer;
+
+    DeviceInfo device;
+    device.name = "Plugin";
+    device.pluginId = "com.example.plugin";
+    device.format = magda::PluginFormat::VST3;
+
+    DeviceInfo restored;
+    REQUIRE(ProjectSerializer::deserializeDeviceInfo(ProjectSerializer::serializeDeviceInfo(device),
+                                                     restored));
+    CHECK_FALSE(restored.showEveryParameterOnLoad);
+    CHECK(restored.visibleParameters.empty());
 }
 
 TEST_CASE("Audio clip serialization separates source facts from interpretation",
@@ -1563,7 +1730,7 @@ TEST_CASE("Session clip follow action settings roundtrip", "[project][serializat
     clip.sceneIndex = 2;
     clip.loopEnabled = true;
     clip.setPlacementBeats(0.0, 4.0);
-    clip.loopLengthBeats = 4.0;
+    magda::test::setMidiLoopLength(clip, 4.0);
     clip.launchQuantize = LaunchQuantize::QuarterBar;
     clip.followAction = FollowAction::PlayNext;
     clip.followActionDelayBeats = 0.5;
@@ -1755,9 +1922,9 @@ TEST_CASE("Looped MIDI clip serialization preserves loop region separate from pl
     clip.view = ClipView::Arrangement;
     clip.midi().sourceFilePath = "/tmp/imported-loop.mid";
     clip.loopEnabled = true;
-    clip.setPlacementBeats(0.0, 68.0);  // 17 bars at 4/4
-    clip.loopLengthBeats = 8.0;         // 2 bars at 4/4
-    clip.midiOffset = 1.0;
+    clip.setPlacementBeats(0.0, 68.0);          // 17 bars at 4/4
+    magda::test::setMidiLoopLength(clip, 8.0);  // 2 bars at 4/4
+    magda::test::setMidiStart(clip, 1.0);
 
     MidiNote note;
     note.startBeat = 0.0;
@@ -1795,9 +1962,82 @@ TEST_CASE("Looped MIDI clip serialization preserves loop region separate from pl
     REQUIRE(restored->isMidi());
     REQUIRE(restored->loopEnabled);
     REQUIRE(restored->placement.lengthBeats == Approx(68.0));
-    REQUIRE(restored->loopLengthBeats == Approx(8.0));
-    REQUIRE(restored->midiOffset == Approx(1.0));
+    REQUIRE(restored->midiFold().loopLengthBeats == Approx(8.0));
+    REQUIRE(restored->midiFold().anchorBeats == Approx(1.0));
     REQUIRE(restored->midi().sourceFilePath == "/tmp/imported-loop.mid");
+}
+
+TEST_CASE("A MIDI clip saved with a phase and a trim loads reading the same content",
+          "[project][serialization][midi]") {
+    ClipManager::getInstance().clearAllClips();
+    TrackManager::getInstance().clearAllTracks();
+    const auto trackId = TrackManager::getInstance().createTrack("MIDI");
+
+    // Before the anchor, a looped clip read loop start + phase, an unlooped one trim + phase.
+    struct Saved {
+        bool looped;
+        double phase;
+        double trim;
+        double anchor;
+    };
+    for (const auto& saved : {Saved{true, 9.0, 3.0, 2.0 + 1.0}, Saved{false, 0.5, 3.0, 3.5},
+                              Saved{false, 0.5, -1.0, 0.5}}) {
+        ClipManager::getInstance().clearAllClips();
+        ClipInfo clip;
+        clip.id = 93;
+        clip.trackId = trackId;
+        clip.setMidiContent();
+        clip.setPlacementBeats(0.0, 16.0);
+        clip.loopEnabled = saved.looped;
+        magda::test::setMidiLoopStart(clip, 2.0);
+        magda::test::setMidiLoopLength(clip, 8.0);
+        ClipManager::getInstance().restoreClip(clip);
+
+        ProjectInfo info;
+        info.tempo = 120.0;
+        auto json = ProjectSerializer::serializeProject(info);
+        auto* clipObj = json.getDynamicObject()
+                            ->getProperty("clips")
+                            .getArray()
+                            ->getReference(0)
+                            .getDynamicObject();
+        clipObj->removeProperty("midiAnchorBeats");
+        clipObj->setProperty("midiOffset", saved.phase);
+        clipObj->setProperty("midiTrimOffset", saved.trim);
+
+        ProjectInfo loaded;
+        REQUIRE(ProjectSerializer::deserializeProject(json, loaded));
+        const auto* restored = ClipManager::getInstance().getClip(clip.id);
+        REQUIRE(restored != nullptr);
+        CHECK(restored->midiFold().anchorBeats == Approx(saved.anchor));
+    }
+}
+
+TEST_CASE("A looped MIDI clip reading content beat zero keeps it through a save",
+          "[project][serialization][midi]") {
+    ClipManager::getInstance().clearAllClips();
+    TrackManager::getInstance().clearAllTracks();
+    const auto trackId = TrackManager::getInstance().createTrack("MIDI");
+
+    ClipInfo clip;
+    clip.id = 94;
+    clip.trackId = trackId;
+    clip.setMidiContent();
+    clip.setPlacementBeats(0.0, 16.0);
+    clip.loopEnabled = true;
+    magda::test::setMidiLoopStart(clip, 2.0);
+    magda::test::setMidiLoopLength(clip, 8.0);
+    magda::test::setMidiStart(clip, 0.0);
+    ClipManager::getInstance().restoreClip(clip);
+
+    ProjectInfo info;
+    info.tempo = 120.0;
+    auto json = ProjectSerializer::serializeProject(info);
+    ProjectInfo loaded;
+    REQUIRE(ProjectSerializer::deserializeProject(json, loaded));
+    const auto* restored = ClipManager::getInstance().getClip(clip.id);
+    REQUIRE(restored != nullptr);
+    CHECK(restored->midiFold().anchorBeats == Approx(0.0));
 }
 
 TEST_CASE("A bent pitch glide roundtrips, and a straight one writes nothing extra",
@@ -1958,8 +2198,8 @@ TEST_CASE("Saved audio library warp markers survive BPM mismatch re-import",
     REQUIRE(sourceFile.replaceWithText("not decoded in this regression test"));
 
     auto trackId = TrackManager::getInstance().createTrack("Audio Track", TrackType::Media);
-    auto clipId = ClipManager::getInstance().createAudioClip(
-        trackId, 0.0, 4.0, sourceFile.getFullPathName(), ClipView::Arrangement, 120.0);
+    auto clipId = ClipManager::getInstance().createAudioClipBeats(
+        trackId, 0.0, 8.0, sourceFile.getFullPathName(), ClipView::Arrangement);
     REQUIRE(clipId != INVALID_CLIP_ID);
 
     auto* clip = ClipManager::getInstance().getClip(clipId);
@@ -1976,8 +2216,8 @@ TEST_CASE("Saved audio library warp markers survive BPM mismatch re-import",
     REQUIRE(ClipManager::getInstance().saveClipToLibrary(clipId));
 
     ClipManager::getInstance().clearAllClips();
-    auto reimportedId = ClipManager::getInstance().createAudioClip(
-        trackId, 0.0, 4.0, sourceFile.getFullPathName(), ClipView::Arrangement, 120.0);
+    auto reimportedId = ClipManager::getInstance().createAudioClipBeats(
+        trackId, 0.0, 8.0, sourceFile.getFullPathName(), ClipView::Arrangement);
     REQUIRE(reimportedId != INVALID_CLIP_ID);
 
     auto* reimported = ClipManager::getInstance().getClip(reimportedId);
@@ -2582,7 +2822,7 @@ TEST_CASE("Project Manager State", "[project][manager]") {
         auto& trackManager = TrackManager::getInstance();
 
         // Create new project (should be clean)
-        projectManager.newProject();
+        projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard);
         REQUIRE(projectManager.hasUnsavedChanges() == false);
 
         // Make a change
@@ -2616,7 +2856,7 @@ TEST_CASE("Project Manager State", "[project][manager]") {
         auto& projectManager = ProjectManager::getInstance();
 
         // Create new project - should be open even though clean and unsaved
-        projectManager.newProject();
+        projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard);
         REQUIRE(projectManager.hasOpenProject() == true);
         REQUIRE(projectManager.hasUnsavedChanges() == false);
 
@@ -2627,7 +2867,7 @@ TEST_CASE("Project Manager State", "[project][manager]") {
         REQUIRE(projectManager.hasOpenProject() == true);
 
         // Close project - should not be open
-        projectManager.closeProject();
+        projectManager.closeProject(ProjectManager::UnsavedChangesPolicy::Discard);
         REQUIRE(projectManager.hasOpenProject() == false);
 
         // Load project - should be open again
@@ -2635,7 +2875,7 @@ TEST_CASE("Project Manager State", "[project][manager]") {
         REQUIRE(projectManager.hasOpenProject() == true);
 
         // Close again
-        projectManager.closeProject();
+        projectManager.closeProject(ProjectManager::UnsavedChangesPolicy::Discard);
         REQUIRE(projectManager.hasOpenProject() == false);
 
         // Cleanup
@@ -2646,14 +2886,14 @@ TEST_CASE("Project Manager State", "[project][manager]") {
         ProjectBoundaryResetEngine engine;
         ScopedProjectAudioEngine scopedEngine(&engine);
 
-        REQUIRE(projectManager.newProject() == true);
+        REQUIRE(projectManager.newProject(ProjectManager::UnsavedChangesPolicy::Discard) == true);
 
         auto tempFile = fixture.createTempProjectFile(".mgd");
         auto actualFile = ProjectTestFixture::wrappedPath(tempFile);
         REQUIRE(projectManager.saveProjectAs(tempFile) == true);
 
         REQUIRE(projectManager.loadProject(actualFile) == true);
-        REQUIRE(projectManager.closeProject() == true);
+        REQUIRE(projectManager.closeProject(ProjectManager::UnsavedChangesPolicy::Discard) == true);
 
         REQUIRE(engine.stopCalls == 3);
         REQUIRE(engine.deactivateCalls == 3);
@@ -2722,7 +2962,7 @@ TEST_CASE("Comprehensive Project Serialization", "[project][serialization][compr
         trackManager.addDeviceToTrack(trackId, device);
 
         // Add a MIDI clip to the track
-        auto clipId = clipManager.createMidiClip(trackId, 0.0, 4.0);
+        auto clipId = clipManager.createMidiClipBeats(trackId, 0.0, 8.0);
 
         // Get the clip and add some MIDI notes directly
         auto* clip = clipManager.getClip(clipId);
@@ -2961,7 +3201,8 @@ TEST_CASE("A new project is seeded with the stored credit defaults",
         defaults[field.key] = std::string("default-") + field.key;
     config.setProjectMetadataDefaults(defaults);
 
-    REQUIRE(ProjectManager::getInstance().newProject());
+    REQUIRE(
+        ProjectManager::getInstance().newProject(ProjectManager::UnsavedChangesPolicy::Discard));
     const auto& metadata = ProjectManager::getInstance().getCurrentProjectInfo().metadata;
 
     for (const auto& field : kProjectMetadataFields) {
@@ -2977,7 +3218,8 @@ TEST_CASE("A new project is seeded with the stored credit defaults",
         }
     }
 
-    REQUIRE(ProjectManager::getInstance().closeProject());
+    REQUIRE(
+        ProjectManager::getInstance().closeProject(ProjectManager::UnsavedChangesPolicy::Discard));
     CHECK_FALSE(ProjectManager::getInstance().hasOpenProject());
     CHECK(ProjectManager::getInstance().getCurrentProjectInfo().metadata.isEmpty());
     CHECK(ProjectManager::getInstance().getCurrentProjectInfo().timelineLengthBars ==
@@ -3066,7 +3308,7 @@ TEST_CASE("Preferences palette changes reach an open project only when explicitl
     auto& projects = ProjectManager::getInstance();
     if (projects.isDirty())
         REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
-    REQUIRE(projects.newProject());
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 
     auto& config = Config::getInstance();
     const auto previousPalette = config.getTrackColourPalette();
@@ -3085,7 +3327,7 @@ TEST_CASE("Preferences palette changes reach an open project only when explicitl
     CHECK(projects.isDirty());
 
     REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
-    REQUIRE(projects.closeProject());
+    REQUIRE(projects.closeProject(ProjectManager::UnsavedChangesPolicy::Discard));
 }
 
 TEST_CASE("DeviceInfo pluginState roundtrip", "[project][serialization][pluginState]") {
@@ -4106,6 +4348,133 @@ TEST_CASE("A rack's chain selector and chain zones roundtrip",
     CHECK(loaded.chains[0].zones == chain.zones);
 }
 
+TEST_CASE("A pad's choke group roundtrips and is clamped on load",
+          "[project][serialization][rack][3534]") {
+    RackInfo rack;
+    rack.id = 7;
+    ChainInfo pad;
+    pad.id = 8;
+    pad.chokeGroup = 3;
+    rack.chains.push_back(pad);
+    ChainInfo open;
+    open.id = 9;
+    rack.chains.push_back(open);
+
+    const auto json = ProjectSerializer::serializeRackInfo(rack);
+    CHECK_FALSE(json["chains"][1].getDynamicObject()->hasProperty("chokeGroup"));
+    RackInfo loaded;
+    REQUIRE(ProjectSerializer::deserializeRackInfo(json, loaded));
+    REQUIRE(loaded.chains.size() == 2);
+    CHECK(loaded.chains[0].chokeGroup == 3);
+    CHECK(loaded.chains[1].chokeGroup == 0);
+
+    json["chains"][0].getDynamicObject()->setProperty("chokeGroup", 99);
+    REQUIRE(ProjectSerializer::deserializeRackInfo(json, loaded));
+    CHECK(loaded.chains[0].chokeGroup == ChainInfo::kMaxChokeGroup);
+}
+
+TEST_CASE("A chain's note delay roundtrips and is clamped on load",
+          "[project][serialization][rack][3578]") {
+    RackInfo rack;
+    rack.id = 7;
+    ChainInfo chain;
+    chain.id = 8;
+    chain.noteDelay.mode = ChainNoteDelay::Mode::Synced;
+    chain.noteDelay.ms = 25.0;
+    chain.noteDelay.noteValue = 6;
+    rack.chains.push_back(chain);
+
+    RackInfo loaded;
+    REQUIRE(
+        ProjectSerializer::deserializeRackInfo(ProjectSerializer::serializeRackInfo(rack), loaded));
+    REQUIRE(loaded.chains.size() == 1);
+    CHECK(loaded.chains[0].noteDelay == chain.noteDelay);
+
+    auto json = ProjectSerializer::serializeRackInfo(rack);
+    auto chainJson = json["chains"][0];
+    chainJson["noteDelay"].getDynamicObject()->setProperty("ms", 1.0e9);
+    chainJson["noteDelay"].getDynamicObject()->setProperty("noteValue", 99);
+    REQUIRE(ProjectSerializer::deserializeRackInfo(json, loaded));
+    CHECK(loaded.chains[0].noteDelay.ms == ChainNoteDelay::kMaxMs);
+    CHECK(loaded.chains[0].noteDelay.noteValue ==
+          static_cast<int>(ChainNoteDelay::kNoteValues.size()) - 1);
+
+    RackInfo plain;
+    plain.chains.push_back(ChainInfo{});
+    const auto plainJson = ProjectSerializer::serializeRackInfo(plain);
+    CHECK_FALSE(plainJson["chains"][0].hasProperty("noteDelay"));
+}
+
+TEST_CASE("Links to a chain's volume and pan roundtrip", "[project][serialization][rack][3533]") {
+    RackInfo rack;
+    rack.id = 7;
+    ChainInfo chain;
+    chain.id = 8;
+    rack.chains.push_back(chain);
+    rack.mods = createDefaultMods(1);
+    const auto chainPath = ChainNodePath::chain(1, 7, 8);
+    rack.macros[0].links.push_back(
+        MacroLink{ControlTarget::rackChainVolume(chainPath), -0.5f, false});
+    rack.mods[0].links.push_back({ControlTarget::rackChainPan(chainPath), 0.25f});
+
+    RackInfo loaded;
+    REQUIRE(
+        ProjectSerializer::deserializeRackInfo(ProjectSerializer::serializeRackInfo(rack), loaded));
+    REQUIRE(loaded.macros[0].links.size() == 1);
+    CHECK(loaded.macros[0].links[0].target == ControlTarget::rackChainVolume(chainPath));
+    CHECK(loaded.macros[0].links[0].amount == -0.5f);
+    REQUIRE(loaded.mods.size() == 1);
+    REQUIRE(loaded.mods[0].links.size() == 1);
+    CHECK(loaded.mods[0].links[0].target == ControlTarget::rackChainPan(chainPath));
+    CHECK(loaded.mods[0].links[0].amount == 0.25f);
+}
+
+TEST_CASE("A modifier's start delay roundtrips and is clamped on load",
+          "[project][serialization][3531]") {
+    ModInfo mod(0);
+    mod.startDelay.mode = ChainNoteDelay::Mode::Synced;
+    mod.startDelay.ms = 12.0;
+    mod.startDelay.noteValue = 9;
+
+    ModInfo loaded;
+    REQUIRE(
+        ProjectSerializer::deserializeModInfo(ProjectSerializer::serializeModInfo(mod), loaded));
+    CHECK(loaded.startDelay == mod.startDelay);
+
+    auto json = ProjectSerializer::serializeModInfo(mod);
+    json["startDelay"].getDynamicObject()->setProperty("ms", -5.0);
+    json["startDelay"].getDynamicObject()->setProperty("noteValue", 99);
+    REQUIRE(ProjectSerializer::deserializeModInfo(json, loaded));
+    CHECK(loaded.startDelay.ms == 0.0);
+    CHECK(loaded.startDelay.noteValue == static_cast<int>(ChainNoteDelay::kNoteValues.size()) - 1);
+
+    CHECK_FALSE(ProjectSerializer::serializeModInfo(ModInfo(0)).hasProperty("startDelay"));
+}
+
+TEST_CASE("A modifier's velocity depth and curve roundtrip and are clamped on load",
+          "[project][serialization][3532]") {
+    ModInfo mod(0);
+    mod.velocityDepth = 0.75f;
+    mod.velocityCurve = -0.25f;
+
+    ModInfo loaded;
+    REQUIRE(
+        ProjectSerializer::deserializeModInfo(ProjectSerializer::serializeModInfo(mod), loaded));
+    CHECK(loaded.velocityDepth == 0.75f);
+    CHECK(loaded.velocityCurve == -0.25f);
+
+    auto json = ProjectSerializer::serializeModInfo(mod);
+    json.getDynamicObject()->setProperty("velocityDepth", 3.0);
+    json.getDynamicObject()->setProperty("velocityCurve", -2.0);
+    REQUIRE(ProjectSerializer::deserializeModInfo(json, loaded));
+    CHECK(loaded.velocityDepth == 1.0f);
+    CHECK(loaded.velocityCurve == -0.5f);
+
+    const auto plain = ProjectSerializer::serializeModInfo(ModInfo(0));
+    CHECK_FALSE(plain.hasProperty("velocityDepth"));
+    CHECK_FALSE(plain.hasProperty("velocityCurve"));
+}
+
 TEST_CASE("A multiband rack's crossovers roundtrip and repair", "[project][serialization][rack]") {
     RackInfo rack;
     rack.id = 3;
@@ -4409,9 +4778,9 @@ TEST_CASE("Legacy unassigned Session clips migrate into deterministic durable sl
     ProjectTestFixture fixture;
     const auto trackId = TrackManager::getInstance().createTrack("Legacy", TrackType::Media);
     const auto first =
-        ClipManager::getInstance().createMidiClip(trackId, 0.0, 4.0, ClipView::Session);
+        ClipManager::getInstance().createMidiClipBeats(trackId, 0.0, 8.0, ClipView::Session);
     const auto second =
-        ClipManager::getInstance().createMidiClip(trackId, 0.0, 4.0, ClipView::Session);
+        ClipManager::getInstance().createMidiClipBeats(trackId, 0.0, 8.0, ClipView::Session);
     REQUIRE(first != INVALID_CLIP_ID);
     REQUIRE(second != INVALID_CLIP_ID);
 
@@ -4490,4 +4859,52 @@ TEST_CASE("The preset names a device and a track show survive a roundtrip",
     REQUIRE(ProjectSerializer::deserializeDeviceInfo(
         ProjectSerializer::serializeDeviceInfo(plainDevice), plainDeviceLoaded));
     CHECK(plainDeviceLoaded.presetName.isEmpty());
+}
+
+TEST_CASE("A clip's beat 1 survives a save, and an unset one writes nothing",
+          "[project][serialization][clip]") {
+    ClipInfo midi;
+    midi.id = 95;
+    midi.setMidiContent();
+    midi.setPlacementBeats(0.0, 8.0);
+    auto json = ProjectSerializer::serializeClipInfo(midi);
+    CHECK_FALSE(json.getDynamicObject()->hasProperty("beatOneBeats"));
+
+    midi.midi().beatOneBeats = 2.75;
+    json = ProjectSerializer::serializeClipInfo(midi);
+    ClipInfo loadedMidi;
+    REQUIRE(ProjectSerializer::deserializeClipInfo(json, loadedMidi));
+    REQUIRE(loadedMidi.midi().beatOneBeats.has_value());
+    CHECK(*loadedMidi.midi().beatOneBeats == Approx(2.75));
+
+    ClipInfo audio;
+    audio.id = 96;
+    audio.setPlacementBeats(0.0, 8.0);
+    magda::test::giveAudioEvent(audio, "/tmp/beat_one.wav", 4.0);
+    magda::test::audioEvent(audio).beatOneSamples = 12345;
+    json = ProjectSerializer::serializeClipInfo(audio);
+    ClipInfo loadedAudio;
+    REQUIRE(ProjectSerializer::deserializeClipInfo(json, loadedAudio));
+    REQUIRE(loadedAudio.primaryEvent() != nullptr);
+    CHECK(loadedAudio.primaryEvent()->beatOneSamples == 12345);
+}
+
+TEST_CASE("Set 1 Here on an audio clip puts beat 1 on the editor's ruler at that source position",
+          "[project][clip][audio]") {
+    ProjectTestFixture fixture;
+    const auto trackId = TrackManager::getInstance().createTrack("Audio", TrackType::Media);
+    ClipInfo clip;
+    clip.id = 97;
+    clip.trackId = trackId;
+    clip.setPlacementBeats(0.0, 8.0);
+    magda::test::giveAudioEvent(clip, "/tmp/beat_one_display.wav", 4.0);
+    magda::test::audioEvent(clip).speedRatio = 2.0;
+    ClipManager::getInstance().restoreClip(clip);
+
+    ClipManager::getInstance().setAudioBeatOne(clip.id, 1.0);
+    const auto* live = ClipManager::getInstance().getClip(clip.id);
+    REQUIRE(live != nullptr);
+    CHECK(live->primaryEvent()->beatOneSeconds() == Approx(1.0));
+    // At double speed a source second is half a second on the editor's ruler.
+    CHECK(ClipDisplayInfo::from(*live, 120.0, 4.0).beatOnePositionSeconds == Approx(0.5));
 }

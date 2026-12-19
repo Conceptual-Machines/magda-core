@@ -39,6 +39,7 @@ ParameterInfo toParameterInfo(const sdk::ParameterDescriptor& descriptor) {
     info.displayFormat = descriptor.displayFormat;
     info.choices = choiceLabels(descriptor.choices);
     info.radioChoices = descriptor.radioChoices;
+    info.stackChoices = descriptor.stackChoices;
     for (const auto& tick : descriptor.labelTicks)
         info.labelTicks.emplace_back(tick.value, toJuceString(tick.label));
     info.gateSlotIndex = descriptor.gateSlotIndex;

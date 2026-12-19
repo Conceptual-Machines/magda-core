@@ -86,6 +86,15 @@ class AutomationCurveEditor : public CurveEditorBase,
         repaint();
     }
 
+    /** @brief Scroll the view by @p px whole pixels, for a lane that follows the arrangement. */
+    void setViewScrollPx(double px) {
+        if (viewScrollPx_ == px)
+            return;
+        viewScrollPx_ = px;
+        updatePointPositions();
+        repaint();
+    }
+
     // Vertical markers on the clip's start/end (loop-cycle end when looped).
     // Enabled by the bottom-panel clip editor; timeline lanes show clip
     // bounds as the clip component itself, so they keep this off.
@@ -200,6 +209,7 @@ class AutomationCurveEditor : public CurveEditorBase,
     double pixelsPerBeat_ = 10.0;
     double tempoBPM_ = 120.0;
     int edgeInsetPx_ = 0;
+    double viewScrollPx_ = 0.0;
     bool showClipBorders_ = false;
     bool showBeatGrid_ = false;
     double playheadBeat_ = -1.0;

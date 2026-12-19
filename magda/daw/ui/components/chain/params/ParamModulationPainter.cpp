@@ -39,7 +39,7 @@ float getSelectedDeviceMacroModulation(const ParamLinkContext& ctx) {
         ctx.selectedMacroIndex >= static_cast<int>(ctx.deviceMacros->size()))
         return 0.0f;
 
-    const auto target = magda::ControlTarget::pluginParam(ctx.devicePath, ctx.paramIndex);
+    const auto target = targetOf(ctx);
     const auto& macro = (*ctx.deviceMacros)[static_cast<size_t>(ctx.selectedMacroIndex)];
     const auto* link = macro.getLink(target);
     if (link == nullptr)
@@ -68,8 +68,7 @@ void paintVerticalModulationIndicators(juce::Graphics& g, const ModulationPaintC
         }
 
         if (ctx.activeMacro.isValid() && ctx.activeMacro.macroIndex >= 0) {
-            auto target =
-                magda::ControlTarget::pluginParam(ctx.linkCtx.devicePath, ctx.linkCtx.paramIndex);
+            auto target = targetOf(ctx.linkCtx);
             const auto* macro =
                 resolveMacroPtr(ctx.activeMacro, ctx.linkCtx.devicePath, ctx.linkCtx.deviceMacros,
                                 ctx.linkCtx.rackMacros, ctx.linkCtx.trackMacros);
@@ -84,8 +83,7 @@ void paintVerticalModulationIndicators(juce::Graphics& g, const ModulationPaintC
         }
 
         if (ctx.activeMod.isValid() && ctx.activeMod.modIndex >= 0) {
-            auto target =
-                magda::ControlTarget::pluginParam(ctx.linkCtx.devicePath, ctx.linkCtx.paramIndex);
+            auto target = targetOf(ctx.linkCtx);
             const auto* modPtr =
                 resolveModPtr(ctx.activeMod, ctx.linkCtx.devicePath, ctx.linkCtx.deviceMods,
                               ctx.linkCtx.rackMods, ctx.linkCtx.trackMods);
@@ -182,8 +180,7 @@ void paintModulationIndicators(juce::Graphics& g, const ModulationPaintContext& 
         // Draw MACRO amount line at TOP - only for the ACTIVE macro in link mode
         if (ctx.activeMacro.isValid() && ctx.activeMacro.macroIndex >= 0) {
             int y = macroY;
-            magda::ControlTarget thisTarget =
-                magda::ControlTarget::pluginParam(ctx.linkCtx.devicePath, ctx.linkCtx.paramIndex);
+            magda::ControlTarget thisTarget = targetOf(ctx.linkCtx);
 
             const auto* macro =
                 resolveMacroPtr(ctx.activeMacro, ctx.linkCtx.devicePath, ctx.linkCtx.deviceMacros,
@@ -211,8 +208,7 @@ void paintModulationIndicators(juce::Graphics& g, const ModulationPaintContext& 
 
             if (modPtr) {
                 int y = modY;
-                magda::ControlTarget thisTarget = magda::ControlTarget::pluginParam(
-                    ctx.linkCtx.devicePath, ctx.linkCtx.paramIndex);
+                magda::ControlTarget thisTarget = targetOf(ctx.linkCtx);
 
                 if (const auto* link = modPtr->getLink(thisTarget)) {
                     if (link->enabled) {

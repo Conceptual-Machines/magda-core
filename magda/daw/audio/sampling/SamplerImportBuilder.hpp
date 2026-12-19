@@ -43,6 +43,8 @@ struct Region {
     std::optional<juce::int64> end;  ///< Exclusive.
     std::optional<bool> loop;        ///< Unset: whether the file names a loop.
     std::optional<juce::int64> loopStart, loopEnd;
+    /// The file's names for the choke groups the region silences and is silenced by (#3534).
+    juce::StringArray chokeGroups, chokedBy;
 };
 
 inline float decibels(double linear) {
@@ -95,9 +97,11 @@ class Builder {
         zone.region.loopStart = seconds(region.loopStart.value_or(fileLoop.first));
         zone.region.loopEnd = seconds(region.loopEnd.value_or(fileLoop.second));
         out.zones.push_back(std::move(zone));
+        chokes_.push_back({region.chokeGroups, region.chokedBy});
     }
 
     Instrument finish(const juce::String& emptyError) {
+        assignChokeGroups();
         if (!conflicts_.isEmpty())
             out.dropped.add(conflicts_.joinIntoString(", ") + " varying by " + usedZone);
         for (const auto& last : lastDropped_)
@@ -145,7 +149,30 @@ class Builder {
         return stored ? &*stored : nullptr;
     }
 
+    /// A bit for each group some zone is silenced by, in the order the file names them.
+    void assignChokeGroups() {
+        juce::StringArray silencing;
+        for (const auto& [groups, chokedBy] : chokes_)
+            for (const auto& name : chokedBy)
+                silencing.addIfNotAlreadyThere(name);
+        if (silencing.size() > daw::audio::kSamplerChokeGroups)
+            drop("choke groups past " + juce::String(daw::audio::kSamplerChokeGroups));
+        const auto mask = [&silencing](const juce::StringArray& names) {
+            std::uint32_t bits = 0;
+            for (const auto& name : names)
+                if (const auto bit = silencing.indexOf(name);
+                    bit >= 0 && bit < daw::audio::kSamplerChokeGroups)
+                    bits |= 1u << bit;
+            return bits;
+        };
+        for (size_t i = 0; i < out.zones.size() && i < chokes_.size(); ++i) {
+            out.zones[i].chokeGroups = mask(chokes_[i].first);
+            out.zones[i].chokedBy = mask(chokes_[i].second);
+        }
+    }
+
     juce::AudioFormatManager formats_;
+    std::vector<std::pair<juce::StringArray, juce::StringArray>> chokes_;
     std::map<juce::String, std::optional<SampleFacts>> facts_;
     int missing_ = 0;
     juce::StringArray conflicts_;

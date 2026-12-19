@@ -67,16 +67,15 @@ endif()
 
 project(Magda VERSION ${MAGDA_BUNDLE_VERSION} LANGUAGES C CXX)
 
-# ccache disabled - causes unnecessary rebuilds with Ninja
-# The interaction between ccache, Ninja, and JUCE's glob verification
-# causes all 258+ targets to rebuild on every invocation.
-# TODO: Investigate proper ccache configuration for JUCE projects
-# find_program(CCACHE_PROGRAM ccache)
-# if(CCACHE_PROGRAM)
-#     set(CMAKE_C_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
-#     set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
-#     message(STATUS "Using ccache: ${CCACHE_PROGRAM}")
-# endif()
+# ccache when installed. A configure that names its own launcher, even an empty one, keeps it.
+find_program(CCACHE_PROGRAM ccache)
+if(CCACHE_PROGRAM)
+    foreach(lang C CXX)
+        if(NOT DEFINED CMAKE_${lang}_COMPILER_LAUNCHER)
+            set(CMAKE_${lang}_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
+        endif()
+    endforeach()
+endif()
 
 # Set C++ standard (milestone 28: the declarative lane needs ranges::to)
 set(CMAKE_CXX_STANDARD 23)
@@ -126,6 +125,9 @@ endif()
 option(MAGDA_BUILD_TESTS "Build tests" ON)
 option(MAGDA_BUILD_EXAMPLES "Build developer example tools (e.g. lua_smoke REPL)" OFF)
 option(MAGDA_BUILD_FAUST_VEC_BENCH "Build the Faust scalar-vs-vector codegen benchmark" OFF)
+option(MAGDA_ALLOW_MULTIPLE_INSTANCES "Let every launch run as its own instance (testing only, #3658)" OFF)
+# Release builds turn this off: features that have not shipped yet stay out of the app.
+option(MAGDA_UNRELEASED_FEATURES "Show features that have not been released (Keys, project versions)" ON)
 
 # JUCE_LOG_ASSERTIONS changes juce::ListenerList's layout, and so juce::ValueTree's. magda_daw
 # sets it for tests; outside Debug, where JUCE does not, every target in the tree has to agree.

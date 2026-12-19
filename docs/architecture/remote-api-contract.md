@@ -80,7 +80,11 @@ was loaded. `callbackLoad` is JUCE's approximate 0–1 share of the callback
 deadline. `renderAheadMisses` and `renderAheadDiscards` count, for the live
 plan since it was published, callback blocks render-ahead could not hand over and
 times the callback dropped what was rendered ahead to render a block itself; both
-are `null` without render-ahead. `sinceMs` marks the project boundary. The bounded `problems` list
+are `null` without render-ahead. `pluginBlocksSkipped` counts, since the project was loaded,
+blocks a hosted plugin did not render because MAGDA held it: a preset load, a state restore, a bus
+change, or edits run into it before a save. The callback still finished on time, so these are not
+xruns. `sinceMs` marks
+the project boundary. The bounded `problems` list
 records observed xrun increments, counter resets, and unavailable audio devices;
 `discardedProblemCount` reports older entries removed after 32.
 
@@ -107,6 +111,14 @@ additional tracks omitted from the bounded payload. Remote subscriptions and
 one-shot reads share the same latest-value snapshot, so neither consumes data
 needed by the other. A sample older than one second is unavailable rather than
 presented as a current level.
+
+Each entry also carries `momentaryLufs`, `shortTermLufs` and `correlation` from
+the track's measurement tap while the transport plays. They are `null` while the
+transport is stopped, and for a track no tap measures. A client's first
+`analysis.measurePass` measures every track and the master until it disconnects.
+`meters.read` itself measures every track and the master, without the spectrum
+capture, until a minute passes with no read; the first read after that gap gives
+`null` loudness (#3627).
 
 ### Asynchronous jobs
 
@@ -138,6 +150,212 @@ The `jobs` subscription topic is owner-specific and revision-neutral. Its
 snapshot is `jobs.list`; updates send the owner's complete bounded list so a
 shared subscription baseline can never leak another connection's work. MCP also
 projects the same list as `magda://jobs`.
+
+### Undo history
+
+Every undo step records who made it: the user, or the remote client whose write
+created it, named by its client name (its connection id when it has none). The
+app's Undo menu shows a client's step as `<client>: <summary>`. Each step also
+carries the revision at which it last committed, was undone, or was redone.
+
+`history.list` returns `steps` (the undo stack, oldest first) and `undone` (the
+redo stack, the next redo first), each limited to the steps that moved after
+`sinceRevision` when it is given, plus `nextUndo` and `nextRedo` whatever their
+revision. Each step has `name`, `author` (`null` for the user), `mine`, and
+`revision`. An agent passes the revision of its last reply to see what the user
+changed or undid since its turn.
+
+`history.undo` and `history.redo` are edit-scoped and move the top step. They
+fail with `conflict` when that step is not the caller's own, so an agent cannot
+take back the user's edit by accident; `anyAuthor: true` overrides this. With
+nothing to move they fail with `not_found`. Neither opens an undo step of its
+own. Ownership compares client names, so two connections that report the same
+name share their steps.
+
+### Edit stream
+
+`history.edits` lists each step made, undone or redone after `sinceRevision` as
+operations another open copy of the same project can apply (#3511). A step has
+`revision`, `kind` (`do`, `undo` or `redo`), `name`, `author`, `mine`,
+`operations` and `inverse` (each a list of `{method, params}`, the shape
+`batch.apply` takes), `amends`, `moves` and `open`. The operations hold absolute
+values, so a copy in the same state reaches the same result. An undo lists the
+step's inverse as its operations; `moves` is the revision the step had before.
+
+A step also has `tracks`, the ids of the tracks it changes, and `projectWide`
+(#3561). A clip, device, rack, chain, lane or automation point counts for the
+track that holds it, and a clip move lists both tracks. A deleted track or
+object still counts, because the ids are read when the step is made. Tempo,
+time signature, the loop range, markers, scenes, the master, sends, routing,
+sidechains and the track tree have no track, so they make the step
+`projectWide: true`. An operation that names no track makes it project-wide
+too. An undo or redo lists the same tracks as the step it moves.
+
+A step whose commands do not all have an operation form has `reproducible:
+false` and empty lists. Today the forms cover track creation and deletion,
+the `tracks.update` fields, clip edits, MIDI event edits, device-chain and
+mixer-routing edits, timeline clip edits, automation, markers, tempo and time
+signature, the track tree, track switches, mixer strips and the master channel,
+chords, warp markers, step patterns, impulse responses, Drum Grid pads, gain
+staging, session scenes and clip launch settings, renders, bounces and
+recordings, `devices.setParameter` and `project.setLoopRange`.
+
+A clip edit comes as `clips.applyStates` (#3522). It takes `states`, clips as a
+project file writes them, and `remove`, clip ids. Each state replaces its clip
+or creates it with its id, and each removed clip is deleted. The states include
+every clip the edit changed: the clip, the new clip a split makes, neighbours a
+move trims or deletes, and the clip's link-group siblings. The call fails with
+`validation_failed` and changes nothing when a state names a missing track, a
+track that does not take the clip, an unpooled source, or a taken session
+slot, or when one id is both set and removed.
+
+Timeline clip edits come as `clips.applyStates` too (#3541): paste, join, split
+at a beat, insert time, delete a time selection or range, make unique, the two
+flattens and the take and comp edits. The states cover every clip on the tracks
+the edit spans, every clip when it spans them all. Redo of these edits restores
+the published states, so the clips a split or paste makes keep their ids.
+
+Chord annotations, warp markers and session clip launch settings come as
+`clips.applyStates` (#3542). A chord progression written to the chord track
+comes as `tracks.restore` for a chord track it made, then `clips.applyStates`.
+A step pattern or an impulse response comes as `devices.setAuthoredState`,
+with `devicePath` and `state`, the device's whole state document. A Drum Grid
+pad edit comes as `devices.setPads`, with `devicePath`, `pads` as a project
+file writes a rack, or null, and `channels`, the volume, pan, mute and solo of
+each pad channel by `trackId`. A pad fader comes as `pads.setFader`, with
+`padIndex`, `target` (`volume` in dB or `pan`) and `value`. Gain staging comes
+as one `devices.setOutputGain` per device it moved, with `gainDb`. A scene edit
+comes as `session.setScenes`, with `scenes` (`id`, `name`, `colour`) and
+`nextSceneId`, then `clips.applyStates` for the session clips it changed.
+
+A render, bounce or recording comes as `sources.restore`, then the clip states,
+or `tracks.restore` for a track a bounce made (#3543). `sources.restore` takes
+`sources`: each file's `id`, absolute `filePath`, `durationSeconds`,
+`sampleRate`, `detectedBpm`, `detectedKeyRoot` and `detectedKeyScale`. It pools
+each file under its id, so the clips find it. The file is named by its path and
+not sent: a copy that cannot reach the path gets the clip with its media
+missing, as a project opened without its media folder does. An entry already
+pooled the same way changes nothing; an id or a file pooled otherwise fails
+with `conflict`. Undoing one of these edits keeps the file it made, and redo
+restores the published states without rendering again.
+
+A MIDI event edit comes as `clips.setMidiEvents` (#3523), one call per clip it
+changed. It takes `clipId` and `events`: `notes`, `cc`, `pitchBend`,
+`channelPressure`, `polyAftertouch` and `programChanges` as a project file
+writes a take, each event with its `id`, and `nextEventId`. The events keep
+their ids, so a later step that names an event by id finds it on the copy. An id
+that is missing, repeated or not below `nextEventId` fails with
+`validation_failed`. Undo keeps ids allocated: an inverse restores the events
+but not a lower `nextEventId`.
+
+Deletes undo through restore operations (#3524). `tracks.restore` is the
+inverse of `tracks.delete`. It takes `trackId`, the track the delete named;
+`tracks`, each deleted track as a project file writes it with `trackIndex`,
+`siblingIndex` and its `clips`; and `routing`, the sends, inputs and sidechains
+on surviving tracks that the delete cleared. A group comes back with its
+children. `devices.restore` is the inverse of `devices.remove`. It takes the
+device's `devicePath`, its `index` in its chain and the `device` as a project
+file writes it, plugin state included. Both keep ids, and a taken id fails with
+`conflict`. A track created from a preset is published as a `tracks.restore` of
+the track it made.
+
+Device-chain and mixer-routing edits keep ids and carry whole states (#3525).
+`racks.restore` and `chains.restore` put back a rack or chain with its ids at
+`index`, as a project file writes it; `chains.restore` also takes the rack's
+`crossovers` when a band split changed them. Adding a device, rack or chain is
+published as its restore, and the inverse is its remove. `chains.placeElement`
+moves `elementPath` to `index` of any `chainPath`. `racks.wrap` moves
+`elementPaths` into a new rack with the given `rackId` and `chainId`.
+`devices.replaceWith` swaps the device at `devicePath` for `device`, which
+must have the id `replacementPath` names, at `index`, with `referenceRemaps`
+for the macros, mods and automation that pointed at the old device.
+`devices.applyState` and `tracks.applyChainState` apply a preset as the state
+it produced. `devices.setBypassState` and `racks.setState` set the bypass with
+the delta solo it clears. `sends.setAll` sets a track's whole send list and
+`routing.setStates` the inputs and outputs of each track it names. The others
+set one value: `devices.setInsertState`, `sidechains.setConfig`,
+`mods.setName`, `mods.setCurve` and `macros.setName`. Mod and macro values and
+links set through the API are not undoable, so they make no step. Undo keeps a destination's aux
+bus once a send has made it one.
+
+An automation edit comes as `automation.applyStates` (#3526). It takes `lanes`,
+each with `lane` and `clips` as a project file writes them and `index`, the
+lane's place, and `remove`, lane ids. Each state replaces its lane or creates
+it with its id, its points and its clips with their ids, and each removed lane
+is deleted with its clips. Undo and redo of an automation edit restore the
+same states, so the ids match the published ones. The call fails with
+`validation_failed` when a lane is listed twice, a clip names another lane, or
+a lane's `clipIds` differ from its `clips`; with `conflict` when another lane
+automates the target or holds a clip id; and with `not_found` when a removed
+lane is missing. A bake also publishes `mods.setLinksEnabled`, which takes
+`links`, each with `ownerPath`, `modIndex` and `target`, and `enabled`.
+
+A marker edit comes as `markers.setAll`, the whole marker list with each
+marker's `id`, `name`, `beat` and `colourArgb`. A repeated id fails with
+`validation_failed` and two markers at one beat with `conflict`.
+`project.setTempo` and `project.setTimeSignature` are undo steps and publish
+themselves. Creating an automation lane through `automation.createLane` is an
+undo step too.
+
+A track-tree edit comes as `tracks.setLayout` (#3540). It takes `tracks`, every
+track in project order with its `parentId`, its `childIds` in order and its
+`audioOutput`. A move, a group change or a reorder in a group sets the whole
+layout. Grouping also restores the new group track with `tracks.restore` first,
+and ungrouping deletes the group with `tracks.delete` after. Undo and redo
+restore the same layout and tracks, so a group keeps its id. The call fails
+with `validation_failed` when the layout misses or repeats a track, a parent is
+not a group, a parent's `childIds` and its children's `parentId` disagree, or a
+track is its own ancestor. Duplicating a track, creating a track with a device
+and adding the chord track publish the `tracks.restore` of what they made.
+
+`tracks.setEnabled` switches a track on or off by `trackId` and `enabled`;
+switching on a track that holds a device this build cannot load fails with
+`conflict`. `tracks.setMixerStrip` sets a track's `channelWidth` or
+`faderTopInset`, and `master.update` the master's `volume`, `pan` or `muted`.
+
+A drag publishes once. A step that can take merges stays `open` until a
+different step, an undo or redo, or a quarter second without a merge. The open
+step comes back in `open`, not in `steps`. A merge into a step already
+published comes as a new step whose `amends` names the one it replaces.
+
+`history.applyStep` runs `operations` as one undo step named `name`, made by
+the caller, and changes nothing if one fails: the error starts with
+`operation N (method)`. `tracks.create` takes `trackId`, which must be free, so
+a replayed track keeps its id; a taken id fails with `conflict`.
+`afterTrackId` places the new track after another. The application keeps up to
+1024 published steps.
+
+### Held controls
+
+A write to a control the user is holding fails with `conflict` and
+`details.reason` of `userHolding`, so the agent can try again later (#3489).
+That covers track volume and pan in `tracks.update`, a send's level in
+`sends.update`, `devices.setParameter` and `devices.setParameters`,
+`macros.setValue` and `project.setTempo`. Holding means a fader, knob or value
+label is mid-drag. A refused patch applies none of its fields. Inside a batch it
+fails the step, and the batch rolls back.
+
+### Proposals
+
+A proposal is a change an agent asks the user to approve (#3488).
+`proposals.propose` takes a `name` and `steps` in `batch.apply`'s form, checks
+them as `batch.apply` would, and changes nothing. One proposal waits at a time;
+a second gets `conflict`. The user applies or declines it in the app. Applying
+runs the steps through `batch.apply` under the proposer's identity and grant, as
+one undo step with the proposal's name and the proposer as author. A failed
+step undoes the others. Declining discards it, and so does replacing the project.
+
+`proposals.get` returns `pending` (`id`, `name`, `author`, step count) and
+`last`, the latest outcome: `applied`, `declined` or `failed` with its message.
+`proposals.propose` needs `edit`; `proposals.get` is a read.
+
+`batch.apply` also takes `devices.add`, `devices.setParameter` and
+`devices.setParameters`. A step can name a device an earlier step added with
+`{"$ref":"N.devicePath"}`; such a step is validated when it runs.
+
+Each `devices.setParameter` and `devices.setParameters` write is now one undo
+step, so `history.undo` takes back an agent's parameter change. A `sends.update`
+that changes only `level` sets the level without rebuilding the graph.
 
 ### Current-project save
 
@@ -197,12 +415,63 @@ while the project is played and edited, so its revision is checked only at
 start. An existing target is replaceable
 only when the request says `replace`.
 
+`analysis.measure` renders an explicit beat or time `range` of the mix offline
+and measures it, as a job (#3485). It is the mixing analysis the app runs from
+the mixer. With `depth` `tracks` (the default) it renders the master and every
+audio track, or the tracks in `trackIds`, each before the master's effects;
+with `master` it renders the master only. Each track and the master carry
+integrated and short-term LUFS, LRA (null under 3 s), sample and true peak
+(true peak on the master and references only), PLR, PSR, correlation, width,
+spectral centroid, flatness and rolloff, six tonal bands, and `bandsDb`: the
+1/3-octave bands whose edges `bandEdgesHz` lists. The render runs at 22.05 kHz,
+so only the bands under 11 kHz are measured; `fullBandwidth` renders at
+44.1 kHz for all 30. Tracks also carry their `trackId` and effect chain.
+`masking` names pairs of tracks by `trackIdA` and `trackIdB`, with the
+frequency range and a severity from 0 to 1. `timeline` slices the master into
+`segments` (16) by `startBeat` and `endBeat`. Up to four absolute
+`references` paths are measured as master fingerprints at their own rate.
+The render stops playback while it runs, so the operation is control-access and
+needs `edit`. It is refused while the app's own analysis, a render or a capture
+runs, a change to the project during the job fails it, and a result over 60 KiB
+fails it with a request to measure fewer tracks at once.
+
+`analysis.measurePass` measures what the user just heard (#3487): the latest
+pass the transport finished playing, read from the recent-audio buffer with no
+render and no transport stop. A pass ends at a stop, a loop wrap or a locate,
+so while a loop plays, the finished pass is the one before the current
+iteration. The result has the shape of `analysis.measure`, at the buffer's own rate, plus `passId` (the pass's first frame) and `cursor`: the
+buffer's frame count when the request ran, plus what render-ahead holds back.
+To compare before and after a change, an agent makes the change, measures, and
+later measures again with `after` set to that `cursor`; only a pass that began
+after it counts, so it holds no audio rendered before the change. With no such
+pass the request fails with `conflict` and the current `cursor` in
+`error.details`. It needs only `read` and runs as a job.
+
+The first request also starts measuring every track, post-fader, for each pass
+from then on (#3502), until the client disconnects. Each track in `tracks` has
+the loudness, peaks, dynamics and stereo figures of that pass, and `bandsDb`
+averaged over it, and `masking` compares those bands. A track has no spectral
+or tonal figures, and a pass played before the first request has no tracks.
+
 `tracks.freeze` renders a track offline as a job, without the progress window
 the track menu shows, and on completion the track plays the render in place of
 its devices. An engine that cannot plan the freeze reports the job
 `unsupported` with its reason. `tracks.unfreeze` is an immediate write. Unless
 the unload preference is off, the freeze closes those devices, so a plugin an
 unfreeze brings back loads after that write has returned.
+
+`tracks.bounce` renders what a track plays between `startBeat` and `endBeat`,
+clips or none (#3633), as a job, without the progress window the app shows.
+`inPlace` renders the track's instrument without its effects and replaces the
+track's clips in the range with the render; it is refused on a track with no
+instrument or a frozen one. `newTrack` renders the track's output with its
+effects, what reaches it from other tracks and the tracks keying its
+sidechains, onto a new media track after it. The job's result is the new clip;
+one undo takes the bounce back. A clip in the range that changes while it
+renders fails the job with nothing changed. A track
+with nothing to play in the range, the master, the chord track and a track
+whose external insert needs the live capture pass are refused with `conflict`
+before a job starts.
 
 ### Project lifecycle
 
@@ -228,6 +497,49 @@ the active engine range together without changing whether looping is enabled.
 The operation is edit-scoped, undoable in one step, and revision-neutral when
 the requested range already matches the project.
 
+### Timeline markers
+
+`markers.list` returns the project's markers in position order. Each marker has
+an `id`, a `name`, a `beat` and a `colourArgb`. `markers.create`,
+`markers.update` and `markers.delete` are edit-scoped, one undo step each, and
+`batch.apply` accepts them (#3490). Two markers never share a beat: a create or
+move onto a taken position fails with `conflict`. An update that changes nothing
+is revision-neutral.
+
+### Images of the session
+
+`timeline.image` and `ui.screenshot` are reads that return images (#3699). Each
+image is an object with `mimeType`, `width`, `height` and base64 `data`. Over MCP
+the image goes out as `image` content as well, so the model sees it, and the
+text copy and `structuredContent` carry the same object with `data` replaced by
+a note.
+
+`timeline.image` draws the arrangement from the model with the arrange view's own
+clip painters, so the picture does not depend on scroll, zoom or window size. It
+takes `startBeat` and `endBeat` (default: the whole song plus a bar), `width` and
+`trackHeight`, and returns a PNG with the range as `start` and `end` positions
+(`beat`, `bar`, `beatInBar`), `trackRows`, `clipCount`, and
+`clipsWithoutWaveform`: audio clips whose peaks had not loaded yet, which the
+next call shows.
+
+`ui.screenshot` captures MAGDA's main window as a JPEG, or with `windows: "all"`
+every MAGDA window, plugin editors included, at most 8, each at most `maxWidth`
+wide. `uncapturedWindowNames` lists the windows it could not capture, such as
+minimised ones. Off Windows, native plugin editors are not captured.
+
+Both fail with `conflict` when MAGDA's window is not open.
+
+### Device telemetry
+
+`devices.readTelemetry` takes a `devicePath` and returns what the device
+measures while it plays (#3491): `readings` is a list of `name`, `value` and
+`unit`, and `rendering` is false when nothing renders at the path, for example
+before the engine builds the device. The values are the latest block's, with no
+held peak, so the call is cheap enough to poll during playback. The Compressor
+reports `inputPeak`, `keyPeak`, `outputPeak` and `gainReduction`, the Limiter
+`inputPeak`, `outputPeak` and `gainReduction`, and the Clipper `inputPeak`, all
+in dB. Other devices return an empty list.
+
 ### Device preset discovery
 
 `devicePresets.list` takes the same `devicePath` used by the other device
@@ -243,6 +555,24 @@ plan. Parameter references move only when a stable identity proves the remap;
 references that cannot be preserved make the request fail before its one
 undoable commit, with the rejected plan in `error.details.referenceImpact`.
 Reapplying identical state is revision-neutral.
+
+`devicePresets.save` writes the addressed device's current state as a MAGDA
+preset: `name` is the preset, `category` the slash-separated folders it goes
+under. It returns the new entry as `devicePresets.list` would. A preset already
+at that name and category, the user's or a factory one, is replaced only with
+`overwrite: true`; otherwise the call fails with `Conflict`. Saving writes a
+file and leaves the project alone, so it is a control call and does not move the
+revision.
+
+Factory presets ship with MAGDA in a read-only folder laid out like the user's
+presets folder. They list and apply like the user's own; a user preset at the
+same name and category takes the factory one's place.
+
+`devices.catalog` lists a plug-in scanned in several formats in the format of
+the Prefer format setting. With a `format` filter it lists that format, whatever
+the setting. `devices.add`, `devices.replace` and `pads.setDevice` accept the
+catalogue id of every scanned format, including the formats the setting leaves
+out of the unfiltered list.
 
 `devices.replace` takes an existing `devicePath`, a `catalogId` from
 `devices.catalog`, and an optional opaque `presetId`. It stages the replacement
@@ -317,6 +647,16 @@ state. All four collections and every nested address are closed schemas.
 addition to its mixer and naming fields. Input monitoring uses the stable
 `off`, `in`, and `auto` values and does not expose a physical device identifier.
 The same value is projected by `tracks.get` and `tracks.list`.
+
+A track reports its fader as `volume` (linear gain, 0 to 2) and as `volumeDb`
+(up to +6.02 dB, null when silent). `tracks.update` takes either one, not both;
+a null `volumeDb` silences the track (#3493).
+
+`role` says what the track holds, as one id from a fixed list (`kick`, `hi-hat`,
+`electric-bass`, `lead-vocal`, ...; the schema enumerates them); `none` clears it. Other
+values are refused. It is saved with the project, a project role this build does
+not know loads as `none`, and the mix measurement reports it for each track in
+place of audio/MIDI (#3504).
 
 A multi-field patch is one undo action. Restating the current values is a
 revision-neutral no-op. Record-arm and input-monitor changes are rejected for
@@ -553,7 +893,51 @@ the job, and a result over 60 KiB fails it with a request to analyse the clip
 in parts. With `transcribe`, each phrase also carries its words as `text`,
 from the local speech model, with the track's name biasing its vocabulary (#3445, #3446). When the model cannot run, for example
 because it is not downloaded, the regions still come back, and the result
-carries the reason as `transcriptionError`.
+carries the reason as `transcriptionError`. With `mode` `activity` (#3494),
+the job finds where any instrument plays: every sound above the level is a
+region, voiced or not, listed as `regions` in place of `phrases`, with no
+breaths. A region's `loudness` is measured over its frames above the level.
+The derived level sits halfway in dB between the take's floor and its loudest
+frames, and at least 6 dB under them, so a part that plays throughout is one
+region. `transcribe` is refused in this mode.
+
+`clips.analyzePhase` finds the time offset and polarity of an arrangement
+audio clip against a `referenceClipId` that records the same source, such as
+kick in and out, snare top and bottom, or a bass DI and its amp (#3495). It is
+read-scoped and returns a job. The range is where both clips play, narrowed by
+an optional `startBeat` and `endBeat`, and at most its first 30 s are
+analysed; the result reports the range it used. Each clip must play the range
+from one event, and both at the same speed; looped and reversed clips are
+refused. The job cross-correlates the two sources over lags up to
+`maxOffsetMs` (20). `offsetSamples`, `offsetMs` and `offsetBeats` are positive
+when the clip plays later than the reference, so moving the clip by
+`-offsetBeats` lines it up. `inverted` is true when the clip's polarity is
+flipped, which the Utility device's polarity switches undo. `correlation` is
+the normalised correlation at the offset, from -1 to 1. `confidence` is 1
+minus the next-highest correlation peak over the one found: a steady tone,
+which matches itself every period, reads near 0, and so does a peak at the
+`maxOffsetMs` limit. A clip silent in the range fails the job.
+
+`clips.analyzeHealth` reports, for 1 to 16 arrangement audio clips, what the
+recording holds that the mix cannot fix (#3496). It is read-scoped and returns
+a job. Each clip reads the source audio its events play, before clip volume and
+gain; looped and reversed clips are refused. Per clip the result gives
+`peakDb`, `dcOffsetDb` (the largest channel mean), `noiseFloorDb` and the
+`sampleRates` of its files, then `findings`:
+
+- `clipping`: runs of three or more samples within 0.1% of full scale, with
+  `clippedSamples`, `regionCount` and up to 32 `regions` in timeline beats.
+  Runs under 50 ms apart are one region.
+- `dcOffset`: a DC offset above -60 dBFS, as `valueDb`.
+- `noise`: a noise floor above -60 dBFS, as `valueDb`. The floor is the level
+  of the quietest tenth of 50 ms frames, leaving out digital silence. It is
+  null when the take has no gaps at least 20 dB under its loud parts, since
+  the quiet parts of the playing are then not a floor.
+- `sampleRate`: a file whose `fileRate` differs from the `engineRate` the
+  audio device runs at. The result's `engineSampleRate` is null with no
+  device open, and then no clip gets this finding.
+
+A clip changed during the analysis fails the job.
 
 `clips.resize` takes `lengthBeats` and an `edge` of `start` or `end`. All three
 operations are edit-scoped and commit as one undo action. A move that restates
@@ -601,6 +985,14 @@ MIDI clips expose one stable per-clip ID space across notes, keyswitch notes,
 control changes, pitch bend, channel pressure, and polyphonic aftertouch.
 Keyswitches use the `note` event shape with `"keyswitch": true`; they remain
 ordinary notes on the MIDI wire while retaining their authored role.
+
+A `note` event may carry the note's MPE lanes: `pitchExpression` as
+`{beat, semitones, tension}` points, and `timbreExpression` and
+`pressureExpression` as `{beat, value, tension}` points. `beat` is relative to
+the note's start and must lie in 0..`lengthBeats`, `semitones` is -48..+48,
+`value` is 0..1 (the 7-bit wire value over 127), and `tension` is -3..+3. Points
+are sorted by beat on write. Reads include a lane only when it has points. An
+update that omits a lane keeps the note's points; an empty array clears them.
 
 - `clips.listMidiEvents` reads the complete typed event list.
 - `clips.addMidiEvents` atomically appends one or more events and assigns IDs.

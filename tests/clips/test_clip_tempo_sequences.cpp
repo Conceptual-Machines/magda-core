@@ -439,12 +439,12 @@ TEST_CASE("Restoring a loop length puts back its samples and its extent",
     REQUIRE(event->loopExtent == RegionExtent::Interpretation);
     const auto lengthSamples = event->loopLengthSamples;
 
-    clips.setLoopLength(clipId, 2.0, kProjectBpm);
+    clips.setLoopLength(clipId, 2.0);
     event = clips.getClip(clipId)->primaryEvent();
     REQUIRE(event->loopExtent == RegionExtent::Explicit);
     REQUIRE(event->loopLengthSeconds() == Approx(2.0));
 
-    clips.restoreLoopLength(clipId, lengthSamples, RegionExtent::Interpretation, kProjectBpm);
+    clips.restoreLoopLength(clipId, lengthSamples, RegionExtent::Interpretation);
     event = clips.getClip(clipId)->primaryEvent();
     REQUIRE(event->loopLengthSamples == lengthSamples);
     REQUIRE(event->loopExtent == RegionExtent::Interpretation);

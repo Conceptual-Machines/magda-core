@@ -9,6 +9,7 @@
 #include "magda/daw/audio/AudioThumbnailManager.hpp"
 #include "magda/daw/core/ClipInfo.hpp"
 #include "magda/daw/core/ClipManager.hpp"
+#include "magda/daw/core/MidiClipEdit.hpp"
 
 #define private public
 #include "AudioClipTestHelpers.hpp"
@@ -102,6 +103,7 @@ class ClipInspectorJuceTest final : public juce::UnitTest {
             [this] { testLoopEndUsesLoopLengthNotPlacementLength(); });
         magda::test::runWithCleanJuceState(
             [this] { testSelectingInterpretationLoopLeavesRegionAlone(); });
+        magda::test::runWithCleanJuceState([this] { testSessionMidiClipRowIsItsContentSpan(); });
     }
 
   private:
@@ -189,6 +191,48 @@ class ClipInspectorJuceTest final : public juce::UnitTest {
         inspector.setSelectedClip(seed.id);
         expectSourceBeatsDisplay(*this, inspector, 16.0);
         expectLoopEnd(*this, inspector, 12.0);
+    }
+
+    void testSessionMidiClipRowIsItsContentSpan() {
+        beginTest("A Session MIDI clip's Clip row shows and trims its content span");
+
+        ClipInfo seed;
+        seed.id = 9003;
+        seed.trackId = INVALID_TRACK_ID;
+        seed.view = ClipView::Session;
+        seed.setMidiContent();
+        seed.setPlacementBeats(0.0, 4.0);
+        MidiClipEdit::restore(seed, 2.0, 0.0, 0.0);
+        ClipManager::getInstance().restoreClip(seed);
+
+        ClipInspector inspector;
+        inspector.setBounds(0, 0, 360, 640);
+        inspector.setSelectedClip(seed.id);
+        expect(inspector.clipStartValue_->isVisible(), "The Clip row should show");
+        expectWithinAbsoluteError(inspector.clipStartValue_->getValue(), 2.0, 1e-9);
+        expectWithinAbsoluteError(inspector.clipEndValue_->getValue(), 6.0, 1e-9);
+        expectWithinAbsoluteError(inspector.clipLengthValue_->getValue(), 4.0, 1e-9);
+
+        // Moving the start keeps the end.
+        inspector.clipStartValue_->setValue(3.0);
+        const auto* clip = ClipManager::getInstance().getClip(seed.id);
+        expectWithinAbsoluteError(clip->midiFold().anchorBeats, 3.0, 1e-9);
+        expectWithinAbsoluteError(clip->placement.lengthBeats, 3.0, 1e-9);
+
+        inspector.clipEndValue_->setValue(8.0);
+        clip = ClipManager::getInstance().getClip(seed.id);
+        expectWithinAbsoluteError(clip->placement.lengthBeats, 5.0, 1e-9);
+
+        // With the loop on, the first pass runs from the start to the loop end and rests.
+        auto* live = ClipManager::getInstance().getClip(seed.id);
+        live->loopEnabled = true;
+        MidiClipEdit::restore(*live, 0.0, 4.0, 4.0);
+        inspector.clipPropertyChanged(seed.id);
+        expectWithinAbsoluteError(inspector.clipEndValue_->getValue(), 8.0, 1e-9);
+        expectWithinAbsoluteError(inspector.clipLengthValue_->getValue(), 8.0, 1e-9);
+        expect(!inspector.clipEndValue_->isEnabled(), "The end should rest with the loop on");
+
+        ClipManager::getInstance().clearAllClips();
     }
 
     // A region sized by the interpretation may overrun the file by rounding;

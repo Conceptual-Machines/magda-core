@@ -38,11 +38,12 @@ AutomationClipEditorContent::AutomationClipEditorContent() {
 
     timeRuler_ = std::make_unique<magda::TimeRuler>();
     timeRuler_->setDisplayMode(magda::TimeRuler::DisplayMode::BarsBeats);
+    timeRuler_->setUnit(magda::TimeRuler::Unit::Beats);
     timeRuler_->setGestureContext(magda::GestureContext::CurveEditor);
     timeRuler_->setLeftPadding(kEdgePad);
     timeRuler_->setLinkedViewport(&viewport_);
-    timeRuler_->onZoomChanged = [this](double newZoom, double anchorTime, int anchorScreenX) {
-        performAnchorPointZoom(newZoom, anchorTime, anchorScreenX);
+    timeRuler_->onZoomChanged = [this](double newZoom, double anchorBeat, int anchorScreenX) {
+        performAnchorPointZoom(newZoom, anchorBeat, anchorScreenX);
     };
     // The view already spans one loop cycle, or the clip, so fitting is a refit from zero.
     timeRuler_->onZoomToLoopRequested = [this](double, double) {
@@ -57,21 +58,17 @@ AutomationClipEditorContent::AutomationClipEditorContent() {
     // Loop marker drags set the clip's loop length. The loop always starts
     // at the clip start in the automation model, so the start marker is
     // pinned and only the end matters.
-    timeRuler_->onLoopRegionChanged = [this](double displayStart, double displayEnd) {
-        juce::ignoreUnused(displayStart);
+    timeRuler_->onLoopRegionChanged = [this](double, double endBeat) {
         const auto* clip = getClip();
         if (clip == nullptr || !clip->looping)
             return;
-        timeRuler_->setLoopRegion(0.0, juce::jmax(0.0, displayEnd), true, true);
+        timeRuler_->setLoopRegion(0.0, juce::jmax(0.0, endBeat), true, true);
     };
-    timeRuler_->onLoopDragEnded = [this](double displayStart, double displayEnd) {
-        juce::ignoreUnused(displayStart);
+    timeRuler_->onLoopDragEnded = [this](double, double endBeat) {
         const auto* clip = getClip();
         if (clip == nullptr || !clip->looping)
             return;
-        // Invert the ruler's display mapping with the same constant the
-        // display was built from, so the committed beats are gesture-exact.
-        const double lengthBeats = displaySecondsToBeats(displayEnd);
+        const double lengthBeats = endBeat;
         if (lengthBeats > 0.0) {
             magda::AutomationManager::getInstance().setClipLoopLength(selection_.clipId,
                                                                       lengthBeats);
@@ -309,7 +306,7 @@ void AutomationClipEditorContent::paintTrackGhost(juce::Graphics& g) {
     if (trackId == magda::INVALID_TRACK_ID)
         return;
 
-    const double tempo = rulerBpm_;
+    const double tempo = projectBpm_;
 
     // Absolute view only: in the looped (relative) view every automation
     // cycle plays against DIFFERENT arrangement content, so any single
@@ -346,64 +343,28 @@ void AutomationClipEditorContent::paintTrackGhost(juce::Graphics& g) {
         if (c == nullptr || c->view == magda::ClipView::Session)
             continue;
         const double cStart = c->getStartBeats(tempo);
-        const double cLenSeconds = c->getTimelineLength(tempo);
         const double cEnd = c->getEndBeats(tempo);
         if (cEnd <= arrStart || cStart >= arrEnd)
             continue;
 
         if (c->isMidi()) {
-            // Mirror ClipComponent::paintMidiNotes' display math (loop
-            // unroll, loop window, MIDI offsets) so the ghost agrees with
-            // what the arrangement actually renders.
-            const double beatsPerSecond = tempo / 60.0;
-            const double clipLengthInBeats = cLenSeconds * beatsPerSecond;
-            // A MIDI clip's loop is clip beats: reading it off an audio event
-            // would always miss, and the ghost would stop unrolling.
-            const double loopLengthBeats =
-                c->loopLengthBeats > 0.0 ? c->loopLengthBeats : clipLengthInBeats;
-            const double midiOffset = c->loopEnabled ? c->midiOffset : c->midiTrimOffset;
-            const double loopStart = c->loopStartBeats;
-            const double loopEnd = loopStart + loopLengthBeats;
-
-            const auto emitGhost = [&](double displayStart, double displayEnd, int pitch) {
-                displayStart = juce::jmax(displayStart, 0.0);
-                displayEnd = juce::jmin(displayEnd, clipLengthInBeats);
-                if (displayEnd <= displayStart)
-                    return;
-                const double arrBeat = cStart + displayStart;
-                if (arrBeat + (displayEnd - displayStart) <= arrStart || arrBeat >= arrEnd)
-                    return;
-                ghostNotes.push_back({arrBeat, displayEnd - displayStart, pitch, c->colour});
-                minPitch = juce::jmin(minPitch, pitch);
-                maxPitch = juce::jmax(maxPitch, pitch);
-            };
-
-            if (c->loopEnabled && loopLengthBeats > 0.0) {
-                const int numReps =
-                    static_cast<int>(std::ceil(clipLengthInBeats / loopLengthBeats));
-                for (int rep = 0; rep < numReps; ++rep) {
+            // Each note as the clip plays it, through the fold the arrangement draws with.
+            magda::forEachPlayedRange(
+                c->midiFold(), c->placement.lengthBeats,
+                [&](const magda::MidiFoldPass& pass, double from, double to) {
                     for (const auto& note : c->midiNotes) {
-                        const double sourceStart = juce::jmax(note.startBeat, loopStart);
-                        const double sourceEnd =
-                            juce::jmin(note.startBeat + note.lengthBeats, loopEnd);
-                        const double sourceLength = sourceEnd - sourceStart;
-                        if (sourceLength <= 0.0)
+                        const double start = juce::jmax(note.startBeat, from);
+                        const double end = juce::jmin(note.startBeat + note.lengthBeats, to);
+                        if (end <= start)
                             continue;
-                        const double noteBeat =
-                            loopStart +
-                            magda::wrapPhase(sourceStart - midiOffset - loopStart, loopLengthBeats);
-                        if (noteBeat < loopStart || noteBeat >= loopEnd)
+                        const double arrBeat = cStart + pass.timelineOfContentZero + start;
+                        if (arrBeat + (end - start) <= arrStart || arrBeat >= arrEnd)
                             continue;
-                        const double displayStart = (noteBeat - loopStart) + rep * loopLengthBeats;
-                        emitGhost(displayStart, displayStart + sourceLength, note.noteNumber);
+                        ghostNotes.push_back({arrBeat, end - start, note.noteNumber, c->colour});
+                        minPitch = juce::jmin(minPitch, note.noteNumber);
+                        maxPitch = juce::jmax(maxPitch, note.noteNumber);
                     }
-                }
-            } else {
-                for (const auto& note : c->midiNotes) {
-                    const double displayStart = note.startBeat - midiOffset;
-                    emitGhost(displayStart, displayStart + note.lengthBeats, note.noteNumber);
-                }
-            }
+                });
         } else if (c->isAudio() && magda::audioEventRef(*c).sourceFilePath().isNotEmpty()) {
             const float x0 = beatToPixelF(cStart);
             const float x1 = beatToPixelF(cEnd);
@@ -412,7 +373,7 @@ void AutomationClipEditorContent::paintTrackGhost(juce::Graphics& g) {
             ClipWaveformSpec spec;
             spec.tempo = tempo;
             spec.colour = c->colour.withAlpha(0.3f);
-            paintClipWaveform(g, *c, cid, area, cLenSeconds, spec);
+            paintClipWaveform(g, *c, cid, area, c->placement.lengthBeats, spec);
         }
     }
 
@@ -598,25 +559,20 @@ void AutomationClipEditorContent::updateView() {
     if (auto* tc = TimelineController::getCurrent()) {
         const auto& state = tc->getState();
         if (magda::isValidBpm(state.tempo.bpm))
-            rulerBpm_ = state.tempo.bpm;
+            projectBpm_ = state.tempo.bpm;
         timeRuler_->setTimeSignature(state.tempo.timeSignatureNumerator,
                                      state.tempo.timeSignatureDenominator);
-        timeRuler_->setTimelineLength(state.timelineLength);
+        timeRuler_->setTimelineLength(state.timelineLengthBeats);
     }
-    // All display positions derive from beats through the one constant the
-    // ruler itself maps with (it converts seconds back to beats internally),
-    // so ruler bars stay aligned with the editor's beat grid.
-    const double startSeconds = beatsToDisplaySeconds(clip->startBeats);
-    const double lengthSeconds = beatsToDisplaySeconds(span);
-    timeRuler_->setTempo(rulerBpm_);
+    timeRuler_->setTempo(projectBpm_);
     timeRuler_->setBarOrigin(0.0);
     timeRuler_->setZoom(horizontalZoom_);
-    timeRuler_->setClipLength(lengthSeconds);
-    timeRuler_->setTimeOffset(looped ? 0.0 : startSeconds);
+    timeRuler_->setClipLength(span);
+    timeRuler_->setTimeOffset(looped ? 0.0 : clip->startBeats);
     timeRuler_->setRelativeMode(looped);
     // Looped view shows exactly one loop cycle, so the loop strip spans the
     // whole display; hidden for non-looped clips.
-    timeRuler_->setLoopRegion(0.0, looped ? lengthSeconds : 0.0, looped, looped);
+    timeRuler_->setLoopRegion(0.0, looped ? span : 0.0, looped, looped);
     gridSettingsChanged();  // ruler grid + snap from the clip's settings
     timeRuler_->repaint();
 }
@@ -642,13 +598,12 @@ void AutomationClipEditorContent::layoutCanvas() {
     editor_->setPixelsPerBeat(horizontalZoom_);
 }
 
-void AutomationClipEditorContent::performAnchorPointZoom(double newZoom, double anchorTime,
+void AutomationClipEditorContent::performAnchorPointZoom(double newZoom, double anchorBeat,
                                                          int anchorScreenX) {
     const double clamped = juce::jlimit(kMinZoom, kMaxZoom, newZoom);
     if (clamped == horizontalZoom_)
         return;
 
-    const double anchorBeat = displaySecondsToBeats(anchorTime);
     horizontalZoom_ = clamped;
     layoutCanvas();
     timeRuler_->setZoom(horizontalZoom_);

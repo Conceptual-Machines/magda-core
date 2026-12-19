@@ -12,8 +12,10 @@
 #include <vector>
 
 #include "JuceTestStateGuard.hpp"
+#include "magda/daw/audio/analysis/TrackMeasurementTap.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/TrackManager.hpp"
+#include "magda/daw/engine/AudioEngine.hpp"
 #include "magda/daw/engine/host/EngineHost.hpp"
 
 namespace {
@@ -160,6 +162,7 @@ class EngineHostSessionCaptureTest final : public juce::UnitTest {
         magda::test::runWithCleanJuceState([this] { slotReplacementKeepsBothSources(); });
         magda::test::runWithCleanJuceState([this] { projectBoundaryForgetsOldSources(); });
         magda::test::runWithCleanJuceState([this] { masterCaptureWritesCallbackOutput(); });
+        magda::test::runWithCleanJuceState([this] { trackTapKeepsTheRingsPasses(); });
     }
 
   private:
@@ -308,7 +311,7 @@ class EngineHostSessionCaptureTest final : public juce::UnitTest {
         if (captured.size() == 1) {
             expectWithinAbsoluteError(captured[0].startBeats, 0.5, 0.03);
             expectWithinAbsoluteError(captured[0].lengthBeats, 0.5, 0.03);
-            expectWithinAbsoluteError(captured[0].midiOffset, 0.5, 0.03);
+            expectWithinAbsoluteError(captured[0].midiLoopPhaseBeats(), 0.5, 0.03);
         }
 
         pump(*devices.device, 10);
@@ -320,7 +323,7 @@ class EngineHostSessionCaptureTest final : public juce::UnitTest {
         if (captured.size() == 2) {
             expectWithinAbsoluteError(captured[1].startBeats, 1.2, 0.03);
             expectWithinAbsoluteError(captured[1].lengthBeats, 0.2, 0.03);
-            expectWithinAbsoluteError(captured[1].midiOffset, 1.2, 0.03);
+            expectWithinAbsoluteError(captured[1].midiLoopPhaseBeats(), 1.2, 0.03);
         }
 
         host.stop();
@@ -343,7 +346,7 @@ class EngineHostSessionCaptureTest final : public juce::UnitTest {
         pump(*devices.device, 10);
 
         host.setPunch(0.4, 0.6, true, true);
-        expect(host.startMidiRecording(0.1));
+        expect(host.startMidiRecording(0.2));
         pump(*devices.device, 30);
         settle(host);
 
@@ -353,7 +356,7 @@ class EngineHostSessionCaptureTest final : public juce::UnitTest {
         if (captured.size() == 1) {
             expectWithinAbsoluteError(captured[0].startBeats, 0.4, 0.000001);
             expectWithinAbsoluteError(captured[0].lengthBeats, 0.2, 0.000001);
-            expectWithinAbsoluteError(captured[0].midiOffset, 0.4, 0.000001);
+            expectWithinAbsoluteError(captured[0].midiLoopPhaseBeats(), 0.4, 0.000001);
         }
 
         host.stop();
@@ -614,6 +617,43 @@ class EngineHostSessionCaptureTest final : public juce::UnitTest {
             expectEquals(reader->lengthInSamples, static_cast<juce::int64>(4 * 480));
         reader.reset();
         file.deleteFile();
+        host.stop();
+        devices.closeAudioDevice();
+    }
+
+    void trackTapKeepsTheRingsPasses() {
+        beginTest("A track's measurement tap keeps each pass the ring holds, by its clock (#3502)");
+        CapturePumpManager devices;
+        expect(open(devices));
+        if (devices.device == nullptr)
+            return;
+
+        const auto track = magda::TrackManager::getInstance().createTrack("Measured");
+        magda::daw::engine_host::EngineHost host;
+        host.start(devices);
+        settle(host);
+        auto* tap = host.ensureTrackMeasurementTap(track);
+        expect(tap != nullptr);
+        if (tap == nullptr)
+            return;
+        tap->setMeasurementEnabled(true);
+
+        host.setLoop(true, 0.0, 1.0);
+        host.play();
+        pump(*devices.device, 120);  // half a second a pass at 120 BPM, so two and more
+        host.stopPlaying();
+        pump(*devices.device, 2);
+
+        const auto passes = host.recentPasses();
+        expectEquals(static_cast<int>(passes.passes.size()), 2);
+        for (const auto& pass : passes.passes) {
+            const auto levels = tap->getPassSnapshot(pass.clock);
+            expect(levels.has_value(), "pass at " + juce::String(pass.clock));
+            expect(levels.has_value() && levels->valid);
+        }
+        expect(!tap->currentPassClock().has_value(), "a stopped transport plays no pass");
+
+        host.removeTrackMeasurementTap(track);
         host.stop();
         devices.closeAudioDevice();
     }

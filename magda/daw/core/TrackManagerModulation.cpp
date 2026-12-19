@@ -6,6 +6,7 @@
 #include <set>
 
 #include "ModulatorEngine.hpp"
+#include "ModulatorType.hpp"
 #include "RackInfo.hpp"
 #include "SidechainTraversal.hpp"
 #include "TrackManager.hpp"
@@ -13,6 +14,21 @@
 namespace magda {
 
 namespace {
+
+/// Targets picked from a menu, with no overlay to drag an amount on: they link at 100% so the
+/// link is heard at once.
+bool pickedFromMenu(ControlTarget::Kind kind) {
+    switch (kind) {
+        case ControlTarget::Kind::ModParam:
+        case ControlTarget::Kind::RackChainSelector:
+        case ControlTarget::Kind::RackChainNoteDelay:
+        case ControlTarget::Kind::RackChainVolume:
+        case ControlTarget::Kind::RackChainPan:
+            return true;
+        default:
+            return false;
+    }
+}
 
 struct ModTickInputs {
     bool midiTriggered = false;
@@ -252,12 +268,8 @@ void TrackManager::setMacroTarget(const ChainNodePath& path, int macroIndex,
     if (!macro.getLink(target)) {
         MacroLink newLink;
         newLink.target = target;
-        // ModParam and chain-selector picks come from a menu (no drag overlay);
-        // 100% so the link is immediately audible. Knob-target picks default to
-        // 30% to leave headroom for the overlay drag.
-        const bool fromMenu = target.kind == ControlTarget::Kind::ModParam ||
-                              target.kind == ControlTarget::Kind::RackChainSelector;
-        newLink.amount = fromMenu ? 1.0f : 0.3f;
+        // Knob-target picks default to 30% to leave headroom for the overlay drag.
+        newLink.amount = pickedFromMenu(target.kind) ? 1.0f : 0.3f;
         newLink.bipolar = false;
         macro.links.push_back(newLink);
         notifyDeviceModifiersChanged(path.trackId);
@@ -281,11 +293,11 @@ void TrackManager::setMacroLinkAmount(const ChainNodePath& path, int macroIndex,
         macro.links.push_back(newLink);
         created = true;
     }
-    // ModParam links don't change device topology — keep the lighter
-    // notification so an open mod editor isn't torn down. Newly-created
-    // DeviceParam links need a modifier assignment, which trackDevices
-    // covers.
-    if (created && target.kind != ControlTarget::Kind::ModParam) {
+    // Only a new device-parameter or macro link needs a modifier assignment, which
+    // trackDevices covers; the rest keep the lighter notification so the UI holding
+    // them, such as an open mod editor, is not torn down mid-gesture.
+    if (created && (target.kind == ControlTarget::Kind::PluginParam ||
+                    target.kind == ControlTarget::Kind::DeviceMacro)) {
         notifyTrackDevicesChanged(path.trackId);
     } else {
         notifyDeviceModifiersChanged(path.trackId);
@@ -353,12 +365,15 @@ void TrackManager::removeMacroPage(const ChainNodePath& path) {
 // ----------------------------------------------------------------------------
 
 void TrackManager::addMod(const ChainNodePath& path, int slotIndex, ModType type,
-                          LFOWaveform waveform) {
+                          LFOWaveform waveform, const juce::String& extensionType) {
     auto node = resolveChainNode(path);
     if (!node.valid())
         return;
     auto& mods = *node.mods;
     if (slotIndex < 0 || slotIndex > static_cast<int>(mods.size()))
+        return;
+    const auto* extension = type == ModType::Extension ? findModulatorType(extensionType) : nullptr;
+    if (type == ModType::Extension && extension == nullptr)
         return;
     ModInfo newMod(slotIndex);
 
@@ -371,7 +386,11 @@ void TrackManager::addMod(const ChainNodePath& path, int slotIndex, ModType type
     // the A-D-R shape, which is rarely what you want from an ADSR.
     if (type == ModType::Envelope)
         newMod.triggerMode = LFOTriggerMode::MIDI;
-    if (waveform == LFOWaveform::Custom) {
+    if (extension != nullptr) {
+        newMod.extensionType = extension->id;
+        newMod.extensionState = extension->defaultState.clone();
+        newMod.name = extension->displayName + " " + juce::String(slotIndex + 1);
+    } else if (waveform == LFOWaveform::Custom) {
         newMod.name = "Curve " + juce::String(slotIndex + 1);
     } else {
         newMod.name = ModInfo::getDefaultName(slotIndex, type);
@@ -412,7 +431,7 @@ void TrackManager::setModTarget(const ChainNodePath& path, int modIndex,
     auto& mod = (*node.mods)[modIndex];
 
     if (target.isValid()) {
-        const float defaultAmount = target.kind == ControlTarget::Kind::ModParam ? 1.0f : 0.0f;
+        const float defaultAmount = pickedFromMenu(target.kind) ? 1.0f : 0.0f;
         mod.addLink(target, defaultAmount);
     }
     notifyDeviceModifiersChanged(path.trackId);
@@ -529,6 +548,48 @@ void TrackManager::setModSyncDivision(const ChainNodePath& path, int modIndex,
     notifyDeviceModifiersChanged(path.trackId);
     notifyModParameterChanged(path.trackId, path, mod.id, /*paramIndex=*/1,
                               static_cast<float>(syncDivisionToTeRateOrdinal(division)));
+}
+
+void TrackManager::setModStartDelay(const ChainNodePath& path, int modIndex,
+                                    const ChainNoteDelay& delay) {
+    auto node = resolveChainNode(path);
+    if (!indexInRange(node.mods, modIndex))
+        return;
+    auto& mod = (*node.mods)[modIndex];
+    mod.startDelay.mode = delay.mode;
+    mod.startDelay.ms = ChainNoteDelay::clampMs(delay.ms);
+    mod.startDelay.noteValue = ChainNoteDelay::clampedNoteValue(delay.noteValue);
+    notifyDeviceModifiersChanged(path.trackId);
+}
+
+void TrackManager::setModVelocityDepth(const ChainNodePath& path, int modIndex, float depth) {
+    auto node = resolveChainNode(path);
+    if (!indexInRange(node.mods, modIndex))
+        return;
+    (*node.mods)[modIndex].velocityDepth =
+        std::isfinite(depth) ? std::clamp(depth, 0.0f, 1.0f) : 0.0f;
+    notifyDeviceModifiersChanged(path.trackId);
+}
+
+void TrackManager::setModVelocityCurve(const ChainNodePath& path, int modIndex, float curve) {
+    auto node = resolveChainNode(path);
+    if (!indexInRange(node.mods, modIndex))
+        return;
+    (*node.mods)[modIndex].velocityCurve =
+        std::isfinite(curve) ? std::clamp(curve, -0.5f, 0.5f) : 0.0f;
+    notifyDeviceModifiersChanged(path.trackId);
+}
+
+void TrackManager::setModExtensionState(const ChainNodePath& path, int modIndex,
+                                        const juce::var& state) {
+    auto node = resolveChainNode(path);
+    if (!indexInRange(node.mods, modIndex))
+        return;
+    auto& mod = (*node.mods)[modIndex];
+    if (mod.type != ModType::Extension)
+        return;
+    mod.extensionState = state.clone();
+    notifyDeviceModifiersChanged(path.trackId);
 }
 
 void TrackManager::setModOneShot(const ChainNodePath& path, int modIndex, bool oneShot) {

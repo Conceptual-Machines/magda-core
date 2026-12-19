@@ -89,18 +89,8 @@ class AutomationClipEditorContent : public PanelContent,
     double horizontalZoom_ = 0.0;          // pixels per beat; 0 = fit on next layout
     juce::Rectangle<int> scaleStripArea_;  // left value scale, next to the viewport
 
-    // The ONE beats<->display-seconds conversion factor. TimeRuler's API is
-    // seconds-based but maps seconds to pixels with a constant tempo, so the
-    // editor derives every display position from beats with this bpm (set
-    // from the timeline controller in updateView) and inverts ruler gestures
-    // with the SAME value - never an ad-hoc refetch or a 120 fallback.
-    double rulerBpm_ = 120.0;
-    double beatsToDisplaySeconds(double beats) const {
-        return beats * 60.0 / rulerBpm_;
-    }
-    double displaySecondsToBeats(double seconds) const {
-        return seconds * rulerBpm_ / 60.0;
-    }
+    // The project tempo as of the last updateView, for the audio ghosts' source mapping.
+    double projectBpm_ = 120.0;
 
     // Header snap controls (reparented into the panel header bar)
     SmallButtonLookAndFeel smallButtonLF_;
@@ -124,7 +114,7 @@ class AutomationClipEditorContent : public PanelContent,
     void rebuildEditor();
     void updateView();
     void layoutCanvas();
-    void performAnchorPointZoom(double newZoom, double anchorTime, int anchorScreenX);
+    void performAnchorPointZoom(double newZoom, double anchorBeat, int anchorScreenX);
 
     // SelectionManagerListener
     void selectionTypeChanged(magda::SelectionType newType) override;

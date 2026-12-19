@@ -7,8 +7,12 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
+
+#include "EditOperation.hpp"
 
 namespace magda {
 
@@ -59,6 +63,11 @@ class UndoableCommand {
      * Only called if canMergeWith returned true.
      */
     virtual void mergeWith(const UndoableCommand* /*other*/) {}
+
+    /// The command as Remote API calls, read after execute() or a merge; empty when it has none.
+    virtual std::optional<EditForm> editForm() const {
+        return std::nullopt;
+    }
 };
 
 /**
@@ -87,6 +96,33 @@ class UndoManagerListener {
  */
 class UndoManager {
   public:
+    /** @brief One step on the undo or redo stack, as history readers see it. */
+    struct StepView {
+        juce::String description;
+        juce::String author;  ///< empty when the user made the step
+        std::uint64_t stamp =
+            0;  ///< from the stamp source, at the step's last commit, undo or redo
+    };
+
+    /** @brief A change to the history, reported after it lands. */
+    struct HistoryEvent {
+        enum class Kind {
+            Commit,  ///< a new step on the undo stack
+            Merge,   ///< a command merged into the top step
+            Undo,
+            Redo,
+            Clear,
+        };
+        Kind kind = Kind::Commit;
+        juce::String description;
+        juce::String author;
+        std::uint64_t stamp = 0;
+        std::uint64_t previousStamp = 0;  ///< the step's stamp before a merge, undo or redo
+        /// The step's command, valid until the next event; its editForm() is the step's form.
+        const UndoableCommand* command = nullptr;
+        bool canMerge = false;  ///< a later command of the same kind could merge in
+    };
+
     static UndoManager& getInstance();
 
     // Prevent copying
@@ -128,6 +164,7 @@ class UndoManager {
 
     /**
      * Get description of the command that would be undone.
+     * A step another author made reads "<author>: <description>".
      */
     juce::String getUndoDescription() const;
 
@@ -152,6 +189,9 @@ class UndoManager {
      */
     void beginCompoundOperation(const juce::String& description);
 
+    /** As above, and the step is recorded as made by author (empty for the user). */
+    void beginCompoundOperation(const juce::String& description, const juce::String& author);
+
     /**
      * End a compound operation.
      */
@@ -160,6 +200,17 @@ class UndoManager {
     /// Undo and discard every command the open compound has collected, newest
     /// first. The compound stays open, so its end records nothing.
     void rollbackCompoundOperation();
+
+    /// Open a compound whose commands are applied but never recorded, as for another copy's
+    /// step (#3559). Outermost only.
+    void beginUnrecordedOperation();
+
+    /**
+     * Close it. The stacks stay as they were, the next command starts a new step, and the
+     * project is unsaved until the next save. Returns the operations that reverse the commands,
+     * or nullopt when one has no form.
+     */
+    std::optional<std::vector<EditOperation>> endUnrecordedOperation();
 
     /**
      * Check if currently in a compound operation.
@@ -183,6 +234,17 @@ class UndoManager {
         return maxUndoSteps_;
     }
 
+    /// Undo stack, oldest first.
+    std::vector<StepView> undoSteps() const;
+    /// Redo stack, the next redo first.
+    std::vector<StepView> redoSteps() const;
+
+    /// Stamps a step each time it enters either stack; the Remote API stamps revisions.
+    void setStampSource(std::function<std::uint64_t()> source);
+
+    /// Told of every commit, merge, undo, redo and clear; one observer, on the message thread.
+    void setHistoryObserver(std::function<void(const HistoryEvent&)> observer);
+
     // Listener management
     void addListener(UndoManagerListener* listener);
     void removeListener(UndoManagerListener* listener);
@@ -192,6 +254,8 @@ class UndoManager {
         std::unique_ptr<UndoableCommand> command;
         std::uint64_t beforeStateId = 0;
         std::uint64_t afterStateId = 0;
+        juce::String author;
+        std::uint64_t stamp = 0;
     };
 
     UndoManager();
@@ -200,6 +264,11 @@ class UndoManager {
     void notifyListeners();
     void trimUndoStack();
     void updateProjectDirtyState();
+    std::uint64_t nextStamp() const;
+    static StepView viewOf(const HistoryEntry& entry);
+    void report(HistoryEvent::Kind kind, const HistoryEntry& entry,
+                std::uint64_t previousStamp = 0) const;
+    std::optional<std::vector<EditOperation>> finishUnrecorded();
 
     std::deque<HistoryEntry> undoStack_;
     std::deque<HistoryEntry> redoStack_;
@@ -207,8 +276,12 @@ class UndoManager {
     // Compound operation support
     int compoundDepth_ = 0;
     juce::String compoundDescription_;
+    juce::String compoundAuthor_;
     std::vector<std::unique_ptr<UndoableCommand>> compoundCommands_;
     std::uint64_t compoundBeforeStateId_ = 0;
+    bool compoundUnrecorded_ = false;
+    /// Set by an unrecorded operation; the next command must not merge into the top step.
+    bool mergeBarrier_ = false;
 
     size_t maxUndoSteps_ = 100;
 
@@ -217,7 +290,11 @@ class UndoManager {
     std::uint64_t currentStateId_ = 0;
     std::uint64_t savedStateId_ = 0;
     std::uint64_t nextStateId_ = 1;
+    /// No state reaches the saved one: an unrecorded change survives every undo.
+    static constexpr std::uint64_t kSavedStateGone = UINT64_MAX;
 
+    std::function<std::uint64_t()> stampSource_;
+    std::function<void(const HistoryEvent&)> historyObserver_;
     std::vector<UndoManagerListener*> listeners_;
 };
 
@@ -234,6 +311,8 @@ class CompoundCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return description_;
     }
+    /// Empty when any command in it has no form.
+    std::optional<EditForm> editForm() const override;
 
   private:
     juce::String description_;

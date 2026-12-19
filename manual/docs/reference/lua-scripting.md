@@ -199,11 +199,14 @@ end
 | `magda.clips.list_arrangement()` | array of tables | Each table: `{ id, track_id, name, start_beats, length_beats }` |
 | `magda.clips.set_name(id, name)` | — | |
 | `magda.clips.set_groove(id, template_name [, strength])` | — | Load a groove into the clip's [time bend](../time-bend.md) by name; `strength` (default 1) is the bend's AMOUNT. An empty name clears the bend. Raises an error for an unknown groove |
-| `magda.clips.add_midi_note(id, start_beats, note, length_beats [, velocity])` | boolean | Add a note; `velocity` defaults to 100 |
+| `magda.clips.add_midi_note(id, start_beats, note, length_beats [, velocity [, expression]])` | boolean | Add a note; `velocity` defaults to 100. `expression` is an optional MPE table, see below |
+| `magda.clips.notes(id)` | array of tables or nil | Each table: `{ note, velocity, start_beats, length_beats, keyswitch }`, plus the MPE lanes the note has. nil when the clip isn't a MIDI clip |
 | `magda.clips.quantize_notes(id, grid_beats, mode, {index, ...})` | boolean | Quantize the listed notes to a grid in beats; `mode` is `"start"`, `"length"` or `"both"` |
 | `magda.clips.slice_notes(id, subdivisions, {index, ...})` | boolean | Split each listed note into `subdivisions` equal parts (2 or more) |
 | `magda.clips.transpose_midi_clip(id, semitones)` | boolean | Transpose every note in a MIDI clip |
 | `magda.clips.colour(id)` | table or nil | `{ r, g, b }` with each component 0..127 (7-bit, sysex-ready) |
+
+An MPE table has up to three lanes. `pitch_expression` holds `{ beat, semitones, tension }` points, and `timbre_expression` and `pressure_expression` hold `{ beat, value, tension }` points. `beat` is relative to the note's start, from 0 to `length_beats`. `semitones` is -48 to +48, `value` is 0 to 1, and `tension` is -3 to +3 (default 0). MAGDA sorts the points by beat. `add_midi_note` returns false when a point is outside the note.
 
 Note indices are the ones `magda.selection.note_indices()` returns, counting from 0. The four note edits return false, and change nothing, when the clip isn't a MIDI clip or an argument is out of range (such as an empty index list). Each successful one is a single undo step.
 

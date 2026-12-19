@@ -68,7 +68,7 @@ class ArrangeBeatNativeTest final : public juce::UnitTest {
         };
 
         timeline.setTempo(120.0);
-        timeline.setTimelineLength(120.0);
+        timeline.setTimelineLengthBeats(240.0);
         timeline.setZoom(12.0);
         timeline.setSize(1600, 160);
         timeline.setLoopRegionBeats(8.0, 16.0);

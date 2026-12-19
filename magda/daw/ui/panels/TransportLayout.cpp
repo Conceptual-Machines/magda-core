@@ -3,6 +3,7 @@
 
 #include "TransportLayout.hpp"
 
+#include <algorithm>
 #include <vector>
 
 namespace magda::daw::ui::transport {
@@ -102,13 +103,20 @@ struct Metrics {
     int cpuTitle = 0;
     int cpuValue = 0;
     int banner = 0;
+
+    std::vector<TransportSlot> extensionSlots;
+
+    bool hasExtensionsIn(TransportSlot slot) const {
+        return std::ranges::find(extensionSlots, slot) != extensionSlots.end();
+    }
 };
 
 int scaled(int basePx, float densityScale) {
     return juce::roundToInt(static_cast<float>(basePx) * densityScale);
 }
 
-Metrics metricsFor(int width, int height, const TextWidths& text, float densityScale) {
+Metrics metricsFor(int width, int height, const TextWidths& text, float densityScale,
+                   const std::vector<TransportSlot>& extensionSlots) {
     Metrics m;
     m.width = width;
     m.height = height;
@@ -151,6 +159,7 @@ Metrics metricsFor(int width, int height, const TextWidths& text, float densityS
     m.cpuTitle = text.cpuTitle;
     m.cpuValue = text.cpuValue;
     m.banner = text.banner;
+    m.extensionSlots = extensionSlots;
     return m;
 }
 
@@ -174,9 +183,13 @@ enum class Group : std::uint8_t {
     Selection,
     Loop,
     Grid,
+    ExtensionsBeforeMemory,
     Memory,
+    ExtensionsBeforeQwerty,
     Qwerty,
+    ExtensionsBeforeCpu,
     Cpu,
+    ExtensionsAfterCpu,
     Overflow,
 };
 
@@ -317,6 +330,19 @@ int buildMemory(Layout& l, const Metrics& m, int x) {
     return x - x0;
 }
 
+// The buttons of one slot, in their order; l.extensions keeps every button's place by its index.
+int buildExtensions(Layout& l, const Metrics& m, int x, TransportSlot slot) {
+    const int x0 = x;
+    l.extensions.resize(m.extensionSlots.size());
+    for (std::size_t i = 0; i < m.extensionSlots.size(); ++i) {
+        if (m.extensionSlots[i] != slot)
+            continue;
+        l.extensions[i] = {x, m.buttonY, m.buttonSize, m.buttonSize};
+        x += m.buttonSize + m.buttonGap;
+    }
+    return x - x0 - m.buttonGap;
+}
+
 int buildQwerty(Layout& l, const Metrics& m, int x) {
     l.qwerty = {x, m.buttonY, m.buttonSize, m.buttonSize};
     return m.buttonSize;
@@ -352,6 +378,14 @@ int build(Group group, Layout& l, const Metrics& m, int x) {
             return buildLoop(l, m, x);
         case Group::Grid:
             return buildGrid(l, m, x);
+        case Group::ExtensionsBeforeMemory:
+            return buildExtensions(l, m, x, TransportSlot::BeforeMemory);
+        case Group::ExtensionsBeforeQwerty:
+            return buildExtensions(l, m, x, TransportSlot::BeforeQwerty);
+        case Group::ExtensionsBeforeCpu:
+            return buildExtensions(l, m, x, TransportSlot::BeforeCpu);
+        case Group::ExtensionsAfterCpu:
+            return buildExtensions(l, m, x, TransportSlot::AfterCpu);
         case Group::Memory:
             return buildMemory(l, m, x);
         case Group::Qwerty:
@@ -393,7 +427,7 @@ struct Runs {
     std::vector<Group> left, centre, right;
 };
 
-Runs runsFor(const Layout& l) {
+Runs runsFor(const Layout& l, const Metrics& m) {
     Runs runs;
     runs.left.push_back(Group::Buttons);
     if (l.punchVisible)
@@ -409,9 +443,17 @@ Runs runsFor(const Layout& l) {
     if (l.gridVisible)
         runs.right.push_back(Group::Grid);
     if (l.rightClusterVisible) {
+        const auto extensionsIn = [&](TransportSlot slot, Group group) {
+            if (m.hasExtensionsIn(slot))
+                runs.right.push_back(group);
+        };
+        extensionsIn(TransportSlot::BeforeMemory, Group::ExtensionsBeforeMemory);
         runs.right.push_back(Group::Memory);
+        extensionsIn(TransportSlot::BeforeQwerty, Group::ExtensionsBeforeQwerty);
         runs.right.push_back(Group::Qwerty);
+        extensionsIn(TransportSlot::BeforeCpu, Group::ExtensionsBeforeCpu);
         runs.right.push_back(Group::Cpu);
+        extensionsIn(TransportSlot::AfterCpu, Group::ExtensionsAfterCpu);
     } else {
         runs.right.push_back(Group::Overflow);
     }
@@ -426,7 +468,7 @@ int packedWidth(const std::vector<Group>& run, const Layout& l, const Metrics& m
 }
 
 int requiredWidth(const Layout& l, const Metrics& m) {
-    const auto runs = runsFor(l);
+    const auto runs = runsFor(l, m);
     return (2 * m.edgePad) + packedWidth(runs.left, l, m) + packedWidth(runs.centre, l, m) +
            packedWidth(runs.right, l, m) + (2 * m.groupGap);
 }
@@ -497,7 +539,7 @@ void placeBanner(Layout& l, const Metrics& m, const std::vector<juce::Range<int>
 }
 
 void arrange(Layout& l, const Metrics& m) {
-    const auto runs = runsFor(l);
+    const auto runs = runsFor(l, m);
     const int slack = juce::jmax(0, m.width - requiredWidth(l, m));
     std::vector<juce::Range<int>> spans;
 
@@ -512,8 +554,9 @@ void arrange(Layout& l, const Metrics& m) {
 
 }  // namespace
 
-Layout compute(int width, int height, const TextWidths& text, float densityScale) {
-    const Metrics m = metricsFor(width, height, text, densityScale);
+Layout compute(int width, int height, const TextWidths& text, float densityScale,
+               const std::vector<TransportSlot>& extensionSlots) {
+    const Metrics m = metricsFor(width, height, text, densityScale, extensionSlots);
 
     Layout l;
     for (auto section : kDropOrder) {

@@ -9,6 +9,7 @@
 
 #include "ActiveTheme.hpp"
 #include "FontManager.hpp"
+#include "ThemedComboBox.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
 
 namespace magda {
@@ -22,6 +23,21 @@ class MainLookAndFeel : public juce::LookAndFeel_V4 {
 
     juce::Font getPopupMenuFont() override {
         return FontManager::getInstance().getUIFont(13.0f);
+    }
+
+    // Every dropdown without a look of its own, alert windows' included, is drawn in the theme.
+    void drawComboBox(juce::Graphics& g, int width, int height, bool /*isButtonDown*/,
+                      int /*buttonX*/, int /*buttonY*/, int /*buttonW*/, int /*buttonH*/,
+                      juce::ComboBox& box) override {
+        themed_combo_box::draw(g, width, height, box);
+    }
+
+    void positionComboBoxText(juce::ComboBox& box, juce::Label& label) override {
+        themed_combo_box::positionText(box, label);
+    }
+
+    juce::Font getComboBoxFont(juce::ComboBox& /*box*/) override {
+        return themed_combo_box::font();
     }
 
     void drawDocumentWindowTitleBar(juce::DocumentWindow& window, juce::Graphics& g, int w, int h,

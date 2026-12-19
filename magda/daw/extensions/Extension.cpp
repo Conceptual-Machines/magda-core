@@ -3,6 +3,9 @@
 
 #include "extensions/Extension.hpp"
 
+#include "project/VersionHistory.hpp"
+#include "version.hpp"
+
 namespace magda::extensions {
 
 namespace {
@@ -27,6 +30,10 @@ const Edition& defaultEdition() {
 
 }  // namespace
 
+juce::String Edition::displayVersion() const {
+    return version.isNotEmpty() ? version : juce::String(MAGDA_VERSION);
+}
+
 bool registerExtension(ExtensionFactory factory) {
     if (factory == nullptr)
         return false;
@@ -47,7 +54,6 @@ void createExtensions() {
             if (!reg.edition)
                 reg.edition = std::move(edition);
         }
-        juce::Logger::writeToLog(juce::String("[extensions] Loaded ") + extension->id());
         reg.instances.push_back(std::move(extension));
     }
 }
@@ -62,6 +68,7 @@ void startExtensions(AppContext& context) {
 
 void destroyExtensions() {
     auto& reg = registry();
+    VersionHistory::getInstance().clearSource();
     if (reg.started)
         for (auto it = reg.instances.rbegin(); it != reg.instances.rend(); ++it)
             (*it)->onShutdown();
@@ -81,6 +88,14 @@ std::vector<juce::String> loadedExtensionIds() {
 const Edition& currentEdition() {
     const auto& reg = registry();
     return reg.edition ? *reg.edition : defaultEdition();
+}
+
+bool setVersionHistorySource(std::shared_ptr<VersionHistorySource> source) {
+    return VersionHistory::getInstance().setSource(std::move(source));
+}
+
+void clearVersionHistorySource() {
+    VersionHistory::getInstance().clearSource();
 }
 
 }  // namespace magda::extensions

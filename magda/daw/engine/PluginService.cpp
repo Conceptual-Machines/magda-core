@@ -497,7 +497,12 @@ void PluginService::startScan(std::function<void(float, const juce::String&)> pr
                                         DBG("  - " << failed);
                                 }
 
-                                saveList();
+                                // A successful scan that found nothing empties the store;
+                                // saveKnownPlugins refuses an empty list (#3676).
+                                if (success && numPlugins == 0)
+                                    clearList();
+                                else
+                                    saveList();
 
                                 if (success) {
                                     Config::getInstance().setTotalPluginCount(numPlugins);

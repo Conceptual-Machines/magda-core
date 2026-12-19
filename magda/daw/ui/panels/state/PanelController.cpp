@@ -53,6 +53,77 @@ void applyPersistedTabOrder(PanelState& panel, const std::vector<std::string>& s
     panel.activeTabIndex = std::max(panel.activeTabIndex, 0);
 }
 
+void applyPersistedSideLayout(PanelState& left, PanelState& right,
+                              const std::vector<std::string>& savedLeft,
+                              const std::vector<std::string>& savedRight) {
+    if (savedLeft.empty() && savedRight.empty())
+        return;
+
+    const auto activeLeft = left.getActiveContentType();
+    const auto activeRight = right.getActiveContentType();
+
+    std::vector<PanelContentType> sideTabs = left.tabs;
+    sideTabs.insert(sideTabs.end(), right.tabs.begin(), right.tabs.end());
+
+    std::vector<PanelContentType> newLeft;
+    std::vector<PanelContentType> newRight;
+    const auto placed = [&](PanelContentType type) {
+        return std::ranges::contains(newLeft, type) || std::ranges::contains(newRight, type);
+    };
+    const auto hasRoom = [](const std::vector<PanelContentType>& tabs) {
+        return static_cast<int>(tabs.size()) < kMaxPanelTabs;
+    };
+
+    const auto place = [&](std::vector<PanelContentType>& tabs,
+                           const std::vector<std::string>& saved) {
+        for (const auto& id : saved) {
+            const auto type = contentTypeFromId(juce::String(id));
+            if (type && std::ranges::contains(sideTabs, *type) && !placed(*type) && hasRoom(tabs))
+                tabs.push_back(*type);
+        }
+    };
+    place(newLeft, savedLeft);
+    place(newRight, savedRight);
+
+    const auto returnHome = [&](const std::vector<PanelContentType>& defaults,
+                                std::vector<PanelContentType>& home,
+                                std::vector<PanelContentType>& away) {
+        for (auto type : defaults) {
+            if (!placed(type))
+                (hasRoom(home) ? home : away).push_back(type);
+        }
+    };
+    returnHome(left.tabs, newLeft, newRight);
+    returnHome(right.tabs, newRight, newLeft);
+
+    if (newLeft.empty() || newRight.empty())
+        return;
+
+    left.tabs = std::move(newLeft);
+    right.tabs = std::move(newRight);
+    left.activeTabIndex = std::max(left.getTabIndex(activeLeft), 0);
+    right.activeTabIndex = std::max(right.getTabIndex(activeRight), 0);
+}
+
+bool moveTab(PanelState& from, PanelState& to, PanelContentType type, int insertIndex) {
+    const int sourceIndex = from.getTabIndex(type);
+    if (sourceIndex < 0 || from.tabs.size() <= 1 ||
+        static_cast<int>(to.tabs.size()) >= kMaxPanelTabs || to.hasContentType(type))
+        return false;
+
+    const auto sourceActive = from.getActiveContentType();
+    from.tabs.erase(from.tabs.begin() + sourceIndex);
+    from.activeTabIndex =
+        sourceActive == type ? std::min(from.activeTabIndex, static_cast<int>(from.tabs.size()) - 1)
+                             : from.getTabIndex(sourceActive);
+
+    const int size = static_cast<int>(to.tabs.size());
+    const int at = insertIndex >= 0 && insertIndex < size ? insertIndex : size;
+    to.tabs.insert(to.tabs.begin() + at, type);
+    to.activeTabIndex = at;
+    return true;
+}
+
 void applyPersistedActiveTab(PanelState& panel, const std::string& savedActiveTab) {
     if (savedActiveTab.empty())
         return;
@@ -78,8 +149,9 @@ PanelController::PanelController() : state_(getDefaultPanelStates()) {
 void PanelController::restoreFromConfig() {
     const auto& config = magda::Config::getInstance();
 
-    applyPersistedTabOrder(state_.leftPanel, config.getLeftPanelTabs().tabOrder);
-    applyPersistedTabOrder(state_.rightPanel, config.getRightPanelTabs().tabOrder);
+    applyPersistedSideLayout(state_.leftPanel, state_.rightPanel,
+                             config.getLeftPanelTabs().tabOrder,
+                             config.getRightPanelTabs().tabOrder);
     applyPersistedTabOrder(state_.bottomPanel, config.getBottomPanelTabs().tabOrder);
 
     // Only the side panels restore a front tab. The bottom panel's active tab
@@ -155,6 +227,8 @@ void PanelController::dispatch(const PanelEvent& event) {
                 handleRemoveTab(e);
             } else if constexpr (std::is_same_v<T, ReorderTabsEvent>) {
                 handleReorderTabs(e);
+            } else if constexpr (std::is_same_v<T, MoveTabEvent>) {
+                handleMoveTab(e);
             } else if constexpr (std::is_same_v<T, ResetPanelsToDefaultEvent>) {
                 handleResetToDefaults(e);
             }
@@ -176,6 +250,11 @@ void PanelController::toggleCollapsed(PanelLocation panel) {
 
 void PanelController::setCollapsed(PanelLocation panel, bool collapsed) {
     dispatch(SetPanelCollapsedEvent{panel, collapsed});
+}
+
+void PanelController::moveTab(PanelLocation from, PanelLocation to, PanelContentType contentType,
+                              int insertIndex) {
+    dispatch(MoveTabEvent{from, to, contentType, insertIndex});
 }
 
 void PanelController::resetToDefaults() {
@@ -267,8 +346,7 @@ void PanelController::handleSetSize(const SetPanelSizeEvent& event) {
 void PanelController::handleAddTab(const AddTabEvent& event) {
     auto& panel = state_.getPanel(event.panel);
 
-    // Max 4 tabs
-    if (panel.tabs.size() >= 4)
+    if (static_cast<int>(panel.tabs.size()) >= kMaxPanelTabs)
         return;
 
     // Don't add duplicate
@@ -327,6 +405,19 @@ void PanelController::handleReorderTabs(const ReorderTabsEvent& event) {
     panel.activeTabIndex = std::max(panel.activeTabIndex, 0);
 
     notifyPanelChanged(event.panel);
+}
+
+void PanelController::handleMoveTab(const MoveTabEvent& event) {
+    if (event.from == event.to || event.from == PanelLocation::Bottom ||
+        event.to == PanelLocation::Bottom)
+        return;
+
+    if (!magda::daw::ui::moveTab(state_.getPanel(event.from), state_.getPanel(event.to),
+                                 event.contentType, event.insertIndex))
+        return;
+
+    notifyPanelChanged(event.from);
+    notifyPanelChanged(event.to);
 }
 
 void PanelController::handleResetToDefaults(const ResetPanelsToDefaultEvent& /*event*/) {

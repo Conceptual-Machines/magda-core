@@ -58,6 +58,9 @@ struct LaunchRequest {
     /// looping.
     std::optional<double> position;
 
+    /// For Kind::loop, where in the material each repeat starts (LaunchHandle::setLooping).
+    double loopFromBeats = 0.0;
+
     /// The slot whose run a play joins, for a scene launch. Absent for a plain
     /// launch.
     std::optional<SlotKey> syncTo;
@@ -164,10 +167,13 @@ class LaunchRequestQueue {
         /**
          * @brief Re-trigger @p key every @p beats.
          * @param beats The interval, or nothing to stop looping.
+         * @param fromBeats Where in the material each repeat starts.
          */
-        void setLooping(const SlotKey& key, std::optional<double> beats) {
-            queue_.push(
-                LaunchRequest{.key = key, .kind = LaunchRequest::Kind::loop, .position = beats});
+        void setLooping(const SlotKey& key, std::optional<double> beats, double fromBeats = 0.0) {
+            queue_.push(LaunchRequest{.key = key,
+                                      .kind = LaunchRequest::Kind::loop,
+                                      .position = beats,
+                                      .loopFromBeats = fromBeats});
         }
 
         /**

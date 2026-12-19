@@ -72,6 +72,8 @@ add_library(magda_engine STATIC
     exec/PlanLayoutDump.cpp
     exec/PlanValues.cpp
     exec/BandSplitter.cpp
+    exec/ChokeGate.cpp
+    exec/NoteDelayLine.cpp
     exec/ModulationLiveness.cpp
     exec/RuntimeStateStore.cpp
     exec/EngineSession.cpp
@@ -79,6 +81,8 @@ add_library(magda_engine STATIC
     exec/PlanExecutor.hpp
     exec/PlanLayout.hpp
     exec/BandSplitter.hpp
+    exec/ChokeGate.hpp
+    exec/NoteDelayLine.hpp
     exec/KeyFilter.hpp
     exec/PlanLayoutDump.hpp
     exec/PlanValues.hpp
@@ -109,9 +113,13 @@ add_library(magda_engine STATIC
     param/ModBridge.hpp
     param/ModSources.hpp
     param/ModRuntime.hpp
+    tap/MeasureTap.cpp
+    tap/MeasureTap.hpp
     tap/NoteOnTap.hpp
     tap/RecordTap.cpp
     tap/RecordTap.hpp
+    tap/TrackInputTap.cpp
+    tap/TrackInputTap.hpp
     launch/FollowActions.cpp
     launch/FollowActions.hpp
     launch/LaunchHandle.cpp

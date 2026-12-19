@@ -28,27 +28,6 @@ namespace magda {
 
 namespace {
 
-// Route through the position-aware tempo facade when wired (message thread);
-// fall back to constant-tempo bpm only before injection.
-double clipTimelineStart(const ClipInfo& clip, double bpm) {
-    if (auto* tc = TimelineController::getCurrent(); tc && tc->tempoMap())
-        return clip.getTimelineStart(*tc->tempoMap());
-    return clip.getTimelineStart(bpm);
-}
-
-double clipTimelineEnd(const ClipInfo& clip, double bpm) {
-    if (auto* tc = TimelineController::getCurrent(); tc && tc->tempoMap())
-        return clip.getTimelineEnd(*tc->tempoMap());
-    return clip.getTimelineEnd(bpm);
-}
-
-double clipTimelineLengthBeats(const ClipInfo& clip, double bpm) {
-    if (clip.placement.lengthBeats > 0.0)
-        return clip.placement.lengthBeats;
-    const double resolvedBpm = isValidBpm(bpm) ? bpm : DEFAULT_BPM;
-    return clip.getTimelineLength(resolvedBpm) * resolvedBpm / 60.0;
-}
-
 // Tracks a move may put this selection on, which is the same question a file
 // drop, a keyboard nudge and a clip drag ask, of the same table
 // (TrackTypes.hpp).
@@ -102,18 +81,15 @@ void TrackContentPanel::createClipFromTimeSelection() {
             const auto* track = TrackManager::getInstance().getTrack(trackId);
 
             if (track) {
-                double length = selection.endTime - selection.startTime;
-                const double bpm = getTempo();
-
                 // Create MIDI clip by default (tracks are hybrid - can contain both MIDI and audio)
                 auto cmd = std::make_unique<CreateClipCommand>(
-                    ClipType::MIDI, trackId, BeatPosition{selection.startTime * bpm / 60.0},
-                    BeatDuration{length * bpm / 60.0});
-                UndoManager::getInstance().executeCommand(std::move(cmd));
+                    ClipType::MIDI, trackId, BeatPosition{selection.startBeats},
+                    BeatDuration{selection.endBeats - selection.startBeats});
+                auto* cmdPtr = cmd.get();
+                const bool created = UndoManager::getInstance().executeCommand(std::move(cmd));
 
-                // Find the newly created clip to select it
-                auto clipId =
-                    ClipManager::getInstance().getClipAtPosition(trackId, selection.startTime);
+                // Select the newly created clip
+                const auto clipId = created ? cmdPtr->getCreatedClipId() : INVALID_CLIP_ID;
                 if (clipId != INVALID_CLIP_ID)
                     lastCreatedClip = clipId;
             }
@@ -314,13 +290,14 @@ void TrackContentPanel::startMultiClipDrag(ClipId anchorClipId, const juce::Poin
         isMultiClipDuplicating_ = true;
     anchorClipId_ = anchorClipId;
     multiClipDragStartPos_ = startPos;
-    multiClipDragDeltaTime_ = 0.0;
+    multiClipDragStartScrollX_ = scrollX_;
+    multiClipDragDeltaBeats_ = 0.0;
     multiClipDragSlotDelta_ = 0;
 
     // Get the anchor clip's start time and track index
     const auto* anchorClip = ClipManager::getInstance().getClip(anchorClipId);
     if (anchorClip) {
-        multiClipDragStartTime_ = clipTimelineStart(*anchorClip, tempoBPM);
+        multiClipDragStartBeat_ = anchorClip->placement.startBeat;
     }
     beginClipDragTargets(std::vector<ClipId>(selectedClips.begin(), selectedClips.end()),
                          anchorClipId);
@@ -332,7 +309,7 @@ void TrackContentPanel::startMultiClipDrag(ClipId anchorClipId, const juce::Poin
         if (clip) {
             ClipDragInfo info;
             info.clipId = clipId;
-            info.originalStartTime = clipTimelineStart(*clip, tempoBPM);
+            info.originalStartBeat = clip->placement.startBeat;
             info.originalTrackId = clip->trackId;
 
             // Find track index
@@ -355,30 +332,27 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
     // Copy-vs-move was latched in startMultiClipDrag from the copy-drag
     // gesture; updateMultiClipDrag only renders/commits that decision.
 
-    // currentZoom is ppb - convert pixel delta to time through beats
+    // currentZoom is ppb
     if (currentZoom <= 0 || tempoBPM <= 0) {
         return;
     }
 
-    int deltaX = currentPos.x - multiClipDragStartPos_.x;
-    double deltaBeats = deltaX / currentZoom;
-    double deltaTime = deltaBeats * 60.0 / tempoBPM;
+    const int deltaX = currentPos.x - multiClipDragStartPos_.x +
+                       static_cast<int>(scrollX_ - multiClipDragStartScrollX_);
+    const double deltaBeats = deltaX / currentZoom;
 
-    // Calculate new anchor time with snapping
-    double newAnchorTime = juce::jmax(0.0, multiClipDragStartTime_ + deltaTime);
-    if (snapTimeToGrid) {
-        double snappedTime = snapTimeToGrid(newAnchorTime);
-        // Magnetic snap threshold (convert time diff to pixels through beats)
-        double snapDeltaBeats = std::abs((snappedTime - newAnchorTime) * tempoBPM / 60.0);
-        double snapDeltaPixels = snapDeltaBeats * currentZoom;
-        if (snapDeltaPixels <= 15) {  // SNAP_THRESHOLD_PIXELS
-            newAnchorTime = snappedTime;
+    // Calculate new anchor beat with snapping
+    double newAnchorBeat = juce::jmax(0.0, multiClipDragStartBeat_ + deltaBeats);
+    if (snapBeatsToGrid) {
+        const double snappedBeat = snapBeatsToGrid(newAnchorBeat);
+        if (std::abs(snappedBeat - newAnchorBeat) * currentZoom <= 15) {  // SNAP_THRESHOLD_PIXELS
+            newAnchorBeat = snappedBeat;
         }
     }
 
-    double actualDeltaTime = newAnchorTime - multiClipDragStartTime_;
-    multiClipDragDeltaTime_ =
-        actualDeltaTime;  // Store for finishMultiClipDrag — no pixel round-trip
+    const double actualDeltaBeats = newAnchorBeat - multiClipDragStartBeat_;
+    multiClipDragDeltaBeats_ =
+        actualDeltaBeats;  // Store for finishMultiClipDrag, no pixel round-trip
 
     // Vertical travel, counted in lanes that can hold the selection rather than
     // in lanes: a lane the drag cannot land on is stepped over, so it is not
@@ -398,15 +372,15 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
     if (isMultiClipDuplicating_) {
         // Copy-on-drag: show ghosts at NEW positions, keep originals in place
         for (const auto& dragInfo : multiClipDragInfos_) {
-            double newStartTime = juce::jmax(0.0, dragInfo.originalStartTime + actualDeltaTime);
             const int targetTrackIdx =
                 ghostLaneFor(dragInfo.originalTrackId, dragInfo.originalTrackIndex);
 
             const auto* clip = ClipManager::getInstance().getClip(dragInfo.clipId);
             if (clip) {
-                int ghostX = beatsToPixel(newStartTime * tempoBPM / 60.0);
-                double ghostBeats = clipTimelineLengthBeats(*clip, tempoBPM);
-                int ghostWidth = static_cast<int>(std::round(ghostBeats * currentZoom));
+                const double ghostStart =
+                    juce::jmax(0.0, dragInfo.originalStartBeat + actualDeltaBeats);
+                int ghostX = beatsToPixel(ghostStart);
+                int ghostWidth = beatsToPixel(ghostStart + clip->placement.lengthBeats) - ghostX;
                 auto trackArea = getTrackLaneArea(targetTrackIdx);
                 setClipGhost(dragInfo.clipId,
                              {ghostX, trackArea.getY() + 2, juce::jmax(10, ghostWidth),
@@ -417,14 +391,14 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
     } else if (multiClipDragSlotDelta_ != 0) {
         // Cross-track move: show ghosts on target track, keep originals in place
         for (const auto& dragInfo : multiClipDragInfos_) {
-            double newStartTime = juce::jmax(0.0, dragInfo.originalStartTime + actualDeltaTime);
             const int targetTrackIdx =
                 ghostLaneFor(dragInfo.originalTrackId, dragInfo.originalTrackIndex);
             const auto* clip = ClipManager::getInstance().getClip(dragInfo.clipId);
             if (clip) {
-                int ghostX = beatsToPixel(newStartTime * tempoBPM / 60.0);
-                double ghostBeats = clipTimelineLengthBeats(*clip, tempoBPM);
-                int ghostWidth = static_cast<int>(std::round(ghostBeats * currentZoom));
+                const double ghostStart =
+                    juce::jmax(0.0, dragInfo.originalStartBeat + actualDeltaBeats);
+                int ghostX = beatsToPixel(ghostStart);
+                int ghostWidth = beatsToPixel(ghostStart + clip->placement.lengthBeats) - ghostX;
                 auto trackArea = getTrackLaneArea(targetTrackIdx);
                 setClipGhost(dragInfo.clipId,
                              {ghostX, trackArea.getY() + 2, juce::jmax(10, ghostWidth),
@@ -437,11 +411,12 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
         clearAllClipGhosts();
         // Update clip component X positions directly
         for (const auto& dragInfo : multiClipDragInfos_) {
-            double newStartTime = juce::jmax(0.0, dragInfo.originalStartTime + actualDeltaTime);
+            const double newStartBeat =
+                juce::jmax(0.0, dragInfo.originalStartBeat + actualDeltaBeats);
             for (auto& clipComp : clipComponents_) {
                 if (clipComp->getClipId() == dragInfo.clipId) {
-                    int newX = beatsToPixel(newStartTime * tempoBPM / 60.0);
-                    clipComp->setTopLeftPosition(newX, clipComp->getY());
+                    int newX = beatsToPixel(newStartBeat);
+                    clipComp->setExtent(clipComp->getExtentInParent().withX(newX));
                     break;
                 }
             }
@@ -449,7 +424,7 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
     }
 }
 
-void TrackContentPanel::finishMultiClipDrag() {
+void TrackContentPanel::finishMultiClipDrag(bool keepsOverlap) {
     if (!isMovingMultipleClips_ || multiClipDragInfos_.empty()) {
         isMovingMultipleClips_ = false;
         return;
@@ -459,7 +434,7 @@ void TrackContentPanel::finishMultiClipDrag() {
     clearAllClipGhosts();
 
     // Use the deltas stored during updateMultiClipDrag — never re-derive from pixels
-    double actualDeltaTime = multiClipDragDeltaTime_;
+    const double actualDeltaBeats = multiClipDragDeltaBeats_;
     int slotDelta = multiClipDragSlotDelta_;
 
     bool hasTrackChange = slotDelta != 0;
@@ -467,64 +442,75 @@ void TrackContentPanel::finishMultiClipDrag() {
     std::unordered_set<ClipId> duplicatedClipIds;
 
     if (isMultiClipDuplicating_) {
-        // Copy-on-drag: create duplicates at final positions through undo system
-        if (isCompound) {
-            UndoManager::getInstance().beginCompoundOperation(
-                isMultiClipGhosting_ ? "Duplicate Clips as Ghosts" : "Duplicate Clips");
-        }
+        // Copy-on-drag: create duplicates at final positions through undo system. One step even
+        // for one clip, since the trim under the copies is a step of its own.
+        UndoManager::getInstance().beginCompoundOperation(
+            isMultiClipGhosting_ ? "Duplicate Clips as Ghosts" : "Duplicate Clips");
 
         std::vector<std::unique_ptr<DuplicateClipCommand>> commands;
+        std::vector<const DuplicateClipCommand*> made;
         for (const auto& dragInfo : multiClipDragInfos_) {
-            double newStartTime = juce::jmax(0.0, dragInfo.originalStartTime + actualDeltaTime);
+            const double newStartBeat =
+                juce::jmax(0.0, dragInfo.originalStartBeat + actualDeltaBeats);
             TrackId targetTrackId = clipDragTargetTrackId(dragInfo.originalTrackId, slotDelta);
-            const double bpm = getTempo();
             auto cmd = std::make_unique<DuplicateClipCommand>(
-                dragInfo.clipId, BeatPosition{newStartTime * bpm / 60.0}, targetTrackId, bpm, -1,
+                dragInfo.clipId, BeatPosition{newStartBeat}, targetTrackId, getTempo(), -1,
                 isMultiClipGhosting_);
+            // Every copy is made before any is trimmed under, so none cuts a later source.
+            cmd->setTrimsUnder(false);
             commands.push_back(std::move(cmd));
         }
 
         for (auto& cmd : commands) {
             DuplicateClipCommand* cmdPtr = cmd.get();
-            UndoManager::getInstance().executeCommand(std::move(cmd));
+            // A command that changed nothing is dropped, and its pointer with it.
+            if (!UndoManager::getInstance().executeCommand(std::move(cmd)))
+                continue;
             ClipId dupId = cmdPtr->getDuplicatedClipId();
             if (dupId != INVALID_CLIP_ID) {
                 duplicatedClipIds.insert(dupId);
+                made.push_back(cmdPtr);
             }
         }
 
-        if (isCompound) {
-            UndoManager::getInstance().endCompoundOperation();
+        if (!made.empty()) {
+            auto trim = std::make_unique<TrimUnderClipsCommand>(std::move(made));
+            trim->setKeepsOverlap(keepsOverlap);
+            UndoManager::getInstance().executeCommand(std::move(trim));
         }
+        UndoManager::getInstance().endCompoundOperation();
     } else {
         // Normal move: apply to original clips through undo system
         if (isCompound) {
             UndoManager::getInstance().beginCompoundOperation("Move Clips");
         }
 
-        for (const auto& dragInfo : multiClipDragInfos_) {
-            double newStartTime = juce::jmax(0.0, dragInfo.originalStartTime + actualDeltaTime);
-            const double bpm = getTempo();
-            auto cmd = std::make_unique<MoveClipCommand>(
-                dragInfo.clipId, BeatPosition{newStartTime * bpm / 60.0}, bpm);
-            UndoManager::getInstance().executeCommand(std::move(cmd));
+        // One command each, to its track and beat together: the clips move as a block, so none
+        // trims another on the way (ClipManager::resolveOverlaps).
+        std::unordered_set<ClipId> moving;
+        for (const auto& dragInfo : multiClipDragInfos_)
+            moving.insert(dragInfo.clipId);
 
-            // Move to new track if needed
+        for (const auto& dragInfo : multiClipDragInfos_) {
+            const double newStartBeat =
+                juce::jmax(0.0, dragInfo.originalStartBeat + actualDeltaBeats);
+
+            // A track that refuses the clip leaves it on its own track. Asked here, not left to
+            // the command, so a refused move is not an empty undo step.
             TrackId targetTrackId = clipDragTargetTrackId(dragInfo.originalTrackId, slotDelta);
             if (targetTrackId != dragInfo.originalTrackId) {
-                // Asked before the command is built, not because the command
-                // would let it through -- it refuses the same targets -- but
-                // because a refused command is still an undo step that does
-                // nothing, and the clip stays where it was either way.
                 const auto* target = TrackManager::getInstance().getTrack(targetTrackId);
                 const auto* dragged = ClipManager::getInstance().getClip(dragInfo.clipId);
-                if (target != nullptr && dragged != nullptr &&
-                    trackAcceptsClip(*target, *dragged)) {
-                    auto trackCmd =
-                        std::make_unique<MoveClipToTrackCommand>(dragInfo.clipId, targetTrackId);
-                    UndoManager::getInstance().executeCommand(std::move(trackCmd));
-                }
+                if (target == nullptr || dragged == nullptr || !trackAcceptsClip(*target, *dragged))
+                    targetTrackId = INVALID_TRACK_ID;
+            } else {
+                targetTrackId = INVALID_TRACK_ID;
             }
+
+            auto move = std::make_unique<MoveClipCommand>(
+                dragInfo.clipId, BeatPosition{newStartBeat}, getTempo(), targetTrackId, moving);
+            move->setKeepsOverlap(keepsOverlap);
+            UndoManager::getInstance().executeCommand(std::move(move));
         }
 
         if (isCompound) {
@@ -632,22 +618,15 @@ bool TrackContentPanel::nudgeSelectedClipsHorizontally(int direction) {
             anchorStartBeat = std::min(anchorStartBeat, clip->placement.startBeat);
     }
 
-    // The earliest clip anchors the move so the selection keeps its internal
-    // spacing, the same contract a multi-clip drag has.
-    //
-    // The step comes from whichever grid is actually drawn. In Seconds mode
-    // that is a 1/2/5-based interval in seconds, unrelated to the beat
-    // subdivision getSnapBeatFraction() returns — at 90 BPM and 40 px/beat the
-    // ruler shows 1 s lines while the beat fraction is 2 beats (1.333 s), so
-    // taking beats there would move the clip off every visible line. Resolve
-    // in the displayed domain, then convert the target back to beats.
+    // The earliest clip anchors the move so the selection keeps its internal spacing.
+    // The step follows the drawn grid: only an auto seconds grid steps in seconds.
     const auto& state = timelineController->getState();
     interaction::HorizontalNudge nudge;
     nudge.snapToGrid = state.display.snapEnabled;
     nudge.direction = direction;
 
     double deltaBeats = 0.0;
-    if (state.display.timeDisplayMode == TimeDisplayMode::Seconds) {
+    if (state.usesSecondsGrid()) {
         const double anchorSeconds = beatsToSeconds(anchorStartBeat);
         nudge.anchorPosition = anchorSeconds;
         nudge.gridStep = state.getSnapInterval();
@@ -798,8 +777,8 @@ void TrackContentPanel::splitClipsAtSelectionBoundaries() {
     if (!selection.isActive())
         return;
 
-    double start = selection.startTime;
-    double end = selection.endTime;
+    const double start = selection.startBeats;
+    const double end = selection.endBeats;
 
     const auto& clips = ClipManager::getInstance().getArrangementClips();
 
@@ -820,8 +799,8 @@ void TrackContentPanel::splitClipsAtSelectionBoundaries() {
         if (!selection.includesTrack(trackIndex))
             continue;
 
-        double clipStart = clipTimelineStart(clip, getTempo());
-        double clipEnd = clipTimelineEnd(clip, getTempo());
+        const double clipStart = clip.placement.startBeat;
+        const double clipEnd = clip.placement.endBeat();
         bool needsLeft = (clipStart < start && clipEnd > start);
         bool needsRight = (clipStart < end && clipEnd > end);
 
@@ -845,9 +824,8 @@ void TrackContentPanel::splitClipsAtSelectionBoundaries() {
 
         // Split at left boundary first — the right piece gets a new ID
         if (info.needsLeftSplit) {
-            const double bpm = getTempo();
-            auto cmd = std::make_unique<SplitClipCommand>(info.clipId,
-                                                          BeatPosition{start * bpm / 60.0}, bpm);
+            auto cmd =
+                std::make_unique<SplitClipCommand>(info.clipId, BeatPosition{start}, getTempo());
             auto* cmdPtr = cmd.get();
             UndoManager::getInstance().executeCommand(std::move(cmd));
             // The right piece (from start onward) is the one that may need a right split
@@ -857,11 +835,9 @@ void TrackContentPanel::splitClipsAtSelectionBoundaries() {
         // Split at right boundary — use the right piece from the left split if applicable
         if (info.needsRightSplit) {
             const auto* clip = ClipManager::getInstance().getClip(rightSideId);
-            if (clip && end > clipTimelineStart(*clip, getTempo()) &&
-                end < clipTimelineEnd(*clip, getTempo())) {
-                const double bpm = getTempo();
-                auto cmd = std::make_unique<SplitClipCommand>(rightSideId,
-                                                              BeatPosition{end * bpm / 60.0}, bpm);
+            if (clip && end > clip->placement.startBeat && end < clip->placement.endBeat()) {
+                auto cmd =
+                    std::make_unique<SplitClipCommand>(rightSideId, BeatPosition{end}, getTempo());
                 UndoManager::getInstance().executeCommand(std::move(cmd));
             }
         }
@@ -899,37 +875,35 @@ void TrackContentPanel::captureClipsInTimeSelection() {
         }
 
         // Check if clip overlaps with selection time range
-        double clipStart = clipTimelineStart(clip, getTempo());
-        double clipEnd = clipTimelineEnd(clip, getTempo());
-        if (clipStart < selection.endTime && clipEnd > selection.startTime) {
+        if (clip.placement.startBeat < selection.endBeats &&
+            clip.placement.endBeat() > selection.startBeats) {
             // Clip overlaps with selection - capture it
             TimeSelectionClipInfo info;
             info.clipId = clip.id;
-            info.originalStartTime = clipStart;
+            info.originalStartBeat = clip.placement.startBeat;
             clipsInTimeSelection_.push_back(info);
         }
     }
 }
 
-void TrackContentPanel::moveClipsWithTimeSelection(double deltaTime) {
+void TrackContentPanel::moveClipsWithTimeSelection(double deltaBeats) {
     if (clipsInTimeSelection_.empty()) {
         return;
     }
 
     // Update all clip components visually
     for (const auto& info : clipsInTimeSelection_) {
-        double newStartTime = juce::jmax(0.0, info.originalStartTime + deltaTime);
+        const double startBeats = juce::jmax(0.0, info.originalStartBeat + deltaBeats);
 
         // Find the clip component and update its position
         for (auto& clipComp : clipComponents_) {
             if (clipComp->getClipId() == info.clipId) {
                 const auto* clip = ClipManager::getInstance().getClip(info.clipId);
                 if (clip) {
-                    int newX = beatsToPixel(newStartTime * tempoBPM / 60.0);
-                    double clipBts = clipTimelineLengthBeats(*clip, tempoBPM);
-                    int clipWidth = static_cast<int>(std::round(clipBts * currentZoom));
-                    clipComp->setBounds(newX, clipComp->getY(), juce::jmax(10, clipWidth),
-                                        clipComp->getHeight());
+                    int newX = beatsToPixel(startBeats);
+                    int clipWidth = beatsToPixel(startBeats + clip->placement.lengthBeats) - newX;
+                    clipComp->setExtent(
+                        {newX, clipComp->getY(), juce::jmax(10, clipWidth), clipComp->getHeight()});
                 }
                 break;
             }
@@ -937,7 +911,7 @@ void TrackContentPanel::moveClipsWithTimeSelection(double deltaTime) {
     }
 }
 
-void TrackContentPanel::commitClipsInTimeSelection(double deltaTime) {
+void TrackContentPanel::commitClipsInTimeSelection(double deltaBeats, bool keepsOverlap) {
     if (clipsInTimeSelection_.empty()) {
         return;
     }
@@ -947,12 +921,15 @@ void TrackContentPanel::commitClipsInTimeSelection(double deltaTime) {
         UndoManager::getInstance().beginCompoundOperation("Move Clips");
     }
 
-    // Commit all clip moves through the undo system
+    // Commit all clip moves through the undo system, as one block that trims only what it lands on
+    std::unordered_set<ClipId> moving;
+    for (const auto& info : clipsInTimeSelection_)
+        moving.insert(info.clipId);
     for (const auto& info : clipsInTimeSelection_) {
-        double newStartTime = juce::jmax(0.0, info.originalStartTime + deltaTime);
-        const double bpm = getTempo();
-        auto cmd = std::make_unique<MoveClipCommand>(info.clipId,
-                                                     BeatPosition{newStartTime * bpm / 60.0}, bpm);
+        const double newStartBeat = juce::jmax(0.0, info.originalStartBeat + deltaBeats);
+        auto cmd = std::make_unique<MoveClipCommand>(info.clipId, BeatPosition{newStartBeat},
+                                                     getTempo(), INVALID_TRACK_ID, moving);
+        cmd->setKeepsOverlap(keepsOverlap);
         UndoManager::getInstance().executeCommand(std::move(cmd));
     }
 
@@ -967,7 +944,7 @@ void TrackContentPanel::commitClipsInTimeSelection(double deltaTime) {
     updateClipComponentPositions();
 }
 
-void TrackContentPanel::previewSelectionCopy(double deltaTime) {
+void TrackContentPanel::previewSelectionCopy(double deltaBeats) {
     for (const auto& info : clipsInTimeSelection_) {
         const auto* clip = ClipManager::getInstance().getClip(info.clipId);
         if (clip == nullptr)
@@ -976,26 +953,26 @@ void TrackContentPanel::previewSelectionCopy(double deltaTime) {
         if (lane == visibleTrackIds_.end())
             continue;
 
-        const double sliceStart = std::max(info.originalStartTime, moveSelectionOriginalStart);
-        const double sliceEnd =
-            std::min(clipTimelineEnd(*clip, tempoBPM), moveSelectionOriginalEnd);
-        const int left = beatsToPixel((sliceStart + deltaTime) * tempoBPM / 60.0);
-        const int right = beatsToPixel((sliceEnd + deltaTime) * tempoBPM / 60.0);
+        const double sliceStart = std::max(info.originalStartBeat, moveSelectionOriginalStartBeats);
+        const double sliceEnd = std::min(clip->placement.endBeat(), moveSelectionOriginalEndBeats);
+        const int left = beatsToPixel(sliceStart + deltaBeats);
+        const int right = beatsToPixel(sliceEnd + deltaBeats);
         const auto laneArea =
             getTrackLaneArea(static_cast<int>(std::distance(visibleTrackIds_.begin(), lane)));
         setClipGhost(
             info.clipId,
             {left, laneArea.getY() + 2, juce::jmax(10, right - left), laneArea.getHeight() - 4},
-            clip->colour, sliceStart - info.originalStartTime);
+            clip->colour, sliceStart - info.originalStartBeat);
     }
 }
 
-void TrackContentPanel::commitSelectionCopy(double deltaTime) {
+void TrackContentPanel::commitSelectionCopy(double deltaBeats, bool keepsOverlap) {
     clearAllClipGhosts();
     auto& clipManager = ClipManager::getInstance();
     auto& undoManager = UndoManager::getInstance();
     const double bpm = getTempo();
     std::unordered_set<ClipId> copies;
+    std::vector<const DuplicateClipCommand*> copyCommands;
 
     // Each copy is the whole clip, trimmed to the slice with the commands a selection-edge trim
     // uses, so its content offset comes out as that trim would leave it.
@@ -1004,29 +981,45 @@ void TrackContentPanel::commitSelectionCopy(double deltaTime) {
         const auto* clip = clipManager.getClip(info.clipId);
         if (clip == nullptr)
             continue;
-        const double clipStart = info.originalStartTime;
-        const double clipEnd = clipTimelineEnd(*clip, bpm);
-        const double sliceStart = std::max(clipStart, moveSelectionOriginalStart);
-        const double sliceEnd = std::min(clipEnd, moveSelectionOriginalEnd);
+        const double clipStart = info.originalStartBeat;
+        const double clipEnd = clip->placement.endBeat();
+        const double sliceStart = std::max(clipStart, moveSelectionOriginalStartBeats);
+        const double sliceEnd = std::min(clipEnd, moveSelectionOriginalEndBeats);
         if (sliceEnd <= sliceStart)
             continue;
 
+        // Nothing is trimmed until every copy is made: a copy could land on a later source.
+        const bool trimsEnd = sliceEnd < clipEnd;
+        const bool trimsStart = sliceStart > clipStart;
         auto duplicate = std::make_unique<DuplicateClipCommand>(
-            info.clipId, BeatPosition{(clipStart + deltaTime) * bpm / 60.0}, clip->trackId, bpm);
+            info.clipId, BeatPosition{clipStart + deltaBeats}, clip->trackId, bpm);
+        duplicate->setTrimsUnder(false);
         auto* duplicateCommand = duplicate.get();
         if (!undoManager.executeCommand(std::move(duplicate)))
             continue;
         const ClipId copy = duplicateCommand->getDuplicatedClipId();
         if (copy == INVALID_CLIP_ID)
             continue;
+        copyCommands.push_back(duplicateCommand);
 
-        if (sliceEnd < clipEnd)
-            undoManager.executeCommand(std::make_unique<ResizeClipCommand>(
-                copy, BeatDuration{(sliceEnd - clipStart) * bpm / 60.0}, false, bpm));
-        if (sliceStart > clipStart)
-            undoManager.executeCommand(std::make_unique<ResizeClipCommand>(
-                copy, BeatDuration{(sliceEnd - sliceStart) * bpm / 60.0}, true, bpm));
+        if (trimsEnd) {
+            auto resize = std::make_unique<ResizeClipCommand>(
+                copy, BeatDuration{sliceEnd - clipStart}, false, bpm);
+            resize->setTrimsUnder(false);
+            undoManager.executeCommand(std::move(resize));
+        }
+        if (trimsStart) {
+            auto resize = std::make_unique<ResizeClipCommand>(
+                copy, BeatDuration{sliceEnd - sliceStart}, true, bpm);
+            resize->setTrimsUnder(false);
+            undoManager.executeCommand(std::move(resize));
+        }
         copies.insert(copy);
+    }
+    if (!copyCommands.empty()) {
+        auto trim = std::make_unique<TrimUnderClipsCommand>(copyCommands);
+        trim->setKeepsOverlap(keepsOverlap);
+        undoManager.executeCommand(std::move(trim));
     }
     undoManager.endCompoundOperation();
 
@@ -1044,18 +1037,21 @@ namespace {
 /** @brief A clip's ghost shows its content dimmed, laid out as on the clip: an audio clip's
  *         waveform, a MIDI clip's notes (#3342). */
 void paintGhostContent(juce::Graphics& g, ClipId clipId, juce::Rectangle<int> ghostBounds,
-                       double contentOffsetSeconds, double tempo, double pixelsPerBeat) {
+                       double contentOffsetBeats, double tempo, double pixelsPerBeat) {
     const auto* clip = ClipManager::getInstance().getClip(clipId);
     if (clip == nullptr || ClipComponent::isChordClip(*clip))
         return;
 
     // The whole clip's extent at the ghost's position; a slice ghost shows only its part.
-    const double pixelsPerSecond = pixelsPerBeat * tempo / 60.0;
-    const double lengthSeconds = clip->getTimelineLength(tempo);
-    const juce::Rectangle<int> content(
-        ghostBounds.getX() - juce::roundToInt(contentOffsetSeconds * pixelsPerSecond),
-        ghostBounds.getY(), juce::roundToInt(lengthSeconds * pixelsPerSecond),
-        ghostBounds.getHeight());
+    const double lengthBeats = clip->placement.lengthBeats;
+    // Clamped like a clip's bounds, so a long clip at deep zoom stays inside int.
+    const auto toPixels = [pixelsPerBeat](double beats) {
+        constexpr double limit = (1 << 30) - 1;
+        return static_cast<int>(juce::jlimit(-limit, limit, std::round(beats * pixelsPerBeat)));
+    };
+    const juce::Rectangle<int> content(ghostBounds.getX() - toPixels(contentOffsetBeats),
+                                       ghostBounds.getY(), toPixels(lengthBeats),
+                                       ghostBounds.getHeight());
     const int headerHeight = interaction::ClipMetrics::headerHeightFor(content.getHeight());
     const auto ink = deriveClipInk(clip->colour).withAlpha(0.5f);
 
@@ -1065,9 +1061,7 @@ void paintGhostContent(juce::Graphics& g, ClipId clipId, juce::Rectangle<int> gh
     if (clip->isMidi()) {
         const auto noteArea =
             content.withTrimmedTop(headerHeight + 3).withTrimmedBottom(3).reduced(1, 0);
-        const double midiOffset = clip->loopEnabled ? clip->midiOffset : clip->midiTrimOffset;
-        daw::ui::paintClipMidiNotes(g, *clip, noteArea, ink, lengthSeconds * tempo / 60.0,
-                                    midiOffset);
+        daw::ui::paintClipMidiNotes(g, *clip, noteArea, ink, lengthBeats, clip->midiFold());
         return;
     }
 
@@ -1083,19 +1077,19 @@ void paintGhostContent(juce::Graphics& g, ClipId clipId, juce::Rectangle<int> gh
     spec.raw = araPluginForClip(clip->id).has_value();
     daw::ui::paintClipWaveform(
         g, *clip, clipId, waveformArea.reduced(0, juce::jmax(1, waveformArea.getHeight() / 14)),
-        lengthSeconds, spec);
+        lengthBeats, spec);
 }
 
 }  // namespace
 
 void TrackContentPanel::setClipGhost(ClipId clipId, const juce::Rectangle<int>& bounds,
-                                     const juce::Colour& colour, double contentOffsetSeconds) {
+                                     const juce::Colour& colour, double contentOffsetBeats) {
     // Update existing ghost or add new one
     for (auto& ghost : clipGhosts_) {
         if (ghost.clipId == clipId) {
             ghost.bounds = bounds;
             ghost.colour = colour;
-            ghost.contentOffsetSeconds = contentOffsetSeconds;
+            ghost.contentOffsetBeats = contentOffsetBeats;
             repaintVisible();
             return;
         }
@@ -1106,7 +1100,7 @@ void TrackContentPanel::setClipGhost(ClipId clipId, const juce::Rectangle<int>& 
     ghost.clipId = clipId;
     ghost.bounds = bounds;
     ghost.colour = colour;
-    ghost.contentOffsetSeconds = contentOffsetSeconds;
+    ghost.contentOffsetBeats = contentOffsetBeats;
     clipGhosts_.push_back(ghost);
     repaintVisible();
 }
@@ -1140,19 +1134,24 @@ void TrackContentPanel::paintClipGhosts(juce::Graphics& g) {
     }
 
     for (const auto& ghost : clipGhosts_) {
+        // Cut to the panel, as a clip component is, so dash loops stay small too.
+        const auto shape = cutToView(ghost.bounds);
+        if (shape.isEmpty())
+            continue;
+
         // Draw ghost clip with semi-transparent fill
         g.setColour(ghost.colour.withAlpha(0.3f));
-        g.fillRoundedRectangle(ghost.bounds.toFloat(), 4.0f);
-        paintGhostContent(g, ghost.clipId, ghost.bounds, ghost.contentOffsetSeconds, getTempo(),
+        g.fillRoundedRectangle(shape.toFloat(), 4.0f);
+        paintGhostContent(g, ghost.clipId, ghost.bounds, ghost.contentOffsetBeats, getTempo(),
                           currentZoom);
 
         // Draw solid border
         g.setColour(ghost.colour.withAlpha(0.6f));
-        g.drawRoundedRectangle(ghost.bounds.toFloat(), 4.0f, 1.5f);
+        g.drawRoundedRectangle(shape.toFloat(), 4.0f, 1.5f);
 
         // Draw inner dotted border to indicate it's a ghost/duplicate
         g.setColour(juce::Colours::white.withAlpha(0.4f));
-        auto innerBounds = ghost.bounds.toFloat().reduced(3.0f);
+        auto innerBounds = shape.toFloat().reduced(3.0f);
 
         // Draw simple dotted effect manually
         float dashLength = 4.0f;

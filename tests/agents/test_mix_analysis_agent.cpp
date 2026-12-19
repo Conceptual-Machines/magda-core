@@ -16,7 +16,7 @@ using namespace magda;
 //     heaviest-case payload size, so we can watch token cost as we iterate;
 //   * a hidden [.]-tagged live test that actually calls the configured LLM and
 //     prints the analysis. Run it explicitly:
-//       ./cmake-build-debug/tests/magda_tests "[mix_analysis][llm]"
+//       ./cmake-build-debug/tests/magda_api_tests "[mix_analysis][llm]"
 //     It is skipped from the normal suite (no keys / cost / nondeterminism).
 // ============================================================================
 
@@ -129,6 +129,24 @@ TEST_CASE("MixAnalysisAgent: heavy payload builds and is reasonably compact", "[
     // Guardrail: if a formatting change blows the payload up, fail loudly so we
     // notice. ~32 tracks of tabular data should sit comfortably under this.
     REQUIRE(chars < 8000);
+}
+
+TEST_CASE("MixAnalysisAgent: each row carries the loudness range, or '-' without one",
+          "[mix_analysis][lra]") {
+    MixAnalysisAgent::Input in;
+    MixAnalysisData::Track measured;
+    measured.name = "Vocal";
+    measured.integratedLufs = -18.0f;
+    measured.loudnessRange = 7.4f;
+    measured.loudnessRangeValid = true;
+    MixAnalysisData::Track shortClip;
+    shortClip.name = "Riser";
+    shortClip.integratedLufs = -20.0f;
+    in.measurements.tracks = {measured, shortClip};
+
+    const auto payload = MixAnalysisAgent::buildUserMessage(in);
+    CHECK(payload.contains("Vocal | -18.0 | 7.4 | "));
+    CHECK(payload.contains("Riser | -20.0 | - | "));
 }
 
 // Hidden: hits the configured provider. Run with "[mix_analysis][llm]".

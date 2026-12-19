@@ -9,11 +9,13 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
 #include "ProjectInfo.hpp"
 #include "RecoverySession.hpp"
+#include "serialization/ProjectStore.hpp"
 
 namespace magda {
 
@@ -67,6 +69,9 @@ class ProjectManagerListener {
     /// Tempo, time signature, loop settings, or another persisted project
     /// property changed without replacing the project.
     virtual void projectPropertiesChanged() {}
+
+    /// A version was committed; a restore reports through projectOpened instead.
+    virtual void projectVersionsChanged() {}
 };
 
 /**
@@ -174,16 +179,40 @@ class ProjectManager {
     /** Resolve the on-disk .mgd written by Save As, including its wrapper folder. */
     static juce::File saveTargetFor(const juce::File& file);
 
+    /** @brief Saves the project and freezes it as the next version (#3131).
+     *  The first commit converts the project to its store. A never-saved project fails. */
+    bool commitVersion(const juce::String& message);
+
+    /** @brief Reopens the project as version @p number, committing the open state first unless a
+     *  version holds it. Like an open, it clears undo history; that commit is the way back. */
+    bool restoreVersion(int number,
+                        const std::function<void(const ProjectInfo&)>& onBeforeCommit = nullptr);
+
+    /// The open project's versions, oldest first; empty when it is not versioned.
+    std::vector<ProjectVersion> getVersions() const;
+
+    /** @brief Where the open state stands against the versions (#3132). */
+    struct WorkingVersionState {
+        /// The version holding the open state; 0 when it is unsaved or none holds it.
+        int matches = 0;
+        /// The version it descends from: the one restored, else the latest; 0 when none.
+        int since = 0;
+    };
+    WorkingVersionState getWorkingVersionState() const;
+
     /**
      * @brief Load project from file (synchronous)
      * @param file Source file path
      * @param onBeforeCommit Optional callback invoked after staging but before committing data.
      *                       Use this to set tempo/time sig on the audio engine so that clip sync
      *                       uses the correct BPM. Receives the loaded ProjectInfo.
+     * @param allowInteractiveRecovery false keeps the missing-media prompt away, for a caller
+     *                       that brings the files in itself (#3665).
      * @return true on success
      */
     bool loadProject(const juce::File& file,
-                     const std::function<void(const ProjectInfo&)>& onBeforeCommit = nullptr);
+                     const std::function<void(const ProjectInfo&)>& onBeforeCommit = nullptr,
+                     bool allowInteractiveRecovery = true);
 
     /**
      * @brief Make staged data the open project, as both load paths do after staging.
@@ -371,8 +400,24 @@ class ProjectManager {
         return autoSaveEnabled_;
     }
 
-    /** Run the same dirty/enabled check and save used by the autosave timer. */
+    /** Run the same dirty/enabled check and save used by the autosave timer, all on this thread. */
     bool performAutosave();
+
+    /** @brief An autosave between its steps: the document built on the message thread, where it
+     *         goes, and the project state it was taken from. */
+    struct PendingAutosave {
+        juce::var document;
+        juce::File target;
+        RecoveryEntry entry;
+        std::uint64_t epoch = 0;
+    };
+
+    /// The autosave's steps (#3675): prepare and commit on the message thread, write on any. The
+    /// timer writes on a thread of its own; a save, open or close in between makes the commit drop
+    /// it.
+    std::optional<PendingAutosave> prepareAutosave();
+    static bool writeAutosave(const PendingAutosave& pending);
+    bool commitAutosave(const PendingAutosave& pending, bool written);
 
     void startRecoverySession();
     juce::File getAutosaveFile();
@@ -517,6 +562,10 @@ class ProjectManager {
     ~ProjectManager();
 
     void joinBackgroundThread();
+    void autosaveInBackground();
+    void joinAutosaveThread();
+    /// commitVersion, marking the commit a restore makes first with the version it goes to.
+    bool freezeVersion(const juce::String& message, int beforeRestoring);
     void startAutoSaveTimer(int intervalMs);
     void autoSaveTick();
     void deleteAutosaveFile();
@@ -548,6 +597,12 @@ class ProjectManager {
     juce::String lastError_;
     std::thread loadThread_;
 
+    /// The timer's autosave writer, and the snapshot it is writing until committed or dropped.
+    std::thread autosaveThread_;
+    juce::File autosaveInFlight_;
+    /// Bumped by whatever makes an autosave in flight stale: a save, a project replaced, shutdown.
+    std::uint64_t autosaveEpoch_ = 0;
+
     void clearDirty();
     void beginUndoableMutation();
     void endUndoableMutation();
@@ -563,6 +618,7 @@ class ProjectManager {
     void notifyProjectSaved();
     void notifyProjectClosed();
     void notifyDirtyStateChanged();
+    void notifyVersionsChanged();
 
     /**
      * @brief Create a temp media directory for unsaved projects

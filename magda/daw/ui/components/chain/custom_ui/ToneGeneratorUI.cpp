@@ -29,7 +29,7 @@ ToneGeneratorUI::ToneGeneratorUI() {
         writeParameter(Tone::kTransportOnlyParamIndex, static_cast<float>(index));
     };
     addAndMakeVisible(transportOnly_);
-    style_ = resolveControlStyle({});
+    style_ = resolveControlStyle();
     magda::Config::getInstance().addListener(this);
 }
 
@@ -38,7 +38,7 @@ ToneGeneratorUI::~ToneGeneratorUI() {
 }
 
 void ToneGeneratorUI::configChanged() {
-    if (const auto style = resolveControlStyle(snapshot_.controlStyle); style != style_) {
+    if (const auto style = resolveControlStyle(); style != style_) {
         style_ = style;
         resized();
     }

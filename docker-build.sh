@@ -24,6 +24,6 @@ docker run --rm -v "$PWD:/workspace" magda-build \
 
 echo -e "${BLUE}Running tests...${NC}"
 docker run --rm -v "$PWD:/workspace" magda-build \
-    ./build/tests/magda_tests
+    ./scripts/run-tests.sh ./build
 
 echo -e "${GREEN}✅ Build and tests completed successfully!${NC}"

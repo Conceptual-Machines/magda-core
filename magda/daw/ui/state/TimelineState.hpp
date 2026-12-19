@@ -6,6 +6,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <algorithm>
+#include <cmath>
+#include <initializer_list>
 #include <set>
 #include <utility>
 #include <vector>
@@ -47,15 +49,15 @@ struct GridQuantize {
  * computed as powers of 2, so the grid scales to any zoom level.
  *
  * Beat fractions: 2^n for n = minBeatPow..maxBeatPow (fractions of a beat).
- *   e.g. 2^-6 = 1/64 beat = 1/256 note, 2^0 = 1 beat = 1/4 note, 2^1 = 2 beats = 1/2 note.
+ *   e.g. 2^-2 = 1/4 beat = 1/16 note, 2^0 = 1 beat = 1/4 note, 2^1 = 2 beats = 1/2 note.
  *
  * Display: denominator = 4 / beatFraction (whole-note relative).
  *   e.g. beatFraction=0.25 -> 1/16, beatFraction=1.0 -> 1/4, beatFraction=2.0 -> 1/2.
  */
 struct GridConstants {
     // Range of beat fraction powers: 2^minBeatPow .. 2^maxBeatPow
-    static constexpr int minBeatPow = -6;  // 2^-6 = 1/64 beat = 1/256 note
-    static constexpr int maxBeatPow = 1;   // 2^1  = 2 beats  = 1/2 note
+    static constexpr int minBeatPow = -16;  // 2^-16 beat: lines stay 50px apart at 1e6 ppb (#3569)
+    static constexpr int maxBeatPow = 1;    // 2^1  = 2 beats  = 1/2 note
 
     // Max bar multiple power: 2^0 .. 2^maxBarPow bars
     static constexpr int maxBarPow = 5;  // 2^5 = 32 bars
@@ -116,6 +118,33 @@ struct GridConstants {
         return {1, std::max(1, static_cast<int>(std::round(4.0 / beats)))};
     }
 
+    /** Set 1 Here (#3651) takes a clip edge drawn within this many pixels of the click. */
+    static constexpr double beatOneEdgeCatchPixels = 8.0;
+
+    /** The index of the nearest of @p edges within beatOneEdgeCatchPixels of @p position, or -1. */
+    static int beatOneEdge(double position, std::initializer_list<double> edges,
+                           double pixelsPerUnit) {
+        int best = -1;
+        double bestPixels = beatOneEdgeCatchPixels;
+        int index = 0;
+        for (const double edge : edges) {
+            const double pixels = std::abs(edge - position) * pixelsPerUnit;
+            if (pixels <= bestPixels) {
+                best = index;
+                bestPixels = pixels;
+            }
+            ++index;
+        }
+        return best;
+    }
+
+    /** Set 1 Here's position: the edge beatOneEdge catches, otherwise @p snapped. */
+    static double beatOneAt(double position, double snapped, std::initializer_list<double> edges,
+                            double pixelsPerUnit) {
+        const int edge = beatOneEdge(position, edges, pixelsPerUnit);
+        return edge < 0 ? snapped : *(edges.begin() + edge);
+    }
+
     // ===== Grid alignment and classification utilities =====
 
     /** Check if grid interval evenly divides bars (or spans multiple bars). */
@@ -137,14 +166,25 @@ struct GridConstants {
         bool isBeat;
     };
 
-    /** Classify a beat position as bar start, beat start, or subdivision. */
+    /**
+     * @brief Classify a beat position as bar start, beat start, or subdivision.
+     *
+     * @p tolerance must stay under half the grid step, or the lines next to a bar read as bars.
+     */
     static BeatClassification classifyBeatPosition(double beatPosition, double barLengthBeats,
-                                                   double beatLength = 1.0) {
+                                                   double beatLength = 1.0,
+                                                   double tolerance = 0.001) {
         double barRemainder = std::fmod(beatPosition, barLengthBeats);
-        bool isBar = barRemainder < 0.001 || barRemainder > (barLengthBeats - 0.001);
+        bool isBar = barRemainder < tolerance || barRemainder > (barLengthBeats - tolerance);
         double beatRemainder = std::fmod(beatPosition, beatLength);
-        bool isBeat = isBar || beatRemainder < 0.001 || beatRemainder > (beatLength - 0.001);
+        bool isBeat =
+            isBar || beatRemainder < tolerance || beatRemainder > (beatLength - tolerance);
         return {isBar, isBeat};
+    }
+
+    /** @brief The classification tolerance for a grid @p intervalBeats apart. */
+    static double toleranceFor(double intervalBeats) {
+        return std::min(0.001, intervalBeats * 0.25);
     }
 
     /**
@@ -167,12 +207,66 @@ struct GridConstants {
 };
 
 /**
+ * @brief Beats to x on a viewport-wide arrangement surface, in double (#3569).
+ *
+ * A surface as wide as the whole timeline cannot hold sample-level zoom: JUCE draws and
+ * hit-tests in local float coordinates, which lose whole pixels above 2^24.
+ */
+struct HorizontalMapping {
+    /// How far a pixel column may sit outside the surface before beatToPixel clamps it.
+    static constexpr int offscreenMargin = 4096;
+
+    double pixelsPerBeat = 10.0;
+    double scrollX = 0.0;  ///< Whole content pixels left of the surface's x = 0.
+    int leftPadding = LayoutConfig::TIMELINE_LEFT_PADDING;
+
+    double beatToX(double beats) const {
+        return beats * pixelsPerBeat + leftPadding - scrollX;
+    }
+
+    double xToBeat(double x) const {
+        return pixelsPerBeat > 0.0 ? (x + scrollX - leftPadding) / pixelsPerBeat : 0.0;
+    }
+
+    /** @brief Where the scrollable content ends on a surface @p width wide (at least 1.5 widths).
+     */
+    double contentRightX(double timelineLengthBeats, int width) const {
+        const double contentWidth =
+            std::max(std::round(timelineLengthBeats * pixelsPerBeat) + leftPadding, width * 1.5);
+        return contentWidth - scrollX;
+    }
+
+    /**
+     * @brief The pixel column of @p beats on a surface @p width wide.
+     *
+     * Rounds the content position before the scroll so a column does not move as the view
+     * scrolls, and clamps to the margin so a far off-screen beat stays in int range.
+     */
+    int beatToPixel(double beats, int width) const {
+        return static_cast<int>(juce::jlimit(static_cast<double>(-offscreenMargin),
+                                             static_cast<double>(width + offscreenMargin),
+                                             column(beats)));
+    }
+
+    /** @brief The column of @p beats for a child's bounds, which keep their true extent. */
+    int beatToBoundsX(double beats) const {
+        constexpr double limit = (1 << 30) - 1;  // two edges still subtract inside int
+        return static_cast<int>(juce::jlimit(-limit, limit, column(beats)));
+    }
+
+    /** @brief The unclamped column of @p beats, rounded before the scroll. */
+    double column(double beats) const {
+        return std::floor(beats * pixelsPerBeat + 0.5) + leftPadding - scrollX;
+    }
+};
+
+/**
  * @brief Zoom state for the timeline
  */
 struct ZoomState {
     double horizontalZoom = 10.0;  // Pixels per beat
     double verticalZoom = 1.0;     // Track height multiplier
-    int scrollX = 0;               // Horizontal scroll position in pixels
+    double scrollX = 0.0;          // Horizontal scroll in whole content pixels
     int scrollY = 0;               // Vertical scroll position in pixels
     int viewportWidth = 800;       // Current viewport width
     int viewportHeight = 600;      // Current viewport height
@@ -270,13 +364,6 @@ struct TimeSelection {
         startTime = startBeats * 60.0 / validBpm;
         endTime = endBeats * 60.0 / validBpm;
     }
-
-    void setFromSeconds(double start, double end, double bpm) {
-        if (start > end)
-            std::swap(start, end);
-        const double validBpm = clampBpm(bpm);
-        setFromBeats(start * validBpm / 60.0, end * validBpm / 60.0, validBpm);
-    }
 };
 
 /**
@@ -315,13 +402,6 @@ struct LoopRegion {
         const double validBpm = clampBpm(bpm);
         startTime = startBeats * 60.0 / validBpm;
         endTime = endBeats * 60.0 / validBpm;
-    }
-
-    void setFromSeconds(double start, double end, double bpm) {
-        if (start > end)
-            std::swap(start, end);
-        const double validBpm = clampBpm(bpm);
-        setFromBeats(start * validBpm / 60.0, end * validBpm / 60.0, validBpm);
     }
 };
 
@@ -367,13 +447,6 @@ struct PunchRegion {
         startTime = startBeats * 60.0 / validBpm;
         endTime = endBeats * 60.0 / validBpm;
     }
-
-    void setFromSeconds(double start, double end, double bpm) {
-        if (start > end)
-            std::swap(start, end);
-        const double validBpm = clampBpm(bpm);
-        setFromBeats(start * validBpm / 60.0, end * validBpm / 60.0, validBpm);
-    }
 };
 
 /**
@@ -396,11 +469,6 @@ struct TempoState {
     }
     double getSecondsPerBar() const {
         return getSecondsPerBeat() * beatsPerBar();
-    }
-    double timeToBars(double timeInSeconds) const {
-        double beatsPerSecond = bpm / 60.0;
-        double totalBeats = timeInSeconds * beatsPerSecond;
-        return totalBeats / beatsPerBar();
     }
     double barsToTime(double bars) const {
         double totalBeats = bars * beatsPerBar();
@@ -429,12 +497,13 @@ struct ArrangementSection {
     juce::String name;
     juce::Colour colour;
 
-    ArrangementSection(double start = 0.0, double end = 0.0, juce::String sectionName = "Section",
+    ArrangementSection(double startBeatsIn = 0.0, double endBeatsIn = 0.0,
+                       juce::String sectionName = "Section",
                        juce::Colour sectionColour = juce::Colours::blue)
-        : startTime(start),
-          endTime(end),
-          startBeats(start * DEFAULT_BPM / 60.0),
-          endBeats(end * DEFAULT_BPM / 60.0),
+        : startTime(startBeatsIn * 60.0 / DEFAULT_BPM),
+          endTime(endBeatsIn * 60.0 / DEFAULT_BPM),
+          startBeats(startBeatsIn),
+          endBeats(endBeatsIn),
           name(std::move(sectionName)),
           colour(sectionColour) {}
 
@@ -454,13 +523,6 @@ struct ArrangementSection {
         const double validBpm = clampBpm(bpm);
         startTime = startBeats * 60.0 / validBpm;
         endTime = endBeats * 60.0 / validBpm;
-    }
-
-    void setFromSeconds(double start, double end, double bpm) {
-        if (start > end)
-            std::swap(start, end);
-        const double validBpm = clampBpm(bpm);
-        setFromBeats(start * validBpm / 60.0, end * validBpm / 60.0, validBpm);
     }
 };
 
@@ -483,11 +545,6 @@ struct TimelineMarker {
     void setFromBeats(double beats, double bpm) {
         positionBeats = juce::jmax(0.0, beats);
         positionTime = positionBeats * 60.0 / clampBpm(bpm);
-    }
-
-    void setFromSeconds(double seconds, double bpm) {
-        const double validBpm = clampBpm(bpm);
-        setFromBeats(seconds * validBpm / 60.0, validBpm);
     }
 };
 
@@ -556,53 +613,6 @@ struct TimelineState {
 
     // ===== Coordinate conversion helpers =====
     // horizontalZoom is in pixels per beat.
-    // All time↔pixel conversions go through beats.
-
-    /**
-     * Convert a pixel position to time (accounting for scroll and padding)
-     */
-    double pixelToTime(int pixel) const {
-        if (zoom.horizontalZoom > 0) {
-            double beats =
-                (pixel + zoom.scrollX - LayoutConfig::TIMELINE_LEFT_PADDING) / zoom.horizontalZoom;
-            return beatsToSeconds(beats);
-        }
-        return 0.0;
-    }
-
-    /**
-     * Convert a pixel position to time (local to component, no scroll adjustment)
-     */
-    double pixelToTimeLocal(int pixel) const {
-        if (zoom.horizontalZoom > 0) {
-            double beats = (pixel - LayoutConfig::TIMELINE_LEFT_PADDING) / zoom.horizontalZoom;
-            return beatsToSeconds(beats);
-        }
-        return 0.0;
-    }
-
-    /**
-     * Convert time to pixel position (accounting for scroll and padding)
-     *
-     * Uses std::round to match TimeRuler::timeToPixel and
-     * TimelineComponent::beatsToPixel — truncation here would cause sub-pixel
-     * misalignment between the loop/selection markers in the ruler and the
-     * vertical lines drawn over the track area.
-     */
-    int timeToPixel(double time) const {
-        double beats = secondsToBeats(time);
-        return static_cast<int>(std::round(beats * zoom.horizontalZoom)) +
-               LayoutConfig::TIMELINE_LEFT_PADDING - zoom.scrollX;
-    }
-
-    /**
-     * Convert time to pixel position (local to component, no scroll adjustment)
-     */
-    int timeToPixelLocal(double time) const {
-        double beats = secondsToBeats(time);
-        return static_cast<int>(std::round(beats * zoom.horizontalZoom)) +
-               LayoutConfig::TIMELINE_LEFT_PADDING;
-    }
 
     /**
      * Convert a time duration to pixels (zoom-dependent, no padding)
@@ -612,40 +622,18 @@ struct TimelineState {
         return static_cast<int>(std::round(beats * zoom.horizontalZoom));
     }
 
-    /**
-     * Snap a time value to the current grid
-     */
-    double snapTimeToGrid(double time) const {
-        if (!display.snapEnabled) {
-            return time;
-        }
-
-        if (display.timeDisplayMode == TimeDisplayMode::BarsBeats && tempo.bpm > 0) {
-            // Snap in the beat domain to avoid floating-point drift from
-            // round-tripping through irrational seconds-per-beat values.
-            double beatFraction = getSnapBeatFraction();
-            if (beatFraction > 0) {
-                double beats = secondsToBeats(time);
-                double snappedBeats = std::round(beats / beatFraction) * beatFraction;
-                return beatsToSeconds(snappedBeats);
-            }
-        }
-
-        double interval = getSnapInterval();
-        if (interval <= 0) {
-            return time;
-        }
-
-        return std::round(time / interval) * interval;
+    /** @brief True when the grid's lines are seconds: an auto grid in the seconds display. */
+    bool usesSecondsGrid() const {
+        return display.timeDisplayMode == TimeDisplayMode::Seconds && display.gridQuantize.autoGrid;
     }
 
-    /**
-     * Snap a beat value directly to the current grid (no seconds conversion)
-     */
+    /** @brief Snaps a beat position to the grid; only a seconds grid goes through seconds. */
     double snapBeatsToGrid(double beats) const {
         if (!display.snapEnabled)
             return beats;
-        double beatFraction = getSnapBeatFraction();
+        if (usesSecondsGrid())
+            return secondsToBeats(snapToSecondsGrid(beatsToSeconds(beats)));
+        const double beatFraction = getSnapBeatFraction();
         if (beatFraction > 0)
             return std::round(beats / beatFraction) * beatFraction;
         return beats;
@@ -702,6 +690,12 @@ struct TimelineState {
         }
     }
 
+    /** @brief Rounds @p time to the seconds grid's step. */
+    double snapToSecondsGrid(double time) const {
+        const double interval = getSnapInterval();
+        return interval > 0 ? std::round(time / interval) * interval : time;
+    }
+
     /**
      * Format a time position for display
      */
@@ -733,23 +727,17 @@ struct TimelineState {
     }
 
     /**
-     * Calculate content width based on zoom and timeline length
-     */
-    int getContentWidth() const {
-        int baseWidth = static_cast<int>(std::round(timelineLengthBeats * zoom.horizontalZoom)) +
-                        LayoutConfig::TIMELINE_LEFT_PADDING;
-        int minWidth = zoom.viewportWidth + (zoom.viewportWidth / 2);
-        return juce::jmax(baseWidth, minWidth);
-    }
-
-    /**
      * Calculate maximum scroll position
      */
-    int getMaxScrollX() const {
-        int timelineWidth =
-            static_cast<int>(std::round(timelineLengthBeats * zoom.horizontalZoom)) +
-            LayoutConfig::TIMELINE_LEFT_PADDING;
-        return juce::jmax(0, timelineWidth - zoom.viewportWidth);
+    double getMaxScrollX() const {
+        const double timelineWidth = std::round(timelineLengthBeats * zoom.horizontalZoom) +
+                                     LayoutConfig::TIMELINE_LEFT_PADDING;
+        return juce::jmax(0.0, timelineWidth - zoom.viewportWidth);
+    }
+
+    /** @brief The beat mapping every viewport-wide arrangement surface draws with. */
+    HorizontalMapping horizontalMapping() const {
+        return {zoom.horizontalZoom, zoom.scrollX, LayoutConfig::TIMELINE_LEFT_PADDING};
     }
 
     /**

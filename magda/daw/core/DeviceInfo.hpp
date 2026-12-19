@@ -434,9 +434,13 @@ struct DeviceInfo {
     // and polls the device for its reading.
     std::vector<MeterInfo> meters;
 
-    // User-selected visible parameters (indices into plugin parameter list)
-    // If empty, show first N parameters; otherwise show these specific indices
+    /// The parameter slots shown as knobs, in order. Empty shows every parameter on an
+    /// internal device and none on a hosted plugin (#3218); see showsEveryParameter().
     std::vector<int> visibleParameters;
+
+    /// Read from a project saved while an empty selection showed a hosted plugin's every
+    /// parameter: its load fills visibleParameters with them. Not saved (#3218).
+    bool showEveryParameterOnLoad = false;
 
     // User-selected parameters surfaced in the mixer mini-chain row (indices into
     // the plugin parameter list). If empty, the mini row falls back to the first
@@ -452,10 +456,6 @@ struct DeviceInfo {
     // Optional user-authored, plugin-specific instructions appended to the
     // generic AI sound designer's system prompt for external plugins.
     juce::String aiSoundDesignerPrompt;
-
-    // Per-plugin parameter control style from its parameter config ("text",
-    // "knobs", "sliders"); empty follows the global preference.
-    juce::String controlStyle;
 
     // Device volume (gain knob on each device slot)
     float gainValue = 1.0f;  // Current gain value (linear)
@@ -547,7 +547,9 @@ struct DeviceInfo {
     DeviceLoadState loadState = DeviceLoadState::Loaded;
 
     // UI state
-    int currentParameterPage = 0;  // Current parameter page (for multi-page param display)
+    int currentParameterPage = 0;    // Current parameter page (for multi-page param display)
+    std::optional<int> padPage;      ///< Drum Grid page shown; unset opens on kDefaultPadPage
+    std::optional<int> selectedPad;  ///< Drum Grid pad selected; unset is padPage's first pad
 
     // Resolve a paramIndex to the matching ParameterInfo in either bucket.
     // The argument is ALWAYS a slot index (ParameterInfo::paramIndex),
@@ -565,6 +567,11 @@ struct DeviceInfo {
     }
     const ParameterInfo* findParameterByIndex(int paramIndex) const {
         return const_cast<DeviceInfo*>(this)->findParameterByIndex(paramIndex);
+    }
+
+    /// Whether the parameter panel shows every parameter rather than visibleParameters.
+    bool showsEveryParameter() const {
+        return format == PluginFormat::Internal && visibleParameters.empty();
     }
 
     // Parameter names positioned at their own paramIndex, so a link picker can

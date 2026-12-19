@@ -39,6 +39,12 @@ struct DeviceCatalogEntry {
     bool operator==(const DeviceCatalogEntry&) const = default;
 };
 
+/** Which formats of a plug-in scanned in several the catalogue lists. */
+enum class CatalogFormats {
+    Preferred,  ///< The Prefer format setting's choice, as the browser lists them.
+    Every,      ///< Every scanned format, whatever the preference (#3629).
+};
+
 /** One path-free preset address for a particular live device. */
 struct DevicePresetEntry {
     juce::String id;
@@ -62,8 +68,29 @@ enum class ApplyDevicePresetStatus {
 
 /** Result of resolving, preflighting, and atomically applying one opaque preset id. */
 struct ApplyDevicePresetResult {
+    ApplyDevicePresetResult() = default;
+    ApplyDevicePresetResult(ApplyDevicePresetStatus s, ReferenceImpactPlan impact = {},
+                            juce::String why = {})
+        : status(s), referenceImpact(std::move(impact)), error(std::move(why)) {}
+
     ApplyDevicePresetStatus status = ApplyDevicePresetStatus::LoadFailed;
     ReferenceImpactPlan referenceImpact;
+    /// Why it was refused or failed, when there is more to say than the status.
+    juce::String error;
+};
+
+enum class SaveDevicePresetStatus {
+    Saved,
+    DeviceNotFound,
+    AlreadyExists,
+    WriteFailed,
+};
+
+/** Result of saving a device's state as a MAGDA preset. */
+struct SaveDevicePresetResult {
+    SaveDevicePresetStatus status = SaveDevicePresetStatus::WriteFailed;
+    DevicePresetEntry preset;
+    juce::String error;
 };
 
 enum class ReplaceDeviceStatus {
@@ -81,6 +108,14 @@ struct ReplaceDeviceResult {
     ReplaceDeviceStatus status = ReplaceDeviceStatus::LoadFailed;
     ChainNodePath devicePath;
     ReferenceImpactPlan referenceImpact;
+};
+
+/// Which of a hosted plug-in's parameters a programmatic write or link may reach (#3623).
+enum class ParameterAccess {
+    /// Those Configure Parameters selects for agents.
+    SelectedForAgents,
+    /// Every parameter: a remote client granted all-params.
+    Any,
 };
 
 /**
@@ -108,8 +143,8 @@ struct DeviceParameter {
  *
  * The same fields Configure Parameters' AI-Detect writes: display unit,
  * scale, display range, and discrete choice labels. Present fields replace
- * the saved value; absent fields keep it. `index` is a position in
- * `DeviceInfo::parameters`.
+ * the saved value; absent fields keep it. `index` is a position in the list
+ * deviceParameterList() describes, which for a hosted plugin is everything it reports.
  */
 struct DeviceParameterOverride {
     int index = -1;
@@ -125,7 +160,7 @@ struct DeviceParameterOverride {
  *
  * Each present field replaces that selection wholesale — an empty vector
  * clears it; an absent field leaves the saved selection alone. Indices are
- * positions in `DeviceInfo::parameters`.
+ * positions in the list deviceParameterList() describes.
  */
 struct DeviceParameterConfigUpdate {
     std::optional<std::vector<int>> visibleParameters;
@@ -149,6 +184,10 @@ struct DeviceModUpdate {
     std::optional<float> decayMs;
     std::optional<float> sustain;
     std::optional<float> releaseMs;
+    std::optional<ChainNoteDelay> startDelay;
+    std::optional<float> velocityDepth;
+    std::optional<float> velocityCurve;
+    std::optional<juce::var> extensionState;
 };
 
 /** A partial update to one Drum Grid pad chain. */
@@ -172,6 +211,13 @@ struct InsertUpdate {
     std::optional<double> manualAdjustMs;
     /// Every knob's CC number, in order.
     std::optional<std::vector<int>> ccKnobs;
+};
+
+/// One figure a device measures while it plays, such as its gain reduction (#3491).
+struct DeviceReading {
+    juce::String name;
+    juce::String unit;
+    float value = 0.0f;
 };
 
 enum class SidechainOwnerKind { Device, Rack };
@@ -269,10 +315,13 @@ class DeviceApi {
   public:
     virtual ~DeviceApi() = default;
 
-    /** Every device the user can add — internal, compiled, and external. */
-    virtual std::vector<DeviceCatalogEntry> getCatalog() const = 0;
+    /** Every device the user can add: internal, compiled, and external in @p formats. */
+    virtual std::vector<DeviceCatalogEntry> getCatalog(CatalogFormats formats) const = 0;
+    std::vector<DeviceCatalogEntry> getCatalog() const {
+        return getCatalog(CatalogFormats::Preferred);
+    }
 
-    /** One catalogue entry, or nullopt if `catalogId` names nothing. */
+    /** One catalogue entry in any scanned format, or nullopt if `catalogId` names nothing. */
     virtual std::optional<DeviceCatalogEntry> findCatalogEntry(
         const juce::String& catalogId) const = 0;
 
@@ -290,6 +339,29 @@ class DeviceApi {
     /** Apply an id returned by getDevicePresets() without replacing the device slot. */
     virtual ApplyDevicePresetResult applyPreset(const ChainNodePath& devicePath,
                                                 const juce::String& presetId) = 0;
+
+    /**
+     * @brief Save the device's state as a MAGDA preset named @p name under @p category, a
+     * slash-separated folder path or empty. A preset already there, user or factory, is replaced
+     * only with @p overwrite.
+     */
+    virtual SaveDevicePresetResult savePreset(const ChainNodePath& devicePath,
+                                              const juce::String& name,
+                                              const juce::String& category, bool overwrite) = 0;
+
+    /**
+     * @brief Write the device's whole state to @p file as a MAGDA preset (.mps), outside the
+     * preset library (#3628). The caller has checked the path.
+     */
+    virtual SaveDevicePresetResult saveStateToFile(const ChainNodePath& devicePath,
+                                                   const juce::File& file) = 0;
+
+    /**
+     * @brief Load an .mps, or a .vstpreset into a VST3 or an .aupreset into an AU, as one undo
+     * step (#3628). A file made for another plug-in is Incompatible, with both named in error.
+     */
+    virtual ApplyDevicePresetResult loadStateFromFile(const ChainNodePath& devicePath,
+                                                      const juce::File& file) = 0;
 
     /** Replace a device in place, optionally loading an opaque compatible preset first. */
     virtual ReplaceDeviceResult replaceDevice(
@@ -342,12 +414,23 @@ class DeviceApi {
      * did not ask for.
      *
      * External-plugin parameters the user has not opted in under Configure
-     * Parameters are rejected: this facade is the programmatic surface, and
-     * the per-parameter opt-in is enforced here so no consumer routes around
-     * it. Internal devices accept writes on every parameter.
+     * Parameters are rejected, unless @p access is Any: this facade is the
+     * programmatic surface, and the per-parameter opt-in is enforced here so no
+     * consumer routes around it. Internal devices accept writes on every parameter.
      */
-    virtual bool setDeviceParameter(const ChainNodePath& devicePath, int paramIndex,
-                                    float value) = 0;
+    virtual bool setDeviceParameter(
+        const ChainNodePath& devicePath, int paramIndex, float value,
+        ParameterAccess access = ParameterAccess::SelectedForAgents) = 0;
+
+    /**
+     * @brief The real value @p text names for one parameter, or none (#3631).
+     *
+     * A hosted plugin reads its own text; MAGDA's devices read it as their panel does. Either
+     * falls back to the parameter's choices and sampled value table.
+     */
+    virtual std::optional<float> parameterValueForText(const ChainNodePath& devicePath,
+                                                       int paramIndex,
+                                                       const juce::String& text) const = 0;
 
     /**
      * @brief Update the plugin's saved parameter customization and persist it.
@@ -371,23 +454,37 @@ class DeviceApi {
      */
     virtual bool openDeviceEditor(const ChainNodePath& devicePath) = 0;
 
+    /** @brief Close the device's editor window. False when the path does not resolve (#3624). */
+    virtual bool closeDeviceEditor(const ChainNodePath& devicePath) = 0;
+
+    /** @brief Whether the device's editor window is open (#3624). */
+    virtual bool isDeviceEditorOpen(const ChainNodePath& devicePath) const = 0;
+
+    /// What the device rendering at @p devicePath measures; nullopt when nothing renders there.
+    virtual std::optional<std::vector<DeviceReading>> readDeviceTelemetry(
+        const ChainNodePath& devicePath) const = 0;
+
     /** Device-owned modulation. Link targets are parameters on the same device.
-     * External targets require the same AI opt-in as setDeviceParameter. */
+     * External targets require the same AI opt-in as setDeviceParameter, unless the link's
+     * access is Any. */
     virtual std::vector<ModInfo> getDeviceMods(const ChainNodePath& devicePath) const = 0;
     virtual std::vector<MacroInfo> getDeviceMacros(const ChainNodePath& devicePath) const = 0;
+    /// @p extensionType names the registered type of an Extension modulator (#3638).
     virtual ModId createDeviceMod(const ChainNodePath& devicePath, ModType type,
-                                  LFOWaveform waveform) = 0;
+                                  LFOWaveform waveform, const juce::String& extensionType) = 0;
     virtual bool updateDeviceMod(const ChainNodePath& devicePath, ModId modId,
                                  const DeviceModUpdate& update) = 0;
     virtual bool removeDeviceMod(const ChainNodePath& devicePath, ModId modId) = 0;
     virtual bool linkDeviceMod(const ChainNodePath& devicePath, ModId modId, int parameterIndex,
-                               float amount, bool bipolar) = 0;
+                               float amount, bool bipolar,
+                               ParameterAccess access = ParameterAccess::SelectedForAgents) = 0;
     virtual bool unlinkDeviceMod(const ChainNodePath& devicePath, ModId modId,
                                  int parameterIndex) = 0;
     virtual bool setDeviceMacroValue(const ChainNodePath& devicePath, int macroIndex,
                                      float value) = 0;
     virtual bool linkDeviceMacro(const ChainNodePath& devicePath, int macroIndex,
-                                 int parameterIndex, float amount, bool bipolar) = 0;
+                                 int parameterIndex, float amount, bool bipolar,
+                                 ParameterAccess access = ParameterAccess::SelectedForAgents) = 0;
     virtual bool unlinkDeviceMacro(const ChainNodePath& devicePath, int macroIndex,
                                    int parameterIndex) = 0;
 };

@@ -10,10 +10,14 @@
 
 #include "../../../agents/llama_model_manager.hpp"
 #include "../../../agents/model_downloader.hpp"
+#include "../../api/remote_api_host.hpp"
+#include "../../api/remote_clients.hpp"
+#include "../../api/remote_proposals.hpp"
 #include "../../scripting_app.hpp"
 #include "../themes/ActiveTheme.hpp"
 #include "../themes/FontManager.hpp"
 #include "../utils/ModelDownloadText.hpp"
+#include "RemoteApiPopover.hpp"
 #include "audio/midi/MidiDeviceMatch.hpp"
 #include "core/Config.hpp"
 #include "core/StringTable.hpp"
@@ -42,6 +46,8 @@ FooterBar::FooterBar(juce::ApplicationCommandManager* commands) : infoLine_(comm
     addChildComponent(infoLine_);
     setupButtons();
     setupLocalModelButtons();
+    setupRemoteButton();
+    remote::ProposalBoard::getInstance().addChangeListener(this);
     ViewModeController::getInstance().addListener(this);
     ModeContentRegistry::getInstance().addChangeListener(this);
     refreshRegisteredModes();
@@ -50,12 +56,14 @@ FooterBar::FooterBar(juce::ApplicationCommandManager* commands) : infoLine_(comm
     refreshLiveInputs();
     refreshControllerBadges();
     refreshLocalModelStatus();
+    refreshRemoteStatus();
     startTimerHz(2);  // poll for MIDI device hot-plug
     updateButtonStates();
 }
 
 FooterBar::~FooterBar() {
     stopTimer();
+    remote::ProposalBoard::getInstance().removeChangeListener(this);
     ControllerRegistry::getInstance().removeListener(this);
     BindingRegistry::getInstance().removeListener(this);
     ViewModeController::getInstance().removeListener(this);
@@ -139,7 +147,7 @@ void FooterBar::timerCallback() {
     if (needsRefresh)
         refreshControllerBadges();
 
-    if (refreshLocalModelStatus())
+    if (refreshLocalModelStatus() | refreshRemoteStatus())
         repaint();
 }
 
@@ -242,6 +250,30 @@ void FooterBar::paint(juce::Graphics& g) {
         g.fillEllipse(dotArea.reduced(1.5f));
     }
 
+    if (remoteButton_ != nullptr && remoteButton_->isVisible()) {
+        juce::Colour dotColour;
+        switch (remoteState_) {
+            case RemoteState::Proposal:
+                dotColour = ActiveTheme::getColour(ActiveTheme::ACCENT_ATTENTION);
+                break;
+            case RemoteState::Connected:
+                dotColour = ActiveTheme::getColour(ActiveTheme::ACCENT_POSITIVE).withAlpha(0.95f);
+                break;
+            case RemoteState::Listening:
+                dotColour = ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY);
+                break;
+            case RemoteState::Off:
+                dotColour = ActiveTheme::getColour(ActiveTheme::TEXT_DIM).withAlpha(0.55f);
+                break;
+        }
+        auto dotArea =
+            remoteButton_->getBounds().toFloat().removeFromBottom(8.0f).removeFromRight(8.0f);
+        g.setColour(ActiveTheme::getColour(ActiveTheme::PANEL_BACKGROUND));
+        g.fillEllipse(dotArea.expanded(1.5f));
+        g.setColour(dotColour);
+        g.fillEllipse(dotArea.reduced(1.5f));
+    }
+
     paintLocalModelDownload(g);
 }
 
@@ -293,6 +325,16 @@ void FooterBar::resized() {
         hasModelRoom ? juce::Rectangle<int>(modelX, modelY, modelStripWidth, kLocalModelButtonSize)
                      : juce::Rectangle<int>();
 
+    const int remoteX = modelX - kLocalModelGap * 2 - kLocalModelButtonSize;
+    const bool hasRemoteRoom = hasModelRoom && remoteX >= minModelX;
+    if (remoteButton_ != nullptr) {
+        remoteButton_->setBounds(hasRemoteRoom
+                                     ? juce::Rectangle<int>(remoteX, modelY, kLocalModelButtonSize,
+                                                            kLocalModelButtonSize)
+                                     : juce::Rectangle<int>());
+        remoteButton_->setVisible(hasRemoteRoom);
+    }
+
     for (auto& button : localModelButtons_) {
         if (button == nullptr)
             continue;
@@ -311,7 +353,10 @@ void FooterBar::resized() {
     // centred view-mode buttons are dropped, last first.
     auto font = FontManager::getInstance().getUIFont(11.0f);
     const int badgeY = (bounds.getHeight() - kBadgeHeight) / 2;
-    const int stripRight = (hasModelRoom ? localModelStripArea_.getX() : collapseLeft) - 12;
+    const int stripRight = (hasRemoteRoom  ? remoteX
+                            : hasModelRoom ? localModelStripArea_.getX()
+                                           : collapseLeft) -
+                           12;
     const int stripLeftLimit = centreRight + 12;
     std::vector<int> badgeWidths;
     int stripWidth = 0;
@@ -447,7 +492,12 @@ void FooterBar::updateExitModeButton(ViewMode currentMode) {
     resized();
 }
 
-void FooterBar::changeListenerCallback(juce::ChangeBroadcaster*) {
+void FooterBar::changeListenerCallback(juce::ChangeBroadcaster* source) {
+    if (source == &remote::ProposalBoard::getInstance()) {
+        if (refreshRemoteStatus())
+            repaint();
+        return;
+    }
     refreshRegisteredModes();
 }
 
@@ -617,6 +667,65 @@ void FooterBar::showLocalModelDownloadMenu() {
                                     safeThis->onLocalModelsClicked)
                                safeThis->onLocalModelsClicked();
                        });
+}
+
+void FooterBar::setupRemoteButton() {
+    remoteButton_ = std::make_unique<SvgButton>("RemoteApi", BinaryData::remoteapi_svg,
+                                                static_cast<size_t>(BinaryData::remoteapi_svgSize));
+    remoteButton_->setNormalColor(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
+    remoteButton_->setHoverColor(ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
+    remoteButton_->setPressedColor(ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY));
+    remoteButton_->setIconPadding(3.0f);
+    remoteButton_->onClick = [this] { showRemotePopover(); };
+    addAndMakeVisible(*remoteButton_);
+}
+
+bool FooterBar::refreshRemoteStatus() {
+    auto* host = remote::activeHost();
+    const auto connected = host != nullptr ? activeRemoteClients(*host).size() : 0;
+    auto next = RemoteState::Off;
+    if (remote::ProposalBoard::getInstance().pending())
+        next = RemoteState::Proposal;
+    else if (connected > 0)
+        next = RemoteState::Connected;
+    else if (host != nullptr && host->isRunning())
+        next = RemoteState::Listening;
+
+    juce::String tooltip;
+    switch (next) {
+        case RemoteState::Proposal:
+            tooltip = tr("footer.tooltip.remote_proposal");
+            break;
+        case RemoteState::Connected:
+            tooltip = connected == 1
+                          ? tr("footer.tooltip.remote_one_client")
+                          : tr("footer.tooltip.remote_many_clients")
+                                .replace("{0}", juce::String(static_cast<int>(connected)));
+            break;
+        case RemoteState::Listening:
+            tooltip = tr("footer.tooltip.remote_listening");
+            break;
+        case RemoteState::Off:
+            tooltip = tr("footer.tooltip.remote_off");
+            break;
+    }
+    if (remoteButton_ != nullptr && remoteButton_->getTooltip() != tooltip)
+        remoteButton_->setTooltip(tooltip);
+
+    const bool changed = next != remoteState_;
+    remoteState_ = next;
+    return changed;
+}
+
+void FooterBar::showRemotePopover() {
+    auto popover = std::make_unique<RemoteApiPopover>();
+    juce::Component::SafePointer<FooterBar> safeThis(this);
+    popover->onOpenSettings = [safeThis] {
+        if (safeThis != nullptr && safeThis->onRemoteClientsClicked)
+            safeThis->onRemoteClientsClicked();
+    };
+    juce::CallOutBox::launchAsynchronously(std::move(popover), remoteButton_->getScreenBounds(),
+                                           nullptr);
 }
 
 }  // namespace magda

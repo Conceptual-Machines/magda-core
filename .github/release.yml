@@ -1,22 +1,10 @@
+# The PR list GitHub generates under a release draft's highlights. PRs are not labelled by kind,
+# so it is one list; Crowdin syncs carry `automated`, and Dependabot is excluded by its login.
 changelog:
   exclude:
     labels:
       - skip-changelog
+      - automated
     authors:
       - dependabot
-  categories:
-    - title: New Features
-      labels:
-        - enhancement
-        - feature
-    - title: Bug Fixes
-      labels:
-        - bug
-        - fix
-    - title: CI & Build
-      labels:
-        - ci
-        - build
-    - title: Other Changes
-      labels:
-        - "*"
+      - dependabot[bot]

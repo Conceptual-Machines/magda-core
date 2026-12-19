@@ -20,6 +20,7 @@
 #include "core/ModInfo.hpp"
 #include "core/ParameterUtils.hpp"
 #include "core/PluginCapabilities.hpp"
+#include "core/PluginParameterConfigStore.hpp"
 #include "core/PluginPresetScanner.hpp"
 #include "core/SelectionManager.hpp"
 #include "core/TrackAvailability.hpp"
@@ -206,6 +207,18 @@ magda::DeviceInfo shownDevice(const magda::DeviceInfo& device) {
     return shown;
 }
 
+juce::Component* findDescendant(juce::Component& root, const juce::String& id) {
+    if (id.isEmpty())
+        return nullptr;
+    for (auto* child : root.getChildren()) {
+        if (child->getComponentID() == id)
+            return child;
+        if (auto* found = findDescendant(*child, id))
+            return found;
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
@@ -334,6 +347,10 @@ DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
     const auto headerButton = DeviceSlotComponent::getHeaderButtonSize();
     presetSelector_ = std::make_unique<PresetSelector>(headerButton.y, headerButton.x);
     presetSelector_->onOpenMenu = [this]() { showPresetMenu(); };
+    presetSelector_->onStep = [this](int step) {
+        magda::daw::ui::stepDevicePreset(device_, nodePath_, isInternalDevice(), step,
+                                         presetMenuCallbacks());
+    };
     presetSelector_->onSave = [this]() { showSavePresetDialog(); };
     presetSelector_->setPresetName(device_.presetName);
     addAndMakeVisible(*presetSelector_);
@@ -393,7 +410,8 @@ DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
     // Learn button (parameter pick mode)
     learnButton_ = std::make_unique<magda::SvgButton>("Locate", BinaryData::locate_svg,
                                                       BinaryData::locate_svgSize);
-    learnButton_->setTooltip("Locate: move a control in the plug-in window to find its parameter");
+    learnButton_->setTooltip(
+        "Locate: move a control in the plug-in window to find its parameter, or add it as a knob");
     applyHeaderIconStyle(*learnButton_, ActiveTheme::getColour(ActiveTheme::ACCENT_ATTENTION));
     learnButton_->setEnabled(false);
     learnButton_->onClick = [this]() {
@@ -638,6 +656,7 @@ DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
                                              refreshPageControls();
                                              repaint();
                                          }});
+        keepParameterPage();
     };
     addAndMakeVisible(*paramGrid_);
 
@@ -682,6 +701,14 @@ DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
                 if (auto* slot = self->paramGrid_->getSlot(i))
                     self->showAutomationLaneForParam(slot->getParamIndex());
         };
+        if (!isInternalDevice())
+            paramSlot->onUnitChosen = [safeThis = juce::Component::SafePointer(this),
+                                       i](const juce::String& unit) {
+                if (const auto& self = safeThis)
+                    if (auto* slot = self->paramGrid_->getSlot(i))
+                        magda::PluginParameterConfigStore::setUnit(self->deviceWithLiveKnobs(),
+                                                                   slot->getParamIndex(), unit);
+            };
     }
 
     updateParameterPagination();
@@ -1316,9 +1343,12 @@ void DeviceSlotComponent::faceplateReturned() {
 }
 
 void DeviceSlotComponent::reclaimExpandedFaceplate() {
-    if (nodePath_.isValid() && expandableUI() != nullptr && !expandableLent() &&
-        magda::ExpandedFaceplate::getInstance().isPendingFor(nodePath_))
-        lendFaceplate();
+    const auto& expanded = magda::ExpandedFaceplate::getInstance();
+    if (!nodePath_.isValid() || !expanded.isPendingFor(nodePath_) || expandableLent())
+        return;
+    auto* part = findDescendant(*this, expanded.pendingPart());
+    if (part != nullptr || expandableUI() != nullptr)
+        lendFaceplate(part);
 }
 
 void DeviceSlotComponent::refreshVoiceModeChoice() {
@@ -1369,8 +1399,14 @@ void DeviceSlotComponent::styleDeviceHeaderButtons() {
         button.setHoverColor(ActiveTheme::PRESET_INDIGO);
         button.setIconPadding(4.0f);  // these glyphs sit well inside their viewBoxes
     };
-    if (presetSelector_)
+    if (presetSelector_) {
         stylePresetAction(presetSelector_->getSaveButton());
+        for (auto* arrow :
+             {&presetSelector_->getPreviousButton(), &presetSelector_->getNextButton()}) {
+            stylePresetAction(*arrow);
+            arrow->setIconPadding(2.0f);
+        }
+    }
     if (faustEditButton_)
         stylePresetAction(*faustEditButton_);
     style(multiOutButton_.get(), DeviceIcon::Action, ActiveTheme::ACCENT_PRIMARY);
@@ -1512,12 +1548,14 @@ void DeviceSlotComponent::deviceParameterObserved(const magda::ChainNodePath& de
 
     // Only a confirmed editor gesture: readback includes echoes of host writes,
     // which would hold the lock and starve a real touch.
-    if (source == magda::ObservationSource::EditorGesture)
+    if (source == magda::ObservationSource::EditorGesture) {
+        addTouchedKnob(paramIndex);
         applyLearnModeParameterHighlight(device_, *paramGrid_, paramIndex, normalised,
                                          learnHighlight_, [this]() {
                                              updateParameterSlots();
                                              updateParamModulation();
                                          });
+    }
 
     // A slot the document holds draws its base, which deviceParameterChanged
     // carries; what the plugin reports there is the effective value.
@@ -1544,7 +1582,7 @@ void DeviceSlotComponent::devicePropertyChanged(const magda::ChainNodePath& devi
         return;
 
     auto device = *live;
-    device.currentParameterPage = device_.currentParameterPage;  // Only the slot's copy has it.
+    device.currentParameterPage = device_.currentParameterPage;  // A learn jump moves only ours.
     updateFromDevice(device);
 }
 
@@ -1576,6 +1614,25 @@ void DeviceSlotComponent::deviceParameterChanged(const magda::ChainNodePath& dev
     // ranged in Hz clamps one to the bottom of the range.
     updateCurrentPageParameterSlotValue(device_, *paramGrid_, paramIndex, newValue);
     paramGrid_->refreshEnabledStates(device_, paramGrid_->getCurrentPage());
+}
+
+void DeviceSlotComponent::addTouchedKnob(int paramIndex) {
+    if (isInternalDevice() || !paramGrid_->isLearnMode() ||
+        std::ranges::contains(device_.visibleParameters, paramIndex))
+        return;
+
+    // Off the listener callback, since the save notifies every track listener again.
+    juce::MessageManager::callAsync([safeThis = juce::Component::SafePointer(this), paramIndex] {
+        if (const auto& self = safeThis)
+            magda::PluginParameterConfigStore::addKnob(self->deviceWithLiveKnobs(), paramIndex);
+    });
+}
+
+magda::DeviceInfo DeviceSlotComponent::deviceWithLiveKnobs() const {
+    auto device = device_;
+    if (const auto* live = magda::TrackManager::getInstance().getDeviceInChainByPath(nodePath_))
+        device.visibleParameters = live->visibleParameters;
+    return device;
 }
 
 void DeviceSlotComponent::showAutomationLaneForParam(int paramIndex) {
@@ -1712,20 +1769,20 @@ int DeviceSlotComponent::getPreferredWidth() const {
     else if (hasFaceplate() && faceplateStackedFraction() <= 0.0f)
         contentWidth =
             (paramsShown() ? contentWidth : 0) + (faceplateShown() ? faceplateWidth() : 0);
-    if (faustCustomView_ != nullptr) {
-        // Keeps the preset box at full width, with room for a short patch name.
-        constexpr int kMinWidth = 410;
+    // Keeps the preset box at full width, with room for a short name beside the header's buttons.
+    constexpr int kHeaderMinWidth = 410;
+    if (faustCustomView_ != nullptr)
         contentWidth = juce::jmax(
-            kMinWidth, (paramsShown() ? contentWidth : 0) +
-                           (device_.vizShown ? faustCustomView_->getPreferredWidth() : 0));
-    }
+            kHeaderMinWidth, (paramsShown() ? contentWidth : 0) +
+                                 (device_.vizShown ? faustCustomView_->getPreferredWidth() : 0));
+    else if (!isInternalDevice())
+        contentWidth = juce::jmax(kHeaderMinWidth, contentWidth);
     return getTotalWidth(contentWidth) + meterExtra;
 }
 
-void DeviceSlotComponent::showPresetMenu() {
+magda::daw::ui::DevicePresetMenuCallbacks DeviceSlotComponent::presetMenuCallbacks() {
     juce::Component::SafePointer<DeviceSlotComponent> self(this);
-    presetSelector_->setMenuOpen(true);
-    magda::daw::ui::DevicePresetMenuCallbacks callbacks{
+    return {
         .onPresetLoaded =
             [self](const magda::DeviceInfo& liveDevice) {
                 if (self != nullptr)
@@ -1742,6 +1799,12 @@ void DeviceSlotComponent::showPresetMenu() {
                     self->presetSelector_->setMenuOpen(false);
             },
     };
+}
+
+void DeviceSlotComponent::showPresetMenu() {
+    juce::Component::SafePointer<DeviceSlotComponent> self(this);
+    presetSelector_->setMenuOpen(true);
+    auto callbacks = presetMenuCallbacks();
     if (faustUI_ != nullptr)
         callbacks.addDeviceItems = [self](juce::PopupMenu& menu) {
             if (self != nullptr && self->faustUI_ != nullptr)
@@ -2346,6 +2409,19 @@ void DeviceSlotComponent::onModAudioReleaseChangedInternal(int modIndex, float m
     setDeviceSlotModAudioRelease(nodePath_, modIndex, ms);
 }
 
+void DeviceSlotComponent::onModStartDelayChangedInternal(int modIndex,
+                                                         const magda::ChainNoteDelay& delay) {
+    magda::TrackManager::getInstance().setModStartDelay(nodePath_, modIndex, delay);
+}
+
+void DeviceSlotComponent::onModVelocityDepthChangedInternal(int modIndex, float depth) {
+    magda::TrackManager::getInstance().setModVelocityDepth(nodePath_, modIndex, depth);
+}
+
+void DeviceSlotComponent::onModVelocityCurveChangedInternal(int modIndex, float curve) {
+    magda::TrackManager::getInstance().setModVelocityCurve(nodePath_, modIndex, curve);
+}
+
 void DeviceSlotComponent::onModEnvelopeChangedInternal(int modIndex, const magda::ModInfo& mod) {
     setDeviceSlotModEnvelope(nodePath_, modIndex, mod);
 }
@@ -2433,8 +2509,10 @@ void DeviceSlotComponent::onModAllLinksClearedInternal(int modIndex) {
 }
 
 void DeviceSlotComponent::onAddModRequestedInternal(int slotIndex, magda::ModType type,
-                                                    magda::LFOWaveform waveform) {
-    addDeviceSlotMod(nodePath_, slotIndex, type, waveform, modMacroCommandCallbacks());
+                                                    magda::LFOWaveform waveform,
+                                                    const juce::String& extensionType) {
+    addDeviceSlotMod(nodePath_, slotIndex, type, waveform, extensionType,
+                     modMacroCommandCallbacks());
 }
 
 void DeviceSlotComponent::onModRemoveRequestedInternal(int modIndex) {
@@ -2519,6 +2597,12 @@ void DeviceSlotComponent::goToPrevPage() {
                  refreshPageControls();
                  repaint();
              }});
+    keepParameterPage();
+}
+
+void DeviceSlotComponent::keepParameterPage() {
+    if (auto* live = magda::TrackManager::getInstance().getDeviceInChainByPath(nodePath_))
+        live->currentParameterPage = device_.currentParameterPage;
 }
 
 void DeviceSlotComponent::goToNextPage() {
@@ -2530,6 +2614,7 @@ void DeviceSlotComponent::goToNextPage() {
                                              refreshPageControls();
                                              repaint();
                                          }});
+    keepParameterPage();
 }
 
 // ============================================================================
@@ -2772,11 +2857,8 @@ void DeviceSlotComponent::setupCustomUILinking() {
 // =============================================================================
 
 int DeviceSlotComponent::getVisibleParamCount() const {
-    // If visibleParameters list is empty, show all parameters
-    if (device_.visibleParameters.empty()) {
-        return static_cast<int>(device_.parameters.size());
-    }
-    return static_cast<int>(device_.visibleParameters.size());
+    return device_.showsEveryParameter() ? static_cast<int>(device_.parameters.size())
+                                         : static_cast<int>(device_.visibleParameters.size());
 }
 
 int DeviceSlotComponent::getDynamicSlotWidth() const {
@@ -2791,12 +2873,13 @@ int DeviceSlotComponent::getDynamicSlotWidth() const {
                (device_.paramsShown ? 0 : traits_.compiledPresentation->leftPanelWidth) -
                (device_.outputShown ? 0 : traits_.compiledPresentation->rightPanelWidth);
     // 64px cells with the grid's 6px gaps and 10px padding: a grid's own columns beside its
-    // faceplate or Faust view, else eight; a faceplate that takes the whole body keeps the eight.
+    // faceplate or Faust view, else the layout's; a faceplate that takes the whole body keeps them.
     constexpr int kCell = 64;
     const bool ownColumns = hasFaceplate() || faustCustomView_ != nullptr;
     const int columns = ownColumns && paramGrid_ != nullptr && paramGrid_->getCellsPerRow() > 0
                             ? paramGrid_->getCellsPerRow()
-                            : PARAMS_PER_ROW;
+                        : paramGrid_ != nullptr ? paramGrid_->getLayout().slotColumns()
+                                                : PARAMS_PER_ROW;
     // The debug device's header carries every button, so it gets room for its name too.
     const int debugExtra = traits_.showsAllControls ? 100 : 0;
     return kCell * columns + 6 * (columns - 1) + 2 * 10 + debugExtra;

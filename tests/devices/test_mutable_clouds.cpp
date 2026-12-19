@@ -557,7 +557,7 @@ TEST_CASE("Nimbus stays finite at the offline analysis rate", "[nimbus][clouds][
 
 //==============================================================================
 // Sweeps. Tagged with a leading dot, so Catch2 leaves them out of a bare run
-// and `magda_tests "[nimbus-sweep]"` still picks them up. They are the full
+// and `magda_device_tests "[nimbus-sweep]"` still picks them up. They are the full
 // domains behind the bounded cases above, and following every decay to silence
 // costs roughly fifty minutes of rendered audio.
 

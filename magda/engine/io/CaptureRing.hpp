@@ -53,6 +53,11 @@ struct CaptureMidiEvent {
 struct CaptureMarks {
     CaptureSpan pass;
     BeatRange passBeats;
+    bool passOpen = false;     ///< the transport is still playing the latest pass
+    double passClock = 0.0;    ///< where it began on the block clock (#3502)
+    CaptureSpan previousPass;  ///< the pass before it, which ended where it began or earlier
+    BeatRange previousPassBeats;
+    double previousPassClock = 0.0;
     CaptureSpan phrase;
 };
 
@@ -65,6 +70,14 @@ struct CaptureMeter {
     /// The latest stretch the transport played without a stop, wrap or locate.
     CaptureSpan pass;
     BeatRange passBeats;
+    bool passOpen = false;
+    bool passWhole = false;  ///< none of the latest pass has been overwritten
+    double passClock = 0.0;  ///< where it began on BlockInfo::monotonicSeconds (#3502)
+
+    /// The pass before the latest, empty once any of it has been overwritten.
+    CaptureSpan previousPass;
+    BeatRange previousPassBeats;
+    double previousPassClock = 0.0;
 
     /// The latest sound heard with the transport stopped, back to a silence or a stop.
     CaptureSpan phrase;
@@ -104,8 +117,10 @@ class CaptureRing {
         paused_.store(paused, std::memory_order_relaxed);
     }
 
-    /// Audio thread, once per rendered stretch. A @p block of one channel fills both sides.
-    void write(const juce::AudioBuffer<float>& block, BeatRange beats, bool playing);
+    /// Audio thread, once per rendered stretch. A @p block of one channel fills both sides;
+    /// @p clock is where it begins on BlockInfo::monotonicSeconds.
+    void write(const juce::AudioBuffer<float>& block, BeatRange beats, bool playing,
+               double clock = 0.0);
 
     /// Audio thread, just before write(): the live MIDI inside the same stretch, which
     /// starts at @p segmentStart of the callback's @p streams and runs @p numSamples.
@@ -145,6 +160,13 @@ class CaptureRing {
     std::atomic<std::int64_t> passEnd_{-1};
     std::atomic<double> passStartBeat_{0.0};
     std::atomic<double> passEndBeat_{0.0};
+    std::atomic<bool> passOpen_{false};
+    std::atomic<double> passClock_{0.0};
+    std::atomic<double> previousClock_{0.0};
+    std::atomic<std::int64_t> previousStart_{-1};
+    std::atomic<std::int64_t> previousEnd_{-1};
+    std::atomic<double> previousStartBeat_{0.0};
+    std::atomic<double> previousEndBeat_{0.0};
     std::atomic<std::int64_t> phraseStart_{-1};
     std::atomic<std::int64_t> phraseEnd_{-1};
 

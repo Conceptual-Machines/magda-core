@@ -189,6 +189,9 @@ class DeviceSlotComponent : public NodeComponent,
     void onModSyncDivisionChangedInternal(int modIndex, magda::SyncDivision division) override;
     void onModTriggerModeChangedInternal(int modIndex, magda::LFOTriggerMode mode) override;
     void onModAudioAttackChangedInternal(int modIndex, float ms) override;
+    void onModStartDelayChangedInternal(int modIndex, const magda::ChainNoteDelay& delay) override;
+    void onModVelocityDepthChangedInternal(int modIndex, float depth) override;
+    void onModVelocityCurveChangedInternal(int modIndex, float curve) override;
     void onModAudioReleaseChangedInternal(int modIndex, float ms) override;
     void onModEnvelopeChangedInternal(int modIndex, const magda::ModInfo& mod) override;
     void onModRandomChangedInternal(int modIndex, const magda::ModInfo& mod) override;
@@ -208,8 +211,8 @@ class DeviceSlotComponent : public NodeComponent,
                                            bool bipolar) override;
     void onModClickedInternal(int modIndex) override;
     void onMacroClickedInternal(int macroIndex) override;
-    void onAddModRequestedInternal(int slotIndex, magda::ModType type,
-                                   magda::LFOWaveform waveform) override;
+    void onAddModRequestedInternal(int slotIndex, magda::ModType type, magda::LFOWaveform waveform,
+                                   const juce::String& extensionType) override;
     void onModRemoveRequestedInternal(int modIndex) override;
     void onModEnableToggledInternal(int modIndex, bool enabled) override;
     void onModPageAddRequested(int itemsToAdd) override;
@@ -462,6 +465,7 @@ class DeviceSlotComponent : public NodeComponent,
 
     void refreshPresetLabel();
     void showPresetMenu();
+    magda::daw::ui::DevicePresetMenuCallbacks presetMenuCallbacks();
     void showSavePresetDialog();
 
     void updateParameterSlots();   // Reload parameter data for current page
@@ -469,6 +473,8 @@ class DeviceSlotComponent : public NodeComponent,
     void updateParameterPagination();
     void goToPrevPage();
     void goToNextPage();
+    /** @brief Copies the parameter page to the model's device, which outlives this slot. */
+    void keepParameterPage();
     void showSidechainMenu();    // Show popup menu for sidechain source selection
     void updateScButtonState();  // Update SC button appearance based on sidechain config
     void showMultiOutMenu();     // Show popup menu for multi-output routing
@@ -501,6 +507,11 @@ class DeviceSlotComponent : public NodeComponent,
     void wireSharedModMacroLinkCallbacks(LinkTarget& target, bool expandMacroPanelOnDirectLink);
 
     void showAutomationLaneForParam(int paramIndex);
+
+    /// With Locate on, a hosted plugin's touched parameter gains a knob (#3218).
+    void addTouchedKnob(int paramIndex);
+    /// The slot's device with the model's knobs, which a save since the last update may have moved.
+    magda::DeviceInfo deviceWithLiveKnobs() const;
 
     // Dynamic layout helpers
     int getVisibleParamCount() const;

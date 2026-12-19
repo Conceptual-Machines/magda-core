@@ -7,9 +7,11 @@
 #include "core/AutomationInfo.hpp"
 #include "core/AutomationManager.hpp"
 #include "core/LinkModeManager.hpp"
+#include "core/ModulatorType.hpp"
 #include "core/TrackManager.hpp"
 #include "core/controllers/BindingRegistry.hpp"
 #include "core/controllers/MidiLearnCoordinator.hpp"
+#include "modulation/RackLinkTargets.hpp"
 #include "modulation/SyncDivisionUi.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
@@ -152,6 +154,10 @@ juce::String ModKnobComponent::typeTag() const {
             return currentMod_.randomType == 1 ? "NOISE" : "S&H";
         case magda::ModType::Follower:
             return "FOL";
+        case magda::ModType::Extension: {
+            const auto* type = magda::findModulatorType(currentMod_.extensionType);
+            return type != nullptr ? type->displayName.toUpperCase() : juce::String("EXT");
+        }
         case magda::ModType::LFO:
             break;
     }
@@ -179,6 +185,8 @@ juce::String ModKnobComponent::timingText() const {
             return ms(currentMod_.envAttackMs + currentMod_.envDecayMs);
         case magda::ModType::Follower:
             return ms(currentMod_.followerReleaseMs);
+        case magda::ModType::Extension:
+            return {};
         case magda::ModType::LFO:
         case magda::ModType::Random:
             break;
@@ -351,6 +359,7 @@ void ModKnobComponent::showContextMenu() {
     constexpr int kClearAllId = 20000;
     constexpr int kShowAutomationLaneId = 30000;
     constexpr int kModRateBaseId = 40000;
+    constexpr int kRackTargetsBaseId = 45000;
     constexpr int kLearnId = 50000;
     constexpr int kClearMidiId = 50001;
 
@@ -387,6 +396,9 @@ void ModKnobComponent::showContextMenu() {
         if (addedAnyModItem)
             menu.addSubMenu("Modulators", modsMenu);
     }
+
+    RackLinkTargets::addTo(menu, parentPath_, kRackTargetsBaseId,
+                           [this](const auto& t) { return currentMod_.getLink(t) != nullptr; });
 
     int itemId = kDeviceParamBaseId;
     juce::PopupMenu* destination = &menu;
@@ -438,7 +450,8 @@ void ModKnobComponent::showContextMenu() {
         if (!link.target.isValid())
             continue;
         juce::String paramName;
-        if (link.target.kind == magda::ControlTarget::Kind::ModParam) {
+        if (link.target.kind == magda::ControlTarget::Kind::ModParam ||
+            RackLinkTargets::isRackTarget(link.target)) {
             paramName = magda::getDisplayNameForTarget(link.target);
         } else {
             auto it = deviceParamNames_.find(link.target.deviceId());
@@ -561,6 +574,13 @@ void ModKnobComponent::showContextMenu() {
             t.modParamIndex = 0;  // Rate
             if (safeThis->onTargetChanged)
                 safeThis->onTargetChanged(t);
+            return;
+        }
+
+        if (const auto target =
+                RackLinkTargets::targetFor(result, parentPath, kRackTargetsBaseId)) {
+            if (safeThis->onTargetChanged)
+                safeThis->onTargetChanged(*target);
             return;
         }
 

@@ -3,6 +3,7 @@
 
 #include "MixAnalysisService.hpp"
 
+#include "../audio/analysis/MixAnalysisInput.hpp"
 #include "../audio/analysis/OfflineMixAnalysis.hpp"
 #include "../engine/AudioEngine.hpp"
 #include "../project/ProjectManager.hpp"
@@ -107,7 +108,7 @@ void MixAnalysisService::runOffline() {
         req.bpm = static_cast<float>(tempo);
     offlineCancel_ = mix::OfflineMixAnalysis::start(
         *engine, std::move(req),
-        [this, runId](const juce::String& msg) {
+        [this, runId](double, const juce::String& msg) {
             if (runId != runId_)
                 return;
             progressText_ = msg;
@@ -191,17 +192,9 @@ MixAnalysisData MixAnalysisService::buildLiveInput() {
     for (const auto& [id, snap] : tmm.getAllSnapshots()) {
         MixAnalysisData::Track tm;
         tm.name = trackName(id).toStdString();
-        tm.role = tmgr.getPrimaryInstrument(id) ? "MIDI" : "audio";
+        tm.role = tmgr.getMixRole(id);
         tm.chain = tmgr.getChainSummary(id);
-        tm.integratedLufs = snap.integratedLufs;
-        tm.shortTermLufs = snap.shortTermLufs;
-        tm.samplePeakDb = snap.samplePeakDb;
-        tm.truePeakDb = snap.truePeakDb;
-        tm.truePeakValid = snap.truePeakValid;
-        tm.plr = snap.plr;
-        tm.psr = snap.psr;
-        tm.correlation = snap.correlation;
-        tm.width = snap.width;
+        daw::audio::MixAnalysisInput::applyLevels(tm, snap);
         input.tracks.push_back(std::move(tm));
     }
     for (const auto& f : tmm.getMaskingFindings()) {

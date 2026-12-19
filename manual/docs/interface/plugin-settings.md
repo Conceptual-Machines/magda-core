@@ -30,7 +30,12 @@ The folders MAGDA scans. Your operating system's standard VST3 folders, and on m
 
 ## Preferred plugin format
 
-**When a plugin exists in several formats** offers **Prefer VST3**, **Prefer LV2**, and on macOS **Prefer AU**. When the same plugin is installed in more than one format, the browser shows it once, in the format you prefer; a plugin that doesn't come in that format keeps the formats it has.
+**When a plugin exists in several formats** sets the format that the browser shows. The choices are **Prefer VST3**, **Prefer LV2**, **No preference** and, on macOS, **Prefer AU**.
+
+- **Prefer VST3**, **Prefer LV2** or **Prefer AU**: if a plugin is installed in that format, the browser shows only that format of it. A plugin that is not installed in that format shows all the formats that it has.
+- **No preference**: the browser shows every installed format of each plugin. The format name is on the right of each entry.
+
+This setting only changes the browser list. You can add a format that the browser does not show: right-click the plugin in the browser and choose **Add as** and the format, for example **Add as AU**.
 
 Projects you have already saved still load whichever exact plugin they referenced, regardless of this setting.
 

@@ -5,6 +5,8 @@
 #include <iterator>
 
 #include "../../magda/daw/core/UpdateChecker.hpp"
+#include "magda/daw/extensions/Extension.hpp"
+#include "version.hpp"
 
 using namespace magda;
 
@@ -140,4 +142,137 @@ TEST_CASE("newestRelease - nothing usable", "[update-checker]") {
     REQUIRE(UpdateChecker::newestRelease("").version.isEmpty());
     REQUIRE(UpdateChecker::newestRelease("[]").version.isEmpty());
     REQUIRE(UpdateChecker::newestRelease(R"({"message": "Not Found"})").version.isEmpty());
+}
+
+// ============================================================================
+// An edition's own version and update feed (#3575).
+// ============================================================================
+
+namespace {
+
+constexpr const char* kFeed = R"({
+    "latest": {"version": "2.1.0", "url": "u/2.1.0"},
+    "prerelease": {"version": "2.2.0-beta.1", "url": "u/2.2.0-beta.1"}
+})";
+
+extensions::Edition editionWithFeed(const juce::String& version) {
+    extensions::Edition edition;
+    edition.productName = "Edition";
+    edition.version = version;
+    edition.updateFeed = juce::URL("https://example.com/feed.json");
+    return edition;
+}
+
+}  // namespace
+
+TEST_CASE("newestFeedRelease - a stable build reads only latest", "[update-checker]") {
+    auto r = UpdateChecker::newestFeedRelease(kFeed, false);
+    REQUIRE(r.version == "2.1.0");
+    REQUIRE(r.url == "u/2.1.0");
+}
+
+TEST_CASE("newestFeedRelease - a pre-release build takes the newer pre-release",
+          "[update-checker]") {
+    auto r = UpdateChecker::newestFeedRelease(kFeed, true);
+    REQUIRE(r.version == "2.2.0-beta.1");
+    REQUIRE(r.url == "u/2.2.0-beta.1");
+}
+
+TEST_CASE("newestFeedRelease - a pre-release older than latest is passed over",
+          "[update-checker]") {
+    auto r = UpdateChecker::newestFeedRelease(R"({
+        "latest": {"version": "v2.1.0", "url": "u/2.1.0"},
+        "prerelease": {"version": "2.1.0-rc.3", "url": "u/rc.3"}
+    })",
+                                              true);
+    REQUIRE(r.version == "2.1.0");
+}
+
+TEST_CASE("newestFeedRelease - a pre-release alone, and nothing usable", "[update-checker]") {
+    REQUIRE(UpdateChecker::newestFeedRelease(R"({"prerelease": {"version": "3.0.0-beta.1"}})", true)
+                .version == "3.0.0-beta.1");
+    REQUIRE(
+        UpdateChecker::newestFeedRelease(R"({"prerelease": {"version": "3.0.0-beta.1"}})", false)
+            .version.isEmpty());
+    REQUIRE(UpdateChecker::newestFeedRelease("", true).version.isEmpty());
+    REQUIRE(UpdateChecker::newestFeedRelease("[]", true).version.isEmpty());
+    REQUIRE(UpdateChecker::newestFeedRelease(R"({"latest": "2.1.0"})", true).version.isEmpty());
+}
+
+TEST_CASE("sourceFor - the default edition asks GitHub as core", "[update-checker]") {
+    const extensions::Edition edition;
+    auto source = UpdateChecker::sourceFor(edition);
+    REQUIRE(source.currentVersion == MAGDA_VERSION);
+    REQUIRE_FALSE(source.isFeed);
+    REQUIRE(source.url.toString(false).startsWith(
+        "https://api.github.com/repos/Conceptual-Machines/magda-core/releases"));
+    REQUIRE(source.url.toString(false).endsWith("/latest") !=
+            UpdateChecker::isPreRelease(MAGDA_VERSION));
+}
+
+TEST_CASE("sourceFor - an edition's version and feed", "[update-checker]") {
+    auto withFeed = UpdateChecker::sourceFor(editionWithFeed("2.0.0"));
+    REQUIRE(withFeed.currentVersion == "2.0.0");
+    REQUIRE(withFeed.isFeed);
+    REQUIRE(withFeed.url.toString(false) == "https://example.com/feed.json");
+
+    extensions::Edition versionOnly;
+    versionOnly.version = "2.0.0-beta.1";
+    auto github = UpdateChecker::sourceFor(versionOnly);
+    REQUIRE(github.currentVersion == "2.0.0-beta.1");
+    REQUIRE_FALSE(github.isFeed);
+    REQUIRE(github.url.toString(false).endsWith("/releases"));
+}
+
+TEST_CASE("requestHeaders - the edition adds its own to feed requests", "[update-checker]") {
+    auto edition = editionWithFeed("2.0.0");
+    int calls = 0;
+    edition.addFeedHeaders = [&calls](juce::StringPairArray& headers) {
+        ++calls;
+        headers.set("Authorization", "Bearer token");
+    };
+    auto source = UpdateChecker::sourceFor(edition);
+
+    auto headers = UpdateChecker::requestHeaders(source);
+    REQUIRE(headers.contains("Authorization: Bearer token\r\n"));
+    REQUIRE(headers.contains("Accept: application/json\r\n"));
+    UpdateChecker::requestHeaders(source);
+    REQUIRE(calls == 2);
+
+    auto github = UpdateChecker::requestHeaders(UpdateChecker::sourceFor(extensions::Edition{}));
+    REQUIRE(github.contains("Accept: application/vnd.github+json\r\n"));
+    REQUIRE_FALSE(github.contains("Authorization"));
+}
+
+TEST_CASE("evaluate - an edition's version against an older and a newer release",
+          "[update-checker]") {
+    auto older = UpdateChecker::evaluate(UpdateChecker::sourceFor(editionWithFeed("2.0.0")), kFeed);
+    REQUIRE(older.success);
+    REQUIRE(older.updateAvailable);
+    REQUIRE(older.currentVersion == "2.0.0");
+    REQUIRE(older.latestVersion == "2.1.0");
+    REQUIRE(older.releaseUrl == "u/2.1.0");
+
+    auto newer = UpdateChecker::evaluate(UpdateChecker::sourceFor(editionWithFeed("2.3.0")), kFeed);
+    REQUIRE(newer.success);
+    REQUIRE_FALSE(newer.updateAvailable);
+
+    auto beta =
+        UpdateChecker::evaluate(UpdateChecker::sourceFor(editionWithFeed("2.1.0-beta.4")), kFeed);
+    REQUIRE(beta.updateAvailable);
+    REQUIRE(beta.latestVersion == "2.2.0-beta.1");
+}
+
+TEST_CASE("evaluate - GitHub's answer and an unreadable feed", "[update-checker]") {
+    extensions::Edition edition;
+    edition.version = "0.20.6";
+    auto github = UpdateChecker::evaluate(UpdateChecker::sourceFor(edition),
+                                          R"({"tag_name": "v0.20.7", "html_url": "u/0.20.7"})");
+    REQUIRE(github.updateAvailable);
+    REQUIRE(github.latestVersion == "0.20.7");
+
+    auto broken =
+        UpdateChecker::evaluate(UpdateChecker::sourceFor(editionWithFeed("2.0.0")), "not json");
+    REQUIRE_FALSE(broken.success);
+    REQUIRE(broken.errorMessage.isNotEmpty());
 }

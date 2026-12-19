@@ -1,14 +1,12 @@
 # Test sources
 set(TEST_SOURCES
-    # Must be in both test targets: a debug-CRT dialog blocks a headless run
-    # until the CI job times out, hiding the diagnostic that caused it.
-    windows_no_dialogs.cpp
     audio/test_vst3_preset.cpp
     automation/test_auto_tempo.cpp
     clips/test_audio_clip_source_display.cpp
     clips/test_clip_bpm_invariant.cpp
     audio/test_source_pool.cpp
     audio/test_spectrogram_cache.cpp
+    audio/test_comp_render.cpp
     audio/test_waveform_peak_cache.cpp
     clips/test_clip_event_model.cpp
     clips/test_clip_tempo_sequences.cpp
@@ -27,6 +25,7 @@ set(TEST_SOURCES
     agents/test_command_model_onnx.cpp
     agents/test_speech_transcriber.cpp
     agents/test_user_agents.cpp
+    agents/test_skill_bundle.cpp
     utilities/test_interfaces.cpp
     utilities/test_ranges_helpers.cpp
     midi/test_midi_clip_sync.cpp
@@ -41,9 +40,20 @@ set(TEST_SOURCES
     clips/test_pianoroll_shown_content.cpp
     devices/test_nested_racks.cpp
     extensions/test_exclusive_view_modes.cpp
+    extensions/test_mode_content_row_height.cpp
+    extensions/test_mode_inspector_section.cpp
+    extensions/test_mode_corner.cpp
     extensions/test_extensions.cpp
+    extensions/test_track_row_extensions.cpp
+    extensions/test_rack_view_extensions.cpp
+    extensions/test_transport_extensions.cpp
+    extensions/test_track_decorations.cpp
+    extensions/test_midi_event_generators.cpp
+    extensions/test_drawer_lanes.cpp
     # An extension's device faceplates (#3535)
     ui/test_device_faceplate_registry.cpp
+    ui/test_registered_presentation.cpp
+    ../magda/daw/ui/components/chain/compiled/DevicePresentationRegistry.cpp
     ../magda/daw/ui/components/chain/slot/DeviceFaceplateRegistry.cpp
     devices/test_rack_audio.cpp
     automation/test_modulation.cpp
@@ -51,6 +61,7 @@ set(TEST_SOURCES
     devices/test_chain_fingerprint.cpp
     devices/test_chain_info_copy.cpp
     devices/test_drum_grid_pad_commands.cpp
+    devices/test_pad_settings.cpp
     devices/test_drum_grid_pad_channels.cpp
     audio/test_track_meters.cpp
     devices/test_pad_path_types.cpp
@@ -100,6 +111,7 @@ set(TEST_SOURCES
     # An idle instrument skips its render, exactly (#2786)
     devices/test_instrument_idle.cpp
     devices/test_polysynth_fresh.cpp
+    devices/test_keys.cpp
     devices/test_device_sdk_handles.cpp
     devices/test_device_sdk_state.cpp
     devices/test_external_insert_registry.cpp
@@ -119,6 +131,7 @@ set(TEST_SOURCES
     devices/test_device_parameter_pagination.cpp
     devices/test_mutable_clouds.cpp
     devices/test_mutable_resampler.cpp
+    devices/test_mutable_elements_retrigger.cpp
     devices/test_mutable_tails.cpp
     devices/test_mutable_rings_chord.cpp
     devices/test_arpeggiator_event_time.cpp
@@ -131,23 +144,24 @@ set(TEST_SOURCES
     devices/test_device_ui_context.cpp
     devices/test_device_telemetry_sources.cpp
     ui/test_levels_ui.cpp
+    ui/test_envelope_mask.cpp
     ui/test_drum_voice_layout.cpp
     ../magda/daw/ui/components/chain/compiled/DrumVoiceLayout.cpp
-    # LevelsUI builds into magda_daw_app, so magda_tests needs its implementation
+    # LevelsUI builds into magda_daw_app, so the tests need its implementation
     # directly - along with FontManager, which its themed button LookAndFeel pulls in.
     ../magda/daw/ui/components/chain/custom_ui/LevelsUI.cpp
     ../magda/daw/ui/themes/FontManager.cpp
     ../magda/daw/ui/components/common/MagdaAlertWindow.cpp
     devices/test_chain_node_path_drag.cpp
-    # ChainNodePathDrag builds into magda_daw_app, so magda_tests needs it directly.
+    # ChainNodePathDrag builds into magda_daw_app, so the tests need it directly.
     ../magda/daw/ui/components/chain/ChainNodePathDrag.cpp
     ui/test_preview_stretch_source.cpp
-    # PreviewStretchSource builds into magda_daw_app, so magda_tests needs it directly.
+    # PreviewStretchSource builds into magda_daw_app, so the tests need it directly.
     ../magda/daw/ui/components/common/PreviewStretchSource.cpp
     ui/test_momentary_param_button.cpp
     ui/test_clip_slot_button.cpp
     ui/test_piano_roll_keyboard.cpp
-    # The piano roll builds into magda_daw_app, so magda_tests needs these directly.
+    # The piano roll builds into magda_daw_app, so the tests need these directly.
     ../magda/daw/ui/components/pianoroll/PianoRollKeyboard.cpp
     ../magda/daw/ui/components/pianoroll/MidiEditorKey.cpp
     ../magda/daw/ui/components/pianoroll/PitchFoldMap.cpp
@@ -155,6 +169,9 @@ set(TEST_SOURCES
     clips/test_clip_batch_edit.cpp
     clips/test_slice_to_drum_grid.cpp
     clips/test_clip_commands.cpp
+    clips/test_midi_fold_invariants.cpp
+    clips/test_midi_clip_spec.cpp
+    clips/test_clip_state_capture.cpp
     clips/test_warp_marker_commands.cpp
     clips/test_clip_gain_envelope.cpp
     clips/test_clip_crossfades.cpp
@@ -164,7 +181,11 @@ set(TEST_SOURCES
     clips/test_clip_resize_operations.cpp
     midi/test_midi_clip_resize_left.cpp
     clips/test_looped_waveform_tile.cpp
+    clips/test_free_audio_tempo_map.cpp
     project/test_project_serialization.cpp
+    project/test_project_store.cpp
+    project/test_json_writer.cpp
+    project/test_version_history.cpp
     project/test_project_decode.cpp
     project/test_recovery_session.cpp
     project/test_track_chain_presets.cpp
@@ -183,6 +204,8 @@ set(TEST_SOURCES
     project/test_curve_schema_roundtrip.cpp
     # Unsaved-changes tracking across the undo stack and project boundaries
     project/test_project_dirty_tracking.cpp
+    # Undo steps keep their author and a revision stamp (#3486)
+    project/test_undo_step_authors.cpp
     project/test_project_teardown.cpp
     clips/test_session_clip_playback.cpp
     clips/test_recorded_midi_clip_creation.cpp
@@ -214,6 +237,7 @@ set(TEST_SOURCES
     utilities/test_ui_scale.cpp
     media/test_media_explorer_preview_state.cpp
     ui/test_timeline_loop_activation.cpp
+    ui/test_timeline_horizontal_mapping.cpp
     ui/test_timeline_marker_navigation.cpp
     routing/test_multi_out_tracks.cpp
     audio/test_freeze_track.cpp
@@ -276,9 +300,6 @@ set(TEST_SOURCES
     # The Settings window's change count and Restore defaults (#3162)
     ui/test_settings_section.cpp
     ../magda/daw/ui/dialogs/settings/SettingsSection.cpp
-    # Keep test runs out of the developer's real config.json. The redirect must
-    # be linked into every test binary, and the guard test proves it took.
-    TestConfigRedirect.cpp
     project/test_config_path_redirect.cpp
     # Keyboard clip nudging (#1957)
     # Which engine a run comes up on (#2559): the variable, the setting, and the
@@ -375,7 +396,7 @@ set(TEST_SOURCES
     # Key mapping persistence tests (epic:command-registry -- #20)
     controllers/test_key_mapping_store.cpp
     ui/test_menu_manager.cpp
-    # MenuManager builds into magda_daw_app, so magda_tests needs its implementation directly.
+    # MenuManager builds into magda_daw_app, so the tests need its implementation directly.
     ../magda/daw/ui/windows/MenuManager.cpp
     # MIDI device identifier matcher tests (issue #1050)
     controllers/test_midi_device_match.cpp
@@ -393,12 +414,20 @@ set(TEST_SOURCES
     remote/test_remote_permissions.cpp
     remote/test_remote_permission_conformance.cpp
     remote/test_remote_service.cpp
+    remote/test_remote_mpe_expression.cpp
+    remote/test_remote_markers.cpp
+    remote/test_remote_view.cpp
+    remote/test_remote_track_roles.cpp
+    remote/test_remote_track_volume_db.cpp
+    remote/test_remote_device_telemetry.cpp
     remote/test_remote_xruns.cpp
     remote/test_transport_api_engine_state.cpp
     remote/test_remote_jobs.cpp
     remote/test_remote_paths.cpp
     remote/test_remote_engine_jobs.cpp
     remote/test_remote_changes.cpp
+    remote/test_remote_edit_stream.cpp
+    remote/test_remote_edit_scope.cpp
     remote/test_remote_subscriptions.cpp
     remote/test_remote_model_bridge.cpp
     remote/test_remote_mcp.cpp
@@ -425,12 +454,18 @@ set(TEST_SOURCES
     audio/test_lcg48_random.cpp
     # Mixing pt2 (issue #1390) - inter-track frequency masking detector
     audio/test_masking_detector.cpp
+    audio/test_track_measurement_leases.cpp
     # Mixing pt2 (issue #1390) - per-track band spectrum (FFT bin -> band mapping)
     audio/test_band_spectrum.cpp
+    # Loudness range in the mix analysis (#3079)
+    audio/test_mix_analysis_loudness_range.cpp
+    audio/test_mix_analysis_bands.cpp
     # Spectrum Analyzer overlap, columns and note readout (#3185)
     audio/test_spectrum_analysis.cpp
     # Oscilloscope trigger, interpolation and envelope (#3186)
     audio/test_scope_analysis.cpp
+    audio/test_clip_health.cpp
+    audio/test_phase_alignment.cpp
     audio/test_speech_analysis.cpp
     # Media database (issue #768) — Phase A: SQLite skeleton
     media/test_media_database.cpp
@@ -457,6 +492,9 @@ set(TEST_SOURCES
     media/test_media_db_query.cpp
     # Media database (issue #1319) — CLAP zero-shot tagging
     media/test_media_db_zero_shot_tags.cpp
+    # Which devices a preset loads (#3467)
+    media/test_preset_category.cpp
+    media/test_preset_db_indexer.cpp
     audio/test_limiter_dsp.cpp
     # Stem separation (issue #1288) — HPSS DSP engine + Demucs OLA geometry
     audio/test_hpss_separator.cpp
@@ -468,6 +506,8 @@ set(TEST_SOURCES
     core/test_device_parameter_list.cpp
     core/test_device_info_predicates.cpp
     core/test_track_availability.cpp
+    core/test_chain_note_delay_edit.cpp
+    core/test_id_ranges.cpp
     core/test_insert_cc_knobs.cpp
     core/test_four_osc_translation.cpp
     core/test_ranges_helpers.cpp
@@ -492,6 +532,9 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES engine/test_plan_note_gate.cpp)
     # A pad's notes across its layers by their zones (#3007).
     list(APPEND TEST_SOURCES engine/test_plan_zone_split.cpp)
+    # A rack chain's note delay (#3578).
+    list(APPEND TEST_SOURCES engine/test_chain_note_delay.cpp)
+    list(APPEND TEST_SOURCES engine/test_pad_choke.cpp)
     # The multiband rack crossover.
     list(APPEND TEST_SOURCES engine/test_band_splitter.cpp)
     # The panic flag beside a MIDI port (#2418).
@@ -548,6 +591,9 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES engine/test_mod_follower.cpp)
     list(APPEND TEST_SOURCES engine/test_mod_feeds.cpp)
     list(APPEND TEST_SOURCES engine/test_mod_sample_identity.cpp)
+    # Note-triggered modifiers at the note's sample (#3530).
+    list(APPEND TEST_SOURCES engine/test_mod_note_timing.cpp)
+    list(APPEND TEST_SOURCES engine/test_mod_extension.cpp)
     # Macros at track, rack and device scope (#2121): which array a path
     # names, nested racks, and a macro reaching a modifier's rate.
     list(APPEND TEST_SOURCES engine/test_param_macros.cpp)
@@ -605,6 +651,8 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES engine/test_live_insert.cpp)
     # The master's recent audio, taken back by bars (#2311).
     list(APPEND TEST_SOURCES engine/test_capture_ring.cpp)
+    # A track's loudness kept per pass the transport plays (#3502).
+    list(APPEND TEST_SOURCES engine/test_measure_tap.cpp)
     # Its history past the ring, in a rolling file (#3052).
     list(APPEND TEST_SOURCES engine/test_capture_history.cpp)
     # What an armed or monitoring track hears (#2459): the callback's own
@@ -627,8 +675,9 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES engine/test_runtime_state_rebuild.cpp)
     # A take carried across a plan swap (#2465): what an unrelated edit does to
     # a recording in flight, and what the three that end one leave behind.
-    list(APPEND TEST_SOURCES AllocationWatch.cpp)
     list(APPEND TEST_SOURCES engine/test_take_across_swap.cpp)
+    # A take of another track's output (#3632).
+    list(APPEND TEST_SOURCES engine/test_take_from_track.cpp)
     list(APPEND TEST_SOURCES engine/test_clip_snapshot.cpp)
     list(APPEND TEST_SOURCES engine/test_clip_source_map.cpp)
     list(APPEND TEST_SOURCES engine/test_clip_tempo_engine_sequences.cpp)
@@ -692,6 +741,7 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES dsp/test_filter_spectrum_taps.cpp)
     list(APPEND TEST_SOURCES dsp/test_multiband_upward.cpp)
     list(APPEND TEST_SOURCES dsp/test_eq_slopes.cpp)
+    list(APPEND TEST_SOURCES dsp/test_device_readings.cpp)
     # The shared oversampling wrapper for compiled effects (#2276)
     list(APPEND TEST_SOURCES dsp/test_compiled_oversampling.cpp)
     list(APPEND TEST_SOURCES ui/test_magda_alert_window.cpp)
@@ -721,17 +771,224 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES DawProjectRoundTrip.cpp)
     list(APPEND TEST_SOURCES engine/test_dawproject_round_trip.cpp)
 
-# Create test executable
-get_property(_magda_extension_tests GLOBAL PROPERTY MAGDA_EXTENSION_TEST_SOURCES)
-list(APPEND TEST_SOURCES ${_magda_extension_tests})
-add_executable(magda_tests ${TEST_SOURCES})
-get_property(_magda_extension_targets GLOBAL PROPERTY MAGDA_EXTENSION_TARGETS)
-foreach(_target IN LISTS _magda_extension_targets)
-    target_link_libraries(magda_tests PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${_target}>")
+# The Catch2 tests build into one executable per area of this tree (#3718): as one binary, the
+# Windows Debug PDB passed the linker's 4 GB limit, and every change relinked all of it.
+set(MAGDA_TEST_AREAS engine device daw ui api extension)
+set(MAGDA_TEST_AREA_DIRS_engine engine)
+set(MAGDA_TEST_AREA_DIRS_device devices dsp)
+set(MAGDA_TEST_AREA_DIRS_daw audio automation clips core media midi project routing utilities)
+set(MAGDA_TEST_AREA_DIRS_ui ui)
+set(MAGDA_TEST_AREA_DIRS_api agents controllers integration remote)
+set(MAGDA_TEST_AREA_DIRS_extension extensions)
+
+# A source goes to the area of its directory; the fixtures at this level and the app sources
+# go to the support library.
+set(_magda_test_support_sources)
+foreach(_source IN LISTS TEST_SOURCES)
+    if(_source MATCHES "^\\.\\./" OR NOT _source MATCHES "/")
+        list(APPEND _magda_test_support_sources ${_source})
+        continue()
+    endif()
+    string(REGEX REPLACE "/.*" "" _dir "${_source}")
+    set(_area)
+    foreach(_candidate IN LISTS MAGDA_TEST_AREAS)
+        if(_dir IN_LIST MAGDA_TEST_AREA_DIRS_${_candidate})
+            set(_area ${_candidate})
+        endif()
+    endforeach()
+    if(NOT _area)
+        message(FATAL_ERROR "tests/${_dir}/ has no test executable: add it to an area in MAGDA_TEST_AREA_DIRS_*")
+    endif()
+    list(APPEND _magda_test_sources_${_area} ${_source})
 endforeach()
+get_property(_magda_extension_tests GLOBAL PROPERTY MAGDA_EXTENSION_TEST_SOURCES)
+list(APPEND _magda_test_sources_extension ${_magda_extension_tests})
+
 # A define cannot carry ';', so the list goes in '|'-separated (ParamSchemaFiles.hpp).
 get_property(_magda_extension_schemas GLOBAL PROPERTY MAGDA_EXTENSION_PARAM_SCHEMA_FILES)
 list(JOIN _magda_extension_schemas "|" MAGDA_EXTENSION_PARAM_SCHEMA_FILES)
+
+# What every test executable and the support library compile and link with.
+add_library(magda_test_settings INTERFACE)
+target_link_libraries(magda_test_settings
+    INTERFACE
+    magda_daw
+    magda_agents
+    magda_scripting
+    Catch2::Catch2
+    # Faust runtime headers + the backend selection, so dsp/test_faust_backend.cpp
+    # resolves to the same factory the app was built with.
+    magda_faust_backend
+    # cpp-httplib ships both an HTTP and a WebSocket client, so the transport
+    # tests in remote/test_remote_websocket_server.cpp and remote/test_remote_mcp_server.cpp
+    # drive real sockets without a test-only dependency. magda_daw links it
+    # PRIVATE, so this target needs its own.
+    httplib::httplib
+    # JUCE (core + gui_basics) comes transitively from magda_daw, compiled once
+    # there; direct links would recompile the JUCE stack into this target.
+    magda_engine
+    magda_engine_devices
+    magda_engine_host
+    # libmp3lame's own API, which test_lame_encoder.cpp calls directly (#3032).
+    magda::mp3lame
+)
+
+target_include_directories(magda_test_settings
+    INTERFACE
+    ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/magda/daw/ui/components/chain
+    # Test sources live in category subdirectories; shared fixtures/mocks stay
+    # at tests/ root, so quote-includes of them need this on the search path.
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    # The SDK's curve corpus and golden hashes (support/Curve*.hpp).
+    ${CMAKE_SOURCE_DIR}/third_party/magda-sdk/tests
+)
+target_include_directories(magda_test_settings SYSTEM INTERFACE
+    ${CMAKE_SOURCE_DIR}/third_party/signalsmith-stretch)
+
+# Paths for the exploratory mix-analysis harness (hidden [.] tests): the repo
+# root (to load .env) and the gitignored audio fixtures dir.
+target_compile_definitions(magda_test_settings
+    INTERFACE
+    MAGDA_REPO_ROOT="${CMAKE_SOURCE_DIR}"
+    MAGDA_AUDIO_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/audio"
+    # Plan goldens (#2076) live in the source tree, so an intended change to
+    # the compiler shows up as a reviewable diff rather than a rewritten
+    # build artefact.
+    MAGDA_PLAN_GOLDEN_DIR="${CMAKE_SOURCE_DIR}/tests/goldens/plan"
+    # Friend access for agents/test_llama_model_manager.cpp. The define also happens to
+    # arrive transitively via magda_daw's INTERFACE re-export of its own
+    # COMPILE_DEFINITIONS; set it explicitly so this target does not depend on
+    # that re-export staying broad.
+    MAGDA_ENABLE_TEST_HOOKS=1
+    # The legacy corpus (#2079) and the frozen device parameter order it checks
+    # saved indices against (#1887). Both live in the source tree: the corpus is
+    # real user files that must never be regenerated, and an intended change to
+    # the frozen order has to show up as a reviewable diff.
+    MAGDA_LEGACY_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/corpus/legacy"
+    # The root the .mgd fixtures name a file under (#2173). One level above the
+    # legacy corpus rather than inside it, because a fixture can be a legacy
+    # project reused or one saved for the render corpus, and where it lives is
+    # part of what a manifest says.
+    MAGDA_TEST_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/corpus"
+    MAGDA_SMOKE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/smoke"
+    MAGDA_DEVICE_PARAM_SCHEMA_FILE="${CMAKE_CURRENT_SOURCE_DIR}/device_param_schema.txt"
+    MAGDA_EXTENSION_PARAM_SCHEMA_FILES="${MAGDA_EXTENSION_PARAM_SCHEMA_FILES}"
+    # Where the bundled runtime patches and the Faust standard library are, for
+    # the test that compiles the default synth (#2237). Read from the source
+    # tree rather than from the staged copy beside the binary: the patch is what
+    # is under test, and a test that read the staged copy would pass on a stale
+    # one.
+    MAGDA_FAUST_RUNTIME_DSP_DIR="${CMAKE_SOURCE_DIR}/magda/daw/audio/faust_dsp/runtime"
+    MAGDA_FAUST_LIBRARIES_DIR="${CMAKE_SOURCE_DIR}/third_party/faust/libraries"
+    MAGDA_FAUST_DSP_DIR="${CMAKE_SOURCE_DIR}/magda/daw/audio/faust_dsp"
+)
+
+# Linked whole into every executable: these work by being there, and nothing calls them.
+add_library(magda_test_always OBJECT
+    # A debug-CRT dialog blocks a headless run until the CI job times out,
+    # hiding the diagnostic that caused it.
+    windows_no_dialogs.cpp
+    # Keeps test runs out of the developer's real config.json;
+    # project/test_config_path_redirect.cpp proves it took.
+    TestConfigRedirect.cpp
+    # Counts every allocation in the binary, for the engine's no-allocation checks.
+    AllocationWatch.cpp
+)
+target_link_libraries(magda_test_always PUBLIC magda_test_settings)
+
+# The fixtures, harnesses and app sources the tests call: each executable links what it uses.
+add_library(magda_test_support STATIC ${_magda_test_support_sources})
+target_link_libraries(magda_test_support PUBLIC magda_test_settings)
+
+# Copies what a test executable loads beside it, before discovery runs it: the Faust standard
+# library (#2081), so a saved Faust device's import("stdfaust.lib") resolves, and on Windows
+# the DLLs the loader would otherwise take from PATH.
+function(magda_stage_test_runtime target)
+    set(_files)
+    set(_dirs)
+    if(WIN32)
+        set(_files "$<TARGET_RUNTIME_DLLS:${target}>")
+        # Pinned ONNX Runtime: a stray system copy on PATH makes GetApi() return null.
+        if(MAGDA_HAVE_CLAP)
+            string(APPEND _files ";${ONNXRUNTIME_LIB_DIR}/onnxruntime.dll"
+                ";${ONNXRUNTIME_LIB_DIR}/onnxruntime_providers_shared.dll")
+        endif()
+    endif()
+    # llama.cpp is shared here.
+    if(MAGDA_LLAMA_RUNTIME_DIR)
+        set(_dirs "${MAGDA_LLAMA_RUNTIME_DIR}")
+    endif()
+    # In a file rather than on the command line: Windows runs the step through cmd.exe, whose
+    # nested quoting no list separator survives.
+    set(_lists "${CMAKE_CURRENT_BINARY_DIR}/${target}_runtime.cmake")
+    file(GENERATE OUTPUT "${_lists}" CONTENT
+        "set(FILES [==[${_files}]==])
+set(DIRS [==[${_dirs}]==])
+set(FAUST_DIRS [==[${CMAKE_SOURCE_DIR}/third_party/faust/libraries;${MAGDA_FAUST_LIB_DIR}]==])
+")
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND}
+            "-DDEST=$<TARGET_FILE_DIR:${target}>"
+            "-DLISTS=${_lists}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/StageTestRuntime.cmake"
+        COMMENT "Staging the runtime beside ${target}"
+        VERBATIM)
+endfunction()
+
+include(Catch)
+set(MAGDA_TEST_EXECUTABLES)
+set(_magda_test_executable_names)
+foreach(_area IN LISTS MAGDA_TEST_AREAS)
+    set(_target magda_${_area}_tests)
+    add_executable(${_target} ${_magda_test_sources_${_area}})
+    # Every executable runs against the app as it ships, extensions' devices included.
+    get_property(_magda_extension_targets GLOBAL PROPERTY MAGDA_EXTENSION_TARGETS)
+    foreach(_extension IN LISTS _magda_extension_targets)
+        target_link_libraries(${_target} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${_extension}>")
+    endforeach()
+    # GNU ld reads archives once, in order: the support library after the extensions that call
+    # its app sources, and the libraries named directly so magda_daw precedes and follows
+    # magda_engine_host, which each call into the other.
+    get_target_property(_magda_test_libraries magda_test_settings INTERFACE_LINK_LIBRARIES)
+    target_link_libraries(${_target} PRIVATE
+        magda_test_always magda_test_support Catch2::Catch2WithMain ${_magda_test_libraries})
+    # Before discovery, which runs the executable and is the later POST_BUILD step.
+    magda_stage_test_runtime(${_target})
+    catch_discover_tests(${_target})
+    add_test(NAME ${_target} COMMAND ${_target})
+    list(APPEND MAGDA_TEST_EXECUTABLES ${_target})
+    string(APPEND _magda_test_executable_names "$<TARGET_FILE_NAME:${_target}>\n")
+endforeach()
+
+# remote/test_remote_mcp_bridge.cpp forks the real bridge binary: the thing it
+# verifies is the process boundary, so there is nothing to link. Taking the
+# path from the target rather than reconstructing it keeps the test pointed
+# at the binary this build produced.
+target_compile_definitions(magda_api_tests PRIVATE
+    MAGDA_MCP_BRIDGE_BINARY="$<TARGET_FILE:magda_mcp_bridge>")
+# The bridge is exec'd, not linked, so nothing in the link graph would build it.
+add_dependencies(magda_api_tests magda_mcp_bridge)
+
+# Builds them all; scripts/run-tests.sh runs each executable the list names.
+add_custom_target(magda_tests)
+add_dependencies(magda_tests ${MAGDA_TEST_EXECUTABLES})
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/magda_test_executables.txt"
+    CONTENT "${_magda_test_executable_names}")
+
+# Selects the stub's test in agents/test_llama_model_manager.cpp (#3235).
+if(NOT MAGDA_LOCAL_LLM)
+    set_source_files_properties(agents/test_llama_model_manager.cpp
+        PROPERTIES COMPILE_DEFINITIONS MAGDA_NO_LOCAL_LLM=1)
+endif()
+
+add_test(
+    NAME magda_cli_headless_e2e
+    COMMAND ${CMAKE_COMMAND}
+        -DMAGDA_CLI=$<TARGET_FILE:magda_cli>
+        -DMAGDA_CLI_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/magda_cli_headless_e2e
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/magda_cli_headless_e2e.cmake
+)
 
 # The shared transport facade must compile and run without JUCE or TE (#2918).
 add_executable(magda_transport_api_tests
@@ -768,127 +1025,6 @@ target_link_libraries(magda_saved_state_tests PRIVATE
     juce::juce_audio_basics
 )
 add_test(NAME saved_device_state_native COMMAND magda_saved_state_tests)
-
-# Link libraries
-target_link_libraries(magda_tests
-    PRIVATE
-    magda_daw
-    magda_agents
-    magda_scripting
-    Catch2::Catch2WithMain
-    # Faust runtime headers + the backend selection, so dsp/test_faust_backend.cpp
-    # resolves to the same factory the app was built with.
-    magda_faust_backend
-    # cpp-httplib ships both an HTTP and a WebSocket client, so the transport
-    # tests in remote/test_remote_websocket_server.cpp and remote/test_remote_mcp_server.cpp
-    # drive real sockets without a test-only dependency. magda_daw links it
-    # PRIVATE, so this target needs its own.
-    httplib::httplib
-    # JUCE (core + gui_basics) comes transitively from magda_daw, compiled once
-    # there; direct links would recompile the JUCE stack into this target.
-)
-
-    target_link_libraries(magda_tests PRIVATE magda_engine magda_engine_devices
-                          magda_engine_host)
-
-# libmp3lame's own API, which test_lame_encoder.cpp calls directly (#3032).
-target_link_libraries(magda_tests PRIVATE magda::mp3lame)
-
-# Include directories
-target_include_directories(magda_tests
-    PRIVATE
-    ${CMAKE_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/magda/daw/ui/components/chain
-    # Test sources live in category subdirectories; shared fixtures/mocks stay
-    # at tests/ root, so quote-includes of them need this on the search path.
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    # The SDK's curve corpus and golden hashes (support/Curve*.hpp).
-    ${CMAKE_SOURCE_DIR}/third_party/magda-sdk/tests
-)
-target_include_directories(magda_tests SYSTEM PRIVATE
-    ${CMAKE_SOURCE_DIR}/third_party/signalsmith-stretch)
-
-# Paths for the exploratory mix-analysis harness (hidden [.] tests): the repo
-# root (to load .env) and the gitignored audio fixtures dir.
-target_compile_definitions(magda_tests
-    PRIVATE
-    MAGDA_REPO_ROOT="${CMAKE_SOURCE_DIR}"
-    MAGDA_AUDIO_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/audio"
-    # Plan goldens (#2076) live in the source tree, so an intended change to
-    # the compiler shows up as a reviewable diff rather than a rewritten
-    # build artefact.
-    MAGDA_PLAN_GOLDEN_DIR="${CMAKE_SOURCE_DIR}/tests/goldens/plan"
-    # Friend access for agents/test_llama_model_manager.cpp. The define also happens to
-    # arrive transitively via magda_daw's INTERFACE re-export of its own
-    # COMPILE_DEFINITIONS; set it explicitly so this target does not depend on
-    # that re-export staying broad.
-    MAGDA_ENABLE_TEST_HOOKS=1
-    # remote/test_remote_mcp_bridge.cpp forks the real bridge binary: the thing it
-    # verifies is the process boundary, so there is nothing to link. Taking the
-    # path from the target rather than reconstructing it keeps the test pointed
-    # at the binary this build produced.
-    MAGDA_MCP_BRIDGE_BINARY="$<TARGET_FILE:magda_mcp_bridge>"
-    # The legacy corpus (#2079) and the frozen device parameter order it checks
-    # saved indices against (#1887). Both live in the source tree: the corpus is
-    # real user files that must never be regenerated, and an intended change to
-    # the frozen order has to show up as a reviewable diff.
-    MAGDA_LEGACY_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/corpus/legacy"
-    # The root the .mgd fixtures name a file under (#2173). One level above the
-    # legacy corpus rather than inside it, because a fixture can be a legacy
-    # project reused or one saved for the render corpus, and where it lives is
-    # part of what a manifest says.
-    MAGDA_TEST_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/corpus"
-    MAGDA_SMOKE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/smoke"
-    MAGDA_DEVICE_PARAM_SCHEMA_FILE="${CMAKE_CURRENT_SOURCE_DIR}/device_param_schema.txt"
-    MAGDA_EXTENSION_PARAM_SCHEMA_FILES="${MAGDA_EXTENSION_PARAM_SCHEMA_FILES}"
-    # Where the bundled runtime patches and the Faust standard library are, for
-    # the test that compiles the default synth (#2237). Read from the source
-    # tree rather than from the staged copy beside the binary: the patch is what
-    # is under test, and a test that read the staged copy would pass on a stale
-    # one.
-    MAGDA_FAUST_RUNTIME_DSP_DIR="${CMAKE_SOURCE_DIR}/magda/daw/audio/faust_dsp/runtime"
-    MAGDA_FAUST_LIBRARIES_DIR="${CMAKE_SOURCE_DIR}/third_party/faust/libraries"
-    MAGDA_FAUST_DSP_DIR="${CMAKE_SOURCE_DIR}/magda/daw/audio/faust_dsp"
-)
-
-# The Faust standard library, beside the binary, so a runtime-compiled device
-# can resolve import("stdfaust.lib") (#2081): a real project carries a Faust device whose saved source imports it, and a
-# device whose DSP will not compile passes audio through without saying so.
-magda_stage_faust_libraries(magda_tests)
-
-# The bridge is exec'd, not linked, so nothing in the link graph would build it.
-add_dependencies(magda_tests magda_mcp_bridge)
-
-# Add the test to CTest
-add_test(NAME magda_unit_tests COMMAND magda_tests)
-
-# Selects the stub's test in agents/test_llama_model_manager.cpp (#3235).
-if(NOT MAGDA_LOCAL_LLM)
-    set_source_files_properties(agents/test_llama_model_manager.cpp
-        PROPERTIES COMPILE_DEFINITIONS MAGDA_NO_LOCAL_LLM=1)
-endif()
-
-add_test(
-    NAME magda_cli_headless_e2e
-    COMMAND ${CMAKE_COMMAND}
-        -DMAGDA_CLI=$<TARGET_FILE:magda_cli>
-        -DMAGDA_CLI_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/magda_cli_headless_e2e
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/magda_cli_headless_e2e.cmake
-)
-
-# llama.cpp is shared here; copy it before discovery, which runs the exe and is the earlier POST_BUILD step.
-if(MAGDA_LLAMA_RUNTIME_DIR)
-    add_custom_command(TARGET magda_tests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${MAGDA_LLAMA_RUNTIME_DIR}" "$<TARGET_FILE_DIR:magda_tests>"
-        COMMENT "Copying llama.cpp libraries and backends alongside magda_tests")
-endif()
-
-# For Catch2 test discovery (optional - automatically discovers individual test cases)
-if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.10")
-    include(Catch)
-    catch_discover_tests(magda_tests)
-endif()
 
 # A real ARA plugin for the host-side ARA tests (#1579): plays its regions' source back
 # unchanged, so a render equal to the file proves the document and the host's reads.
@@ -936,10 +1072,15 @@ target_sources(magda_juce_tests PRIVATE
     ui/test_midi_out_selector_juce.cpp
     # The master's output selector lists device pairs only (#3424)
     ui/test_master_output_selector_juce.cpp
+    # The audio editor's grid is its clip's, not the arrangement's (#3694)
+    ui/test_waveform_editor_grid_juce.cpp
+    ../magda/daw/ui/panels/content/WaveformEditorContent.cpp
+    ../magda/daw/ui/components/common/EditorRail.cpp
+    ../magda/daw/ui/components/timeline/ZoomScrollBar.cpp
     # OSC control surfaces (issue #1757): a live receive thread and real packets
     controllers/test_osc_service_juce.cpp
     # pluginState v1 -> v2 over the legacy corpus (#2079). Here rather than in
-    # magda_tests because the conversion reads the values off a live plugin.
+    # magda_daw_tests because the conversion reads the values off a live plugin.
     # One device, one discontinuity, both adapters (#2418).
     devices/test_device_panic_flag_juce.cpp
     # Where each adapter puts an input event, and the arp's answer to it (#2415).
@@ -949,6 +1090,12 @@ target_sources(magda_juce_tests PRIVATE
     # The one suite from the old engine-level set that was already ported to
     # an app-owned service. It exercises no Tracktion object (#2556).
     midi/test_midi_bridge_note_events_juce.cpp
+    integration/test_edit_stream_automation_juce.cpp
+    integration/test_edit_stream_devices_juce.cpp
+    integration/test_edit_stream_timeline_clips_juce.cpp
+    integration/test_edit_stream_content_juce.cpp
+    integration/test_edit_stream_media_juce.cpp
+    integration/test_edit_stream_tracks_juce.cpp
     integration/test_remote_service_live_juce.cpp
     # Path-addressed racks/chains against the real TrackManager (issue #1993)
     integration/test_track_api_nested_racks_live_juce.cpp
@@ -957,11 +1104,22 @@ target_sources(magda_juce_tests PRIVATE
     clips/test_multi_clip_resize_preview_juce.cpp
     clips/test_clip_volume_handle_juce.cpp
     clips/test_clip_paint_juce.cpp
+    # The clip span decides what plays, not which notes the piano roll shows.
+    ui/test_piano_roll_notes_outside_clip_juce.cpp
+    # The piano roll builds into magda_daw_app, so this target needs it directly.
+    ../magda/daw/ui/components/pianoroll/PianoRollGridComponent.cpp
+    ../magda/daw/ui/components/pianoroll/NoteComponent.cpp
+    ../magda/daw/ui/components/pianoroll/PitchFoldMap.cpp
+    ../magda/daw/ui/components/pianoroll/MidiEditTool.cpp
+    ../magda/daw/ui/components/pianoroll/MidiEditorKey.cpp
+    ../magda/daw/ui/components/common/NoteSlicePopup.cpp
     clips/test_clip_nudge_juce.cpp
     clips/test_clip_drag_targets_juce.cpp
     clips/test_clip_drop_stack_order_juce.cpp
     # A .mid dropped on the chord track arrives as chords
     ui/test_chord_track_file_drop_juce.cpp
+    # Clips from dropped files land at the beat and on the track given (#3477)
+    ui/test_clip_file_import_juce.cpp
     # Mods and macros panels and folded inspector sections start hidden
     ui/test_panel_defaults_juce.cpp
     # Files dropped straight onto a Drum Grid track (#2172)
@@ -970,12 +1128,14 @@ target_sources(magda_juce_tests PRIVATE
     ui/test_time_bend_editor_layout_juce.cpp
     # The transport layout against the widths the shipped fonts really produce
     # (#2071). Needs a graphics context, so it lives here rather than in
-    # magda_tests, which asserts the same layout as pure arithmetic.
+    # magda_ui_tests, which asserts the same layout as pure arithmetic.
+    # Position fields before bar 1 read 0, -1, ... (#3651)
+    ui/test_bars_beats_label_juce.cpp
     ui/test_transport_layout_juce.cpp
     ../magda/daw/ui/panels/TransportLayout.cpp
     ../magda/daw/ui/panels/TransportTextWidths.cpp
     # Keep test runs out of the developer's real config.json (see the copy in
-    # magda_tests): RemoteApiHost persists grants via Config::save(). The guard
+    # magda_test_always): RemoteApiHost persists grants via Config::save(). The guard
     # test is duplicated per target because each uses its own framework.
     TestConfigRedirect.cpp
     project/test_config_path_redirect_juce.cpp
@@ -984,10 +1144,13 @@ target_sources(magda_juce_tests PRIVATE
     # and the param helpers it calls into compiled in directly.
     ui/test_param_slot_boolean_sync_juce.cpp
     ui/test_device_icon_style_juce.cpp
+    ui/test_track_role_icons_juce.cpp
     ui/test_expanded_faceplate_juce.cpp
     # A discrete cell's dropdown must not write the parameter on rebuild, and
     # must map an external plugin's TE-native value onto its choices.
     ui/test_param_slot_discrete_combo_juce.cpp
+    # Choice buttons stack when their labels don't fit across the cell (#3643).
+    ui/test_param_slot_stacked_choices_juce.cpp
     ../magda/daw/ui/components/chain/params/ParamControlStyle.cpp
     ../magda/daw/ui/components/chain/params/ParamSlotComponent.cpp
     ../magda/daw/ui/components/chain/params/ParamWidgetSetup.cpp
@@ -1037,6 +1200,7 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/clips/ClipEnvelopeOverlay.cpp
     ../magda/daw/ui/components/clips/ClipNotePainter.cpp
     ../magda/daw/ui/components/tracks/TrackContentPanel.cpp
+    ../magda/daw/ui/components/tracks/FileDropImport.cpp
     ../magda/daw/ui/components/tracks/TrackContentPanelClipDrag.cpp
     ../magda/daw/ui/components/automation/AutomationLaneComponent.cpp
     ../magda/daw/ui/components/automation/AutomationCurveEditor.cpp
@@ -1047,6 +1211,7 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/automation/AutomationClipComponent.cpp
     ../magda/daw/ui/components/waveform/ClipWaveformPainter.cpp
     ../magda/daw/ui/components/common/Toast.cpp
+    ../magda/daw/ui/components/common/TrackRoleIcon.cpp
     ../magda/daw/ui/dialogs/settings/SettingsLink.cpp
     ../magda/daw/ui/interaction/ArrangementCursorMap.cpp
     ../magda/daw/ui/panels/state/PanelController.cpp
@@ -1064,7 +1229,11 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/common/MagdaAlertWindow.cpp
     ui/test_arrangement_row_alignment_juce.cpp
     ui/test_view_mode_rebuild_juce.cpp
+    ui/test_track_row_extensions_juce.cpp
     ui/test_gain_envelope_editor_juce.cpp
+    # timeline.image draws the arrangement with the clip painters (#3699).
+    ui/test_timeline_image_juce.cpp
+    ../magda/daw/ui/components/timeline/TimelineImage.cpp
     ../magda/daw/ui/components/waveform/WaveformGridComponent.cpp
     ../magda/daw/ui/components/waveform/WaveformGridLabels.cpp
     ../magda/daw/ui/components/waveform/GainEnvelopeEditor.cpp
@@ -1094,7 +1263,7 @@ target_sources(magda_juce_tests PRIVATE
         engine/test_null_diff_juce.cpp
 
         # What the app hands the engine at runtime (#2551). Here rather than in
-        # magda_tests because it reads TrackManager and ClipManager, and those
+        # magda_engine_tests because it reads TrackManager and ClipManager, and those
         # are the singletons a running MAGDA keeps its model in.
         engine/test_engine_host_publish_juce.cpp
         engine/test_engine_host_audio_input_juce.cpp
@@ -1123,7 +1292,7 @@ target_sources(magda_juce_tests PRIVATE
         engine/test_playback_position_timer_juce.cpp
 
         # The message-thread half of the control executor (#2581). Here because
-        # magda_tests has no message loop to run it on.
+        # magda_engine_tests has no message loop to run it on.
         engine/test_control_executor_juce.cpp
 
         # Which of a plugin's own edits reach the model (#2633). Same reason:
@@ -1167,7 +1336,7 @@ add_dependencies(magda_juce_tests magda_ara_identity_fixture_VST3)
 target_compile_definitions(magda_juce_tests PRIVATE
     MAGDA_ARA_IDENTITY_PLUGIN="$<GENEX_EVAL:$<TARGET_PROPERTY:magda_ara_identity_fixture_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>")
 
-# The Faust standard library, beside the binary, as for magda_tests (#2081), so a Faust device's
+# The Faust standard library, beside the binary, as for the Catch2 tests (#2081), so a Faust device's
 # imports resolve here. Staging it aborted the suite on Linux until libfaust's asserts went (#2238).
 magda_stage_faust_libraries(magda_juce_tests)
 
@@ -1262,7 +1431,7 @@ add_test(NAME midi_bridge_note_events_juce
 add_test(NAME chord_progression_converter_juce
          COMMAND magda_juce_tests "Chord Progression Converter Tests")
 
-# Remote API against the live facade. Runs here rather than in magda_tests
+# Remote API against the live facade. Runs here rather than in magda_api_tests
 # because executing an undoable command constructs ProjectManager through
 # UndoableMutationScope, and its constructor starts a JUCE timer — which needs
 # an initialised message system to be valid.
@@ -1279,7 +1448,7 @@ add_test(NAME remote_routing_engine_conformance_juce
 add_test(NAME track_api_nested_racks_live_juce
          COMMAND magda_juce_tests "Track API Nested Racks Live")
 
-# Both test executables link magda_daw, which links ONNX Runtime. On Windows the
+# magda_juce_tests links magda_daw, which links ONNX Runtime. On Windows the
 # loader only searches the exe's directory, the cwd, and PATH, so without a copy
 # next to the test exe it resolves whatever stray onnxruntime.dll happens to be
 # on the runner's PATH (a 1.17 system DLL on CI) instead of our pinned build.
@@ -1287,7 +1456,7 @@ add_test(NAME track_api_nested_racks_live_juce
 # ORT call SIGSEGVs. Copy the pinned DLLs next to each test exe, mirroring the
 # app bundle step in magda/daw/CMakeLists.txt.
 if(MAGDA_HAVE_CLAP AND WIN32)
-    foreach(test_target magda_tests magda_juce_tests)
+    foreach(test_target magda_juce_tests)
         add_custom_command(TARGET ${test_target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${ONNXRUNTIME_LIB_DIR}/onnxruntime.dll"
@@ -1302,7 +1471,7 @@ endif()
 # transitive deps) next to each test exe instead of faulting at load. Unlike the
 # ONNX copy this is not gated on CLAP, since libxml2 is always linked.
 if(WIN32)
-    foreach(test_target magda_tests magda_juce_tests)
+    foreach(test_target magda_juce_tests)
         add_custom_command(TARGET ${test_target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "$<TARGET_RUNTIME_DLLS:${test_target}>"

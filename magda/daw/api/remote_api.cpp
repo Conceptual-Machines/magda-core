@@ -8,7 +8,15 @@
 #include <limits>
 
 #include "../core/PluginParameterConfigStore.hpp"
+#include "../core/TrackRole.hpp"
+#include "remote_api_scope_policy.hpp"
+#include "remote_diagnostics_schemas.hpp"
+#include "remote_edit_operations.hpp"
 #include "remote_handlers.hpp"
+#include "remote_midi_expression.hpp"
+#include "remote_pad_operations.hpp"
+#include "remote_sidechain_schemas.hpp"
+#include "remote_track_schemas.hpp"
 
 namespace magda::remote {
 namespace {
@@ -129,8 +137,17 @@ const juce::var& midiNoteSchema() {
     return value;
 }
 
+/// Adds the optional MPE lanes (#3465) to the `note` branch, which is the first of the `oneOf`.
+juce::var withNoteExpression(juce::var eventSchema) {
+    auto* properties = eventSchema["oneOf"][0]["properties"].getDynamicObject();
+    properties->setProperty("pitchExpression", parseSchema(kPitchExpressionLaneSchema));
+    properties->setProperty("timbreExpression", parseSchema(kValueExpressionLaneSchema));
+    properties->setProperty("pressureExpression", parseSchema(kValueExpressionLaneSchema));
+    return eventSchema;
+}
+
 const juce::var& midiEventSchema() {
-    static const auto value = parseSchema(R"json({"oneOf":[
+    static const auto value = withNoteExpression(parseSchema(R"json({"oneOf":[
         {"type":"object","properties":{
             "id":{"type":"integer","minimum":1},
             "type":{"type":"string","const":"note"},
@@ -168,12 +185,12 @@ const juce::var& midiEventSchema() {
             "value":{"type":"integer","minimum":0,"maximum":127},
             "beat":{"type":"number","minimum":0}},
          "required":["id","type","note","value","beat"],"additionalProperties":false}
-    ]})json");
+    ]})json"));
     return value;
 }
 
 const juce::var& midiEventCreateSchema() {
-    static const auto value = parseSchema(R"json({"oneOf":[
+    static const auto value = withNoteExpression(parseSchema(R"json({"oneOf":[
         {"type":"object","properties":{
             "type":{"type":"string","const":"note"},
             "note":{"type":"integer","minimum":0,"maximum":127},
@@ -206,7 +223,7 @@ const juce::var& midiEventCreateSchema() {
             "value":{"type":"integer","minimum":0,"maximum":127},
             "beat":{"type":"number","minimum":0}},
          "required":["type","note","value","beat"],"additionalProperties":false}
-    ]})json");
+    ]})json"));
     return value;
 }
 
@@ -254,34 +271,23 @@ const juce::var& projectSchema() {
     return value;
 }
 
+/// The ids of every TrackRole, "none" first (#3504).
+juce::var trackRoleSchema() {
+    juce::Array<juce::var> ids;
+    for (int i = 0; i < kTrackRoleCount; ++i)
+        ids.add(juce::String(std::string(trackRoleId(static_cast<TrackRole>(i)))));
+    auto* schema = new juce::DynamicObject();
+    schema->setProperty("type", "string");
+    schema->setProperty("enum", ids);
+    return juce::var(schema);
+}
+
 const juce::var& trackSchema() {
-    static const auto value = parseSchema(R"json({
-        "type":"object",
-        "properties":{
-            "id":{"anyOf":[{"type":"integer","const":-2},
-                           {"type":"integer","minimum":0}]},
-            "type":{"type":"string","enum":["audio","group","aux","master","multi_out","chord","pad","separator"]},
-            "name":{"type":"string"},
-            "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295},
-            "parentId":{"type":["integer","null"]},
-            "childIds":{"type":"array","items":{"type":"integer","minimum":0}},
-            "volume":{"type":"number","minimum":0},
-            "pan":{"type":"number","minimum":-1,"maximum":1},
-            "muted":{"type":"boolean"},
-            "soloed":{"type":"boolean"},
-            "recordArmed":{"type":"boolean"},
-            "inputMonitor":{"type":"string","enum":["off","in","auto"]},
-            "frozen":{"type":"boolean"},
-            "audioInputDevice":{"type":"string"},
-            "midiInputDevice":{"type":"string"},
-            "audioOutputDevice":{"type":"string"},
-            "midiOutputDevice":{"type":"string"}
-        },
-        "required":["id","type","name","colourArgb","parentId","childIds","volume","pan",
-                    "muted","soloed","recordArmed","inputMonitor","frozen","audioInputDevice",
-                    "midiInputDevice","audioOutputDevice","midiOutputDevice"],
-        "additionalProperties":false
-    })json");
+    static const auto value = [] {
+        auto schema = parseSchema(kTrackSchema);
+        schema["properties"].getDynamicObject()->setProperty("role", trackRoleSchema());
+        return schema;
+    }();
     return value;
 }
 
@@ -631,43 +637,7 @@ const juce::var& devicePathSchema() {
 
 const juce::var& sidechainViewSchema() {
     static auto value = [] {
-        auto schema = parseSchema(R"json({
-            "type":"object",
-            "properties":{
-                "ownerPath":{},
-                "ownerType":{"type":"string","enum":["device","rack"]},
-                "supportedTypes":{"type":"array","items":{"type":"string","enum":["audio","midi"]}},
-                "audioChannels":{"type":"integer","minimum":0},
-                "supportedTapPoints":{"type":"array","items":{"type":"string","enum":["preFx","postFx","postFader"]}},
-                "supportsGain":{"type":"boolean"},
-                "gainDbMin":{"type":"number"},
-                "gainDbMax":{"type":"number"},
-                "supportsListen":{"type":"boolean"},
-                "supportsKeyFilter":{"type":"boolean"},
-                "supportsNoteRange":{"type":"boolean"},
-                "supportedChannelMappings":{"type":"array","items":{"type":"string","enum":["automatic"]}},
-                "sourceEndpointId":{"type":["string","null"]},
-                "type":{"type":"string","enum":["none","audio","midi"]},
-                "tapPoint":{"type":"string","enum":["preFx","postFx","postFader"]},
-                "gainDb":{"type":"number"},
-                "enabled":{"type":"boolean"},
-                "listen":{"type":"boolean"},
-                "highPassEnabled":{"type":"boolean"},
-                "highPassHz":{"type":"number"},
-                "lowPassEnabled":{"type":"boolean"},
-                "lowPassHz":{"type":"number"},
-                "noteLow":{"type":"integer","minimum":0,"maximum":127},
-                "noteHigh":{"type":"integer","minimum":0,"maximum":127},
-                "channelMapping":{"type":"string","enum":["automatic"]}
-            },
-            "required":["ownerPath","ownerType","supportedTypes","audioChannels",
-                        "supportedTapPoints","supportsGain","gainDbMin","gainDbMax",
-                        "supportsListen","supportsKeyFilter","supportsNoteRange",
-                        "supportedChannelMappings","sourceEndpointId","type",
-                        "tapPoint","gainDb","enabled","listen","highPassEnabled","highPassHz",
-                        "lowPassEnabled","lowPassHz","noteLow","noteHigh","channelMapping"],
-            "additionalProperties":false
-        })json");
+        auto schema = parseSchema(kSidechainViewSchema);
         schema["properties"].getDynamicObject()->setProperty("ownerPath", devicePathSchema());
         return schema;
     }();
@@ -865,6 +835,32 @@ const juce::var& chainZonesPatchSchema() {
     return value;
 }
 
+/// A chain's note delay (#3578).
+const char* const kNoteDelaySchema = R"json({
+    "type":"object",
+    "properties":{
+        "mode":{"type":"string","enum":["time","synced"]},
+        "ms":{"type":"number","minimum":0,"maximum":48000},
+        "noteValue":{"type":"integer","minimum":0,"maximum":19}
+    },
+    "additionalProperties":false
+})json";
+
+const juce::var& chainNoteDelaySchema() {
+    static const auto value = [] {
+        auto schema = parseSchema(kNoteDelaySchema);
+        schema.getDynamicObject()->setProperty("required",
+                                               juce::Array<juce::var>{"mode", "ms", "noteValue"});
+        return schema;
+    }();
+    return value;
+}
+
+const juce::var& chainNoteDelayPatchSchema() {
+    static const auto value = parseSchema(kNoteDelaySchema);
+    return value;
+}
+
 const juce::var& chainSchema() {
     static const auto value = [] {
         auto schema = parseSchema(R"json({
@@ -881,15 +877,17 @@ const juce::var& chainSchema() {
             "volumeDb":{"type":"number"},
             "pan":{"type":"number","minimum":-1,"maximum":1},
             "zones":{},
+            "noteDelay":{},
             "deviceIds":{"type":"array","items":{"type":"integer","minimum":0}},
             "nestedRackIds":{"type":"array","items":{"type":"integer","minimum":0}}
         },
         "required":["id","rackId","nodePath","name","outputIndex","muted","solo","bypassed","volumeDb",
-                    "pan","zones","deviceIds","nestedRackIds"],
+                    "pan","zones","noteDelay","deviceIds","nestedRackIds"],
         "additionalProperties":false
     })json");
         schema["properties"].getDynamicObject()->setProperty("nodePath", devicePathSchema());
         schema["properties"].getDynamicObject()->setProperty("zones", chainZonesSchema());
+        schema["properties"].getDynamicObject()->setProperty("noteDelay", chainNoteDelaySchema());
         return schema;
     }();
     return value;
@@ -953,7 +951,7 @@ const juce::var& padSchema() {
             "type":"object",
             "properties":{
                 "gridPath":{},
-                "index":{"type":"integer","minimum":0,"maximum":63},
+                "index":{"type":"integer","minimum":0,"maximum":83},
                 "midiNote":{"type":"integer","minimum":0,"maximum":127},
                 "populated":{"type":"boolean"},
                 "chainId":{"type":["integer","null"],"minimum":0},
@@ -998,29 +996,34 @@ const juce::var& deviceParameterSchema() {
             "defaultValue":{"type":"number"},
             "currentValue":{"type":"number"},
             "normalizedValue":{"type":"number","minimum":0,"maximum":1},
+            "text":{"type":"string"},
             "scale":{"type":"string",
                      "enum":["linear","logarithmic","exponential","discrete","boolean","fader_db"]},
             "choices":{"type":"array","items":{"type":"string"}},
             "visible":{"type":"boolean"},
             "miniMixer":{"type":"boolean"},
-            "aiAgentEnabled":{"type":"boolean"}
+            "aiAgentEnabled":{"type":"boolean"},
+            "pending":{"type":"boolean"}
         },
         "required":["index","stableId","name","unit","minValue","maxValue","defaultValue",
-                    "currentValue","normalizedValue","scale","choices","visible","miniMixer",
-                    "aiAgentEnabled"],
+                    "currentValue","normalizedValue","text","scale","choices","visible",
+                    "miniMixer","aiAgentEnabled"],
         "additionalProperties":false
     })json");
     return value;
 }
 
 const juce::var& deviceModSchema() {
-    static const auto value = parseSchema(R"json({
+    static const auto value = [] {
+        auto schema = parseSchema(R"json({
         "type":"object",
         "properties":{
             "modId":{"type":"integer","minimum":0},
             "name":{"type":"string"},
-            "type":{"type":"string","enum":["lfo","envelope","random","follower"]},
+            "type":{"type":"string","enum":["lfo","envelope","random","follower","extension"]},
             "waveform":{"type":"string","enum":["sine","triangle","square","saw","reverse_saw","custom"]},
+            "extensionType":{"type":"string"},
+            "extensionState":{},
             "enabled":{"type":"boolean"},
             "rate":{"type":"number"},
             "tempoSync":{"type":"boolean"},
@@ -1030,6 +1033,9 @@ const juce::var& deviceModSchema() {
             "decayMs":{"type":"number"},
             "sustain":{"type":"number"},
             "releaseMs":{"type":"number"},
+            "startDelay":{},
+            "velocityDepth":{"type":"number","minimum":0,"maximum":1},
+            "velocityCurve":{"type":"number","minimum":-0.5,"maximum":0.5},
             "links":{"type":"array","items":{
                 "type":"object",
                 "properties":{"target":{},"amount":{"type":"number"},
@@ -1038,9 +1044,13 @@ const juce::var& deviceModSchema() {
             }}
         },
         "required":["modId","name","type","waveform","enabled","rate","tempoSync",
-                    "syncDivision","oneShot","attackMs","decayMs","sustain","releaseMs","links"],
+                    "syncDivision","oneShot","attackMs","decayMs","sustain","releaseMs",
+                    "startDelay","velocityDepth","velocityCurve","links"],
         "additionalProperties":false
     })json");
+        schema["properties"].getDynamicObject()->setProperty("startDelay", chainNoteDelaySchema());
+        return schema;
+    }();
     return value;
 }
 
@@ -1938,6 +1948,9 @@ juce::var toJson(const MidiEventDto& dto) {
         object->setProperty("beat", dto.beat);
         object->setProperty("lengthBeats", dto.lengthBeats);
         object->setProperty("keyswitch", dto.keyswitch);
+        writeExpressionLane(*object, "pitchExpression", "semitones", dto.pitchExpression);
+        writeExpressionLane(*object, "timbreExpression", "value", dto.timbreExpression);
+        writeExpressionLane(*object, "pressureExpression", "value", dto.pressureExpression);
     } else if (dto.type == "controlChange") {
         object->setProperty("controller", dto.controller);
         object->setProperty("value", dto.value);
@@ -1979,9 +1992,11 @@ juce::var toJson(const TrackDto& dto) {
     object->setProperty("type", dto.type);
     object->setProperty("name", dto.name);
     object->setProperty("colourArgb", static_cast<juce::int64>(dto.colourArgb));
+    object->setProperty("role", dto.role);
     object->setProperty("parentId", nullableId(dto.parentId));
     object->setProperty("childIds", integerArray(dto.childIds));
     object->setProperty("volume", dto.volume);
+    object->setProperty("volumeDb", dto.volumeDb ? juce::var(*dto.volumeDb) : juce::var());
     object->setProperty("pan", dto.pan);
     object->setProperty("muted", dto.muted);
     object->setProperty("soloed", dto.soloed);
@@ -2165,46 +2180,6 @@ juce::var toJson(const DeviceDto& dto) {
     return object;
 }
 
-juce::var toJson(const ChainZones& zones) {
-    auto* object = new juce::DynamicObject();
-    object->setProperty("keyLow", zones.keyLow);
-    object->setProperty("keyHigh", zones.keyHigh);
-    object->setProperty("keyFadeLow", zones.keyFadeLow);
-    object->setProperty("keyFadeHigh", zones.keyFadeHigh);
-    object->setProperty("velocityLow", zones.velocityLow);
-    object->setProperty("velocityHigh", zones.velocityHigh);
-    object->setProperty("velocityFadeLow", zones.velocityFadeLow);
-    object->setProperty("velocityFadeHigh", zones.velocityFadeHigh);
-    object->setProperty("selectorLow", zones.selectorLow);
-    object->setProperty("selectorHigh", zones.selectorHigh);
-    object->setProperty("selectorFadeLow", zones.selectorFadeLow);
-    object->setProperty("selectorFadeHigh", zones.selectorFadeHigh);
-    object->setProperty("roundRobin", zones.roundRobin);
-    return object;
-}
-
-ChainZones zonesFromJson(const juce::var& json, ChainZones zones) {
-    const auto read = [&json](const char* name, int& field) {
-        if (json.hasProperty(name))
-            field = static_cast<int>(json[name]);
-    };
-    read("keyLow", zones.keyLow);
-    read("keyHigh", zones.keyHigh);
-    read("keyFadeLow", zones.keyFadeLow);
-    read("keyFadeHigh", zones.keyFadeHigh);
-    read("velocityLow", zones.velocityLow);
-    read("velocityHigh", zones.velocityHigh);
-    read("velocityFadeLow", zones.velocityFadeLow);
-    read("velocityFadeHigh", zones.velocityFadeHigh);
-    read("selectorLow", zones.selectorLow);
-    read("selectorHigh", zones.selectorHigh);
-    read("selectorFadeLow", zones.selectorFadeLow);
-    read("selectorFadeHigh", zones.selectorFadeHigh);
-    if (json.hasProperty("roundRobin"))
-        zones.roundRobin = static_cast<bool>(json["roundRobin"]);
-    return zones;
-}
-
 juce::var toJson(const ChainDto& dto) {
     auto* object = new juce::DynamicObject();
     object->setProperty("id", dto.id);
@@ -2218,6 +2193,7 @@ juce::var toJson(const ChainDto& dto) {
     object->setProperty("volumeDb", dto.volumeDb);
     object->setProperty("pan", dto.pan);
     object->setProperty("zones", toJson(dto.zones));
+    object->setProperty("noteDelay", toJson(dto.noteDelay));
     object->setProperty("deviceIds", integerArray(dto.deviceIds));
     object->setProperty("nestedRackIds", integerArray(dto.nestedRackIds));
     return object;
@@ -2318,6 +2294,7 @@ juce::var toJson(const DeviceParameterDto& dto) {
     object->setProperty("defaultValue", dto.defaultValue);
     object->setProperty("currentValue", dto.currentValue);
     object->setProperty("normalizedValue", dto.normalizedValue);
+    object->setProperty("text", dto.text);
     object->setProperty("scale", PluginParameterConfigStore::scaleToString(dto.scale));
     juce::Array<juce::var> choices;
     for (const auto& choice : dto.choices)
@@ -2326,6 +2303,8 @@ juce::var toJson(const DeviceParameterDto& dto) {
     object->setProperty("visible", dto.visible);
     object->setProperty("miniMixer", dto.miniMixer);
     object->setProperty("aiAgentEnabled", dto.aiAgentEnabled);
+    if (dto.pending)
+        object->setProperty("pending", *dto.pending);
     return object;
 }
 
@@ -2555,6 +2534,9 @@ std::optional<MidiEventDto> midiEventFromJson(const juce::var& json, Error& erro
         dto.beat = static_cast<double>(json["beat"]);
         dto.lengthBeats = static_cast<double>(json["lengthBeats"]);
         dto.keyswitch = static_cast<bool>(json["keyswitch"]);
+        dto.pitchExpression = midiExpressionLaneFromJson(json["pitchExpression"], "semitones");
+        dto.timbreExpression = midiExpressionLaneFromJson(json["timbreExpression"], "value");
+        dto.pressureExpression = midiExpressionLaneFromJson(json["pressureExpression"], "value");
     } else if (dto.type == "controlChange") {
         dto.controller = readInt(json, "controller");
         dto.value = readInt(json, "value");
@@ -2601,9 +2583,14 @@ std::optional<TrackDto> trackFromJson(const juce::var& json, Error& error) {
     dto.type = json["type"].toString();
     dto.name = json["name"].toString();
     dto.colourArgb = decodeBoundedInt<std::uint32_t>(json["colourArgb"]);
+    dto.role = json["role"].toString();
     dto.parentId = readNullableId<TrackId>(json, "parentId");
     dto.childIds = readIntegerArray<TrackId>(json["childIds"]);
     dto.volume = static_cast<double>(json["volume"]);
+    if (!json["volumeDb"].isVoid())
+        dto.volumeDb = static_cast<double>(json["volumeDb"]);
+    else
+        dto.volumeDb.reset();
     dto.pan = static_cast<double>(json["pan"]);
     dto.muted = static_cast<bool>(json["muted"]);
     dto.soloed = static_cast<bool>(json["soloed"]);
@@ -2768,6 +2755,7 @@ std::optional<ChainDto> chainFromJson(const juce::var& json, Error& error) {
     dto.volumeDb = static_cast<double>(json["volumeDb"]);
     dto.pan = static_cast<double>(json["pan"]);
     dto.zones = zonesFromJson(json["zones"]);
+    dto.noteDelay = noteDelayFromJson(json["noteDelay"]);
     dto.deviceIds = readIntegerArray<DeviceId>(json["deviceIds"]);
     dto.nestedRackIds = readIntegerArray<RackId>(json["nestedRackIds"]);
     return dto;
@@ -2888,6 +2876,7 @@ std::optional<DeviceParameterDto> deviceParameterFromJson(const juce::var& json,
     dto.defaultValue = static_cast<double>(json["defaultValue"]);
     dto.currentValue = static_cast<double>(json["currentValue"]);
     dto.normalizedValue = static_cast<double>(json["normalizedValue"]);
+    dto.text = json["text"].toString();
     dto.scale = PluginParameterConfigStore::scaleFromString(json["scale"].toString());
     if (const auto* choices = json["choices"].getArray()) {
         for (const auto& choice : *choices)
@@ -2896,6 +2885,8 @@ std::optional<DeviceParameterDto> deviceParameterFromJson(const juce::var& json,
     dto.visible = static_cast<bool>(json["visible"]);
     dto.miniMixer = static_cast<bool>(json["miniMixer"]);
     dto.aiAgentEnabled = static_cast<bool>(json["aiAgentEnabled"]);
+    if (json.hasProperty("pending"))
+        dto.pending = static_cast<bool>(json["pending"]);
     return dto;
 }
 
@@ -3094,91 +3085,28 @@ OperationRegistry::OperationRegistry() {
             "type":"object",
             "properties":{
                 "apiVersion":{"type":"string"},
-                "operations":{"type":"array"}
+                "operations":{"type":"array"},
+                "sessions":{
+                    "type":"object",
+                    "description":"The transport's session limits. Absent when it keeps no sessions.",
+                    "properties":{
+                        "max":{"type":"integer","minimum":1},
+                        "idleTimeoutSeconds":{"type":"integer","minimum":0}
+                    },
+                    "required":["max","idleTimeoutSeconds"],
+                    "additionalProperties":false
+                }
             },
             "required":["apiVersion","operations"],
             "additionalProperties":false
         })json"));
 
     add("engine.health", "Read engine binding, callback load, xruns, and recent problems",
-        OperationAccess::Read, &handlers::engineHealth, emptyObjectSchema(), parseSchema(R"json({
-            "type":"object","properties":{
-                "engine":{"type":"string"},
-                "observedAtMs":{"type":"number","minimum":0},
-                "sinceMs":{"type":["number","null"],"minimum":0},
-                "projectBound":{"type":["boolean","null"]},
-                "audioDeviceOpen":{"type":["boolean","null"]},
-                "xrunCount":{"type":["integer","null"],"minimum":0},
-                "dropoutCount":{"type":["integer","null"],"minimum":0},
-                "callbackLoad":{"type":["number","null"],"minimum":0},
-                "renderAheadMisses":{"type":["integer","null"],"minimum":0},
-                "renderAheadDiscards":{"type":["integer","null"],"minimum":0},
-                "problemCoverage":{"type":"string","enum":["audioIoObservations","unavailable"]},
-                "problems":{"type":"array","maxItems":32,"items":{
-                    "type":"object","properties":{
-                        "code":{"type":"string","enum":["audio_xrun","xrun_counter_reset",
-                                                        "audio_device_unavailable"]},
-                        "atMs":{"type":"number","minimum":0},
-                        "count":{"type":"integer","minimum":1},
-                        "likelyCause":{"type":"string",
-                                       "enum":["overran","writerWait","outsideRender"]},
-                        "sinceStart":{"type":["integer","null"],"minimum":0},
-                        "sinceJump":{"type":["integer","null"],"minimum":0},
-                        "sincePublish":{"type":["integer","null"],"minimum":0},
-                        "callbacks":{"type":"array","maxItems":8,"items":{
-                            "type":"object","properties":{
-                                "atMs":{"type":"number","minimum":0},
-                                "renderMs":{"type":"number","minimum":0},
-                                "lengthMs":{"type":"number","minimum":0},
-                                "sincePreviousMs":{"type":"number","minimum":0},
-                                "writerWaitMs":{"type":"number","minimum":0},
-                                "blocks":{"type":"integer","minimum":0},
-                                "wholeBlocks":{"type":"integer","minimum":0},
-                                "missedBlocks":{"type":"integer","minimum":0},
-                                "started":{"type":"boolean"},
-                                "jumped":{"type":"boolean"},
-                                "published":{"type":"boolean"}
-                            },"required":["atMs","renderMs","lengthMs","sincePreviousMs",
-                                          "writerWaitMs","blocks","wholeBlocks",
-                                          "missedBlocks","started","jumped","published"],
-                            "additionalProperties":false
-                        }}
-                    },"required":["code","atMs","count"],"additionalProperties":false
-                }},
-                "discardedProblemCount":{"type":"integer","minimum":0}
-            },
-            "required":["engine","observedAtMs","sinceMs","projectBound",
-                        "audioDeviceOpen","xrunCount","dropoutCount","callbackLoad",
-                        "renderAheadMisses","renderAheadDiscards",
-                        "problemCoverage","problems","discardedProblemCount"],
-            "additionalProperties":false
-        })json"));
+        OperationAccess::Read, &handlers::engineHealth, emptyObjectSchema(),
+        parseSchema(kEngineHealthOutputSchema));
 
-    add("meters.read", "Read one bounded track and master peak snapshot", OperationAccess::Read,
-        &handlers::metersRead, emptyObjectSchema(), parseSchema(R"json({
-            "type":"object","properties":{
-                "observedAtMs":{"type":"number","minimum":0},
-                "tracks":{"type":"array","maxItems":128,"items":{
-                    "type":"object","properties":{
-                        "trackId":{"type":"integer","minimum":0},
-                        "available":{"type":"boolean"},
-                        "peakL":{"type":["number","null"],"minimum":0},
-                        "peakR":{"type":["number","null"],"minimum":0},
-                        "clipped":{"type":["boolean","null"]}
-                    },"required":["trackId","available","peakL","peakR","clipped"],
-                    "additionalProperties":false
-                }},
-                "truncatedTrackCount":{"type":"integer","minimum":0},
-                "master":{"type":"object","properties":{
-                    "available":{"type":"boolean"},
-                    "peakL":{"type":["number","null"],"minimum":0},
-                    "peakR":{"type":["number","null"],"minimum":0},
-                    "clipped":{"type":["boolean","null"]}
-                },"required":["available","peakL","peakR","clipped"],
-                "additionalProperties":false}
-            },"required":["observedAtMs","tracks","truncatedTrackCount","master"],
-            "additionalProperties":false
-        })json"));
+    add("meters.read", "Read one bounded track and master level snapshot", OperationAccess::Read,
+        &handlers::metersRead, emptyObjectSchema(), parseSchema(kMetersReadOutputSchema));
 
     const auto jobIdInput = operationInputSchema(R"json({
         "type":"object","properties":{"jobId":{"type":"string","minLength":1,"maxLength":128}},
@@ -3230,6 +3158,20 @@ OperationRegistry::OperationRegistry() {
         OperationAccess::Control, &handlers::tracksFreeze, trackIdInput, remoteJobSchema());
     add("tracks.unfreeze", "Unfreeze a track so its devices play live again",
         OperationAccess::Write, &handlers::tracksUnfreeze, trackIdInput, trackSchema());
+    add("tracks.bounce",
+        "Render what a track plays over a beat range, clips or none, in place or to a new track",
+        OperationAccess::Control, &handlers::tracksBounce, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "trackId":{"type":"integer","minimum":0},
+                "startBeat":{"type":"number","minimum":0,"maximum":1000000},
+                "endBeat":{"type":"number","exclusiveMinimum":0,"maximum":1000000},
+                "target":{"type":"string","enum":["inPlace","newTrack"]}
+            },
+            "required":["trackId","startBeat","endBeat","target"],
+            "additionalProperties":false
+        })json"),
+        remoteJobSchema());
     const auto masterCaptureInput = operationInputSchema(R"json({
         "type":"object","properties":{
             "path":{"type":"string","minLength":1,"maxLength":4096},
@@ -3268,6 +3210,45 @@ OperationRegistry::OperationRegistry() {
             },"required":["trackId","clipId","startBeat","lengthBeats","filePath"],
             "additionalProperties":false
         })json"));
+    add("analysis.measure",
+        "Render a range of the mix offline and measure it: per track and for the master, "
+        "loudness (LUFS, LRA), peaks, dynamics, stereo image, tonal balance and 1/3-octave "
+        "bands; masking between tracks; a loudness timeline in beats; optional reference files. "
+        "Stops playback while it renders; runs as a job",
+        OperationAccess::Control, &handlers::analysisMeasure, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "range":{"type":"object","properties":{
+                    "unit":{"type":"string","enum":["beats","seconds"]},
+                    "start":{"type":"number","minimum":0,"maximum":1000000},
+                    "end":{"type":"number","exclusiveMinimum":0,"maximum":1000000}
+                },"required":["unit","start","end"],"additionalProperties":false},
+                "depth":{"type":"string","enum":["tracks","master"]},
+                "trackIds":{"type":"array","maxItems":128,
+                            "items":{"type":"integer","minimum":0}},
+                "segments":{"type":"integer","minimum":1,"maximum":64},
+                "fullBandwidth":{"type":"boolean"},
+                "references":{"type":"array","maxItems":4,
+                              "items":{"type":"string","minLength":1,"maxLength":4096}}
+            },
+            "required":["range"],"additionalProperties":false
+        })json"),
+        remoteJobSchema());
+    add("analysis.measurePass",
+        "Measure the latest pass the transport finished playing, from the recent-audio buffer: "
+        "loudness, peaks, dynamics, stereo image, tonal balance and 1/3-octave bands of the "
+        "master, and a timeline in beats; each track's loudness, peaks, stereo image and bands, "
+        "with masking, from the first request on. No render, no transport stop. Pass a cursor "
+        "from an earlier result as after to measure only a pass played after it; runs as a job",
+        OperationAccess::Control, &handlers::analysisMeasurePass, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "after":{"type":"integer","minimum":0},
+                "segments":{"type":"integer","minimum":1,"maximum":64}
+            },
+            "additionalProperties":false
+        })json"),
+        remoteJobSchema());
     add("engine.masterCapture.status", "Read master-capture capability and activity",
         OperationAccess::Read, &handlers::engineMasterCaptureStatus, emptyObjectSchema(),
         parseSchema(R"json({
@@ -3346,6 +3327,85 @@ OperationRegistry::OperationRegistry() {
             "required":["startBeat","endBeat"],"additionalProperties":false
         })json"),
         projectSchema());
+
+    const auto markerSchema = parseSchema(R"json({
+        "type":"object","properties":{
+            "id":{"type":"integer","minimum":1},"name":{"type":"string"},
+            "beat":{"type":"number","minimum":0},
+            "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295}
+        },"required":["id","name","beat","colourArgb"],"additionalProperties":false
+    })json");
+    // Images of the session (#3699): sent to MCP clients as image content.
+    const auto imageSchema = parseSchema(R"json({"type":"object","properties":{
+        "mimeType":{"type":"string","enum":["image/png","image/jpeg"]},
+        "width":{"type":"integer"},"height":{"type":"integer"},"data":{"type":"string"}
+    },"required":["mimeType","width","height","data"],"additionalProperties":false})json");
+    const auto barPositionSchema = parseSchema(R"json({"type":"object","properties":{
+        "beat":{"type":"number"},"bar":{"type":"integer"},"beatInBar":{"type":"number"}
+    },"required":["beat","bar","beatInBar"],"additionalProperties":false})json");
+    auto timelineImageResult = parseSchema(R"json({"type":"object","properties":{
+        "trackRows":{"type":"integer"},"clipCount":{"type":"integer"},
+        "clipsWithoutWaveform":{"type":"array","items":{"type":"integer"}}
+    },"required":["start","end","trackRows","clipCount","clipsWithoutWaveform","image"],
+    "additionalProperties":false})json");
+    timelineImageResult["properties"].getDynamicObject()->setProperty("start", barPositionSchema);
+    timelineImageResult["properties"].getDynamicObject()->setProperty("end", barPositionSchema);
+    timelineImageResult["properties"].getDynamicObject()->setProperty("image", imageSchema);
+    add("timeline.image",
+        "An image (PNG) of the arrangement drawn as the arrange view draws it: tracks, clips with "
+        "their waveforms or notes, bar ruler, markers and loop, for a beat range (default: the "
+        "whole song). Clips listed in clipsWithoutWaveform had not loaded yet; ask again",
+        OperationAccess::Read, &handlers::timelineImage, operationInputSchema(R"json({
+            "type":"object","properties":{
+                "startBeat":{"type":"number","minimum":0},
+                "endBeat":{"type":"number","minimum":0},
+                "width":{"type":"integer","minimum":400,"maximum":4000},
+                "trackHeight":{"type":"integer","minimum":24,"maximum":200}
+            },"additionalProperties":false
+        })json"),
+        timelineImageResult);
+    auto screenshotResult = parseSchema(R"json({"type":"object","properties":{
+        "windowNames":{"type":"array","items":{"type":"string"}},
+        "uncapturedWindowNames":{"type":"array","items":{"type":"string"}}
+    },"required":["windowNames","uncapturedWindowNames","images"],
+    "additionalProperties":false})json");
+    screenshotResult["properties"].getDynamicObject()->setProperty("images",
+                                                                   arraySchema(imageSchema));
+    add("ui.screenshot",
+        "A screenshot (JPEG) of MAGDA's main window, or with windows all of every open MAGDA "
+        "window, plugin editors included (at most 8)",
+        OperationAccess::Read, &handlers::uiScreenshot, operationInputSchema(R"json({
+            "type":"object","properties":{
+                "windows":{"type":"string","enum":["main","all"]},
+                "maxWidth":{"type":"integer","minimum":320,"maximum":3840}
+            },"additionalProperties":false
+        })json"),
+        screenshotResult);
+    add("markers.list", "List the project's timeline markers by position", OperationAccess::Read,
+        &handlers::markersList, emptyObjectSchema(), arraySchema(markerSchema));
+    add("markers.create", "Add a named timeline marker at a beat; one marker per position",
+        OperationAccess::Write, &handlers::markersCreate, operationInputSchema(R"json({
+            "type":"object","properties":{
+                "beat":{"type":"number","minimum":0},"name":{"type":"string","maxLength":256},
+                "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295}
+            },"required":["beat"],"additionalProperties":false
+        })json"),
+        markerSchema);
+    add("markers.update", "Rename, move or recolour a timeline marker", OperationAccess::Write,
+        &handlers::markersUpdate, operationInputSchema(R"json({
+            "type":"object","properties":{
+                "id":{"type":"integer","minimum":1},"name":{"type":"string","maxLength":256},
+                "beat":{"type":"number","minimum":0},
+                "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295}
+            },"required":["id"],"additionalProperties":false
+        })json"),
+        markerSchema);
+    add("markers.delete", "Delete a timeline marker", OperationAccess::Write,
+        &handlers::markersDelete, operationInputSchema(R"json({
+            "type":"object","properties":{"id":{"type":"integer","minimum":1}},
+            "required":["id"],"additionalProperties":false
+        })json"),
+        idResult);
 
     add("trackPresets.list", "List saved track-chain presets by opaque id", OperationAccess::Read,
         &handlers::trackPresetsList, emptyObjectSchema(), arraySchema(trackPresetSchema()));
@@ -3444,12 +3504,15 @@ OperationRegistry::OperationRegistry() {
             "required":["trackId"],"additionalProperties":false
         })json"),
         trackSchema());
+    // The summary names the undo step; trackId and afterTrackId are in the contract (#3511).
     add("tracks.create", "Create a track", OperationAccess::Write, &handlers::tracksCreate,
         operationInputSchema(R"json({
             "type":"object",
             "properties":{
                 "name":{"type":"string"},
-                "type":{"type":"string","enum":["audio","group","aux","chord"]}
+                "type":{"type":"string","enum":["audio","group","aux","chord"]},
+                "trackId":{"type":"integer","minimum":0},
+                "afterTrackId":{"type":"integer","minimum":0}
             },
             "required":["name","type"],"additionalProperties":false
         })json"),
@@ -3490,23 +3553,27 @@ OperationRegistry::OperationRegistry() {
         "deviceGraph", deviceGraphSchema());
     operations_.back().outputSchema["properties"].getDynamicObject()->setProperty(
         "referenceImpact", referenceImpactResultSchema());
-    add("tracks.update", "Update track mixer, display, or input state", OperationAccess::Write,
-        &handlers::tracksUpdate, operationInputSchema(R"json({
+    add("tracks.update", "Update track mixer, display, role, or input state",
+        OperationAccess::Write, &handlers::tracksUpdate, operationInputSchema(R"json({
             "type":"object",
             "properties":{
                 "trackId":{"type":"integer","minimum":0},
                 "name":{"type":"string"},
                 "volume":{"type":"number","minimum":0},
+                "volumeDb":{"type":["number","null"],"maximum":6.0206},
                 "pan":{"type":"number","minimum":-1,"maximum":1},
                 "muted":{"type":"boolean"},
                 "soloed":{"type":"boolean"},
                 "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295},
+                "role":{"type":"string"},
                 "recordArmed":{"type":"boolean"},
                 "inputMonitor":{"type":"string","enum":["off","in","auto"]}
             },
             "required":["trackId"],"additionalProperties":false
         })json"),
         trackSchema());
+    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty("role",
+                                                                                 trackRoleSchema());
     add("tracks.delete", "Delete a track", OperationAccess::Write, &handlers::tracksDelete,
         operationInputSchema(R"json({
             "type":"object","properties":{"trackId":{"type":"integer","minimum":0}},
@@ -3815,11 +3882,13 @@ OperationRegistry::OperationRegistry() {
         clipOrJobSchema());
     add("clips.analyzeSpeech",
         "Find the phrases, breaths and silences of a vocal audio clip, in timeline beats, with "
-        "each phrase's loudness and, with transcribe, its words; runs as a job",
+        "each phrase's loudness and, with transcribe, its words; with mode activity, the regions "
+        "where any instrument plays and the silences between them; runs as a job",
         OperationAccess::Read, &handlers::clipsAnalyzeSpeech, operationInputSchema(R"json({
             "type":"object",
             "properties":{
                 "clipId":{"type":"integer","minimum":0},
+                "mode":{"type":"string","enum":["speech","activity"]},
                 "startBeat":{"type":"number","minimum":0},
                 "endBeat":{"type":"number","minimum":0},
                 "targetLoudness":{"type":"number","minimum":-70,"maximum":0},
@@ -3831,6 +3900,33 @@ OperationRegistry::OperationRegistry() {
                 "transcribe":{"type":"boolean"}
             },
             "required":["clipId"],"additionalProperties":false
+        })json"),
+        remoteJobSchema());
+    add("clips.analyzePhase",
+        "Find the time offset and polarity of an audio clip against a reference clip that records "
+        "the same source, over the range both play; runs as a job",
+        OperationAccess::Read, &handlers::clipsAnalyzePhase, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "clipId":{"type":"integer","minimum":0},
+                "referenceClipId":{"type":"integer","minimum":0},
+                "startBeat":{"type":"number","minimum":0},
+                "endBeat":{"type":"number","minimum":0},
+                "maxOffsetMs":{"type":"number","minimum":0.1,"maximum":200}
+            },
+            "required":["clipId","referenceClipId"],"additionalProperties":false
+        })json"),
+        remoteJobSchema());
+    add("clips.analyzeHealth",
+        "Report what audio clips hold that the mix cannot fix: clipping and where, DC offset, the "
+        "noise floor, peak level, and a file rate other than the engine's; runs as a job",
+        OperationAccess::Read, &handlers::clipsAnalyzeHealth, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "clipIds":{"type":"array","minItems":1,"maxItems":16,"uniqueItems":true,
+                           "items":{"type":"integer","minimum":0}}
+            },
+            "required":["clipIds"],"additionalProperties":false
         })json"),
         remoteJobSchema());
     add("clips.duplicate", "Duplicate a clip to an arrangement position or session slot",
@@ -3947,71 +4043,20 @@ OperationRegistry::OperationRegistry() {
             "additionalProperties":false
         })json"),
         deviceGraphSchema());
-    auto addPadOperation = [&](const char* name, const char* summary, OperationAccess access,
-                               OperationHandler handler, const char* inputJson, juce::var output) {
-        add(name, summary, access, handler, operationInputSchema(inputJson), output);
-        operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
-            "gridPath", devicePathSchema());
-    };
-    addPadOperation("pads.list", "List all 64 slots of a Drum Grid", OperationAccess::Read,
-                    &handlers::padsList, R"json({
-        "type":"object","properties":{"gridPath":{}},
-        "required":["gridPath"],"additionalProperties":false
-    })json",
-                    arraySchema(padSchema()));
-    addPadOperation("pads.create", "Create an empty pad chain", OperationAccess::Write,
-                    &handlers::padsCreate, R"json({
-        "type":"object","properties":{"gridPath":{},"padIndex":{"type":"integer","minimum":0,"maximum":63}},
-        "required":["gridPath","padIndex"],"additionalProperties":false
-    })json",
-                    padSchema());
-    addPadOperation("pads.setDevice", "Replace a pad voice with a catalogue device",
-                    OperationAccess::Write, &handlers::padsSetDevice, R"json({
-        "type":"object","properties":{"gridPath":{},"padIndex":{"type":"integer","minimum":0,"maximum":63},
-        "catalogId":{"type":"string","minLength":1}},
-        "required":["gridPath","padIndex","catalogId"],"additionalProperties":false
-    })json",
-                    padSchema());
-    addPadOperation("pads.setSample",
-                    "Replace a pad voice with a sampler using a host-local audio file",
-                    OperationAccess::Write, &handlers::padsSetSample, R"json({
-        "type":"object","properties":{"gridPath":{},"padIndex":{"type":"integer","minimum":0,"maximum":63},
-        "samplePath":{"type":"string","minLength":1}},
-        "required":["gridPath","padIndex","samplePath"],"additionalProperties":false
-    })json",
-                    padSchema());
-    addPadOperation("pads.clear", "Clear one pad", OperationAccess::Write, &handlers::padsClear,
-                    R"json({
-        "type":"object","properties":{"gridPath":{},"padIndex":{"type":"integer","minimum":0,"maximum":63}},
-        "required":["gridPath","padIndex"],"additionalProperties":false
-    })json",
-                    okResult);
-    addPadOperation("pads.swap", "Swap two single-note pads", OperationAccess::Write,
-                    &handlers::padsSwap, R"json({
-        "type":"object","properties":{"gridPath":{},"padA":{"type":"integer","minimum":0,"maximum":63},
-        "padB":{"type":"integer","minimum":0,"maximum":63}},
-        "required":["gridPath","padA","padB"],"additionalProperties":false
-    })json",
-                    okResult);
-    addPadOperation("pads.update", "Edit pad notes, level, pan, and switches",
-                    OperationAccess::Write, &handlers::padsUpdate, R"json({
-        "type":"object","properties":{"gridPath":{},"padIndex":{"type":"integer","minimum":0,"maximum":63},
-        "lowNote":{"type":"integer","minimum":24,"maximum":87},
-        "highNote":{"type":"integer","minimum":24,"maximum":87},
-        "rootNote":{"type":"integer","minimum":0,"maximum":127},
-        "levelDb":{"type":"number","minimum":-60,"maximum":6},
-        "pan":{"type":"number","minimum":-1,"maximum":1},
-        "muted":{"type":"boolean"},"solo":{"type":"boolean"},
-        "bypassed":{"type":"boolean"}},
-        "required":["gridPath","padIndex"],"additionalProperties":false
-    })json",
-                    padSchema());
-    // The kinds a client may add, as opposed to devices.list's instances. Read
-    // rather than write, and answered from the same catalogue `addDevice` takes
-    // its `catalogId` from — so what this lists is exactly what can be asked for.
+    addPadOperations(
+        {add,
+         [this](const char* property, const juce::var& schema) {
+             operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(property,
+                                                                                          schema);
+         },
+         &operationInputSchema, &arraySchema, devicePathSchema(), padSchema(), okResult});
+    // The kinds a client may add, as opposed to devices.list's instances. devices.add takes the
+    // id of every scanned format, including those the Prefer format setting leaves out (#3629).
     add("devices.catalog",
         "List devices that can be added, by catalogue id; filter by name, first letter, "
-        "manufacturer, category, format, type, and instrument, and page with offset and limit",
+        "manufacturer, category, format, type, and instrument, and page with offset and limit. "
+        "A plug-in scanned in several formats is listed in the Prefer format setting's format; "
+        "a format filter lists that format whatever the setting",
         OperationAccess::Read, &handlers::devicesCatalog, operationInputSchema(R"json({
             "type":"object",
             "properties":{
@@ -4036,6 +4081,22 @@ OperationRegistry::OperationRegistry() {
         arraySchema(devicePresetSchema()));
     operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
         "devicePath", devicePathSchema());
+    add("devicePresets.save",
+        "Save a device's current state as a MAGDA preset, under a category of slash-separated "
+        "folders",
+        OperationAccess::Control, &handlers::devicePresetsSave, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "devicePath":{},
+                "name":{"type":"string","minLength":1},
+                "category":{"type":"string"},
+                "overwrite":{"type":"boolean"}
+            },
+            "required":["devicePath","name"],"additionalProperties":false
+        })json"),
+        devicePresetSchema());
+    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
+        "devicePath", devicePathSchema());
     add("devices.applyPreset", "Apply an opaque preset to an existing device",
         OperationAccess::Write, &handlers::devicesApplyPreset, operationInputSchema(R"json({
             "type":"object",
@@ -4053,6 +4114,37 @@ OperationRegistry::OperationRegistry() {
         "deviceGraph", deviceGraphSchema());
     operations_.back().outputSchema["properties"].getDynamicObject()->setProperty(
         "referenceImpact", referenceImpactResultSchema());
+    const auto appliedStateOutput = operations_.back().outputSchema.clone();
+    add("devices.saveState",
+        "Write a device's whole state to an absolute path as a MAGDA preset (.mps), outside the "
+        "preset library",
+        OperationAccess::Write, &handlers::devicesSaveState, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "devicePath":{},
+                "path":{"type":"string","minLength":1},
+                "overwrite":{"type":"boolean"}
+            },
+            "required":["devicePath","path"],"additionalProperties":false
+        })json"),
+        parseSchema(R"json({
+            "type":"object",
+            "properties":{"path":{"type":"string"}},
+            "required":["path"],"additionalProperties":false
+        })json"));
+    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
+        "devicePath", devicePathSchema());
+    add("devices.loadState",
+        "Load a device's state from an absolute path: an .mps, a .vstpreset into a VST3, or an "
+        ".aupreset into an AU",
+        OperationAccess::Write, &handlers::devicesLoadState, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{"devicePath":{},"path":{"type":"string","minLength":1}},
+            "required":["devicePath","path"],"additionalProperties":false
+        })json"),
+        appliedStateOutput);
+    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
+        "devicePath", devicePathSchema());
     add("devices.replace", "Atomically replace a device while preserving its chain slot",
         OperationAccess::Write, &handlers::devicesReplace, operationInputSchema(R"json({
             "type":"object",
@@ -4164,15 +4256,37 @@ OperationRegistry::OperationRegistry() {
         arraySchema(deviceParameterSchema()));
     operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
         "devicePath", devicePathSchema());
-    add("devices.setParameter", "Set one device parameter, in real units", OperationAccess::Write,
-        &handlers::devicesSetParameter, operationInputSchema(R"json({
+    add("devices.readTelemetry",
+        "Read what a device measures while it plays, such as a compressor's gain reduction; "
+        "the latest block's values, cheap enough to poll",
+        OperationAccess::Read, &handlers::devicesReadTelemetry, operationInputSchema(R"json({
+            "type":"object","properties":{"devicePath":{}},
+            "required":["devicePath"],"additionalProperties":false
+        })json"),
+        parseSchema(R"json({
+            "type":"object","properties":{
+                "rendering":{"type":"boolean"},
+                "readings":{"type":"array","maxItems":64,"items":{"type":"object","properties":{
+                    "name":{"type":"string"},"value":{"type":"number"},"unit":{"type":"string"}
+                },"required":["name","value","unit"],"additionalProperties":false}}
+            },"required":["rendering","readings"],"additionalProperties":false
+        })json"));
+    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
+        "devicePath", devicePathSchema());
+    add("devices.setParameter",
+        "Set one device parameter, in real units or by the text the device shows; the reply "
+        "gives the value applied",
+        OperationAccess::Write, &handlers::devicesSetParameter, operationInputSchema(R"json({
             "type":"object",
             "properties":{
                 "devicePath":{},
                 "parameterIndex":{"type":"integer","minimum":0},
-                "value":{"type":"number"}
+                "value":{"type":"number"},
+                "text":{"type":"string","minLength":1,"maxLength":256}
             },
-            "required":["devicePath","parameterIndex","value"],"additionalProperties":false
+            "required":["devicePath","parameterIndex"],
+            "oneOf":[{"required":["value"]},{"required":["text"]}],
+            "additionalProperties":false
         })json"),
         deviceParameterSchema());
     operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
@@ -4188,9 +4302,11 @@ OperationRegistry::OperationRegistry() {
                     "properties":{
                         "devicePath":{},
                         "parameterIndex":{"type":"integer","minimum":0},
-                        "value":{"type":"number"}
+                        "value":{"type":"number"},
+                        "text":{"type":"string","minLength":1,"maxLength":256}
                     },
-                    "required":["devicePath","parameterIndex","value"],
+                    "required":["devicePath","parameterIndex"],
+                    "oneOf":[{"required":["value"]},{"required":["text"]}],
                     "additionalProperties":false
                 }}
             },
@@ -4231,14 +4347,25 @@ OperationRegistry::OperationRegistry() {
         arraySchema(deviceParameterSchema()));
     operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
         "devicePath", devicePathSchema());
-    add("devices.openEditor", "Open a device's plugin editor window", OperationAccess::Write,
-        &handlers::devicesOpenEditor, operationInputSchema(R"json({
+    const auto editorInput = [] {
+        auto schema = operationInputSchema(R"json({
             "type":"object","properties":{"devicePath":{}},
             "required":["devicePath"],"additionalProperties":false
-        })json"),
-        okResult);
-    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
-        "devicePath", devicePathSchema());
+        })json");
+        schema["properties"].getDynamicObject()->setProperty("devicePath", devicePathSchema());
+        return schema;
+    };
+    const auto editorResult = parseSchema(R"json({
+        "type":"object",
+        "properties":{"accepted":{"type":"boolean"},"editorOpen":{"type":"boolean"}},
+        "required":["editorOpen"],"additionalProperties":false
+    })json");
+    add("devices.openEditor", "Open a device's plugin editor window", OperationAccess::Write,
+        &handlers::devicesOpenEditor, editorInput(), editorResult);
+    add("devices.closeEditor", "Close a device's plugin editor window", OperationAccess::Write,
+        &handlers::devicesCloseEditor, editorInput(), editorResult);
+    add("devices.getEditorState", "Whether a device's plugin editor window is open",
+        OperationAccess::Read, &handlers::devicesGetEditorState, editorInput(), editorResult);
     // Device-owned mods and macros (#2294). The operation registry is shared by
     // WebSocket and MCP, so both transports expose exactly this contract.
     const auto addModulationOperation = [&](const char* name, const char* summary,
@@ -4258,7 +4385,8 @@ OperationRegistry::OperationRegistry() {
                            &handlers::modsCreate, operationInputSchema(R"json({
         "type":"object","properties":{
             "devicePath":{},
-            "type":{"type":"string","enum":["lfo","envelope","random","follower"]},
+            "type":{"type":"string","enum":["lfo","envelope","random","follower","extension"]},
+            "extensionType":{"type":"string","minLength":1},
             "waveform":{"type":"string","enum":["sine","triangle","square","saw","reverse_saw","custom"]},
             "name":{"type":"string"},
             "rate":{"type":"number","exclusiveMinimum":0},
@@ -4289,10 +4417,16 @@ OperationRegistry::OperationRegistry() {
             "attackMs":{"type":"number","minimum":0,"maximum":30000},
             "decayMs":{"type":"number","minimum":0,"maximum":30000},
             "sustain":{"type":"number","minimum":0,"maximum":1},
-            "releaseMs":{"type":"number","minimum":0,"maximum":30000}
+            "releaseMs":{"type":"number","minimum":0,"maximum":30000},
+            "startDelay":{},
+            "velocityDepth":{"type":"number","minimum":0,"maximum":1},
+            "velocityCurve":{"type":"number","minimum":-0.5,"maximum":0.5},
+            "extensionState":{}
         },"required":["devicePath","modId"],"additionalProperties":false
     })json"),
                            deviceModSchema());
+    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
+        "startDelay", chainNoteDelayPatchSchema());
     addModulationOperation("mods.remove", "Remove a device modulator", OperationAccess::Write,
                            &handlers::modsRemove, operationInputSchema(R"json({
         "type":"object","properties":{"devicePath":{},"modId":{"type":"integer","minimum":0}},
@@ -4443,7 +4577,8 @@ OperationRegistry::OperationRegistry() {
                 "bypassed":{"type":"boolean"},
                 "volumeDb":{"type":"number"},
                 "pan":{"type":"number","minimum":-1,"maximum":1},
-                "zones":{}
+                "zones":{},
+                "noteDelay":{}
             },
             "required":["chainPath"],
             "additionalProperties":false
@@ -4453,6 +4588,99 @@ OperationRegistry::OperationRegistry() {
         "chainPath", devicePathSchema());
     operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
         "zones", chainZonesPatchSchema());
+    operations_.back().inputSchema["properties"].getDynamicObject()->setProperty(
+        "noteDelay", chainNoteDelayPatchSchema());
+
+    const auto historyStepSchema = R"json({
+        "type":"object","properties":{
+            "name":{"type":"string"},
+            "author":{"type":["string","null"]},
+            "mine":{"type":"boolean"},
+            "revision":{"type":"integer","minimum":0}
+        },
+        "required":["name","author","mine","revision"],"additionalProperties":false
+    })json";
+    const auto historyStep = parseSchema(historyStepSchema);
+    auto nullableStep = juce::var(new juce::DynamicObject());
+    nullableStep.getDynamicObject()->setProperty(
+        "oneOf", juce::Array<juce::var>{historyStep, parseSchema(R"json({"type":"null"})json")});
+    auto historyListOutput = parseSchema(R"json({
+        "type":"object","properties":{"steps":{},"undone":{},"nextUndo":{},"nextRedo":{}},
+        "required":["steps","undone","nextUndo","nextRedo"],"additionalProperties":false
+    })json");
+    if (auto* properties = historyListOutput["properties"].getDynamicObject()) {
+        properties->setProperty("steps", arraySchema(historyStep));
+        properties->setProperty("undone", arraySchema(historyStep));
+        properties->setProperty("nextUndo", nullableStep);
+        properties->setProperty("nextRedo", nullableStep);
+    }
+    auto historyMoveOutput = parseSchema(R"json({
+        "type":"object","properties":{"step":{}},
+        "required":["step"],"additionalProperties":false
+    })json");
+    historyMoveOutput["properties"].getDynamicObject()->setProperty("step", historyStep);
+    const auto historyMoveInput = R"json({
+        "type":"object","properties":{"anyAuthor":{"type":"boolean"}},
+        "additionalProperties":false
+    })json";
+    add("history.list",
+        "List undo steps committed or undone after sinceRevision, with who made each one",
+        OperationAccess::Read, &handlers::historyList, operationInputSchema(R"json({
+            "type":"object","properties":{"sinceRevision":{"type":"integer","minimum":0}},
+            "additionalProperties":false
+        })json"),
+        historyListOutput);
+    add("history.undo", "Undo the caller's last step; anyAuthor undoes another author's",
+        OperationAccess::Write, &handlers::historyUndo, operationInputSchema(historyMoveInput),
+        historyMoveOutput);
+    add("history.redo", "Redo the caller's last undone step; anyAuthor redoes another author's",
+        OperationAccess::Write, &handlers::historyRedo, operationInputSchema(historyMoveInput),
+        historyMoveOutput);
+
+    addEditStreamOperations({add, &parseSchema, &arraySchema});
+
+    auto proposalBoard = parseSchema(R"json({
+        "type":"object","properties":{
+            "pending":{"oneOf":[{"type":"null"},{
+                "type":"object","properties":{
+                    "id":{"type":"integer","minimum":1},
+                    "name":{"type":"string"},
+                    "author":{"type":"string"},
+                    "steps":{"type":"integer","minimum":1}
+                },
+                "required":["id","name","author","steps"],"additionalProperties":false
+            }]},
+            "last":{"oneOf":[{"type":"null"},{
+                "type":"object","properties":{
+                    "id":{"type":"integer","minimum":1},
+                    "name":{"type":"string"},
+                    "status":{"type":"string","enum":["applied","declined","failed"]},
+                    "message":{"type":["string","null"]}
+                },
+                "required":["id","name","status","message"],"additionalProperties":false
+            }]}
+        },
+        "required":["pending","last"],"additionalProperties":false
+    })json");
+    add("proposals.propose",
+        "Propose batch.apply steps for the user to apply or decline; nothing changes until they "
+        "apply it, as one undo step under your name. One proposal waits at a time",
+        OperationAccess::Control, &handlers::proposalsPropose, operationInputSchema(R"json({
+            "type":"object","properties":{
+                "name":{"type":"string","minLength":1,"maxLength":120},
+                "steps":{"type":"array","minItems":1,"maxItems":1024,"items":{
+                    "type":"object","properties":{
+                        "method":{"type":"string","minLength":1,"maxLength":64},
+                        "params":{"type":"object"}
+                    },
+                    "required":["method","params"],"additionalProperties":false
+                }}
+            },
+            "required":["name","steps"],"additionalProperties":false
+        })json"),
+        proposalBoard);
+    add("proposals.get", "Get the proposal waiting for the user and how the last one ended",
+        OperationAccess::Read, &handlers::proposalsGet, emptyObjectSchema(), proposalBoard);
 
     add("selection.get", "Get the current selection", OperationAccess::Read,
         &handlers::selectionGet, emptyObjectSchema(), selectionSchema());
@@ -4892,8 +5120,8 @@ OperationRegistry::OperationRegistry() {
 
     add("batch.apply",
         "Apply up to 1024 content edits as one undo step, or none if any fails; a step may use "
-        "an earlier step's id as {\"$ref\":\"N.id\"}, or an item of its list as "
-        "{\"$ref\":\"N.2.id\"}",
+        "an earlier step's id as {\"$ref\":\"N.id\"}, an item of its list as "
+        "{\"$ref\":\"N.2.id\"}, or a new device's path as {\"$ref\":\"N.devicePath\"}",
         OperationAccess::Write, &handlers::batchApply, operationInputSchema(R"json({
             "type":"object",
             "properties":{
@@ -4964,171 +5192,9 @@ OperationRegistry::OperationRegistry() {
                        "Re-send a complete snapshot for the subscribed topics",
                        topicSelectionSchema(), subscriptionResultSchema(true));
 
-    // -----------------------------------------------------------------------
-    // Permission policy (#1860)
-    //
-    // One table rather than an argument on forty multi-line `add` calls,
-    // because the thing a reviewer needs to check is not "does this operation
-    // declare a scope" but "is the *whole* division of the API into scopes the
-    // one we meant" — and that is a question you can only answer by reading the
-    // policy contiguously. `docs/remote-api-permissions.md` mirrors this list,
-    // and the conformance test compares the two.
-    //
-    // Reads are absent by design: `read` is the descriptor default and every
-    // client has it, so listing fifteen operations to say "yes, readable" would
-    // bury the fifteen decisions that actually matter. Writes are never absent —
-    // one that is keeps the `read` default, which the check below turns into a
-    // startup failure rather than a client discovering it can edit.
-    // -----------------------------------------------------------------------
-    struct ScopePolicy {
-        const char* operation;
-        Scope scope;
-    };
-    static constexpr ScopePolicy kWriteScopes[] = {
-        // Project content. Selection is here rather than in a scope of its own:
-        // it changes what the user is looking at and what their next keystroke
-        // acts on, which is not something a read-only client should reach.
-        {"project.setTempo", Scope::Edit},
-        {"project.setTimeSignature", Scope::Edit},
-        {"project.setLoopRange", Scope::Edit},
-        {"project.new", Scope::Edit},
-        {"project.close", Scope::Edit},
-        {"project.open", Scope::Edit},
-        {"project.save", Scope::Edit},
-        {"project.saveAs", Scope::Edit},
-        {"engine.renderRange", Scope::Edit},
-        {"tracks.freeze", Scope::Edit},
-        {"tracks.unfreeze", Scope::Edit},
-        {"engine.masterCapture.start", Scope::Edit},
-        {"engine.masterCapture.stop", Scope::Edit},
-        {"capture.recentMaster", Scope::Edit},
-        {"chordTrack.ensure", Scope::Edit},
-        {"chordTrack.replaceProgression", Scope::Edit},
-        {"chordTrack.extract", Scope::Edit},
-        {"chordTrack.sendToTrack", Scope::Edit},
-        {"tracks.create", Scope::Edit},
-        {"tracks.createFromPreset", Scope::Edit},
-        {"tracks.applyPreset", Scope::Edit},
-        {"tracks.update", Scope::Edit},
-        {"tracks.delete", Scope::Edit},
-        {"tracks.group", Scope::Edit},
-        {"tracks.move", Scope::Edit},
-        {"routing.set", Scope::Edit},
-        {"sends.create", Scope::Edit},
-        {"sends.update", Scope::Edit},
-        {"sends.remove", Scope::Edit},
-        {"sidechains.set", Scope::Edit},
-        {"clips.createMidi", Scope::Edit},
-        {"clips.loadSample", Scope::Edit},
-        {"clips.updateAudio", Scope::Edit},
-        {"clips.setCrossfade", Scope::Edit},
-        {"clips.split", Scope::Edit},
-        {"clips.join", Scope::Edit},
-        {"clips.addMidiNote", Scope::Edit},
-        {"clips.addMidiEvents", Scope::Edit},
-        {"clips.updateMidiEvents", Scope::Edit},
-        {"clips.replaceMidiEvents", Scope::Edit},
-        {"clips.deleteMidiEvents", Scope::Edit},
-        {"clips.delete", Scope::Edit},
-        {"clips.move", Scope::Edit},
-        {"clips.resize", Scope::Edit},
-        {"clips.duplicate", Scope::Edit},
-        {"clips.update", Scope::Edit},
-        {"clips.transpose", Scope::Edit},
-        {"clips.quantize", Scope::Edit},
-        {"clips.sliceNotes", Scope::Edit},
-        {"grooves.upsert", Scope::Edit},
-        // Focused-macro writes edit device state; cycling focus changes what
-        // the user is looking at, the same reasoning as selection.set.
-        {"focused.setMacro", Scope::Edit},
-        {"focused.cycleDevice", Scope::Edit},
-        {"racks.create", Scope::Edit},
-        {"racks.remove", Scope::Edit},
-        {"racks.setBypassed", Scope::Edit},
-        {"racks.update", Scope::Edit},
-        {"chains.create", Scope::Edit},
-        {"chains.remove", Scope::Edit},
-        {"chains.update", Scope::Edit},
-        {"devices.add", Scope::Edit},
-        {"devices.applyPreset", Scope::Edit},
-        {"devices.replace", Scope::Edit},
-        {"pads.create", Scope::Edit},
-        {"pads.setDevice", Scope::Edit},
-        {"pads.setSample", Scope::Edit},
-        {"pads.clear", Scope::Edit},
-        {"pads.swap", Scope::Edit},
-        {"pads.update", Scope::Edit},
-        {"devices.remove", Scope::Edit},
-        {"devices.move", Scope::Edit},
-        {"devices.setBypassed", Scope::Edit},
-        {"devices.setInsert", Scope::Edit},
-        {"devices.setParameter", Scope::Edit},
-        {"devices.setParameters", Scope::Edit},
-        {"devices.setParameterConfig", Scope::Edit},
-        {"mods.create", Scope::Edit},
-        {"mods.update", Scope::Edit},
-        {"mods.remove", Scope::Edit},
-        {"mods.link", Scope::Edit},
-        {"mods.unlink", Scope::Edit},
-        {"macros.setValue", Scope::Edit},
-        {"macros.link", Scope::Edit},
-        {"macros.unlink", Scope::Edit},
-        // Opening a plugin editor changes no project content, but it takes
-        // over part of the user's screen — an edit-grade intrusion, not
-        // something a read-only client should reach.
-        {"devices.openEditor", Scope::Edit},
-        {"selection.set", Scope::Edit},
-        {"automation.createLane", Scope::Edit},
-        {"automation.addPoint", Scope::Edit},
-        {"automation.setPoints", Scope::Edit},
-        {"automation.clearLane", Scope::Edit},
-        {"automation.deleteLane", Scope::Edit},
-        {"automation.createClip", Scope::Edit},
-        {"automation.deleteClip", Scope::Edit},
-        {"automation.moveClip", Scope::Edit},
-        {"automation.resizeClip", Scope::Edit},
-        {"automation.duplicateClip", Scope::Edit},
-        {"automation.updateClip", Scope::Edit},
-        {"session.createScene", Scope::Edit},
-        {"session.updateScene", Scope::Edit},
-        {"session.moveScene", Scope::Edit},
-        {"session.duplicateScene", Scope::Edit},
-        {"session.deleteScene", Scope::Edit},
-        {"session.updateClipSettings", Scope::Edit},
+    // The scope of every write lives in remote_api_scope_policy.cpp (#1860).
 
-        // The timeline. Separable from editing because a remote that only
-        // starts and stops playback is a thing people actually want, and it
-        // must not also be able to delete a track.
-        {"transport.play", Scope::Transport},
-        {"transport.stop", Scope::Transport},
-        {"transport.setRecording", Scope::Transport},
-        {"transport.setLoopEnabled", Scope::Transport},
-        {"transport.seek", Scope::Transport},
-        {"transport.seekRelative", Scope::Transport},
-
-        // Clip launching. Neither editing nor the timeline transport: a
-        // performance controller firing scenes changes no project content and
-        // does not move the playhead.
-        {"session.launchClip", Scope::Session},
-        {"session.stopClip", Scope::Session},
-        {"session.stopTrack", Scope::Session},
-        {"session.stopAll", Scope::Session},
-        {"session.launchScene", Scope::Session},
-        {"session.returnToArrangement", Scope::Session},
-        {"session.armSlotRecording", Scope::Session},
-        {"session.beginSlotRecording", Scope::Session},
-        {"session.stopSlotRecording", Scope::Session},
-        {"session.beginPerformanceCapture", Scope::Session},
-        {"session.stopPerformanceCapture", Scope::Session},
-
-        // Physical MIDI ports. The scope existed before any operation did
-        // (#1860); these are the operations it was declared for.
-        {"midi.send", Scope::HardwareMidi},
-        {"midi.sendSysEx", Scope::HardwareMidi},
-        {"batch.apply", Scope::Edit},
-    };
-
-    for (const auto& [name, scope] : kWriteScopes) {
+    for (const auto& [name, scope] : writeScopePolicy()) {
         const auto found =
             std::ranges::find(operations_, juce::String(name), &OperationDescriptor::name);
         // A policy entry naming an operation that does not exist is a rename

@@ -184,6 +184,15 @@ TEST_CASE("Panel: panelHit exposes the raw facts gesture code branches on", "[hi
     REQUIRE_FALSE(outside.selectable);
 }
 
+TEST_CASE("Panel: a scrolled panel hits the selection where it is drawn", "[hit-tester]") {
+    auto s = makePanelWithSelection(1100.0, 1300.0);
+    s.scrollX = 1000.0;
+
+    REQUIRE(panelZone(200, 20, s) == PanelZone::SelectionBody);
+    REQUIRE(panelZone(103, 20, s) == PanelZone::SelectionEdgeLeft);
+    REQUIRE(panelZone(500, 20, s) == PanelZone::EmptyLaneUpper);
+}
+
 TEST_CASE("Panel: selection needs a lane hit band, automation gaps miss", "[hit-tester]") {
     // Lane hit band is the track's own height only; y below it (e.g. an
     // automation lane) must not report the selection.
@@ -228,6 +237,20 @@ TEST_CASE("Clip: resize edges and the lower-half band", "[hit-tester]") {
     // The lower band is an I-beam regardless of selection.
     REQUIRE(clipCursor(lower, true, NO_MODS) == CursorKind::IBeam);
     REQUIRE(clipCursor(lower, false, NO_MODS) == CursorKind::IBeam);
+}
+
+TEST_CASE("Clip: a cut clip hits where its edges really are", "[hit-tester]") {
+    // The component covers only the view; the clip runs 1e9 px past it both ways (#3569).
+    auto s = makeAudioClip();
+    s.left = -1000000000;
+    s.width = 2000000000;
+    s.fadeInSeconds = 0.0;
+
+    REQUIRE(clipHit(3, 10, s).zone == ClipZone::Body);
+    REQUIRE(clipHit(s.left + 3, 10, s).zone == ClipZone::EdgeLeft);
+    REQUIRE(clipHit(s.left + s.width - 3, 10, s).zone == ClipZone::EdgeRight);
+    // The volume handle sits at the clip's centre, which is x = 0 here.
+    REQUIRE(clipHit(0, 30, s).zone == ClipZone::Volume);
 }
 
 TEST_CASE("Clip: body is grab-when-selected, inert otherwise", "[hit-tester]") {
@@ -358,4 +381,15 @@ TEST_CASE("Clip: modifier tools override every zone", "[hit-tester]") {
     // Tools also override the handles.
     const auto onHandle = clipHit(51, 20, s);
     REQUIRE(clipCursor(onHandle, true, ERASE) == CursorKind::Erase);
+}
+
+TEST_CASE("Clip: Cmd shows the overlap cursor before the press (#3664)", "[hit-tester]") {
+    const auto s = makeAudioClip();
+    constexpr ModifierSnapshot CMD{false, false, false, true};
+
+    REQUIRE(clipCursor(clipHit(100, 10, s), true, CMD) == CursorKind::Overlap);
+    REQUIRE(clipCursor(clipHit(100, 10, s), false, CMD) == CursorKind::Overlap);
+    REQUIRE(clipCursor(clipHit(3, 10, s), true, CMD) == CursorKind::Overlap);
+    // The lower band stays a time selection.
+    REQUIRE(clipCursor(clipHit(100, 45, s), true, CMD) == CursorKind::IBeam);
 }

@@ -363,6 +363,52 @@ bool padHasDevices(const ChainInfo& pad) {
     return !pad.elements.empty();
 }
 
+namespace {
+
+struct PadMove {
+    DeviceId gridId;
+    ChainId from;
+    ChainId to;
+
+    void path(ChainNodePath& path) const {
+        auto& steps = path.steps;
+        for (size_t i = 0; i + 1 < steps.size(); ++i)
+            if (steps[i].type == ChainStepType::PadRack && steps[i].id == gridId &&
+                steps[i + 1].type == ChainStepType::PadChain && steps[i + 1].id == from)
+                steps[i + 1].id = to;
+    }
+    void owner(MacroArray& macros, ModArray& mods) const {
+        for (auto& macro : macros)
+            for (auto& link : macro.links)
+                path(link.target.devicePath);
+        for (auto& mod : mods)
+            for (auto& link : mod.links)
+                path(link.target.devicePath);
+    }
+    void chain(ChainInfo& chain) const {
+        for (auto& element : chain.elements) {
+            if (isDevice(element)) {
+                auto& device = getDevice(element);
+                owner(device.macros, device.mods);
+                if (device.pads)
+                    for (auto& pad : device.pads->chains)
+                        this->chain(pad);
+                continue;
+            }
+            auto& rack = getRack(element);
+            owner(rack.macros, rack.mods);
+            for (auto& nested : rack.chains)
+                this->chain(nested);
+        }
+    }
+};
+
+}  // namespace
+
+void movePadLinks(ChainInfo& pad, DeviceId gridId, ChainId from, ChainId to) {
+    PadMove{gridId, from, to}.chain(pad);
+}
+
 ChainInfo& ensurePadChain(RackInfo& pads, int padIndex) {
     if (auto* existing = findPadChain(pads, padIndex))
         return *existing;

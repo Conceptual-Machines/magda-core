@@ -59,8 +59,8 @@ const char* toString(SubscriptionEvent::Type type);
  * @brief Where per-track meter levels come from.
  *
  * An interface rather than a direct read of the audio engine because the remote
- * API layer is built and tested without one: `magda_tests` links the API but not
- * the engine, and the hub has to be exercisable there. The live implementation
+ * API layer is built and tested without one: its unit tests run no engine, and the
+ * hub has to be exercisable there. The live implementation
  * lives in `remote_meters_live.cpp`, the same `_live` split the rest of the
  * facade uses.
  *

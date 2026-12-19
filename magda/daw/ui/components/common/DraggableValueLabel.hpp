@@ -82,6 +82,12 @@ class DraggableValueLabel : public juce::Component,
         syncValueControl();
     }
 
+    /// Integer format: the text shown at the range's minimum, such as "Off".
+    void setMinimumText(const juce::String& text) {
+        minimumText_ = text;
+        syncValueControl();
+    }
+
     // Suffix for Raw format
     void setSuffix(const juce::String& suffix) {
         suffix_ = suffix;
@@ -123,6 +129,14 @@ class DraggableValueLabel : public juce::Component,
 
     void clearFillProportionMapper() {
         valueControl_.clearFillProportionMapper();
+    }
+
+    /// Drags move the value along a 0-1 proportion, for a skewed range; the fill follows it.
+    void setDragProportion(std::function<double(double)> toProportion,
+                           std::function<double(double)> fromProportion) {
+        valueControl_.setFillProportionMapper(toProportion);
+        toProportion_ = std::move(toProportion);
+        fromProportion_ = std::move(fromProportion);
     }
 
     // Font size for display text
@@ -257,6 +271,9 @@ class DraggableValueLabel : public juce::Component,
     // Callback for right-click (e.g. context menu)
     std::function<void()> onRightClick;
 
+    /// A press and release without a move.
+    std::function<void()> onClick;
+
     // Component overrides
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -274,11 +291,14 @@ class DraggableValueLabel : public juce::Component,
     double maxValue_ = 1.0;
     double defaultValue_ = 0.0;
     double dragSensitivity_ = 200.0;  // pixels for full range
+    std::function<double(double)> toProportion_;
+    std::function<double(double)> fromProportion_;
     int decimalPlaces_ = 1;
     int numerator_ = DEFAULT_TIME_SIGNATURE_NUMERATOR;
     int denominator_ = DEFAULT_TIME_SIGNATURE_DENOMINATOR;
     bool barsBeatsIsPosition_ = true;
     juce::String suffix_;
+    juce::String minimumText_;
     bool doubleClickResets_ = true;
     bool snapToInteger_ = false;
     bool vertical_ = false;

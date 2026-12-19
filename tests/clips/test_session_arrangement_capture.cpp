@@ -4,6 +4,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/ClipOcclusion.hpp"
@@ -51,9 +52,9 @@ ClipInfo sessionMidi(TrackId trackId) {
     source.setMidiContent();
     source.setPlacementBeats(0.0, 4.0);
     source.loopEnabled = true;
-    source.loopStartBeats = 2.0;
-    source.loopLengthBeats = 4.0;
-    source.midiOffset = 0.5;
+    magda::test::setMidiLoopStart(source, 2.0);
+    magda::test::setMidiLoopLength(source, 4.0);
+    magda::test::setMidiStart(source, 2.5);
     source.midiNotes.push_back(
         {.noteNumber = 64, .velocity = 101, .startBeat = 2.25, .lengthBeats = 0.75});
     source.midiCCData.push_back({.controller = 74, .value = 96, .beatPosition = 2.5});
@@ -63,7 +64,7 @@ ClipInfo sessionMidi(TrackId trackId) {
     source.followAction = FollowAction::PlayNext;
     source.followActionDelayBeats = 7.0;
     source.followActionLoopCount = 3;
-    source.sessionPlayheadPos = 1.25;
+    source.sessionPlayheadBeats = 1.25;
     return source;
 }
 
@@ -101,9 +102,9 @@ TEST_CASE("Captured MIDI keeps content and begins at the heard loop phase",
     CHECK(captured->placement.startBeat == Approx(12.5));
     CHECK(captured->placement.lengthBeats == Approx(3.25));
     CHECK(captured->loopEnabled);
-    CHECK(captured->loopStartBeats == Approx(2.0));
-    CHECK(captured->loopLengthBeats == Approx(4.0));
-    CHECK(captured->midiOffset == Approx(1.5));
+    CHECK(captured->midiFold().loopStartBeats == Approx(2.0));
+    CHECK(captured->midiFold().loopLengthBeats == Approx(4.0));
+    CHECK(contentBeatAt(captured->midiFold(0.0), 0.0) == Approx(3.5));
     CHECK(captured->midiNotes == source.midiNotes);
     CHECK(captured->midiCCData == source.midiCCData);
     CHECK(captured->midiPitchBendData == source.midiPitchBendData);
@@ -114,7 +115,7 @@ TEST_CASE("Captured MIDI keeps content and begins at the heard loop phase",
     CHECK(captured->followAction == FollowAction::None);
     CHECK(captured->followActionDelayBeats == 0.0);
     CHECK(captured->followActionLoopCount == 1);
-    CHECK(captured->sessionPlayheadPos == -1.0);
+    CHECK(captured->sessionPlayheadBeats == -1.0);
 
     clips.clearAllClips();
 }
@@ -504,7 +505,7 @@ TEST_CASE("Left trimming captured audio preserves its heard source and envelope"
     };
 
     auto timelineResize = before;
-    ClipOperations::resizeContainerFromLeft(timelineResize, 0.5, 120.0);
+    ClipOperations::resizeContainerFromLeftBeats(timelineResize, 0.5 * 120.0 / 60.0, 120.0);
     verify(timelineResize);
 
     auto musicalResize = before;
@@ -519,16 +520,16 @@ TEST_CASE("Captured MIDI turns a loop sentinel into the Session cycle",
     auto& clips = ClipManager::getInstance();
     clips.clearAllClips();
     auto source = sessionMidi(77);
-    source.loopLengthBeats = 0.0;
-    source.midiOffset = 0.25;
+    magda::test::setMidiLoopLength(source, 0.0);
+    magda::test::setMidiStart(source, 0.25);
 
     const auto capturedId = clips.createCapturedSessionClip(source, 16.0, 9.0, 5.0);
     const auto* captured = clips.getClip(capturedId);
     REQUIRE(captured != nullptr);
     CHECK(captured->loopEnabled);
-    CHECK(captured->loopLengthBeats == Approx(4.0));
-    CHECK(captured->loopStartBeats == Approx(0.0));
-    CHECK(captured->midiOffset == Approx(1.25));
+    CHECK(captured->midiFold().loopLengthBeats == Approx(4.0));
+    CHECK(captured->midiFold().loopStartBeats == Approx(0.0));
+    CHECK(contentBeatAt(captured->midiFold(0.0), 0.0) == Approx(1.25));
     CHECK(ClipOperations::contentBeatAtSessionBeat(source, wrapPhase(5.0, 4.0), 120.0) ==
           ClipOperations::contentBeatAtTimelineBeat(*captured, 16.0, 120.0));
 
@@ -574,15 +575,21 @@ TEST_CASE("Captured material overwrites only its Arrangement span",
     const auto* captured = clips.getClip(capturedId);
     REQUIRE(existing != nullptr);
     REQUIRE(captured != nullptr);
-    CHECK(existing->placement.startBeat == Approx(4.0));
-    CHECK(existing->placement.lengthBeats == Approx(8.0));
     CHECK(captured->placement.startBeat == Approx(6.0));
     CHECK(captured->placement.lengthBeats == Approx(2.0));
 
-    const auto audible = computeAudibleSpans({*existing, *captured});
-    REQUIRE(audible.at(existingId).silenced.size() == 1);
-    CHECK(audible.at(existingId).silenced.front().start.value == Approx(6.0));
-    CHECK(audible.at(existingId).silenced.front().end.value == Approx(8.0));
+    // The clip it lands in is split around it (#3664): [4,6] and [8,12].
+    CHECK(existing->placement.startBeat == Approx(4.0));
+    CHECK(existing->placement.lengthBeats == Approx(2.0));
+    const auto lane = clips.getClipsOnTrack(74, ClipView::Arrangement);
+    REQUIRE(lane.size() == 3);
+    auto tailFound = false;
+    for (const auto id : lane)
+        if (const auto* clip = clips.getClip(id); clip->placement.startBeat == Approx(8.0)) {
+            CHECK(clip->placement.lengthBeats == Approx(4.0));
+            tailFound = true;
+        }
+    CHECK(tailFound);
 
     clips.clearAllClips();
 }

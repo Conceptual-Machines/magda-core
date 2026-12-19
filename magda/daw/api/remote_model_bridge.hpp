@@ -23,9 +23,9 @@ class RemoteApiService;
  * change source rather than inside either adapter.
  *
  * Attaches to the `TrackManager`, `ClipManager`, `AutomationManager`,
- * `SelectionManager`, and `ProjectManager` singletons for its lifetime and
- * detaches on destruction. Construct and destroy on the message thread, which
- * is where those managers notify.
+ * `SelectionManager`, and `ProjectManager` singletons for its lifetime, stamps
+ * `UndoManager` steps with revisions, and detaches on destruction. Construct
+ * and destroy on the message thread, which is where those managers notify.
  *
  * Every callback does the same O(1) work — mark a topic dirty — so a
  * high-frequency source costs one atomic per notification and is collapsed to

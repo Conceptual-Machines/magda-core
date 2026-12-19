@@ -301,6 +301,8 @@ class DeviceCustomUIManager {
     // plugin lookup; the bare device.id is no longer sufficient under
     // section-scoped device ids.
     magda::ChainNodePath devicePath_;
+    /// devicePath_ as the faceplate's query reads it: a copied query outliving this reads null.
+    std::shared_ptr<magda::ChainNodePath> renderedPath_ = std::make_shared<magda::ChainNodePath>();
     std::shared_ptr<magda::DeviceUiContext> deviceUiContext_;
     /// Holds open the instance the raw device pointers below read (#2585).
     std::shared_ptr<daw::audio::MagdaDevice> boundDevice_;

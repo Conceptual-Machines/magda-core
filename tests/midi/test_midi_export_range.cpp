@@ -117,3 +117,19 @@ TEST_CASE("MIDI export puts a program change and its bank before the note it sha
     for (int i = 0; i < 3; ++i)
         CHECK(seq.getEventTime(i) == 0.0);
 }
+
+TEST_CASE("MIDI export writes channel pressure and poly aftertouch", "[midi][export]") {
+    juce::MidiMessageSequence seq;
+    MidiFileWriter::appendClipInRange(seq, {note(0.0, 2.0, 60)}, {}, {}, 0.0, 8.0, 1, {},
+                                      {{.value = 70, .beatPosition = 1.0}},
+                                      {{.noteNumber = 60, .value = 40, .beatPosition = 1.5}});
+
+    REQUIRE(seq.getNumEvents() == 4);
+    const auto& pressure = seq.getEventPointer(1)->message;
+    REQUIRE(pressure.isChannelPressure());
+    REQUIRE(pressure.getChannelPressureValue() == 70);
+    REQUIRE(pressure.getTimeStamp() == tpq);
+    const auto& aftertouch = seq.getEventPointer(2)->message;
+    REQUIRE(aftertouch.isAftertouch());
+    REQUIRE(aftertouch.getAfterTouchValue() == 40);
+}

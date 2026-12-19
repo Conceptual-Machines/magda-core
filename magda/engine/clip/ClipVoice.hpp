@@ -223,6 +223,21 @@ class ClipVoice {
     /// are produced only to be dropped. Never more than a cell.
     int skip_ = 0;
 
+    /// The tempo map the grid was laid against, and the sample and beat after the last window
+    /// rendered: a tempo change keeps the beat and moves the seconds, and the grid moves with them.
+    std::uint64_t cellTempo_ = 0;
+    std::int64_t cellSample_ = 0;
+    double cellBeat_ = 0.0;
+
+    /// Easing onto a new tempo map: the reading the stretcher was last fed up to, and the
+    /// samples of reading the new map is ahead of it, made up over @ref easeCells_ more cells
+    /// rather than skipped.
+    std::int64_t lastReadTo_ = 0;
+    bool easeNext_ = false;
+    double easeLag_ = 0.0;
+    int easeCells_ = 0;
+    int easeLeft_ = 0;
+
     /// The stretcher this voice primed, or null for one that has not primed
     /// anything. An identity rather than a flag: the pool replaces a
     /// stretcher without touching the stream whenever a rate, pitch or mode

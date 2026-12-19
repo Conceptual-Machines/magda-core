@@ -54,8 +54,8 @@ namespace magda::engine {
 /**
  * @brief What one modulation link adds to a parameter this block.
  *
- * Block-rate, because the modifiers it comes from are: a modifier advances
- * once per block.
+ * One value for the block, unless the modifier has a shape inside it (a
+ * note-triggered one, #3530), which a segment-accurate parameter reads instead.
  */
 struct ModContribution {
     /// The modifier's output, 0 to 1. An inactive modifier outputs 0, which is
@@ -69,6 +69,10 @@ struct ModContribution {
     /// Whether the modifier's 0 to 1 maps to -1 to +1 before the depth is
     /// applied. Per link, like the depth.
     bool bipolar = false;
+
+    /// The modifier's output across the block, 0 to 1, in the block's samples. Empty where it
+    /// holds @ref value throughout.
+    std::span<const ParamSegment> shape;
 };
 
 /** @brief The lanes writing one parameter over one block. */

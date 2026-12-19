@@ -373,23 +373,15 @@ std::optional<ExternalPluginSnapshot> captureExternalPluginState(
     juce::MemoryBlock chunk;
     ExternalPluginSnapshot snapshot;
 
-    // One suspension for all three reads: the chunk, the parameters and the
-    // preset must describe the same moment.
-    bool described = true;
-    {
-        const ScopedSuspend held(instance);
-
-        try {
-            instance.getStateInformation(chunk);
-            snapshot.parameters = snapshotHostParameters(instance);
-            snapshot.portable = readVst3Preset(instance);
-        } catch (...) {
-            described = false;
-        }
-    }
-
-    if (!described)
+    // Not suspended (#3702). Only the audio thread can move a value mid-read, and what it
+    // writes is automation or modulation, which the document restores over the chunk.
+    try {
+        instance.getStateInformation(chunk);
+        snapshot.parameters = snapshotHostParameters(instance);
+        snapshot.portable = readVst3Preset(instance);
+    } catch (...) {
         return std::nullopt;
+    }
 
     // Absent rather than empty for a plugin with nothing to say: the property is
     // omitted rather than stored as a zero-length chunk, which would come back

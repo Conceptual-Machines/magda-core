@@ -253,6 +253,32 @@ TEST_CASE("A loop is entered from before it and left where it ends",
         CHECK(block.segments[0].block.beats.end > 9.0);
     }
 
+    SECTION("a cursor put down on the loop end plays on (#3685)") {
+        auto located = playing(4.0, 2);
+        located.loop = snapshot.loop;
+
+        const auto block = advance(clock, located, 512);
+        REQUIRE(block.segments.size() == 1);
+        CHECK(block.segments[0].block.beats.start == approx(4.0));
+        CHECK(block.segments[0].block.beats.end > 4.0);
+        CHECK(clock.positionBeats() > 4.0);
+
+        const auto next = advance(clock, located, 512);
+        REQUIRE(next.segments.size() == 1);
+        CHECK(next.segments[0].block.beats.start == approx(block.segments[0].block.beats.end));
+        CHECK(next.segments[0].block.continuous);
+    }
+
+    SECTION("a cursor put down just before the loop end wraps when it reaches it") {
+        auto located = playing(4.0 - 0.25, 2);
+        located.loop = snapshot.loop;
+
+        const auto block = advance(clock, located, static_cast<int>(kSamplesPerBeat));
+        REQUIRE(block.segments.size() == 2);
+        CHECK(block.segments[0].block.beats.end == approx(4.0));
+        CHECK(block.segments[1].block.beats.start == approx(2.0));
+    }
+
     SECTION("a loop dragged behind the cursor leaves it playing") {
         advance(clock, snapshot, static_cast<int>(kSamplesPerBeat * 3));
         REQUIRE(clock.positionBeats() == approx(3.0));

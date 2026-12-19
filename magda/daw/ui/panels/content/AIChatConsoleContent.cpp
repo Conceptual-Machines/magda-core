@@ -1106,6 +1106,13 @@ void AIChatConsoleContent::RequestThread::run() {
 AIChatConsoleContent::AIChatConsoleContent() {
     setName("AI Chat");
 
+    addChildComponent(proposalControls_);
+    proposalControls_.setVisible(proposalControls_.hasProposal());
+    proposalControls_.onPresenceChanged = [this] {
+        proposalControls_.setVisible(proposalControls_.hasProposal());
+        resized();
+    };
+
     auto monoFont = FontManager::getInstance().getMonoFont(13.0f);
     chatHistory_.setEmptyHint("Describe what you want to hear. MAGDA writes clips, edits "
                               "selections and arranges on the target track.");
@@ -1809,6 +1816,10 @@ void AIChatConsoleContent::resized() {
     contextLabel_.setBounds(chip.withTrimmedRight(4));
     hintsBounds_ = controls.withTrimmedLeft(12);
 
+    if (proposalControls_.isVisible())
+        proposalControls_.setBounds(
+            bounds.removeFromBottom(proposalControls_.getIdealHeight()).reduced(12, 0));
+
     bounds.removeFromBottom(10);
     chatHistory_.setBounds(bounds);
 }
@@ -1870,7 +1881,8 @@ void AIChatConsoleContent::viewModeChanged(magda::ViewMode mode, const magda::Au
     updateAnalysisChip();
 }
 
-void AIChatConsoleContent::externalPluginFormatPreferenceChanged(magda::PluginFormat preference) {
+void AIChatConsoleContent::externalPluginFormatPreferenceChanged(
+    std::optional<magda::PluginFormat> preference) {
     juce::ignoreUnused(preference);
     buildAliasList();
     hideAutocomplete();

@@ -99,6 +99,15 @@ struct StretchSetup {
     bool operator==(const StretchSetup&) const = default;
 };
 
+/**
+ * @brief Whether a stretcher made for @p built can go on playing an event that now asks @p wanted.
+ *
+ * A clip that follows the tempo runs at whatever rate each cell's two ends say, so a tempo change
+ * alone can leave its stretcher in place while the new rate is within what it was sized for.
+ * Replacing it under a playing clip restarts it, heard as a stutter.
+ */
+bool stretcherServes(const StretchSetup& built, const StretchSetup& wanted);
+
 class ClipStretcher {
   public:
     virtual ~ClipStretcher() = default;
@@ -262,6 +271,9 @@ std::unique_ptr<ClipStretcher> makeStretcher(const StretchSetup& setup);
  */
 constexpr double kMinStretchRate = 0.1;
 constexpr double kMaxStretchRate = 10.0;
+/// Room over the rate a stretcher was sized for. Auto tempo's rate moves with the tempo, and a
+/// quarter again covers an ordinary ramp; beyond that priming is short rather than wrong.
+constexpr double kRateHeadroom = 1.25;
 
 /// Where a stretcher is fed for one instant of output, and the priming window that ends there.
 struct StretchRead {

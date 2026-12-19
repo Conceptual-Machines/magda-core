@@ -112,6 +112,8 @@ juce::String DraggableValueLabel::formatValue(double val) const {
         }
 
         case Format::Integer: {
+            if (minimumText_.isNotEmpty() && val <= minValue_ + 0.5)
+                return minimumText_;
             return juce::String(static_cast<int>(std::round(val))) + suffix_;
         }
 
@@ -186,6 +188,8 @@ double DraggableValueLabel::parseValue(const juce::String& text) const {
         }
 
         case Format::Integer: {
+            if (minimumText_.isNotEmpty() && trimmed == minimumText_.toLowerCase())
+                return minValue_;
             return std::round(trimmed.getDoubleValue());
         }
 
@@ -341,6 +345,12 @@ void DraggableValueLabel::mouseDrag(const juce::MouseEvent& e) {
     // Calculate delta (dragging up increases value)
     int deltaY = dragStartY_ - e.y;
 
+    if (toProportion_ && fromProportion_) {
+        const double step = deltaY / dragSensitivity_ * (e.mods.isShiftDown() ? 0.1 : 1.0);
+        setValue(fromProportion_(std::clamp(toProportion_(dragStartValue_) + step, 0.0, 1.0)));
+        return;
+    }
+
     double deltaValue = NAN;
     if (format_ == Format::BarsBeats) {
         // BarsBeats: 1 beat per ~30px, shift = fine control (0.25 beats)
@@ -368,7 +378,7 @@ void DraggableValueLabel::mouseDrag(const juce::MouseEvent& e) {
     setValue(dragStartValue_ + deltaValue);
 }
 
-void DraggableValueLabel::mouseUp(const juce::MouseEvent& /*e*/) {
+void DraggableValueLabel::mouseUp(const juce::MouseEvent& e) {
     bool wasDragging = isDragging_;
     isDragging_ = false;
     valueControl_.setDragging(false);
@@ -378,6 +388,8 @@ void DraggableValueLabel::mouseUp(const juce::MouseEvent& /*e*/) {
     syncValueControl();
     if (wasDragging && onDragEnd)
         onDragEnd(dragStartValue_);
+    if (wasDragging && e.mouseWasClicked() && onClick)
+        onClick();
 }
 
 void DraggableValueLabel::mouseDoubleClick(const juce::MouseEvent& e) {

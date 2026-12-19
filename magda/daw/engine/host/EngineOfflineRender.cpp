@@ -369,6 +369,8 @@ struct OfflineRuntime {
     static engine::RenderPlan compile(const OfflineRenderModel& model) {
         engine::CompileOptions options{.deviceMeters = false};
         options.tracksMissingDevices = tracksHoldingUnregisteredDevices(model.tracks, model.master);
+        for (const auto& lane : model.automation)
+            options.laneTargets.push_back(lane.target);
         return engine::compileRenderPlan(model.tracks, model.master, options);
     }
 

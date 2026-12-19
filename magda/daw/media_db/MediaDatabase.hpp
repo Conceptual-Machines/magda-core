@@ -11,6 +11,7 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include "core/SqliteUtils.hpp"
@@ -26,8 +27,9 @@ namespace magda::media {
 // History: v4 user-override columns, v5 warp markers, v6 display_name,
 // v7 total_beats/beat_mode, v8 preset_kind, v9 kind='progression' (extends
 // the kind CHECK via a table rebuild), v10 canonical paths (one row per file),
-// v11 label regions.
-inline constexpr int kSchemaVersion = 11;
+// v11 label regions, v12 preset devices, v13 preset categories, v14 media_setting, v15 a search
+// index whose rows can be deleted.
+inline constexpr int kSchemaVersion = 15;
 
 using MediaDatabaseError = sqlite::Error;
 
@@ -68,6 +70,11 @@ class MediaDatabase {
 
     // PRAGMA user_version read-back, or -1 if the read fails.
     [[nodiscard]] int schemaVersion() const;
+
+    /// The value media_setting holds for @p key, if any.
+    [[nodiscard]] std::optional<std::string> setting(const std::string& key) const;
+
+    void setSetting(const std::string& key, const std::string& value);
 
     // RAII transaction: BEGIN on construction, ROLLBACK on destruction
     // unless commit() was called. Use this around batched indexing inserts

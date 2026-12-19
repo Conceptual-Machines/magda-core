@@ -8,6 +8,7 @@
 #include "ProjectMigration.hpp"
 #include "ProjectSerializer.hpp"
 #include "SerializationHelpers.hpp"
+#include "core/MidiClipEdit.hpp"
 
 namespace magda {
 
@@ -46,6 +47,8 @@ juce::var serializeAudioEvent(const AudioEvent& event) {
     // precision through a double on long files.
     obj->setProperty("anchorSamples", juce::String(event.sourceAnchorSamples));
     obj->setProperty("loopStartSamples", juce::String(event.loopStartSamples));
+    if (event.beatOneSamples != 0)
+        obj->setProperty("beatOneSamples", juce::String(event.beatOneSamples));
     obj->setProperty("loopLengthSamples", juce::String(event.loopLengthSamples));
     obj->setProperty("loopExtent", toString(event.loopExtent));
     obj->setProperty("loopLengthIntent", toString(event.loopLengthIntent));
@@ -129,9 +132,9 @@ juce::var serializeAudioEvent(const AudioEvent& event) {
 }
 
 /// Samples travel as decimal strings: juce::var has no 64-bit integer.
-void readSamples(const ser::ObjectReader& in, const char* key, int64_t& out) {
+void readSamples(const ser::ObjectReader& in, const char* key, int64_t& out, bool required = true) {
     juce::String text;
-    if (!in.required(key, text))
+    if (!(required ? in.required(key, text) : in.optional(key, text)))
         return;
     if (text.isEmpty() || !text.trimCharactersAtStart("-").containsOnly("0123456789"))
         in.fail(key, "expected a sample count, found \"" + text + "\"");
@@ -161,6 +164,7 @@ void readAudioEvent(const ser::ObjectReader& in, AudioEvent& event) {
 
     readSamples(in, "anchorSamples", event.sourceAnchorSamples);
     readSamples(in, "loopStartSamples", event.loopStartSamples);
+    readSamples(in, "beatOneSamples", event.beatOneSamples, false);
     LoopLengthState loopLength{.samples = 0,
                                .extent = RegionExtent::WholeSource,
                                .intent = LoopLengthIntent::Source,
@@ -256,6 +260,42 @@ void readAudioTakesAndComp(const ser::ObjectReader& audio, ClipInfo& outClip) {
     content.compActive = !content.comp.empty() && compActive;
 }
 
+/// Extension lanes by id (#3639), or void when there are none.
+juce::var writeExtensionLanes(const ExtensionLanes& lanes) {
+    auto* obj = new juce::DynamicObject();
+    for (const auto& [id, events] : lanes) {
+        if (events.empty())
+            continue;
+        juce::Array<juce::var> list;
+        for (const auto& event : events) {
+            auto* item = new juce::DynamicObject();
+            item->setProperty("beatPosition", event.beatPosition);
+            item->setProperty("value", event.value);
+            list.add(juce::var(item));
+        }
+        obj->setProperty(id, list);
+    }
+    const juce::var result(obj);
+    return obj->getProperties().isEmpty() ? juce::var() : result;
+}
+
+ExtensionLanes readExtensionLanes(const ser::ObjectReader& in, const juce::Identifier& key) {
+    ExtensionLanes lanes;
+    const auto lanesObject = in.optionalObject(key);
+    if (!lanesObject || lanesObject->dynamicObject() == nullptr)
+        return lanes;
+    for (const auto& lane : lanesObject->dynamicObject()->getProperties()) {
+        auto& events = lanes[lane.name.toString()];
+        lanesObject->forEachObject(lane.name, [&events](const ser::ObjectReader& item) {
+            ExtensionLaneEvent event;
+            item.required("beatPosition", event.beatPosition);
+            event.value = item.get("value");
+            events.push_back(std::move(event));
+        });
+    }
+    return lanes;
+}
+
 }  // namespace
 
 juce::var ProjectSerializer::serializeClipInfo(const ClipInfo& clip) {
@@ -305,18 +345,19 @@ juce::var ProjectSerializer::serializeClipInfo(const ClipInfo& clip) {
         obj->setProperty("gainEnvelopeShown", true);
     obj->setProperty("launchFadeSamples", clip.launchFadeSamples);
 
-    // MIDI offset
-    if (clip.midiOffset != 0.0)
-        obj->setProperty("midiOffset", clip.midiOffset);
-    if (clip.midiTrimOffset != 0.0)
-        obj->setProperty("midiTrimOffset", clip.midiTrimOffset);
+    // Always written for MIDI: a missing anchor marks a project from before it, and migrates.
+    const auto fold = clip.midiFold();
+    if (clip.isMidi())
+        obj->setProperty("midiAnchorBeats", fold.anchorBeats);
     obj->setProperty("loopEnabled", clip.loopEnabled);
     if (clip.isMidi()) {
         const auto& midi = clip.midi();
-        if (clip.loopStartBeats != 0.0)
-            obj->setProperty("loopStartBeats", clip.loopStartBeats);
-        if (clip.loopLengthBeats > 0.0)
-            obj->setProperty("loopLengthBeats", clip.loopLengthBeats);
+        if (fold.loopStartBeats != 0.0)
+            obj->setProperty("loopStartBeats", fold.loopStartBeats);
+        if (fold.loopLengthBeats > 0.0)
+            obj->setProperty("loopLengthBeats", fold.loopLengthBeats);
+        if (midi.beatOneBeats)
+            obj->setProperty("beatOneBeats", *midi.beatOneBeats);
         if (midi.sourceFilePath.isNotEmpty() || !midi.takes.empty() || midi.nextEventId != 1) {
             auto* midiObj = new juce::DynamicObject();
             if (midi.sourceFilePath.isNotEmpty())
@@ -326,31 +367,9 @@ juce::var ProjectSerializer::serializeClipInfo(const ClipInfo& clip) {
             if (!midi.takes.empty()) {
                 juce::Array<juce::var> takesArray;
                 for (const auto& take : midi.takes) {
-                    auto* takeObj = new juce::DynamicObject();
-                    juce::Array<juce::var> notes;
-                    for (const auto& n : take.notes)
-                        notes.add(serializeMidiNote(n));
-                    juce::Array<juce::var> ccs;
-                    for (const auto& cc : take.cc)
-                        ccs.add(serializeMidiCCData(cc));
-                    juce::Array<juce::var> pbs;
-                    for (const auto& pb : take.pitchBend)
-                        pbs.add(serializeMidiPitchBendData(pb));
-                    juce::Array<juce::var> pressure;
-                    for (const auto& event : take.channelPressure)
-                        pressure.add(serializeMidiChannelPressureData(event));
-                    juce::Array<juce::var> polyAftertouch;
-                    for (const auto& event : take.polyAftertouch)
-                        polyAftertouch.add(serializeMidiPolyAftertouchData(event));
-                    juce::Array<juce::var> programChanges;
-                    for (const auto& event : take.programChanges)
-                        programChanges.add(serializeMidiProgramChangeData(event));
-                    takeObj->setProperty("notes", juce::var(notes));
-                    takeObj->setProperty("cc", juce::var(ccs));
-                    takeObj->setProperty("pitchBend", juce::var(pbs));
-                    takeObj->setProperty("channelPressure", juce::var(pressure));
-                    takeObj->setProperty("polyAftertouch", juce::var(polyAftertouch));
-                    takeObj->setProperty("programChanges", juce::var(programChanges));
+                    auto* takeObj =
+                        writeMidiEvents(take.notes, take.cc, take.pitchBend, take.channelPressure,
+                                        take.polyAftertouch, take.programChanges);
                     takesArray.add(juce::var(takeObj));
                 }
                 midiObj->setProperty("takes", juce::var(takesArray));
@@ -471,6 +490,8 @@ juce::var ProjectSerializer::serializeClipInfo(const ClipInfo& clip) {
             changeArray.add(serializeMidiProgramChangeData(change));
         obj->setProperty("midiProgramChangeData", juce::var(changeArray));
     }
+    if (const auto lanes = writeExtensionLanes(clip.extensionLanes); !lanes.isVoid())
+        obj->setProperty("extensionLanes", lanes);
 
     // Chord annotations
     if (!clip.chordAnnotations.empty()) {
@@ -563,13 +584,28 @@ void ProjectSerializer::read(const ser::ObjectReader& raw, ClipInfo& outClip, do
     in.optional("gainEnvelopeShown", outClip.gainEnvelopeShown);
     in.optional("launchFadeSamples", outClip.launchFadeSamples);
 
-    in.optional("midiOffset", outClip.midiOffset);
-    in.optional("midiTrimOffset", outClip.midiTrimOffset);
     if (outClip.isMidi()) {
-        in.optional("loopStartBeats", outClip.loopStartBeats);
-        in.optional("loopLengthBeats", outClip.loopLengthBeats);
+        double loopStart = 0.0;
+        double loopLength = 0.0;
+        double start = 0.0;
+        in.optional("loopStartBeats", loopStart);
+        in.optional("loopLengthBeats", loopLength);
+        if (!in.optional("midiAnchorBeats", start)) {
+            // Saved as a phase and a trim: a looped clip read the loop start plus the
+            // phase, an unlooped one its trim (never below zero) plus the phase.
+            double phase = 0.0;
+            double trim = 0.0;
+            in.optional("midiOffset", phase);
+            in.optional("midiTrimOffset", trim);
+            start = outClip.loopEnabled && loopLength > 0.0
+                        ? loopStart + wrapPhase(phase, loopLength)
+                        : juce::jmax(0.0, trim) + phase;
+        }
+        MidiClipEdit::restore(outClip, start, loopStart, loopLength);
         if (const auto midi = in.optionalObject("midi"))
             readMidiContent(*midi, outClip.midi());
+        if (double beatOne = 0.0; in.optional("beatOneBeats", beatOne))
+            outClip.midi().beatOneBeats = beatOne;
     }
 
     if (juce::String text; in.optional("timeBend", text)) {
@@ -613,6 +649,7 @@ void ProjectSerializer::read(const ser::ObjectReader& raw, ClipInfo& outClip, do
                    outClip.midiProgramChangeData,
                    {"midiNotes", "midiCCData", "midiPitchBendData", "midiChannelPressureData",
                     "midiPolyAftertouchData", "midiProgramChangeData"});
+    outClip.extensionLanes = readExtensionLanes(in, "extensionLanes");
 
     in.forEachObject("chordAnnotations", [&outClip](const ser::ObjectReader& item) {
         ClipInfo::ChordAnnotation annotation;
@@ -712,6 +749,49 @@ std::vector<MidiNoteExpressionPoint> readNoteExpression(const ser::ObjectReader&
 
 }  // namespace
 
+juce::DynamicObject* ProjectSerializer::writeMidiEvents(
+    const std::vector<MidiNote>& notes, const std::vector<MidiCCData>& cc,
+    const std::vector<MidiPitchBendData>& pitchBend,
+    const std::vector<MidiChannelPressureData>& pressure,
+    const std::vector<MidiPolyAftertouchData>& aftertouch,
+    const std::vector<MidiProgramChangeData>& programChanges) {
+    const auto list = [](const auto& events, auto write) {
+        juce::Array<juce::var> out;
+        for (const auto& event : events)
+            out.add(write(event));
+        return juce::var(out);
+    };
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty("notes", list(notes, &serializeMidiNote));
+    obj->setProperty("cc", list(cc, &serializeMidiCCData));
+    obj->setProperty("pitchBend", list(pitchBend, &serializeMidiPitchBendData));
+    obj->setProperty("channelPressure", list(pressure, &serializeMidiChannelPressureData));
+    obj->setProperty("polyAftertouch", list(aftertouch, &serializeMidiPolyAftertouchData));
+    obj->setProperty("programChanges", list(programChanges, &serializeMidiProgramChangeData));
+    return obj;
+}
+
+juce::var ProjectSerializer::serializeMidiEventState(const MidiEventState& state) {
+    auto* obj = writeMidiEvents(state.notes, state.cc, state.pitchBend, state.channelPressure,
+                                state.polyAftertouch, state.programChanges);
+    if (const auto lanes = writeExtensionLanes(state.extensionLanes); !lanes.isVoid())
+        obj->setProperty("extensionLanes", lanes);
+    obj->setProperty("nextEventId", static_cast<juce::int64>(state.nextEventId));
+    return juce::var(obj);
+}
+
+bool ProjectSerializer::deserializeMidiEventState(const juce::var& json, MidiEventState& outState) {
+    outState = {};
+    return ser::decodeDocument(json, "MIDI events", lastError_, [&](const ser::ObjectReader& in) {
+        readMidiEvents(
+            in, outState.notes, outState.cc, outState.pitchBend, outState.channelPressure,
+            outState.polyAftertouch, outState.programChanges,
+            {"notes", "cc", "pitchBend", "channelPressure", "polyAftertouch", "programChanges"});
+        outState.extensionLanes = readExtensionLanes(in, "extensionLanes");
+        in.required("nextEventId", outState.nextEventId);
+    });
+}
+
 juce::var ProjectSerializer::serializeMidiNote(const MidiNote& data) {
     auto* obj = new juce::DynamicObject();
     SER(noteNumber);
@@ -740,6 +820,12 @@ juce::var ProjectSerializer::serializeMidiNote(const MidiNote& data) {
         obj->setProperty("keyswitch", true);
     if (data.id != INVALID_EVENT_ID)
         obj->setProperty("id", data.id);
+    if (!data.extensionData.empty()) {
+        auto* extension = new juce::DynamicObject();
+        for (const auto& [id, value] : data.extensionData)
+            extension->setProperty(id, value);
+        obj->setProperty("extensionData", juce::var(extension));
+    }
     return {obj};
 }
 
@@ -751,6 +837,9 @@ void ProjectSerializer::read(const ser::ObjectReader& in, MidiNote& data) {
     DESER_OPT(chordGroup);
     DESER_OPT(keyswitch);
     DESER_OPT(id);
+    if (const auto* extension = in.get("extensionData").getDynamicObject())
+        for (const auto& entry : extension->getProperties())
+            data.extensionData[entry.name.toString()] = entry.value;
     in.forEachObject("pitchExpression", [&data](const ser::ObjectReader& item) {
         MidiPitchExpressionPoint point;
         item.required("beat", point.beat);

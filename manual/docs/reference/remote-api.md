@@ -293,9 +293,11 @@ does not expose internal filesystem or engine objects through job results.
 - `tracks.move` uses a one-based destination position; most collection indices
   and Session scene indices are zero-based. Follow each operation's schema.
 - Colours are unsigned 32-bit ARGB values.
-- Device parameter writes use real units, such as Hz or dB. Read
-  `devices.listParameters` first. `devices.setParameters` writes several at
-  once, all or none. Automation points carry a normalized `0..1` `value` and a
+- Device parameter writes use real units, such as Hz or dB, or the text the
+  device shows, such as `"-6.0 dB"` or `"Saw"`. Read `devices.listParameters`
+  first: each parameter has a `text`. A write answers with the value it applied,
+  with `pending: true` until a plug-in reports it back. `devices.setParameters`
+  writes several at once, all or none. Automation points carry a normalized `0..1` `value` and a
   `realValue` in the lane target's units, and writes take either.
 - External plugin parameter writes and modulation links are restricted to
   parameters the user enabled for AI/agent control.
@@ -350,6 +352,11 @@ Common MCP resources include:
 | `magda://transport` | `transport.get` |
 | `magda://session` | `session.get` |
 | `magda://jobs` | `jobs.list` |
+
+MCP prompts are the agents MAGDA ships and the agent folders in your agents folder (`Documents/MAGDA/Agents` by default):
+each agent that loads is a prompt with its alias as the name. Getting a prompt gives the agent's `prompt.md` and the
+operations it lists. An MCP host shows these where it shows other prompts, and it is told when
+you add, change or remove an agent.
 
 ## Operation catalogue
 

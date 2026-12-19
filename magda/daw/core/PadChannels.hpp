@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "IdAllocator.hpp"
 #include "TrackInfo.hpp"
 
 /**
@@ -28,7 +29,7 @@ juce::String gridRoute(TrackId gridTrackId);
 /// A Pad track for every pad holding a device, none for the rest, each under its
 /// grid's track in pad order. Also migrates pad buses (#2211): a bus fed by one pad
 /// becomes its channel, one fed by several a group. True when anything changed.
-bool sync(std::vector<TrackInfo>& tracks, TrackId& nextTrackId, Stash* stash = nullptr);
+bool sync(std::vector<TrackInfo>& tracks, IdAllocator& trackIds, Stash* stash = nullptr);
 
 /// A saved channel whose name its pad does not give it hands that name to the pad, so a
 /// project saved before pads carried their channel's name keeps its track names. On load.

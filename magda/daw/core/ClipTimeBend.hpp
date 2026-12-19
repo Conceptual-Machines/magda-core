@@ -27,7 +27,7 @@ struct PlayedNote {
 /**
  * @brief Every strike @p clip's bend plays, in time order, in a meter of @p beatsPerBar.
  *
- * Mapped onto the timeline as playback maps it (the fold in MidiEventList.cpp), over the clip's
+ * Mapped onto the timeline as playback maps it (MidiClipFold.hpp), over the clip's
  * span, or the first pass of its loop. A note the head crosses twice is struck twice; one it holds
  * over is not struck. Notes outside the loop window are left where they are written.
  */
@@ -39,13 +39,10 @@ inline std::vector<PlayedNote> playedNotes(const ClipInfo& clip, double beatsPer
         return played;
     }
 
-    const auto start = clip.placement.startBeat;
-    const bool looped = clip.loopEnabled && clip.loopLengthBeats > 0.0;
-    const double zero = looped ? start - clip.midiOffset - clip.loopStartBeats
-                               : start - std::max(0.0, clip.midiTrimOffset) - clip.midiOffset;
-    const double windowStart = looped ? clip.loopStartBeats : start - zero;
-    const double windowEnd =
-        looped ? clip.loopStartBeats + clip.loopLengthBeats : clip.placement.endBeat() - zero;
+    const auto first = firstPass(clip.midiFold(), clip.placement.endBeat());
+    const double zero = first.timelineOfContentZero;
+    const double windowStart = first.windowStart;
+    const double windowEnd = first.windowEnd;
 
     std::vector<size_t> order(clip.midiNotes.size());
     std::iota(order.begin(), order.end(), size_t{0});

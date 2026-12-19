@@ -8,10 +8,12 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "../../core/MixAnalysisData.hpp"
+#include "../../core/TimeTypes.hpp"
 #include "../../core/TypeIds.hpp"
 
 namespace magda {
@@ -66,6 +68,12 @@ class OfflineMixAnalysis {
         float bpm = 0.0f;      ///< project tempo (0 = omit)
         std::string genre;     ///< project genre (empty = omit)
         int numSegments = 16;  ///< master timeline slices (Deep)
+        /// Renders this range when set, instead of what `range` names.
+        std::optional<BeatRange> beats;
+        /// 22.05 kHz halves the cost of each pass; bands above its Nyquist measure empty.
+        double sampleRate = 22050.0;
+        /// Reference masters, each measured as a fingerprint at its own rate.
+        std::vector<juce::File> references;
     };
 
     struct Result {
@@ -73,8 +81,8 @@ class OfflineMixAnalysis {
         std::string error;
     };
 
-    /// Human-readable progress line, delivered on the message thread.
-    using ProgressFn = std::function<void(const juce::String&)>;
+    /// The fraction done and a human-readable line, delivered on the message thread.
+    using ProgressFn = std::function<void(double, const juce::String&)>;
     /// Render/measurement completion status, delivered on the message thread.
     using CompletionFn = std::function<void(Result)>;
     /// The measured data (per-track levels + masking + tonal/timeline), delivered
@@ -89,10 +97,12 @@ class OfflineMixAnalysis {
      * immediately (with a CancelToken; set it to abort); onProgress / onMeasured /
      * onComplete fire on the message thread. If the engine has no edit, onComplete
      * is called synchronously with an error and a null token is returned.
-     * onMeasured (optional) delivers the measured data on success.
+     * onMeasured (optional) delivers the measured data on success. A given @p cancel is
+     * the one returned.
      */
     static CancelToken start(AudioEngine& engine, Request request, ProgressFn onProgress,
-                             CompletionFn onComplete, MeasuredFn onMeasured = {});
+                             CompletionFn onComplete, MeasuredFn onMeasured = {},
+                             CancelToken cancel = nullptr);
 };
 
 }  // namespace daw::audio

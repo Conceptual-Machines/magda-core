@@ -1162,10 +1162,11 @@ void TrackChainContent::initGlobalModsPanel() {
         }
     };
     globalModsPanel_->onAddModRequested = [this](int slotIndex, magda::ModType type,
-                                                 magda::LFOWaveform waveform) {
+                                                 magda::LFOWaveform waveform,
+                                                 const juce::String& extensionType) {
         if (selectedTrackId_ != magda::INVALID_TRACK_ID) {
             magda::TrackManager::getInstance().addMod(ChainNodePath::trackLevel(selectedTrackId_),
-                                                      slotIndex, type, waveform);
+                                                      slotIndex, type, waveform, extensionType);
             magda::TrackManager::getInstance().notifyTrackDevicesChanged(selectedTrackId_);
         }
     };

@@ -1,18 +1,18 @@
 # App extensions (magda/daw/extensions/Extension.hpp): each is a directory named in
 # MAGDA_EXTENSION_DIRS whose CMakeLists hands its targets over with the functions below.
 
-# Links target whole into the app and the test binary, so its static registrars survive.
+# Links target whole into the app and every test executable, so its static registrars survive.
 function(magda_add_extension target)
     set_property(GLOBAL APPEND PROPERTY MAGDA_EXTENSION_TARGETS ${target})
 endfunction()
 
 # Links target whole into the app alone, with the app's include paths: for UI, such as a device
-# faceplate (#3535), that calls app code the test binary does not build.
+# faceplate (#3535), that calls app code the test executables do not build.
 function(magda_add_extension_ui target)
     set_property(GLOBAL APPEND PROPERTY MAGDA_EXTENSION_UI_TARGETS ${target})
 endfunction()
 
-# Compiles the sources into magda_tests, beside core's own.
+# Compiles the sources into magda_extension_tests, beside core's own extension tests.
 function(magda_add_extension_tests)
     foreach(source IN LISTS ARGN)
         get_filename_component(path "${source}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")

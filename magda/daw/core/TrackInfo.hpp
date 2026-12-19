@@ -11,6 +11,7 @@
 #include "ClipTypes.hpp"
 #include "RackInfo.hpp"
 #include "TrackChain.hpp"
+#include "TrackRole.hpp"
 #include "TrackTypes.hpp"
 #include "TrackViewSettings.hpp"
 
@@ -74,6 +75,8 @@ struct TrackInfo {
     TrackType type = TrackType::Media;  // Track type
     juce::String name;                  // Track name
     juce::Colour colour;                // Track color
+    /// What the track holds (#3497, #3504); the user or an agent sets it, never a guess.
+    TrackRole role = TrackRole::None;
 
     // Hierarchy
     TrackId parentId = INVALID_TRACK_ID;  // Parent track (for grouped tracks)
@@ -90,6 +93,9 @@ struct TrackInfo {
     float manualPan = 0.0f;
     bool muted = false;
     bool soloed = false;
+    /// Heard whatever else is soloed. The host's own tracks (master input, audition sources) are;
+    /// not saved (#3081).
+    bool soloSafe = false;
     bool recordArmed = false;
     InputMonitorMode inputMonitor = InputMonitorMode::Off;
     bool frozen = false;  // Track is frozen (rendered to audio, plugins disabled)
@@ -175,6 +181,7 @@ struct TrackInfo {
             type = other.type;
             name = other.name;
             colour = other.colour;
+            role = other.role;
             parentId = other.parentId;
             childIds = other.childIds;
             volume = other.volume;
@@ -183,6 +190,7 @@ struct TrackInfo {
             manualPan = other.manualPan;
             muted = other.muted;
             soloed = other.soloed;
+            soloSafe = other.soloSafe;
             recordArmed = other.recordArmed;
             inputMonitor = other.inputMonitor;
             frozen = other.frozen;

@@ -1078,3 +1078,51 @@ TEST_CASE("ParameterUtils - choice index without choices", "[parameter][conversi
     REQUIRE(ParameterUtils::choiceIndexForModelValue(ParameterModelValue{0.7f}, info) == -1);
     REQUIRE(ParameterUtils::modelValueForChoiceIndex(3, info).value == Catch::Approx(0.0f));
 }
+
+TEST_CASE("A plugin's bare-number text shows the unit its parameter set gives it",
+          "[parameter][display][3218]") {
+    ParameterInfo info;
+    info.valueConvention = ParameterValueConvention::Normalized;
+    info.displayText = std::make_shared<ParameterInfo::DisplayTextProvider>();
+    info.displayText->formatter = [](const ParameterInfo::DisplayTextProvider&, float) {
+        return juce::String("12.5");
+    };
+
+    CHECK(ParameterUtils::formatValue(0.5f, info) == "12.5");
+
+    info.unit = "ms";
+    CHECK(ParameterUtils::formatValue(0.5f, info) == "12.5 ms");
+
+    // Text that carries its own words is the plugin's to keep.
+    info.displayText->formatter = [](const ParameterInfo::DisplayTextProvider&, float) {
+        return juce::String("12.5 Hz");
+    };
+    CHECK(ParameterUtils::formatValue(0.5f, info) == "12.5 Hz");
+}
+
+TEST_CASE("Parameter text matches listed values and a plugin's own reading",
+          "[parameter_utils][3631]") {
+    ParameterInfo table(0, "Shape", "", 0.0f, 1.0f, 0.0f);
+    table.valueTable = {"Sine", "Saw", "Square"};
+    CHECK(ParameterUtils::listedValueForText("saw", table) == 0.5f);
+    CHECK_FALSE(ParameterUtils::listedValueForText("Pulse", table).has_value());
+
+    CHECK(ParameterUtils::parameterTextsAgree("-6", "-6.0 dB"));
+    CHECK(ParameterUtils::parameterTextsAgree("Saw", "saw"));
+    CHECK(ParameterUtils::parameterTextsAgree("1234", "1230 Hz"));
+    CHECK_FALSE(ParameterUtils::parameterTextsAgree("Saw", "Sine"));
+    CHECK_FALSE(ParameterUtils::parameterTextsAgree("0.5", "50 %"));
+    CHECK(ParameterUtils::parameterTextsAgree("1000 Hz", "1.00 kHz"));
+    CHECK_FALSE(ParameterUtils::parameterTextsAgree("1 kHz", "1 Hz"));
+    CHECK_FALSE(ParameterUtils::parameterTextsAgree("1/4", "1/8"));
+
+    ParameterInfo gain(0, "Gain", "dB", -12.0f, 12.0f, 0.0f);
+    CHECK(ParameterUtils::typedValueForText("-6 dB", gain) == Catch::Approx(-6.0f));
+    CHECK_FALSE(ParameterUtils::typedValueForText("garbage1", gain).has_value());
+    CHECK(ParameterUtils::typedValueForText("40", gain) == Catch::Approx(40.0f));
+
+    ParameterInfo hosted(0, "Cutoff", "Hz", 20.0f, 20000.0f, 800.0f);
+    hosted.scale = ParameterScale::Linear;
+    hosted.valueConvention = ParameterValueConvention::Normalized;
+    CHECK(ParameterUtils::teToRealValue(0.5f, hosted) == Catch::Approx(10010.0f));
+}

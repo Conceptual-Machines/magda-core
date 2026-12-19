@@ -4,9 +4,11 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <utility>
 
 #include "ClipManager.hpp"
+#include "ClipStateCapture.hpp"
 #include "CommandPattern.hpp"
 #include "UndoManager.hpp"
 
@@ -32,6 +34,10 @@ class SetClipNameCommand : public UndoableCommand {
     }
     juce::String getDescription() const override {
         return "Set Clip Name";
+    }
+    std::optional<EditForm> editForm() const override {
+        return setterForm("clips.update", editParams({{"clipId", clipId_}, {"name", newName_}}),
+                          editParams({{"clipId", clipId_}, {"name", oldName_}}));
     }
 
   private:
@@ -73,13 +79,21 @@ class SetClipPropertyCommand : public SnapshotCommand<ClipInfo> {
     }
 
     void performAction() override {
+        states_.captureBefore();
         apply_(ClipManager::getInstance(), clipId_);
+        states_.captureAfter();
+    }
+
+  public:
+    std::optional<EditForm> editForm() const override {
+        return wasExecuted() ? states_.form() : EditForm{};
     }
 
   private:
     ClipId clipId_;
     juce::String description_;
     ApplyFn apply_;
+    ClipStateCapture states_{clipId_};
 };
 
 /**
@@ -88,16 +102,17 @@ class SetClipPropertyCommand : public SnapshotCommand<ClipInfo> {
  * Restating tempo restates beat count and may refit the loop region, so
  * undo restores the whole clip rather than just the BPM field.
  */
-class SetSourceTempoCommand : public UndoableCommand {
+class SetSourceTempoCommand : public ClipEditCommand {
   public:
-    SetSourceTempoCommand(ClipId clipId, double newBpm) : clipId_(clipId), newBpm_(newBpm) {
+    SetSourceTempoCommand(ClipId clipId, double newBpm)
+        : ClipEditCommand(clipId), clipId_(clipId), newBpm_(newBpm) {
         if (auto* clip = ClipManager::getInstance().getClip(clipId)) {
             oldClip_ = *clip;
             hasOldClip_ = true;
         }
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setSourceTempo(clipId_, newBpm_);
     }
     void undo() override {
@@ -117,7 +132,7 @@ class SetSourceTempoCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         newBpm_ = static_cast<const SetSourceTempoCommand*>(other)->newBpm_;
     }
 
@@ -134,17 +149,17 @@ class SetSourceTempoCommand : public UndoableCommand {
  * Restating beat count restates tempo and may refit the loop region, so
  * undo restores the whole clip rather than just the beat-count field.
  */
-class SetSourceBeatCountCommand : public UndoableCommand {
+class SetSourceBeatCountCommand : public ClipEditCommand {
   public:
     SetSourceBeatCountCommand(ClipId clipId, double newBeats)
-        : clipId_(clipId), newBeats_(newBeats) {
+        : ClipEditCommand(clipId), clipId_(clipId), newBeats_(newBeats) {
         if (auto* clip = ClipManager::getInstance().getClip(clipId)) {
             oldClip_ = *clip;
             hasOldClip_ = true;
         }
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setSourceBeatCount(clipId_, newBeats_);
     }
     void undo() override {
@@ -164,7 +179,7 @@ class SetSourceBeatCountCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         newBeats_ = static_cast<const SetSourceBeatCountCommand*>(other)->newBeats_;
     }
 
@@ -182,12 +197,13 @@ class SetSourceBeatCountCommand : public UndoableCommand {
  * together, so undo restores the whole clip. Not mergeable: this
  * is a discrete mode switch, not a value drag.
  */
-class SetPlaybackIntentCommand : public UndoableCommand {
+class SetPlaybackIntentCommand : public ClipEditCommand {
   public:
     /// @p assumeTempo: a Beat request no tempo can grant assumes the project tempo instead.
     SetPlaybackIntentCommand(ClipId clipId, PlaybackIntent newIntent, double projectBpm,
                              bool assumeTempo = false)
-        : clipId_(clipId),
+        : ClipEditCommand(clipId),
+          clipId_(clipId),
           newIntent_(newIntent),
           projectBpm_(projectBpm),
           assumeTempo_(assumeTempo) {
@@ -197,7 +213,7 @@ class SetPlaybackIntentCommand : public UndoableCommand {
         }
     }
 
-    void execute() override {
+    void apply() override {
         auto& clips = ClipManager::getInstance();
         clips.setPlaybackIntent(clipId_, newIntent_, projectBpm_);
         const auto* clip = clips.getClip(clipId_);
@@ -227,23 +243,44 @@ class SetPlaybackIntentCommand : public UndoableCommand {
 };
 
 /**
+ * @brief The start and loop region a MIDI edit left, so a redo or a merged drag plays what the
+ *        edit made: P4 can move the start or region along the way, which the last value alone
+ *        does not repeat.
+ */
+struct MidiFoldAfter {
+    std::optional<MidiFold> fold;
+
+    template <typename Edit> void apply(ClipId clipId, Edit&& edit) {
+        auto& clips = ClipManager::getInstance();
+        edit();
+        if (fold) {
+            clips.restoreMidiPlayback(clipId, *fold);
+        } else if (const auto* clip = clips.getClip(clipId); clip != nullptr && clip->isMidi()) {
+            fold = clip->midiFold();
+        }
+    }
+};
+
+/**
  * @brief Command for setting clip offset (supports merging)
  */
-class SetClipOffsetCommand : public UndoableCommand {
+class SetClipOffsetCommand : public ClipEditCommand {
   public:
-    SetClipOffsetCommand(ClipId clipId, double newOffset) : clipId_(clipId), newOffset_(newOffset) {
+    SetClipOffsetCommand(ClipId clipId, double newOffset)
+        : ClipEditCommand(clipId), clipId_(clipId), newOffset_(newOffset) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip) {
             oldClip_ = *clip;
             hasOldClip_ = true;
             const auto* ev = clip->primaryEvent();
-            oldOffset_ =
-                clip->isMidi() ? clip->midiOffset : (ev != nullptr ? ev->anchorSeconds() : 0.0);
+            oldOffset_ = clip->isMidi() ? clip->midiFold().anchorBeats
+                                        : (ev != nullptr ? ev->anchorSeconds() : 0.0);
         }
     }
 
-    void execute() override {
-        ClipManager::getInstance().setOffset(clipId_, newOffset_);
+    void apply() override {
+        midiAfter_.apply(clipId_,
+                         [this] { ClipManager::getInstance().setOffset(clipId_, newOffset_); });
     }
     void undo() override {
         if (hasOldClip_) {
@@ -264,48 +301,47 @@ class SetClipOffsetCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
-        newOffset_ = static_cast<const SetClipOffsetCommand*>(other)->newOffset_;
+    void mergeFrom(const UndoableCommand* other) override {
+        const auto* o = static_cast<const SetClipOffsetCommand*>(other);
+        newOffset_ = o->newOffset_;
+        midiAfter_ = o->midiAfter_;
     }
 
   private:
     ClipId clipId_;
+    MidiFoldAfter midiAfter_;
     double oldOffset_ = 0.0, newOffset_;
     ClipInfo oldClip_;
     bool hasOldClip_ = false;
 };
 
 /**
- * @brief Command for setting audio loop phase (source-time seconds relative to loop start).
+ * @brief Command for setting loop phase: source seconds for audio, beats for MIDI, from the loop
+ *        start.
  */
-class SetClipLoopPhaseCommand : public UndoableCommand {
+class SetClipLoopPhaseCommand : public ClipEditCommand {
   public:
-    SetClipLoopPhaseCommand(ClipId clipId, double newPhase) : clipId_(clipId), newPhase_(newPhase) {
+    SetClipLoopPhaseCommand(ClipId clipId, double newPhase)
+        : ClipEditCommand(clipId), clipId_(clipId), newPhase_(newPhase) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip != nullptr) {
             const auto* ev = clip->primaryEvent();
-            oldPhase_ =
-                clip->isMidi() ? clip->midiOffset : (ev != nullptr ? ev->loopPhaseSeconds() : 0.0);
+            oldPhase_ = clip->isMidi() ? clip->midiLoopPhaseBeats()
+                                       : (ev != nullptr ? ev->loopPhaseSeconds() : 0.0);
+            isMidi_ = clip->isMidi();
+            oldMidi_ = clip->midiFold();
         }
     }
 
-    void execute() override {
-        if (auto* clip = ClipManager::getInstance().getClip(clipId_)) {
-            if (clip->isMidi()) {
-                ClipManager::getInstance().setOffset(clipId_, newPhase_);
-            } else {
-                ClipManager::getInstance().setLoopPhase(clipId_, newPhase_);
-            }
-        }
+    void apply() override {
+        midiAfter_.apply(clipId_,
+                         [this] { ClipManager::getInstance().setLoopPhase(clipId_, newPhase_); });
     }
     void undo() override {
-        if (auto* clip = ClipManager::getInstance().getClip(clipId_)) {
-            if (clip->isMidi()) {
-                ClipManager::getInstance().setOffset(clipId_, oldPhase_);
-            } else {
-                ClipManager::getInstance().setLoopPhase(clipId_, oldPhase_);
-            }
-        }
+        if (isMidi_)
+            ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
+        else
+            ClipManager::getInstance().setLoopPhase(clipId_, oldPhase_);
     }
     juce::String getDescription() const override {
         return "Set Clip Loop Phase";
@@ -316,13 +352,18 @@ class SetClipLoopPhaseCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
-        newPhase_ = static_cast<const SetClipLoopPhaseCommand*>(other)->newPhase_;
+    void mergeFrom(const UndoableCommand* other) override {
+        const auto* o = static_cast<const SetClipLoopPhaseCommand*>(other);
+        newPhase_ = o->newPhase_;
+        midiAfter_ = o->midiAfter_;
     }
 
   private:
     ClipId clipId_;
+    MidiFoldAfter midiAfter_;
     double oldPhase_ = 0.0, newPhase_;
+    bool isMidi_ = false;
+    MidiFold oldMidi_;
 };
 
 /**
@@ -332,20 +373,27 @@ class SetClipLoopPhaseCommand : public UndoableCommand {
  * via SetClipOffsetCommand. For drag edits in editors that intentionally snap
  * the phase, prefer SetClipLoopRangeCommand which captures both fields.
  */
-class SetClipLoopStartCommand : public UndoableCommand {
+class SetClipLoopStartCommand : public ClipEditCommand {
   public:
-    SetClipLoopStartCommand(ClipId clipId, double newLoopStart, double bpm = 120.0)
-        : clipId_(clipId), newLoopStart_(newLoopStart), bpm_(bpm) {
-        if (auto* clip = ClipManager::getInstance().getClip(clipId))
+    SetClipLoopStartCommand(ClipId clipId, double newLoopStart)
+        : ClipEditCommand(clipId), clipId_(clipId), newLoopStart_(newLoopStart) {
+        if (auto* clip = ClipManager::getInstance().getClip(clipId)) {
             if (const auto* ev = clip->primaryEvent())
                 oldLoopStart_ = ev->loopStartSeconds();
+            isMidi_ = clip->isMidi();
+            oldMidi_ = clip->midiFold();
+        }
     }
 
-    void execute() override {
-        ClipManager::getInstance().setLoopStart(clipId_, newLoopStart_, bpm_);
+    void apply() override {
+        midiAfter_.apply(
+            clipId_, [this] { ClipManager::getInstance().setLoopStart(clipId_, newLoopStart_); });
     }
     void undo() override {
-        ClipManager::getInstance().setLoopStart(clipId_, oldLoopStart_, bpm_);
+        if (isMidi_)
+            ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
+        else
+            ClipManager::getInstance().setLoopStart(clipId_, oldLoopStart_);
     }
     juce::String getDescription() const override {
         return "Set Clip Loop Start";
@@ -356,16 +404,18 @@ class SetClipLoopStartCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         const auto* o = static_cast<const SetClipLoopStartCommand*>(other);
+        midiAfter_ = o->midiAfter_;
         newLoopStart_ = o->newLoopStart_;
-        bpm_ = o->bpm_;
     }
 
   private:
     ClipId clipId_;
+    MidiFoldAfter midiAfter_;
     double oldLoopStart_ = 0.0, newLoopStart_;
-    double bpm_;
+    bool isMidi_ = false;
+    MidiFold oldMidi_;
 };
 
 /**
@@ -374,29 +424,29 @@ class SetClipLoopStartCommand : public UndoableCommand {
  * Undo restores the region's samples and extent rather than re-setting a
  * length, which would tag an interpretation-sized region Explicit.
  */
-class SetClipLoopLengthCommand : public UndoableCommand {
+class SetClipLoopLengthCommand : public ClipEditCommand {
   public:
-    SetClipLoopLengthCommand(ClipId clipId, double newLoopLength, double bpm = 120.0)
-        : clipId_(clipId), newLoopLength_(newLoopLength), bpm_(bpm) {
+    SetClipLoopLengthCommand(ClipId clipId, double newLoopLength)
+        : ClipEditCommand(clipId), clipId_(clipId), newLoopLength_(newLoopLength) {
         if (auto* clip = ClipManager::getInstance().getClip(clipId)) {
             if (const auto* ev = clip->primaryEvent()) {
                 oldLoopLengthState_ = ev->loopLengthState();
                 isAudio_ = true;
             } else if (clip->isMidi()) {
-                oldMidiLoopLengthBeats_ = clip->loopLengthBeats;
+                oldMidi_ = clip->midiFold();
             }
         }
     }
 
-    void execute() override {
-        ClipManager::getInstance().setLoopLength(clipId_, newLoopLength_, bpm_);
+    void apply() override {
+        midiAfter_.apply(
+            clipId_, [this] { ClipManager::getInstance().setLoopLength(clipId_, newLoopLength_); });
     }
     void undo() override {
         if (isAudio_)
-            ClipManager::getInstance().restoreLoopLength(clipId_, oldLoopLengthState_, bpm_);
+            ClipManager::getInstance().restoreLoopLength(clipId_, oldLoopLengthState_);
         else
-            ClipManager::getInstance().setMidiLoopLengthBeats(clipId_, oldMidiLoopLengthBeats_,
-                                                              bpm_);
+            ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
     }
     juce::String getDescription() const override {
         return "Set Clip Loop Length";
@@ -407,31 +457,31 @@ class SetClipLoopLengthCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         const auto* o = static_cast<const SetClipLoopLengthCommand*>(other);
+        midiAfter_ = o->midiAfter_;
         newLoopLength_ = o->newLoopLength_;
-        bpm_ = o->bpm_;
     }
 
   private:
     ClipId clipId_;
+    MidiFoldAfter midiAfter_;
     LoopLengthState oldLoopLengthState_;
     bool isAudio_ = false;
-    double oldMidiLoopLengthBeats_ = 0.0;
+    MidiFold oldMidi_;
     double newLoopLength_;
-    double bpm_;
 };
 
-class SetAudioClipLoopLengthBeatsCommand : public UndoableCommand {
+class SetAudioClipLoopLengthBeatsCommand : public ClipEditCommand {
   public:
     SetAudioClipLoopLengthBeatsCommand(ClipId clipId, double newLoopLengthBeats)
-        : clipId_(clipId), newLoopLengthBeats_(newLoopLengthBeats) {
+        : ClipEditCommand(clipId), clipId_(clipId), newLoopLengthBeats_(newLoopLengthBeats) {
         if (const auto* clip = ClipManager::getInstance().getClip(clipId))
             if (const auto* event = clip->primaryEvent())
                 oldLoopLengthState_ = event->loopLengthState();
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setAudioLoopLengthBeats(clipId_, newLoopLengthBeats_);
     }
     void undo() override {
@@ -446,7 +496,7 @@ class SetAudioClipLoopLengthBeatsCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         newLoopLengthBeats_ =
             static_cast<const SetAudioClipLoopLengthBeatsCommand*>(other)->newLoopLengthBeats_;
     }
@@ -457,20 +507,25 @@ class SetAudioClipLoopLengthBeatsCommand : public UndoableCommand {
     double newLoopLengthBeats_;
 };
 
-class SetMidiClipLoopStartBeatsCommand : public UndoableCommand {
+class SetMidiClipLoopStartBeatsCommand : public ClipEditCommand {
   public:
     SetMidiClipLoopStartBeatsCommand(ClipId clipId, double newLoopStartBeats, double bpm = 120.0)
-        : clipId_(clipId), newLoopStartBeats_(newLoopStartBeats), bpm_(bpm) {
+        : ClipEditCommand(clipId),
+          clipId_(clipId),
+          newLoopStartBeats_(newLoopStartBeats),
+          bpm_(bpm) {
         if (auto* clip = ClipManager::getInstance().getClip(clipId))
             if (clip->isMidi())
-                oldLoopStartBeats_ = clip->loopStartBeats;
+                oldMidi_ = clip->midiFold();
     }
 
-    void execute() override {
-        ClipManager::getInstance().setMidiLoopStartBeats(clipId_, newLoopStartBeats_, bpm_);
+    void apply() override {
+        midiAfter_.apply(clipId_, [this] {
+            ClipManager::getInstance().setMidiLoopStartBeats(clipId_, newLoopStartBeats_, bpm_);
+        });
     }
     void undo() override {
-        ClipManager::getInstance().setMidiLoopStartBeats(clipId_, oldLoopStartBeats_, bpm_);
+        ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
     }
     juce::String getDescription() const override {
         return "Set MIDI Clip Loop Start";
@@ -481,32 +536,40 @@ class SetMidiClipLoopStartBeatsCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         const auto* o = static_cast<const SetMidiClipLoopStartBeatsCommand*>(other);
+        midiAfter_ = o->midiAfter_;
         newLoopStartBeats_ = o->newLoopStartBeats_;
         bpm_ = o->bpm_;
     }
 
   private:
     ClipId clipId_;
-    double oldLoopStartBeats_ = 0.0, newLoopStartBeats_;
+    MidiFoldAfter midiAfter_;
+    MidiFold oldMidi_;
+    double newLoopStartBeats_;
     double bpm_;
 };
 
-class SetMidiClipLoopLengthBeatsCommand : public UndoableCommand {
+class SetMidiClipLoopLengthBeatsCommand : public ClipEditCommand {
   public:
     SetMidiClipLoopLengthBeatsCommand(ClipId clipId, double newLoopLengthBeats, double bpm = 120.0)
-        : clipId_(clipId), newLoopLengthBeats_(newLoopLengthBeats), bpm_(bpm) {
+        : ClipEditCommand(clipId),
+          clipId_(clipId),
+          newLoopLengthBeats_(newLoopLengthBeats),
+          bpm_(bpm) {
         if (auto* clip = ClipManager::getInstance().getClip(clipId))
             if (clip->isMidi())
-                oldLoopLengthBeats_ = clip->loopLengthBeats;
+                oldMidi_ = clip->midiFold();
     }
 
-    void execute() override {
-        ClipManager::getInstance().setMidiLoopLengthBeats(clipId_, newLoopLengthBeats_, bpm_);
+    void apply() override {
+        midiAfter_.apply(clipId_, [this] {
+            ClipManager::getInstance().setMidiLoopLengthBeats(clipId_, newLoopLengthBeats_, bpm_);
+        });
     }
     void undo() override {
-        ClipManager::getInstance().setMidiLoopLengthBeats(clipId_, oldLoopLengthBeats_, bpm_);
+        ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
     }
     juce::String getDescription() const override {
         return "Set MIDI Clip Loop Length";
@@ -517,16 +580,65 @@ class SetMidiClipLoopLengthBeatsCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         const auto* o = static_cast<const SetMidiClipLoopLengthBeatsCommand*>(other);
+        midiAfter_ = o->midiAfter_;
         newLoopLengthBeats_ = o->newLoopLengthBeats_;
         bpm_ = o->bpm_;
     }
 
   private:
     ClipId clipId_;
-    double oldLoopLengthBeats_ = 0.0, newLoopLengthBeats_;
+    MidiFoldAfter midiAfter_;
+    MidiFold oldMidi_;
+    double newLoopLengthBeats_;
     double bpm_;
+};
+
+/** @brief Moves a MIDI clip's loop region, start and length in content beats, as one edit. */
+class SetMidiClipLoopRegionBeatsCommand : public ClipEditCommand {
+  public:
+    SetMidiClipLoopRegionBeatsCommand(ClipId clipId, double loopStartBeats, double loopLengthBeats)
+        : ClipEditCommand(clipId),
+          clipId_(clipId),
+          loopStartBeats_(loopStartBeats),
+          loopLengthBeats_(loopLengthBeats) {
+        if (auto* clip = ClipManager::getInstance().getClip(clipId))
+            if (clip->isMidi())
+                oldMidi_ = clip->midiFold();
+    }
+
+    void apply() override {
+        midiAfter_.apply(clipId_, [this] {
+            ClipManager::getInstance().setMidiLoopRegionBeats(clipId_, loopStartBeats_,
+                                                              loopLengthBeats_);
+        });
+    }
+    void undo() override {
+        ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
+    }
+    juce::String getDescription() const override {
+        return "Set MIDI Clip Loop Region";
+    }
+
+    bool canMergeWith(const UndoableCommand* other) const override {
+        if (const auto* o = dynamic_cast<const SetMidiClipLoopRegionBeatsCommand*>(other))
+            return o->clipId_ == clipId_;
+        return false;
+    }
+    void mergeFrom(const UndoableCommand* other) override {
+        const auto* o = static_cast<const SetMidiClipLoopRegionBeatsCommand*>(other);
+        midiAfter_ = o->midiAfter_;
+        loopStartBeats_ = o->loopStartBeats_;
+        loopLengthBeats_ = o->loopLengthBeats_;
+    }
+
+  private:
+    ClipId clipId_;
+    MidiFoldAfter midiAfter_;
+    MidiFold oldMidi_;
+    double loopStartBeats_;
+    double loopLengthBeats_;
 };
 
 /**
@@ -536,11 +648,15 @@ class SetMidiClipLoopLengthBeatsCommand : public UndoableCommand {
  *        moves. Captures the pre-drag offset so undo restores the
  *        previous phase.
  */
-class SetClipLoopRangeCommand : public UndoableCommand {
+class SetClipLoopRangeCommand : public ClipEditCommand {
   public:
-    SetClipLoopRangeCommand(ClipId clipId, double newLoopStart, double newLoopLength,
-                            double bpm = 120.0)
-        : clipId_(clipId), newLoopStart_(newLoopStart), newLoopLength_(newLoopLength), bpm_(bpm) {
+    /// An audio clip's region, in source seconds. A MIDI clip's region is set in beats with
+    /// SetMidiClipLoopRegionBeatsCommand.
+    SetClipLoopRangeCommand(ClipId clipId, double newLoopStart, double newLoopLength)
+        : ClipEditCommand(clipId),
+          clipId_(clipId),
+          newLoopStart_(newLoopStart),
+          newLoopLength_(newLoopLength) {
         if (auto* clip = ClipManager::getInstance().getClip(clipId)) {
             const auto* ev = clip->primaryEvent();
             if (ev != nullptr) {
@@ -552,13 +668,15 @@ class SetClipLoopRangeCommand : public UndoableCommand {
                 oldSourceSampleRate_ = ev->sourceSampleRate();
                 isAudio_ = true;
             }
-            oldOffset_ =
-                clip->isMidi() ? clip->midiOffset : (ev != nullptr ? ev->anchorSeconds() : 0.0);
+            if (clip->isMidi())
+                oldMidi_ = clip->midiFold();
         }
     }
 
-    void execute() override {
-        ClipManager::getInstance().relocateLoopRegion(clipId_, newLoopStart_, newLoopLength_, bpm_);
+    void apply() override {
+        midiAfter_.apply(clipId_, [this] {
+            ClipManager::getInstance().relocateLoopRegion(clipId_, newLoopStart_, newLoopLength_);
+        });
     }
     void undo() override {
         if (isAudio_) {
@@ -566,9 +684,7 @@ class SetClipLoopRangeCommand : public UndoableCommand {
                 clipId_, oldLoopStartSamples_, oldLoopLengthState_, oldAnchorSamples_,
                 oldSourceSampleRate_);
         } else {
-            ClipManager::getInstance().relocateLoopRegion(clipId_, oldLoopStart_, oldLoopLength_,
-                                                          bpm_);
-            ClipManager::getInstance().setOffset(clipId_, oldOffset_);
+            ClipManager::getInstance().restoreMidiPlayback(clipId_, oldMidi_);
         }
     }
     juce::String getDescription() const override {
@@ -580,15 +696,16 @@ class SetClipLoopRangeCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         const auto* o = static_cast<const SetClipLoopRangeCommand*>(other);
+        midiAfter_ = o->midiAfter_;
         newLoopStart_ = o->newLoopStart_;
         newLoopLength_ = o->newLoopLength_;
-        bpm_ = o->bpm_;
     }
 
   private:
     ClipId clipId_;
+    MidiFoldAfter midiAfter_;
     double oldLoopStart_ = 0.0, newLoopStart_;
     double oldLoopLength_ = 0.0, newLoopLength_;
     int64_t oldLoopStartSamples_ = 0;
@@ -596,14 +713,16 @@ class SetClipLoopRangeCommand : public UndoableCommand {
     int64_t oldAnchorSamples_ = 0;
     double oldSourceSampleRate_ = 0.0;
     bool isAudio_ = false;
-    double oldOffset_ = 0.0;
-    double bpm_;
+    MidiFold oldMidi_;
 };
 
-class SetMusicalClipLoopRangeCommand : public UndoableCommand {
+class SetMusicalClipLoopRangeCommand : public ClipEditCommand {
   public:
     SetMusicalClipLoopRangeCommand(ClipId clipId, double newLoopStart, double newLoopLengthBeats)
-        : clipId_(clipId), newLoopStart_(newLoopStart), newLoopLengthBeats_(newLoopLengthBeats) {
+        : ClipEditCommand(clipId),
+          clipId_(clipId),
+          newLoopStart_(newLoopStart),
+          newLoopLengthBeats_(newLoopLengthBeats) {
         if (const auto* clip = ClipManager::getInstance().getClip(clipId)) {
             if (const auto* event = clip->primaryEvent()) {
                 oldLoopStartSamples_ = event->loopStartSamples;
@@ -614,7 +733,7 @@ class SetMusicalClipLoopRangeCommand : public UndoableCommand {
         }
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().relocateMusicalLoopRegion(clipId_, newLoopStart_,
                                                              newLoopLengthBeats_);
     }
@@ -632,7 +751,7 @@ class SetMusicalClipLoopRangeCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         const auto* o = static_cast<const SetMusicalClipLoopRangeCommand*>(other);
         newLoopStart_ = o->newLoopStart_;
         newLoopLengthBeats_ = o->newLoopLengthBeats_;
@@ -648,10 +767,10 @@ class SetMusicalClipLoopRangeCommand : public UndoableCommand {
     double newLoopLengthBeats_;
 };
 
-class MoveClipLoopRegionCommand : public UndoableCommand {
+class MoveClipLoopRegionCommand : public ClipEditCommand {
   public:
     MoveClipLoopRegionCommand(ClipId clipId, double newLoopStart)
-        : clipId_(clipId), newLoopStart_(newLoopStart) {
+        : ClipEditCommand(clipId), clipId_(clipId), newLoopStart_(newLoopStart) {
         if (const auto* clip = ClipManager::getInstance().getClip(clipId)) {
             if (const auto* event = clip->primaryEvent()) {
                 oldLoopStartSamples_ = event->loopStartSamples;
@@ -662,7 +781,7 @@ class MoveClipLoopRegionCommand : public UndoableCommand {
         }
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().relocateLoopStartPreservingLength(clipId_, newLoopStart_);
     }
     void undo() override {
@@ -679,7 +798,7 @@ class MoveClipLoopRegionCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         newLoopStart_ = static_cast<const MoveClipLoopRegionCommand*>(other)->newLoopStart_;
     }
 
@@ -695,16 +814,17 @@ class MoveClipLoopRegionCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip pitch change (supports merging)
  */
-class SetClipPitchCommand : public UndoableCommand {
+class SetClipPitchCommand : public ClipEditCommand {
   public:
-    SetClipPitchCommand(ClipId clipId, float newPitch) : clipId_(clipId), newPitch_(newPitch) {
+    SetClipPitchCommand(ClipId clipId, float newPitch)
+        : ClipEditCommand(clipId), clipId_(clipId), newPitch_(newPitch) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             if (const auto* ev = clip->primaryEvent())
                 oldPitch_ = ev->pitchChange;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setPitchChange(clipId_, newPitch_);
     }
     void undo() override {
@@ -719,7 +839,7 @@ class SetClipPitchCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         newPitch_ = static_cast<const SetClipPitchCommand*>(other)->newPitch_;
     }
 
@@ -731,10 +851,10 @@ class SetClipPitchCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip speed ratio (supports merging)
  */
-class SetClipSpeedRatioCommand : public UndoableCommand {
+class SetClipSpeedRatioCommand : public ClipEditCommand {
   public:
     SetClipSpeedRatioCommand(ClipId clipId, double newRatio)
-        : clipId_(clipId), newRatio_(newRatio) {
+        : ClipEditCommand(clipId), clipId_(clipId), newRatio_(newRatio) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             if (const auto* ev = clip->primaryEvent()) {
@@ -743,7 +863,7 @@ class SetClipSpeedRatioCommand : public UndoableCommand {
             }
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setSpeedRatio(clipId_, newRatio_);
     }
     void undo() override {
@@ -751,7 +871,7 @@ class SetClipSpeedRatioCommand : public UndoableCommand {
         cm.setSpeedRatio(clipId_, oldRatio_);
         // The speed write can rewrite an explicit region to the new extent;
         // put the captured samples/extent back on top of the ratio.
-        cm.restoreLoopLength(clipId_, oldLoopLengthState_, 120.0);
+        cm.restoreLoopLength(clipId_, oldLoopLengthState_);
     }
     juce::String getDescription() const override {
         return "Set Clip Speed Ratio";
@@ -762,7 +882,7 @@ class SetClipSpeedRatioCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         newRatio_ = static_cast<const SetClipSpeedRatioCommand*>(other)->newRatio_;
     }
 
@@ -775,16 +895,17 @@ class SetClipSpeedRatioCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip time stretch mode
  */
-class SetClipStretchModeCommand : public UndoableCommand {
+class SetClipStretchModeCommand : public ClipEditCommand {
   public:
-    SetClipStretchModeCommand(ClipId clipId, int newMode) : clipId_(clipId), newMode_(newMode) {
+    SetClipStretchModeCommand(ClipId clipId, int newMode)
+        : ClipEditCommand(clipId), clipId_(clipId), newMode_(newMode) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             if (const auto* ev = clip->primaryEvent())
                 oldMode_ = ev->timeStretchMode;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setTimeStretchMode(clipId_, newMode_);
     }
     void undo() override {
@@ -802,15 +923,16 @@ class SetClipStretchModeCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip volume in dB (supports merging)
  */
-class SetClipVolumeDBCommand : public UndoableCommand {
+class SetClipVolumeDBCommand : public ClipEditCommand {
   public:
-    SetClipVolumeDBCommand(ClipId clipId, float newDB) : clipId_(clipId), newDB_(newDB) {
+    SetClipVolumeDBCommand(ClipId clipId, float newDB)
+        : ClipEditCommand(clipId), clipId_(clipId), newDB_(newDB) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             oldDB_ = clip->volumeDB;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setClipVolumeDB(clipId_, newDB_);
     }
     void undo() override {
@@ -825,7 +947,7 @@ class SetClipVolumeDBCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         newDB_ = static_cast<const SetClipVolumeDBCommand*>(other)->newDB_;
     }
 
@@ -837,15 +959,16 @@ class SetClipVolumeDBCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip gain in dB (supports merging)
  */
-class SetClipGainDBCommand : public UndoableCommand {
+class SetClipGainDBCommand : public ClipEditCommand {
   public:
-    SetClipGainDBCommand(ClipId clipId, float newDB) : clipId_(clipId), newDB_(newDB) {
+    SetClipGainDBCommand(ClipId clipId, float newDB)
+        : ClipEditCommand(clipId), clipId_(clipId), newDB_(newDB) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             oldDB_ = clip->gainDB;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setClipGainDB(clipId_, newDB_);
     }
     void undo() override {
@@ -860,7 +983,7 @@ class SetClipGainDBCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         newDB_ = static_cast<const SetClipGainDBCommand*>(other)->newDB_;
     }
 
@@ -872,15 +995,16 @@ class SetClipGainDBCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip pan (supports merging)
  */
-class SetClipPanCommand : public UndoableCommand {
+class SetClipPanCommand : public ClipEditCommand {
   public:
-    SetClipPanCommand(ClipId clipId, float newPan) : clipId_(clipId), newPan_(newPan) {
+    SetClipPanCommand(ClipId clipId, float newPan)
+        : ClipEditCommand(clipId), clipId_(clipId), newPan_(newPan) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             oldPan_ = clip->pan;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setClipPan(clipId_, newPan_);
     }
     void undo() override {
@@ -895,7 +1019,7 @@ class SetClipPanCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         newPan_ = static_cast<const SetClipPanCommand*>(other)->newPan_;
     }
 
@@ -907,17 +1031,17 @@ class SetClipPanCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip reversed state
  */
-class SetClipReversedCommand : public UndoableCommand {
+class SetClipReversedCommand : public ClipEditCommand {
   public:
     SetClipReversedCommand(ClipId clipId, bool newReversed)
-        : clipId_(clipId), newReversed_(newReversed) {
+        : ClipEditCommand(clipId), clipId_(clipId), newReversed_(newReversed) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             if (const auto* ev = clip->primaryEvent())
                 oldReversed_ = ev->reversed;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setIsReversed(clipId_, newReversed_);
     }
     void undo() override {
@@ -937,16 +1061,16 @@ class SetClipReversedCommand : public UndoableCommand {
  *
  * Not merged: each gesture that ends is its own step.
  */
-class SetClipGainEnvelopeCommand : public UndoableCommand {
+class SetClipGainEnvelopeCommand : public ClipEditCommand {
   public:
     SetClipGainEnvelopeCommand(ClipId clipId, ClipGainEnvelope newEnvelope)
-        : clipId_(clipId), newEnvelope_(std::move(newEnvelope)) {
+        : ClipEditCommand(clipId), clipId_(clipId), newEnvelope_(std::move(newEnvelope)) {
         if (auto* clip = ClipManager::getInstance().getClip(clipId))
             if (const auto* ev = clip->primaryEvent())
                 oldEnvelope_ = ev->gainEnvelope;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setGainEnvelope(clipId_, newEnvelope_);
     }
     void undo() override {
@@ -962,17 +1086,20 @@ class SetClipGainEnvelopeCommand : public UndoableCommand {
 };
 
 /// Replaces a clip's label regions (#2316) in one undo step.
-class SetClipLabelRegionsCommand : public UndoableCommand {
+class SetClipLabelRegionsCommand : public ClipEditCommand {
   public:
     SetClipLabelRegionsCommand(ClipId clipId, std::vector<LabelRegion> newLabels,
                                juce::String description = "Edit Labels")
-        : clipId_(clipId), newLabels_(std::move(newLabels)), description_(std::move(description)) {
+        : ClipEditCommand(clipId),
+          clipId_(clipId),
+          newLabels_(std::move(newLabels)),
+          description_(std::move(description)) {
         if (auto* clip = ClipManager::getInstance().getClip(clipId))
             if (const auto* ev = clip->primaryEvent())
                 oldLabels_ = ev->labelRegions;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setLabelRegions(clipId_, newLabels_);
     }
     void undo() override {
@@ -991,16 +1118,17 @@ class SetClipLabelRegionsCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip fade in duration (supports merging)
  */
-class SetClipFadeInCommand : public UndoableCommand {
+class SetClipFadeInCommand : public ClipEditCommand {
   public:
-    SetClipFadeInCommand(ClipId clipId, double newFadeIn) : clipId_(clipId), newFadeIn_(newFadeIn) {
+    SetClipFadeInCommand(ClipId clipId, double newFadeIn)
+        : ClipEditCommand(clipId), clipId_(clipId), newFadeIn_(newFadeIn) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             if (const auto* ev = clip->primaryEvent())
                 oldFadeIn_ = ev->fadeInSeconds;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setFadeIn(clipId_, newFadeIn_);
     }
     void undo() override {
@@ -1015,7 +1143,7 @@ class SetClipFadeInCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         newFadeIn_ = static_cast<const SetClipFadeInCommand*>(other)->newFadeIn_;
     }
 
@@ -1027,17 +1155,17 @@ class SetClipFadeInCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip fade out duration (supports merging)
  */
-class SetClipFadeOutCommand : public UndoableCommand {
+class SetClipFadeOutCommand : public ClipEditCommand {
   public:
     SetClipFadeOutCommand(ClipId clipId, double newFadeOut)
-        : clipId_(clipId), newFadeOut_(newFadeOut) {
+        : ClipEditCommand(clipId), clipId_(clipId), newFadeOut_(newFadeOut) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             if (const auto* ev = clip->primaryEvent())
                 oldFadeOut_ = ev->fadeOutSeconds;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setFadeOut(clipId_, newFadeOut_);
     }
     void undo() override {
@@ -1052,7 +1180,7 @@ class SetClipFadeOutCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         newFadeOut_ = static_cast<const SetClipFadeOutCommand*>(other)->newFadeOut_;
     }
 
@@ -1064,16 +1192,16 @@ class SetClipFadeOutCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip launch-fade length in samples (supports merging)
  */
-class SetClipLaunchFadeSamplesCommand : public UndoableCommand {
+class SetClipLaunchFadeSamplesCommand : public ClipEditCommand {
   public:
     SetClipLaunchFadeSamplesCommand(ClipId clipId, int newSamples)
-        : clipId_(clipId), newSamples_(newSamples) {
+        : ClipEditCommand(clipId), clipId_(clipId), newSamples_(newSamples) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             oldSamples_ = clip->launchFadeSamples;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setLaunchFadeSamples(clipId_, newSamples_);
     }
     void undo() override {
@@ -1088,7 +1216,7 @@ class SetClipLaunchFadeSamplesCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         newSamples_ = static_cast<const SetClipLaunchFadeSamplesCommand*>(other)->newSamples_;
     }
 
@@ -1100,16 +1228,16 @@ class SetClipLaunchFadeSamplesCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip length in beats (supports merging)
  */
-class SetClipLengthBeatsCommand : public UndoableCommand {
+class SetClipLengthBeatsCommand : public ClipEditCommand {
   public:
     SetClipLengthBeatsCommand(ClipId clipId, double newBeats, double bpm)
-        : clipId_(clipId), newBeats_(newBeats), bpm_(bpm) {
+        : ClipEditCommand(clipId), clipId_(clipId), newBeats_(newBeats), bpm_(bpm) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             oldBeats_ = clip->lengthBeats;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setLengthBeats(clipId_, newBeats_, bpm_);
     }
     void undo() override {
@@ -1124,7 +1252,7 @@ class SetClipLengthBeatsCommand : public UndoableCommand {
             return o->clipId_ == clipId_;
         return false;
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         const auto* o = static_cast<const SetClipLengthBeatsCommand*>(other);
         newBeats_ = o->newBeats_;
         bpm_ = o->bpm_;
@@ -1139,16 +1267,17 @@ class SetClipLengthBeatsCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip fade-in type
  */
-class SetClipFadeInTypeCommand : public UndoableCommand {
+class SetClipFadeInTypeCommand : public ClipEditCommand {
   public:
-    SetClipFadeInTypeCommand(ClipId clipId, int newType) : clipId_(clipId), newType_(newType) {
+    SetClipFadeInTypeCommand(ClipId clipId, int newType)
+        : ClipEditCommand(clipId), clipId_(clipId), newType_(newType) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             if (const auto* ev = clip->primaryEvent())
                 oldType_ = ev->fadeInType;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setFadeInType(clipId_, newType_);
     }
     void undo() override {
@@ -1166,16 +1295,17 @@ class SetClipFadeInTypeCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip fade-out type
  */
-class SetClipFadeOutTypeCommand : public UndoableCommand {
+class SetClipFadeOutTypeCommand : public ClipEditCommand {
   public:
-    SetClipFadeOutTypeCommand(ClipId clipId, int newType) : clipId_(clipId), newType_(newType) {
+    SetClipFadeOutTypeCommand(ClipId clipId, int newType)
+        : ClipEditCommand(clipId), clipId_(clipId), newType_(newType) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             if (const auto* ev = clip->primaryEvent())
                 oldType_ = ev->fadeOutType;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setFadeOutType(clipId_, newType_);
     }
     void undo() override {
@@ -1193,17 +1323,17 @@ class SetClipFadeOutTypeCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip fade-in behaviour
  */
-class SetClipFadeInBehaviourCommand : public UndoableCommand {
+class SetClipFadeInBehaviourCommand : public ClipEditCommand {
   public:
     SetClipFadeInBehaviourCommand(ClipId clipId, int newBehaviour)
-        : clipId_(clipId), newBehaviour_(newBehaviour) {
+        : ClipEditCommand(clipId), clipId_(clipId), newBehaviour_(newBehaviour) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             if (const auto* ev = clip->primaryEvent())
                 oldBehaviour_ = ev->fadeInBehaviour;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setFadeInBehaviour(clipId_, newBehaviour_);
     }
     void undo() override {
@@ -1221,17 +1351,17 @@ class SetClipFadeInBehaviourCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip fade-out behaviour
  */
-class SetClipFadeOutBehaviourCommand : public UndoableCommand {
+class SetClipFadeOutBehaviourCommand : public ClipEditCommand {
   public:
     SetClipFadeOutBehaviourCommand(ClipId clipId, int newBehaviour)
-        : clipId_(clipId), newBehaviour_(newBehaviour) {
+        : ClipEditCommand(clipId), clipId_(clipId), newBehaviour_(newBehaviour) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             if (const auto* ev = clip->primaryEvent())
                 oldBehaviour_ = ev->fadeOutBehaviour;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setFadeOutBehaviour(clipId_, newBehaviour_);
     }
     void undo() override {
@@ -1249,16 +1379,16 @@ class SetClipFadeOutBehaviourCommand : public UndoableCommand {
 /**
  * @brief Command for setting clip colour
  */
-class SetClipColourCommand : public UndoableCommand {
+class SetClipColourCommand : public ClipEditCommand {
   public:
     SetClipColourCommand(ClipId clipId, juce::Colour newColour)
-        : clipId_(clipId), newColour_(newColour) {
+        : ClipEditCommand(clipId), clipId_(clipId), newColour_(newColour) {
         auto* clip = ClipManager::getInstance().getClip(clipId);
         if (clip)
             oldColour_ = clip->colour;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setClipColour(clipId_, newColour_);
     }
     void undo() override {
@@ -1276,15 +1406,15 @@ class SetClipColourCommand : public UndoableCommand {
 /**
  * @brief Sets a clip's time bend; AMOUNT and CYCLES edits in a row merge into one step.
  */
-class SetClipTimeBendCommand : public UndoableCommand {
+class SetClipTimeBendCommand : public ClipEditCommand {
   public:
     SetClipTimeBendCommand(ClipId clipId, sdk::sequencer::TimeBend newBend)
-        : clipId_(clipId), newBend_(newBend) {
+        : ClipEditCommand(clipId), clipId_(clipId), newBend_(newBend) {
         if (const auto* clip = ClipManager::getInstance().getClip(clipId))
             oldBend_ = clip->timeBend;
     }
 
-    void execute() override {
+    void apply() override {
         ClipManager::getInstance().setTimeBend(clipId_, newBend_);
     }
     void undo() override {
@@ -1299,7 +1429,7 @@ class SetClipTimeBendCommand : public UndoableCommand {
         return o != nullptr && o->clipId_ == clipId_ && onlyAmountOrCycles() &&
                o->onlyAmountOrCycles();
     }
-    void mergeWith(const UndoableCommand* other) override {
+    void mergeFrom(const UndoableCommand* other) override {
         newBend_ = static_cast<const SetClipTimeBendCommand*>(other)->newBend_;
     }
 

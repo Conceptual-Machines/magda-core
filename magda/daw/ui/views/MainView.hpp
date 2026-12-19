@@ -31,6 +31,7 @@ namespace magda {
 
 // Forward declaration
 class AudioEngine;
+enum class TrackBounceTarget;
 class CurrentEditToolButton;
 struct ProjectInfo;
 class SongNavigatorPanel;
@@ -43,7 +44,8 @@ class MainView : public juce::Component,
                  public juce::Timer,
                  public TimelineStateListener,
                  public TrackManagerListener,
-                 public ViewModeListener {
+                 public ViewModeListener,
+                 private juce::ChangeListener {
   public:
     MainView(AudioEngine* audioEngine = nullptr);
     ~MainView() override;
@@ -56,15 +58,10 @@ class MainView : public juce::Component,
     void setHorizontalZoom(double zoomFactor);
     void setVerticalZoom(double zoomFactor);
     void applyInitialZoomForProject(const ProjectInfo& info);
-    void scrollToPosition(double timePosition);
     void scrollToTrack(int trackIndex);
 
     // Track management
     void selectTrack(int trackIndex);
-
-    // Timeline controls
-    void setTimelineLength(double lengthInSeconds);
-    void setPlayheadPosition(double position);
 
     // Arrangement controls
     void toggleArrangementLock();
@@ -83,13 +80,14 @@ class MainView : public juce::Component,
 
     // Callbacks for external components
     std::function<void(double, double, bool)>
-        onLoopRegionChanged;                                // (startTime, endTime, loopEnabled)
-    std::function<void(double)> onPlayheadPositionChanged;  // (positionInSeconds)
+        onLoopRegionChanged;  // (startBeats, endBeats, loopEnabled)
+    std::function<void(double, double)>
+        onPlayheadPositionChanged;  // (beats, seconds through the tempo map)
     std::function<void(double, double, bool)>
-        onTimeSelectionChanged;  // (startTime, endTime, hasSelection)
+        onTimeSelectionChanged;  // (startBeats, endBeats, hasSelection)
     std::function<void(double, double, bool, bool)>
-        onPunchRegionChanged;  // (startTime, endTime, punchInEnabled, punchOutEnabled)
-    std::function<void(double)> onEditCursorChanged;  // (positionInSeconds)
+        onPunchRegionChanged;  // (startBeats, endBeats, punchInEnabled, punchOutEnabled)
+    std::function<void(double)> onEditCursorChanged;  // (beats)
     std::function<void(bool, int, int, bool)>
         onGridQuantizeChanged;                   // (autoGrid, numerator, denominator, isBars)
     std::function<void(double)> onTempoChanged;  // (bpm)
@@ -110,6 +108,7 @@ class MainView : public juce::Component,
     std::function<void()> onPasteRippleRequested;      // Ripple-insert clipboard span, then paste
     std::function<void(ClipId)> onBounceInPlaceRequested;     // Bounce MIDI clip in place
     std::function<void(ClipId)> onBounceToNewTrackRequested;  // Bounce clip to new track
+    std::function<void(TrackBounceTarget)> onBounceTimeSelectionRequested;  // #3633
 
     // ScrollBar::Listener implementation
     void scrollBarMoved(juce::ScrollBar* scrollBarThatHasMoved, double newRangeStart) override;
@@ -159,10 +158,8 @@ class MainView : public juce::Component,
     // so it is destroyed AFTER them (C++ reverse destruction order).
     std::unique_ptr<TimelineController> timelineController;
 
-    // Timeline viewport (horizontal scroll only)
-    std::unique_ptr<juce::Viewport> markerLaneViewport;
+    // Viewport-wide: they draw at the controller's scroll position (#3569).
     std::unique_ptr<MarkerLaneComponent> markerLane;
-    std::unique_ptr<juce::Viewport> timelineViewport;
     std::unique_ptr<TimelineComponent> timeline;
 
     // Track headers viewport (vertical scroll synced with track content)
@@ -197,11 +194,16 @@ class MainView : public juce::Component,
     std::unique_ptr<SongNavigatorPanel> masterContentPanel;
 
     // A registered mode's content in place of the track area (ModeContent.hpp, #3077).
-    std::unique_ptr<ModeContentComponent> modeContent_;
-    ViewMode modeContentMode_ = ViewMode::Arrange;
+    ModeContentSlot modeContent_;
+    // The mode's own controls in the corner above the track headers (#3610).
+    ModeCornerSlot modeCorner_;
     // A device faceplate lent to the track area; it covers a mode's content too.
     std::unique_ptr<ExpandedFaceplateHost> faceplateHost_;
     void updateModeContent();
+    /// Makes or drops the mode's corner controls; true when they changed.
+    bool syncModeCorner();
+    /// A mode's registration changed: its content and corner are made again.
+    void changeListenerCallback(juce::ChangeBroadcaster* source) override;
     /// Whether something other than the tracks fills the track area.
     bool trackAreaReplaced() const;
     int masterStripHeight = MIN_MASTER_STRIP_HEIGHT;
@@ -243,8 +245,6 @@ class MainView : public juce::Component,
     // These are updated when TimelineStateListener callbacks are called
     double horizontalZoom = 1.0;  // Pixels per beat
     double verticalZoom = 1.0;    // Track height multiplier
-    double timelineLength = 0.0;  // Total timeline length in seconds
-    double playheadPosition = 0.0;
 
     // Synchronization guards to prevent infinite recursion
     bool isUpdatingTrackSelection = false;
@@ -411,16 +411,11 @@ class MainView::PlayheadComponent : public juce::Component {
     ~PlayheadComponent() override;
 
     void paint(juce::Graphics& g) override;
-    void setPlayheadPosition(double position);
+    /// Repaints the edit and play cursors where the state now puts them.
+    void refreshCursors();
 
-    // Hit testing to only intercept clicks near the playhead
+    // Display only: clicks pass through to the timeline and tracks.
     bool hitTest(int x, int y) override;
-
-    // Mouse handling for dragging playhead
-    void mouseDown(const juce::MouseEvent& event) override;
-    void mouseDrag(const juce::MouseEvent& event) override;
-    void mouseUp(const juce::MouseEvent& event) override;
-    void mouseMove(const juce::MouseEvent& event) override;
 
   private:
     /// Where the two cursors sit, in component pixels.
@@ -435,14 +430,9 @@ class MainView::PlayheadComponent : public juce::Component {
     void repaintCursors(const Cursors& cursors);
 
     MainView& owner;
-    double playheadPosition = 0.0;
     Cursors lastCursors_;
     /// Where paint() last drew them, which a scroll or zoom repaint moves without a tick.
     Cursors paintedCursors_;
-    bool isDragging = false;
-    int dragStartX = 0;
-    double dragStartPosition = 0.0;
-
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlayheadComponent)
 };
 

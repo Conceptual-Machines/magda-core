@@ -25,7 +25,9 @@
 #include "MockMagdaApi.hpp"
 #include "RemoteTestScopes.hpp"
 #include "magda/daw/api/remote_clients.hpp"
+#include "magda/daw/api/remote_mcp_prompts.hpp"
 #include "magda/daw/api/remote_mcp_server.hpp"
+#include "magda/daw/api/remote_process.hpp"
 #include "magda/daw/api/remote_service.hpp"
 #include "magda/daw/api/remote_subscriptions.hpp"
 
@@ -1109,6 +1111,79 @@ TEST_CASE("A modern request ignores a session header rather than honouring it",
     REQUIRE(reply.sessionId.empty());
 }
 
+TEST_CASE("A session ends when the process that opened it has exited",
+          "[remote][mcp-http][legacy][lifetime]") {
+    MessageThreadRelaxation relax;
+    MockMagdaApi api;
+    RemoteApiService service(api);
+    auto options = testOptions();
+    options.maxSessions = 1;
+    RemoteMcpServer server(service, options);
+    REQUIRE(server.start());
+
+    httplib::Client client(base(server));
+    const auto initialize = body(1, "initialize", object({{"protocolVersion", "2025-11-25"}}));
+
+    // Above any pid_max, so no process has it: a bridge that was killed.
+    auto orphaned = authorised();
+    orphaned.emplace("Magda-Client-Pid", "2000000000");
+    REQUIRE(post(client, orphaned, initialize).status == 200);
+
+    // The one slot is free again for the next script, without a DELETE (#3625).
+    auto alive = authorised();
+    alive.emplace("Magda-Client-Pid", std::to_string(currentProcessId()));
+    const auto next = post(client, alive, initialize);
+    REQUIRE(next.status == 200);
+    REQUIRE_FALSE(next.sessionId.empty());
+
+    // A session whose bridge is still running keeps its slot.
+    REQUIRE(post(client, authorised(), initialize).status == 503);
+    REQUIRE(server.sessionCount() == 1);
+}
+
+TEST_CASE("An exited bridge's session is collected with no further request",
+          "[remote][mcp-http][legacy][lifetime]") {
+    MessageThreadRelaxation relax;
+    MockMagdaApi api;
+    RemoteApiService service(api);
+    auto options = testOptions();
+    options.sessionSweepIntervalMs = 20;
+    RemoteMcpServer server(service, options);
+    REQUIRE(server.start());
+
+    httplib::Client client(base(server));
+    auto orphaned = authorised();
+    orphaned.emplace("Magda-Client-Pid", "2000000000");
+    REQUIRE(
+        post(client, orphaned, body(1, "initialize", object({{"protocolVersion", "2025-11-25"}})))
+            .status == 200);
+
+    // The Clients page reads the registry, so the row has to go without a request.
+    REQUIRE(waitUntil([&server] { return server.sessionCount() == 0; }));
+}
+
+TEST_CASE("system.describe over MCP gives the session limit and idle timeout",
+          "[remote][mcp-http][legacy]") {
+    MessageThreadRelaxation relax;
+    MockMagdaApi api;
+    RemoteApiService service(api);
+    auto options = testOptions();
+    options.maxSessions = 5;
+    options.sessionIdleSeconds = 90;
+    RemoteMcpServer server(service, options);
+    REQUIRE(server.start());
+
+    httplib::Client client(base(server));
+    const auto reply = call(
+        client, "tools/call",
+        object({{"name", "system.describe"}, {"arguments", juce::var(new juce::DynamicObject())}}),
+        "system.describe");
+    REQUIRE(reply.status == 200);
+    const auto sessions = reply.json["result"]["structuredContent"]["sessions"];
+    REQUIRE(static_cast<int>(sessions["max"]) == 5);
+    REQUIRE(static_cast<int>(sessions["idleTimeoutSeconds"]) == 90);
+}
+
 TEST_CASE("Shutdown ends streams, drops sessions, and joins every thread",
           "[remote][mcp-http][lifetime]") {
     MessageThreadRelaxation relax;
@@ -1154,4 +1229,48 @@ TEST_CASE("Shutdown ends streams, drops sessions, and joins every thread",
 
     // Idempotent, and the destructor calls it too.
     server.stop();
+}
+
+TEST_CASE("A listener is told when the agent folders change", "[remote][mcp-http][3447]") {
+    MessageThreadRelaxation relax;
+    std::mutex promptsMutex;
+    std::vector<McpPrompt> prompts{{"vocal", "Vocal Leveller", "", "Level the vocal.", {}}};
+    setMcpPromptSource([&] {
+        const std::scoped_lock lock(promptsMutex);
+        return prompts;
+    });
+    // Declared before the server, so it uninstalls the source after the sweeper has stopped.
+    struct Uninstall {
+        ~Uninstall() {
+            setMcpPromptSource({});
+        }
+    } uninstall;
+
+    MockMagdaApi api;
+    RemoteApiService service(api);
+    SubscriptionHub hub(api, service);
+    auto options = testOptions();
+    options.sessionSweepIntervalMs = 20;
+    RemoteMcpServer server(service, options, &hub);
+    REQUIRE(server.start());
+
+    SseStream stream(base(server));
+    stream.openPost(
+        modernHeaders("subscriptions/listen"),
+        body(1, "subscriptions/listen",
+             modernParams(object({{"notifications", object({{"promptsListChanged", true}})}}))));
+    REQUIRE(stream.waitFor(1));
+    CHECK(static_cast<bool>(
+        stream.events().front()["params"]["notifications"]["promptsListChanged"]));
+
+    {
+        const std::scoped_lock lock(promptsMutex);
+        prompts[0].text = "Level the vocal, then name the clips.";
+    }
+    REQUIRE(stream.waitFor(2));
+    const auto changed = stream.events().at(1);
+    CHECK(changed["method"].toString() == "notifications/prompts/list_changed");
+    CHECK(static_cast<int>(changed["params"]["_meta"][MCP_META_SUBSCRIPTION_ID]) == 1);
+
+    stream.close();
 }

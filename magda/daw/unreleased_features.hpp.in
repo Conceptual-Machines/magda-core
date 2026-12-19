@@ -1,0 +1,9 @@
+#pragma once
+
+// Generated from MAGDA_UNRELEASED_FEATURES; do not edit.
+namespace magda {
+
+/// False in release builds: Keys and project versions stay out of the app until they ship.
+inline constexpr bool kUnreleasedFeatures = @MAGDA_UNRELEASED_FEATURES_VALUE@;
+
+}  // namespace magda

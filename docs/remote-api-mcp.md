@@ -86,6 +86,7 @@ either transport, by the name it gave. Tick what you want it to be able to do:
 | `transport` | Play, stop, record-arm, loop, and seek. |
 | `session` | Launch and stop session clips and scenes. |
 | `hardware-midi` | Reach physical MIDI ports. Nothing uses it yet. |
+| `all-params` | Write and link every parameter of a hosted plug-in, not only those selected for agents in Configure Parameters. Needs `edit` too. |
 
 Device sound design uses the same operations over MCP and WebSocket. Call
 `devices.listParameters` to find a device's parameter indices and its
@@ -96,9 +97,24 @@ match names, or `offset` and `limit` to page; indices stay the device's own), th
 change it with `mods.update`, and use `mods.link` / `mods.unlink` or
 `macros.link` / `macros.unlink` to manage parameter targets. `mods.remove`
 deletes a mod; macros are fixed slots, so `macros.setValue` controls one.
+A modulator type an extension registers is created with `type: "extension"` and its
+`extensionType`; `mods.list` reports its `extensionState`, and `mods.update` replaces it (#3638).
 Links to external plugin parameters require the same AI Agent opt-in as
 `devices.setParameter`. `devices.setParameters` takes a list of writes across
 devices, checks them all by the same rules first, and writes all or none (#3347).
+Each parameter carries `text`, what the device panel shows for its value. A write
+can give `text` instead of `value`: a hosted plug-in reads its own text, a MAGDA
+device reads it as its panel does, and either falls back to the parameter's choices
+and sampled values (#3631). A write answers with the value it applied and its text;
+`pending: true` says the plug-in has yet to report it back, which it does at its
+next render (#3626).
+`devices.saveState` writes a device's whole state to an absolute `.mps` path
+outside the preset library, and `devices.loadState` loads an `.mps`, a
+`.vstpreset` into a VST3, or an `.aupreset` into an AU, as one undo step. A file
+made for another plug-in is refused with both named. Only the path crosses the
+wire (#3628).
+`devices.openEditor` and `devices.closeEditor` open and close a plug-in's
+window, and both answer `editorOpen`; `devices.getEditorState` reads it (#3624).
 Reads need only `read`; all writes need `edit`.
 
 ### Building a Drum Grid kit
@@ -381,6 +397,20 @@ A URI that names nothing, or a well-formed URI for something that does not exist
 returns `-32602` — never the `-32002` earlier revisions used, which this revision
 forbids emitting.
 
+## Prompts
+
+Each agent folder that loads, stock or the user's, is a prompt named by its alias (#3447).
+`prompts/list` gives the alias, the agent's name as the title, and its description;
+`prompts/get` gives one user message with `prompt.md` and the operations `agent.json` lists.
+Both need the `read` scope, and `prompts/list` is cacheable like the other catalogue methods.
+An agent that fails to load is left out. The tool list is guidance: the host picks the tools,
+and the client's own scopes still apply.
+
+The capability declares `listChanged`. Folders have no change notification, so the server
+checks them on its session sweep, every 2 s while a stream listens. A modern client asks with
+`notifications.promptsListChanged` in `subscriptions/listen`; a legacy client gets
+`notifications/prompts/list_changed` on its `GET` stream.
+
 ## Subscriptions
 
 An MCP resource update carries a URI and nothing else: the client re-reads. That
@@ -403,7 +433,7 @@ to go otherwise. One stream per session; a second `GET` gets `409`.
 
 The acknowledged filter is the honest one, not an echo. A URI that names nothing,
 or names something nothing can invalidate, is dropped and therefore absent from
-it — so a client comparing the acknowledgment against its request learns exactly
+it, as are `toolsListChanged` and `resourcesListChanged`, which never fire — so a client comparing the acknowledgment against its request learns exactly
 what it will and will not hear about.
 
 Two things are deliberately not subscribable. `magda://devices/catalog` changes
@@ -450,6 +480,13 @@ Bodies, concurrent requests, concurrent streams, sessions, and request rate are
 all bounded. The rate limit is a single bucket for the endpoint rather than
 per-client, and honestly so: everything arrives from 127.0.0.1 presenting the same
 token, so nothing here can tell two local processes apart.
+
+A legacy session ends on `DELETE`, after `sessionIdleSeconds` (300) with no
+request and no open stream, or when the process that opened it exits.
+`magda-mcp` sends its pid in `Magda-Client-Pid`, and the server checks those
+pids every 2 seconds (`sessionSweepIntervalMs`), so a killed bridge frees its slot without a `DELETE`
+(#3625). `system.describe` called over MCP reports the limits as
+`sessions.max` and `sessions.idleTimeoutSeconds`.
 
 The MCP endpoint is a second `httplib::Server` on a second port rather than routes
 on the WebSocket's. An SSE stream holds a connection thread for its whole

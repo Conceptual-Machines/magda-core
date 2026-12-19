@@ -5,6 +5,7 @@
 
 #include <cmath>
 
+#include "../TwoTempoMap.hpp"
 #include "JuceTestStateGuard.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/SelectionManager.hpp"
@@ -94,6 +95,7 @@ class ClipNudgeJuceTest final : public juce::UnitTest {
         testAdjacentSelectedClipsSurviveAVerticalNudge();
         testFrozenTracksRefuseNudges();
         testSecondsModeFollowsTheDisplayedGrid();
+        testSecondsModeFixedGridStepsInBeats();
         testHorizontalNudgeMovesSelection();
         testHorizontalNudgeKeepsSelectionSpacing();
         testHorizontalNudgeIsOneUndoStepPerPress();
@@ -221,6 +223,26 @@ class ClipNudgeJuceTest final : public juce::UnitTest {
             expect(f.panel.nudgeSelectedClipsHorizontally(1), "nudge reported no move");
             expectNear(*this, startBeatOf(clip), 1.5,
                        "clip should land on the next second-grid line, not the beat fraction");
+        });
+    }
+
+    void testSecondsModeFixedGridStepsInBeats() {
+        beginTest(
+            "Seconds display mode with a fixed grid nudges by the beat grid under a tempo map");
+
+        magda::test::runWithCleanJuceState([this] {
+            magda::test::TwoTempoMap tempoMap;
+            NudgeFixture f;
+            f.controller.setTempoMap(&tempoMap);
+            f.controller.dispatch(SetTimeDisplayModeEvent{TimeDisplayMode::Seconds});
+
+            // At beat 8 the map runs at 60 BPM, so a 1-beat step is 1 s, not the flat 0.5 s.
+            const ClipId clip = f.addClip(f.topTrack, 8.0);
+            SelectionManager::getInstance().selectClips({clip});
+
+            expect(f.panel.nudgeSelectedClipsHorizontally(1), "nudge reported no move");
+            expectNear(*this, startBeatOf(clip), 9.0, "clip should move one grid beat");
+            f.controller.setTempoMap(nullptr);
         });
     }
 

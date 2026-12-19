@@ -35,6 +35,30 @@ std::optional<float> DefaultControllerParamReader::read(const ResolveResult& res
             return ParameterUtils::realToNormalized(rack->chainSelector,
                                                     getParameterInfoForTarget(resolved.target));
         }
+        case ControlTarget::Kind::RackChainNoteDelay: {
+            const auto* chain =
+                TrackManager::getInstance().getChainByPath(resolved.target.devicePath);
+            if (chain == nullptr)
+                return std::nullopt;
+            const auto& delay = chain->noteDelay;
+            const auto real = delay.mode == ChainNoteDelay::Mode::Synced
+                                  ? static_cast<float>(delay.noteValue)
+                                  : static_cast<float>(delay.ms);
+            return ParameterUtils::realToNormalized(real,
+                                                    getParameterInfoForTarget(resolved.target));
+        }
+        case ControlTarget::Kind::RackChainVolume:
+        case ControlTarget::Kind::RackChainPan: {
+            const auto* chain =
+                TrackManager::getInstance().getChainByPath(resolved.target.devicePath);
+            if (chain == nullptr)
+                return std::nullopt;
+            const auto real = resolved.target.kind == ControlTarget::Kind::RackChainVolume
+                                  ? chain->volume
+                                  : chain->pan;
+            return ParameterUtils::realToNormalized(real,
+                                                    getParameterInfoForTarget(resolved.target));
+        }
         case ControlTarget::Kind::ModParam:
         case ControlTarget::Kind::Tempo:
             // See the header: neither has a reading, for reasons that are about

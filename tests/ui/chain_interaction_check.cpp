@@ -18,6 +18,7 @@
 #include "core/TrackCommands.hpp"
 #include "core/TrackManager.hpp"
 #include "core/UndoManager.hpp"
+#include "ui/components/chain/ChainPanel.hpp"
 #include "ui/components/chain/DeviceSlotComponent.hpp"
 #include "ui/components/chain/RackComponent.hpp"
 #include "ui/components/chain/compiled/CompiledEqBandLayout.hpp"
@@ -26,6 +27,7 @@
 #include "ui/components/chain/custom_ui/FaustMeterPanel.hpp"
 #include "ui/components/chain/custom_ui/FaustUI.hpp"
 #include "ui/components/chain/custom_ui/SamplerUI.hpp"
+#include "ui/components/chain/custom_ui/StepSequencerUI.hpp"
 #include "ui/components/chain/layout/CompiledFaustDeviceLayout.hpp"
 #include "ui/components/chain/layout/FaceplateBelowGeometry.hpp"
 #include "ui/components/chain/layout/FaustDeviceLayout.hpp"
@@ -39,6 +41,7 @@
 #include "ui/components/common/SegmentedChoice.hpp"
 #include "ui/components/mixer/LevelMeter.hpp"
 #include "ui/panels/content/TrackChainContent.hpp"
+#include "ui/panels/content/inspector/InspectorContainer.hpp"
 #include "ui/state/ExpandedFaceplate.hpp"
 #include "ui/themes/FontManager.hpp"
 #include "ui/views/ExpandedFaceplateHost.hpp"
@@ -75,11 +78,11 @@ void press(juce::Button& target) {
         target.setToggleState(!target.getToggleState(), juce::dontSendNotification);
     target.onClick();
 }
-SamplerUI* findSamplerUI(juce::Component& root) {
+template <typename UI> UI* findUI(juce::Component& root) {
     for (auto* child : root.getChildren()) {
-        if (auto* sampler = dynamic_cast<SamplerUI*>(child))
-            return sampler;
-        if (auto* nested = findSamplerUI(*child))
+        if (auto* found = dynamic_cast<UI*>(child))
+            return found;
+        if (auto* nested = findUI<UI>(*child))
             return nested;
     }
     return nullptr;
@@ -203,6 +206,8 @@ int main() {
             // Parameter identity must survive offset indices, custom ordering and pages.
             ParamHostComponent grid(std::make_unique<StandardDeviceLayout>());
             DeviceInfo parameterModel;
+            // Internal, so an empty selection shows every parameter (#3218).
+            parameterModel.format = PluginFormat::Internal;
             for (int index = 2; index < 42; ++index) {
                 ParameterInfo parameter;
                 parameter.paramIndex = index;
@@ -235,7 +240,7 @@ int main() {
                 check(!grid.getSlot(i)->isSelected(), "cleared selection left a cell highlighted");
 
             // As many rows as the body holds, up to 4 in Text and 3 in Knobs (#3201).
-            const bool knobs = resolveControlStyle({}) == ParamControlStyle::Knobs;
+            const bool knobs = resolveControlStyle() == ParamControlStyle::Knobs;
             const auto pagesCoverEveryParameter = [&] {
                 return grid.getLayout().totalPages(parameterModel) * grid.getSlotCount() >=
                        static_cast<int>(parameterModel.parameters.size());
@@ -508,7 +513,7 @@ int main() {
                                              .paramGrid = &grid},
                                             0);
             };
-            const int minimumRow = ParamSlotComponent::minimumHeight(resolveControlStyle({}));
+            const int minimumRow = ParamSlotComponent::minimumHeight(resolveControlStyle());
 
             layOut(true, true, 0);
             check(view.isVisible() && view.getHeight() == 148, "the view lost the body's height");
@@ -585,7 +590,8 @@ int main() {
                   "Edit doesn't stand beside the floppy disk");
         }
         {
-            // Every device opens one preset menu, with a plugin's files and programs in it (#3213).
+            // Every device opens one preset menu, with a plugin's files and programs in it (#3213),
+            // its presets under their categories (#3598).
             const auto itemsOf = [](const juce::PopupMenu& menu) {
                 juce::StringArray items;
                 for (juce::PopupMenu::MenuItemIterator item(menu, true); item.next();)
@@ -599,28 +605,32 @@ int main() {
             preset.name = "Factory Bass";
             preset.file = juce::File::getSpecialLocation(juce::File::tempDirectory)
                               .getChildFile("Factory Bass.vstpreset");
+            PluginPresetScanner::Entry folder;
+            folder.name = "Bass";
+            folder.isFolder = true;
+            folder.children = {preset};
             PluginPresetSources plugin;
-            plugin.files = {preset};
+            plugin.files = {folder};
             plugin.programs = juce::StringArray{"One", ""};
             plugin.extension = ".vstpreset";
             const auto hosted = buildDevicePresetMenu(device, plugin, {});
             const auto hostedItems = itemsOf(hosted.menu);
-            for (const auto* expected :
-                 {"Plugin Presets", "Factory Bass", "Built-in Programs", "One", "Program 2",
-                  "Save as .vstpreset...", "Reveal in Finder", "Reveal Plugin Preset Folder",
-                  "Rescan"})
+            for (const auto* expected : {"Bass", "Factory Bass", "Built-in Programs", "One",
+                                         "Program 2", "Save as .vstpreset...", "Reveal in Finder",
+                                         "Reveal Plugin Preset Folder", "Rescan"})
                 check(hostedItems.contains(expected), "the hosted preset menu lost an item");
             check(!hostedItems.contains("(no presets yet)"),
                   "the hosted preset menu says it has no presets");
-            check(hosted.pluginFiles.size() == 1 && hosted.pluginFiles[0] == preset.file,
-                  "a plugin preset doesn't resolve to its file");
+            check(hosted.presets.size() == 1 && hosted.presets[0].pluginFile == preset.file &&
+                      hosted.presets[0].category == "Bass",
+                  "a plugin preset doesn't resolve to its file and category");
 
             const auto bare = itemsOf(buildDevicePresetMenu(device, {}, {}).menu);
             check(bare.contains("(no presets yet)") && bare.contains("Reveal in Finder"),
                   "a device with no presets lost its menu");
             check(bare.contains("Save as Default Preset") && bare.contains("Load Default Preset"),
                   "the preset menu lost its default preset items (#3311)");
-            for (const auto* absent : {"Plugin Presets", "Built-in Programs", "Rescan"})
+            for (const auto* absent : {"Built-in Programs", "Rescan"})
                 check(!bare.contains(absent), "a device without plugin presets shows their items");
 
             // A device with its own items to load has something, even with no saved presets.
@@ -756,7 +766,7 @@ int main() {
             slot->setNodePath(samplerPath);
             slot->setVisible(true);
             slot->setSize(1400, 400);
-            auto* sampler = findSamplerUI(*slot);
+            auto* sampler = findUI<SamplerUI>(*slot);
             check(sampler != nullptr, "the Sampler slot has no faceplate");
             auto& waveform = sampler->expandablePart();
             auto& waveformExpand = button(*sampler, "Expand");
@@ -803,6 +813,168 @@ int main() {
             check(expanded.faceplate() == nullptr, "a deleted Sampler left its waveform out");
             juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
             check(!expanded.isActive(), "a deleted Sampler's expansion never ended");
+        }
+        {
+            // A rebuilt slot lends out the part that was out, not its default one (#3208).
+            DeviceInfo sequencerModel;
+            sequencerModel.name = "Step Sequencer";
+            sequencerModel.pluginId = "stepsequencer";
+            sequencerModel.format = PluginFormat::Internal;
+            sequencerModel.loadState = DeviceLoadState::Loaded;
+            const auto sequencerPath = ChainNodePath::topLevelDevice(
+                track, tracks.addDeviceToTrack(track, sequencerModel));
+            auto& expanded = ExpandedFaceplate::getInstance();
+            ExpandedFaceplateHost host;
+            host.setSize(1200, 800);
+            const auto build = [&] {
+                auto slot = std::make_unique<DeviceSlotComponent>(
+                    *tracks.getDeviceInChainByPath(sequencerPath));
+                slot->setNodePath(sequencerPath);
+                slot->setVisible(true);
+                slot->setSize(1400, 400);
+                return slot;
+            };
+            auto slot = build();
+            auto* sequencer = findUI<StepSequencerUI>(*slot);
+            check(sequencer != nullptr && sequencer->onExpandClicked != nullptr,
+                  "the Step Sequencer slot has no faceplate");
+            auto* bend = sequencer->findChildWithID("timeBend");
+            check(bend != nullptr, "the Step Sequencer has no Time Bend");
+            sequencer->onExpandClicked(*bend);
+            check(expanded.holds(*bend), "the Time Bend did not go out");
+
+            slot.reset();
+            slot = build();
+            sequencer = findUI<StepSequencerUI>(*slot);
+            check(expanded.faceplate() != nullptr &&
+                      expanded.faceplate()->getComponentID() == "timeBend",
+                  "the rebuilt slot did not lend its Time Bend again");
+            check(!expanded.holds(sequencer->expandablePart()),
+                  "the rebuilt slot lent its steps instead");
+            expanded.collapse();
+            check(!expanded.isActive(), "the Time Bend did not come back");
+        }
+        {
+            // A view mode's inspector section sits above the selection's inspector (#3592).
+            ModeContent content;
+            content.label = "Compare";
+            content.create = [](ModeContentContext&) {
+                return std::make_unique<ModeContentComponent>();
+            };
+            content.createInspector = [] {
+                auto section = std::make_unique<juce::Component>();
+                section->setSize(10, 120);
+                return section;
+            };
+            ModeContentRegistry::getInstance().add(ViewMode::Master, std::move(content));
+            auto& modes = ViewModeController::getInstance();
+            const auto previousMode = modes.getViewMode();
+            selection.selectTrack(track);
+            modes.setViewMode(ViewMode::Master);
+            {
+                InspectorContainer inspector;
+                inspector.setSize(300, 400);
+                juce::Component::SafePointer<juce::Component> section = inspector.modeSection();
+                check(section != nullptr && section->isVisible(),
+                      "the mode's inspector section is not shown");
+                check(section->getY() == 0 && section->getHeight() == 120,
+                      "the mode's section is not at the top at its own height");
+                const juce::Component* below = nullptr;
+                for (const auto* child : section->getParentComponent()->getChildren())
+                    if (child != section.getComponent())
+                        below = child;
+                check(below != nullptr && below->isVisible() && below->getY() == 120,
+                      "the selection's inspector is not below the mode's section");
+                section->setSize(section->getWidth(), 300);
+                check(below->getY() == 300, "a taller section did not push the inspector down");
+
+                // A section whose height follows its width settles in the same layout.
+                struct HalfAsTall final : juce::Component {
+                    void resized() override {
+                        setSize(getWidth(), getWidth() / 2);
+                    }
+                };
+                ModeContent again;
+                again.label = "Compare";
+                again.create = [](ModeContentContext&) {
+                    return std::make_unique<ModeContentComponent>();
+                };
+                again.createInspector = [] { return std::make_unique<HalfAsTall>(); };
+                ModeContentRegistry::getInstance().add(ViewMode::Master, std::move(again));
+                juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+                auto* half = inspector.modeSection();
+                check(half != nullptr && section == nullptr,
+                      "registering the mode again did not rebuild its section");
+                inspector.setSize(240, 400);
+                below = nullptr;
+                for (const auto* child : half->getParentComponent()->getChildren())
+                    if (child != half)
+                        below = child;
+                check(half->getHeight() == half->getWidth() / 2 && below != nullptr &&
+                          below->getY() == half->getHeight(),
+                      "a section that follows its width overlaps the inspector");
+
+                modes.setViewMode(previousMode);
+                check(inspector.modeSection() == nullptr,
+                      "leaving the mode kept its inspector section");
+            }
+            ModeContentRegistry::getInstance().remove(ViewMode::Master);
+            selection.clearSelection();
+        }
+        {
+            // Showing another chain moves the expansion to the device at its position (#3589).
+            const auto rackPath =
+                ChainNodePath::rack(track, tracks.addRackToTrack(track, "Layers"));
+            const auto chainA = rackPath.withChain(tracks.getRackByPath(rackPath)->chains[0].id);
+            const auto chainB = rackPath.withChain(tracks.addChainToRack(rackPath));
+            const auto chainPlain = rackPath.withChain(tracks.addChainToRack(rackPath));
+            const auto chainEmpty = rackPath.withChain(tracks.addChainToRack(rackPath));
+            DeviceInfo sequencerModel;
+            sequencerModel.pluginId = "stepsequencer";
+            sequencerModel.format = PluginFormat::Internal;
+            sequencerModel.loadState = DeviceLoadState::Loaded;
+            sequencerModel.name = "Seq A";
+            tracks.addDeviceToChainByPath(chainA, sequencerModel);
+            sequencerModel.name = "Seq B";
+            const auto sequencerB =
+                chainB.withDevice(tracks.addDeviceToChainByPath(chainB, sequencerModel));
+            tracks.addDeviceToChainByPath(chainPlain, model);
+
+            auto& expanded = ExpandedFaceplate::getInstance();
+            ExpandedFaceplateHost host;
+            host.setSize(1200, 800);
+            ChainPanel panel;
+            panel.setSize(1400, 400);
+            const auto lendTimeBend = [&] {
+                auto* sequencer = findUI<StepSequencerUI>(panel);
+                check(sequencer != nullptr, "the chain shows no Step Sequencer");
+                sequencer->onExpandClicked(*sequencer->findChildWithID("timeBend"));
+                check(expanded.isActive(), "the Time Bend did not go out");
+            };
+
+            panel.showChain(chainA);
+            lendTimeBend();
+            panel.showChain(chainB);
+            check(expanded.device() == sequencerB && expanded.faceplate() != nullptr &&
+                      expanded.faceplate()->getComponentID() == "timeBend",
+                  "the expansion did not move to the other chain's sequencer");
+            check(expanded.title().endsWith("Seq B"), "the expansion kept the old title");
+
+            panel.showChain(chainPlain);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+            check(!expanded.isActive(), "a device that cannot expand took the expansion");
+
+            panel.showChain(chainB);
+            lendTimeBend();
+            panel.showChain(chainEmpty);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+            check(!expanded.isActive(), "an empty position kept the expansion");
+
+            panel.showChain(chainB);
+            lendTimeBend();
+            panel.showChain(chainA);
+            expanded.collapse();
+            check(!expanded.isActive(), "a moved expansion did not collapse");
         }
         {
             // A stereo file draws in two lanes, as audio clips do: only the left lane lights up

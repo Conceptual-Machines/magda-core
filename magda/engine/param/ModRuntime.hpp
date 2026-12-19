@@ -3,14 +3,17 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <vector>
 
+#include "core/ModulatorType.hpp"
 #include "exec/RenderContext.hpp"
 #include "param/ModBridge.hpp"
 #include "param/ModSources.hpp"
+#include "param/ParamBlock.hpp"
 #include "param/ParamKey.hpp"
 
 /**
@@ -33,7 +36,9 @@
  *
  * Note-triggered: driven by MIDI reaching the modifier's scope, known before
  * the block resolves (PlanExecutor's MIDI prefix runs first), so the notes in
- * a block reach that block's modifiers.
+ * a block reach that block's modifiers. Each note takes effect at its own
+ * sample (#3530): the modifier advances up to it, takes it, and runs on, and
+ * the stretches it ran are its shape over the block.
  *
  * Audio-triggered: driven by the level of the track it watches, which is not
  * known before the block resolves since it's what that block's ops are about
@@ -62,11 +67,76 @@ struct ParamModifier;
  * structs: only one is ever live, so the padding buys a flat struct carried
  * by address with no discriminant to check.
  */
+/** @brief A note edge a modifier hears. */
+enum class ModNote : std::uint8_t { On, Off, AllOff, Trigger };
+
+/** @brief The notes that reached one modifier at one sample of a block. */
+struct ModNoteEvent {
+    int sample = 0;
+    std::uint16_t ons = 0;
+    std::uint16_t offs = 0;
+    /// Applied before the ons and offs, which arrived after it.
+    bool allOff = false;
+    /// A cross-track trigger (ModRuntime::trigger).
+    bool trigger = false;
+    /// The loudest note-on or trigger at this sample, 0 to 1.
+    float velocity = 0.0f;
+};
+
+/**
+ * @brief Notes waiting for their sample in the modifier's next advance.
+ *
+ * Sorted by sample, one entry per sample. A full queue folds a note into its neighbour, so a
+ * dense burst lands a little late rather than losing a note-off and latching the gate.
+ */
+struct ModNoteQueue {
+    static constexpr int kCapacity = 16;
+    std::array<ModNoteEvent, kCapacity> events{};
+    int count = 0;
+};
+
+/** @brief A note-on waiting out its modifier's start delay (#3531). */
+struct ModPendingStart {
+    /// From the start of the next block to advance.
+    double samplesLeft = 0.0;
+    /// Channel and note, so that note's note-off cancels it; -1 for a cross-track trigger.
+    int key = -1;
+    bool trigger = false;
+    float velocity = 1.0f;
+};
+
+/** @brief The starts a modifier's delay holds back, possibly across several blocks. */
+struct ModStartQueue {
+    static constexpr int kCapacity = 16;
+    std::array<ModPendingStart, kCapacity> starts{};
+    int count = 0;
+};
+
+/** @brief The notes an extension modulator hears before its next advance (#3638). */
+struct ModulatorNoteQueue {
+    static constexpr int kCapacity = 64;
+    std::array<magda::ModulatorNote, kCapacity> notes{};
+    int count = 0;
+};
+
 struct ModState {
     LfoState lfo;
     AdsrState adsr;
     RandomState random;
     FollowerState follower;
+
+    /// With the state rather than the runtime, so a plan swap between a note and its advance
+    /// carries the note too.
+    ModNoteQueue notes;
+    ModStartQueue delayed;
+
+    /// The last note's velocity, 0 to 1, which scales the output until the next note (#3532).
+    float velocity = 1.0f;
+
+    /// An extension modulator's voice, and the rate it was built for.
+    std::shared_ptr<magda::ModulatorVoice> voice;
+    double voiceRate = 0.0;
+    ModulatorNoteQueue heard;
 };
 
 /**
@@ -168,6 +238,33 @@ class ModRuntime {
     /// value for one nothing has advanced.
     float value(int index) const;
 
+    /// Output @p output of an extension modifier, or value() for -1 or a built-in kind.
+    float value(int index, int output) const;
+
+    /// Segments one modifier's shape holds per block; a busier block coarsens its last one.
+    static constexpr int kMaxShapeSegments = 32;
+
+    /**
+     * @brief Modifier @p index's output across this block, in this block's samples.
+     *
+     * Filled for a note-triggered modifier, whose notes land inside the block. Empty where the
+     * modifier holds value() for the whole block.
+     */
+    std::span<const ParamSegment> shape(int index) const;
+
+    /**
+     * @brief A note reaching modifier @p index at @p sample of @p block.
+     *
+     * Taken by the next advance, at that sample. One that arrives after the block resolved
+     * lands at the same sample of the next one. A note-on waits out the modifier's start delay
+     * first, and a note-off for the same @p key before then cancels it.
+     */
+    void queueNote(int index, const ParamTable& table, const BlockInfo& block, int sample,
+                   ModNote note, int key = -1, float velocity = 1.0f);
+
+    /// The scale a note of @p velocity (0 to 1) gives @p modifier's output.
+    static float velocityScaleFor(const ParamModifier& modifier, float velocity);
+
     /// Where modifier @p index has got to, for read-back taps and tests.
     /// Null for an index this runtime does not have.
     const ModState* state(int index) const;
@@ -219,6 +316,32 @@ class ModRuntime {
 
   private:
     ModState* mutableState(int index);
+    void advanceExtension(int index, ModState& state, const ParamModifier& modifier);
+
+    /// Take what @p event says, now.
+    void applyNote(int index, const ParamTable& table, const ModNoteEvent& event);
+
+    /// Take every queued note at once, and the delayed starts due within @p numSamples, for a
+    /// modifier that has no shape to put them in.
+    void drainNotes(int index, const ParamTable& table, int numSamples);
+
+    /// Advance a note-triggered modifier through its block, taking each note at its sample.
+    float advanceShaped(int index, const ParamTable& table, const ParamModifier& modifier,
+                        const LfoRate& rate);
+
+    /// Advance modifier @p index over the whole block, or the stretch @p block names.
+    float advanceOver(ModState& state, int index, const ParamTable& table,
+                      const ParamModifier& modifier, const LfoRate& rate,
+                      const sdk::ModBlock& block);
+
+    void pushShape(int index, int startSample, float startValue, float endValue);
+
+    /// Move the delayed starts due inside a block of @p numSamples into the note queue.
+    static void releaseDelayed(ModState& state, int numSamples);
+
+    /// Modifier @p modifier's start delay, in samples from @p sample of @p block.
+    double startDelaySamples(const ParamModifier& modifier, const BlockInfo& block,
+                             int sample) const;
 
     /// Work out which modifiers listen to which track, once per prepare.
     void buildListenerRouting(const ParamTable& table);
@@ -237,9 +360,18 @@ class ModRuntime {
     /// the table's own value for a kind with no engine yet.
     std::vector<float> values_;
 
+    /// kMaxShapeSegments per modifier, and how many of each this block filled.
+    std::vector<ParamSegment> shapes_;
+    std::vector<int> shapeCounts_;
+
     /// The addresses the states are held at, for the carry and for indexOf.
     std::vector<ParamKey> keys_;
     std::vector<ModKind> kinds_;
+    /// Each modifier's extension type, empty for a built-in kind.
+    std::vector<juce::String> types_;
+    /// Extension outputs: modifier i's are outputs_[outputOffsets_[i], outputOffsets_[i + 1]).
+    std::vector<float> outputs_;
+    std::vector<int> outputOffsets_;
 
     /// Which modifiers listen to which track: listeners_[listenerOffsets_[t],
     /// listenerOffsets_[t + 1]) listen to listened_[t]. One arena plus a

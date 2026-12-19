@@ -115,8 +115,9 @@ juce::String buildMidiContext(MagdaApi& api, const std::vector<ClipId>& clipIds,
             << " enabled=" << (clip.enabled ? "true" : "false")
             << " notes=" << static_cast<int>(clip.midiNotes.size());
         if (clip.loopEnabled) {
-            out << " loop_start=" << number(clip.loopStartBeats)
-                << " loop_length=" << number(clip.loopLengthBeats);
+            const auto fold = clip.midiFold();
+            out << " loop_start=" << number(fold.loopStartBeats)
+                << " loop_length=" << number(fold.loopLengthBeats);
         }
         if (clip.timeBend.isActive())
             out << " time_bend=\"" << sdk::sequencer::timeBendToText(clip.timeBend) << "\"";

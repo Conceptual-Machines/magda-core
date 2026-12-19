@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "../MidiClipTestAccess.hpp"
 #include "ClipCallback.hpp"
 #include "clip/ClipMidiSource.hpp"
 #include "clip/ClipSnapshotCompiler.hpp"
@@ -177,8 +178,12 @@ class Rig {
     }
 
     void publish(std::vector<ClipInfo> clips, double bpm = 120.0) {
+        publishLane(ClipLane{kTrack, std::move(clips)}, bpm);
+    }
+
+    void publishLane(ClipLane lane, double bpm = 120.0) {
         snapshot_ = std::make_shared<const ClipSnapshot>(
-            compileClipSnapshot({ClipLane{kTrack, std::move(clips)}}, {}, makeTempoMap(bpm)));
+            compileClipSnapshot({std::move(lane)}, {}, makeTempoMap(bpm)));
         feed_.publish(snapshot_);
     }
 
@@ -681,8 +686,8 @@ TEST_CASE("A looped clip repeats its notes and ends each pass", "[engine][clip][
     auto clip = makeMidiClip(1, 0.0, 8.0);
     clip.midiNotes.push_back(note(60, 0.0, 1.0));
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 2.0;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 2.0);
 
     Rig rig;
     rig.publish({clip});
@@ -704,8 +709,8 @@ TEST_CASE("A note running past the loop end is cut there", "[engine][clip][midi]
     auto clip = makeMidiClip(1, 0.0, 4.0);
     clip.midiNotes.push_back(note(60, 0.0, 3.0));
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 2.0;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 2.0);
 
     Rig rig;
     rig.publish({clip});
@@ -729,27 +734,30 @@ TEST_CASE("A note hanging over the loop start is struck at it", "[engine][clip][
     auto clip = makeMidiClip(1, 0.0, 8.0);
     clip.midiNotes.push_back(note(60, 1.5, 1.0));  // straddles the loop start at 2
     clip.loopEnabled = true;
-    clip.loopStartBeats = 2.0;
-    clip.loopLengthBeats = 2.0;
+    magda::test::setMidiLoopStart(clip, 2.0);
+    magda::test::setMidiLoopLength(clip, 2.0);
 
     Rig rig;
     rig.publish({clip});
 
     Recorder recorder;
-    rig.roll(0, blockOf(4.0) - 1, recorder);
+    rig.roll(0, blockOf(6.0) - 1, recorder);
 
-    // Struck at the pass start with what is left of it, on every pass.
-    CHECK(recorder.noteOns().size() >= 2);
-    CHECK(recorder.hanging().empty());
+    // The start is before the loop, so content 0..4 plays once (P3); the next pass, at 4,
+    // strikes what is left of the note at the loop start.
+    const auto ons = recorder.noteOns();
+    REQUIRE(ons.size() == 2);
+    CHECK(ons[0].beat() == Approx(1.5).margin(1e-9));
+    CHECK(ons[1].beat() == Approx(4.0).margin(1e-9));
 }
 
-TEST_CASE("midiOffset phases the loop", "[engine][clip][midi]") {
+TEST_CASE("The anchor phases the loop", "[engine][clip][midi]") {
     auto clip = makeMidiClip(1, 0.0, 4.0);
     clip.midiNotes.push_back(note(60, 1.0, 0.5));
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 2.0;
-    clip.midiOffset = 1.0;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 2.0);
+    magda::test::setMidiStart(clip, 1.0);
 
     Rig rig;
     rig.publish({clip});
@@ -765,10 +773,39 @@ TEST_CASE("midiOffset phases the loop", "[engine][clip][midi]") {
     CHECK(recorder.hanging().empty());
 }
 
-TEST_CASE("trimOffset moves the origin of a clip that does not loop", "[engine][clip][midi]") {
+TEST_CASE("A looped clip whose anchor carries float residue plays its first note",
+          "[engine][clip][midi][3683]") {
+    // The residue a seconds round trip left in a saved clip at 125 BPM.
+    auto clip = makeMidiClip(1, 2.0, 4.0);
+    clip.midiNotes.push_back(note(36, 0.0, 0.125));
+    clip.loopEnabled = true;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 2.0);
+    magda::test::setMidiStart(clip, 5.684341886080801e-14);
+    REQUIRE(clip.midiFold().anchorBeats == 0.0);
+
+    Rig rig;
+    rig.publish({clip});
+    Recorder recorder;
+
+    SECTION("rolling into the clip") {
+        rig.roll(0, blockOf(6.0) - 1, recorder);
+    }
+    SECTION("starting at the clip's start") {
+        rig.roll(blockOf(2.0), blockOf(6.0) - 1, recorder);
+    }
+
+    const auto ons = recorder.noteOns();
+    REQUIRE(ons.size() == 2);
+    CHECK(ons[0].beat() == Approx(2.0).margin(1e-9));
+    CHECK(ons[1].beat() == Approx(4.0).margin(1e-9));
+    CHECK(recorder.hanging().empty());
+}
+
+TEST_CASE("The anchor moves the origin of a clip that does not loop", "[engine][clip][midi]") {
     auto clip = makeMidiClip(1, 0.0, 4.0);
     clip.midiNotes.push_back(note(60, 2.0, 1.0));
-    clip.midiTrimOffset = 2.0;
+    magda::test::setMidiStart(clip, 2.0);
 
     Rig rig;
     rig.publish({clip});
@@ -791,7 +828,7 @@ TEST_CASE("Turning looping off does not shorten the clip", "[engine][clip][midi]
         clip.midiNotes.push_back(note(60, beat, 1.0));
 
     clip.loopEnabled = false;
-    clip.loopLengthBeats = 2.0;  // a leftover from before it was flattened
+    magda::test::setMidiLoopLength(clip, 2.0);  // a leftover from before it was flattened
 
     Rig rig;
     rig.publish({clip});
@@ -812,8 +849,8 @@ TEST_CASE("Nothing is left hanging by anything the transport does", "[engine][cl
     clip.midiNotes.push_back(note(60, 0.0, 8.0));  // long enough to straddle everything
     clip.midiNotes.push_back(note(67, 1.0, 6.0));
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 4.0;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 4.0);
 
     // Every section ends by stopping, because that is what a transport does and
     // because a roll that simply stops being asked for blocks is not one: notes
@@ -906,8 +943,8 @@ TEST_CASE("A note swung past its loop pass does not outlive it", "[engine][clip]
     auto clip = makeMidiClip(1, 0.0, 6.0);
     clip.midiNotes.push_back(note(60, 1.35, 0.02));
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 1.4;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 1.4);
     clip.timeBend = swingBend();
 
     Rig rig;
@@ -940,8 +977,8 @@ TEST_CASE("A swung note-off past its loop pass is held back to the wrap", "[engi
     auto clip = makeMidiClip(1, 0.0, 6.0);
     clip.midiNotes.push_back(note(60, 1.0, 0.35));  // ends at 1.35, grooves past 1.4
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 1.4;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 1.4);
     clip.timeBend = swingBend();
 
     Rig rig;
@@ -974,6 +1011,31 @@ TEST_CASE("A swung note-off past its loop pass is held back to the wrap", "[engi
         CHECK(offs[i].beat() <= Approx((pass + 1.0) * 1.4).margin(1e-9));
     }
 
+    CHECK(recorder.hanging().empty());
+}
+
+TEST_CASE("A swung note a swap strikes still ends where its swing ends it",
+          "[engine][clip][midi][3726]") {
+    // A swung note carries its end with it, since no note-off in the list says where it is.
+    // One struck by a swap, here a pitch changed while it sounds, must carry it too.
+    auto clip = makeMidiClip(1, 0.0, 8.0);
+    clip.midiNotes.push_back(note(64, 0.5, 0.4));  // swung to 0.665, ends at 1.065
+    clip.timeBend = swingBend();
+
+    Rig rig;
+    rig.publish({clip});
+    Recorder recorder;
+    rig.roll(0, blockOf(0.8), recorder);
+
+    auto moved = clip;
+    moved.midiNotes.front() = note(65, 0.5, 0.4);
+    rig.publish({moved});
+    rig.roll(blockOf(0.8) + 1, blockOf(4.0), recorder);
+
+    const auto offs = recorder.ofKind(
+        [](const juce::MidiMessage& m) { return m.isNoteOff() && m.getNoteNumber() == 65; });
+    REQUIRE(offs.size() == 1);
+    CHECK(offs.front().beat() == Approx(1.065).margin(1.0e-3));
     CHECK(recorder.hanging().empty());
 }
 
@@ -1461,8 +1523,8 @@ TEST_CASE("An odd-length loop swings each pass differently", "[engine][clip][mid
     auto clip = makeMidiClip(1, 0.0, 6.0);
     clip.midiNotes.push_back(note(60, 0.0, 0.25));
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 1.5;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 1.5);
     clip.timeBend = swingBend();
 
     Rig rig;
@@ -1639,8 +1701,8 @@ TEST_CASE("Adjacent notes release before retriggering at fractional sample posit
         auto clip = makeMidiClip(99, 0.0, 0.5);
         clip.midiNotes.push_back(note(25, 0.0, 1.0));
         clip.loopEnabled = true;
-        clip.loopStartBeats = 0.0;
-        clip.loopLengthBeats = 0.0625;
+        magda::test::setMidiLoopStart(clip, 0.0);
+        magda::test::setMidiLoopLength(clip, 0.0625);
         clips.push_back(clip);
     }
     SECTION("a held note retriggers in the next clip") {
@@ -1801,8 +1863,8 @@ TEST_CASE("A bent looped clip ends every note it strikes inside its pass",
     auto clip = fourQuarters(12.0);
     clip.midiNotes.push_back(note(72, 2.9, 0.8));  // runs past the 3-beat loop end
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 3.0;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 3.0);
     clip.timeBend = bendOf(magda::sdk::sequencer::TimeBendShape::RushThenDrag);
     clip.timeBend.cycles = 3;
 
@@ -1839,4 +1901,178 @@ TEST_CASE("Locating into a bent note strikes it", "[engine][clip][midi][timebend
 
     rig.roll(blockOf(2.0) + 1, blockOf(8.0), recorder);
     CHECK(recorder.hanging().empty());
+}
+
+// =============================================================================
+// Events extensions add (#3640)
+// =============================================================================
+
+namespace {
+
+magda::GeneratedMidiEvent generatedNote(int number, double beat, double lengthBeats) {
+    return {beat, 0x90, static_cast<std::uint8_t>(number), 100, lengthBeats};
+}
+
+magda::GeneratedMidiEvent generatedController(int controller, int value, double beat) {
+    return {beat, 0xb0, static_cast<std::uint8_t>(controller), static_cast<std::uint8_t>(value),
+            0.0};
+}
+
+}  // namespace
+
+TEST_CASE("Generated events sort with the clip's own and are marked",
+          "[engine][clip][midi][3640]") {
+    auto clip = makeMidiClip(1, 0.0, 4.0);
+    clip.midiNotes.push_back(note(60, 1.0, 1.0));
+
+    auto list = compileMidiEvents(clip, 0.0);
+    magda::engine::addGeneratedEvents(
+        list, {generatedNote(67, 2.0, 1.5), generatedController(74, 90, 1.0)});
+    REQUIRE(list.events.size() == 5);
+
+    // The controller lands before the authored note at the same beat.
+    CHECK(list.events[0].kind() == 0xb0u);
+    CHECK(list.events[0].generated);
+    CHECK(list.events[1].isNoteOn());
+    CHECK_FALSE(list.events[1].generated);
+
+    // A generated note gets its note-off from its length.
+    CHECK(list.events[3].isNoteOn());
+    CHECK(list.events[3].generated);
+    CHECK(list.events[3].endBeat == Approx(3.5));
+    CHECK(list.events[4].isNoteOff());
+    CHECK(list.events[4].generated);
+    CHECK(list.events[4].beat == Approx(3.5));
+    CHECK(list.longestNoteBeats == Approx(1.5));
+
+    // The controller is chased like an authored one.
+    REQUIRE(list.controllers.size() == 1);
+    CHECK(list.controllers.front().controller == 74);
+}
+
+TEST_CASE("A generated note-off or zero-length note is dropped", "[engine][clip][midi][3640]") {
+    auto clip = makeMidiClip(1, 0.0, 4.0);
+    auto list = compileMidiEvents(clip, 0.0);
+    magda::engine::addGeneratedEvents(list, {generatedNote(60, 0.0, 0.0), {1.0, 0x80, 60, 0, 0.0}});
+    CHECK(list.events.empty());
+}
+
+TEST_CASE("Generated notes play on every loop pass", "[engine][clip][midi][3640]") {
+    auto clip = makeMidiClip(1, 0.0, 8.0);
+    clip.loopEnabled = true;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 2.0);
+
+    ClipLane lane{kTrack, {clip}};
+    lane.generatedMidi[clip.id] = {generatedNote(62, 0.5, 1.0)};
+
+    Rig rig;
+    rig.publishLane(lane);
+
+    Recorder recorder;
+    rig.roll(0, blockOf(8.0) - 1, recorder);
+
+    const auto ons = recorder.noteOns();
+    REQUIRE(ons.size() == 4);
+    for (std::size_t i = 0; i < ons.size(); ++i) {
+        CHECK(ons[i].message.getNoteNumber() == 62);
+        CHECK(ons[i].beat() == Approx(0.5 + static_cast<double>(i) * 2.0).margin(1e-9));
+    }
+    CHECK(recorder.hanging().empty());
+}
+
+TEST_CASE("Locating into a generated note strikes it", "[engine][clip][midi][3640]") {
+    auto clip = makeMidiClip(1, 0.0, 8.0);
+    ClipLane lane{kTrack, {clip}};
+    lane.generatedMidi[clip.id] = {generatedNote(64, 0.0, 6.0), generatedController(1, 50, 1.0)};
+
+    Rig rig;
+    rig.publishLane(lane);
+
+    Recorder recorder;
+    rig.locate(blockOf(3.0), recorder);
+    REQUIRE(recorder.noteOns().size() == 1);
+    CHECK(recorder.noteOns().front().message.getNoteNumber() == 64);
+    REQUIRE(recorder.controllers().size() == 1);
+    CHECK(recorder.controllers().front().message.getControllerValue() == 50);
+
+    rig.roll(blockOf(3.0) + 1, blockOf(8.0), recorder);
+    CHECK(recorder.hanging().empty());
+}
+
+TEST_CASE("A session slot plays its clip's generated events", "[engine][clip][midi][3640]") {
+    auto clip = makeMidiClip(5, 0.0, 4.0);
+    clip.view = magda::ClipView::Session;
+    clip.sceneIndex = 0;
+
+    ClipLane lane;
+    lane.trackId = kTrack;
+    lane.session.push_back(clip);
+    lane.generatedMidi[clip.id] = {generatedNote(60, 1.0, 1.0)};
+
+    const auto snapshot = compileClipSnapshot({lane}, {}, makeTempoMap());
+    REQUIRE(snapshot.tracks.size() == 1);
+    REQUIRE(snapshot.tracks.front().session.size() == 1);
+    const auto& midi = snapshot.tracks.front().session.front().midi;
+    REQUIRE(midi.size() == 1);
+    REQUIRE(midi.front().events.events.size() == 2);
+    CHECK(midi.front().events.events.front().generated);
+}
+
+TEST_CASE("A generated keyswitch plays before a note on its beat", "[engine][clip][midi][3640]") {
+    auto clip = makeMidiClip(1, 0.0, 4.0);
+    clip.midiNotes.push_back(note(60, 1.0, 1.0));
+
+    auto list = compileMidiEvents(clip, 0.0);
+    magda::engine::addGeneratedEvents(list, {generatedNote(24, 1.0, 0.25)});
+
+    REQUIRE(list.events.size() == 4);
+    REQUIRE(list.events[0].isNoteOn());
+    CHECK(list.events[0].generated);
+    CHECK(list.events[0].data1 == 24);
+    CHECK(list.events[1].isNoteOn());
+    CHECK(list.events[1].data1 == 60);
+}
+
+TEST_CASE("A generated note under a clip note of its pitch does not cut it",
+          "[engine][clip][midi][3640]") {
+    SECTION("the generated note first") {
+        auto clip = makeMidiClip(1, 0.0, 8.0);
+        clip.midiNotes.push_back(note(60, 1.0, 3.0));
+        ClipLane lane{kTrack, {clip}};
+        lane.generatedMidi[clip.id] = {generatedNote(60, 0.0, 2.0)};
+
+        auto list = compileMidiEvents(clip, 0.0);
+        magda::engine::addGeneratedEvents(list, lane.generatedMidi[clip.id]);
+        std::vector<double> offs;
+        for (const auto& event : list.events)
+            if (event.isNoteOff())
+                offs.push_back(event.beat);
+        REQUIRE(offs.size() == 1);
+        CHECK(offs.front() == Approx(4.0));
+        CHECK(list.events.front().endBeat == Approx(1.0));
+
+        Rig rig;
+        rig.publishLane(lane);
+        Recorder recorder;
+        rig.roll(0, blockOf(8.0) - 1, recorder);
+        CHECK(recorder.hanging().empty());
+        REQUIRE(recorder.noteOffs().size() == 1);
+        CHECK(recorder.noteOffs().front().beat() == Approx(4.0).margin(1e-9));
+    }
+
+    SECTION("the clip note first") {
+        auto clip = makeMidiClip(1, 0.0, 8.0);
+        clip.midiNotes.push_back(note(60, 0.0, 4.0));
+        ClipLane lane{kTrack, {clip}};
+        lane.generatedMidi[clip.id] = {generatedNote(60, 1.0, 1.0)};
+
+        Rig rig;
+        rig.publishLane(lane);
+        Recorder recorder;
+        rig.roll(0, blockOf(8.0) - 1, recorder);
+        CHECK(recorder.hanging().empty());
+        REQUIRE(recorder.noteOffs().size() == 1);
+        CHECK(recorder.noteOffs().front().beat() == Approx(2.0).margin(1e-9));
+    }
 }

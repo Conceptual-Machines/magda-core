@@ -536,9 +536,9 @@ class SelectionManager {
     // ========================================================================
 
     /**
-     * @brief Set a time range selection (clears track and clip selection)
+     * @brief Set a time range selection in beats (clears track and clip selection)
      */
-    void selectTimeRange(double startTime, double endTime, const std::vector<TrackId>& trackIds);
+    void selectTimeRange(double startBeats, double endBeats, const std::vector<TrackId>& trackIds);
 
     /**
      * @brief Get the current time range selection

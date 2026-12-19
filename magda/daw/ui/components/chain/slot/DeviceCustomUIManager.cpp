@@ -42,6 +42,7 @@
 #include "core/DrumGridPads.hpp"
 #include "core/MidiFileWriter.hpp"
 #include "core/PadCommands.hpp"
+#include "core/PadSettings.hpp"
 #include "core/PresetDrops.hpp"
 #include "core/RackDevices.hpp"
 #include "core/SelectionManager.hpp"
@@ -1204,6 +1205,12 @@ bool DeviceCustomUIManager::createRegisteredFaceplate(const magda::DeviceInfo& d
     faceplate_->onSettingsChanged = [this](const juce::NamedValueSet& settings) {
         writeDeviceSettings(devicePath_, settings);
     };
+    faceplate_->renderedDevice = queryFollowing(
+        renderedPath_,
+        [](const magda::ChainNodePath& path) -> std::shared_ptr<daw::audio::MagdaDevice> {
+            auto* engine = magda::TrackManager::getInstance().getAudioEngine();
+            return engine != nullptr ? engine->renderedDevice(path) : nullptr;
+        });
     parent.addAndMakeVisible(*faceplate_);
     update(device);
     return true;
@@ -1337,7 +1344,7 @@ void DeviceCustomUIManager::showPad(int padIndex, const magda::ChainInfo* pad) {
 
     const auto name = magda::padHasDevices(*pad) ? magda::padDisplayName(*pad) : pad->name;
     drumGridUI_->updatePadInfo(padIndex, name, pad->muted, pad->solo, pad->volume, pad->pan,
-                               pad->id, pad->bypassed, pad->rootNote);
+                               pad->id, pad->bypassed, pad->rootNote, pad->chokeGroup);
 }
 
 bool DeviceCustomUIManager::createDrumGridUI(const magda::DeviceInfo& device,
@@ -1477,6 +1484,15 @@ bool DeviceCustomUIManager::createDrumGridUI(const magda::DeviceInfo& device,
             [padIndex, updatePadFromModel]() { updatePadFromModel(padIndex); });
     };
 
+    drumGridUI_->onPadChokeChanged = [postPadEdit, updatePadFromModel](int padIndex, int group) {
+        postPadEdit(
+            "Set Pad Choke Group",
+            [padIndex, group](const magda::ChainNodePath& grid) {
+                magda::TrackManager::getInstance().setPadChokeGroup(grid, padIndex, group);
+            },
+            [padIndex, updatePadFromModel]() { updatePadFromModel(padIndex); });
+    };
+
     // Plugin drag and drop onto pads: an instrument replaces the pad
     drumGridUI_->onPluginDropped = [postPadEdit, updatePadFromModel,
                                     loadSampleToPad](int padIndex, const juce::DynamicObject& obj) {
@@ -1542,6 +1558,28 @@ bool DeviceCustomUIManager::createDrumGridUI(const magda::DeviceInfo& device,
             cb.onLayoutChanged();
     };
     drumGridUI_->onPageChanged = drumGridUI_->onLayoutChanged;
+
+    // The pad tools edit every pad, so the shown pad's chain is built again after them.
+    using PadTool = void (*)(const magda::ChainNodePath&, int);
+    const auto padTool = [this, gridPath](PadTool tool) {
+        return [this, gridPath, tool](int padIndex) {
+            juce::MessageManager::callAsync(
+                [safeUi = juce::Component::SafePointer<DrumGridUI>(drumGridUI_.get()),
+                 grid = gridPath(), tool, padIndex] {
+                    if (!grid.isValid())
+                        return;
+                    tool(grid, padIndex);
+                    if (safeUi != nullptr)
+                        safeUi->refreshPadChain();
+                });
+        };
+    };
+    drumGridUI_->onCopySettingsRequested = padTool(&magda::pad_settings::copySettingsToSiblings);
+    drumGridUI_->onResetSettingsRequested = padTool(&magda::pad_settings::resetPadSettings);
+    drumGridUI_->onCopyEffectsRequested =
+        padTool([](const magda::ChainNodePath& grid, int padIndex) {
+            magda::pad_settings::copyEffectsToSiblings(grid, padIndex);
+        });
 
     drumGridUI_->onAnalyzePadRoleRequested = [this, cb = callbacks, gridPath](int padIndex) {
         if (!cb.getNodePath)
@@ -1648,6 +1686,15 @@ bool DeviceCustomUIManager::createDrumGridUI(const magda::DeviceInfo& device,
                 updatePadFromModel(srcPad);
                 updatePadFromModel(dstPad);
             });
+    };
+
+    drumGridUI_->onPadCopied = [postPadEdit, updatePadFromModel](int srcPad, int dstPad) {
+        postPadEdit(
+            "Copy Pad",
+            [srcPad, dstPad](const magda::ChainNodePath& grid) {
+                magda::TrackManager::getInstance().copyPad(grid, srcPad, dstPad);
+            },
+            [dstPad, updatePadFromModel]() { updatePadFromModel(dstPad); });
     };
 
     // The master-out row mixes the pad's channel, and only what moved becomes an undo step (#3010).
@@ -1838,6 +1885,16 @@ bool DeviceCustomUIManager::createDrumGridUI(const magda::DeviceInfo& device,
         });
     };
 
+    // The grid is rebuilt with its slot, so its page lives on the model's device (#3482).
+    const int page = device.padPage.value_or(magda::kDefaultPadPage);
+    drumGridUI_->showView(page, device.selectedPad.value_or(page * magda::kPadsPerPage));
+    drumGridUI_->onViewChanged = [gridPath](int shownPage, int selectedPad) {
+        if (auto* live = magda::TrackManager::getInstance().getDeviceInChainByPath(gridPath())) {
+            live->padPage = shownPage;
+            live->selectedPad = selectedPad;
+        }
+    };
+
     parent.addAndMakeVisible(*drumGridUI_);
     update(device);
     return true;
@@ -2013,6 +2070,7 @@ void DeviceCustomUIManager::create(const magda::DeviceInfo& device, juce::Compon
 
 void DeviceCustomUIManager::setDevicePath(const magda::ChainNodePath& path) {
     devicePath_ = path;
+    *renderedPath_ = path;
     if (auto* basicContext = dynamic_cast<magda::BasicDeviceUiContext*>(deviceUiContext_.get())) {
         basicContext->setPath(path);
     }
@@ -2113,6 +2171,7 @@ void DeviceCustomUIManager::detachFromLivePlugin() {
         struckUI_->setLivePlugin(nullptr);
 
     devicePath_ = {};
+    *renderedPath_ = {};
     boundDevice_.reset();
     analyzerDevice_ = nullptr;
     oscilloscopeTelemetry_.reset();

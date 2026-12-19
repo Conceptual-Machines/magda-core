@@ -547,6 +547,14 @@ TEST_CASE("Migration ladder rebuilds media_file to accept kind='progression'",
                 nullptr, nullptr, nullptr) == SQLITE_OK);
     REQUIRE(sqlite3_exec(db, "INSERT INTO media_tag VALUES (42, 'amen', 1.0, 'path')", nullptr,
                          nullptr, nullptr) == SQLITE_OK);
+    // An absolute path libraryPath rewrites sends v10 through its merge, which reads labels_json.
+    TempDir dir;
+    const auto unresolved = (dir.path() / "sub" / ".." / "kick.wav").string();
+    const auto insertUnresolved =
+        "INSERT INTO media_file (id, path, kind, format, size_bytes, mtime_ns, indexed_at) "
+        "VALUES (43, '" +
+        unresolved + "', 'audio', 'wav', 10, 1, 2)";
+    REQUIRE(sqlite3_exec(db, insertUnresolved.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK);
 
     // The old CHECK rejects 'progression'.
     REQUIRE(sqlite3_exec(db,
@@ -554,6 +562,10 @@ TEST_CASE("Migration ladder rebuilds media_file to accept kind='progression'",
                          "indexed_at) VALUES ('p.mid', 'progression', 'mid', 0, 0, 0)",
                          nullptr, nullptr, nullptr) != SQLITE_OK);
 
+    // Opening a file runs the schema first, which adds the tables later versions brought.
+    REQUIRE(sqlite3_exec(db, magda::media::kSchemaSql, nullptr, nullptr, nullptr) == SQLITE_OK);
+    REQUIRE(sqlite3_exec(db, magda::media::kSearchIndexSql, nullptr, nullptr, nullptr) ==
+            SQLITE_OK);
     migrateMediaDatabase(db, 8);
     REQUIRE(sqlite3_exec(db, "SELECT labels_json FROM media_file", nullptr, nullptr, nullptr) ==
             SQLITE_OK);
@@ -600,4 +612,47 @@ TEST_CASE("Fresh DB reports current schema version and accepts progression rows"
     REQUIRE_NOTHROW(db.execute("INSERT INTO media_file "
                                "(path, kind, format, size_bytes, mtime_ns, indexed_at) "
                                "VALUES ('p.mid', 'progression', 'mid', 0, 0, 0)"));
+}
+
+TEST_CASE("Library settings round-trip and update in place", "[media_db][schema][3240]") {
+    MediaDatabase db(":memory:");
+    CHECK_FALSE(db.setting("presets_indexed_version").has_value());
+
+    db.setSetting("presets_indexed_version", "1.0.0");
+    db.setSetting("presets_indexed_version", "1.0.1");
+    CHECK(db.setting("presets_indexed_version") == std::optional<std::string>("1.0.1"));
+}
+
+TEST_CASE("A search index from before v15 becomes one whose rows can be deleted",
+          "[media_db][migration][fts]") {
+    TempDir dir;
+    const auto dbPath = dir.path() / "media.db";
+    {
+        MediaDatabase db(dbPath);
+        db.execute("DROP TABLE media_fts;"
+                   "CREATE VIRTUAL TABLE media_fts USING fts5(path_text, tag_text, content='', "
+                   "tokenize='unicode61 remove_diacritics 2');"
+                   "INSERT INTO media_file (path, kind, format, size_bytes, mtime_ns, indexed_at) "
+                   "VALUES ('/lib/Reese.wav', 'audio', 'wav', 1, 1, 1);"
+                   "INSERT INTO media_fts (rowid, path_text, tag_text) "
+                   "SELECT id, 'lib reese wav', '' FROM media_file;"
+                   "PRAGMA user_version = 14;");
+        REQUIRE_THROWS(db.execute("DELETE FROM media_fts"));
+    }
+
+    MediaDatabase db(dbPath);
+    REQUIRE(db.schemaVersion() == kSchemaVersion);
+    const auto matches = [&] {
+        sqlite3_stmt* stmt = nullptr;
+        sqlite3_prepare_v2(db.handle(),
+                           "SELECT COUNT(*) FROM media_fts WHERE media_fts MATCH 'reese'", -1,
+                           &stmt, nullptr);
+        sqlite3_step(stmt);
+        const int n = sqlite3_column_int(stmt, 0);
+        sqlite3_finalize(stmt);
+        return n;
+    };
+    CHECK(matches() == 1);
+    db.execute("DELETE FROM media_fts WHERE rowid IN (SELECT id FROM media_file)");
+    CHECK(matches() == 0);
 }

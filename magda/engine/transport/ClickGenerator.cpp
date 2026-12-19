@@ -100,8 +100,11 @@ void ClickGenerator::render(const TempoMap& tempo, const ClickSettings& click,
     if (!click.enabled && !countingIn)
         return;
 
-    // A stopped block covers no beats, so this walks nothing and the metronome
-    // falls silent without being told to.
+    // A stopped block's beats are empty. The tick grid's epsilon can still return a beat just
+    // behind it, which would retrigger every block while the playhead rests there (#3669).
+    if (!(block.beats.end > block.beats.start))
+        return;
+
     for (auto tick = tempo.tickAtOrAfter(block.beats.start); tick.beat < block.beats.end;
          tick = tempo.tickAtOrAfter(tick.nextBeat)) {
         const auto offset = block.eventForBeat(tick.beat);

@@ -12,12 +12,18 @@
 #include "VelocityLaneUtils.hpp"
 #include "core/ClipInfo.hpp"
 #include "core/ClipManager.hpp"
+#include "core/ClipOperations.hpp"
 
 namespace magda {
 
 namespace {
 double timelineStartBeats(const ClipInfo& clip, double bpm) {
     return clip.getStartBeats(bpm);
+}
+
+/// The content beat drawn at the clip's start, as the note grid places it.
+double visibleStartBeat(const ClipInfo& clip) {
+    return ClipOperations::getMidiVisibleRange(clip).startBeat;
 }
 }  // namespace
 
@@ -144,12 +150,14 @@ size_t VelocityLaneComponent::findNoteAtX(int x) const {
     double bestDist = maxSnapBeats;
 
     const double clickBeat = pixelToBeat(x);
+    const double visibleStart = visibleStartBeat(*clip);
 
     for (size_t i = 0; i < clip->midiNotes.size(); ++i) {
         const auto& note = clip->midiNotes[i];
         if (!passesFilter(note))
             continue;
-        double noteStart = relativeMode_ ? note.startBeat : (clipStartBeats_ + note.startBeat);
+        double noteStart =
+            (relativeMode_ ? note.startBeat : (clipStartBeats_ + note.startBeat)) - visibleStart;
         double dist = std::abs(clickBeat - noteStart);
 
         if (dist < bestDist) {
@@ -234,7 +242,7 @@ void VelocityLaneComponent::updateCurveHandle() {
     // Position at horizontal midpoint of selected notes
     double firstBeat = clip->midiNotes[sortedSelectedIndices_.front()].startBeat;
     double lastBeat = clip->midiNotes[sortedSelectedIndices_.back()].startBeat;
-    double midBeat = (firstBeat + lastBeat) * 0.5;
+    double midBeat = (firstBeat + lastBeat) * 0.5 - visibleStartBeat(*clip);
 
     if (relativeMode_) {
         curveHandleX_ = beatToPixel(midBeat);
@@ -371,6 +379,7 @@ void VelocityLaneComponent::paint(juce::Graphics& g) {
                 double clipAbsStartBeats = timelineStartBeats(*clip, tempo);
                 noteStart += clipAbsStartBeats;
             }
+            noteStart -= visibleStartBeat(*clip);
 
             int x = beatToPixel(noteStart);
             int barWidth =
@@ -440,6 +449,7 @@ void VelocityLaneComponent::paint(juce::Graphics& g) {
                 }
                 clipAbsOffset = timelineStartBeats(*curveClip, tempo);
             }
+            clipAbsOffset -= visibleStartBeat(*curveClip);
 
             // Draw curve line through selected notes
             juce::Path curvePath;

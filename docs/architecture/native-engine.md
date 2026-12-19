@@ -231,7 +231,17 @@ dependency the plan does not connect. The rule is stated once, in `plan/RackNest
 
 The op vocabulary is deliberately small: `ClipAudio`, `ClipMidi`, `AudioInput`, `MidiInput`,
 `Device`, `MixAudio`, `MergeMidi`, `Subtract`, `Delay`, `Crossfade`, `Gain`, `Fader`, `SendTap`,
-`Meter`, `ModSource`, `Output`.
+`Meter`, `ModSource`, `Output`, `OutputSelect`.
+
+**The output select chooses what reaches the master's hardware output** (#3081). It is compiled
+only while the host plays audition sources: files on tracks of their own that skip the master
+chain and fader. Its first input is the master path; the others are the audition sources, each
+aligned to the master chain's latency by the usual input delays. Which one is heard is a value,
+so switching recompiles nothing, and the select runs at the callback, so a switch is heard at the
+next block. A switch crossfades at constant power over 15 ms. An output meter after it reads what
+is heard. The master meter and the master tap stay on the master path. The host's own tracks
+(the master input and the audition sources) are solo-safe: soloing a track in the project does
+not silence them.
 
 **A device's sidechain is a slot fed from a modelled source** (#2329). The `Device` op's three
 inputs are `[audio, MIDI, sidechain]`, and `SidechainConfig` says more than which track the key
@@ -629,7 +639,10 @@ gets three grid points at 120 BPM and about a hundred here. It also moves with t
 8 Hz at 30 BPM and 128 Hz at 480 for the same drawn curve, when smoothness is a wall-clock
 property. The floor bounds the cost at about ten messages per block per controller (#1193).
 
-`midiOffset` applies to a clip that does not loop.
+A MIDI clip's placement over its content is one read position, `midiAnchorBeats`: the content beat
+the clip's start reads, looped or not. `core/MidiClipFold.hpp` folds it with the loop region into
+passes, and the engine, the editors, the arrangement painter, flatten and the clipboard all read
+the clip through that one fold.
 
 ---
 
@@ -637,7 +650,7 @@ property. The floor bounds the cost at about ten messages per block per controll
 
 **The corpus** ([#2040](https://github.com/Conceptual-Machines/magda-core/issues/2040), `tests/NullDiff*`)
 is a set of projects built as model values and rendered offline by the native leg
-(`tests/NullDiffNativeLeg.cpp`), runs in `magda_tests` under `[nulldiff]`, and prints its case
+(`tests/NullDiffNativeLeg.cpp`), runs in `magda_engine_tests` under `[nulldiff]`, and prints its case
 count in the canonical report. Nothing is golden: no reference render is checked in. The material
 is chosen per case, never the tolerance: impulses and steps where sample-exact placement is
 asserted, band-limited material where an interpolator or stretcher sits in the path.
@@ -666,13 +679,13 @@ phase of the cell grid. Internal-device projects are held to bit identity; a pro
 external plugin is compared within an epsilon it declares, refused on a project with no plugin.
 
 **Properties over generated edits** ([#2077](https://github.com/Conceptual-Machines/magda-core/issues/2077),
-`tests/PlanEdit*`, `magda_tests`): a seeded generator strings together the edits a user can
+`tests/PlanEdit*`, `magda_engine_tests`): a seeded generator strings together the edits a user can
 perform, each addressed by the id of what it touches, and failures shrink to the edits that
 caused them. Four properties: carry (checked both ways against a signature built from the two
 plans), retirement (`carriedFrom` is a partial injection whose complement is `retired`),
 alignment (every fan-in arrives at one latency), and the null (a track no edit reaches records
 the same samples with or without those edits). The ordinary run takes about eight seconds; the
-deep sweep, `./magda_tests "[deep]"`, is four thousand sequences of forty edits and takes about
+deep sweep, `./magda_engine_tests "[deep]"`, is four thousand sequences of forty edits and takes about
 eight minutes. Use it when the differ or the crossfade pass changes.
 
 **Plan goldens** ([#2076](https://github.com/Conceptual-Machines/magda-core/issues/2076)) pin
@@ -721,16 +734,16 @@ make test
 Its tests are ordinary Catch2 model-level tests, tagged `[engine]`:
 
 ```
-./cmake-build-debug/tests/magda_tests "[engine]"
+./cmake-build-debug/tests/magda_engine_tests "[engine]"
 ```
 
 Useful narrower tags while working on one part: `[plan]`, `[clip]`, `[exec]`, `[io]`,
 `[transport]`, `[session]`, `[tap]`, `[offline]`, and inside those `[compiler]`, `[diff]`,
 `[pdc]`, `[crossfade]`, `[voice]`, `[pool]`, `[stretch]`.
 
-The corpus and its gates are in `magda_tests` too: `[nulldiff]` holds the comparators against
+The corpus and its gates are in `magda_engine_tests` too: `[nulldiff]` holds the comparators against
 known-bad pairs, the corpus's declarations and the native leg, and `[blocksize]` inside it renders
-the whole corpus four times and is the slowest thing in `magda_tests`. The trimmed-launch checks
+the whole corpus four times and is the slowest thing in `magda_engine_tests`. The trimmed-launch checks
 run in `magda_juce_tests`:
 
 ```

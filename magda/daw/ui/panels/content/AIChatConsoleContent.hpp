@@ -28,6 +28,7 @@
 #include "../../../core/ViewModeController.hpp"
 #include "../../../project/ProjectManager.hpp"
 #include "../../code/ChatPromptTokeniser.hpp"
+#include "../../components/common/ProposalControls.hpp"
 #include "ConsoleTranscript.hpp"
 #include "PanelContent.hpp"
 #include "SlashCommands.hpp"
@@ -99,7 +100,8 @@ class AIChatConsoleContent : public PanelContent,
 
     // PluginPreferences::Listener: keep @plugin autocomplete aligned with the
     // preferred AU/VST3 presentation list.
-    void externalPluginFormatPreferenceChanged(magda::PluginFormat preference) override;
+    void externalPluginFormatPreferenceChanged(
+        std::optional<magda::PluginFormat> preference) override;
 
     // SelectionManagerListener
     void selectionTypeChanged(magda::SelectionType newType) override;
@@ -183,6 +185,7 @@ class AIChatConsoleContent : public PanelContent,
         void paint(juce::Graphics& g) override;
     };
     ContextLabel contextLabel_;
+    ProposalControls proposalControls_;  ///< shown while an agent proposal is staged (#3488)
     // Track whose colour fills the chip's square; invalid for multi-track targets.
     magda::TrackId contextTrackId_ = magda::INVALID_TRACK_ID;
     juce::DrawableButton sendButton_{"send", juce::DrawableButton::ImageFitted};

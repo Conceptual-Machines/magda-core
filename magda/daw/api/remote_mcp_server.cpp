@@ -39,6 +39,8 @@
 #include "remote_audit.hpp"
 #include "remote_clients.hpp"
 #include "remote_http_auth.hpp"
+#include "remote_mcp_prompts.hpp"
+#include "remote_process.hpp"
 #include "remote_service.hpp"
 #include "remote_subscriptions.hpp"
 
@@ -52,6 +54,8 @@ constexpr const char* kProtocolVersionHeader = "MCP-Protocol-Version";
 constexpr const char* kMethodHeader = "Mcp-Method";
 constexpr const char* kNameHeader = "Mcp-Name";
 constexpr const char* kSessionHeader = "Mcp-Session-Id";
+/// Sent by `magda-mcp` at `initialize`: the session ends when that process does (#3625).
+constexpr const char* kClientPidHeader = "Magda-Client-Pid";
 
 /// The sentinel a client wraps a header value in when it is not plain ASCII.
 constexpr const char* kBase64Prefix = "=?base64?";
@@ -187,6 +191,8 @@ struct EventStream {
     std::condition_variable ready;
     std::deque<std::string> outbox;
     McpEndpoint::ListenFilter filter;
+    /// The prompt list this client was last told about; empty until its acknowledgment is queued.
+    std::optional<juce::String> promptsSeen;
     bool closed = false;
 
     /**
@@ -243,6 +249,31 @@ struct EventStream {
         }
         ready.notify_one();
         return true;
+    }
+
+    /// Starts prompt change notices from @p current, once the acknowledgment is queued.
+    void startPromptNotices(juce::String current) {
+        const std::scoped_lock lock(mutex);
+        if (filter.promptsListChanged)
+            promptsSeen = std::move(current);
+    }
+
+    /// Tells the client the prompt list moved; a full outbox leaves the notice due next sweep.
+    void notePrompts(const juce::String& current) {
+        {
+            const std::scoped_lock lock(mutex);
+            if (closed || !promptsSeen || *promptsSeen == current ||
+                static_cast<int>(outbox.size()) >= capacity)
+                return;
+            outbox.push_back(sseData(McpEndpoint::promptsListChanged(subscriptionId)));
+            promptsSeen = current;
+        }
+        ready.notify_one();
+    }
+
+    bool wantsPrompts() const {
+        const std::scoped_lock lock(mutex);
+        return !closed && promptsSeen.has_value();
     }
 
     /**
@@ -321,6 +352,8 @@ struct Session {
     /// leave every later one anonymous.
     juce::String clientName;
     std::chrono::steady_clock::time_point lastSeen;
+    /// The bridge process holding this session, or 0 when the client sent none.
+    juce::int64 clientPid = 0;
     /// URIs the client has subscribed to, whether or not a stream is attached.
     std::vector<juce::String> subscribedUris;
     /// The GET stream, when one is open.
@@ -339,7 +372,8 @@ struct RemoteMcpServer::Impl {
           options(std::move(serverOptions)),
           subscriptions(hub),
           endpoint(apiService,
-                   McpEndpoint::Options{"MAGDA", options.serverVersion, options.defaultDeadlineMs},
+                   McpEndpoint::Options{"MAGDA", options.serverVersion, options.defaultDeadlineMs,
+                                        options.maxSessions, options.sessionIdleSeconds},
                    hub),
           // Full, not empty. A bucket that starts at zero refuses the very first
           // request and only becomes usable after enough wall-clock has passed —
@@ -367,6 +401,11 @@ struct RemoteMcpServer::Impl {
 
     mutable std::mutex sessionMutex;
     std::unordered_map<std::string, Session> sessions;
+
+    std::thread sweeper;
+    std::mutex sweepMutex;
+    std::condition_variable sweepCondition;
+    bool stopSweeping = false;
 
     mutable std::mutex waiterMutex;
     std::vector<std::weak_ptr<Waiter>> waiters;
@@ -450,17 +489,26 @@ struct RemoteMcpServer::Impl {
     // Sessions
     // -----------------------------------------------------------------------
 
-    /// Drop sessions nobody has touched. A client is told to DELETE when it is
-    /// done; one that crashes never does, and a session holds a subscription.
-    /// Collected ids are returned rather than dropped, so the caller can
-    /// deregister them from the client registry outside the session lock.
-    void collectIdleSessionsLocked(std::vector<juce::String>& collected) {
+    /// Sessions collected under the lock, closed and reported outside it.
+    struct Collected {
+        std::vector<juce::String> ids;
+        std::vector<std::shared_ptr<EventStream>> streams;
+    };
+
+    /// Drop sessions idle past the timeout, and sessions whose bridge process has
+    /// exited: a killed bridge never sends its DELETE (#3625).
+    void collectIdleSessionsLocked(Collected& collected) {
         const auto now = std::chrono::steady_clock::now();
         const auto limit = std::chrono::seconds(options.sessionIdleSeconds);
         for (auto it = sessions.begin(); it != sessions.end();) {
-            const auto attached = it->second.stream != nullptr && !it->second.stream->isClosed();
-            if (!attached && now - it->second.lastSeen > limit) {
-                collected.push_back(it->second.id);
+            const auto& session = it->second;
+            const auto attached = session.stream != nullptr && !session.stream->isClosed();
+            const auto idle = !attached && now - session.lastSeen > limit;
+            const auto orphaned = session.clientPid > 0 && !isProcessAlive(session.clientPid);
+            if (idle || orphaned) {
+                collected.ids.push_back(session.id);
+                if (session.stream != nullptr)
+                    collected.streams.push_back(session.stream);
                 it = sessions.erase(it);
             } else {
                 ++it;
@@ -468,18 +516,62 @@ struct RemoteMcpServer::Impl {
         }
     }
 
+    void closeCollected(const Collected& collected) {
+        for (const auto& stream : collected.streams)
+            releaseStream(stream);
+        noteSessionsClosed(collected.ids);
+    }
+
     void collectIdleSessions() {
-        std::vector<juce::String> collected;
+        Collected collected;
         {
             const std::scoped_lock lock(sessionMutex);
             collectIdleSessionsLocked(collected);
         }
-        noteSessionsClosed(collected);
+        closeCollected(collected);
+    }
+
+    static juce::String currentPrompts() {
+        const auto source = mcpPromptSource();
+        return source ? promptsFingerprint(source()) : juce::String();
+    }
+
+    /// Called after the acknowledgment is queued, so no prompt notice can overtake it.
+    static void startPromptNotices(EventStream& stream) {
+        if (stream.currentFilter().promptsListChanged)
+            stream.startPromptNotices(currentPrompts());
+    }
+
+    void checkPrompts() {
+        std::vector<std::shared_ptr<EventStream>> listeners;
+        {
+            const std::scoped_lock lock(streamMutex);
+            listeners = streams;
+        }
+        std::erase_if(listeners, [](const auto& stream) { return !stream->wantsPrompts(); });
+        if (listeners.empty())
+            return;
+        const auto current = currentPrompts();
+        for (const auto& stream : listeners)
+            stream->notePrompts(current);
+    }
+
+    /// Process exit and agent folder edits have no portable notification, so both are polled for.
+    void runSweeper() {
+        std::unique_lock lock(sweepMutex);
+        const auto interval = std::chrono::milliseconds(options.sessionSweepIntervalMs);
+        while (!sweepCondition.wait_for(lock, interval, [this] { return stopSweeping; })) {
+            lock.unlock();
+            collectIdleSessions();
+            checkPrompts();
+            lock.lock();
+        }
     }
 
     std::optional<juce::String> createSession(const juce::String& version,
-                                              const juce::String& clientName) {
-        std::vector<juce::String> collected;
+                                              const juce::String& clientName,
+                                              juce::int64 clientPid) {
+        Collected collected;
         juce::String id;
         {
             const std::scoped_lock lock(sessionMutex);
@@ -487,7 +579,7 @@ struct RemoteMcpServer::Impl {
             if (static_cast<int>(sessions.size()) >= options.maxSessions) {
                 // Still report the sessions that were just collected, or the
                 // settings list keeps showing connections that have gone.
-                noteSessionsClosed(collected);
+                closeCollected(collected);
                 return std::nullopt;
             }
 
@@ -496,11 +588,12 @@ struct RemoteMcpServer::Impl {
             session.protocolVersion = version;
             session.clientName = clientName;
             session.lastSeen = std::chrono::steady_clock::now();
+            session.clientPid = clientPid;
             id = session.id;
             sessions.emplace(id.toStdString(), std::move(session));
         }
 
-        noteSessionsClosed(collected);
+        closeCollected(collected);
         noteSessionOpen(id, clientName);
         return id;
     }
@@ -883,7 +976,9 @@ struct RemoteMcpServer::Impl {
             // rather than in `_meta`, and carries it exactly once — which is
             // why the session keeps it.
             resolution.clientName = normaliseClientName(params["clientInfo"]["name"].toString());
-            const auto minted = createSession(resolution.version, resolution.clientName);
+            const auto pid =
+                juce::String(request.get_header_value(kClientPidHeader)).getLargeIntValue();
+            const auto minted = createSession(resolution.version, resolution.clientName, pid);
             if (!minted) {
                 auditRefusal("too many open sessions");
                 return McpError{MCP_INTERNAL_ERROR,
@@ -1148,6 +1243,7 @@ struct RemoteMcpServer::Impl {
         // "acknowledgment first, and no notification before it" rule is kept:
         // the outbox is FIFO, so nothing can overtake a frame already in it.
         stream->push(sseData(endpoint.acknowledgment(filter, id)));
+        startPromptNotices(*stream);
         subscribeStream(stream);
         serveStream(response, stream);
     }
@@ -1355,7 +1451,7 @@ struct RemoteMcpServer::Impl {
         // the specification says not to authorise on, and which this does not:
         // admission was the bearer token, before any of this ran.
         call.clientId = resolution.sessionId.isNotEmpty() ? handleForSession(resolution.sessionId)
-                                                          : juce::String("mcp:stateless");
+                                                          : juce::String(MCP_STATELESS_CONNECTION);
         call.idempotencyScope = resolution.sessionId;
         // The client's own claim, kept separate from the id above, and used for
         // one thing: choosing which of the user's grants applies (#1860).
@@ -1441,10 +1537,13 @@ struct RemoteMcpServer::Impl {
 
             McpEndpoint::ListenFilter filter;
             filter.resourceSubscriptions = it->second.subscribedUris;
+            // A legacy client gets list changes on its GET stream without asking for them.
+            filter.promptsListChanged = mcpPromptSource() != nullptr;
             stream->setFilter(filter);
             it->second.stream = stream;
         }
 
+        startPromptNotices(*stream);
         subscribeStream(stream);
         serveStream(response, stream);
     }
@@ -1573,6 +1672,11 @@ bool RemoteMcpServer::start() {
     impl_->port.store(port);
     impl_->running.store(true);
     impl_->listener = std::thread([this] { impl_->server.listen_after_bind(); });
+    {
+        const std::scoped_lock lock(impl_->sweepMutex);
+        impl_->stopSweeping = false;
+    }
+    impl_->sweeper = std::thread([this] { impl_->runSweeper(); });
 
     DBG("RemoteMcpServer: listening on http://" + impl_->options.address + ":" +
         juce::String(port) + kEndpoint);
@@ -1582,6 +1686,14 @@ bool RemoteMcpServer::start() {
 void RemoteMcpServer::stop() {
     if (!impl_->running.exchange(false))
         return;
+
+    {
+        const std::scoped_lock lock(impl_->sweepMutex);
+        impl_->stopSweeping = true;
+    }
+    impl_->sweepCondition.notify_all();
+    if (impl_->sweeper.joinable())
+        impl_->sweeper.join();
 
     try {
         // First, so nothing can route a disconnect into a server that is tearing

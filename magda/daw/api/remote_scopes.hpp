@@ -16,10 +16,10 @@ namespace magda::remote {
 /**
  * @brief What a remote client is allowed to reach (#1860).
  *
- * Five words, shared by every transport, and the whole vocabulary: a grant is a
+ * Six words, shared by every transport, and the whole vocabulary: a grant is a
  * set of these, an operation requires exactly one of them, and enforcement is a
- * set-membership test in `RemoteApiService`. Adding a sixth means adding it here
- * and nowhere else.
+ * set-membership test in `RemoteApiService`. AllParameters is the exception: no
+ * operation requires it, and it widens what Edit may write (#3623).
  *
  * The split is by *what the user would regret*, not by which manager the code
  * happens to call. Editing the project and driving the transport are separable
@@ -57,9 +57,12 @@ enum class Scope {
      * Reach physical MIDI ports, including SysEx.
      */
     HardwareMidi,
+    /// Write and link every parameter of a hosted plug-in, not only those Configure
+    /// Parameters selects for agents (#3623). Edit is still needed to write at all.
+    AllParameters,
 };
 
-inline constexpr std::size_t SCOPE_COUNT = 5;
+inline constexpr std::size_t SCOPE_COUNT = 6;
 
 /**
  * @brief A set of scopes, as bits.
@@ -135,7 +138,7 @@ class ScopeSet {
 };
 
 /// The wire and config spelling: `read`, `edit`, `transport`, `session`,
-/// `hardware-midi`. Stable — it appears in `system.describe`, in the config
+/// `hardware-midi`, `all-params`. Stable — it appears in `system.describe`, in the config
 /// file, and in the audit log.
 juce::String scopeName(Scope scope);
 

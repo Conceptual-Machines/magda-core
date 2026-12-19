@@ -324,6 +324,49 @@ TEST_CASE("magda.clips.set_name and set_groove route through", "[lua_bindings][c
     REQUIRE(mock.clips_.timeBendWrites[0].second.amount == 0.5f);
 }
 
+TEST_CASE("magda.clips.add_midi_note writes MPE lanes that notes() reads back (#3465)",
+          "[lua_bindings][clips]") {
+    MockMagdaApi mock;
+    magda::ClipInfo clip;
+    clip.id = 101;
+    clip.setMidiContent();
+    mock.clips_.clips.emplace(clip.id, clip);
+    LuaRuntime rt;
+    registerMagdaApi(rt.state(), mock);
+
+    REQUIRE(rt.eval(R"lua(
+        ok = magda.clips.add_midi_note(101, 0, 60, 1, 90, {
+            pitch_expression = { { beat = 1, semitones = -2, tension = 0.5 },
+                                 { beat = 0, semitones = 0 } },
+            timbre_expression = { { beat = 0.5, value = 0.25 } },
+        })
+        notes = magda.clips.notes(101)
+    )lua"));
+    REQUIRE(rt.evalToInt("ok and 1 or 0") == std::optional<long long>{1});
+
+    REQUIRE(mock.clips_.noteAdds.size() == 1);
+    const auto& note = mock.clips_.noteAdds[0].second;
+    CHECK(note.velocity == 90);
+    CHECK(note.pitchExpression ==
+          std::vector<magda::MidiPitchExpressionPoint>{{0.0, 0.0, 0.0}, {1.0, -2.0, 0.5}});
+    CHECK(note.timbreExpression == std::vector<magda::MidiNoteExpressionPoint>{{0.5, 0.25, 0.0}});
+    CHECK(note.pressureExpression.empty());
+
+    CHECK(rt.evalToInt("#notes[1].pitch_expression") == std::optional<long long>{2});
+    CHECK(rt.evalToString("tostring(notes[1].pitch_expression[2].semitones)") ==
+          std::optional<juce::String>{"-2.0"});
+    CHECK(rt.evalToString("tostring(notes[1].timbre_expression[1].value)") ==
+          std::optional<juce::String>{"0.25"});
+    CHECK(rt.evalToInt("notes[1].pressure_expression == nil and 1 or 0") ==
+          std::optional<long long>{1});
+
+    // A point past the note's end is refused and adds nothing.
+    REQUIRE(rt.eval("refused = magda.clips.add_midi_note(101, 0, 62, 1, 90, "
+                    "{ pressure_expression = { { beat = 2, value = 1 } } })"));
+    CHECK(rt.evalToInt("refused and 1 or 0") == std::optional<long long>{0});
+    CHECK(mock.clips_.noteAdds.size() == 1);
+}
+
 // ---- session ---------------------------------------------------------------
 
 TEST_CASE("magda.session.launch_clip routes to SessionApi", "[lua_bindings][session]") {

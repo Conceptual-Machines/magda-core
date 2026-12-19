@@ -5,6 +5,7 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include <magda/sdk/analysis/TrackMeasurer.hpp>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,9 @@ class MixAnalysisInput {
 
     /// Master-style fingerprint of one finished buffer (true-peak + tonal +
     /// spectral + whole-song correlation/width).
+    /// Copy a live tap's loudness, peaks and stereo figures onto @p track.
+    static void applyLevels(MixAnalysisData::Track& track, const sdk::LevelsSnapshot& levels);
+
     static MixAnalysisData::Track fingerprint(const juce::AudioBuffer<float>& buf, double sr,
                                               const juce::String& name, const std::string& role);
 };

@@ -7,6 +7,7 @@
 #include <magda/sdk/audio/BufferView.hpp>
 #include <vector>
 
+#include "devices/DeviceReadings.hpp"
 #include "devices/faust/CompiledEffect.hpp"
 
 namespace magda::devices::faust {
@@ -89,6 +90,13 @@ class Limiter : public CompiledEffect {
         return "Limiter";
     }
 
+    sdk::DeviceTelemetry* telemetry(std::string_view key) override {
+        return key == ReadingsTelemetry::kKey ? &readings_ : nullptr;
+    }
+    const sdk::DeviceTelemetry* telemetry(std::string_view key) const override {
+        return key == ReadingsTelemetry::kKey ? &readings_ : nullptr;
+    }
+
   protected:
     std::vector<SlotInfo> slotInfos() const override;
     const char* slotIdPrefix() const override {
@@ -108,6 +116,11 @@ class Limiter : public CompiledEffect {
     std::atomic<float> inputPeakDb_{-120.0f};
     std::atomic<float> outputPeakDb_{-120.0f};
     std::atomic<float> gainReductionDb_{0.0f};
+    ReadingsTelemetry readings_{[this] {
+        return std::vector<DeviceReading>{{"inputPeak", "dB", getInputPeakDb()},
+                                          {"outputPeak", "dB", getOutputPeakDb()},
+                                          {"gainReduction", "dB", getGainReductionDb()}};
+    }};
 };
 
 }  // namespace magda::devices::faust

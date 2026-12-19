@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "LinkableValueLabel.hpp"
 #include "ZoneBar.hpp"
 #include "core/RackInfo.hpp"
 #include "core/SelectionManager.hpp"
@@ -51,7 +52,7 @@ class ChainRowComponent : public juce::Component,
                           public magda::SelectionManagerListener,
                           public magda::TrackManagerListener {
   public:
-    enum class View { Mix, Key, Velocity, Fade };
+    enum class View { Mix, Key, Velocity, Fade, Time };
 
     ChainRowComponent(RackComponent& owner, magda::TrackId trackId, magda::RackId rackId,
                       const magda::ChainInfo& chain);
@@ -139,6 +140,11 @@ class ChainRowComponent : public juce::Component,
 
     void styleControls();
     void commitZones(const magda::ChainZones& zones);
+    void commitNoteDelay(const magda::ChainNoteDelay& delay);
+    /// The delay label's range for noteDelay_'s mode, and its text.
+    void syncDelayLabel();
+    void showNoteDelay();
+    magda::ChainNoteDelay delayFromLabel() const;
 
     RackComponent& owner_;
     magda::TrackId trackId_;
@@ -150,10 +156,11 @@ class ChainRowComponent : public juce::Component,
     int colourIndex_ = 0;
     magda::ChainNodePath nodePath_;  // For centralized selection
 
-    // Gain and pan keep the label's drag and edit gestures; the row paints their sliders.
+    // Gain and pan keep the label's drag and edit gestures, and link like device parameters
+    // (#3533); the row paints their sliders.
     ChainNameLabel nameLabel_;
-    magda::DraggableValueLabel gainLabel_;
-    magda::DraggableValueLabel panLabel_;
+    LinkableValueLabel gainLabel_;
+    LinkableValueLabel panLabel_;
     magda::SvgButton muteButton_{"mute", BinaryData::master_on_svg, BinaryData::master_on_svgSize};
     magda::SvgButton soloButton_{"solo", BinaryData::solo_svg, BinaryData::solo_svgSize};
     std::unique_ptr<magda::SvgButton> onButton_;      // Bypass/enable toggle (power icon)
@@ -161,6 +168,10 @@ class ChainRowComponent : public juce::Component,
     ZoneBar zoneBar_;
     juce::TextButton roundRobinButton_{"RR"};
     magda::ChainZones zones_;
+    magda::DraggableValueLabel delayLabel_;
+    juce::TextButton syncButton_{"SYNC"};
+    magda::ChainNoteDelay noteDelay_;
+    std::optional<bool> delayLabelSynced_;
     View view_ = View::Mix;
     std::optional<float> modulatedSelector_;
 
@@ -171,12 +182,15 @@ class ChainRowComponent : public juce::Component,
     std::vector<std::pair<magda::ChainNodePath, float>> dragBasePans_;
     double dragStartGainDb_ = 0.0;
     double dragStartPan_ = 0.0;
+    std::vector<std::pair<magda::ChainNodePath, magda::ChainNoteDelay>> dragBaseDelays_;
+    double dragStartDelay_ = 0.0;
 
     void lookAndFeelChanged() override;
 
     static constexpr int ROW_HEIGHT = 38;
     static constexpr int COLUMN_GAP = 4;
     static constexpr int BUTTON_WIDTH = 20;
+    static constexpr int SYNC_WIDTH = 34;
     static constexpr int BUTTON_GAP = 2;
     static constexpr float BUTTON_HEIGHT = 24.0f;
 

@@ -22,7 +22,7 @@ namespace audio = magda::daw::audio;
 // MixAnalysisInput pipeline (the same code the app uses on offline-rendered
 // stems), and runs MixAnalysisAgent against the configured LLM(s). Hidden [.]
 // test -- needs the stems + an API key, so it never runs in CI. Run it with:
-//   ./cmake-build-debug/tests/magda_tests "[mix_analysis][audio]"
+//   ./cmake-build-debug/tests/magda_api_tests "[mix_analysis][audio]"
 // Env: MIX_ANALYSIS_AUDIO_DIR (root of song folders), MIX_ANALYSIS_MODELS,
 //      MIX_ANALYSIS_GENRE, MIX_ANALYSIS_BPM, MIX_ANALYSIS_REFERENCES,
 //      MIX_ANALYSIS_SEGMENTS. API keys come from <repo>/.env.

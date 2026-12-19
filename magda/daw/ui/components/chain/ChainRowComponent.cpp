@@ -8,14 +8,18 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <utility>
 
 #include "../../utils/SelectionPolicy.hpp"
 #include "RackComponent.hpp"
+#include "core/ParameterInfo.hpp"
+#include "core/ParameterUtils.hpp"
 #include "core/SelectionManager.hpp"
 #include "core/TrackCommands.hpp"
 #include "layout/DeviceShellPainter.hpp"
 #include "layout/NodeHeaderStyles.hpp"
 #include "ui/components/common/MasterSpeakerButton.hpp"
+#include "ui/components/mixer/LevelMeterScale.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -57,6 +61,9 @@ ChainRowComponent::ChainRowComponent(RackComponent& owner, magda::TrackId trackI
     gainLabel_.setFormat(magda::DraggableValueLabel::Format::Decibels);
     gainLabel_.setRange(kMinGainDb, 6.0, 0.0);
     gainLabel_.setValue(chain.volume, juce::dontSendNotification);
+    gainLabel_.displayProportion = [](double db) {
+        return static_cast<float>(magda::level_meter_scale::dbFillProportion(db));
+    };
     // Capture each target chain's base gain at drag start so a multi-chain drag
     // shifts every selected chain by the same dB delta from its own value.
     gainLabel_.onDragStart = [this]() {
@@ -150,6 +157,57 @@ ChainRowComponent::ChainRowComponent(RackComponent& owner, magda::TrackId trackI
     };
     addChildComponent(roundRobinButton_);
 
+    noteDelay_ = chain.noteDelay;
+    delayLabel_.setTooltip("Note delay: this chain hears its MIDI later");
+    delayLabel_.setDoubleClickResetsValue(true);
+    // A drag sets each target chain's delay live, shifted by the same amount, and records one undo
+    // step when it ends (#3590).
+    delayLabel_.onDragStart = [this]() {
+        // From the model: a Shift-drag can leave a synced label between note values.
+        dragStartDelay_ = noteDelay_.mode == magda::ChainNoteDelay::Mode::Synced
+                              ? static_cast<double>(noteDelay_.noteValue)
+                              : noteDelay_.ms;
+        dragBaseDelays_.clear();
+        auto& tm = magda::TrackManager::getInstance();
+        for (const auto& path : editTargets())
+            if (const auto* c = tm.getChainByPath(path);
+                c != nullptr && c->noteDelay.mode == noteDelay_.mode)
+                dragBaseDelays_.emplace_back(path, c->noteDelay);
+    };
+    delayLabel_.onValueChange = [this]() {
+        syncDelayLabel();
+        if (dragBaseDelays_.empty()) {
+            commitNoteDelay(delayFromLabel());
+            return;
+        }
+        const double delta = delayLabel_.getValue() - dragStartDelay_;
+        auto& tm = magda::TrackManager::getInstance();
+        for (auto [path, delay] : dragBaseDelays_) {
+            if (delay.mode == magda::ChainNoteDelay::Mode::Synced)
+                delay.noteValue = magda::ChainNoteDelay::clampedNoteValue(
+                    delay.noteValue + static_cast<int>(std::lround(delta)));
+            else
+                delay.ms = magda::ChainNoteDelay::snapMs(delay.ms + delta);
+            tm.setChainNoteDelay(path, delay);
+        }
+    };
+    delayLabel_.onDragEnd = [this](double) {
+        magda::recordChainNoteDelayDrag(std::exchange(dragBaseDelays_, {}));
+        showNoteDelay();
+    };
+    addChildComponent(delayLabel_);
+
+    syncButton_.setClickingTogglesState(true);
+    syncButton_.setTooltip("Sync the delay to the tempo");
+    syncButton_.onClick = [this]() {
+        auto delay = noteDelay_;
+        delay.mode = syncButton_.getToggleState() ? magda::ChainNoteDelay::Mode::Synced
+                                                  : magda::ChainNoteDelay::Mode::Time;
+        commitNoteDelay(delay);
+    };
+    addChildComponent(syncButton_);
+    showNoteDelay();
+
     styleControls();
     setAlpha(chain.bypassed ? kDisabledAlpha : 1.0f);
 
@@ -159,6 +217,7 @@ ChainRowComponent::ChainRowComponent(RackComponent& owner, magda::TrackId trackI
 
 ChainRowComponent::~ChainRowComponent() {
     roundRobinButton_.setLookAndFeel(nullptr);
+    syncButton_.setLookAndFeel(nullptr);
     removeMouseListener(this);
     magda::SelectionManager::getInstance().removeListener(this);
     magda::TrackManager::getInstance().removeListener(this);
@@ -193,9 +252,11 @@ void ChainRowComponent::styleControls() {
     node_header::applyDeviceIconStyle(*deleteButton_, DeviceIcon::Close, juce::Colour(0xFFB3B3B3),
                                       ActiveTheme::DEVICE_BLUE, BUTTON_HEIGHT);
     deleteButton_->setIconPadding((BUTTON_HEIGHT - 10.0f) / 2.0f);
-    roundRobinButton_.setLookAndFeel(&node_header::GlyphToggleLookAndFeel::getInstance());
-    roundRobinButton_.setColour(juce::TextButton::textColourOnId,
-                                ActiveTheme::getColour(ActiveTheme::DEVICE_BLUE));
+    for (auto* toggle : {&roundRobinButton_, &syncButton_}) {
+        toggle->setLookAndFeel(&node_header::GlyphToggleLookAndFeel::getInstance());
+        toggle->setColour(juce::TextButton::textColourOnId,
+                          ActiveTheme::getColour(ActiveTheme::DEVICE_BLUE));
+    }
 }
 
 void ChainRowComponent::lookAndFeelChanged() {
@@ -376,6 +437,11 @@ void ChainRowComponent::setSelected(bool selected) {
 
 void ChainRowComponent::setNodePath(const magda::ChainNodePath& path) {
     nodePath_ = path;
+    auto rackPath = path;
+    if (!rackPath.steps.empty())
+        rackPath.steps.pop_back();
+    gainLabel_.setLinkTarget(magda::ControlTarget::rackChainVolume(path), rackPath);
+    panLabel_.setLinkTarget(magda::ControlTarget::rackChainPan(path), rackPath);
 
     // Reflect current selection state (handles selection made before the row
     // existed, and multi-selection where this chain is one of several).
@@ -403,6 +469,12 @@ void ChainRowComponent::resized() {
     panLabel_.setBounds(columns.pan.withSizeKeepingCentre(columns.pan.getWidth(), 20));
 
     auto zoneArea = columns.gain.getUnion(columns.buttons);
+    if (view_ == View::Time) {
+        syncButton_.setBounds(
+            zoneArea.removeFromRight(SYNC_WIDTH).withSizeKeepingCentre(SYNC_WIDTH, 20));
+        zoneArea.removeFromRight(COLUMN_GAP);
+        delayLabel_.setBounds(zoneArea.withSizeKeepingCentre(zoneArea.getWidth(), 20));
+    }
     if (view_ == View::Velocity)
         roundRobinButton_.setBounds(
             zoneArea.removeFromRight(BUTTON_WIDTH).withSizeKeepingCentre(BUTTON_WIDTH, 20));
@@ -437,6 +509,8 @@ void ChainRowComponent::updateFromChain(const magda::ChainInfo& chain) {
     zones_ = chain.zones;
     zoneBar_.setZones(chain.zones);
     roundRobinButton_.setToggleState(chain.zones.roundRobin, juce::dontSendNotification);
+    noteDelay_ = chain.noteDelay;
+    showNoteDelay();
     if (const auto* rack = magda::TrackManager::getInstance().getRackByPath(nodePath_.parent()))
         zoneBar_.setMarker(modulatedSelector_.value_or(rack->chainSelector));
 
@@ -459,7 +533,9 @@ void ChainRowComponent::setView(View view) {
           static_cast<juce::Component*>(onButton_.get()),
           static_cast<juce::Component*>(deleteButton_.get())})
         control->setVisible(mix);
-    zoneBar_.setVisible(!mix);
+    zoneBar_.setVisible(!mix && view != View::Time);
+    delayLabel_.setVisible(view == View::Time);
+    syncButton_.setVisible(view == View::Time);
     zoneBar_.setAxis(view == View::Key        ? ZoneBar::Axis::Key
                      : view == View::Velocity ? ZoneBar::Axis::Velocity
                                               : ZoneBar::Axis::Selector);
@@ -477,6 +553,70 @@ void ChainRowComponent::commitZones(const magda::ChainZones& zones) {
         magda::UndoManager::getInstance().executeCommand(
             std::make_unique<magda::SetChainPropertiesByPathCommand>(path, patch));
     });
+}
+
+void ChainRowComponent::commitNoteDelay(const magda::ChainNoteDelay& delay) {
+    if (delay == noteDelay_)
+        return;
+    magda::ChainPropertyPatch patch;
+    patch.noteDelay = delay;
+    juce::MessageManager::callAsync([path = nodePath_, patch]() {
+        magda::UndoManager::getInstance().executeCommand(
+            std::make_unique<magda::SetChainPropertiesByPathCommand>(path, patch));
+    });
+}
+
+void ChainRowComponent::syncDelayLabel() {
+    const bool synced = noteDelay_.mode == magda::ChainNoteDelay::Mode::Synced;
+    if (delayLabelSynced_ != synced) {
+        delayLabelSynced_ = synced;
+        if (synced) {
+            delayLabel_.setDragProportion({}, {});
+            delayLabel_.clearFillProportionMapper();
+            delayLabel_.setSuffix({});
+            delayLabel_.setSnapToInteger(true);
+            delayLabel_.setRange(
+                0.0, static_cast<double>(magda::ChainNoteDelay::kNoteValues.size() - 1));
+        } else {
+            const auto info = magda::ParameterPresets::chainNoteDelay(noteDelay_);
+            delayLabel_.setSnapToInteger(false);
+            delayLabel_.setDecimalPlaces(2);
+            delayLabel_.setSuffix(" ms");
+            delayLabel_.setRange(0.0, magda::ChainNoteDelay::kMaxMs);
+            delayLabel_.setDragProportion(
+                [info](double ms) {
+                    return magda::ParameterUtils::realToNormalized(static_cast<float>(ms), info);
+                },
+                [info](double p) {
+                    return magda::ParameterUtils::normalizedToReal(static_cast<float>(p), info);
+                });
+        }
+    }
+    if (synced)
+        delayLabel_.setTextOverride(delayFromLabel().describe());
+    else
+        delayLabel_.clearTextOverride();
+}
+
+void ChainRowComponent::showNoteDelay() {
+    syncButton_.setToggleState(noteDelay_.mode == magda::ChainNoteDelay::Mode::Synced,
+                               juce::dontSendNotification);
+    syncDelayLabel();
+    delayLabel_.setValue(noteDelay_.mode == magda::ChainNoteDelay::Mode::Synced
+                             ? static_cast<double>(noteDelay_.noteValue)
+                             : noteDelay_.ms,
+                         juce::dontSendNotification);
+    syncDelayLabel();
+}
+
+magda::ChainNoteDelay ChainRowComponent::delayFromLabel() const {
+    auto delay = noteDelay_;
+    if (delay.mode == magda::ChainNoteDelay::Mode::Synced)
+        delay.noteValue = magda::ChainNoteDelay::clampedNoteValue(
+            static_cast<int>(std::lround(delayLabel_.getValue())));
+    else
+        delay.ms = magda::ChainNoteDelay::snapMs(delayLabel_.getValue());
+    return delay;
 }
 
 void ChainRowComponent::onMuteClicked() {

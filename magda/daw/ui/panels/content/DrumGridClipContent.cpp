@@ -44,6 +44,7 @@
 #include "ui/layout/LayoutConfig.hpp"
 #include "ui/state/TimelineController.hpp"
 #include "ui/state/TimelineEvents.hpp"
+#include "ui/state/TimelineState.hpp"
 
 namespace magda::daw::ui {
 
@@ -169,8 +170,8 @@ class DrumGridClipGrid : public juce::Component,
         phasePreviewActive_ = active;
         repaint();
     }
-    void setEditCursorPosition(double positionSeconds, bool blinkVisible) {
-        editCursorPosition_ = positionSeconds;
+    void setEditCursorPosition(double beat, bool blinkVisible) {
+        editCursorBeat_ = beat;
         editCursorVisible_ = blinkVisible;
         repaint();
     }
@@ -190,6 +191,7 @@ class DrumGridClipGrid : public juce::Component,
     std::function<void(magda::ClipId, std::vector<size_t>, magda::QuantizeMode, double)>
         onQuantizeNotes;
     std::function<void(magda::ClipId, std::vector<size_t>)> onCopyNotes;
+    std::function<void(magda::ClipId, double)> onSetBeatOne;  // Set 1 Here: content beat
     std::function<void(magda::ClipId)> onPasteNotes;
     std::function<void(magda::ClipId, std::vector<size_t>)> onDuplicateNotes;
     std::function<void(magda::ClipId, std::vector<size_t>)> onDeleteNotes;
@@ -318,10 +320,7 @@ class DrumGridClipGrid : public juce::Component,
             previewNote.startBeat = beat;
             previewNote.noteNumber = noteNumber;
             previewNote.lengthBeats = length;
-            if (!magda::ClipOperations::constrainMidiNoteToVisibleRange(*clip, previewNote)) {
-                note->setVisible(false);
-                return;
-            }
+            magda::ClipOperations::normaliseMidiNote(previewNote);
             beat = previewNote.startBeat;
             noteNumber = previewNote.noteNumber;
             length = previewNote.lengthBeats;
@@ -365,9 +364,7 @@ class DrumGridClipGrid : public juce::Component,
             previewNote.startBeat = clipBeat;
             previewNote.noteNumber = ghostNote;
             previewNote.lengthBeats = ghostLength;
-            if (!magda::ClipOperations::constrainMidiNoteToVisibleRange(*srcClip, previewNote))
-                return;
-
+            magda::ClipOperations::normaliseMidiNote(previewNote);
             copyDragGhosts_.push_back(
                 {previewNote.startBeat, previewNote.noteNumber, previewNote.lengthBeats, colour});
         };
@@ -531,44 +528,45 @@ class DrumGridClipGrid : public juce::Component,
             const double barBeats = magda::beatsPerBar(timeSigNumerator_, timeSigDenominator_);
             const double sigBeat = magda::signatureBeatLength(timeSigDenominator_);
 
+            // Lines count from the clip's beat 1, over the visible display beats.
+            const double origin = displayOriginBeats();
+            const auto forEachLine = [&](double step, auto&& draw) {
+                const auto first = static_cast<long long>(std::ceil((-origin - 0.001) / step));
+                for (long long i = first;; ++i) {
+                    const double fromOrigin = static_cast<double>(i) * step;
+                    const double beat = origin + fromOrigin;
+                    if (beat > beatsVisible + 1.0)
+                        break;
+                    const int x = static_cast<int>(beat * pixelsPerBeat_) + GRID_LEFT_PADDING;
+                    if (x > maxX)
+                        break;
+                    draw(fromOrigin, x);
+                }
+            };
+            const auto onMultiple = [](double value, double of) {
+                const double remainder = value - std::floor(value / of) * of;
+                return remainder < 0.001 || remainder > of - 0.001;
+            };
+
             // Pass 1: Subdivision lines at grid resolution (finest, drawn first)
             if (gridResolutionBeats_ > 0.0) {
                 g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER).withAlpha(0.45f));
-                int numLines =
-                    static_cast<int>(std::ceil((beatsVisible + 1.0) / gridResolutionBeats_));
-                for (int i = 0; i <= numLines; i++) {
-                    double beat = i * gridResolutionBeats_;
-                    if (beat > beatsVisible + 1.0)
-                        break;
-                    if (std::abs(beat - std::round(beat / sigBeat) * sigBeat) < 0.001)
-                        continue;
-                    int x = static_cast<int>(beat * pixelsPerBeat_) + GRID_LEFT_PADDING;
-                    if (x > maxX)
-                        break;
-                    g.drawVerticalLine(x, 0.0f, gridBottom);
-                }
+                forEachLine(gridResolutionBeats_, [&](double fromOrigin, int x) {
+                    if (!onMultiple(fromOrigin, sigBeat))
+                        g.drawVerticalLine(x, 0.0f, gridBottom);
+                });
             }
 
             // Pass 2: Beat lines
             g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER).withAlpha(0.55f));
-            for (int b = 1; b * sigBeat <= beatsVisible + 1.0; b++) {
-                const double barRemainder = std::fmod(b * sigBeat, barBeats);
-                if (barRemainder < 0.001 || barRemainder > barBeats - 0.001)
-                    continue;
-                int x = static_cast<int>(b * sigBeat * pixelsPerBeat_) + GRID_LEFT_PADDING;
-                if (x > maxX)
-                    break;
-                g.drawVerticalLine(x, 0.0f, gridBottom);
-            }
+            forEachLine(sigBeat, [&](double fromOrigin, int x) {
+                if (!onMultiple(fromOrigin, barBeats))
+                    g.drawVerticalLine(x, 0.0f, gridBottom);
+            });
 
             // Pass 3: Bar lines
             g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER).withAlpha(0.85f));
-            for (int bar = 0; bar * barBeats <= beatsVisible + 1.0; bar++) {
-                int x = static_cast<int>(bar * barBeats * pixelsPerBeat_) + GRID_LEFT_PADDING;
-                if (x > maxX)
-                    break;
-                g.drawVerticalLine(x, 0.0f, gridBottom);
-            }
+            forEachLine(barBeats, [&](double, int x) { g.drawVerticalLine(x, 0.0f, gridBottom); });
         }
 
         // Ghost notes from overlay tracks (#1281) — painted before the
@@ -594,7 +592,8 @@ class DrumGridClipGrid : public juce::Component,
         if (clipId_ != magda::INVALID_CLIP_ID) {
             const auto* offsetClip = magda::ClipManager::getInstance().getClip(clipId_);
             if (offsetClip && offsetClip->loopEnabled) {
-                double offset = phasePreviewActive_ ? phasePreviewBeats_ : offsetClip->midiOffset;
+                double offset =
+                    phasePreviewActive_ ? phasePreviewBeats_ : magda::phaseMarkerBeat(*offsetClip);
                 int offsetX = beatToPixel(clipBeatToDisplayBeat(offset));
                 if (offsetX >= 0 && offsetX <= bounds.getWidth()) {
                     magda::paintPhaseMarker(g, offsetClip, offsetX, numRows * rowHeight_,
@@ -624,13 +623,8 @@ class DrumGridClipGrid : public juce::Component,
         paintRepeatStampPreview(g);
 
         // Draw edit cursor line (blinking white)
-        if (editCursorPosition_ >= 0.0 && editCursorVisible_) {
-            double tempo = 120.0;
-            if (auto* controller = magda::TimelineController::getCurrent()) {
-                tempo = controller->getState().tempo.bpm;
-            }
-            double cursorBeat = editCursorPosition_ * (tempo / 60.0);
-            int cursorX = beatToPixel(cursorBeat);
+        if (editCursorBeat_ >= 0.0 && editCursorVisible_) {
+            int cursorX = beatToPixel(editCursorBeat_);
 
             if (cursorX >= 0 && cursorX <= bounds.getWidth()) {
                 g.setColour(juce::Colours::black.withAlpha(0.5f));
@@ -655,7 +649,7 @@ class DrumGridClipGrid : public juce::Component,
             const auto contentBeat =
                 playheadClip->view == magda::ClipView::Session
                     ? magda::ClipOperations::contentBeatAtSessionBeat(
-                          *playheadClip, playheadClip->sessionPlayheadPos * tempo / 60.0, tempo)
+                          *playheadClip, playheadClip->sessionPlayheadBeats, tempo)
                     : magda::ClipOperations::contentBeatAtTimelineBeat(*playheadClip, playheadBeat_,
                                                                        tempo);
             if (contentBeat) {
@@ -699,7 +693,9 @@ class DrumGridClipGrid : public juce::Component,
 
         if (clipId_ != magda::INVALID_CLIP_ID) {
             const auto* clip = magda::ClipManager::getInstance().getClip(clipId_);
-            nearPhaseMarker_ = magda::isNearPhaseMarker(e.x, GRID_LEFT_PADDING, clip);
+            if (clip != nullptr)
+                nearPhaseMarker_ = magda::isNearPhaseMarker(
+                    e.x, beatToPixel(clipBeatToDisplayBeat(magda::phaseMarkerBeat(*clip))), clip);
         }
 
         if (nearPhaseMarker_ != wasNear) {
@@ -843,12 +839,27 @@ class DrumGridClipGrid : public juce::Component,
                 menu.addSubMenu("Quantize", quantizeMenu, hasSelection);
             }
 
+            // The clip's own bars show only in relative mode, so beat 1 is set there.
+            const double clickBeat = pixelToBeat(e.x);
+            const double snapped = snapEnabled_ && gridResolutionBeats_ > 0.0
+                                       ? roundToGrid(clickBeat, displayOriginBeats())
+                                       : clickBeat;
+            const double clipStart = relativeMode_ ? 0.0 : clipStartBeats_;
+            const double beatOne = displayBeatToClipBeat(magda::GridConstants::beatOneAt(
+                clickBeat, snapped, {clipStart, clipStart + clipLengthBeats_}, pixelsPerBeat_));
+            if (relativeMode_) {
+                menu.addSeparator();
+                menu.addItem(16, "Set 1 Here", onSetBeatOne != nullptr);
+            }
+
             menu.showMenuAsync(
                 juce::PopupMenu::Options(), [this, indices = std::move(selectedIndices),
-                                             gridRes = gridResolutionBeats_](int result) {
+                                             gridRes = gridResolutionBeats_, beatOne](int result) {
                     if (result == 0)
                         return;
-                    if (result == 10 && onCopyNotes)
+                    if (result == 16 && onSetBeatOne)
+                        onSetBeatOne(clipId_, beatOne);
+                    else if (result == 10 && onCopyNotes)
                         onCopyNotes(clipId_, indices);
                     else if (result == 11 && onPasteNotes)
                         onPasteNotes(clipId_);
@@ -974,17 +985,8 @@ class DrumGridClipGrid : public juce::Component,
         // Grid line click -> set edit cursor position
         if (isEditCursorClick_) {
             isEditCursorClick_ = false;
-            double gridBeat = getNearestGridLineBeat(e.x);
-
-            double tempo = 120.0;
-            if (auto* controller = magda::TimelineController::getCurrent()) {
-                tempo = controller->getState().tempo.bpm;
-            }
-            double positionSeconds = gridBeat * (60.0 / tempo);
-
-            if (onEditCursorSet) {
-                onEditCursorSet(positionSeconds);
-            }
+            if (onEditCursorSet)
+                onEditCursorSet(getNearestGridLineBeat(e.x));
             return;
         }
 
@@ -1024,7 +1026,7 @@ class DrumGridClipGrid : public juce::Component,
             // Plain click on empty cell -- add a note
             double addBeat = emptyClickBeat_;
             if (snapEnabled_ && gridResolutionBeats_ > 0.0)
-                addBeat = std::floor(addBeat / gridResolutionBeats_) * gridResolutionBeats_;
+                addBeat = floorToGrid(addBeat, contentOriginBeats());
 
             if (onNoteAdded)
                 onNoteAdded(clipId_, addBeat, (*padRows_)[emptyClickRow_].noteNumber,
@@ -1153,9 +1155,7 @@ class DrumGridClipGrid : public juce::Component,
     bool isNearGridLine(int mouseX) const {
         if (gridResolutionBeats_ <= 0.0)
             return false;
-        double beat = pixelToBeat(mouseX);
-        double nearestBeat = std::round(beat / gridResolutionBeats_) * gridResolutionBeats_;
-        int gridX = beatToPixel(nearestBeat);
+        int gridX = beatToPixel(getNearestGridLineBeat(mouseX));
         return std::abs(mouseX - gridX) <= GRID_LINE_HIT_TOLERANCE;
     }
 
@@ -1163,7 +1163,25 @@ class DrumGridClipGrid : public juce::Component,
         double beat = pixelToBeat(mouseX);
         if (gridResolutionBeats_ <= 0.0)
             return beat;
-        return std::round(beat / gridResolutionBeats_) * gridResolutionBeats_;
+        return roundToGrid(beat, displayOriginBeats());
+    }
+
+    /// The clip's beat 1 (#3651) in content beats in relative mode; 0 on the timeline.
+    double contentOriginBeats() const {
+        const auto* clip = magda::ClipManager::getInstance().getClip(clipId_);
+        return relativeMode_ && clip ? magda::ClipOperations::midiBeatOne(*clip) : 0.0;
+    }
+
+    double displayOriginBeats() const {
+        return relativeMode_ ? clipBeatToDisplayBeat(contentOriginBeats()) : 0.0;
+    }
+
+    double roundToGrid(double beat, double origin) const {
+        return origin + std::round((beat - origin) / gridResolutionBeats_) * gridResolutionBeats_;
+    }
+
+    double floorToGrid(double beat, double origin) const {
+        return origin + std::floor((beat - origin) / gridResolutionBeats_) * gridResolutionBeats_;
     }
 
     int beatToPixel(double beat) const {
@@ -1217,8 +1235,8 @@ class DrumGridClipGrid : public juce::Component,
     double clipLengthBeats_ = 0.0;
     double timelineLengthBeats_ = 0.0;
     double playheadBeat_ = -1.0;
-    double editCursorPosition_ = -1.0;  // seconds, -1 = hidden
-    bool editCursorVisible_ = true;     // blink state
+    double editCursorBeat_ = -1.0;   // -1 = hidden
+    bool editCursorVisible_ = true;  // blink state
     double gridResolutionBeats_ = 0.25;
     bool snapEnabled_ = true;
     int timeSigNumerator_ = 4;
@@ -1293,10 +1311,7 @@ class DrumGridClipGrid : public juce::Component,
                 if (relativeMode_)
                     clipOffsetBeats -= clipStartBeats_;
 
-                for (auto note : clip->midiNotes) {
-                    if (!magda::ClipOperations::clipMidiNoteToVisibleRange(*clip, note))
-                        continue;
-
+                for (const auto& note : clip->midiNotes) {
                     int rowIndex = findRowForNote(note.noteNumber);
                     if (rowIndex < 0)
                         continue;
@@ -1335,7 +1350,7 @@ class DrumGridClipGrid : public juce::Component,
     double snapBeatToGrid(double beat) const {
         if (!snapEnabled_ || gridResolutionBeats_ <= 0.0)
             return beat;
-        return std::round(beat / gridResolutionBeats_) * gridResolutionBeats_;
+        return roundToGrid(beat, contentOriginBeats());
     }
 
     double getDefaultNoteLengthBeats() const {
@@ -1402,8 +1417,8 @@ class DrumGridClipGrid : public juce::Component,
         double start = juce::jmin(repeatStampStartBeat_, repeatStampEndBeat_);
         double end = juce::jmax(repeatStampStartBeat_, repeatStampEndBeat_);
         if (snapEnabled_ && gridResolutionBeats_ > 0.0) {
-            start = std::floor(start / gridResolutionBeats_) * gridResolutionBeats_;
-            end = std::floor(end / gridResolutionBeats_) * gridResolutionBeats_;
+            start = floorToGrid(start, contentOriginBeats());
+            end = floorToGrid(end, contentOriginBeats());
         }
 
         for (double beat = start; beat <= end + 0.000001; beat += step)
@@ -1472,10 +1487,6 @@ class DrumGridClipGrid : public juce::Component,
         const auto noteColour = deriveClipInk(clip->colour);
 
         for (size_t i = 0; i < clip->midiNotes.size(); i++) {
-            auto visibleNote = clip->midiNotes[i];
-            if (!magda::ClipOperations::clipMidiNoteToVisibleRange(*clip, visibleNote))
-                continue;
-
             auto noteComp = std::make_unique<magda::NoteComponent>(i, this, clipId_);
 
             noteComp->onNoteSelected = [this](size_t index, bool isAdditive) {
@@ -1705,7 +1716,7 @@ class DrumGridClipGrid : public juce::Component,
             };
 
             noteComp->setStyle(magda::NoteComponent::Style::DrumHit);
-            noteComp->updateFromNote(visibleNote, noteColour);
+            noteComp->updateFromNote(clip->midiNotes[i], noteColour);
             addAndMakeVisible(noteComp.get());
             noteComponents_.push_back(std::move(noteComp));
         }
@@ -1730,8 +1741,6 @@ class DrumGridClipGrid : public juce::Component,
         for (const auto& played : magda::playedNotes(*clip, beatsPerBar)) {
             auto note = clip->midiNotes[played.noteIndex];
             note.startBeat = played.startBeat;
-            if (!magda::ClipOperations::clipMidiNoteToVisibleRange(*clip, note))
-                continue;
             const int rowIndex = findRowForNote(note.noteNumber);
             if (rowIndex < 0)
                 continue;
@@ -1762,18 +1771,15 @@ class DrumGridClipGrid : public juce::Component,
             if (noteIndex >= clip->midiNotes.size())
                 continue;
 
-            auto note = clip->midiNotes[noteIndex];
-            if (!magda::ClipOperations::clipMidiNoteToVisibleRange(*clip, note)) {
-                noteComp->setVisible(false);
-                continue;
-            }
+            const auto& note = clip->midiNotes[noteIndex];
             int rowIndex = findRowForNote(note.noteNumber);
             if (rowIndex < 0) {
                 noteComp->setVisible(false);  // a folded or collapsed row
                 continue;
             }
 
-            // Hits are square pads in their cell; a muted row dims them.
+            // Hits are square pads in their cell; a muted row, or a hit the clip does not play,
+            // dims them.
             int x = beatToPixel(clipBeatToDisplayBeat(note.startBeat));
             int y = rowIndex * rowHeight_;
             const int cell = juce::jmax(4, rowHeight_ - 8);
@@ -1782,8 +1788,9 @@ class DrumGridClipGrid : public juce::Component,
 
             noteComp->setBounds(x + 1, y + (rowHeight_ - cell) / 2, w, cell);
             noteComp->updateFromNote(note, noteColour);
-            const bool dimmed =
-                (*padRows_)[static_cast<size_t>(rowIndex)].muted || clip->timeBend.isActive();
+            const bool dimmed = (*padRows_)[static_cast<size_t>(rowIndex)].muted ||
+                                clip->timeBend.isActive() ||
+                                !magda::ClipOperations::midiNotePlays(*clip, note);
             noteComp->setAlpha(dimmed ? 0.35f : 1.0f);
             noteComp->setVisible(true);
         }
@@ -2400,11 +2407,14 @@ DrumGridClipContent::DrumGridClipContent() {
         setVelocityLaneSelectedNotes(noteIndices);
     };
 
+    gridComponent_->onSetBeatOne = [](magda::ClipId clipId, double contentBeat) {
+        setBeatOne(clipId, contentBeat);
+    };
     // Handle quantize from right-click context menu
-    gridComponent_->onQuantizeNotes = [](magda::ClipId clipId, std::vector<size_t> noteIndices,
-                                         magda::QuantizeMode mode, double gridBeats) {
-        auto cmd = std::make_unique<magda::QuantizeMidiNotesCommand>(clipId, std::move(noteIndices),
-                                                                     gridBeats, mode);
+    gridComponent_->onQuantizeNotes = [this](magda::ClipId clipId, std::vector<size_t> noteIndices,
+                                             magda::QuantizeMode mode, double gridBeats) {
+        auto cmd = std::make_unique<magda::QuantizeMidiNotesCommand>(
+            clipId, std::move(noteIndices), gridBeats, mode, gridOriginBeats(clipId));
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
     };
 
@@ -2492,9 +2502,7 @@ DrumGridClipContent::DrumGridClipContent() {
     };
 
     // Edit cursor set from grid (Alt+click on grid line) — local to MIDI editor
-    gridComponent_->onEditCursorSet = [this](double positionSeconds) {
-        setLocalEditCursor(positionSeconds);
-    };
+    gridComponent_->onEditCursorSet = [this](double beat) { setLocalEditCursor(beat); };
 
     viewport_->setViewedComponent(gridComponent_.get(), false);
 
@@ -2968,15 +2976,9 @@ void DrumGridClipContent::updateGridSize() {
     const auto* clip =
         editingClipId_ != magda::INVALID_CLIP_ID ? clipManager.getClip(editingClipId_) : nullptr;
 
-    double tempo = 120.0;
-    double timelineLength = 300.0;
-    if (auto* controller = magda::TimelineController::getCurrent()) {
-        const auto& state = controller->getState();
-        tempo = state.tempo.bpm;
-        timelineLength = state.timelineLength;
-    }
-    double secondsPerBeat = 60.0 / tempo;
-    double displayLengthBeats = timelineLength / secondsPerBeat;
+    double displayLengthBeats = magda::TimelineState{}.timelineLengthBeats;
+    if (auto* controller = magda::TimelineController::getCurrent())
+        displayLengthBeats = controller->getState().timelineLengthBeats;
 
     double clipStartBeats = 0.0;
     double clipLengthBeats = 0.0;

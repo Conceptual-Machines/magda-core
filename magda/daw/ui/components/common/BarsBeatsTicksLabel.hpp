@@ -156,6 +156,8 @@ class BarsBeatsTicksLabel : public juce::Component {
     int numerator_ = DEFAULT_TIME_SIGNATURE_NUMERATOR;
     int denominator_ = DEFAULT_TIME_SIGNATURE_DENOMINATOR;
     bool barsBeatsIsPosition_ = true;
+    /// A negative value shows its magnitude with a minus on the bars segment.
+    bool negative_ = false;
     bool doubleClickResets_ = true;
     juce::Colour customTextColour_;
     bool hasCustomTextColour_ = false;
@@ -169,6 +171,10 @@ class BarsBeatsTicksLabel : public juce::Component {
 
     // Decompose value into bars, beats, ticks for display
     void decompose(int& bars, int& beats, int& ticks) const;
+    /// A position that may sit before bar 1: its bar number carries the sign (0, -1, ...).
+    bool signedPosition() const {
+        return barsBeatsIsPosition_ && minValue_ < 0.0;
+    }
 
     // Recompose value from segment display values
     double recompose(int bars, int beats, int ticks) const;

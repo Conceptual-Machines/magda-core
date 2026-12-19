@@ -13,9 +13,11 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "../audio/DeviceParameterDisplayTextProvider.hpp"
 #include "../audio/DeviceParameterList.hpp"
 #include "../audio/plugins/DeviceCatalogParameters.hpp"
 #include "../audio/plugins/InternalPluginRegistry.hpp"
+#include "../audio/plugins/MagdaDevice.hpp"
 #include "../audio/plugins/compiled/CompiledPluginRegistry.hpp"
 #include "../core/AutomationManager.hpp"
 #include "../core/ChainWalk.hpp"
@@ -35,6 +37,7 @@
 #include "../engine/AudioEngine.hpp"
 #include "../engine/PluginService.hpp"
 #include "../project/serialization/ProjectSerializer.hpp"
+#include "devices/DeviceReadings.hpp"
 #include "plugin_api_live.hpp"
 
 namespace magda {
@@ -316,7 +319,7 @@ std::optional<DeviceInfo> deviceFromCatalogId(const juce::String& catalogId) {
     // External plugins are loaded from the scan record, which carries the
     // fileOrIdentifier the host needs and the catalogue deliberately omits.
     PluginApiLive plugins;
-    for (const auto& scanned : plugins.getExternalPlugins()) {
+    for (const auto& scanned : plugins.getAllExternalPlugins()) {
         if (scanned.pluginId == catalogId || scanned.uniqueId == catalogId)
             return scanned;
     }
@@ -583,9 +586,54 @@ bool samePresetState(const DeviceInfo& left, const DeviceInfo& right) {
            juce::JSON::toString(ProjectSerializer::serializeDeviceInfo(right), true);
 }
 
+/**
+ * @brief A hosted preset file's state, decoded by its plugin. It is staged on the instance,
+ * captured, and the instance put back to @p before, so the caller commits one undoable edit.
+ */
+std::optional<DeviceInfo> stagePluginPresetFile(const ChainNodePath& devicePath,
+                                                const DeviceInfo& before, const juce::File& file) {
+    auto& tracks = TrackManager::getInstance();
+    auto* engine = tracks.getAudioEngine();
+    if (engine == nullptr)
+        return std::nullopt;
+    if (!engine->loadPluginPresetFile(devicePath, file)) {
+        tracks.applyDevicePreset(devicePath, before);
+        return std::nullopt;
+    }
+    PluginService::getInstance().capturePluginStateAt(devicePath);
+    const auto* staged = tracks.getDeviceInChainByPath(devicePath);
+    if (staged == nullptr) {
+        tracks.applyDevicePreset(devicePath, before);
+        return std::nullopt;
+    }
+    auto prepared = *staged;
+    prepared.presetName = file.getFileNameWithoutExtension();
+    if (!tracks.applyDevicePreset(devicePath, before))
+        return std::nullopt;
+    return prepared;
+}
+
+/** @brief Preflight @p prepared's references and apply it as one undo step. */
+ApplyDevicePresetResult commitPresetState(const ChainNodePath& devicePath, const DeviceInfo& before,
+                                          DeviceInfo prepared) {
+    auto preflight = preflightPresetReferences(devicePath, prepared);
+    if (!preflight.impact.canCommit())
+        return {ApplyDevicePresetStatus::ReferenceConflict, std::move(preflight.impact)};
+    if (samePresetState(before, prepared))
+        return {ApplyDevicePresetStatus::Unchanged, std::move(preflight.impact)};
+
+    auto command = std::make_unique<ApplyDevicePresetCommand>(devicePath, std::move(prepared),
+                                                              std::move(preflight.parameterRemaps));
+    auto* raw = command.get();
+    UndoManager::getInstance().executeCommand(std::move(command));
+    return {raw->didApply() ? ApplyDevicePresetStatus::Applied
+                            : ApplyDevicePresetStatus::LoadFailed,
+            std::move(preflight.impact)};
+}
+
 }  // namespace
 
-std::vector<DeviceCatalogEntry> DeviceApiLive::getCatalog() const {
+std::vector<DeviceCatalogEntry> DeviceApiLive::getCatalog(CatalogFormats formats) const {
     std::vector<DeviceCatalogEntry> catalog;
 
     for (const auto* spec : daw::audio::compiled::getAllCompiledPluginSpecs()) {
@@ -603,7 +651,8 @@ std::vector<DeviceCatalogEntry> DeviceApiLive::getCatalog() const {
         catalog.push_back(std::move(entry));
 
     PluginApiLive plugins;
-    for (const auto& device : plugins.getExternalPlugins())
+    for (const auto& device : formats == CatalogFormats::Every ? plugins.getAllExternalPlugins()
+                                                               : plugins.getExternalPlugins())
         catalog.push_back(entryFromScannedPlugin(device));
 
     // A device pack and a scanned plugin can claim the same id. Keep the first,
@@ -625,7 +674,7 @@ std::optional<DeviceCatalogEntry> DeviceApiLive::findCatalogEntry(
     if (catalogId.isEmpty())
         return std::nullopt;
 
-    for (const auto& entry : getCatalog()) {
+    for (const auto& entry : getCatalog(CatalogFormats::Every)) {
         if (entry.catalogId == catalogId)
             return entry;
     }
@@ -673,6 +722,32 @@ std::vector<DevicePresetEntry> DeviceApiLive::getDevicePresets(
     return presets;
 }
 
+SaveDevicePresetResult DeviceApiLive::savePreset(const ChainNodePath& devicePath,
+                                                 const juce::String& name,
+                                                 const juce::String& category, bool overwrite) {
+    auto& tracks = TrackManager::getInstance();
+    if (tracks.getDeviceInChainByPath(devicePath) == nullptr)
+        return {SaveDevicePresetStatus::DeviceNotFound, {}, {}};
+
+    // A hosted plug-in's state is only in the model once captured.
+    PluginService::getInstance().capturePluginStateAt(devicePath);
+    const auto* live = tracks.getDeviceInChainByPath(devicePath);
+    if (live == nullptr)
+        return {SaveDevicePresetStatus::DeviceNotFound, {}, {}};
+
+    auto& presets = PresetManager::getInstance();
+    const auto relativePath = category.isEmpty() ? name : category + "/" + name;
+    if (!overwrite && presets.findDevicePresetMetadata(live->name, relativePath))
+        return {SaveDevicePresetStatus::AlreadyExists, {}, {}};
+    if (!presets.saveDevicePreset(*live, relativePath))
+        return {SaveDevicePresetStatus::WriteFailed, {}, presets.getLastError()};
+
+    const auto saved = presets.findDevicePresetMetadata(live->name, relativePath);
+    if (!saved)
+        return {SaveDevicePresetStatus::WriteFailed, {}, "The saved preset could not be read"};
+    return {SaveDevicePresetStatus::Saved, {saved->id, saved->name, saved->category, "magda"}, {}};
+}
+
 ApplyDevicePresetResult DeviceApiLive::applyPreset(const ChainNodePath& devicePath,
                                                    const juce::String& presetId) {
     auto& tracks = TrackManager::getInstance();
@@ -700,44 +775,84 @@ ApplyDevicePresetResult DeviceApiLive::applyPreset(const ChainNodePath& devicePa
     } else if (entry->source == "plugin") {
         const auto& roots = PluginPresetScanner::getInstance().getPresets(*live).roots;
         const auto file = findPluginPresetFile(*live, roots, presetId);
-        auto* engine = tracks.getAudioEngine();
-        if (!file || engine == nullptr)
+        if (!file)
             return {ApplyDevicePresetStatus::LoadFailed, {}};
-
-        // A hosted preset can only be decoded by its plugin. Stage it on the
-        // instance, capture the complete model state, then restore the original
-        // state before deciding whether to commit one undoable edit.
-        if (!engine->loadPluginPresetFile(devicePath, *file)) {
-            tracks.applyDevicePreset(devicePath, before);
+        auto staged = stagePluginPresetFile(devicePath, before, *file);
+        if (!staged)
             return {ApplyDevicePresetStatus::LoadFailed, {}};
-        }
-        PluginService::getInstance().capturePluginStateAt(devicePath);
-        const auto* staged = tracks.getDeviceInChainByPath(devicePath);
-        if (staged == nullptr) {
-            tracks.applyDevicePreset(devicePath, before);
-            return {ApplyDevicePresetStatus::LoadFailed, {}};
-        }
-        prepared = *staged;
-        prepared.presetName = file->getFileNameWithoutExtension();
-        if (!tracks.applyDevicePreset(devicePath, before))
-            return {ApplyDevicePresetStatus::LoadFailed, {}};
+        prepared = std::move(*staged);
     } else {
         return {ApplyDevicePresetStatus::PresetNotFound, {}};
     }
 
-    auto preflight = preflightPresetReferences(devicePath, prepared);
-    if (!preflight.impact.canCommit())
-        return {ApplyDevicePresetStatus::ReferenceConflict, std::move(preflight.impact)};
-    if (samePresetState(before, prepared))
-        return {ApplyDevicePresetStatus::Unchanged, std::move(preflight.impact)};
+    return commitPresetState(devicePath, before, std::move(prepared));
+}
 
-    auto command = std::make_unique<ApplyDevicePresetCommand>(devicePath, std::move(prepared),
-                                                              std::move(preflight.parameterRemaps));
-    auto* raw = command.get();
-    UndoManager::getInstance().executeCommand(std::move(command));
-    return {raw->didApply() ? ApplyDevicePresetStatus::Applied
-                            : ApplyDevicePresetStatus::LoadFailed,
-            std::move(preflight.impact)};
+SaveDevicePresetResult DeviceApiLive::saveStateToFile(const ChainNodePath& devicePath,
+                                                      const juce::File& file) {
+    auto& tracks = TrackManager::getInstance();
+    if (tracks.getDeviceInChainByPath(devicePath) == nullptr)
+        return {SaveDevicePresetStatus::DeviceNotFound, {}, {}};
+
+    PluginService::getInstance().capturePluginStateAt(devicePath);
+    const auto* live = tracks.getDeviceInChainByPath(devicePath);
+    if (live == nullptr)
+        return {SaveDevicePresetStatus::DeviceNotFound, {}, {}};
+
+    auto& presets = PresetManager::getInstance();
+    if (!presets.writeDevicePresetFile(*live, file))
+        return {SaveDevicePresetStatus::WriteFailed, {}, presets.getLastError()};
+    return {
+        SaveDevicePresetStatus::Saved, {{}, file.getFileNameWithoutExtension(), {}, "magda"}, {}};
+}
+
+ApplyDevicePresetResult DeviceApiLive::loadStateFromFile(const ChainNodePath& devicePath,
+                                                         const juce::File& file) {
+    auto& tracks = TrackManager::getInstance();
+    const auto* live = tracks.getDeviceInChainByPath(devicePath);
+    if (live == nullptr)
+        return {ApplyDevicePresetStatus::DeviceNotFound, {}};
+
+    const auto refuse = [](const juce::String& error) {
+        return ApplyDevicePresetResult{ApplyDevicePresetStatus::Incompatible, {}, error};
+    };
+    const auto before = *live;
+    const auto extension = file.getFileExtension().toLowerCase();
+    if (extension == ".mps") {
+        auto& presets = PresetManager::getInstance();
+        DeviceInfo preset;
+        if (!presets.readDevicePresetFile(file, preset))
+            return {ApplyDevicePresetStatus::LoadFailed, {}, presets.getLastError()};
+        if (preset.pluginId != live->pluginId)
+            return refuse("the file holds a state for " + preset.name + ", not for " + live->name);
+        const auto staged = tracks.prepareDevicePresetState(devicePath, preset);
+        if (!staged)
+            return refuse("the file's state does not fit " + live->name);
+        return commitPresetState(devicePath, before, *staged);
+    }
+
+    const auto wanted = extension == ".vstpreset"  ? std::optional(PluginFormat::VST3)
+                        : extension == ".aupreset" ? std::optional(PluginFormat::AU)
+                                                   : std::nullopt;
+    if (!wanted)
+        return refuse("only .mps, .vstpreset and .aupreset files load");
+    const auto formatName = *wanted == PluginFormat::VST3 ? "VST3" : "AU";
+    if (live->format != *wanted)
+        return refuse("a " + extension + " loads only into a " + formatName + " plug-in, and " +
+                      live->name + " is not one");
+    const auto owner = PluginPresetScanner::describePresetOwner(file);
+    // JUCE drops an AU's refusal, so a file that names no plug-in could report a load it never
+    // made.
+    if (*wanted == PluginFormat::AU && owner.isEmpty())
+        return refuse("the file does not say which plug-in it was made for");
+    if (!PluginPresetScanner::presetFitsDevice(file, *live)) {
+        return refuse("the file was made for " + (owner.isEmpty() ? "another plug-in" : owner) +
+                      ", not for " + live->name);
+    }
+    auto staged = stagePluginPresetFile(devicePath, before, file);
+    if (!staged)
+        return {ApplyDevicePresetStatus::LoadFailed, {}, live->name + " refused the file"};
+    return commitPresetState(devicePath, before, std::move(*staged));
 }
 
 ReplaceDeviceResult DeviceApiLive::replaceDevice(const ChainNodePath& devicePath,
@@ -1273,8 +1388,27 @@ SetSidechainResult DeviceApiLive::setSidechain(const ChainNodePath& ownerPath,
     return {SetSidechainStatus::Applied, getSidechain(ownerPath), std::move(impact)};
 }
 
-bool DeviceApiLive::setDeviceParameter(const ChainNodePath& devicePath, int paramIndex,
-                                       float value) {
+std::optional<float> DeviceApiLive::parameterValueForText(const ChainNodePath& devicePath,
+                                                          int paramIndex,
+                                                          const juce::String& text) const {
+    const auto* device = getDevice(devicePath);
+    if (device == nullptr)
+        return std::nullopt;
+    const auto described = deviceParameterList(*device, devicePath);
+    const auto match = std::ranges::find(described, paramIndex, &ParameterInfo::paramIndex);
+    if (match == described.end())
+        return std::nullopt;
+
+    if (device->format != PluginFormat::Internal) {
+        if (const auto native = parseDeviceParameterText(devicePath, paramIndex, text))
+            return ParameterUtils::teToRealValue(*native, *match);
+        return ParameterUtils::listedValueForText(text, *match);
+    }
+    return ParameterUtils::typedValueForText(text, *match);
+}
+
+bool DeviceApiLive::setDeviceParameter(const ChainNodePath& devicePath, int paramIndex, float value,
+                                       ParameterAccess access) {
     const auto* device = getDevice(devicePath);
     if (device == nullptr)
         return false;
@@ -1295,8 +1429,8 @@ bool DeviceApiLive::setDeviceParameter(const ChainNodePath& devicePath, int para
     // writes to external plugins; internal devices accept writes on every
     // parameter. Enforced here so every facade consumer — agents, remote, Lua,
     // OSC, CLI — sees the same policy, not just the MCP handler (#2296). The
-    // opt-in names slots (#2638).
-    if (device->format != PluginFormat::Internal &&
+    // opt-in names slots (#2638). A client granted all-params reaches every one (#3623).
+    if (access != ParameterAccess::Any && device->format != PluginFormat::Internal &&
         !std::ranges::contains(device->aiSoundDesignerParameters, match->paramIndex))
         return false;
 
@@ -1309,14 +1443,20 @@ bool DeviceApiLive::setDeviceParameter(const ChainNodePath& devicePath, int para
 
 bool DeviceApiLive::setDeviceParameterConfig(const ChainNodePath& devicePath,
                                              const DeviceParameterConfigUpdate& update) {
-    const auto* device = getDevice(devicePath);
-    if (device == nullptr)
+    const auto* live = getDevice(devicePath);
+    if (live == nullptr)
         return false;
-    if (device->format == PluginFormat::Internal)
+    if (live->format == PluginFormat::Internal)
         return false;
-    const auto uniqueId = device->uniqueId.isNotEmpty() ? device->uniqueId : device->pluginId;
+    const auto uniqueId = live->uniqueId.isNotEmpty() ? live->uniqueId : live->pluginId;
     if (uniqueId.isEmpty())
         return false;
+
+    // Described, not from the document: a hosted plugin's ordinary parameters are not mirrored,
+    // and the indices name positions in what it reports (#3607).
+    auto described = *live;
+    described.parameters = deviceParameterList(*live, devicePath);
+    const auto* device = &described;
 
     const auto count = static_cast<int>(device->parameters.size());
     const auto isKnownIndex = [count](int index) { return index >= 0 && index < count; };
@@ -1338,45 +1478,7 @@ bool DeviceApiLive::setDeviceParameterConfig(const ChainNodePath& devicePath,
         }
     }
 
-    // Start from the device's own parameters so every one has an entry, then
-    // overlay whatever was saved — a legacy file listing three indices must
-    // not shrink the plugin to three configurable parameters.
-    auto config = PluginParameterConfigStore::fromDevice(*device);
-    if (const auto saved = PluginParameterConfigStore::load(uniqueId)) {
-        config.aiPrompt = saved->aiPrompt;
-
-        std::vector<juce::String> currentIds;
-        currentIds.reserve(config.entries.size());
-        for (const auto& entry : config.entries)
-            currentIds.push_back(entry.id);
-
-        // Field by field onto the entry the parameter has now, rather than
-        // replacing it: the fresh entry carries the device's current position
-        // and id, and assigning the saved one over it would put back the
-        // position it was written at and erase an id a legacy file never had —
-        // so a save through here would never migrate the file.
-        const auto positions = PluginParameterConfigStore::entryPositions(*saved, currentIds);
-
-        for (size_t at = 0; at < saved->entries.size(); ++at) {
-            const auto index = positions[at];
-            if (index < 0 || index >= count)
-                continue;
-
-            const auto& from = saved->entries[at];
-            auto& into = config.entries[static_cast<size_t>(index)];
-            into.name = from.name;
-            into.visible = from.visible;
-            into.miniMixer = from.miniMixer;
-            into.aiAgent = from.aiAgent;
-            into.unit = from.unit;
-            into.scale = from.scale;
-            into.rangeMin = from.rangeMin;
-            into.rangeMax = from.rangeMax;
-            into.rangeCenter = from.rangeCenter;
-            into.choices = from.choices;
-            into.valueTable = from.valueTable;
-        }
-    }
+    auto config = PluginParameterConfigStore::editableConfig(*device);
 
     const auto applySelection = [&config](const std::optional<std::vector<int>>& indices,
                                           bool PluginParameterConfigEntry::*flag) {
@@ -1385,7 +1487,16 @@ bool DeviceApiLive::setDeviceParameterConfig(const ChainNodePath& devicePath,
         for (auto& entry : config.entries)
             entry.*flag = std::ranges::contains(*indices, entry.index);
     };
-    applySelection(update.visibleParameters, &PluginParameterConfigEntry::visible);
+    // The list's own order is the knobs' order (#3218).
+    if (const auto& knobs = update.visibleParameters)
+        for (auto& entry : config.entries) {
+            const auto knob = std::ranges::find(*knobs, entry.index);
+            entry.visible = knob != knobs->end();
+            entry.knobOrder =
+                entry.visible
+                    ? std::optional<int>(static_cast<int>(std::distance(knobs->begin(), knob)))
+                    : std::nullopt;
+        }
     applySelection(update.miniMixerParameters, &PluginParameterConfigEntry::miniMixer);
     applySelection(update.aiAgentParameters, &PluginParameterConfigEntry::aiAgent);
     if (update.aiPrompt)
@@ -1432,6 +1543,39 @@ bool DeviceApiLive::openDeviceEditor(const ChainNodePath& devicePath) {
     return engine->showDeviceEditor(devicePath);
 }
 
+bool DeviceApiLive::closeDeviceEditor(const ChainNodePath& devicePath) {
+    if (getDevice(devicePath) == nullptr)
+        return false;
+    auto* engine = TrackManager::getInstance().getAudioEngine();
+    if (engine == nullptr)
+        return true;  // headless: there is no window to close
+    engine->hideDeviceEditor(devicePath);
+    return true;
+}
+
+bool DeviceApiLive::isDeviceEditorOpen(const ChainNodePath& devicePath) const {
+    const auto* engine = TrackManager::getInstance().getAudioEngine();
+    return getDevice(devicePath) != nullptr && engine != nullptr &&
+           engine->isDeviceEditorOpen(devicePath);
+}
+
+std::optional<std::vector<DeviceReading>> DeviceApiLive::readDeviceTelemetry(
+    const ChainNodePath& devicePath) const {
+    auto* engine = TrackManager::getInstance().getAudioEngine();
+    const auto device = engine != nullptr ? engine->renderedDevice(devicePath) : nullptr;
+    if (device == nullptr)
+        return std::nullopt;
+
+    std::vector<DeviceReading> readings;
+    const auto* surface = dynamic_cast<const devices::ReadingsTelemetry*>(
+        std::as_const(*device).telemetry(devices::ReadingsTelemetry::kKey));
+    if (surface != nullptr)
+        for (const auto& reading : surface->readings())
+            readings.push_back({juce::String(std::string(reading.name)),
+                                juce::String(std::string(reading.unit)), reading.value});
+    return readings;
+}
+
 namespace {
 
 bool ownsModulation(const ChainNodePath& path, const DeviceInfo* device) {
@@ -1440,11 +1584,12 @@ bool ownsModulation(const ChainNodePath& path, const DeviceInfo* device) {
     return device != nullptr && !path.isPostFx();
 }
 
-bool agentMayLink(const DeviceInfo& device, const ChainNodePath& path, int parameterIndex) {
+bool agentMayLink(const DeviceInfo& device, const ChainNodePath& path, int parameterIndex,
+                  ParameterAccess access) {
     const auto parameters = deviceParameterList(device, path);
     const auto found = std::ranges::find(parameters, parameterIndex, &ParameterInfo::paramIndex);
     return found != parameters.end() &&
-           (device.format == PluginFormat::Internal ||
+           (access == ParameterAccess::Any || device.format == PluginFormat::Internal ||
             std::ranges::contains(device.aiSoundDesignerParameters, parameterIndex));
 }
 
@@ -1464,14 +1609,16 @@ std::vector<MacroInfo> DeviceApiLive::getDeviceMacros(const ChainNodePath& path)
     return ownsModulation(path, device) ? device->macros : std::vector<MacroInfo>{};
 }
 
-ModId DeviceApiLive::createDeviceMod(const ChainNodePath& path, ModType type,
-                                     LFOWaveform waveform) {
+ModId DeviceApiLive::createDeviceMod(const ChainNodePath& path, ModType type, LFOWaveform waveform,
+                                     const juce::String& extensionType) {
     const auto* device = getDevice(path);
     if (!ownsModulation(path, device))
         return INVALID_MOD_ID;
     const auto id = static_cast<ModId>(device->mods.size());
     auto& manager = TrackManager::getInstance();
-    manager.addMod(path, id, type, waveform);
+    manager.addMod(path, id, type, waveform, extensionType);
+    if (static_cast<int>(getDevice(path)->mods.size()) == id)
+        return INVALID_MOD_ID;
     // addMod deliberately leaves the UI notification to its caller.
     manager.notifyTrackDevicesChanged(path.trackId);
     return id;
@@ -1510,6 +1657,14 @@ bool DeviceApiLive::updateDeviceMod(const ChainNodePath& path, ModId id,
         manager.setModSyncDivision(path, id, *update.syncDivision);
     if (update.oneShot)
         manager.setModOneShot(path, id, *update.oneShot);
+    if (update.startDelay)
+        manager.setModStartDelay(path, id, *update.startDelay);
+    if (update.velocityDepth)
+        manager.setModVelocityDepth(path, id, *update.velocityDepth);
+    if (update.velocityCurve)
+        manager.setModVelocityCurve(path, id, *update.velocityCurve);
+    if (update.extensionState)
+        manager.setModExtensionState(path, id, *update.extensionState);
     if (update.attackMs || update.decayMs || update.sustain || update.releaseMs) {
         ModInfo envelope = getDevice(path)->mods[static_cast<size_t>(id)];
         if (update.attackMs)
@@ -1534,10 +1689,10 @@ bool DeviceApiLive::removeDeviceMod(const ChainNodePath& path, ModId id) {
 }
 
 bool DeviceApiLive::linkDeviceMod(const ChainNodePath& path, ModId id, int parameterIndex,
-                                  float amount, bool bipolar) {
+                                  float amount, bool bipolar, ParameterAccess access) {
     const auto* device = getDevice(path);
     if (!ownsModulation(path, device) || id < 0 || id >= static_cast<int>(device->mods.size()) ||
-        !validDepth(amount) || !agentMayLink(*device, path, parameterIndex))
+        !validDepth(amount) || !agentMayLink(*device, path, parameterIndex, access))
         return false;
     const auto target = ControlTarget::pluginParam(path, parameterIndex);
     auto& manager = TrackManager::getInstance();
@@ -1568,11 +1723,11 @@ bool DeviceApiLive::setDeviceMacroValue(const ChainNodePath& path, int index, fl
 }
 
 bool DeviceApiLive::linkDeviceMacro(const ChainNodePath& path, int index, int parameterIndex,
-                                    float amount, bool bipolar) {
+                                    float amount, bool bipolar, ParameterAccess access) {
     const auto* device = getDevice(path);
     if (!ownsModulation(path, device) || index < 0 ||
         index >= static_cast<int>(device->macros.size()) || !validDepth(amount) ||
-        !agentMayLink(*device, path, parameterIndex))
+        !agentMayLink(*device, path, parameterIndex, access))
         return false;
     const auto target = ControlTarget::pluginParam(path, parameterIndex);
     auto& manager = TrackManager::getInstance();

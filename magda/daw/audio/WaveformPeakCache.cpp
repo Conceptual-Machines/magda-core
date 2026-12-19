@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <limits>
 
+#include "../core/AppPaths.hpp"
+
 namespace magda {
 
 namespace {
@@ -106,9 +108,8 @@ WaveformPeakCache::MinMax WaveformPeakCache::getMinMaxForRange(int channel,
 }
 
 juce::File WaveformPeakCache::getCacheRoot() {
-    auto root = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-                    .getChildFile("magda")
-                    .getChildFile("peaks");
+    // Through AppPaths, so MAGDA_DATA_DIR and the tests' data folder apply here too (#3678).
+    auto root = paths::dataDir().getChildFile("peaks");
     if (!root.isDirectory())
         root.createDirectory();
     return root;

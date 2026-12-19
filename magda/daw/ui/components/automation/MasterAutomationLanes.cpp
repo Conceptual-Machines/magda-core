@@ -197,6 +197,15 @@ void MasterAutomationContentPanel::setTimelineWidth(int widthPx) {
     layoutLanes();
 }
 
+void MasterAutomationContentPanel::setScrollX(double scrollX) {
+    if (scrollX == scrollX_)
+        return;
+    scrollX_ = scrollX;
+    for (auto& entry : lanes_)
+        if (entry.component)
+            entry.component->setScrollX(scrollX);
+}
+
 void MasterAutomationContentPanel::resized() {
     layoutLanes();
 }
@@ -236,6 +245,7 @@ void MasterAutomationContentPanel::rebuildLanes() {
         entry.laneId = laneId;
         entry.component = std::make_unique<AutomationLaneComponent>(laneId);
         entry.component->setPixelsPerBeat(pixelsPerBeat_);
+        entry.component->setScrollX(scrollX_);
         entry.component->setTempoBPM(tempoBPM_);
         entry.component->snapBeatToGrid = snapBeatToGrid;
         entry.component->getGridSpacingBeats = getGridSpacingBeats;
@@ -266,7 +276,6 @@ void MasterAutomationContentPanel::layoutLanes() {
         entry.component->setTempoBPM(tempoBPM_);
         y += h;
     }
-    // Size to the full timeline so the enclosing viewport scrolls horizontally.
     setSize(timelineWidth_, y);
 }
 

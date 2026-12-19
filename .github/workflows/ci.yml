@@ -9,8 +9,8 @@ on:
     # 'dependabot/**' so Dependabot bumps never auto-start CI (especially the
     # self-hosted macOS/Windows build jobs). Validate a bump on demand via the
     # workflow_dispatch button instead.
-    # 'main' because a merge only lands commits whose PR already ran the full build.
-    branches-ignore: [ 'l10n_crowdin_**', 'dependabot/**', 'main' ]
+    # 'main' and 'dev/**' because a merge only lands commits whose branch already ran the full build.
+    branches-ignore: [ 'l10n_crowdin_**', 'dependabot/**', 'main', 'dev/**' ]
     tags-ignore: [ '**' ]
     # Belt-and-suspenders: also skip when a push only touches translation files.
     paths-ignore:
@@ -226,7 +226,7 @@ jobs:
       with:
         path: |
           build
-          !build/tests/magda_tests
+          !build/tests/magda_*_tests
         key: ${{ runner.os }}-build-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake') }}
         restore-keys: |
           ${{ runner.os }}-build-
@@ -318,6 +318,7 @@ jobs:
           ${{ (steps.dsp-r2.outputs.mutable_hit == 'true' || steps.mutable-cache.outputs.cache-hit == 'true') && format('-DMAGDA_MUTABLE_PREBUILT_DIR={0}/third_party/eurorack/build', github.workspace) || '' }}
 
     - name: Build
+      id: build
       run: |
         echo "Building with $(nproc) cores..."
         # JUCE tests are built and run by juce-tests-linux.yml. Keep the app
@@ -355,15 +356,46 @@ jobs:
       run: |
         echo "Checking build directory structure:"
         ls -la build/tests/ || echo "tests directory not found"
-        find build -name "magda_tests" -type f || echo "magda_tests executable not found"
+        cat build/tests/magda_test_executables.txt || echo "no test executables listed"
 
-    - name: Run tests
+    # One step per test executable (#3718), so a failure names its area. Serial on purpose:
+    # concurrent Debug runs starve the [remote] suites' socket timeouts on a four-core runner
+    # (#2421 follow-up).
+    - name: Run engine tests
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
       timeout-minutes: 15
-      run: |
-        # Serial on purpose: concurrent Debug shards starve the [remote]
-        # suites' socket timeouts on a four-core runner (#2421 follow-up).
-        cd build
-        ./tests/magda_tests
+      working-directory: build
+      run: ./tests/magda_engine_tests
+
+    - name: Run device tests
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      timeout-minutes: 15
+      working-directory: build
+      run: ./tests/magda_device_tests
+
+    - name: Run DAW model tests
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      timeout-minutes: 15
+      working-directory: build
+      run: ./tests/magda_daw_tests
+
+    - name: Run UI tests
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      timeout-minutes: 15
+      working-directory: build
+      run: ./tests/magda_ui_tests
+
+    - name: Run agents and API tests
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      timeout-minutes: 15
+      working-directory: build
+      run: ./tests/magda_api_tests
+
+    - name: Run extension tests
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      timeout-minutes: 15
+      working-directory: build
+      run: ./tests/magda_extension_tests
 
     - name: Show sccache statistics
       if: steps.sccache.outcome == 'success'
@@ -419,6 +451,9 @@ jobs:
 
     - name: Check SPDX license headers
       run: python3 .pre-commit-hooks/spdx_headers.py
+
+    - name: Check seconds/beats conversions
+      run: python3 scripts/time_beats_guard.py
 
   security-checks:
     name: Security Validation
@@ -533,14 +568,10 @@ jobs:
         echo "- ✅ Dangerous pattern scan" >> $GITHUB_STEP_SUMMARY
         echo "- ✅ Binary file verification" >> $GITHUB_STEP_SUMMARY
 
-  # Prefer the two local Apple Silicon runners, alternating between them when
-  # both are idle, but never leave a CI run queued behind one that is already
-  # building. The runner API is the only process-independent availability
-  # signal GitHub exposes: busy=true covers a Ninja build as well as the short
-  # configure/test parts of the same job.
-  #
-  # Both runners have unique labels so a round-robin choice cannot be claimed
-  # by the other otherwise-compatible runner.
+  # Prefer the local Apple Silicon runner, but never leave a CI run queued
+  # behind it while it is already building. The runner API is the only
+  # process-independent availability signal GitHub exposes: busy=true covers a
+  # Ninja build as well as the short configure/test parts of the same job.
   pick-macos-runner:
     needs: release-pr-gate
     runs-on: ubuntu-latest
@@ -568,29 +599,20 @@ jobs:
             hosted "No RUNNER_STATUS_PAT available in this context; falling back to macos-15"
           fi
 
-          # The Mac runners are registered on the org, not the repo.
+          # The Mac runner is registered on the org, not the repo.
           runners=$(gh api "orgs/${{ github.repository_owner }}/actions/runners" 2>&1) \
             || hosted "Could not read org runner status ($runners); falling back to macos-15"
 
-          primary=$(printf '%s' "$runners" | jq -r '
-            .runners[]
-            | select(any(.labels[]; .name == "LRomagnoli-UKMAC25"))
-            | [.status, .busy] | @tsv' | head -n1)
-          secondary=$(printf '%s' "$runners" | jq -r '
+          mac=$(printf '%s' "$runners" | jq -r '
             .runners[]
             | select(any(.labels[]; .name == "magda-macos-secondary"))
             | [.status, .busy] | @tsv' | head -n1)
+          mac_status=$(printf '%s' "$mac" | cut -f1)
+          mac_busy=$(printf '%s' "$mac" | cut -f2)
 
-          primary_status=$(printf '%s' "$primary" | cut -f1)
-          primary_busy=$(printf '%s' "$primary" | cut -f2)
-          secondary_status=$(printf '%s' "$secondary" | cut -f1)
-          secondary_busy=$(printf '%s' "$secondary" | cut -f2)
-
-          # busy=true is not set until GitHub has assigned a queued job. Reserve
-          # one local runner for every older selector or queued macOS build so
-          # simultaneous runs choose first, second, then hosted instead of all
-          # observing the first runner as idle. Run IDs are monotonic, which
-          # gives simultaneous selectors a stable order.
+          # busy=true is not set until GitHub has assigned a queued job. An
+          # older selector or queued macOS build owns the runner first, so
+          # simultaneous runs do not all observe it as idle.
           reservations=0
           run_ids=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?per_page=100" \
             --jq '[.workflow_runs[]
@@ -615,48 +637,15 @@ jobs:
             reservations=$((reservations + count))
           done
 
-          primary_available=false
-          secondary_available=false
-          [ "$primary_status" = "online" ] && [ "$primary_busy" != "true" ] \
-            && primary_available=true
-          [ "$secondary_status" = "online" ] && [ "$secondary_busy" != "true" ] \
-            && secondary_available=true
-
-          available=0
-          [ "$primary_available" = true ] && available=$((available + 1))
-          [ "$secondary_available" = true ] && available=$((available + 1))
-
-          # Earlier selectors/queued jobs own the available local slots first.
-          # With two simultaneous idle selections, consecutive run numbers give
-          # them opposite round-robin preferences. A third goes hosted.
-          if [ "$available" -gt 0 ] && [ "$reservations" -ge "$available" ]; then
-            hosted "Falling back to macos-15 (all $available available local runner(s) already reserved)"
-          fi
-
-          choose_primary() {
-            echo 'labels=["self-hosted","macOS","ARM64","LRomagnoli-UKMAC25"]' >> "$GITHUB_OUTPUT"
-            echo "Using local runner: LRomagnoli-UKMAC25"
-            exit 0
-          }
-
-          choose_secondary() {
+          if [ "$mac_status" = "online" ] && [ "$mac_busy" != "true" ]; then
+            [ "$reservations" -gt 0 ] \
+              && hosted "Falling back to macos-15 (macOS-ARM64 already reserved by an earlier run)"
             echo 'labels=["self-hosted","macOS","ARM64","magda-macos-secondary"]' >> "$GITHUB_OUTPUT"
             echo "Using local runner: macOS-ARM64"
             exit 0
-          }
-
-          if [ "$primary_available" = true ] && [ "$secondary_available" = true ]; then
-            if [ $(( ${{ github.run_number }} % 2 )) -eq 0 ]; then
-              choose_primary
-            else
-              choose_secondary
-            fi
           fi
 
-          [ "$primary_available" = true ] && choose_primary
-          [ "$secondary_available" = true ] && choose_secondary
-
-          hosted "Falling back to macos-15 (LRomagnoli-UKMAC25: ${primary_status:-not-found}/${primary_busy:-unknown}; macOS-ARM64: ${secondary_status:-not-found}/${secondary_busy:-unknown}; earlier reservations: $reservations)"
+          hosted "Falling back to macos-15 (macOS-ARM64: ${mac_status:-not-found}/${mac_busy:-unknown})"
 
   build-and-test-macos:
     needs: pick-macos-runner
@@ -846,6 +835,15 @@ jobs:
 
         exit 0
 
+    # Every run starts from empty build folders (see the cleanup step), so ccache, which
+    # CMakeLists.txt turns on when installed, is what keeps them from compiling everything.
+    - name: Point ccache at the persistent cache
+      run: |
+        export CCACHE_DIR="$HOME/magda-ci-cache/ccache"
+        echo "CCACHE_DIR=$CCACHE_DIR" >> "$GITHUB_ENV"
+        echo "CCACHE_MAXSIZE=40G" >> "$GITHUB_ENV"
+        ccache --zero-stats 2>/dev/null || true
+
     - name: Configure CMake (Debug)
       run: |
         "$GITHUB_WORKSPACE/scripts/ci-retry.sh" cmake -B build-debug -G Ninja \
@@ -859,6 +857,7 @@ jobs:
           ${{ steps.dsp-prebuilt.outputs.mutable_debug_hit == 'true' && format('-DMAGDA_MUTABLE_PREBUILT_DIR={0}', steps.dsp-prebuilt.outputs.mutable_debug_dir) || '' }}
 
     - name: Build (Debug)
+      id: build-debug
       run: cmake --build build-debug --config Debug
 
     # Static analysis, reusing the compile database the configure step wrote and
@@ -947,14 +946,16 @@ jobs:
             "${{ github.ref_name }}"
 
           git fetch --no-tags --no-recurse-submodules --depth=200 origin \
-            '+refs/heads/main:refs/remotes/origin/main'
+            '+refs/heads/main:refs/remotes/origin/main' \
+            '+refs/heads/dev/*:refs/remotes/origin/dev/*'
 
-          # Only main. Ranging over every remote ref would
-          # let this branch's own ref win the merge-base, and diffing a branch
-          # against itself reports nothing to do.
+          # Only the base branches, main and dev/*, and the closest wins: branches cut
+          # from dev diffed against main analysed all of dev's changes. Ranging over
+          # every remote ref would let this branch's own ref win the merge-base.
           best="" best_count=""
           head_sha=$(git rev-parse HEAD)
-          for ref in $(git for-each-ref --format='%(refname)' refs/remotes/origin/main); do
+          for ref in $(git for-each-ref --format='%(refname)' refs/remotes/origin/main \
+                         refs/remotes/origin/dev); do
             mb=$(git merge-base HEAD "$ref" 2>/dev/null) || continue
             # A ref that already contains HEAD gives no useful range.
             [ "$mb" = "$head_sha" ] && continue
@@ -1015,14 +1016,36 @@ jobs:
           cp -R third_party/eurorack/build/lib "${{ steps.dsp-prebuilt.outputs.mutable_debug_dir }}/"
         fi
 
-    - name: Run tests
-      run: |
-        if [ -f build-debug/tests/magda_tests ]; then
-          cd build-debug && ./tests/magda_tests
-        else
-          echo "❌ Tests executable not found"
-          exit 1
-        fi
+    # One step per test executable (#3718), so a failure names its area.
+    - name: Run engine tests
+      if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
+      working-directory: build-debug
+      run: ./tests/magda_engine_tests
+
+    - name: Run device tests
+      if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
+      working-directory: build-debug
+      run: ./tests/magda_device_tests
+
+    - name: Run DAW model tests
+      if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
+      working-directory: build-debug
+      run: ./tests/magda_daw_tests
+
+    - name: Run UI tests
+      if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
+      working-directory: build-debug
+      run: ./tests/magda_ui_tests
+
+    - name: Run agents and API tests
+      if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
+      working-directory: build-debug
+      run: ./tests/magda_api_tests
+
+    - name: Run extension tests
+      if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
+      working-directory: build-debug
+      run: ./tests/magda_extension_tests
 
     # macOS JUCE runner qualification remains tracked by #1172.
 
@@ -1062,6 +1085,10 @@ jobs:
           echo "❌ MAGDA.app not found"
           exit 1
         fi
+
+    - name: Show ccache statistics
+      if: always()
+      run: ccache --show-stats 2>/dev/null || true
 
     - name: Clean up build directories
       if: always()
@@ -1691,13 +1718,14 @@ jobs:
           ${{ (steps.dsp-prebuilt-self.outputs.faust_debug_hit == 'true' && format('-DMAGDA_FAUST_PREBUILT_DIR={0}', steps.dsp-prebuilt-self.outputs.faust_debug_dir)) || ((steps.dsp-r2-hosted.outputs.faust_hit == 'true' || steps.faust-cache-hosted.outputs.cache-hit == 'true') && format('-DMAGDA_FAUST_PREBUILT_DIR={0}/third_party/faust/build', github.workspace)) || '' }} `
           ${{ (steps.dsp-prebuilt-self.outputs.mutable_debug_hit == 'true' && format('-DMAGDA_MUTABLE_PREBUILT_DIR={0}', steps.dsp-prebuilt-self.outputs.mutable_debug_dir)) || ((steps.dsp-r2-hosted.outputs.mutable_hit == 'true' || steps.mutable-cache-hosted.outputs.cache-hit == 'true') && format('-DMAGDA_MUTABLE_PREBUILT_DIR={0}/third_party/eurorack/build', github.workspace)) || '' }}
 
-    # Scoped to magda_tests only: this job doesn't otherwise need
+    # Scoped to the test executables only: this job doesn't otherwise need
     # magda_daw_app built during the Debug pass, and the Release pass below
     # already builds + verifies the full app on self-hosted, so no app-build
     # coverage is lost. Windows is the slow platform here (no sccache hits
     # can help what never gets compiled), so this is worth it; macOS is fast
     # enough already that the same scoping wasn't applied there.
     - name: Build (Debug)
+      id: build-debug
       run: cmake --build build-debug --config Debug --target magda_tests
 
     - name: Populate prebuilt Faust/Mutable cache (Debug, self-hosted)
@@ -1750,169 +1778,37 @@ jobs:
       shell: powershell
       run: sccache --show-stats
 
-    # Two timeouts doing two jobs. The inner one is per shard: a shard that has
-    # stopped making progress is killed, its output printed and the step fails
-    # naming it, because the outer timeout kills the step before the reporting
-    # loop runs and prints nothing at all.
-    #
-    # The outer one is for a hang, not a performance budget. At five minutes it
-    # was doing the second job badly: the last green run on dev finished this
-    # step in 4:53, so any test added anywhere failed Windows and nowhere else.
-    # Fifteen went the same way at 11:32. Debug MSVC runs this suite about ten
-    # times slower than a Debug clang build does, so this is the step that meets
-    # every addition first.
-    - name: Run tests
-      # Room for a failed shard's retry after the first pass.
+    # One step per test executable (#3718), so a failure names its area. The timeout is for a
+    # hang; scripts/ci-run-test-shards.ps1 kills a shard that stopped and names it.
+    - name: Run engine tests
+      if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
       timeout-minutes: 45
-      run: |
-        $testExe = Get-ChildItem -Path build-debug -Recurse -Filter "magda_tests.exe" | Select-Object -First 1
-        if (-not $testExe) {
-          Write-Error "Tests executable not found"
-          exit 1
-        }
-        # Catch2 runs one process on one core, which serialized 7000+ cases
-        # while the rest of the machine idled. Shards are disjoint by
-        # construction, and each is its own process, so suite wall time drops
-        # to roughly the heaviest shard. Own TMP per shard: concurrent shards
-        # must not collide on temp file names.
-        # One shard per core, at most 16: a hosted VM has few cores, and 16 shards there
-        # starved the tests that wait on their own worker threads past their deadlines.
-        $shards = [Math]::Min(16, [Environment]::ProcessorCount)
-        Write-Host "$([Environment]::ProcessorCount) cores"
-        # A shard that stopped, not one that is slow. Self-hosted, the step is
-        # about six minutes. Hosted dev runs take 8:30-11:00 depending on the VM,
-        # their heaviest shard reaching 634 s, so 12 min killed healthy shards.
-        $shardTimeoutMinutes = if ($env:RUNNER_ENVIRONMENT -eq 'self-hosted') { 12 } else { 20 }
-        # On the self-hosted runner the job is a session-0 service child, and
-        # Windows gives such work EcoQoS: reduced clocks, roughly half speed
-        # measured on the heaviest shard. The parent owns the child handles,
-        # so it can turn that off per process; no-op where EcoQoS never applies.
-        Add-Type -TypeDefinition @"
-        using System;
-        using System.Runtime.InteropServices;
-        public static class PowerThrottle {
-            [StructLayout(LayoutKind.Sequential)]
-            public struct STATE { public uint Version; public uint ControlMask; public uint StateMask; }
-            [DllImport("kernel32.dll", SetLastError = true)]
-            public static extern bool SetProcessInformation(IntPtr hProcess, int infoClass, ref STATE info, int size);
-            public static bool Disable(IntPtr h) {
-                var s = new STATE { Version = 1, ControlMask = 0x1, StateMask = 0 };
-                return SetProcessInformation(h, 4, ref s, Marshal.SizeOf(typeof(STATE)));
-            }
-        }
-        "@
-        $outDir = Join-Path $env:RUNNER_TEMP "test-shards"
-        New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-        $savedTmp = $env:TMP
+      run: ./scripts/ci-run-test-shards.ps1 build-debug/tests/magda_engine_tests.exe
 
-        function Start-Shard([int]$index, [string]$tag) {
-          $tmpDir = Join-Path $outDir "tmp-$tag-$index"
-          New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
-          $env:TMP = $tmpDir
-          $env:TEMP = $tmpDir
-          # Durations, so a shard killed mid-run says which case it was in:
-          # Catch2 prints nothing per case otherwise, and a killed shard would
-          # leave an empty file behind.
-          $p = Start-Process -FilePath $testExe.FullName `
-            -ArgumentList "--abort", "--durations", "yes", "--shard-count", "$shards", "--shard-index", "$index" `
-            -NoNewWindow -PassThru `
-            -RedirectStandardOutput (Join-Path $outDir "$tag-$index.out") `
-            -RedirectStandardError (Join-Path $outDir "$tag-$index.err")
-          # Without this, ExitCode can read null after WaitForExit.
-          $null = $p.Handle
-          try { [PowerThrottle]::Disable($p.Handle) | Out-Null } catch {}
-          $env:TMP = $savedTmp
-          $env:TEMP = $savedTmp
-          return @{ Index = $index; Tag = $tag; Proc = $p; Started = Get-Date; Seconds = 0; TimedOut = $false }
-        }
+    - name: Run device tests
+      if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
+      timeout-minutes: 45
+      run: ./scripts/ci-run-test-shards.ps1 build-debug/tests/magda_device_tests.exe
 
-        # Announce completions as they happen; a silent multi-minute wait
-        # reads as a hang from the run page.
-        function Wait-Shards($group) {
-          $deadline = (Get-Date).AddMinutes($shardTimeoutMinutes)
-          $pending = @($group)
-          $done = 0
-          while ($pending.Count -gt 0) {
-            Start-Sleep -Seconds 5
-            $still = @()
-            foreach ($r in $pending) {
-              if ($r.Proc.HasExited) {
-                $done++
-                $r.Seconds = [int]((Get-Date) - $r.Started).TotalSeconds
-                Write-Host "$($r.Tag) $($r.Index) finished (exit $($r.Proc.ExitCode), $($r.Seconds)s, $done/$($group.Count) done)"
-              } else {
-                $still += $r
-              }
-            }
-            $pending = $still
+    - name: Run DAW model tests
+      if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
+      timeout-minutes: 45
+      run: ./scripts/ci-run-test-shards.ps1 build-debug/tests/magda_daw_tests.exe
 
-            if ($pending.Count -gt 0 -and (Get-Date) -gt $deadline) {
-              foreach ($r in $pending) {
-                $r.Seconds = [int]((Get-Date) - $r.Started).TotalSeconds
-                $r.TimedOut = $true
-                Write-Host "$($r.Tag) $($r.Index) has been running $($r.Seconds)s and is being killed"
-                try { $r.Proc.Kill() } catch {}
-                $null = $r.Proc.WaitForExit(30000)
-              }
-              $pending = @()
-            }
-          }
-        }
+    - name: Run UI tests
+      if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
+      timeout-minutes: 45
+      run: ./scripts/ci-run-test-shards.ps1 build-debug/tests/magda_ui_tests.exe
 
-        function Test-ShardFailed($r) {
-          return $r.TimedOut -or $r.Proc.ExitCode -ne 0
-        }
+    - name: Run agents and API tests
+      if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
+      timeout-minutes: 45
+      run: ./scripts/ci-run-test-shards.ps1 build-debug/tests/magda_api_tests.exe
 
-        function Write-Shard($r) {
-          $out = @(Get-Content (Join-Path $outDir "$($r.Tag)-$($r.Index).out") -ErrorAction SilentlyContinue)
-          $err = @(Get-Content (Join-Path $outDir "$($r.Tag)-$($r.Index).err") -ErrorAction SilentlyContinue)
-          $label = "$($r.Tag) $($r.Index)/$shards"
-          if ($r.TimedOut) {
-            Write-Host "===== $label killed after $($r.Seconds)s ====="
-            # The last case printed is the one before the hang. Output is block
-            # buffered, so the last few lines of it can be lost with the kill.
-            $out
-          } elseif ($r.Proc.ExitCode -ne 0) {
-            Write-Host "===== $label exit $($r.Proc.ExitCode) after $($r.Seconds)s ====="
-            $out
-          } else {
-            # A green shard gets its Catch2 summary rather than 200 timings.
-            Write-Host "===== $label exit 0 after $($r.Seconds)s ====="
-            $out | Select-Object -Last 3
-          }
-          if ($err) { Write-Host "--- stderr ---"; $err }
-        }
-
-        $runs = @()
-        for ($i = 0; $i -lt $shards; $i++) {
-          $runs += Start-Shard $i "shard"
-        }
-        Write-Host "launched $shards shards, killing any that has not finished in $shardTimeoutMinutes min"
-        Wait-Shards $runs
-        foreach ($r in $runs) { Write-Shard $r }
-        Write-Host "===== shard wall times, slowest first ====="
-        foreach ($r in ($runs | Sort-Object { $_.Seconds } -Descending)) {
-          Write-Host ("shard {0,2}  {1,5}s" -f $r.Index, $r.Seconds)
-        }
-
-        # A shard that failed beside fifteen others runs again on its own, with the
-        # same binary: passing alone means it failed under load, not on the change.
-        $failed = @()
-        foreach ($r in @($runs | Where-Object { Test-ShardFailed $_ })) {
-          Write-Host "===== retrying shard $($r.Index) alone ====="
-          $retry = Start-Shard $r.Index "retry"
-          Wait-Shards @($retry)
-          Write-Shard $retry
-          if (Test-ShardFailed $retry) {
-            $failed += $r.Index
-          } else {
-            Write-Host "::warning title=Windows shard passed on retry::shard $($r.Index)/$shards failed beside the other shards and passed alone; the first run's output is above"
-          }
-        }
-        if ($failed.Count -gt 0) {
-          Write-Error "$($failed.Count) of $shards test shards failed, also when run alone: $($failed -join ', ')"
-          exit 1
-        }
+    - name: Run extension tests
+      if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
+      timeout-minutes: 45
+      run: ./scripts/ci-run-test-shards.ps1 build-debug/tests/magda_extension_tests.exe
 
     # Release configure/build/verify run on PRs into main and pushes to main, and
     # only on the self-hosted runner (magda-luca). Feature-branch pushes get Debug

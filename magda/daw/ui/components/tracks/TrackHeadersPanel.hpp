@@ -11,6 +11,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "../../state/TrackRowExtensions.hpp"
 #include "../../themes/MixerLookAndFeel.hpp"
 #include "../../utils/TrackNamesSnapshot.hpp"
 #include "../automation/AutomationLaneHeader.hpp"
@@ -19,6 +20,7 @@
 #include "../common/MonitorControl.hpp"
 #include "../common/SideColumn.hpp"
 #include "../common/SvgButton.hpp"
+#include "../common/TrackRoleIcon.hpp"
 #include "../mixer/InputTypeSelector.hpp"
 #include "../mixer/RoutingSelector.hpp"
 #include "TrackControlsLayout.hpp"
@@ -46,7 +48,8 @@ class TrackHeadersPanel : public juce::Component,
                           public AutomationManagerListener,
                           public MidiBridge::Listener,
                           private HardwareChannels::Listener,
-                          private ConfigListener {
+                          private ConfigListener,
+                          private juce::ChangeListener {
   public:
     static constexpr int TRACK_HEADER_WIDTH = 200;
     static constexpr int DEFAULT_TRACK_HEIGHT = 83;
@@ -99,7 +102,7 @@ class TrackHeadersPanel : public juce::Component,
     void itemDragExit(const SourceDetails& details) override;
     void itemDropped(const SourceDetails& details) override;
 
-    // FileDragAndDropTarget implementation (preset files from the OS-route browser drag)
+    // FileDragAndDropTarget implementation (presets, audio and MIDI files)
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void fileDragEnter(const juce::StringArray& files, int x, int y) override;
     void fileDragMove(const juce::StringArray& files, int x, int y) override;
@@ -212,6 +215,8 @@ class TrackHeadersPanel : public juce::Component,
         float volume = 0.8f;
         float pan = 0.0f;
         int height = DEFAULT_TRACK_HEIGHT;
+        int accessoryHeight = 0;         // Extension accessories below the controls (#3577)
+        juce::Rectangle<int> badgeArea;  // Extension badges in the name row (#3674)
 
         // Routing enables (for right-click menu)
         bool audioInEnabled = true;
@@ -228,6 +233,8 @@ class TrackHeadersPanel : public juce::Component,
 
         // UI components
         std::unique_ptr<juce::Label> nameLabel;
+        std::unique_ptr<TrackRoleIcon> roleIcon;  // Left of the name (#3504)
+        bool roleHovered = false;                 // Over the name or icon: an empty slot shows
         std::unique_ptr<magda::SvgButton> muteButton;
         // Master-only mute: a speaker toggle matching the inspector/mixer, used
         // in place of the "M" muteButton when isMaster.
@@ -270,7 +277,14 @@ class TrackHeadersPanel : public juce::Component,
         ~TrackHeader() = default;
     };
 
+    // Before trackHeaders: their labels hold it until they go.
+    RoleSlotHoverListener roleHoverListener_;
+    void refreshRoleHover();
+    void applyDecorations(TrackHeader& header);
+    void paintDecorations(juce::Graphics& g);
+    bool highlighting_ = false;
     std::vector<std::unique_ptr<TrackHeader>> trackHeaders;
+    TrackRowParts<TrackHeaderAccessory> accessories_;
     std::vector<TrackId> visibleTrackIds_;  // Track IDs in display order
     std::unordered_map<TrackId, std::vector<AutomationLaneId>> visibleAutomationLanes_;
 
@@ -350,6 +364,7 @@ class TrackHeadersPanel : public juce::Component,
     // Ghost-header preview (file/device drags that will spawn new tracks)
     juce::StringArray ghostHeaderLabels_;
     juce::StringArray ghostHeaderDetailLabels_;
+    juce::StringArray fileDropNewTrackLabels_;  ///< Read once per file drag, on enter
 
     // Routing device management
     void populateAudioInputOptions(RoutingSelector* selector, TrackId trackId = INVALID_TRACK_ID);
@@ -397,10 +412,14 @@ class TrackHeadersPanel : public juce::Component,
     juce::Rectangle<int> getResizeHandleArea(int trackIndex) const;
     /** @brief Non-master header under @p point, or -1; master drops make a new track. */
     int droppableHeaderIndexAt(juce::Point<int> point) const;
-    void updatePresetDropFeedback(const juce::StringArray& files, juce::Point<int> point);
-    void endPresetDropFeedback();
-    /** @brief On a header: into that track's chain. Elsewhere: a new track per preset. */
-    void dropPresetFiles(const juce::StringArray& files, juce::Point<int> point);
+    void beginFileDropFeedback(const juce::StringArray& files, juce::Point<int> point);
+    void updateFileDropFeedback(juce::Point<int> point);
+    void endFileDropFeedback();
+    /**
+     * @brief On a header: presets into that track's chain, clips onto it at the playhead.
+     *        Elsewhere: a new track per preset and per clip.
+     */
+    void dropFiles(const juce::StringArray& files, juce::Point<int> point);
 
     bool isResizeHandleArea(const juce::Point<int>& point, int& trackIndex) const;
     void updateTrackHeaderLayout();
@@ -422,7 +441,18 @@ class TrackHeadersPanel : public juce::Component,
     // the shared track_controls layout.
     static track_controls::MixControls mixControlsFor(TrackHeader& header);
 
+    /** @brief Extension accessories were registered, shown or resized (#3577). */
+    void changeListenerCallback(juce::ChangeBroadcaster* source) override;
+    void syncAccessories();
+    void layoutAccessories();
+    bool isFromAccessory(const juce::MouseEvent& event) const;
+    /** @brief The strip below a track's controls its accessories share, above the resize handle.
+     */
+    juce::Rectangle<int> getAccessoryArea(int trackIndex) const;
+
     // Automation lane height helpers
+    /** @brief A track's row without its automation lanes: controls, accessories, resize handle. */
+    int getTrackRowHeight(int trackIndex) const;
     int getTrackTotalHeight(int trackIndex) const;
     int getVisibleAutomationLanesHeight(TrackId trackId) const;
     void syncAutomationLaneVisibility();

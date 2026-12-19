@@ -72,7 +72,7 @@ void hookProjectState() {
         // Restore zoom/scroll state
         if (info.horizontalZoom > 0.0) {
             double hz = info.horizontalZoom;
-            int sx = info.scrollX;
+            double sx = info.scrollX;
             int sy = info.scrollY;
             // Try immediate dispatch first
             if (auto* tc = TimelineController::getCurrent()) {

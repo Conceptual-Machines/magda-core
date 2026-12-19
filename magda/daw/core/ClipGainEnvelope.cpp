@@ -54,6 +54,19 @@ double gainAt(const ClipGainEnvelope& envelope, double sourceSeconds) {
     return positionToGain(sdk::automation::valueAtBeat(envelope.points, sourceSeconds));
 }
 
+void normalise(ClipGainEnvelope& envelope) {
+    auto& points = envelope.points;
+    int nextId = 0;
+    for (const auto& point : points)
+        nextId = std::max(nextId, point.id + 1);
+    for (auto& point : points) {
+        point.value = std::clamp(point.value, 0.0, 1.0);
+        if (point.id == sdk::kInvalidAutomationPointId)
+            point.id = nextId++;
+    }
+    std::sort(points.begin(), points.end());
+}
+
 }  // namespace gain_envelope
 
 }  // namespace magda

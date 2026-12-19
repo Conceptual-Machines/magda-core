@@ -39,6 +39,7 @@
 #include "magda/daw/api/track_api.hpp"
 #include "magda/daw/api/transport_api.hpp"
 #include "magda/daw/api/undo_api.hpp"
+#include "magda/daw/api/view_api_live.hpp"
 #include "magda/daw/core/ClipInfo.hpp"
 #include "magda/daw/core/ClipTypes.hpp"
 #include "magda/daw/core/ParameterUtils.hpp"
@@ -50,6 +51,7 @@
 // takes std::unique_ptr<UndoableCommand> by value — MSVC instantiates
 // ~unique_ptr eagerly when parsing the inline body, and the default
 // deleter static_asserts on a complete type.
+#include "magda/daw/api/remote_project_commands.hpp"
 #include "magda/daw/core/UndoManager.hpp"
 #include "magda/daw/project/ProjectInfo.hpp"
 
@@ -145,6 +147,11 @@ class StubAutomationApi : public AutomationApi {
     void endNotificationBatch() override {
         std::abort();
     }
+
+    std::vector<AutomationTarget> held;
+    bool isUserHolding(const AutomationTarget& target) const override {
+        return std::ranges::find(held, target) != held.end();
+    }
 };
 
 class StubAliasApi : public AliasApi {
@@ -176,12 +183,17 @@ class StubUndoApi : public UndoApi {
 
     void executeCommand(std::unique_ptr<UndoableCommand> command) override {
         ++executeCalls;
+        // The meter command acts on the mock's project facade alone, so it can run.
+        if (dynamic_cast<remote::SetProjectMeterCommand*>(command.get()) != nullptr)
+            command->execute();
         commands.push_back(std::move(command));
     }
-    void beginCompound(const juce::String& description) override {
+    std::vector<juce::String> compoundAuthors;
+    void beginCompound(const juce::String& description, const juce::String& author) override {
         ++compoundDepth;
         maxCompoundDepth = std::max(maxCompoundDepth, compoundDepth);
         compoundDescriptions.push_back(description);
+        compoundAuthors.push_back(author);
     }
     void endCompound() override {
         --compoundDepth;
@@ -189,6 +201,40 @@ class StubUndoApi : public UndoApi {
     int rollbacks = 0;
     void rollbackCompound() override {
         ++rollbacks;
+    }
+    void beginUnrecorded() override {
+        ++compoundDepth;
+    }
+    std::optional<std::vector<EditOperation>> endUnrecorded() override {
+        --compoundDepth;
+        return std::vector<EditOperation>{};
+    }
+
+    /// Seeded by tests; undo() and redo() move the top step between them.
+    std::vector<UndoStep> undoStack;  // oldest first
+    std::vector<UndoStep> redoStack;  // next redo last
+    std::uint64_t moveStamp = 0;
+    std::vector<UndoStep> undoSteps() const override {
+        return undoStack;
+    }
+    std::vector<UndoStep> redoSteps() const override {
+        return {redoStack.rbegin(), redoStack.rend()};
+    }
+    bool undo() override {
+        if (undoStack.empty())
+            return false;
+        redoStack.push_back(undoStack.back());
+        redoStack.back().revision = moveStamp;
+        undoStack.pop_back();
+        return true;
+    }
+    bool redo() override {
+        if (redoStack.empty())
+            return false;
+        undoStack.push_back(redoStack.back());
+        undoStack.back().revision = moveStamp;
+        redoStack.pop_back();
+        return true;
     }
 };
 
@@ -956,17 +1002,15 @@ class MockClipApi : public ClipApi {
     void setTimeBend(ClipId id, const sdk::sequencer::TimeBend& bend) override {
         timeBendWrites.push_back({id, bend});
     }
-    bool addMidiNote(ClipId id, double startBeat, int noteNumber, double lengthBeats,
-                     int velocity) override {
+    using ClipApi::addMidiNote;
+    bool addMidiNote(ClipId id, const MidiNote& added) override {
         auto* clip = getClip(id);
-        if (clip == nullptr || !clip->isMidi() || lengthBeats <= 0.0)
+        if (clip == nullptr || !clip->isMidi() || added.lengthBeats <= 0.0 ||
+            !expressionWithinNote(added))
             return false;
 
-        MidiNote note;
-        note.startBeat = startBeat;
-        note.noteNumber = noteNumber;
-        note.lengthBeats = lengthBeats;
-        note.velocity = velocity;
+        auto note = added;
+        sortExpression(note);
         noteAdds.push_back({id, note});
         clip->midiNotes.push_back(note);
         return true;
@@ -1320,6 +1364,13 @@ class MockProjectApi : public ProjectApi {
         info.loopStartBeats = startBeats;
         info.loopEndBeats = endBeats;
     }
+    std::vector<ProjectTimelineMarker> getMarkers() const override {
+        return info.markers;
+    }
+    void setMarkers(std::vector<ProjectTimelineMarker> markers) override {
+        std::ranges::sort(markers, {}, &ProjectTimelineMarker::positionBeats);
+        info.markers = std::move(markers);
+    }
 };
 
 class MockFocusedApi : public FocusedApi {
@@ -1391,8 +1442,11 @@ class MockTransportApi : public TransportApi {
         playing = false;
         recording = false;
     }
+    /// Why Record is refused; empty lets it start.
+    std::string blocker;
+
     void setRecording(bool r) override {
-        recording = r;
+        recording = r && blocker.empty();
         if (recordingChanged)
             recordingChanged(r);
     }
@@ -1401,6 +1455,9 @@ class MockTransportApi : public TransportApi {
     }
     bool isRecording() const override {
         return recording;
+    }
+    std::string recordingBlocker() const override {
+        return blocker;
     }
     bool isLoopEnabled() const override {
         return loopEnabled;
@@ -1533,9 +1590,23 @@ class MockPluginApi : public PluginApi {
 class MockDeviceApi : public DeviceApi {
   public:
     std::vector<DeviceCatalogEntry> catalog;
+    /// Scanned formats the Prefer format setting leaves out of `catalog`.
+    std::vector<DeviceCatalogEntry> hiddenFormats;
     std::map<ChainNodePath, std::vector<DevicePresetEntry>> presets;
     std::vector<std::pair<ChainNodePath, juce::String>> appliedPresets;
     ApplyDevicePresetResult applyPresetResult{ApplyDevicePresetStatus::Applied, {}};
+    struct SaveCall {
+        ChainNodePath devicePath;
+        juce::String name;
+        juce::String category;
+        bool overwrite = false;
+    };
+    std::vector<SaveCall> savedPresets;
+    std::vector<std::pair<ChainNodePath, juce::File>> savedStates;
+    std::vector<std::pair<ChainNodePath, juce::File>> loadedStates;
+    ApplyDevicePresetResult loadStateResult{ApplyDevicePresetStatus::Applied, {}};
+    SaveDevicePresetResult savePresetResult{
+        SaveDevicePresetStatus::Saved, {"device-preset:saved", "Saved", "", "magda"}, {}};
     struct ReplaceCall {
         ChainNodePath devicePath;
         juce::String catalogId;
@@ -1549,12 +1620,16 @@ class MockDeviceApi : public DeviceApi {
     std::vector<std::pair<ChainNodePath, SidechainPatch>> sidechainWrites;
     SetSidechainResult setSidechainResult{SetSidechainStatus::Applied, std::nullopt, {}};
 
-    std::vector<DeviceCatalogEntry> getCatalog() const override {
-        return catalog;
+    using DeviceApi::getCatalog;
+    std::vector<DeviceCatalogEntry> getCatalog(CatalogFormats formats) const override {
+        auto entries = catalog;
+        if (formats == CatalogFormats::Every)
+            entries.insert(entries.end(), hiddenFormats.begin(), hiddenFormats.end());
+        return entries;
     }
     std::optional<DeviceCatalogEntry> findCatalogEntry(
         const juce::String& catalogId) const override {
-        for (const auto& entry : catalog) {
+        for (const auto& entry : getCatalog(CatalogFormats::Every)) {
             if (entry.catalogId == catalogId)
                 return entry;
         }
@@ -1608,6 +1683,27 @@ class MockDeviceApi : public DeviceApi {
         appliedPresets.emplace_back(devicePath, presetId);
         return applyPresetResult;
     }
+    SaveDevicePresetResult savePreset(const ChainNodePath& devicePath, const juce::String& name,
+                                      const juce::String& category, bool overwrite) override {
+        if (!devices.contains(devicePath))
+            return {SaveDevicePresetStatus::DeviceNotFound, {}, {}};
+        savedPresets.push_back({devicePath, name, category, overwrite});
+        return savePresetResult;
+    }
+    SaveDevicePresetResult saveStateToFile(const ChainNodePath& devicePath,
+                                           const juce::File& file) override {
+        if (!devices.contains(devicePath))
+            return {SaveDevicePresetStatus::DeviceNotFound, {}, {}};
+        savedStates.emplace_back(devicePath, file);
+        return {SaveDevicePresetStatus::Saved, {}, {}};
+    }
+    ApplyDevicePresetResult loadStateFromFile(const ChainNodePath& devicePath,
+                                              const juce::File& file) override {
+        if (!devices.contains(devicePath))
+            return {ApplyDevicePresetStatus::DeviceNotFound, {}};
+        loadedStates.emplace_back(devicePath, file);
+        return loadStateResult;
+    }
     ReplaceDeviceResult replaceDevice(
         const ChainNodePath& devicePath, const juce::String& catalogId,
         const std::optional<juce::String>& presetId = std::nullopt) override {
@@ -1625,7 +1721,8 @@ class MockDeviceApi : public DeviceApi {
         const auto* device = getDevice(path);
         return device && !path.isPostFx() ? device->macros : std::vector<MacroInfo>{};
     }
-    ModId createDeviceMod(const ChainNodePath& path, ModType type, LFOWaveform waveform) override {
+    ModId createDeviceMod(const ChainNodePath& path, ModType type, LFOWaveform waveform,
+                          const juce::String& extensionType) override {
         auto it = devices.find(path);
         if (it == devices.end() || path.isPostFx())
             return INVALID_MOD_ID;
@@ -1635,6 +1732,7 @@ class MockDeviceApi : public DeviceApi {
         mods.back().setType(type);
         mods.back().waveform = waveform;
         mods.back().name = ModInfo::getDefaultName(id, type);
+        mods.back().extensionType = extensionType;
         return id;
     }
     bool updateDeviceMod(const ChainNodePath& path, ModId id,
@@ -1668,6 +1766,8 @@ class MockDeviceApi : public DeviceApi {
             mod.envSustain = *update.sustain;
         if (update.releaseMs)
             mod.envReleaseMs = *update.releaseMs;
+        if (update.extensionState && mod.type == ModType::Extension)
+            mod.extensionState = *update.extensionState;
         return true;
     }
     bool removeDeviceMod(const ChainNodePath& path, ModId id) override {
@@ -1681,19 +1781,19 @@ class MockDeviceApi : public DeviceApi {
             mods[static_cast<size_t>(i)].id = i;
         return true;
     }
-    bool mayLink(const ChainNodePath& path, int index) const {
+    bool mayLink(const ChainNodePath& path, int index, ParameterAccess access) const {
         const auto* device = getDevice(path);
         if (device == nullptr || path.isPostFx() ||
             !std::ranges::contains(device->parameters, index, &ParameterInfo::paramIndex))
             return false;
-        return device->format == PluginFormat::Internal ||
+        return access == ParameterAccess::Any || device->format == PluginFormat::Internal ||
                std::ranges::contains(device->aiSoundDesignerParameters, index);
     }
-    bool linkDeviceMod(const ChainNodePath& path, ModId id, int index, float amount,
-                       bool bipolar) override {
+    bool linkDeviceMod(const ChainNodePath& path, ModId id, int index, float amount, bool bipolar,
+                       ParameterAccess access = ParameterAccess::SelectedForAgents) override {
         auto it = devices.find(path);
         if (it == devices.end() || id < 0 || id >= static_cast<int>(it->second.mods.size()) ||
-            !mayLink(path, index) || !std::isfinite(amount) || amount < -1 || amount > 1)
+            !mayLink(path, index, access) || !std::isfinite(amount) || amount < -1 || amount > 1)
             return false;
         auto& mod = it->second.mods[static_cast<size_t>(id)];
         const auto target = ControlTarget::pluginParam(path, index);
@@ -1726,11 +1826,12 @@ class MockDeviceApi : public DeviceApi {
         return true;
     }
     bool linkDeviceMacro(const ChainNodePath& path, int macroIndex, int index, float amount,
-                         bool bipolar) override {
+                         bool bipolar,
+                         ParameterAccess access = ParameterAccess::SelectedForAgents) override {
         auto it = devices.find(path);
         if (it == devices.end() || macroIndex < 0 ||
-            macroIndex >= static_cast<int>(it->second.macros.size()) || !mayLink(path, index) ||
-            !std::isfinite(amount) || amount < -1 || amount > 1)
+            macroIndex >= static_cast<int>(it->second.macros.size()) ||
+            !mayLink(path, index, access) || !std::isfinite(amount) || amount < -1 || amount > 1)
             return false;
         auto& macro = it->second.macros[static_cast<size_t>(macroIndex)];
         const auto target = ControlTarget::pluginParam(path, index);
@@ -1818,7 +1919,22 @@ class MockDeviceApi : public DeviceApi {
         sidechainWrites.emplace_back(ownerPath, patch);
         return setSidechainResult;
     }
-    bool setDeviceParameter(const ChainNodePath& devicePath, int paramIndex, float value) override {
+    bool deferParameterWrites = false;
+
+    std::optional<float> parameterValueForText(const ChainNodePath& devicePath, int paramIndex,
+                                               const juce::String& text) const override {
+        const auto it = devices.find(devicePath);
+        if (it == devices.end())
+            return std::nullopt;
+        for (const auto& info : it->second.parameters)
+            if (info.paramIndex == paramIndex)
+                return ParameterUtils::typedValueForText(text, info);
+        return std::nullopt;
+    }
+
+    bool setDeviceParameter(
+        const ChainNodePath& devicePath, int paramIndex, float value,
+        ParameterAccess /*access*/ = ParameterAccess::SelectedForAgents) override {
         const auto it = devices.find(devicePath);
         if (it == devices.end())
             return false;
@@ -1831,7 +1947,9 @@ class MockDeviceApi : public DeviceApi {
             // model-domain value, which for a configured external parameter is
             // TE-native, not the display value the caller sent.
             const auto model = ParameterUtils::realToModelValue(value, info);
-            info.currentValue = model.value;
+            // A hosted plugin reports a write back only at its next render (#3626).
+            if (!deferParameterWrites)
+                info.currentValue = model.value;
             parameterWrites.emplace_back(devicePath, paramIndex, model.value);
             return true;
         }
@@ -1870,12 +1988,19 @@ class MockDeviceApi : public DeviceApi {
                     return false;
             }
         }
+        // The update names positions; a device's selections hold slots.
+        const auto slotsAt = [&device](const std::vector<int>& positions) {
+            std::vector<int> slots;
+            for (const auto position : positions)
+                slots.push_back(device.parameters[static_cast<size_t>(position)].paramIndex);
+            return slots;
+        };
         if (update.visibleParameters)
-            device.visibleParameters = *update.visibleParameters;
+            device.visibleParameters = slotsAt(*update.visibleParameters);
         if (update.miniMixerParameters)
-            device.miniMixerParameters = *update.miniMixerParameters;
+            device.miniMixerParameters = slotsAt(*update.miniMixerParameters);
         if (update.aiAgentParameters)
-            device.aiSoundDesignerParameters = *update.aiAgentParameters;
+            device.aiSoundDesignerParameters = slotsAt(*update.aiAgentParameters);
         if (update.aiPrompt)
             device.aiSoundDesignerPrompt = *update.aiPrompt;
         if (update.parameterOverrides) {
@@ -1904,6 +2029,25 @@ class MockDeviceApi : public DeviceApi {
             return false;
         openedEditors.push_back(devicePath);
         return true;
+    }
+    bool closeDeviceEditor(const ChainNodePath& devicePath) override {
+        if (getDevice(devicePath) == nullptr)
+            return false;
+        std::erase(openedEditors, devicePath);
+        return true;
+    }
+    bool isDeviceEditorOpen(const ChainNodePath& devicePath) const override {
+        return std::ranges::contains(openedEditors, devicePath);
+    }
+
+    /// Absent means nothing renders at the path.
+    std::map<ChainNodePath, std::vector<DeviceReading>> telemetry;
+
+    std::optional<std::vector<DeviceReading>> readDeviceTelemetry(
+        const ChainNodePath& devicePath) const override {
+        const auto it = telemetry.find(devicePath);
+        return it == telemetry.end() ? std::nullopt
+                                     : std::optional<std::vector<DeviceReading>>(it->second);
     }
 };
 
@@ -1947,6 +2091,8 @@ class MockMagdaApi : public MagdaApi {
     MockPluginApi plugins_;
     MockDeviceApi devices_;
     MockGrooveApi grooves_;
+    /// Empty unless a test installs hooks, as in an app without its UI.
+    ViewApiLive view_;
 
     SelectionApi& selection() override {
         return selection_;
@@ -1989,6 +2135,9 @@ class MockMagdaApi : public MagdaApi {
     }
     GrooveApi& grooves() override {
         return grooves_;
+    }
+    ViewApi& view() override {
+        return view_;
     }
 };
 

@@ -13,6 +13,7 @@
 #include <unordered_set>
 
 #include "../audio/AudioThumbnailManager.hpp"
+#include "../audio/CompService.hpp"
 #include "../audio/FourOscMigration.hpp"
 #include "../audio/sampling/SamplerMedia.hpp"
 #include "../core/AppPaths.hpp"
@@ -435,6 +436,7 @@ void ProjectManager::startAutoSaveTimer(int intervalMs) {
 ProjectManager::~ProjectManager() {
     autoSaveTimer_.reset();
     joinBackgroundThread();
+    joinAutosaveThread();
 }
 
 void ProjectManager::joinBackgroundThread() {
@@ -513,6 +515,75 @@ bool ProjectManager::saveProject() {
     return saveProjectAs(currentFile_);
 }
 
+bool ProjectManager::commitVersion(const juce::String& message) {
+    return freezeVersion(message, 0);
+}
+
+bool ProjectManager::freezeVersion(const juce::String& message, int beforeRestoring) {
+    if (!isProjectOpen_ || !currentFile_.existsAsFile()) {
+        lastError_ = "Save the project before committing a version.";
+        return false;
+    }
+    ProjectStore store(currentFile_);
+    const bool converting = !store.exists();
+    // With the store folder in place the save goes through the store, which converts it.
+    if (!store.directory().createDirectory()) {
+        lastError_ = "Failed to create " + store.directory().getFullPathName();
+        return false;
+    }
+    if (!saveProject()) {
+        if (converting)
+            store.directory().deleteRecursively();
+        return false;
+    }
+    juce::String error;
+    if (!store.commit(message, beforeRestoring, error)) {
+        lastError_ = error;
+        return false;
+    }
+    notifyVersionsChanged();
+    return true;
+}
+
+bool ProjectManager::restoreVersion(int number,
+                                    const std::function<void(const ProjectInfo&)>& onBeforeCommit) {
+    const auto versions = getVersions();
+    if (std::ranges::none_of(versions, [number](const auto& v) { return v.number == number; })) {
+        lastError_ = "There is no version " + juce::String(number) + " to restore.";
+        return false;
+    }
+    const auto file = currentFile_;
+    ProjectStore store(file);
+    if (!saveProject())
+        return false;
+    juce::String error;
+    if (store.versionHoldingTip() == 0 && !store.commit({}, number, error)) {
+        lastError_ = error;
+        return false;
+    }
+    if (!store.restore(number, error)) {
+        lastError_ = error;
+        return false;
+    }
+    return loadProject(file, onBeforeCommit);
+}
+
+std::vector<ProjectVersion> ProjectManager::getVersions() const {
+    if (!isProjectOpen_ || currentFile_ == juce::File())
+        return {};
+    return ProjectStore(currentFile_).versions();
+}
+
+ProjectManager::WorkingVersionState ProjectManager::getWorkingVersionState() const {
+    const auto versions = getVersions();
+    if (versions.empty())
+        return {};
+    const ProjectStore store(currentFile_);
+    const int restored = store.restoredFrom();
+    return {isDirty_ ? 0 : store.versionHoldingTip(),
+            restored != 0 ? restored : versions.back().number};
+}
+
 bool ProjectManager::saveProjectAs(const juce::File& file, MediaTransfer transfer) {
     // Ensure the .mgd file lives inside a wrapper folder named after the project.
     // If the user picked /path/to/MyProject.mgd, wrap it as /path/to/MyProject/MyProject.mgd.
@@ -588,6 +659,9 @@ bool ProjectManager::saveProjectAs(const juce::File& file, MediaTransfer transfe
     if (!wasOpen)
         interactiveRecoveryAllowedForCurrentOpen_ = true;
     mediaDirectory_ = std::move(targetMediaDir);
+    // A comp render still running was stitched from the old folder; it is dropped when it lands.
+    if (oldMediaDir != mediaDirectory_)
+        CompService::getInstance().rerenderPending();
 
     clearDirty();
     deleteAutosaveFile();
@@ -610,7 +684,8 @@ juce::File ProjectManager::saveTargetFor(const juce::File& file) {
 }
 
 bool ProjectManager::loadProject(const juce::File& file,
-                                 const std::function<void(const ProjectInfo&)>& onBeforeCommit) {
+                                 const std::function<void(const ProjectInfo&)>& onBeforeCommit,
+                                 bool allowInteractiveRecovery) {
     // Check for unsaved changes in current project
     if (isDirty_ && !showUnsavedChangesDialog()) {
         return false;
@@ -646,8 +721,8 @@ bool ProjectManager::loadProject(const juce::File& file,
     }
 
     if (fileToLoad != file)
-        return commitRecovery(recovery, staged, onBeforeCommit);
-    commitStagedProject(staged, file, false, onBeforeCommit);
+        return commitRecovery(recovery, staged, onBeforeCommit, allowInteractiveRecovery);
+    commitStagedProject(staged, file, false, onBeforeCommit, allowInteractiveRecovery);
 
     return true;
 }
@@ -1176,6 +1251,8 @@ void ProjectManager::removeListener(ProjectManagerListener* listener) {
 
 void ProjectManager::beginProjectTeardown() {
     ++projectGeneration_;
+    // An autosave in flight is of the project going away, recovery included.
+    ++autosaveEpoch_;
     // The transport first: a listener about to drop what it built for this
     // project should not be dropping it out from under a running render.
     resetTransportForProjectBoundary();
@@ -1207,6 +1284,11 @@ void ProjectManager::notifyDirtyStateChanged() {
     for (auto* listener : listeners_) {
         listener->projectDirtyStateChanged(isDirty_);
     }
+}
+
+void ProjectManager::notifyVersionsChanged() {
+    for (auto* listener : listeners_)
+        listener->projectVersionsChanged();
 }
 
 // ============================================================================
@@ -1549,7 +1631,30 @@ void ProjectManager::setAutoSaveEnabled(bool enabled, int intervalSeconds) {
 }
 
 void ProjectManager::autoSaveTick() {
-    performAutosave();
+    autosaveInBackground();
+}
+
+void ProjectManager::autosaveInBackground() {
+    // One at a time: a tick while the last one writes waits for the next.
+    if (autosaveInFlight_ != juce::File())
+        return;
+    auto pending = prepareAutosave();
+    if (!pending)
+        return;
+
+    joinAutosaveThread();
+    autosaveInFlight_ = pending->target;
+    autosaveThread_ = std::thread([pending = std::move(*pending)]() mutable {
+        const bool written = writeAutosave(pending);
+        juce::MessageManager::callAsync([pending = std::move(pending), written] {
+            ProjectManager::getInstance().commitAutosave(pending, written);
+        });
+    });
+}
+
+void ProjectManager::joinAutosaveThread() {
+    if (autosaveThread_.joinable())
+        autosaveThread_.join();
 }
 
 RecoverySession& ProjectManager::recoverySession() {
@@ -1577,8 +1682,16 @@ juce::File ProjectManager::getAutosaveFile() {
 }
 
 bool ProjectManager::performAutosave() {
+    auto pending = prepareAutosave();
+    return pending && commitAutosave(*pending, writeAutosave(*pending));
+}
+
+std::optional<ProjectManager::PendingAutosave> ProjectManager::prepareAutosave() {
     if (!autoSaveEnabled_ || !isDirty_)
-        return false;
+        return std::nullopt;
+    const auto target = recoverySession().nextSnapshot();
+    if (target == juce::File())
+        return std::nullopt;
     if (onBeforeSave)
         onBeforeSave();
 
@@ -1586,21 +1699,43 @@ bool ProjectManager::performAutosave() {
     info.version = MAGDA_VERSION;
     info.autosaveMediaDirectory =
         currentFile_ == juce::File() ? mediaDirectory_.getFullPathName() : juce::String();
-    RecoveryEntry entry;
-    entry.name = info.name;
-    entry.version = MAGDA_VERSION;
-    entry.originalFile = currentFile_.getFullPathName();
-    entry.mediaDirectory = info.autosaveMediaDirectory;
-    entry.created = info.createdAt;
-    entry.edited = info.lastModified;
-    entry.saved = juce::Time::getCurrentTime();
-    entry.tracks = static_cast<int>(TrackManager::getInstance().getTracks().size());
-    entry.clips = static_cast<int>(ClipManager::getInstance().getClips().size());
-    return recoverySession().write(
-        entry, [&](const juce::File& file) { return ProjectSerializer::saveToFile(file, info); });
+    PendingAutosave pending;
+    pending.target = target;
+    pending.epoch = autosaveEpoch_;
+    pending.entry.name = info.name;
+    pending.entry.version = MAGDA_VERSION;
+    pending.entry.originalFile = currentFile_.getFullPathName();
+    pending.entry.mediaDirectory = info.autosaveMediaDirectory;
+    pending.entry.created = info.createdAt;
+    pending.entry.edited = info.lastModified;
+    pending.entry.saved = juce::Time::getCurrentTime();
+    pending.entry.tracks = static_cast<int>(TrackManager::getInstance().getTracks().size());
+    pending.entry.clips = static_cast<int>(ClipManager::getInstance().getClips().size());
+
+    // A copy of its own: the writer reads it off this thread while the model moves on.
+    pending.document = ProjectSerializer::serializeProject(info, target).clone();
+    return pending;
+}
+
+bool ProjectManager::writeAutosave(const PendingAutosave& pending) {
+    if (ProjectSerializer::writeDocument(pending.target, pending.document))
+        return true;
+    pending.target.deleteFile();
+    return false;
+}
+
+bool ProjectManager::commitAutosave(const PendingAutosave& pending, bool written) {
+    if (autosaveInFlight_ == pending.target)
+        autosaveInFlight_ = juce::File();
+    if (!written || pending.epoch != autosaveEpoch_ || !recoverySession_) {
+        pending.target.deleteFile();
+        return false;
+    }
+    return recoverySession_->commit(pending.entry, pending.target);
 }
 
 void ProjectManager::deleteAutosaveFile() {
+    ++autosaveEpoch_;
     if (recoverySession_) {
         recoverySession_->clear();
         if (recoverySession_->snapshot().existsAsFile())
@@ -1683,6 +1818,13 @@ void ProjectManager::cleanupRecovery() {
 void ProjectManager::prepareForCleanShutdown(const juce::File& copiedDataDirectory) {
     autoSaveEnabled_ = false;
     autoSaveTimer_.reset();
+    // A snapshot still being written is never committed now: its commit would follow the finish.
+    ++autosaveEpoch_;
+    joinAutosaveThread();
+    if (autosaveInFlight_ != juce::File()) {
+        autosaveInFlight_.deleteFile();
+        autosaveInFlight_ = juce::File();
+    }
     bool retainedSnapshot = false;
     if (recoverySession_) {
         recoverySession_->finish(

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -103,15 +104,9 @@ class Config {
     double getMinZoomLevel() const {
         return minZoomLevel;
     }
-    void setMinZoomLevel(double level) {
-        minZoomLevel = level;
-    }
 
     double getMaxZoomLevel() const {
         return maxZoomLevel;
-    }
-    void setMaxZoomLevel(double level) {
-        maxZoomLevel = level;
     }
 
     // Zoom Sensitivity Configuration
@@ -1035,11 +1030,13 @@ class Config {
     }
 
     /** Override for `userDocumentsDirectory/MAGDA/Agents/`, the user's agent folders (#3443).
-     *  Empty = OS default. */
+     *  Empty = OS default. Locked: the MCP endpoint reads it off the message thread (#3447). */
     std::string getAgentsDir() const {
+        const std::scoped_lock lock(agentsDirMutex);
         return agentsDir;
     }
     void setAgentsDir(const std::string& d) {
+        const std::scoped_lock lock(agentsDirMutex);
         agentsDir = d;
     }
 
@@ -1670,9 +1667,9 @@ class Config {
     int defaultTimelineLengthBars = 256;  // ~512 seconds at 120 BPM
     int defaultZoomViewBars = 32;         // ~64 seconds at 120 BPM
 
-    // Zoom limits
-    double minZoomLevel = 0.01;     // Minimum zoom level (allows extreme zoom out)
-    double maxZoomLevel = 10000.0;  // Maximum zoom level (sample-level detail)
+    // Zoom limits in pixels per beat, not persisted: they are the code's, not the user's (#3569).
+    double minZoomLevel = 0.01;
+    double maxZoomLevel = 1.0e6;  ///< Tens of pixels per sample at any tempo.
 
     // Zoom sensitivity settings
     double zoomInSensitivity = 25.0;       // Normal zoom-in sensitivity
@@ -1919,6 +1916,7 @@ class Config {
     std::string dataDir;     // userApplicationDataDirectory/MAGDA/
     std::string presetsDir;  // userDocumentsDirectory/MAGDA/Presets/
     std::string agentsDir;   // userDocumentsDirectory/MAGDA/Agents/
+    mutable std::mutex agentsDirMutex;
 
     // Render settings
     std::string renderFolder;  // Custom render output folder (empty = renders/ beside source)

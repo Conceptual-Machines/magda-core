@@ -175,9 +175,9 @@ class MagdaAudioEngineTest final : public juce::UnitTest {
 
         // The launcher answers these off its own taps now (#2552), and with no
         // project published there is nothing for them to find.
-        expect(engine.getSessionPlayheadPosition() < 0.0, "No session playhead");
+        expect(engine.getSessionPlayheadBeats() < 0.0, "No session playhead");
         expect(engine.getSessionPlayheadClipId() == magda::INVALID_CLIP_ID, "and no clip under it");
-        expect(engine.getActiveClipPlayheadPositions().empty(), "and nothing launched");
+        expect(engine.getActiveClipPlayheadBeats().empty(), "and nothing launched");
 
         // Arrangement MIDI recording is wired, but with no armed MIDI input it
         // refuses the request and leaves the transport stopped.

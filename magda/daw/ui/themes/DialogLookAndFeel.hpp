@@ -8,6 +8,7 @@
 #include "ActiveTheme.hpp"
 #include "FontManager.hpp"
 #include "LocalizedText.hpp"
+#include "ThemedComboBox.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
 
 namespace magda::daw::ui {
@@ -21,6 +22,49 @@ class DialogLookAndFeel : public juce::LookAndFeel_V4 {
         ActiveTheme::applyToLookAndFeel(*this);
     }
     ~DialogLookAndFeel() override = default;
+
+    // ── TableHeaderComponent ────────────────────────────────────────────
+
+    // LookAndFeel_V4's column, in the dialog font rather than JUCE's default. The
+    // header's "highlightedColumn" property names a column drawn in the accent.
+    void drawTableHeaderColumn(juce::Graphics& g, juce::TableHeaderComponent& header,
+                               const juce::String& columnName, int columnId, int width, int height,
+                               bool isMouseOver, bool isMouseDown, int columnFlags) override {
+        const auto highlight = header.findColour(juce::TableHeaderComponent::highlightColourId);
+        if (isMouseDown)
+            g.fillAll(highlight);
+        else if (isMouseOver)
+            g.fillAll(highlight.withMultipliedAlpha(0.625f));
+
+        const bool highlighted =
+            static_cast<int>(header.getProperties()["highlightedColumn"]) == columnId;
+        if (highlighted) {
+            const auto accent = ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY);
+            g.setColour(accent.withAlpha(0.15f));
+            g.fillAll();
+            g.setColour(accent);
+            g.fillRect(0, height - 2, width, 2);
+        }
+
+        auto area = juce::Rectangle<int>(width, height).reduced(4, 0);
+        g.setColour(highlighted ? ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY)
+                                : header.findColour(juce::TableHeaderComponent::textColourId));
+
+        if ((columnFlags & (juce::TableHeaderComponent::sortedForwards |
+                            juce::TableHeaderComponent::sortedBackwards)) != 0) {
+            const auto up = (columnFlags & juce::TableHeaderComponent::sortedForwards) != 0;
+            const auto arrow = area.removeFromRight(height / 2).reduced(2).toFloat();
+            juce::Path path;
+            path.addTriangle(0.0f, 0.0f, 0.5f, up ? -0.8f : 0.8f, 1.0f, 0.0f);
+            g.fillPath(
+                path,
+                path.getTransformToScaleToFit(
+                    arrow.withSizeKeepingCentre(arrow.getWidth(), arrow.getWidth() * 0.6f), true));
+        }
+
+        g.setFont(FontManager::getInstance().getUIFontMedium(13.0f));
+        g.drawFittedText(columnName, area, juce::Justification::centredLeft, 1);
+    }
 
     // ── TextButton ──────────────────────────────────────────────────────
 
@@ -93,38 +137,15 @@ class DialogLookAndFeel : public juce::LookAndFeel_V4 {
     void drawComboBox(juce::Graphics& g, int width, int height, bool /*isButtonDown*/,
                       int /*buttonX*/, int /*buttonY*/, int /*buttonW*/, int /*buttonH*/,
                       juce::ComboBox& box) override {
-        auto bounds = juce::Rectangle<int>(0, 0, width, height).toFloat();
-        float cornerRadius = 2.0f;
-
-        g.setColour(box.findColour(juce::ComboBox::backgroundColourId));
-        g.fillRoundedRectangle(bounds, cornerRadius);
-
-        g.setColour(box.findColour(juce::ComboBox::outlineColourId));
-        g.drawRoundedRectangle(bounds.reduced(0.5f), cornerRadius, 1.0f);
-
-        // Chevron arrow
-        const float arrowHeight = 4.0f;
-        const float arrowWidth = 6.0f;
-        const float arrowX = width - arrowWidth - 8.0f;
-        const float arrowY = height / 2.0f;
-
-        juce::Path arrow;
-        arrow.startNewSubPath(arrowX, arrowY - arrowHeight / 2.0f);
-        arrow.lineTo(arrowX + arrowWidth / 2.0f, arrowY + arrowHeight / 2.0f);
-        arrow.lineTo(arrowX + arrowWidth, arrowY - arrowHeight / 2.0f);
-
-        g.setColour(ActiveTheme::getSecondaryTextColour());
-        g.strokePath(arrow, juce::PathStrokeType(1.2f));
+        themed_combo_box::draw(g, width, height, box);
     }
 
     void positionComboBoxText(juce::ComboBox& box, juce::Label& label) override {
-        const int arrowSpace = 18;
-        label.setBounds(6, 0, box.getWidth() - arrowSpace, box.getHeight());
-        label.setFont(FontManager::getInstance().getUIFont(13.0f));
+        themed_combo_box::positionText(box, label);
     }
 
     juce::Font getComboBoxFont(juce::ComboBox& /*box*/) override {
-        return FontManager::getInstance().getUIFont(13.0f);
+        return themed_combo_box::font();
     }
 
     // ── PopupMenu ───────────────────────────────────────────────────────

@@ -48,7 +48,7 @@ threat model has to be rewritten before that happens.
 
 ## Scopes
 
-Five words, shared by both transports. An operation requires exactly one.
+Six words, shared by both transports. An operation requires exactly one of the first five; `all-params` widens what `edit` may write.
 
 | Scope | Covers |
 | --- | --- |
@@ -57,6 +57,7 @@ Five words, shared by both transports. An operation requires exactly one.
 | `transport` | The timeline: play, stop, record-arm, loop, seek. |
 | `session` | Launching and stopping session clips and scenes, including returning tracks to arrangement playback. |
 | `hardware-midi` | Physical MIDI ports: `midi.send` and `midi.sendSysEx`. |
+| `all-params` | Every parameter of a hosted plug-in for `devices.setParameter`, `devices.setParameters` and mod and macro links, not only those Configure Parameters selects for agents (#3623). No operation requires it. |
 
 The split is by what a user would regret, not by which manager the code calls.
 Driving the transport is separate from editing because a remote that only starts
@@ -75,13 +76,22 @@ be used to bypass the render operation's grant, and revoking that grant takes
 effect before cancellation just as it does before an idempotent replay. Job
 control never creates undo history or advances the project revision.
 
-`project.open`, `project.saveAs`, `engine.renderRange`, and master-capture
-start/stop require `edit` and accept absolute local filesystem paths. This adds
+`project.open`, `project.saveAs`, `engine.renderRange`, `devices.saveState`,
+`devices.loadState`, and master-capture start/stop require `edit` and accept
+absolute local filesystem paths. This adds
 no sandbox boundary: both endpoints are loopback-only and token-gated, and the
 permission model already assumes a client is a local process running as the
 user. Master-capture status requires only `read`; it withholds another
 connection's job id. Cancelling either job through `jobs.cancel` dynamically
 requires the job's captured `edit` scope as usual.
+
+`analysis.measure` changes no project content but requires `edit`: its offline
+render stops playback, and it reads the reference files at the absolute paths
+it is given.
+
+`history.undo` and `history.redo` require `edit` because they change project
+content, as does `history.applyStep`. `history.list` and `history.edits` are reads. `proposals.propose` needs `edit`, since its steps run under
+the proposer's grant once the user applies them; `proposals.get` is a read.
 
 **`hardware-midi` gates `midi.send` and `midi.sendSysEx`** (#2297). The scope
 was declared before any operation required it, because grants are persisted: a
@@ -95,7 +105,7 @@ project content, and a client that may send needs to know where.
 ### Where the mapping lives
 
 `OperationRegistry`, in one contiguous table (`kWriteScopes` in
-`remote_api.cpp`). One table rather than an argument on forty declarations,
+`remote_api_scope_policy.cpp`). One table rather than an argument on forty declarations,
 because the question a reviewer needs to answer is not "does this operation
 declare a scope" but "is the whole division of the API into scopes the one we
 meant" — and that is only answerable by reading the policy in one piece.
@@ -349,7 +359,7 @@ pointer would swallow the click about to land on one of its checkboxes.
 1. Add the enum value and its wire name to `remote_scopes.hpp/.cpp`, and bump
    `SCOPE_COUNT`. The `static_assert` on the naming table catches a value with no
    name.
-2. Add the operations that require it to `kWriteScopes` in `remote_api.cpp`.
+2. Add the operations that require it to `kWriteScopes` in `remote_api_scope_policy.cpp`.
 3. Add a row to the scope table above, and vectors to
    `test_remote_permission_conformance.cpp`.
 

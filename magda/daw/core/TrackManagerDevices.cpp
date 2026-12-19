@@ -345,7 +345,8 @@ TrackId TrackManager::createTrackFromPreset(TrackInfo presetTrack, const juce::S
     // A chain preset creates one ordinary playable track. Project hierarchy,
     // child ownership and multi-output child links are not portable properties
     // of a standalone preset.
-    presetTrack.id = nextTrackId_++;
+    const auto savedIds = ids_;
+    presetTrack.id = ids_.tracks.take();
     presetTrack.type = TrackType::Media;
     presetTrack.name = name.isNotEmpty() ? name : presetTrack.name;
     presetTrack.parentId = INVALID_TRACK_ID;
@@ -364,14 +365,16 @@ TrackId TrackManager::createTrackFromPreset(TrackInfo presetTrack, const juce::S
 
     for (auto& element : presetTrack.chain.postFxChainElements) {
         const auto oldId = element.device.id;
-        element.device.id = nextPostFxDeviceId_++;
+        element.device.id = ids_.postFxDevices.take();
         remap.postFxDevices[oldId] = element.device.id;
     }
     for (auto& element : presetTrack.chain.mixerAnalysisElements) {
         const auto oldId = element.device.id;
-        element.device.id = nextMixerAnalysisDeviceId_++;
+        element.device.id = ids_.mixerAnalysisDevices.take();
         remap.mixerAnalysisDevices[oldId] = element.device.id;
     }
+    if (ranOutOfIds(savedIds))
+        return INVALID_TRACK_ID;
 
     remapPresetLinks(presetTrack.macros, presetTrack.mods, remap);
     remapPresetLinksRecursive(presetTrack.chain.fxChainElements, remap);
@@ -409,9 +412,12 @@ DeviceId TrackManager::addDeviceToChain(TrackId trackId, RackId rackId, ChainId 
         }
     }
     if (auto* chain = getChain(trackId, rackId, chainId)) {
+        const auto savedIds = ids_;
         DeviceInfo newDevice = prepareNewDevice(trackId, device);
         adoptDefaultPresetIfFresh(
             device, newDevice, ChainNodePath::chainDevice(trackId, rackId, chainId, newDevice.id));
+        if (ranOutOfIds(savedIds))
+            return INVALID_DEVICE_ID;
         seedSidechainModIfMissing(
             newDevice, ChainNodePath::chainDevice(trackId, rackId, chainId, newDevice.id));
         chain->elements.push_back(makeDeviceElement(newDevice));
@@ -445,8 +451,11 @@ DeviceId TrackManager::addDeviceToChainByPath(const ChainNodePath& chainPath,
     if (chain == nullptr)
         return INVALID_DEVICE_ID;
 
+    const auto savedIds = ids_;
     DeviceInfo newDevice = prepareNewDevice(chainPath.trackId, device);
     adoptDefaultPresetIfFresh(device, newDevice, chainPath.withDevice(newDevice.id));
+    if (ranOutOfIds(savedIds))
+        return INVALID_DEVICE_ID;
     seedSidechainModIfMissing(newDevice, chainPath.withDevice(newDevice.id));
 
     insertIndex = std::clamp(insertIndex, 0, static_cast<int>(chain->elements.size()));
@@ -1024,7 +1033,9 @@ DeviceId TrackManager::stageFlatSectionReplacement(const ChainNodePath& devicePa
         return INVALID_DEVICE_ID;
 
     DeviceInfo staged = device;
-    staged.id = postFx ? nextPostFxDeviceId_++ : nextMixerAnalysisDeviceId_++;
+    staged.id = postFx ? ids_.postFxDevices.take() : ids_.mixerAnalysisDevices.take();
+    if (staged.id == INVALID_DEVICE_ID)
+        return INVALID_DEVICE_ID;
     applyCachedCapabilitiesToDevice(staged);
     daw::audio::applyDeviceDeclaration(staged);
     if (daw::audio::isInternalAnalysisPlugin(staged.pluginId))
@@ -1079,8 +1090,12 @@ bool TrackManager::insertChainElementsByPath(const ChainNodePath& destinationCha
             return false;
     }
 
-    if (reassignIds)
+    if (reassignIds) {
+        const auto savedIds = ids_;
         reassignCopiedElementIds(*this, elements, destinationChainPath.trackId);
+        if (ranOutOfIds(savedIds))
+            return false;
+    }
 
     insertIndex = std::clamp(insertIndex, 0, static_cast<int>(destinationElements->size()));
     destinationElements->insert(destinationElements->begin() + insertIndex,
@@ -1126,13 +1141,20 @@ RackId TrackManager::wrapChainElementsInRack(const std::vector<ChainNodePath>& p
     std::stable_sort(orderedPaths.begin(), orderedPaths.end(),
                      [](const auto& a, const auto& b) { return a.first < b.first; });
 
+    const auto savedIds = ids_;
     RackInfo rack;
     // A redo passes the ids its first run allocated, so the rack keeps the
     // identity every link naming it was made against (#2221).
+    if (presetRackId != INVALID_RACK_ID)
+        ids_.racks.note(presetRackId);
     rack.id = presetRackId != INVALID_RACK_ID ? presetRackId : allocateRackId();
     rack.name = rackName.isEmpty() ? "Rack" : rackName;
     ChainInfo chain;
+    if (presetChainId != INVALID_CHAIN_ID)
+        ids_.chains.note(presetChainId);
     chain.id = presetChainId != INVALID_CHAIN_ID ? presetChainId : allocateChainId();
+    if (ranOutOfIds(savedIds))
+        return INVALID_RACK_ID;
 
     ChainNodePath destinationPath = sourceChainPath;
     destinationPath.steps.push_back({ChainStepType::Rack, rack.id});
@@ -2065,7 +2087,7 @@ bool TrackManager::applyDevicePreset(const ChainNodePath& devicePath,
 
 DeviceInfo TrackManager::prepareNewDevice(TrackId trackId, const DeviceInfo& device) {
     DeviceInfo newDevice = device;
-    newDevice.id = nextFxDeviceId_++;
+    newDevice.id = ids_.fxDevices.take();
 
     // The grid's own id is in the map because a pad path names the grid rather
     // than a route to it: every link into these pads carries the old DeviceId
@@ -2201,10 +2223,11 @@ bool TrackManager::applyRackPreset(const ChainNodePath& rackPath, const RackInfo
     }
 
     // Replace state, but preserve the rack's runtime identity (its id and
-    // its slot in the parent track / chain).
+    // its slot in the parent track / chain). Built aside, so running out of ids leaves it as it
+    // was.
     const auto preservedId = live->id;
-    *live = presetRack;
-    live->id = preservedId;
+    RackInfo loaded = presetRack;
+    loaded.id = preservedId;
 
     PresetIdRemap remap;
     remap.trackId = rackPath.trackId;
@@ -2216,17 +2239,21 @@ bool TrackManager::applyRackPreset(const ChainNodePath& rackPath, const RackInfo
     // reassignment. Through the shared walk, which descends into a device's
     // pads: this one used not to, so a rack preset holding a Drum Grid brought
     // the preset's pad DeviceIds in with it (#2221).
+    const auto savedIds = ids_;
     ChainIdRemap ids;
-    for (auto& chain : live->chains) {
+    for (auto& chain : loaded.chains) {
         const auto oldChainId = chain.id;
         chain.id = allocateChainId();
         ids.chains[oldChainId] = chain.id;
         reassignChainElementIds(chain.elements, ids);
     }
+    if (ranOutOfIds(savedIds))
+        return false;
     remap.devices.merge(ids.devices);
     remap.racks.merge(ids.racks);
     remap.chains.merge(ids.chains);
-    remapRackPresetLinks(*live, remap);
+    remapRackPresetLinks(loaded, remap);
+    *live = std::move(loaded);
 
     // Trigger a full track resync — AudioBridge::trackDevicesChanged tears
     // down and rebuilds the rack via RackSyncManager from the updated model.
@@ -2243,10 +2270,13 @@ bool TrackManager::applyChainPreset(TrackId trackId, std::vector<ChainElement> p
     // Reassign every chain / device / nested-rack id in the preset so they
     // don't collide with other live elements' runtime IDs, through the shared
     // walk. This one used not to descend into a device's pads either (#2221).
+    const auto savedIds = ids_;
     PresetIdRemap remap;
     remap.trackId = trackId;
     ChainIdRemap ids;
     reassignChainElementIds(presetElements, ids);
+    if (ranOutOfIds(savedIds))
+        return false;
     remap.devices = std::move(ids.devices);
     remap.racks = std::move(ids.racks);
     remap.chains = std::move(ids.chains);
@@ -2291,6 +2321,7 @@ std::optional<TrackInfo> TrackManager::prepareTrackPresetState(TrackId trackId,
     prepared.mods = presetTrack.mods;
     prepared.chainPresetName = presetTrack.chainPresetName;
 
+    const auto savedIds = ids_;
     PresetIdRemap remap;
     remap.trackId = trackId;
     ChainIdRemap ids;
@@ -2301,9 +2332,11 @@ std::optional<TrackInfo> TrackManager::prepareTrackPresetState(TrackId trackId,
 
     for (auto& element : prepared.chain.postFxChainElements) {
         const auto oldId = element.device.id;
-        element.device.id = nextPostFxDeviceId_++;
+        element.device.id = ids_.postFxDevices.take();
         remap.postFxDevices[oldId] = element.device.id;
     }
+    if (ranOutOfIds(savedIds))
+        return std::nullopt;
 
     remapPresetLinks(prepared.macros, prepared.mods, remap);
     remapPresetLinksRecursive(prepared.chain.fxChainElements, remap);
@@ -2423,6 +2456,9 @@ RackId TrackManager::wrapDeviceInRack(TrackId trackId, DeviceId deviceId,
         PlacementRefusal::Allowed)
         return INVALID_RACK_ID;
 
+    if (!ids_.racks.canTake(1) || !ids_.chains.canTake(1))
+        return INVALID_RACK_ID;
+
     int insertIndex = static_cast<int>(std::distance(elements.begin(), it));
 
     // Extract the device
@@ -2476,6 +2512,9 @@ RackId TrackManager::wrapDeviceInRackByPath(const ChainNodePath& devicePath,
     if (checkPlacement({&*it, devicePath, chainPath, true, false}) != PlacementRefusal::Allowed)
         return INVALID_RACK_ID;
 
+    if (!ids_.racks.canTake(1) || !ids_.chains.canTake(1))
+        return INVALID_RACK_ID;
+
     int insertIndex = static_cast<int>(std::distance(elements.begin(), it));
 
     // Extract the device
@@ -2492,11 +2531,11 @@ RackId TrackManager::wrapDeviceInRackByPath(const ChainNodePath& devicePath,
 RackId TrackManager::createRackWithDevice(std::vector<ChainElement>& elements, int insertIndex,
                                           DeviceInfo device, const juce::String& rackName) {
     RackInfo rack;
-    rack.id = nextRackId_++;
+    rack.id = ids_.racks.take();
     rack.name = rackName.isEmpty() ? ("Rack " + juce::String(rack.id)) : rackName;
 
     ChainInfo defaultChain;
-    defaultChain.id = nextChainId_++;
+    defaultChain.id = ids_.chains.take();
     defaultChain.elements.push_back(makeDeviceElement(std::move(device)));
     rack.chains.push_back(std::move(defaultChain));
 
@@ -2512,14 +2551,17 @@ RackId TrackManager::createRackWithDevice(std::vector<ChainElement>& elements, i
 RackId TrackManager::addRackToChain(TrackId trackId, RackId parentRackId, ChainId chainId,
                                     const juce::String& name) {
     if (auto* chain = getChain(trackId, parentRackId, chainId)) {
+        const auto savedIds = ids_;
         RackInfo nestedRack;
-        nestedRack.id = nextRackId_++;
+        nestedRack.id = ids_.racks.take();
         nestedRack.name = name.isEmpty() ? "Rack " + juce::String(nestedRack.id) : name;
 
         // Add a default chain to the nested rack
         ChainInfo defaultChain;
-        defaultChain.id = nextChainId_++;
+        defaultChain.id = ids_.chains.take();
         nestedRack.chains.push_back(std::move(defaultChain));
+        if (ranOutOfIds(savedIds))
+            return INVALID_RACK_ID;
 
         RackId newRackId = nestedRack.id;
         chain->elements.push_back(makeRackElement(std::move(nestedRack)));
@@ -2540,14 +2582,17 @@ RackId TrackManager::addRackToChainByPath(const ChainNodePath& chainPath,
     if (chain == nullptr)
         return INVALID_RACK_ID;
 
+    const auto savedIds = ids_;
     RackInfo nestedRack;
-    nestedRack.id = nextRackId_++;
+    nestedRack.id = ids_.racks.take();
     nestedRack.name = name.isEmpty() ? "Rack " + juce::String(nestedRack.id) : name;
 
     // Add a default chain to the nested rack
     ChainInfo defaultChain;
-    defaultChain.id = nextChainId_++;
+    defaultChain.id = ids_.chains.take();
     nestedRack.chains.push_back(std::move(defaultChain));
+    if (ranOutOfIds(savedIds))
+        return INVALID_RACK_ID;
 
     RackId newRackId = nestedRack.id;
     chain->elements.push_back(makeRackElement(std::move(nestedRack)));

@@ -22,8 +22,10 @@
 #include <vector>
 
 #include "exec/BandSplitter.hpp"
+#include "exec/ChokeGate.hpp"
 #include "exec/HandoffRing.hpp"
 #include "exec/KeyFilter.hpp"
+#include "exec/NoteDelayLine.hpp"
 #include "exec/PlanBindings.hpp"
 #include "exec/PlanLayout.hpp"
 #include "exec/PlanValues.hpp"
@@ -205,6 +207,48 @@ class CrossfadeRamp {
     /// Samples of fade left. Written on the audio thread, read from the
     /// thread publishing the next plan; relaxed both ways.
     std::atomic<int> remaining_{0};
+};
+
+/// How long an output select fades between two inputs (#3081).
+inline constexpr double kOutputSelectFadeSeconds = 0.015;
+
+/**
+ * @brief Which input an OutputSelect lets through, and the fade when that changes (#3081).
+ *
+ * Constant power, because the inputs are different material. A switch asked for during a fade
+ * waits for it to finish. Audio thread only once prepared.
+ */
+class OutputSelectFade {
+  public:
+    void prepare(int lengthSamples);
+
+    bool hasConfiguration(int lengthSamples) const {
+        return length_ == lengthSamples;
+    }
+
+    /// Starts a fade to @p wanted unless one is running. A select with fewer than the
+    /// @p inputs heard before is back on the master at once.
+    void retarget(int wanted, int inputs);
+
+    bool fading() const {
+        return remaining_ > 0;
+    }
+    int heard() const {
+        return heard_;
+    }
+    int fadingFrom() const {
+        return from_;
+    }
+
+    /// The fade from @p oldSide to @p newSide into @p dest, then @p newSide for the rest.
+    void process(juce::dsp::AudioBlock<float> dest, juce::dsp::AudioBlock<float> oldSide,
+                 juce::dsp::AudioBlock<float> newSide, int numSamples);
+
+  private:
+    int length_ = 0;
+    int remaining_ = 0;
+    int heard_ = 0;
+    int from_ = 0;
 };
 
 class PlanExecutor {
@@ -603,6 +647,15 @@ class PlanExecutor {
         return overflows;
     }
 
+    /// Events the chain note delays dropped for want of room (#3578).
+    std::uint32_t noteDelayDrops() const {
+        std::uint32_t drops = 0;
+        for (const auto& line : noteDelayForOp_)
+            if (line != nullptr)
+                drops += line->dropped();
+        return drops;
+    }
+
     /// Delay lines this executor took over from the one it replaced, rather
     /// than building fresh -- what the differ bought.
     int carriedDelayLines() const {
@@ -726,6 +779,9 @@ class PlanExecutor {
     juce::dsp::AudioBlock<float> audioIn(const PortRef& ref, int numSamples) const;
     juce::dsp::AudioBlock<float> audioOut(OpId op, int port, int numSamples) const;
 
+    /// @p in, folded to the tap's width, into the master tap.
+    void tapMaster(juce::dsp::AudioBlock<float> in, int numSamples);
+
     /// An output port as the SDK's view, over the same cached pointer row as audioBlock().
     ConstBufferView audioOutView(OpId op, int port, int numSamples) const;
     const juce::MidiBuffer& midiIn(const PortRef& ref) const;
@@ -786,6 +842,7 @@ class PlanExecutor {
     const std::shared_ptr<AudioDelayLine>& audioDelayFor(OpId op) const;
     const std::shared_ptr<MidiDelayLine>& midiDelayFor(OpId op) const;
     const std::shared_ptr<CrossfadeRamp>& crossfadeFor(OpId op) const;
+    const std::shared_ptr<OutputSelectFade>& outputSelectFor(OpId op) const;
     const std::shared_ptr<FeedbackCarry>& feedbackCarryFor(OpId op) const;
 
     /// The flag a note gate of this executor's plan keeps, for the executor
@@ -857,6 +914,14 @@ class PlanExecutor {
     std::vector<std::shared_ptr<CrossfadeRamp>> crossfades_;
     int carriedCrossfades_ = 0;
 
+    /// Per op: the OutputSelect's fade, shared with the executor it was carried from; null for
+    /// every other op.
+    std::vector<std::shared_ptr<OutputSelectFade>> outputSelectForOp_;
+
+    /// Whether the master tap is filled at the output select, from the master path, rather
+    /// than at the master's Output: what is heard there may be an audition source (#3081).
+    bool tapsMasterAtSelect_ = false;
+
     /// Per op: the carry a FeedbackSend fills or a FeedbackReturn reads, or
     /// -1. Both halves of one cut route index the same carry. Shared with the
     /// executor taking over for the reason the delay lines are: a loop that
@@ -892,6 +957,15 @@ class PlanExecutor {
     /// Per KeyFilter op, else null; carried across a swap like a band split.
     std::vector<std::shared_ptr<KeyFilter>> keyFilterForOp_;
 
+    /// Per NoteDelay op, else null; carried across a swap, so the notes in flight still land.
+    std::vector<std::shared_ptr<NoteDelayLine>> noteDelayForOp_;
+
+    /// Per choked pad fader (#3534), else null; carried across a swap, so a choked pad stays so.
+    std::vector<std::shared_ptr<ChokeGate>> chokeForOp_;
+
+    /// The samples a NoteDelay op delays by this block, from its value or its parameter.
+    int noteDelaySamplesFor(std::size_t op, const OpValue& value, const BlockInfo& block) const;
+
     /// Identity of the prepared plan; values not carrying the same one were
     /// resolved against something else and are not applied.
     std::uint64_t planFingerprint_ = 0;
@@ -919,6 +993,8 @@ class PlanExecutor {
     /// Per op: where a Meter op publishes, or null for one nobody reads.
     /// Bound once here so the audio thread never looks a key up.
     std::vector<LevelTap*> meterForOp_;
+    std::vector<MeasureTap*> measureForOp_;
+    std::vector<TrackInputTap*> trackInputForOp_;
     int boundMeterCount_ = 0;
 
     /// Where a MergeMidi, MidiNoteGate or ModSource op publishes the MIDI it read, or
@@ -1154,6 +1230,9 @@ class PlanExecutor {
 
         /// A rack chain fader's rack chain selector, 0-127.
         ParamId selector = INVALID_PARAM_ID;
+
+        /// A NoteDelay's delay, in milliseconds or a note value's index.
+        ParamId noteDelay = INVALID_PARAM_ID;
     };
 
     /// Per op, resolved at prepare so the audio thread never looks a key up.

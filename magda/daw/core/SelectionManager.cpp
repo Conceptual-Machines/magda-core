@@ -395,12 +395,11 @@ void SelectionManager::extendSelectionTo(ClipId targetClipId) {
         return;
     }
 
-    const double bpm = ProjectManager::getInstance().getCurrentProjectInfo().tempo;
-
-    // Calculate the rectangular region between anchor and target. Placement
-    // beats are authoritative; seconds fields are only derived caches.
-    double minTime = std::min(anchorClip->getTimelineStart(bpm), targetClip->getTimelineStart(bpm));
-    double maxTime = std::max(anchorClip->getTimelineEnd(bpm), targetClip->getTimelineEnd(bpm));
+    // The rectangular region between anchor and target, in placement beats.
+    const double minBeat =
+        std::min(anchorClip->placement.startBeat, targetClip->placement.startBeat);
+    const double maxBeat =
+        std::max(anchorClip->placement.endBeat(), targetClip->placement.endBeat());
 
     const auto& trackManager = TrackManager::getInstance();
     auto trackOrder = trackManager.getVisibleTracks(ViewMode::Arrange);
@@ -438,10 +437,8 @@ void SelectionManager::extendSelectionTo(ClipId targetClipId) {
             continue;
         }
 
-        // Check if clip overlaps with time range
-        const double clipStart = clip.getTimelineStart(bpm);
-        const double clipEnd = clip.getTimelineEnd(bpm);
-        if (clipStart < maxTime && clipEnd > minTime) {
+        // Check if clip overlaps with the beat range
+        if (clip.placement.startBeat < maxBeat && clip.placement.endBeat() > minBeat) {
             clipsInRange.insert(clip.id);
         }
     }
@@ -466,7 +463,7 @@ bool SelectionManager::isClipSelected(ClipId clipId) const {
 // Time Range Selection
 // ============================================================================
 
-void SelectionManager::selectTimeRange(double startTime, double endTime,
+void SelectionManager::selectTimeRange(double startBeats, double endBeats,
                                        const std::vector<TrackId>& trackIds) {
     bool typeChanged = selectionType_ != SelectionType::TimeRange;
 
@@ -475,12 +472,12 @@ void SelectionManager::selectTimeRange(double startTime, double endTime,
     selectedClipId_ = INVALID_CLIP_ID;
 
     selectionType_ = SelectionType::TimeRange;
-    if (startTime > endTime)
-        std::swap(startTime, endTime);
+    if (startBeats > endBeats)
+        std::swap(startBeats, endBeats);
     const double projectBpm = ProjectManager::getInstance().getCurrentProjectInfo().tempo;
     const double bpm = isValidBpm(projectBpm) ? projectBpm : DEFAULT_BPM;
-    timeRangeSelection_.startBeats = startTime * bpm / 60.0;
-    timeRangeSelection_.endBeats = endTime * bpm / 60.0;
+    timeRangeSelection_.startBeats = startBeats;
+    timeRangeSelection_.endBeats = endBeats;
     timeRangeSelection_.startTime = timeRangeSelection_.startBeats * 60.0 / bpm;
     timeRangeSelection_.endTime = timeRangeSelection_.endBeats * 60.0 / bpm;
     timeRangeSelection_.trackIds = trackIds;

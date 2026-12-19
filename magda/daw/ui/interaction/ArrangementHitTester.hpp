@@ -55,6 +55,7 @@ enum class CursorKind {
     Erase,      // CursorManager::getEraseCursor()
     Blade,      // CursorManager::getBladeCursor()
     GhostCopy,  // CursorManager::getGhostCopyCursor() — link glyph, Alt+Shift copy-drag
+    Overlap,    // CursorManager::getOverlapCursor() — Cmd on a clip drag keeps the overlap
 };
 
 /** Plain-bool modifier snapshot so tests don't need juce::ModifierKeys. */
@@ -101,6 +102,7 @@ struct PanelSnapshot {
     // Beat <-> pixel mapping (TrackContentPanel::pixelToBeats/beatsToPixel).
     double pixelsPerBeat = 0.0;  // currentZoom; <= 0 degrades like the panel
     int leftPadding = 0;         // LayoutConfig::TIMELINE_LEFT_PADDING
+    double scrollX = 0.0;        // Whole content pixels left of the panel's x = 0
 
     /** One visible lane. hitTop/hitHeight is the track's own vertical hit
      *  band (excludes its automation lanes, like getTrackIndexAtY); area is
@@ -196,7 +198,8 @@ struct ClipHit {
  *  the *effective* fades (crossfade-aware, ClipComponent::computeEffectiveFades)
  *  and the clip's timeline length at the current tempo. */
 struct ClipSnapshot {
-    int width = 0;
+    int left = 0;   ///< The clip's start in local x; negative when the component is cut (#3569)
+    int width = 0;  ///< The whole clip's width, not the component's
     int height = 0;
     bool selected = false;
     bool isAudio = false;

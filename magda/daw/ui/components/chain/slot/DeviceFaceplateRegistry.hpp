@@ -7,10 +7,16 @@
 
 #include <functional>
 #include <memory>
+#include <string_view>
 #include <vector>
 
+#include "../custom_ui/RenderedDeviceQuery.hpp"
 #include "core/DeviceInfo.hpp"
 #include "core/ParameterInfo.hpp"
+
+namespace magda::sdk {
+class DeviceTelemetry;
+}
 
 namespace magda::daw::ui {
 
@@ -24,12 +30,25 @@ class LinkableTextSlider;
  * curve, a table) it keeps in the device's saved settings: updateFromSettings() hands it what
  * they hold, and onSettingsChanged writes some back, which saves them and gives them to the
  * running device. The sliders getLinkableSliders() returns take mod, macro, automation and
- * MIDI Learn links as a built-in faceplate's do.
+ * MIDI Learn links as a built-in faceplate's do. telemetry() reads what the device the engine
+ * renders publishes, such as meters or a spectrum (#3611).
  */
 class DeviceFaceplate : public juce::Component {
   public:
     std::function<void(int paramIndex, float value)> onParameterChanged;
     std::function<void(const juce::NamedValueSet& settings)> onSettingsChanged;
+    /// The device rendering behind the slot, set before the first update. It is asked again on
+    /// every read, so it follows a rebuilt device and the slot's path; message thread only.
+    RenderedDeviceQuery renderedDevice;
+
+    /**
+     * @brief The rendering device's telemetry for @p key, or null when nothing renders or the
+     * device publishes none under it.
+     *
+     * Message thread only. The pointer keeps the device alive: hold it for the read, not
+     * between reads.
+     */
+    std::shared_ptr<magda::sdk::DeviceTelemetry> telemetry(std::string_view key) const;
 
     virtual void updateFromParameters(const std::vector<magda::ParameterInfo>& parameters) = 0;
     /// The root settings of the device's saved state; empty when it has none.

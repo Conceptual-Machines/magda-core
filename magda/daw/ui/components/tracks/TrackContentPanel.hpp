@@ -14,6 +14,8 @@
 #include "../../interaction/ArrangementHitTester.hpp"
 #include "../../layout/LayoutConfig.hpp"
 #include "../../state/TimelineController.hpp"
+#include "../../state/TrackRowExtensions.hpp"
+#include "FileDropImport.hpp"
 #include "core/AutomationManager.hpp"
 #include "core/ClipManager.hpp"
 #include "core/ClipTypes.hpp"
@@ -28,13 +30,9 @@ namespace magda {
 
 // Forward declarations
 class TimelineController;
+enum class TrackBounceTarget;
 class ClipComponent;
 class AutomationLaneComponent;
-
-struct FileDropGhost {
-    juce::String name;
-    double durationSeconds = 4.0;
-};
 
 class TrackContentPanel : public juce::Component,
                           public juce::FileDragAndDropTarget,
@@ -116,6 +114,9 @@ class TrackContentPanel : public juce::Component,
     void setAudioEngine(AudioEngine* engine) {
         audioEngine_ = engine;
     }
+    AudioEngine* getAudioEngine() const {
+        return audioEngine_;
+    }
 
     // Set the controller reference (called by MainView after construction)
     void setController(TimelineController* controller);
@@ -134,16 +135,17 @@ class TrackContentPanel : public juce::Component,
     double getZoom() const {
         return currentZoom;
     }
+    /** @brief The controller's horizontal scroll, in whole content pixels. */
+    double getScrollX() const {
+        return scrollX_;
+    }
     void setVerticalZoom(double zoom);
     double getVerticalZoom() const {
         return verticalZoom;
     }
 
     // Timeline properties
-    void setTimelineLength(double lengthInSeconds);
-    double getTimelineLength() const {
-        return timelineLength;
-    }
+    void setTimelineLengthBeats(double lengthBeats);
 
     // Time display mode and tempo (for grid drawing)
     void setTimeDisplayMode(TimeDisplayMode mode);
@@ -177,15 +179,21 @@ class TrackContentPanel : public juce::Component,
     bool getAutomationLaneBounds(AutomationLaneId laneId, juce::Rectangle<int>& bounds) const;
     int getTrackTotalHeight(int trackIndex) const;  // Track + visible automation lanes
 
-    // Beat/pixel conversion (native domain — zoom is ppb)
+    HorizontalMapping mapping() const {
+        return {currentZoom, scrollX_, LayoutConfig::TIMELINE_LEFT_PADDING};
+    }
+
+    // Beat/pixel conversion (native domain — zoom is ppb). beatsToPixel keeps a clip's true extent.
     int beatsToPixel(double beats) const;
     double pixelToBeats(int pixel) const;
     double secondsToBeats(double timeInSeconds) const;
     double beatsToSeconds(double beats) const;
 
-    // Time/pixel conversion (convenience wrappers — convert through beats)
-    double pixelToTime(int pixel) const;
-    int timeToPixel(double time) const;
+    /** @brief @p r cut to the panel plus a bleed, so float shapes stay exact at deep zoom (#3569).
+     */
+    juce::Rectangle<int> cutToView(juce::Rectangle<int> r) const {
+        return r.getIntersection(getLocalBounds().expanded(8, 0));
+    }
 
     // Callbacks
     std::function<void(int)> onTrackSelected;
@@ -223,6 +231,7 @@ class TrackContentPanel : public juce::Component,
     std::function<void()> onPasteRippleRequested;      // Ripple-insert clipboard span, then paste
     std::function<void(ClipId)> onBounceInPlaceRequested;     // Bounce MIDI clip in place
     std::function<void(ClipId)> onBounceToNewTrackRequested;  // Bounce clip to new track
+    std::function<void(TrackBounceTarget)> onBounceTimeSelectionRequested;  // #3633
     // Fires while a clip is being dragged/resized. The transparent grid overlay
     // is a sibling stacked above the track viewport; the incremental invalidation
     // from a clip's setBounds doesn't reliably reach it, leaving a trail of grid
@@ -230,15 +239,14 @@ class TrackContentPanel : public juce::Component,
     // wires this to force a clean overlay repaint each drag tick.
     std::function<void()> onClipDragOverlayRepaint;
     std::function<double(double)>
-        snapTimeToGrid;  // Callback to snap time to grid (provided by MainView)
-    std::function<double(double)>
-        snapBeatsToGrid;  // Callback to snap beats to grid (for automation, provided by MainView)
+        snapBeatsToGrid;  // Callback to snap beats to grid (provided by MainView)
     std::function<double()>
         getGridSpacingBeats;  // Returns current grid spacing in beats (for line stamp tool)
     // Multi-clip drag methods (public for ClipComponent access)
     void startMultiClipDrag(ClipId anchorClipId, const juce::Point<int>& startPos);
     void updateMultiClipDrag(const juce::Point<int>& currentPos);
-    void finishMultiClipDrag();
+    /// @p keepsOverlap: Cmd at the drop, so what the clips land on is kept (#3664).
+    void finishMultiClipDrag(bool keepsOverlap = false);
 
     // ------------------------------------------------------------------
     // Clip drag destinations (#2179)
@@ -307,7 +315,7 @@ class TrackContentPanel : public juce::Component,
 
     // Ghost clip methods (for Alt+drag visual feedback)
     void setClipGhost(ClipId clipId, const juce::Rectangle<int>& bounds, const juce::Colour& colour,
-                      double contentOffsetSeconds = 0.0);
+                      double contentOffsetBeats = 0.0);
     void clearClipGhost(ClipId clipId);
     void clearAllClipGhosts();
 
@@ -341,17 +349,22 @@ class TrackContentPanel : public juce::Component,
     struct TrackLane {
         bool selected = false;
         int height = DEFAULT_TRACK_HEIGHT;
+        int accessoryHeight = 0;  // Matches the header's extension accessories (#3577)
 
         TrackLane() = default;
         ~TrackLane() = default;
     };
 
     std::vector<std::unique_ptr<TrackLane>> trackLanes;
+    TrackRowParts<TrackLaneOverlay> overlays_;
     std::vector<TrackId> visibleTrackIds_;  // Track IDs in display order
     int selectedTrackIndex = -1;
-    double currentZoom = 1.0;     // horizontal zoom in pixels per beat
-    double verticalZoom = 1.0;    // track height multiplier
-    double timelineLength = 0.0;  // Will be loaded from config
+    double currentZoom = 1.0;   // horizontal zoom in pixels per beat
+    double scrollX_ = 0.0;      // the controller's horizontal scroll, whole pixels
+    double verticalZoom = 1.0;  // track height multiplier
+    double timelineLengthBeats_ = 0.0;
+    /// The timeline's length in beats, as the timeline state holds it.
+    double timelineLengthBeats() const;
     ViewMode currentViewMode_ = ViewMode::Arrange;
 
     // Time display mode and tempo (for grid drawing)
@@ -372,6 +385,13 @@ class TrackContentPanel : public juce::Component,
     void paintMarkerGuides(juce::Graphics& g);
     void paintRecordingPreviews(juce::Graphics& g);
     juce::Rectangle<int> getTrackLaneArea(int trackIndex) const;
+    /** @brief Below the lane, level with the header's extension accessories. */
+    juce::Rectangle<int> getAccessoryStripArea(int trackIndex) const;
+    /** @brief The lane and its accessory strip, without automation lanes. */
+    int getTrackRowHeight(int trackIndex) const;
+    void syncOverlays();
+    void layoutOverlays();
+    void extensionsChanged();
 
     // Mouse handling
     void mouseDown(const juce::MouseEvent& event) override;
@@ -391,8 +411,8 @@ class TrackContentPanel : public juce::Component,
 
     // Selection state
     bool isCreatingSelection = false;
-    double selectionStartTime = -1.0;
-    double selectionEndTime = -1.0;
+    double selectionStartBeats = -1.0;
+    double selectionEndBeats = -1.0;
 
     // Per-track selection state
     bool isShiftHeld = false;
@@ -401,15 +421,15 @@ class TrackContentPanel : public juce::Component,
 
     // Move selection state
     bool isMovingSelection = false;
-    double moveDragStartTime = -1.0;
-    double moveSelectionOriginalStart = -1.0;
-    double moveSelectionOriginalEnd = -1.0;
+    double moveDragStartBeats = -1.0;
+    double moveSelectionOriginalStartBeats = -1.0;
+    double moveSelectionOriginalEndBeats = -1.0;
     std::set<int> moveSelectionOriginalTracks;
 
     // Clips being moved with time selection
     struct TimeSelectionClipInfo {
         ClipId clipId = INVALID_CLIP_ID;
-        double originalStartTime = 0.0;
+        double originalStartBeat = 0.0;
     };
     std::vector<TimeSelectionClipInfo> clipsInTimeSelection_;
     bool needsSplitOnFirstDrag_ = false;
@@ -417,17 +437,17 @@ class TrackContentPanel : public juce::Component,
     bool isCopyingSelection_ = false;
     void splitClipsAtSelectionBoundaries();
     void captureClipsInTimeSelection();
-    void moveClipsWithTimeSelection(double deltaTime);
-    void commitClipsInTimeSelection(double deltaTime);
+    void moveClipsWithTimeSelection(double deltaBeats);
+    void commitClipsInTimeSelection(double deltaBeats, bool keepsOverlap = false);
     /** @brief Ghost each captured clip's selected slice at its drop position. */
-    void previewSelectionCopy(double deltaTime);
-    /** @brief Copy each captured clip's selected slice @p deltaTime later, leaving it whole. */
-    void commitSelectionCopy(double deltaTime);
+    void previewSelectionCopy(double deltaBeats);
+    /** @brief Copy each captured clip's selected slice @p deltaBeats later, leaving it whole. */
+    void commitSelectionCopy(double deltaBeats, bool keepsOverlap = false);
 
     // Clips captured during time selection resize (for trim-on-drag)
     struct ClipOriginalData {
-        double originalStartTime = 0.0;
-        double originalLength = 0.0;
+        double originalStartBeat = 0.0;
+        double originalLengthBeats = 0.0;
         TrackId originalTrackId = INVALID_TRACK_ID;
     };
     std::unordered_map<ClipId, ClipOriginalData> originalClipsInSelection_;
@@ -461,7 +481,7 @@ class TrackContentPanel : public juce::Component,
     /** @brief Match child z-order to the lane stacking order (#2003) without a rebuild. */
     void restackClipComponents();
     void createClipFromTimeSelection();  // Called on double-click with selection
-    void createMidiClipAtPosition(TrackId trackId, double startTime);
+    void createMidiClipAtPosition(TrackId trackId, double startBeat);
     void createMidiClipFromBeatRange(TrackId trackId, double startBeat, double endBeat);
     double snappedBeatForPixel(int x) const;
     ClipComponent* getClipComponentAt(int x, int y) const;
@@ -544,14 +564,15 @@ class TrackContentPanel : public juce::Component,
     ClipId anchorClipId_ = INVALID_CLIP_ID;
     struct ClipDragInfo {
         ClipId clipId = INVALID_CLIP_ID;
-        double originalStartTime = 0.0;
+        double originalStartBeat = 0.0;
         TrackId originalTrackId = INVALID_TRACK_ID;
         int originalTrackIndex = -1;
     };
     std::vector<ClipDragInfo> multiClipDragInfos_;
     juce::Point<int> multiClipDragStartPos_;
-    double multiClipDragStartTime_ = 0.0;
-    double multiClipDragDeltaTime_ =
+    double multiClipDragStartScrollX_ = 0.0;
+    double multiClipDragStartBeat_ = 0.0;
+    double multiClipDragDeltaBeats_ =
         0.0;  // Stored during drag, used at commit — no pixel round-trip
     // Offset in usable-lane slots rather than in raw track indices (#2179):
     // one delta has to mean the same travel for every clip in the selection,
@@ -586,7 +607,7 @@ class TrackContentPanel : public juce::Component,
         ClipId clipId = INVALID_CLIP_ID;
         juce::Rectangle<int> bounds;
         juce::Colour colour;
-        double contentOffsetSeconds = 0.0;  // where a slice ghost starts in its clip
+        double contentOffsetBeats = 0.0;  // where a slice ghost starts in its clip
     };
     std::vector<ClipGhost> clipGhosts_;
     void paintClipGhosts(juce::Graphics& g);
@@ -599,12 +620,12 @@ class TrackContentPanel : public juce::Component,
     // ========================================================================
     bool showPluginDropOverlay_ = false;
     int pluginDropTrackIndex_ = -1;  // -1 = empty area (new track)
-    int minWidth_ = 0;               // Floor set by MainView so ruler/content widths match
+    int viewWidth_ = 0;              // Set by MainView: the panel is as wide as the view
     int minHeight_ = 0;              // Floor set by MainView so DnD works below last track
 
   public:
-    void setMinWidth(int w) {
-        minWidth_ = w;
+    void setViewWidth(int w) {
+        viewWidth_ = w;
     }
 
     void setMinHeight(int h) {
@@ -616,7 +637,7 @@ class TrackContentPanel : public juce::Component,
     // File Drag-and-Drop State
     // ========================================================================
     bool showDropIndicator_ = false;
-    double dropInsertTime_ = 0.0;
+    double dropInsertBeat_ = 0.0;
     int dropTargetTrackIndex_ = -1;
     std::vector<FileDropGhost> fileDropGhosts_;
 
@@ -624,6 +645,7 @@ class TrackContentPanel : public juce::Component,
     // (FileDragAndDropTarget) and the in-app drop path (DragAndDropTarget with
     // {type:"files", paths:[...]}). The in-app path exists because JUCE's
     // OS-level DnD does not work on Linux/Wayland.
+    double snappedDropBeat(int x) const;  // the beat a file drop at x lands on
     void beginFilesDropFeedback(const juce::StringArray& files, int x, int y);
     void updateFilesDropFeedback(int x, int y);
     void endFilesDropFeedback();
@@ -632,8 +654,8 @@ class TrackContentPanel : public juce::Component,
 
     // Group track extent cache — avoids walking all descendants every paint
     struct GroupExtent {
-        double earliest = 0.0;
-        double latest = 0.0;
+        double earliest = 0.0;  // beats
+        double latest = 0.0;    // beats
         bool hasClips = false;
     };
     std::unordered_map<TrackId, GroupExtent> groupExtentCache_;

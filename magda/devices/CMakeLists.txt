@@ -37,6 +37,8 @@ add_library(magda_portable_devices STATIC
     faust/effects/RingMod.cpp
     faust/effects/Saturator.cpp
     faust/effects/Utility.cpp
+    keys/Keys.cpp
+    keys/KeysModel.cpp
     spectral/SpectralFx.cpp
     spectral/Stft.cpp
     tone/ToneGenerator.cpp)

@@ -110,8 +110,7 @@ TEST_CASE("ClipDisplayInfo - file extent always covers the full source file",
 // Source ↔ timeline conversion
 // ============================================================================
 
-TEST_CASE("ClipDisplayInfo - srcToTimelineRatio drives both directions",
-          "[clip][display][conversion]") {
+TEST_CASE("ClipDisplayInfo - sourcePerUnit drives both directions", "[clip][display][conversion]") {
     using namespace magda;
 
     SECTION("speedRatio = 1: timeline == source") {

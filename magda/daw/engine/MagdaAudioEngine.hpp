@@ -61,9 +61,9 @@ class MagdaAudioEngine final : public AudioEngine,
     double getCurrentPosition() const override;
     bool isPlaying() const override;
     bool isRecording() const override;
-    double getSessionPlayheadPosition() const override;
+    double getSessionPlayheadBeats() const override;
     ClipId getSessionPlayheadClipId() const override;
-    std::unordered_map<ClipId, double> getActiveClipPlayheadPositions() const override;
+    std::unordered_map<ClipId, double> getActiveClipPlayheadBeats() const override;
     SessionClipPlayState getSessionClipPlayState(ClipId clipId) const override;
     void stopSessionTrack(TrackId trackId) override;
     bool isSessionTrackStopPending(TrackId trackId) const override;
@@ -122,6 +122,7 @@ class MagdaAudioEngine final : public AudioEngine,
         const ChainNodePath& devicePath) const override;
     std::uint64_t publishCount() const override;
     std::optional<RenderAheadCounters> renderAheadCounters() const override;
+    std::optional<std::uint64_t> skippedPluginBlocks() const override;
     HostParameters describeDeviceParameters(const ChainNodePath& devicePath) const override;
     std::optional<float> observedParameter(const ChainNodePath& devicePath,
                                            int paramIndex) const override;
@@ -141,27 +142,37 @@ class MagdaAudioEngine final : public AudioEngine,
     RecentCaptureResult importRecent(std::int64_t first, std::int64_t end, bool audio,
                                      bool midi) override;
     std::vector<float> recentPeaks(std::int64_t first, std::int64_t end, int slices) const override;
+    RecentPasses recentPasses() const override;
+    daw::audio::TrackMeasurementTap* ensureTrackMeasurementTap(TrackId trackId) override;
+    daw::audio::TrackMeasurementTap* trackMeasurementTap(TrackId trackId) const override;
+    void removeTrackMeasurementTap(TrackId trackId) override;
     bool readRecent(std::int64_t first, std::int64_t frames,
                     juce::AudioBuffer<float>& out) const override;
     void cancelMasterCapture() override;
     MasterCaptureState masterCaptureState() const override;
     void setTrackFrozen(TrackId trackId, bool frozen) override;
     TrackFreezePlan planTrackFreeze(TrackId trackId) override;
-    bool setMasterInputSource(const juce::File& file) override;
+    bool setMasterInputSource(const juce::File& file,
+                              const ClipGainEnvelope& gainEnvelope = {}) override;
+    bool setMasterInputGainEnvelope(const ClipGainEnvelope& gainEnvelope) override;
     void clearMasterInputSource() override;
     bool hasMasterInputSource() const override;
+    bool setAuditionSource(int slot, const juce::File& file, float gainDecibels,
+                           double offsetBeats) override;
+    void clearAuditionSource(int slot) override;
+    void hearAuditionSource(int slot) override;
     void adoptTrackFreeze(TrackId trackId, const OfflineRenderRequest& request) override;
     void previewNoteOnTrack(const std::string& track_id, int noteNumber, int velocity,
                             bool isNoteOn) override;
-    void onTransportPlay(double positionSeconds) override;
-    void onTransportStop(double returnPositionSeconds) override;
+    void onTransportPlay(double positionBeat) override;
+    void onTransportStop(double returnBeat) override;
     void onTransportPause() override;
-    void onTransportRecord(double positionSeconds) override;
+    void onTransportRecord(double positionBeat) override;
     void onTransportStopRecording() override;
-    void onEditPositionChanged(double positionSeconds) override;
+    void onEditPositionChanged(double positionBeat) override;
     void onTempoChanged(double bpm) override;
     void onTimeSignatureChanged(int numerator, int denominator) override;
-    void onLoopRegionChanged(double startSeconds, double endSeconds, bool enabled) override;
+    void onLoopRegionChanged(double startBeat, double endBeat, bool enabled) override;
     void onLoopEnabledChanged(bool enabled) override;
 
     /** @brief A message from @p deviceId, for whichever tracks are routed to it. */
@@ -191,7 +202,7 @@ class MagdaAudioEngine final : public AudioEngine,
     SessionRecordingCapabilities sessionRecordingCapabilities() const override;
     bool stopSessionSlotRecording(TrackId trackId, bool commit) override;
     const std::unordered_map<TrackId, RecordingPreview>& getRecordingPreviews() const override;
-    void onPunchRegionChanged(double startSeconds, double endSeconds, bool punchInEnabled,
+    void onPunchRegionChanged(double startBeat, double endBeat, bool punchInEnabled,
                               bool punchOutEnabled) override;
     void onPunchEnabledChanged(bool punchInEnabled, bool punchOutEnabled) override;
     bool hasSampleAccuratePunch() const override {

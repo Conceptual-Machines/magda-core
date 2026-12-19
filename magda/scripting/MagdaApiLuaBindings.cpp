@@ -508,14 +508,115 @@ int lua_clips_set_groove(lua_State* L) {
     return 0;
 }
 
+// A number field of the point table on top of the stack; nullopt when absent.
+std::optional<double> pointNumber(lua_State* L, const char* lane, const char* key) {
+    std::optional<double> result;
+    const auto type = lua_getfield(L, -1, key);
+    if (type == LUA_TNUMBER)
+        result = lua_tonumber(L, -1);
+    lua_pop(L, 1);
+    if (type != LUA_TNIL && !result)
+        luaL_error(L, "%s point field '%s' must be a number", lane, key);
+    return result;
+}
+
+// Reads the MPE lane named `lane` from the table at `idx` (#3465); absent leaves it empty.
+template <typename Point, typename Value>
+void readExpressionLane(lua_State* L, int idx, const char* lane, const char* valueKey,
+                        std::vector<Point>& points, Value Point::*value) {
+    if (lua_getfield(L, idx, lane) == LUA_TNIL) {
+        lua_pop(L, 1);
+        return;
+    }
+    if (!lua_istable(L, -1))
+        luaL_error(L, "%s must be an array of points", lane);
+    const auto count = luaL_len(L, -1);
+    for (lua_Integer i = 1; i <= count; ++i) {
+        lua_rawgeti(L, -1, i);
+        if (!lua_istable(L, -1))
+            luaL_error(L, "%s[%d] must be a table", lane, static_cast<int>(i));
+        const auto beat = pointNumber(L, lane, "beat");
+        const auto amount = pointNumber(L, lane, valueKey);
+        if (!beat || !amount)
+            luaL_error(L, "%s[%d] needs 'beat' and '%s'", lane, static_cast<int>(i), valueKey);
+        Point& point = points.emplace_back();
+        point.beat = *beat;
+        point.*value = *amount;
+        point.tension = pointNumber(L, lane, "tension").value_or(0.0);
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+}
+
+template <typename Point, typename Value>
+void pushExpressionLane(lua_State* L, const char* lane, const char* valueKey,
+                        const std::vector<Point>& points, Value Point::*value) {
+    if (points.empty())
+        return;
+    lua_createtable(L, static_cast<int>(points.size()), 0);
+    for (size_t i = 0; i < points.size(); ++i) {
+        lua_createtable(L, 0, 3);
+        lua_pushnumber(L, points[i].beat);
+        lua_setfield(L, -2, "beat");
+        lua_pushnumber(L, points[i].*value);
+        lua_setfield(L, -2, valueKey);
+        lua_pushnumber(L, points[i].tension);
+        lua_setfield(L, -2, "tension");
+        lua_rawseti(L, -2, static_cast<int>(i + 1));
+    }
+    lua_setfield(L, -2, lane);
+}
+
 int lua_clips_add_midi_note(lua_State* L) {
     auto* api = getApi(L);
     auto id = static_cast<ClipId>(luaL_checkinteger(L, 1));
-    double start = luaL_checknumber(L, 2);
-    int note = static_cast<int>(luaL_checkinteger(L, 3));
-    double length = luaL_checknumber(L, 4);
-    int velocity = static_cast<int>(luaL_optinteger(L, 5, 100));
-    lua_pushboolean(L, api->clips().addMidiNote(id, start, note, length, velocity));
+    MidiNote note;
+    note.startBeat = luaL_checknumber(L, 2);
+    note.noteNumber = static_cast<int>(luaL_checkinteger(L, 3));
+    note.lengthBeats = luaL_checknumber(L, 4);
+    note.velocity = static_cast<int>(luaL_optinteger(L, 5, 100));
+    if (!lua_isnoneornil(L, 6)) {
+        luaL_checktype(L, 6, LUA_TTABLE);
+        readExpressionLane(L, 6, "pitch_expression", "semitones", note.pitchExpression,
+                           &MidiPitchExpressionPoint::semitones);
+        readExpressionLane(L, 6, "timbre_expression", "value", note.timbreExpression,
+                           &MidiNoteExpressionPoint::value);
+        readExpressionLane(L, 6, "pressure_expression", "value", note.pressureExpression,
+                           &MidiNoteExpressionPoint::value);
+    }
+    lua_pushboolean(L, api->clips().addMidiNote(id, note));
+    return 1;
+}
+
+int lua_clips_notes(lua_State* L) {
+    auto* api = getApi(L);
+    const auto* clip = api->clips().getClip(static_cast<ClipId>(luaL_checkinteger(L, 1)));
+    if (clip == nullptr || !clip->isMidi()) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, static_cast<int>(clip->midiNotes.size()), 0);
+    for (size_t i = 0; i < clip->midiNotes.size(); ++i) {
+        const auto& note = clip->midiNotes[i];
+        lua_createtable(L, 0, 8);
+        lua_pushinteger(L, note.noteNumber);
+        lua_setfield(L, -2, "note");
+        lua_pushinteger(L, note.velocity);
+        lua_setfield(L, -2, "velocity");
+        lua_pushnumber(L, note.startBeat);
+        lua_setfield(L, -2, "start_beats");
+        lua_pushnumber(L, note.lengthBeats);
+        lua_setfield(L, -2, "length_beats");
+        lua_pushboolean(L, note.keyswitch);
+        lua_setfield(L, -2, "keyswitch");
+        pushExpressionLane(L, "pitch_expression", "semitones", note.pitchExpression,
+                           &MidiPitchExpressionPoint::semitones);
+        pushExpressionLane(L, "timbre_expression", "value", note.timbreExpression,
+                           &MidiNoteExpressionPoint::value);
+        pushExpressionLane(L, "pressure_expression", "value", note.pressureExpression,
+                           &MidiNoteExpressionPoint::value);
+        lua_rawseti(L, -2, static_cast<int>(i + 1));
+    }
     return 1;
 }
 
@@ -1028,6 +1129,7 @@ const FnReg kClipFns[] = {
     {"set_name", lua_clips_set_name},
     {"set_groove", lua_clips_set_groove},
     {"add_midi_note", lua_clips_add_midi_note},
+    {"notes", lua_clips_notes},
     {"quantize_notes", lua_clips_quantize_notes},
     {"slice_notes", lua_clips_slice_notes},
     {"transpose_midi_clip", lua_clips_transpose_midi_clip},

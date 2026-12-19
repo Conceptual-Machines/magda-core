@@ -6,6 +6,7 @@ target_sources(magda_daw_app PRIVATE
     ChainRowComponent.cpp
     ZoneBar.cpp
     ChainSelectorControl.cpp
+    LinkableValueLabel.cpp
     RackComponent.cpp
     MultibandControls.cpp
     ChainPanel.cpp
@@ -81,7 +82,9 @@ target_sources(magda_daw_app PRIVATE
     compiled/DrumVoicePanel.cpp
     compiled/StrumOnsetsPanel.cpp
     compiled/CompiledPluginPresentation.cpp
+    compiled/DevicePresentationRegistry.cpp
     compiled/MagdaDriveCurveView.cpp
+    custom_ui/KeysUI.cpp
     custom_ui/ToneGeneratorUI.cpp
     custom_ui/SamplerEnvelopeView.cpp
     custom_ui/SamplerUI.cpp
@@ -118,6 +121,7 @@ target_sources(magda_daw_app PRIVATE
     modulation/ModulatorEditorPanel.cpp
     modulation/ModulatorTriggerSourceMenu.cpp
     modulation/FollowerEditorPanel.cpp
+    modulation/ModulatorPanelRegistry.cpp
     modulation/MacroEditorPanel.cpp
     modulation/LFOCurveEditor.cpp
     modulation/LFOCurveEditorWindow.cpp
@@ -126,6 +130,7 @@ target_sources(magda_daw_app PRIVATE
     ChainRowComponent.hpp
     ZoneBar.hpp
     ChainSelectorControl.hpp
+    LinkableValueLabel.hpp
     RackComponent.hpp
     MultibandControls.hpp
     ChainPanel.hpp
@@ -204,6 +209,7 @@ target_sources(magda_daw_app PRIVATE
     compiled/DrumVoicePanel.hpp
     compiled/StrumOnsetsPanel.hpp
     compiled/CompiledPluginPresentation.hpp
+    compiled/DevicePresentationRegistry.hpp
     compiled/MagdaDriveCurveView.hpp
     custom_ui/ToneGeneratorLayout.hpp
     custom_ui/ToneGeneratorUI.hpp
@@ -225,6 +231,7 @@ target_sources(magda_daw_app PRIVATE
     custom_ui/NimbusUI.hpp
     custom_ui/SpectralFxUI.hpp
     custom_ui/DeviceTelemetrySources.hpp
+    custom_ui/RenderedDeviceQuery.hpp
     custom_ui/SequencerFaceplate.hpp
     custom_ui/StepSequencerUI.hpp
     custom_ui/PolyStepSequencerUI.hpp
@@ -236,6 +243,7 @@ target_sources(magda_daw_app PRIVATE
     modulation/DeviceLinkCallbacks.hpp
     modulation/ModulationOwnerPath.hpp
     modulation/MacroKnobComponent.hpp
+    modulation/RackLinkTargets.hpp
     modulation/MacroPanelComponent.hpp
     modulation/ModKnobComponent.hpp
     modulation/ModsPanelComponent.hpp

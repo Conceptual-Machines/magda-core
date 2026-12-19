@@ -13,6 +13,7 @@
 #include "plugins/FaustInstrumentPlugin.hpp"
 #include "plugins/FaustPlugin.hpp"
 #include "plugins/InternalPluginRegistry.hpp"
+#include "plugins/KeysPlugin.hpp"
 #include "plugins/LevelsPlugin.hpp"
 #include "plugins/MagdaConvolutionPlugin.hpp"
 #include "plugins/MagdaSamplerPlugin.hpp"
@@ -29,6 +30,7 @@
 #include "plugins/mutable/MutableCloudsPlugin.hpp"
 #include "plugins/mutable/MutableElementsPlugin.hpp"
 #include "plugins/mutable/MutableRingsPlugin.hpp"
+#include "unreleased_features.hpp"
 
 namespace magda::daw::audio {
 
@@ -340,6 +342,16 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
          .tags = kLevelsTags,
          .tagCount = static_cast<int>(std::size(kLevelsTags)),
          .createDevice = createDevice<LevelsPlugin>});
+    add(registry, {.pluginId = KeysPlugin::xmlTypeName,
+                   .displayName = KeysPlugin::getPluginName(),
+                   .browserCategory = "Synth",
+                   .description = "An electric piano, tine or reed, by modal synthesis.",
+                   .createMode = InternalPluginCreateMode::FreshValueTree,
+                   // Off in release builds: not in the browser, nor the agents' catalog.
+                   .canCreateOnTrack = kUnreleasedFeatures,
+                   .showInBrowser = kUnreleasedFeatures,
+                   .isInstrument = true,
+                   .createDevice = createDevice<KeysPlugin>});
     add(registry,
         {.pluginId = MutableElementsPlugin::xmlTypeName,
          .displayName = "Materia",

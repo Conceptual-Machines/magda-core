@@ -46,6 +46,10 @@ juce::File agentsDirFor(const std::string& configured);
 /** The agent folders MAGDA ships, read beside agentsDir() (#3445). */
 juce::File stockAgentsDir();
 
+/** The presets MAGDA ships, read-only, laid out like presetsDir(); MAGDA_FACTORY_PRESETS_DIR
+ *  overrides it. */
+juce::File factoryPresetsDir();
+
 /** OS-default appdata root (`~/Library/Application Support/MAGDA` on macOS).
  *  Returned regardless of override — needed because the config file itself
  *  is anchored here so the override can be read from it. */

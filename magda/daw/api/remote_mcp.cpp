@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "remote_clients.hpp"
+#include "remote_mcp_prompts.hpp"
 #include "remote_service.hpp"
 #include "remote_subscriptions.hpp"
 
@@ -70,6 +71,35 @@ juce::var textContent(const juce::String& text) {
     setProperty(block, "type", "text");
     setProperty(block, "text", text);
     return block;
+}
+
+/**
+ * @brief The `image` / `images` of a result as MCP image content blocks.
+ *
+ * @p structured keeps each image's metadata, its data replaced by a note, so the bytes are
+ * not sent twice: once as text the model cannot see and once as the image.
+ */
+juce::Array<juce::var> imageContent(juce::var& structured) {
+    juce::Array<juce::var> blocks;
+    if (!structured.hasProperty("image") && !structured.hasProperty("images"))
+        return blocks;
+    structured = structured.clone();
+    const auto take = [&blocks](const juce::var& image) {
+        auto* fields = image.getDynamicObject();
+        if (fields == nullptr || !image["data"].isString())
+            return;
+        auto block = makeObject();
+        setProperty(block, "type", "image");
+        setProperty(block, "data", image["data"]);
+        setProperty(block, "mimeType", image["mimeType"]);
+        blocks.add(block);
+        fields->setProperty("data", "(sent as MCP image content)");
+    };
+    take(structured["image"]);
+    if (const auto* list = structured["images"].getArray())
+        for (const auto& image : *list)
+            take(image);
+    return blocks;
 }
 
 /// Whether an operation's declared output is a JSON array rather than an object.
@@ -156,14 +186,15 @@ juce::var idInput(const char* field, int id) {
 /**
  * @brief Whether a method is answered from the catalogue rather than dispatched.
  *
- * These three describe the API surface: what tools exist, what resources exist,
+ * These describe the API surface: what tools, resources and prompts exist,
  * and what their schemas are. They never touch the model, which is why they
  * return before a `RequestContext` is ever built — and why the scope they need
  * has to be checked at that point rather than downstream.
  */
 bool isCatalogueMethod(const juce::String& method) {
     return method == "tools/list" || method == "resources/list" ||
-           method == "resources/templates/list";
+           method == "resources/templates/list" || method == "prompts/list" ||
+           method == "prompts/get";
 }
 
 /**
@@ -178,13 +209,12 @@ bool isCatalogueMethod(const juce::String& method) {
  *
  * `tools/call` is deliberately absent: its result is not cacheable, and
  * stamping directives on it would put fields on the wire the schema for that
- * method does not have. `prompts/list` is the sixth cacheable method and is
- * not served here.
+ * method does not have.
  */
 bool isCacheableResult(const juce::String& method) {
     return method == "tools/list" || method == "resources/list" ||
            method == "resources/templates/list" || method == "resources/read" ||
-           method == "server/discover";
+           method == "server/discover" || method == "prompts/list";
 }
 
 /**
@@ -390,10 +420,8 @@ juce::var McpEndpoint::serverInfo() const {
 }
 
 juce::var McpEndpoint::capabilities() const {
-    // `listChanged` is declared on neither: the tool list is the operation
-    // registry, which is fixed at build time, and the resource list is this
-    // table. Declaring a notification that can never fire would have clients
-    // opening a stream to wait for it.
+    // Tools and resources declare no `listChanged`: the registry and the resource table are fixed
+    // at build time. Prompts are agent folders, which change while MAGDA runs (#3447).
     auto tools = makeObject();
     auto resources = makeObject();
     if (subscriptions_ != nullptr)
@@ -402,6 +430,11 @@ juce::var McpEndpoint::capabilities() const {
     auto capabilities = makeObject();
     setProperty(capabilities, "tools", tools);
     setProperty(capabilities, "resources", resources);
+    if (mcpPromptSource()) {
+        auto prompts = makeObject();
+        setProperty(prompts, "listChanged", true);
+        setProperty(capabilities, "prompts", prompts);
+    }
     return capabilities;
 }
 
@@ -513,10 +546,9 @@ McpEndpoint::ListenFilter McpEndpoint::parseListenFilter(const juce::var& params
     if (notifications.getDynamicObject() == nullptr)
         return filter;
 
-    // `toolsListChanged` and the two other list-change flags are parsed but not
-    // honoured: neither list can change in a running MAGDA, so agreeing to send
-    // a notification that will never arrive would be a promise, not a courtesy.
-    // They are dropped here and therefore absent from the acknowledgment.
+    // Tools and resources never change in a running MAGDA, so their list-change flags are dropped.
+    filter.promptsListChanged =
+        static_cast<bool>(notifications["promptsListChanged"]) && mcpPromptSource() != nullptr;
 
     if (subscriptions_ == nullptr)
         return filter;
@@ -570,6 +602,8 @@ juce::var McpEndpoint::acknowledgment(const ListenFilter& filter, const juce::va
     auto notifications = makeObject();
     if (!uris.isEmpty())
         setProperty(notifications, "resourceSubscriptions", uris);
+    if (filter.promptsListChanged)
+        setProperty(notifications, "promptsListChanged", true);
 
     auto meta = makeObject();
     setProperty(meta, MCP_META_SUBSCRIPTION_ID, subscriptionId);
@@ -581,6 +615,21 @@ juce::var McpEndpoint::acknowledgment(const ListenFilter& filter, const juce::va
     auto notification = makeObject();
     setProperty(notification, "jsonrpc", "2.0");
     setProperty(notification, "method", "notifications/subscriptions/acknowledged");
+    setProperty(notification, "params", params);
+    return notification;
+}
+
+juce::var McpEndpoint::promptsListChanged(const juce::var& subscriptionId) {
+    auto params = makeObject();
+    if (!subscriptionId.isVoid() && !subscriptionId.isUndefined()) {
+        auto meta = makeObject();
+        setProperty(meta, MCP_META_SUBSCRIPTION_ID, subscriptionId);
+        setProperty(params, "_meta", meta);
+    }
+
+    auto notification = makeObject();
+    setProperty(notification, "jsonrpc", "2.0");
+    setProperty(notification, "method", "notifications/prompts/list_changed");
     setProperty(notification, "params", params);
     return notification;
 }
@@ -735,6 +784,30 @@ void McpEndpoint::handle(const Call& call, Completion onComplete) {
         return;
     }
 
+    if (call.method == "prompts/list") {
+        juce::Array<juce::var> entries;
+        if (const auto source = mcpPromptSource()) {
+            for (const auto& prompt : source()) {
+                auto entry = makeObject();
+                setProperty(entry, "name", prompt.name);
+                setProperty(entry, "title", prompt.title);
+                setProperty(entry, "description", prompt.description);
+                entries.add(entry);
+            }
+        }
+        auto result = makeObject();
+        setProperty(result, "prompts", entries);
+        onComplete(complete(result));
+        return;
+    }
+
+    if (call.method == "prompts/get") {
+        getPrompt(call, [onComplete = std::move(onComplete), complete](McpReply reply) {
+            onComplete(reply.failed() ? std::move(reply) : complete(reply.result));
+        });
+        return;
+    }
+
     if (call.method == "tools/call") {
         callTool(call, std::move(onComplete));
         return;
@@ -750,6 +823,35 @@ void McpEndpoint::handle(const Call& call, Completion onComplete) {
     // method-not-found signal.
     onComplete(
         McpReply::fail(MCP_METHOD_NOT_FOUND, "Unknown method: " + call.method, modern ? 404 : 200));
+}
+
+void McpEndpoint::getPrompt(const Call& call, const Completion& onComplete) {
+    const auto name = call.params["name"];
+    if (!name.isString() || name.toString().isEmpty()) {
+        onComplete(McpReply::fail(MCP_INVALID_PARAMS, "prompts/get requires a string params.name"));
+        return;
+    }
+    const auto source = mcpPromptSource();
+    const auto prompts = source ? source() : std::vector<McpPrompt>{};
+    const auto found = std::ranges::find(prompts, name.toString(), &McpPrompt::name);
+    if (found == prompts.end()) {
+        onComplete(
+            McpReply::fail(MCP_INVALID_PARAMS, "no prompt named \"" + name.toString() +
+                                                   "\": prompts/list names the agents that load"));
+        return;
+    }
+
+    auto content = makeObject();
+    setProperty(content, "type", "text");
+    setProperty(content, "text", promptMessageText(*found));
+    auto message = makeObject();
+    setProperty(message, "role", "user");
+    setProperty(message, "content", content);
+
+    auto result = makeObject();
+    setProperty(result, "description", found->description);
+    setProperty(result, "messages", juce::Array<juce::var>{message});
+    onComplete(McpReply::ok(result));
 }
 
 void McpEndpoint::callTool(const Call& call, const Completion& onComplete) {
@@ -802,8 +904,9 @@ void McpEndpoint::callTool(const Call& call, const Completion& onComplete) {
                 // `structuredContent` as an object and a client rejects anything
                 // else. The wrap matches the tool's declared `outputSchema` exactly,
                 // so the two never disagree.
-                const auto structured =
-                    wrapResult ? wrapArrayResult(response.result) : response.result;
+                auto structured = wrapResult ? wrapArrayResult(response.result) : response.result;
+                // Images travel as MCP image content, so the model sees them (#3699).
+                const auto images = imageContent(structured);
 
                 // The serialized JSON goes in `content` as well as in
                 // `structuredContent`. The specification asks for it, and the reason
@@ -812,6 +915,7 @@ void McpEndpoint::callTool(const Call& call, const Completion& onComplete) {
                 // tool result for a call that succeeded. It carries the same wrapped
                 // shape, so text and structure never describe different things.
                 content.add(textContent(juce::JSON::toString(structured, true)));
+                content.addArray(images);
                 setProperty(result, "structuredContent", structured);
                 setProperty(result, "isError", false);
             } else {
@@ -912,6 +1016,8 @@ std::optional<RequestContext> McpEndpoint::requestContext(const Call& call, McpE
     context.clientId = call.clientId;
     context.clientName = call.clientName;
     context.transport = TRANSPORT_MCP;
+    context.maxSessions = options_.maxSessions;
+    context.sessionIdleSeconds = options_.sessionIdleSeconds;
     context.scopes = call.scopes;
     context.deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(options_.defaultDeadlineMs);

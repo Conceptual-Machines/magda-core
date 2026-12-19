@@ -5,6 +5,13 @@
 
 # Generate version header from project version
 configure_file(version.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/generated/version.hpp" @ONLY)
+# A header of its own, so flipping MAGDA_UNRELEASED_FEATURES rebuilds only what reads it.
+set(MAGDA_UNRELEASED_FEATURES_VALUE false)
+if(MAGDA_UNRELEASED_FEATURES)
+    set(MAGDA_UNRELEASED_FEATURES_VALUE true)
+endif()
+configure_file(unreleased_features.hpp.in
+               "${CMAKE_CURRENT_BINARY_DIR}/generated/unreleased_features.hpp" @ONLY)
 
 # Safety net: detect git-lfs pointer files before juce_add_binary_data embeds
 # them. Without this, a clone without git-lfs would build successfully but
@@ -47,6 +54,63 @@ juce_add_binary_data(MagdaAssets
     # General UI icons
     ../../assets/icons/general/enter.svg
     ../../assets/icons/general/track.svg
+    ../../assets/icons/roles/role_kick.svg
+    ../../assets/icons/roles/role_snare.svg
+    ../../assets/icons/roles/role_clap.svg
+    ../../assets/icons/roles/role_hi_hat.svg
+    ../../assets/icons/roles/role_cymbal.svg
+    ../../assets/icons/roles/role_tom.svg
+    ../../assets/icons/roles/role_overheads.svg
+    ../../assets/icons/roles/role_room.svg
+    ../../assets/icons/roles/role_percussion.svg
+    ../../assets/icons/roles/role_shaker.svg
+    ../../assets/icons/roles/role_break.svg
+    ../../assets/icons/roles/role_drums.svg
+    ../../assets/icons/roles/role_electric_bass.svg
+    ../../assets/icons/roles/role_sub.svg
+    ../../assets/icons/roles/role_mid_bass.svg
+    ../../assets/icons/roles/role_808.svg
+    ../../assets/icons/roles/role_reese.svg
+    ../../assets/icons/roles/role_acid.svg
+    ../../assets/icons/roles/role_growl.svg
+    ../../assets/icons/roles/role_pluck_bass.svg
+    ../../assets/icons/roles/role_electric_guitar.svg
+    ../../assets/icons/roles/role_keys.svg
+    ../../assets/icons/roles/role_bells.svg
+    ../../assets/icons/roles/role_synth.svg
+    ../../assets/icons/roles/role_lead.svg
+    ../../assets/icons/roles/role_pad.svg
+    ../../assets/icons/roles/role_pluck.svg
+    ../../assets/icons/roles/role_arp.svg
+    ../../assets/icons/roles/role_chords.svg
+    ../../assets/icons/roles/role_lead_vocal.svg
+    ../../assets/icons/roles/role_backing_vocals.svg
+    ../../assets/icons/roles/role_vocal_chop.svg
+    ../../assets/icons/roles/role_strings.svg
+    ../../assets/icons/roles/role_brass.svg
+    ../../assets/icons/roles/role_sample.svg
+    ../../assets/icons/roles/role_fx.svg
+    ../../assets/icons/roles/role_riser.svg
+    ../../assets/icons/roles/role_impact.svg
+    ../../assets/icons/roles/role_atmos.svg
+    ../../assets/icons/roles/role_mallets.svg
+    ../../assets/icons/roles/role_electric_piano.svg
+    ../../assets/icons/roles/role_violin.svg
+    ../../assets/icons/roles/role_viola.svg
+    ../../assets/icons/roles/role_cello.svg
+    ../../assets/icons/roles/role_harp.svg
+    ../../assets/icons/roles/role_modular.svg
+    ../../assets/icons/roles/role_granular.svg
+    ../../assets/icons/roles/role_texture.svg
+    ../../assets/icons/roles/role_noise.svg
+    ../../assets/icons/roles/role_hand_drums.svg
+    ../../assets/icons/roles/role_timpani.svg
+    ../../assets/icons/roles/role_contrabass.svg
+    ../../assets/icons/roles/role_piano.svg
+    ../../assets/icons/roles/role_organ.svg
+    ../../assets/icons/roles/role_acoustic_guitar.svg
+    ../../assets/icons/roles/role_woodwinds.svg
+    ../../assets/icons/roles/role_choir.svg
     ../../assets/icons/general/clip.svg
     ../../assets/icons/general/copy.svg
     ../../assets/icons/general/copycontent.svg
@@ -56,6 +120,7 @@ juce_add_binary_data(MagdaAssets
     ../../assets/icons/general/midi_thru.svg
     ../../assets/icons/general/locate.svg
     ../../assets/icons/general/close.svg
+    ../../assets/icons/general/check.svg
     ../../assets/icons/general/add.svg
     ../../assets/icons/general/settings_nobg.svg
     ../../assets/icons/general/menu.svg
@@ -216,6 +281,7 @@ juce_add_binary_data(MagdaAssets
     ../../assets/icons/footer/icon-session-boldm.svg
     ../../assets/icons/footer/icon-arrangement-boldm.svg
     ../../assets/icons/footer/icon-mix-boldm.svg
+    ../../assets/icons/footer/remote-api.svg
     # Legacy view mode icons (still used by the clip inspector view toggle)
     # Sidebar icons
     ../../assets/icons/sidebar/plug.svg
@@ -260,6 +326,7 @@ juce_add_binary_data(MagdaAssets
     ../../assets/icons/panels/icon-browser-boldm.svg
     ../../assets/icons/panels/icon-console-boldm.svg
     ../../assets/icons/panels/icon-inspector-boldm.svg
+    ../../assets/icons/panels/icon-versions-boldm.svg
     ../../assets/icons/panels/icon-plugins-boldm.svg
 
     # Fontaudio waveform icons
@@ -336,6 +403,8 @@ add_library(magda_types STATIC
     # so the table compiler and the save path ask the same question.
     core/AddressedParameters.cpp
     core/HostedParameterEdit.cpp
+    # Modulator kinds extensions register (#3638): the model names them, the engine runs them.
+    core/ModulatorType.cpp
     # value-type headers (listed to document the leaf's surface)
     core/TypeIds.hpp
     core/ClipInfo.hpp
@@ -737,6 +806,7 @@ target_compile_definitions(magda_daw_app
     JUCE_PLUGINHOST_LV2=1
     JUCE_PLUGINHOST_ARA=1
     $<$<BOOL:${JUCE_ASIO_ENABLED}>:JUCE_ASIO=1>
+    $<$<BOOL:${MAGDA_ALLOW_MULTIPLE_INSTANCES}>:MAGDA_ALLOW_MULTIPLE_INSTANCES=1>
 )
 
 if(APPLE)
@@ -842,6 +912,7 @@ target_include_directories(magda_plugin_scanner
 target_link_libraries(magda_cli
     PRIVATE
     magda_daw
+    magda_agents
     magda_engine_host
     juce::juce_core
     juce::juce_events
@@ -1025,6 +1096,22 @@ add_custom_target(magda_stock_agents ALL
     VERBATIM
 )
 add_dependencies(magda_stock_agents magda_daw_app)
+
+# Copy resources/presets/ (factory presets) into the app, where PresetManager reads them beside the
+# user's own. Cleared first, so a removed preset leaves no copy.
+set(MAGDA_PRESETS_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../resources/presets")
+if(APPLE)
+    set(MAGDA_PRESETS_DST "$<TARGET_BUNDLE_CONTENT_DIR:magda_daw_app>/Resources/presets")
+else()
+    set(MAGDA_PRESETS_DST "$<TARGET_FILE_DIR:magda_daw_app>/presets")
+endif()
+add_custom_target(magda_factory_presets ALL
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${MAGDA_PRESETS_DST}"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${MAGDA_PRESETS_SRC}" "${MAGDA_PRESETS_DST}"
+    COMMENT "Copying factory presets into the app"
+    VERBATIM
+)
+add_dependencies(magda_factory_presets magda_daw_app)
 
 # Copy resources/models/ (the bundled audio-to-MIDI model, basic_pitch.onnx)
 # into the app so TranscriptionService::findBundledModel resolves it at runtime.

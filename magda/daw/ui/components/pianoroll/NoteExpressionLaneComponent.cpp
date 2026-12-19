@@ -9,6 +9,7 @@
 #include "../../themes/FontManager.hpp"
 #include "VelocityLaneUtils.hpp"
 #include "core/ClipManager.hpp"
+#include "core/ClipOperations.hpp"
 #include "core/MidiNoteCommands.hpp"
 #include "core/MpeWire.hpp"
 #include "core/PitchExpressionCurve.hpp"
@@ -17,6 +18,12 @@
 namespace magda {
 
 namespace {
+
+/// The content beat drawn at the clip's start, as the note grid places it.
+double contentOrigin(ClipId clipId) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    return clip ? ClipOperations::getMidiVisibleRange(*clip).startBeat : 0.0;
+}
 
 double restOf(NoteExpression dimension) {
     return mpe::valueForWire(dimension == NoteExpression::Timbre ? mpe::kTimbreRest
@@ -123,7 +130,8 @@ juce::String NoteExpressionLaneComponent::formatValueLabel(double y) const {
 }
 
 double NoteExpressionLaneComponent::noteOrigin(const MidiNote& note) const {
-    return relativeMode_ ? note.startBeat : clipStartBeats_ + note.startBeat;
+    return (relativeMode_ ? note.startBeat : clipStartBeats_ + note.startBeat) -
+           contentOrigin(clipId_);
 }
 
 const MidiNote* NoteExpressionLaneComponent::editableNote() const {

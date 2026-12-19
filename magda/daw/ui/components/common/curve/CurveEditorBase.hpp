@@ -20,6 +20,8 @@
 
 namespace magda {
 
+struct ClippedPen;
+
 /**
  * @brief Abstract base class for curve editing surfaces
  *
@@ -319,8 +321,11 @@ class CurveEditorBase : public juce::Component {
     virtual void syncSelectionState();
 
   private:
-    // Curve rendering helper
-    void renderCurveSegment(juce::Path& path, const CurvePoint& p1, const CurvePoint& p2,
+    /// How far outside the editor a curve vertex may sit before the pen cuts it.
+    static constexpr double kCurveMargin = 64.0;
+
+    /** @brief Appends the segment from @p p1 to @p p2 through @p pen. */
+    void renderCurveSegment(ClippedPen& pen, const CurvePoint& p1, const CurvePoint& p2,
                             double effectiveTension);
 };
 

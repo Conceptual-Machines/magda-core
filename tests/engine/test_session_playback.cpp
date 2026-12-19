@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "../MidiClipTestAccess.hpp"
 #include "ClipCallback.hpp"
 #include "clip/ClipAudioSource.hpp"
 #include "clip/ClipMidiSource.hpp"
@@ -3337,4 +3338,97 @@ TEST_CASE("Session loop attacks survive a wrap inside the callback with the disk
             }
         }
     }
+}
+
+TEST_CASE("A looping slot ends a note at the clip end at every wrap, wherever the wrap falls",
+          "[engine][clip][session][midi][3726]") {
+    // 8/7 of a beat is not a whole number of samples, so each wrap is floored short of the span
+    // end. Both notes end exactly there, written so or cut to it by swing, so only the wrap can
+    // end them, and the next pass's strike at the same beat would otherwise be taken for a repeat.
+    constexpr double kLoopBeats = 8.0 / 7.0;
+    constexpr double kSamplesPerBeat = kSampleRate * kSecondsPerBeat;
+
+    auto clip = sessionMidiClip(1, kLoopBeats, {MidiNote{60, 100, 0.0, 0.5, 0, {}}});
+    clip.loopEnabled = true;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, kLoopBeats);
+
+    SECTION("written to the end") {
+        clip.midiNotes.push_back(MidiNote{64, 100, 0.5, kLoopBeats - 0.5, 0, {}});
+    }
+
+    SECTION("swung past the end") {
+        clip.midiNotes.push_back(MidiNote{64, 100, 0.5, 0.6, 0, {}});
+        clip.timeBend =
+            *magda::sdk::sequencer::grooveTimeBend(std::vector<float>{0.0f, 0.66f}, 2, 4.0);
+    }
+
+    MidiRig rig;
+    rig.publish({clip});
+    rig.handle.setLooping(kLoopBeats);
+    rig.handle.play(0.0);
+
+    constexpr int kLastBlock = 199;
+    rig.roll(0, kLastBlock);
+
+    // Every pass strikes the note and ends it before the next pass strikes it again.
+    std::vector<std::int64_t> ons;
+    std::vector<std::int64_t> offs;
+    for (const auto& entry : rig.captured) {
+        if (entry.message.getNoteNumber() != 64)
+            continue;
+        const auto at = static_cast<std::int64_t>(entry.block) * kBlockSize + entry.sample;
+        if (entry.message.isNoteOn())
+            ons.push_back(at);
+        else if (entry.message.isNoteOff())
+            offs.push_back(at);
+    }
+
+    const auto passes =
+        static_cast<int>(std::floor((kLastBlock + 1) * kBeatsPerBlock / kLoopBeats - 0.7));
+    REQUIRE(passes > 30);
+    REQUIRE(static_cast<int>(ons.size()) >= passes);
+    REQUIRE(offs.size() >= ons.size() - 1);
+
+    for (std::size_t i = 0; i < ons.size(); ++i) {
+        CAPTURE(i);
+        if (i < offs.size()) {
+            CHECK(offs[i] >= ons[i]);
+            CHECK(offs[i] - ons[i] <=
+                  static_cast<std::int64_t>((kLoopBeats - 0.5) * kSamplesPerBeat) + 1);
+        }
+        if (i + 1 < ons.size())
+            CHECK(offs[i] <= ons[i + 1]);
+    }
+}
+
+TEST_CASE("A slot joining another run strikes the notes it lands inside",
+          "[engine][clip][session][midi][3726]") {
+    // A synced launch ends the slot's run and joins one already under way, whose material runs on,
+    // so the note the joined position is inside is struck again rather than left silent.
+    MidiRig rig;
+    rig.publish({sessionMidiClip(1, 8.0, {MidiNote{60, 100, 0.0, 4.0, 0, {}}})});
+
+    LaunchHandle leader;
+    leader.play(std::nullopt);
+    rig.handle.play(std::nullopt);
+
+    for (auto index = 0; index <= 10; ++index) {
+        if (index == 4)
+            rig.handle.playSynced(leader, std::nullopt);
+
+        const auto block = blockAt(index, index != 0);
+        magda::engine::advanceLaunchHandles(rig.handles, rig.requests, block);
+        leader.advance(magda::engine::syncRangeFor(block));
+
+        juce::MidiBuffer buffer;
+        magda::test::renderBlock(rig.source, rig.clips, block, buffer, &rig.handles);
+        for (const auto metadata : buffer)
+            rig.captured.push_back(Captured{index, metadata.samplePosition, metadata.getMessage()});
+    }
+
+    // Beat 2.75, inside the note that runs to beat 4 of the joined run.
+    CHECK(rig.hanging() == std::vector<std::string>{"1:60"});
+    REQUIRE(rig.noteOns().size() == 2);
+    CHECK(rig.noteOns().back().block == 4);
 }

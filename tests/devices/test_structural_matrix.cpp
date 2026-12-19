@@ -122,21 +122,21 @@ const char* label(Subject subject) {
 }
 
 /// Which track a destination container belongs to.
-enum class TrackRole {
+enum class DestinationTrack {
     Host,  ///< The track the subject starts on
     Peer,  ///< Another Media track
     Aux,   ///< A track that cannot host an instrument
 };
 
-constexpr std::array kRoles{TrackRole::Host, TrackRole::Peer, TrackRole::Aux};
+constexpr std::array kRoles{DestinationTrack::Host, DestinationTrack::Peer, DestinationTrack::Aux};
 
-const char* label(TrackRole role) {
+const char* label(DestinationTrack role) {
     switch (role) {
-        case TrackRole::Host:
+        case DestinationTrack::Host:
             return "its own track";
-        case TrackRole::Peer:
+        case DestinationTrack::Peer:
             return "another media track";
-        case TrackRole::Aux:
+        case DestinationTrack::Aux:
             return "an aux track";
     }
     return "?";
@@ -176,17 +176,17 @@ bool carriesAnInstrument(Subject subject) {
 /// An aux track differs from another media track in exactly one thing the sweep
 /// tests: it refuses an instrument. For a subject carrying none, the cell is the
 /// media-track cell run twice.
-juce::String rolePointless(Subject subject, TrackRole role) {
-    if (role == TrackRole::Aux && !carriesAnInstrument(subject))
+juce::String rolePointless(Subject subject, DestinationTrack role) {
+    if (role == DestinationTrack::Aux && !carriesAnInstrument(subject))
         return "an aux track differs from another media track only in refusing an instrument, "
                "so for a subject carrying none this repeats the media-track cell";
     return {};
 }
 
 Disposition expectedOutcome(Operation operation, Subject subject, Container source,
-                            Container destination, TrackRole role) {
-    const bool auxDestination = role == TrackRole::Aux;
-    const bool sameContainer = source == destination && role == TrackRole::Host;
+                            Container destination, DestinationTrack role) {
+    const bool auxDestination = role == DestinationTrack::Aux;
+    const bool sameContainer = source == destination && role == DestinationTrack::Host;
 
     switch (operation) {
         case Operation::TrackDuplicate:
@@ -566,36 +566,36 @@ struct World {
     Shapes host;
     Shapes destination;  ///< The same track as `host` when the role is Host.
 
-    const Shapes& of(TrackRole role) const {
-        return role == TrackRole::Host ? host : destination;
+    const Shapes& of(DestinationTrack role) const {
+        return role == DestinationTrack::Host ? host : destination;
     }
 };
 
-TrackType trackTypeFor(TrackRole role) {
-    return role == TrackRole::Aux ? TrackType::Aux : TrackType::Media;
+TrackType trackTypeFor(DestinationTrack role) {
+    return role == DestinationTrack::Aux ? TrackType::Aux : TrackType::Media;
 }
 
 /// A project holding just the shapes @p cell needs: the subject's container on
 /// the host track, and the destination container on whichever track the role
 /// names.
-World buildWorld(Container source, Container destination, TrackRole role) {
+World buildWorld(Container source, Container destination, DestinationTrack role) {
     resetState();
     World world;
-    if (role == TrackRole::Host) {
+    if (role == DestinationTrack::Host) {
         world.host = buildShapes("Host", TrackType::Media, {source, destination});
         world.destination = world.host;
         return world;
     }
 
     world.host = buildShapes("Host", TrackType::Media, {source});
-    world.destination =
-        buildShapes(role == TrackRole::Aux ? "Aux" : "Peer", trackTypeFor(role), {destination});
+    world.destination = buildShapes(role == DestinationTrack::Aux ? "Aux" : "Peer",
+                                    trackTypeFor(role), {destination});
     return world;
 }
 
 /// The single-container matrices, which never reach past the host track.
 World buildWorld(Container container) {
-    return buildWorld(container, container, TrackRole::Host);
+    return buildWorld(container, container, DestinationTrack::Host);
 }
 
 // ============================================================================
@@ -720,7 +720,7 @@ juce::String cellName(const juce::String& operation, Subject subject, Container 
 }
 
 juce::String cellName(const juce::String& operation, Subject subject, Container source,
-                      Container destination, TrackRole role) {
+                      Container destination, DestinationTrack role) {
     return cellName(operation, subject, source) + " to the " + label(destination) + " of " +
            label(role);
 }
@@ -845,11 +845,11 @@ TEST_CASE("Every wrap across the container matrix is refused or reversible",
 
             auto world = buildWorld(container);
             const auto subjectPath = placeSubject(subject, world.host, container);
-            requireCell(
-                cell,
-                expectedOutcome(Operation::Wrap, subject, container, container, TrackRole::Host),
-                std::make_unique<WrapChainElementsInRackCommand>(
-                    std::vector<ChainNodePath>{subjectPath}, "Wrapper"));
+            requireCell(cell,
+                        expectedOutcome(Operation::Wrap, subject, container, container,
+                                        DestinationTrack::Host),
+                        std::make_unique<WrapChainElementsInRackCommand>(
+                            std::vector<ChainNodePath>{subjectPath}, "Wrapper"));
 
             ++ledger.ran;
             ledger.sourcesCovered.insert(container);
@@ -888,7 +888,7 @@ TEST_CASE("Every duplication across the container matrix is refused or reversibl
             const int index = tm.getChainElementIndex(subjectPath);
             requireCell(cell,
                         expectedOutcome(Operation::Duplicate, subject, container, container,
-                                        TrackRole::Host),
+                                        DestinationTrack::Host),
                         std::make_unique<PasteChainElementsCommand>(*containerPath,
                                                                     std::move(copied), index + 1));
 
@@ -926,10 +926,10 @@ TEST_CASE("Every removal across the container matrix is refused or reversible",
                                      std::make_unique<RemoveRackByPathCommand>(subjectPath))
                                : std::unique_ptr<UndoableCommand>(
                                      std::make_unique<RemoveDeviceByPathCommand>(subjectPath));
-            requireCell(
-                cell,
-                expectedOutcome(Operation::Remove, subject, container, container, TrackRole::Host),
-                std::move(command));
+            requireCell(cell,
+                        expectedOutcome(Operation::Remove, subject, container, container,
+                                        DestinationTrack::Host),
+                        std::move(command));
 
             ++ledger.ran;
             ledger.sourcesCovered.insert(container);
@@ -960,7 +960,7 @@ TEST_CASE("Duplicating a track carrying any subject in any container is reversib
             placeSubject(subject, world.host, container);
             requireCell(cell,
                         expectedOutcome(Operation::TrackDuplicate, subject, container, container,
-                                        TrackRole::Host),
+                                        DestinationTrack::Host),
                         std::make_unique<DuplicateTrackCommand>(world.host.id,
                                                                 /*duplicateContent=*/true,
                                                                 /*duplicateDevices=*/true));
@@ -1052,7 +1052,7 @@ TEST_CASE("Every pad structural edit from every container is refused or reversib
             const auto apply = operation.apply;
             requireCell(cell,
                         expectedOutcome(Operation::PadEdit, Subject::PaddedGrid, container,
-                                        container, TrackRole::Host),
+                                        container, DestinationTrack::Host),
                         std::make_unique<EditPadsCommand>(
                             gridPath, operation.name, [gridPath, padChainId, padDeviceId, apply] {
                                 apply(gridPath, padChainId, padDeviceId);

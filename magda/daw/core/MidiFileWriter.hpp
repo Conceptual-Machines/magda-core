@@ -36,7 +36,7 @@ struct MidiFileWriter {
      * @p clipStartBeats is the clip's start relative to the range start and may be negative.
      * Ticks run from the range start. A note crossing either edge is shortened to it, and one
      * wholly outside is dropped, so no note-off lands before its note-on (#3279). CC, pitch
-     * bend and program changes from before the range land on its first tick.
+     * bend, pressure and program changes from before the range land on its first tick.
      * @return The latest tick added, or 0 when nothing fell inside the range.
      */
     static double appendClipInRange(juce::MidiMessageSequence& seq,
@@ -44,7 +44,9 @@ struct MidiFileWriter {
                                     const std::vector<MidiCCData>& ccData,
                                     const std::vector<MidiPitchBendData>& pitchBendData,
                                     double clipStartBeats, double rangeLengthBeats, int channel,
-                                    const std::vector<MidiProgramChangeData>& programChanges = {});
+                                    const std::vector<MidiProgramChangeData>& programChanges = {},
+                                    const std::vector<MidiChannelPressureData>& pressure = {},
+                                    const std::vector<MidiPolyAftertouchData>& aftertouch = {});
 
     /**
      * Write clip MIDI data to a specific .mid file (Type 0, single track).

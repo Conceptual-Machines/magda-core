@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "../core/ControlTarget.hpp"
+#include "device_api.hpp"
 #include "remote_api.hpp"
 
 namespace magda {
@@ -16,6 +18,15 @@ const std::vector<juce::String>& batchStepOperations();
 namespace remote::handlers {
 
 HandlerResult batchApply(MagdaApi&, const juce::var&, const RequestContext&);
+/// The batch checks run before any step, for steps that will run later (#3488).
+std::optional<Error> checkBatchSteps(const juce::var& steps, const RequestContext& context);
+
+/// Every parameter for a client granted all-params, else those selected for agents (#3623).
+ParameterAccess parameterAccess(const RequestContext& context);
+
+/// Conflict when the user holds the control behind @p target, so the agent retries later (#3489).
+std::optional<HandlerResult> refuseIfHeld(MagdaApi& api, const ControlTarget& target,
+                                          const juce::String& control);
 
 /**
  * @brief Implementations behind the operations declared in `OperationRegistry`.
@@ -46,6 +57,7 @@ HandlerResult jobsCancel(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult engineRenderRange(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult tracksFreeze(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult tracksUnfreeze(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult tracksBounce(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult engineMasterCaptureStart(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult engineMasterCaptureStop(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult captureRecentMaster(MagdaApi&, const juce::var&, const RequestContext&);
@@ -61,6 +73,17 @@ HandlerResult projectSave(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult projectSetTempo(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult projectSetTimeSignature(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult projectSetLoopRange(MagdaApi&, const juce::var&, const RequestContext&);
+
+// Timeline markers
+HandlerResult markersList(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult markersCreate(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult markersUpdate(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult markersDelete(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult markersSetAll(MagdaApi&, const juce::var&, const RequestContext&);
+
+// Images of the session (#3699)
+HandlerResult timelineImage(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult uiScreenshot(MagdaApi&, const juce::var&, const RequestContext&);
 
 // Saved track-chain presets
 HandlerResult trackPresetsList(MagdaApi&, const juce::var&, const RequestContext&);
@@ -110,6 +133,21 @@ HandlerResult clipsSetCrossfade(MagdaApi&, const juce::var&, const RequestContex
 HandlerResult clipsSplit(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsJoin(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAnalyzeSpeech(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult clipsAnalyzePhase(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult clipsAnalyzeHealth(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult analysisMeasure(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult analysisMeasurePass(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult historyList(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult historyUndo(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult historyEdits(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult historyApplyStep(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult clipsApplyStates(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult clipsSetMidiEvents(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult tracksRestore(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult devicesRestore(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult historyRedo(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult proposalsPropose(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult proposalsGet(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAddMidiNote(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsListMidiEvents(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAddMidiEvents(MagdaApi&, const juce::var&, const RequestContext&);
@@ -136,7 +174,10 @@ HandlerResult padsSwap(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult padsUpdate(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicesCatalog(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicePresetsList(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult devicePresetsSave(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicesApplyPreset(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult devicesSaveState(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult devicesLoadState(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicesReplace(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicesAdd(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicesRemove(MagdaApi&, const juce::var&, const RequestContext&);
@@ -146,8 +187,11 @@ HandlerResult devicesSetInsert(MagdaApi&, const juce::var&, const RequestContext
 HandlerResult devicesListParameters(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicesSetParameter(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicesSetParameters(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult devicesReadTelemetry(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicesSetParameterConfig(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult devicesOpenEditor(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult devicesCloseEditor(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult devicesGetEditorState(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult modsList(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult modsCreate(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult modsUpdate(MagdaApi&, const juce::var&, const RequestContext&);

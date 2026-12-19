@@ -4,6 +4,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "core/ClipInfo.hpp"
 #include "core/SourcePool.hpp"
@@ -350,8 +351,8 @@ TEST_CASE("A v1 MIDI clip's loop moves into the MIDI content",
     REQUIRE(loaded.isMidi());
     REQUIRE(loaded.primaryEvent() == nullptr);
     REQUIRE(loaded.loopEnabled);
-    REQUIRE(loaded.loopStartBeats == Approx(2.0));
-    REQUIRE(loaded.loopLengthBeats == Approx(4.0));
+    REQUIRE(loaded.midiFold().loopStartBeats == Approx(2.0));
+    REQUIRE(loaded.midiFold().loopLengthBeats == Approx(4.0));
 }
 
 // =============================================================================

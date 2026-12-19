@@ -212,12 +212,16 @@ EngineSession::Result EngineSession::publish(std::shared_ptr<const RenderPlan> p
     // Modelled in specs/tla/plan_swap.
     // The ahead thread lets go of the epoch it renders first: the new one shares that epoch's
     // carried state, and the callback is about to render it. Then the callback plays out what
-    // was rendered ahead, since that state is already past it. Bounded, for a device that has
-    // stopped calling back: what it never played is skipped when it resumes.
+    // was rendered ahead, since that state is already past it. Not while no callback is attached,
+    // and bounded for one that has stopped calling back: what it never played is skipped when it
+    // resumes.
     if (renderAhead_ != nullptr && live_ != nullptr) {
         renderAhead_->setEpoch({});
+        const auto attached = [this] {
+            return callbackRunning_ == nullptr || callbackRunning_->load(std::memory_order_acquire);
+        };
         const auto deadline = std::chrono::steady_clock::now() + kRenderAheadDrainLimit;
-        while (!live_->executor.reference().handoffsDrained() &&
+        while (attached() && !live_->executor.reference().handoffsDrained() &&
                std::chrono::steady_clock::now() < deadline)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -633,8 +637,12 @@ void EngineSession::process(int numSamples, juce::AudioBuffer<float>& output,
         // ended a take stops feeding it on the block that first renders its
         // plan, rather than on whichever later block the publishing thread got
         // the reduced set out by (#2465).
-        if (takes)
+        const auto captureTakes = [&](bool afterPlan) {
+            if (!takes)
+                return;
             for (const auto& entry : *takes.get()) {
+                if (entry.take->capturesAfterPlan() != afterPlan)
+                    continue;
                 const auto named =
                     std::binary_search((*render)->takes.begin(), (*render)->takes.end(), entry.key);
                 if (named || entry.take->capturesPostRoll()) {
@@ -647,17 +655,23 @@ void EngineSession::process(int numSamples, juce::AudioBuffer<float>& output,
                         takeCompletionPending_.store(true, std::memory_order_release);
                 }
             }
+        };
+        captureTakes(false);
 
         const auto reachesPunchOut = transport->punch.recordingRequested &&
                                      transport->punch.valid() && transport->punch.punchOutEnabled &&
                                      segment.insidePunch && !punchCaptureEnded_ &&
                                      segment.block.beats.end >= transport->punch.endBeat;
-        if (reachesPunchOut) {
+        const auto punchOutTakes = [&](bool afterPlan) {
             if (takes)
                 for (const auto& entry : *takes.get())
-                    if (std::binary_search((*render)->takes.begin(), (*render)->takes.end(),
+                    if (entry.take->capturesAfterPlan() == afterPlan &&
+                        std::binary_search((*render)->takes.begin(), (*render)->takes.end(),
                                            entry.key))
                         entry.take->punchOut();
+        };
+        if (reachesPunchOut) {
+            punchOutTakes(false);
             runs_.push({.kind = SlotRunEvent::Kind::captureEnded,
                         .at = segment.block.monotonicSamples.end,
                         .timelineBeat = segment.block.beats.end,
@@ -697,13 +711,19 @@ void EngineSession::process(int numSamples, juce::AudioBuffer<float>& output,
             (*render)->executor.process(table, segment.block, piece);
         }
 
+        // A take of another track's output records what the plan just made of this block (#3632).
+        captureTakes(true);
+        if (reachesPunchOut)
+            punchOutTakes(true);
+
         ++lastCallback_.blocks;
         lastCallback_.started |= segment.block.started;
         lastCallback_.jumped |= segment.block.playing && segment.block.owesPanic();
 
         if (captureRing_ != nullptr) {
             captureRing_->writeMidi(input.midi, segment.startSample, segment.block.numSamples);
-            captureRing_->write(segmentMaster, segment.block.beats, segment.block.playing);
+            captureRing_->write(segmentMaster, segment.block.beats, segment.block.playing,
+                                segment.block.monotonicSeconds.start);
         }
 
         // After the plan and outside it. The metronome is not in the graph: it

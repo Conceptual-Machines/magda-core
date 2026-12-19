@@ -9,13 +9,23 @@
 #include <vector>
 
 #include "ClipInfo.hpp"
-#include "UndoManager.hpp"
+#include "ClipStateCapture.hpp"
 
 namespace magda {
 
 // Marker reads include identity boundaries when the event has no authored map.
 // Both coordinates are seconds, including for clips trimmed into their source.
 std::vector<WarpMarker> getClipWarpMarkers(ClipId clipId);
+
+/**
+ * @brief Identity markers for a source of @p length seconds: its two boundaries, the clip's
+ *        start, and each transient in [@p visibleStart, @p visibleEnd].
+ *
+ * A transient just after the clip's start is the hit that start already marks (#3654).
+ */
+std::vector<WarpMarker> warpMarkersFromTransients(const juce::Array<double>& transients,
+                                                  double length, double visibleStart,
+                                                  double visibleEnd);
 
 /// Seed a newly warped clip with identity markers at the transients it shows, if detected.
 void seedWarpMarkersFromTransients(ClipId clipId, double bpm);
@@ -26,7 +36,7 @@ void clearWarpMarkers(ClipId clipId);
 /**
  * @brief Command for adding a warp marker
  */
-class AddWarpMarkerCommand : public UndoableCommand {
+class AddWarpMarkerCommand : public ClipEditCommand {
   public:
     AddWarpMarkerCommand(ClipId clipId, double sourceTime, double warpTime);
 
@@ -34,14 +44,17 @@ class AddWarpMarkerCommand : public UndoableCommand {
         return "Add Warp Marker";
     }
 
-    void execute() override;
     void undo() override;
+    bool didMutate() const override {
+        return changedClips();
+    }
 
     int getAddedMarkerIndex() const {
         return addedIndex_;
     }
 
   private:
+    void apply() override;
     std::optional<std::vector<WarpMarker>> oldMarkers_;
     ClipId clipId_;
     double sourceTime_;
@@ -52,7 +65,7 @@ class AddWarpMarkerCommand : public UndoableCommand {
 /**
  * @brief Command for moving a warp marker
  */
-class MoveWarpMarkerCommand : public UndoableCommand {
+class MoveWarpMarkerCommand : public ClipEditCommand {
   public:
     MoveWarpMarkerCommand(ClipId clipId, int index, double newWarpTime);
 
@@ -60,13 +73,16 @@ class MoveWarpMarkerCommand : public UndoableCommand {
         return "Move Warp Marker";
     }
 
-    void execute() override;
     void undo() override;
+    bool didMutate() const override {
+        return changedClips();
+    }
 
     bool canMergeWith(const UndoableCommand* other) const override;
-    void mergeWith(const UndoableCommand* other) override;
 
   private:
+    void apply() override;
+    void mergeFrom(const UndoableCommand* other) override;
     std::optional<std::vector<WarpMarker>> oldMarkers_;
     ClipId clipId_;
     int index_;
@@ -76,7 +92,7 @@ class MoveWarpMarkerCommand : public UndoableCommand {
 /**
  * @brief Command for removing a warp marker
  */
-class RemoveWarpMarkerCommand : public UndoableCommand {
+class RemoveWarpMarkerCommand : public ClipEditCommand {
   public:
     RemoveWarpMarkerCommand(ClipId clipId, int index);
 
@@ -84,10 +100,13 @@ class RemoveWarpMarkerCommand : public UndoableCommand {
         return "Remove Warp Marker";
     }
 
-    void execute() override;
     void undo() override;
+    bool didMutate() const override {
+        return changedClips();
+    }
 
   private:
+    void apply() override;
     std::optional<std::vector<WarpMarker>> oldMarkers_;
     ClipId clipId_;
     int index_;

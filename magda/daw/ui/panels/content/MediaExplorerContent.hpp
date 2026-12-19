@@ -7,6 +7,10 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include <array>
+#include <string>
+#include <utility>
+
 #include "../../../engine/AudioEngine.hpp"
 #include "../../components/common/PreviewOutputCallback.hpp"
 #include "../../components/common/PreviewStretchSource.hpp"
@@ -81,6 +85,12 @@ class MediaExplorerContent : public PanelContent,
     // Routes a click on the audio/MIDI/preset type icon to either the
     // file-mode multi-toggle filter or the library-mode radio kind selector.
     void onTypeIconClicked(magda::SvgButton* clicked);
+
+    /// The library kind each search-bar type icon selects.
+    std::array<std::pair<std::string, magda::SvgButton*>, 4> libraryKindButtons() const;
+    /// Lights the icon of libraryKind_ and no other.
+    void showLibraryKind();
+    std::string libraryKind_ = "audio";
 
     // Top Bar Components
     juce::ComboBox sourceSelector_;               // Left: Source dropdown (User, Library, etc.)
@@ -234,6 +244,7 @@ class MediaExplorerContent : public PanelContent,
     void updatePreviewRate();
 
     // Painted chrome placed by resized().
+    static constexpr int kFilterSegments = 4;
     juce::Rectangle<int> filterGroupBounds_;
     juce::Rectangle<int> previewBounds_;
     void updateFileInfo(const juce::File& file);

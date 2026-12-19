@@ -10,6 +10,7 @@
 #include <magda/sdk/mod/ModTypes.hpp>
 #include <vector>
 
+#include "ChainNoteDelay.hpp"
 #include "ControlTarget.hpp"
 #include "TypeIds.hpp"
 
@@ -22,7 +23,8 @@ constexpr int NUM_MODS = MODS_PER_PAGE * DEFAULT_MOD_PAGES;
 /**
  * @brief Type of modulator
  */
-enum class ModType { LFO, Envelope, Random, Follower };
+// Ordinals are written into projects (test_persisted_enum_pins.cpp): append only.
+enum class ModType { LFO, Envelope, Random, Follower, Extension };
 
 using LFOWaveform = sdk::LFOWaveform;
 
@@ -281,6 +283,15 @@ struct ModInfo {
     uint32_t triggerCount = 0;  // Monotonic counter incremented on each trigger
     bool running = false;       // Whether LFO is actively running (for triggered modes)
 
+    /// How long after its note a note-triggered modifier starts (#3531). A note-off before then
+    /// cancels the start.
+    ChainNoteDelay startDelay;
+
+    /// How far a note's velocity scales a note-triggered modifier's output, 0 to 1 (#3532).
+    float velocityDepth = 0.0f;
+    /// Bends the velocity response, -0.5 to 0.5, as the envelope's segment curves do.
+    float velocityCurve = 0.0f;
+
     // Loop/One-shot mode
     bool oneShot = false;          // If true, play once and hold at end value
     bool oneShotComplete = false;  // Runtime: true after one-shot finishes, cleared on gate reset
@@ -368,6 +379,11 @@ struct ModInfo {
     CurvePreset curvePreset = CurvePreset::Triangle;
     std::vector<CurvePointData> curvePoints;  // User-defined curve points
 
+    /// An Extension modulator's registered type (ModulatorType.hpp) and its state, kept as the
+    /// extension wrote it. A type no extension provides keeps both and leaves its links inert.
+    juce::String extensionType;
+    juce::var extensionState;
+
     std::vector<ModLink> links;  // All parameter links for this mod
 
     // Default constructor
@@ -444,6 +460,9 @@ struct ModInfo {
                 break;
             case ModType::Follower:
                 prefix = "Fol ";
+                break;
+            case ModType::Extension:
+                prefix = "Mod ";
                 break;
         }
         return prefix + juce::String(index + 1);

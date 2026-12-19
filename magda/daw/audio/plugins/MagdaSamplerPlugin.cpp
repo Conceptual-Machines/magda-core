@@ -7,7 +7,13 @@
 #include <cmath>
 #include <memory>
 
+#include "core/SamplerDevices.hpp"
+
 namespace magda::daw::audio {
+
+static_assert(sampler_devices::kRegionParameters ==
+              std::array<int, 4>{MagdaSamplerPlugin::kSampleStart, MagdaSamplerPlugin::kSampleEnd,
+                                 MagdaSamplerPlugin::kLoopStart, MagdaSamplerPlugin::kLoopEnd});
 
 namespace {
 
@@ -562,7 +568,7 @@ void MagdaSamplerPlugin::restoreRootZone(const sdk::StateNode& state) {
 
 //==============================================================================
 MagdaSamplerPlugin::SampleChoice MagdaSamplerPlugin::readSampleChoice(const juce::File& file) {
-    std::unique_ptr<juce::AudioFormatReader> reader(samplerAudioFormats().createReaderFor(file));
+    auto reader = createSamplerReader(file);
     if (reader == nullptr || reader->sampleRate <= 0.0)
         return {};
 

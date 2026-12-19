@@ -27,7 +27,9 @@
 #include "../core/ControlTarget.hpp"
 #include "../core/DeviceInfo.hpp"
 #include "../core/DrumGridPads.hpp"
+#include "../core/IdRanges.hpp"
 #include "../core/MidiNoteCommands.hpp"
+#include "../core/ModulatorType.hpp"
 #include "../core/ParameterUtils.hpp"
 #include "../core/PluginParameterConfigStore.hpp"
 #include "../core/PresetManager.hpp"
@@ -47,10 +49,13 @@
 #include "magda_api.hpp"
 #include "midi_api.hpp"
 #include "project_api.hpp"
+#include "remote_content_commands.hpp"
 #include "remote_diagnostics.hpp"
 #include "remote_engine_jobs.hpp"
 #include "remote_handler_fields.hpp"
 #include "remote_jobs.hpp"
+#include "remote_midi_expression.hpp"
+#include "remote_project_commands.hpp"
 #include "remote_session_recordings.hpp"
 #include "selection_api.hpp"
 #include "session_api.hpp"
@@ -60,6 +65,15 @@
 
 namespace magda::remote::handlers {
 namespace {
+
+// A creation that failed, saying so when it ran out of ids in the ranges given (#3556).
+HandlerResult creationFailed(std::initializer_list<IdKind> kinds, ErrorCode code,
+                             const juce::String& message) {
+    for (const auto kind : kinds)
+        if (const auto spent = id_ranges::spentReason(kind); spent.isNotEmpty())
+            return HandlerResult::fail(ErrorCode::Conflict, spent);
+    return HandlerResult::fail(code, message);
+}
 
 juce::var clipJson(MagdaApi& api, const ClipInfo& clip) {
     return toJson(makeClipDto(clip, api.project().tempoMap()));
@@ -147,6 +161,14 @@ class SetProjectLoopRangeCommand final : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Project Loop Range";
     }
+    /// Empty when there was no loop range before: the call cannot clear one.
+    std::optional<EditForm> editForm() const override {
+        if (!(oldEndBeats_ > oldStartBeats_ && oldStartBeats_ >= 0.0))
+            return std::nullopt;
+        return setterForm("project.setLoopRange",
+                          editParams({{"startBeat", newStartBeats_}, {"endBeat", newEndBeats_}}),
+                          editParams({{"startBeat", oldStartBeats_}, {"endBeat", oldEndBeats_}}));
+    }
 
   private:
     ProjectApi& project_;
@@ -154,73 +176,6 @@ class SetProjectLoopRangeCommand final : public UndoableCommand {
     double oldEndBeats_ = 0.0;
     double newStartBeats_;
     double newEndBeats_;
-};
-
-class SessionSceneCommand final : public UndoableCommand {
-  public:
-    SessionSceneCommand(SessionApi& session, std::function<bool(SessionApi&)> action,
-                        juce::String description)
-        : session_(session), action_(std::move(action)), description_(std::move(description)) {}
-
-    void execute() override {
-        if (captured_) {
-            session_.restoreSceneState(after_);
-            mutated_ = true;
-            return;
-        }
-        before_ = session_.captureSceneState();
-        mutated_ = action_(session_);
-        if (mutated_)
-            after_ = session_.captureSceneState();
-        captured_ = true;
-    }
-    void undo() override {
-        if (mutated_)
-            session_.restoreSceneState(before_);
-    }
-    bool didMutate() const override {
-        return mutated_;
-    }
-    juce::String getDescription() const override {
-        return description_;
-    }
-
-  private:
-    SessionApi& session_;
-    std::function<bool(SessionApi&)> action_;
-    juce::String description_;
-    SessionSceneState before_;
-    SessionSceneState after_;
-    bool captured_ = false;
-    bool mutated_ = false;
-};
-
-class SessionClipLaunchSettingsCommand final : public UndoableCommand {
-  public:
-    SessionClipLaunchSettingsCommand(SessionApi& session, ClipId clipId,
-                                     SessionClipLaunchSettings before,
-                                     SessionClipLaunchSettings after)
-        : session_(session), clipId_(clipId), before_(before), after_(after) {}
-
-    void execute() override {
-        mutated_ = session_.setClipLaunchSettings(clipId_, after_);
-    }
-    void undo() override {
-        session_.setClipLaunchSettings(clipId_, before_);
-    }
-    bool didMutate() const override {
-        return mutated_;
-    }
-    juce::String getDescription() const override {
-        return "Update Session Clip Settings";
-    }
-
-  private:
-    SessionApi& session_;
-    ClipId clipId_;
-    SessionClipLaunchSettings before_;
-    SessionClipLaunchSettings after_;
-    bool mutated_ = false;
 };
 
 class AtomicClipPlacementCommand final : public UndoableCommand {
@@ -253,6 +208,9 @@ class AtomicClipPlacementCommand final : public UndoableCommand {
     }
     bool didMutate() const override {
         return mutated_;
+    }
+    std::optional<EditForm> editForm() const override {
+        return mutated_ ? clipStatesForm(before_, after_) : EditForm{};
     }
     juce::String getDescription() const override {
         return description_;
@@ -351,6 +309,9 @@ MidiEventDto midiEventInput(const juce::var& value, bool hasId) {
         event.beat = readDouble(value, "beat");
         event.lengthBeats = readDouble(value, "lengthBeats");
         event.keyswitch = readBool(value, "keyswitch");
+        event.pitchExpression = midiExpressionLaneFromJson(value["pitchExpression"], "semitones");
+        event.timbreExpression = midiExpressionLaneFromJson(value["timbreExpression"], "value");
+        event.pressureExpression = midiExpressionLaneFromJson(value["pressureExpression"], "value");
     } else if (event.type == "controlChange") {
         event.controller = readInt(value, "controller");
         event.value = readInt(value, "value");
@@ -368,9 +329,17 @@ MidiEventDto midiEventInput(const juce::var& value, bool hasId) {
 
 std::optional<juce::String> validateMidiEventBounds(const MidiEventDto& event, double clipLength) {
     constexpr double epsilon = 1e-9;
+    const auto outsideNote = [&](const MidiExpressionLaneDto& lane) {
+        return lane && std::ranges::any_of(*lane, [&](const MidiExpressionPointDto& point) {
+                   return point.beat < 0.0 || point.beat > event.lengthBeats + epsilon;
+               });
+    };
     if (event.type == "note") {
         if (event.beat + event.lengthBeats > clipLength + epsilon)
             return "MIDI note extends beyond the clip";
+        if (outsideNote(event.pitchExpression) || outsideNote(event.timbreExpression) ||
+            outsideNote(event.pressureExpression))
+            return "MPE expression point is outside its note";
     } else if (event.beat > clipLength + epsilon) {
         return "MIDI event is beyond the clip";
     }
@@ -399,6 +368,30 @@ void eraseEventId(MidiEventState& state, EventId id) {
     eraseEventId(state.polyAftertouch, id);
 }
 
+template <typename Point, typename Value>
+void assignExpressionLane(std::vector<Point>& lane, const MidiExpressionLaneDto& dto,
+                          Value Point::*value) {
+    if (!dto)
+        return;
+    lane.clear();
+    for (const auto& point : *dto) {
+        Point& added = lane.emplace_back();
+        added.beat = point.beat;
+        added.*value = point.value;
+        added.tension = point.tension;
+    }
+}
+
+void assignNoteExpression(MidiNote& note, const MidiEventDto& dto) {
+    assignExpressionLane(note.pitchExpression, dto.pitchExpression,
+                         &MidiPitchExpressionPoint::semitones);
+    assignExpressionLane(note.timbreExpression, dto.timbreExpression,
+                         &MidiNoteExpressionPoint::value);
+    assignExpressionLane(note.pressureExpression, dto.pressureExpression,
+                         &MidiNoteExpressionPoint::value);
+    sortExpression(note);
+}
+
 void appendMidiEvent(MidiEventState& state, const MidiEventDto& dto, EventId id) {
     if (dto.type == "note") {
         MidiNote note;
@@ -408,6 +401,7 @@ void appendMidiEvent(MidiEventState& state, const MidiEventDto& dto, EventId id)
         note.startBeat = dto.beat;
         note.lengthBeats = dto.lengthBeats;
         note.keyswitch = dto.keyswitch;
+        assignNoteExpression(note, dto);
         state.notes.push_back(std::move(note));
     } else if (dto.type == "controlChange") {
         MidiCCData cc;
@@ -450,6 +444,7 @@ void updateMidiEvent(MidiEventState& state, const MidiEventDto& dto) {
             note.startBeat = dto.beat;
             note.lengthBeats = dto.lengthBeats;
             note.keyswitch = dto.keyswitch;
+            assignNoteExpression(note, dto);
             return note;
         });
     } else if (dto.type == "controlChange") {
@@ -675,8 +670,15 @@ bool targetResolves(MagdaApi& api, const AutomationTarget& target) {
 // System
 // ===========================================================================
 
-HandlerResult systemDescribe(MagdaApi&, const juce::var&, const RequestContext&) {
-    return HandlerResult::ok(OperationRegistry::instance().describe());
+HandlerResult systemDescribe(MagdaApi&, const juce::var&, const RequestContext& context) {
+    auto result = OperationRegistry::instance().describe();
+    if (context.maxSessions > 0) {
+        auto* sessions = new juce::DynamicObject();
+        sessions->setProperty("max", context.maxSessions);
+        sessions->setProperty("idleTimeoutSeconds", context.sessionIdleSeconds);
+        result.getDynamicObject()->setProperty("sessions", sessions);
+    }
+    return HandlerResult::ok(result);
 }
 
 HandlerResult engineHealth(MagdaApi&, const juce::var&, const RequestContext& context) {
@@ -694,6 +696,7 @@ HandlerResult engineHealth(MagdaApi&, const juce::var&, const RequestContext& co
     result->setProperty("callbackLoad", juce::var());
     result->setProperty("renderAheadMisses", juce::var());
     result->setProperty("renderAheadDiscards", juce::var());
+    result->setProperty("pluginBlocksSkipped", juce::var());
     result->setProperty("problemCoverage", "unavailable");
     result->setProperty("problems", juce::Array<juce::var>{});
     result->setProperty("discardedProblemCount", 0);
@@ -720,6 +723,8 @@ HandlerResult metersRead(MagdaApi& api, const juce::var&, const RequestContext& 
         entry->setProperty("peakL", juce::var());
         entry->setProperty("peakR", juce::var());
         entry->setProperty("clipped", juce::var());
+        for (const auto* field : {"momentaryLufs", "shortTermLufs", "correlation"})
+            entry->setProperty(field, juce::var());
         tracks.add(entry);
     }
     result->setProperty("tracks", tracks);
@@ -730,6 +735,8 @@ HandlerResult metersRead(MagdaApi& api, const juce::var&, const RequestContext& 
     master->setProperty("peakL", juce::var());
     master->setProperty("peakR", juce::var());
     master->setProperty("clipped", juce::var());
+    for (const auto* field : {"momentaryLufs", "shortTermLufs", "correlation"})
+        master->setProperty(field, juce::var());
     result->setProperty("master", master);
     return HandlerResult::ok(result);
 }
@@ -1338,7 +1345,7 @@ HandlerResult projectOpen(MagdaApi& api, const juce::var& input, const RequestCo
                                                           : ProjectOpenAutosavePolicy::Fail;
     options.allowMissingMedia = input["missingMediaPolicy"].toString() == "allow";
     options.allowUnavailableDevices = input["unavailableDevicePolicy"].toString() == "allow";
-    for (const auto& device : api.devices().getCatalog())
+    for (const auto& device : api.devices().getCatalog(CatalogFormats::Every))
         options.availableDeviceCatalogIds.push_back(device.catalogId);
     options.cancelled = cancelled;
 
@@ -1428,15 +1435,38 @@ HandlerResult projectSave(MagdaApi& api, const juce::var&, const RequestContext&
     return HandlerResult::unchanged(projectStatus(api.project()));
 }
 
+ParameterAccess parameterAccess(const RequestContext& context) {
+    return context.scopes.has(Scope::AllParameters) ? ParameterAccess::Any
+                                                    : ParameterAccess::SelectedForAgents;
+}
+
+std::optional<HandlerResult> refuseIfHeld(MagdaApi& api, const ControlTarget& target,
+                                          const juce::String& control) {
+    if (!api.automation().isUserHolding(target))
+        return std::nullopt;
+    auto* details = new juce::DynamicObject();
+    details->setProperty("reason", "userHolding");
+    return HandlerResult::fail(Error{ErrorCode::Conflict,
+                                     "the user is holding " + control + "; try again later",
+                                     {},
+                                     juce::var(details)});
+}
+
 HandlerResult projectSetTempo(MagdaApi& api, const juce::var& input, const RequestContext&) {
-    api.project().setTempo(static_cast<double>(input["tempo"]));
+    if (auto held = refuseIfHeld(api, ControlTarget::tempo(), "the tempo"))
+        return *held;
+    auto meter = SetProjectMeterCommand::read(api.project());
+    meter.tempo = static_cast<double>(input["tempo"]);
+    runCommand<SetProjectMeterCommand>(api, api.project(), meter);
     return HandlerResult::ok(projectStatus(api.project()));
 }
 
 HandlerResult projectSetTimeSignature(MagdaApi& api, const juce::var& input,
                                       const RequestContext&) {
-    api.project().setTimeSignature(static_cast<int>(input["numerator"]),
-                                   static_cast<int>(input["denominator"]));
+    auto meter = SetProjectMeterCommand::read(api.project());
+    meter.numerator = static_cast<int>(input["numerator"]);
+    meter.denominator = static_cast<int>(input["denominator"]);
+    runCommand<SetProjectMeterCommand>(api, api.project(), meter);
     return HandlerResult::ok(projectStatus(api.project()));
 }
 
@@ -1504,11 +1534,23 @@ HandlerResult tracksCreate(MagdaApi& api, const juce::var& input, const RequestC
     // mutate the managers directly, so the dispatcher's compound would close
     // with nothing recorded and the mutation would not be undoable at all —
     // `UndoApi::executeCommand` is the path that actually reaches the stack.
+    // An id from another copy's history.edits step, so both copies name the track alike.
+    const auto requestedId =
+        has(input, "trackId") ? static_cast<TrackId>(readInt(input, "trackId")) : INVALID_TRACK_ID;
+    if (requestedId != INVALID_TRACK_ID && api.tracks().getTrack(requestedId) != nullptr)
+        return HandlerResult::fail(ErrorCode::Conflict,
+                                   "track id " + juce::String(requestedId) + " is in use");
+    const auto afterId = has(input, "afterTrackId")
+                             ? static_cast<TrackId>(readInt(input, "afterTrackId"))
+                             : INVALID_TRACK_ID;
+    if (afterId != INVALID_TRACK_ID && api.tracks().getTrack(afterId) == nullptr)
+        return notFound("track", afterId);
     const auto id = runCommandAndRead<CreateTrackCommand>(
         api, [](const CreateTrackCommand& command) { return command.getCreatedTrackId(); }, *type,
-        input["name"].toString());
+        input["name"].toString(), afterId, requestedId);
     if (id == INVALID_TRACK_ID)
-        return HandlerResult::fail(ErrorCode::InternalError, "track creation failed");
+        return creationFailed({IdKind::Track, IdKind::Device}, ErrorCode::InternalError,
+                              "track creation failed");
     return HandlerResult::ok(idResult(id));
 }
 
@@ -1522,13 +1564,6 @@ const TrackInfo* findChordTrack(MagdaApi& api) {
     const auto found = std::ranges::find(tracks, TrackType::Chord, &TrackInfo::type);
     return found == tracks.end() ? nullptr : &*found;
 }
-
-struct ProgressionChord {
-    double startBeat = 0.0;
-    double lengthBeats = 0.0;
-    juce::String name;
-    std::vector<MidiNote> notes;
-};
 
 struct ChordDetection {
     ClipId sourceClipId = INVALID_CLIP_ID;
@@ -1648,222 +1683,6 @@ bool sameProgression(const ClipInfo& clip, const std::vector<ProgressionChord>& 
     }
     return noteIndex == clip.midiNotes.size();
 }
-
-class ReplaceChordProgressionCommand final : public UndoableCommand {
-  public:
-    ReplaceChordProgressionCommand(std::vector<ProgressionChord> chords,
-                                   std::shared_ptr<bool> completed)
-        : chords_(std::move(chords)), completed_(std::move(completed)) {}
-
-    void execute() override {
-        auto& tracks = TrackManager::getInstance();
-        auto& clips = ClipManager::getInstance();
-        if (materialised_) {
-            if (createdTrack_)
-                tracks.restoreTrack(trackSnapshot_, trackPosition_);
-            for (const auto& old : oldClips_)
-                clips.deleteClip(old.id);
-            if (newClip_)
-                clips.restoreClip(*newClip_);
-            mutated_ = true;
-            *completed_ = true;
-            return;
-        }
-
-        trackId_ = tracks.getChordTrackId();
-        if (trackId_ == INVALID_TRACK_ID && !chords_.empty()) {
-            trackId_ = tracks.ensureChordTrack();
-            if (trackId_ == INVALID_TRACK_ID)
-                return;
-            createdTrack_ = true;
-            trackSnapshot_ = *tracks.getTrack(trackId_);
-            trackPosition_ = tracks.restorePositionOf(trackId_);
-        }
-        if (trackId_ == INVALID_TRACK_ID)
-            return;
-
-        for (const auto id : clips.getClipsOnTrack(trackId_)) {
-            if (const auto* clip = clips.getClip(id))
-                oldClips_.push_back(*clip);
-        }
-        for (const auto& old : oldClips_)
-            clips.deleteClip(old.id);
-
-        if (!chords_.empty()) {
-            const auto& last = chords_.back();
-            const auto endBeat = last.startBeat + last.lengthBeats;
-            const auto id = clips.createMidiClipBeats(trackId_, 0.0, endBeat);
-            if (auto* clip = clips.getClip(id)) {
-                ClipInfo populated = *clip;
-                for (size_t i = 0; i < chords_.size(); ++i) {
-                    const auto& entry = chords_[i];
-                    const auto group = static_cast<int>(i + 1);
-                    populated.chordAnnotations.push_back(
-                        {entry.startBeat, entry.lengthBeats, entry.name, group});
-                    for (auto note : entry.notes) {
-                        note.chordGroup = group;
-                        populated.midiNotes.push_back(std::move(note));
-                    }
-                }
-                populated.nextChordGroupId = static_cast<int>(chords_.size() + 1);
-                populated.ensureMidiEventIds();
-                clips.replaceClipState(populated);
-                newClip_ = std::move(populated);
-            } else {
-                for (const auto& old : oldClips_)
-                    clips.restoreClip(old);
-                if (createdTrack_)
-                    tracks.deleteTrack(trackId_);
-                return;
-            }
-        }
-        materialised_ = true;
-        mutated_ = true;
-        *completed_ = true;
-    }
-
-    void undo() override {
-        auto& clips = ClipManager::getInstance();
-        if (newClip_)
-            clips.deleteClip(newClip_->id);
-        for (const auto& old : oldClips_)
-            clips.restoreClip(old);
-        if (createdTrack_)
-            TrackManager::getInstance().deleteTrack(trackId_);
-        mutated_ = false;
-    }
-
-    bool didMutate() const override {
-        return mutated_;
-    }
-    juce::String getDescription() const override {
-        return "Replace Chord Progression";
-    }
-
-  private:
-    std::vector<ProgressionChord> chords_;
-    std::shared_ptr<bool> completed_;
-    std::vector<ClipInfo> oldClips_;
-    std::optional<ClipInfo> newClip_;
-    TrackInfo trackSnapshot_;
-    TrackRestorePosition trackPosition_;
-    TrackId trackId_ = INVALID_TRACK_ID;
-    bool createdTrack_ = false;
-    bool materialised_ = false;
-    bool mutated_ = false;
-};
-
-class CreateChordProgressionCommand final : public UndoableCommand {
-  public:
-    CreateChordProgressionCommand(std::vector<ProgressionChord> chords, double startBeat,
-                                  double lengthBeats, bool replaceExisting,
-                                  std::shared_ptr<ClipId> createdClipId,
-                                  std::shared_ptr<bool> completed)
-        : chords_(std::move(chords)),
-          startBeat_(startBeat),
-          lengthBeats_(lengthBeats),
-          replaceExisting_(replaceExisting),
-          createdClipId_(std::move(createdClipId)),
-          completed_(std::move(completed)) {}
-
-    void execute() override {
-        auto& tracks = TrackManager::getInstance();
-        auto& clips = ClipManager::getInstance();
-        ClipManager::BatchScope notificationBatch;
-        if (materialised_) {
-            if (createdTrack_)
-                tracks.restoreTrack(trackSnapshot_, trackPosition_);
-            for (const auto& old : replacedClips_)
-                clips.deleteClip(old.id);
-            clips.restoreClip(*createdClip_);
-            mutated_ = true;
-            *createdClipId_ = createdClip_->id;
-            *completed_ = true;
-            return;
-        }
-
-        trackId_ = tracks.getChordTrackId();
-        if (trackId_ == INVALID_TRACK_ID) {
-            trackId_ = tracks.ensureChordTrack();
-            if (trackId_ == INVALID_TRACK_ID)
-                return;
-            createdTrack_ = true;
-            trackSnapshot_ = *tracks.getTrack(trackId_);
-            trackPosition_ = tracks.restorePositionOf(trackId_);
-        }
-        if (replaceExisting_) {
-            for (const auto id : clips.getClipsOnTrack(trackId_))
-                if (const auto* clip = clips.getClip(id))
-                    replacedClips_.push_back(*clip);
-            for (const auto& old : replacedClips_)
-                clips.deleteClip(old.id);
-        }
-
-        const auto id = clips.createMidiClipBeats(trackId_, startBeat_, lengthBeats_);
-        auto* clip = clips.getClip(id);
-        if (clip == nullptr) {
-            for (const auto& old : replacedClips_)
-                clips.restoreClip(old);
-            if (createdTrack_)
-                tracks.deleteTrack(trackId_);
-            return;
-        }
-        ClipInfo populated = *clip;
-        for (size_t i = 0; i < chords_.size(); ++i) {
-            const auto& chord = chords_[i];
-            const auto group = static_cast<int>(i + 1);
-            populated.chordAnnotations.push_back(
-                {chord.startBeat, chord.lengthBeats, chord.name, group});
-            for (auto note : chord.notes) {
-                note.chordGroup = group;
-                populated.midiNotes.push_back(std::move(note));
-            }
-        }
-        populated.nextChordGroupId = static_cast<int>(chords_.size() + 1);
-        populated.ensureMidiEventIds();
-        clips.replaceClipState(populated);
-        createdClip_ = populated;
-        *createdClipId_ = id;
-        *completed_ = true;
-        materialised_ = true;
-        mutated_ = true;
-    }
-
-    void undo() override {
-        auto& clips = ClipManager::getInstance();
-        ClipManager::BatchScope notificationBatch;
-        if (createdClip_)
-            clips.deleteClip(createdClip_->id);
-        for (const auto& old : replacedClips_)
-            clips.restoreClip(old);
-        if (createdTrack_)
-            TrackManager::getInstance().deleteTrack(trackId_);
-        mutated_ = false;
-    }
-
-    bool didMutate() const override {
-        return mutated_;
-    }
-    juce::String getDescription() const override {
-        return "Extract Chords to Chord Track";
-    }
-
-  private:
-    std::vector<ProgressionChord> chords_;
-    double startBeat_ = 0.0;
-    double lengthBeats_ = 0.0;
-    bool replaceExisting_ = false;
-    std::shared_ptr<ClipId> createdClipId_;
-    std::shared_ptr<bool> completed_;
-    std::vector<ClipInfo> replacedClips_;
-    std::optional<ClipInfo> createdClip_;
-    TrackInfo trackSnapshot_;
-    TrackRestorePosition trackPosition_;
-    TrackId trackId_ = INVALID_TRACK_ID;
-    bool createdTrack_ = false;
-    bool materialised_ = false;
-    bool mutated_ = false;
-};
 
 juce::var chordTrackSnapshot(MagdaApi& api) {
     return toJson(makeChordTrackDto(findChordTrack(api), api.clips()));
@@ -2179,6 +1998,27 @@ HandlerResult tracksUpdate(MagdaApi& api, const juce::var& input, const RequestC
     if ((has(input, "recordArmed") || has(input, "inputMonitor")) && !current->takesExternalInput())
         return HandlerResult::fail(ErrorCode::Conflict,
                                    "track does not accept external input state");
+    // JSON null reads as void, so a null volumeDb (silence, #3493) is found by its key.
+    const bool hasVolumeDb = input.getDynamicObject()->hasProperty("volumeDb");
+    if (has(input, "volume") && hasVolumeDb)
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "give volume or volumeDb, not both");
+    std::optional<float> requestedVolume;
+    if (hasVolumeDb)
+        requestedVolume =
+            has(input, "volumeDb")
+                ? static_cast<float>(std::pow(10.0, readDouble(input, "volumeDb") / 20.0))
+                : 0.0f;
+    else if (has(input, "volume"))
+        requestedVolume = static_cast<float>(readDouble(input, "volume"));
+    // Checked before any field lands, so a held control leaves the whole patch unapplied.
+    if (requestedVolume && current->volume != *requestedVolume)
+        if (auto held =
+                refuseIfHeld(api, ControlTarget::trackVolume(trackId), "this track's volume"))
+            return *held;
+    if (has(input, "pan") && current->pan != static_cast<float>(readDouble(input, "pan")))
+        if (auto held = refuseIfHeld(api, ControlTarget::trackPan(trackId), "this track's pan"))
+            return *held;
 
     bool mutated = false;
     const auto applyIfChanged = [&](const char* field, auto currentValue, auto requested,
@@ -2192,10 +2032,10 @@ HandlerResult tracksUpdate(MagdaApi& api, const juce::var& input, const RequestC
     applyIfChanged("name", current->name, input["name"].toString(), [&] {
         runCommand<SetTrackNameCommand>(api, trackId, input["name"].toString());
     });
-    applyIfChanged("volume", current->volume, static_cast<float>(readDouble(input, "volume")), [&] {
-        runCommand<SetTrackVolumeCommand>(api, trackId,
-                                          static_cast<float>(readDouble(input, "volume")));
-    });
+    if (requestedVolume && current->volume != *requestedVolume) {
+        runCommand<SetTrackVolumeCommand>(api, trackId, *requestedVolume);
+        mutated = true;
+    }
     applyIfChanged("pan", current->pan, static_cast<float>(readDouble(input, "pan")), [&] {
         runCommand<SetTrackPanCommand>(api, trackId, static_cast<float>(readDouble(input, "pan")));
     });
@@ -2212,6 +2052,10 @@ HandlerResult tracksUpdate(MagdaApi& api, const juce::var& input, const RequestC
     applyIfChanged("colourArgb", current->colour.getARGB(), requestedColour, [&] {
         runCommand<SetTrackColourCommand>(api, trackId, juce::Colour(requestedColour));
     });
+    const auto requestedRole =
+        trackRoleFromId(input["role"].toString().toStdString()).value_or(current->role);
+    applyIfChanged("role", current->role, requestedRole,
+                   [&] { runCommand<SetTrackRoleCommand>(api, trackId, requestedRole); });
     applyIfChanged("recordArmed", current->recordArmed, readBool(input, "recordArmed"), [&] {
         runCommand<SetTrackRecordArmedCommand>(api, trackId, readBool(input, "recordArmed"));
     });
@@ -2350,6 +2194,15 @@ std::optional<HandlerResult> sendFailure(const TrackSendMutationResult& result) 
             return HandlerResult::fail(
                 ErrorCode::Conflict,
                 "send is targeted by automation, modulation, or a controller binding");
+        case TrackSendMutationStatus::Held: {
+            auto* details = new juce::DynamicObject();
+            details->setProperty("reason", "userHolding");
+            return HandlerResult::fail(Error{ErrorCode::Conflict,
+                                             "the user is holding this send's level; try again "
+                                             "later",
+                                             {},
+                                             juce::var(details)});
+        }
         case TrackSendMutationStatus::ApplyFailed:
             return HandlerResult::fail(ErrorCode::InternalError,
                                        "send change could not be committed");
@@ -2476,7 +2329,7 @@ HandlerResult clipsCreateMidi(MagdaApi& api, const juce::var& input, const Reque
         },
         "Create MIDI Clip");
     if (id == INVALID_CLIP_ID)
-        return HandlerResult::fail(ErrorCode::InternalError, "clip creation failed");
+        return creationFailed({IdKind::Clip}, ErrorCode::InternalError, "clip creation failed");
     return HandlerResult::ok(idResult(id));
 }
 
@@ -2541,7 +2394,8 @@ HandlerResult clipsLoadSample(MagdaApi& api, const juce::var& input, const Reque
         },
         "Load Sample");
     if (id == INVALID_CLIP_ID)
-        return HandlerResult::fail(ErrorCode::InternalError, "clip creation failed");
+        return creationFailed({IdKind::Clip, IdKind::Source}, ErrorCode::InternalError,
+                              "clip creation failed");
     return HandlerResult::ok(idResult(id));
 }
 
@@ -3052,8 +2906,10 @@ HandlerResult padsUpdate(MagdaApi& api, const juce::var& input, const RequestCon
 
 HandlerResult devicesCatalog(MagdaApi& api, const juce::var& input, const RequestContext&) {
     const auto query = input["query"].toString();
+    // A format asked for by name is listed whatever the Prefer format setting hides (#3629).
+    const auto formats = has(input, "format") ? CatalogFormats::Every : CatalogFormats::Preferred;
     std::vector<juce::var> items;
-    for (const auto& entry : api.devices().getCatalog()) {
+    for (const auto& entry : api.devices().getCatalog(formats)) {
         const auto dto = makeDeviceCatalogEntryDto(entry);
         if (query.isNotEmpty() && !dto.name.containsIgnoreCase(query) &&
             !dto.manufacturer.containsIgnoreCase(query))
@@ -3088,6 +2944,40 @@ HandlerResult devicePresetsList(MagdaApi& api, const juce::var& input, const Req
     for (const auto& preset : api.devices().getDevicePresets(*path))
         items.push_back(toJson(makeDevicePresetDto(preset)));
     return HandlerResult::ok(toJsonArray(items));
+}
+
+HandlerResult devicePresetsSave(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = toChainNodePath(devicePathFromJson(input["devicePath"]));
+    if (!path)
+        return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+
+    const auto name = input["name"].toString();
+    if (name.containsAnyOf("/\\") || name.trim() == "." || name.trim() == "..")
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "name is one preset; put folders in category");
+    juce::StringArray folders;
+    folders.addTokens(input["category"].toString(), "/\\", "");
+    for (const auto& folder : folders)
+        if (folder.trim() == "." || folder.trim() == "..")
+            return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                       "category folders cannot be . or ..");
+
+    const auto saved =
+        api.devices().savePreset(*path, name, input["category"].toString(),
+                                 static_cast<bool>(input.getProperty("overwrite", false)));
+    switch (saved.status) {
+        case SaveDevicePresetStatus::DeviceNotFound:
+            return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
+        case SaveDevicePresetStatus::AlreadyExists:
+            return HandlerResult::fail(ErrorCode::Conflict,
+                                       "a preset with this name and category exists");
+        case SaveDevicePresetStatus::WriteFailed:
+            return HandlerResult::fail(ErrorCode::InternalError,
+                                       "failed to save device preset: " + saved.error);
+        case SaveDevicePresetStatus::Saved:
+            break;
+    }
+    return HandlerResult::ok(toJson(makeDevicePresetDto(saved.preset)));
 }
 
 HandlerResult devicesApplyPreset(MagdaApi& api, const juce::var& input, const RequestContext&) {
@@ -3129,6 +3019,92 @@ HandlerResult devicesApplyPreset(MagdaApi& api, const juce::var& input, const Re
                         toJson(makeReferenceImpactResultDto(applied.referenceImpact)));
     return applied.status == ApplyDevicePresetStatus::Unchanged ? HandlerResult::unchanged(result)
                                                                 : HandlerResult::ok(result);
+}
+
+HandlerResult devicesSaveState(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = toChainNodePath(devicePathFromJson(input["devicePath"]));
+    if (!path)
+        return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+    if (api.devices().getDevice(*path) == nullptr)
+        return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
+
+    Error error;
+    const auto file = resolveAbsolutePath(input["path"].toString(), error);
+    if (!file)
+        return HandlerResult::fail(std::move(error));
+    if (!file->hasFileExtension(".mps"))
+        return HandlerResult::fail(ErrorCode::ValidationFailed, "path must end in .mps");
+    if (file->existsAsFile() && !static_cast<bool>(input.getProperty("overwrite", false)))
+        return HandlerResult::fail(ErrorCode::Conflict, "a file exists at path");
+    if (!file->getParentDirectory().createDirectory())
+        return HandlerResult::fail(ErrorCode::InternalError, "the folder could not be created");
+
+    const auto saved = api.devices().saveStateToFile(*path, *file);
+    switch (saved.status) {
+        case SaveDevicePresetStatus::DeviceNotFound:
+            return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
+        case SaveDevicePresetStatus::AlreadyExists:
+            return HandlerResult::fail(ErrorCode::Conflict, "a file exists at path");
+        case SaveDevicePresetStatus::WriteFailed:
+            return HandlerResult::fail(ErrorCode::InternalError,
+                                       "failed to save device state: " + saved.error);
+        case SaveDevicePresetStatus::Saved:
+            break;
+    }
+    auto* result = new juce::DynamicObject();
+    result->setProperty("path", file->getFullPathName());
+    return HandlerResult::ok(result);
+}
+
+HandlerResult devicesLoadState(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto path = toChainNodePath(devicePathFromJson(input["devicePath"]));
+    if (!path)
+        return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
+    if (api.devices().getDevice(*path) == nullptr)
+        return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
+
+    Error error;
+    const auto file = resolveAbsolutePath(input["path"].toString(), error);
+    if (!file)
+        return HandlerResult::fail(std::move(error));
+    if (!file->existsAsFile())
+        return HandlerResult::fail(ErrorCode::NotFound, "no file at path");
+
+    auto loaded = api.devices().loadStateFromFile(*path, *file);
+    const auto detail = [&loaded](const char* fallback) {
+        return loaded.error.isNotEmpty() ? loaded.error : juce::String(fallback);
+    };
+    switch (loaded.status) {
+        case ApplyDevicePresetStatus::DeviceNotFound:
+            return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
+        case ApplyDevicePresetStatus::PresetNotFound:
+            return HandlerResult::fail(ErrorCode::NotFound, "no file at path");
+        case ApplyDevicePresetStatus::Incompatible:
+            return HandlerResult::fail(ErrorCode::Conflict,
+                                       detail("the file does not fit this device"));
+        case ApplyDevicePresetStatus::ReferenceConflict: {
+            auto* details = new juce::DynamicObject();
+            details->setProperty("referenceImpact",
+                                 toJson(makeReferenceImpactResultDto(loaded.referenceImpact)));
+            return HandlerResult::fail(Error{ErrorCode::Conflict,
+                                             "the state would invalidate an existing reference",
+                                             {},
+                                             juce::var(details)});
+        }
+        case ApplyDevicePresetStatus::LoadFailed:
+            return HandlerResult::fail(ErrorCode::InternalError,
+                                       detail("failed to load device state"));
+        case ApplyDevicePresetStatus::Applied:
+        case ApplyDevicePresetStatus::Unchanged:
+            break;
+    }
+
+    auto* result = new juce::DynamicObject();
+    result->setProperty("deviceGraph", toJson(makeDeviceGraphDto(api.tracks().getTracks())));
+    result->setProperty("referenceImpact",
+                        toJson(makeReferenceImpactResultDto(loaded.referenceImpact)));
+    return loaded.status == ApplyDevicePresetStatus::Unchanged ? HandlerResult::unchanged(result)
+                                                               : HandlerResult::ok(result);
 }
 
 HandlerResult devicesReplace(MagdaApi& api, const juce::var& input, const RequestContext&) {
@@ -3205,7 +3181,8 @@ HandlerResult devicesAdd(MagdaApi& api, const juce::var& input, const RequestCon
 
     const auto id = api.devices().addDevice(parent, catalogId, readInt(input, "index", -1));
     if (id == INVALID_DEVICE_ID)
-        return HandlerResult::fail(ErrorCode::Conflict, "device could not be added");
+        return creationFailed({IdKind::Device, IdKind::PostFxDevice, IdKind::Rack, IdKind::Chain},
+                              ErrorCode::Conflict, "device could not be added");
 
     // The new device's address: a top-level id lives on the path root rather
     // than as a step; a chain-hosted or post-fx one extends its parent.
@@ -3378,7 +3355,7 @@ HandlerResult devicesSetParameterConfig(MagdaApi& api, const juce::var& input,
                     override_.minValue = static_cast<float>(static_cast<double>(item["minValue"]));
                 if (has(item, "maxValue"))
                     override_.maxValue = static_cast<float>(static_cast<double>(item["maxValue"]));
-                const auto& info = device->parameters[static_cast<size_t>(override_.index)];
+                const auto& info = parameters[static_cast<size_t>(override_.index)];
                 if (override_.minValue.value_or(info.minValue) >=
                     override_.maxValue.value_or(info.maxValue))
                     return HandlerResult::fail(ErrorCode::ValidationFailed,
@@ -3417,19 +3394,43 @@ HandlerResult devicesSetParameterConfig(MagdaApi& api, const juce::var& input,
     return HandlerResult::ok(toJsonArray(items));
 }
 
-HandlerResult devicesOpenEditor(MagdaApi& api, const juce::var& input, const RequestContext&) {
+namespace {
+
+/// Open, close or read a device's editor. A window is not project content, so the revision
+/// does not move.
+HandlerResult editorOperation(
+    MagdaApi& api, const juce::var& input,
+    const std::function<std::optional<bool>(DeviceApi&, const ChainNodePath&)>& act) {
     const auto path = toChainNodePath(devicePathFromJson(input["devicePath"]));
     if (!path)
         return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
     if (api.devices().getDevice(*path) == nullptr)
         return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
 
-    const bool accepted = api.devices().openDeviceEditor(*path);
     auto* object = new juce::DynamicObject();
-    object->setProperty("accepted", accepted);
-    // A window opening (or declining to) is not project content, so the
-    // revision has nothing to record.
+    if (const auto accepted = act(api.devices(), *path))
+        object->setProperty("accepted", *accepted);
+    object->setProperty("editorOpen", api.devices().isDeviceEditorOpen(*path));
     return HandlerResult::unchanged(juce::var(object));
+}
+
+}  // namespace
+
+HandlerResult devicesOpenEditor(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    return editorOperation(api, input, [](DeviceApi& devices, const ChainNodePath& path) {
+        return std::optional(devices.openDeviceEditor(path));
+    });
+}
+
+HandlerResult devicesCloseEditor(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    return editorOperation(api, input, [](DeviceApi& devices, const ChainNodePath& path) {
+        return std::optional(devices.closeDeviceEditor(path));
+    });
+}
+
+HandlerResult devicesGetEditorState(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    return editorOperation(api, input,
+                           [](DeviceApi&, const ChainNodePath&) { return std::optional<bool>(); });
 }
 
 // ===========================================================================
@@ -3452,6 +3453,8 @@ const char* modTypeName(ModType type) {
             return "random";
         case ModType::Follower:
             return "follower";
+        case ModType::Extension:
+            return "extension";
     }
     return "lfo";
 }
@@ -3463,6 +3466,8 @@ ModType modTypeFromName(const juce::String& name) {
         return ModType::Random;
     if (name == "follower")
         return ModType::Follower;
+    if (name == "extension")
+        return ModType::Extension;
     return ModType::LFO;
 }
 
@@ -3513,6 +3518,13 @@ juce::var modJson(const ModInfo& mod) {
     object->setProperty("decayMs", mod.envDecayMs);
     object->setProperty("sustain", mod.envSustain);
     object->setProperty("releaseMs", mod.envReleaseMs);
+    object->setProperty("startDelay", toJson(mod.startDelay));
+    object->setProperty("velocityDepth", mod.velocityDepth);
+    object->setProperty("velocityCurve", mod.velocityCurve);
+    if (mod.type == ModType::Extension) {
+        object->setProperty("extensionType", mod.extensionType);
+        object->setProperty("extensionState", mod.extensionState);
+    }
     juce::Array<juce::var> links;
     for (const auto& link : mod.links) {
         auto* item = new juce::DynamicObject();
@@ -3543,7 +3555,7 @@ juce::var macroJson(const MacroInfo& macro) {
     return object;
 }
 
-DeviceModUpdate modUpdateFrom(const juce::var& input) {
+DeviceModUpdate modUpdateFrom(const juce::var& input, const ModInfo& current = {}) {
     DeviceModUpdate update;
     if (has(input, "name"))
         update.name = input["name"].toString();
@@ -3569,6 +3581,14 @@ DeviceModUpdate modUpdateFrom(const juce::var& input) {
         update.sustain = static_cast<float>(readDouble(input, "sustain"));
     if (has(input, "releaseMs"))
         update.releaseMs = static_cast<float>(readDouble(input, "releaseMs"));
+    if (has(input, "startDelay"))
+        update.startDelay = noteDelayFromJson(input["startDelay"], current.startDelay);
+    if (has(input, "velocityDepth"))
+        update.velocityDepth = static_cast<float>(readDouble(input, "velocityDepth"));
+    if (has(input, "velocityCurve"))
+        update.velocityCurve = static_cast<float>(readDouble(input, "velocityCurve"));
+    if (has(input, "extensionState"))
+        update.extensionState = input["extensionState"];
     return update;
 }
 
@@ -3581,11 +3601,17 @@ bool validModUpdate(const DeviceModUpdate& update) {
            (!update.sustain || (std::isfinite(*update.sustain) && *update.sustain >= 0.0f &&
                                 *update.sustain <= 1.0f)) &&
            (!update.releaseMs || (std::isfinite(*update.releaseMs) && *update.releaseMs >= 0.0f &&
-                                  *update.releaseMs <= 30000.0f));
+                                  *update.releaseMs <= 30000.0f)) &&
+           (!update.velocityDepth ||
+            (std::isfinite(*update.velocityDepth) && *update.velocityDepth >= 0.0f &&
+             *update.velocityDepth <= 1.0f)) &&
+           (!update.velocityCurve ||
+            (std::isfinite(*update.velocityCurve) && *update.velocityCurve >= -0.5f &&
+             *update.velocityCurve <= 0.5f));
 }
 
 std::optional<HandlerResult> linkRefusal(MagdaApi& api, const ChainNodePath& path,
-                                         int parameterIndex) {
+                                         int parameterIndex, ParameterAccess access) {
     const auto* device = api.devices().getDevice(path);
     if (device == nullptr)
         return HandlerResult::fail(ErrorCode::NotFound, "no device at devicePath");
@@ -3593,7 +3619,7 @@ std::optional<HandlerResult> linkRefusal(MagdaApi& api, const ChainNodePath& pat
     const auto found = std::ranges::find(parameters, parameterIndex, &DeviceParameterDto::index);
     if (found == parameters.end())
         return notFound("parameter", parameterIndex);
-    if (!found->aiAgentEnabled)
+    if (access != ParameterAccess::Any && !found->aiAgentEnabled)
         return HandlerResult::fail(ErrorCode::PermissionDenied,
                                    "parameter " + juce::String(parameterIndex) +
                                        " is not enabled for AI agent control");
@@ -3623,7 +3649,7 @@ HandlerResult modsList(MagdaApi& api, const juce::var& input, const RequestConte
     return HandlerResult::ok(toJsonArray(items));
 }
 
-HandlerResult modsCreate(MagdaApi& api, const juce::var& input, const RequestContext&) {
+HandlerResult modsCreate(MagdaApi& api, const juce::var& input, const RequestContext& context) {
     const auto path = modulationPath(input);
     if (!path)
         return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
@@ -3636,12 +3662,17 @@ HandlerResult modsCreate(MagdaApi& api, const juce::var& input, const RequestCon
         return HandlerResult::fail(ErrorCode::ValidationFailed,
                                    "amount and bipolar require parameterIndex");
     if (has(input, "parameterIndex")) {
-        if (auto error = linkRefusal(api, *path, readInt(input, "parameterIndex")))
+        if (auto error =
+                linkRefusal(api, *path, readInt(input, "parameterIndex"), parameterAccess(context)))
             return *error;
     }
     const auto type = *update.type;
     const auto waveform = update.waveform.value_or(LFOWaveform::Sine);
-    const auto id = api.devices().createDeviceMod(*path, type, waveform);
+    const auto extensionType = input["extensionType"].toString();
+    if (type == ModType::Extension && findModulatorType(extensionType) == nullptr)
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "extensionType names no registered modulator type");
+    const auto id = api.devices().createDeviceMod(*path, type, waveform, extensionType);
     if (id == INVALID_MOD_ID)
         return HandlerResult::fail(ErrorCode::Conflict, "mod could not be created");
     update.type.reset();
@@ -3653,7 +3684,7 @@ HandlerResult modsCreate(MagdaApi& api, const juce::var& input, const RequestCon
     if (has(input, "parameterIndex") &&
         !api.devices().linkDeviceMod(*path, id, readInt(input, "parameterIndex"),
                                      static_cast<float>(readDouble(input, "amount", 0.3)),
-                                     readBool(input, "bipolar"))) {
+                                     readBool(input, "bipolar"), parameterAccess(context))) {
         api.devices().removeDeviceMod(*path, id);
         return HandlerResult::fail(ErrorCode::Conflict, "mod link was rejected");
     }
@@ -3671,12 +3702,20 @@ HandlerResult modsUpdate(MagdaApi& api, const juce::var& input, const RequestCon
     const auto mods = api.devices().getDeviceMods(*path);
     if (id < 0 || id >= static_cast<int>(mods.size()))
         return notFound("mod", id);
-    const auto update = modUpdateFrom(input);
+    const auto update = modUpdateFrom(input, mods[static_cast<std::size_t>(id)]);
+    if (update.type == ModType::Extension)
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "an extension modulator is made with mods.create");
+    if (update.extensionState &&
+        (update.type || mods[static_cast<std::size_t>(id)].type != ModType::Extension))
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "extensionState belongs to an extension modulator");
     if (!validModUpdate(update))
         return HandlerResult::fail(ErrorCode::ValidationFailed, "mod settings are out of range");
     if (!update.name && !update.type && !update.waveform && !update.rate && !update.enabled &&
         !update.tempoSync && !update.syncDivision && !update.oneShot && !update.attackMs &&
-        !update.decayMs && !update.sustain && !update.releaseMs)
+        !update.decayMs && !update.sustain && !update.releaseMs && !update.startDelay &&
+        !update.velocityDepth && !update.velocityCurve && !update.extensionState)
         return HandlerResult::fail(ErrorCode::ValidationFailed, "no mod settings to update");
     if (!api.devices().updateDeviceMod(*path, id, update))
         return HandlerResult::fail(ErrorCode::Conflict, "mod update was rejected");
@@ -3695,7 +3734,7 @@ HandlerResult modsRemove(MagdaApi& api, const juce::var& input, const RequestCon
     return HandlerResult::ok(acceptedResult());
 }
 
-HandlerResult modsLink(MagdaApi& api, const juce::var& input, const RequestContext&) {
+HandlerResult modsLink(MagdaApi& api, const juce::var& input, const RequestContext& context) {
     const auto path = modulationPath(input);
     if (!path)
         return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
@@ -3705,11 +3744,12 @@ HandlerResult modsLink(MagdaApi& api, const juce::var& input, const RequestConte
     if (id < 0 || id >= static_cast<int>(api.devices().getDeviceMods(*path).size()))
         return notFound("mod", id);
     const auto parameterIndex = readInt(input, "parameterIndex");
-    if (auto error = linkRefusal(api, *path, parameterIndex))
+    const auto access = parameterAccess(context);
+    if (auto error = linkRefusal(api, *path, parameterIndex, access))
         return *error;
     if (!api.devices().linkDeviceMod(*path, id, parameterIndex,
                                      static_cast<float>(readDouble(input, "amount")),
-                                     readBool(input, "bipolar")))
+                                     readBool(input, "bipolar"), access))
         return HandlerResult::fail(ErrorCode::Conflict, "mod link was rejected");
     return HandlerResult::ok(modJson(api.devices().getDeviceMods(*path)[static_cast<size_t>(id)]));
 }
@@ -3745,6 +3785,8 @@ HandlerResult macrosSetValue(MagdaApi& api, const juce::var& input, const Reques
     if (auto error = modulationOwnerError(api, *path))
         return *error;
     const auto id = readInt(input, "macroIndex");
+    if (auto held = refuseIfHeld(api, ControlTarget::deviceMacro(*path, id), "this macro"))
+        return *held;
     if (!api.devices().setDeviceMacroValue(*path, id,
                                            static_cast<float>(readDouble(input, "value"))))
         return HandlerResult::fail(ErrorCode::NotFound, "macro not found or value rejected");
@@ -3752,7 +3794,7 @@ HandlerResult macrosSetValue(MagdaApi& api, const juce::var& input, const Reques
         macroJson(api.devices().getDeviceMacros(*path)[static_cast<size_t>(id)]));
 }
 
-HandlerResult macrosLink(MagdaApi& api, const juce::var& input, const RequestContext&) {
+HandlerResult macrosLink(MagdaApi& api, const juce::var& input, const RequestContext& context) {
     const auto path = modulationPath(input);
     if (!path)
         return HandlerResult::fail(ErrorCode::ValidationFailed, "devicePath does not resolve");
@@ -3762,11 +3804,12 @@ HandlerResult macrosLink(MagdaApi& api, const juce::var& input, const RequestCon
     if (id < 0 || id >= static_cast<int>(api.devices().getDeviceMacros(*path).size()))
         return notFound("macro", id);
     const auto parameterIndex = readInt(input, "parameterIndex");
-    if (auto error = linkRefusal(api, *path, parameterIndex))
+    const auto access = parameterAccess(context);
+    if (auto error = linkRefusal(api, *path, parameterIndex, access))
         return *error;
     if (!api.devices().linkDeviceMacro(*path, id, parameterIndex,
                                        static_cast<float>(readDouble(input, "amount")),
-                                       readBool(input, "bipolar")))
+                                       readBool(input, "bipolar"), access))
         return HandlerResult::fail(ErrorCode::Conflict, "macro link was rejected");
     return HandlerResult::ok(
         macroJson(api.devices().getDeviceMacros(*path)[static_cast<size_t>(id)]));
@@ -3847,7 +3890,8 @@ HandlerResult racksCreate(MagdaApi& api, const juce::var& input, const RequestCo
         api, [](const auto& command) { return command.getCreatedRackId(); }, parentPath,
         input["name"].toString());
     if (id == INVALID_RACK_ID)
-        return HandlerResult::fail(ErrorCode::InternalError, "rack creation failed");
+        return creationFailed({IdKind::Rack, IdKind::Chain}, ErrorCode::InternalError,
+                              "rack creation failed");
     return HandlerResult::ok(idResult(id));
 }
 
@@ -3925,7 +3969,7 @@ HandlerResult chainsCreate(MagdaApi& api, const juce::var& input, const RequestC
         api, [](const auto& command) { return command.getCreatedChainId(); }, *rackPath,
         input["name"].toString());
     if (id == INVALID_CHAIN_ID)
-        return HandlerResult::fail(ErrorCode::InternalError, "chain creation failed");
+        return creationFailed({IdKind::Chain}, ErrorCode::InternalError, "chain creation failed");
     return HandlerResult::ok(idResult(id));
 }
 
@@ -3947,7 +3991,7 @@ HandlerResult chainsUpdate(MagdaApi& api, const juce::var& input, const RequestC
                                    "chainPath must address a rack chain");
     if (!has(input, "name") && !has(input, "outputIndex") && !has(input, "muted") &&
         !has(input, "solo") && !has(input, "bypassed") && !has(input, "volumeDb") &&
-        !has(input, "pan") && !has(input, "zones"))
+        !has(input, "pan") && !has(input, "zones") && !has(input, "noteDelay"))
         return HandlerResult::fail(ErrorCode::ValidationFailed,
                                    "chain update requires at least one property");
     const auto* chain = api.tracks().getChainByPath(*path);
@@ -3971,6 +4015,8 @@ HandlerResult chainsUpdate(MagdaApi& api, const juce::var& input, const RequestC
         patch.pan = static_cast<float>(readDouble(input, "pan"));
     if (has(input, "zones"))
         patch.zones = zonesFromJson(input["zones"], chain->zones).clamped();
+    if (has(input, "noteDelay"))
+        patch.noteDelay = noteDelayFromJson(input["noteDelay"], chain->noteDelay);
 
     const bool unchanged = (!patch.name || *patch.name == chain->name) &&
                            (!patch.outputIndex || *patch.outputIndex == chain->outputIndex) &&
@@ -3979,7 +4025,8 @@ HandlerResult chainsUpdate(MagdaApi& api, const juce::var& input, const RequestC
                            (!patch.bypassed || *patch.bypassed == chain->bypassed) &&
                            (!patch.volumeDb || *patch.volumeDb == chain->volume) &&
                            (!patch.pan || *patch.pan == chain->pan) &&
-                           (!patch.zones || *patch.zones == chain->zones);
+                           (!patch.zones || *patch.zones == chain->zones) &&
+                           (!patch.noteDelay || *patch.noteDelay == chain->noteDelay);
     if (unchanged) {
         const auto projection = chainProjection(api, *path);
         return projection
@@ -4122,7 +4169,13 @@ HandlerResult transportStop(MagdaApi& api, const juce::var&, const RequestContex
 }
 
 HandlerResult transportSetRecording(MagdaApi& api, const juce::var& input, const RequestContext&) {
-    api.transport().setRecording(static_cast<bool>(input["recording"]));
+    const auto wanted = static_cast<bool>(input["recording"]);
+    api.transport().setRecording(wanted);
+    // A refused Record says why rather than answering recording: false (#3632). A punch-in still
+    // waiting for its start is not refused, and names no reason.
+    if (wanted && !api.transport().isRecording())
+        if (const auto reason = api.transport().recordingBlocker(); !reason.empty())
+            return HandlerResult::fail(ErrorCode::Conflict, juce::String(reason));
     return HandlerResult::ok(toJson(makeTransportDto(api)));
 }
 
@@ -4543,7 +4596,8 @@ HandlerResult automationCreateLane(MagdaApi& api, const juce::var& input, const 
 
     const auto id = api.automation().createLane(*target, *type);
     if (id == INVALID_AUTOMATION_LANE_ID)
-        return HandlerResult::fail(ErrorCode::InternalError, "lane creation failed");
+        return creationFailed({IdKind::AutomationLane, IdKind::AutomationPoint},
+                              ErrorCode::InternalError, "lane creation failed");
     return HandlerResult::ok(idResult(id));
 }
 
@@ -4698,7 +4752,8 @@ HandlerResult automationCreateClip(MagdaApi& api, const juce::var& input, const 
         laneId, readDouble(input, "startBeat"), readDouble(input, "lengthBeats"));
     const auto* clip = api.automation().getClip(clipId);
     if (clip == nullptr)
-        return HandlerResult::fail(ErrorCode::Conflict, "automation clip creation failed");
+        return creationFailed({IdKind::AutomationClip}, ErrorCode::Conflict,
+                              "automation clip creation failed");
     return HandlerResult::ok(automationClipJson(api, *clip));
 }
 
@@ -5345,6 +5400,115 @@ HandlerResult clipsJoin(MagdaApi& api, const juce::var& input, const RequestCont
     return HandlerResult::ok(clipJson(api, *joined));
 }
 
+HandlerResult tracksBounce(MagdaApi& api, const juce::var& input, const RequestContext& context) {
+    if (context.jobs == nullptr || context.engineJobs == nullptr)
+        return HandlerResult::fail(ErrorCode::InternalError,
+                                   "engine file services are unavailable");
+    const auto trackId = static_cast<TrackId>(static_cast<int>(input["trackId"]));
+    if (api.tracks().getTrack(trackId) == nullptr)
+        return notFound("track", trackId);
+    const BounceRange range{static_cast<double>(input["startBeat"]),
+                            static_cast<double>(input["endBeat"])};
+    if (!range.isValid())
+        return HandlerResult::fail(ErrorCode::ValidationFailed, "endBeat must follow startBeat");
+    const auto target = input["target"].toString() == "inPlace" ? TrackBounceTarget::InPlace
+                                                                : TrackBounceTarget::NewTrack;
+    // The app plays the range live to record a hardware return first; a job cannot (#1623).
+    if (BounceTrackRangeCommand::needsInsertCapture(trackId, target))
+        return HandlerResult::fail(
+            ErrorCode::Conflict,
+            "an external insert's return records only in real time; bounce this track in the app");
+    OfflineRenderRequest request;
+    if (const auto why = BounceTrackRangeCommand::fillRender(request, trackId, range, target);
+        why.isNotEmpty())
+        return HandlerResult::fail(ErrorCode::Conflict, why);
+
+    // What the rendered tracks play in the range, so a render that lands after an edit there
+    // replaces nothing.
+    const auto renderedTracks = request.trackIds;
+    const auto playedInRange = [renderedTracks, range](MagdaApi& model) {
+        juce::String played;
+        for (const auto id : renderedTracks)
+            for (const auto clipId : model.clips().getClipsOnTrack(id))
+                if (const auto* clip = model.clips().getClip(clipId);
+                    clip != nullptr && clip->view == ClipView::Arrangement &&
+                    clip->placement.startBeat < range.endBeats &&
+                    clip->placement.endBeat() > range.startBeats)
+                    played << juce::JSON::toString(clipJson(model, *clip), true) << "\n";
+        return played;
+    };
+    const auto before = playedInRange(api);
+
+    auto cancelled = std::make_shared<std::atomic_bool>(false);
+    const auto jobId =
+        context.jobs->accept({.kind = "tracks.bounce",
+                              .ownerClientId = context.clientId,
+                              .requiredScope = Scope::Edit,
+                              .acceptedRevision = context.revision,
+                              .revisionPolicy = JobRevisionPolicy::CheckAtStartOnly,
+                              .projectBound = true,
+                              .cancellable = true},
+                             [cancelled] { cancelled->store(true, std::memory_order_release); });
+    if (jobId.isEmpty())
+        return HandlerResult::fail(ErrorCode::InternalError, "bounce job was not accepted");
+
+    auto jobs = context.jobsOwner;
+    auto revision = context.revisionOwner;
+    const auto owner = context.clientId;
+    const auto rendered = request.destination;
+    auto* live = &api;
+    const auto started = context.engineJobs->renderRange(
+        std::move(request), cancelled,
+        [jobs, jobId](double progress) {
+            if (jobs)
+                jobs->reportProgress(jobId, std::clamp(progress, 0.0, 1.0));
+        },
+        [jobs, revision, jobId, owner, rendered, live, trackId, range, target, playedInRange,
+         before](EngineJobResult result) {
+            if (!jobs)
+                return;
+            const auto now = [&revision] {
+                return revision ? revision->load(std::memory_order_acquire) : INITIAL_REVISION;
+            };
+            const auto refuse = [&](Error error) {
+                rendered.deleteFile();
+                jobs->fail(jobId, std::move(error), now());
+            };
+            if (result.status == EngineJobResultStatus::Cancelled)
+                return refuse({ErrorCode::Cancelled, "bounce was cancelled", {}});
+            if (result.status != EngineJobResultStatus::Succeeded)
+                return refuse({ErrorCode::InternalError, "bounce render failed", {}});
+            Error lookup;
+            const auto job = jobs->get(jobId, owner, allScopes(), lookup);
+            if (!job ||
+                (job->state != RemoteJobState::Accepted && job->state != RemoteJobState::Running)) {
+                rendered.deleteFile();
+                return;
+            }
+            if (const auto why = BounceTrackRangeCommand::refusal(trackId, range, target);
+                why.isNotEmpty())
+                return refuse({ErrorCode::Conflict, why, {}});
+            if (playedInRange(*live) != before)
+                return refuse({ErrorCode::Conflict, "the track changed while it rendered", {}});
+            const auto clipId = runCommandAndRead<BounceTrackRangeCommand>(
+                *live,
+                [](const BounceTrackRangeCommand& command) { return command.getNewClipId(); },
+                trackId, range, target, rendered);
+            const auto* clip = live->clips().getClip(clipId);
+            if (clip == nullptr)
+                return refuse({ErrorCode::InternalError, "the bounced clip was not created", {}});
+            jobs->complete(jobId, clipJson(*live, *clip), now());
+        });
+
+    if (started == EngineJobStartStatus::Started)
+        context.jobs->markRunning(jobId);
+    else
+        context.jobs->fail(jobId, engineStartError(started), context.revision);
+    Error error;
+    const auto job = currentJob(*context.jobs, jobId, context, error);
+    return !job.isVoid() ? HandlerResult::unchanged(job) : HandlerResult::fail(std::move(error));
+}
+
 HandlerResult clipsTranspose(MagdaApi& api, const juce::var& input, const RequestContext&) {
     const auto clipId = static_cast<ClipId>(static_cast<int>(input["clipId"]));
     HandlerResult failure = HandlerResult::fail(ErrorCode::InternalError, "unreachable");
@@ -5446,130 +5610,6 @@ HandlerResult tracksMove(MagdaApi& api, const juce::var& input, const RequestCon
         return notFound("track", trackId);
     runCommand<MoveTrackCommand>(api, trackId, static_cast<int>(input["position"]));
     return HandlerResult::ok(acceptedResult());
-}
-
-// ===========================================================================
-// Grooves (#2297)
-// ===========================================================================
-
-HandlerResult groovesList(MagdaApi& api, const juce::var&, const RequestContext&) {
-    std::vector<juce::var> items;
-    for (const auto& name : api.grooves().getTemplateNames())
-        items.emplace_back(name);
-    return HandlerResult::ok(toJsonArray(items));
-}
-
-HandlerResult groovesUpsert(MagdaApi& api, const juce::var& input, const RequestContext&) {
-    std::vector<float> lateness;
-    for (const auto& item : *input["latenessProportions"].getArray())
-        lateness.push_back(static_cast<float>(static_cast<double>(item)));
-
-    if (!api.grooves().upsertTemplate(input["name"].toString(),
-                                      static_cast<int>(input["notesPerBeat"]),
-                                      readBool(input, "parameterized", true), lateness))
-        return HandlerResult::fail(ErrorCode::Conflict, "groove template was rejected");
-    return HandlerResult::ok(acceptedResult());
-}
-
-// ===========================================================================
-// Focused device macros (#2297)
-// ===========================================================================
-
-namespace {
-
-constexpr int FOCUSED_MACRO_COUNT = 16;
-
-juce::var focusedResult(MagdaApi& api) {
-    auto& focused = api.focused();
-    auto* result = new juce::DynamicObject();
-    const bool hasFocus = focused.hasFocus();
-    result->setProperty("hasFocus", hasFocus);
-    result->setProperty("name", focused.getFocusedName());
-    juce::Array<juce::var> macros;
-    if (hasFocus) {
-        for (int i = 0; i < FOCUSED_MACRO_COUNT; ++i) {
-            auto* macro = new juce::DynamicObject();
-            macro->setProperty("index", i);
-            macro->setProperty("name", focused.getMacroName(i));
-            macro->setProperty("value", focused.getMacroValue(i));
-            macros.add(macro);
-        }
-    }
-    result->setProperty("macros", macros);
-    return result;
-}
-
-}  // namespace
-
-HandlerResult focusedGet(MagdaApi& api, const juce::var&, const RequestContext&) {
-    return HandlerResult::ok(focusedResult(api));
-}
-
-HandlerResult focusedSetMacro(MagdaApi& api, const juce::var& input, const RequestContext&) {
-    // setMacroValue is a silent no-op without focus; refusing is the honest
-    // answer over a wire where the caller cannot see the panel.
-    if (!api.focused().hasFocus())
-        return HandlerResult::fail(ErrorCode::Conflict, "no device or rack is focused");
-    api.focused().setMacroValue(static_cast<int>(input["index"]),
-                                static_cast<float>(static_cast<double>(input["value"])));
-    return HandlerResult::ok(focusedResult(api));
-}
-
-HandlerResult focusedCycleDevice(MagdaApi& api, const juce::var& input, const RequestContext&) {
-    api.focused().cycleDevice(static_cast<int>(input["direction"]));
-    return HandlerResult::ok(focusedResult(api));
-}
-
-// ===========================================================================
-// Hardware MIDI out (#2297) — the first operations behind `hardware-midi`
-// ===========================================================================
-
-namespace {
-
-std::vector<juce::uint8> readByteArray(const juce::var& value) {
-    std::vector<juce::uint8> bytes;
-    for (const auto& item : *value.getArray())
-        bytes.push_back(static_cast<juce::uint8>(static_cast<int>(item)));
-    return bytes;
-}
-
-}  // namespace
-
-HandlerResult midiListOutputPorts(MagdaApi& api, const juce::var&, const RequestContext&) {
-    std::vector<juce::var> items;
-    for (const auto& name : api.midi().getOutputPortNames())
-        items.emplace_back(name);
-    return HandlerResult::ok(toJsonArray(items));
-}
-
-HandlerResult midiSend(MagdaApi& api, const juce::var& input, const RequestContext&) {
-    const auto bytes = readByteArray(input["bytes"]);
-    // A channel message only: the schema caps the length at 3 and the status
-    // byte range excludes SysEx framing, but the length still has to match what
-    // the status byte promises — juce::MidiMessage asserts on malformed data
-    // rather than rejecting it.
-    const int expected = juce::MidiMessage::getMessageLengthFromFirstByte(bytes.front());
-    if (static_cast<int>(bytes.size()) != expected)
-        return HandlerResult::fail(ErrorCode::ValidationFailed,
-                                   "status byte " + juce::String(bytes.front()) + " expects " +
-                                       juce::String(expected) + " bytes, got " +
-                                       juce::String(static_cast<int>(bytes.size())));
-
-    const juce::MidiMessage message(bytes.data(), static_cast<int>(bytes.size()));
-    if (!api.midi().sendMidi(input["port"].toString(), message))
-        return HandlerResult::fail(ErrorCode::NotFound, "MIDI output '" + input["port"].toString() +
-                                                            "' cannot be opened");
-    // Delivered to hardware, but no project state changed: `unchanged` keeps
-    // the revision still, the undo stack clean, and change feeds quiet.
-    return HandlerResult::unchanged(acceptedResult());
-}
-
-HandlerResult midiSendSysEx(MagdaApi& api, const juce::var& input, const RequestContext&) {
-    const auto bytes = readByteArray(input["bytes"]);
-    if (!api.midi().sendSysEx(input["port"].toString(), bytes.data(), bytes.size()))
-        return HandlerResult::fail(ErrorCode::NotFound, "MIDI output '" + input["port"].toString() +
-                                                            "' cannot be opened");
-    return HandlerResult::unchanged(acceptedResult());
 }
 
 }  // namespace magda::remote::handlers

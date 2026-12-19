@@ -14,6 +14,7 @@
 #include "magda/daw/core/TrackCommands.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/core/UndoManager.hpp"
+#include "tests/ScopedPresetEnvironment.hpp"
 
 // The device browser lists racks as devices (#3417): a rack device handed to any device add
 // lands as the rack it stands for.
@@ -40,6 +41,7 @@ struct PresetDirectoryScope {
         directory.deleteRecursively();
     }
 
+    magda::test::ScopedPresetEnvironment environment;
     std::string previous;
     juce::File directory;
 };

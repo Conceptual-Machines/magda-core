@@ -61,6 +61,27 @@ double constrainWarpTime(const std::vector<WarpMarker>& markers, int index, doub
 }
 }  // namespace
 
+std::vector<WarpMarker> warpMarkersFromTransients(const juce::Array<double>& transients,
+                                                  double length, double visibleStart,
+                                                  double visibleEnd) {
+    if (!std::isfinite(length) || length <= 0.0)
+        return {};
+
+    // The detector places an onset a few ms into its hit; one this close to the clip's start
+    // is the hit the start marker already stands for.
+    constexpr double kSameHitSeconds = 0.01;
+
+    std::vector<WarpMarker> markers{{0.0, 0.0}};
+    if (visibleStart > 0.0 && visibleStart < length)
+        markers.push_back({visibleStart, visibleStart});
+    for (const double time : transients)
+        if (time >= visibleStart + kSameHitSeconds && time <= visibleEnd && time > 0.0 &&
+            time < length)
+            markers.push_back({time, time});
+    markers.push_back({length, length});
+    return markers;
+}
+
 void seedWarpMarkersFromTransients(ClipId clipId, double bpm) {
     auto& manager = ClipManager::getInstance();
     const auto* clip = manager.getClip(clipId);
@@ -72,16 +93,12 @@ void seedWarpMarkersFromTransients(ClipId clipId, double bpm) {
     const auto* transients =
         AudioThumbnailManager::getInstance().getCachedTransients(event->sourceFilePath());
     std::vector<WarpMarker> markers;
-    if (transients != nullptr && std::isfinite(length) && length > 0.0) {
-        // Identity markers at the transients the clip shows, between the two boundaries.
+    if (transients != nullptr) {
         const double visibleStart = event->anchorSeconds();
-        const double visibleEnd =
-            visibleStart + event->timelineToSource(clip->getTimelineLength(bpm));
-        markers.push_back({0.0, 0.0});
-        for (const double time : *transients)
-            if (time >= visibleStart && time <= visibleEnd && time > 0.0 && time < length)
-                markers.push_back({time, time});
-        markers.push_back({length, length});
+        markers = warpMarkersFromTransients(
+            *transients, length, visibleStart,
+            visibleStart + event->sourceExtentSeconds(clip->placement.lengthBeats,
+                                                      clip->getTimelineLength(bpm)));
     }
     storeMarkers(clipId, markers);
 }
@@ -95,9 +112,9 @@ void clearWarpMarkers(ClipId clipId) {
 // =============================================================================
 
 AddWarpMarkerCommand::AddWarpMarkerCommand(ClipId clipId, double sourceTime, double warpTime)
-    : clipId_(clipId), sourceTime_(sourceTime), warpTime_(warpTime) {}
+    : ClipEditCommand(clipId), clipId_(clipId), sourceTime_(sourceTime), warpTime_(warpTime) {}
 
-void AddWarpMarkerCommand::execute() {
+void AddWarpMarkerCommand::apply() {
     auto* event = primaryEventOf(ClipManager::getInstance().getClip(clipId_));
     if (!event || !std::isfinite(sourceTime_) || !std::isfinite(warpTime_))
         return;
@@ -127,9 +144,9 @@ void AddWarpMarkerCommand::undo() {
 // =============================================================================
 
 MoveWarpMarkerCommand::MoveWarpMarkerCommand(ClipId clipId, int index, double newWarpTime)
-    : clipId_(clipId), index_(index), newWarpTime_(newWarpTime) {}
+    : ClipEditCommand(clipId), clipId_(clipId), index_(index), newWarpTime_(newWarpTime) {}
 
-void MoveWarpMarkerCommand::execute() {
+void MoveWarpMarkerCommand::apply() {
     auto* event = primaryEventOf(ClipManager::getInstance().getClip(clipId_));
     auto markers = getClipWarpMarkers(clipId_);
     if (!event || !std::isfinite(newWarpTime_) || index_ < 0 ||
@@ -156,7 +173,7 @@ bool MoveWarpMarkerCommand::canMergeWith(const UndoableCommand* other) const {
     return clipId_ == otherMove->clipId_ && index_ == otherMove->index_;
 }
 
-void MoveWarpMarkerCommand::mergeWith(const UndoableCommand* other) {
+void MoveWarpMarkerCommand::mergeFrom(const UndoableCommand* other) {
     if (const auto* otherMove = dynamic_cast<const MoveWarpMarkerCommand*>(other))
         newWarpTime_ = otherMove->newWarpTime_;
 }
@@ -166,9 +183,9 @@ void MoveWarpMarkerCommand::mergeWith(const UndoableCommand* other) {
 // =============================================================================
 
 RemoveWarpMarkerCommand::RemoveWarpMarkerCommand(ClipId clipId, int index)
-    : clipId_(clipId), index_(index) {}
+    : ClipEditCommand(clipId), clipId_(clipId), index_(index) {}
 
-void RemoveWarpMarkerCommand::execute() {
+void RemoveWarpMarkerCommand::apply() {
     auto* event = primaryEventOf(ClipManager::getInstance().getClip(clipId_));
     auto markers = getClipWarpMarkers(clipId_);
     if (!event || index_ < 0 || index_ >= static_cast<int>(markers.size()))

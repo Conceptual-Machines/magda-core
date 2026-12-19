@@ -18,13 +18,27 @@ target_sources(magda_daw PRIVATE
     osc_command_sink_live.cpp
     osc_feedback_live.cpp
     remote_api.cpp
+    remote_api_chain_json.cpp
     remote_api_projection.cpp
+    remote_midi_expression.cpp
     remote_batch.cpp
     remote_handlers.cpp
+    remote_content_commands.cpp
     remote_parameter_handlers.cpp
+    remote_control_handlers.cpp
+    remote_marker_handlers.cpp
+    remote_view_handlers.cpp
     remote_sidechain_handlers.cpp
     remote_speech_analysis.cpp
+    remote_phase_analysis.cpp
+    remote_health_analysis.cpp
+    remote_history.cpp
+    remote_edit_operations.cpp
+    remote_pad_operations.cpp
+    remote_proposals.cpp
+    remote_mix_analysis.cpp
     remote_speech_to_text.cpp
+    remote_mcp_prompts.cpp
     remote_scopes.cpp
     remote_clients.cpp
     remote_audit.cpp
@@ -33,6 +47,8 @@ target_sources(magda_daw PRIVATE
     remote_engine_jobs.cpp
     remote_service.cpp
     remote_changes.cpp
+    remote_edit_stream.cpp
+    remote_edit_scope.cpp
     remote_model_bridge_live.cpp
     remote_subscriptions.cpp
     remote_meters_live.cpp
@@ -42,6 +58,8 @@ target_sources(magda_daw PRIVATE
     remote_mcp_server.cpp
     remote_websocket_server.cpp
     remote_api_host.cpp
+    remote_process.cpp
+    remote_api_scope_policy.cpp
     remote_openrpc.cpp
     # Headers (listed for IDE visibility)
     magda_api.hpp
@@ -61,6 +79,8 @@ target_sources(magda_daw PRIVATE
     project_api_live.hpp
     undo_api.hpp
     undo_api_live.hpp
+    view_api.hpp
+    view_api_live.hpp
     midi_api.hpp
     midi_api_live.hpp
     transport_api.hpp
@@ -72,7 +92,12 @@ target_sources(magda_daw PRIVATE
     groove_api.hpp
     groove_api_live.hpp
     remote_api.hpp
+    remote_edit_stream.hpp
+    remote_edit_scope.hpp
+    remote_edit_operations.hpp
+    remote_pad_operations.hpp
     remote_handlers.hpp
+    remote_project_commands.hpp
     remote_handler_fields.hpp
     remote_scopes.hpp
     remote_clients.hpp

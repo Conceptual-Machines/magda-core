@@ -190,7 +190,7 @@ TEST_CASE("Rings' declared tail follows its settings", "[mutable][rings][tail]")
 
 //==============================================================================
 // Sweeps. Tagged with a leading dot, so Catch2 leaves them out of a bare run and
-// `magda_tests "[mutable-sweep]"` still picks them up. They follow every decay
+// `magda_device_tests "[mutable-sweep]"` still picks them up. They follow every decay
 // to silence at +12 dB and the extremes of the keyboard, which costs a few
 // minutes of rendering.
 

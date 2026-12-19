@@ -19,6 +19,8 @@
 #include <filesystem>
 #include <memory>
 
+#include "PresetDbIndexer.hpp"
+
 namespace magda::media {
 
 // True when the build includes the ONNX-backed CLAP encoders (semantic
@@ -79,6 +81,10 @@ class MediaDbContext {
     bool wipeAll();
     [[nodiscard]] std::uint64_t mediaRevision() const noexcept;
     void bumpMediaRevision() noexcept;
+
+    /** @brief Index the user's presets and the factory presets; drops an earlier factory folder's
+     * rows. Needs ensureInitialized(). */
+    PresetDbIndexer::Stats indexPresets();
 
     // Force the singleton to release the open DB connection and forget
     // its initAttempted_ latch. Called by the Preferences UI when the

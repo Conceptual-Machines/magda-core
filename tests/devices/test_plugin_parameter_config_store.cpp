@@ -6,8 +6,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cstdlib>
 #include <limits>
+#include <memory>
 
+#include "TestAudioEngine.hpp"
 #include "magda/daw/api/device_api_live.hpp"
+#include "magda/daw/api/magda_api_live.hpp"
+#include "magda/daw/api/remote_handlers.hpp"
+#include "magda/daw/audio/plugin_manager/ExternalPluginState.hpp"
 #include "magda/daw/core/AppPaths.hpp"
 #include "magda/daw/core/ChainWalk.hpp"
 #include "magda/daw/core/DeviceInfo.hpp"
@@ -83,6 +88,14 @@ magda::DeviceInfo makeExternalDevice() {
     return device;
 }
 
+/** @brief An engine whose hosted instance reports every parameter makeExternalDevice() has. */
+class ReportingEngine final : public magda::test::TestAudioEngine {
+  public:
+    magda::HostParameters describeDeviceParameters(const magda::ChainNodePath&) const override {
+        return {.parameters = makeExternalDevice().parameters};
+    }
+};
+
 }  // namespace
 
 TEST_CASE("A non-finite detected range is dropped on load", "[param-config-store][2623]") {
@@ -143,26 +156,6 @@ TEST_CASE("parameter config save and load round-trip", "[param-config-store]") {
     REQUIRE(*loaded->entries[2].scale == magda::ParameterScale::Discrete);
     REQUIRE(loaded->entries[2].choices.has_value());
     REQUIRE(*loaded->entries[2].choices == std::vector<juce::String>{"LP", "BP", "HP"});
-}
-
-TEST_CASE("A plugin's control style override reaches its device", "[param-config-store]") {
-    TempDataDir temp;
-    auto device = makeExternalDevice();
-
-    auto config = store::fromDevice(device);
-    REQUIRE(config.controlStyle.isEmpty());
-    config.controlStyle = "knobs";
-    REQUIRE(store::save(device.uniqueId, config));
-    REQUIRE(store::load(device.uniqueId)->controlStyle == "knobs");
-
-    REQUIRE(store::applyToDevice(device.uniqueId, device));
-    REQUIRE(device.controlStyle == "knobs");
-
-    // Clearing the override puts the device back on the global preference.
-    config.controlStyle.clear();
-    REQUIRE(store::save(device.uniqueId, config));
-    REQUIRE(store::applyToDevice(device.uniqueId, device));
-    REQUIRE(device.controlStyle.isEmpty());
 }
 
 TEST_CASE("fromDevice describes every parameter, unselected device ticks nothing",
@@ -552,5 +545,174 @@ TEST_CASE("A partial config update keeps the selections of a device with no conf
     CHECK(live.miniMixerParameters == std::vector<int>{2});
     CHECK(live.aiSoundDesignerParameters == std::vector<int>{0});
 
+    tm.clearAllTracks();
+}
+
+TEST_CASE("A hosted plugin with no selection shows no knobs", "[param-config-store][3218]") {
+    auto hosted = makeExternalDevice();
+    CHECK_FALSE(hosted.showsEveryParameter());
+
+    magda::DeviceInfo internal;
+    internal.format = magda::PluginFormat::Internal;
+    CHECK(internal.showsEveryParameter());
+    internal.visibleParameters = {1};
+    CHECK_FALSE(internal.showsEveryParameter());
+}
+
+TEST_CASE("A touched parameter's knob goes after the others and is saved for the plugin",
+          "[param-config-store][3218]") {
+    TempDataDir temp;
+    magda::TrackManager::getInstance().clearAllTracks();
+
+    auto device = makeExternalDevice();
+    REQUIRE(store::addKnob(device, 2));
+
+    auto loaded = makeExternalDevice();
+    REQUIRE(store::applyToDevice(loaded));
+    CHECK(loaded.visibleParameters == std::vector<int>{2});
+
+    REQUIRE(store::addKnob(loaded, 0));
+    CHECK_FALSE(store::addKnob(loaded, 2));
+
+    auto reloaded = makeExternalDevice();
+    REQUIRE(store::applyToDevice(reloaded));
+    CHECK(reloaded.visibleParameters == std::vector<int>{2, 0});
+
+    // The order survives the file being read back from scratch.
+    const auto config = store::load("VST3-Surge-XT-1a2b3c4d");
+    REQUIRE(config.has_value());
+    CHECK(config->entries[2].knobOrder == 0);
+    CHECK(config->entries[0].knobOrder == 1);
+    CHECK_FALSE(config->entries[1].knobOrder.has_value());
+}
+
+TEST_CASE("An internal device is not given knobs by touch", "[param-config-store][3218]") {
+    TempDataDir temp;
+    auto device = makeExternalDevice();
+    device.format = magda::PluginFormat::Internal;
+    CHECK_FALSE(store::addKnob(device, 1));
+    CHECK_FALSE(store::load("VST3-Surge-XT-1a2b3c4d").has_value());
+}
+
+TEST_CASE("Selections resolve against everything the plugin reports",
+          "[param-config-store][3218]") {
+    // A hosted device's own array holds only the parameters something addresses (#2629).
+    TempDataDir temp;
+    auto config = store::fromDevice(makeExternalDevice());
+    config.entries[0].visible = true;
+    config.entries[2].visible = true;
+    config.entries[2].unit = "kHz";
+    config.entries[1].unit = "ms";
+    REQUIRE(store::save("VST3-Surge-XT-1a2b3c4d", config));
+
+    const auto reported = makeExternalDevice().parameters;
+    auto model = makeExternalDevice();
+    model.parameters.erase(model.parameters.begin(), model.parameters.begin() + 2);
+
+    REQUIRE(store::applyToDevice("VST3-Surge-XT-1a2b3c4d", model, reported));
+    CHECK(model.visibleParameters == std::vector<int>{0, 2});
+    REQUIRE(model.parameters.size() == 1);
+    CHECK(model.parameters[0].unit == "kHz");
+}
+
+TEST_CASE("A unit chosen on a knob is saved for the plugin", "[param-config-store][3218]") {
+    TempDataDir temp;
+    magda::TrackManager::getInstance().clearAllTracks();
+
+    auto device = makeExternalDevice();
+    device.visibleParameters = {1};
+    REQUIRE(store::setUnit(device, 1, "ms"));
+
+    auto loaded = makeExternalDevice();
+    REQUIRE(store::applyToDevice(loaded));
+    CHECK(loaded.parameters[1].unit == "ms");
+    CHECK(loaded.visibleParameters == std::vector<int>{1});
+
+    REQUIRE(store::setUnit(loaded, 1, {}));
+    auto cleared = makeExternalDevice();
+    REQUIRE(store::applyToDevice(cleared));
+    CHECK(cleared.parameters[1].unit.isEmpty());
+}
+
+TEST_CASE("The API configures the parameters a hosted plugin reports, not only the mirrored ones",
+          "[param-config-store][3607]") {
+    // A fresh plugin's model mirrors none of its parameters; the wire indices are what it reports.
+    TempDataDir temp;
+    auto& tm = magda::TrackManager::getInstance();
+    tm.clearAllTracks();
+    ReportingEngine engine;
+    tm.setAudioEngine(&engine);
+
+    const auto trackId = tm.createTrack("Track");
+    auto device = makeExternalDevice();
+    device.parameters.clear();
+    const auto path = tm.findDevicePath(tm.addDeviceToTrack(trackId, device));
+
+    magda::DeviceApiLive devices;
+    magda::DeviceParameterConfigUpdate agents;
+    agents.aiAgentParameters = std::vector<int>{1, 2};
+    CHECK(devices.setDeviceParameterConfig(path, agents));
+
+    const auto saved = store::load(device.uniqueId);
+    REQUIRE(saved.has_value());
+    REQUIRE(saved->entries.size() == 3);
+    CHECK_FALSE(saved->entries[0].aiAgent);
+    CHECK(saved->entries[1].aiAgent);
+    CHECK(saved->entries[2].aiAgent);
+
+    // The running instance takes it at once, so the agent may write the parameter.
+    const auto* live = tm.getDeviceInChainByPath(path);
+    REQUIRE(live != nullptr);
+    CHECK(live->aiSoundDesignerParameters == std::vector<int>{1, 2});
+    CHECK(devices.setDeviceParameter(path, 1, 50.0f));
+    CHECK_FALSE(devices.setDeviceParameter(path, 0, 400.0f));
+
+    // A later update builds on the saved one.
+    magda::DeviceParameterConfigUpdate knobs;
+    knobs.visibleParameters = std::vector<int>{0};
+    CHECK(devices.setDeviceParameterConfig(path, knobs));
+    const auto again = store::load(device.uniqueId);
+    REQUIRE(again.has_value());
+    CHECK(again->entries[0].visible);
+    CHECK(again->entries[2].aiAgent);
+
+    tm.setAudioEngine(nullptr);
+    tm.clearAllTracks();
+}
+
+TEST_CASE("setParameterConfig overrides a parameter the hosted plugin's model does not mirror",
+          "[param-config-store][3607]") {
+    TempDataDir temp;
+    auto& tm = magda::TrackManager::getInstance();
+    tm.clearAllTracks();
+    ReportingEngine engine;
+    tm.setAudioEngine(&engine);
+
+    const auto trackId = tm.createTrack("Track");
+    auto device = makeExternalDevice();
+    device.parameters.clear();
+    const auto path = tm.findDevicePath(tm.addDeviceToTrack(trackId, device));
+
+    auto override_ = std::make_unique<juce::DynamicObject>();
+    override_->setProperty("index", 2);
+    override_->setProperty("unit", "dB");
+    juce::Array<juce::var> overrides{juce::var(override_.release())};
+    auto input = std::make_unique<juce::DynamicObject>();
+    input->setProperty("devicePath", magda::remote::toJson(magda::remote::makeDevicePathDto(path)));
+    input->setProperty("parameterOverrides", overrides);
+    input->setProperty("aiAgentParameters", juce::Array<juce::var>{2});
+
+    magda::MagdaApiLive api;
+    const auto result = magda::remote::handlers::devicesSetParameterConfig(
+        api, juce::var(input.release()), magda::remote::RequestContext{});
+    CHECK_FALSE(result.error.has_value());
+
+    const auto saved = store::load(device.uniqueId);
+    REQUIRE(saved.has_value());
+    REQUIRE(saved->entries.size() == 3);
+    CHECK(saved->entries[2].unit == "dB");
+    CHECK(saved->entries[2].aiAgent);
+
+    tm.setAudioEngine(nullptr);
     tm.clearAllTracks();
 }

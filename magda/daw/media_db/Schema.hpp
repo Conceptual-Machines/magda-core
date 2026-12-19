@@ -68,7 +68,9 @@ CREATE TABLE IF NOT EXISTS media_file (
 
     -- Preset rows only. NULL for kind='audio'/'clip'. Mirrors the on-disk
     -- folder split under <PresetsDir>/{Chains,Racks,Devices}/.
-    preset_kind TEXT CHECK (preset_kind IN ('chain','rack','device'))
+    preset_kind TEXT CHECK (preset_kind IN ('chain','rack','device')),
+    -- Preset rows only: "Bass/Reese", levels joined by '/' (#3598).
+    category    TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_media_file_kind   ON media_file (kind);
@@ -111,9 +113,32 @@ CREATE TABLE IF NOT EXISTS media_metadata (
     PRIMARY KEY (file_id, key)
 );
 
+-- The devices a preset loads (#3467): one row for a device preset, one per
+-- device inside a rack or chain. format is 'MAGDA' for a built-in device.
+CREATE TABLE IF NOT EXISTS media_preset_device (
+    file_id         INTEGER NOT NULL REFERENCES media_file(id) ON DELETE CASCADE,
+    name            TEXT    NOT NULL,
+    format          TEXT,
+    role            TEXT CHECK (role IN ('instrument','effect'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_media_preset_device_file ON media_preset_device (file_id);
+CREATE INDEX IF NOT EXISTS idx_media_preset_device_name ON media_preset_device (name);
+
+-- What the library last did, by key: the version that last indexed presets (#3240).
+CREATE TABLE IF NOT EXISTS media_setting (
+    key             TEXT    PRIMARY KEY,
+    value           TEXT    NOT NULL
+);
+
+)SQL";
+
+// Contentless, so the text is not stored twice; contentless_delete lets a row be deleted without
+// its original text (SQLite 3.43+).
+inline constexpr const char* kSearchIndexSql = R"SQL(
 CREATE VIRTUAL TABLE IF NOT EXISTS media_fts USING fts5(
     path_text, tag_text,
-    content='', tokenize='unicode61 remove_diacritics 2'
+    content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 2'
 );
 )SQL";
 
