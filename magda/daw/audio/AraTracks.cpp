@@ -3,6 +3,8 @@
 
 #include "AraTracks.hpp"
 
+#include <functional>
+
 #include "core/ChainWalk.hpp"
 #include "core/ClipManager.hpp"
 #include "core/TrackManager.hpp"
@@ -13,34 +15,59 @@ namespace magda {
 namespace {
 
 /** @brief The installed plugin @p device names, if the scan says it offers ARA. */
-std::optional<juce::String> araName(const DeviceInfo& device) {
+std::optional<AraPluginType> araType(const DeviceInfo& device) {
     if (device.format == PluginFormat::Internal || device.uniqueId.isEmpty())
         return std::nullopt;
     // Clip paints ask this per clip: matching against the whole known list was 92% of a
     // zoom step's paint time.
     for (const auto& type : PluginService::getInstance().araTypes())
         if (type.matchesIdentifierString(device.uniqueId))
-            return type.name;
+            return AraPluginType{.name = type.name, .format = type.pluginFormatName};
     return std::nullopt;
 }
 
 }  // namespace
 
-std::optional<juce::String> araPluginOnTrack(TrackId trackId) {
+namespace {
+
+/** @brief Calls @p visit with each ARA plugin on @p trackId, in chain order, until it returns
+ * false. */
+void forEachAraPlugin(TrackId trackId, const std::function<bool(AraPluginType)>& visit) {
     const auto* track = TrackManager::getInstance().getTrack(trackId);
     if (track == nullptr)
-        return std::nullopt;
+        return;
 
-    std::optional<juce::String> found;
-    const auto visit = [&found](const DeviceInfo& device, const ChainNodePath&) {
-        found = araName(device);
-        return !found.has_value();
+    bool going = true;
+    const auto check = [&](const DeviceInfo& device) {
+        if (auto type = araType(device))
+            going = visit(std::move(*type));
+        return going;
     };
-    chain_walk::forEachDevice(track->chain.fxChainElements, ChainNodePath::trackLevel(trackId),
-                              chain_walk::Pads::Skip, visit);
+    chain_walk::forEachDevice(
+        track->chain.fxChainElements, ChainNodePath::trackLevel(trackId), chain_walk::Pads::Skip,
+        [&check](const DeviceInfo& device, const ChainNodePath&) { return check(device); });
     for (const auto& element : track->chain.postFxChainElements)
-        if (!found)
-            found = araName(element.device);
+        if (going)
+            check(element.device);
+}
+
+}  // namespace
+
+bool hasAraPlugin(TrackId trackId, const AraPluginType& plugin) {
+    bool found = false;
+    forEachAraPlugin(trackId, [&](const AraPluginType& type) {
+        found = type.name == plugin.name && type.format == plugin.format;
+        return !found;
+    });
+    return found;
+}
+
+std::optional<juce::String> araPluginOnTrack(TrackId trackId) {
+    std::optional<juce::String> found;
+    forEachAraPlugin(trackId, [&found](AraPluginType type) {
+        found = std::move(type.name);
+        return false;
+    });
     return found;
 }
 
