@@ -4856,6 +4856,364 @@
       "x-transport-scoped": false
     },
     {
+      "name": "clips.waveformImage",
+      "summary": "An image (PNG) of an arrangement audio clip's waveform, drawn as the arrange view draws it (warp, loops, clip gain), under a bar ruler, for a beat range of the clip (default: all of it). pending means its peaks had not loaded yet; ask again",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "clipId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        {
+          "name": "startBeat",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "endBeat",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "width",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 4000
+          }
+        },
+        {
+          "name": "height",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 80,
+            "maximum": 1200
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "clipId": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "pending": {
+              "type": "boolean"
+            },
+            "start": {
+              "type": "object",
+              "properties": {
+                "beat": {
+                  "type": "number"
+                },
+                "bar": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "beatInBar": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "beat",
+                "bar",
+                "beatInBar"
+              ],
+              "additionalProperties": false
+            },
+            "end": {
+              "type": "object",
+              "properties": {
+                "beat": {
+                  "type": "number"
+                },
+                "bar": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "beatInBar": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "beat",
+                "bar",
+                "beatInBar"
+              ],
+              "additionalProperties": false
+            },
+            "image": {
+              "type": "object",
+              "properties": {
+                "mimeType": {
+                  "type": "string",
+                  "enum": [
+                    "image/png",
+                    "image/jpeg"
+                  ]
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "data": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mimeType",
+                "width",
+                "height",
+                "data"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "clipId",
+            "start",
+            "end",
+            "pending",
+            "image"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "read",
+      "x-required-scope": "read",
+      "x-transport-scoped": false
+    },
+    {
+      "name": "clips.spectrogramImage",
+      "summary": "An image (PNG) of an arrangement audio clip's spectrogram, time by log frequency (30 Hz to 20 kHz, lines at 100 Hz, 1 kHz and 10 kHz), under a bar ruler, for a beat range of the clip (default: all of it); looped and reversed clips are refused. pending means it was still being computed; ask again",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "clipId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        {
+          "name": "startBeat",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "endBeat",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "width",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 4000
+          }
+        },
+        {
+          "name": "height",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 80,
+            "maximum": 1200
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "clipId": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "pending": {
+              "type": "boolean"
+            },
+            "start": {
+              "type": "object",
+              "properties": {
+                "beat": {
+                  "type": "number"
+                },
+                "bar": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "beatInBar": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "beat",
+                "bar",
+                "beatInBar"
+              ],
+              "additionalProperties": false
+            },
+            "end": {
+              "type": "object",
+              "properties": {
+                "beat": {
+                  "type": "number"
+                },
+                "bar": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "beatInBar": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "beat",
+                "bar",
+                "beatInBar"
+              ],
+              "additionalProperties": false
+            },
+            "image": {
+              "type": "object",
+              "properties": {
+                "mimeType": {
+                  "type": "string",
+                  "enum": [
+                    "image/png",
+                    "image/jpeg"
+                  ]
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "data": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mimeType",
+                "width",
+                "height",
+                "data"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "clipId",
+            "start",
+            "end",
+            "pending",
+            "image"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "read",
+      "x-required-scope": "read",
+      "x-transport-scoped": false
+    },
+    {
       "name": "markers.list",
       "summary": "List the project's timeline markers by position",
       "paramStructure": "by-name",

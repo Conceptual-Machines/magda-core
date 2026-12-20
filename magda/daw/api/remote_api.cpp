@@ -3381,6 +3381,32 @@ OperationRegistry::OperationRegistry() {
             },"additionalProperties":false
         })json"),
         screenshotResult);
+    auto clipImageResult = parseSchema(R"json({"type":"object","properties":{
+        "clipId":{"type":"integer"},"pending":{"type":"boolean"}
+    },"required":["clipId","start","end","pending","image"],"additionalProperties":false})json");
+    clipImageResult["properties"].getDynamicObject()->setProperty("start", barPositionSchema);
+    clipImageResult["properties"].getDynamicObject()->setProperty("end", barPositionSchema);
+    clipImageResult["properties"].getDynamicObject()->setProperty("image", imageSchema);
+    const auto clipImageInput = operationInputSchema(R"json({
+        "type":"object","properties":{
+            "clipId":{"type":"integer","minimum":0},
+            "startBeat":{"type":"number","minimum":0},
+            "endBeat":{"type":"number","minimum":0},
+            "width":{"type":"integer","minimum":200,"maximum":4000},
+            "height":{"type":"integer","minimum":80,"maximum":1200}
+        },"required":["clipId"],"additionalProperties":false
+    })json");
+    add("clips.waveformImage",
+        "An image (PNG) of an arrangement audio clip's waveform, drawn as the arrange view draws "
+        "it (warp, loops, clip gain), under a bar ruler, for a beat range of the clip (default: "
+        "all of it). pending means its peaks had not loaded yet; ask again",
+        OperationAccess::Read, &handlers::clipsWaveformImage, clipImageInput, clipImageResult);
+    add("clips.spectrogramImage",
+        "An image (PNG) of an arrangement audio clip's spectrogram, time by log frequency (30 Hz "
+        "to 20 kHz, lines at 100 Hz, 1 kHz and 10 kHz), under a bar ruler, for a beat range of "
+        "the clip (default: all of it); looped and reversed clips are refused. pending means it "
+        "was still being computed; ask again",
+        OperationAccess::Read, &handlers::clipsSpectrogramImage, clipImageInput, clipImageResult);
     add("markers.list", "List the project's timeline markers by position", OperationAccess::Read,
         &handlers::markersList, emptyObjectSchema(), arraySchema(markerSchema));
     add("markers.create", "Add a named timeline marker at a beat; one marker per position",

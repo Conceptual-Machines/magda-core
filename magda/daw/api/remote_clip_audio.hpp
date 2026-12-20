@@ -65,20 +65,10 @@ inline double beatOf(const ClipInfo& clip, const AudioEvent& event, double secon
     return ClipOperations::unloopedTimelineBeat(clip, event, seconds, tempo.bpm, tempo.map);
 }
 
-/// The source second heard at @p beat; beatOf rises with the source, so bisection finds it.
+/// The source second heard at @p beat of an unlooped clip.
 inline double secondsAt(const ClipInfo& clip, const AudioEvent& event, double beat,
-                        const ClipTempo& tempo, double duration) {
-    double low = 0.0;
-    double high = duration;
-    if (beatOf(clip, event, low, tempo) >= beat)
-        return low;
-    if (beatOf(clip, event, high, tempo) <= beat)
-        return high;
-    for (int i = 0; i < 60; ++i) {
-        const double middle = 0.5 * (low + high);
-        (beatOf(clip, event, middle, tempo) < beat ? low : high) = middle;
-    }
-    return 0.5 * (low + high);
+                        const ClipTempo& tempo) {
+    return ClipOperations::unloopedSourceSeconds(clip, event, beat, tempo.bpm, tempo.map);
 }
 
 /// The part of one event a clip plays, as a stretch of its source file.
@@ -108,8 +98,8 @@ inline std::vector<PlayedSegment> playedSegments(const ClipInfo& clip, double ra
         segments.push_back({
             .eventId = event.id,
             .file = juce::File(event.sourceFilePath()),
-            .sourceStart = secondsAt(clip, event, firstBeat, tempo, duration),
-            .sourceEnd = secondsAt(clip, event, lastBeat, tempo, duration),
+            .sourceStart = secondsAt(clip, event, firstBeat, tempo),
+            .sourceEnd = secondsAt(clip, event, lastBeat, tempo),
             .firstBeat = firstBeat,
             .lastBeat = lastBeat,
             .left = event.leftChannelActive,

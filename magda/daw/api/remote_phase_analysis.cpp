@@ -201,9 +201,8 @@ HandlerResult clipsAnalyzePhase(MagdaApi& api, const juce::var& input,
                                        "clip " + juce::String(clips[i]->id) +
                                            " changes event inside the range; give a startBeat "
                                            "and endBeat inside one event of each clip");
-        const double duration = event->sourceDurationSeconds();
-        const double start = secondsAt(*clips[i], *event, first, tempo, duration);
-        durations[i] = secondsAt(*clips[i], *event, last, tempo, duration) - start;
+        const double start = secondsAt(*clips[i], *event, first, tempo);
+        durations[i] = secondsAt(*clips[i], *event, last, tempo) - start;
         work->sources[i] = {.file = juce::File(event->sourceFilePath()),
                             .sourceStart = start,
                             .left = event->leftChannelActive,
