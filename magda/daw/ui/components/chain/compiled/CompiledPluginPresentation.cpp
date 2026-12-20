@@ -35,6 +35,8 @@ const CompiledPresentationSpec& getMagdaGatePresentation();
 const CompiledPresentationSpec& getMagdaUtilityPresentation();
 const CompiledPresentationSpec& getArpeggiatorPresentation();
 const CompiledPresentationSpec& getStrumPresentation();
+const CompiledPresentationSpec& getMidiFilterPresentation();
+const CompiledPresentationSpec& getMidiKeyPresentation();
 const CompiledPresentationSpec& getMagdaKickPresentation();
 const CompiledPresentationSpec& getMagdaSnarePresentation();
 const CompiledPresentationSpec& getMagdaClapPresentation();
@@ -65,6 +67,7 @@ std::span<const CompiledPresentationSpec* const> builtIns() {
         &getMagdaClapPresentation(),      &getMagdaHatPresentation(),
         &getMagdaTomPresentation(),       &getToneGeneratorPresentation(),
         &getExternalInsertPresentation(), &getKeysPresentation(),
+        &getMidiFilterPresentation(),     &getMidiKeyPresentation(),
     };
     return {kAllPresentations, std::size(kAllPresentations)};
 }

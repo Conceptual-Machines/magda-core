@@ -81,6 +81,8 @@ target_sources(magda_daw_app PRIVATE
     compiled/DrumHitPreview.cpp
     compiled/DrumVoiceLayout.cpp
     compiled/DrumVoicePanel.cpp
+    compiled/MidiFilterMonitorPanel.cpp
+    compiled/MidiKeyKeyboardPanel.cpp
     compiled/StrumOnsetsPanel.cpp
     compiled/CompiledPluginPresentation.cpp
     compiled/DevicePresentationRegistry.cpp
@@ -210,6 +212,8 @@ target_sources(magda_daw_app PRIVATE
     compiled/DrumHitPreview.hpp
     compiled/DrumVoiceLayout.hpp
     compiled/DrumVoicePanel.hpp
+    compiled/MidiFilterMonitorPanel.hpp
+    compiled/MidiKeyKeyboardPanel.hpp
     compiled/StrumOnsetsPanel.hpp
     compiled/CompiledPluginPresentation.hpp
     compiled/DevicePresentationRegistry.hpp

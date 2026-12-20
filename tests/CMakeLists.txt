@@ -141,6 +141,8 @@ set(TEST_SOURCES
     devices/test_arpeggiator_transport.cpp
     devices/test_midi_strum_lifecycle.cpp
     devices/test_midi_strum_provenance.cpp
+    devices/test_midi_note_rules.cpp
+    devices/test_midi_key_filter_devices.cpp
     devices/test_device_ui_context.cpp
     devices/test_device_telemetry_sources.cpp
     ui/test_levels_ui.cpp
