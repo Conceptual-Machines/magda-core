@@ -321,6 +321,15 @@ class CurveEditorBase : public juce::Component {
     virtual void syncSelectionState();
 
   private:
+    /**
+     * @brief Detaches the point, handle and tension components and deletes them on a later
+     * message: a rebuild runs inside a commit that one of their own callbacks started.
+     */
+    void retireChildComponents();
+
+    std::vector<std::unique_ptr<juce::Component>> retiredComponents_;
+    bool retiredCleanupPending_ = false;
+
     /// How far outside the editor a curve vertex may sit before the pen cuts it.
     static constexpr double kCurveMargin = 64.0;
 
