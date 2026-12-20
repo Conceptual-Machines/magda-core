@@ -143,6 +143,9 @@ class MagdaApiLive : public MagdaApi {
     void setViewHooks(ViewApiLive::TimelineFn timeline, ViewApiLive::CaptureFn capture) {
         view_.setHooks(std::move(timeline), std::move(capture));
     }
+    void setClipImageHook(ViewApiLive::ClipImageFn clipImage) {
+        view_.setClipImageHook(std::move(clipImage));
+    }
 
     void setProjectMarkersAccess(std::function<std::vector<ProjectTimelineMarker>()> read,
                                  std::function<void(std::vector<ProjectTimelineMarker>)> write) {

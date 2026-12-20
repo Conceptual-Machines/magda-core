@@ -30,6 +30,25 @@ struct TimelineImage {
     std::vector<ClipId> clipsWithoutWaveform;
 };
 
+enum class ClipImageKind { Waveform, Spectrogram };
+
+/** @brief One audio clip over a beat range it plays, which the caller has checked (#3750). */
+struct ClipImageRequest {
+    ClipId clipId = INVALID_CLIP_ID;
+    ClipImageKind kind = ClipImageKind::Waveform;
+    double startBeat = 0.0;
+    double endBeat = 0.0;
+    int width = 1200;
+    int height = 300;
+};
+
+struct ClipImage {
+    /// Null when the clip is gone.
+    juce::Image image;
+    /// Drawn before the clip's peaks or spectrogram had loaded; asking again shows them.
+    bool pending = false;
+};
+
 struct WindowImage {
     juce::String name;
     juce::Image image;
@@ -52,6 +71,7 @@ class ViewApi {
 
     virtual std::optional<TimelineImage> timelineImage(const TimelineImageRequest& request) = 0;
     virtual std::optional<WindowCapture> captureWindows(bool allWindows, int maxWidth) = 0;
+    virtual std::optional<ClipImage> clipImage(const ClipImageRequest& request) = 0;
 };
 
 }  // namespace magda

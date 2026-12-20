@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "AudioClipTestHelpers.hpp"
 #include "MockMagdaApi.hpp"
 #include "RemoteTestScopes.hpp"
 #include "magda/daw/api/remote_mcp.hpp"
@@ -138,6 +139,89 @@ TEST_CASE("ui.screenshot returns each captured window as a JPEG", "[remote][view
     CHECK(result["uncapturedWindowNames"][0].toString() == "Minimised Editor");
     CHECK(validateJson(result, OperationRegistry::instance().find("ui.screenshot")->outputSchema)
               .empty());
+}
+
+namespace {
+
+/// An audio clip on beats 4 to 12, and a hook that draws any clip and keeps the request.
+void addAudioClip(MockMagdaApi& api, ClipImageRequest& seen) {
+    ClipInfo clip;
+    clip.id = 7;
+    clip.trackId = 1;
+    clip.setPlacementBeats(4.0, 8.0);
+    magda::test::giveAudioEvent(clip, "clip-image-test.wav", 4.0);
+    api.clips_.clips.emplace(clip.id, clip);
+    ClipInfo notes;
+    notes.id = 8;
+    notes.setMidiContent();
+    notes.setPlacementBeats(0.0, 4.0);
+    api.clips_.clips.emplace(notes.id, notes);
+    api.view_.setClipImageHook([&seen](const ClipImageRequest& request) {
+        seen = request;
+        return std::optional(ClipImage{.image = solid(request.width, request.height),
+                                       .pending = request.kind == ClipImageKind::Spectrogram});
+    });
+}
+
+}  // namespace
+
+TEST_CASE("A clip's waveform and spectrogram images cover the beats it plays (#3750)",
+          "[remote][view]") {
+    const ScopedMessageThreadAssertionDisabler relaxation;
+    MockMagdaApi api;
+    ClipImageRequest seen;
+    addAudioClip(api, seen);
+    RemoteApiService service(api);
+    const auto& schema = OperationRegistry::instance().find("clips.waveformImage")->outputSchema;
+
+    const auto whole = run(service, "clips.waveformImage", object({{"clipId", 7}}));
+    REQUIRE(whole.ok);
+    CHECK(seen.kind == ClipImageKind::Waveform);
+    CHECK(seen.startBeat == 4.0);
+    CHECK(seen.endBeat == 12.0);
+    CHECK(static_cast<int>(whole.result["start"]["bar"]) == 2);
+    CHECK(static_cast<int>(whole.result["end"]["bar"]) == 4);
+    CHECK_FALSE(static_cast<bool>(whole.result["pending"]));
+    CHECK(decoded(whole.result["image"]).getWidth() == 1200);
+    CHECK(validateJson(whole.result, schema).empty());
+
+    const auto part = run(service, "clips.spectrogramImage",
+                          object({{"clipId", 7},
+                                  {"startBeat", 6.0},
+                                  {"endBeat", 20.0},
+                                  {"width", 400},
+                                  {"height", 100}}));
+    REQUIRE(part.ok);
+    CHECK(seen.kind == ClipImageKind::Spectrogram);
+    CHECK(seen.startBeat == 6.0);
+    CHECK(seen.endBeat == 12.0);
+    CHECK(static_cast<bool>(part.result["pending"]));
+    CHECK(decoded(part.result["image"]).getHeight() == 100);
+
+    CHECK(run(service, "clips.waveformImage", object({{"clipId", 99}})).error.code ==
+          ErrorCode::NotFound);
+    CHECK(run(service, "clips.waveformImage", object({{"clipId", 8}})).error.code ==
+          ErrorCode::ValidationFailed);
+    CHECK(run(service, "clips.waveformImage", object({{"clipId", 7}, {"startBeat", 12.0}}))
+              .error.code == ErrorCode::ValidationFailed);
+    api.clips_.clips.at(7).loopEnabled = true;
+    CHECK(run(service, "clips.waveformImage", object({{"clipId", 7}})).ok);
+    CHECK(run(service, "clips.spectrogramImage", object({{"clipId", 7}})).error.code ==
+          ErrorCode::Conflict);
+}
+
+TEST_CASE("The clip images fail cleanly without the app's window (#3750)", "[remote][view]") {
+    const ScopedMessageThreadAssertionDisabler relaxation;
+    MockMagdaApi api;
+    ClipImageRequest seen;
+    addAudioClip(api, seen);
+    api.view_.setClipImageHook({});
+    RemoteApiService service(api);
+    for (const auto* name : {"clips.waveformImage", "clips.spectrogramImage"}) {
+        const auto response = run(service, name, object({{"clipId", 7}}));
+        REQUIRE_FALSE(response.ok);
+        CHECK(response.error.code == ErrorCode::Conflict);
+    }
 }
 
 TEST_CASE("MCP sends a result's image as image content, and its text without the bytes",

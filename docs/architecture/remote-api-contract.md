@@ -529,6 +529,24 @@ minimised ones. Off Windows, native plugin editors are not captured.
 
 Both fail with `conflict` when MAGDA's window is not open.
 
+`clips.waveformImage` and `clips.spectrogramImage` draw one arrangement audio
+clip as a PNG, for looking at a take while editing it (#3750). The range is the
+beats the clip plays, narrowed by an optional `startBeat` and `endBeat`, across
+`width` (1200) by `height` (300) pixels under a bar ruler. The result gives
+`start` and `end` as `timeline.image` does. `pending` is true when the drawing
+ran before the data had loaded; the next call shows it.
+
+- `clips.waveformImage` uses the arrange view's `paintClipWaveform`, so warp,
+  loops, ARA raw clips and clip gain look as they do in the arrangement.
+- `clips.spectrogramImage` draws the audio editor's spectrogram cache: time by
+  log frequency from 30 Hz to 20 kHz (or half the file's rate), with lines at
+  100 Hz, 1 kHz and 10 kHz, levels 90 dB down from the file's loudest cell. It
+  is drawn in narrow slices, each mapped through the clip's own beats, so warp
+  and tempo changes stay in place. Looped and reversed clips are refused.
+
+Like the other images, both fail with `conflict` when MAGDA's window is not
+open.
+
 ### Device telemetry
 
 `devices.readTelemetry` takes a `devicePath` and returns what the device

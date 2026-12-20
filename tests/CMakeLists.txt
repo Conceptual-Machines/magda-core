@@ -1238,6 +1238,9 @@ target_sources(magda_juce_tests PRIVATE
     # timeline.image draws the arrangement with the clip painters (#3699).
     ui/test_timeline_image_juce.cpp
     ../magda/daw/ui/components/timeline/TimelineImage.cpp
+    # clips.waveformImage and clips.spectrogramImage draw one audio clip (#3750).
+    ui/test_clip_image_juce.cpp
+    ../magda/daw/ui/components/timeline/ClipImage.cpp
     ../magda/daw/ui/components/waveform/WaveformGridComponent.cpp
     ../magda/daw/ui/components/waveform/WaveformGridLabels.cpp
     ../magda/daw/ui/components/waveform/GainEnvelopeEditor.cpp
