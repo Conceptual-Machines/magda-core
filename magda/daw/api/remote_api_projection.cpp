@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <tuple>
 
 #include "../audio/DeviceParameterList.hpp"
@@ -306,6 +307,7 @@ void appendRack(const RackInfo& rack, TrackId trackId, std::optional<RackId> par
         chainDto.volumeDb = chain.volume;
         chainDto.pan = chain.pan;
         chainDto.zones = chain.zones;
+        chainDto.noteDelay = chain.noteDelay;
 
         for (const auto& element : chain.elements) {
             if (isDevice(element)) {
@@ -373,10 +375,15 @@ TrackDto makeTrackDto(const TrackInfo& track) {
     dto.type = trackTypeName(track.type);
     dto.name = track.name;
     dto.colourArgb = track.colour.getARGB();
+    dto.role = juce::String(std::string(trackRoleId(track.role)));
     if (track.parentId != INVALID_TRACK_ID)
         dto.parentId = track.parentId;
     dto.childIds = track.childIds;
     dto.volume = track.volume;
+    if (track.volume > 0.0f)
+        dto.volumeDb = 20.0 * std::log10(static_cast<double>(track.volume));
+    else
+        dto.volumeDb.reset();
     dto.pan = track.pan;
     dto.muted = track.muted;
     dto.soloed = track.soloed;
@@ -602,14 +609,40 @@ ClipDto makeClipDto(const ClipInfo& clip, const TempoMap* tempo) {
     return dto;
 }
 
+namespace {
+
+template <typename Point, typename Value>
+MidiExpressionLaneDto expressionLaneDto(const std::vector<Point>& lane, Value Point::*value) {
+    if (lane.empty())
+        return std::nullopt;
+    std::vector<MidiExpressionPointDto> result;
+    result.reserve(lane.size());
+    for (const auto& point : lane)
+        result.push_back({point.beat, point.*value, point.tension});
+    return result;
+}
+
+MidiEventDto noteEventDto(const MidiNote& note) {
+    MidiEventDto dto{note.id, "note",         note.noteNumber,  note.velocity, 0,
+                     0,       note.startBeat, note.lengthBeats, note.keyswitch};
+    dto.pitchExpression =
+        expressionLaneDto(note.pitchExpression, &MidiPitchExpressionPoint::semitones);
+    dto.timbreExpression =
+        expressionLaneDto(note.timbreExpression, &MidiNoteExpressionPoint::value);
+    dto.pressureExpression =
+        expressionLaneDto(note.pressureExpression, &MidiNoteExpressionPoint::value);
+    return dto;
+}
+
+}  // namespace
+
 std::vector<MidiEventDto> makeMidiEventDtos(const ClipInfo& clip) {
     std::vector<MidiEventDto> result;
     result.reserve(clip.midiNotes.size() + clip.midiCCData.size() + clip.midiPitchBendData.size() +
                    clip.midiChannelPressureData.size() + clip.midiPolyAftertouchData.size());
 
     for (const auto& note : clip.midiNotes)
-        result.push_back({note.id, "note", note.noteNumber, note.velocity, 0, 0, note.startBeat,
-                          note.lengthBeats, note.keyswitch});
+        result.push_back(noteEventDto(note));
     for (const auto& cc : clip.midiCCData)
         result.push_back({cc.id, "controlChange", 0, 0, cc.controller, cc.value, cc.beatPosition});
     for (const auto& bend : clip.midiPitchBendData)
@@ -747,6 +780,7 @@ std::vector<DeviceParameterDto> makeDeviceParameterDtos(const DeviceInfo& device
         dto.defaultValue = ParameterUtils::modelToRealValue({info.defaultValue}, info);
         dto.currentValue = ParameterUtils::normalizedToReal(normalized.value, info);
         dto.normalizedValue = normalized.value;
+        dto.text = ParameterUtils::formatValue(static_cast<float>(dto.currentValue), info);
         dto.scale = info.scale;
         dto.choices = info.choices;
         dto.visible = contains(device.visibleParameters, dto.index);
@@ -758,6 +792,28 @@ std::vector<DeviceParameterDto> makeDeviceParameterDtos(const DeviceInfo& device
         dtos.push_back(std::move(dto));
     }
     return dtos;
+}
+
+std::optional<DeviceParameterDto> makeWrittenParameterDto(const DeviceInfo& device,
+                                                          const ChainNodePath& devicePath,
+                                                          int index, double applied) {
+    const auto parameters = deviceParameterList(device, devicePath);
+    auto dtos = makeDeviceParameterDtos(device, devicePath);
+    const auto found = std::ranges::find(dtos, index, &DeviceParameterDto::index);
+    if (found == dtos.end())
+        return std::nullopt;
+    const auto info = std::ranges::find(parameters, index, &ParameterInfo::paramIndex);
+    if (info == parameters.end())
+        return *found;
+
+    const auto real = static_cast<float>(applied);
+    const auto normalized = static_cast<double>(ParameterUtils::realToNormalized(real, *info));
+    constexpr double tolerance = 1.0e-6;
+    found->pending = std::abs(found->normalizedValue - normalized) > tolerance;
+    found->currentValue = applied;
+    found->normalizedValue = normalized;
+    found->text = ParameterUtils::formatValue(real, *info);
+    return *found;
 }
 
 SelectionDto makeSelectionDto(MagdaApi& api) {

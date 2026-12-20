@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "core/ControlTarget.hpp"
 #include "plan/RenderPlan.hpp"
 
 namespace magda {
@@ -69,6 +70,15 @@ struct CompileOptions {
     /// Tracks holding a device this build does not register (#3101), which render as a disabled
     /// one does. The host names them: the device catalogs are not the compiler's to read.
     std::set<TrackId> tracksMissingDevices;
+
+    /// Tracks played beside the master path rather than into it (#3081), in the order the
+    /// output select numbers them from 1. Each skips the master chain and fader; at most
+    /// kMaxAuditionSources.
+    std::vector<TrackId> auditionTracks;
+
+    /// What the project's automation lanes play over. A rack chain a lane or a link reaches
+    /// gets its note delay op even at no delay (#3578), so the lane has something to move.
+    std::vector<magda::ControlTarget> laneTargets;
 };
 
 /**

@@ -147,7 +147,7 @@ struct Fixture {
 }  // namespace
 
 /// Hidden: a measurement rather than a timing requirement. Run with
-/// `magda_tests "[required-ops-bench]"`. Both cases retain the 64 clip sources;
+/// `magda_engine_tests "[required-ops-bench]"`. Both cases retain the 64 clip sources;
 /// pruning removes the wide sum upstream of a muted gain while the live input
 /// continues to reach the output.
 TEST_CASE("Required-op pruning avoids a wide muted mix", "[.][bench][required-ops-bench]") {

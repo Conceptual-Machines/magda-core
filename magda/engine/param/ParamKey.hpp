@@ -51,6 +51,14 @@ struct ParamKey {
         SendLevel,    ///< one send slot's level, in dB, by its index
 
         ChainSelector,  ///< a rack's chain selector, 0-127, scoped to the rack
+
+        /// A rack chain's note delay (#3578): rack scope, and @ref index is the chain's id.
+        ChainNoteDelay,
+
+        /// A rack chain's fader (#3533), in dB and -1 to 1: rack scope, @ref index is the chain's
+        /// id.
+        ChainVolume,
+        ChainPan,
     };
 
     /// Who owns the macro or modifier. Always Device for a device parameter.
@@ -108,6 +116,13 @@ std::optional<ParamKey> modifierKeyFor(const magda::ControlTarget& target);
 
 /// The chain selector a plain rack chain's fader reads, or none for any other op.
 std::optional<ParamKey> chainSelectorKeyFor(const PlanOp& op);
+
+/// The note delay a NoteDelay op reads, or none for any other op.
+std::optional<ParamKey> chainNoteDelayKeyFor(const PlanOp& op);
+
+/// The volume a plain rack chain's fader reads, or none for any other op. Its pan is the same
+/// key with Kind::ChainPan.
+std::optional<ParamKey> chainVolumeKeyFor(const PlanOp& op);
 
 /// Canonical text, e.g. "T1/D7:param3", "T1/R4:macro0", "T1:mod2.param0",
 /// and "T1/R5/D90:param0" for a device inside a rack. Injective over keys:

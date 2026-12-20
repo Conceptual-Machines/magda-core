@@ -5,7 +5,7 @@
 // reads whatever library this machine has and is a measurement, not a pass/fail
 // assertion. Run it with
 //
-//   ./magda_tests "[.tempo-corpus]" --success
+//   ./magda_daw_tests "[.tempo-corpus]" --success
 //
 // Ground truth is the tempo in the filename, which most sample packs put there
 // -- `MNT_RDS_80_synth_pulse_...` -- and not what the media DB holds. On this

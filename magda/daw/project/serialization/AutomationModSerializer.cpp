@@ -222,6 +222,13 @@ juce::var ProjectSerializer::serializeAutomationTarget(const AutomationTarget& t
     return {obj};
 }
 
+bool ProjectSerializer::deserializeAutomationTarget(const juce::var& json,
+                                                    AutomationTarget& outTarget) {
+    outTarget = {};
+    return ser::decodeDocument(json, "target", lastError_,
+                               [&outTarget](const ser::ObjectReader& in) { read(in, outTarget); });
+}
+
 void ProjectSerializer::read(const ser::ObjectReader& raw, AutomationTarget& outTarget) {
     const auto in = project_migration::upgradeAutomationTarget(raw);
     in.required("type", outTarget.kind);
@@ -321,6 +328,19 @@ juce::var ProjectSerializer::serializeModInfo(const ModInfo& mod) {
     SER(audioReleaseMs);
     SER(curvePreset);
 
+    if (!(mod.startDelay == ChainNoteDelay{})) {
+        auto* delay = new juce::DynamicObject();
+        delay->setProperty("mode",
+                           mod.startDelay.mode == ChainNoteDelay::Mode::Synced ? "synced" : "time");
+        delay->setProperty("ms", mod.startDelay.ms);
+        delay->setProperty("noteValue", mod.startDelay.noteValue);
+        obj->setProperty("startDelay", juce::var(delay));
+    }
+    if (mod.velocityDepth != 0.0f)
+        SER(velocityDepth);
+    if (mod.velocityCurve != 0.0f)
+        SER(velocityCurve);
+
     // ADSR envelope generator (type == Envelope)
     SER(envAttackMs);
     SER(envDecayMs);
@@ -353,6 +373,11 @@ juce::var ProjectSerializer::serializeModInfo(const ModInfo& mod) {
         curvePointsArray.add(serializeCurvePointData(point));
     }
     obj->setProperty("curvePoints", juce::var(curvePointsArray));
+
+    if (mod.type == ModType::Extension) {
+        obj->setProperty("extensionType", mod.extensionType);
+        obj->setProperty("extensionState", mod.extensionState);
+    }
 
     // Links
     juce::Array<juce::var> linksArray;
@@ -394,6 +419,23 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ModInfo& data) {
     DESER(audioReleaseMs);
     DESER(curvePreset);
 
+    if (const auto delay = in.optionalObject("startDelay")) {
+        auto& d = data.startDelay;
+        juce::String mode;
+        if (delay->optional("mode", mode))
+            d.mode = mode == "synced" ? ChainNoteDelay::Mode::Synced : ChainNoteDelay::Mode::Time;
+        if (delay->optional("ms", d.ms))
+            d.ms = ChainNoteDelay::clampMs(d.ms);
+        if (delay->optional("noteValue", d.noteValue))
+            d.noteValue = ChainNoteDelay::clampedNoteValue(d.noteValue);
+    }
+    if (DESER_OPT(velocityDepth))
+        data.velocityDepth =
+            std::isfinite(data.velocityDepth) ? std::clamp(data.velocityDepth, 0.0f, 1.0f) : 0.0f;
+    if (DESER_OPT(velocityCurve))
+        data.velocityCurve =
+            std::isfinite(data.velocityCurve) ? std::clamp(data.velocityCurve, -0.5f, 0.5f) : 0.0f;
+
     // Each type's own fields arrived after the mod itself did.
     DESER_OPT(envAttackMs);
     DESER_OPT(envDecayMs);
@@ -424,6 +466,10 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ModInfo& data) {
         read(item, point);
         data.curvePoints.push_back(point);
     });
+    if (data.type == ModType::Extension) {
+        DESER_OPT(extensionType);
+        data.extensionState = in.get("extensionState");
+    }
     in.forEachObject("links", [&data](const ser::ObjectReader& item) {
         ModLink link;
         read(item, link);

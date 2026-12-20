@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "core/MidiClipFold.hpp"
+
 /**
  * @file MidiEventList.hpp
  * @brief One MIDI clip's messages, resolved, and how a block finds them.
@@ -47,6 +49,9 @@ struct MidiClipEvent {
     std::uint8_t data1 = 0;
     std::uint8_t data2 = 0;
 
+    /// Added by an extension rather than authored in the clip (#3640). Sits in padding.
+    bool generated = false;
+
     /// Note-ons only: the beat this note stops sounding at.
     ///
     /// The only field with no counterpart in the model, and what makes
@@ -82,6 +87,8 @@ struct MidiClipEvent {
         return static_cast<int>(status & 0x0fu) + 1;
     }
 };
+
+static_assert(sizeof(MidiClipEvent) == 24, "walked every block; keep it small");
 
 /**
  * @brief Every controller of one kind on one channel, in order.
@@ -125,37 +132,6 @@ struct MidiPolyAftertouchStream {
     int channel = 1;
     int note = 60;
     std::vector<std::int32_t> events;
-};
-
-/**
- * @brief One stretch of a block, in one pass of a clip's loop.
- *
- * A loop is a coordinate change rather than a copy: a block is a beat range,
- * and folding a range through a loop gives a handful of sub-ranges over the
- * one list.
- */
-struct MidiFoldPass {
-    /// The half-open content range this pass covers of the block.
-    double contentStart = 0.0;
-    double contentEnd = 0.0;
-
-    /// The timeline beat that content beat zero sits at, for this pass. An
-    /// event at content beat c therefore sounds at `timelineOfContentZero + c`.
-    double timelineOfContentZero = 0.0;
-
-    /// Whether this pass begins at the loop's own start inside this block,
-    /// which is where notes hanging over from before the loop start are struck
-    /// again, and where the previous pass's notes are ended.
-    bool startsPass = false;
-
-    /// Whether this pass runs out inside this block, which is where everything
-    /// still sounding from it is ended.
-    bool endsPass = false;
-
-    /// The content beat a pass runs from and to, which is the loop region for a
-    /// looped clip and the whole list for one that does not loop.
-    double windowStart = 0.0;
-    double windowEnd = 0.0;
 };
 
 /**
@@ -256,43 +232,9 @@ struct MidiEventList {
     void notesSoundingAt(double beat, std::vector<std::int32_t>& out) const;
 };
 
-/**
- * @brief How a clip's content maps onto the timeline, and back.
- *
- * The fold's inputs, kept together since they're asked about together and
- * their interaction is the whole of what a MIDI clip's placement means.
- */
-struct MidiFold {
-    /// Timeline beat the clip starts at.
-    double clipStartBeat = 0.0;
-
-    /// The content origin a left-resize left behind, which only exists when
-    /// the clip does not loop: a looped clip's window is the loop region and
-    /// the trim has nothing to say about it, which is what the model's own
-    /// getMidiVisibleRange already decides.
-    double trimOffsetBeats = 0.0;
-
-    /// The phase, which applies whether or not the clip loops.
-    double offsetBeats = 0.0;
-
-    bool loopEnabled = false;
-    double loopStartBeats = 0.0;
-    double loopLengthBeats = 0.0;
-};
-
-/// How many passes of one clip's loop a single block may cover. A loop
-/// shorter than a block is pathological and reachable: loopLengthBeats has
-/// no floor in the model. Past this the source counts rather than looping
-/// unbounded on the audio thread.
-constexpr int kMaxFoldPassesPerBlock = 8;
-
-/**
- * @brief Fold the timeline range [@p startBeat, @p endBeat) into passes.
- *
- * Returns how many were written into @p out, which is never more than
- * kMaxFoldPassesPerBlock. A clip that does not loop is always exactly one pass.
- */
-int foldBlock(const MidiFold& fold, double startBeat, double endBeat, double clipEndBeat,
-              MidiFoldPass (&out)[kMaxFoldPassesPerBlock]);
+using magda::foldBlock;
+using magda::kMaxFoldPassesPerBlock;
+using magda::MidiFold;
+using magda::MidiFoldPass;
 
 }  // namespace magda::engine

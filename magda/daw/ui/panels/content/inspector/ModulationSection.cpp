@@ -231,8 +231,9 @@ void ModulationSection::wireModsPanel() {
             showModEditor(modIndex);
     };
     modsPanel_->onAddModRequested = [this](int slotIndex, magda::ModType type,
-                                           magda::LFOWaveform waveform) {
-        tracks().addMod(owner_, slotIndex, type, waveform);
+                                           magda::LFOWaveform waveform,
+                                           const juce::String& extensionType) {
+        tracks().addMod(owner_, slotIndex, type, waveform, extensionType);
     };
     modsPanel_->onModRemoveRequested = [this](int modIndex) {
         if (openModIndex_ == modIndex)

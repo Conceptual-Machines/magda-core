@@ -193,6 +193,8 @@ class ParamSlotComponent : public juce::Component,
     // MIDI Learn callbacks (wired to MidiLearnCoordinator by this component)
     std::function<void(magda::ChainNodePath, int paramIndex, juce::String paramName)> onMidiLearn;
     std::function<void(magda::ChainNodePath, int paramIndex)> onMidiClear;
+    /// Set on a hosted plugin's knob, which offers a Unit submenu (#3218).
+    std::function<void(const juce::String& unit)> onUnitChosen;
 
     // Show the standard param context menu (link to mod/macro, show automation
     // lane, MIDI learn). Public so hosts that overlay this slot on their own
@@ -236,6 +238,9 @@ class ParamSlotComponent : public juce::Component,
     void rebuildChoiceButtons(const magda::ParameterInfo& info,
                               const std::function<void(double)>& onValueChanged);
     void hideChoiceButtons();
+    // A column when the descriptor asks for one or the labels don't fit a row @p width wide.
+    bool choicesStacked(int width) const;
+    void layoutChoiceButtons(juce::Rectangle<int> area, bool column);
     // Point whichever discrete widget is live at the choice `value` selects.
     // Called from setParamValue so automation echoes move the widget, not just
     // the underlying slider.

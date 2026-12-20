@@ -61,10 +61,10 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
     }
 
     // Timeline controls
-    void setTimelineLength(double lengthInSeconds);
-    void setPlayheadPosition(double position);
+    void setTimelineLengthBeats(double lengthBeats);
     void setPlayheadPositionBeats(double positionBeats);
     void setZoom(double pixelsPerBeat);
+    void setScrollX(double scrollX);   // Content pixels left of x = 0, for use without a controller
     void setViewportWidth(int width);  // For calculating minimum zoom
 
     // Time display mode
@@ -91,11 +91,6 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
     double getSignatureBeatLength() const {
         return signatureBeatLength(timeSignatureDenominator);
     }
-
-    // Conversion helpers
-    double timeToBars(double timeInSeconds) const;
-    double barsToTime(double bars) const;
-    juce::String formatTimePosition(double timeInSeconds) const;
 
     // Mouse interaction
     void mouseDown(const juce::MouseEvent& event) override;
@@ -141,8 +136,8 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
     bool isSnapEnabled() const {
         return snapEnabled;
     }
-    double snapTimeToGrid(double time) const;
     double getSnapInterval() const;  // Returns current snap interval based on zoom and display mode
+    double getSnapBeats() const;     // The same interval in beats; 0 on a seconds grid
 
     // Time selection (for visual feedback in ruler area)
     void setTimeSelectionBeats(double startBeats, double endBeats);
@@ -178,9 +173,10 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
 
     // Local state (cached from controller for quick access during rendering)
     // These are updated via TimelineStateListener callbacks
-    double timelineLength = 300.0;  // 5 minutes
+    double timelineLengthBeats_ = 300.0 * DEFAULT_BPM / 60.0;
     double playheadPositionBeats = 0.0;
     double pixelsPerBeat = 1.0;  // Horizontal zoom
+    double scrollX_ = 0.0;       // The ruler is viewport-wide; this is the content offset
     int viewportWidth = 1500;    // Default viewport width for minimum zoom calculation
 
     // Time display mode and tempo
@@ -228,8 +224,10 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
     static constexpr int DRAG_THRESHOLD = 5;  // Pixels of movement before it's a drag
 
     // Helper methods — beats are the native domain
-    int beatsToPixel(double beats) const;
+    HorizontalMapping mapping() const;
+    int beatToX(double beats) const;
     double pixelToBeats(int pixel) const;
+    bool isTickInView(int x) const;
 
     // True if x (component-local) is on a time-selection endpoint handle; sets
     // isEndEdge to which edge (true = end, false = start).

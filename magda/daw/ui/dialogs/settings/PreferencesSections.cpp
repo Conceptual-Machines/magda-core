@@ -2799,18 +2799,18 @@ class PathsPage : public juce::Component {
         if (!ctx.ensureInitialized()) {
             return;
         }
-        const auto presetsRoot =
-            std::filesystem::path(magda::paths::presetsDir().getFullPathName().toStdString());
 
         indexPresetsButton_.setEnabled(false);
         indexPresetsButton_.setButtonText("Indexing presets...");
 
         const juce::Component::SafePointer<PathsPage> self(this);
-        juce::Thread::launch([self, presetsRoot]() {
-            auto& ctx = magda::media::MediaDbContext::getInstance();
-            magda::media::PresetDbIndexer indexer(ctx.db());
-            const auto stats = indexer.indexAll(presetsRoot);
-            ctx.bumpMediaRevision();
+        juce::Thread::launch([self]() {
+            magda::media::PresetDbIndexer::Stats stats;
+            try {
+                stats = magda::media::MediaDbContext::getInstance().indexPresets();
+            } catch (const std::exception& e) {
+                juce::Logger::writeToLog(juce::String("[indexPresets] failed: ") + e.what());
+            }
             juce::MessageManager::callAsync([self, stats]() {
                 if (auto* page = self.getComponent()) {
                     page->indexPresetsButton_.setEnabled(true);
@@ -2820,6 +2820,7 @@ class PathsPage : public juce::Component {
                                              juce::String(stats.inserted) +
                                              " updated=" + juce::String(stats.updated) +
                                              " skipped=" + juce::String(stats.skipped) +
+                                             " removed=" + juce::String(stats.removed) +
                                              " failed=" + juce::String(stats.failed));
                 }
             });
@@ -3485,8 +3486,8 @@ class ShortcutsPage {
                                          : GestureAxis::Vertical;
             const auto kind =
                 wheel.isSmooth ? GestureInputKind::SmoothWheel : GestureInputKind::Wheel;
-            learnInput(*capturingRow_,
-                       {kind, GestureArea::Main, axis, gestureModifierMaskFrom(e.mods)});
+            learnInput(*capturingRow_, {kind, learnedWheelAreaFor(*capturingRow_), axis,
+                                        gestureModifierMaskFrom(e.mods)});
             setCapturingRow(nullptr);
             return true;
         }
@@ -3656,8 +3657,9 @@ class ShortcutsPage {
         }
 
         static bool hasRulerWheelBindings(GestureContext context) {
-            return context == GestureContext::PianoRoll || context == GestureContext::DrumGrid ||
-                   context == GestureContext::CurveEditor || context == GestureContext::Waveform;
+            return context == GestureContext::Arrangement || context == GestureContext::PianoRoll ||
+                   context == GestureContext::DrumGrid || context == GestureContext::CurveEditor ||
+                   context == GestureContext::Waveform;
         }
 
         static juce::String contextName(GestureContext context) {
@@ -4079,6 +4081,15 @@ class ShortcutsPage {
             row.sensitivity.setValue(tuned.sensitivity, juce::dontSendNotification);
             row.invert.setToggleState(tuned.invert, juce::dontSendNotification);
             row.learnButton.setButtonText(learnButtonText());
+        }
+
+        /// A ruler row learns a wheel on the ruler, not on the view it belongs to (#3706).
+        static GestureArea learnedWheelAreaFor(const GestureRow& row) {
+            const auto area =
+                row.currentInput.area != GestureArea::Main ? row.currentInput.area : row.input.area;
+            return area == GestureArea::Ruler && hasRulerWheelBindings(row.context)
+                       ? GestureArea::Ruler
+                       : GestureArea::Main;
         }
 
         static GestureArea learnedDragAreaFor(const GestureRow& row) {

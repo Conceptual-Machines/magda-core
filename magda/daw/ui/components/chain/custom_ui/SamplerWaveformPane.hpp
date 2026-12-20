@@ -33,6 +33,7 @@ class SamplerWaveformPane : public juce::Component, private juce::ChangeListener
 
     /// @p buffer's first channel, @p lengthSeconds long; null for an empty well. The buffer is
     /// the caller's and has to outlive what the pane shows. @p sourceFile is where it came from.
+    /// A sample whose start and end markers cut it, such as a slice, opens on that region (#3655).
     void setAudio(const juce::AudioBuffer<float>* buffer, double lengthSeconds,
                   const juce::String& sourceFile = {});
     bool hasAudio() const {
@@ -58,6 +59,7 @@ class SamplerWaveformPane : public juce::Component, private juce::ChangeListener
 
   private:
     void pullMarkers();
+    void showMarkedRegion();
     void apply(const sdk::WaveformResponse& response);
     sdk::WaveformPointer pointer(const juce::MouseEvent& e) const;
     void updateCursor(const juce::MouseEvent& e);
@@ -91,6 +93,7 @@ class SamplerWaveformPane : public juce::Component, private juce::ChangeListener
     double length_ = 0.0;
     double playhead_ = 0.0;
     bool gesture_ = false;
+    bool regionPending_ = false;  ///< The markers arrive after the audio, so the first paint fits.
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SamplerWaveformPane)
 };

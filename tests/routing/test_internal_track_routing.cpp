@@ -210,6 +210,51 @@ TEST_CASE("Track audio and MIDI inputs are mutually exclusive", "[routing][input
         REQUIRE(b->audioInputDevice == fixture.trackInput(trackA));
         REQUIRE(b->midiInputDevice.isEmpty());
     }
+
+    SECTION("setting the audio input back to none puts back the MIDI input it cleared") {
+        fixture.tm().setTrackMidiInput(trackB, "all");
+        fixture.tm().setTrackAudioInput(trackB, "default");
+        REQUIRE(fixture.tm().getTrack(trackB)->midiInputDevice.isEmpty());
+
+        fixture.tm().setTrackAudioInput(trackB, "");
+
+        auto* b = fixture.tm().getTrack(trackB);
+        CHECK(b->audioInputDevice.isEmpty());
+        CHECK(b->midiInputDevice == "all");
+    }
+
+    SECTION("a MIDI input chosen while the audio input is on is the one that stays") {
+        fixture.tm().setTrackMidiInput(trackB, "all");
+        fixture.tm().setTrackAudioInput(trackB, "default");
+        fixture.tm().setTrackMidiInput(trackB, fixture.trackInput(trackA));
+
+        fixture.tm().setTrackAudioInput(trackB, "");
+
+        CHECK(fixture.tm().getTrack(trackB)->midiInputDevice == fixture.trackInput(trackA));
+    }
+
+    SECTION("deleting the track the MIDI input came from does not put that input back") {
+        fixture.tm().setTrackMidiInput(trackB, fixture.trackInput(trackA));
+        fixture.tm().setTrackAudioInput(trackB, fixture.trackInput(trackA));
+
+        fixture.tm().deleteTrack(trackA);
+
+        auto* b = fixture.tm().getTrack(trackB);
+        CHECK(b->audioInputDevice.isEmpty());
+        CHECK(b->midiInputDevice.isEmpty());
+    }
+
+    SECTION("a routing change that sets the MIDI input replaces the one put aside") {
+        fixture.tm().setTrackMidiInput(trackB, "all");
+        fixture.tm().setTrackAudioInput(trackB, "default");
+        auto state = fixture.tm().getTrack(trackB)->routingState();
+        state.midiInput = fixture.trackInput(trackA);
+        REQUIRE(fixture.tm().applyTrackRoutingStates({state}));
+
+        fixture.tm().setTrackAudioInput(trackB, "");
+
+        CHECK(fixture.tm().getTrack(trackB)->midiInputDevice == fixture.trackInput(trackA));
+    }
 }
 
 // ============================================================================

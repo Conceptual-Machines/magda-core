@@ -148,7 +148,7 @@ TEST_CASE("changing the overlap default leaves existing clips alone", "[crossfad
 }
 
 // ============================================================================
-// setCrossfadeBeats — creation, resize, removal
+// setCrossfadeBeats - creation, resize, removal
 // ============================================================================
 
 TEST_CASE("setCrossfadeBeats creates an overlap at a butt joint and flags both clips",
@@ -276,7 +276,7 @@ TEST_CASE("setCrossfadeRegionBeats respects source material bounds", "[crossfade
 }
 
 // ============================================================================
-// resolveOverlaps — crossfade-aware overlap policy
+// resolveOverlaps - crossfade-aware overlap policy
 // ============================================================================
 
 TEST_CASE("moving an auto-crossfade clip onto a neighbour keeps the overlap", "[crossfade]") {
@@ -292,7 +292,10 @@ TEST_CASE("moving an auto-crossfade clip onto a neighbour keeps the overlap", "[
     // it one (#2003).
     cm.setOverlapPlaysBoth(b, true);
 
-    cm.moveClipBeats(b, 6.0);
+    {
+        const ClipManager::KeepingOverlaps keeping;  // Cmd at the drop (#3664)
+        cm.moveClipBeats(b, 6.0);
+    }
 
     // Overlap [6, 8] survives as a crossfade, both clips whole
     CHECK(cm.getClip(a)->placement.endBeat() == Catch::Approx(8.0));
@@ -305,11 +308,8 @@ TEST_CASE("moving an auto-crossfade clip onto a neighbour keeps the overlap", "[
     CHECK(xf->endBeat == Catch::Approx(8.0));
 }
 
-// AUTO-XFADE is a per-clip promise about that clip's own edge, so a drop never
-// switches it on for the clip it lands on: one side fading and the other
-// playing flat through the overlap is a state the user can ask for, and the
-// coercion made it unreachable (#2003).
-TEST_CASE("a drop leaves the neighbour's AUTO-XFADE alone", "[crossfade]") {
+// A kept overlap of two audio clips is a crossfade, so it switches AUTO-XFADE on for both (#3664).
+TEST_CASE("a kept overlap turns on the neighbour's AUTO-XFADE", "[crossfade]") {
     resetState();
     auto& cm = ClipManager::getInstance();
     const auto trackId = createTrack();
@@ -317,19 +317,21 @@ TEST_CASE("a drop leaves the neighbour's AUTO-XFADE alone", "[crossfade]") {
     const ClipId a = createAudioBeats(trackId, 0.0, 8.0);
     const ClipId b = createAudioBeats(trackId, 10.0, 8.0);
     cm.setAutoCrossfade(a, false);
-    cm.setAutoCrossfade(b, true);
-    cm.setOverlapPlaysBoth(b, true);
+    cm.setAutoCrossfade(b, false);
 
-    cm.moveClipBeats(b, 6.0);
+    {
+        const ClipManager::KeepingOverlaps keeping;
+        cm.moveClipBeats(b, 6.0);
+    }
 
-    CHECK_FALSE(cm.getClip(a)->autoCrossfade);
-
-    // B fades in over the overlap; A does not fade out, and neither is covered.
+    CHECK(cm.getClip(a)->autoCrossfade);
+    CHECK(cm.getClip(a)->overlapPlaysBoth);
+    CHECK(cm.getClip(b)->overlapPlaysBoth);
     auto xfB = cm.getCrossfadeAtStart(b);
     REQUIRE(xfB.has_value());
     CHECK(xfB->startBeat == Catch::Approx(6.0));
     CHECK(xfB->endBeat == Catch::Approx(8.0));
-    CHECK_FALSE(cm.getCrossfadeAtEnd(a).has_value());
+    CHECK(cm.getCrossfadeAtEnd(a).has_value());
     CHECK(audibleSpanFor(a).lengthBeats == Catch::Approx(8.0));
     CHECK(audibleSpanFor(b).lengthBeats == Catch::Approx(8.0));
 }
@@ -349,7 +351,8 @@ TEST_CASE("effective fades come from the overlap", "[crossfade]") {
     cm.setOverlapPlaysBoth(b, true);
 
     SECTION("a partial overlap fades each clip over what they share") {
-        cm.moveClipBeats(b, 6.0);  // overlap [6,8] = 2 beats = 1 s at 120 BPM
+        const ClipManager::KeepingOverlaps keeping;  // Cmd at the drop (#3664)
+        cm.moveClipBeats(b, 6.0);                    // overlap [6,8] = 2 beats = 1 s at 120 BPM
 
         CHECK(cm.getEffectiveFades(b, 120.0).fadeInSeconds == Catch::Approx(1.0));
         CHECK(cm.getEffectiveFades(a, 120.0).fadeOutSeconds == Catch::Approx(1.0));
@@ -359,12 +362,15 @@ TEST_CASE("effective fades come from the overlap", "[crossfade]") {
     // One fade per clip per overlap: the clip on the left of a pair fades out,
     // the one on the right fades in. A clip swallowed by another has that clip
     // on its left at both ends, so it fades IN over what they share and holds
-    // — fading it back out of itself drew two curves on one clip (#2003).
+    // - fading it back out of itself drew two curves on one clip (#2003).
     SECTION("a swallowed clip fades in and holds") {
         const ClipId inside = createAudioBeats(trackId, 40.0, 4.0);
         cm.setAutoCrossfade(inside, true);
         cm.setOverlapPlaysBoth(inside, true);
-        cm.moveClipBeats(inside, 2.0);  // -> [2,6], strictly inside A's [0,8]
+        {
+            const ClipManager::KeepingOverlaps keeping;
+            cm.moveClipBeats(inside, 2.0);  // -> [2,6], strictly inside A's [0,8]
+        }
 
         const auto fades = cm.getEffectiveFades(inside, 120.0);
         CHECK(fades.fadeInSeconds == Catch::Approx(2.0));  // 4 beats = 2 s
@@ -386,12 +392,11 @@ TEST_CASE("effective fades come from the overlap", "[crossfade]") {
     }
 }
 
-TEST_CASE("moving a clip without auto-crossfade covers the neighbour's tail", "[crossfade]") {
+TEST_CASE("moving a clip without auto-crossfade trims the neighbour's tail", "[crossfade]") {
     resetState();
     auto& cm = ClipManager::getInstance();
     const auto trackId = createTrack();
 
-    // New audio clips default to AUTO-XFADE; pin it off so this is a cover
     const ClipId a = createAudioBeats(trackId, 0.0, 8.0);
     const ClipId b = createAudioBeats(trackId, 10.0, 8.0);
     cm.setAutoCrossfade(a, false);
@@ -399,14 +404,9 @@ TEST_CASE("moving a clip without auto-crossfade covers the neighbour's tail", "[
 
     cm.moveClipBeats(b, 6.0);
 
-    // A is not cut: it keeps its placement and simply stops being heard where
-    // B sits on top of it, so moving B away gives the tail back (#2003).
-    CHECK(cm.getClip(a)->placement.endBeat() == Catch::Approx(8.0));
-    CHECK(audibleSpanFor(a).endBeat() == Catch::Approx(6.0));
+    // A ends where B begins (#3664), and there is no overlap left to fade.
+    CHECK(cm.getClip(a)->placement.endBeat() == Catch::Approx(6.0));
     CHECK_FALSE(cm.getCrossfadeAtStart(b).has_value());
-
-    cm.moveClipBeats(b, 20.0);
-    CHECK(audibleSpanFor(a).endBeat() == Catch::Approx(8.0));
 }
 
 TEST_CASE("auto-crossfade never applies to MIDI clips", "[crossfade]") {
@@ -420,15 +420,12 @@ TEST_CASE("auto-crossfade never applies to MIDI clips", "[crossfade]") {
 
     cm.moveClipBeats(b, 6.0);
 
-    // No fade to protect, so the audio clip covers the MIDI clip's tail — but
-    // the MIDI clip itself is left alone.
-    CHECK(cm.getClip(midi)->placement.endBeat() == Catch::Approx(8.0));
-    CHECK(audibleSpanFor(midi).endBeat() == Catch::Approx(6.0));
+    // No fade to keep the overlap for, so the MIDI clip is trimmed.
+    CHECK(cm.getClip(midi)->placement.endBeat() == Catch::Approx(6.0));
     CHECK_FALSE(cm.getCrossfadeAtStart(b).has_value());
 }
-
 // AUTO-XFADE is the switch that decides what an overlap means, whatever shape
-// it has. Flagged, two audio clips fade into each other — including when one
+// it has. Flagged, two audio clips fade into each other - including when one
 // ends up wholly inside the other, which used to silence it and take the
 // crossfade off screen with it (#2003).
 TEST_CASE("a clip covered end to end still crossfades while AUTO-XFADE is on", "[crossfade]") {
@@ -442,7 +439,10 @@ TEST_CASE("a clip covered end to end still crossfades while AUTO-XFADE is on", "
     cm.setAutoCrossfade(b, true);
     cm.setOverlapPlaysBoth(b, true);
 
-    cm.moveClipBeats(b, 0.0);  // -> [0,8], swallowing A at [2,4]
+    {
+        const ClipManager::KeepingOverlaps keeping;
+        cm.moveClipBeats(b, 0.0);  // -> [0,8], swallowing A at [2,4]
+    }
 
     // Untouched in the model, and still heard: the pair is a joint.
     const auto* covered = cm.getClip(a);
@@ -452,7 +452,7 @@ TEST_CASE("a clip covered end to end still crossfades while AUTO-XFADE is on", "
     CHECK(covered->placement.lengthBeats == Catch::Approx(2.0));
     CHECK(audibleSpanFor(a).audible);
 
-    // And the crossfade is still there to draw — over everything they share,
+    // And the crossfade is still there to draw - over everything they share,
     // which for a swallowed clip is the whole of it.
     auto xf = cm.getCrossfadeAtStart(a);
     REQUIRE(xf.has_value());
@@ -461,7 +461,7 @@ TEST_CASE("a clip covered end to end still crossfades while AUTO-XFADE is on", "
     CHECK(xf->endBeat == Catch::Approx(4.0));
 }
 
-TEST_CASE("a clip covered end to end goes silent with AUTO-XFADE off", "[crossfade]") {
+TEST_CASE("a clip covered end to end is deleted with AUTO-XFADE off", "[crossfade]") {
     resetState();
     auto& cm = ClipManager::getInstance();
     const auto trackId = createTrack();
@@ -473,17 +473,8 @@ TEST_CASE("a clip covered end to end goes silent with AUTO-XFADE off", "[crossfa
 
     cm.moveClipBeats(b, 0.0);
 
-    // Nothing to fade with, so B simply covers A. A keeps its place either way.
-    const auto* covered = cm.getClip(a);
-    REQUIRE(covered != nullptr);
-    CHECK(covered->enabled);
-    CHECK(covered->placement.startBeat == Catch::Approx(2.0));
-    CHECK_FALSE(audibleSpanFor(a).audible);
-    CHECK_FALSE(cm.getCrossfadeAtStart(a).has_value());
-
-    // Pull B off it and it plays again, with no restore step.
-    cm.moveClipBeats(b, 20.0);
-    CHECK(audibleSpanFor(a).audible);
+    CHECK(cm.getClip(a) == nullptr);
+    CHECK(cm.getClipsOnTrack(trackId).size() == 1);
 }
 
 TEST_CASE("an existing crossfade survives edits to other clips on the track", "[crossfade]") {
@@ -495,7 +486,7 @@ TEST_CASE("an existing crossfade survives edits to other clips on the track", "[
     const ClipId b = createAudioBeats(trackId, 8.0, 8.0);
     REQUIRE(cm.setCrossfadeBeats(a, b, 2.0));
 
-    // A third clip lands elsewhere on the track — the A/B crossfade is untouched
+    // A third clip lands elsewhere on the track - the A/B crossfade is untouched
     const ClipId c = createAudioBeats(trackId, 30.0, 4.0);
     cm.moveClipBeats(c, 20.0);
 
@@ -505,7 +496,7 @@ TEST_CASE("an existing crossfade survives edits to other clips on the track", "[
 }
 
 // ============================================================================
-// SetCrossfadeCommand — undo/redo
+// SetCrossfadeCommand - undo/redo
 // ============================================================================
 
 TEST_CASE("SetCrossfadeCommand undo restores both clips exactly", "[crossfade]") {
@@ -569,11 +560,8 @@ TEST_CASE("crossfade region edits keep the untouched edge fixed", "[crossfade]")
     CHECK(xf->endBeat == Catch::Approx(10.0));
 }
 
-// Dropping an audio clip INSIDE another used to split the lower clip into
-// head, covered slice and tail. It only has to when the drop SILENCES what it
-// lands on: with AUTO-XFADE on, which is the default, the two fade instead, so
-// the lane keeps two whole clips and the drop fades in and out of the one it
-// is sitting inside (#2003).
+// A drop inside another clip with Cmd keeps both whole, and the drop fades into the one it sits
+// inside (#3664).
 TEST_CASE("dropping a clip inside another fades instead of splitting it", "[crossfade][overlap]") {
     resetState();
     auto& cm = ClipManager::getInstance();
@@ -585,7 +573,10 @@ TEST_CASE("dropping a clip inside another fades instead of splitting it", "[cros
     cm.setAutoCrossfade(dropped, true);
     cm.setOverlapPlaysBoth(dropped, true);
 
-    cm.moveClipBeats(dropped, 6.0);  // -> [6,10], strictly inside [0,16]
+    {
+        const ClipManager::KeepingOverlaps keeping;
+        cm.moveClipBeats(dropped, 6.0);  // -> [6,10], strictly inside [0,16]
+    }
 
     CHECK(cm.getClipsOnTrack(trackId).size() == 2);
     CHECK(cm.getClip(longClip)->placement.lengthBeats == Catch::Approx(16.0));
@@ -608,7 +599,7 @@ TEST_CASE("dropping a clip inside another fades instead of splitting it", "[cros
 // strictly inside another clip used to split it into head, covered slice and
 // tail. The native engine carries the silenced range on the clip snapshot
 // (#1890), so the lane keeps whole clips (#2003).
-TEST_CASE("dropping a clip inside another never splits it", "[crossfade][overlap]") {
+TEST_CASE("dropping a clip inside another splits it around the drop", "[crossfade][overlap]") {
     resetState();
     auto& cm = ClipManager::getInstance();
     const auto trackId = createTrack();
@@ -620,30 +611,17 @@ TEST_CASE("dropping a clip inside another never splits it", "[crossfade][overlap
 
     cm.moveClipBeats(dropped, 6.0);
 
-    CHECK(cm.getClipsOnTrack(trackId).size() == 2);
-    CHECK(cm.getClip(longClip)->placement.startBeat == Catch::Approx(0.0));
-    CHECK(cm.getClip(longClip)->placement.lengthBeats == Catch::Approx(16.0));
-
-    // It keeps its whole span and reports the hole the drop sits in.
-    const auto span = audibleSpanFor(longClip);
-    CHECK(span.lengthBeats == Catch::Approx(16.0));
-    REQUIRE(span.silenced.size() == 1);
-    CHECK(span.silenced[0].start.value == Catch::Approx(6.0));
-    CHECK(span.silenced[0].end.value == Catch::Approx(10.0));
-
-    // A butt joint is not an overlap, and there are none here anyway.
+    // Head, drop, tail (#3664), butted with no overlap to fade.
+    CHECK(cm.getClipsOnTrack(trackId).size() == 3);
+    CHECK(cm.getClip(longClip)->placement.lengthBeats == Catch::Approx(6.0));
     for (ClipId id : cm.getClipsOnTrack(trackId)) {
         CHECK_FALSE(cm.getCrossfadeAtStart(id).has_value());
         CHECK_FALSE(cm.getCrossfadeAtEnd(id).has_value());
+        CHECK(audibleSpanFor(id).silenced.empty());
     }
-
-    // Move the drop away and the hole closes on its own.
-    cm.moveClipBeats(dropped, 40.0);
-    CHECK(audibleSpanFor(longClip).silenced.empty());
 }
-
 // While a clip is being dragged the model still holds where it started, so the
-// overlay has to be asked against the previewed lane instead — otherwise the
+// overlay has to be asked against the previewed lane instead - otherwise the
 // crossfade a clip is dragging itself out of stays drawn until the mouse comes
 // up, and one it is dragging itself into does not appear at all (#2003).
 TEST_CASE("crossfades can be resolved against a previewed lane", "[crossfade][overlap]") {
@@ -659,7 +637,10 @@ TEST_CASE("crossfades can be resolved against a previewed lane", "[crossfade][ov
     cm.setAutoCrossfade(b, true);
     cm.setOverlapPlaysBoth(a, true);
     cm.setOverlapPlaysBoth(b, true);
-    cm.moveClipBeats(b, 6.0);
+    {
+        const ClipManager::KeepingOverlaps keeping;
+        cm.moveClipBeats(b, 6.0);
+    }
 
     auto laneFromModel = [&]() {
         std::vector<ClipInfo> lane;
@@ -730,7 +711,10 @@ TEST_CASE("clips that line up exactly still fade", "[crossfade][overlap]") {
     cm.setAutoCrossfade(b, true);
     cm.setOverlapPlaysBoth(b, true);
 
-    cm.moveClipBeats(b, 0.0);  // -> [0,8], exactly over A, and on top of it
+    {
+        const ClipManager::KeepingOverlaps keeping;
+        cm.moveClipBeats(b, 0.0);  // -> [0,8], exactly over A, and on top of it
+    }
 
     REQUIRE(cm.getClip(b)->placement.startBeat == Catch::Approx(0.0));
     REQUIRE(cm.getClip(b)->placement.lengthBeats == Catch::Approx(8.0));

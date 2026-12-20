@@ -6,7 +6,9 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <array>
 #include <magda/sdk/curve/AutomationCurve.hpp>
+#include <optional>
 
 namespace magda::engine {
 
@@ -15,32 +17,129 @@ namespace {
 /// Everything the links add, before the clamp. A parameter that does not take
 /// modulation adds nothing rather than dropping the links: the links are the
 /// model's, and a block is not where a model edit happens.
-float modulationSum(const ParamSpec& spec, std::span<const ModContribution> links) {
+///
+/// @p withoutShapes leaves out the links whose shape is added segment by segment.
+float modulationSum(const ParamSpec& spec, std::span<const ModContribution> links,
+                    bool withoutShapes) {
     if (!spec.modulatable)
         return 0.0f;
 
     float offset = 0.0f;
     for (const auto& link : links)
-        offset += magda::ParameterUtils::modulationOffset(link.value, link.amount, link.bipolar);
+        if (!withoutShapes || link.shape.empty())
+            offset +=
+                magda::ParameterUtils::modulationOffset(link.value, link.amount, link.bipolar);
 
     return offset;
 }
 
-}  // namespace
+/// The value of the segment holding @p sample, where @p end is where that segment stops.
+float along(const ParamSegment& segment, int end, int sample) {
+    const auto span = end - segment.startSample;
+    if (span <= 0)
+        return segment.startValue;
+    return segment.startValue +
+           (segment.endValue - segment.startValue) *
+               (static_cast<float>(sample - segment.startSample) / static_cast<float>(span));
+}
 
-void resolveParam(ResolvedParams& out, int param, const ParamSpec& spec,
-                  const ParamSources& sources) {
+/// The value @p segments takes at @p sample (@p arriving false), or arrives at by it (true).
+float segmentsAt(std::span<const ParamSegment> segments, int numSamples, int sample,
+                 bool arriving) {
+    if (segments.empty())
+        return 0.0f;
+
+    std::size_t i = 0;
+    while (i + 1 < segments.size() && (arriving ? segments[i + 1].startSample < sample
+                                                : segments[i + 1].startSample <= sample))
+        ++i;
+
+    const auto end = i + 1 < segments.size() ? segments[i + 1].startSample : numSamples;
+    return along(segments[i], end, sample);
+}
+
+/// Room for the knots of one merge: the lanes' segments and every shape's.
+constexpr int kMaxMergeKnots = 128;
+constexpr int kMaxMergeLanes = 64;
+
+/**
+ * @brief Add the links that have a shape to what the lanes wrote for @p param.
+ *
+ * The sum of two piecewise-linear runs is piecewise linear with a knot wherever either has
+ * one. Past the slot's capacity the last segment coarsens, as the lanes do.
+ */
+void addShapes(ResolvedParams& out, int param, std::span<const ModContribution> links,
+               bool stepped) {
     auto* slot = out.slotFor(param);
-    if (slot == nullptr)
-        return;
-
-    // The scale travels with the values, because a position is only a value
-    // once something says what it is a position in.
-    out.setDomain(param, spec.domain);
-
     const int numSamples = out.numSamples();
     const int capacity = out.segmentCapacity();
-    const float offset = modulationSum(spec, sources.modulation);
+
+    std::array<ParamSegment, kMaxMergeLanes> lanes;
+    const int laneCount = std::min(out.segmentCount(param), kMaxMergeLanes);
+    std::copy_n(slot, laneCount, lanes.begin());
+    const auto laneSpan =
+        std::span<const ParamSegment>{lanes}.first(static_cast<std::size_t>(laneCount));
+
+    std::array<int, kMaxMergeKnots> knots;
+    int knotCount = 0;
+    const auto addKnot = [&](int sample) {
+        if (sample >= 0 && sample < numSamples && knotCount < kMaxMergeKnots)
+            knots[static_cast<std::size_t>(knotCount++)] = sample;
+    };
+
+    addKnot(0);
+    for (const auto& segment : laneSpan)
+        addKnot(segment.startSample);
+    for (const auto& link : links)
+        for (const auto& segment : link.shape)
+            addKnot(segment.startSample);
+
+    std::sort(knots.begin(), knots.begin() + knotCount);
+    knotCount =
+        static_cast<int>(std::unique(knots.begin(), knots.begin() + knotCount) - knots.begin());
+
+    const auto valueAt = [&](int sample, bool arriving) {
+        float value = segmentsAt(laneSpan, numSamples, sample, arriving);
+        for (const auto& link : links)
+            if (!link.shape.empty())
+                value += magda::ParameterUtils::modulationOffset(
+                    segmentsAt(link.shape, numSamples, sample, arriving), link.amount,
+                    link.bipolar);
+        return value;
+    };
+
+    const auto write = [&](int index, int startSample, int endSample) {
+        const float start = valueAt(startSample, false);
+        slot[index] = ParamSegment{startSample, start, stepped ? start : valueAt(endSample, true)};
+    };
+
+    const auto knotAt = [&](int i) { return knots[static_cast<std::size_t>(i)]; };
+
+    if (knotCount <= capacity) {
+        for (int i = 0; i < knotCount; ++i)
+            write(i, knotAt(i), i + 1 < knotCount ? knotAt(i + 1) : numSamples);
+        out.setSegmentCount(param, knotCount);
+        return;
+    }
+
+    for (int i = 0; i < capacity - 1; ++i)
+        write(i, knotAt(i), knotAt(i + 1));
+
+    // A stepped parameter spends its last slot on the step the block ends on; a continuous one
+    // ramps from where it got to.
+    if (stepped && capacity > 1)
+        write(capacity - 1, knotAt(knotCount - 1), numSamples);
+    else
+        write(capacity - 1, knotAt(capacity - 1), numSamples);
+    out.setSegmentCount(param, capacity);
+}
+
+/// The base and the automation, with the unshaped links added: everything but the shapes.
+void resolveLanes(ResolvedParams& out, int param, const ParamSpec& spec,
+                  const ParamSources& sources, float offset) {
+    auto* slot = out.slotFor(param);
+    const int numSamples = out.numSamples();
+    const int capacity = out.segmentCapacity();
     const bool stepped = magda::ParameterUtils::isStepped(spec.domain);
 
     // Positions, with the links added and nothing else done to them. The clamp
@@ -149,6 +248,27 @@ void resolveParam(ResolvedParams& out, int param, const ParamSpec& spec,
         offer(coverEnd, sources.base, sources.base);
 
     out.setSegmentCount(param, written);
+}
+
+}  // namespace
+
+void resolveParam(ResolvedParams& out, int param, const ParamSpec& spec,
+                  const ParamSources& sources) {
+    if (out.slotFor(param) == nullptr)
+        return;
+
+    // The scale travels with the values, because a position is only a value
+    // once something says what it is a position in.
+    out.setDomain(param, spec.domain);
+
+    const bool shaped = spec.segmentAccurate && spec.modulatable &&
+                        std::ranges::any_of(sources.modulation,
+                                            [](const auto& link) { return !link.shape.empty(); });
+
+    resolveLanes(out, param, spec, sources, modulationSum(spec, sources.modulation, shaped));
+
+    if (shaped)
+        addShapes(out, param, sources.modulation, magda::ParameterUtils::isStepped(spec.domain));
 }
 
 int bakeCurve(std::span<const magda::AutomationPoint> curve, const ParamSpec& spec,
@@ -292,11 +412,11 @@ namespace {
 /// What a link reading modifier @p index gets. The runtime's, where there is
 /// one; otherwise the model's own reading, which is what every modifier
 /// published before it had an engine.
-float modifierValue(const ParamTable& table, const ModRuntime* mods, int index) {
+float modifierValue(const ParamTable& table, const ModRuntime* mods, int index, int output) {
     if (index < 0 || index >= static_cast<int>(table.modifiers.size()))
         return 0.0f;
 
-    return mods != nullptr ? mods->value(index)
+    return mods != nullptr ? mods->value(index, output)
                            : table.modifiers[static_cast<std::size_t>(index)].value;
 }
 
@@ -353,11 +473,21 @@ void resolveOneParam(const ParamTable& table, ResolvedParams& out, const ModRunt
     const auto reaching = table.linksFor(param);
 
     std::size_t used = 0;
+    std::optional<float> held;
     for (const auto& link : reaching) {
         if (used >= links.size())
             break;
 
+        // A held value stands in for the stored one (ModulatorOutput::Hold), and needs a
+        // runtime to have been played at all.
+        if (link.hold) {
+            if (mods != nullptr && link.source.kind == ParamSourceRef::Kind::Modifier)
+                held = modifierValue(table, mods, link.source.index, link.output);
+            continue;
+        }
+
         float value = 0.0f;
+        std::span<const ParamSegment> shape;
         switch (link.source.kind) {
             case ParamSourceRef::Kind::Parameter:
                 // Already resolved: that is what the order is for.
@@ -366,17 +496,19 @@ void resolveOneParam(const ParamTable& table, ResolvedParams& out, const ModRunt
 
             case ParamSourceRef::Kind::Modifier:
                 // Already advanced, for the same reason.
-                value = modifierValue(table, mods, link.source.index);
+                value = modifierValue(table, mods, link.source.index, link.output);
+                if (mods != nullptr)
+                    shape = mods->shape(link.source.index);
                 break;
         }
 
-        links[used++] = ModContribution{value, link.amount, link.bipolar};
+        links[used++] = ModContribution{value, link.amount, link.bipolar, shape};
     }
 
     const auto baked = bakeCurve(table.curveFor(param), table.specs[index], block, segments);
 
     ParamSources sources;
-    sources.base = table.base[index];
+    sources.base = held.value_or(table.base[index]);
     sources.modulation = links.first(used);
     sources.automation =
         std::span<const ParamSegment>{segments}.first(static_cast<std::size_t>(std::max(baked, 0)));

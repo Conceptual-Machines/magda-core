@@ -82,6 +82,15 @@ bool render(juce::Image& image, const juce::String& path, double start, double e
     return SpectrogramCache::getInstance().draw(g, image.getBounds(), path, start, end);
 }
 
+/** @brief How much of seconds [@p start, @p end) of @p path a 100 px draw had. */
+magda::SpectrogramState stateOf(const juce::String& path, double start, double end) {
+    juce::Image image(juce::Image::ARGB, 100, SpectrogramCache::kRows, true);
+    juce::Graphics g(image);
+    auto state = magda::SpectrogramState::Complete;
+    SpectrogramCache::getInstance().draw(g, image.getBounds(), path, start, end, &state);
+    return state;
+}
+
 /** @brief The image row 1 kHz lands on (30 Hz to 20 kHz, high at the top). */
 int rowOf1k() {
     const double r = SpectrogramCache::kRows * std::log(1000.0 / 30.0) / std::log(20000.0 / 30.0);
@@ -98,6 +107,7 @@ TEST_CASE("A spectrogram is drawn once the background has read the file", "[spec
 
     juce::Image image;
     CHECK_FALSE(render(image, path, 0.0, 2.0));
+    CHECK(stateOf(path, 0.0, 2.0) == magda::SpectrogramState::Unknown);
 
     // Bright on the tone's row while it plays, the floor colour once it stops.
     REQUIRE(SpectrogramFixture::pumpUntil([&] {
@@ -106,6 +116,8 @@ TEST_CASE("A spectrogram is drawn once the background has read the file", "[spec
     }));
     CHECK(f.counter.calls > 0);
     CHECK(image.getPixelAt(75, rowOf1k()) == SpectrogramCache::colourAt(0.0f));
+    CHECK(SpectrogramFixture::pumpUntil(
+        [&] { return stateOf(path, 0.0, 2.0) == magda::SpectrogramState::Complete; }));
 }
 
 TEST_CASE("A zoomed-in view fills in with finer tiles", "[spectrogram]") {
@@ -115,7 +127,13 @@ TEST_CASE("A zoomed-in view fills in with finer tiles", "[spectrogram]") {
     const auto path = file.getFullPathName();
 
     juce::Image image;
-    REQUIRE(SpectrogramFixture::pumpUntil([&] { return render(image, path, 0.0, 2.0); }));
+    REQUIRE(SpectrogramFixture::pumpUntil(
+        [&] { return stateOf(path, 0.0, 2.0) == magda::SpectrogramState::Complete; }));
+
+    // The coarse levels stand in until the finer tile is computed.
+    CHECK(stateOf(path, 0.975, 1.025) == magda::SpectrogramState::Partial);
+    CHECK(SpectrogramFixture::pumpUntil(
+        [&] { return stateOf(path, 0.975, 1.025) == magda::SpectrogramState::Complete; }));
 
     // 100 px over 50 ms straddling the tone's end: half bright, half floor.
     REQUIRE(SpectrogramFixture::pumpUntil([&] {
@@ -131,7 +149,8 @@ TEST_CASE("A file that cannot be read draws nothing", "[spectrogram]") {
 
     juce::Image image;
     CHECK_FALSE(render(image, path, 0.0, 1.0));
-    juce::MessageManager::getInstance()->runDispatchLoopUntil(200);
+    CHECK(SpectrogramFixture::pumpUntil(
+        [&] { return stateOf(path, 0.0, 1.0) == magda::SpectrogramState::Unreadable; }));
     CHECK_FALSE(render(image, path, 0.0, 1.0));
 }
 

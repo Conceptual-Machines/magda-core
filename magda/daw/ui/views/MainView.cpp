@@ -66,20 +66,6 @@ float dbToGain(float db) {
     return std::pow(10.0f, db / 20.0f);
 }
 
-// Route through the position-aware tempo facade when wired (message thread);
-// bpm fallback only before injection.
-double timelineStartSeconds(const ClipInfo& clip, double bpm) {
-    if (auto* tc = TimelineController::getCurrent(); tc && tc->tempoMap())
-        return clip.getTimelineStart(*tc->tempoMap());
-    return clip.getTimelineStart(bpm);
-}
-
-double timelineEndSeconds(const ClipInfo& clip, double bpm) {
-    if (auto* tc = TimelineController::getCurrent(); tc && tc->tempoMap())
-        return clip.getTimelineEnd(*tc->tempoMap());
-    return clip.getTimelineEnd(bpm);
-}
-
 }  // namespace
 
 MainView::MainView(AudioEngine* audioEngine) : horizontalZoom(10.0), audioEngine_(audioEngine) {
@@ -165,6 +151,7 @@ MainView::MainView(AudioEngine* audioEngine) : horizontalZoom(10.0), audioEngine
     // Register as TrackManager and ViewModeController listener
     TrackManager::getInstance().addListener(this);
     ViewModeController::getInstance().addListener(this);
+    ModeContentRegistry::getInstance().addChangeListener(this);
     if (const auto mode = ViewModeController::getInstance().getViewMode(); showsTimeline(mode))
         currentViewMode_ = mode;
 
@@ -189,8 +176,6 @@ void MainView::syncStateFromController() {
 
     // Update cached values
     horizontalZoom = state.zoom.horizontalZoom;
-    timelineLength = state.timelineLength;
-    playheadPosition = state.playhead.getPosition();
 
     // Update selection and loop caches
     timeSelection = state.selection;
@@ -198,21 +183,14 @@ void MainView::syncStateFromController() {
 }
 
 void MainView::setupComponents() {
-    // Create marker lane viewport
-    markerLaneViewport = std::make_unique<juce::Viewport>();
+    // The marker lane and the ruler are viewport-wide and scroll by drawing from the state.
     markerLane = std::make_unique<MarkerLaneComponent>();
     markerLane->setController(timelineController.get());
-    markerLaneViewport->setViewedComponent(markerLane.get(), false);
-    markerLaneViewport->setScrollBarsShown(false, false);
-    addAndMakeVisible(*markerLaneViewport);
+    addAndMakeVisible(*markerLane);
 
-    // Create timeline viewport
-    timelineViewport = std::make_unique<juce::Viewport>();
     timeline = std::make_unique<TimelineComponent>();
     timeline->setController(timelineController.get());  // Connect to centralized state
-    timelineViewport->setViewedComponent(timeline.get(), false);
-    timelineViewport->setScrollBarsShown(false, false);
-    addAndMakeVisible(*timelineViewport);
+    addAndMakeVisible(*timeline);
 
     // Create track headers viewport and panel (vertical scroll synced with content viewport)
     trackHeadersViewport = std::make_unique<juce::Viewport>();
@@ -246,9 +224,10 @@ void MainView::setupComponents() {
     // Create grid overlay component (vertical time grid lines - below selection and playhead)
     gridOverlay = std::make_unique<GridOverlayComponent>();
     gridOverlay->setController(timelineController.get());
-    gridOverlay->getOccludedAreas = [this]() {
+    gridOverlay->getOccludedAreas = [this](juce::Rectangle<int> within) {
         juce::RectangleList<int> areas;
-        for (const auto& clip : trackContentPanel->getVisibleClipBounds())
+        const auto panelArea = trackContentPanel->getLocalArea(gridOverlay.get(), within);
+        for (const auto& clip : trackContentPanel->getVisibleClipBounds(panelArea))
             areas.add(gridOverlay->getLocalArea(trackContentPanel.get(), clip));
         return areas;
     };
@@ -319,8 +298,8 @@ void MainView::setupComponents() {
     addAndMakeVisible(*scrollContainer_);
     const auto forwardArrangementWheel = [this](const juce::MouseEvent& event,
                                                 const juce::MouseWheelDetails& wheel) {
-        trackContentViewport->mouseWheelMove(event.getEventRelativeTo(trackContentViewport.get()),
-                                             wheel);
+        juce::Component* panel = trackContentPanel.get();
+        panel->mouseWheelMove(event.getEventRelativeTo(panel), wheel);
     };
     scrollContainer_->setWheelCallback(MainViewScrollContainer::Axis::Horizontal,
                                        forwardArrangementWheel);
@@ -343,7 +322,7 @@ void MainView::setupComponents() {
 
                 // Calculate scroll position (in beats, then to pixels)
                 double scrollBeats = start * totalBeats;
-                int scrollX = static_cast<int>(scrollBeats * newZoom);
+                const double scrollX = scrollBeats * newZoom;
 
                 // Dispatch to TimelineController
                 timelineController->dispatch(SetZoomEvent{newZoom});
@@ -393,8 +372,7 @@ void MainView::setupComponents() {
                 trackContentPanel->setSize(contentWidth, panelHeight);
                 trackHeadersPanel->setSize(headerColumnWidth(), panelHeight);
 
-                trackContentViewport->setViewPosition(trackContentViewport->getViewPositionX(),
-                                                      scrollY);
+                trackContentViewport->setViewPosition(0, scrollY);
                 trackHeadersViewport->setViewPosition(0, scrollY);
                 playheadComponent->repaint();
 
@@ -443,7 +421,7 @@ void MainView::setupComponents() {
         markerLaneVisible_ = markerLaneToggleButton->getToggleState();
         markerLaneToggleButton->setTooltip(markerLaneVisible_ ? "Hide marker lane"
                                                               : "Show marker lane");
-        markerLaneViewport->setVisible(markerLaneShown());
+        markerLane->setVisible(markerLaneShown());
         timeline->setMarkerLaneVisible(markerLaneVisible_);
         resized();
     };
@@ -566,8 +544,7 @@ void MainView::setupComponents() {
             ViewModeController::getInstance().getViewMode(), !masterVisible_);
     };
 
-    // Set up scroll synchronization
-    trackContentViewport->getHorizontalScrollBar().addListener(this);
+    // The track viewport scrolls only vertically; horizontal scroll lives in the controller.
     trackContentViewport->getVerticalScrollBar().addListener(this);
 
     // Set up track synchronization between headers and content
@@ -654,14 +631,11 @@ void MainView::dispatchArrangementGesture(const ResolvedGesture& gesture) {
             auto& config = magda::Config::getInstance();
             newZoom = juce::jlimit(config.getMinZoomLevel(), config.getMaxZoomLevel(), newZoom);
 
-            // Keep the beat under the cursor pinned. anchor.x is content-space
-            // (the panels are the viewed components), so the beat comes from the
-            // current zoom and the viewport-relative X is anchor.x - scrollX.
-            const double anchorBeats = juce::jlimit(
-                0.0, state.timelineLengthBeats,
-                static_cast<double>(gesture.anchor.x - LayoutConfig::TIMELINE_LEFT_PADDING) /
-                    currentZoom);
-            const int anchorViewportX = gesture.anchor.x - state.zoom.scrollX;
+            // Keep the beat under the cursor pinned; anchor.x is viewport-relative.
+            const double anchorBeats =
+                juce::jlimit(0.0, state.timelineLengthBeats,
+                             state.horizontalMapping().xToBeat(gesture.anchor.x));
+            const int anchorViewportX = gesture.anchor.x;
 
             timelineController->dispatch(
                 SetZoomAnchoredBeatsEvent{newZoom, anchorBeats, anchorViewportX});
@@ -711,6 +685,7 @@ MainView::~MainView() {
     // Unregister from TrackManager and ViewModeController
     TrackManager::getInstance().removeListener(this);
     ViewModeController::getInstance().removeListener(this);
+    ModeContentRegistry::getInstance().removeChangeListener(this);
 
     // Save configuration on shutdown
     auto& config = magda::Config::getInstance();
@@ -745,7 +720,7 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
         markerLaneVisible_ = hasMarkers;
         markerLaneToggleButton->setToggleState(hasMarkers, juce::dontSendNotification);
         markerLaneToggleButton->setTooltip(hasMarkers ? "Hide marker lane" : "Show marker lane");
-        markerLaneViewport->setVisible(markerLaneShown());
+        markerLane->setVisible(markerLaneShown());
         timeline->setMarkerLaneVisible(markerLaneVisible_);
         resized();
     }
@@ -754,8 +729,8 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
     // length, so push the new value to them (e.g. from Project Settings). The
     // Zoom flag that accompanies a length change handles the resize/scrollbars.
     if (hasFlag(changes, ChangeFlags::Timeline)) {
-        timeline->setTimelineLength(state.timelineLength);
-        trackContentPanel->setTimelineLength(state.timelineLength);
+        timeline->setTimelineLengthBeats(state.timelineLengthBeats);
+        trackContentPanel->setTimelineLengthBeats(state.timelineLengthBeats);
     }
 
     // Zoom/scroll changes
@@ -776,14 +751,8 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
         // off the tracks when zooming in near the right edge.
         updateContentSizes();
 
-        markerLaneViewport->setViewPosition(state.zoom.scrollX, 0);
-        timelineViewport->setViewPosition(state.zoom.scrollX, 0);
-        if (masterAutomationViewport)
-            masterAutomationViewport->setViewPosition(state.zoom.scrollX, 0);
-        // Preserve current vertical scroll — state.zoom.scrollY may be stale
-        // since vertical scrolling doesn't always dispatch to the controller
-        int currentScrollY = trackContentViewport->getViewPositionY();
-        trackContentViewport->setViewPosition(state.zoom.scrollX, currentScrollY);
+        if (masterAutomationContentPanel)
+            masterAutomationContentPanel->setScrollX(state.zoom.scrollX);
 
         updateHorizontalZoomScrollBar();
         updateVerticalZoomScrollBar();
@@ -803,8 +772,7 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
 
     // Playhead changes
     if (hasFlag(changes, ChangeFlags::Playhead)) {
-        playheadPosition = state.playhead.getPosition();
-        playheadComponent->setPlayheadPosition(playheadPosition);
+        playheadComponent->refreshCursors();
 
         // Repaint recording overlay when playhead moves during recording
         if (state.playhead.isRecording) {
@@ -824,18 +792,21 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
             !userZoomDragActive) {
             const int viewW = state.zoom.viewportWidth;
             if (viewW > 0) {
-                const int playX = state.timeToPixelLocal(playheadPosition);
-                const int scrollX = state.zoom.scrollX;
+                const double playX =
+                    state.playhead.getCurrentPositionBeats() * state.zoom.horizontalZoom +
+                    LayoutConfig::TIMELINE_LEFT_PADDING;
+                const double scrollX = state.zoom.scrollX;
                 const int margin = 48;
                 if (playX > scrollX + viewW - margin || playX < scrollX) {
                     timelineController->dispatch(
-                        SetScrollPositionEvent{juce::jmax(0, playX - margin), -1});
+                        SetScrollPositionEvent{juce::jmax(0.0, playX - margin), -1});
                 }
             }
         }
 
         if (onPlayheadPositionChanged) {
-            onPlayheadPositionChanged(playheadPosition);
+            const double beats = state.playhead.getCurrentPositionBeats();
+            onPlayheadPositionChanged(beats, state.beatsToSeconds(beats));
         }
     }
 
@@ -854,12 +825,12 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
         }
 
         if (onTimeSelectionChanged) {
-            onTimeSelectionChanged(timeSelection.startTime, timeSelection.endTime,
+            onTimeSelectionChanged(timeSelection.startBeats, timeSelection.endBeats,
                                    timeSelection.isActive());
         }
 
         if (onEditCursorChanged) {
-            onEditCursorChanged(state.editCursorPosition);
+            onEditCursorChanged(state.editCursorBeats);
         }
     }
 
@@ -884,7 +855,7 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
 
         if (onLoopRegionChanged) {
             if (loopRegion.isValid()) {
-                onLoopRegionChanged(loopRegion.startTime, loopRegion.endTime, loopRegion.enabled);
+                onLoopRegionChanged(loopRegion.startBeats, loopRegion.endBeats, loopRegion.enabled);
             } else {
                 onLoopRegionChanged(-1.0, -1.0, false);
             }
@@ -924,7 +895,7 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
     if (hasFlag(changes, ChangeFlags::Punch)) {
         if (onPunchRegionChanged) {
             if (state.punch.isValid()) {
-                onPunchRegionChanged(state.punch.startTime, state.punch.endTime,
+                onPunchRegionChanged(state.punch.startBeats, state.punch.endBeats,
                                      state.punch.punchInEnabled, state.punch.punchOutEnabled);
             } else {
                 onPunchRegionChanged(-1.0, -1.0, false, false);
@@ -956,8 +927,16 @@ void MainView::masterChannelChanged() {
 
 void MainView::viewModeChanged(ViewMode mode, const AudioEngineProfile& /*profile*/) {
     // Hidden in the other modes, where rebuilding for their settings would be work for nothing.
-    if (!showsTimeline(mode) || mode == currentViewMode_)
+    // The corner controls go anyway: they live only while their mode is current (#3610).
+    if (!showsTimeline(mode)) {
+        modeCorner_.clear();
         return;
+    }
+    if (mode == currentViewMode_) {
+        if (syncModeCorner())
+            resized();
+        return;
+    }
     currentViewMode_ = mode;
 
     // Update master visibility for new view mode
@@ -985,25 +964,17 @@ void MainView::visibilityChanged() {
 }
 
 void MainView::updateModeContent() {
-    const auto* content = ModeContentRegistry::getInstance().find(currentViewMode_);
-    if (modeContent_ && (content == nullptr || modeContentMode_ != currentViewMode_)) {
-        removeChildComponent(modeContent_.get());
-        modeContent_.reset();
-    }
-    if (content != nullptr && !modeContent_) {
-        ModeContentContext context{*timelineController};
-        modeContent_ = content->create(context);
-        modeContentMode_ = currentViewMode_;
-        // Under the grid, so bar lines draw over it as they do over the lanes.
-        if (modeContent_)
-            addChildComponent(*modeContent_, getIndexOfChildComponent(gridOverlay.get()));
-    }
+    ModeContentContext context{*timelineController};
+    // Under the grid, so bar lines draw over it as they do over the lanes.
+    if (modeContent_.update(currentViewMode_, context))
+        addChildComponent(*modeContent_.get(), getIndexOfChildComponent(gridOverlay.get()));
+    syncModeCorner();
 
     const bool faceplate = faceplateHost_ != nullptr && faceplateHost_->isShowing();
     if (faceplateHost_ != nullptr)
         faceplateHost_->setVisible(faceplate);
-    if (modeContent_)
-        modeContent_->setVisible(!faceplate);
+    if (auto* content = modeContent_.get())
+        content->setVisible(!faceplate);
     const bool replaced = trackAreaReplaced();
     trackHeadersViewport->setVisible(!replaced);
     trackContentViewport->setVisible(!replaced);
@@ -1019,8 +990,25 @@ void MainView::updateModeContent() {
     }
 }
 
+bool MainView::syncModeCorner() {
+    if (!modeCorner_.update(currentViewMode_))
+        return false;
+    if (auto* controls = modeCorner_.get())
+        addAndMakeVisible(*controls);
+    return true;
+}
+
+void MainView::changeListenerCallback(juce::ChangeBroadcaster*) {
+    if (!showsTimeline(ViewModeController::getInstance().getViewMode()))
+        return;
+    updateModeContent();
+    resized();
+    repaint();
+}
+
 bool MainView::trackAreaReplaced() const {
-    return modeContent_ != nullptr || (faceplateHost_ != nullptr && faceplateHost_->isShowing());
+    return modeContent_.get() != nullptr ||
+           (faceplateHost_ != nullptr && faceplateHost_->isShowing());
 }
 
 juce::Rectangle<int> MainView::trackAreaBounds(const ArrangementLayout& layout) const {
@@ -1237,7 +1225,8 @@ void MainView::resized() {
     }
     // Always-present footer toggle: hide icon when the master is visible, show
     // icon when it's hidden.
-    showMasterButton->setVisible(!trackAreaReplaced());
+    showMasterButton->setVisible(!trackAreaReplaced() &&
+                                 cornerButtonShown(currentViewMode_, CornerButton::ShowMaster));
     showMasterButton->updateSvgData(
         masterVisible_ ? BinaryData::bottom_close_svg : BinaryData::bottom_open_svg,
         masterVisible_ ? BinaryData::bottom_close_svgSize : BinaryData::bottom_open_svgSize);
@@ -1262,8 +1251,8 @@ void MainView::resized() {
         masterAutomationContentPanel->setVerticalZoom(verticalZoom);
         masterAutomationContentPanel->setPixelsPerBeat(horizontalZoom);
         masterAutomationContentPanel->setTempoBPM(trackContentPanel->getTempo());
-        masterAutomationContentPanel->setTimelineWidth(trackContentPanel->getWidth());
-        masterAutomationViewport->setViewPosition(trackContentViewport->getViewPositionX(), 0);
+        masterAutomationContentPanel->setTimelineWidth(masterAutomationViewport->getWidth());
+        masterAutomationContentPanel->setScrollX(timelineController->getState().zoom.scrollX);
     }
 
     if (auxVisible_) {
@@ -1313,26 +1302,42 @@ void MainView::resized() {
         cornerBottomBorderLine = juce::Rectangle<int>(lineX, cornerArea.getBottom() - 1, lineW, 1);
 
         // One row: the I/O toggle at the outer edge, over the I/O column it shows; the rest from
-        // the inner side. On a narrow header the zooms drop out, loop first.
+        // the inner side, then the mode's controls. On a narrow header the zooms drop out, loop
+        // first. A mode can hide any of them (#3610).
+        const auto shown = [this](CornerButton button) {
+            return cornerButtonShown(currentViewMode_, button);
+        };
         SideColumn btnSide(!arrangementLayout.swapped);
         SideColumn axisSide(arrangementLayout.swapped);
-        ioToggleButton->setBounds(axisSide.removeFrom(row, btnSize));
-        axisSide.removeSpacing(row, gap);
-        const std::array<SvgButton*, 7> rowButtons{zoomFitButton.get(),
-                                                   zoomSelButton.get(),
-                                                   zoomLoopButton.get(),
-                                                   markerLaneToggleButton.get(),
-                                                   secondsRulerToggleButton.get(),
-                                                   editToolButton.get(),
-                                                   addTrackButton.get()};
+        const bool ioShown = shown(CornerButton::IO);
+        ioToggleButton->setVisible(ioShown);
+        if (ioShown) {
+            ioToggleButton->setBounds(axisSide.removeFrom(row, btnSize));
+            axisSide.removeSpacing(row, gap);
+        }
+        const std::array<std::pair<SvgButton*, CornerButton>, 7> rowButtons{
+            {{zoomFitButton.get(), CornerButton::ZoomToFit},
+             {zoomSelButton.get(), CornerButton::ZoomToSelection},
+             {zoomLoopButton.get(), CornerButton::ZoomToLoop},
+             {markerLaneToggleButton.get(), CornerButton::MarkerLane},
+             {secondsRulerToggleButton.get(), CornerButton::SecondsRuler},
+             {editToolButton.get(), CornerButton::EditTool},
+             {addTrackButton.get(), CornerButton::AddTrack}}};
+        int kept = 0;
+        for (const auto& [button, id] : rowButtons) {
+            button->setVisible(shown(id));
+            kept += button->isVisible() ? 1 : 0;
+        }
         const int fitting = (row.getWidth() + gap) / (btnSize + gap);
-        int toDrop = juce::jmax(0, static_cast<int>(rowButtons.size()) - fitting);
+        int toDrop = juce::jmax(0, kept - fitting);
         for (auto* button : {zoomLoopButton.get(), zoomFitButton.get(), zoomSelButton.get()}) {
-            button->setVisible(toDrop <= 0);
-            --toDrop;
+            if (toDrop > 0 && button->isVisible()) {
+                button->setVisible(false);
+                --toDrop;
+            }
         }
         cornerButtonsRow = {};
-        for (auto* button : rowButtons) {
+        for (const auto& [button, id] : rowButtons) {
             if (!button->isVisible())
                 continue;
             button->setBounds(btnSide.removeFrom(row, btnSize));
@@ -1340,8 +1345,17 @@ void MainView::resized() {
             // The I/O labels give way to these.
             cornerButtonsRow = cornerButtonsRow.getUnion(button->getBounds());
         }
+        if (auto* controls = modeCorner_.get()) {
+            controls->setBounds(btnSide.removeFrom(
+                row, juce::jlimit(0, juce::jmax(0, row.getWidth()), modeCorner_.preferredWidth())));
+            cornerButtonsRow = cornerButtonsRow.getUnion(controls->getBounds());
+        }
 
         // The track heights stack in the block atop the vertical scrollbar, beside the ruler.
+        const bool heightsShown = shown(CornerButton::TrackHeights);
+        for (auto* button :
+             {trackSmallButton.get(), trackMediumButton.get(), trackLargeButton.get()})
+            button->setVisible(heightsShown);
         auto heights = arrangementLayout.trackHeightButtonsArea;
         const int heightBtn = juce::jmin(heights.getWidth() - 2, heights.getHeight() / 3);
         heights = heights.withSizeKeepingCentre(heightBtn, heightBtn * 3);
@@ -1350,7 +1364,7 @@ void MainView::resized() {
             button->setBounds(heights.removeFromTop(heightBtn));
 
         auto ioStrip = cornerArea;
-        ioLabelsStrip = trackHeadersPanel->isIORoutingVisible()
+        ioLabelsStrip = ioShown && trackHeadersPanel->isIORoutingVisible()
                             ? axisSide.removeFrom(ioStrip, TrackHeadersPanel::IO_COLUMN_WIDTH)
                                   .withY(row.getY())
                                   .withHeight(row.getHeight())
@@ -1358,9 +1372,9 @@ void MainView::resized() {
         repaint(ioLabelsStrip);
     }
 
-    markerLaneViewport->setVisible(markerLaneShown());
-    markerLaneViewport->setBounds(arrangementLayout.markerLaneArea);
-    timelineViewport->setBounds(arrangementLayout.timelineArea);
+    markerLane->setVisible(markerLaneShown());
+    markerLane->setBounds(arrangementLayout.markerLaneArea);
+    timeline->setBounds(arrangementLayout.timelineArea);
     trackHeadersViewport->setBounds(arrangementLayout.trackHeadersArea);
     trackHeadersPanel->refreshHeaderSideLayout();
     trackContentViewport->setBounds(arrangementLayout.trackContentArea);
@@ -1369,10 +1383,10 @@ void MainView::resized() {
         faceplateHost_->setBounds(getLocalBounds());
         faceplateHost_->toFront(false);
     }
-    if (modeContent_) {
+    if (auto* content = modeContent_.get()) {
         const auto area = trackAreaBounds(arrangementLayout);
-        modeContent_->setBounds(area);
-        modeContent_->setTrackAreaLayout(
+        content->setBounds(area);
+        content->setTrackAreaLayout(
             arrangementLayout.trackHeadersArea.translated(-area.getX(), -area.getY()),
             arrangementLayout.trackContentArea.withBottom(area.getBottom())
                 .translated(-area.getX(), -area.getY()));
@@ -1386,7 +1400,6 @@ void MainView::resized() {
     if (!arrangementLayout.masterAutomationContentArea.isEmpty())
         gridArea.setBottom(arrangementLayout.masterAutomationContentArea.getBottom());
     gridOverlay->setBounds(gridArea);
-    gridOverlay->setScrollOffset(trackContentViewport->getViewPositionX());
 
     // Selection overlay (above grid)
     selectionOverlay->setBounds(arrangementLayout.overlayArea);
@@ -1395,7 +1408,7 @@ void MainView::resized() {
     playheadComponent->setBounds(arrangementLayout.playheadArea);
 
     // Notify controller about viewport resize
-    auto viewportWidth = timelineViewport->getWidth();
+    auto viewportWidth = timeline->getWidth();
     auto viewportHeight = trackContentViewport->getHeight();
     if (viewportWidth > 0) {
         // Dispatch viewport resize event to controller
@@ -1418,10 +1431,10 @@ void MainView::applyInitialZoomForProject(const ProjectInfo& info) {
     }
 
     initialZoomSet = false;
-    if (!timelineViewport || !timelineController)
+    if (!timeline || !timelineController)
         return;
 
-    const int availableWidth = timelineViewport->getWidth() - LayoutConfig::TIMELINE_LEFT_PADDING;
+    const int availableWidth = timeline->getWidth() - LayoutConfig::TIMELINE_LEFT_PADDING;
     if (availableWidth <= 0)
         return;
 
@@ -1429,7 +1442,7 @@ void MainView::applyInitialZoomForProject(const ProjectInfo& info) {
     const double viewBeats = info.defaults.zoomViewBars * state.tempo.beatsPerBar();
     const double zoom =
         juce::jmax(viewBeats > 0.0 ? static_cast<double>(availableWidth) / viewBeats : 10.0, 0.5);
-    timelineController->dispatch(SetZoomCenteredEvent{zoom, 0.0});
+    timelineController->dispatch(SetZoomCenteredBeatsEvent{zoom, 0.0});
     initialZoomSet = true;
 }
 
@@ -1445,20 +1458,10 @@ void MainView::setVerticalZoom(double zoomFactor) {
     updateContentSizes();
 }
 
-void MainView::scrollToPosition(double timePosition) {
-    const auto& state = timelineController->getState();
-    auto pixelPosition = state.timeDurationToPixels(timePosition);
-    markerLaneViewport->setViewPosition(pixelPosition, 0);
-    timelineViewport->setViewPosition(pixelPosition, 0);
-    if (masterAutomationViewport)
-        masterAutomationViewport->setViewPosition(pixelPosition, 0);
-    trackContentViewport->setViewPosition(pixelPosition, trackContentViewport->getViewPositionY());
-}
-
 void MainView::scrollToTrack(int trackIndex) {
     if (trackIndex >= 0 && trackIndex < trackHeadersPanel->getNumTracks()) {
         int yPosition = trackHeadersPanel->getTrackYPosition(trackIndex);
-        trackContentViewport->setViewPosition(trackContentViewport->getViewPositionX(), yPosition);
+        trackContentViewport->setViewPosition(0, yPosition);
         trackHeadersViewport->setViewPosition(0, yPosition);
     }
 }
@@ -1466,20 +1469,6 @@ void MainView::scrollToTrack(int trackIndex) {
 void MainView::selectTrack(int trackIndex) {
     trackHeadersPanel->selectTrack(trackIndex);
     trackContentPanel->selectTrack(trackIndex);
-}
-
-void MainView::setTimelineLength(double lengthInSeconds) {
-    // Dispatch to controller
-    timelineController->dispatch(SetTimelineLengthEvent{lengthInSeconds});
-
-    // Update child components directly (will eventually be handled by listener)
-    timeline->setTimelineLength(lengthInSeconds);
-    trackContentPanel->setTimelineLength(lengthInSeconds);
-}
-
-void MainView::setPlayheadPosition(double position) {
-    // Dispatch to controller
-    timelineController->dispatch(SetPlayheadPositionEvent{position});
 }
 
 void MainView::dispatchUserPlayheadPositionBeats(double positionBeats, bool bypassSnap) {
@@ -1530,7 +1519,7 @@ void MainView::setMasterStripHeight(int height) {
 }
 
 bool MainView::showToolPalette() {
-    if (!isShowing())
+    if (!isShowing() || !cornerShortcutActive(currentViewMode_, CornerButton::EditTool))
         return false;
     const auto mouse = juce::Desktop::getMousePosition();
     showEditToolPalette(EditToolState::arrangement(), kArrangementToolTooltips,
@@ -1540,7 +1529,8 @@ bool MainView::showToolPalette() {
 
 bool MainView::keyPressed(const juce::KeyPress& key) {
     // Check for Ctrl+0 (or Cmd+0 on Mac) to reset zoom to fit timeline
-    if (key == juce::KeyPress('0', juce::ModifierKeys::commandModifier, 0)) {
+    if (key == juce::KeyPress('0', juce::ModifierKeys::commandModifier, 0) &&
+        cornerShortcutActive(currentViewMode_, CornerButton::ZoomToFit)) {
         timelineController->dispatch(ResetZoomEvent{});
         return true;
     }
@@ -1561,9 +1551,8 @@ bool MainView::keyPressed(const juce::KeyPress& key) {
             if (selectedClipId != INVALID_CLIP_ID) {
                 const auto* clip = ClipManager::getInstance().getClip(selectedClipId);
                 if (clip) {
-                    const double bpm = timelineController->getState().tempo.bpm;
-                    timelineController->dispatch(SetLoopRegionEvent{
-                        timelineStartSeconds(*clip, bpm), timelineEndSeconds(*clip, bpm)});
+                    timelineController->dispatch(SetLoopRegionBeatsEvent{
+                        clip->placement.startBeat, clip->placement.endBeat()});
                 }
             }
         }
@@ -1630,10 +1619,8 @@ bool MainView::keyPressed(const juce::KeyPress& key) {
 }
 
 void MainView::updateContentSizes() {
-    // Use the controller's width calculation for every horizontal surface so
-    // the ruler, track content, and scroll limits agree exactly.
-    const auto& st = timelineController->getState();
-    auto contentWidth = st.getContentWidth();
+    // Every horizontal surface is as wide as the view and draws from the controller's scroll.
+    const int contentWidth = trackContentViewport->getMaximumVisibleWidth();
 
     // getTotalTracksHeight already applies verticalZoom per track, so do NOT
     // multiply again.
@@ -1650,12 +1637,8 @@ void MainView::updateContentSizes() {
     // Tell the content panel the minimum height so its own resized() (which
     // re-computes content size from zoom/timeline) doesn't shrink below the
     // viewport — needed for DnD to work in the empty region below tracks.
-    trackContentPanel->setMinWidth(contentWidth);
+    trackContentPanel->setViewWidth(contentWidth);
     trackContentPanel->setMinHeight(viewportFloor);
-
-    // Update timeline size with enhanced content width
-    markerLane->setSize(contentWidth, getMarkerLaneHeight());
-    timeline->setSize(contentWidth, LayoutConfig::getInstance().getTimelineBodyHeight());
 
     // Update track content and headers with same height
     trackContentPanel->setSize(contentWidth, contentHeight);
@@ -1663,44 +1646,17 @@ void MainView::updateContentSizes() {
     trackHeadersPanel->setSize(headerColumnWidth(), contentHeight);
     trackHeadersPanel->setVerticalZoom(verticalZoom);
 
-    // Keep the master automation band in step with the arrangement's horizontal
-    // zoom/width so its curves rescale and scroll with the timeline (resized()
-    // only runs on a relayout, not on every zoom/scroll change).
+    // resized() only runs on a relayout, so the band takes every zoom change here.
     if (masterAutomationContentPanel) {
         masterAutomationContentPanel->setPixelsPerBeat(horizontalZoom);
-        masterAutomationContentPanel->setTimelineWidth(contentWidth);
+        masterAutomationContentPanel->setTimelineWidth(masterAutomationViewport->getWidth());
     }
 
     // Update both zoom scroll bars
     updateVerticalZoomScrollBar();
 }
 
-void MainView::scrollBarMoved(juce::ScrollBar* scrollBarThatHasMoved, double newRangeStart) {
-    // Sync timeline viewport when track content viewport scrolls horizontally
-    if (scrollBarThatHasMoved == &trackContentViewport->getHorizontalScrollBar()) {
-        revealHorizontalArrangementScrollbar();
-
-        int scrollX = static_cast<int>(newRangeStart);
-        int scrollY = trackContentViewport->getViewPositionY();
-
-        // Update controller state
-        timelineController->dispatch(SetScrollPositionEvent{scrollX, scrollY});
-
-        // Sync timeline viewport
-        markerLaneViewport->setViewPosition(scrollX, 0);
-        timelineViewport->setViewPosition(scrollX, 0);
-        if (masterAutomationViewport)
-            masterAutomationViewport->setViewPosition(scrollX, 0);
-
-        // Update zoom scroll bar
-        updateHorizontalZoomScrollBar();
-
-        // Update grid overlay scroll offset and repaint overlays
-        gridOverlay->setScrollOffset(scrollX);
-        playheadComponent->repaint();
-        selectionOverlay->repaint();
-    }
-
+void MainView::scrollBarMoved(juce::ScrollBar* scrollBarThatHasMoved, double /*newRangeStart*/) {
     // Sync track headers viewport and update zoom scroll bar when scrolling vertically
     if (scrollBarThatHasMoved == &trackContentViewport->getVerticalScrollBar()) {
         // Sync track headers viewport to same vertical position. Ensure the
@@ -1794,12 +1750,12 @@ void MainView::updateHorizontalZoomScrollBar() {
         return;
 
     int viewportWidth = trackContentViewport->getWidth();
-    int scrollX = trackContentViewport->getViewPositionX();
+    const double scrollX = st.zoom.scrollX;
 
     // Calculate visible range as fraction of total timeline
     double visibleBeats =
         (horizontalZoom > 0) ? static_cast<double>(viewportWidth) / horizontalZoom : 0;
-    double scrollBeats = (horizontalZoom > 0) ? static_cast<double>(scrollX) / horizontalZoom : 0;
+    double scrollBeats = (horizontalZoom > 0) ? scrollX / horizontalZoom : 0;
 
     double visibleStart = scrollBeats / totalBeats;
     double visibleEnd = (scrollBeats + visibleBeats) / totalBeats;
@@ -1823,7 +1779,7 @@ void MainView::updateVerticalZoomScrollBar() {
                                     layout.verticalScrollBarArea, needsScrollBar);
 
     if (!needsScrollBar) {
-        trackContentViewport->setViewPosition(trackContentViewport->getViewPositionX(), 0);
+        trackContentViewport->setViewPosition(0, 0);
         trackHeadersViewport->setViewPosition(0, 0);
         scrollContainer_->setVisibleRange(MainViewScrollContainer::Axis::Vertical, 0.0, 1.0);
         return;
@@ -1869,17 +1825,16 @@ void MainView::revealVerticalArrangementScrollbar() {
 
 void MainView::setupTimelineCallbacks() {
     // Set up timeline zoom callback - dispatches to TimelineController
-    timeline->onZoomChanged = [this](double newZoom, double anchorBeats, int anchorContentX) {
+    timeline->onZoomChanged = [this](double newZoom, double anchorBeats, int anchorViewportX) {
         revealHorizontalArrangementScrollbar();
 
         // Set crosshair cursor during zoom operations
         setMouseCursor(juce::MouseCursor::CrosshairCursor);
 
-        // On first zoom callback, capture the viewport-relative position
+        // The ruler is viewport-wide, so its anchor is already viewport-relative.
         if (!isZoomActive) {
             isZoomActive = true;
-            int currentScrollX = trackContentViewport->getViewPositionX();
-            zoomAnchorViewportX = anchorContentX - currentScrollX;
+            zoomAnchorViewportX = anchorViewportX;
         }
 
         // Dispatch to controller with anchor information
@@ -1917,12 +1872,8 @@ MainView::PlayheadComponent::~PlayheadComponent() = default;
 
 MainView::PlayheadComponent::Cursors MainView::PlayheadComponent::currentCursors() const {
     const auto& state = owner.timelineController->getState();
-    const int scrollOffset = owner.trackContentViewport->getViewPositionX();
-    // Rounded as TimeRuler rounds, so the cursors align with the ruler ticks.
-    const auto columnOf = [&](double beats) {
-        return static_cast<int>(std::round(beats * owner.horizontalZoom)) +
-               LayoutConfig::TIMELINE_LEFT_PADDING - scrollOffset;
-    };
+    const auto mapping = state.horizontalMapping();
+    const auto columnOf = [&](double beats) { return mapping.beatToPixel(beats, getWidth()); };
 
     Cursors cursors;
     cursors.editX = columnOf(state.playhead.editPositionBeats);
@@ -1944,13 +1895,14 @@ void MainView::PlayheadComponent::paint(juce::Graphics& g) {
     const auto& state = owner.timelineController->getState();
     const auto cursors = currentCursors();
     paintedCursors_ = cursors;
-    const double editPos = state.playhead.editPosition;
-    const double playbackPos = state.playhead.playbackPosition;
+    const double editPos = state.playhead.editPositionBeats;
+    const double playbackPos = state.playhead.playbackPositionBeats;
+    const double lengthBeats = state.timelineLengthBeats;
     const int editX = cursors.editX;
     const int playX = cursors.playX;
 
     // Edit cursor (triangle), always visible. Neutral near-white, hue-agnostic over any clip.
-    if (editPos >= 0 && editPos <= owner.timelineLength && editX >= 0 && editX < getWidth()) {
+    if (editPos >= 0 && editPos <= lengthBeats && editX >= 0 && editX < getWidth()) {
         g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY)
                         .withAlpha(cursors.editDimmed ? 0.55f : 1.0f));
         // Fill the playhead row: top edge at y0, tip at the row bottom.
@@ -1961,7 +1913,7 @@ void MainView::PlayheadComponent::paint(juce::Graphics& g) {
     }
 
     // Play cursor (vertical line), only during playback, from below the playhead row down.
-    if (cursors.playing && playbackPos >= 0 && playbackPos <= owner.timelineLength && playX >= 0 &&
+    if (cursors.playing && playbackPos >= 0 && playbackPos <= lengthBeats && playX >= 0 &&
         playX < getWidth()) {
         const auto lineTop = static_cast<float>(LayoutConfig::getInstance().playheadRowHeight);
         daw::ui::paintPlayheadLine(g, static_cast<float>(playX), lineTop,
@@ -1969,9 +1921,7 @@ void MainView::PlayheadComponent::paint(juce::Graphics& g) {
     }
 }
 
-void MainView::PlayheadComponent::setPlayheadPosition(double position) {
-    playheadPosition = position;
-
+void MainView::PlayheadComponent::refreshCursors() {
     // The overlay spans the arrangement, so only the cursors' own strips are invalidated:
     // a full repaint redraws every visible clip on every playback tick. A scroll or zoom
     // repaint draws them where no tick put them, and only macOS merges the strips into one
@@ -1990,79 +1940,6 @@ bool MainView::PlayheadComponent::hitTest([[maybe_unused]] int x, [[maybe_unused
     // Don't intercept mouse events - playhead is display-only (just a triangle)
     // Clicks pass through to timeline/tracks for time selection
     return false;
-}
-
-void MainView::PlayheadComponent::mouseDown(const juce::MouseEvent& e) {
-    // Get edit position from controller state
-    const auto& state = owner.timelineController->getState();
-    double editPos = state.playhead.editPosition;
-    double editBeats = state.playhead.editPositionBeats;
-
-    // Calculate edit cursor (triangle) position in pixels
-    int editX = static_cast<int>(std::round(editBeats * owner.horizontalZoom)) +
-                LayoutConfig::TIMELINE_LEFT_PADDING;
-
-    // Adjust for horizontal scroll offset
-    int scrollOffset = owner.trackContentViewport->getViewPositionX();
-    editX -= scrollOffset;
-
-    // Check if click is near the edit cursor triangle (within 10 pixels)
-    if (std::abs(e.x - editX) <= 10) {
-        isDragging = true;
-        dragStartX = e.x;
-        dragStartPosition = editPos;
-    }
-}
-
-void MainView::PlayheadComponent::mouseDrag(const juce::MouseEvent& e) {
-    if (isDragging) {
-        // Calculate the change in position
-        int deltaX = e.x - dragStartX;
-
-        // Convert pixel change to time change
-        // horizontalZoom is ppb: deltaX / ppb = deltaBeats, then convert to seconds
-        const auto& state = owner.timelineController->getState();
-        double deltaBeats = deltaX / owner.horizontalZoom;
-        double deltaTime = state.beatsToSeconds(deltaBeats);
-
-        // Calculate new playhead position
-        double newPosition = dragStartPosition + deltaTime;
-
-        // Clamp to valid range
-        newPosition = juce::jlimit(0.0, owner.timelineLength, newPosition);
-
-        // Update playhead position
-        owner.setPlayheadPosition(newPosition);
-
-        // Notify timeline of position change
-        owner.timeline->setPlayheadPosition(newPosition);
-    }
-}
-
-void MainView::PlayheadComponent::mouseUp([[maybe_unused]] const juce::MouseEvent& event) {
-    isDragging = false;
-    setMouseCursor(juce::MouseCursor::NormalCursor);
-}
-
-void MainView::PlayheadComponent::mouseMove(const juce::MouseEvent& event) {
-    // Get edit position from controller state
-    const auto& state = owner.timelineController->getState();
-    double editBeats = state.playhead.editPositionBeats;
-
-    // Calculate edit cursor (triangle) position in pixels
-    int editX = static_cast<int>(std::round(editBeats * owner.horizontalZoom)) +
-                LayoutConfig::TIMELINE_LEFT_PADDING;
-
-    // Adjust for horizontal scroll offset
-    int scrollOffset = owner.trackContentViewport->getViewPositionX();
-    editX -= scrollOffset;
-
-    // Change cursor when over edit cursor triangle
-    if (std::abs(event.x - editX) <= 10) {
-        setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
-    } else {
-        setMouseCursor(juce::MouseCursor::NormalCursor);
-    }
 }
 
 void MainView::mouseDown(const juce::MouseEvent& event) {
@@ -2239,8 +2116,9 @@ void MainView::resetZoomToFitTimeline() {
     // Dispatch to controller
     timelineController->dispatch(ResetZoomEvent{});
 
-    DBG("ZOOM RESET: timelineLength=" << timelineController->getState().timelineLength << ", zoom="
-                                      << timelineController->getState().zoom.horizontalZoom);
+    DBG("ZOOM RESET: timelineLengthBeats=" << timelineController->getState().timelineLengthBeats
+                                           << ", zoom="
+                                           << timelineController->getState().zoom.horizontalZoom);
 }
 
 void MainView::zoomToSelection() {
@@ -2260,6 +2138,7 @@ void MainView::setAllTrackHeights(int height) {
         trackHeadersPanel->setTrackHeight(i, height);
         trackContentPanel->setTrackHeight(i, height);
     }
+    modeContent_.setRowHeight(height);
     updateContentSizes();
     updateVerticalZoomScrollBar();
 }
@@ -2282,9 +2161,6 @@ void MainView::createLoopFromSelection() {
 void MainView::setupSelectionCallbacks() {
     // Set up snap to grid callback for track content panel
     // This uses the controller's state for snapping
-    trackContentPanel->snapTimeToGrid = [this](double time) {
-        return timelineController->getState().snapTimeToGrid(time);
-    };
     trackContentPanel->snapBeatsToGrid = [this](double beats) {
         return timelineController->getState().snapBeatsToGrid(beats);
     };
@@ -2361,6 +2237,10 @@ void MainView::setupSelectionCallbacks() {
     trackContentPanel->onBounceToNewTrackRequested = [this](ClipId id) {
         if (onBounceToNewTrackRequested)
             onBounceToNewTrackRequested(id);
+    };
+    trackContentPanel->onBounceTimeSelectionRequested = [this](TrackBounceTarget target) {
+        if (onBounceTimeSelectionRequested)
+            onBounceTimeSelectionRequested(target);
     };
     // Keep the transparent grid overlay clean while a clip is being dragged —
     // the incremental repaint from the clip's setBounds doesn't reach this
@@ -2450,16 +2330,9 @@ void MainView::SelectionOverlayComponent::drawTimeSelection(juce::Graphics& g) {
     // Calculate pixel positions from authoritative beat state.
     double startBeats = state.selection.startBeats;
     double endBeats = state.selection.endBeats;
-    // Add LEFT_PADDING to align with timeline markers; round to match TimeRuler.
-    int startX = static_cast<int>(std::round(startBeats * state.zoom.horizontalZoom)) +
-                 LayoutConfig::TIMELINE_LEFT_PADDING;
-    int endX = static_cast<int>(std::round(endBeats * state.zoom.horizontalZoom)) +
-               LayoutConfig::TIMELINE_LEFT_PADDING;
-
-    // Adjust for scroll offset
-    int scrollOffset = owner.trackContentViewport->getViewPositionX();
-    startX -= scrollOffset;
-    endX -= scrollOffset;
+    const auto mapping = state.horizontalMapping();
+    int startX = mapping.beatToPixel(startBeats, getWidth());
+    int endX = mapping.beatToPixel(endBeats, getWidth());
 
     // Skip if out of view horizontally. Returning here (rather than clamping to
     // an empty range) is important for the spotlight model below: if the
@@ -2560,18 +2433,10 @@ void MainView::SelectionOverlayComponent::drawLoopRegion(juce::Graphics& g) {
     // Calculate pixel positions from authoritative beat state.
     double loopStartBeats = state.loop.startBeats;
     double loopEndBeats = state.loop.endBeats;
-    // std::round so the loop edges sit on the same column as the ruler flags
-    // and the bar/beat ticks; truncation here was the source of the visible
-    // 1-pixel misalignment between the ruler loop strip and the overlay line.
-    int startX = static_cast<int>(std::round(loopStartBeats * state.zoom.horizontalZoom)) +
-                 LayoutConfig::TIMELINE_LEFT_PADDING;
-    int endX = static_cast<int>(std::round(loopEndBeats * state.zoom.horizontalZoom)) +
-               LayoutConfig::TIMELINE_LEFT_PADDING;
-
-    // Adjust for scroll offset
-    int scrollOffset = owner.trackContentViewport->getViewPositionX();
-    startX -= scrollOffset;
-    endX -= scrollOffset;
+    // The ruler's rounding, so the loop edges sit on the same column as its flags and ticks.
+    const auto mapping = state.horizontalMapping();
+    int startX = mapping.beatToPixel(loopStartBeats, getWidth());
+    int endX = mapping.beatToPixel(loopEndBeats, getWidth());
 
     // Skip if out of view
     if (endX < 0 || startX > getWidth()) {
@@ -2610,15 +2475,9 @@ void MainView::SelectionOverlayComponent::drawRecordingRegion(juce::Graphics& g)
         return;
     }
 
-    int startX = static_cast<int>(std::round(recordStartBeats * state.zoom.horizontalZoom)) +
-                 LayoutConfig::TIMELINE_LEFT_PADDING;
-    int endX = static_cast<int>(std::round(recordEndBeats * state.zoom.horizontalZoom)) +
-               LayoutConfig::TIMELINE_LEFT_PADDING;
-
-    // Adjust for scroll offset
-    int scrollOffset = owner.trackContentViewport->getViewPositionX();
-    startX -= scrollOffset;
-    endX -= scrollOffset;
+    const auto mapping = state.horizontalMapping();
+    int startX = mapping.beatToPixel(recordStartBeats, getWidth());
+    int endX = mapping.beatToPixel(recordEndBeats, getWidth());
 
     // Skip if out of view
     if (endX < 0 || startX > getWidth()) {
@@ -2653,8 +2512,8 @@ void MainView::SelectionOverlayComponent::drawRecordingRegion(juce::Graphics& g)
 
         if (drawHeight > 0) {
             // Use the same style as a MIDI clip: darker fill of the default clip color
-            auto clipColour = juce::Colour(projectDefaults.colourForIndex(
-                static_cast<int>(ClipManager::getInstance().getArrangementClips().size())));
+            auto clipColour = juce::Colour(
+                projectDefaults.colourForIndex(ClipManager::getInstance().countArrangementClips()));
             g.setColour(clipColour.darker(0.3f));
             g.fillRoundedRectangle(startX, drawY, endX - startX, drawHeight, 3.0f);
 

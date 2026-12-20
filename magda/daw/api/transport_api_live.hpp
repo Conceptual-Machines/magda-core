@@ -4,6 +4,7 @@
 #pragma once
 
 #include <functional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -29,6 +30,7 @@ class TransportApiLive : public TransportApi {
     struct EngineState {
         std::function<bool()> playing;
         std::function<bool()> recording;
+        std::function<std::string()> recordingBlocker;
         std::function<bool()> looping;
         std::function<double()> positionBeats;
         std::function<double()> beatsPerBar;
@@ -73,6 +75,9 @@ class TransportApiLive : public TransportApi {
     void setRecording(bool recording) override;
     bool isPlaying() const override;
     bool isRecording() const override;
+    std::string recordingBlocker() const override {
+        return engineState_.recordingBlocker ? engineState_.recordingBlocker() : std::string();
+    }
     bool isLoopEnabled() const override;
     void setLoopEnabled(bool enabled) override;
     double getPositionBeats() const override;

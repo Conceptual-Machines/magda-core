@@ -8,8 +8,8 @@
 // the endpoint's port is ephemeral and its bearer token is regenerated every
 // launch, so a host cannot hold a static URL and credential. The bridge resolves
 // both from the discovery record on each request. That property is only worth
-// anything if it actually works, and it cannot be tested in-process — the whole
-// point is the process boundary — so this forks the real binary and talks to it
+// anything if it actually works, and it cannot be tested in-process - the whole
+// point is the process boundary - so this forks the real binary and talks to it
 // over real pipes.
 
 #include <catch2/catch_test_macros.hpp>
@@ -55,7 +55,7 @@ const char* bridgeBinary() {
  * @brief A running `magda-mcp`, with its stdin and stdout as pipes.
  *
  * `juce::ChildProcess` reads a child's output but cannot write to its input,
- * which is exactly half of what a stdio transport needs — hence the raw
+ * which is exactly half of what a stdio transport needs - hence the raw
  * fork/exec. POSIX only; the bridge's logic is platform-independent and the
  * Windows path differs only in how the process is spawned.
  */
@@ -321,7 +321,7 @@ TEST_CASE("The bridge survives MAGDA restarting under it", "[remote][mcp-bridge]
     bridge.send(request(1, "ping", modernParams()));
     REQUIRE(bridge.receive()["error"].isVoid());
 
-    // A different port and a different token — exactly what a real restart
+    // A different port and a different token - exactly what a real restart
     // produces, and exactly what a static host config cannot follow. The bridge
     // re-reads the record when its cached endpoint stops answering.
     first->stop();
@@ -362,7 +362,7 @@ TEST_CASE("A legacy session survives MAGDA restarting under it", "[remote][mcp-b
     REQUIRE(bridge.receive()["result"]["protocolVersion"].toString() == "2025-11-25");
 
     // Restart. The new instance has an empty session table, so the id the bridge
-    // is holding names nothing — which the host cannot know or fix, having sent
+    // is holding names nothing - which the host cannot know or fix, having sent
     // its one `initialize` at startup. Left alone this fails every call for the
     // life of the host, which is exactly the failure a real host hit.
     first->stop();

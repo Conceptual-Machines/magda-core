@@ -1,0 +1,19 @@
+{
+    "name": "Instrument Cleanup",
+    "alias": "cleanup",
+    "description": "Removes the bleed between the hits of a spot mic, or brings the parts of a bass, guitar or other instrument to one level.",
+    "tools": [
+        "selection.get",
+        "clips.list",
+        "clips.get",
+        "tracks.get",
+        "clips.analyzeSpeech",
+        "jobs.get",
+        "clips.split",
+        "clips.delete",
+        "clips.updateAudio",
+        "batch.apply"
+    ],
+    "budget": {"maxSteps": 16, "maxMutations": 4, "maxTokens": 300000},
+    "output": "ChangeSummary"
+}

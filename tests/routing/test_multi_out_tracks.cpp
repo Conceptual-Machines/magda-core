@@ -81,7 +81,7 @@ TEST_CASE("Multi-out child tracks inherit parent output", "[multi_out][routing]"
         auto* parent = fixture.tm().getTrack(trackId);
         REQUIRE(parent->audioOutputDevice == "track:" + juce::String(groupId));
 
-        // Activate a multi-out pair — child should inherit parent's output
+        // Activate a multi-out pair - child should inherit parent's output
         auto childId = fixture.tm().activateMultiOutPair(trackId, deviceId, 1);
         REQUIRE(childId != INVALID_TRACK_ID);
 
@@ -215,6 +215,30 @@ TEST_CASE("Multi-out pair activation and deactivation", "[multi_out][lifecycle]"
         auto childId = fixture.tm().activateMultiOutPair(trackId, deviceId, 99);
         REQUIRE(childId == INVALID_TRACK_ID);
     }
+}
+
+TEST_CASE("Deleting a multi-out track whose child sits above it deletes only its own tree",
+          "[multi_out][lifecycle][3732]") {
+    MultiOutTestFixture fixture;
+    auto& tm = fixture.tm();
+
+    auto [trackId, deviceId] = fixture.createMultiOutTrack();
+    const auto childId = tm.activateMultiOutPair(trackId, deviceId, 1);
+    REQUIRE(childId != INVALID_TRACK_ID);
+    const auto groupId = tm.createGroupTrack("Group");
+    const auto memberId = tm.createTrack("Member");
+    tm.addTrackToGroup(memberId, groupId);
+
+    // Removing the child shifts every track after it down one place.
+    tm.moveTrack(childId, 0);
+    REQUIRE(tm.getTrackIndex(childId) < tm.getTrackIndex(trackId));
+
+    tm.deleteTrack(trackId);
+
+    CHECK(tm.getTrack(trackId) == nullptr);
+    CHECK(tm.getTrack(childId) == nullptr);
+    CHECK(tm.getTrack(groupId) != nullptr);
+    CHECK(tm.getTrack(memberId) != nullptr);
 }
 
 // ============================================================================

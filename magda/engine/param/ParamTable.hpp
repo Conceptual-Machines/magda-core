@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -12,6 +13,7 @@
 
 #include "core/AutomationInfo.hpp"
 #include "core/ModInfo.hpp"
+#include "core/ModulatorType.hpp"
 #include "param/ModBridge.hpp"
 #include "param/ParamKey.hpp"
 #include "param/ParamSpec.hpp"
@@ -61,6 +63,11 @@ struct ParamLink {
     /// where MAGDA keeps them.
     float amount = 0.0f;
     bool bipolar = false;
+
+    /// Which output of an extension modifier this link reads, or -1 for the modifier's value.
+    int output = -1;
+    /// The output replaces the parameter's stored value rather than adding (ModulatorOutput).
+    bool hold = false;
 };
 
 /**
@@ -121,6 +128,16 @@ struct ParamModifier {
     /// since MIDI has no fader to sit either side of.
     magda::ModTapPoint tap = magda::ModTapPoint::PreFx;
 
+    /// The innermost rack chain around it whose notes are delayed (#3578), for a modifier
+    /// listening to its own track. Its notes come from that chain's tap, not the track's.
+    magda::RackId noteDelayRack = magda::INVALID_RACK_ID;
+    magda::ChainId noteDelayChain = magda::INVALID_CHAIN_ID;
+
+    /// How long after its note a note-triggered modifier starts (#3531).
+    magda::ChainNoteDelay startDelay;
+    float velocityDepth = 0.0f;
+    float velocityCurve = 0.0f;
+
     /**
      * @brief The modifier's own Rate parameter, or INVALID_PARAM_ID.
      *
@@ -136,7 +153,19 @@ struct ParamModifier {
      * time constants aren't rates and have none.
      */
     ParamId rate = INVALID_PARAM_ID;
+
+    /// An extension's modulator (#3638): its compiled state, null for the built-in kinds. Its
+    /// type carries the voice across tables; it has one output per link in the model's order.
+    std::shared_ptr<const magda::ModulatorProgram> program;
+    juce::String extensionType;
+    int outputs = 0;
 };
+
+/// Whether @p modifier takes its notes from the modulation tap keyed @p tap: a delayed chain's
+/// tap for the modifiers inside it, the track's own for every other.
+inline bool hearsNotesAt(const ParamModifier& modifier, const OpKey& tap) {
+    return modifier.noteDelayRack == tap.rackId && modifier.noteDelayChain == tap.chainId;
+}
 
 /**
  * @brief One step of the order a block resolves in.

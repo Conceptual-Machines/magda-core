@@ -129,7 +129,8 @@ void LaunchHandle::playSynced(const LaunchHandle& other, std::optional<double> m
     pending_ = Pending{QueueState::playQueued, monotonicBeat, other.run_, false};
 }
 
-void LaunchHandle::setLooping(std::optional<double> beats) {
+void LaunchHandle::setLooping(std::optional<double> beats, double fromBeats) {
+    loopFromBeats_ = std::max(0.0, fromBeats);
     if (beats && *beats <= 0.0) {
         loopBeats_.reset();
         return;
@@ -138,14 +139,16 @@ void LaunchHandle::setLooping(std::optional<double> beats) {
     loopBeats_ = beats;
 }
 
-void LaunchHandle::adoptPublishedLooping(std::optional<double> beats) {
-    if (publishedLoopBeats_ && *publishedLoopBeats_ == beats)
+void LaunchHandle::adoptPublishedLooping(std::optional<double> beats, double fromBeats) {
+    if (publishedLoopBeats_ && *publishedLoopBeats_ == beats &&
+        publishedLoopFromBeats_ == fromBeats)
         return;
 
     // emplace is deliberate for the non-looping case: the outer optional must
     // become engaged while the value it contains is empty.
     publishedLoopBeats_.emplace(beats);
-    setLooping(beats);
+    publishedLoopFromBeats_ = fromBeats;
+    setLooping(beats, fromBeats);
 }
 
 void LaunchHandle::nudge(double beats, SampleDuration samples) {
@@ -253,6 +256,23 @@ void LaunchHandle::joinRun(const SyncRange& range, const BlockInstant& at, const
     run_ = run;
 }
 
+void LaunchHandle::startRepeatAtLoopFrom(const SyncRange& range) {
+    // A repeat reads the material from loopFromBeats_, so the run begins that far back. The
+    // schedule stays where it was: the wraps count from the launch.
+    if (!run_ || loopFromBeats_ <= 0.0)
+        return;
+    const auto beatsPerSecond =
+        range.seconds.length() > 0.0 ? range.monotonic.length() / range.seconds.length() : 0.0;
+    const auto seconds = beatsPerSecond > 0.0 ? loopFromBeats_ / beatsPerSecond : 0.0;
+    const auto samples =
+        SampleDuration{static_cast<std::int64_t>(std::llround(seconds * range.rate()))};
+    run_->originBeat -= loopFromBeats_;
+    run_->originTimelineBeat -= loopFromBeats_;
+    run_->elapsedBeats += loopFromBeats_;
+    run_->origin = run_->origin - samples;
+    run_->entryBeat = loopFromBeats_;
+}
+
 void LaunchHandle::endRun() {
     if (const auto played = playedRange())
         lastPlayed_ = played;
@@ -290,6 +310,7 @@ LaunchHandle::RunEdges LaunchHandle::applyEvent(const SyncRange& range, bool fro
         // from a rounded beat, and that error accumulates (Run::scheduleBeat).
         const auto schedule = run_ ? run_->scheduleBeat : scheduledBeat;
         beginRun(range, at, schedule);
+        startRepeatAtLoopFrom(range);
         return {.ended = ending.ended, .began = true};
     }
 
@@ -376,8 +397,9 @@ SplitStatus LaunchHandle::advanceOver(const SyncRange& range) {
         // rounding up again here would skip it a second time and every
         // block-aligned wrap after it. Never the origin itself, which is where
         // the run started rather than somewhere it repeats.
-        const auto turns = std::max(1.0, std::ceil(elapsed / *loopBeats_));
-        auto wrap = origin + (turns * *loopBeats_);
+        // A first pass runs on through the material before the repeat (loopFromBeats_).
+        const auto turns = std::max(1.0, std::ceil((elapsed - loopFromBeats_) / *loopBeats_));
+        auto wrap = origin + loopFromBeats_ + (turns * *loopBeats_);
 
         while (wrap < range.monotonic.start)
             wrap += *loopBeats_;
@@ -403,7 +425,7 @@ SplitStatus LaunchHandle::advanceOver(const SyncRange& range) {
     if (!eventBeat) {
         if (playState_ == PlayState::playing) {
             status.beforeEvent.origin =
-                MaterialOrigin{virtualStart(range), virtualStartSeconds(range)};
+                MaterialOrigin{virtualStart(range), virtualStartSeconds(range), run_->entryBeat};
             extendRun(range);
         }
 
@@ -425,7 +447,7 @@ SplitStatus LaunchHandle::advanceOver(const SyncRange& range) {
 
         if (playState_ == PlayState::playing) {
             status.beforeEvent.origin =
-                MaterialOrigin{virtualStart(range), virtualStartSeconds(range)};
+                MaterialOrigin{virtualStart(range), virtualStartSeconds(range), run_->entryBeat};
             extendRun(range);
         }
 
@@ -438,7 +460,8 @@ SplitStatus LaunchHandle::advanceOver(const SyncRange& range) {
     status.beforeEvent.range = first.timeline;
 
     if (playState_ == PlayState::playing) {
-        status.beforeEvent.origin = MaterialOrigin{virtualStart(first), virtualStartSeconds(first)};
+        status.beforeEvent.origin =
+            MaterialOrigin{virtualStart(first), virtualStartSeconds(first), run_->entryBeat};
         extendRun(first);
     }
 
@@ -448,7 +471,8 @@ SplitStatus LaunchHandle::advanceOver(const SyncRange& range) {
     after.range = second.timeline;
 
     if (playState_ == PlayState::playing) {
-        after.origin = MaterialOrigin{virtualStart(second), virtualStartSeconds(second)};
+        after.origin =
+            MaterialOrigin{virtualStart(second), virtualStartSeconds(second), run_->entryBeat};
         extendRun(second);
     }
 

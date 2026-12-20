@@ -6,6 +6,7 @@
 #include <atomic>
 #include <vector>
 
+#include "devices/DeviceReadings.hpp"
 #include "devices/faust/CompiledEffect.hpp"
 
 namespace magda::devices::faust {
@@ -69,6 +70,13 @@ class Compressor : public CompiledEffect {
         return "Comp";
     }
 
+    sdk::DeviceTelemetry* telemetry(std::string_view key) override {
+        return key == ReadingsTelemetry::kKey ? &readings_ : nullptr;
+    }
+    const sdk::DeviceTelemetry* telemetry(std::string_view key) const override {
+        return key == ReadingsTelemetry::kKey ? &readings_ : nullptr;
+    }
+
   protected:
     ::dsp* createEngineDsp(int engineIndex) const override;
     std::vector<SlotInfo> slotInfos() const override;
@@ -99,6 +107,12 @@ class Compressor : public CompiledEffect {
     std::atomic<float> outputPeakDb_{-120.0f};
     std::atomic<float> gainReductionDb_{0.0f};
     std::atomic<bool> usingExternalSidechain_{false};
+    ReadingsTelemetry readings_{[this] {
+        return std::vector<DeviceReading>{{"inputPeak", "dB", getInputPeakDb()},
+                                          {"keyPeak", "dB", getKeyPeakDb()},
+                                          {"outputPeak", "dB", getOutputPeakDb()},
+                                          {"gainReduction", "dB", getGainReductionDb()}};
+    }};
 };
 
 }  // namespace magda::devices::faust

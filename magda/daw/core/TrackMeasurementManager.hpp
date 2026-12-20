@@ -5,33 +5,32 @@
 
 #include <juce_events/juce_events.h>
 
+#include <array>
 #include <magda/sdk/analysis/TrackMeasurer.hpp>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 
 #include "../audio/analysis/MaskingDetector.hpp"
+#include "../audio/analysis/PassBands.hpp"
 #include "TypeIds.hpp"
+
+namespace magda::daw::audio {
+class TrackMeasurementTap;
+}  // namespace magda::daw::audio
 
 namespace magda {
 
 /**
  * @brief Owns the per-track measurement layer's enablement and polling (#1388).
  *
- * The DSP lives in TrackMeasurer; the always-on tap is TrackMeasurementPlugin;
- * the tap lifecycle (insert/remove post-fader) lives in PluginManager. This
- * manager sits on top and decides WHEN measurement runs, polls the taps, and
- * serves snapshots to consumers (the Levels meter and the mixing agent).
+ * The taps live in the rendering engine; this decides when they measure, polls them, and serves
+ * snapshots to the Levels meter and the mixing agent. A track measures while a consumer enables
+ * it and the global "Mix Analysis" switch is on, or while any lease is held: a lease measures
+ * every track, masking capture included, per pass (#3502).
  *
- * Enablement contract (see the dormant-until-consumed / user-disable design):
- *   - A global "Mix Analysis" kill switch. Off => every tap is removed and the
- *     poll timer stops; nothing runs and nothing is inserted.
- *   - Per-track enable, requested by consumers. A track only measures while it
- *     is enabled AND the global switch is on. The desired per-track set is
- *     remembered across global toggles so re-enabling restores it.
- *   - Taps are inserted lazily on first enable, not on every track up front.
- *
- * Message-thread only. Reaches the tap plugins through the audio bridge.
+ * Message-thread only.
  */
 class TrackMeasurementListener {
   public:
@@ -59,9 +58,31 @@ class TrackMeasurementManager : private juce::Timer {
         return enabledTracks_.count(trackId) > 0;
     }
 
+    // --- Leases (#3502) -----------------------------------------------------
+    /// While held, every track and the master measure, whatever the switch says. One per @p owner.
+    void acquireLease(const juce::String& owner);
+    void releaseLease(const juce::String& owner);
+    bool isLeased() const {
+        return !leases_.empty();
+    }
+    /// Every track and the master measure loudness, without the spectrum capture, until
+    /// @p owner has not renewed for kLoudnessLeaseMs (#3627).
+    void renewLoudnessLease(const juce::String& owner);
+    static constexpr juce::uint32 kLoudnessLeaseMs = 60'000;
+    /// Drop the loudness leases not renewed by @p nowMs, on the millisecond counter.
+    void expireLoudnessLeases(juce::uint32 nowMs);
+
+    /// @p trackId's reading for the pass that began at @p clock on the block clock, while kept.
+    std::optional<sdk::LevelsSnapshot> getPassSnapshot(TrackId trackId, double clock) const;
+    /// The pass's band energy, averaged over the captures taken while it played.
+    std::optional<std::array<float, daw::audio::kNumMaskingBands>> getPassMaskingBands(
+        TrackId trackId, double clock) const;
+
     // --- Snapshots ----------------------------------------------------------
     /// Latest measurement for a track. `valid == false` if none yet / not enabled.
     sdk::LevelsSnapshot getSnapshot(TrackId trackId) const;
+    /// The reading of a measured track while the transport plays it; empty when stopped (#3492).
+    std::optional<sdk::LevelsSnapshot> getLiveSnapshot(TrackId trackId) const;
     /// All currently-held snapshots (enabled tracks with data), for the agent.
     std::vector<std::pair<TrackId, sdk::LevelsSnapshot>> getAllSnapshots() const;
 
@@ -98,15 +119,23 @@ class TrackMeasurementManager : private juce::Timer {
 
     void timerCallback() override;
 
-    // Reconcile a single track's tap with (global && desired) state.
-    void applyTrack(TrackId trackId);
-    // Start/stop the poll timer based on whether anything is active.
+    /// Arm the taps the consumers and leases want, and drop the rest.
+    void reconcile();
+    bool measuresEveryTrack() const {
+        return isLeased() || !loudnessLeases_.empty();
+    }
     void updateTimer();
+    void foldPassBands(TrackId trackId, const daw::audio::TrackMeasurementTap& tap);
 
     bool globalEnabled_ = false;
     bool maskingEnabled_ = false;      // masking band capture armed
     std::set<TrackId> enabledTracks_;  // desired per-track state
+    std::set<juce::String> leases_;
+    std::map<juce::String, juce::uint32> loudnessLeases_;  // owner -> last renewal, ms counter
+    std::set<TrackId> armed_;                              // the taps this has armed
     std::map<TrackId, sdk::LevelsSnapshot> latest_;
+    std::map<TrackId, daw::audio::PassBands> passBands_;
+    std::map<TrackId, std::size_t> bandsFoldedAt_;  // spectrum samples written at the last fold
     juce::ListenerList<TrackMeasurementListener> listeners_;
 };
 

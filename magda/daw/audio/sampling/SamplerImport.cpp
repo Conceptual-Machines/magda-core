@@ -44,8 +44,8 @@ juce::String reportedAs(const juce::String& name) {
         return "LFOs";
     if (kind.startsWith("bend_"))
         return "pitch bend range";
-    if (kind == "group" || kind == "off_by" || kind == "off_mode")
-        return "choke groups";
+    if (kind == "off_mode" || kind == "off_time")
+        return "choke release (off_mode)";
     if (kind.startsWith("amp_velcurve"))
         return "velocity curves";
     return "opcode " + kind;
@@ -202,6 +202,8 @@ std::vector<Token> tokenize(const std::string& text) {
 
 const std::set<juce::String>& sfzOpcodesRead() {
     static const std::set<juce::String> known{"sample",
+                                              "group",
+                                              "off_by",
                                               "key",
                                               "lokey",
                                               "hikey",
@@ -405,6 +407,12 @@ void addSfzRegion(Builder& builder, const juce::File& sfz, const Opcodes& contro
     if (const auto out = number("xfout_lovel"))
         zones.velocityFadeHigh = std::max(0, zones.velocityHigh - static_cast<int>(*out));
 
+    // A note on a region in group N stops every region with off_by=N.
+    if (const auto group = get("group"); group && *group != "0")
+        region.chokeGroups.add(*group);
+    if (const auto offBy = get("off_by"); offBy && *offBy != "0")
+        region.chokedBy.add(*offBy);
+
     region.tuneCents = static_cast<float>(number("tune").value_or(0.0) +
                                           100.0 * number("transpose").value_or(0.0));
     // SFZ v2's level per header adds to the region's.
@@ -563,8 +571,6 @@ void addDecentSample(Builder& builder, const juce::File& folder,
                     !decentAttributesRead().contains(name) && scope->getAttributeValue(i) != "0")
                     builder.drop("attribute " + name);
 
-    if (get("silencedByTags"))
-        builder.drop("choke groups");
     if (const auto trigger = get("trigger").value_or("attack"); trigger != "attack") {
         builder.drop("samples with trigger=" + trigger);
         return;
@@ -577,6 +583,17 @@ void addDecentSample(Builder& builder, const juce::File& folder,
     region.file = folder.getChildFile(path->replaceCharacter('\\', '/'));
     if (const auto root = get("rootNote"))
         region.root = sfzNote(*root);
+    const auto tagList = [&get](const char* name) {
+        juce::StringArray names;
+        names.addTokens(get(name).value_or(""), ",", "");
+        names.trim();
+        names.removeEmptyStrings();
+        return names;
+    };
+    region.chokeGroups = tagList("tags");
+    region.chokedBy = tagList("silencedByTags");
+    if (get("silencingMode").value_or("fast") != "fast")
+        builder.drop("choke release (silencingMode)");
     auto& zones = region.zones;
     if (const auto low = get("loNote"))
         zones.keyLow = sfzNote(*low).value_or(0);

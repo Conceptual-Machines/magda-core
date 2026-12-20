@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../MidiClipTestAccess.hpp"
 #include "core/ClipManager.hpp"
 
 namespace {
@@ -89,7 +90,6 @@ TEST_CASE("A recorded audio clip can be published directly into a Session slot",
     REQUIRE(clip->placement.startBeat == 0.0);
     REQUIRE(clip->placement.lengthBeats == 4.0);
     REQUIRE(clip->loopEnabled);
-    REQUIRE(clip->loopLengthBeats == 4.0);
     REQUIRE(clip->primaryEvent() != nullptr);
     REQUIRE(clip->primaryEvent()->autoTempo);
     REQUIRE(clip->primaryEvent()->loopLengthBeats() == 4.0);

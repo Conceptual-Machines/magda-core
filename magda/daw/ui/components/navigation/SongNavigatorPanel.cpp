@@ -231,6 +231,7 @@ void SongNavigatorPanel::paint(juce::Graphics& g) {
     if (controller_) {
         const double playBeats = controller_->getState().playhead.playbackPositionBeats;
         const int px = beatToX(playBeats);
+        paintedPlayheadX_ = px;
         g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_ATTENTION).withAlpha(0.9f));
         g.drawVerticalLine(px, static_cast<float>(rulerHeight()), static_cast<float>(getHeight()));
     }
@@ -341,8 +342,8 @@ void SongNavigatorPanel::panToStartBeat(double startBeats) {
     }
     const auto& zoom = controller_->getState().zoom;
     const double clampedStart = juce::jmax(0.0, startBeats);
-    const int scrollX = static_cast<int>(std::round(clampedStart * zoom.horizontalZoom)) +
-                        LayoutConfig::TIMELINE_LEFT_PADDING;
+    const double scrollX =
+        std::round(clampedStart * zoom.horizontalZoom) + LayoutConfig::TIMELINE_LEFT_PADDING;
     controller_->dispatch(SetScrollPositionEvent{scrollX, -1});
 }
 
@@ -363,12 +364,18 @@ void SongNavigatorPanel::zoomToVisibleRange(double startBeats, double lengthBeat
 
 // ===== Listeners =====
 
-void SongNavigatorPanel::timelineStateChanged(const TimelineState& /*state*/,
-                                              ChangeFlags /*changes*/) {
-    // The whole strip is derived from timeline state (zoom, scroll, playhead,
-    // length, tempo, markers), so just repaint when the state changes rather
-    // than filtering on individual flags.
-    repaint();
+void SongNavigatorPanel::timelineStateChanged(const TimelineState& state, ChangeFlags changes) {
+    // A playhead move redraws only the marker's old and new columns (#3748); any other change
+    // can move anything in the strip.
+    if (changes != ChangeFlags::Playhead) {
+        repaint();
+        return;
+    }
+    const int playheadX = beatToX(state.playhead.playbackPositionBeats);
+    if (playheadX == paintedPlayheadX_)
+        return;
+    repaint(paintedPlayheadX_ - 1, 0, 3, getHeight());
+    repaint(playheadX - 1, 0, 3, getHeight());
 }
 
 void SongNavigatorPanel::tracksChanged() {

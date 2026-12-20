@@ -835,6 +835,57 @@ TEST_CASE("Device modulation reads and writes declare their scopes",
     }
 }
 
+TEST_CASE("A modulator's start delay is read and written through mods", "[remote-api][3531]") {
+    const auto& registry = OperationRegistry::instance();
+    const auto* update = registry.find("mods.update");
+    REQUIRE(update != nullptr);
+
+    const auto path = object({{"trackId", 1},
+                              {"section", "fx"},
+                              {"trackLevel", false},
+                              {"topLevelDeviceId", 2},
+                              {"steps", juce::Array<juce::var>{}}});
+    const auto withDelay = [&](juce::var delay) {
+        return object({{"devicePath", path}, {"modId", 0}, {"startDelay", delay}});
+    };
+    CHECK_FALSE(validateOperationInput(*update, withDelay(object({{"ms", 20.0}}))).has_value());
+    CHECK_FALSE(
+        validateOperationInput(*update, withDelay(object({{"mode", "synced"}, {"noteValue", 6}})))
+            .has_value());
+    CHECK(validateOperationInput(*update, withDelay(object({{"mode", "swing"}}))).has_value());
+
+    const auto* list = registry.find("mods.list");
+    REQUIRE(list != nullptr);
+    const auto& mod = list->outputSchema["items"];
+    CHECK(mod["properties"].hasProperty("startDelay"));
+}
+
+TEST_CASE("A modulator's velocity depth and curve are read and written through mods",
+          "[remote-api][3532]") {
+    const auto& registry = OperationRegistry::instance();
+    const auto* update = registry.find("mods.update");
+    REQUIRE(update != nullptr);
+
+    const auto path = object({{"trackId", 1},
+                              {"section", "fx"},
+                              {"trackLevel", false},
+                              {"topLevelDeviceId", 2},
+                              {"steps", juce::Array<juce::var>{}}});
+    const auto with = [&](const char* key, double value) {
+        return object({{"devicePath", path}, {"modId", 0}, {key, value}});
+    };
+    CHECK_FALSE(validateOperationInput(*update, with("velocityDepth", 0.5)).has_value());
+    CHECK_FALSE(validateOperationInput(*update, with("velocityCurve", -0.5)).has_value());
+    CHECK(validateOperationInput(*update, with("velocityDepth", 1.5)).has_value());
+    CHECK(validateOperationInput(*update, with("velocityCurve", 0.6)).has_value());
+
+    const auto* list = registry.find("mods.list");
+    REQUIRE(list != nullptr);
+    const auto& mod = list->outputSchema["items"];
+    CHECK(mod["properties"].hasProperty("velocityDepth"));
+    CHECK(mod["properties"].hasProperty("velocityCurve"));
+}
+
 TEST_CASE("Project loop range uses a closed edit-scoped beat contract",
           "[remote-api][contract][project]") {
     const auto* operation = OperationRegistry::instance().find("project.setLoopRange");
@@ -1134,7 +1185,7 @@ TEST_CASE("Remote API input validation returns structured issues",
 
     SECTION("exactly one of deltaBeats and deltaBars") {
         // transport.seekRelative is the first schema to use oneOf, and the
-        // validator ignores keywords it does not implement — so an advertised
+        // validator ignores keywords it does not implement - so an advertised
         // constraint that is not enforced would let both of these through to
         // the handler, where "neither" is a silent no-op and "both" silently
         // prefers one.
@@ -1204,9 +1255,12 @@ TEST_CASE("Remote API DTOs round-trip through JSON", "[remote-api][contract][dto
                              true};
     requireRoundTrip(project, projectFromJson);
 
-    const TrackDto track{3,         "audio",  "Bass", 0xff102030, std::nullopt, {4, 5}, 0.8,
-                         -0.25,     false,    true,   true,       "in",         false,  "all",
-                         "track:2", "master", ""};
+    TrackDto track{3,    "audio", "Bass", 0xff102030, std::nullopt, {4, 5},
+                   0.8,  -1.94,   -0.25,  false,      true,         true,
+                   "in", false,   "all",  "track:2",  "master",     "bass"};
+    requireRoundTrip(track, trackFromJson);
+    track.volume = 0.0;
+    track.volumeDb.reset();
     requireRoundTrip(track, trackFromJson);
 
     const ClipDto clip{9,         3,          "midi",    "session",
@@ -1716,6 +1770,18 @@ TEST_CASE("Rack and chain writes have closed path-addressed contracts",
     CHECK_FALSE(validateJson(object({{"chainPath", chainPath}, {"zones", object({{"pitch", 1}})}}),
                              chainUpdate.inputSchema)
                     .empty());
+    CHECK(validateJson(object({{"chainPath", chainPath},
+                               {"noteDelay", object({{"mode", "synced"}, {"noteValue", 6}})}}),
+                       chainUpdate.inputSchema)
+              .empty());
+    CHECK_FALSE(
+        validateJson(object({{"chainPath", chainPath}, {"noteDelay", object({{"mode", "swing"}})}}),
+                     chainUpdate.inputSchema)
+            .empty());
+    CHECK_FALSE(
+        validateJson(object({{"chainPath", chainPath}, {"noteDelay", object({{"ms", 60000.0}})}}),
+                     chainUpdate.inputSchema)
+            .empty());
     requireEditOperation("chains.remove");
 
     magda::test::MockMagdaApi api;
@@ -1751,7 +1817,7 @@ TEST_CASE("Drum Grid pad discovery returns empty slots and addressable child dev
 
     const auto gridPath = ChainNodePath::topLevelDevice(1, 7);
     const auto slots = makePadDtos(grid, gridPath);
-    REQUIRE(slots.size() == 64);
+    REQUIRE(slots.size() == static_cast<size_t>(magda::kPadCount));
     REQUIRE(slots[0].populated);
     REQUIRE(slots[0].chainId == chainId);
     REQUIRE(toChainNodePath(*slots[0].chainPath) == ChainNodePath::padChain(1, 7, chainId));
@@ -1767,7 +1833,7 @@ TEST_CASE("Drum Grid pad discovery returns empty slots and addressable child dev
 
     const auto graph = makeDeviceGraphDto({track});
     REQUIRE(graph.devices.size() == 2);
-    REQUIRE(graph.pads.size() == 64);
+    REQUIRE(graph.pads.size() == static_cast<size_t>(magda::kPadCount));
     REQUIRE(graph.pads[0].gridPath == makeDevicePathDto(gridPath));
     requireRoundTrip(graph, deviceGraphFromJson);
     auto changed = track;
@@ -2034,4 +2100,24 @@ TEST_CASE("Remote session and automation projections use MagdaApi values",
     const auto* operation = OperationRegistry::instance().find("automation.getLane");
     REQUIRE(operation != nullptr);
     REQUIRE(validateJson(toJson(masterDto), operation->outputSchema).empty());
+}
+
+TEST_CASE("A refused Record says why", "[remote][transport][3632]") {
+    const ScopedMessageThreadAssertionDisabler threadAssertionGuard;
+    magda::test::MockMagdaApi api;
+    const auto* operation = OperationRegistry::instance().find("transport.setRecording");
+    REQUIRE(operation != nullptr);
+    auto input = juce::var(new juce::DynamicObject());
+    input.getDynamicObject()->setProperty("recording", true);
+
+    api.transport_.blocker = "No track is armed for recording.";
+    const auto refused = operation->handler(api, input, {});
+    REQUIRE(refused.failed());
+    CHECK(refused.error->code == ErrorCode::Conflict);
+    CHECK(refused.error->message == "No track is armed for recording.");
+
+    api.transport_.blocker.clear();
+    const auto started = operation->handler(api, input, {});
+    CHECK_FALSE(started.failed());
+    CHECK(api.transport_.isRecording());
 }

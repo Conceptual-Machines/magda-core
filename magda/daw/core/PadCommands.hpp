@@ -4,6 +4,8 @@
 #pragma once
 
 #include <functional>
+#include <optional>
+#include <vector>
 
 #include "DeviceInfo.hpp"
 #include "TrackManager.hpp"
@@ -48,6 +50,8 @@ class EditPadsCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return description_;
     }
+    /// devices.setPads with the pads and channel mixes after the edit and before it (#3542).
+    std::optional<EditForm> editForm() const override;
 
     /// A grid channel's fader and switches, which are its pad's (#3010).
     struct ChannelMix {
@@ -68,6 +72,10 @@ class EditPadsCommand : public UndoableCommand {
     std::vector<ChannelMix> mixAfter_;
     bool executed_ = false;
 };
+
+/// Set @p gridPath's pads, then the mix of the channels they have (#3542).
+void setPadsState(const ChainNodePath& gridPath, const PadRack& pads,
+                  const std::vector<EditPadsCommand::ChannelMix>& mixes);
 
 /// Run @p edit as one undoable step on @p gridPath's pads.
 void editPads(const ChainNodePath& gridPath, const juce::String& description,
@@ -104,6 +112,7 @@ class SetPadFaderCommand : public UndoableCommand {
 
     bool canMergeWith(const UndoableCommand* other) const override;
     void mergeWith(const UndoableCommand* other) override;
+    std::optional<EditForm> editForm() const override;
 
   private:
     void apply(float value) const;

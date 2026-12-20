@@ -233,6 +233,8 @@ struct PendingLink {
     magda::ControlTarget target;
     float amount = 0.0f;
     bool bipolar = false;
+    int output = -1;
+    bool hold = false;
 };
 
 /// One thing in the model that owns parameters: a track, a rack, or a device.
@@ -249,6 +251,10 @@ struct Node {
     /// The track this scope is sidechained from, or none. What the modifiers
     /// living here listen to instead of their own track (ModSources.hpp).
     magda::TrackId sidechainSource = magda::INVALID_TRACK_ID;
+
+    /// The innermost chain around this scope whose notes the plan delays.
+    magda::RackId noteDelayRack = magda::INVALID_RACK_ID;
+    magda::ChainId noteDelayChain = magda::INVALID_CHAIN_ID;
 };
 
 class Builder {
@@ -267,7 +273,10 @@ class Builder {
     void collectTargets();
     void allocateMixer(const magda::TrackInfo& track);
     void allocateChainSelector(const Node& node);
+    void allocateNoteDelays(const Node& node);
+    void allocateChainFaders(const Node& node);
     void allocate();
+    void enclosingNoteDelay(const magda::ChainNodePath& path, Node& node) const;
     void allocateDevice(const Node& node);
     void allocateMacros(const Node& node);
     void allocateMods(const Node& node);
@@ -306,6 +315,9 @@ class Builder {
     /// a macro worth a slot: one with no links of its own that a modifier
     /// drives is a macro the project uses.
     std::set<ParamKey> targeted_;
+
+    /// The chains the plan gives a note delay, as ChainNoteDelay keys.
+    std::set<ParamKey> delayedChains_;
 
     /// Per parameter, until the cycle pass has decided which survive.
     std::vector<std::vector<ParamLink>> perParam_;
@@ -396,8 +408,29 @@ void Builder::allocateMods(const Node& node) {
         modifier.enabled = mod.enabled;
         modifier.lfo = lfoSettingsOf(mod);
         modifier.adsr = adsrSettingsOf(mod);
+        modifier.startDelay = mod.startDelay;
+        modifier.velocityDepth = mod.velocityDepth;
+        modifier.velocityCurve = mod.velocityCurve;
         modifier.random = randomSettingsOf(mod);
         modifier.follower = followerSettingsOf(mod);
+
+        // An extension's modulator runs its compiled state. A type no extension provides, or
+        // a state it cannot read, is a modifier that is not there: its links stay inert.
+        const magda::ModulatorTypeSpec* extension = nullptr;
+        if (mod.type == magda::ModType::Extension) {
+            extension = magda::findModulatorType(mod.extensionType);
+            if (extension != nullptr)
+                modifier.program = extension->compile(mod);
+            if (modifier.program == nullptr) {
+                diagnose(toString(key) + ": modulator type '" + mod.extensionType.toStdString() +
+                         "' is not available");
+                modifier.enabled = false;
+                modifier.value = 0.0f;
+            } else {
+                modifier.extensionType = mod.extensionType;
+                modifier.outputs = static_cast<int>(mod.links.size());
+            }
+        }
 
         // Which track this one listens to, if it listens at all. The same rule
         // the plan compiler emits the edge from, called rather than restated
@@ -406,6 +439,10 @@ void Builder::allocateMods(const Node& node) {
                 modifierSourceTrack(mod, node.sidechainSource, node.scope.trackId)) {
             modifier.source = *source;
             modifier.tap = modTapPointOf(mod);
+            if (*source == node.scope.trackId) {
+                modifier.noteDelayRack = node.noteDelayRack;
+                modifier.noteDelayChain = node.noteDelayChain;
+            }
         }
 
         // Cross-track is a property of the scope rather than of the modifier,
@@ -414,7 +451,7 @@ void Builder::allocateMods(const Node& node) {
         // must not be retriggered by the track it lives on.
         const bool crossTrack = node.sidechainSource != magda::INVALID_TRACK_ID &&
                                 node.sidechainSource != node.scope.trackId;
-        modifier.lfo.skipNativeResync = crossTrack;
+        modifier.lfo.skipNativeResync = crossTrack && modifier.program == nullptr;
         modifier.adsr.skipNativeResync = crossTrack;
         modifier.random.skipNativeResync = crossTrack;
 
@@ -436,24 +473,30 @@ void Builder::allocateMods(const Node& node) {
         ParamKey rateKey = key;
         rateKey.index = kModRateParamIndex;
 
-        if (targeted_.count(rateKey) != 0)
+        if (targeted_.count(rateKey) != 0 && extension == nullptr)
             table_.modifiers.back().rate = add(rateKey, modRateSpec(mod), modRateBase(mod));
 
         // A modifier the model has switched off has no links at all rather
         // than links from a source that outputs zero: carrying the links
         // instead would push every bipolar target down by the link's own depth,
         // which is a modifier doing something while switched off.
-        if (!mod.enabled)
+        if (!table_.modifiers.back().enabled)
             continue;
 
-        for (const auto& link : mod.links) {
+        for (std::size_t i = 0; i < mod.links.size(); ++i) {
+            const auto& link = mod.links[i];
             // A link the model keeps but does not apply. Not a diagnostic: it
             // is a stored amount waiting to be switched back on.
             if (!link.enabled)
                 continue;
 
-            pending_.push_back(PendingLink{ParamSourceRef{ParamSourceRef::Kind::Modifier, index},
-                                           toString(key), link.target, link.amount, link.bipolar});
+            PendingLink pending{ParamSourceRef{ParamSourceRef::Kind::Modifier, index},
+                                toString(key), link.target, link.amount, link.bipolar};
+            if (extension != nullptr) {
+                pending.output = static_cast<int>(i);
+                pending.hold = extension->output == magda::ModulatorOutput::Hold;
+            }
+            pending_.push_back(std::move(pending));
         }
     }
 }
@@ -574,6 +617,66 @@ void Builder::allocateChainSelector(const Node& node) {
     add(key, paramSpecFrom(magda::ParameterPresets::chainSelector(-1)), 0.0f);
 }
 
+/// A rack's chains' note delays, carried only when something reaches them. The stored delay is
+/// the base the links move.
+void Builder::allocateNoteDelays(const Node& node) {
+    if (node.rack == nullptr)
+        return;
+    for (const auto& chain : node.rack->chains) {
+        ParamKey key = node.scope;
+        key.kind = ParamKey::Kind::ChainNoteDelay;
+        key.index = chain.id;
+        if (targeted_.count(key) == 0)
+            continue;
+        const auto info = magda::ParameterPresets::chainNoteDelay(chain.noteDelay);
+        const auto real = chain.noteDelay.mode == magda::ChainNoteDelay::Mode::Synced
+                              ? static_cast<float>(chain.noteDelay.noteValue)
+                              : static_cast<float>(chain.noteDelay.ms);
+        add(key, paramSpecFrom(info), magda::ParameterUtils::realToNormalized(real, info));
+    }
+}
+
+/// A rack's chain faders, volume and pan together like a track's (allocateMixer), carried only
+/// when something reaches one. A bypassed chain's fader passes signal, so it carries neither.
+void Builder::allocateChainFaders(const Node& node) {
+    if (node.rack == nullptr)
+        return;
+    const auto fader = magda::ParameterPresets::faderVolume(-1, "Volume");
+    const auto panning = magda::ParameterPresets::pan(-1, "Pan");
+    for (const auto& chain : node.rack->chains) {
+        ParamKey volume = node.scope;
+        volume.kind = ParamKey::Kind::ChainVolume;
+        volume.index = chain.id;
+        ParamKey pan = volume;
+        pan.kind = ParamKey::Kind::ChainPan;
+        if (chain.bypassed || (targeted_.count(volume) == 0 && targeted_.count(pan) == 0))
+            continue;
+        add(volume, paramSpecFrom(fader),
+            magda::ParameterUtils::realToNormalized(chain.volume, fader));
+        add(pan, paramSpecFrom(panning),
+            magda::ParameterUtils::realToNormalized(chain.pan, panning));
+    }
+}
+
+void Builder::enclosingNoteDelay(const magda::ChainNodePath& path, Node& node) const {
+    for (auto k = path.steps.size(); k-- > 1;) {
+        if (path.steps[k].type != magda::ChainStepType::Chain ||
+            path.steps[k - 1].type != magda::ChainStepType::Rack)
+            continue;
+        ParamKey key;
+        key.kind = ParamKey::Kind::ChainNoteDelay;
+        key.scope = ParamKey::Scope::Rack;
+        key.trackId = path.trackId;
+        key.rackId = path.steps[k - 1].id;
+        key.index = path.steps[k].id;
+        if (delayedChains_.count(key) != 0) {
+            node.noteDelayRack = key.rackId;
+            node.noteDelayChain = key.index;
+            return;
+        }
+    }
+}
+
 void Builder::walkTrack(const magda::TrackInfo& track) {
     Node node;
     node.scope.scope = ParamKey::Scope::Track;
@@ -607,9 +710,10 @@ void Builder::walkTrack(const magda::TrackInfo& track) {
             deviceNode.mods = &device.mods;
             deviceNode.device = &device;
             deviceNode.sidechainSource = sidechainSourceOf(device.sidechain);
+            enclosingNoteDelay(path, deviceNode);
             nodes_.push_back(deviceNode);
         },
-        [this, &track](const magda::RackInfo& rack, const magda::ChainNodePath&) {
+        [this, &track](const magda::RackInfo& rack, const magda::ChainNodePath& path) {
             // The same instance the plan compiler passes over. Walking it would
             // report every address in the subtree as claimed twice, with
             // nothing naming the cause.
@@ -628,6 +732,7 @@ void Builder::walkTrack(const magda::TrackInfo& track) {
             rackNode.mods = &rack.mods;
             rackNode.rack = &rack;
             rackNode.sidechainSource = sidechainSourceOf(rack.sidechain);
+            enclosingNoteDelay(path, rackNode);
             nodes_.push_back(rackNode);
             return chain_walk::Descend::Into;
         },
@@ -746,6 +851,8 @@ void Builder::allocate() {
         if (node.track != nullptr)
             allocateMixer(*node.track);
         allocateChainSelector(node);
+        allocateNoteDelays(node);
+        allocateChainFaders(node);
         allocateMacros(node);
         allocateMods(node);
     }
@@ -784,8 +891,8 @@ void Builder::resolveLinks() {
             continue;
         }
 
-        perParam_[static_cast<std::size_t>(id)].push_back(
-            ParamLink{pending.source, pending.amount, pending.bipolar});
+        perParam_[static_cast<std::size_t>(id)].push_back(ParamLink{
+            pending.source, pending.amount, pending.bipolar, pending.output, pending.hold});
     }
 }
 
@@ -1049,6 +1156,9 @@ ParamTable Builder::run(const RenderPlan& plan, const std::vector<magda::TrackIn
     lanes_ = lanes;
     clips_ = clips;
     table_.planFingerprint = planFingerprint(plan);
+    for (const auto& op : plan.ops)
+        if (const auto key = chainNoteDelayKeyFor(op))
+            delayedChains_.insert(*key);
 
     for (const auto& track : tracks)
         walkTrack(track);

@@ -3,7 +3,7 @@
 
 // A measurement for #2682, hidden: how loud is a launched loop's first hit?
 //
-//   ./magda_tests "[.launch-probe]" --success
+//   ./magda_engine_tests "[.launch-probe]" --success
 //
 // The corpus's impulse launch case, rendered natively with the launch on the
 // render's first beat and inside a later block, with and without the launch

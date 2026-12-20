@@ -19,6 +19,7 @@
 
 #include "ClipGainEnvelope.hpp"
 #include "ClipTypes.hpp"
+#include "MidiClipFold.hpp"
 #include "SourcePool.hpp"
 #include "TempoMap.hpp"
 #include "TempoUtils.hpp"
@@ -103,6 +104,9 @@ struct MidiNote {
     bool keyswitch = false;
     EventId id = INVALID_EVENT_ID;
 
+    /// Extension data by drawer lane id (#3639). Replaced, never changed in place: copies share it.
+    std::map<juce::String, juce::var> extensionData;
+
     bool hasPitchExpression() const {
         return !pitchExpression.empty();
     }
@@ -126,6 +130,25 @@ inline std::vector<MidiNoteExpressionPoint>& expressionLane(MidiNote& note,
 inline const std::vector<MidiNoteExpressionPoint>& expressionLane(const MidiNote& note,
                                                                   NoteExpression dimension) {
     return dimension == NoteExpression::Timbre ? note.timbreExpression : note.pressureExpression;
+}
+
+/// True when every MPE point of the note lies within 0..lengthBeats (#3465).
+inline bool expressionWithinNote(const MidiNote& note) {
+    constexpr double epsilon = 1e-9;
+    const auto within = [&](const auto& lane) {
+        return std::ranges::all_of(lane, [&](const auto& point) {
+            return point.beat >= 0.0 && point.beat <= note.lengthBeats + epsilon;
+        });
+    };
+    return within(note.pitchExpression) && within(note.timbreExpression) &&
+           within(note.pressureExpression);
+}
+
+/// Sorts each of the note's MPE lanes by beat, keeping the order of points that share one.
+inline void sortExpression(MidiNote& note) {
+    std::ranges::stable_sort(note.pitchExpression, {}, &MidiPitchExpressionPoint::beat);
+    std::ranges::stable_sort(note.timbreExpression, {}, &MidiNoteExpressionPoint::beat);
+    std::ranges::stable_sort(note.pressureExpression, {}, &MidiNoteExpressionPoint::beat);
 }
 
 /**
@@ -205,6 +228,18 @@ struct MidiProgramChangeData {
     bool operator==(const MidiProgramChangeData&) const = default;
 };
 
+/** @brief One value on an extension's drawer lane, held from its beat until the next (#3639). */
+struct ExtensionLaneEvent {
+    double beatPosition = 0.0;  ///< In the clip's content, like a program change.
+    /// Replaced, never changed in place: copies of the clip share it.
+    juce::var value;
+
+    bool operator==(const ExtensionLaneEvent&) const = default;
+};
+
+/// Each extension lane's events, by lane id, sorted by beat.
+using ExtensionLanes = std::map<juce::String, std::vector<ExtensionLaneEvent>>;
+
 /** The complete editable MIDI-event state of one clip. */
 struct MidiEventState {
     std::vector<MidiNote> notes;
@@ -213,6 +248,7 @@ struct MidiEventState {
     std::vector<MidiChannelPressureData> channelPressure;
     std::vector<MidiPolyAftertouchData> polyAftertouch;
     std::vector<MidiProgramChangeData> programChanges;
+    ExtensionLanes extensionLanes;
     EventId nextEventId = 1;
 
     bool operator==(const MidiEventState&) const = default;
@@ -250,6 +286,71 @@ struct WarpMarker {
 
     bool operator==(const WarpMarker&) const = default;
 };
+
+/// The warp seconds @p markers read a source instant at: piecewise linear between markers, slope 1
+/// past them, identity with none.
+inline double warpedSeconds(const std::vector<WarpMarker>& markers, double sourceSeconds) {
+    if (markers.empty())
+        return sourceSeconds;
+
+    // Storage order is not guaranteed (the renderer sorts by warpTime for
+    // its own purposes), so bracket by value rather than by index.
+    const WarpMarker* below = nullptr;
+    const WarpMarker* above = nullptr;
+    for (const auto& marker : markers) {
+        if (marker.sourceTime <= sourceSeconds &&
+            (below == nullptr || marker.sourceTime > below->sourceTime)) {
+            below = &marker;
+        }
+        if (marker.sourceTime >= sourceSeconds &&
+            (above == nullptr || marker.sourceTime < above->sourceTime)) {
+            above = &marker;
+        }
+    }
+
+    if (below == nullptr)
+        return sourceSeconds + (above->warpTime - above->sourceTime);
+    if (above == nullptr)
+        return sourceSeconds + (below->warpTime - below->sourceTime);
+
+    const double span = above->sourceTime - below->sourceTime;
+    if (span <= 0.0)
+        return below->warpTime;
+
+    const double t = (sourceSeconds - below->sourceTime) / span;
+    return below->warpTime + t * (above->warpTime - below->warpTime);
+}
+
+/// The inverse of warpedSeconds: the source instant a warp position reads.
+inline double unwarpedSeconds(const std::vector<WarpMarker>& markers, double warpSeconds) {
+    if (markers.empty())
+        return warpSeconds;
+
+    const WarpMarker* below = nullptr;
+    const WarpMarker* above = nullptr;
+    for (const auto& marker : markers) {
+        if (marker.warpTime <= warpSeconds &&
+            (below == nullptr || marker.warpTime > below->warpTime)) {
+            below = &marker;
+        }
+        if (marker.warpTime >= warpSeconds &&
+            (above == nullptr || marker.warpTime < above->warpTime)) {
+            above = &marker;
+        }
+    }
+
+    if (below == nullptr)
+        return warpSeconds + (above->sourceTime - above->warpTime);
+    if (above == nullptr)
+        return warpSeconds + (below->sourceTime - below->warpTime);
+
+    const double span = above->warpTime - below->warpTime;
+    if (span <= 0.0)
+        return below->sourceTime;
+
+    const double t = (warpSeconds - below->warpTime) / span;
+    return below->sourceTime + t * (above->sourceTime - below->sourceTime);
+}
 
 /**
  * @brief A named, coloured range of the source (#2316). Annotation only: playback never reads it.
@@ -332,6 +433,9 @@ struct AudioEvent {
     LoopLengthIntent loopLengthIntent = LoopLengthIntent::Source;
     double musicalLoopLengthBeats = 0.0;
 
+    /// The clip's beat 1 (#3651): where its bars count from, as a position in the source.
+    int64_t beatOneSamples = 0;
+
     /// Source seconds mapped through the warp markers.
     ///
     /// Markers are (sourceTime, warpTime) pairs in source seconds, and the map
@@ -340,66 +444,12 @@ struct AudioEvent {
     /// slope 1. Identity when warp is off or no markers exist, which makes
     /// every caller below warp-agnostic.
     double warpedSourceSeconds(double sourceSeconds) const {
-        if (!warpEnabled || warpMarkers.empty())
-            return sourceSeconds;
-
-        // Storage order is not guaranteed (the renderer sorts by warpTime for
-        // its own purposes), so bracket by value rather than by index.
-        const WarpMarker* below = nullptr;
-        const WarpMarker* above = nullptr;
-        for (const auto& marker : warpMarkers) {
-            if (marker.sourceTime <= sourceSeconds &&
-                (below == nullptr || marker.sourceTime > below->sourceTime)) {
-                below = &marker;
-            }
-            if (marker.sourceTime >= sourceSeconds &&
-                (above == nullptr || marker.sourceTime < above->sourceTime)) {
-                above = &marker;
-            }
-        }
-
-        if (below == nullptr)
-            return sourceSeconds + (above->warpTime - above->sourceTime);
-        if (above == nullptr)
-            return sourceSeconds + (below->warpTime - below->sourceTime);
-
-        const double span = above->sourceTime - below->sourceTime;
-        if (span <= 0.0)
-            return below->warpTime;
-
-        const double t = (sourceSeconds - below->sourceTime) / span;
-        return below->warpTime + t * (above->warpTime - below->warpTime);
+        return warpEnabled ? warpedSeconds(warpMarkers, sourceSeconds) : sourceSeconds;
     }
 
     /// The inverse of warpedSourceSeconds: the source instant a warp position reads.
     double unwarpedSourceSeconds(double warpSeconds) const {
-        if (!warpEnabled || warpMarkers.empty())
-            return warpSeconds;
-
-        const WarpMarker* below = nullptr;
-        const WarpMarker* above = nullptr;
-        for (const auto& marker : warpMarkers) {
-            if (marker.warpTime <= warpSeconds &&
-                (below == nullptr || marker.warpTime > below->warpTime)) {
-                below = &marker;
-            }
-            if (marker.warpTime >= warpSeconds &&
-                (above == nullptr || marker.warpTime < above->warpTime)) {
-                above = &marker;
-            }
-        }
-
-        if (below == nullptr)
-            return warpSeconds + (above->sourceTime - above->warpTime);
-        if (above == nullptr)
-            return warpSeconds + (below->sourceTime - below->warpTime);
-
-        const double span = above->warpTime - below->warpTime;
-        if (span <= 0.0)
-            return below->sourceTime;
-
-        const double t = (warpSeconds - below->warpTime) / span;
-        return below->sourceTime + t * (above->sourceTime - below->sourceTime);
+        return warpEnabled ? unwarpedSeconds(warpMarkers, warpSeconds) : warpSeconds;
     }
 
     /// Warp seconds the event reads across a timeline span of @p beats lasting
@@ -409,6 +459,14 @@ struct AudioEvent {
         if ((autoTempo || warpEnabled) && hasInterpretedBpm())
             return beats * 60.0 / interpBpm;
         return timelineToSource(timelineSeconds);
+    }
+
+    /// Source seconds read from the anchor across @p beats lasting @p timelineSeconds.
+    double sourceExtentSeconds(double beats, double timelineSeconds) const {
+        const double anchor = anchorSeconds();
+        return unwarpedSourceSeconds(warpedSourceSeconds(anchor) +
+                                     warpExtentSeconds(beats, timelineSeconds)) -
+               anchor;
     }
 
     /// Move the anchor @p warpSeconds further along the reading, so a clip
@@ -432,13 +490,6 @@ struct AudioEvent {
         return isValidBpm(projectBpm) ? sourceToTimeline(warped) * projectBpm / 60.0 : 0.0;
     }
 
-    /// Timeline beats from the anchor to the end of a @p fileDurationSeconds
-    /// source: as long as the event can play without looping.
-    double beatsRemainingInSource(double fileDurationSeconds, double projectBpm) const {
-        return sourceInstantToTimelineBeats(fileDurationSeconds, projectBpm) -
-               sourceInstantToTimelineBeats(anchorSeconds(), projectBpm);
-    }
-
     /// Re-express the source-domain positions at a different sample rate.
     ///
     /// They are counts at the source's own rate, so whenever that rate changes
@@ -456,6 +507,7 @@ struct AudioEvent {
         sourceAnchorSamples = scale(sourceAnchorSamples);
         loopStartSamples = scale(loopStartSamples);
         loopLengthSamples = scale(loopLengthSamples);
+        beatOneSamples = scale(beatOneSamples);
     }
 
     // ---- Interpretation (seeded from the Source, then owned by the user) ---
@@ -685,6 +737,9 @@ struct AudioEvent {
     }
     double anchorBeats() const {
         return hasInterpretedBpm() ? anchorSeconds() * interpBpm / 60.0 : 0.0;
+    }
+    double beatOneSeconds() const {
+        return static_cast<double>(beatOneSamples) / sourceSampleRate();
     }
     void setAnchorSeconds(double seconds) {
         sourceAnchorSamples =
@@ -991,6 +1046,10 @@ struct MidiClipModel {
     std::vector<MidiCompSection> comp;
     bool compActive = false;
 
+    /// The clip's beat 1 (#3651): where its bars count from, in content beats. Unset counts
+    /// from where the editor shows the clip starting (ClipOperations::midiBeatOne).
+    std::optional<double> beatOneBeats;
+
     bool operator==(const MidiClipModel&) const = default;
 };
 
@@ -1000,6 +1059,7 @@ using ClipContent = std::variant<MidiClipModel, AudioClipModel>;
  * @brief Clip data structure containing all clip properties
  */
 struct ClipInfo {
+    friend struct MidiClipEdit;
     ClipId id = INVALID_CLIP_ID;
     TrackId trackId = INVALID_TRACK_ID;
     juce::String name;
@@ -1140,21 +1200,19 @@ struct ClipInfo {
     // Looping
     //
     // Unchanged by #1901. The toggle is shared by both content types, and
-    // loopStartBeats / loopLengthBeats are the MIDI loop in clip beats. Only
+    // loopStartBeats_ / loopLengthBeats_ are the MIDI loop in clip beats. Only
     // an audio clip's source REGION moved, onto its event, because that is a
     // position in a file rather than on the timeline.
     // =========================================================================
 
     bool loopEnabled = false;
-    double loopStartBeats = 0.0;
-    double loopLengthBeats = 0.0;
 
     /// Loop start in TIMELINE beats for whichever content the clip holds.
     /// Same domain rules as loopLengthInBeats below.
     double loopStartInBeats(double projectBpm) const {
         const auto* event = primaryEvent();
         if (event == nullptr)
-            return loopStartBeats;
+            return loopStartBeats_;
 
         return event->sourceInstantToTimelineBeats(event->loopStartSeconds(), projectBpm);
     }
@@ -1170,7 +1228,7 @@ struct ClipInfo {
     double loopLengthInBeats(double projectBpm) const {
         const auto* event = primaryEvent();
         if (event == nullptr)
-            return loopLengthBeats;
+            return loopLengthBeats_;
 
         // The difference of the two mapped boundaries, not a scaled length: a
         // warped region does not stretch uniformly, so scaling its duration
@@ -1181,7 +1239,7 @@ struct ClipInfo {
     }
 
     /**
-     * @brief @ref loopLengthBeats, or the whole clip when it carries a zero.
+     * @brief @ref loopLengthBeats_, or the whole clip when it carries a zero.
      *
      * A v1 project can still hold the 0 sentinel, which would otherwise ask the
      * engine to loop nothing. Read straight from the field rather than through
@@ -1189,7 +1247,7 @@ struct ClipInfo {
      * already in clip beats and needs no source-region mapping.
      */
     double effectiveLoopLengthBeats() const {
-        return loopLengthBeats > 0.0 ? loopLengthBeats : getLengthInBeats();
+        return loopLengthBeats_ > 0.0 ? loopLengthBeats_ : getLengthInBeats();
     }
 
     // =========================================================================
@@ -1232,6 +1290,8 @@ struct ClipInfo {
     std::vector<MidiChannelPressureData> midiChannelPressureData;
     std::vector<MidiPolyAftertouchData> midiPolyAftertouchData;
     std::vector<MidiProgramChangeData> midiProgramChangeData;
+    /// Kept for lanes no installed extension provides.
+    ExtensionLanes extensionLanes;
 
     MidiEventState midiEventState() const {
         MidiEventState state;
@@ -1241,6 +1301,7 @@ struct ClipInfo {
         state.channelPressure = midiChannelPressureData;
         state.polyAftertouch = midiPolyAftertouchData;
         state.programChanges = midiProgramChangeData;
+        state.extensionLanes = extensionLanes;
         state.nextEventId = isMidi() ? midi().nextEventId : 1;
         return state;
     }
@@ -1254,6 +1315,7 @@ struct ClipInfo {
         midiChannelPressureData = std::move(state.channelPressure);
         midiPolyAftertouchData = std::move(state.polyAftertouch);
         midiProgramChangeData = std::move(state.programChanges);
+        extensionLanes = std::move(state.extensionLanes);
         midi().nextEventId = state.nextEventId;
         ensureMidiEventIds();
     }
@@ -1328,8 +1390,19 @@ struct ClipInfo {
     };
     std::vector<ChordAnnotation> chordAnnotations;
     int nextChordGroupId = 1;  // Counter for generating unique chord group IDs
-    double midiOffset = 0.0;   // User-controlled start offset in beats (playback / offset marker)
-    double midiTrimOffset = 0.0;  // Left-resize trim offset in beats (content origin on timeline)
+    /// How far into the loop region the clip's start reads, unwrapped.
+    double midiLoopPhaseBeats() const {
+        return midiAnchorBeats_ - loopStartBeats_;
+    }
+
+    /// The fold of this MIDI clip's content, with the clip starting at @p clipStartBeat.
+    MidiFold midiFold(double clipStartBeat) const {
+        return {clipStartBeat, midiAnchorBeats_, loopEnabled, loopStartBeats_, loopLengthBeats_};
+    }
+
+    MidiFold midiFold() const {
+        return midiFold(placement.startBeat);
+    }
 
     /// The read-head curve the clip's notes play through, on the project grid (#3044).
     sdk::sequencer::TimeBend timeBend;
@@ -1357,10 +1430,8 @@ struct ClipInfo {
     double followActionDelayBeats = 0.0;
     int followActionLoopCount = 1;
 
-    // Per-clip playhead position (seconds, looped).
-    // Updated by SessionClipScheduler from audio-thread data.
-    // -1.0 = not playing.
-    double sessionPlayheadPos = -1.0;
+    // Session playhead in clip-elapsed beats, wrapped at the cycle; -1.0 = not playing.
+    double sessionPlayheadBeats = -1.0;
 
     // Constants
     static constexpr double MIN_CLIP_LENGTH = 0.1;
@@ -1392,7 +1463,7 @@ struct ClipInfo {
     }
 
     /// Event fields a ghost sibling mirrors: what the source IS and how it is
-    /// interpreted, plus the gain envelope, which belongs to the sound. The
+    /// interpreted, plus the gain envelope and beat 1, which belong to the sound. The
     /// placement-coupled fields (anchor, loop region, speedRatio, fades,
     /// channels, gain, and the event's own geometry) stay
     /// per-instance, so one ghost's resize or trim cannot corrupt its siblings.
@@ -1420,6 +1491,7 @@ struct ClipInfo {
         dst.autoDetectBeats = src.autoDetectBeats;
         dst.beatSensitivity = src.beatSensitivity;
         dst.gainEnvelope = src.gainEnvelope;
+        dst.beatOneSamples = src.beatOneSamples;
         // The region stays per-instance, but one sized by the interpretation
         // has to follow the interpretation it just received.
         dst.afterInterpretationChange();
@@ -1436,7 +1508,7 @@ struct ClipInfo {
                a.autoPitchMode == b.autoPitchMode && a.pitchChange == b.pitchChange &&
                a.transpose == b.transpose && a.reversed == b.reversed &&
                a.autoDetectBeats == b.autoDetectBeats && a.beatSensitivity == b.beatSensitivity &&
-               a.gainEnvelope == b.gainEnvelope;
+               a.gainEnvelope == b.gainEnvelope && a.beatOneSamples == b.beatOneSamples;
     }
 
     /// Copy the content-defining fields from a link-group sibling (ghost-clip
@@ -1492,6 +1564,7 @@ struct ClipInfo {
         midiChannelPressureData = src.midiChannelPressureData;
         midiPolyAftertouchData = src.midiPolyAftertouchData;
         midiProgramChangeData = src.midiProgramChangeData;
+        extensionLanes = src.extensionLanes;
         chordAnnotations = src.chordAnnotations;
         nextChordGroupId = src.nextChordGroupId;
         timeBend = src.timeBend;
@@ -1507,8 +1580,8 @@ struct ClipInfo {
             midiChannelPressureData != src.midiChannelPressureData ||
             midiPolyAftertouchData != src.midiPolyAftertouchData ||
             midiProgramChangeData != src.midiProgramChangeData ||
-            chordAnnotations != src.chordAnnotations || nextChordGroupId != src.nextChordGroupId ||
-            !(timeBend == src.timeBend)) {
+            extensionLanes != src.extensionLanes || chordAnnotations != src.chordAnnotations ||
+            nextChordGroupId != src.nextChordGroupId || !(timeBend == src.timeBend)) {
             return false;
         }
 
@@ -1604,19 +1677,6 @@ struct ClipInfo {
         return tempoMap.beatToTime(placement.endBeat());
     }
 
-    /// Timeline-domain seconds for the looping playback span — the length the
-    /// session playhead sweeps before it wraps. A looping clip wraps at its loop
-    /// length, which is the basis SessionClipScheduler uses for the playhead
-    /// position. This diverges from getTimelineLength() after a source-BPM
-    /// reinterpretation changes loopLengthBeats without touching
-    /// placement.lengthBeats; use this (not getTimelineLength) for the slot
-    /// progress overlay so the bar and the playhead stay consistent.
-    double getTimelineLoopLength(double projectBPM) const {
-        if (loopEnabled && isValidBpm(projectBPM))
-            return sessionCycleBeats(projectBPM) * 60.0 / projectBPM;
-        return getTimelineLength(projectBPM);
-    }
-
     /// What one pass of a session slot is worth, in project beats: the loop
     /// region when the clip loops, else the placement. The launcher retriggers
     /// on it and the playhead wraps on it (#2674). An audio region is its two
@@ -1626,18 +1686,40 @@ struct ClipInfo {
         if (loopEnabled) {
             const auto* event = primaryEvent();
             if (event == nullptr) {
-                if (loopLengthBeats > 0.0)
-                    return loopLengthBeats;
+                if (loopLengthBeats_ > 0.0)
+                    return loopLengthBeats_;
             } else if (const double beats = loopLengthInBeats(projectBpm); beats > 0.0) {
                 return beats;
             } else if (!event->autoTempo && isValidBpm(projectBpm) &&
                        event->loopLengthSamples <= 0) {
                 if (const double seconds = event->sourceDurationSeconds(); seconds > 0.0)
-                    return event->sourceToTimeline(seconds) * projectBpm / 60.0;
+                    return event->sourceInstantToTimelineBeats(seconds, projectBpm) -
+                           event->sourceInstantToTimelineBeats(0.0, projectBpm);
             }
         }
         return placement.lengthBeats;
     }
+
+    /// A looped MIDI clip's start before its loop (P3), which a Session slot plays once before
+    /// the first repeat. Zero for every other clip.
+    double sessionIntroBeats() const {
+        if (!isMidi() || !loopEnabled || loopLengthBeats_ <= 0.0)
+            return 0.0;
+        return std::max(0.0, loopStartBeats_ - midiAnchorBeats_);
+    }
+
+    /// The first pass of a Session slot: the intro, then one cycle.
+    double sessionFirstPassBeats(double projectBpm) const {
+        return sessionIntroBeats() + sessionCycleBeats(projectBpm);
+    }
+
+  private:
+    /// The start (the content beat the clip's left edge reads, the MIDI twin of
+    /// AudioEvent::sourceAnchorSamples) and the loop region. Only MidiClipEdit changes them;
+    /// everything else reads them through midiFold().
+    double midiAnchorBeats_ = 0.0;
+    double loopStartBeats_ = 0.0;
+    double loopLengthBeats_ = 0.0;
 };
 
 /// Primary audio event of a clip, null-safe on both the clip pointer and the

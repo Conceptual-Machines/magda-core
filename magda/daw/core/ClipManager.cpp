@@ -16,13 +16,17 @@
 
 #include "../project/ProjectManager.hpp"
 #include "ChordProgressionConverter.hpp"
+#include "ClipOcclusion.hpp"
 #include "ClipOperations.hpp"
 #include "ClipPlacementPolicy.hpp"
+#include "ClipStateCapture.hpp"
 #include "CompSectionMath.hpp"
 #include "Config.hpp"
 #include "GridDivision.hpp"
+#include "MidiClipEdit.hpp"
 #include "MidiFileWriter.hpp"
 #include "RangesHelpers.hpp"
+#include "SelectionManager.hpp"
 #include "TempoUtils.hpp"
 #include "TimeStretchModes.hpp"
 #include "TrackManager.hpp"
@@ -316,15 +320,41 @@ double ClipManager::findNonOverlappingStartBeats(TrackId trackId, double desired
     return candidateStart;
 }
 
+ClipId ClipManager::createRenderedAudioClip(TrackId trackId, double startBeats, double lengthBeats,
+                                            const juce::String& renderedFilePath,
+                                            double renderedBpm, ClipView view) {
+    const auto id = createAudioClipBeats(trackId, startBeats, lengthBeats, renderedFilePath, view);
+    adoptRenderTempo(id, renderedBpm);
+    return id;
+}
+
+void ClipManager::adoptRenderTempo(ClipId clipId, double renderedBpm) {
+    auto* clip = getClip(clipId);
+    auto* event = primaryEventOf(clip);
+    if (event == nullptr)
+        return;
+    const double bpm = isValidBpm(renderedBpm) ? renderedBpm : currentProjectTempoOrDefault();
+    ensureSourceDurationKnown(*event);
+    const double fileSeconds = event->sourceDurationSeconds();
+    event->adoptBpm(bpm, Provenance::User);
+    event->adoptTotalBeats(fileSeconds > 0.0 ? beatCountForDuration(fileSeconds, bpm)
+                                             : clip->placement.lengthBeats,
+                           Provenance::User);
+}
+
 ClipId ClipManager::createAudioClipBeats(TrackId trackId, double startBeats, double lengthBeats,
                                          const juce::String& audioFilePath, ClipView view,
                                          ClipOverlapPolicy overlapPolicy) {
+    if (!SourcePool::getInstance().canAcquire(audioFilePath))
+        return INVALID_CLIP_ID;
     if (overlapPolicy == ClipOverlapPolicy::PreserveExisting) {
         startBeats = findNonOverlappingStartBeats(trackId, startBeats, lengthBeats, view);
     }
 
     ClipInfo clip;
-    clip.id = nextClipId_++;
+    clip.id = clipIds_.take();
+    if (clip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     clip.trackId = trackId;
     clip.setAudioContent();
     clip.view = view;
@@ -450,24 +480,20 @@ ClipId ClipManager::createAudioClipBeats(TrackId trackId, double startBeats, dou
     return clip.id;
 }
 
-ClipId ClipManager::createAudioClip(TrackId trackId, double startTime, double length,
-                                    const juce::String& audioFilePath, ClipView view,
-                                    double projectBPM, ClipOverlapPolicy overlapPolicy) {
-    const double bpm = isValidBpm(projectBPM) ? projectBPM : currentProjectTempoOrDefault();
-    return createAudioClipBeats(trackId, startTime * bpm / 60.0, length * bpm / 60.0, audioFilePath,
-                                view, overlapPolicy);
-}
-
 ClipId ClipManager::createRecordedAudioClip(TrackId trackId, RecordedAudioClipData recording,
                                             ClipOverlapPolicy overlapPolicy, ClipView view,
                                             int sceneIndex) {
+    if (!SourcePool::getInstance().canAcquire(recording.filePath))
+        return INVALID_CLIP_ID;
     if (view == ClipView::Arrangement && overlapPolicy == ClipOverlapPolicy::PreserveExisting) {
         recording.startBeat = findNonOverlappingStartBeats(
             trackId, recording.startBeat, recording.lengthBeats, ClipView::Arrangement);
     }
 
     ClipInfo clip;
-    clip.id = nextClipId_++;
+    clip.id = clipIds_.take();
+    if (clip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     clip.trackId = trackId;
     clip.setAudioContent();
     clip.view = view;
@@ -501,7 +527,6 @@ ClipId ClipManager::createRecordedAudioClip(TrackId trackId, RecordedAudioClipDa
     active.adoptTotalBeats(recording.lengthBeats, Provenance::User);
     if (view == ClipView::Session) {
         clip.loopEnabled = true;
-        clip.loopLengthBeats = recording.lengthBeats;
         active.setPlaybackIntent(PlaybackIntent::Beat);
         active.setLoopLengthBeats(recording.lengthBeats);
     }
@@ -509,8 +534,9 @@ ClipId ClipManager::createRecordedAudioClip(TrackId trackId, RecordedAudioClipDa
     const auto clipId = clip.id;
     clips_[clipId] = std::move(clip);
     addToSessionSlotIndex(clips_[clipId]);
+    // Takes stack, as comping needs: a take goes on top and trims nothing.
     if (view == ClipView::Arrangement && overlapPolicy == ClipOverlapPolicy::ResolveOverlaps)
-        resolveOverlaps(clipId);
+        bringToFrontOfStack(clips_[clipId]);
     notifyClipsChanged();
     return clipId;
 }
@@ -522,7 +548,9 @@ ClipId ClipManager::createMidiClipBeats(TrackId trackId, double startBeats, doub
     }
 
     ClipInfo clip;
-    clip.id = nextClipId_++;
+    clip.id = clipIds_.take();
+    if (clip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     clip.trackId = trackId;
     clip.setMidiContent();
     clip.view = view;
@@ -554,9 +582,8 @@ ClipId ClipManager::createMidiClipBeats(TrackId trackId, double startBeats, doub
     if (view == ClipView::Arrangement) {
         clips_[clip.id] = clip;
     } else {
-        // Session clips loop by default
-        clip.loopEnabled = true;
-        clip.loopLengthBeats = clip.placement.lengthBeats;
+        // Session clips loop by default (Q1), over the whole clip.
+        MidiClipEdit::setLoopEnabled(clip, true);
         clips_[clip.id] = clip;
     }
 
@@ -577,7 +604,9 @@ ClipId ClipManager::createRecordedMidiClip(TrackId trackId, RecordedMidiClipData
     }
 
     ClipInfo clip;
-    clip.id = nextClipId_++;
+    clip.id = clipIds_.take();
+    if (clip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     clip.trackId = trackId;
     clip.setMidiContent();
     clip.view = view;
@@ -601,10 +630,8 @@ ClipId ClipManager::createRecordedMidiClip(TrackId trackId, RecordedMidiClipData
     clip.midiProgramChangeData = std::move(recording.active.programChanges);
     clip.midi() = std::move(recording.takeModel);
     clip.ensureMidiEventIds();
-    if (view == ClipView::Session) {
-        clip.loopEnabled = true;
-        clip.loopLengthBeats = clip.placement.lengthBeats;
-    }
+    if (view == ClipView::Session)
+        MidiClipEdit::setLoopEnabled(clip, true);
 
     // A take on the chord track lands as a progression, as a .mid dropped there does (#3325).
     if (const auto* track = TrackManager::getInstance().getTrack(trackId);
@@ -614,8 +641,9 @@ ClipId ClipManager::createRecordedMidiClip(TrackId trackId, RecordedMidiClipData
     const auto clipId = clip.id;
     clips_[clipId] = std::move(clip);
     addToSessionSlotIndex(clips_[clipId]);
+    // Takes stack, as comping needs: a take goes on top and trims nothing.
     if (view == ClipView::Arrangement && overlapPolicy == ClipOverlapPolicy::ResolveOverlaps)
-        resolveOverlaps(clipId);
+        bringToFrontOfStack(clips_[clipId]);
     notifyClipsChanged();
     return clipId;
 }
@@ -636,10 +664,12 @@ ClipId ClipManager::createCapturedSessionClip(const ClipInfo& source, double sta
 
     const double bpm = isValidBpm(sourceTempo) ? sourceTempo : currentProjectTempoOrDefault();
     ClipInfo normalisedSource = source;
-    normalisedSource.setPlacementBeats(0.0, source.sessionCycleBeats(bpm));
+    normalisedSource.setPlacementBeats(0.0, source.sessionFirstPassBeats(bpm));
 
     ClipInfo captured = normalisedSource;
-    captured.id = nextClipId_++;
+    captured.id = clipIds_.take();
+    if (captured.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     captured.view = ClipView::Arrangement;
     captured.linkGroupId = 0;
     captured.stackOrder = 0;
@@ -649,7 +679,7 @@ ClipId ClipManager::createCapturedSessionClip(const ClipInfo& source, double sta
     captured.followAction = FollowAction::None;
     captured.followActionDelayBeats = 0.0;
     captured.followActionLoopCount = 1;
-    captured.sessionPlayheadPos = -1.0;
+    captured.sessionPlayheadBeats = -1.0;
 
     ClipOperations::setBeatPlacement(captured, startBeat, lengthBeats, bpm);
     if (captured.isAudio()) {
@@ -662,17 +692,12 @@ ClipId ClipManager::createCapturedSessionClip(const ClipInfo& source, double sta
         captured.audio().envelopeWindow =
             ClipPlacement{sourceWindow.startBeat - offsetBeats, sourceWindow.lengthBeats};
     } else {
-        if (captured.loopEnabled && captured.loopLengthBeats <= 0.0) {
-            captured.loopLengthBeats = normalisedSource.placement.lengthBeats;
-            captured.loopStartBeats = 0.0;
-        }
+        if (captured.loopEnabled && captured.midiFold().loopLengthBeats <= 0.0)
+            MidiClipEdit::restore(captured, captured.midiFold().anchorBeats, 0.0,
+                                  normalisedSource.placement.lengthBeats);
 
-        if (captured.loopEnabled && captured.loopLengthBeats > 0.0) {
-            captured.midiOffset =
-                wrapPhase(captured.midiOffset + offsetBeats, captured.loopLengthBeats);
-        } else {
-            captured.midiTrimOffset += offsetBeats;
-        }
+        const ClipInfo run = captured;
+        MidiClipEdit::startAt(captured, run, offsetBeats);
     }
 
     const auto clipId = captured.id;
@@ -683,20 +708,6 @@ ClipId ClipManager::createCapturedSessionClip(const ClipInfo& source, double sta
         resolveOverlaps(clipId);
     notifyClipsChanged();
     return clipId;
-}
-
-ClipId ClipManager::createMidiClip(TrackId trackId, double startTime, double length, ClipView view,
-                                   ClipOverlapPolicy overlapPolicy) {
-    // Seconds → beats once, at the boundary, using project tempo. Then
-    // delegate to the beats-authoritative path. Anything driven by musical
-    // input (bars, beats from a parser, etc.) should call createMidiClipBeats
-    // directly to avoid this seconds detour.
-    double tempo = ProjectManager::getInstance().getCurrentProjectInfo().tempo;
-    if (tempo <= 0.0)
-        tempo = 120.0;
-    double startBeats = (startTime * tempo) / 60.0;
-    double lengthBeats = (length * tempo) / 60.0;
-    return createMidiClipBeats(trackId, startBeats, lengthBeats, view, overlapPolicy);
 }
 
 void ClipManager::deleteClip(ClipId clipId) {
@@ -726,19 +737,15 @@ void ClipManager::restoreClip(const ClipInfo& clipInfo) {
     addToSessionSlotIndex(clips_[clipInfo.id]);
     indexClipGroup(clipInfo.id, clipInfo.linkGroupId);
 
-    // Ensure nextClipId_ is beyond any restored clip IDs
-    if (clipInfo.id >= nextClipId_) {
-        nextClipId_ = clipInfo.id + 1;
-    }
+    clipIds_.note(clipInfo.id);
     // Same for the stacking counter, so a clip placed after a project loads
     // lands on top of everything the project already had.
     if (clipInfo.stackOrder >= nextStackOrder_) {
         nextStackOrder_ = clipInfo.stackOrder + 1;
     }
     // Same for link groups (project load and delete-undo both land here).
-    if (clipInfo.linkGroupId >= nextLinkGroupId_) {
-        nextLinkGroupId_ = clipInfo.linkGroupId + 1;
-    }
+    if (clipInfo.linkGroupId != 0)
+        linkGroupIds_.note(clipInfo.linkGroupId);
 
     // A restored group member's snapshot may be stale: delete ghost B, edit
     // sibling A, undo the delete — B would rejoin with pre-delete content and
@@ -783,6 +790,9 @@ class ClipStateSnapshotCommand : public UndoableCommand {
     }
     juce::String getDescription() const override {
         return desc_;
+    }
+    std::optional<EditForm> editForm() const override {
+        return clipStatesForm({before_}, {after_});
     }
 
   private:
@@ -859,6 +869,8 @@ void ClipManager::setAudioClipCurrentTake(ClipId clipId, int takeIndex) {
     if (takeIndex < 0 || takeIndex >= static_cast<int>(a.takes.size()))
         return;
     if (takeIndex == a.currentTakeIndex && !a.compActive)
+        return;
+    if (!SourcePool::getInstance().canAcquire(a.takes[static_cast<size_t>(takeIndex)].filePath))
         return;
     ClipInfo before = *clip;
     a.compActive = false;
@@ -1024,6 +1036,11 @@ void ClipManager::deleteClipTake(ClipId clipId, int takeIndex) {
         const int n = static_cast<int>(a.takes.size());
         if (n <= 1 || takeIndex < 0 || takeIndex >= n)
             return;
+        // The take that becomes current, by its index before the erase.
+        const int next = activeAfterDelete(a.currentTakeIndex, takeIndex, n - 1);
+        const auto& nextTake = a.takes[static_cast<size_t>(next < takeIndex ? next : next + 1)];
+        if (!SourcePool::getInstance().canAcquire(nextTake.filePath))
+            return;
         ClipInfo before = *clip;
         a.takes.erase(a.takes.begin() + takeIndex);
         const int newSize = static_cast<int>(a.takes.size());
@@ -1139,6 +1156,11 @@ bool ClipManager::editAudioClipSourceInExternalEditor(ClipId clipId, juce::Strin
         return false;
     }
 
+    if (!SourcePool::getInstance().idAllocator().canTake(1)) {
+        errorMessage = "No source ids are left for the edited copy.";
+        return false;
+    }
+
     // The edit copy is audio that came from outside this timeline, so it lands
     // beside the collected media rather than in a root of its own (#2170).
     auto importedDir = ProjectManager::getInstance().getImportedDirectory();
@@ -1178,7 +1200,9 @@ ClipId ClipManager::duplicateClip(ClipId clipId) {
     }
 
     ClipInfo newClip = *original;
-    newClip.id = nextClipId_++;
+    newClip.id = clipIds_.take();
+    if (newClip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     // Link-group members share their name (the UI adds a per-instance #index),
     // so only unlinked duplicates get the " Copy" suffix.
     newClip.name = original->linkGroupId != 0 ? original->name : original->name + " Copy";
@@ -1221,7 +1245,9 @@ ClipId ClipManager::duplicateClipAtBeats(ClipId clipId, double startBeat, TrackI
     }
 
     ClipInfo newClip = *original;
-    newClip.id = nextClipId_++;
+    newClip.id = clipIds_.take();
+    if (newClip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     newClip.name = original->linkGroupId != 0 ? original->name : original->name + " Copy";
 
     // Use specified track or keep same track
@@ -1253,19 +1279,16 @@ ClipId ClipManager::duplicateClipAtBeats(ClipId clipId, double startBeat, TrackI
     return newClip.id;
 }
 
-ClipId ClipManager::duplicateClipAt(ClipId clipId, double startTime, TrackId trackId,
-                                    double tempo) {
-    const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-    return duplicateClipAtBeats(clipId, startTime * bpm / 60.0, trackId, bpm);
-}
-
 // ============================================================================
 // Ghost clips (link groups)
 // ============================================================================
 
 int ClipManager::ensureLinkGroup(ClipInfo& clip) {
     if (clip.linkGroupId == 0) {
-        clip.linkGroupId = nextLinkGroupId_++;
+        const int group = linkGroupIds_.take();
+        if (group == IdAllocator::kNone)
+            return 0;
+        clip.linkGroupId = group;
         indexClipGroup(clip.id, clip.linkGroupId);
     }
     return clip.linkGroupId;
@@ -1281,7 +1304,8 @@ ClipId ClipManager::duplicateClipAsGhost(ClipId clipId) {
     // next property notification would make a per-instance edit look like a
     // content edit and spuriously notify the sibling.
     original->ensureMidiEventIds();
-    ensureLinkGroup(*original);
+    if (!clipIds_.canTake(1) || ensureLinkGroup(*original) == 0)
+        return INVALID_CLIP_ID;
     // duplicateClip is a full struct copy, so the copy inherits linkGroupId
     // (and, being grouped, keeps the shared name instead of " Copy").
     return duplicateClip(clipId);
@@ -1293,7 +1317,8 @@ ClipId ClipManager::duplicateClipAsGhostAtBeats(ClipId clipId, double startBeat,
     if (original == nullptr)
         return INVALID_CLIP_ID;
     original->ensureMidiEventIds();
-    ensureLinkGroup(*original);
+    if (!clipIds_.canTake(1) || ensureLinkGroup(*original) == 0)
+        return INVALID_CLIP_ID;
     return duplicateClipAtBeats(clipId, startBeat, trackId, tempo);
 }
 
@@ -1314,6 +1339,7 @@ std::vector<ClipId> ClipManager::getLinkGroupSiblings(ClipId clipId) const {
     auto it = clips_.find(clipId);
     if (it == clips_.end() || it->second.linkGroupId == 0)
         return {};
+    freshenLinkGroupIndex();
     auto groupIt = linkGroupMembers_.find(it->second.linkGroupId);
     if (groupIt == linkGroupMembers_.end())
         return {};
@@ -1329,6 +1355,7 @@ bool ClipManager::isGhostClip(ClipId clipId) const {
     auto it = clips_.find(clipId);
     if (it == clips_.end() || it->second.linkGroupId == 0)
         return false;
+    freshenLinkGroupIndex();
     auto groupIt = linkGroupMembers_.find(it->second.linkGroupId);
     return groupIt != linkGroupMembers_.end() && groupIt->second.size() > 1;
 }
@@ -1337,6 +1364,7 @@ int ClipManager::getLinkGroupIndex(ClipId clipId) const {
     auto it = clips_.find(clipId);
     if (it == clips_.end() || it->second.linkGroupId == 0)
         return 0;
+    freshenLinkGroupIndex();
     auto groupIt = linkGroupMembers_.find(it->second.linkGroupId);
     if (groupIt == linkGroupMembers_.end() || groupIt->second.size() < 2)
         return 0;
@@ -1351,6 +1379,7 @@ std::vector<ClipId> ClipManager::propagateLinkGroupContent(ClipId clipId) {
     auto* clip = getClip(clipId);
     if (clip == nullptr || clip->linkGroupId == 0)
         return {};
+    freshenLinkGroupIndex();
     auto groupIt = linkGroupMembers_.find(clip->linkGroupId);
     if (groupIt == linkGroupMembers_.end())
         return {};
@@ -1374,6 +1403,8 @@ std::vector<ClipId> ClipManager::propagateLinkGroupContent(ClipId clipId) {
 }
 
 void ClipManager::indexClipGroup(ClipId clipId, int groupId) {
+    if (linkGroupIndexStale_)
+        return;  // the rebuild reads clips_, which already holds this change
     const auto recorded = indexedGroupOf_.find(clipId);
     const int oldGroup = recorded != indexedGroupOf_.end() ? recorded->second : 0;
     if (oldGroup == groupId)
@@ -1396,7 +1427,13 @@ void ClipManager::indexClipGroup(ClipId clipId, int groupId) {
     }
 }
 
-void ClipManager::rebuildLinkGroupIndex() {
+void ClipManager::freshenLinkGroupIndex() const {
+    if (linkGroupIndexStale_)
+        rebuildLinkGroupIndex();
+}
+
+void ClipManager::rebuildLinkGroupIndex() const {
+    linkGroupIndexStale_ = false;
     linkGroupMembers_.clear();
     indexedGroupOf_.clear();
     for (const auto& [id, clip] : clips_) {
@@ -1409,28 +1446,6 @@ void ClipManager::rebuildLinkGroupIndex() {
         std::sort(members.begin(), members.end());
 }
 
-void ClipManager::resetLoopedClipLength(ClipInfo& clip) {
-    if (!clip.loopEnabled)
-        return;
-
-    const double bpm = currentProjectTempoOrDefault();
-    const double loopBeats = clip.loopLengthBeats;
-    const auto* event = clip.primaryEvent();
-
-    if (loopBeats > 0.0) {
-        ClipOperations::setBeatPlacement(clip, clip.placement.startBeat, loopBeats, bpm);
-    } else if (event != nullptr) {
-        // No usable beat view (interpretation BPM unknown): fall back to the
-        // region's timeline extent, the whole file for a whole-source region.
-        const double regionSeconds = event->loopLengthSamples > 0 ? event->loopLengthSeconds()
-                                                                  : event->sourceDurationSeconds();
-        if (regionSeconds > 0.0)
-            ClipOperations::setTimelinePlacement(clip, clip.getTimelineStart(bpm),
-                                                 event->sourceToTimeline(regionSeconds), bpm);
-    }
-    clip.loopEnabled = false;
-}
-
 // ============================================================================
 // Clip Manipulation
 // ============================================================================
@@ -1438,18 +1453,13 @@ void ClipManager::resetLoopedClipLength(ClipInfo& clip) {
 void ClipManager::moveClipBeats(ClipId clipId, double newStartBeat, double tempo) {
     if (auto* clip = getClip(clipId)) {
         double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-        ClipOperations::moveContainerBeats(*clip, newStartBeat, bpm);
         // Notes maintain their relative position within the clip (startBeat unchanged)
         // so they move with the clip on the timeline
-        if (clip->view == ClipView::Arrangement)
-            resolveOverlaps(clipId);
+        resolveMove(clipId, [&](ClipInfo& moved) {
+            ClipOperations::moveContainerBeats(moved, newStartBeat, bpm);
+        });
         notifyClipPropertyChanged(clipId);
     }
-}
-
-void ClipManager::moveClip(ClipId clipId, double newStartTime, double tempo) {
-    const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-    moveClipBeats(clipId, newStartTime * bpm / 60.0, bpm);
 }
 
 void ClipManager::moveClipToTrack(ClipId clipId, TrackId newTrackId) {
@@ -1477,10 +1487,11 @@ bool ClipManager::placeArrangementClip(ClipId clipId, TrackId newTrackId, double
     if (!trackChanged && !beatChanged)
         return false;
 
-    clip->trackId = newTrackId;
     const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-    ClipOperations::moveContainerBeats(*clip, newStartBeat, bpm);
-    resolveOverlaps(clipId);
+    resolveMove(clipId, [&](ClipInfo& moved) {
+        moved.trackId = newTrackId;
+        ClipOperations::moveContainerBeats(moved, newStartBeat, bpm);
+    });
     if (trackChanged)
         notifyClipsChanged();
     else
@@ -1492,30 +1503,25 @@ void ClipManager::resizeClipBeats(ClipId clipId, double newLengthBeats, bool fro
                                   double tempo) {
     if (auto* clip = getClip(clipId)) {
         const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-        const double newLength = newLengthBeats * 60.0 / bpm;
         auto* event = clip->primaryEvent();
         if (fromStart) {
-            ClipOperations::resizeContainerFromLeft(*clip, newLength, bpm);
+            ClipOperations::resizeContainerFromLeftBeats(*clip, newLengthBeats, bpm, tempoMap_);
             // Non-loop mode: keep the region anchored at the read position
             if (event != nullptr && !clip->loopEnabled)
                 event->loopStartSamples = event->sourceAnchorSamples;
         } else {
-            ClipOperations::resizeContainerFromRight(*clip, newLength, bpm);
+            ClipOperations::resizeContainerFromRightBeats(*clip, newLengthBeats, bpm);
 
             // In non-loop mode the clip length defines the source region
             if (event != nullptr && !clip->loopEnabled) {
-                event->setLoopLengthSeconds(event->timelineToSource(clip->getTimelineLength(bpm)));
+                event->setLoopLengthSeconds(event->sourceExtentSeconds(
+                    clip->placement.lengthBeats, clip->getTimelineLength(bpm)));
             }
         }
         if (clip->view == ClipView::Arrangement)
             resolveOverlaps(clipId);
         notifyClipPropertyChanged(clipId);
     }
-}
-
-void ClipManager::resizeClip(ClipId clipId, double newLength, bool fromStart, double tempo) {
-    const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-    resizeClipBeats(clipId, newLength * bpm / 60.0, fromStart, bpm);
 }
 
 ClipId ClipManager::splitClipAtBeat(ClipId clipId, double splitBeat, double tempo) {
@@ -1525,24 +1531,21 @@ ClipId ClipManager::splitClipAtBeat(ClipId clipId, double splitBeat, double temp
     }
 
     const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-    const double splitTime = splitBeat * 60.0 / bpm;
-    const double clipStart = clip->getTimelineStart(bpm);
-    const double clipEnd = clip->getTimelineEnd(bpm);
-
-    // Validate split position is within clip
-    if (splitTime <= clipStart || splitTime >= clipEnd) {
+    const double startBeat = clip->placement.startBeat;
+    const double endBeat = startBeat + clip->placement.lengthBeats;
+    if (splitBeat <= startBeat || splitBeat >= endBeat)
         return INVALID_CLIP_ID;
-    }
 
-    // Calculate lengths
-    double leftLength = splitTime - clipStart;
-    double rightLength = clipEnd - splitTime;
-    const double leftLengthBeats = leftLength * bpm / 60.0;
-    const double rightLengthBeats = rightLength * bpm / 60.0;
+    // In beats: through seconds, the right half's start lands just off the split point.
+    const double leftLengthBeats = splitBeat - startBeat;
+    const double rightLengthBeats = endBeat - splitBeat;
+    const double leftLength = leftLengthBeats * 60.0 / bpm;
 
     // Create right half as new clip; both halves keep the clip's name (#3339).
     ClipInfo rightClip = *clip;
-    rightClip.id = nextClipId_++;
+    rightClip.id = clipIds_.take();
+    if (rightClip.id == INVALID_CLIP_ID)
+        return INVALID_CLIP_ID;
     ClipOperations::setBeatPlacement(rightClip, clip->placement.startBeat + leftLengthBeats,
                                      rightLengthBeats, bpm);
 
@@ -1551,64 +1554,16 @@ ClipId ClipManager::splitClipAtBeat(ClipId clipId, double splitBeat, double temp
     if (rightEvent != nullptr)
         rightEvent->advanceAnchor(rightEvent->warpExtentSeconds(leftLengthBeats, leftLength));
 
-    // Handle MIDI clip splitting
-    if (rightClip.isMidi() && !rightClip.midiNotes.empty()) {
-        if (clip->loopEnabled && clip->loopLengthBeats > 0.0) {
-            // Looped MIDI: both halves keep the same notes.
-            // If the split falls mid-loop, adjust the right clip's midiOffset
-            // so it starts playing from the correct phase within the loop.
-            // If the split lands on a loop boundary, midiOffset stays unchanged.
-            double splitBeat = leftLengthBeats;
-            double loopLen = clip->loopLengthBeats;
-            double phase = std::fmod(splitBeat, loopLen);
-            // Treat near-zero and near-loopLen as boundary (floating-point tolerance)
-            constexpr double kEpsilon = 0.0001;
-            bool onBoundary = phase < kEpsilon || (loopLen - phase) < kEpsilon;
-            if (!onBoundary) {
-                rightClip.midiOffset = std::fmod(clip->midiOffset + phase, loopLen);
-            }
-        } else {
-            // Non-looped MIDI: partition notes by split position
-            double splitBeat = leftLengthBeats;
-
-            std::vector<MidiNote> leftNotes;
-            std::vector<MidiNote> rightNotes;
-
-            for (const auto& note : clip->midiNotes) {
-                if (note.startBeat < splitBeat) {
-                    leftNotes.push_back(note);
-                } else {
-                    MidiNote adjustedNote = note;
-                    adjustedNote.startBeat -= splitBeat;
-                    rightNotes.push_back(adjustedNote);
-                }
-            }
-
-            clip->midiNotes = std::move(leftNotes);
-            rightClip.midiNotes = std::move(rightNotes);
-
-            // Partitioning rewrites shared content, so ghost halves cannot
-            // stay in their link group: the next propagation would truncate
-            // every sibling. Looped-MIDI and audio splits are pure windowing
-            // (midiOffset / offset) and keep their group.
-            clip->linkGroupId = 0;
-            rightClip.linkGroupId = 0;
-            indexClipGroup(clip->id, 0);
-        }
-    }
+    // S1: the right half reads on from where the left half stops; both keep every note.
+    if (rightClip.isMidi())
+        MidiClipEdit::startAt(rightClip, *clip, leftLengthBeats);
 
     // Resize original clip to be left half
     ClipOperations::setBeatPlacement(*clip, clip->placement.startBeat, leftLengthBeats, bpm);
 
     // Sync loop region after split
     auto* leftEvent = clip->primaryEvent();
-    if (clip->isMidi()) {
-        if (clip->loopEnabled) {
-            // Truncate each half's loop to its own portion.
-            clip->loopLengthBeats = std::min(clip->loopLengthBeats, leftLengthBeats);
-            rightClip.loopLengthBeats = std::min(rightClip.loopLengthBeats, rightLengthBeats);
-        }
-    } else if (leftEvent != nullptr && rightEvent != nullptr) {
+    if (leftEvent != nullptr && rightEvent != nullptr) {
         if (clip->loopEnabled) {
             // Beat-mode events keep the ORIGINAL source loop region: the right
             // half's anchor carries the playback phase, and truncating the
@@ -1627,10 +1582,10 @@ ClipId ClipManager::splitClipAtBeat(ClipId clipId, double splitBeat, double temp
             // The right half's region must start at its anchor, or the engine
             // wraps and doubles the transient at the split point.
             leftEvent->setLoopLengthSeconds(
-                leftEvent->timelineToSource(clip->getTimelineLength(bpm)));
+                leftEvent->sourceExtentSeconds(leftLengthBeats, clip->getTimelineLength(bpm)));
             rightEvent->loopStartSamples = rightEvent->sourceAnchorSamples;
-            rightEvent->setLoopLengthSeconds(
-                rightEvent->timelineToSource(rightClip.getTimelineLength(bpm)));
+            rightEvent->setLoopLengthSeconds(rightEvent->sourceExtentSeconds(
+                rightLengthBeats, rightClip.getTimelineLength(bpm)));
         }
     }
 
@@ -1648,11 +1603,6 @@ ClipId ClipManager::splitClipAtBeat(ClipId clipId, double splitBeat, double temp
     return rightClip.id;
 }
 
-ClipId ClipManager::splitClip(ClipId clipId, double splitTime, double tempo) {
-    const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-    return splitClipAtBeat(clipId, splitTime * bpm / 60.0, bpm);
-}
-
 void ClipManager::trimClipBeats(ClipId clipId, double newStartBeat, double newLengthBeats,
                                 double tempo) {
     if (auto* clip = getClip(clipId)) {
@@ -1662,11 +1612,6 @@ void ClipManager::trimClipBeats(ClipId clipId, double newStartBeat, double newLe
             resolveOverlaps(clipId);
         notifyClipPropertyChanged(clipId);
     }
-}
-
-void ClipManager::trimClip(ClipId clipId, double newStartTime, double newLength, double tempo) {
-    const double bpm = isValidBpm(tempo) ? tempo : currentProjectTempoOrDefault();
-    trimClipBeats(clipId, newStartTime * bpm / 60.0, newLength * bpm / 60.0, bpm);
 }
 
 // ============================================================================
@@ -1713,13 +1658,11 @@ void ClipManager::wrapLoopAndDetect(ClipId clipId, double bpm) {
 void ClipManager::setClipLoopEnabled(ClipId clipId, bool enabled, double projectBPM) {
     if (auto* clip = getClip(clipId)) {
         auto* event = clip->primaryEvent();
-        clip->loopEnabled = enabled;
 
-        // When enabling loop on MIDI clips, capture current length as loop region
-        if (enabled && clip->isMidi()) {
-            if (clip->loopLengthBeats <= 0.0)
-                clip->loopLengthBeats = clip->getLengthInBeats();
-        }
+        if (clip->isMidi())
+            MidiClipEdit::setLoopEnabled(*clip, enabled);
+        else
+            clip->loopEnabled = enabled;
 
         // When enabling loop on audio, the current read position becomes the
         // loop start (phase resets to 0).
@@ -1743,12 +1686,6 @@ void ClipManager::setClipLoopEnabled(ClipId clipId, bool enabled, double project
             wrapLoopAndDetect(clipId, bpm);
         }
 
-        // When disabling loop on MIDI clips, reset midiOffset — the looped
-        // phase value has no meaning in non-looped mode.
-        if (!enabled && clip->isMidi()) {
-            clip->midiOffset = 0.0;
-        }
-
         // Loop off: the clip becomes exactly the audio left from its read
         // position, in beat mode or not, so no empty space follows it.
         if (!enabled && event != nullptr && event->sourceFilePath().isNotEmpty()) {
@@ -1766,15 +1703,13 @@ void ClipManager::setClipLoopEnabled(ClipId clipId, bool enabled, double project
                 const double bpm =
                     isValidBpm(projectBPM) ? projectBPM : currentProjectTempoOrDefault();
                 ClipOperations::setBeatPlacement(*clip, clip->placement.startBeat,
-                                                 event->beatsRemainingInSource(fileDuration, bpm),
+                                                 ClipOperations::beatsRemainingInSource(
+                                                     *clip, *event, fileDuration, bpm, tempoMap_),
                                                  bpm);
 
-                // The new timeline length can exceed the previous loop region,
-                // which on the arrangement view can push the clip into a
-                // neighbour. Match the policy other length-changing setters
-                // (resizeClip / trimClip) already enforce.
-                if (clip->view == ClipView::Arrangement)
-                    resolveOverlaps(clipId);
+                // A property edit puts the clip on top of what it grows over and trims
+                // nothing: its undo restores the property, not the lane.
+                bringToFrontOfStack(*clip);
             }
         }
 
@@ -1782,12 +1717,20 @@ void ClipManager::setClipLoopEnabled(ClipId clipId, bool enabled, double project
     }
 }
 
-void ClipManager::setClipMidiOffset(ClipId clipId, double offsetBeats) {
+void ClipManager::setClipMidiAnchor(ClipId clipId, double anchorBeats) {
     if (auto* clip = getClip(clipId)) {
         if (!clip->isMidi()) {
             return;
         }
-        clip->midiOffset = juce::jmax(0.0, offsetBeats);
+        MidiClipEdit::setStart(*clip, anchorBeats);
+        notifyClipPropertyChanged(clipId);
+    }
+}
+
+void ClipManager::restoreMidiPlayback(ClipId clipId, const MidiFold& saved) {
+    if (auto* clip = getClip(clipId); clip != nullptr && clip->isMidi()) {
+        MidiClipEdit::restore(*clip, saved.anchorBeats, saved.loopStartBeats,
+                              saved.loopLengthBeats);
         notifyClipPropertyChanged(clipId);
     }
 }
@@ -1921,8 +1864,8 @@ void ClipManager::detectMissingTempo(const std::vector<ClipId>& clipIds, double 
 void ClipManager::setOffset(ClipId clipId, double offset) {
     if (auto* clip = getClip(clipId)) {
         if (clip->isMidi()) {
-            // MIDI phase lives in midiOffset (beats) — caller passes beats directly
-            clip->midiOffset = juce::jmax(0.0, offset);
+            // The MIDI read position, in content beats.
+            MidiClipEdit::setStart(*clip, offset);
         } else if (auto* event = clip->primaryEvent()) {
             event->setAnchorSeconds(offset);
             sanitizeAudioClip(*clip);
@@ -1933,6 +1876,12 @@ void ClipManager::setOffset(ClipId clipId, double offset) {
 
 void ClipManager::setLoopPhase(ClipId clipId, double phase) {
     if (auto* clip = getClip(clipId)) {
+        if (clip->isMidi()) {
+            // In beats, measured from the loop start.
+            MidiClipEdit::setStart(*clip, clip->midiFold().loopStartBeats + phase);
+            notifyClipPropertyChanged(clipId);
+            return;
+        }
         auto* event = clip->primaryEvent();
         if (event != nullptr && clip->loopEnabled) {
             // phase is in source seconds, measured from the loop start
@@ -1943,13 +1892,9 @@ void ClipManager::setLoopPhase(ClipId clipId, double phase) {
     }
 }
 
-void ClipManager::setLoopStart(ClipId clipId, double loopStart, double bpm) {
+void ClipManager::setLoopStart(ClipId clipId, double loopStart) {
     if (auto* clip = getClip(clipId)) {
-        if (clip->isMidi()) {
-            const double projectBpm = isValidBpm(bpm) ? bpm : currentProjectTempoOrDefault();
-            clip->loopStartBeats =
-                projectBpm > 0.0 ? (juce::jmax(0.0, loopStart) * projectBpm) / 60.0 : 0.0;
-        } else if (auto* event = clip->primaryEvent()) {
+        if (auto* event = clip->primaryEvent()) {
             event->setLoopStartSeconds(loopStart);
             sanitizeAudioClip(*clip);
         }
@@ -1957,13 +1902,9 @@ void ClipManager::setLoopStart(ClipId clipId, double loopStart, double bpm) {
     }
 }
 
-void ClipManager::setLoopLength(ClipId clipId, double loopLength, double bpm) {
+void ClipManager::setLoopLength(ClipId clipId, double loopLength) {
     if (auto* clip = getClip(clipId)) {
-        if (clip->isMidi()) {
-            const double projectBpm = isValidBpm(bpm) ? bpm : currentProjectTempoOrDefault();
-            clip->loopLengthBeats =
-                projectBpm > 0.0 ? (juce::jmax(0.0, loopLength) * projectBpm) / 60.0 : 0.0;
-        } else if (auto* event = clip->primaryEvent()) {
+        if (auto* event = clip->primaryEvent()) {
             event->setLoopLengthSeconds(loopLength);
             sanitizeAudioClip(*clip);
         }
@@ -1982,8 +1923,7 @@ void ClipManager::setAudioLoopLengthBeats(ClipId clipId, double loopLengthBeats)
     }
 }
 
-void ClipManager::restoreLoopLength(ClipId clipId, const LoopLengthState& state, double bpm) {
-    juce::ignoreUnused(bpm);
+void ClipManager::restoreLoopLength(ClipId clipId, const LoopLengthState& state) {
     if (auto* clip = getClip(clipId)) {
         auto* event = clip->primaryEvent();
         if (event == nullptr)
@@ -1996,9 +1936,8 @@ void ClipManager::restoreLoopLength(ClipId clipId, const LoopLengthState& state,
     }
 }
 
-void ClipManager::restoreLoopLength(ClipId clipId, int64_t loopLengthSamples, RegionExtent extent,
-                                    double bpm) {
-    restoreLoopLength(clipId, {loopLengthSamples, extent, LoopLengthIntent::Source, 0.0}, bpm);
+void ClipManager::restoreLoopLength(ClipId clipId, int64_t loopLengthSamples, RegionExtent extent) {
+    restoreLoopLength(clipId, {loopLengthSamples, extent, LoopLengthIntent::Source, 0.0});
 }
 
 void ClipManager::restoreAudioLoopRegion(ClipId clipId, int64_t loopStartSamples,
@@ -2034,7 +1973,7 @@ void ClipManager::setMidiLoopStartBeats(ClipId clipId, double loopStartBeats, do
             return;
 
         juce::ignoreUnused(bpm);
-        clip->loopStartBeats = juce::jmax(0.0, loopStartBeats);
+        MidiClipEdit::setLoopRegion(*clip, loopStartBeats, clip->midiFold().loopLengthBeats);
         notifyClipPropertyChanged(clipId);
     }
 }
@@ -2045,13 +1984,22 @@ void ClipManager::setMidiLoopLengthBeats(ClipId clipId, double loopLengthBeats, 
             return;
 
         juce::ignoreUnused(bpm);
-        clip->loopLengthBeats = juce::jmax(0.0, loopLengthBeats);
+        MidiClipEdit::setLoopRegion(*clip, clip->midiFold().loopStartBeats, loopLengthBeats);
         notifyClipPropertyChanged(clipId);
     }
 }
 
-void ClipManager::relocateLoopRegion(ClipId clipId, double loopStart, double loopLength,
-                                     double bpm) {
+void ClipManager::setMidiLoopRegionBeats(ClipId clipId, double loopStartBeats,
+                                         double loopLengthBeats) {
+    if (auto* clip = getClip(clipId)) {
+        if (!clip->isMidi())
+            return;
+        MidiClipEdit::setLoopRegion(*clip, loopStartBeats, loopLengthBeats);
+        notifyClipPropertyChanged(clipId);
+    }
+}
+
+void ClipManager::relocateLoopRegion(ClipId clipId, double loopStart, double loopLength) {
     if (auto* clip = getClip(clipId)) {
         if (auto* event = clip->primaryEvent()) {
             const double oldLoopStart = event->loopStartSeconds();
@@ -2064,13 +2012,8 @@ void ClipManager::relocateLoopRegion(ClipId clipId, double loopStart, double loo
                 event->sourceAnchorSamples = event->loopStartSamples;
 
             sanitizeAudioClip(*clip);
-        } else if (clip->isMidi()) {
-            const double projectBpm = isValidBpm(bpm) ? bpm : currentProjectTempoOrDefault();
-            clip->loopStartBeats = (juce::jmax(0.0, loopStart) * projectBpm) / 60.0;
-            clip->loopLengthBeats = (juce::jmax(0.0, loopLength) * projectBpm) / 60.0;
+            notifyClipPropertyChanged(clipId);
         }
-
-        notifyClipPropertyChanged(clipId);
     }
 }
 
@@ -2482,13 +2425,12 @@ void ClipManager::setAnalogPitch(ClipId clipId, bool enabled) {
                 // are the same factor, and the selected source span stays fixed.
                 const double pitchFactor = std::pow(2.0, event->pitchChange / 12.0);
                 const double bpm = currentProjectTempoOrDefault();
-                const double sourceContent = event->timelineToSource(clip->getTimelineLength(bpm));
+                const double lengthBeats =
+                    clip->placement.lengthBeats * event->speedRatio / pitchFactor;
                 event->speedRatio = pitchFactor;
-                ClipOperations::setTimelinePlacement(
-                    *clip, clip->getTimelineStart(bpm),
-                    juce::jmax(ClipInfo::MIN_CLIP_LENGTH, sourceContent / pitchFactor), bpm);
-                if (clip->view == ClipView::Arrangement)
-                    resolveOverlaps(clipId);
+                ClipOperations::setBeatPlacement(*clip, clip->placement.startBeat, lengthBeats,
+                                                 bpm);
+                bringToFrontOfStack(*clip);
             }
             notifyClipPropertyChanged(clipId);
         }
@@ -2507,18 +2449,17 @@ void ClipManager::setAutoPitchMode(ClipId clipId, int mode) {
 void ClipManager::setPitchChange(ClipId clipId, float semitones) {
     if (auto* clip = getClip(clipId)) {
         if (auto* event = clip->primaryEvent()) {
-            const double bpm = currentProjectTempoOrDefault();
-            const double sourceContent = event->timelineToSource(clip->getTimelineLength(bpm));
+            const double oldSpeedRatio = event->speedRatio;
             event->pitchChange = juce::jlimit(-48.0f, 48.0f, semitones);
 
             if (event->isAnalogPitchActive()) {
                 const double newFactor = std::pow(2.0, event->pitchChange / 12.0);
+                const double bpm = currentProjectTempoOrDefault();
                 event->speedRatio = newFactor;
-                ClipOperations::setTimelinePlacement(
-                    *clip, clip->getTimelineStart(bpm),
-                    juce::jmax(ClipInfo::MIN_CLIP_LENGTH, sourceContent / newFactor), bpm);
-                if (clip->view == ClipView::Arrangement)
-                    resolveOverlaps(clipId);
+                ClipOperations::setBeatPlacement(
+                    *clip, clip->placement.startBeat,
+                    clip->placement.lengthBeats * oldSpeedRatio / newFactor, bpm);
+                bringToFrontOfStack(*clip);
             }
 
             notifyClipPropertyChanged(clipId);
@@ -2579,6 +2520,22 @@ void ClipManager::setTimeBend(ClipId clipId, const sdk::sequencer::TimeBend& ben
         if (clip->isMidi()) {
             clip->timeBend = bend;
             clip->timeBend.sanitise();
+            notifyClipPropertyChanged(clipId);
+        }
+    }
+}
+
+void ClipManager::setMidiBeatOne(ClipId clipId, double contentBeats) {
+    if (auto* clip = getClip(clipId); clip && clip->isMidi() && std::isfinite(contentBeats)) {
+        clip->midi().beatOneBeats = contentBeats;
+        notifyClipPropertyChanged(clipId);
+    }
+}
+
+void ClipManager::setAudioBeatOne(ClipId clipId, double sourceSeconds) {
+    if (auto* clip = getClip(clipId); clip && std::isfinite(sourceSeconds)) {
+        if (auto* event = clip->primaryEvent()) {
+            event->beatOneSamples = event->secondsToSourceSamples(sourceSeconds);
             notifyClipPropertyChanged(clipId);
         }
     }
@@ -2679,17 +2636,7 @@ void ClipManager::setGainEnvelope(ClipId clipId, ClipGainEnvelope envelope) {
     if (event == nullptr)
         return;
 
-    auto& points = envelope.points;
-    int nextId = 0;
-    for (const auto& point : points)
-        nextId = std::max(nextId, point.id + 1);
-    for (auto& point : points) {
-        point.value = std::clamp(point.value, 0.0, 1.0);
-        if (point.id == sdk::kInvalidAutomationPointId)
-            point.id = nextId++;
-    }
-    std::sort(points.begin(), points.end());
-
+    gain_envelope::normalise(envelope);
     event->gainEnvelope = std::move(envelope);
     notifyClipPropertyChanged(clipId);
 }
@@ -2866,21 +2813,20 @@ ClipId ClipManager::findCrossfadeNeighbour(ClipId clipId, bool atStart) const {
     return bestId;
 }
 
-double ClipManager::availableLeftExtensionBeats(const ClipInfo& clip, double bpm) {
+double ClipManager::availableLeftExtensionBeats(const ClipInfo& clip, double bpm,
+                                                const TempoMap* tempoMap) {
     const auto* event = clip.primaryEvent();
     if (event == nullptr)
         return 0.0;
     if (clip.loopEnabled)
         return std::numeric_limits<double>::infinity();
-    if (event->autoTempo && event->interpBpm > 0.0) {
-        // Under autoTempo, timeline beats consume source beats 1:1.
-        return juce::jmax(0.0, event->anchorBeats());
-    }
-    const double speed = event->speedRatio > 0.0 ? event->speedRatio : 1.0;
-    return (juce::jmax(0.0, event->anchorSeconds()) / speed) * bpm / 60.0;
+    return juce::jmax(0.0,
+                      clip.placement.startBeat + event->startBeat -
+                          ClipOperations::unloopedTimelineBeat(clip, *event, 0.0, bpm, tempoMap));
 }
 
-double ClipManager::availableRightExtensionBeats(const ClipInfo& clip, double bpm) {
+double ClipManager::availableRightExtensionBeats(const ClipInfo& clip, double bpm,
+                                                 const TempoMap* tempoMap) {
     const auto* event = clip.primaryEvent();
     if (event == nullptr)
         return 0.0;
@@ -2897,9 +2843,9 @@ double ClipManager::availableRightExtensionBeats(const ClipInfo& clip, double bp
     const double sourceDuration = event->sourceDurationSeconds();
     if (sourceDuration <= 0.0)
         return std::numeric_limits<double>::infinity();
-    const double speed = event->speedRatio > 0.0 ? event->speedRatio : 1.0;
-    const double sourceEnd = event->anchorSeconds() + clip.getTimelineLength(bpm) * speed;
-    return (juce::jmax(0.0, sourceDuration - sourceEnd) / speed) * bpm / 60.0;
+    return juce::jmax(
+        0.0, ClipOperations::beatsRemainingInSource(clip, *event, sourceDuration, bpm, tempoMap) -
+                 clip.placement.lengthBeats);
 }
 
 bool ClipManager::setCrossfadeRegionBeats(ClipId leftId, ClipId rightId, double startBeat,
@@ -2938,8 +2884,9 @@ bool ClipManager::setCrossfadeRegionBeats(ClipId leftId, ClipId rightId, double 
     // Left clip's new right edge: keep it strictly inside the right clip
     // (no containment), keep the left clip at least minimum length, and don't
     // outrun the left clip's source tail.
-    const double maxLeftEnd = juce::jmin(rightEnd - kCrossfadeEdgeGuardBeats,
-                                         leftEnd + availableRightExtensionBeats(*left, bpm));
+    const double maxLeftEnd =
+        juce::jmin(rightEnd - kCrossfadeEdgeGuardBeats,
+                   leftEnd + availableRightExtensionBeats(*left, bpm, tempoMap_));
     const double minLeftEnd = leftStart + minLenBeats;
     if (maxLeftEnd < minLeftEnd)
         return false;
@@ -2948,8 +2895,9 @@ bool ClipManager::setCrossfadeRegionBeats(ClipId leftId, ClipId rightId, double 
     // Right clip's new left edge: strictly after the left clip's start, keep
     // the right clip at least minimum length, and don't read before the start
     // of its source.
-    const double minRightStart = juce::jmax(leftStart + kCrossfadeEdgeGuardBeats,
-                                            rightStart - availableLeftExtensionBeats(*right, bpm));
+    const double minRightStart =
+        juce::jmax(leftStart + kCrossfadeEdgeGuardBeats,
+                   rightStart - availableLeftExtensionBeats(*right, bpm, tempoMap_));
     const double maxRightStart = rightEnd - minLenBeats;
     if (maxRightStart < minRightStart)
         return false;
@@ -2959,12 +2907,10 @@ bool ClipManager::setCrossfadeRegionBeats(ClipId leftId, ClipId rightId, double 
     bool rightChanged = std::abs(newStart - rightStart) > 1e-9;
 
     if (leftChanged) {
-        // Beat-domain target; the seconds boundary stays confined to the
-        // resize helpers (same convention as resolveOverlaps).
-        ClipOperations::resizeContainerFromRight(*left, (newEnd - leftStart) * 60.0 / bpm, bpm);
+        ClipOperations::resizeContainerFromRightBeats(*left, newEnd - leftStart, bpm);
     }
     if (rightChanged) {
-        ClipOperations::resizeContainerFromLeft(*right, (rightEnd - newStart) * 60.0 / bpm, bpm);
+        ClipOperations::resizeContainerFromLeftBeats(*right, rightEnd - newStart, bpm, tempoMap_);
     }
 
     // Asking for a crossfade here is asking for both clips to be heard over the
@@ -3074,59 +3020,16 @@ void ClipManager::setClipChordLaneVisible(ClipId clipId, bool visible) {
 // Content-Level Operations (Editor Operations)
 // ============================================================================
 
-void ClipManager::trimAudioLeft(ClipId clipId, double trimAmount, double fileDuration) {
-    if (auto* clip = getClip(clipId)) {
-        if (clip->isAudio()) {
-            ClipOperations::trimAudioFromLeft(*clip, trimAmount, fileDuration,
-                                              currentProjectTempoOrDefault());
-            notifyClipPropertyChanged(clipId);
-        }
-    }
-}
-
-void ClipManager::trimAudioRight(ClipId clipId, double trimAmount, double fileDuration) {
-    if (auto* clip = getClip(clipId)) {
-        if (clip->isAudio()) {
-            ClipOperations::trimAudioFromRight(*clip, trimAmount, fileDuration,
-                                               currentProjectTempoOrDefault());
-            notifyClipPropertyChanged(clipId);
-        }
-    }
-}
-
-void ClipManager::stretchAudioLeft(ClipId clipId, double newLength, double oldLength,
-                                   double originalSpeedRatio, double bpm) {
-    if (auto* clip = getClip(clipId)) {
-        if (clip->isAudio()) {
-            ClipOperations::stretchAudioFromLeft(*clip, newLength, oldLength, originalSpeedRatio,
-                                                 bpm);
-            notifyClipPropertyChanged(clipId);
-        }
-    }
-}
-
-void ClipManager::stretchAudioRight(ClipId clipId, double newLength, double oldLength,
-                                    double originalSpeedRatio, double bpm) {
-    if (auto* clip = getClip(clipId)) {
-        if (clip->isAudio()) {
-            ClipOperations::stretchAudioFromRight(*clip, newLength, oldLength, originalSpeedRatio,
-                                                  bpm);
-            notifyClipPropertyChanged(clipId);
-        }
-    }
-}
-
 bool ClipManager::addMidiNote(ClipId clipId, const MidiNote& note) {
     if (auto* clip = getClip(clipId)) {
         if (clip->isMidi()) {
-            auto clippedNote = note;
-            if (!ClipOperations::clipMidiNoteToVisibleRange(*clip, clippedNote))
-                return false;
+            auto addedNote = note;
+            ClipOperations::normaliseMidiNote(addedNote);
 
-            if (clippedNote.id == INVALID_EVENT_ID)
-                clippedNote.id = clip->allocateMidiEventId();
+            if (addedNote.id == INVALID_EVENT_ID)
+                addedNote.id = clip->allocateMidiEventId();
 
-            clip->midiNotes.push_back(clippedNote);
+            clip->midiNotes.push_back(addedNote);
             notifyClipPropertyChanged(clipId);
             return true;
         }
@@ -3232,6 +3135,10 @@ std::vector<ClipInfo> ClipManager::getArrangementClips() const {
            toStd<std::vector<ClipInfo>>();
 }
 
+int ClipManager::countArrangementClips() const {
+    return static_cast<int>(std::ranges::count_if(clips_ | std::views::values, isArrangementClip));
+}
+
 std::vector<ClipInfo> ClipManager::getSessionClips() const {
     return clips_ | std::views::values | std::views::filter(isSessionClip) |
            toStd<std::vector<ClipInfo>>();
@@ -3241,19 +3148,40 @@ std::vector<ClipInfo> ClipManager::getClips() const {
     return clips_ | std::views::values | toStd<std::vector<ClipInfo>>();
 }
 
+void ClipManager::noteIdsInUse() {
+    for (const auto& [id, clip] : clips_) {
+        clipIds_.note(id);
+        if (clip.linkGroupId != 0)
+            linkGroupIds_.note(clip.linkGroupId);
+    }
+}
+
+IdAllocator* ClipManager::idAllocator(IdKind kind) {
+    switch (kind) {
+        case IdKind::Clip:
+            return &clipIds_;
+        case IdKind::LinkGroup:
+            return &linkGroupIds_;
+        default:
+            return nullptr;
+    }
+}
+
 void ClipManager::restoreClipCollection(const std::vector<ClipInfo>& clips) {
     BatchScope notificationBatch;
     clips_.clear();
     sessionSlotIndex_.clear();
     linkGroupMembers_.clear();
     indexedGroupOf_.clear();
+    linkGroupIndexStale_ = false;
 
     for (const auto& clip : clips) {
         clips_[clip.id] = clip;
         addToSessionSlotIndex(clips_[clip.id]);
         indexClipGroup(clip.id, clip.linkGroupId);
-        nextClipId_ = std::max(nextClipId_, clip.id + 1);
-        nextLinkGroupId_ = std::max(nextLinkGroupId_, clip.linkGroupId + 1);
+        clipIds_.note(clip.id);
+        if (clip.linkGroupId != 0)
+            linkGroupIds_.note(clip.linkGroupId);
         nextStackOrder_ = std::max(nextStackOrder_, clip.stackOrder + 1);
     }
 
@@ -3286,34 +3214,19 @@ std::vector<ClipId> ClipManager::getClipsOnTrack(TrackId trackId, ClipView view)
 }
 
 void ClipManager::sortByTimelineStart(std::vector<ClipId>& clipIds) const {
-    const double bpm = currentProjectTempoOrDefault();
-    const auto startsEarlier = [this, bpm](ClipId a, ClipId b) {
+    const auto startsEarlier = [this](ClipId a, ClipId b) {
         const auto* clipA = getClip(a);
         const auto* clipB = getClip(b);
-        return clipA && clipB && clipA->getTimelineStart(bpm) < clipB->getTimelineStart(bpm);
+        return clipA && clipB && clipA->placement.startBeat < clipB->placement.startBeat;
     };
     std::ranges::sort(clipIds, startsEarlier);
 }
 
-ClipId ClipManager::getClipAtPosition(TrackId trackId, double time) const {
-    const double bpm = currentProjectTempoOrDefault();
-    const auto coversTime = [&](const auto& entry) {
-        const auto& clip = entry.second;
-        const double clipStart = clip.getTimelineStart(bpm);
-        const double clipEnd = clip.getTimelineEnd(bpm);
-        return clip.view == ClipView::Arrangement && clip.trackId == trackId && time >= clipStart &&
-               time < clipEnd;
-    };
-    const auto found = std::ranges::find_if(clips_, coversTime);
-    return found == clips_.end() ? INVALID_CLIP_ID : found->second.id;
-}
-
-std::vector<ClipId> ClipManager::getClipsInRange(TrackId trackId, double startTime,
-                                                 double endTime) const {
-    const double bpm = currentProjectTempoOrDefault();
+std::vector<ClipId> ClipManager::getClipsInRange(TrackId trackId, double startBeat,
+                                                 double endBeat) const {
     const auto overlapsRange = [&](const ClipInfo& clip) {
         return isArrangementClip(clip) && clip.trackId == trackId &&
-               clip.getTimelineStart(bpm) < endTime && clip.getTimelineEnd(bpm) > startTime;
+               clip.placement.startBeat < endBeat && clip.placement.endBeat() > startBeat;
     };
 
     return clips_ | std::views::values | std::views::filter(overlapsRange) |
@@ -3425,8 +3338,8 @@ void ClipManager::clearAllClips() {
     clips_.clear();
     sessionSlotIndex_.clear();
     selectedClipId_ = INVALID_CLIP_ID;
-    nextClipId_ = 1;
-    nextLinkGroupId_ = 1;
+    clipIds_.restart();
+    linkGroupIds_.restart();
     // The clipboard survives project switches, but link-group ids are
     // project-scoped: a stale id pasted into the next project could collide
     // with an unrelated group and get overwritten by its propagation. Ghosts
@@ -3436,58 +3349,182 @@ void ClipManager::clearAllClips() {
     notifyClipsChanged();
 }
 
-void ClipManager::createTestClips() {
-    // Create random test clips on existing tracks for development
-    auto& trackManager = TrackManager::getInstance();
-    const auto& tracks = trackManager.getTracks();
-
-    if (tracks.empty()) {
-        return;
-    }
-
-    // Random number generator
-    juce::Random random;
-
-    for (const auto& track : tracks) {
-        // Create 1-4 clips per track
-        int numClips = random.nextInt({1, 4});
-        double currentTime = random.nextFloat() * 2.0;  // Start within first 2 seconds
-
-        for (int i = 0; i < numClips; ++i) {
-            // Random clip length between 1 and 8 seconds
-            double length = 1.0 + random.nextFloat() * 7.0;
-
-            // Create MIDI clip in arrangement view (works on all track types for testing)
-            createMidiClip(track.id, currentTime, length, ClipView::Arrangement);
-
-            // Gap between clips (0 to 2 seconds)
-            currentTime += length + random.nextFloat() * 2.0;
-        }
-    }
-}
-
 // ============================================================================
 // Overlap Resolution
 // ============================================================================
 
+void ClipManager::resolveMove(ClipId clipId, const std::function<void(ClipInfo&)>& move) {
+    auto* clip = getClip(clipId);
+    std::unordered_set<ClipId> playingWith;
+    for (const auto& [id, other] : clips_)
+        if (id != clipId && other.trackId == clip->trackId && other.view == clip->view &&
+            overlapPlaysThrough(*clip, other))
+            playingWith.insert(id);
+
+    move(*clip);
+    if (clip->view != ClipView::Arrangement)
+        return;
+    auto previous = std::exchange(movingWith_, std::move(playingWith));
+    resolveOverlaps(clipId);
+    movingWith_ = std::move(previous);
+}
+
 void ClipManager::resolveOverlaps(ClipId dominantClipId) {
-    auto* dominant = getClip(dominantClipId);
-    if (!dominant || dominant->view != ClipView::Arrangement) {
+    const auto* dominant = getClip(dominantClipId);
+    if (dominant == nullptr || dominant->view != ClipView::Arrangement || resolvingOverlaps_)
+        return;
+
+    bringToFrontOfStack(*getClip(dominantClipId));
+    if (overlapsHeld_ > 0)
+        return;
+
+    // A copy: the splits below add clips, which can move every ClipInfo in the map.
+    const ClipInfo top = *dominant;
+    if (keepingOverlaps_ > 0) {
+        keepOverlapsOf(top);
         return;
     }
+    const double start = top.placement.startBeat;
+    const double end = top.placement.endBeat();
+    constexpr double kTouching = 1.0e-9;
 
-    // Every path that places or moves an arrangement clip lands here, so this
-    // is where "the clip you touched last is on top" gets decided (#2003).
-    // That is now the whole job: nothing on the lane is trimmed, split or
-    // deleted to make room. A clip keeps its placement and its content whatever
-    // lands on it, computeAudibleSpans decides what each of them plays, and
-    // moving the covering clip away brings the covered part back on its own.
-    //
-    // The one edit that survived until now was splitting an audio clip a drop
-    // landed inside, into head / covered slice / tail. The clip snapshot
-    // carries the silenced ranges directly (#1890), so the split has nothing
-    // left to buy and the lane keeps whole clips in every case.
-    bringToFrontOfStack(*dominant);
+    std::vector<ClipId> covered;
+    for (const auto& [id, clip] : clips_) {
+        if (id == top.id || clip.trackId != top.trackId || clip.view != ClipView::Arrangement ||
+            placingTogether_.contains(id) || movingWith_.contains(id))
+            continue;
+        if (clip.placement.startBeat < end - kTouching &&
+            clip.placement.endBeat() > start + kTouching)
+            covered.push_back(id);
+    }
+    std::ranges::sort(covered);
+
+    resolvingOverlaps_ = true;
+    for (const auto id : covered) {
+        const auto* clip = getClip(id);
+        const double clipStart = clip->placement.startBeat;
+        const double clipEnd = clip->placement.endBeat();
+        const bool keepsHead = clipStart < start - kTouching;
+        const bool keepsTail = clipEnd > end + kTouching;
+
+        if (!keepsHead && !keepsTail) {
+            deleteClip(id);
+            continue;
+        }
+        const auto tail = keepsHead && keepsTail ? splitClipAtBeat(id, end, 0.0) : INVALID_CLIP_ID;
+        if (keepsHead)
+            resizeClipBeats(id, start - clipStart, false, 0.0);
+        else
+            resizeClipBeats(id, clipEnd - end, true, 0.0);
+
+        // A remnant under the shortest clip is held at that length, which overlaps the placed
+        // clip or reaches past where the clip ended.
+        for (const auto piece : {id, tail}) {
+            const auto* left = getClip(piece);
+            if (left == nullptr)
+                continue;
+            const double leftStart = left->placement.startBeat;
+            const double leftEnd = left->placement.endBeat();
+            const bool overlaps = leftStart < end - kTouching && leftEnd > start + kTouching;
+            const bool outgrew = leftStart < clipStart - kTouching || leftEnd > clipEnd + kTouching;
+            if (overlaps || outgrew)
+                deleteClip(piece);
+        }
+    }
+    resolvingOverlaps_ = false;
+    if (covered.empty())
+        return;
+    ++overlapEdits_;
+
+    // The selection lives apart from the clips, so what the trim removed leaves it here.
+    auto& selection = SelectionManager::getInstance();
+    for (const auto id : covered)
+        if (getClip(id) == nullptr && selection.isClipSelected(id))
+            selection.removeClipFromSelection(id);
+}
+
+ClipManager::PlacingTogether::PlacingTogether(std::unordered_set<ClipId> clips) {
+    auto& manager = ClipManager::getInstance();
+    previous_ = std::exchange(manager.placingTogether_, std::move(clips));
+}
+
+ClipManager::PlacingTogether::~PlacingTogether() {
+    ClipManager::getInstance().placingTogether_ = std::move(previous_);
+}
+
+ClipManager::OverlapsHeld::OverlapsHeld() {
+    ++ClipManager::getInstance().overlapsHeld_;
+}
+
+ClipManager::OverlapsHeld::~OverlapsHeld() {
+    --ClipManager::getInstance().overlapsHeld_;
+}
+
+ClipManager::KeepingOverlaps::KeepingOverlaps() {
+    ++ClipManager::getInstance().keepingOverlaps_;
+}
+
+ClipManager::KeepingOverlaps::~KeepingOverlaps() {
+    --ClipManager::getInstance().keepingOverlaps_;
+}
+
+void ClipManager::keepOverlapsOf(const ClipInfo& top) {
+    std::vector<ClipId> changed;
+    const auto plays = [&changed](ClipInfo& clip, bool crossfades) {
+        if (clip.overlapPlaysBoth && (!crossfades || clip.autoCrossfade))
+            return;
+        clip.overlapPlaysBoth = true;
+        clip.autoCrossfade = clip.autoCrossfade || crossfades;
+        changed.push_back(clip.id);
+    };
+
+    for (auto& [id, clip] : clips_) {
+        if (id == top.id || clip.trackId != top.trackId || clip.view != ClipView::Arrangement ||
+            placingTogether_.contains(id) ||
+            !(clip.placement.startBeat < top.placement.endBeat()) ||
+            !(clip.placement.endBeat() > top.placement.startBeat))
+            continue;
+        const bool crossfades = clip.isAudio() && top.isAudio();
+        plays(clip, crossfades);
+        plays(*getClip(top.id), crossfades);
+    }
+    if (changed.empty())
+        return;
+
+    ++overlapEdits_;
+    stackMidiPlayingTogether(top.id);
+    for (const auto id : changed)
+        notifyClipPropertyChanged(id);
+}
+
+void ClipManager::stackMidiPlayingTogether(ClipId clipId) {
+    const auto* seed = getClip(clipId);
+    if (seed == nullptr || !seed->isMidi() || seed->view != ClipView::Arrangement)
+        return;
+
+    // Every MIDI clip reached through overlaps that play both, from this one.
+    std::vector<ClipInfo*> group{getClip(clipId)};
+    for (size_t i = 0; i < group.size(); ++i)
+        for (auto& [id, clip] : clips_)
+            if (clip.isMidi() && clip.trackId == seed->trackId &&
+                clip.view == ClipView::Arrangement && !std::ranges::contains(group, &clip) &&
+                overlapPlaysThrough(*group[i], clip))
+                group.push_back(&clip);
+    if (group.size() < 2)
+        return;
+
+    // The group keeps the stack places it holds, handed out so the later start sits lower.
+    std::vector<int> places;
+    for (const auto* clip : group)
+        places.push_back(clip->stackOrder);
+    std::ranges::sort(places);
+    std::ranges::sort(group, [](const ClipInfo* a, const ClipInfo* b) {
+        if (a->placement.startBeat != b->placement.startBeat)
+            return a->placement.startBeat > b->placement.startBeat;
+        return a->id < b->id;
+    });
+    for (size_t i = 0; i < group.size(); ++i)
+        group[i]->stackOrder = places[i];
 }
 
 // ============================================================================
@@ -3498,18 +3535,19 @@ void ClipManager::bringToFrontOfStack(ClipInfo& clip) {
     if (clip.view != ClipView::Arrangement)
         return;
     clip.stackOrder = nextStackOrder_++;
+    stackMidiPlayingTogether(clip.id);
 }
 
 void ClipManager::notifyClipsChanged() {
     // Structural changes may have assigned whole ClipInfo structs outside the
     // manager (undo snapshot restores); re-derive the link-group index before
     // listeners query it.
-    rebuildLinkGroupIndex();
-
     if (batchDepth_ > 0) {
+        linkGroupIndexStale_ = true;
         batchedStructuralChange_ = true;
         return;
     }
+    rebuildLinkGroupIndex();
 
     // Make a copy because listeners may be removed during iteration
     // (e.g., ClipComponent destroyed when TrackContentPanel rebuilds)
@@ -3636,12 +3674,11 @@ void ClipManager::notifyClipPlaybackRequested(ClipId clipId, ClipPlaybackRequest
     }
 }
 
-void ClipManager::notifyClipDragPreview(ClipId clipId, double previewStartTime,
-                                        double previewLength) {
+void ClipManager::notifyClipDragPreview(ClipId clipId, double startBeat, double lengthBeats) {
     auto listenersCopy = listeners_;
     for (auto* listener : listenersCopy) {
         if (std::ranges::find(listeners_, listener) != listeners_.end()) {
-            listener->clipDragPreview(clipId, previewStartTime, previewLength);
+            listener->clipDragPreview(clipId, startBeat, lengthBeats);
         }
     }
 }
@@ -3678,8 +3715,8 @@ void ClipManager::sanitizeAudioClip(ClipInfo& clip) {
         event.clampLoopRegionToSource(fileDuration);
         event.setAnchorSeconds(juce::jlimit(0.0, fileDuration, event.anchorSeconds()));
 
-        ClipOperations::clampToRemainingSource(clip, event, fileDuration,
-                                               currentProjectTempoOrDefault());
+        ClipOperations::clampToRemainingSource(
+            clip, event, fileDuration, currentProjectTempoOrDefault(), getInstance().tempoMap());
     }
 }
 
@@ -3689,27 +3726,28 @@ void ClipManager::sanitizeAudioClip(ClipInfo& clip) {
 
 void ClipManager::copyToClipboard(const std::unordered_set<ClipId>& clipIds) {
     clipboard_.clear();
+    noteClipboard_.clear();
 
     if (clipIds.empty()) {
         return;
     }
 
-    // Find the earliest start beat to use as the paste reference anchor.
-    clipboardReferenceBeat_ = std::numeric_limits<double>::max();
-    for (auto clipId : clipIds) {
-        const auto* clip = getClip(clipId);
-        if (clip) {
-            clipboardReferenceBeat_ = std::min(clipboardReferenceBeat_, clip->placement.startBeat);
-        }
-    }
-
-    // Copy clips maintaining relative positions
+    // Copy clips maintaining relative positions. A Session MIDI clip's placement is leftover, so
+    // it is copied as what its slot plays: its start and one pass of its loop.
     for (auto clipId : clipIds) {
         const auto* clip = getClip(clipId);
         if (clip) {
             clipboard_.push_back(*clip);
+            if (clip->view == ClipView::Session && clip->isMidi())
+                clipboard_.back().setPlacementBeats(
+                    0.0, clip->sessionFirstPassBeats(currentProjectTempoOrDefault()));
         }
     }
+
+    // The earliest start is the paste reference anchor.
+    clipboardReferenceBeat_ = std::numeric_limits<double>::max();
+    for (const auto& clip : clipboard_)
+        clipboardReferenceBeat_ = std::min(clipboardReferenceBeat_, clip.placement.startBeat);
 
     stashClipboardSourcePaths();
     DBG("CLIPBOARD: Copied " << clipboard_.size() << " clip(s)");
@@ -3718,6 +3756,7 @@ void ClipManager::copyToClipboard(const std::unordered_set<ClipId>& clipIds) {
 void ClipManager::copyBeatRangeToClipboard(double startBeat, double endBeat,
                                            const std::vector<TrackId>& trackIds, double tempoBPM) {
     clipboard_.clear();
+    noteClipboard_.clear();
     clipboardReferenceBeat_ = startBeat;
 
     if (startBeat >= endBeat)
@@ -3755,26 +3794,15 @@ void ClipManager::copyBeatRangeToClipboard(double startBeat, double endBeat,
             // Sync the source region for non-looped events
             if (!trimmed.loopEnabled) {
                 trimmedEvent->loopStartSamples = trimmedEvent->sourceAnchorSamples;
-                trimmedEvent->setLoopLengthSeconds(
-                    trimmedEvent->timelineToSource(trimmed.getTimelineLength(tempoBPM)));
+                trimmedEvent->setLoopLengthSeconds(trimmedEvent->sourceExtentSeconds(
+                    trimmed.placement.lengthBeats, trimmed.getTimelineLength(tempoBPM)));
             }
-        } else if (clip.isMidi() && !clip.midiNotes.empty()) {
-            // Notes are in beats relative to clip start; re-base to the overlap.
-            const double overlapStartRelBeat = overlapStartBeat - clipStartBeat;
-            const double overlapEndRelBeat = overlapEndBeat - clipStartBeat;
-
-            std::vector<MidiNote> filteredNotes;
-            for (const auto& note : clip.midiNotes) {
-                if (note.startBeat >= overlapStartRelBeat && note.startBeat < overlapEndRelBeat) {
-                    MidiNote adjusted = note;
-                    adjusted.startBeat -= overlapStartRelBeat;
-                    filteredNotes.push_back(adjusted);
-                }
-            }
-            trimmed.midiNotes = filteredNotes;
+        } else if (clip.isMidi()) {
+            // C2: the copy starts at the content heard where the range starts.
+            MidiClipEdit::startAt(trimmed, clip, overlapStartBeat - clipStartBeat);
         }
 
-        // Range copies rewrite content (note partition, loop/offset re-base),
+        // Range copies rewrite content (loop/offset re-base),
         // so they can never paste back into the link group: a later
         // propagation would push the trimmed content over every sibling.
         // Whole-clip copyToClipboard keeps membership; range copies detach.
@@ -3784,14 +3812,6 @@ void ClipManager::copyBeatRangeToClipboard(double startBeat, double endBeat,
     }
 
     stashClipboardSourcePaths();
-}
-
-void ClipManager::copyTimeRangeToClipboard(double startTime, double endTime,
-                                           const std::vector<TrackId>& trackIds, double tempoBPM) {
-    // Seconds shim: convert the range to beats and delegate to the
-    // beats-authoritative implementation.
-    const double bpm = isValidBpm(tempoBPM) ? tempoBPM : currentProjectTempoOrDefault();
-    copyBeatRangeToClipboard(startTime * bpm / 60.0, endTime * bpm / 60.0, trackIds, bpm);
 }
 
 std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, TrackId targetTrackId,
@@ -3814,6 +3834,9 @@ std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, Track
     // a caller skipped that resolver (the #1670 class of bug). Surfaced below.
     int droppedForNoTrack = 0;
 
+    // The pasted clips trim what they land on once each has its final length, and never each
+    // other (#3664).
+    std::optional<OverlapsHeld> pasting(std::in_place);
     for (const auto& clipData : clipboard_) {
         // Calculate new start beat maintaining relative position
         const double newStartBeat = clipData.placement.startBeat + beatOffset;
@@ -3872,16 +3895,16 @@ std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, Track
                 if (clipData.isMidi()) {
                     newClip->midi().sourceFilePath = clipData.midi().sourceFilePath;
                     newClip->midiNotes = clipData.midiNotes;
-                    newClip->midiOffset = clipData.midiOffset;
                     newClip->midiCCData = clipData.midiCCData;
                     newClip->midiPitchBendData = clipData.midiPitchBendData;
                     newClip->midiChannelPressureData = clipData.midiChannelPressureData;
                     newClip->midiPolyAftertouchData = clipData.midiPolyAftertouchData;
                     newClip->midiProgramChangeData = clipData.midiProgramChangeData;
+                    newClip->extensionLanes = clipData.extensionLanes;
                 }
 
                 // Copy audio properties — but NOT when pasting arrangement→session,
-                // because createAudioClip already set correct session defaults
+                // because createAudioClipBeats already set correct session defaults
                 // (autoTempo, beat values, offset=0, loopStart=0).
                 bool crossViewToSession =
                     (targetView == ClipView::Session && clipData.view == ClipView::Arrangement);
@@ -3924,18 +3947,25 @@ std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, Track
                     newEvent->sourceId = keepSourceId;
                 }
 
+                if (newClip->isMidi() && clipData.isMidi()) {
+                    // C1: the copy's start and loop are the original's; a slot loops what an
+                    // unlooped clip played.
+                    const auto fold = clipData.midiFold();
+                    if (!crossViewToSession || fold.loops())
+                        MidiClipEdit::restore(*newClip, fold.anchorBeats, fold.loopStartBeats,
+                                              fold.loopLengthBeats);
+                    else
+                        MidiClipEdit::restore(*newClip, fold.anchorBeats, fold.anchorBeats,
+                                              newClip->midiFold().loopLengthBeats);
+                }
                 if (!crossViewToSession) {
-                    if (newClip->isMidi() && clipData.isMidi()) {
-                        newClip->loopStartBeats = clipData.loopStartBeats;
-                        newClip->loopLengthBeats = clipData.loopLengthBeats;
-                    }
                     const double pastedLengthBeats = clipData.placement.lengthBeats > 0.0
                                                          ? clipData.placement.lengthBeats
                                                          : clipData.lengthBeats;
                     if (pastedLengthBeats > 0.0)
                         newClip->setPlacementBeats(newClip->placement.startBeat, pastedLengthBeats);
-                    // Don't overwrite startBeats — createMidiClip/createAudioClip already
-                    // computed the correct value from newStartTime
+                    // Keep startBeats: createMidiClipBeats/createAudioClipBeats
+                    // already placed the clip
                 }
 
                 // Mix
@@ -3961,7 +3991,7 @@ std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, Track
                     while (getClipInSlot(newTrackId, sceneForThisClip) != INVALID_CLIP_ID) {
                         sceneForThisClip++;
                     }
-                    // The clip was inserted by createAudioClip/createMidiClip
+                    // The clip was inserted by createAudioClipBeats/createMidiClipBeats
                     // with sceneIndex=-1, so the slot index has no entry yet.
                     // Just add now that we know the final scene.
                     newClip->sceneIndex = sceneForThisClip;
@@ -3979,22 +4009,9 @@ std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, Track
                         // session→session pastes
                         const double bpm = currentProjectTempoOrDefault();
                         const double loopBeats = clipData.loopLengthInBeats(bpm);
-                        const auto* srcLoopEvent = clipData.primaryEvent();
                         if (loopBeats > 0.0 && clipData.lengthBeats > loopBeats) {
-                            ClipOperations::setTimelinePlacement(*newClip,
-                                                                 newClip->getTimelineStart(bpm),
-                                                                 loopBeats * 60.0 / bpm, bpm);
-                        } else if (loopBeats <= 0.0 && srcLoopEvent != nullptr &&
-                                   srcLoopEvent->loopLengthSamples > 0 &&
-                                   clipData.getTimelineLength(bpm) >
-                                       srcLoopEvent->sourceToTimeline(
-                                           srcLoopEvent->loopLengthSeconds())) {
-                            // No usable beat view of the region: fall back to
-                            // its timeline extent.
-                            ClipOperations::setTimelinePlacement(
-                                *newClip, newClip->getTimelineStart(bpm),
-                                srcLoopEvent->sourceToTimeline(srcLoopEvent->loopLengthSeconds()),
-                                bpm);
+                            ClipOperations::setBeatPlacement(*newClip, newClip->placement.startBeat,
+                                                             loopBeats, bpm);
                         }
                     }
                 }
@@ -4025,13 +4042,18 @@ std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, Track
                     }
                 }
 
-                if (newClip->view == ClipView::Arrangement)
-                    resolveOverlaps(newClipId);
                 forceNotifyClipPropertyChanged(newClipId);
             }
 
             newClips.push_back(newClipId);
         }
+    }
+
+    pasting.reset();
+    {
+        const PlacingTogether together({newClips.begin(), newClips.end()});
+        for (const auto id : newClips)
+            resolveOverlaps(id);
     }
 
     if (droppedForNoTrack > 0) {
@@ -4045,15 +4067,6 @@ std::vector<ClipId> ClipManager::pasteFromClipboardBeats(double pasteBeat, Track
         notifyClipsChanged();
 
     return newClips;
-}
-
-std::vector<ClipId> ClipManager::pasteFromClipboard(double pasteTime, TrackId targetTrackId,
-                                                    ClipView targetView, int targetSceneIndex) {
-    // Seconds shim: convert the paste position to beats and delegate to the
-    // beats-authoritative implementation.
-    const double bpm = currentProjectTempoOrDefault();
-    const double pasteBeat = isValidBpm(bpm) ? pasteTime * bpm / 60.0 : 0.0;
-    return pasteFromClipboardBeats(pasteBeat, targetTrackId, targetView, targetSceneIndex);
 }
 
 void ClipManager::cutToClipboard(const std::unordered_set<ClipId>& clipIds) {
@@ -4090,6 +4103,7 @@ void ClipManager::clearClipboard() {
 void ClipManager::setMidiClipClipboard(std::vector<MidiNote> notes, juce::String name,
                                        double lengthBeats) {
     clipboard_.clear();
+    noteClipboard_.clear();
     clipboardReferenceBeat_ = 0.0;
 
     if (notes.empty()) {
@@ -4127,6 +4141,8 @@ void ClipManager::setMidiClipClipboard(std::vector<MidiNote> notes, juce::String
 // ============================================================================
 
 void ClipManager::copyNotesToClipboard(ClipId clipId, const std::vector<size_t>& noteIndices) {
+    // The clipboard holds the last thing copied: notes replace copied clips.
+    clipboard_.clear();
     noteClipboard_.clear();
     noteClipboardMinBeat_ = 0.0;
 

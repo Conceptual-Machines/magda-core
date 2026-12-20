@@ -273,6 +273,24 @@ void ProjectApiLive::setLoopRange(double startBeats, double endBeats) {
     projects.setLoopSettings(projects.getCurrentProjectInfo().loopEnabled, startBeats, endBeats);
 }
 
+std::vector<ProjectTimelineMarker> ProjectApiLive::getMarkers() const {
+    if (markersReader_)
+        return markersReader_();
+    auto markers = ProjectManager::getInstance().getCurrentProjectInfo().markers;
+    std::ranges::sort(markers, {}, &ProjectTimelineMarker::positionBeats);
+    return markers;
+}
+
+void ProjectApiLive::setMarkers(std::vector<ProjectTimelineMarker> markers) {
+    if (markersWriter_) {
+        markersWriter_(std::move(markers));
+        return;
+    }
+    auto& projects = ProjectManager::getInstance();
+    projects.getMutableProjectInfo().markers = std::move(markers);
+    projects.markDirty();
+}
+
 const TempoMap* ProjectApiLive::tempoMap() const {
     return engineTempoMap_ ? engineTempoMap_() : nullptr;
 }
@@ -303,6 +321,13 @@ void ProjectApiLive::setLoopRangeDispatcher(std::function<void(double, double)> 
 
 void ProjectApiLive::setEngineTempoMap(std::function<const TempoMap*()> getter) {
     engineTempoMap_ = std::move(getter);
+}
+
+void ProjectApiLive::setMarkersAccess(
+    std::function<std::vector<ProjectTimelineMarker>()> read,
+    std::function<void(std::vector<ProjectTimelineMarker>)> write) {
+    markersReader_ = std::move(read);
+    markersWriter_ = std::move(write);
 }
 
 }  // namespace magda

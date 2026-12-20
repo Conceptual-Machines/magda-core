@@ -11,7 +11,6 @@
 #include <optional>
 
 #include "JuceTestStateGuard.hpp"
-#include "magda/daw/audio/midi/RecordingNoteQueue.hpp"
 #include "magda/daw/audio/plugins/compiled/MagdaPolySynthCompiledPlugin.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/TrackManager.hpp"
@@ -697,7 +696,7 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
         host.start(devices);
         settle();
 
-        expect(host.startMidiRecording(1.0), "eligible armed track starts recording");
+        expect(host.startMidiRecording(2.0), "eligible armed track starts recording");
         host.pushMidi("keyboard", juce::MidiMessage::noteOn(1, 64, (juce::uint8)100));
         expect(devices.device->pump(), "audio callback accepts note-on");
         for (int i = 0; i < 9; ++i)
@@ -1059,7 +1058,7 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
         host.registerVirtualMidiSource("keyboard");
         host.start(devices);
         settle();
-        expect(host.startMidiRecording(1.0));
+        expect(host.startMidiRecording(2.0));
         expect(host.recordingPreviews().empty(), "no preview is invented before audio runs");
 
         host.pushMidi("keyboard", juce::MidiMessage::noteOn(1, 65, (juce::uint8)100));
@@ -1172,7 +1171,7 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
 
         host.armSessionSlotRecording(trackId, 2);
         expect(host.isSessionSlotRecordArmed(trackId, 2));
-        host.beginArmedSessionSlotRecordings(1.0);
+        host.beginArmedSessionSlotRecordings(2.0);
         expect(!host.isSessionSlotRecording(trackId, 2),
                "queued slot is not active before the callback reaches its boundary");
         devices.device->pump();
@@ -1242,7 +1241,7 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
         settle();
         host.setPunch(0.0, 1.0, false, true);
         host.armSessionSlotRecording(trackId, 0);
-        host.beginArmedSessionSlotRecordings(1.0);
+        host.beginArmedSessionSlotRecordings(2.0);
         devices.device->pump();
 
         expect(host.isSessionSlotRecording(trackId, 0));
@@ -1474,7 +1473,7 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
         settle();
         host.setCountInMode(1);  // one bar, four beats in 4/4
 
-        expect(host.startMidiRecording(4.0), "eligible armed track starts recording");
+        expect(host.startMidiRecording(8.0), "eligible armed track starts recording");
         devices.device->pump();
         expectWithinAbsoluteError(host.positionBeats(), 8.0, 0.001,
                                   "the cursor holds at beat eight while it counts (#2949)");
@@ -1527,7 +1526,7 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
         host.setCountInMode(4);  // one beat
 
         host.armSessionSlotRecording(trackId, 0);
-        host.beginArmedSessionSlotRecordings(1.0);
+        host.beginArmedSessionSlotRecordings(2.0);
         for (int i = 0; i < 40; ++i)
             devices.device->pump();
         expect(!host.isSessionSlotRecording(trackId, 0), "still counting in");

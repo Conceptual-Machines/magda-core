@@ -6,11 +6,15 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
+#include <functional>
 #include <map>
+#include <optional>
 #include <vector>
 
 #include "PanelContent.hpp"
 #include "SearchTextEditor.hpp"
+#include "core/DeviceInfo.hpp"
 #include "core/PluginPreferences.hpp"
 #include "core/PresetManager.hpp"
 
@@ -63,12 +67,23 @@ class PluginBrowserContent : public PanelContent,
                              public magda::PluginPreferences::Listener,
                              public magda::PresetManager::Listener {
   public:
-    PluginBrowserContent();
+    /**
+     * @brief The browser as a chain's add popup: a click on an entry picks it (#3635).
+     *
+     * It keeps its own search term, offers no context menu and no drag.
+     */
+    struct Picker {
+        std::function<bool(const PluginBrowserInfo&)> keep;
+        std::function<void(const magda::DeviceInfo&)> onPick;
+    };
+
+    explicit PluginBrowserContent(std::optional<Picker> picker = std::nullopt);
     ~PluginBrowserContent() override;
 
     // ChangeListener — auto-refresh when KnownPluginList changes (e.g. after scan)
     void changeListenerCallback(juce::ChangeBroadcaster* source) override;
-    void externalPluginFormatPreferenceChanged(magda::PluginFormat preference) override;
+    void externalPluginFormatPreferenceChanged(
+        std::optional<magda::PluginFormat> preference) override;
     void rackPresetsChanged() override;
 
     PanelContentType getContentType() const override {
@@ -101,6 +116,13 @@ class PluginBrowserContent : public PanelContent,
     /** Returns the canonical list of built-in internal plugins. */
     static std::vector<PluginBrowserInfo> getInternalPlugins();
 
+    /**
+     * @brief Every entry the browser lists, racks and rack presets included, in name order.
+     *
+     * Each carries its category override; favorites, aliases and folders are left out.
+     */
+    static std::vector<PluginBrowserInfo> listEntries();
+
     // TreeViewItem interface (for root item only)
     bool mightContainSubItems() override {
         return true;
@@ -129,6 +151,9 @@ class PluginBrowserContent : public PanelContent,
     static ViewMode viewModeFromId(const std::string& id);
     void saveViewMode() const;
 
+    std::optional<Picker> picker_;
+    void pick(const PluginBrowserInfo& plugin);
+
     // Plugin data
     std::vector<PluginBrowserInfo> plugins_;
     /// Registered on the plugin list, which only exists once an engine is up.
@@ -136,8 +161,6 @@ class PluginBrowserContent : public PanelContent,
     bool favoritesLoaded_ = false;
     bool aliasesLoaded_ = false;
 
-    void buildInternalPluginList();
-    void loadExternalPlugins();
     void applyThemeColours();
     void loadCategoryIcons();
     void rebuildTree();
@@ -181,11 +204,8 @@ class PluginBrowserContent : public PanelContent,
     class FolderTreeItem;
 
     std::unique_ptr<juce::TreeViewItem> rootItem_;
-    std::unique_ptr<juce::Drawable> instrumentIcon_;
-    std::unique_ptr<juce::Drawable> effectIcon_;
-    std::unique_ptr<juce::Drawable> midiIcon_;
-    std::unique_ptr<juce::Drawable> rackIcon_;
-    std::unique_ptr<juce::Drawable> multibandRackIcon_;
+    /// Indexed by BrowserIcon.
+    std::array<std::unique_ptr<juce::Drawable>, 5> icons_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginBrowserContent)
 };

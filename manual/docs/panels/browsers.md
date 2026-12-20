@@ -6,8 +6,6 @@ The two browsers share one search term. Type in either and the other follows, an
 
 ## Plugin Browser
 
-![Plugin Browser](../assets/images/panels/plugin-browser.png)
-
 The Plugin Browser shows all available audio plugins organized in a tree view.
 
 ### Navigation
@@ -21,6 +19,7 @@ The Plugin Browser shows all available audio plugins organized in a tree view.
 
 - **Drag and drop** — Drag a plugin from the browser onto a track header or into the FX chain to add it
 - **Right-click** — Choose **Add to Selected Track** or **Add to Selected Chain**
+- **Other formats** — Each entry shows its format on the right. If a plugin is installed in a format that the [preferred plugin format](../interface/plugin-settings.md#preferred-plugin-format) setting does not show, right-click the plugin and choose **Add as** and the format, for example **Add as AU**. MAGDA adds that format to the selected track
 
 The right-click menu also offers **Configure Parameters...** (see [Plugin Parameters](../plugin-parameters.md)), **Edit Alias...**, **Prefer Drum Grid**, **Treat as MIDI FX** and **Show in Finder**.
 
@@ -39,8 +38,6 @@ On macOS, when a plugin is installed as both VST3 and AU, the browser shows only
 If a newly installed plugin doesn't appear, rescan your plugin folders in **Settings > Plugins**. See [Plugin Settings](../interface/plugin-settings.md#scanning).
 
 ## Media Explorer
-
-![Sample Browser](../assets/images/panels/sample-browser.png)
 
 The Media Explorer lets you browse files on your system and preview audio before importing.
 

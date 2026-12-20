@@ -18,6 +18,11 @@
 
 namespace magda {
 
+namespace {
+/// The format selector's "No preference" item; the others are PluginFormat values plus one.
+constexpr int kNoFormatPreferenceId = 100;
+}  // namespace
+
 // =============================================================================
 // PluginSettingsPage
 // =============================================================================
@@ -244,6 +249,9 @@ PluginSettingsPage::PluginSettingsPage() : scanProgressBar_(scanProgress_) {
         tr("plugin_settings.option.prefer_lv2")
             .replace("{0}", magda::technicalText(magda::TechnicalTextToken::Lv2)),
         static_cast<int>(PluginFormat::LV2) + 1);
+    // Every scanned format listed (#3629).
+    formatPreferenceSelector_.addItem(tr("plugin_settings.option.no_format_preference"),
+                                      kNoFormatPreferenceId);
     formatPreferenceSelector_.setColour(juce::ComboBox::backgroundColourId,
                                         ActiveTheme::getColour(ActiveTheme::SURFACE));
     formatPreferenceSelector_.setColour(juce::ComboBox::textColourId, ActiveTheme::getTextColour());
@@ -257,7 +265,9 @@ PluginSettingsPage::PluginSettingsPage() : scanProgressBar_(scanProgress_) {
     if (currentFormatPreference == PluginFormat::AU)
         currentFormatPreference = PluginFormat::VST3;
 #endif
-    formatPreferenceSelector_.setSelectedId(static_cast<int>(currentFormatPreference) + 1,
+    formatPreferenceSelector_.setSelectedId(currentFormatPreference
+                                                ? static_cast<int>(*currentFormatPreference) + 1
+                                                : kNoFormatPreferenceId,
                                             juce::dontSendNotification);
     addAndMakeVisible(formatPreferenceSelector_);
 
@@ -593,7 +603,9 @@ int PluginSettingsPage::countChangesOutsideConfig() const {
 void PluginSettingsPage::commitOutsideConfig() {
     if (const int selected = formatPreferenceSelector_.getSelectedId(); selected > 0)
         PluginPreferences::getInstance().setExternalPluginFormatPreference(
-            static_cast<PluginFormat>(selected - 1));
+            selected == kNoFormatPreferenceId
+                ? std::nullopt
+                : std::optional<PluginFormat>(static_cast<PluginFormat>(selected - 1)));
     PluginService::getInstance().setExcludedPlugins(excludedPlugins_);
     markCommitted();
 }

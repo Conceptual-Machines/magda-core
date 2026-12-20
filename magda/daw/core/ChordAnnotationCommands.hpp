@@ -5,16 +5,16 @@
 
 #include "ClipInfo.hpp"
 #include "ClipManager.hpp"
-#include "UndoManager.hpp"
+#include "ClipStateCapture.hpp"
 
 namespace magda {
 
-class AddChordAnnotationCommand : public UndoableCommand {
+class AddChordAnnotationCommand : public ClipEditCommand {
   public:
     AddChordAnnotationCommand(ClipId clipId, ClipInfo::ChordAnnotation annotation)
-        : clipId_(clipId), annotation_(std::move(annotation)) {}
+        : ClipEditCommand(clipId), clipId_(clipId), annotation_(std::move(annotation)) {}
 
-    void execute() override {
+    void apply() override {
         auto& cm = ClipManager::getInstance();
         if (auto* clip = cm.getClip(clipId_)) {
             insertedIndex_ = clip->chordAnnotations.size();
@@ -32,6 +32,9 @@ class AddChordAnnotationCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Add Chord Annotation";
     }
+    bool didMutate() const override {
+        return changedClips();
+    }
 
   private:
     ClipId clipId_;
@@ -40,11 +43,12 @@ class AddChordAnnotationCommand : public UndoableCommand {
     bool executed_ = false;
 };
 
-class RemoveChordAnnotationCommand : public UndoableCommand {
+class RemoveChordAnnotationCommand : public ClipEditCommand {
   public:
-    RemoveChordAnnotationCommand(ClipId clipId, size_t index) : clipId_(clipId), index_(index) {}
+    RemoveChordAnnotationCommand(ClipId clipId, size_t index)
+        : ClipEditCommand(clipId), clipId_(clipId), index_(index) {}
 
-    void execute() override {
+    void apply() override {
         auto& cm = ClipManager::getInstance();
         if (auto* clip = cm.getClip(clipId_)) {
             if (index_ < clip->chordAnnotations.size()) {
@@ -71,6 +75,9 @@ class RemoveChordAnnotationCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Remove Chord Annotation";
     }
+    bool didMutate() const override {
+        return changedClips();
+    }
 
   private:
     ClipId clipId_;
@@ -79,11 +86,12 @@ class RemoveChordAnnotationCommand : public UndoableCommand {
     bool captured_ = false;
 };
 
-class ClearChordAnnotationsCommand : public UndoableCommand {
+class ClearChordAnnotationsCommand : public ClipEditCommand {
   public:
-    explicit ClearChordAnnotationsCommand(ClipId clipId) : clipId_(clipId) {}
+    explicit ClearChordAnnotationsCommand(ClipId clipId)
+        : ClipEditCommand(clipId), clipId_(clipId) {}
 
-    void execute() override {
+    void apply() override {
         auto& cm = ClipManager::getInstance();
         if (auto* clip = cm.getClip(clipId_)) {
             removedAnnotations_ = clip->chordAnnotations;
@@ -101,6 +109,9 @@ class ClearChordAnnotationsCommand : public UndoableCommand {
 
     juce::String getDescription() const override {
         return "Clear Chord Annotations";
+    }
+    bool didMutate() const override {
+        return changedClips();
     }
 
   private:

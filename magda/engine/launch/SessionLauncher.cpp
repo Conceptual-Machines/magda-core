@@ -112,7 +112,7 @@ void applyLaunchRequest(const LaunchRequest& request, const LaunchHandleTable& t
             return;
 
         case LaunchRequest::Kind::loop:
-            handle->setLooping(request.position);
+            handle->setLooping(request.position, request.loopFromBeats);
             return;
     }
 }
@@ -136,7 +136,7 @@ void adoptPublishedLoops(const LaunchHandleTable& table, const ClipSnapshot* cli
         if (entry.handle != nullptr)
             if (const auto* track = clips->find(entry.key.trackId); track != nullptr)
                 if (const auto* slot = track->slot(entry.key.sceneIndex); slot != nullptr)
-                    entry.handle->adoptPublishedLooping(slot->loopBeats);
+                    entry.handle->adoptPublishedLooping(slot->loopBeats, slot->loopFromBeats);
 }
 
 namespace {
@@ -236,7 +236,8 @@ void publishRunEdges(SlotRunQueue& runs, const LaunchHandleTable::Entry& entry,
     }
 
     if (status.runBeganAt) {
-        edge(SlotRunEvent::Kind::began, status.runBeganAt->value, publishedSource);
+        edge(SlotRunEvent::Kind::began, status.runBeganAt->value, publishedSource,
+             entry.handle->runEntryBeat());
         active = publishedSource;
     }
 

@@ -16,6 +16,7 @@
 #include <magda/sdk/lockfree/SidechainTriggerBus.hpp>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -29,7 +30,7 @@
 #include "../../audio/MidiBridge.hpp"
 #include "../../audio/io/CallbackLoad.hpp"
 #include "../../audio/io/XrunLog.hpp"
-#include "../../audio/midi/RecordingNoteQueue.hpp"
+#include "../../audio/midi/RecordingPreview.hpp"
 #include "../../audio/plugin_manager/ExternalPluginState.hpp"
 #include "../../audio/plugins/DeviceStateDocument.hpp"
 #include "../../audio/plugins/engine/ControlExecutor.hpp"
@@ -44,6 +45,7 @@
 #include "../../core/ClipManager.hpp"
 #include "../../core/Config.hpp"
 #include "../../core/DrumGridPads.hpp"
+#include "../../core/MidiEventGenerators.hpp"
 #include "../../core/MidiNoteCommands.hpp"
 #include "../../core/OpenProjectAddressing.hpp"
 #include "../../core/SelectionManager.hpp"
@@ -57,6 +59,7 @@
 #include "../../project/ProjectManager.hpp"
 #include "../PhaseSource.hpp"
 #include "AraTrackEditing.hpp"
+#include "AuditionSources.hpp"
 #include "EngineInsertCapture.hpp"
 #include "EngineOfflineRender.hpp"
 #include "EngineProject.hpp"
@@ -66,6 +69,7 @@
 #include "HardwareInputMap.hpp"
 #include "HardwareMidiOutput.hpp"
 #include "HeldAuditions.hpp"
+#include "HostMeasurementTaps.hpp"
 #include "LiveMidiCollector.hpp"
 #include "LiveMidiQueue.hpp"
 #include "LiveMidiRouting.hpp"
@@ -433,6 +437,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                                 private ProjectManagerListener,
                                 private BindingRegistryListener,
                                 private SelectionManagerListener,
+                                private juce::ChangeListener,
                                 public OfflineRenderHost,
                                 public LaunchHost,
                                 public InsertCaptureHost {
@@ -591,6 +596,12 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
             publishMeter(track.id, track.recordArmed || track.monitorsInput());
 
         publishMeter(MASTER_TRACK_ID, false);
+
+        if (outputMeter_ != nullptr) {
+            auto* tap = session_->meterTap(engine::outputMeterKey());
+            const auto levels = tap != nullptr ? tap->read() : engine::LevelTap::Levels{};
+            outputMeter_(tap != nullptr, levels.peak[0], levels.peak[1]);
+        }
     }
 
     void publishMeter(TrackId trackId, bool monitorsInput) {
@@ -748,6 +759,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         TrackManager::getInstance().addListener(this);
         AutomationManager::getInstance().addListener(this);
         ClipManager::getInstance().addListener(this);
+        MidiEventGenerators::getInstance().addChangeListener(this);
         ProjectManager::getInstance().addListener(this);
         BindingRegistry::getInstance().addListener(this);
         SelectionManager::getInstance().addListener(this);
@@ -768,6 +780,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         SelectionManager::getInstance().removeListener(this);
         BindingRegistry::getInstance().removeListener(this);
         ProjectManager::getInstance().removeListener(this);
+        MidiEventGenerators::getInstance().removeChangeListener(this);
         ClipManager::getInstance().removeListener(this);
         AutomationManager::getInstance().removeListener(this);
         TrackManager::getInstance().removeListener(this);
@@ -794,6 +807,9 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         options.monitorTracks = true;
         options.hardwareOutputs = hardwareOutputs_;
         options.tracksMissingDevices = tracksHoldingUnregisteredDevices(tracks, master);
+        options.auditionTracks = auditionTrackIds();
+        for (const auto& lane : AutomationManager::getInstance().getLanes())
+            options.laneTargets.push_back(lane.target);
         if (sessionRendersAhead_) {
             options.sessionTracks = sessionTracks();
             options.playedInstruments = playedInstruments();
@@ -1281,13 +1297,61 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
 
     std::optional<std::vector<int>> recordingChannels(const TrackInfo& track) const {
         if (!track.recordArmed || !track.takesExternalInput() || frozen(track.id) ||
-            track.audioInputDevice.isEmpty() || track.audioInputDevice.startsWith("track:"))
+            track.audioInputDevice.isEmpty())
             return std::nullopt;
+
+        // Another track's output: the channels of the tap its input meter feeds (#3632).
+        if (track.audioInputDevice.startsWith("track:")) {
+            const auto* tap = session_ != nullptr ? session_->trackInputTap(track.id) : nullptr;
+            if (tap == nullptr || tap->numChannels() <= 0)
+                return std::nullopt;
+            std::vector<int> channels(static_cast<std::size_t>(tap->numChannels()));
+            std::iota(channels.begin(), channels.end(), 0);
+            return channels;
+        }
 
         const auto input = hardwareInputs_.find(track.audioInputDevice);
         if (input == hardwareInputs_.end() || input->second.empty())
             return std::nullopt;
         return input->second;
+    }
+
+    /// Why Record would not start now, or nothing when it would (#3632).
+    juce::String recordingBlocker() {
+        if (session_ == nullptr || !audioRunning_.load(std::memory_order_acquire))
+            return "The audio device is not running.";
+        if (offlineRenders_ > 0)
+            return "A render or bounce is in progress.";
+
+        sources_.registerAvailableDevices();
+        const auto devices = sources_.deviceSources();
+        juce::StringArray why;
+        bool armed = false;
+        for (const auto& track : TrackManager::getInstance().getTracks()) {
+            if (!track.recordArmed)
+                continue;
+            armed = true;
+            if (recordingChannels(track) || recordingSources(track, devices))
+                return {};
+
+            const auto name = "'" + track.name + "'";
+            if (frozen(track.id))
+                why.add(name + " is frozen");
+            else if (!track.takesExternalInput())
+                why.add(name + " takes no input");
+            else if (track.audioInputDevice.isEmpty() && track.midiInputDevice.isEmpty())
+                why.add(name + " has no input");
+            else if (track.audioInputDevice.startsWith("track:"))
+                why.add(name + " has no signal from its input track");
+            else if (track.audioInputDevice.isNotEmpty())
+                why.add(name + "'s input '" + track.audioInputDevice +
+                        "' is not on this audio interface");
+            else
+                why.add(name + "'s MIDI input '" + track.midiInputDevice + "' is not connected");
+        }
+        if (!armed)
+            return "No track is armed for recording.";
+        return "No armed track can record: " + why.joinIntoString("; ") + ".";
     }
 
     bool previewTakeActive(const engine::TakeKey& key) const {
@@ -1359,10 +1423,14 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
              .scene = sessionScene.value_or(-1),
              .maxPeaks = kRecordingPreviewPeaks},
             [this, channels = std::move(channels), adjustment, sessionScene,
+             fromTrack = track.audioInputDevice.startsWith("track:"),
              trackId = track.id](engine::RecordTap& tap) {
                 engine::TakeRecorderSettings settings;
                 settings.channels = channels;
-                settings.latencySamples = adjustment;
+                // A track's output arrives with the block that made it, so nothing to correct.
+                settings.latencySamples = fromTrack ? 0 : adjustment;
+                if (fromTrack)
+                    settings.trackInput = session_->trackInputTap(trackId);
                 settings.directory = ProjectManager::getInstance().getRecordingsDirectory();
                 settings.name = "Track " + juce::String(trackId);
                 if (sessionScene)
@@ -2049,7 +2117,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         return true;
     }
 
-    void beginArmedSessionSlotRecordings(std::optional<double> positionSeconds = {},
+    void beginArmedSessionSlotRecordings(std::optional<double> positionBeat = {},
                                          std::optional<double> dueBeat = {},
                                          std::optional<bool> wasPlaying = {}) {
         handleUpdateNowIfNeeded();
@@ -2073,7 +2141,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                 due = wasPlaying.value_or(request_.playing)
                           ? sync.monotonicAt(*dueBeat)
                           : sync.monotonicBeat + countInBeats() +
-                                (*dueBeat - map_.timeToBeat(positionSeconds.value_or(0.0)));
+                                (*dueBeat - positionBeat.value_or(0.0));
             } else if (wasPlaying.value_or(request_.playing)) {
                 const auto sync = session_->syncPoint();
                 const auto period = launchBeatsPerBar();
@@ -2130,8 +2198,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
 
         if (recording_ && !request_.playing)
             publishRequest({.playing = true,
-                            .locate = positionSeconds.has_value(),
-                            .positionBeat = map_.timeToBeat(positionSeconds.value_or(0.0)),
+                            .locate = positionBeat.has_value(),
+                            .positionBeat = positionBeat.value_or(0.0),
                             .countInBeats = countInBeats()});
     }
 
@@ -2306,7 +2374,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         }
     }
 
-    bool startRecording(double positionSeconds, bool armedSlotsWillLaunch = false) {
+    bool startRecording(double positionBeat, bool armedSlotsWillLaunch = false) {
         if (recording_)
             return recording_;
 
@@ -2357,7 +2425,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         if (!request_.playing)
             publishRequest({.playing = true,
                             .locate = true,
-                            .positionBeat = map_.timeToBeat(positionSeconds),
+                            .positionBeat = positionBeat,
                             .countInBeats = countInBeats()});
         return true;
     }
@@ -2554,6 +2622,9 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                 masterInput_
                     ? std::vector<engine::ClipLane>{masterInputLane(*masterInput_, tempoMap())}
                     : lanesAsPlayed(clipLanesFor(tracks), tracks, frozen_, tempoMap());
+            for (std::size_t slot = 0; slot < auditions_.size(); ++slot)
+                if (auditions_[slot])
+                    lanes.push_back(auditionLane(slot, *auditions_[slot], tempoMap()));
             for (auto& lane : lanes) {
                 // Live handles own sample-exact section boundaries; model mode only reports
                 // them (#2725).
@@ -2663,18 +2734,48 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     /// What live playback compiles: the model, with each frozen track playing its file, or only
     /// the master input while one is set (#3081).
     std::vector<TrackInfo> playedTracks() const {
-        if (masterInput_)
-            return {masterInputTrack()};
-        return tracksAsPlayed(TrackManager::getInstance().getTracks(), frozen_);
+        auto tracks = masterInput_
+                          ? std::vector<TrackInfo>{masterInputTrack()}
+                          : tracksAsPlayed(TrackManager::getInstance().getTracks(), frozen_);
+        appendAuditionTracks(tracks);
+        return tracks;
     }
 
-    /// What values and runtime ids resolve against: the model, plus the master input's track,
-    /// which the model does not hold.
+    /// What values and runtime ids resolve against: the model, plus the master input's and the
+    /// audition sources' tracks, which the model does not hold.
     std::vector<TrackInfo> valueModel() const {
         auto tracks = TrackManager::getInstance().getTracks();
         if (masterInput_)
             tracks.push_back(masterInputTrack());
+        appendAuditionTracks(tracks);
         return tracks;
+    }
+
+    void appendAuditionTracks(std::vector<TrackInfo>& tracks) const {
+        for (std::size_t slot = 0; slot < auditions_.size(); ++slot)
+            if (auditions_[slot])
+                tracks.push_back(auditionTrack(slot, *auditions_[slot]));
+    }
+
+    /// The audition tracks in slot order, which is how the output select numbers its inputs.
+    std::vector<TrackId> auditionTrackIds() const {
+        std::vector<TrackId> ids;
+        for (std::size_t slot = 0; slot < auditions_.size(); ++slot)
+            if (auditions_[slot])
+                ids.push_back(auditionTrackId(slot));
+        return ids;
+    }
+
+    /// The output select's input for what is heard: 0 the master, else the heard slot's place
+    /// among the sources set.
+    int heardInput() const {
+        if (!heardSlot_ || !auditions_[*heardSlot_])
+            return 0;
+        int input = 1;
+        for (std::size_t slot = 0; slot < *heardSlot_; ++slot)
+            if (auditions_[slot])
+                ++input;
+        return input;
     }
 
     /// Whether a track froze, thawed or lost its file since the last reading.
@@ -2777,6 +2878,10 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         wantClips();
     }
     void clipPropertyChanged(ClipId) override {
+        wantClips();
+    }
+    /// An extension's MIDI generators changed what clips play (#3640).
+    void changeListenerCallback(juce::ChangeBroadcaster*) override {
         wantClips();
     }
 
@@ -2911,13 +3016,28 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         triggerAsyncUpdate();
     }
 
-    bool setMasterInput(const juce::File& file) {
+    bool setMasterInput(const juce::File& file, const ClipGainEnvelope& gainEnvelope) {
         auto input = pooledMasterInput(file);
         if (!input)
             return false;
+        input->gainEnvelope = gainEnvelope;
         if (input != masterInput_) {
+            // The same file with another envelope is a clip change, as a clip envelope edit is.
+            const bool sameFile = masterInput_ && masterInput_->source == input->source &&
+                                  masterInput_->durationSeconds == input->durationSeconds;
             masterInput_ = std::move(input);
-            wantPlan();
+            if (!sameFile)
+                wantPlan();
+            wantClips();
+        }
+        return true;
+    }
+
+    bool setMasterInputGainEnvelope(const ClipGainEnvelope& gainEnvelope) {
+        if (!masterInput_)
+            return false;
+        if (!(masterInput_->gainEnvelope == gainEnvelope)) {
+            masterInput_->gainEnvelope = gainEnvelope;
             wantClips();
         }
         return true;
@@ -2929,6 +3049,47 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         masterInput_.reset();
         wantPlan();
         wantClips();
+    }
+
+    bool setAuditionSource(std::size_t slot, const juce::File& file, float gainDecibels,
+                           double offsetBeats) {
+        if (slot >= auditions_.size())
+            return false;
+        auto source = pooledAuditionSource(file, gainDecibels, offsetBeats);
+        if (!source)
+            return false;
+
+        auto& current = auditions_[slot];
+        const auto wasSet = current.has_value();
+        const auto sameFile = wasSet && current->source == source->source;
+        const auto samePlace = sameFile && current->offsetBeats == source->offsetBeats;
+        const auto sameGain = sameFile && current->gainDecibels == source->gainDecibels;
+        current = std::move(source);
+
+        if (!sameFile)
+            wantPlan();
+        else if (!sameGain)
+            wantValues(Shape::Unchanged);
+        if (!samePlace)
+            wantClips();
+        return true;
+    }
+
+    void clearAuditionSource(std::size_t slot) {
+        if (slot >= auditions_.size() || !auditions_[slot])
+            return;
+        auditions_[slot].reset();
+        wantPlan();
+        wantClips();
+    }
+
+    void hearAuditionSource(std::optional<std::size_t> slot) {
+        if (slot && *slot >= auditions_.size())
+            slot.reset();
+        if (slot == heardSlot_)
+            return;
+        heardSlot_ = slot;
+        wantValues(Shape::Unchanged);
     }
 
     /// Everything the model has asked for since the last one. A plan publish
@@ -3275,6 +3436,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
 
         session_ = std::make_unique<engine::EngineSession>(factory_, &renderPool_, voices_.get());
         session_->setRenderLoad(&renderLoad_);
+        session_->setCallbackRunning(&audioRunning_);
         prepareCapture(context.sampleRate);
         session_->setCaptureRing(captureRing_.get());
         sessionRendersAhead_ = renderAheadBlocks(context) > 0;
@@ -3808,8 +3970,10 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                                            const TrackInfo& master,
                                            engine::PlanValues& values) const {
         const auto& automation = AutomationManager::getInstance();
-        return engine::resolvePlanValues(plan, tracks, master, values, automation.getLanes(),
-                                         automation.getClips());
+        auto messages = engine::resolvePlanValues(plan, tracks, master, values,
+                                                  automation.getLanes(), automation.getClips());
+        engine::selectHeardInput(plan, heardInput(), values);
+        return messages;
     }
 
     DeviceInfo* modelDevice(engine::DeviceKey key) {
@@ -3984,6 +4148,14 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         auto* external = externalDeviceAt(devicePath);
         return external != nullptr ? external->parameterText(paramIndex, normalised)
                                    : juce::String{};
+    }
+
+    /// The plugin's reading of @p text, on formatDeviceParameter's terms (#3631).
+    std::optional<float> parseDeviceParameter(const ChainNodePath& devicePath, int paramIndex,
+                                              const juce::String& text) const {
+        auto* external = externalDeviceAt(devicePath);
+        return external != nullptr ? external->parameterValueForText(paramIndex, text)
+                                   : std::nullopt;
     }
 
     /** @brief The latency the device at @p devicePath declares, or 0. Message thread. */
@@ -4447,6 +4619,9 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     /// What the next plan publish lets go of, each already readable from the model (#2067).
     std::set<engine::DeviceKey> devicesToUnload_;
     std::optional<MasterInput> masterInput_;
+    AuditionSlots auditions_;
+    /// The audition slot heard in place of the master path, or none for the master (#3081).
+    std::optional<std::size_t> heardSlot_;
 
     double bpm_ = 120.0;
     /// What bpm_ is scaled by while a phase source's drift is being caught up (#3188).
@@ -4521,6 +4696,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
 
     /// Where the levels go. Null until a caller asks (#2570).
     EngineHost::MeterSink meters_;
+    EngineHost::OutputMeterSink outputMeter_;
 
     /// The app's store for the per-slot levels, emptied at a project
     /// boundary. Null until a caller hands one over (#2570).
@@ -4542,6 +4718,18 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     /// ARA plugins on tracks (#1579), once there are plugin services to load with. Late, so it
     /// goes before the tempo map it reads; documents outlive it on the devices bound to them.
     std::unique_ptr<AraTrackEditing> araTracks_;
+
+    /// The app's measurement taps over the session's (#3502). After it, so they disarm into it.
+    HostMeasurementTaps measurementTaps_{
+        [this](TrackId trackId) {
+            return session_ != nullptr ? session_->measureTap(engine::trackMeterKey(trackId))
+                                       : nullptr;
+        },
+        [this] {
+            return audioRunning_.load(std::memory_order_acquire)
+                       ? rate_.load(std::memory_order_acquire)
+                       : 0.0;
+        }};
 
     /// Hot-plug, on the message thread. Last, so it is destroyed first and
     /// nothing calls back into a host that is already unwinding.
@@ -4602,8 +4790,12 @@ void EngineHost::setRenderAhead(int milliseconds) {
     }
 }
 
-bool EngineHost::setMasterInput(const juce::File& file) {
-    return impl_->setMasterInput(file);
+bool EngineHost::setMasterInput(const juce::File& file, const ClipGainEnvelope& gainEnvelope) {
+    return impl_->setMasterInput(file, gainEnvelope);
+}
+
+bool EngineHost::setMasterInputGainEnvelope(const ClipGainEnvelope& gainEnvelope) {
+    return impl_->setMasterInputGainEnvelope(gainEnvelope);
 }
 
 void EngineHost::clearMasterInput() {
@@ -4634,6 +4826,23 @@ void EngineHost::refreshHardwareInputs() {
 
 void EngineHost::meterInto(MeterSink sink) {
     impl_->meters_ = std::move(sink);
+}
+
+void EngineHost::meterOutputInto(OutputMeterSink sink) {
+    impl_->outputMeter_ = std::move(sink);
+}
+
+bool EngineHost::setAuditionSource(std::size_t slot, const juce::File& file, float gainDecibels,
+                                   double offsetBeats) {
+    return impl_->setAuditionSource(slot, file, gainDecibels, offsetBeats);
+}
+
+void EngineHost::clearAuditionSource(std::size_t slot) {
+    impl_->clearAuditionSource(slot);
+}
+
+void EngineHost::hearAuditionSource(std::optional<std::size_t> slot) {
+    impl_->hearAuditionSource(slot);
 }
 
 void EngineHost::meterDevicesInto(DeviceMeters& devices) {
@@ -4739,6 +4948,12 @@ juce::String EngineHost::formatDeviceParameter(const ChainNodePath& devicePath, 
     return impl_->formatDeviceParameter(devicePath, paramIndex, normalised);
 }
 
+std::optional<float> EngineHost::parseDeviceParameter(const ChainNodePath& devicePath,
+                                                      int paramIndex,
+                                                      const juce::String& text) const {
+    return impl_->parseDeviceParameter(devicePath, paramIndex, text);
+}
+
 double EngineHost::deviceLatencySeconds(const ChainNodePath& devicePath) const {
     return impl_->deviceLatencySeconds(devicePath);
 }
@@ -4758,6 +4973,10 @@ std::uint64_t EngineHost::publishCount() const {
 
 std::pair<int, std::uint64_t> EngineHost::renderAheadCounters() const {
     return impl_->renderAheadCounters();
+}
+
+std::uint64_t EngineHost::skippedPluginBlocks() const {
+    return adapter::EngineExternalDevice::totalSkippedBlocks();
 }
 
 void EngineHost::invalidateParameterWritesAt(const ChainNodePath& devicePath) const {
@@ -4796,25 +5015,28 @@ void EngineHost::stopPlaying() {
 }
 
 void EngineHost::locateSeconds(double seconds) {
+    locateBeat(impl_->tempoMap().timeToBeat(seconds));
+}
+
+void EngineHost::locateBeat(double beat) {
     impl_->stopRecording();
-    impl_->publishRequest({.playing = impl_->request_.playing,
-                           .locate = true,
-                           .positionBeat = impl_->tempoMap().timeToBeat(seconds)});
+    impl_->publishRequest(
+        {.playing = impl_->request_.playing, .locate = true, .positionBeat = beat});
 }
 
 bool EngineHost::isPlaying() const {
     return impl_->request_.playing;
 }
 
-bool EngineHost::startMidiRecording(double positionSeconds) {
-    return impl_->startRecording(positionSeconds);
+bool EngineHost::startMidiRecording(double positionBeat) {
+    return impl_->startRecording(positionBeat);
 }
 
-bool EngineHost::startPunchRecording(double positionSeconds, std::optional<double> punchInBeat) {
+bool EngineHost::startPunchRecording(double positionBeat, std::optional<double> punchInBeat) {
     const auto wasPlaying = impl_->request_.playing;
-    if (!impl_->startRecording(positionSeconds, true))
+    if (!impl_->startRecording(positionBeat, true))
         return false;
-    impl_->beginArmedSessionSlotRecordings(positionSeconds, punchInBeat, wasPlaying);
+    impl_->beginArmedSessionSlotRecordings(positionBeat, punchInBeat, wasPlaying);
     return true;
 }
 
@@ -4826,6 +5048,10 @@ bool EngineHost::isRecording() const {
     return impl_->recording_;
 }
 
+juce::String EngineHost::recordingBlocker() const {
+    return impl_->recordingBlocker();
+}
+
 void EngineHost::armSessionSlotRecording(TrackId trackId, int sceneIndex) {
     impl_->armSessionSlotRecording(trackId, sceneIndex);
 }
@@ -4834,8 +5060,8 @@ void EngineHost::beginArmedSessionSlotRecordings() {
     impl_->beginArmedSessionSlotRecordings();
 }
 
-void EngineHost::beginArmedSessionSlotRecordings(double positionSeconds) {
-    impl_->beginArmedSessionSlotRecordings(positionSeconds);
+void EngineHost::beginArmedSessionSlotRecordings(double positionBeat) {
+    impl_->beginArmedSessionSlotRecordings(positionBeat);
 }
 
 bool EngineHost::stopSessionSlotRecording(TrackId trackId, bool commit) {
@@ -5095,6 +5321,37 @@ std::vector<float> EngineHost::recentPeaks(std::int64_t first, std::int64_t end,
     return ring != nullptr ? ring->peaks(first, end, slices) : std::vector<float>{};
 }
 
+daw::audio::TrackMeasurementTap* EngineHost::ensureTrackMeasurementTap(TrackId trackId) {
+    return impl_->measurementTaps_.ensure(trackId);
+}
+
+daw::audio::TrackMeasurementTap* EngineHost::trackMeasurementTap(TrackId trackId) const {
+    return impl_->measurementTaps_.find(trackId);
+}
+
+void EngineHost::removeTrackMeasurementTap(TrackId trackId) {
+    impl_->measurementTaps_.remove(trackId);
+}
+
+RecentPasses EngineHost::recentPasses() const {
+    const auto* ring = impl_->captureHistory_.get();
+    const auto rate = impl_->captureRingRate_;
+    if (ring == nullptr || rate <= 0.0)
+        return {};
+    const auto meter = ring->meter(1);
+    RecentPasses out{.sampleRate = rate, .writtenFrames = meter.writtenFrames};
+    const auto latestKept = meter.passWhole;
+    // The two marks are read apart, so a previous pass that overlaps the latest is torn.
+    if (!meter.previousPass.empty() && (!latestKept || meter.previousPass.end <= meter.pass.start))
+        out.passes.push_back({meter.previousPass.start, meter.previousPass.end,
+                              meter.previousPassBeats.start, meter.previousPassBeats.end,
+                              meter.previousPassClock});
+    if (latestKept && !meter.passOpen)
+        out.passes.push_back({meter.pass.start, meter.pass.end, meter.passBeats.start,
+                              meter.passBeats.end, meter.passClock});
+    return out;
+}
+
 bool EngineHost::readRecent(std::int64_t first, std::int64_t frames,
                             juce::AudioBuffer<float>& out) const {
     const auto* ring = impl_->captureHistory_.get();
@@ -5175,8 +5432,8 @@ bool EngineHost::sessionTrackStopPending(TrackId trackId) const {
     return impl_->launcher_.stopPending(trackId);
 }
 
-double EngineHost::sessionPlayheadSeconds() const {
-    return impl_->launcher_.playheadSeconds(impl_->launcher_.playheadClip());
+double EngineHost::sessionPlayheadBeats() const {
+    return impl_->launcher_.playheadBeats(impl_->launcher_.playheadClip());
 }
 
 ClipId EngineHost::sessionPlayheadClip() const {

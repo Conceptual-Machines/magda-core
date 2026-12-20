@@ -154,6 +154,36 @@ TEST_CASE("Stable jobs cannot publish success after the project moves",
     CHECK(engineFailure->error->code == ErrorCode::InternalError);
 }
 
+TEST_CASE("A selection change leaves a stable job stable; a content change does not",
+          "[remote][jobs][revision][3743]") {
+    ScopedMessageThreadAssertionDisabler relaxation;
+    MockMagdaApi api;
+    RemoteApiService service(api);
+    auto& jobs = service.jobs();
+
+    const auto survives = jobs.accept(spec("owner", service.currentRevision()));
+    REQUIRE(jobs.markRunning(survives));
+    service.noteModelChanged(Topic::Selection);
+    CHECK(jobs.isStable(survives));
+    REQUIRE(jobs.complete(survives, object({{"done", true}}), service.currentRevision()));
+    Error error;
+    CHECK(jobs.get(survives, "owner", allScopes(), error)->state == RemoteJobState::Completed);
+
+    const auto edited = jobs.accept(spec("owner", service.currentRevision()));
+    REQUIRE(jobs.markRunning(edited));
+    service.noteModelChanged(Topic::Clips);
+    CHECK_FALSE(jobs.isStable(edited));
+    REQUIRE(jobs.complete(edited, object({{"done", true}}), service.currentRevision()));
+    const auto conflicted = jobs.get(edited, "owner", allScopes(), error);
+    CHECK(conflicted->state == RemoteJobState::Failed);
+    CHECK(conflicted->error->code == ErrorCode::Conflict);
+
+    const auto undone = jobs.accept(spec("owner", service.currentRevision()));
+    REQUIRE(jobs.markRunning(undone));
+    service.noteUndoStep();
+    CHECK_FALSE(jobs.isStable(undone));
+}
+
 TEST_CASE("Terminal retention and disconnect cleanup are bounded", "[remote][jobs][2834]") {
     RemoteJobManager::Options options;
     options.maxRetainedTerminalJobs = 1;

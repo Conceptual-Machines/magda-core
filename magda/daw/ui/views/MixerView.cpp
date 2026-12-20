@@ -36,6 +36,7 @@
 #include "core/TrackShade.hpp"
 #include "core/UndoManager.hpp"
 #include "core/ViewModeController.hpp"
+#include "ui/components/tracks/TrackDecorationPaint.hpp"
 
 namespace magda {
 
@@ -148,8 +149,11 @@ float meterPosToDb(float pos) {
 std::vector<TrackId> getMultiEditTargets(TrackId clickedId, bool isMaster) {
     auto& sel = SelectionManager::getInstance();
     if (!isMaster && sel.isTrackSelected(clickedId) && sel.getSelectedTrackCount() > 1) {
-        const auto& set = sel.getSelectedTracks();
-        return {set.begin(), set.end()};
+        std::vector<TrackId> targets;
+        for (auto tid : sel.getSelectedTracks())
+            if (!TrackDecorations::getInstance().isLocked(tid))
+                targets.push_back(tid);
+        return targets;
     }
     return {clickedId};
 }
@@ -426,10 +430,19 @@ void MixerView::ChannelStrip::updateFromTrack(const TrackInfo& track, bool syncM
         repaint();
     }
 
+    bool renamed = false;
     if (trackLabel) {
-        trackLabel->setText(isMaster_ ? magda::technicalText(magda::TechnicalTextToken::Master)
-                                      : track.name,
-                            juce::dontSendNotification);
+        const auto name = isMaster_ ? magda::technicalText(magda::TechnicalTextToken::Master)
+                                    : juce::String(track.name);
+        renamed = trackLabel->getText() != name;
+        trackLabel->setText(name, juce::dontSendNotification);
+    }
+    if (roleIcon_) {
+        const bool hadRole = roleIcon_->hasRole();
+        roleIcon_->setTrack(track.id, track.role);
+        // A set icon sits against the name, so a new name moves it too.
+        if (hadRole != roleIcon_->hasRole() || (renamed && roleIcon_->hasRole()))
+            resized();
     }
 
     auto& tracks = TrackManager::getInstance();
@@ -437,8 +450,7 @@ void MixerView::ChannelStrip::updateFromTrack(const TrackInfo& track, bool syncM
         trackDisabled_ = disabled;
         repaint();
     }
-    if (trackLabel)
-        trackLabel->setTooltip(unavailableDevicesText(tracks.getUnavailableDeviceNames(track.id)));
+    unavailable_ = unavailableDevicesText(tracks.getUnavailableDeviceNames(track.id));
     if (volumeSlider && !volumeSlider->isBeingDragged()) {
         float db = gainToDb(track.volume);
         float faderPos = dbToMeterPos(db);
@@ -499,7 +511,38 @@ void MixerView::ChannelStrip::updateFromTrack(const TrackInfo& track, bool syncM
         }
     }
 
+    applyDecorations();
     repaint();
+}
+
+/// A lock leaves the controls in view but takes no input; selection and menus still work.
+void MixerView::ChannelStrip::applyDecorations() {
+    if (trackLabel)
+        trackLabel->setTooltip(track_decoration::tooltipWith(unavailable_, trackId_));
+    const bool locked = !isMaster_ && TrackDecorations::getInstance().isLocked(trackId_);
+
+    std::vector<juce::Component*> controls{
+        panSlider.get(),          volumeSlider.get(),    muteButton.get(),
+        chordSpeakerButton.get(), soloButton.get(),      recordButton.get(),
+        monitorButton.get(),      audioInSelector.get(), audioOutSelector.get(),
+        midiInSelector.get(),     midiOutSelector.get(), addSendButton_.get(),
+    };
+    for (auto& slot : sendSlots_) {
+        controls.push_back(slot->levelLabel.get());
+        controls.push_back(slot->removeButton.get());
+    }
+    for (auto* control : controls) {
+        if (control == nullptr)
+            continue;
+        control->setInterceptsMouseClicks(!locked, !locked);
+        control->setAlpha(locked ? track_decoration::kLockedAlpha : 1.0f);
+    }
+
+    const int badges = track_decoration::badgesWidth(
+        isMaster_ ? std::vector<TrackDecoration>{} : TrackDecorations::getInstance().on(trackId_),
+        locked);
+    if (badges != badgeArea_.getWidth())
+        resized();
 }
 
 void MixerView::ChannelStrip::setupControls() {
@@ -515,6 +558,10 @@ void MixerView::ChannelStrip::setupControls() {
     trackLabel->setFont(FontManager::getInstance().getUIFont(10.0f));
     trackLabel->setInterceptsMouseClicks(false, false);
     addAndMakeVisible(*trackLabel);
+    if (!isMaster_ && trackType_ != TrackType::Chord) {
+        roleIcon_ = std::make_unique<TrackRoleIcon>();
+        addAndMakeVisible(*roleIcon_);
+    }
 
     // Pan slider (horizontal TextSlider)
     panSlider = std::make_unique<daw::ui::TextSlider>(daw::ui::TextSlider::Format::Pan);
@@ -530,7 +577,8 @@ void MixerView::ChannelStrip::setupControls() {
             if (multiTrackBasePans_.empty()) {
                 auto& tm = TrackManager::getInstance();
                 for (auto tid : sel.getSelectedTracks())
-                    if (auto* t = tm.getTrack(tid))
+                    if (auto* t = tm.getTrack(tid);
+                        t != nullptr && !TrackDecorations::getInstance().isLocked(tid))
                         multiTrackBasePans_[tid] = t->pan;
                 multiTrackDragStartPan_ = val;
             }
@@ -611,7 +659,8 @@ void MixerView::ChannelStrip::setupControls() {
             if (multiTrackBaseVolumes_.empty()) {
                 auto& tm = TrackManager::getInstance();
                 for (auto tid : sel.getSelectedTracks())
-                    if (auto* t = tm.getTrack(tid))
+                    if (auto* t = tm.getTrack(tid);
+                        t != nullptr && !TrackDecorations::getInstance().isLocked(tid))
                         multiTrackBaseVolumes_[tid] = t->volume;
                 multiTrackDragStartDb_ = currentDb;
             }
@@ -899,7 +948,6 @@ void MixerView::ChannelStrip::setupRoutingCallbacks() {
     audioInSelector->onEnabledChanged = [this](bool enabled) {
         if (enabled) {
             midiInSelector->setEnabled(false);
-            TrackManager::getInstance().setTrackMidiInput(trackId_, "");
             auto* trackInfo = TrackManager::getInstance().getTrack(trackId_);
             if (trackInfo && trackInfo->audioInputDevice.startsWith("track:"))
                 TrackManager::getInstance().setTrackAudioInput(trackId_,
@@ -1277,6 +1325,8 @@ void MixerView::ChannelStrip::paint(juce::Graphics& g) {
 }
 
 void MixerView::ChannelStrip::paintOverChildren(juce::Graphics& g) {
+    paintDecorations(g);
+
     // A selected group's rim takes in its whole wrapper, children included.
     if (selected && !groupChildren_.empty()) {
         g.setColour(deriveShadedTrackSwatch(trackColour_, shade_).brighter(0.6f));
@@ -1327,6 +1377,23 @@ void MixerView::ChannelStrip::paintOverChildren(juce::Graphics& g) {
     g.fillRect(0, 0, 3, getHeight());
 }
 
+void MixerView::ChannelStrip::paintDecorations(juce::Graphics& g) const {
+    if (isMaster_)
+        return;
+    auto& registry = TrackDecorations::getInstance();
+    const auto decorations = registry.on(trackId_);
+    const auto glow = registry.highlightAt(trackId_, juce::Time::getMillisecondCounterHiRes());
+    if (decorations.empty() && !glow)
+        return;
+    const int ownWidth = groupChildren_.empty() ? getWidth() : preferredChannelWidth();
+    const auto own = juce::Rectangle<int>(0, 0, ownWidth, getHeight());
+    track_decoration::paintEdges(g, own, true, decorations);
+    track_decoration::paintBadges(g, badgeArea_, decorations, registry.isLocked(trackId_),
+                                  trackLabel->findColour(juce::Label::textColourId));
+    if (glow)
+        track_decoration::paintHighlight(g, own, *glow);
+}
+
 void MixerView::ChannelStrip::resized() {
     const auto& metrics = MixerMetrics::getInstance();
     bool hasGroupChildren = !groupChildren_.empty();
@@ -1365,6 +1432,35 @@ void MixerView::ChannelStrip::resized() {
         expandToggle_->setBounds(titleRow.removeFromLeft(16));
         expandToggle_->toFront(false);
         titleRow.removeFromRight(16);  // Keeps the name centred on the strip.
+    }
+    {
+        const auto decorations = isMaster_ ? std::vector<TrackDecoration>{}
+                                           : TrackDecorations::getInstance().on(trackId_);
+        const int badges = track_decoration::badgesWidth(
+            decorations, !isMaster_ && TrackDecorations::getInstance().isLocked(trackId_));
+        badgeArea_ = titleRow.removeFromRight(badges);
+    }
+    if (roleIcon_) {
+        constexpr int roleIconSize = 14;
+        constexpr int roleIconGap = 4;
+        if (roleIcon_->hasRole()) {
+            // The icon leads the name and the two centre together, as in the track header.
+            const auto textWidth =
+                juce::roundToInt(std::ceil(juce::GlyphArrangement::getStringWidth(
+                    trackLabel->getFont(), trackLabel->getText()))) +
+                trackLabel->getBorderSize().getLeftAndRight();
+            const int groupWidth =
+                std::min(titleRow.getWidth(), roleIconSize + roleIconGap + textWidth);
+            titleRow = titleRow.withSizeKeepingCentre(groupWidth, titleRow.getHeight());
+            roleIcon_->setBounds(titleRow.removeFromLeft(roleIconSize)
+                                     .withSizeKeepingCentre(roleIconSize, roleIconSize));
+            titleRow.removeFromLeft(roleIconGap);
+        } else {
+            // Unassigned, it overlays the row's left edge and the name keeps its width.
+            roleIcon_->setBounds(titleRow.withWidth(roleIconSize + 2)
+                                     .withSizeKeepingCentre(roleIconSize, roleIconSize));
+        }
+        roleIcon_->toFront(false);
     }
     trackLabel->setBounds(titleRow);
     bounds.removeFromTop(metrics.controlSpacing);
@@ -1734,6 +1830,13 @@ void MixerView::lookAndFeelChanged() {
     mixerLookAndFeel_.refreshThemeColours();
 }
 
+void MixerView::changeListenerCallback(juce::ChangeBroadcaster*) {
+    for (auto* strips : {&channelStrips, &pinnedStrips})
+        for (auto& strip : *strips)
+            strip->applyDecorations();
+    repaint();
+}
+
 void MixerView::configChanged() {
     for (auto* strips : {&channelStrips, &pinnedStrips})
         for (auto& strip : *strips)
@@ -1905,6 +2008,7 @@ void MixerView::ChannelStrip::mouseDown(const juce::MouseEvent& event) {
 // MixerView implementation
 MixerView::MixerView(AudioEngine* audioEngine) : audioEngine_(audioEngine) {
     Config::getInstance().addListener(this);
+    TrackDecorations::getInstance().addChangeListener(this);
 
     // Create channel container
     channelContainer = std::make_unique<juce::Component>();
@@ -1986,6 +2090,7 @@ void MixerView::hardwareChannelsChanged() {
 }
 
 MixerView::~MixerView() {
+    TrackDecorations::getInstance().removeChangeListener(this);
     Config::getInstance().removeListener(this);
     MidiBridge::getInstance().removeMidiDeviceListListener(this);
     if (audioEngine_) {
@@ -2958,6 +3063,13 @@ void MixerView::relayoutAllStrips() {
 }
 
 void MixerView::timerCallback() {
+    // A highlight fades on the meter clock; one more frame clears its last step.
+    const bool highlighting =
+        TrackDecorations::getInstance().anyHighlightAt(juce::Time::getMillisecondCounterHiRes());
+    if (highlighting || highlighting_)
+        repaint();
+    highlighting_ = highlighting;
+
     // Skip meter updates during resize drag to avoid repaints
     if (isResizeDragging_)
         return;

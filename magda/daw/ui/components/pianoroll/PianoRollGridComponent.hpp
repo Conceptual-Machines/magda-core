@@ -164,7 +164,7 @@ class PianoRollGridComponent : public juce::Component,
         return loopEnabled_;
     }
 
-    // Phase marker preview (overrides clip->midiOffset during drag)
+    // Phase marker preview (overrides the clip's marker beat during drag)
     void setPhasePreview(double beats, bool active);
 
     // Pitch glide (MPE pitch expression) overlay editing mode.
@@ -183,7 +183,7 @@ class PianoRollGridComponent : public juce::Component,
     bool getPlayheadDisplayX(int& gridLocalX) const;
 
     // Edit cursor position (for drawing blinking edit cursor line)
-    void setEditCursorPosition(double positionSeconds, bool blinkVisible);
+    void setEditCursorPosition(double beat, bool blinkVisible);
 
     // Grid snap settings
     void setGridResolutionBeats(double beats);
@@ -281,6 +281,8 @@ class PianoRollGridComponent : public juce::Component,
     std::function<void(ClipId, std::vector<size_t>, QuantizeMode, double gridBeats)>
         onQuantizeNotes;
     std::function<void(ClipId, std::vector<size_t>)> onLegatoNotes;
+    /// Set 1 Here (#3651): clip id and content beat.
+    std::function<void(ClipId, double)> onSetBeatOne;
     std::function<void(ClipId, std::vector<size_t>)> onCopyNotes;
     std::function<void(ClipId)> onPasteNotes;
     std::function<void(ClipId, std::vector<size_t>)> onDuplicateNotes;
@@ -361,6 +363,7 @@ class PianoRollGridComponent : public juce::Component,
 
     // Playhead position (in seconds)
     double playheadBeat_ = -1.0;
+    std::optional<int> drawnPlayheadX_;  ///< where paint() last drew the playhead line
 
     // Edit cursor position (in seconds)
     double editCursorPosition_ = -1.0;  // -1 = hidden
@@ -372,7 +375,7 @@ class PianoRollGridComponent : public juce::Component,
     bool loopEnabled_ = false;
     bool nearPhaseMarker_ = false;  // Mouse is near the phase/offset marker position
 
-    // Phase preview during drag (overrides clip->midiOffset)
+    // Phase preview during drag (overrides the clip's marker beat)
     double phasePreviewBeats_ = 0.0;
     bool phasePreviewActive_ = false;
 
@@ -552,6 +555,10 @@ class PianoRollGridComponent : public juce::Component,
     // in a cell's painted span inserts on that cell (#2266).
     double snapBeatToGrid(double beat) const;
     double snapBeatToGridFloor(int mouseX) const;
+    /// Display beat of the clip's beat 1 (#3651) in relative mode; 0 on the timeline.
+    double barOriginDisplayBeats() const;
+    /// Where @p clipId's left and right borders are drawn, in display beats.
+    std::pair<double, double> clipEdgeDisplayBeats(ClipId clipId) const;
 
     // Note management
     void createNoteComponents();

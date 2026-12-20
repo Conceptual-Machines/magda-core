@@ -377,7 +377,7 @@ TEST_CASE("A range inverts, and a degenerate one answers the bottom", "[osc][fee
 
 namespace {
 
-/// The router needs somewhere to apply what arrives. Nothing here reads it —
+/// The router needs somewhere to apply what arrives. Nothing here reads it -
 /// these tests are about the answering direction.
 class DiscardingCommandSink : public OscCommandSink {
   public:
@@ -443,7 +443,7 @@ struct ProjectorRig {
                                                                   fleet.factory());
     }
 
-    /// The surface is built by the first tick, so this is only valid after one —
+    /// The surface is built by the first tick, so this is only valid after one -
     /// which every case below does before it looks at what was sent.
     CapturingSink& sink() const {
         auto* found = fleet[kSurfaceHost];
@@ -470,7 +470,7 @@ struct ProjectorRig {
 
     /// What `ModelChangeBridge` does when a track property moves. The mock model
     /// notifies nobody, so a test that edits it says so through the same source
-    /// the projector listens to — `flush` delivers on this thread, which is the
+    /// the projector listens to - `flush` delivers on this thread, which is the
     /// headless path `ChangeSource` documents.
     void markTracksChanged() {
         changes.markChanged(magda::remote::Topic::Tracks, ++revision);
@@ -487,7 +487,7 @@ struct ProjectorRig {
     magda::remote::Revision revision = magda::remote::INITIAL_REVISION;
 };
 
-/// The normalized fader position a linear gain corresponds to — the same
+/// The normalized fader position a linear gain corresponds to - the same
 /// conversion the writer inverts, restated here so the test does not simply
 /// repeat the projector's arithmetic back at itself.
 float expectedFaderPosition(float gain) {
@@ -831,7 +831,7 @@ TEST_CASE("A gesture that lands before the first tick still counts as an echo", 
     rig.markTracksChanged();
     rig.projector->tick();
 
-    // The first tick is a snapshot, which is not suppressed by an echo — that is
+    // The first tick is a snapshot, which is not suppressed by an echo - that is
     // the point of a snapshot. What the bit has to survive is the tick after it.
     rig.sink().clear();
     rig.markTracksChanged();

@@ -6,12 +6,15 @@
 #include <juce_core/juce_core.h>
 
 #include <memory>
+#include <optional>
 #include <unordered_set>
 #include <vector>
 
 #include "ClipInfo.hpp"
 #include "ClipManager.hpp"
+#include "ClipStateCapture.hpp"
 #include "CommandPattern.hpp"
+#include "RestoreCommands.hpp"
 #include "TimeTypes.hpp"
 
 namespace magda {
@@ -67,6 +70,14 @@ BounceRenderRange resolveBounceRenderRange(const ClipInfo& clip, const BounceRan
                                            const TempoMap* tempoMap, bool constrainToClip);
 
 /**
+ * @brief The render a bounce of @p clipId on @p trackId asks for: exactly @p range, with no
+ *        tail past its end (#3693), through the track's effects only when @p trackEffects.
+ */
+OfflineRenderRequest bounceRenderRequest(const BounceRenderRange& range, TrackId trackId,
+                                         ClipId clipId, const juce::File& destination, int bitDepth,
+                                         double sampleRate, bool trackEffects);
+
+/**
  * @brief Replaces a MIDI clip range with a bounced audio file and restores it on undo.
  *
  * The helper owns the source-fragment bookkeeping needed when only the middle
@@ -116,6 +127,7 @@ class SplitClipCommand : public SnapshotCommand<ClipInfo> {
     ClipId getRightClipId() const {
         return rightClipId_;
     }
+    std::optional<EditForm> editForm() const override;
 
   protected:
     ClipInfo captureState() override;
@@ -128,6 +140,7 @@ class SplitClipCommand : public SnapshotCommand<ClipInfo> {
     double splitBeat_;
     double tempo_;
     ClipId rightClipId_ = INVALID_CLIP_ID;
+    ClipStateCapture states_;
 };
 
 /**
@@ -137,7 +150,11 @@ class SplitClipCommand : public SnapshotCommand<ClipInfo> {
  */
 class MoveClipCommand : public ValidatedCommand {
   public:
-    MoveClipCommand(ClipId clipId, BeatPosition newStartBeat, double tempo = 0.0);
+    /// @p targetTrackId moves it to another track in the same step; @p together are the clips
+    /// moving with it, which it does not trim (ClipManager::resolveOverlaps).
+    MoveClipCommand(ClipId clipId, BeatPosition newStartBeat, double tempo = 0.0,
+                    TrackId targetTrackId = INVALID_TRACK_ID,
+                    std::unordered_set<ClipId> together = {});
 
     juce::String getDescription() const override {
         return "Move Clip";
@@ -148,12 +165,58 @@ class MoveClipCommand : public ValidatedCommand {
 
     bool canMergeWith(const UndoableCommand* other) const override;
     void mergeWith(const UndoableCommand* other) override;
+    std::optional<EditForm> editForm() const override;
+
+    /// Cmd at the drop: keep what it lands on, both clips playing (#3664).
+    void setKeepsOverlap(bool keeps) {
+        keepsOverlap_ = keeps;
+    }
 
   private:
     ClipId clipId_;
     double newStartBeat_;
     double tempo_;
+    TrackId targetTrackId_;
+    bool keepsOverlap_ = false;
+    std::unordered_set<ClipId> together_;
     std::vector<ClipInfo> arrangementSnapshot_;
+    ClipStateCapture states_;
+    /// A move that trimmed takes no later move into it: redo replays only the last target.
+    bool trimmed_ = false;
+};
+
+/**
+ * @brief Trim what a gesture's clips landed on, once every one of them is in place (#3664).
+ *
+ * For copies placed with ClipManager::OverlapsHeld: trimming as each landed could cut a source
+ * that a later copy still had to be made from. Takes the copies' commands, from the same compound
+ * step, since a redone copy has a new id.
+ */
+class DuplicateClipCommand;
+
+class TrimUnderClipsCommand : public UndoableCommand {
+  public:
+    explicit TrimUnderClipsCommand(std::vector<const DuplicateClipCommand*> copies);
+
+    juce::String getDescription() const override {
+        return "Trim Under Clips";
+    }
+
+    void execute() override;
+    void undo() override;
+    std::optional<EditForm> editForm() const override;
+
+    /// Cmd at the drop: keep what it lands on, both clips playing (#3664).
+    void setKeepsOverlap(bool keeps) {
+        keepsOverlap_ = keeps;
+    }
+
+  private:
+    std::vector<const DuplicateClipCommand*> copies_;
+    bool keepsOverlap_ = false;
+    std::vector<std::pair<TrackId, std::vector<ClipInfo>>> lanes_;
+    ClipStateCapture states_;
+    bool executed_ = false;
 };
 
 /**
@@ -172,6 +235,7 @@ class MoveSessionClipCommand : public ValidatedCommand {
     bool canExecute() const override;
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipId clipId_;
@@ -179,6 +243,7 @@ class MoveSessionClipCommand : public ValidatedCommand {
     int targetSceneIndex_;
     TrackId originalTrackId_ = INVALID_TRACK_ID;
     int originalSceneIndex_ = -1;
+    ClipStateCapture states_;
 };
 
 /**
@@ -186,7 +251,8 @@ class MoveSessionClipCommand : public ValidatedCommand {
  */
 class MoveClipToTrackCommand : public ValidatedCommand {
   public:
-    MoveClipToTrackCommand(ClipId clipId, TrackId newTrackId);
+    MoveClipToTrackCommand(ClipId clipId, TrackId newTrackId,
+                           std::unordered_set<ClipId> together = {});
 
     juce::String getDescription() const override {
         return "Move Clip to Track";
@@ -195,11 +261,14 @@ class MoveClipToTrackCommand : public ValidatedCommand {
     bool canExecute() const override;
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipId clipId_;
     TrackId newTrackId_;
+    std::unordered_set<ClipId> together_;
     std::vector<ClipInfo> arrangementSnapshot_;
+    ClipStateCapture states_;
 };
 
 /**
@@ -218,6 +287,22 @@ class ResizeClipCommand : public SnapshotCommand<ClipInfo> {
 
     bool canMergeWith(const UndoableCommand* other) const override;
     void mergeWith(const UndoableCommand* other) override;
+    std::optional<EditForm> editForm() const override;
+
+    /// Off for a step a later edit finishes, so the clips under it are trimmed once, to its end.
+    void setTrimsUnder(bool trims) {
+        trimsUnder_ = trims;
+    }
+
+    /// The clips resized in the same gesture, which never trim one another.
+    void setTogether(std::unordered_set<ClipId> together) {
+        together_ = std::move(together);
+    }
+
+    /// Cmd at the drop: keep what it lands on, both clips playing (#3664).
+    void setKeepsOverlap(bool keeps) {
+        keepsOverlap_ = keeps;
+    }
 
   protected:
     ClipInfo captureState() override;
@@ -229,6 +314,14 @@ class ResizeClipCommand : public SnapshotCommand<ClipInfo> {
     double newLengthBeats_;
     bool fromStart_;
     double tempo_;
+    bool trimsUnder_ = true;
+    bool keepsOverlap_ = false;
+    std::unordered_set<ClipId> together_;
+    /// See MoveClipCommand::trimmed_.
+    bool trimmed_ = false;
+    /// The lane before the resize, which may trim its neighbours.
+    std::vector<ClipInfo> laneBefore_;
+    ClipStateCapture states_;
 };
 
 /**
@@ -243,6 +336,7 @@ class DeleteClipCommand : public SnapshotCommand<ClipInfo> {
     juce::String getDescription() const override {
         return "Delete Clip";
     }
+    std::optional<EditForm> editForm() const override;
 
   protected:
     ClipInfo captureState() override;
@@ -252,6 +346,7 @@ class DeleteClipCommand : public SnapshotCommand<ClipInfo> {
 
   private:
     ClipId clipId_;
+    ClipStateCapture states_;
 };
 
 /**
@@ -279,6 +374,7 @@ class CreateClipCommand : public ValidatedCommand {
     ClipId getCreatedClipId() const {
         return createdClipId_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipType type_;
@@ -291,6 +387,7 @@ class CreateClipCommand : public ValidatedCommand {
     int sceneIndex_;
     ClipId createdClipId_ = INVALID_CLIP_ID;
     std::vector<ClipInfo> arrangementSnapshot_;
+    ClipStateCapture states_;
 };
 
 /**
@@ -319,9 +416,27 @@ class DuplicateClipCommand : public ValidatedCommand {
     ClipId getSourceClipId() const {
         return sourceClipId_;
     }
+    std::optional<EditForm> editForm() const override;
+
+    /// Off for a copy a later edit finishes (ResizeClipCommand::setTrimsUnder).
+    void setTrimsUnder(bool trims) {
+        trimsUnder_ = trims;
+    }
+
+    /// Cmd at the drop: keep what it lands on, both clips playing (#3664).
+    void setKeepsOverlap(bool keeps) {
+        keepsOverlap_ = keeps;
+    }
 
   private:
     ClipId sourceClipId_;
+    bool trimsUnder_ = true;
+    /// The arrangement lane the copy lands on, before it trims anything there.
+    TrackId laneTrack_ = INVALID_TRACK_ID;
+    std::vector<ClipInfo> laneBefore_;
+    /// The copy the first run made, which a redo restores under the same id.
+    ClipId madeClipId_ = INVALID_CLIP_ID;
+    bool keepsOverlap_ = false;
     bool hasExplicitStartBeat_ = false;
     double startBeat_ = 0.0;
     TrackId targetTrackId_;           // INVALID = same track
@@ -330,6 +445,7 @@ class DuplicateClipCommand : public ValidatedCommand {
     bool asGhost_ = false;            // copy joins the source's link group (ghost clip)
     bool sourceWasUnlinked_ = false;  // execute created the source's link group
     ClipId duplicatedClipId_ = INVALID_CLIP_ID;
+    ClipStateCapture states_;
 };
 
 std::vector<std::unique_ptr<DuplicateClipCommand>> createArrangementBlockDuplicateCommands(
@@ -349,10 +465,16 @@ class MakeClipUniqueCommand : public ValidatedCommand {
     bool canExecute() const override;
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
   private:
     ClipId clipId_;
     int prevLinkGroupId_ = 0;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -371,6 +493,10 @@ class PasteClipCommand : public ValidatedCommand {
     bool canExecute() const override;
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     const std::vector<ClipId>& getPastedClipIds() const {
         return pastedClipIds_;
@@ -385,6 +511,8 @@ class PasteClipCommand : public ValidatedCommand {
     std::vector<ClipId> pastedClipIds_;
     std::vector<ClipInfo> arrangementSnapshot_;
     std::vector<ClipInfo> sessionSnapshot_;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -420,11 +548,17 @@ class JoinClipsCommand : public SnapshotCommand<JoinClipsState> {
     void restoreState(const JoinClipsState& state) override;
     void performAction() override;
     bool validateState() const override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return wasExecuted() && states_.changed();
+    }
 
   private:
     ClipId leftClipId_;
     ClipId rightClipId_;
     double tempo_;
+    void join();
+    ClipStateCapture states_;
 };
 
 /**
@@ -442,6 +576,10 @@ class ReplaceWithRenderedClipCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     ClipId getJoinedClipId() const {
         return joinedId_;
@@ -455,20 +593,32 @@ class ReplaceWithRenderedClipCommand : public UndoableCommand {
     static bool fillRender(OfflineRenderRequest& request, const std::vector<ClipId>& clipIds);
 
   private:
+    void join();
+
     std::vector<ClipId> clipIds_;
     juce::File rendered_;
     std::vector<ClipInfo> originals_;
     ClipId joinedId_ = INVALID_CLIP_ID;
+    ClipStateCapture states_;
+};
+
+/// Why @p clipIds cannot join, or nothing when they can. Audio clips join across gaps and
+/// overlaps; MIDI clips only where each ends as the next begins (#3652).
+std::optional<juce::String> joinRefusal(const std::vector<ClipId>& clipIds);
+
+/// The clip a join made, or INVALID_CLIP_ID and why; no reason when the user cancelled it.
+struct JoinResult {
+    ClipId joined = INVALID_CLIP_ID;
+    juce::String refusal;
 };
 
 /**
  * @brief Joins clips as Glue and Join Clips do (#3345).
  *
  * Lengthens the first where every clip carries on the one before in one file, and otherwise
- * renders them into a new file behind a progress window. INVALID_CLIP_ID when they do not meet
- * or the render does not finish.
+ * renders them into a new file behind a progress window.
  */
-ClipId joinClipsInApp(std::vector<ClipId> clipIds, AudioEngine* engine, double bpm);
+JoinResult joinClipsInApp(std::vector<ClipId> clipIds, AudioEngine* engine, double bpm);
 
 /**
  * @brief Command for stretching a clip (time-stretch)
@@ -488,6 +638,7 @@ class StretchClipCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipId clipId_;
@@ -513,6 +664,7 @@ class SetFadeCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipId clipId_;
@@ -556,6 +708,10 @@ class SetCrossfadeCommand : public UndoableCommand {
         startBeat_ = o->startBeat_;
         endBeat_ = o->endBeat_;
         tempo_ = o->tempo_;
+        states_.adoptAfter(o->states_);
+    }
+    std::optional<EditForm> editForm() const override {
+        return captured_ ? states_.form() : EditForm{};
     }
 
   private:
@@ -568,6 +724,7 @@ class SetCrossfadeCommand : public UndoableCommand {
     ClipInfo rightBefore_;
     bool captured_ = false;
     bool succeeded_ = false;
+    ClipStateCapture states_;
 };
 
 /**
@@ -588,6 +745,7 @@ class SetVolumeCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
 
   private:
     ClipId clipId_;
@@ -612,6 +770,10 @@ class RenderClipCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     bool wasSuccessful() const {
         return success_;
@@ -622,12 +784,15 @@ class RenderClipCommand : public UndoableCommand {
     }
 
   private:
+    void render();
+
     ClipId clipId_;
     AudioEngine* engine_;
     ClipInfo originalClipSnapshot_;
     ClipId newClipId_ = INVALID_CLIP_ID;
     juce::File renderedFile_;
     bool success_ = false;
+    ClipStateCapture states_;
 };
 
 /**
@@ -649,7 +814,7 @@ struct RenderTrackState {
  */
 class RenderTimeSelectionCommand : public UndoableCommand {
   public:
-    RenderTimeSelectionCommand(double startTime, double endTime,
+    RenderTimeSelectionCommand(double startBeat, double endBeat,
                                const std::vector<TrackId>& trackIds, AudioEngine* engine);
 
     juce::String getDescription() const override {
@@ -658,6 +823,10 @@ class RenderTimeSelectionCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     bool wasSuccessful() const {
         return success_;
@@ -668,13 +837,15 @@ class RenderTimeSelectionCommand : public UndoableCommand {
     }
 
   private:
-    double startTime_;
-    double endTime_;
+    double startBeat_;
+    double endBeat_;
     std::vector<TrackId> trackIds_;
     AudioEngine* engine_;
     std::vector<RenderTrackState> trackStates_;
     std::vector<ClipId> newClipIds_;
     bool success_ = false;
+    void render();
+    ClipStateCapture states_;
 };
 
 /**
@@ -685,7 +856,7 @@ class RenderTimeSelectionCommand : public UndoableCommand {
  */
 class DeleteTimeSelectionCommand : public UndoableCommand {
   public:
-    DeleteTimeSelectionCommand(double startTime, double endTime,
+    DeleteTimeSelectionCommand(double startBeat, double endBeat,
                                const std::vector<TrackId>& trackIds, double tempo = 120.0);
 
     juce::String getDescription() const override {
@@ -694,14 +865,20 @@ class DeleteTimeSelectionCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
   private:
-    double startTime_;
-    double endTime_;
+    double startBeat_;
+    double endBeat_;
     std::vector<TrackId> trackIds_;
     double tempo_;
     std::vector<ClipInfo> snapshot_;
     bool executed_ = false;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -724,6 +901,10 @@ class InsertTimeCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
   private:
     double insertBeat_;
@@ -732,6 +913,8 @@ class InsertTimeCommand : public UndoableCommand {
     double tempo_;
     std::vector<ClipInfo> snapshot_;  // Full arrangement clips snapshot for undo
     bool executed_ = false;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -753,6 +936,10 @@ class SplitClipsAtBeatCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     // IDs of the right-hand clips created by the splits (valid after execute()).
     const std::vector<ClipId>& getCreatedClipIds() const {
@@ -766,6 +953,8 @@ class SplitClipsAtBeatCommand : public UndoableCommand {
     std::vector<ClipInfo> snapshot_;  // Full arrangement clips snapshot for undo
     std::vector<ClipId> createdClipIds_;
     bool executed_ = false;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -788,6 +977,10 @@ class RippleDeleteRangeCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
   private:
     double startBeat_;
@@ -796,6 +989,8 @@ class RippleDeleteRangeCommand : public UndoableCommand {
     double tempo_;
     std::vector<ClipInfo> snapshot_;  // Full arrangement clips snapshot for undo
     bool executed_ = false;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -814,6 +1009,10 @@ class BounceInPlaceCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     bool wasSuccessful() const {
         return success_;
@@ -831,6 +1030,8 @@ class BounceInPlaceCommand : public UndoableCommand {
     juce::File renderedFile_;
     bool success_ = false;
     juce::String errorMessage_;
+    void render();
+    ClipStateCapture states_;
 
   public:
     // Non-empty when the bounce failed for a reason worth showing the user
@@ -858,6 +1059,10 @@ class BounceToNewTrackCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return made_.has_value();
+    }
 
     bool wasSuccessful() const {
         return success_;
@@ -876,6 +1081,9 @@ class BounceToNewTrackCommand : public UndoableCommand {
     juce::File renderedFile_;
     bool success_ = false;
     juce::String errorMessage_;
+    void render();
+    /// The track the bounce made, with its clip, which redo puts back.
+    std::optional<TrackRestore> made_;
 
   public:
     // Non-empty when the bounce failed for a reason worth showing the user
@@ -886,12 +1094,85 @@ class BounceToNewTrackCommand : public UndoableCommand {
     }
 };
 
+/** @brief Where a track bounce puts its audio (#3633). */
+enum class TrackBounceTarget { InPlace, NewTrack };
+
+/**
+ * @brief The render a bounce of @p trackId over @p range asks for: no clip filter, no tail; the
+ *        instrument alone in place, the track's output with its sources to a new track.
+ */
+OfflineRenderRequest trackBounceRenderRequest(TrackId trackId, const BounceRange& range,
+                                              TrackBounceTarget target,
+                                              const juce::File& destination, int bitDepth,
+                                              double sampleRate);
+
+/**
+ * @brief Puts what a track output over a beat range, already rendered, on the timeline (#3633).
+ *
+ * In place replaces the track's clips in the range with the render; to a new track adds a media
+ * track after the source. Undo takes it back; the rendered file stays for a redo.
+ */
+class BounceTrackRangeCommand : public UndoableCommand {
+  public:
+    BounceTrackRangeCommand(TrackId trackId, BounceRange range, TrackBounceTarget target,
+                            juce::File rendered);
+
+    juce::String getDescription() const override {
+        return target_ == TrackBounceTarget::InPlace ? "Bounce In Place" : "Bounce To New Track";
+    }
+
+    void execute() override;
+    void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return newClipId_ != INVALID_CLIP_ID;
+    }
+
+    ClipId getNewClipId() const {
+        return newClipId_;
+    }
+
+    /// Why @p trackId cannot bounce to @p target over @p range, or empty when it can.
+    static juce::String refusal(TrackId trackId, const BounceRange& range,
+                                TrackBounceTarget target);
+
+    /// trackBounceRenderRequest() into a free file in the project's renders folder. Returns
+    /// refusal(), or why the folder cannot take the file.
+    static juce::String fillRender(OfflineRenderRequest& request, TrackId trackId,
+                                   const BounceRange& range, TrackBounceTarget target);
+
+    /// Whether a rendered track has an external insert, whose return only the live capture
+    /// pass records (#1623).
+    static bool needsInsertCapture(TrackId trackId, TrackBounceTarget target);
+
+  private:
+    void bounceInPlace();
+    void bounceToNewTrack();
+
+    TrackId trackId_;
+    BounceRange range_;
+    TrackBounceTarget target_;
+    juce::File rendered_;
+    ClipId newClipId_ = INVALID_CLIP_ID;
+    ClipStateCapture states_;
+    /// The track a bounce to a new track made, with its clip, which redo puts back.
+    std::optional<TrackRestore> made_;
+};
+
+/**
+ * @brief Bounces each of @p trackIds over @p range behind a progress window, as one undo step
+ *        (#3633). Tracks the bounce refuses are skipped.
+ *
+ * @return Why nothing or not everything bounced; empty on success or when the user cancelled.
+ */
+juce::String bounceTracksInApp(const std::vector<TrackId>& trackIds, const BounceRange& range,
+                               TrackBounceTarget target, AudioEngine* engine);
+
 /**
  * @brief Command for flattening a MIDI clip (expand loops/offsets into a flat note list)
  *
- * Looped: expands loop cycles across the clip length, applies midiOffset phase.
- * Non-looped: applies midiTrimOffset, clips notes to boundaries.
- * Result is a non-looped clip with all offsets reset to 0.
+ * Writes what the clip plays (ClipOperations::flattenMidiClip) into a clip with no loop and its
+ * anchor at 0.
  */
 class FlattenMidiClipCommand : public UndoableCommand {
   public:
@@ -903,11 +1184,17 @@ class FlattenMidiClipCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
   private:
     ClipId clipId_;
     ClipInfo beforeSnapshot_;
     bool executed_ = false;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -932,6 +1219,10 @@ class FlattenClipStackCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override;
+    bool didMutate() const override {
+        return states_.changed();
+    }
 
     /// Every MIDI clip overlapping `anchorClipId` on its track, the anchor
     /// included, walked transitively so a chain of overlaps flattens in one go.
@@ -942,6 +1233,8 @@ class FlattenClipStackCommand : public UndoableCommand {
     ClipId anchorId_;
     std::vector<ClipInfo> arrangementSnapshot_;
     bool executed_ = false;
+    void run();
+    ClipStateCapture states_;
 };
 
 /**
@@ -961,6 +1254,9 @@ class RecordSessionToArrangementCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override {
+        return clipStatesWithSourcesForm(preRecordSnapshot_, postRecordSnapshot_);
+    }
 
   private:
     std::vector<ClipInfo> preRecordSnapshot_;  // Arrangement state before recording
@@ -985,6 +1281,9 @@ class RecordTakeCommand : public UndoableCommand {
 
     void execute() override;
     void undo() override;
+    std::optional<EditForm> editForm() const override {
+        return clipStatesWithSourcesForm(before_, after_);
+    }
 
     /// The track's clips in @p view, for the snapshot taken before a take lands.
     static std::vector<ClipInfo> snapshot(TrackId trackId, ClipView view);
@@ -1004,30 +1303,45 @@ class RecordTakeCommand : public UndoableCommand {
 // ============================================================================
 
 /**
- * @brief Split a clip at multiple sorted ascending times as one undo step.
+ * @brief Split a clip at multiple sorted ascending beats as one undo step.
  *
  * Wraps the splits in a compound operation so a single undo restores
  * the original clip.  Caller must disable warp before calling if the
- * clip has warp enabled (splitClip's linear offset formula requires it).
+ * clip has warp enabled (splitClipAtBeat's linear offset formula requires it).
  */
-void sliceClipAtTimes(ClipId clipId, const std::vector<double>& splitTimes, double tempo);
+void sliceClipAtBeats(ClipId clipId, const std::vector<double>& splitBeats, double tempo);
 
 /**
  * @brief Slice an audio clip at its warp marker positions.
  *
  * Disables warp, converts each marker's sourceTime to a linear timeline
- * position, and calls sliceClipAtTimes.
+ * beat, and calls sliceClipAtBeats.
  */
 void sliceClipAtWarpMarkers(ClipId clipId, double tempo);
 
 /**
  * @brief Slice a clip at regular grid intervals.
  *
- * @param gridInterval  Grid spacing in timeline seconds.
+ * @param gridBeats  Grid spacing in beats.
  *
  * Disables warp if enabled, then splits at each grid line inside the clip.
  */
-void sliceClipAtGrid(ClipId clipId, double gridInterval, double tempo);
+void sliceClipAtGrid(ClipId clipId, double gridBeats, double tempo);
+
+/** @brief One pad's region of the source file, and the beat in the clip where it plays. */
+struct DrumGridSlice {
+    double sourceStart = 0.0;
+    double sourceEnd = 0.0;
+    double clipBeat = 0.0;
+};
+
+/** @brief The clip's audio between its warp markers, cut to what the clip plays. */
+std::vector<DrumGridSlice> drumGridSlicesAtMarkers(const ClipInfo& clip,
+                                                   const std::vector<WarpMarker>& markers,
+                                                   double bpm);
+
+/** @brief The clip's audio between the lines of a @p gridBeats grid. */
+std::vector<DrumGridSlice> drumGridSlicesAtGrid(const ClipInfo& clip, double gridBeats, double bpm);
 
 /**
  * @brief Create a DrumGrid track from an audio clip's warp markers.
@@ -1045,6 +1359,6 @@ void sliceWarpMarkersToDrumGrid(ClipId clipId, double tempo);
  * A MIDI clip is created with notes that trigger each pad in sequence
  * to reproduce the original pattern.
  */
-void sliceAtGridToDrumGrid(ClipId clipId, double gridInterval, double tempo);
+void sliceAtGridToDrumGrid(ClipId clipId, double gridBeats, double tempo);
 
 }  // namespace magda

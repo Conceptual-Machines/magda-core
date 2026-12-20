@@ -4,6 +4,8 @@
 #include "plan/PlanCompiler.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bitset>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -13,11 +15,13 @@
 #include <vector>
 
 #include "core/ChainRoutingModel.hpp"
+#include "core/ChainWalk.hpp"
 #include "core/DrumGridPads.hpp"
 #include "core/RackInfo.hpp"
 #include "core/TrackChain.hpp"
 #include "core/TrackInfo.hpp"
 #include "param/ModSources.hpp"
+#include "param/ParamKey.hpp"
 #include "plan/RackNesting.hpp"
 #include "plan/TrackRouting.hpp"
 
@@ -279,6 +283,9 @@ class Compiler {
 
     /// Send @p out where @p track's output routing names.
     void routeOutput(const TrackInfo& track, PortRef out);
+
+    /// The master path and each audition source, aligned, into the select and its meter.
+    PortRef emitOutputSelect(PortRef master);
     HardwareOutputRoute masterHardwareOutput(const TrackInfo& master);
 
     /// The Pad track that is pad @p padId's channel on grid @p gridId, or null.
@@ -299,6 +306,9 @@ class Compiler {
     ChainSignal emitInsert(const DeviceInfo& device, const ChainSite& site, ChainSignal signal);
     ChainSignal emitRack(const RackInfo& rack, const ChainSite& site, ChainSignal signal);
     OpId emitBandSplit(const RackInfo& rack, const ChainSite& site, PortRef input);
+    /// The chain's notes through its delay, where it has one or something reaches it.
+    PortRef emitNoteDelay(const ChainInfo& chain, const ChainSite& site, PortRef midi);
+    void collectNoteDelayTargets(const TrackInfo& track);
     ChainSignal emitPadRack(const DeviceInfo& device, const ChainSite& site, ChainSignal signal);
 
     /// Delta solo: @p wet minus @p dry, which is what the device or rack the
@@ -386,6 +396,8 @@ class Compiler {
     /// Post-mute output: what the track's destination and any track taking this
     /// track as its audio input actually receive.
     std::map<TrackId, PortRef> trackRoutedOutput_;
+    /// What each audition track puts out, waiting for the master's output select (#3081).
+    std::map<TrackId, PortRef> auditionOutputs_;
     /// Chain-head MIDI of each emitted track: MIDI sidechains and internal MIDI
     /// routes read it, which is the source track's incoming MIDI rather than
     /// whatever its own chain made of it.
@@ -433,6 +445,11 @@ class Compiler {
     /// and every track one of them reads for notes. One op each at the end.
     std::set<ModTap> modulationTaps_;
     std::set<TrackId> noteSourceTracks_;
+
+    /// Chain note delays a link or a lane reaches, as ChainNoteDelay keys.
+    std::set<ParamKey> noteDelayTargets_;
+    /// A delayed chain's notes, which the modifiers inside it hear instead of the track's.
+    std::vector<std::pair<OpKey, PortRef>> chainNoteTaps_;
 };
 
 OpId Compiler::addOp(OpKind kind, const OpKey& key, std::vector<PortRef> inputs,
@@ -1033,6 +1050,8 @@ std::vector<PortRef> Compiler::alignInputs(const OpKey& key, OpKind kind,
                 return OpRole::FaderInputDelay;
             case OpKind::Subtract:
                 return OpRole::SubtractInputDelay;
+            case OpKind::OutputSelect:
+                return OpRole::OutputSelectInputDelay;
             default:
                 jassertfalse;  // nothing else fans in
                 return OpRole::MixInputDelay;
@@ -1566,6 +1585,8 @@ ChainSignal Compiler::emitRack(const RackInfo& rack, const ChainSite& site, Chai
             const auto port = std::ranges::find(splitChains, chain.id) - splitChains.begin();
             chainSignal.midi = PortRef{splitOp, static_cast<int>(port)};
         }
+        if (!chain.bypassed)
+            chainSignal.midi = emitNoteDelay(chain, chainSite, chainSignal.midi);
         const auto chainMidiIn = chainSignal.midi;
         if (!chain.bypassed)
             chainSignal = emitElements(chain.elements, chainSite, chainSignal);
@@ -1625,6 +1646,58 @@ ChainSignal Compiler::emitRack(const RackInfo& rack, const ChainSite& site, Chai
     return out;
 }
 
+PortRef Compiler::emitNoteDelay(const ChainInfo& chain, const ChainSite& site, PortRef midi) {
+    if (!midi.valid())
+        return midi;
+    ParamKey target;
+    target.kind = ParamKey::Kind::ChainNoteDelay;
+    target.scope = ParamKey::Scope::Rack;
+    target.trackId = site.trackId;
+    target.rackId = site.rackId;
+    target.index = site.chainId;
+    if (!chain.noteDelay.isActive() && noteDelayTargets_.count(target) == 0)
+        return midi;
+
+    const OpKey key{
+        site.trackId, site.rackId, site.chainId, INVALID_DEVICE_ID, OpRole::RackChainNoteDelay, 0,
+        site.segment};
+    const PortRef delayed{addOp(OpKind::NoteDelay, key, {midi}, {SignalKind::Midi}), 0};
+    if (noteSourceTracks_.count(site.trackId) != 0)
+        chainNoteTaps_.emplace_back(OpKey{site.trackId, site.rackId, site.chainId,
+                                          INVALID_DEVICE_ID, OpRole::ModulationTap,
+                                          static_cast<int>(ModTapPoint::PreFx), site.segment},
+                                    delayed);
+    return delayed;
+}
+
+void Compiler::collectNoteDelayTargets(const TrackInfo& track) {
+    const auto note = [this](const ControlTarget& target) {
+        if (target.kind != ControlTarget::Kind::RackChainNoteDelay)
+            return;
+        if (const auto key = paramKeyFor(target))
+            noteDelayTargets_.insert(*key);
+    };
+    // Disabled links count too, so switching one does not reshape the plan.
+    const auto noteAll = [&note](const MacroArray& macros, const ModArray& mods) {
+        for (const auto& macro : macros)
+            for (const auto& link : macro.links)
+                note(link.target);
+        for (const auto& mod : mods)
+            for (const auto& link : mod.links)
+                note(link.target);
+    };
+    noteAll(track.macros, track.mods);
+    chain_walk::forEachNode(
+        track.chain.fxChainElements, ChainNodePath::trackLevel(track.id), chain_walk::Pads::Enter,
+        [&noteAll](const DeviceInfo& device, const ChainNodePath&) {
+            noteAll(device.macros, device.mods);
+        },
+        [&noteAll](const RackInfo& rack, const ChainNodePath&) {
+            noteAll(rack.macros, rack.mods);
+            return chain_walk::Descend::Into;
+        });
+}
+
 /// A pad-per-chain device, expanded the way a rack is.
 ///
 /// The device itself never becomes an op. Its pads are chains, and each one is
@@ -1640,6 +1713,21 @@ ChainSignal Compiler::emitPadRack(const DeviceInfo& device, const ChainSite& sit
 
     // What reaches the device's own output and flows on down the chain.
     std::vector<PortRef> mainAudio;
+
+    // The notes each choke group's playing pads answer to (#3534).
+    const auto notesOf = [](const ChainInfo& pad) {
+        std::bitset<128> notes;
+        if (pad.answersToEveryNote())
+            return notes.set();
+        for (int note = std::clamp(pad.lowNote, 0, 127); note <= std::clamp(pad.highNote, 0, 127);
+             ++note)
+            notes.set(static_cast<std::size_t>(note));
+        return notes;
+    };
+    std::array<std::bitset<128>, ChainInfo::kMaxChokeGroup + 1> groupNotes;
+    for (const auto& pad : pads.chains)
+        if (!pad.bypassed && pad.chokeGroup > 0 && pad.chokeGroup <= ChainInfo::kMaxChokeGroup)
+            groupNotes[static_cast<std::size_t>(pad.chokeGroup)] |= notesOf(pad);
 
     for (const auto& pad : pads.chains) {
         if (pad.bypassed)
@@ -1691,9 +1779,21 @@ ChainSignal Compiler::emitPadRack(const DeviceInfo& device, const ChainSite& sit
         // never collide.
         const OpKey faderKey{site.trackId,           pads.id, pad.id,      device.id,
                              OpRole::RackChainFader, 0,       site.segment};
+        std::bitset<128> own, chokedBy;
+        if (pad.chokeGroup > 0 && pad.chokeGroup <= ChainInfo::kMaxChokeGroup &&
+            signal.midi.valid()) {
+            own = notesOf(pad);
+            chokedBy = groupNotes[static_cast<std::size_t>(pad.chokeGroup)] & ~own;
+        }
+        const auto chokeMidi = chokedBy.any() ? signal.midi : noInput();
         const auto faderOp = addOp(OpKind::Fader, faderKey,
-                                   alignInputs(faderKey, OpKind::Fader, {padOut.audio, noInput()}),
+                                   alignInputs(faderKey, OpKind::Fader, {padOut.audio, chokeMidi}),
                                    {SignalKind::Audio});
+        if (chokedBy.any()) {
+            auto& fader = plan_.ops[static_cast<std::size_t>(faderOp)];
+            fader.chokeOwn = own;
+            fader.chokedBy = chokedBy;
+        }
 
         // A pad's level and pan are the Drum Grid's own parameters, so a lane, a
         // macro or a modifier over them has to reach this fader.
@@ -1868,14 +1968,19 @@ void Compiler::emitTrack(const TrackInfo& track) {
         case RouteKind::Track: {
             // An internal route carries the source track's post-mute output.
             // Nothing about it is live, so liveness is left to propagate from
-            // the source rather than asserted here.
+            // the source rather than asserted here. Metered ahead of the gate as
+            // a hardware input is, which is also where a take records it (#3632).
+            const auto metered = [&](PortRef routed) {
+                const auto meter = addOp(OpKind::Meter, liveInputMeterKey(track.id), {routed},
+                                         {SignalKind::Audio});
+                return emitInputRouteGate(track.id, 0, PortRef{meter, 0});
+            };
             if (const auto carried = carriedRoutes_.find(track.id);
                 carried != carriedRoutes_.end()) {
-                audioSources.push_back(
-                    emitInputRouteGate(track.id, 0, emitFeedbackReturn(carried->second)));
+                audioSources.push_back(metered(emitFeedbackReturn(carried->second)));
             } else if (const auto source = trackRoutedOutput_.find(route.trackId);
                        source != trackRoutedOutput_.end()) {
-                audioSources.push_back(emitInputRouteGate(track.id, 0, source->second));
+                audioSources.push_back(metered(source->second));
             } else {
                 diagnose("track " + std::to_string(track.id) + ": audio input track " +
                          std::to_string(route.trackId) + " is not compiled, input not connected");
@@ -2152,11 +2257,18 @@ void Compiler::routeOutput(const TrackInfo& track, PortRef out) {
     const auto isMaster = track.id == master_.id;
 
     if (isMaster) {
+        if (!options_.auditionTracks.empty())
+            out = emitOutputSelect(out);
         const OpKey outputKey{track.id,          INVALID_RACK_ID,        INVALID_CHAIN_ID,
                               INVALID_DEVICE_ID, OpRole::HardwareOutput, 0};
         const auto output = addOp(OpKind::Output, outputKey, {out}, {});
         plan_.ops[static_cast<std::size_t>(output)].hardwareOutput = masterHardwareOutput(track);
         plan_.outputOps.push_back(output);
+        return;
+    }
+
+    if (std::ranges::contains(options_.auditionTracks, track.id)) {
+        auditionOutputs_[track.id] = out;
         return;
     }
 
@@ -2208,6 +2320,32 @@ void Compiler::routeOutput(const TrackInfo& track, PortRef out) {
     pendingInputs_[destination].push_back(out);
 }
 
+PortRef Compiler::emitOutputSelect(PortRef master) {
+    std::vector<PortRef> inputs{master};
+    for (const auto trackId : options_.auditionTracks) {
+        if (inputs.size() > kMaxAuditionSources) {
+            diagnose("track " + std::to_string(trackId) + ": past the " +
+                     std::to_string(kMaxAuditionSources) + " audition sources, not heard");
+            continue;
+        }
+        const auto found = auditionOutputs_.find(trackId);
+        if (found == auditionOutputs_.end()) {
+            diagnose("audition track " + std::to_string(trackId) + " was not compiled");
+            continue;
+        }
+        inputs.push_back(found->second);
+    }
+
+    const OpKey selectKey{master_.id,        INVALID_RACK_ID,      INVALID_CHAIN_ID,
+                          INVALID_DEVICE_ID, OpRole::OutputSelect, 0};
+    const auto select =
+        addOp(OpKind::OutputSelect, selectKey,
+              alignInputs(selectKey, OpKind::OutputSelect, std::move(inputs)), {SignalKind::Audio});
+
+    return PortRef{
+        addOp(OpKind::Meter, outputMeterKey(), {PortRef{select, 0}}, {SignalKind::Audio}), 0};
+}
+
 void Compiler::emitModulationTaps() {
     for (const auto& tap : modulationTaps_) {
         const auto preFx = tap.point == ModTapPoint::PreFx;
@@ -2249,6 +2387,9 @@ void Compiler::emitModulationTaps() {
         // would be precision the path does not have.
         addOp(OpKind::ModSource, key, {audio, midi}, {});
     }
+
+    for (const auto& [key, midi] : chainNoteTaps_)
+        addOp(OpKind::ModSource, key, {noInput(), midi}, {});
 }
 
 RenderPlan Compiler::run() {
@@ -2272,6 +2413,14 @@ RenderPlan Compiler::run() {
     for (const auto& track : tracks_)
         collectModulationTaps(track, modulationTaps_, noteSourceTracks_);
     collectModulationTaps(master_, modulationTaps_, noteSourceTracks_);
+
+    for (const auto& track : tracks_)
+        collectNoteDelayTargets(track);
+    collectNoteDelayTargets(master_);
+    for (const auto& target : options_.laneTargets)
+        if (target.kind == ControlTarget::Kind::RackChainNoteDelay)
+            if (const auto key = paramKeyFor(target))
+                noteDelayTargets_.insert(*key);
 
     // A track a modifier listens to for notes has to produce MIDI whether or
     // not its own chain consumes any, on the same terms a MIDI sidechain does:

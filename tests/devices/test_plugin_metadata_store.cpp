@@ -126,13 +126,49 @@ TEST_CASE("PluginMetadataStore keeps sparse user metadata when plugins disappear
     store.setFavorite(favorite.createIdentifierString(), favorite.name, true);
     store.setAlias(aliased.createIdentifierString(), "missing_alias");
 
-    juce::KnownPluginList emptyRescan;
-    store.saveKnownPlugins(emptyRescan);
+    juce::KnownPluginList rescan;
+    rescan.addType(description("Remaining", "/plugins/Remaining.vst3", 2103, false));
+    store.saveKnownPlugins(rescan);
 
     CHECK(store.favoriteKeys().contains(favorite.createIdentifierString()));
     REQUIRE(store.aliases().count(aliased.createIdentifierString()) == 1);
     CHECK(store.aliases().at(aliased.createIdentifierString()) == "missing_alias");
-    CHECK(store.query().empty());
+    const auto remaining = store.query();
+    REQUIRE(remaining.size() == 1);
+    CHECK(remaining.front().name == "Remaining");
+}
+
+TEST_CASE("PluginMetadataStore refuses to replace scanned plugins with an empty list",
+          "[plugin][metadata-store]") {
+    TempDirectory temp;
+    magda::PluginMetadataStore store(temp.directory.getChildFile("plugin_metadata.db"));
+
+    juce::KnownPluginList initial;
+    initial.addType(description("Kept A", "/plugins/KeptA.vst3", 2201, false));
+    initial.addType(description("Kept B", "/plugins/KeptB.vst3", 2202, true));
+    store.saveKnownPlugins(initial);
+
+    store.saveKnownPlugins(juce::KnownPluginList{});
+
+    juce::KnownPluginList loaded;
+    store.loadKnownPlugins(loaded);
+    CHECK(loaded.getNumTypes() == 2);
+
+    store.clearKnownPlugins();
+    store.loadKnownPlugins(loaded);
+    CHECK(loaded.getNumTypes() == 0);
+}
+
+TEST_CASE("PluginMetadataStore accepts an empty list on a fresh database",
+          "[plugin][metadata-store]") {
+    TempDirectory temp;
+    magda::PluginMetadataStore store(temp.directory.getChildFile("plugin_metadata.db"));
+
+    store.saveKnownPlugins(juce::KnownPluginList{});
+
+    juce::KnownPluginList loaded;
+    store.loadKnownPlugins(loaded);
+    CHECK(loaded.getNumTypes() == 0);
 }
 
 TEST_CASE("PluginMetadataStore directly queries across metadata concerns",

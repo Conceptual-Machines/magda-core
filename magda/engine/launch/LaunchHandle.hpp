@@ -346,9 +346,10 @@ class LaunchHandle {
      * business and happens without the handle knowing. Conflating them is
      * right whenever the two lengths agree and wrong whenever they do not.
      *
-     * Absent cancels looping.
+     * Absent cancels looping. @p fromBeats is where in the material a repeat starts: the first
+     * pass runs to @p fromBeats + @p beats, every later one from @p fromBeats for @p beats.
      */
-    void setLooping(std::optional<double> beats);
+    void setLooping(std::optional<double> beats, double fromBeats = 0.0);
 
     /**
      * @brief Adopt the loop configuration of the pinned clip snapshot.
@@ -357,7 +358,7 @@ class LaunchHandle {
      * changes. That lets a request-layer setLooping override survive an
      * unchanged snapshot while a later clip edit still replaces it.
      */
-    void adoptPublishedLooping(std::optional<double> beats);
+    void adoptPublishedLooping(std::optional<double> beats, double fromBeats = 0.0);
 
     /**
      * @brief Move the played position without restarting.
@@ -421,6 +422,18 @@ class LaunchHandle {
     /// pass through the slot is worth while it is set.
     std::optional<double> loopBeats() const {
         return loopBeats_;
+    }
+
+    /// Where in the material a repeat starts, after a first pass that runs on to it (a clip's
+    /// intro before its loop).
+    double loopFromBeats() const {
+        return loopFromBeats_;
+    }
+
+    /// The material beat the current run entered at: zero after a launch, past the intro
+    /// after a repeat.
+    double runEntryBeat() const {
+        return run_ ? run_->entryBeat : 0.0;
     }
 
     /**
@@ -514,6 +527,9 @@ class LaunchHandle {
         /// Monotonic beats covered since the origin.
         double elapsedBeats = 0.0;
 
+        /// The material beat the run entered at (MaterialOrigin::entryBeat).
+        double entryBeat = 0.0;
+
         /**
          * @brief The beat the loop counts from, as it was asked for.
          *
@@ -563,6 +579,7 @@ class LaunchHandle {
     void joinRun(const SyncRange& range, const BlockInstant& at, const Run& other);
 
     void endRun();
+    void startRepeatAtLoopFrom(const SyncRange& range);
 
     /// Carry the current run through @p piece without changing state.
     void extendRun(const SyncRange& piece);
@@ -598,11 +615,13 @@ class LaunchHandle {
     std::optional<BeatRange> lastPlayed_;
 
     std::optional<double> loopBeats_;
+    double loopFromBeats_ = 0.0;
 
     /// Outer absence means no snapshot configuration has been adopted yet;
     /// an engaged outer optional containing none is an explicitly non-looping
     /// slot.
     std::optional<std::optional<double>> publishedLoopBeats_;
+    double publishedLoopFromBeats_ = 0.0;
 
     /// Whether this slot has sounded since the last release (#2302).
     bool holdsSection_ = false;

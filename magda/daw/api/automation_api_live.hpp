@@ -43,6 +43,7 @@ class AutomationApiLive : public AutomationApi {
 
     void beginNotificationBatch() override;
     void endNotificationBatch() override;
+    bool isUserHolding(const AutomationTarget& target) const override;
 };
 
 }  // namespace magda

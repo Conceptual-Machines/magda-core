@@ -155,7 +155,7 @@ TEST_CASE("AutomationParser: multi-line + comments", "[automation][parser]") {
 }
 
 // ============================================================================
-// Executor — target resolution
+// Executor - target resolution
 // ============================================================================
 
 TEST_CASE("AutomationExecutor: target=volume creates TrackVolume lane on selected track",
@@ -283,7 +283,7 @@ TEST_CASE("AutomationExecutor: target=laneId:N writes to that exact lane",
     REQUIRE(lane != nullptr);
     // Initial point (at createLane) + 2 line points = 3. The initial point
     // may coincide on time=0 with the line's from-point and be deduplicated
-    // by addPoint — allow either case so the test does not couple to that.
+    // by addPoint - allow either case so the test does not couple to that.
     REQUIRE(lane->absolutePoints.size() >= 2);
 }
 
@@ -299,7 +299,7 @@ TEST_CASE("AutomationExecutor: target=laneId:INVALID fails", "[automation][execu
 }
 
 // ============================================================================
-// Executor — shapes
+// Executor - shapes
 // ============================================================================
 
 TEST_CASE("AutomationExecutor: line writes exactly 2 endpoints with correct values",

@@ -305,7 +305,7 @@ TEST_CASE("AliasRegistry - listener is notified on changes", "[aliases][registry
 }
 
 // ============================================================================
-// Stored alias decoding — a corrupt path must not widen the alias
+// Stored alias decoding - a corrupt path must not widen the alias
 // ============================================================================
 
 TEST_CASE("A project-scoped alias round-trips its path", "[alias][serialization]") {

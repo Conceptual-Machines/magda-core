@@ -26,13 +26,13 @@
 
 namespace magda::engine {
 
-/// Whether the material runs on from the last block. Material beat zero is a
+/// Whether the material runs on from the last block. The run's entry beat is a
 /// run beginning here (LaunchHandle::virtualStart), which is a discontinuity.
 /// The block's own flag is not consulted: a run is measured on the monotonic
 /// axis, which a loop wrap or a locate does not move, so the arrangement
 /// jumping is not the run restarting (#2691).
 inline bool runsOn(const BlockInfo&, const BeatRange& range, const MaterialOrigin& origin) {
-    return (range.start - origin.beat) > 0.0;
+    return (range.start - origin.beat) > origin.entryBeat;
 }
 
 /**

@@ -14,7 +14,7 @@ using magda::kUIScaleSteps;
 using magda::stepUIScale;
 
 // ---------------------------------------------------------------------------
-// Exact step values — stepping moves to the adjacent table entry.
+// Exact step values - stepping moves to the adjacent table entry.
 // ---------------------------------------------------------------------------
 
 TEST_CASE("stepUIScale - up from exact 1.0 lands on 1.25", "[ui_scale]") {
@@ -50,7 +50,7 @@ TEST_CASE("stepUIScale - down from 1.4 (nearest 1.5) lands on 1.25", "[ui_scale]
 }
 
 // ---------------------------------------------------------------------------
-// Boundary clamping — stepping past the ends of the table stays put.
+// Boundary clamping - stepping past the ends of the table stays put.
 // ---------------------------------------------------------------------------
 
 TEST_CASE("stepUIScale - down from 1.0 clamps to 1.0", "[ui_scale]") {
@@ -62,7 +62,7 @@ TEST_CASE("stepUIScale - up from 2.0 clamps to 2.0", "[ui_scale]") {
 }
 
 // ---------------------------------------------------------------------------
-// Out-of-range current values — snap to nearest in-range step, then move.
+// Out-of-range current values - snap to nearest in-range step, then move.
 // ---------------------------------------------------------------------------
 
 TEST_CASE("stepUIScale - up from 0.5 (below range) snaps to 1.0 then to 1.25", "[ui_scale]") {

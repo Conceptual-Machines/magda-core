@@ -21,6 +21,10 @@ namespace {
 constexpr int kClipWaveInset = 2;
 // The most a thumbnail's length can differ from the sample's and still be the same audio.
 constexpr double kSameLengthSeconds = 0.01;
+// A marked region opens with this share of its length to each side.
+constexpr double kRegionMargin = 0.05;
+// Markers closer than this to the sample's ends leave the whole sample in view.
+constexpr double kUncutSeconds = 0.001;
 
 template <class... Ts> struct Overloaded : Ts... {
     using Ts::operator()...;
@@ -77,7 +81,19 @@ void SamplerWaveformPane::setAudio(const juce::AudioBuffer<float>* buffer, doubl
                                                           buffer->getNumSamples());
     view_.setSize(getWidth(), getHeight());
     view_.setSource(source_.get(), length_);
+    regionPending_ = true;
     repaint();
+}
+
+void SamplerWaveformPane::showMarkedRegion() {
+    if (!regionPending_ || getWidth() <= 0)
+        return;
+    regionPending_ = false;
+    const auto& marked = view_.markers();
+    if (marked.start <= kUncutSeconds && marked.end >= length_ - kUncutSeconds)
+        return;
+    const double margin = (marked.end - marked.start) * kRegionMargin;
+    view_.showRange(marked.start - margin, marked.end + margin);
 }
 
 void SamplerWaveformPane::setClipFile(const juce::String& file) {
@@ -254,6 +270,7 @@ void SamplerWaveformPane::paint(juce::Graphics& g) {
         return;
     }
     pullMarkers();
+    showMarkedRegion();
     view_.setPlayhead(length_ > 0.0 ? playhead_ : 0.0);
     view_.render(list_);
     if (clipFile_.isEmpty()) {

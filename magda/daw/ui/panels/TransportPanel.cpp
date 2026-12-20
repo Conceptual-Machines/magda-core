@@ -3,6 +3,7 @@
 
 #include "TransportPanel.hpp"
 
+#include <algorithm>
 #include <utility>
 
 #include "../../audio/midi/QwertyMidiKeyboard.hpp"
@@ -24,6 +25,29 @@ namespace magda {
 namespace transport = daw::ui::transport;
 
 namespace {
+
+constexpr int kFirstExtensionMenuId = 1000;
+constexpr int kOverflowIconSize = 32;
+
+// An extension's glyph for the overflow menu, with its status dot.
+std::unique_ptr<juce::Drawable> overflowIcon(const TransportButton& button) {
+    juce::Image image(juce::Image::ARGB, kOverflowIconSize, kOverflowIconSize, true);
+    juce::Graphics g(image);
+    const auto area = juce::Rectangle<float>(0.0f, 0.0f, kOverflowIconSize, kOverflowIconSize);
+    if (auto glyph = juce::Drawable::createFromImageData(button.iconSvg.toRawUTF8(),
+                                                         button.iconSvg.getNumBytesAsUTF8())) {
+        glyph->replaceColour(juce::Colours::black,
+                             ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
+        glyph->drawWithin(g, area.reduced(4.0f), juce::RectanglePlacement::centred, 1.0f);
+    }
+    if (button.status) {
+        g.setColour(ActiveTheme::getColour(*button.status));
+        g.fillEllipse(area.withTrimmedLeft(area.getWidth() - 10.0f).withHeight(10.0f));
+    }
+    auto drawable = std::make_unique<juce::DrawableImage>();
+    drawable->setImage(image);
+    return drawable;
+}
 
 // The punch range, edited from a right-click on either punch toggle.
 class PunchRangePopup final : public juce::Component {
@@ -135,6 +159,8 @@ TransportPanel::TransportPanel() {
         ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY).darker(0.6f));
     overflowButton->onClick = [this]() { showOverflowMenu(); };
     addChildComponent(*overflowButton);
+    TransportExtensions::getInstance().addChangeListener(this);
+    syncExtensionButtons();
 
     applyThemedLabelFonts();
 
@@ -154,6 +180,7 @@ TransportPanel::TransportPanel() {
 }
 
 TransportPanel::~TransportPanel() {
+    TransportExtensions::getInstance().removeChangeListener(this);
     MixAnalysisService::getInstance().removeListener(this);
     for (auto* button : {autoGridButton.get(), snapButton.get()})
         button->setLookAndFeel(nullptr);
@@ -200,6 +227,7 @@ void TransportPanel::mixAnalysisChanged() {
 }
 
 void TransportPanel::paintOverChildren(juce::Graphics& g) {
+    paintExtensionStatus(g);
     if (!automationWriteButton)
         return;
 
@@ -446,10 +474,16 @@ void TransportPanel::resized() {
     // through the same code that places it, then sections collapse or drop in
     // the declared priority order until the survivors fit. Nothing here
     // decides what fits.
+    std::vector<TransportSlot> extensionSlots;
+    for (const auto& placed : extensionButtons_) {
+        const auto* registered = TransportExtensions::getInstance().find(placed.id);
+        extensionSlots.push_back(registered != nullptr ? registered->slot
+                                                       : TransportSlot::BeforeMemory);
+    }
     layout_ =
         transport::compute(getWidth(), getHeight(),
                            transport::measureTextWidths(timecodeBarDigits_, timeSignatureNumerator),
-                           LayoutConfig::getInstance().densityScale);
+                           LayoutConfig::getInstance().densityScale, extensionSlots);
     const auto& l = layout_;
 
     // Visibility first: a dropped section keeps the empty rectangle the layout
@@ -514,6 +548,16 @@ void TransportPanel::resized() {
 
     cpuTitleLabel->setBounds(l.cpuTitle);
     cpuValueLabel->setBounds(l.cpuValue);
+
+    for (std::size_t i = 0; i < extensionButtons_.size(); ++i) {
+        auto& button = *extensionButtons_[i].button;
+        const auto bounds = i < l.extensions.size() ? l.extensions[i] : juce::Rectangle<int>();
+        button.setVisible(!bounds.isEmpty());
+        button.setBounds(bounds);
+        // The tile and glyph proportions of the built-in 56 px transport icons.
+        button.setCornerRadius(static_cast<float>(bounds.getWidth()) * 12.0f / 56.0f);
+        button.setIconPadding(static_cast<float>(bounds.getWidth()) * 0.25f);
+    }
     repaint();
 }
 
@@ -552,6 +596,18 @@ void TransportPanel::showOverflowMenu() {
         "CPU " + juce::String(juce::roundToInt(currentCpuUsage * 100.0f)) + "%";
     menu.addItem(99, cpuText, false, false);
 
+    const auto& extensions = TransportExtensions::getInstance().buttons();
+    if (!extensions.empty())
+        menu.addSeparator();
+    juce::StringArray extensionIds;
+    for (const auto& source : extensions) {
+        juce::PopupMenu::Item item(source.button.tooltip);
+        item.itemID = kFirstExtensionMenuId + extensionIds.size();
+        item.image = overflowIcon(source.button);
+        menu.addItem(std::move(item));
+        extensionIds.add(source.id);
+    }
+
     if (!layout_.loopBackVisible) {
         menu.addSeparator();
         menu.addItem(IdLoop, "Loop", true, isLooping);
@@ -586,8 +642,15 @@ void TransportPanel::showOverflowMenu() {
 
     overflowButton->setActive(true);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(overflowButton.get()),
-                       [this, fire, fireTb](int result) {
+                       [this, fire, fireTb, extensionIds](int result) {
                            overflowButton->setActive(false);
+                           if (result >= kFirstExtensionMenuId) {
+                               const auto id = extensionIds[result - kFirstExtensionMenuId];
+                               if (const auto* b = TransportExtensions::getInstance().find(id))
+                                   if (b->onClick)
+                                       b->onClick(overflowButton->getScreenBounds());
+                               return;
+                           }
                            switch (result) {
                                case IdQwerty:
                                    fire(qwertyKeyboardButton.get());
@@ -629,6 +692,66 @@ void TransportPanel::showOverflowMenu() {
                                    break;
                            }
                        });
+}
+
+// Remakes a button only when its icon changed, so a status change keeps the component.
+void TransportPanel::syncExtensionButtons() {
+    const auto& sources = TransportExtensions::getInstance().buttons();
+    std::vector<ExtensionButton> next;
+    for (const auto& source : sources) {
+        auto old = std::find_if(extensionButtons_.begin(), extensionButtons_.end(),
+                                [&](const ExtensionButton& b) { return b.id == source.id; });
+        ExtensionButton entry{source.id, source.button.iconSvg, nullptr};
+        if (old != extensionButtons_.end() && old->iconSvg == source.button.iconSvg) {
+            entry.button = std::move(old->button);
+        } else {
+            const auto& icon = source.button.iconSvg;
+            entry.button =
+                std::make_unique<SvgButton>(source.id, icon.toRawUTF8(), icon.getNumBytesAsUTF8());
+            auto& button = *entry.button;
+            button.setNormalColor(ActiveTheme::TEXT_SECONDARY);
+            button.setHoverColor(ActiveTheme::TEXT_PRIMARY);
+            button.setPressedColor(ActiveTheme::ACCENT_PRIMARY);
+            button.setNormalBackgroundColor(ActiveTheme::TRANSPORT_TILE);
+            button.setHoverBackgroundColor(ActiveTheme::TRANSPORT_TILE);
+            button.setBorderColor(ActiveTheme::TRANSPORT_WELL_BORDER);
+            button.setBorderThickness(1.0f);
+            button.onClick = [this, id = source.id] {
+                const auto* registered = TransportExtensions::getInstance().find(id);
+                for (const auto& placed : extensionButtons_)
+                    if (placed.id == id && registered != nullptr && registered->onClick)
+                        registered->onClick(placed.button->getScreenBounds());
+            };
+            addChildComponent(button);
+        }
+        entry.button->setTooltip(source.button.tooltip);
+        next.push_back(std::move(entry));
+    }
+    for (auto& dropped : extensionButtons_)
+        if (dropped.button != nullptr)
+            removeChildComponent(dropped.button.get());
+    extensionButtons_ = std::move(next);
+    resized();
+}
+
+void TransportPanel::changeListenerCallback(juce::ChangeBroadcaster*) {
+    syncExtensionButtons();
+}
+
+void TransportPanel::paintExtensionStatus(juce::Graphics& g) const {
+    for (const auto& placed : extensionButtons_) {
+        if (!placed.button->isVisible())
+            continue;
+        const auto* registered = TransportExtensions::getInstance().find(placed.id);
+        if (registered == nullptr || !registered->status)
+            continue;
+        const auto bounds = placed.button->getBounds().toFloat();
+        const float size = bounds.getWidth() / 4.0f;
+        const auto dot = juce::Rectangle<float>(size, size)
+                             .withPosition(bounds.getRight() - size - 2.0f, bounds.getY() + 2.0f);
+        g.setColour(ActiveTheme::getColour(*registered->status));
+        g.fillEllipse(dot);
+    }
 }
 
 void TransportPanel::setupTransportButtons() {
@@ -830,17 +953,13 @@ void TransportPanel::setupTransportButtons() {
 }
 
 void TransportPanel::showPunchRangePopup() {
-    const auto toBeats = [this](double seconds) {
-        return seconds >= 0.0 ? (seconds * currentTempo) / 60.0 : 0.0;
-    };
     const auto boxWidth =
         transport::measureTextWidths(timecodeBarDigits_, timeSignatureNumerator).timecodeBox;
     auto popup = std::make_unique<PunchRangePopup>(
-        toBeats(cachedPunchStart), toBeats(cachedPunchEnd), timeSignatureNumerator,
+        juce::jmax(0.0, cachedPunchStart), juce::jmax(0.0, cachedPunchEnd), timeSignatureNumerator,
         timeSignatureDenominator, boxWidth, [this](double startBeats, double endBeats) {
             if (onPunchRegionEdit)
-                onPunchRegionEdit((startBeats * 60.0) / currentTempo,
-                                  (endBeats * 60.0) / currentTempo);
+                onPunchRegionEdit(startBeats, endBeats);
         });
     const auto anchor = layout_.punchFrame.isEmpty() ? layout_.overflow : layout_.punchFrame;
     juce::CallOutBox::launchAsynchronously(std::move(popup), localAreaToGlobal(anchor), nullptr);
@@ -866,18 +985,14 @@ void TransportPanel::setupTimeDisplayBoxes() {
     // Selection start/end
     setupBBTLabel(selectionStartLabel, accentBlue);
     selectionStartLabel->onValueChange = [this]() {
-        double startBeats = selectionStartLabel->getValue();
-        double startSeconds = (startBeats * 60.0) / currentTempo;
         if (onTimeSelectionEdit)
-            onTimeSelectionEdit(startSeconds, cachedSelectionEnd);
+            onTimeSelectionEdit(selectionStartLabel->getValue(), selectionEndLabel->getValue());
     };
 
     setupBBTLabel(selectionEndLabel, accentBlue);
     selectionEndLabel->onValueChange = [this]() {
-        double endBeats = selectionEndLabel->getValue();
-        double endSeconds = (endBeats * 60.0) / currentTempo;
         if (onTimeSelectionEdit)
-            onTimeSelectionEdit(cachedSelectionStart, endSeconds);
+            onTimeSelectionEdit(selectionStartLabel->getValue(), selectionEndLabel->getValue());
     };
 
     // Loop start/end — always enabled so interaction auto-enables looping
@@ -897,19 +1012,15 @@ void TransportPanel::setupTimeDisplayBoxes() {
     setupBBTLabel(loopStartLabel, dimColour);
     loopStartLabel->onValueChange = [this, enableLoopIfNeeded]() {
         enableLoopIfNeeded();
-        double startBeats = loopStartLabel->getValue();
-        double startSeconds = (startBeats * 60.0) / currentTempo;
         if (onLoopRegionEdit)
-            onLoopRegionEdit(startSeconds, cachedLoopEnd);
+            onLoopRegionEdit(loopStartLabel->getValue(), loopEndLabel->getValue());
     };
 
     setupBBTLabel(loopEndLabel, dimColour);
     loopEndLabel->onValueChange = [this, enableLoopIfNeeded]() {
         enableLoopIfNeeded();
-        double endBeats = loopEndLabel->getValue();
-        double endSeconds = (endBeats * 60.0) / currentTempo;
         if (onLoopRegionEdit)
-            onLoopRegionEdit(cachedLoopStart, endSeconds);
+            onLoopRegionEdit(loopStartLabel->getValue(), loopEndLabel->getValue());
     };
 
     // Playhead position
@@ -939,7 +1050,7 @@ void TransportPanel::setupTimeDisplayBoxes() {
     endOnHover(*loopStartLabel, *loopEndLabel);
 
     // Initialize displays
-    setPlayheadPosition(0.0);
+    setPlayheadPosition(0.0, 0.0);
     setEditCursorPosition(0.0);
 }
 
@@ -1258,34 +1369,29 @@ void TransportPanel::setAbletonLink(bool enabled) {
     linkChip->setOn(enabled);
 }
 
-void TransportPanel::setPlayheadPosition(double positionInSeconds) {
-    cachedPlayheadPosition = positionInSeconds;
-    if (auto text = transport::clockText(positionInSeconds); text != clockText_) {
+void TransportPanel::setPlayheadPosition(double beats, double seconds) {
+    cachedPlayheadBeats = beats;
+    cachedPlayheadSeconds = seconds;
+    if (auto text = transport::clockText(seconds); text != clockText_) {
         clockText_ = text;
         repaint(layout_.clock);
     }
 
-    // Convert seconds to beats
-    double beats = (positionInSeconds * currentTempo) / 60.0;
     playheadPositionLabel->setValue(beats, juce::dontSendNotification);
     refitTimecodes();
 }
 
-void TransportPanel::setEditCursorPosition(double positionInSeconds) {
-    cachedEditCursorPosition = positionInSeconds;
-
-    double beats = (positionInSeconds * currentTempo) / 60.0;
+void TransportPanel::setEditCursorPosition(double beats) {
+    cachedEditCursorBeats = beats;
     editCursorLabel->setValue(beats, juce::dontSendNotification);
 }
 
-void TransportPanel::setTimeSelection(double startTime, double endTime, bool hasSelection) {
-    cachedSelectionStart = startTime;
-    cachedSelectionEnd = endTime;
+void TransportPanel::setTimeSelection(double startBeats, double endBeats, bool hasSelection) {
+    cachedSelectionStart = startBeats;
+    cachedSelectionEnd = endBeats;
     cachedSelectionActive = hasSelection;
 
     if (hasSelection) {
-        double startBeats = (startTime * currentTempo) / 60.0;
-        double endBeats = (endTime * currentTempo) / 60.0;
         selectionStartLabel->setValue(startBeats, juce::dontSendNotification);
         selectionEndLabel->setValue(endBeats, juce::dontSendNotification);
     } else {
@@ -1301,9 +1407,9 @@ void TransportPanel::setTimeSelection(double startTime, double endTime, bool has
     refitTimecodes();
 }
 
-void TransportPanel::setLoopRegion(double startTime, double endTime, bool loopEnabled) {
-    cachedLoopStart = startTime;
-    cachedLoopEnd = endTime;
+void TransportPanel::setLoopRegion(double startBeats, double endBeats, bool loopEnabled) {
+    cachedLoopStart = startBeats;
+    cachedLoopEnd = endBeats;
     cachedLoopEnabled = loopEnabled;
 
     // Sync loop button state
@@ -1312,10 +1418,8 @@ void TransportPanel::setLoopRegion(double startTime, double endTime, bool loopEn
         loopButton->setActive(isLooping);
     }
 
-    bool hasLoop = startTime >= 0 && endTime > startTime;
+    bool hasLoop = startBeats >= 0 && endBeats > startBeats;
     if (hasLoop) {
-        double startBeats = (startTime * currentTempo) / 60.0;
-        double endBeats = (endTime * currentTempo) / 60.0;
         loopStartLabel->setValue(startBeats, juce::dontSendNotification);
         loopEndLabel->setValue(endBeats, juce::dontSendNotification);
     } else {
@@ -1332,10 +1436,10 @@ void TransportPanel::setLoopRegion(double startTime, double endTime, bool loopEn
     refitTimecodes();
 }
 
-void TransportPanel::setPunchRegion(double startTime, double endTime, bool punchInEnabled,
+void TransportPanel::setPunchRegion(double startBeats, double endBeats, bool punchInEnabled,
                                     bool punchOutEnabled) {
-    cachedPunchStart = startTime;
-    cachedPunchEnd = endTime;
+    cachedPunchStart = startBeats;
+    cachedPunchEnd = endBeats;
     cachedPunchInEnabled = punchInEnabled;
     cachedPunchOutEnabled = punchOutEnabled;
 
@@ -1368,8 +1472,8 @@ void TransportPanel::setTimeSignature(int numerator, int denominator) {
         label->setTimeSignature(timeSignatureNumerator, timeSignatureDenominator);
 
     // Refresh all displays with new time signature
-    setPlayheadPosition(cachedPlayheadPosition);
-    setEditCursorPosition(cachedEditCursorPosition);
+    setPlayheadPosition(cachedPlayheadBeats, cachedPlayheadSeconds);
+    setEditCursorPosition(cachedEditCursorBeats);
     setTimeSelection(cachedSelectionStart, cachedSelectionEnd, cachedSelectionActive);
     setLoopRegion(cachedLoopStart, cachedLoopEnd, cachedLoopEnabled);
     setPunchRegion(cachedPunchStart, cachedPunchEnd, cachedPunchInEnabled, cachedPunchOutEnabled);
@@ -1380,13 +1484,6 @@ void TransportPanel::setTimeSignature(int numerator, int denominator) {
 void TransportPanel::setTempo(double bpm) {
     currentTempo = clampBpm(bpm);
     tempoLabel->setValue(currentTempo, juce::dontSendNotification);
-
-    // Refresh all displays with new tempo
-    setPlayheadPosition(cachedPlayheadPosition);
-    setEditCursorPosition(cachedEditCursorPosition);
-    setTimeSelection(cachedSelectionStart, cachedSelectionEnd, cachedSelectionActive);
-    setLoopRegion(cachedLoopStart, cachedLoopEnd, cachedLoopEnabled);
-    setPunchRegion(cachedPunchStart, cachedPunchEnd, cachedPunchInEnabled, cachedPunchOutEnabled);
 }
 
 void TransportPanel::setAutomationWriteEnabled(bool enabled) {
@@ -1466,9 +1563,9 @@ void TransportPanel::setSnapEnabled(bool enabled) {
 
 void TransportPanel::refitTimecodes() {
     const int digits = transport::timecodeBarDigits(
-        {playheadPositionLabel->getValue(), (cachedPunchStart * currentTempo) / 60.0,
-         (cachedPunchEnd * currentTempo) / 60.0, selectionStartLabel->getValue(),
-         selectionEndLabel->getValue(), loopStartLabel->getValue(), loopEndLabel->getValue()},
+        {playheadPositionLabel->getValue(), cachedPunchStart, cachedPunchEnd,
+         selectionStartLabel->getValue(), selectionEndLabel->getValue(), loopStartLabel->getValue(),
+         loopEndLabel->getValue()},
         timeSignatureNumerator, timeSignatureDenominator);
     if (digits == timecodeBarDigits_)
         return;

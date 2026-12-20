@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "core/AppPaths.hpp"
 #include "engine/PluginScanCoordinator.hpp"
 
 using Catch::Matchers::ContainsSubstring;
@@ -71,7 +72,7 @@ TEST_CASE("getScanReportFile returns expected path", "[scan-report]") {
     auto reportFile = coordinator.getScanReportFile();
 
     CHECK(reportFile.getFileName() == "last_scan_report.txt");
-    CHECK(reportFile.getParentDirectory().getFileName() == "MAGDA");
+    CHECK(reportFile.getParentDirectory() == magda::paths::dataDir());
 }
 
 // ============================================================================

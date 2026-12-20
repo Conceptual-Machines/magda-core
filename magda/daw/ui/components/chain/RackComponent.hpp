@@ -19,6 +19,7 @@
 #include "ui/components/common/PresetSelector.hpp"
 #include "ui/components/common/SvgButton.hpp"
 #include "ui/components/mixer/LevelMeter.hpp"
+#include "ui/state/RackViewExtensions.hpp"
 
 namespace magda::daw::ui {
 
@@ -34,6 +35,9 @@ class ChainPanel;
  */
 class RackComponent : public NodeComponent, public juce::Timer {
   public:
+    /// The chain list's tabs (#1808).
+    enum class ChainView { Mix, Key, Velocity, Fade, Time };
+
     // Constructor for top-level rack (in track)
     RackComponent(magda::TrackId trackId, const magda::RackInfo& rack);
 
@@ -123,14 +127,16 @@ class RackComponent : public NodeComponent, public juce::Timer {
     int headerWidth() const;
     void layoutChainList(juce::Rectangle<int> list);
 
-    /// The chain list's tabs (#1808).
-    enum class ChainView { Mix, Key, Velocity, Fade };
-    /// The views this rack tabs between: no KEY inside a pad, which plays one note (#3144).
+    /// The ticked views: no KEY inside a pad, which plays one note (#3144).
     std::vector<ChainView> shownChainViews() const;
     juce::Rectangle<int> chainTabBounds(ChainView view) const;
     void setChainView(ChainView view);
+    void syncChainTabs(const magda::RackInfo& rack);
+    void showChainTabsMenu();
     ChainView chainView_ = ChainView::Mix;
     juce::Rectangle<int> chainTabsArea_;
+    /// The rack's saved tabs, or its default when it has none saved.
+    int chainTabs_ = magda::chain_tabs::All;
 
     /// The rack's chain selector, at the foot of the sidebar.
     std::unique_ptr<ChainSelectorControl> selector_;
@@ -188,6 +194,12 @@ class RackComponent : public NodeComponent, public juce::Timer {
     bool faceplateShown_ = true;
     bool bandsShown_ = true;
     bool chainShown_ = true;
+    /// Extensions' views of this rack, each a panel after the chain list with its own sidebar
+    /// toggle under a rule (#3579).
+    std::unique_ptr<magda::RackViewHost> viewHost_;
+    std::vector<std::unique_ptr<magda::SvgButton>> viewToggles_;
+    juce::Rectangle<int> viewRule_;
+    void syncExtensionViews();
     void toggleListView(bool faceplate);
     void toggleChainView();
     void syncMultiband(const magda::RackInfo& rack);
@@ -215,6 +227,9 @@ class RackComponent : public NodeComponent, public juce::Timer {
     void onModSyncDivisionChangedInternal(int modIndex, magda::SyncDivision division) override;
     void onModTriggerModeChangedInternal(int modIndex, magda::LFOTriggerMode mode) override;
     void onModAudioAttackChangedInternal(int modIndex, float ms) override;
+    void onModStartDelayChangedInternal(int modIndex, const magda::ChainNoteDelay& delay) override;
+    void onModVelocityDepthChangedInternal(int modIndex, float depth) override;
+    void onModVelocityCurveChangedInternal(int modIndex, float curve) override;
     void onModAudioReleaseChangedInternal(int modIndex, float ms) override;
     void onModEnvelopeChangedInternal(int modIndex, const magda::ModInfo& mod) override;
     void onModRandomChangedInternal(int modIndex, const magda::ModInfo& mod) override;
@@ -225,8 +240,8 @@ class RackComponent : public NodeComponent, public juce::Timer {
     void onMacroNameChangedInternal(int macroIndex, const juce::String& name) override;
     void onModClickedInternal(int modIndex) override;
     void onMacroClickedInternal(int macroIndex) override;
-    void onAddModRequestedInternal(int slotIndex, magda::ModType type,
-                                   magda::LFOWaveform waveform) override;
+    void onAddModRequestedInternal(int slotIndex, magda::ModType type, magda::LFOWaveform waveform,
+                                   const juce::String& extensionType) override;
     void onModRemoveRequestedInternal(int modIndex) override;
     void onModEnableToggledInternal(int modIndex, bool enabled) override;
 

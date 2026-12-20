@@ -9,6 +9,7 @@
 #include "../../core/ClipCommands.hpp"
 #include "../../core/ClipManager.hpp"
 #include "../../core/UpdateChecker.hpp"
+#include "../components/common/MagdaAlertWindow.hpp"
 #include "../dialogs/AboutDialog.hpp"
 #include "../dialogs/ExportAudioDialog.hpp"
 #include "../dialogs/ExportMidiDialog.hpp"
@@ -31,8 +32,10 @@
 #include "core/TrackPropertyCommands.hpp"
 #include "core/UndoManager.hpp"
 #include "core/ViewModeController.hpp"
+#include "extensions/Extension.hpp"
 #include "project/MediaCollector.hpp"
 #include "project/ProjectManager.hpp"
+#include "project/VersionHistory.hpp"
 
 namespace magda {
 
@@ -150,6 +153,22 @@ std::vector<ProjectManager::MissingMediaFile> stillReferenced(
         return !referencedPaths.contains(file.path);
     });
     return files;
+}
+
+/// What Save As does once the file is written: report a failure, or list the project as recent.
+void savedAs(bool saved) {
+    auto& projectManager = ProjectManager::getInstance();
+    if (!saved) {
+        juce::AlertWindow::showMessageBoxAsync(
+            juce::AlertWindow::WarningIcon, tr("dialogs.save_project_as"),
+            tr("dialogs.error.save_failed") + " " + projectManager.getLastError());
+        return;
+    }
+    // The saved path, which Save As may have wrapped in a folder.
+    auto& config = Config::getInstance();
+    config.addRecentProject(projectManager.getCurrentProjectFile().getFullPathName().toStdString());
+    config.save();
+    MenuManager::getInstance().menuItemsChanged();
 }
 
 }  // namespace
@@ -713,29 +732,19 @@ void MainWindow::setupMenuCallbacks() {
                     file = file.withFileExtension(".mgd");
                 }
 
-                auto& projectManager = ProjectManager::getInstance();
-                if (!projectManager.saveProjectAs(file)) {
-                    juce::AlertWindow::showMessageBoxAsync(
-                        juce::AlertWindow::WarningIcon, tr("dialogs.save_project_as"),
-                        tr("dialogs.error.save_failed") + " " + projectManager.getLastError());
-                } else {
-                    // Use actual saved path (saveProjectAs may wrap in subdirectory)
-                    auto& config = Config::getInstance();
-                    config.addRecentProject(
-                        projectManager.getCurrentProjectFile().getFullPathName().toStdString());
-                    config.save();
-                    MenuManager::getInstance().menuItemsChanged();
-                }
+                ProjectManager::getInstance().saveProjectInBackground(file, savedAs);
             });
             return;
         }
 
         // File path exists, just save
-        if (!projectManager.saveProject()) {
-            juce::AlertWindow::showMessageBoxAsync(
-                juce::AlertWindow::WarningIcon, tr("dialogs.save_project"),
-                tr("dialogs.error.save_failed") + " " + projectManager.getLastError());
-        }
+        projectManager.saveProjectInBackground([](bool saved) {
+            if (!saved)
+                juce::AlertWindow::showMessageBoxAsync(
+                    juce::AlertWindow::WarningIcon, tr("dialogs.save_project"),
+                    tr("dialogs.error.save_failed") + " " +
+                        ProjectManager::getInstance().getLastError());
+        });
     };
 
     callbacks.onSaveProjectAs = [this]() {
@@ -772,20 +781,61 @@ void MainWindow::setupMenuCallbacks() {
                 file = file.withFileExtension(".mgd");
             }
 
-            auto& projectManager = ProjectManager::getInstance();
-            if (!projectManager.saveProjectAs(file)) {
-                juce::AlertWindow::showMessageBoxAsync(
-                    juce::AlertWindow::WarningIcon, "Save Project As",
-                    "Failed to save project: " + projectManager.getLastError());
-            } else {
-                // Use actual saved path (saveProjectAs may wrap in subdirectory)
-                auto& config = Config::getInstance();
-                config.addRecentProject(
-                    projectManager.getCurrentProjectFile().getFullPathName().toStdString());
-                config.save();
-                MenuManager::getInstance().menuItemsChanged();
-            }
+            ProjectManager::getInstance().saveProjectInBackground(file, savedAs);
         });
+    };
+
+    callbacks.onCommitVersion = [this]() {
+        auto& projects = ProjectManager::getInstance();
+        if (!projects.hasOpenProject() || !projects.getCurrentProjectFile().existsAsFile()) {
+            juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon,
+                                                   tr("versions.commit.title"),
+                                                   tr("versions.alert.save_first"));
+            return;
+        }
+        auto* prompt =
+            new MagdaAlertWindow(tr("versions.commit.title"), tr("versions.commit.prompt"),
+                                 juce::MessageBoxIconType::NoIcon, this);
+        prompt->addTextEditor("message", {});
+        prompt->addButton(tr("versions.commit.button"), 1);
+        prompt->addButton(tr("dialogs.cancel"), 0);
+        prompt->enterModalState(
+            true, juce::ModalCallbackFunction::create([prompt](int result) {
+                const auto message = prompt->getTextEditorContents("message").trim();
+                delete prompt;
+                if (result != 1)
+                    return;
+                const auto committed = VersionHistory::getInstance().active()->commit(message);
+                if (committed.failed())
+                    juce::AlertWindow::showMessageBoxAsync(
+                        juce::AlertWindow::WarningIcon, tr("versions.commit.title"),
+                        tr("versions.alert.commit_failed") + " " + committed.getErrorMessage());
+            }),
+            false);
+    };
+
+    callbacks.onRestoreVersion = [this](const VersionHistoryEntry& entry) {
+        auto safeThis = juce::Component::SafePointer<MainWindow>(this);
+        const auto source = VersionHistory::getInstance().active();
+        const auto restored = source->restore(entry, [safeThis](const ProjectInfo& info) {
+            if (!safeThis || !safeThis->mainComponent || !safeThis->mainComponent->mainView)
+                return;
+            auto& tc = safeThis->mainComponent->mainView->getTimelineController();
+            tc.restoreProjectState(info.tempo, info.timeSignatureNumerator,
+                                   info.timeSignatureDenominator, info.loopEnabled,
+                                   info.loopStartBeats, info.loopEndBeats, info.markers,
+                                   info.timelineLengthBars);
+            safeThis->mainComponent->mainView->applyInitialZoomForProject(info);
+        });
+        if (restored.failed()) {
+            juce::AlertWindow::showMessageBoxAsync(
+                juce::AlertWindow::WarningIcon, tr("versions.restore.button"),
+                tr("versions.alert.restore_failed") + " " + restored.getErrorMessage());
+            return;
+        }
+        SelectionManager::getInstance().clearSelection();
+        if (mainComponent && mainComponent->mainView)
+            mainComponent->mainView->getTimelineController().dispatch(ClearTimeSelectionEvent{});
     };
 
     callbacks.onCollectFiles = [this]() {
@@ -1340,7 +1390,7 @@ void MainWindow::setupMenuCallbacks() {
                     tr("dialogs.updates.available_body")
                         .replace("{0}", r.latestVersion)
                         .replace("{1}", r.currentVersion)
-                        .replace("{2}", magda::technicalText(magda::TechnicalTextToken::Magda)),
+                        .replace("{2}", extensions::currentEdition().productName),
                     tr("dialogs.updates.view_release"), tr("dialogs.cancel"), nullptr,
                     juce::ModalCallbackFunction::create([url = r.releaseUrl](int result) {
                         if (result == 1 && url.isNotEmpty())
@@ -1351,7 +1401,7 @@ void MainWindow::setupMenuCallbacks() {
                     juce::AlertWindow::InfoIcon, tr("dialogs.updates.title"),
                     tr("dialogs.updates.up_to_date")
                         .replace("{0}", r.currentVersion)
-                        .replace("{1}", magda::technicalText(magda::TechnicalTextToken::Magda)));
+                        .replace("{1}", extensions::currentEdition().productName));
             }
         });
     };

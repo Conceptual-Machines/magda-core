@@ -3,7 +3,7 @@
 
 // Tests for the MPE pitch glide curve (#2198): the shape a note's per-note
 // pitch expression takes between two authored points, and the inverse a drag
-// uses to bend it. Headless — plain points in, semitones out.
+// uses to bend it. Headless - plain points in, semitones out.
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>

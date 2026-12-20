@@ -12,7 +12,8 @@
 
 #include "magda/daw/audio/analysis/SpeechAnalysis.hpp"
 
-/// @file Phrase, breath and silence regions on synthetic takes with known positions (#3444).
+/// @file Phrase, breath and silence regions on synthetic takes with known positions (#3444), and
+/// where an instrument plays (#3494).
 
 using namespace magda::audio;
 using Catch::Approx;
@@ -81,6 +82,17 @@ struct Take {
         }
     }
 
+    /// White noise with 5 ms ramps: an unvoiced drum hit, or bleed under the whole take.
+    void burst(double start, double end, double rmsDb) {
+        const double amplitude = std::pow(10.0, rmsDb / 20.0);
+        for (auto i = at(start); i < at(end); ++i) {
+            const double t = static_cast<double>(i - at(start)) / kRate;
+            samples[i] += static_cast<float>(amplitude *
+                                             std::min({1.0, t / 0.005, (end - start - t) / 0.005}) *
+                                             gaussian(engine));
+        }
+    }
+
     void tone(double start, double end, double peak, double frequency) {
         for (auto i = at(start); i < at(end); ++i) {
             const double t = static_cast<double>(i - at(start)) / kRate;
@@ -99,6 +111,12 @@ struct Take {
         return analyser.finish();
     }
 };
+
+SpeechAnalysisOptions activity() {
+    SpeechAnalysisOptions options;
+    options.mode = SpeechAnalysisMode::Activity;
+    return options;
+}
 
 /// Two phrases, a breath between them, then a phrase with a short pause inside it.
 Take conversation() {
@@ -267,4 +285,58 @@ TEST_CASE("Digital silence is one silence and no phrases", "[speech_analysis]") 
     CHECK(result.breaths.empty());
     REQUIRE(result.silences.size() == 1);
     CHECK(result.silences[0].end == Approx(2.0).margin(1.0e-3));
+}
+
+TEST_CASE("Activity mode finds unvoiced hits that speech finds no phrase in", "[speech_analysis]") {
+    Take take(4.0);
+    take.burst(0.5, 0.7, -12.0);
+    take.burst(1.5, 1.7, -20.0);
+    take.burst(2.5, 2.7, -12.0);
+
+    CHECK(take.analyse().phrases.empty());
+    const auto result = take.analyse(activity());
+    REQUIRE(result.phrases.size() == 3);
+    const double starts[] = {0.5, 1.5, 2.5};
+    for (std::size_t i = 0; i < 3; ++i) {
+        CHECK(result.phrases[i].start == Approx(starts[i]).margin(kTolerance));
+        CHECK(result.phrases[i].end == Approx(starts[i] + 0.2).margin(kTolerance));
+    }
+    CHECK(result.phrases[1].loudness - result.phrases[0].loudness == Approx(-8.0).margin(0.5));
+    CHECK(result.breaths.empty());
+    CHECK(result.silences.size() == 4);
+}
+
+TEST_CASE("Bleed between the hits of a spot mic is silence", "[speech_analysis]") {
+    Take take(4.0);
+    take.burst(0.0, 4.0, -45.0);
+    take.burst(1.0, 1.3, -10.0);
+    take.burst(2.5, 2.8, -10.0);
+    const auto result = take.analyse(activity());
+
+    REQUIRE(result.phrases.size() == 2);
+    CHECK(result.phrases[0].start == Approx(1.0).margin(kTolerance));
+    CHECK(result.phrases[1].end == Approx(2.8).margin(kTolerance));
+    CHECK(result.thresholdDb > -40.0);
+}
+
+TEST_CASE("A part that plays throughout is one region", "[speech_analysis]") {
+    Take take(4.0);
+    take.tone(0.0, 4.0, 0.1, 997.0);
+    const auto result = take.analyse(activity());
+
+    REQUIRE(result.phrases.size() == 1);
+    CHECK(result.phrases[0].start == Approx(0.0).margin(kTolerance));
+    CHECK(result.phrases[0].end == Approx(4.0).margin(kTolerance));
+    CHECK(result.phrases[0].loudness == Approx(-23.01).margin(0.2));
+}
+
+TEST_CASE("A region's loudness leaves out the short gaps it joins over", "[speech_analysis]") {
+    Take take(4.0);
+    take.tone(1.0, 1.5, 0.1, 997.0);
+    take.tone(1.6, 2.1, 0.1, 997.0);
+    const auto result = take.analyse(activity());
+
+    REQUIRE(result.phrases.size() == 1);
+    CHECK(result.phrases[0].end == Approx(2.1).margin(kTolerance));
+    CHECK(result.phrases[0].loudness == Approx(-23.01).margin(0.3));
 }

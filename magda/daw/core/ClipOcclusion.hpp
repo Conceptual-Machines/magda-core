@@ -4,6 +4,7 @@
 #pragma once
 
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "ClipInfo.hpp"
@@ -105,5 +106,15 @@ std::vector<BeatRange> computeBothPlayRanges(const std::vector<ClipInfo>& trackC
  */
 std::vector<BeatRange> computeShowThroughRanges(const std::vector<ClipInfo>& trackClips,
                                                 ClipId clipId);
+
+/**
+ * @brief The lane as a drop of @p placed would leave it, for drawing it mid-drag (#3664).
+ *
+ * Kept, the placed clips and what they overlap play through, audio pairs crossfading.
+ * Otherwise what they cover is trimmed off, as ClipManager::resolveOverlaps does, except
+ * @p movingWith: what a moved clip already played through with.
+ */
+void previewDropOutcome(std::vector<ClipInfo>& trackClips, const std::unordered_set<ClipId>& placed,
+                        bool keepsOverlap, const std::unordered_set<ClipId>& movingWith = {});
 
 }  // namespace magda

@@ -53,7 +53,7 @@ struct HeldRouter {
     }
 
     /// Look a value up by what it addressed. A drain walks the slot table, so
-    /// what came out is a set rather than a sequence — asserting on position
+    /// what came out is a set rather than a sequence - asserting on position
     /// would be asserting on the slot layout.
     float valueFor(OscCommandKind kind, int index = 0, int subIndex = 0) const {
         for (const auto& entry : sink->applied)
@@ -198,7 +198,7 @@ TEST_CASE("Non-finite arguments never reach the model", "[osc][router]") {
 }
 
 TEST_CASE("An argument we cannot read is not the same as none", "[osc][router]") {
-    // For a toggle, the *absence* of an argument is the request — flip. So a
+    // For a toggle, the *absence* of an argument is the request - flip. So a
     // message carrying something unreadable must be ignored rather than read as
     // bare, or a surface speaking an unknown dialect flips mutes.
     HeldRouter r;
@@ -287,7 +287,7 @@ TEST_CASE("A drain yields even while commands keep arriving", "[osc][router]") {
     // cap the loop below never terminates.
     //
     // The cap is also why the follow-up drain must be posted rather than run
-    // through the configured scheduler — the default one applies inline when
+    // through the configured scheduler - the default one applies inline when
     // already on the message thread, which would recurse a stack level per
     // batch instead of yielding. That path needs two threads to reach, so it
     // is not reproducible here; what is testable is the bound it protects.
@@ -374,7 +374,7 @@ TEST_CASE("Separate addresses keep separate values", "[osc][router]") {
 TEST_CASE("A value arriving during a drain is not stranded", "[osc][router]") {
     // The drain releases its scheduled flag before walking the table rather
     // than after. The difference only shows for a value published while a drain
-    // is already running — the ordinary case for a surface that never stops
+    // is already running - the ordinary case for a surface that never stops
     // sending. If that value could not schedule the next drain, the last
     // position of a fader the user has just let go of would sit unapplied until
     // they touched it again.
@@ -503,7 +503,7 @@ TEST_CASE("A seek lands after the locate it was sent with", "[osc][router]") {
 
 TEST_CASE("A seek with nothing to carry is declined", "[osc][router]") {
     // A bare address says nothing about how far, and a zero delta says to move
-    // nowhere. Neither is a release edge to be swallowed silently — there is
+    // nowhere. Neither is a release edge to be swallowed silently - there is
     // simply nothing to do, and applying either would be inventing a distance.
     HeldRouter r;
     REQUIRE_FALSE(r.send(juce::OSCMessage("/magda/transport/seek")));

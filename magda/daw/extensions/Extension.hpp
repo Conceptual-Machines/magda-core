@@ -14,6 +14,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -21,29 +22,46 @@
 namespace magda {
 class AudioEngine;
 class MainWindow;
+class VersionHistorySource;
 }  // namespace magda
+
+namespace magda::remote {
+class RemoteApiService;
+}  // namespace magda::remote
 
 namespace magda::extensions {
 
-/** @brief The product name shown in the title bar, splash and About box. */
+/** @brief How the app names itself, and where an edition with its own releases looks for updates.
+ */
 struct Edition {
     juce::String productName = "MAGDA";
     juce::String licenseNotice = "Free software under the GNU GPL v3. Get the source code";
     juce::URL licenseUrl{"https://github.com/Conceptual-Machines/magda-core"};
+    /// The edition's own semver; empty when it ships as MAGDA_VERSION.
+    juce::String version;
+    /// Answers {"latest": {version, url}, "prerelease": {version, url}}; empty asks core's GitHub.
+    juce::URL updateFeed;
+    /// Adds headers, such as the user's sign-in, to each feed request. Runs on the checker's
+    /// thread.
+    std::function<void(juce::StringPairArray& headers)> addFeedHeaders;
+
+    /** @brief The edition's version, or MAGDA_VERSION when it names none. */
+    juce::String displayVersion() const;
 };
 
 /** @brief What an extension can reach once the main window exists. */
 struct AppContext {
     AudioEngine& engine;
     MainWindow& mainWindow;
+    /// Edit stream and operations; there whether or not a transport is listening.
+    remote::RemoteApiService& remoteApi;
 };
 
 /**
  * @brief A part of the app built outside this repository.
  *
  * Created before the splash, so edition() is read for it. onStartup() runs once the
- * main window exists and onShutdown() before it is destroyed, so UI an extension
- * attached is gone before the window it hangs off.
+ * main window and Remote API exist and onShutdown() before either is destroyed.
  */
 class Extension {
   public:
@@ -76,5 +94,12 @@ std::vector<juce::String> loadedExtensionIds();
 
 /** @brief The edition an extension supplies, or the default when none does. */
 const Edition& currentEdition();
+
+/** @brief Has the Versions tab show @p source for the open project, until it closes or another
+ *  opens (#3573). False when no project is open. */
+bool setVersionHistorySource(std::shared_ptr<VersionHistorySource> source);
+
+/** @brief Returns the Versions tab to the project's local store. */
+void clearVersionHistorySource();
 
 }  // namespace magda::extensions

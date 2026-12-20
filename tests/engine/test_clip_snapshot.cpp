@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "../MidiClipTestAccess.hpp"
 #include "clip/ClipSnapshot.hpp"
 #include "clip/ClipSnapshotCompiler.hpp"
 #include "clip/ClipSnapshotDump.hpp"
@@ -93,7 +94,7 @@ const std::string kGoldenDump =
     "    event 1 src=7 file=loop.wav rate=48000 span=6.000..14.000b 3.000..7.000s anchor=0 "
     "loop=off stretch=0 speed=1.000 bpm=120.0 reversed\n"
     "  midi clip=3 span=0.000..4.000b 0.000..2.000s events=2 on=1 off=1 ctl=0 loop=off "
-    "offset=0.000 trim=0.000\n";
+    "anchor=0.000\n";
 
 const magda::engine::AudioClipPlayback* audioClip(const ClipSnapshot& snapshot, magda::ClipId id) {
     const auto* track = snapshot.find(kTrack);
@@ -504,10 +505,9 @@ TEST_CASE("A MIDI clip carries its events, its loop and its time bend", "[engine
     clip.midiNotes.push_back(magda::MidiNote{60, 100, 0.0, 1.0, 0, {}});
     clip.midiNotes.push_back(magda::MidiNote{64, 90, 1.0, 1.0, 0, {}});
     clip.loopEnabled = true;
-    clip.loopStartBeats = 0.0;
-    clip.loopLengthBeats = 4.0;
-    clip.midiOffset = 0.5;
-    clip.midiTrimOffset = 0.25;
+    magda::test::setMidiLoopStart(clip, 0.0);
+    magda::test::setMidiLoopLength(clip, 4.0);
+    magda::test::setMidiStart(clip, 0.5);
     clip.timeBend = magda::sdk::sequencer::makeTimeBend(magda::sdk::sequencer::TimeBendShape::Rush);
     clip.timeBend.on = true;
     clip.timeBend.bars = 2;
@@ -521,10 +521,9 @@ TEST_CASE("A MIDI clip carries its events, its loop and its time bend", "[engine
     // Two notes are four messages: the model's lists are compiled into what
     // they play rather than carried for the audio thread to interpret.
     CHECK(midi.events.events.size() == 4);
-    CHECK(midi.fold.loopEnabled);
+    CHECK(midi.fold.loops());
     CHECK(midi.fold.loopLengthBeats == Approx(4.0));
-    CHECK(midi.fold.offsetBeats == Approx(0.5));
-    CHECK(midi.fold.trimOffsetBeats == Approx(0.25));
+    CHECK(midi.fold.anchorBeats == Approx(0.5));
 
     // The bend is carried with its cycle in the project's 4/4.
     CHECK(midi.bend == clip.timeBend);
@@ -736,6 +735,25 @@ TEST_CASE("A session slot's cycle is its loop region, not its placement",
     REQUIRE(nonLoopingSlot != nullptr);
     CHECK(nonLoopingSlot->lengthBeats > 0.0);
     CHECK_FALSE(nonLoopingSlot->loopBeats.has_value());
+}
+
+TEST_CASE("A MIDI session slot plays its start before the loop once", "[engine][clip][session]") {
+    auto clip = makeMidiClip(1, 0.0, 16.0);
+    clip.view = ClipView::Session;
+    clip.sceneIndex = 0;
+    clip.loopEnabled = true;
+    magda::MidiClipEdit::restore(clip, 0.0, 4.0, 4.0);
+
+    const auto snapshot = compileSession({clip}, makeTempoMap());
+    REQUIRE(snapshot.tracks.size() == 1);
+    const auto* slot = snapshot.tracks.front().slot(0);
+    REQUIRE(slot != nullptr);
+    CHECK(slot->lengthBeats == Catch::Approx(8.0));
+    REQUIRE(slot->loopBeats.has_value());
+    CHECK(*slot->loopBeats == Catch::Approx(4.0));
+    CHECK(slot->loopFromBeats == Catch::Approx(4.0));
+    REQUIRE(slot->midi.size() == 1);
+    CHECK(slot->midi.front().span.beats.length() == Catch::Approx(8.0));
 }
 
 TEST_CASE("A session slot is compiled at the origin, whatever its placement says",

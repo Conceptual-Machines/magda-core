@@ -104,6 +104,7 @@ class AraTrackEditingTest final : public juce::UnitTest {
 
         testRestoresFromTheArchive(folder);
         testFindsTheAraPluginOnATrack();
+        testHoldsTracksNotYetBound(file);
 
         magda::test::resetJuceProjectState();
         folder.deleteRecursively();
@@ -283,6 +284,73 @@ class AraTrackEditingTest final : public juce::UnitTest {
         tracks.removeDeviceFromTrack(track, id);
         expect(!magda::araPluginOnTrack(track).has_value(), "and gone with it");
         service.knownList()->removeType(plugin_);
+    }
+
+    void testHoldsTracksNotYetBound(const juce::File& file) {
+        beginTest("A track whose instance has not bound yet has its clips in the document (#3708)");
+        auto& service = magda::PluginService::getInstance();
+        if (service.knownList() == nullptr)
+            service.useOwnList();
+        // The same plugin in another format has a document of its own.
+        auto otherFormat = plugin_;
+        otherFormat.pluginFormatName = "AudioUnit";
+        otherFormat.fileOrIdentifier = "AudioUnit:MAGDA ARA Identity";
+        service.knownList()->addType(plugin_);
+        service.knownList()->addType(otherFormat);
+        service.knownList()->sendSynchronousChangeMessage();
+
+        auto& tracks = magda::TrackManager::getInstance();
+        auto& clips = magda::ClipManager::getInstance();
+        const auto waiting = tracks.createTrack("Muted vocal");
+        const auto elsewhere = tracks.createTrack("AU vocal");
+        magda::DeviceInfo vst3;
+        vst3.name = plugin_.name;
+        vst3.format = magda::PluginFormat::VST3;
+        vst3.uniqueId = plugin_.createIdentifierString();
+        auto au = vst3;
+        au.format = magda::PluginFormat::AU;
+        au.uniqueId = otherFormat.createIdentifierString();
+        // Another ARA plugin ahead of this one does not hide it.
+        tracks.addDeviceToTrack(waiting, au);
+        tracks.addDeviceToTrack(waiting, vst3);
+        tracks.addDeviceToTrack(elsewhere, au);
+        const auto waitingClip =
+            clips.createAudioClipBeats(waiting, 0.0, 4.0, file.getFullPathName());
+        const auto elsewhereClip =
+            clips.createAudioClipBeats(elsewhere, 0.0, 4.0, file.getFullPathName());
+
+        const auto media = magda::ProjectManager::getInstance().getMediaDirectory();
+        const auto archive = AraTrackEditing::archiveFile(media, plugin_.createIdentifierString());
+        {
+            AraTrackEditing editing(formats_, known_, tempo);
+            auto instance = load();
+            if (instance == nullptr)
+                return;
+            editing.attach(kTrack, *instance);
+            editing.saveArchives(media);
+
+            juce::MemoryBlock data;
+            archive.loadFileAsData(data);
+            const std::string bytes(static_cast<const char*>(data.getData()), data.getSize());
+            expect(bytes.find("clip:" + std::to_string(waitingClip) + "/event:") !=
+                       std::string::npos,
+                   "the unbound track's clip is restored with the rest");
+            expect(bytes.find("clip:" + std::to_string(elsewhereClip) + "/event:") ==
+                       std::string::npos,
+                   "the other format's track is not");
+
+            instance.reset();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+            editing.forgetProject();
+        }
+        archive.deleteFile();
+        clips.deleteClip(waitingClip);
+        clips.deleteClip(elsewhereClip);
+        tracks.deleteTrack(waiting);
+        tracks.deleteTrack(elsewhere);
+        service.knownList()->removeType(plugin_);
+        service.knownList()->removeType(otherFormat);
+        service.knownList()->sendSynchronousChangeMessage();
     }
 
     juce::AudioPluginFormatManager formats_;

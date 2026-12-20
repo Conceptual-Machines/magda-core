@@ -152,14 +152,10 @@ TEST_CASE("setSourceTempo - a typed tempo restates the beat count from the file"
     REQUIRE(event->interpBpm == Approx(DETECTED_BPM));
 }
 
-TEST_CASE("getTimelineLoopLength tracks the loop wrap after a BPM reinterpretation",
+TEST_CASE("sessionCycleBeats tracks the loop wrap after a BPM reinterpretation",
           "[clip][bpm][issue-1259]") {
-    // Regression: the session slot playhead wraps at the loop length, but the
-    // progress-bar denominator used getTimelineLength() (placement-based). After
-    // a source-BPM reinterpretation, loopLengthBeats changes while
-    // placement.lengthBeats does not, so the bar drifted out of sync with the
-    // playhead (visual only — audio loops correctly). getTimelineLoopLength()
-    // must follow the loop, matching SessionClipScheduler's playhead basis.
+    // The slot progress bar divides the playhead by this, so it follows the loop, not the
+    // placement, after a source-BPM reinterpretation changes only the loop's beats.
     ClipManager::getInstance().shutdown();
 
     auto seed = makeSessionAutoTempoClip();
@@ -169,8 +165,8 @@ TEST_CASE("getTimelineLoopLength tracks the loop wrap after a BPM reinterpretati
 
     {
         const auto* c = ClipManager::getInstance().getClip(seed.id);
-        REQUIRE(c->getTimelineLength(PROJECT_BPM) == Approx(4.0));
-        REQUIRE(c->getTimelineLoopLength(PROJECT_BPM) == Approx(2.0));
+        REQUIRE(c->placement.lengthBeats == Approx(8.0));
+        REQUIRE(c->sessionCycleBeats(PROJECT_BPM) == Approx(4.0));
     }
 
     // Reinterpret the 2s source at 240 BPM: the loop is 8 beats, the clip 16.
@@ -180,10 +176,7 @@ TEST_CASE("getTimelineLoopLength tracks the loop wrap after a BPM reinterpretati
     REQUIRE(c != nullptr);
     REQUIRE(primaryEventOf(c)->loopLengthBeats() == Approx(8.0));
     REQUIRE(c->lengthBeats == Approx(16.0));
-
-    REQUIRE(c->getTimelineLength(PROJECT_BPM) == Approx(8.0));
-    // The playhead wraps on the loop, fmod(elapsed, loopLengthBeats) in the scheduler.
-    REQUIRE(c->getTimelineLoopLength(PROJECT_BPM) == Approx(4.0));
+    REQUIRE(c->sessionCycleBeats(PROJECT_BPM) == Approx(8.0));
 }
 
 TEST_CASE("setLengthBeats - beat-length edit preserves detected BPM", "[clip][bpm][issue-1157]") {
@@ -222,7 +215,7 @@ TEST_CASE("loop-length edit does not rewrite source total beats", "[clip][bpm][i
 
     SECTION("Total beats is source interpretation, not loop length") {
         // Two beats: an explicit region is clamped to the 2 s file.
-        ClipManager::getInstance().setLoopLength(seed.id, 2.0 * 60.0 / DETECTED_BPM, PROJECT_BPM);
+        ClipManager::getInstance().setLoopLength(seed.id, 2.0 * 60.0 / DETECTED_BPM);
 
         const auto* c = ClipManager::getInstance().getClip(seed.id);
         REQUIRE(c != nullptr);
@@ -235,8 +228,7 @@ TEST_CASE("loop-length edit does not rewrite source total beats", "[clip][bpm][i
         ClipManager::getInstance().setSourceBeatCount(seed.id, 13.0);
 
         const auto* afterManual = primaryEventOf(ClipManager::getInstance().getClip(seed.id));
-        ClipManager::getInstance().setLoopLength(seed.id, 8.0 * 60.0 / afterManual->interpBpm,
-                                                 PROJECT_BPM);
+        ClipManager::getInstance().setLoopLength(seed.id, 8.0 * 60.0 / afterManual->interpBpm);
 
         const auto* c = ClipManager::getInstance().getClip(seed.id);
         REQUIRE(c != nullptr);
@@ -387,7 +379,8 @@ TEST_CASE("late source metadata does not overwrite extended clip placement",
     REQUIRE(magda::test::audioEvent(clip).interpTotalBeats == Approx(8.0));
 }
 
-TEST_CASE("resizeClip extends looped beat-mode clip placement only", "[clip][bpm][issue-1157]") {
+TEST_CASE("resizeClipBeats extends looped beat-mode clip placement only",
+          "[clip][bpm][issue-1157]") {
     ClipManager::getInstance().shutdown();
 
     auto seed = makeSessionAutoTempoClip();
@@ -399,7 +392,7 @@ TEST_CASE("resizeClip extends looped beat-mode clip placement only", "[clip][bpm
     magda::test::audioEvent(seed).setLoopLengthSeconds(8.0 * 60.0 / 172.0);
     ClipManager::getInstance().restoreClip(seed);
 
-    ClipManager::getInstance().resizeClip(seed.id, 356.0 * 60.0 / PROJECT_BPM, false, PROJECT_BPM);
+    ClipManager::getInstance().resizeClipBeats(seed.id, 356.0, false, PROJECT_BPM);
 
     const auto* c = ClipManager::getInstance().getClip(seed.id);
     REQUIRE(c != nullptr);
@@ -418,13 +411,13 @@ TEST_CASE("Interpretation operations - all derived fields agree after edit",
     auto seed = makeSessionAutoTempoClip();
     ClipManager::getInstance().restoreClip(seed);
 
-    // Combine a BPM correction with a beat-length stretch and a loop resize —
+    // Combine a BPM correction with a beat-length stretch and a loop resize -
     // the inspector and waveform display read loopLength and loopLengthBeats.
     // They must be consistent after these calls.
     ClipManager::getInstance().setSourceTempo(seed.id, 100.0);
     ClipManager::getInstance().setLengthBeats(seed.id, 6.0, PROJECT_BPM);
     const auto* primed = primaryEventOf(ClipManager::getInstance().getClip(seed.id));
-    ClipManager::getInstance().setLoopLength(seed.id, 6.0 * 60.0 / primed->interpBpm, PROJECT_BPM);
+    ClipManager::getInstance().setLoopLength(seed.id, 6.0 * 60.0 / primed->interpBpm);
 
     const auto* c = ClipManager::getInstance().getClip(seed.id);
     // Source-domain pair: loopLength must equal loopLengthBeats * 60 / source interpretation BPM.
@@ -472,7 +465,7 @@ TEST_CASE("setLengthBeats - no-op for non-autoTempo clips", "[clip][bpm][issue-1
     ClipManager::getInstance().setLengthBeats(seed.id, 8.0, PROJECT_BPM);
 
     const auto* c = ClipManager::getInstance().getClip(seed.id);
-    // Update was rejected — non-autoTempo clips don't go through this path.
+    // Update was rejected - non-autoTempo clips don't go through this path.
     REQUIRE(c->placement.lengthBeats == Approx(2.0));
     REQUIRE(c->lengthBeats == Approx(2.0));
 }
@@ -494,7 +487,7 @@ TEST_CASE("setLengthBeats - source interpretation BPM unknown leaves source-seco
     const auto* c = ClipManager::getInstance().getClip(seed.id);
     REQUIRE(c->lengthBeats == Approx(8.0));
     REQUIRE(c->getTimelineLength(PROJECT_BPM) == Approx(4.0));  // 8 beats at 120 BPM
-    // loopLength stays 0 — we only touch source-domain seconds when source interpretation BPM
+    // loopLength stays 0 - we only touch source-domain seconds when source interpretation BPM
     // is known. ClipDisplayInfo and TE have fallback paths for the pre-detection
     // window.
     REQUIRE(primaryEventOf(c)->loopLengthSeconds() == Approx(0.0));
@@ -559,8 +552,8 @@ TEST_CASE("A session drop takes the cached detection at once", "[clip][bpm][sess
     // A placeholder file has no thumbnail, so the pool supplies the length.
     SourcePool::getInstance().seedFactsForTesting(path.getFullPathName(), sourceDuration, 44100.0);
 
-    ClipId clipId = ClipManager::getInstance().createAudioClip(
-        1, 0.0, sourceDuration, path.getFullPathName(), ClipView::Session, PROJECT_BPM);
+    ClipId clipId = ClipManager::getInstance().createAudioClipBeats(
+        1, 0.0, sourceDuration * PROJECT_BPM / 60.0, path.getFullPathName(), ClipView::Session);
 
     const auto* c = ClipManager::getInstance().getClip(clipId);
     REQUIRE(c != nullptr);
@@ -643,8 +636,43 @@ TEST_CASE("audio clip manager operations accept beat placement", "[clip][bpm][be
     REQUIRE(right->placement.lengthBeats == Approx(4.0));
 }
 
+TEST_CASE("A split beat-mode clip's halves read the source at its own tempo",
+          "[clip][bpm][beats][audio][split]") {
+    ClipManager::getInstance().shutdown();
+
+    constexpr double projectBpm = 96.0;
+    constexpr double sourceBpm = 120.0;
+    auto& clipManager = ClipManager::getInstance();
+    ClipId clipId =
+        clipManager.createAudioClipBeats(1, 0.0, 8.0, "beat-split.wav", ClipView::Arrangement);
+    auto* event = clipManager.getClip(clipId)->primaryEvent();
+    REQUIRE(event != nullptr);
+    event->autoTempo = true;
+    event->interpBpm = sourceBpm;
+
+    SECTION("unwarped") {}
+    SECTION("warped") {
+        event->warpEnabled = true;
+        event->warpMarkers = {{0.0, 0.0}, {1.0, 1.4}, {3.0, 2.6}, {8.0, 8.0}};
+    }
+    const auto warping = event->warpEnabled;
+
+    const ClipId rightId = clipManager.splitClipAtBeat(clipId, 3.0, projectBpm);
+    const auto* left = primaryEventOf(clipManager.getClip(clipId));
+    const auto* right = primaryEventOf(clipManager.getClip(rightId));
+    REQUIRE(left != nullptr);
+    REQUIRE(right != nullptr);
+
+    // Three beats of a 120 BPM source are 1.5 warp seconds, whatever the project tempo.
+    const double splitSource = warping ? left->unwarpedSourceSeconds(1.5) : 1.5;
+    const double endSource = warping ? left->unwarpedSourceSeconds(4.0) : 4.0;
+    CHECK(left->loopLengthSeconds() == Approx(splitSource).margin(1e-4));
+    CHECK(right->anchorSeconds() == Approx(splitSource).margin(1e-4));
+    CHECK(right->loopLengthSeconds() == Approx(endSource - splitSource).margin(1e-4));
+}
+
 // ============================================================================
-// BPM-change invariants — the core regression suite for issue #1157.
+// BPM-change invariants - the core regression suite for issue #1157.
 //
 // Project BPM and source BPM live in different domains:
 //   - project BPM change → lengthBeats unchanged, timeline seconds follow.
@@ -659,7 +687,7 @@ TEST_CASE("Project-BPM change preserves autoTempo lengthBeats", "[clip][bpm][iss
     ClipManager::getInstance().restoreClip(seed);
 
     ClipManager::getInstance().setLengthBeats(seed.id, 24.0, PROJECT_BPM);
-    ClipManager::getInstance().setLoopLength(seed.id, 4.0 * 60.0 / DETECTED_BPM, PROJECT_BPM);
+    ClipManager::getInstance().setLoopLength(seed.id, 4.0 * 60.0 / DETECTED_BPM);
 
     const auto* c = ClipManager::getInstance().getClip(seed.id);
     REQUIRE(c->lengthBeats == Approx(24.0));
@@ -682,7 +710,7 @@ TEST_CASE("source interpretation BPM correction refits the clip around the same 
     // loop covers an 8-second source region. Its beat readout is 16 beats at 120 BPM.
     ClipManager::getInstance().setSourceTempo(seed.id, 120.0);
     ClipManager::getInstance().setLengthBeats(seed.id, 24.0, PROJECT_BPM);
-    ClipManager::getInstance().setLoopLength(seed.id, 8.0, PROJECT_BPM);
+    ClipManager::getInstance().setLoopLength(seed.id, 8.0);
 
     const auto* c = ClipManager::getInstance().getClip(seed.id);
     REQUIRE(c->getTimelineLength(PROJECT_BPM) == Approx(12.0));  // 24 × 60 / 120

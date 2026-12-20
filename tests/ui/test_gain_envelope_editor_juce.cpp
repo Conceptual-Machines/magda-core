@@ -7,6 +7,8 @@
 #include "JuceTestStateGuard.hpp"
 #include "magda/daw/core/ClipDisplayInfo.hpp"
 #include "magda/daw/core/ClipManager.hpp"
+#include "magda/daw/core/UndoManager.hpp"
+#include "magda/daw/ui/components/waveform/GainEnvelopeEditor.hpp"
 #include "magda/daw/ui/components/waveform/WaveformGridComponent.hpp"
 
 using namespace magda;
@@ -30,6 +32,65 @@ juce::Image renderEditor(ClipId clipId) {
     grid.paintEntireComponent(g, false);
     return image;
 }
+
+/// One second of source per 100 pixels, from 0 to 4 s.
+class PlainHost final : public daw::ui::GainEnvelopeHost {
+  public:
+    double pixelsPerX() const override {
+        return 100.0;
+    }
+    double xToPixel(double x) const override {
+        return x * 100.0;
+    }
+    double pixelToX(double px) const override {
+        return px / 100.0;
+    }
+    double sourceAt(double x) const override {
+        return x;
+    }
+    std::vector<double> xsOf(double sourceSeconds) const override {
+        return {sourceSeconds};
+    }
+    std::pair<double, double> xRange() const override {
+        return {0.0, 4.0};
+    }
+    bool snapsToGrid() const override {
+        return false;
+    }
+    double snapToGrid(double x) const override {
+        return x;
+    }
+    double gridSpacing() const override {
+        return 1.0;
+    }
+};
+
+/// Points its owner keeps, as a file played outside the arrangement would (#3594).
+class OwnedEnvelope final : public daw::ui::GainEnvelopeModel {
+  public:
+    bool editable() const override {
+        return true;
+    }
+    std::vector<sdk::AutomationPoint> points() const override {
+        return envelope.points;
+    }
+    void commit(ClipGainEnvelope edited) override {
+        envelope = std::move(edited);
+        ++commits;
+    }
+
+    ClipGainEnvelope envelope;
+    int commits = 0;
+};
+
+/// Adds a point as a click would; a click itself grabs focus, which needs a window on screen.
+class Editor final : public daw::ui::GainEnvelopeEditor {
+  public:
+    using daw::ui::GainEnvelopeEditor::GainEnvelopeEditor;
+    void addPoint(double x, double y) {
+        onPointAdded(x, y, CurveType::Linear);
+    }
+};
 
 }  // namespace
 
@@ -84,6 +145,33 @@ class GainEnvelopeEditorTests : public juce::UnitTest {
             juce::FileOutputStream stream(out);
             juce::PNGImageFormat().writeImageToStream(image, stream);
             expect(image.isValid());
+            magda::test::resetJuceProjectState();
+        }
+
+        beginTest("The editor edits an envelope its owner keeps, outside any clip (#3594)");
+        {
+            magda::test::resetJuceProjectState();
+            PlainHost host;
+            OwnedEnvelope owned;
+            Editor editor(host);
+            editor.setSize(408, 200);
+            editor.setModel(&owned);
+
+            const auto undoBefore = UndoManager::getInstance().canUndo();
+            editor.addPoint(2.0, 0.5);
+            expectEquals(owned.commits, 1);
+            expectEquals(static_cast<int>(owned.envelope.points.size()), 1);
+            expect(owned.envelope.points[0].id != sdk::kInvalidAutomationPointId);
+            expectWithinAbsoluteError(owned.envelope.points[0].beatPosition, 2.0, 1e-9);
+            expect(UndoManager::getInstance().canUndo() == undoBefore,
+                   "an owner's commit went through the clip undo");
+
+            editor.refresh();
+            expectEquals(static_cast<int>(editor.getPoints().size()), 1);
+
+            editor.setModel(nullptr);
+            editor.addPoint(3.0, 0.5);
+            expectEquals(owned.commits, 1, "an editor with no model committed");
             magda::test::resetJuceProjectState();
         }
     }

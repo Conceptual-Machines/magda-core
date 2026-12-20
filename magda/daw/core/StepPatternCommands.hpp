@@ -9,7 +9,7 @@
 #include <utility>
 
 #include "ChainNodePath.hpp"
-#include "CommandPattern.hpp"
+#include "DeviceStateCommands.hpp"
 #include "StepPatternState.hpp"
 
 namespace magda {
@@ -60,7 +60,7 @@ enum class StepPatternGesture { Discrete, Continuous };
 inline constexpr int kNoStepPatternGesture = 0;
 
 /// Replace a monophonic step sequencer's whole pattern.
-class SetMonoStepPatternCommand : public SnapshotCommand<juce::String> {
+class SetMonoStepPatternCommand : public AuthoredStateCommand {
   public:
     SetMonoStepPatternCommand(ChainNodePath devicePath, step_pattern::MonoPattern pattern,
                               juce::String description,
@@ -73,12 +73,9 @@ class SetMonoStepPatternCommand : public SnapshotCommand<juce::String> {
     void mergeWith(const UndoableCommand* other) override;
 
   protected:
-    juce::String captureState() override;
-    void restoreState(const juce::String& state) override;
     void performAction() override;
 
   private:
-    ChainNodePath devicePath_;
     step_pattern::MonoPattern pattern_;
     juce::String description_;
     StepPatternGesture gesture_;
@@ -86,7 +83,7 @@ class SetMonoStepPatternCommand : public SnapshotCommand<juce::String> {
 };
 
 /// Replace a polyphonic step sequencer's whole pattern.
-class SetPolyStepPatternCommand : public SnapshotCommand<juce::String> {
+class SetPolyStepPatternCommand : public AuthoredStateCommand {
   public:
     SetPolyStepPatternCommand(ChainNodePath devicePath, step_pattern::PolyPattern pattern,
                               juce::String description,
@@ -99,12 +96,9 @@ class SetPolyStepPatternCommand : public SnapshotCommand<juce::String> {
     void mergeWith(const UndoableCommand* other) override;
 
   protected:
-    juce::String captureState() override;
-    void restoreState(const juce::String& state) override;
     void performAction() override;
 
   private:
-    ChainNodePath devicePath_;
     step_pattern::PolyPattern pattern_;
     juce::String description_;
     StepPatternGesture gesture_;

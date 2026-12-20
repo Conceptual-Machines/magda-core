@@ -88,14 +88,14 @@ TEST_CASE("Scale detection: C minor with key=C ranks C Minor Aeolian first", "[s
     CHECK(top.find("Aeolian") != std::string::npos);
 }
 
-TEST_CASE("Scale detection: C minor with key=C — Aeolian above D# Major Pentatonic",
+TEST_CASE("Scale detection: C minor with key=C - Aeolian above D# Major Pentatonic",
           "[scale_detection]") {
     std::set<int> cMinor = {C, D, Eb, F, G, Ab, Bb};
 
     CHECK(ranksBefore(cMinor, "C Minor (Aeolian)", "D# Major Pentatonic", C));
 }
 
-TEST_CASE("Scale detection: C minor with key=C — Aeolian above C Minor Pentatonic",
+TEST_CASE("Scale detection: C minor with key=C - Aeolian above C Minor Pentatonic",
           "[scale_detection]") {
     std::set<int> cMinor = {C, D, Eb, F, G, Ab, Bb};
 
@@ -111,7 +111,7 @@ TEST_CASE("Scale detection: C major with key=C ranks C Major Ionian first", "[sc
     CHECK(top.find("Ionian") != std::string::npos);
 }
 
-TEST_CASE("Scale detection: C major with key=C — Ionian above pentatonic", "[scale_detection]") {
+TEST_CASE("Scale detection: C major with key=C - Ionian above pentatonic", "[scale_detection]") {
     std::set<int> cMajor = {C, D, E, F, G, A, B};
 
     CHECK(ranksBefore(cMajor, "C Major (Ionian)", "C Major Pentatonic", C));
@@ -146,7 +146,7 @@ TEST_CASE("Scale detection: Eb major with key=Eb ranks Eb Major Ionian first",
 }
 
 // ============================================================================
-// Without detected key (no preferred root) — general ranking quality
+// Without detected key (no preferred root) - general ranking quality
 // ============================================================================
 
 TEST_CASE("Scale detection: without key hint, 7-note scales rank above pentatonic",
@@ -177,7 +177,7 @@ TEST_CASE("Scale detection: C major without key hint has Ionian in top result",
 
 TEST_CASE("Scale detection: 5 notes from C minor with key=C has Aeolian in top 3",
           "[scale_detection]") {
-    // C Eb F G Bb — these are exactly C Minor Pentatonic
+    // C Eb F G Bb - these are exactly C Minor Pentatonic
     std::set<int> partial = {C, Eb, F, G, Bb};
 
     // With key hint, C Minor Aeolian should appear in top results
@@ -185,7 +185,7 @@ TEST_CASE("Scale detection: 5 notes from C minor with key=C has Aeolian in top 3
 }
 
 TEST_CASE("Scale detection: 4 notes from G major has Ionian in top 3", "[scale_detection]") {
-    // G B D F# — 4 notes from G major
+    // G B D F# - 4 notes from G major
     std::set<int> partial = {G, B, D, Gb};
 
     CHECK(topNContains(partial, "Ionian", 3));
@@ -208,11 +208,11 @@ TEST_CASE("Scale detection: single pitch class returns results", "[scale_detecti
 }
 
 // ============================================================================
-// Modes — same pitch classes, different preferred root
+// Modes - same pitch classes, different preferred root
 // ============================================================================
 
 TEST_CASE("Scale detection: D Dorian with key=D ranks D Dorian in top 3", "[scale_detection]") {
-    // D Dorian: D E F G A B C — same notes as C major
+    // D Dorian: D E F G A B C - same notes as C major
     std::set<int> notes = {D, E, F, G, A, B, C};
 
     CHECK(topNContains(notes, "Dorian", 3, D));

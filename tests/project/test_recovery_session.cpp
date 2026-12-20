@@ -121,6 +121,35 @@ TEST_CASE("A new session without an autosave cannot offer an older slot",
     REQUIRE(next.entries().size() == 1);
 }
 
+TEST_CASE("A session that wrote nothing leaves no folder behind", "[project][autosave][3740]") {
+    RecoveryFixture fixture;
+    {
+        RecoverySession kept(fixture.root, "build A");
+        fixture.write(kept, fixture.metadata());
+    }
+    { RecoverySession empty(fixture.root, "build A"); }
+    {
+        RecoverySession quit(fixture.root, "build A");
+        fixture.write(quit, fixture.metadata());
+        quit.finish();
+    }
+    REQUIRE(fixture.root.findChildFiles(juce::File::findDirectories, false).size() == 1);
+}
+
+TEST_CASE("Startup removes an unlocked empty session whatever its age",
+          "[project][autosave][3740]") {
+    RecoveryFixture fixture;
+    const auto orphan = fixture.root.getChildFile(juce::Uuid().toString());
+    REQUIRE(orphan.createDirectory());
+
+    // Five minutes on, past the grace: Windows will not set a folder's time to age it instead.
+    RecoverySession live(fixture.root, "build A");
+    live.pruneEmptySessions(juce::Time::getCurrentTime() + juce::RelativeTime::minutes(5));
+    CHECK_FALSE(orphan.exists());
+    CHECK(live.entries(true).empty());
+    CHECK(fixture.root.findChildFiles(juce::File::findDirectories, false).size() == 1);
+}
+
 TEST_CASE("Failed autosave preserves the last complete snapshot and metadata",
           "[project][autosave][2785]") {
     RecoveryFixture fixture;
@@ -244,7 +273,8 @@ TEST_CASE("Killing another process releases its recovery slot and offers it once
     REQUIRE(child.start(juce::StringArray{
         juce::File::getSpecialLocation(juce::File::currentExecutableFile).getFullPathName(),
         "[.recovery-process-helper]", "--name", fixture.root.getFullPathName()}));
-    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000.0;
+    // Bounds a hung child only: a cold start of this binary on a loaded CI machine passed 5 s.
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 60000.0;
     while (!fixture.root.getChildFile("ready").existsAsFile() && child.isRunning() &&
            juce::Time::getMillisecondCounterHiRes() < deadline)
         juce::Thread::sleep(10);

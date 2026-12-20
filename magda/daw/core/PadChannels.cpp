@@ -231,7 +231,7 @@ const TrackInfo* findChannel(const std::vector<TrackInfo>& tracks, DeviceId grid
     return findChannel(const_cast<std::vector<TrackInfo>&>(tracks), gridId, padId);
 }
 
-bool sync(std::vector<TrackInfo>& tracks, TrackId& nextTrackId, Stash* stash) {
+bool sync(std::vector<TrackInfo>& tracks, IdAllocator& trackIds, Stash* stash) {
     bool changed = false;
 
     // Two channels for one pad, a restore meeting a sync that got there first:
@@ -284,9 +284,13 @@ bool sync(std::vector<TrackInfo>& tracks, TrackId& nextTrackId, Stash* stash) {
             if (channel.audioOutputDevice == gridRoute(channel.parentId))
                 channel.audioOutputDevice = gridRoute(want.gridTrackId);
         } else {
+            // With the track ranges spent the pad goes without a channel until a sync after
+            // more are added.
+            channel.id = trackIds.take();
+            if (channel.id == INVALID_TRACK_ID)
+                continue;
             const auto* grid = trackById(tracks, want.gridTrackId);
             const auto group = groups.find({want.key.first, want.bus});
-            channel.id = nextTrackId++;
             channel.type = TrackType::Pad;
             channel.name = want.name;
             channel.colour = grid != nullptr ? grid->colour : juce::Colour();

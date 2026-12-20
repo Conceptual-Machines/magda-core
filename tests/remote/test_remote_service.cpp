@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
@@ -24,7 +25,7 @@ using magda::test::MockMagdaApi;
 namespace {
 
 /// Reads MagdaApi live state, which asserts the message thread. The Catch2
-/// runner has no MessageManager, so suspend that assertion for the file — the
+/// runner has no MessageManager, so suspend that assertion for the file - the
 /// same accommodation the existing projection tests make.
 struct MessageThreadRelaxation {
     ScopedMessageThreadAssertionDisabler disabler;
@@ -55,6 +56,13 @@ Response run(RemoteApiService& service, const juce::String& name, const juce::va
     return captured;
 }
 
+/// A full grant less all-params, so the per-parameter opt-in applies (#3623).
+RequestContext selectedParametersOnly() {
+    auto context = fullyGrantedContext();
+    context.scopes.remove(Scope::AllParameters);
+    return context;
+}
+
 juce::String errorCodeOf(const Response& response) {
     return toString(response.error.code);
 }
@@ -77,6 +85,7 @@ TEST_CASE("Diagnostic reads are bounded, schema-valid, and revision neutral",
                            {"callbackLoad", 0.25},
                            {"renderAheadMisses", 0},
                            {"renderAheadDiscards", 1},
+                           {"pluginBlocksSkipped", 0},
                            {"problemCoverage", "audioIoObservations"},
                            {"problems", juce::Array<juce::var>{}},
                            {"discardedProblemCount", 0}});
@@ -88,12 +97,18 @@ TEST_CASE("Diagnostic reads are bounded, schema-valid, and revision neutral",
                                                                      {"available", true},
                                                                      {"peakL", 0.5},
                                                                      {"peakR", 0.4},
-                                                                     {"clipped", false}})}},
+                                                                     {"clipped", false},
+                                                                     {"momentaryLufs", -14.0},
+                                                                     {"shortTermLufs", -15.5},
+                                                                     {"correlation", 0.8}})}},
                            {"truncatedTrackCount", 0},
                            {"master", object({{"available", false},
                                               {"peakL", juce::var()},
                                               {"peakR", juce::var()},
-                                              {"clipped", juce::var()}})}});
+                                              {"clipped", juce::var()},
+                                              {"momentaryLufs", juce::var()},
+                                              {"shortTermLufs", juce::var()},
+                                              {"correlation", juce::var()}})}});
         }
         void projectReplaced() override {
             ++resets;
@@ -144,6 +159,8 @@ TEST_CASE("Diagnostic reads report unavailable metrics without an engine",
     REQUIRE(meters.result["tracks"].getArray()->size() == 128);
     REQUIRE(static_cast<int>(meters.result["truncatedTrackCount"]) == 2);
     REQUIRE_FALSE(static_cast<bool>(meters.result["master"]["available"]));
+    REQUIRE(meters.result["master"]["momentaryLufs"].isVoid());
+    REQUIRE(meters.result["tracks"][0]["correlation"].isVoid());
     REQUIRE(
         validateJson(meters.result, OperationRegistry::instance().find("meters.read")->outputSchema)
             .empty());
@@ -698,7 +715,7 @@ TEST_CASE("One mutating request opens one named undo step", "[remote][service][u
 
     // Uses a write with no command behind it, so this stays a test of the
     // dispatcher's compound bracketing. That a command-backed write is actually
-    // undoable is asserted against the real UndoManager in the live tests — a
+    // undoable is asserted against the real UndoManager in the live tests - a
     // stub cannot answer that question, since it does not run commands.
     const auto response = run(service, "project.setTempo", object({{"tempo", 90.0}}));
 
@@ -1103,15 +1120,14 @@ TEST_CASE("A batch that fails validation runs no step", "[remote][service][batch
     };
 
     // Excluded operations, including nesting and anything not undoable.
-    refuse(batch({valid, step("project.setTempo", object({{"tempo", 90.0}}))}),
-           ErrorCode::ValidationFailed, "");
+    refuse(batch({valid, step("transport.play", emptyInput())}), ErrorCode::ValidationFailed, "");
     refuse(batch({valid, step("batch.apply", batch({valid}))}), ErrorCode::ValidationFailed, "");
     refuse(batch({valid, step("clips.update", object({{"clipId", 50}, {"bogus", true}}))}),
            ErrorCode::ValidationFailed, "step 1 (clips.update)");
     refuse(batch({step("clips.update", object({{"clipId", object({{"$ref", "0.id"}})}}))}),
            ErrorCode::ValidationFailed, "earlier step");
     refuse(batch({valid, step("clips.update", object({{"clipId", object({{"$ref", "0.nope"}})}}))}),
-           ErrorCode::ValidationFailed, "names no id");
+           ErrorCode::ValidationFailed, "names no field");
 
     juce::Array<juce::var> events;
     for (int index = 0; index < 4096; ++index)
@@ -1124,6 +1140,18 @@ TEST_CASE("A batch that fails validation runs no step", "[remote][service][batch
     for (int index = 0; index < 5; ++index)
         heavy.add(step("clips.addMidiEvents", object({{"clipId", 50}, {"events", events}})));
     refuse(batch(heavy), ErrorCode::ValidationFailed, "16384");
+
+    // A null field is a value, not an unresolved reference (#3525).
+    const auto rackPath =
+        object({{"trackId", 7},
+                {"section", "fx"},
+                {"trackLevel", false},
+                {"topLevelDeviceId", juce::var()},
+                {"steps", juce::Array<juce::var>{object({{"type", "rack"}, {"id", 3}})}}});
+    const auto nulls =
+        run(service, "batch.apply",
+            batch({step("racks.setState", object({{"rackPath", rackPath}, {"volumeDb", -3.0}}))}));
+    CHECK(nulls.error.code != ErrorCode::ValidationFailed);
 
     auto readOnly = fullyGrantedContext();
     readOnly.scopes = ScopeSet{Scope::Read};
@@ -1324,7 +1352,7 @@ TEST_CASE("Concurrent dispatch from many threads keeps revisions unique",
     REQUIRE(failures.load() == 0);
     REQUIRE(revisions.size() == static_cast<std::size_t>(threadCount * perThread));
 
-    // Every committed write got its own revision — none reused, none skipped.
+    // Every committed write got its own revision - none reused, none skipped.
     std::sort(revisions.begin(), revisions.end());
     REQUIRE(std::adjacent_find(revisions.begin(), revisions.end()) == revisions.end());
     REQUIRE(revisions.front() == 1);
@@ -1366,7 +1394,7 @@ TEST_CASE("Concurrent change marks never lose the newest revision",
 namespace {
 
 /// An external plugin with two parameters, only the first opted in to AI
-/// control — the shape devices.setParameter's allowlist gate cares about.
+/// control - the shape devices.setParameter's allowlist gate cares about.
 DeviceInfo makeFilterDevice() {
     DeviceInfo device;
     device.id = 5;
@@ -1487,6 +1515,34 @@ TEST_CASE("devices.catalog filters by name, letter, maker, category, format, and
     REQUIRE_FALSE(run(service, "devices.catalog", object({{"format", "clap"}})).ok);
 }
 
+TEST_CASE("devices.catalog lists a format by name whatever the preference hides",
+          "[remote][service][devices][3629]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    TrackInfo track;
+    track.id = 1;
+    api.tracks_.tracks.push_back(track);
+    api.devices_.catalog = {{"VST3-Surge", "Surge XT", "Surge Synth Team", "Synth", "",
+                             PluginFormat::VST3, DeviceType::Instrument, true}};
+    api.devices_.hiddenFormats = {{"AudioUnit-Surge", "Surge XT", "Surge Synth Team", "Synth", "",
+                                   PluginFormat::AU, DeviceType::Instrument, true}};
+    RemoteApiService service(api);
+
+    const auto preferred = run(service, "devices.catalog", object({}));
+    REQUIRE(preferred.ok);
+    REQUIRE(preferred.result.size() == 1);
+
+    const auto au = run(service, "devices.catalog", object({{"format", "au"}}));
+    REQUIRE(au.ok);
+    REQUIRE(au.result.size() == 1);
+    REQUIRE(au.result[0]["catalogId"].toString() == "AudioUnit-Surge");
+
+    const auto added =
+        run(service, "devices.add", object({{"trackId", 1}, {"catalogId", "AudioUnit-Surge"}}));
+    REQUIRE(added.ok);
+    REQUIRE(api.devices_.added.front().catalogId == "AudioUnit-Surge");
+}
+
 TEST_CASE("devicePresets.list returns opaque path-free metadata",
           "[remote][service][devices][presets]") {
     const MessageThreadRelaxation relaxation;
@@ -1511,6 +1567,94 @@ TEST_CASE("devicePresets.list returns opaque path-free metadata",
         run(service, "devicePresets.list", pathInput(ChainNodePath::topLevelDevice(1, 99)));
     REQUIRE_FALSE(missing.ok);
     REQUIRE(errorCodeOf(missing) == "not_found");
+}
+
+TEST_CASE("devicePresets.save writes the device's state and returns the listed entry",
+          "[remote][service][devices][presets]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    const auto path = ChainNodePath::topLevelDevice(1, 5);
+    api.devices_.devices[path] = makeFilterDevice();
+    api.devices_.savePresetResult = {
+        SaveDevicePresetStatus::Saved, {"device-preset:new", "Warm", "Pads/Soft", "magda"}, {}};
+    RemoteApiService service(api);
+
+    auto input = pathInput(path);
+    input.getDynamicObject()->setProperty("name", "Warm");
+    input.getDynamicObject()->setProperty("category", "Pads/Soft");
+    const auto response = run(service, "devicePresets.save", input);
+
+    REQUIRE(response.ok);
+    CHECK(response.result["id"].toString() == "device-preset:new");
+    CHECK(response.result["category"].toString() == "Pads/Soft");
+    REQUIRE(api.devices_.savedPresets.size() == 1);
+    CHECK(api.devices_.savedPresets[0].category == "Pads/Soft");
+    CHECK_FALSE(api.devices_.savedPresets[0].overwrite);
+
+    api.devices_.savePresetResult = {SaveDevicePresetStatus::AlreadyExists, {}, {}};
+    REQUIRE(errorCodeOf(run(service, "devicePresets.save", input)) == "conflict");
+
+    input.getDynamicObject()->setProperty("name", "Pads/Warm");
+    REQUIRE(errorCodeOf(run(service, "devicePresets.save", input)) == "validation_failed");
+
+    input.getDynamicObject()->setProperty("name", "Warm");
+    input.getDynamicObject()->setProperty("category", "../../Chains");
+    REQUIRE(errorCodeOf(run(service, "devicePresets.save", input)) == "validation_failed");
+    CHECK(api.devices_.savedPresets.size() == 2);  // the saved one and the conflicting one
+}
+
+TEST_CASE("devices.saveState and devices.loadState take a device's state to and from a path",
+          "[remote][service][devices][presets][3628]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    const auto path = ChainNodePath::topLevelDevice(1, 5);
+    api.devices_.devices[path] = makeFilterDevice();
+    RemoteApiService service(api);
+    const juce::TemporaryFile folder;
+    REQUIRE(folder.getFile().createDirectory());
+    const auto target = folder.getFile().getChildFile("Prepared/warm.mps");
+
+    auto input = pathInput(path);
+    input.getDynamicObject()->setProperty("path", "relative/warm.mps");
+    CHECK(errorCodeOf(run(service, "devices.saveState", input)) == "validation_failed");
+    input.getDynamicObject()->setProperty("path",
+                                          target.withFileExtension("wav").getFullPathName());
+    CHECK(errorCodeOf(run(service, "devices.saveState", input)) == "validation_failed");
+
+    input.getDynamicObject()->setProperty("path", target.getFullPathName());
+    const auto saved = run(service, "devices.saveState", input);
+    REQUIRE(saved.ok);
+    // The temp folder resolves through a symlink on macOS, so compare names.
+    const auto isTarget = [](const juce::File& file) {
+        return file.getFileName() == "warm.mps" &&
+               file.getParentDirectory().getFileName() == "Prepared";
+    };
+    CHECK(isTarget(juce::File(saved.result["path"].toString())));
+    REQUIRE(api.devices_.savedStates.size() == 1);
+    CHECK(isTarget(api.devices_.savedStates[0].second));
+    CHECK(api.devices_.savedPresets.empty());
+
+    REQUIRE(target.replaceWithText("{}"));
+    CHECK(errorCodeOf(run(service, "devices.saveState", input)) == "conflict");
+    input.getDynamicObject()->setProperty("overwrite", true);
+    CHECK(run(service, "devices.saveState", input).ok);
+
+    auto load = pathInput(path);
+    load.getDynamicObject()->setProperty(
+        "path", folder.getFile().getChildFile("none.mps").getFullPathName());
+    CHECK(errorCodeOf(run(service, "devices.loadState", load)) == "not_found");
+
+    load.getDynamicObject()->setProperty("path", target.getFullPathName());
+    REQUIRE(run(service, "devices.loadState", load).ok);
+    REQUIRE(api.devices_.loadedStates.size() == 1);
+    CHECK(isTarget(api.devices_.loadedStates[0].second));
+
+    api.devices_.loadStateResult = {ApplyDevicePresetStatus::Incompatible,
+                                    {},
+                                    "the file holds a state for Comp, not for Filter"};
+    const auto refused = run(service, "devices.loadState", load);
+    CHECK(errorCodeOf(refused) == "conflict");
+    CHECK(refused.error.message == "the file holds a state for Comp, not for Filter");
 }
 
 TEST_CASE("tracks.applyPreset commits once, reports impacts, and supports replay and no-op",
@@ -1795,6 +1939,91 @@ TEST_CASE("devices.setParameter writes an allowed parameter and echoes the model
     REQUIRE(static_cast<double>(response.result["currentValue"]) == 1200.0);
     REQUIRE(api.devices_.parameterWrites.size() == 1);
     REQUIRE(std::get<2>(api.devices_.parameterWrites.front()) == 1200.0f);
+
+    // The write is one undo step: undo puts the earlier value back, redo the new one (#3488).
+    REQUIRE(api.undo_.commands.size() == 1);
+    api.undo_.commands.front()->undo();
+    REQUIRE(std::get<2>(api.devices_.parameterWrites.back()) == 800.0f);
+    api.undo_.commands.front()->execute();
+    REQUIRE(std::get<2>(api.devices_.parameterWrites.back()) == 1200.0f);
+}
+
+TEST_CASE("devices.setParameter answers with the value it applied before the device reports it",
+          "[remote][service][devices][3626]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    const auto path = ChainNodePath::topLevelDevice(1, 5);
+    api.devices_.devices[path] = makeFilterDevice();
+    RemoteApiService service(api);
+
+    auto input = pathInput(path);
+    input.getDynamicObject()->setProperty("parameterIndex", 0);
+    input.getDynamicObject()->setProperty("value", 1200.0);
+    const auto settled = run(service, "devices.setParameter", input);
+    REQUIRE(settled.ok);
+    CHECK_FALSE(static_cast<bool>(settled.result["pending"]));
+
+    api.devices_.deferParameterWrites = true;
+    input.getDynamicObject()->setProperty("value", 4000.0);
+    const auto response = run(service, "devices.setParameter", input);
+    REQUIRE(response.ok);
+    CHECK(static_cast<bool>(response.result["pending"]));
+    CHECK(static_cast<double>(response.result["currentValue"]) == 4000.0);
+    CHECK(response.result["text"].toString() == "4.0 kHz");
+
+    const auto listed = run(service, "devices.listParameters", pathInput(path));
+    CHECK_FALSE((*listed.result.getArray())[0].hasProperty("pending"));
+}
+
+TEST_CASE("Parameters read and set by the text the device shows",
+          "[remote][service][devices][3631]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    const auto path = ChainNodePath::topLevelDevice(1, 5);
+    auto device = makeFilterDevice();
+    ParameterInfo mode(2, "Mode", "", 0.0f, 2.0f, 0.0f);
+    mode.scale = ParameterScale::Discrete;
+    mode.choices = {"Low", "Band", "High"};
+    mode.currentValue = 0.0f;
+    device.parameters.push_back(mode);
+    device.aiSoundDesignerParameters = {0, 2};
+    api.devices_.devices[path] = device;
+    RemoteApiService service(api);
+
+    const auto listed = run(service, "devices.listParameters", pathInput(path));
+    REQUIRE(listed.ok);
+    CHECK((*listed.result.getArray())[0]["text"].toString() == "800.0 Hz");
+    CHECK((*listed.result.getArray())[2]["text"].toString() == "Low");
+
+    const auto setText = [&](int index, const juce::String& text) {
+        auto input = pathInput(path);
+        input.getDynamicObject()->setProperty("parameterIndex", index);
+        input.getDynamicObject()->setProperty("text", text);
+        return run(service, "devices.setParameter", input);
+    };
+    const auto cutoff = setText(0, "2 kHz");
+    REQUIRE(cutoff.ok);
+    CHECK(static_cast<double>(cutoff.result["currentValue"]) == Catch::Approx(2000.0));
+    CHECK(cutoff.result["text"].toString() == "2.0 kHz");
+
+    const auto band = setText(2, "band");
+    REQUIRE(band.ok);
+    CHECK(static_cast<double>(band.result["currentValue"]) == 1.0);
+    CHECK(band.result["text"].toString() == "Band");
+
+    const auto unread = setText(2, "Notch");
+    REQUIRE_FALSE(unread.ok);
+    CHECK(errorCodeOf(unread) == "validation_failed");
+    CHECK(unread.error.message.contains("cannot read"));
+
+    // Out of range is refused, not clamped to the end.
+    CHECK_FALSE(setText(0, "40 kHz").ok);
+
+    auto both = pathInput(path);
+    both.getDynamicObject()->setProperty("parameterIndex", 0);
+    both.getDynamicObject()->setProperty("value", 1000.0);
+    both.getDynamicObject()->setProperty("text", "1 kHz");
+    CHECK_FALSE(run(service, "devices.setParameter", both).ok);
 }
 
 TEST_CASE("devices.setParameter refuses a parameter the user did not enable",
@@ -1810,11 +2039,39 @@ TEST_CASE("devices.setParameter refuses a parameter the user did not enable",
     auto input = pathInput(path);
     input.getDynamicObject()->setProperty("parameterIndex", 1);
     input.getDynamicObject()->setProperty("value", 50.0);
-    const auto response = run(service, "devices.setParameter", input);
+    const auto response = run(service, "devices.setParameter", input, selectedParametersOnly());
 
     REQUIRE_FALSE(response.ok);
     REQUIRE(errorCodeOf(response) == "permission_denied");
     REQUIRE(api.devices_.parameterWrites.empty());
+}
+
+TEST_CASE("A client granted all-params writes and links a parameter not selected for agents",
+          "[remote][service][devices][3623]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    const auto path = ChainNodePath::topLevelDevice(1, 5);
+    api.devices_.devices[path] = makeFilterDevice();
+    RemoteApiService service(api);
+    const auto address = toJson(makeDevicePathDto(path));
+
+    auto input = pathInput(path);
+    input.getDynamicObject()->setProperty("parameterIndex", 1);
+    input.getDynamicObject()->setProperty("value", 50.0);
+    REQUIRE(run(service, "devices.setParameter", input).ok);
+    REQUIRE(api.devices_.parameterWrites.size() == 1);
+
+    REQUIRE(
+        run(service, "mods.create",
+            object(
+                {{"devicePath", address}, {"type", "lfo"}, {"parameterIndex", 1}, {"amount", 0.6}}))
+            .ok);
+    REQUIRE(run(service, "macros.link",
+                object({{"devicePath", address},
+                        {"macroIndex", 0},
+                        {"parameterIndex", 1},
+                        {"amount", 0.5}}))
+                .ok);
 }
 
 TEST_CASE("devices.setParameter rejects an out-of-range value rather than clamping",
@@ -1877,8 +2134,8 @@ TEST_CASE("devices.setParameters writes every parameter or none (#3347)",
     REQUIRE(api.devices_.parameterWrites.size() == 3);
 }
 
-TEST_CASE("devices.openEditor opens the editor without burning a revision",
-          "[remote][service][devices]") {
+TEST_CASE("devices.openEditor and closeEditor drive the editor without burning a revision",
+          "[remote][service][devices][3624]") {
     const MessageThreadRelaxation relaxation;
     MockMagdaApi api;
     const auto path = ChainNodePath::topLevelDevice(1, 5);
@@ -1889,9 +2146,23 @@ TEST_CASE("devices.openEditor opens the editor without burning a revision",
 
     REQUIRE(response.ok);
     REQUIRE(static_cast<bool>(response.result["accepted"]));
+    REQUIRE(static_cast<bool>(response.result["editorOpen"]));
     REQUIRE(api.devices_.openedEditors.size() == 1);
     // A window is not project content; the revision must not move.
     REQUIRE(service.currentRevision() == INITIAL_REVISION);
+
+    // Open and close again and again is a plug-in stability check (#3624).
+    const auto state = run(service, "devices.getEditorState", pathInput(path));
+    REQUIRE(state.ok);
+    CHECK(static_cast<bool>(state.result["editorOpen"]));
+    CHECK_FALSE(state.result.hasProperty("accepted"));
+    const auto closed = run(service, "devices.closeEditor", pathInput(path));
+    REQUIRE(closed.ok);
+    CHECK(static_cast<bool>(closed.result["accepted"]));
+    CHECK_FALSE(static_cast<bool>(closed.result["editorOpen"]));
+    CHECK_FALSE(static_cast<bool>(
+        run(service, "devices.getEditorState", pathInput(path)).result["editorOpen"]));
+    CHECK(service.currentRevision() == INITIAL_REVISION);
 
     const auto missing =
         run(service, "devices.openEditor", pathInput(ChainNodePath::topLevelDevice(1, 99)));
@@ -1920,7 +2191,7 @@ TEST_CASE("devices.setParameterConfig updates the customization and echoes the p
     REQUIRE(items != nullptr);
     REQUIRE(items->size() == 2);
     // Both parameters are now agent-controllable, and the device holds the
-    // update — the next setParameter on Drive must succeed.
+    // update - the next setParameter on Drive must succeed.
     REQUIRE(static_cast<bool>((*items)[1]["aiAgentEnabled"]));
     const auto& device = api.devices_.devices.at(path);
     REQUIRE(device.aiSoundDesignerParameters == std::vector<int>{0, 1});
@@ -2041,7 +2312,7 @@ TEST_CASE("pads.list reads all slots without exposing sampler state", "[remote][
         run(service, "pads.list", object({{"gridPath", toJson(makeDevicePathDto(path))}}));
     REQUIRE(response.ok);
     REQUIRE(response.result.isArray());
-    REQUIRE(response.result.getArray()->size() == 64);
+    REQUIRE(response.result.getArray()->size() == magda::kPadCount);
     const auto& first = (*response.result.getArray())[0];
     REQUIRE(static_cast<bool>(first["populated"]));
     REQUIRE(first["devicePaths"].getArray()->size() == 1);
@@ -2216,7 +2487,7 @@ TEST_CASE("clips.update with an unknown groove applies none of the patch",
 
     // The rename is valid on its own; the groove is not. A failed handler does
     // not roll back the compound, so the groove has to be refused before the
-    // rename runs — otherwise the request fails after changing the project.
+    // rename runs - otherwise the request fails after changing the project.
     const auto response =
         run(service, "clips.update",
             object({{"clipId", 7}, {"name", "Hook"}, {"grooveTemplate", "No Such Groove"}}));
@@ -2325,7 +2596,7 @@ TEST_CASE("tracks.group goes through the undo stack, not the facade", "[remote][
 
     // One command enqueued and no direct facade write: the grouping lands on
     // the undo stack. The stub retains commands without executing them (they
-    // act on the real singletons), so the created id — and the success path —
+    // act on the real singletons), so the created id - and the success path -
     // are asserted where the singletons are live, in the WebSocket live suite.
     REQUIRE(api.undo_.executeCalls == 1);
     REQUIRE(api.tracks_.groupWrites.empty());
@@ -2701,7 +2972,8 @@ TEST_CASE("Device mods and macros are discoverable and respect the parameter all
     // A refused target must leave no half-created mod in the model.
     const auto denied = run(
         service, "mods.create",
-        object({{"devicePath", address}, {"type", "lfo"}, {"parameterIndex", 1}, {"amount", 0.6}}));
+        object({{"devicePath", address}, {"type", "lfo"}, {"parameterIndex", 1}, {"amount", 0.6}}),
+        selectedParametersOnly());
     REQUIRE_FALSE(denied.ok);
     REQUIRE(errorCodeOf(denied) == "permission_denied");
     REQUIRE(api.devices_.devices[path].mods.empty());
@@ -2726,9 +2998,10 @@ TEST_CASE("Device mods and macros are discoverable and respect the parameter all
     REQUIRE(static_cast<double>(updated.result["rate"]) == 4.0);
     REQUIRE_FALSE(static_cast<bool>(updated.result["enabled"]));
 
-    const auto blockedLink = run(
-        service, "mods.link",
-        object({{"devicePath", address}, {"modId", 0}, {"parameterIndex", 1}, {"amount", 0.8}}));
+    const auto blockedLink =
+        run(service, "mods.link",
+            object({{"devicePath", address}, {"modId", 0}, {"parameterIndex", 1}, {"amount", 0.8}}),
+            selectedParametersOnly());
     REQUIRE_FALSE(blockedLink.ok);
     REQUIRE(errorCodeOf(blockedLink) == "permission_denied");
     REQUIRE_FALSE(api.devices_.linkDeviceMod(path, 0, 1, 0.8f, false));
@@ -2739,7 +3012,8 @@ TEST_CASE("Device mods and macros are discoverable and respect the parameter all
     const auto macroDenied = run(
         service, "macros.link",
         object(
-            {{"devicePath", address}, {"macroIndex", 0}, {"parameterIndex", 1}, {"amount", 0.5}}));
+            {{"devicePath", address}, {"macroIndex", 0}, {"parameterIndex", 1}, {"amount", 0.5}}),
+        selectedParametersOnly());
     REQUIRE_FALSE(macroDenied.ok);
     REQUIRE(errorCodeOf(macroDenied) == "permission_denied");
     const auto linked = run(
@@ -2761,4 +3035,63 @@ TEST_CASE("Device mods and macros are discoverable and respect the parameter all
                 .ok);
     REQUIRE(run(service, "mods.remove", object({{"devicePath", address}, {"modId", 0}})).ok);
     REQUIRE(api.devices_.devices[path].mods.empty());
+}
+
+TEST_CASE("An agent write skips a control the user is holding (#3489)", "[remote][service][held]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    TrackInfo track;
+    track.id = 7;
+    track.name = "Bass";
+    api.tracks_.tracks.push_back(track);
+    const auto path = ChainNodePath::topLevelDevice(7, 5);
+    api.devices_.devices[path] = makeFilterDevice();
+    RemoteApiService service(api);
+
+    const auto refusedAsHeld = [](const Response& response) {
+        return !response.ok && response.error.code == ErrorCode::Conflict &&
+               response.error.details["reason"] == juce::var("userHolding");
+    };
+
+    SECTION("a held fader leaves the whole patch unapplied") {
+        api.automation_.held.push_back(ControlTarget::trackVolume(7));
+        const auto response = run(service, "tracks.update",
+                                  object({{"trackId", 7}, {"name", "Sub"}, {"volume", 0.5}}));
+        REQUIRE(refusedAsHeld(response));
+        REQUIRE(api.undo_.commands.empty());
+        REQUIRE(service.currentRevision() == INITIAL_REVISION);
+
+        // The pan is not held, so it still moves.
+        REQUIRE(run(service, "tracks.update", object({{"trackId", 7}, {"pan", -0.25}})).ok);
+    }
+    SECTION("a held tempo") {
+        api.automation_.held.push_back(ControlTarget::tempo());
+        REQUIRE(refusedAsHeld(run(service, "project.setTempo", object({{"tempo", 90.0}}))));
+        REQUIRE(api.project_.info.tempo != 90.0);
+    }
+    SECTION("a held parameter refuses the write, and the whole set") {
+        api.automation_.held.push_back(ControlTarget::pluginParam(path, 0));
+        auto single = pathInput(path);
+        single.getDynamicObject()->setProperty("parameterIndex", 0);
+        single.getDynamicObject()->setProperty("value", 1200.0);
+        REQUIRE(refusedAsHeld(run(service, "devices.setParameter", single)));
+        REQUIRE(api.devices_.parameterWrites.empty());
+
+        const auto write = [&](int index, double value) {
+            auto entry = pathInput(path);
+            entry.getDynamicObject()->setProperty("parameterIndex", index);
+            entry.getDynamicObject()->setProperty("value", value);
+            return entry;
+        };
+        const auto set =
+            run(service, "devices.setParameters",
+                object({{"writes",
+                         juce::var(juce::Array<juce::var>{write(0, 1200.0), write(1, 10.0)})}}));
+        REQUIRE(refusedAsHeld(set));
+        REQUIRE(set.error.message.startsWith("writes[0]: "));
+        REQUIRE(api.devices_.parameterWrites.empty());
+    }
+    SECTION("nothing held, nothing refused") {
+        REQUIRE(run(service, "tracks.update", object({{"trackId", 7}, {"volume", 0.5}})).ok);
+    }
 }

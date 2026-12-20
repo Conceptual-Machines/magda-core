@@ -19,6 +19,7 @@ class FocusedApi;
 class GrooveApi;
 class PluginApi;
 class DeviceApi;
+class ViewApi;
 
 /**
  * Programmatic facade for MAGDA's DAW state.
@@ -50,6 +51,7 @@ class MagdaApi {
     virtual PluginApi& plugins() = 0;
     virtual DeviceApi& devices() = 0;
     virtual GrooveApi& grooves() = 0;
+    virtual ViewApi& view() = 0;
 };
 
 }  // namespace magda

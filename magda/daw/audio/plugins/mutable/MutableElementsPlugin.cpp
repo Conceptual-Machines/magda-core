@@ -138,6 +138,7 @@ struct MutableElementsPlugin::Impl {
         chunkPos_ = kBlock;
         heldCount_ = 0;
         gate_ = false;
+        releasePending_ = false;
         strength_ = 0.8f;
         activeNote_ = 60;
         // Part::Panic() is declared upstream but never defined; gate=false lets
@@ -150,6 +151,10 @@ struct MutableElementsPlugin::Impl {
 
     // --- monophonic note handling (last-note priority with a held stack) ---
     void noteOn(int n, float vel) {
+        // Part strikes only on a gate edge between its blocks (part.cc), so a note that starts
+        // where the previous one ended gets one block with the gate off first (#3474).
+        if (heldCount_ == 0 && engineGate_)
+            releasePending_ = true;
         if (heldCount_ < static_cast<int>(held_.size()))
             held_[heldCount_++] = static_cast<uint8_t>(n);
         activeNote_ = n;
@@ -194,7 +199,13 @@ struct MutableElementsPlugin::Impl {
     // One 32 kHz stereo sample; refills a 16-sample DSP block as needed.
     inline void nextSource(float& l, float& r) {
         if (chunkPos_ >= kBlock) {
-            part_.Process(perf_, silence_, silence_, main_, aux_, static_cast<size_t>(kBlock));
+            auto state = perf_;
+            if (releasePending_) {
+                state.gate = false;
+                releasePending_ = false;
+            }
+            part_.Process(state, silence_, silence_, main_, aux_, static_cast<size_t>(kBlock));
+            engineGate_ = state.gate;
             chunkPos_ = 0;
         }
         l = main_[chunkPos_];
@@ -216,6 +227,8 @@ struct MutableElementsPlugin::Impl {
     std::array<uint8_t, 16> held_{};
     int heldCount_ = 0;
     bool gate_ = false;
+    bool engineGate_ = false;  ///< The gate Part last processed a block with.
+    bool releasePending_ = false;
     float strength_ = 0.8f;
     int activeNote_ = 60;
 };

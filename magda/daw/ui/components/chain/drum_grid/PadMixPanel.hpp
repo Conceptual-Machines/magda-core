@@ -20,6 +20,8 @@ struct PadMixView {
     juce::String note;
     /// The note the pad sends its devices (#3432).
     int rootNote = magda::kPadRootNote;
+    /// 0 for none (#3534).
+    int chokeGroup = 0;
     int colourIndex = 0;
     float volume = 0.0f;
     float pan = 0.0f;
@@ -46,6 +48,8 @@ class PadMixPanel : public juce::Component {
     std::function<void(bool mute, bool solo, bool bypassed)> onSwitchesChanged;
     /// The pad's root, once a drag or an entry ends: each one rebuilds the track's chain.
     std::function<void(int rootNote)> onRootChanged;
+    /// The pad's choke group, 0 for none, once a drag or a menu pick ends.
+    std::function<void(int group)> onChokeChanged;
     /// The pad named here; an empty name unnames it.
     std::function<void(const juce::String&)> onRenamed;
 
@@ -64,6 +68,8 @@ class PadMixPanel : public juce::Component {
     void styleControls();
     void reportSwitches();
     void reportRoot();
+    void reportChoke();
+    void showChokeMenu();
     juce::Rectangle<int> nameTextArea() const;
     void finishRename(bool commit);
 
@@ -71,12 +77,15 @@ class PadMixPanel : public juce::Component {
     bool mixable_ = false;
     bool dragging_ = false;
     bool rootDragging_ = false;
-    juce::Rectangle<int> nameArea_, noteArea_, rootCaption_, gainCaption_, panCaption_;
+    bool chokeDragging_ = false;
+    juce::Rectangle<int> nameArea_, noteArea_, rootCaption_, gainCaption_, panCaption_,
+        chokeCaption_;
     std::unique_ptr<juce::TextEditor> nameEditor_;
 
     magda::DraggableValueLabel gainLabel_{magda::DraggableValueLabel::Format::Decibels};
     magda::DraggableValueLabel panLabel_{magda::DraggableValueLabel::Format::Pan};
     magda::DraggableValueLabel rootLabel_{magda::DraggableValueLabel::Format::MidiNote};
+    magda::DraggableValueLabel chokeLabel_{magda::DraggableValueLabel::Format::Integer};
     magda::SvgButton muteButton_{"mute", BinaryData::master_on_svg, BinaryData::master_on_svgSize};
     magda::SvgButton soloButton_{"solo", BinaryData::solo_svg, BinaryData::solo_svgSize};
     magda::SvgButton powerButton_{"Power", BinaryData::power_svg, BinaryData::power_svgSize};

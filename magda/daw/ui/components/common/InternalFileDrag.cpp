@@ -26,24 +26,26 @@ juce::var makeFilesDragDescription(const juce::StringArray& paths) {
 
 void performLoggedExternalFileDrag(juce::Component* sourceComponent, const juce::StringArray& paths,
                                    std::function<void()> onFinished) {
+#if JUCE_DEBUG
     static std::atomic<int> nextDragId{1};
     const int dragId = nextDragId++;
     const auto startMs = juce::Time::getMillisecondCounter();
-    juce::Logger::writeToLog("FileDrag " + juce::String(dragId) + ": start, " +
-                             juce::String(paths.size()) + " file(s)");
+    DBG("FileDrag " << dragId << ": start, " << paths.size() << " file(s)");
 
-    auto finished = [dragId, startMs, onFinished = std::move(onFinished)]() {
-        juce::Logger::writeToLog("FileDrag " + juce::String(dragId) + ": end after " +
-                                 juce::String(juce::Time::getMillisecondCounter() - startMs) +
-                                 " ms");
-        if (onFinished)
-            onFinished();
+    onFinished = [dragId, startMs, inner = std::move(onFinished)]() {
+        DBG("FileDrag " << dragId << ": end after "
+                        << static_cast<int>(juce::Time::getMillisecondCounter() - startMs)
+                        << " ms");
+        if (inner)
+            inner();
     };
+#endif
 
     if (!juce::DragAndDropContainer::performExternalDragDropOfFiles(paths, /*canMoveFiles=*/false,
-                                                                    sourceComponent, finished)) {
-        juce::Logger::writeToLog("FileDrag " + juce::String(dragId) + ": not started");
-        finished();
+                                                                    sourceComponent, onFinished)) {
+        DBG("FileDrag: not started");
+        if (onFinished)
+            onFinished();
     }
 }
 

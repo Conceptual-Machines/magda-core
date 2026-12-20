@@ -126,7 +126,7 @@ TEST_CASE("LuaController on_midi can call magda.* bindings", "[lua_controller]")
     REQUIRE(mock.tracks_.volumeWrites[0].value > 0.5f);
     REQUIRE(mock.tracks_.volumeWrites[0].value < 0.51f);
 
-    // CC #2 — handler ignores it; no new write.
+    // CC #2 - handler ignores it; no new write.
     controller.dispatchEventForTest("test-port", juce::MidiMessage::controllerEvent(1, 2, 100));
     REQUIRE(mock.tracks_.volumeWrites.size() == 1);
 
@@ -317,7 +317,7 @@ TEST_CASE("LuaController survives an error in on_midi and keeps dispatching", "[
     REQUIRE(controller.loadScript(script));
 
     controller.dispatchEventForTest("test-port", juce::MidiMessage::controllerEvent(1, 1, 64));
-    // First call errored — no volume write yet.
+    // First call errored - no volume write yet.
     REQUIRE(mock.tracks_.volumeWrites.empty());
 
     controller.dispatchEventForTest("test-port", juce::MidiMessage::controllerEvent(1, 1, 64));

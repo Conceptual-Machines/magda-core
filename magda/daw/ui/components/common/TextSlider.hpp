@@ -55,6 +55,7 @@ class TextSlider : public juce::Component,
         addAndMakeVisible(valueControl_);
 
         updateLabel();
+        applyDragCursor();
     }
 
     ~TextSlider() override {
@@ -221,6 +222,7 @@ class TextSlider : public juce::Component,
     void setShowFillIndicator(bool show) {
         showFillIndicator_ = show;
         updateLabel();
+        applyDragCursor();
     }
 
     void setShowText(bool show) {
@@ -262,6 +264,7 @@ class TextSlider : public juce::Component,
     void setOrientation(Orientation o) {
         orientation_ = o;
         updateLabel();
+        applyDragCursor();
     }
 
     Orientation getOrientation() const {
@@ -286,9 +289,10 @@ class TextSlider : public juce::Component,
         updateLabel();
     }
 
-    /** A horizontal slider normally drags left-right; a knob drags upward. */
+    /** Drags top-down unless it draws a horizontal fill bar; this overrides either way. */
     void setDragsUpward(bool upward) {
         dragsUpward_ = upward;
+        applyDragCursor();
     }
 
     void setShiftDragStartValue(float value) {
@@ -561,7 +565,7 @@ class TextSlider : public juce::Component,
                 }
 
                 double pixelDelta = NAN;
-                if (orientation_ == Orientation::Horizontal && !dragsUpward_) {
+                if (dragsSideways()) {
                     pixelDelta = e.x - dragStartX_;
                 } else {
                     pixelDelta = dragStartY_ - e.y;
@@ -771,7 +775,7 @@ class TextSlider : public juce::Component,
     float shiftDragStartValue_ = 0.5f;
     Orientation orientation_ = Orientation::Horizontal;
     std::optional<juce::Rectangle<int>> textArea_;
-    bool dragsUpward_ = false;
+    std::optional<bool> dragsUpward_;
     bool drawFrame_ = true;
     bool rightClickEditsText_ = true;
     bool showFillIndicator_ = true;
@@ -830,6 +834,21 @@ class TextSlider : public juce::Component,
         }
 
         return text;
+    }
+
+    /// Only a horizontal fill bar follows the mouse sideways, unless setDragsUpward says otherwise.
+    bool dragsSideways() const {
+        if (orientation_ == Orientation::Vertical)
+            return false;
+        return dragsUpward_ ? !*dragsUpward_ : showFillIndicator_;
+    }
+
+    /** The cursor shows the axis mouseDrag reads. */
+    void applyDragCursor() {
+        const auto cursor = dragsSideways() ? juce::MouseCursor::LeftRightResizeCursor
+                                            : juce::MouseCursor::UpDownResizeCursor;
+        setMouseCursor(cursor);
+        valueControl_.setMouseCursor(cursor);
     }
 
     void updateLabel() {

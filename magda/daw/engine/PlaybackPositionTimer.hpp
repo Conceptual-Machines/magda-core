@@ -39,7 +39,7 @@ class PlaybackPositionTimer : private juce::Timer {
     /** Callback fired on the message thread when record state changes. */
     std::function<void(bool)> onRecordStateChanged;
 
-    /** Callback fired each tick with per-clip playhead positions (clip ID → seconds).
+    /** Callback fired each tick with per-clip playheads (clip ID to clip-elapsed beats).
         Only called when at least one session clip has an active playhead. */
     std::function<void(const std::unordered_map<ClipId, double>&)> onSessionPlayheadUpdate;
 

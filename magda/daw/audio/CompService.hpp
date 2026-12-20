@@ -5,6 +5,8 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include <functional>
+#include <map>
 #include <memory>
 
 #include "core/ClipTypes.hpp"
@@ -38,11 +40,18 @@ class CompService {
     /** Re-render the clip's existing comp (e.g. after project load). */
     void renderComp(ClipId clipId);
 
+    /** @brief Render again every clip with a render still running, after its media moved. */
+    void rerenderPending();
+
+    /** @brief Call @p fn on the message thread once every render queued before it has landed. */
+    void afterQueuedRenders(std::function<void()> fn);
+
   private:
     CompService();
     ~CompService();
 
     std::unique_ptr<juce::ThreadPool> pool_;
+    std::map<ClipId, int> pending_;  ///< Renders queued per clip; message thread only.
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CompService)
 };

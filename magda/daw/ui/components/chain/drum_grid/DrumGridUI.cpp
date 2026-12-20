@@ -33,9 +33,11 @@ constexpr int kMaxPadsWidth = 396;
 
 /// The pads' width for a body this tall: a square grid within the spec's range.
 int padsWidthFor(int bodyHeight) {
-    const int cell = (bodyHeight - 2 * kPadPadding - 3 * kPadGap) / DrumGridUI::kGridRows;
+    constexpr int rowGaps = (DrumGridUI::kGridRows - 1) * kPadGap;
+    constexpr int colGaps = (DrumGridUI::kGridCols - 1) * kPadGap;
+    const int cell = (bodyHeight - 2 * kPadPadding - rowGaps) / DrumGridUI::kGridRows;
     return juce::jlimit(kMinPadsWidth, kMaxPadsWidth,
-                        DrumGridUI::kGridCols * cell + 3 * kPadGap + 2 * kPadPadding);
+                        DrumGridUI::kGridCols * cell + colGaps + 2 * kPadPadding);
 }
 }  // namespace
 
@@ -261,11 +263,19 @@ void DrumGridUI::PadButton::mouseDrag(const juce::MouseEvent& e) {
         auto* dragInfo = new juce::DynamicObject();
         dragInfo->setProperty("type", "pad");
         dragInfo->setProperty("padIndex", padIndex_);
+        dragging_ = true;
         container->startDragging(juce::var(dragInfo), this);
     }
 }
 
+juce::MouseCursor DrumGridUI::PadButton::getMouseCursor() {
+    return dragging_ && juce::ModifierKeys::getCurrentModifiers().isAltDown()
+               ? juce::MouseCursor::CopyingCursor
+               : juce::Component::getMouseCursor();
+}
+
 void DrumGridUI::PadButton::mouseUp(const juce::MouseEvent& /*e*/) {
+    dragging_ = false;
     if (playPressed_) {
         playPressed_ = false;
         if (onNotePreview)
@@ -331,6 +341,11 @@ DrumGridUI::DrumGridUI() {
     padMixPanel_.onRootChanged = [this](int rootNote) {
         if (onPadRootChanged)
             onPadRootChanged(selectedPad_, rootNote);
+    };
+    padMixPanel_.onChokeChanged = [this](int group) {
+        padInfos_[static_cast<size_t>(selectedPad_)].chokeGroup = group;
+        if (onPadChokeChanged)
+            onPadChokeChanged(selectedPad_, group);
     };
     addAndMakeVisible(padMixPanel_);
 
@@ -407,7 +422,7 @@ void DrumGridUI::timerCallback() {
 
 void DrumGridUI::updatePadInfo(int padIndex, const juce::String& sampleName, bool mute, bool solo,
                                float levelDb, float pan, int chainIndex, bool bypassed,
-                               int rootNote) {
+                               int rootNote, int chokeGroup) {
     if (padIndex < 0 || padIndex >= kTotalPads)
         return;
 
@@ -420,6 +435,7 @@ void DrumGridUI::updatePadInfo(int padIndex, const juce::String& sampleName, boo
     info.pan = pan;
     info.chainIndex = chainIndex;
     info.rootNote = rootNote;
+    info.chokeGroup = chokeGroup;
 
     // Update visible pad buttons if this pad is on the current page
     int pageStart = currentPage_ * kPadsPerPage;
@@ -463,8 +479,18 @@ void DrumGridUI::setSelectedPad(int padIndex) {
     refreshPadChain();
 
     resized();
+    if (onViewChanged)
+        onViewChanged(currentPage_, selectedPad_);
     if (onLayoutChanged)
         onLayoutChanged();
+}
+
+void DrumGridUI::showView(int page, int padIndex) {
+    currentPage_ = juce::jlimit(0, kNumPages - 1, page);
+    const int pageStart = currentPage_ * kPadsPerPage;
+    selectedPad_ = juce::isPositiveAndBelow(padIndex, kTotalPads) ? padIndex : pageStart;
+    refreshPadButtons();
+    refreshDetailPanel();
 }
 
 // =============================================================================
@@ -652,8 +678,8 @@ void DrumGridUI::resized() {
     padsArea_ = area.removeFromLeft(padsWidthFor(area.getHeight() - headerInset_))
                     .withTrimmedTop(headerInset_);
     const auto grid = padsArea_.reduced(kPadPadding);
-    const int cellW = (grid.getWidth() - 3 * kPadGap) / kGridCols;
-    const int cellH = (grid.getHeight() - 3 * kPadGap) / kGridRows;
+    const int cellW = (grid.getWidth() - (kGridCols - 1) * kPadGap) / kGridCols;
+    const int cellH = (grid.getHeight() - (kGridRows - 1) * kPadGap) / kGridRows;
     for (int i = 0; i < kPadsPerPage; ++i) {
         // Lowest pads at the bottom, like a drum machine.
         const int row = (kGridRows - 1) - i / kGridCols;
@@ -771,9 +797,15 @@ void DrumGridUI::itemDropped(const SourceDetails& details) {
         auto type = obj->getProperty("type").toString();
 
         if (type == "pad") {
-            int sourcePad = static_cast<int>(obj->getProperty("padIndex"));
-            if (sourcePad != padIndex && onPadsSwapped)
-                onPadsSwapped(sourcePad, padIndex);
+            const int sourcePad = static_cast<int>(obj->getProperty("padIndex"));
+            // Alt at the drop copies, as it does for notes and chords.
+            const bool copy = juce::ModifierKeys::getCurrentModifiers().isAltDown();
+            if (sourcePad != padIndex) {
+                if (copy && onPadCopied)
+                    onPadCopied(sourcePad, padIndex);
+                else if (!copy && onPadsSwapped)
+                    onPadsSwapped(sourcePad, padIndex);
+            }
         } else {
             setSelectedPad(padIndex);
             if (onPluginDropped)
@@ -831,17 +863,41 @@ void DrumGridUI::showPadContextMenu(int padIndex, juce::Point<int> screenPos) {
     menu.addItem(3, "Rename");
     menu.addItem(1, "Analyze pad role");
     menu.addSeparator();
+    menu.addItem(4, "Copy settings to all pads");
+    menu.addItem(5, "Copy effects to all pads");
+    menu.addItem(6, "Reset settings");
+    menu.addSeparator();
     menu.addItem(2, "Delete");
 
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(
                            juce::Rectangle<int>(screenPos.x, screenPos.y, 1, 1)),
                        [this, padIndex](int result) {
-                           if (result == 1 && onAnalyzePadRoleRequested)
-                               onAnalyzePadRoleRequested(padIndex);
-                           else if (result == 2 && onClearRequested)
-                               onClearRequested(padIndex);
-                           else if (result == 3)
-                               startRenamePad(padIndex);
+                           const auto call = [padIndex](const std::function<void(int)>& f) {
+                               if (f)
+                                   f(padIndex);
+                           };
+                           switch (result) {
+                               case 1:
+                                   call(onAnalyzePadRoleRequested);
+                                   break;
+                               case 2:
+                                   call(onClearRequested);
+                                   break;
+                               case 3:
+                                   startRenamePad(padIndex);
+                                   break;
+                               case 4:
+                                   call(onCopySettingsRequested);
+                                   break;
+                               case 5:
+                                   call(onCopyEffectsRequested);
+                                   break;
+                               case 6:
+                                   call(onResetSettingsRequested);
+                                   break;
+                               default:
+                                   break;
+                           }
                        });
 }
 
@@ -941,6 +997,7 @@ void DrumGridUI::refreshPadRow() {
     padMixPanel_.setPad({.name = info.sampleName,
                          .note = getNoteName(selectedPad_),
                          .rootNote = info.rootNote,
+                         .chokeGroup = info.chokeGroup,
                          .colourIndex = juce::jmax(0, info.chainIndex),
                          .volume = info.level,
                          .pan = info.pan,
@@ -959,6 +1016,8 @@ void DrumGridUI::goToPrevPage() {
     if (currentPage_ > 0) {
         --currentPage_;
         refreshPadButtons();
+        if (onViewChanged)
+            onViewChanged(currentPage_, selectedPad_);
     }
 }
 
@@ -966,6 +1025,8 @@ void DrumGridUI::goToNextPage() {
     if (currentPage_ < kNumPages - 1) {
         ++currentPage_;
         refreshPadButtons();
+        if (onViewChanged)
+            onViewChanged(currentPage_, selectedPad_);
     }
 }
 

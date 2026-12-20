@@ -268,7 +268,7 @@ NodeComponent::NodeComponent() {
     // === PARAM PANEL CONTROLS ===
     for (int i = 0; i < 4; ++i) {
         auto knob = std::make_unique<juce::Slider>();
-        knob->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        knob->setSliderStyle(juce::Slider::RotaryVerticalDrag);
         knob->setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
         knob->setRange(0.0, 1.0, 0.01);
         knob->setValue(0.5);
@@ -1558,8 +1558,9 @@ void NodeComponent::initializeModsMacrosPanels() {
         }
     };
     modsPanel_->onAddModRequested = [this](int slotIndex, magda::ModType type,
-                                           magda::LFOWaveform waveform) {
-        onAddModRequestedInternal(slotIndex, type, waveform);
+                                           magda::LFOWaveform waveform,
+                                           const juce::String& extensionType) {
+        onAddModRequestedInternal(slotIndex, type, waveform, extensionType);
     };
     modsPanel_->onModRemoveRequested = [this](int modIndex) {
         onModRemoveRequestedInternal(modIndex);
@@ -1656,6 +1657,19 @@ void NodeComponent::initializeModsMacrosPanels() {
         if (selectedModIndex_ >= 0) {
             onModAudioReleaseChangedInternal(selectedModIndex_, ms);
         }
+    };
+    modulatorEditorPanel_->onStartDelayChanged = [this](const magda::ChainNoteDelay& delay) {
+        if (selectedModIndex_ >= 0) {
+            onModStartDelayChangedInternal(selectedModIndex_, delay);
+        }
+    };
+    modulatorEditorPanel_->onVelocityDepthChanged = [this](float depth) {
+        if (selectedModIndex_ >= 0)
+            onModVelocityDepthChangedInternal(selectedModIndex_, depth);
+    };
+    modulatorEditorPanel_->onVelocityCurveChanged = [this](float curve) {
+        if (selectedModIndex_ >= 0)
+            onModVelocityCurveChangedInternal(selectedModIndex_, curve);
     };
     modulatorEditorPanel_->onEnvelopeChanged = [this](const magda::ModInfo& mod) {
         if (selectedModIndex_ >= 0) {

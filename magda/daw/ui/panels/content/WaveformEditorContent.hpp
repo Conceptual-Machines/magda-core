@@ -108,6 +108,11 @@ class WaveformEditorContent : public PanelContent,
         return snapEnabled_;
     }
 
+    /// Stores the grid on the edited clip, as the MIDI editor does; the arrangement's stays
+    /// (#3694).
+    void setGridSettingsFromUI(bool autoGrid, int numerator, int denominator);
+    double getGridResolutionBeats() const;
+
     /// Fired by the rail's panel toggle; the owner shows or hides the properties panel.
     std::function<void()> onTogglePropertiesPanel;
     void setPropertiesPanelOpen(bool open);
@@ -126,7 +131,7 @@ class WaveformEditorContent : public PanelContent,
     bool relativeTimeMode_ = true;
 
     // Zoom
-    double horizontalZoom_ = 100.0;  // pixels per second
+    double horizontalZoom_ = 100.0;  // pixels per axis unit: a beat when musical, else a second
     double verticalZoom_ = 1.0;      // amplitude multiplier
     double cachedBpm_ = 120.0;       // last known BPM for zoom scaling on tempo change
     static constexpr double MIN_ZOOM = 5.0;
@@ -154,14 +159,16 @@ class WaveformEditorContent : public PanelContent,
     void syncGainEnvelope();
 
     bool snapEnabled_ = false;
-    int gridNumerator_ = 1;
-    int gridDenominator_ = 4;
+    void applySnap(bool enabled);
+
+    /// The clip's manual division, or one that follows the zoom when the clip's grid is Auto.
+    void applyClipGridSettings();
 
     // Playhead overlay
     class PlayheadOverlay;
     std::unique_ptr<PlayheadOverlay> playheadOverlay_;
-    double cachedEditPosition_ = 0.0;
-    double cachedPlaybackPosition_ = 0.0;
+    double cachedEditPositionBeats_ = 0.0;
+    double cachedPlaybackPositionBeats_ = 0.0;
     bool cachedIsPlaying_ = false;
     magda::ClipDisplayInfo cachedDisplayInfo_{};  // Cached for playhead overlay positioning
 
@@ -172,8 +179,13 @@ class WaveformEditorContent : public PanelContent,
     };
     PlayheadPositions playheadDisplayPositions() const;
     int displayPositionToX(double displayPosition) const;
+    /// The playback line's x, when the arrangement playhead is inside the clip.
+    std::optional<int> playbackX() const;
+    void updateRulerPlayhead();
     /// Moves the ruler's playhead head and edit handle, and redraws the playhead line.
     void refreshPlayhead();
+    /// As refreshPlayhead, redrawing only the line's old and new strips.
+    void movePlayhead();
 
     // Virtual scroll position (replaces viewport-based horizontal scrolling)
     int virtualScrollX_ = 0;
@@ -188,6 +200,11 @@ class WaveformEditorContent : public PanelContent,
 
     // Scroll to show clip start
     void scrollToClipStart();
+
+    double projectBpm() const;
+    /// The ruler takes pixels per beat; its Unit converts the editor's axis.
+    double pixelsPerBeat() const;
+    void syncRulerZoom();
 
     // Anchor-point zoom
     void performAnchorPointZoom(double zoomFactor, int anchorX);

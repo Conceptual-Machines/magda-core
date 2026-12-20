@@ -15,9 +15,10 @@
 #include <unordered_map>
 #include <vector>
 
-#include "../audio/midi/RecordingNoteQueue.hpp"
+#include "../audio/midi/RecordingPreview.hpp"
 #include "../audio/plugin_manager/ExternalPluginState.hpp"
 #include "../core/ChainNodePath.hpp"
+#include "../core/ClipGainEnvelope.hpp"
 #include "../core/ClipTypes.hpp"
 #include "../core/HostedParameterEdit.hpp"
 #include "../core/TempoMap.hpp"
@@ -194,6 +195,20 @@ struct RecentCaptureMeter {
     std::vector<Note> notes;
 };
 
+/** @brief The finished passes the recent-audio buffer still holds whole, for measuring (#3487). */
+struct RecentPasses {
+    struct Pass {
+        std::int64_t first = 0;  ///< frames of the buffer, half open
+        std::int64_t end = 0;
+        double startBeat = 0.0;
+        double endBeat = 0.0;
+        double clock = 0.0;  ///< where it began on the block clock, as MeasureTap names it
+    };
+    double sampleRate = 0.0;
+    std::int64_t writtenFrames = 0;  ///< frames written so far
+    std::vector<Pass> passes;        ///< oldest first, at most two
+};
+
 struct MasterCaptureState {
     bool supported = false;
     bool active = false;
@@ -260,15 +275,15 @@ class AudioEngine : public AudioEngineListener {
     virtual bool isPlaying() const = 0;
     virtual bool isRecording() const = 0;
 
-    /** Returns the looped playhead position within the active session clip (seconds).
+    /** Returns the looped playhead within the active session clip, in clip-elapsed beats.
         Returns -1.0 if no session clips are playing. Tracks the most recently launched clip. */
-    virtual double getSessionPlayheadPosition() const = 0;
+    virtual double getSessionPlayheadBeats() const = 0;
 
     /** Returns the clip ID the session playhead currently tracks, or INVALID_CLIP_ID. */
     virtual ClipId getSessionPlayheadClipId() const = 0;
 
-    /** Returns per-clip playhead positions for all active session clips. */
-    virtual std::unordered_map<ClipId, double> getActiveClipPlayheadPositions() const = 0;
+    /** Returns per-clip playheads for all active session clips, in clip-elapsed beats. */
+    virtual std::unordered_map<ClipId, double> getActiveClipPlayheadBeats() const = 0;
 
     /** Returns the play state of a session clip (Stopped/Queued/Playing). */
     virtual SessionClipPlayState getSessionClipPlayState(ClipId clipId) const = 0;
@@ -423,6 +438,12 @@ class AudioEngine : public AudioEngineListener {
         return std::nullopt;
     }
 
+    /// Blocks a hosted plugin was skipped because it was suspended or held by the control side
+    /// (#3702), counted since launch. Nullopt for an engine that does not count them.
+    virtual std::optional<std::uint64_t> skippedPluginBlocks() const {
+        return std::nullopt;
+    }
+
     /**
      * @brief Every parameter the plugin at @p devicePath reports (#2629).
      *
@@ -539,6 +560,10 @@ class AudioEngine : public AudioEngineListener {
                                            int /*slices*/) const {
         return {};
     }
+    /// The passes the buffer holds that the transport has finished playing.
+    virtual RecentPasses recentPasses() const {
+        return {};
+    }
     /// The buffer's audio from @p first, for previewing it; false when it has gone.
     virtual bool readRecent(std::int64_t /*first*/, std::int64_t /*frames*/,
                             juce::AudioBuffer<float>& /*out*/) const {
@@ -582,9 +607,16 @@ class AudioEngine : public AudioEngineListener {
      *
      * The file is the mix taken before the master chain; the master chain, fader and meter run on
      * it live. Nothing is saved with the project. False when the engine cannot, or the file does
-     * not resolve.
+     * not resolve. @p gainEnvelope shapes the file's level before the chain, in its seconds
+     * (#3593).
      */
-    virtual bool setMasterInputSource(const juce::File& /*file*/) {
+    virtual bool setMasterInputSource(const juce::File& /*file*/,
+                                      const ClipGainEnvelope& /*gainEnvelope*/ = {}) {
+        return false;
+    }
+
+    /** @brief Replaces the playing master input's envelope; false when none plays. */
+    virtual bool setMasterInputGainEnvelope(const ClipGainEnvelope& /*gainEnvelope*/) {
         return false;
     }
 
@@ -593,6 +625,22 @@ class AudioEngine : public AudioEngineListener {
     virtual bool hasMasterInputSource() const {
         return false;
     }
+
+    /**
+     * @brief Play @p file in audition @p slot, beside the master path (#3081). Message thread.
+     *
+     * It skips the master chain and fader, plays at @p gainDecibels from @p offsetBeats, and is
+     * latency-aligned with the master. Nothing is saved with the project. False when the engine
+     * cannot, the slot is past the eighth, or the file does not resolve.
+     */
+    virtual bool setAuditionSource(int /*slot*/, const juce::File& /*file*/, float /*gainDecibels*/,
+                                   double /*offsetBeats*/) {
+        return false;
+    }
+    virtual void clearAuditionSource(int /*slot*/) {}
+
+    /// Hear audition @p slot in place of the master path, crossfaded; -1 hears the master.
+    virtual void hearAuditionSource(int /*slot*/) {}
 
     /** @brief Take a finished freeze render as what @p trackId plays, and mark it frozen. */
     virtual void adoptTrackFreeze(TrackId /*trackId*/, const OfflineRenderRequest& /*request*/) {}

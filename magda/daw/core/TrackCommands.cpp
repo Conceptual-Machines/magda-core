@@ -8,11 +8,13 @@
 #include <iterator>
 #include <limits>
 #include <ranges>
+#include <tuple>
 #include <utility>
 
 #include "../engine/AudioEngine.hpp"
 #include "../engine/PluginService.hpp"
 #include "../project/ProjectManager.hpp"
+#include "../project/serialization/ProjectSerializer.hpp"
 #include "AutomationManager.hpp"
 #include "ChainWalk.hpp"
 #include "ClipManager.hpp"
@@ -159,6 +161,9 @@ bool remapControlTarget(ControlTarget& target,
             case ControlTarget::Kind::SendLevel:
             case ControlTarget::Kind::Tempo:
             case ControlTarget::Kind::RackChainSelector:
+            case ControlTarget::Kind::RackChainNoteDelay:
+            case ControlTarget::Kind::RackChainVolume:
+            case ControlTarget::Kind::RackChainPan:
                 break;
         }
     }
@@ -396,6 +401,105 @@ int dropIndexForHome(TrackManager& tm, const ChainNodePath& elementPath,
 }
 }  // namespace
 
+namespace {
+
+juce::var routingStatesParam(const std::vector<TrackRoutingState>& states) {
+    juce::Array<juce::var> out;
+    for (const auto& state : states)
+        out.add(editParams({{"trackId", state.trackId},
+                            {"audioInput", state.audioInput},
+                            {"midiInput", state.midiInput},
+                            {"audioOutput", state.audioOutput},
+                            {"midiOutput", state.midiOutput},
+                            {"midiInputChannel", state.midiInputChannel},
+                            {"midiOutputChannel", state.midiOutputChannel}}));
+    return out;
+}
+
+juce::var zonesParam(const ChainZones& zones) {
+    return editParams({{"keyLow", zones.keyLow},
+                       {"keyHigh", zones.keyHigh},
+                       {"keyFadeLow", zones.keyFadeLow},
+                       {"keyFadeHigh", zones.keyFadeHigh},
+                       {"velocityLow", zones.velocityLow},
+                       {"velocityHigh", zones.velocityHigh},
+                       {"velocityFadeLow", zones.velocityFadeLow},
+                       {"velocityFadeHigh", zones.velocityFadeHigh},
+                       {"selectorLow", zones.selectorLow},
+                       {"selectorHigh", zones.selectorHigh},
+                       {"selectorFadeLow", zones.selectorFadeLow},
+                       {"selectorFadeHigh", zones.selectorFadeHigh},
+                       {"roundRobin", zones.roundRobin}});
+}
+
+juce::var noteDelayParam(const ChainNoteDelay& delay) {
+    return editParams({{"mode", delay.mode == ChainNoteDelay::Mode::Synced ? "synced" : "time"},
+                       {"ms", delay.ms},
+                       {"noteValue", delay.noteValue}});
+}
+
+juce::var parameterRemapsParam(const std::vector<std::pair<int, int>>& remaps) {
+    juce::Array<juce::var> out;
+    for (const auto& [from, to] : remaps)
+        out.add(juce::Array<juce::var>{from, to});
+    return out;
+}
+
+std::vector<std::pair<int, int>> reversedRemaps(const std::vector<std::pair<int, int>>& remaps) {
+    std::vector<std::pair<int, int>> reverse;
+    reverse.reserve(remaps.size());
+    for (const auto& [from, to] : remaps)
+        reverse.emplace_back(to, from);
+    return reverse;
+}
+
+/// Void when a path in it cannot be written.
+juce::var referenceAddressParam(const ReferenceAddress& address) {
+    auto* object = new juce::DynamicObject();
+    juce::var result(object);
+    object->setProperty("kind", static_cast<int>(address.kind));
+    if (address.devicePath) {
+        const auto path = devicePathParam(*address.devicePath);
+        if (path.isVoid())
+            return {};
+        object->setProperty("devicePath", path);
+    }
+    if (address.parameterIndex)
+        object->setProperty("parameterIndex", *address.parameterIndex);
+    if (address.macroId)
+        object->setProperty("macroId", *address.macroId);
+    if (address.modId)
+        object->setProperty("modId", *address.modId);
+    return result;
+}
+
+std::optional<juce::var> referenceRemapsParam(const std::vector<ReferenceTargetMapping>& mappings) {
+    juce::Array<juce::var> out;
+    for (const auto& mapping : mappings) {
+        const auto from = referenceAddressParam(mapping.from);
+        const auto to = referenceAddressParam(mapping.to);
+        if (from.isVoid() || to.isVoid())
+            return std::nullopt;
+        out.add(editParams({{"from", from},
+                            {"to", to},
+                            {"sourceStableIdentity", mapping.sourceStableIdentity},
+                            {"targetStableIdentity", mapping.targetStableIdentity}}));
+    }
+    return juce::var(out);
+}
+
+/// The restore that adds @p element at @p index of @p chainPath, undone by removing it.
+std::optional<EditForm> additionForm(const ChainNodePath& chainPath, const ChainElement& element,
+                                     int index) {
+    auto restore = elementRestoreOperation(chainPath, element, index);
+    auto removal = elementRemovalOperation(elementPathIn(chainPath, element));
+    if (!restore || !removal)
+        return std::nullopt;
+    return EditForm{{std::move(*restore)}, {std::move(*removal)}};
+}
+
+}  // namespace
+
 // ============================================================================
 // SetTrackRoutingCommand
 // ============================================================================
@@ -411,6 +515,13 @@ void SetTrackRoutingCommand::execute() {
 void SetTrackRoutingCommand::undo() {
     if (applied_)
         TrackManager::getInstance().applyTrackRoutingStates(before_);
+}
+
+std::optional<EditForm> SetTrackRoutingCommand::editForm() const {
+    if (!applied_)
+        return EditForm{};
+    return setterForm("routing.setStates", editParams({{"states", routingStatesParam(after_)}}),
+                      editParams({{"states", routingStatesParam(before_)}}));
 }
 
 // ============================================================================
@@ -443,12 +554,22 @@ void SetTrackSendsCommand::undo() {
         remapTargets(after_, before_);
 }
 
+std::optional<EditForm> SetTrackSendsCommand::editForm() const {
+    if (!applied_)
+        return EditForm{};
+    return trackSendsForm(trackId_, before_, after_);
+}
+
 // ============================================================================
 // CreateTrackCommand
 // ============================================================================
 
-CreateTrackCommand::CreateTrackCommand(TrackType type, juce::String name, TrackId afterTrackId)
-    : type_(type), name_(std::move(name)), afterTrackId_(afterTrackId) {}
+CreateTrackCommand::CreateTrackCommand(TrackType type, juce::String name, TrackId afterTrackId,
+                                       TrackId trackId)
+    : type_(type),
+      name_(std::move(name)),
+      afterTrackId_(afterTrackId),
+      requestedTrackId_(trackId) {}
 
 void CreateTrackCommand::execute() {
     auto& trackManager = TrackManager::getInstance();
@@ -464,16 +585,25 @@ void CreateTrackCommand::execute() {
         }
     }
 
+    // A redo takes the id the first run got, so later steps that name the track still find it.
+    const auto id = createdTrackId_ != INVALID_TRACK_ID ? createdTrackId_ : requestedTrackId_;
     if (type_ == TrackType::Group) {
-        createdTrackId_ = trackManager.createGroupTrack(name_);
+        createdTrackId_ = trackManager.createGroupTrack(name_, id);
     } else {
-        createdTrackId_ = trackManager.createTrack(name_, type_);
+        createdTrackId_ = trackManager.createTrack(name_, type_, id);
     }
+    if (createdTrackId_ == INVALID_TRACK_ID) {
+        executed_ = false;
+        return;
+    }
+    if (const auto* created = trackManager.getTrack(createdTrackId_))
+        createdName_ = created->name;
 
     // Move next to the specified track if provided
     if (afterTrackId_ != INVALID_TRACK_ID && createdTrackId_ != INVALID_TRACK_ID) {
         int afterIndex = trackManager.getTrackIndex(afterTrackId_);
-        if (afterIndex >= 0) {
+        placedAfter_ = afterIndex >= 0;
+        if (placedAfter_) {
             trackManager.moveTrack(createdTrackId_, afterIndex + 1);
         }
     }
@@ -496,6 +626,22 @@ void CreateTrackCommand::undo() {
 
     TrackManager::getInstance().deleteTrack(createdTrackId_);
     DBG("UNDO: Undid create track " << createdTrackId_);
+}
+
+std::optional<EditForm> CreateTrackCommand::editForm() const {
+    const char* type = type_ == TrackType::Media   ? "audio"
+                       : type_ == TrackType::Group ? "group"
+                       : type_ == TrackType::Aux   ? "aux"
+                                                   : nullptr;
+    if (type == nullptr || createdTrackId_ == INVALID_TRACK_ID)
+        return std::nullopt;
+    auto create =
+        editParams({{"name", createdName_}, {"type", type}, {"trackId", createdTrackId_}});
+    // Only an anchor that placed it: the master's id is not one tracks.create takes (#3667).
+    if (placedAfter_)
+        create.getDynamicObject()->setProperty("afterTrackId", afterTrackId_);
+    return EditForm{{{"tracks.create", create}},
+                    {{"tracks.delete", editParams({{"trackId", createdTrackId_}})}}};
 }
 
 juce::String CreateTrackCommand::getDescription() const {
@@ -521,9 +667,16 @@ juce::String CreateTrackCommand::getDescription() const {
 
 void EnsureChordTrackCommand::execute() {
     auto& tracks = TrackManager::getInstance();
+    if (made_) {
+        restoreTracks(*made_);
+        created_ = true;
+        return;
+    }
     const auto existing = tracks.getChordTrackId();
     chordTrackId_ = tracks.ensureChordTrack();
     created_ = existing == INVALID_TRACK_ID && chordTrackId_ != INVALID_TRACK_ID;
+    if (created_)
+        made_ = TrackRestore{chordTrackId_, collectTrackSubtree(chordTrackId_), {}};
 }
 
 void EnsureChordTrackCommand::undo() {
@@ -531,6 +684,10 @@ void EnsureChordTrackCommand::undo() {
         return;
     TrackManager::getInstance().deleteTrack(chordTrackId_);
     created_ = false;
+}
+
+std::optional<EditForm> EnsureChordTrackCommand::editForm() const {
+    return made_ ? trackCreationForm(*made_) : EditForm{};
 }
 
 // ============================================================================
@@ -564,45 +721,21 @@ void CreateTrackFromPresetCommand::undo() {
     executed_ = false;
 }
 
+std::optional<EditForm> CreateTrackFromPresetCommand::editForm() const {
+    if (!hasMaterialisedTrack_)
+        return EditForm{};
+    TrackRestore restore;
+    restore.rootId = createdTrackId_;
+    restore.tracks.push_back({materialisedTrack_, materialisedPosition_, {}});
+    return EditForm{{tracksRestoreOperation(restore)},
+                    {{"tracks.delete", editParams({{"trackId", createdTrackId_}})}}};
+}
+
 // ============================================================================
 // DeleteTrackCommand
 // ============================================================================
 
 DeleteTrackCommand::DeleteTrackCommand(TrackId trackId) : trackId_(trackId) {}
-
-std::vector<DeleteTrackCommand::DeletedTrack> DeleteTrackCommand::collectSubtree(TrackId trackId) {
-    auto& tm = TrackManager::getInstance();
-    std::vector<DeletedTrack> records;
-
-    const std::function<void(TrackId)> descend = [&](TrackId id) {
-        const auto* track = tm.getTrack(id);
-        if (track == nullptr)
-            return;
-
-        DeletedTrack record;
-        record.track = *track;
-        record.position = tm.restorePositionOf(id);
-
-        auto& clipManager = ClipManager::getInstance();
-        for (auto clipId : clipManager.getClipsOnTrack(id))
-            if (const auto* clip = clipManager.getClip(clipId))
-                record.clips.push_back(*clip);
-
-        records.push_back(std::move(record));
-
-        for (auto childId : track->childIds)
-            descend(childId);
-    };
-
-    descend(trackId);
-
-    // By where each stood, so refilling the list left to right lands every one
-    // of them on its own index.
-    std::stable_sort(records.begin(), records.end(), [](const auto& a, const auto& b) {
-        return a.position.trackIndex < b.position.trackIndex;
-    });
-    return records;
-}
 
 void DeleteTrackCommand::execute() {
     // The master track is permanent. Bail before touching clips or storing undo
@@ -621,50 +754,37 @@ void DeleteTrackCommand::execute() {
     // The whole subtree, because deleteTrack() cascades into the children and
     // takes their devices and clips with them (only on first execute).
     if (!executed_) {
-        storedTracks_ = collectSubtree(trackId_);
+        stored_.rootId = trackId_;
+        stored_.tracks = collectTrackSubtree(trackId_);
 
         // And what it will clear on everything that outlives it.
         std::vector<TrackId> doomed;
-        doomed.reserve(storedTracks_.size());
-        for (const auto& record : storedTracks_)
+        doomed.reserve(stored_.tracks.size());
+        for (const auto& record : stored_.tracks)
             doomed.push_back(record.track.id);
-        storedRouting_ = trackManager.externalRoutingInto(doomed);
+        stored_.routing = trackManager.externalRoutingInto(doomed);
     }
 
     // deleteTrack() deletes each track's clips as it goes, children included.
     trackManager.deleteTrack(trackId_);
     executed_ = true;
 
-    DBG("UNDO: Deleted track " << trackId_ << " and " << (int)storedTracks_.size() - 1
+    DBG("UNDO: Deleted track " << trackId_ << " and " << (int)stored_.tracks.size() - 1
                                << " descendant(s)");
 }
 
 void DeleteTrackCommand::undo() {
-    if (!executed_) {
+    if (!executed_)
         return;
-    }
-
-    auto& trackManager = TrackManager::getInstance();
-    auto& clipManager = ClipManager::getInstance();
-
-    // In one batch, so a grid's pad channels are back before anything syncs
-    // them against its pads (#3010).
-    TrackManager::BatchScope batch;
-
-    // Ascending by where each stood, so the list refills left to right. A child
-    // restored before its parent finds no parent to rejoin, and needs none: the
-    // parent's own stored childIds still names it.
-    for (const auto& record : storedTracks_) {
-        trackManager.restoreTrack(record.track, record.position);
-        for (const auto& clip : record.clips)
-            clipManager.restoreClip(clip);
-    }
-
-    // After the tracks are back, so a send, an input or a sidechain naming one
-    // of them names something that exists again.
-    trackManager.restoreExternalRouting(storedRouting_);
-
+    restoreTracks(stored_);
     DBG("UNDO: Restored track " << trackId_ << " and its descendants");
+}
+
+std::optional<EditForm> DeleteTrackCommand::editForm() const {
+    if (!executed_)
+        return EditForm{};
+    return EditForm{{{"tracks.delete", editParams({{"trackId", trackId_}})}},
+                    {tracksRestoreOperation(stored_)}};
 }
 
 void deleteTracks(const std::vector<TrackId>& trackIds) {
@@ -760,6 +880,92 @@ void deleteTracksFromMenu(TrackId clicked) {
 // DuplicateTrackCommand
 // ============================================================================
 
+namespace {
+void capturePluginStatesUnder(const std::vector<ChainElement>& elements,
+                              const ChainNodePath& chainPath);
+
+/// Reads back the plugins of one track only, not the whole project (#3735).
+void captureTrackPluginStates(TrackId trackId) {
+    const auto* track = TrackManager::getInstance().getTrack(trackId);
+    if (track == nullptr)
+        return;
+    // Copied: a capture writes into the model and can move the track.
+    const auto chain = track->chain;
+    capturePluginStatesUnder(chain.fxChainElements, ChainNodePath::trackLevel(trackId));
+    for (const auto& element : chain.postFxChainElements)
+        PluginService::getInstance().capturePluginStateAt(
+            ChainNodePath::postFxDevice(trackId, element.device.id));
+    for (const auto& element : chain.mixerAnalysisElements)
+        PluginService::getInstance().capturePluginStateAt(
+            ChainNodePath::mixerAnalysisDevice(trackId, element.device.id));
+}
+/// The source track's lanes a duplicate gets. A lane on a device is left out when it has no
+/// devices.
+std::vector<AutomationLaneState> lanesToDuplicate(TrackId sourceTrackId, bool withDevices) {
+    std::vector<AutomationLaneState> lanes;
+    for (const auto laneId : AutomationManager::getInstance().getLanesForTrack(sourceTrackId)) {
+        auto state = readAutomationLane(laneId);
+        if (!state)
+            continue;
+        const auto& path = state->lane.target.devicePath;
+        if (!path.isTrackLevel && (!withDevices || path.isPostFx() || path.isMixerAnalysis()))
+            continue;
+        lanes.push_back(std::move(*state));
+    }
+    return lanes;
+}
+
+/// Whether the lane, clip and point id ranges have room for a copy of @p lanes.
+bool canCopyLanes(const std::vector<AutomationLaneState>& lanes) {
+    std::size_t clipCount = 0;
+    std::size_t pointCount = 0;
+    for (const auto& state : lanes) {
+        clipCount += state.clips.size();
+        pointCount += state.lane.absolutePoints.size();
+        for (const auto& clip : state.clips)
+            pointCount += clip.points.size();
+    }
+    auto& automation = AutomationManager::getInstance();
+    return automation.idAllocator(IdKind::AutomationLane)
+               ->canTake(static_cast<int>(lanes.size())) &&
+           automation.idAllocator(IdKind::AutomationClip)->canTake(static_cast<int>(clipCount)) &&
+           automation.idAllocator(IdKind::AutomationPoint)->canTake(static_cast<int>(pointCount));
+}
+
+/// Address @p lanes to the duplicate and give them fresh lane, clip and point ids.
+void readdressLanes(std::vector<AutomationLaneState>& lanes,
+                    const TrackManager::DuplicatePathRemap& remap) {
+    auto& automation = AutomationManager::getInstance();
+    auto& laneIds = *automation.idAllocator(IdKind::AutomationLane);
+    auto& clipIds = *automation.idAllocator(IdKind::AutomationClip);
+    auto& pointIds = *automation.idAllocator(IdKind::AutomationPoint);
+    auto index = static_cast<int>(automation.getLanes().size());
+    for (auto& state : lanes) {
+        auto& lane = state.lane;
+        remap(lane.target.devicePath);
+        lane.id = laneIds.take();
+        for (auto& point : lane.absolutePoints)
+            point.id = pointIds.take();
+        lane.clipIds.clear();
+        for (auto& clip : state.clips) {
+            clip.id = clipIds.take();
+            clip.laneId = lane.id;
+            for (auto& point : clip.points)
+                point.id = pointIds.take();
+            lane.clipIds.push_back(clip.id);
+        }
+        state.index = index++;
+    }
+}
+
+std::vector<AutomationLaneId> laneIdsOf(const std::vector<AutomationLaneState>& lanes) {
+    std::vector<AutomationLaneId> ids;
+    for (const auto& state : lanes)
+        ids.push_back(state.lane.id);
+    return ids;
+}
+}  // namespace
+
 DuplicateTrackCommand::DuplicateTrackCommand(TrackId sourceTrackId, bool duplicateContent,
                                              bool duplicateDevices)
     : sourceTrackId_(sourceTrackId),
@@ -780,15 +986,23 @@ void DuplicateTrackCommand::execute() {
         trackManager.restoreTrack(storedTrack_, storedPosition_);
         for (const auto& clip : storedClips_)
             clipManager.restoreClip(clip);
+        applyAutomationStates(storedLanes_, {});
         return;
     }
 
     // Capture current plugin state so the duplicate gets the source's live settings.
     // Skipped when we're stripping the FX chain anyway — nothing to carry over.
     if (duplicateDevices_)
-        PluginService::getInstance().captureAllPluginStates();
+        captureTrackPluginStates(sourceTrackId_);
 
-    duplicatedTrackId_ = trackManager.duplicateTrack(sourceTrackId_, duplicateDevices_);
+    // Automation is content: it comes with the clips. Checked first, so a copy never lacks it.
+    auto lanes = duplicateContent_ ? lanesToDuplicate(sourceTrackId_, duplicateDevices_)
+                                   : std::vector<AutomationLaneState>{};
+    if (!canCopyLanes(lanes))
+        return;
+
+    TrackManager::DuplicatePathRemap remapPath;
+    duplicatedTrackId_ = trackManager.duplicateTrack(sourceTrackId_, duplicateDevices_, &remapPath);
 
     if (duplicateContent_ && duplicatedTrackId_ != INVALID_TRACK_ID) {
         auto clipIds = clipManager.getClipsOnTrack(sourceTrackId_);
@@ -797,10 +1011,15 @@ void DuplicateTrackCommand::execute() {
         for (auto clipId : clipIds) {
             const auto* clip = clipManager.getClip(clipId);
             if (clip) {
-                clipManager.duplicateClipAt(clipId, clip->getTimelineStart(bpm), duplicatedTrackId_,
-                                            bpm);
+                clipManager.duplicateClipAtBeats(clipId, clip->placement.startBeat,
+                                                 duplicatedTrackId_, bpm);
             }
         }
+    }
+
+    if (duplicatedTrackId_ != INVALID_TRACK_ID && !lanes.empty()) {
+        readdressLanes(lanes, remapPath);
+        applyAutomationStates(lanes, {});
     }
 
     // What it made, so a redo can make exactly that again.
@@ -811,6 +1030,11 @@ void DuplicateTrackCommand::execute() {
         for (auto clipId : clipManager.getClipsOnTrack(duplicatedTrackId_))
             if (const auto* clip = clipManager.getClip(clipId))
                 storedClips_.push_back(*clip);
+        storedLanes_.clear();
+        for (const auto laneId :
+             AutomationManager::getInstance().getLanesForTrack(duplicatedTrackId_))
+            if (auto lane = readAutomationLane(laneId))
+                storedLanes_.push_back(std::move(*lane));
     }
 
     executed_ = true;
@@ -822,6 +1046,8 @@ void DuplicateTrackCommand::undo() {
         return;
     }
 
+    applyAutomationStates({}, laneIdsOf(storedLanes_));
+
     // Delete all clips on the duplicated track before deleting the track
     auto& clipManager = ClipManager::getInstance();
     const auto clipIds = clipManager.getClipsOnTrack(duplicatedTrackId_);
@@ -831,6 +1057,15 @@ void DuplicateTrackCommand::undo() {
 
     TrackManager::getInstance().deleteTrack(duplicatedTrackId_);
     DBG("UNDO: Undid duplicate track " << duplicatedTrackId_);
+}
+
+std::optional<EditForm> DuplicateTrackCommand::editForm() const {
+    if (!executed_ || duplicatedTrackId_ == INVALID_TRACK_ID)
+        return EditForm{};
+    auto form = trackCreationForm(
+        {duplicatedTrackId_, {{storedTrack_, storedPosition_, storedClips_}}, {}});
+    form.append(automationStatesForm({}, storedLanes_));
+    return form;
 }
 
 // ============================================================================
@@ -846,11 +1081,31 @@ void AddDeviceToTrackCommand::execute() {
         createdRackId_ = trackManager.addRackDevice(ChainNodePath::trackLevel(trackId_), device_,
                                                     std::numeric_limits<int>::max());
         executed_ = createdRackId_ != INVALID_RACK_ID;
+        const auto rackPath = ChainNodePath::rack(trackId_, createdRackId_);
+        if (const auto* rack = executed_ ? trackManager.getRackByPath(rackPath) : nullptr) {
+            materialised_ = makeRackElement(*rack);
+            index_ = trackManager.getChainElementIndex(rackPath);
+        }
         return;
     }
     createdDeviceId_ = trackManager.addDeviceToTrack(trackId_, device_);
     executed_ = (createdDeviceId_ != INVALID_DEVICE_ID);
+    const auto devicePath = ChainNodePath::topLevelDevice(trackId_, createdDeviceId_);
+    if (const auto* added = executed_ ? trackManager.getDeviceInChainByPath(devicePath) : nullptr) {
+        materialised_ = makeDeviceElement(*added);
+        index_ = trackManager.getChainElementIndex(devicePath);
+    }
     DBG("UNDO: Added device to track " << trackId_ << " (deviceId=" << createdDeviceId_ << ")");
+}
+
+std::optional<EditForm> AddDeviceToTrackCommand::editForm() const {
+    if (!executed_)
+        return EditForm{};
+    if (index_ < 0)
+        return std::nullopt;
+    ChainNodePath mainChain;
+    mainChain.trackId = trackId_;
+    return additionForm(mainChain, materialised_, index_);
 }
 
 void AddDeviceToTrackCommand::undo() {
@@ -915,8 +1170,20 @@ void MoveChainElementCommand::execute() {
     }
 
     executed_ = tm.moveChainElement(sourceElementPath_, destinationChainPath_, insertIndex_);
-    if (executed_)
+    if (executed_) {
         movedElementPath_ = buildMovedPath(destinationChainPath_);
+        undoDropIndex_ = dropIndexForHome(tm, movedElementPath_, undoChainPath_, undoIndex_);
+    }
+}
+
+std::optional<EditForm> MoveChainElementCommand::editForm() const {
+    if (!executed_)
+        return EditForm{};
+    auto forward = placeElementOperation(sourceElementPath_, destinationChainPath_, insertIndex_);
+    auto inverse = placeElementOperation(movedElementPath_, undoChainPath_, undoDropIndex_);
+    if (!forward || !inverse)
+        return std::nullopt;
+    return EditForm{{std::move(*forward)}, {std::move(*inverse)}};
 }
 
 void MoveChainElementCommand::undo() {
@@ -987,6 +1254,17 @@ void MoveChainElementsCommand::execute() {
             commands_.push_back(std::move(command));
         }
     }
+}
+
+std::optional<EditForm> MoveChainElementsCommand::editForm() const {
+    EditForm form;
+    for (const auto& command : commands_) {
+        auto part = command->editForm();
+        if (!part)
+            return std::nullopt;
+        form.append(std::move(*part));
+    }
+    return form;
 }
 
 void MoveChainElementsCommand::undo() {
@@ -1089,6 +1367,7 @@ void PasteChainElementsCommand::execute() {
                                       : 0;
     }();
     const int requestedIndex = std::clamp(insertIndex_, 0, destinationSizeBefore);
+    insertedAt_ = requestedIndex;
 
     executed_ = tm.insertChainElementsByPath(destinationChainPath_, std::move(elements),
                                              requestedIndex, !replaying);
@@ -1132,6 +1411,20 @@ void PasteChainElementsCommand::execute() {
     }
 }
 
+std::optional<EditForm> PasteChainElementsCommand::editForm() const {
+    if (!executed_)
+        return EditForm{};
+    EditForm form;
+    for (std::size_t i = 0; i < materialised_.size(); ++i) {
+        auto part = additionForm(destinationChainPath_, materialised_[i],
+                                 insertedAt_ + static_cast<int>(i));
+        if (!part)
+            return std::nullopt;
+        form.append(std::move(*part));
+    }
+    return form;
+}
+
 void PasteChainElementsCommand::undo() {
     auto& tm = TrackManager::getInstance();
     for (auto& insertedPath : std::views::reverse(insertedPaths_)) {
@@ -1148,8 +1441,12 @@ void PasteChainElementsCommand::undo() {
 // ============================================================================
 
 WrapChainElementsInRackCommand::WrapChainElementsInRackCommand(
-    std::vector<ChainNodePath> sourceElementPaths, juce::String rackName)
-    : sourceElementPaths_(std::move(sourceElementPaths)), rackName_(std::move(rackName)) {}
+    std::vector<ChainNodePath> sourceElementPaths, juce::String rackName, RackId rackId,
+    ChainId chainId)
+    : sourceElementPaths_(std::move(sourceElementPaths)),
+      rackName_(std::move(rackName)),
+      rackId_(rackId),
+      chainId_(chainId) {}
 
 void WrapChainElementsInRackCommand::execute() {
     auto& tm = TrackManager::getInstance();
@@ -1193,6 +1490,53 @@ void WrapChainElementsInRackCommand::execute() {
         if (auto* rack = tm.getRackByPath(rackPath); rack != nullptr && !rack->chains.empty())
             chainId_ = rack->chains.front().id;
     }
+
+    // What undo will do, as it would do it from here: each child to its home, then the rack.
+    unwrap_.reset();
+    const auto rackPath = sourceChainPath_.withRack(rackId_);
+    const auto* rack = executed_ ? tm.getRackByPath(rackPath) : nullptr;
+    if (rack == nullptr || rack->chains.empty())
+        return;
+    const auto chainPath = rackPath.withChain(chainId_);
+    std::vector<EditOperation> unwrap;
+    int rackIndex = sourceIndex_;
+    const auto& children = rack->chains.front().elements;
+    for (std::size_t i = 0; i < children.size(); ++i) {
+        const int home =
+            i < sourceIndices_.size() ? sourceIndices_[i] : sourceIndex_ + static_cast<int>(i);
+        const int target = home <= rackIndex ? home : home + 1;
+        auto place =
+            placeElementOperation(elementPathIn(chainPath, children[i]), sourceChainPath_, target);
+        if (!place)
+            return;
+        unwrap.push_back(std::move(*place));
+        if (target <= rackIndex)
+            ++rackIndex;
+    }
+    auto removal = elementRemovalOperation(rackPath);
+    if (!removal)
+        return;
+    unwrap.push_back(std::move(*removal));
+    unwrap_ = std::move(unwrap);
+}
+
+std::optional<EditForm> WrapChainElementsInRackCommand::editForm() const {
+    if (!executed_)
+        return EditForm{};
+    if (!unwrap_)
+        return std::nullopt;
+    juce::Array<juce::var> paths;
+    for (const auto& path : sourceElementPaths_) {
+        const auto param = devicePathParam(path);
+        if (param.isVoid() || path.isPadOwned())
+            return std::nullopt;
+        paths.add(param);
+    }
+    return EditForm{{{"racks.wrap", editParams({{"elementPaths", paths},
+                                                {"name", rackName_},
+                                                {"rackId", rackId_},
+                                                {"chainId", chainId_}})}},
+                    *unwrap_};
 }
 
 void WrapChainElementsInRackCommand::undo() {
@@ -1259,6 +1603,18 @@ void SetMacroNameCommand::undo() {
     applyName(oldName_);
 }
 
+std::optional<EditForm> SetMacroNameCommand::editForm() const {
+    if (!valid_)
+        return EditForm{};
+    const auto path = devicePathParam(path_);
+    if (path.isVoid())
+        return std::nullopt;
+    return setterForm(
+        "macros.setName",
+        editParams({{"devicePath", path}, {"macroIndex", macroIndex_}, {"name", newName_}}),
+        editParams({{"devicePath", path}, {"macroIndex", macroIndex_}, {"name", oldName_}}));
+}
+
 void SetMacroNameCommand::applyName(const juce::String& name) {
     if (!valid_)
         return;
@@ -1287,6 +1643,58 @@ void SetModNameCommand::undo() {
     applyName(oldName_);
 }
 
+std::optional<EditForm> SetModNameCommand::editForm() const {
+    if (!valid_)
+        return EditForm{};
+    const auto path = devicePathParam(path_);
+    if (path.isVoid())
+        return std::nullopt;
+    return setterForm(
+        "mods.setName",
+        editParams({{"devicePath", path}, {"modIndex", modIndex_}, {"name", newName_}}),
+        editParams({{"devicePath", path}, {"modIndex", modIndex_}, {"name", oldName_}}));
+}
+
+SetModCurveCommand::SetModCurveCommand(ChainNodePath ownerPath, int modIndex,
+                                       CurvePreset beforePreset,
+                                       std::vector<CurvePointData> beforePoints,
+                                       CurvePreset afterPreset,
+                                       std::vector<CurvePointData> afterPoints,
+                                       juce::String description)
+    : ownerPath_(std::move(ownerPath)),
+      modIndex_(modIndex),
+      beforePreset_(beforePreset),
+      beforePoints_(std::move(beforePoints)),
+      afterPreset_(afterPreset),
+      afterPoints_(std::move(afterPoints)),
+      description_(std::move(description)) {}
+
+void SetModCurveCommand::execute() {
+    TrackManager::getInstance().setModCurveState(ownerPath_, modIndex_, afterPreset_, afterPoints_);
+}
+
+void SetModCurveCommand::undo() {
+    TrackManager::getInstance().setModCurveState(ownerPath_, modIndex_, beforePreset_,
+                                                 beforePoints_);
+}
+
+std::optional<EditForm> SetModCurveCommand::editForm() const {
+    const auto path = devicePathParam(ownerPath_);
+    if (path.isVoid())
+        return std::nullopt;
+    const auto curve = [&](CurvePreset preset, const std::vector<CurvePointData>& points) {
+        juce::Array<juce::var> written;
+        for (const auto& point : points)
+            written.add(ProjectSerializer::serializeCurvePointData(point));
+        return editParams({{"devicePath", path},
+                           {"modIndex", modIndex_},
+                           {"preset", static_cast<int>(preset)},
+                           {"points", written}});
+    };
+    return setterForm("mods.setCurve", curve(afterPreset_, afterPoints_),
+                      curve(beforePreset_, beforePoints_));
+}
+
 void SetModNameCommand::applyName(const juce::String& name) {
     if (!valid_)
         return;
@@ -1305,6 +1713,11 @@ CreateTrackWithDeviceCommand::CreateTrackWithDeviceCommand(juce::String trackNam
 
 void CreateTrackWithDeviceCommand::execute() {
     auto& trackManager = TrackManager::getInstance();
+    if (made_) {
+        restoreTracks(*made_);
+        executed_ = true;
+        return;
+    }
 
     createdTrackId_ = trackManager.createTrack(trackName_, type_);
     if (createdTrackId_ == INVALID_TRACK_ID) {
@@ -1321,6 +1734,7 @@ void CreateTrackWithDeviceCommand::execute() {
     trackManager.notifyTracksChanged();
 
     executed_ = true;
+    made_ = TrackRestore{createdTrackId_, collectTrackSubtree(createdTrackId_), {}};
     DBG("UNDO: Created track " << createdTrackId_ << " with device " << createdDeviceId_);
 }
 
@@ -1343,6 +1757,10 @@ void CreateTrackWithDeviceCommand::undo() {
 
     TrackManager::getInstance().deleteTrack(createdTrackId_);
     DBG("UNDO: Undid create track with device " << createdTrackId_);
+}
+
+std::optional<EditForm> CreateTrackWithDeviceCommand::editForm() const {
+    return made_ ? trackCreationForm(*made_) : EditForm{};
 }
 
 // ============================================================================
@@ -1443,6 +1861,12 @@ void AddDeviceByPathCommand::execute() {
                                       << ")");
 }
 
+std::optional<EditForm> AddDeviceByPathCommand::editForm() const {
+    if (!executed_)
+        return EditForm{};
+    return reversedForm(deviceRemovalForm(createdDevicePath_, insertIndex_, materialised_));
+}
+
 void AddDeviceByPathCommand::undo() {
     if (!executed_ || !createdDevicePath_.isValid())
         return;
@@ -1482,6 +1906,12 @@ void ReplaceDeviceByPathCommand::execute() {
     // it beside the replaced device before taking it out, so an insertion
     // refusal cannot turn replacement into deletion.
     if (captured_) {
+        if (needsPrevious_) {
+            PluginService::getInstance().capturePluginStateAt(devicePath_);
+            if (const auto* live = tm.getDeviceInChainByPath(devicePath_))
+                previousDevice_ = *live;
+            needsPrevious_ = false;
+        }
         if (!insertMaterialised(replacementPath_, materialisedReplacement_)) {
             executed_ = false;
             return;
@@ -1575,6 +2005,50 @@ void ReplaceDeviceByPathCommand::execute() {
     executed_ = true;
 }
 
+namespace {
+std::optional<EditOperation> replaceWithOperation(
+    const ChainNodePath& devicePath, const ChainNodePath& replacementPath, int index,
+    const DeviceInfo& replacement, const std::vector<ReferenceTargetMapping>& remaps) {
+    const auto from = devicePathParam(devicePath);
+    const auto to = devicePathParam(replacementPath);
+    auto written = referenceRemapsParam(remaps);
+    if (from.isVoid() || to.isVoid() || !written || devicePath.isPadOwned())
+        return std::nullopt;
+    return EditOperation{
+        "devices.replaceWith",
+        editParams({{"devicePath", from},
+                    {"replacementPath", to},
+                    {"index", index},
+                    {"device", ProjectSerializer::serializeDeviceInfo(replacement)},
+                    {"referenceRemaps", *written}})};
+}
+}  // namespace
+
+std::unique_ptr<ReplaceDeviceByPathCommand> ReplaceDeviceByPathCommand::replaying(
+    ChainNodePath devicePath, ChainNodePath replacementPath, DeviceInfo replacement, int index,
+    std::vector<ReferenceTargetMapping> referenceRemaps) {
+    auto command = std::make_unique<ReplaceDeviceByPathCommand>(std::move(devicePath), DeviceInfo{},
+                                                                std::move(referenceRemaps));
+    command->replacementPath_ = std::move(replacementPath);
+    command->materialisedReplacement_ = std::move(replacement);
+    command->insertIndex_ = index;
+    command->captured_ = true;
+    command->needsPrevious_ = true;
+    return command;
+}
+
+std::optional<EditForm> ReplaceDeviceByPathCommand::editForm() const {
+    if (!captured_)
+        return EditForm{};
+    auto forward = replaceWithOperation(devicePath_, replacementPath_, insertIndex_,
+                                        materialisedReplacement_, referenceRemaps_);
+    auto inverse = replaceWithOperation(replacementPath_, devicePath_, insertIndex_,
+                                        previousDevice_, reverseMappings(referenceRemaps_));
+    if (!forward || !inverse)
+        return std::nullopt;
+    return EditForm{{std::move(*forward)}, {std::move(*inverse)}};
+}
+
 void ReplaceDeviceByPathCommand::undo() {
     if (!executed_ || !captured_)
         return;
@@ -1597,8 +2071,9 @@ void ReplaceDeviceByPathCommand::undo() {
     executed_ = false;
 }
 
-SetDeviceBypassedCommand::SetDeviceBypassedCommand(ChainNodePath devicePath, bool bypassed)
-    : devicePath_(std::move(devicePath)), bypassed_(bypassed) {}
+SetDeviceBypassedCommand::SetDeviceBypassedCommand(ChainNodePath devicePath, bool bypassed,
+                                                   std::optional<bool> deltaSolo)
+    : devicePath_(std::move(devicePath)), bypassed_(bypassed), deltaSolo_(deltaSolo) {}
 
 void SetDeviceBypassedCommand::execute() {
     auto& tracks = TrackManager::getInstance();
@@ -1614,7 +2089,24 @@ void SetDeviceBypassedCommand::execute() {
         captured_ = true;
     }
     tracks.setDeviceBypassedByPath(devicePath_, bypassed_);
+    if (deltaSolo_ && tracks.getDeviceInChainByPath(devicePath_)->deltaSolo != *deltaSolo_)
+        tracks.setDeviceDeltaSoloByPath(devicePath_, *deltaSolo_);
+    deltaSoloAfter_ = tracks.getDeviceInChainByPath(devicePath_)->deltaSolo;
     executed_ = true;
+}
+
+std::optional<EditForm> SetDeviceBypassedCommand::editForm() const {
+    if (!captured_)
+        return EditForm{};
+    const auto path = devicePathParam(devicePath_);
+    if (path.isVoid())
+        return std::nullopt;
+    return setterForm(
+        "devices.setBypassState",
+        editParams({{"devicePath", path}, {"bypassed", bypassed_}, {"deltaSolo", deltaSoloAfter_}}),
+        editParams({{"devicePath", path},
+                    {"bypassed", previousBypassed_},
+                    {"deltaSolo", previousDeltaSolo_}}));
 }
 
 void SetDeviceBypassedCommand::undo() {
@@ -1656,6 +2148,20 @@ void SetSidechainConfigCommand::undo() {
     executed_ = false;
 }
 
+std::optional<EditForm> SetSidechainConfigCommand::editForm() const {
+    if (!captured_)
+        return EditForm{};
+    const auto path = devicePathParam(ownerPath_);
+    if (path.isVoid())
+        return std::nullopt;
+    return setterForm(
+        "sidechains.setConfig",
+        editParams({{"ownerPath", path},
+                    {"config", ProjectSerializer::serializeSidechainConfig(sidechain_)}}),
+        editParams({{"ownerPath", path},
+                    {"config", ProjectSerializer::serializeSidechainConfig(previous_)}}));
+}
+
 EditInsertCommand::EditInsertCommand(ChainNodePath devicePath, juce::String description,
                                      std::function<void(DeviceInfo&)> edit)
     : devicePath_(std::move(devicePath)),
@@ -1684,6 +2190,20 @@ void EditInsertCommand::undo() {
         return;
     apply(previousState_);
     executed_ = false;
+}
+
+std::optional<EditForm> EditInsertCommand::editForm() const {
+    if (!captured_)
+        return EditForm{};
+    const auto path = devicePathParam(devicePath_);
+    if (path.isVoid())
+        return std::nullopt;
+    return setterForm(
+        "devices.setInsertState",
+        editParams({{"devicePath", path},
+                    {"device", ProjectSerializer::serializeDeviceInfo(editedState_)}}),
+        editParams({{"devicePath", path},
+                    {"device", ProjectSerializer::serializeDeviceInfo(previousState_)}}));
 }
 
 void EditInsertCommand::apply(const DeviceInfo& state) {
@@ -1722,6 +2242,7 @@ void ApplyDevicePresetCommand::execute() {
 
     remapParameterReferences(devicePath_, parameterRemaps_);
     executed_ = tracks.applyDevicePreset(devicePath_, presetState_);
+    applied_ = applied_ || executed_;
     if (!executed_) {
         std::vector<std::pair<int, int>> reverse;
         reverse.reserve(parameterRemaps_.size());
@@ -1742,6 +2263,22 @@ void ApplyDevicePresetCommand::undo() {
     remapParameterReferences(devicePath_, reverse);
     TrackManager::getInstance().applyDevicePreset(devicePath_, previousState_);
     executed_ = false;
+}
+
+std::optional<EditForm> ApplyDevicePresetCommand::editForm() const {
+    if (!applied_)
+        return EditForm{};
+    const auto path = devicePathParam(devicePath_);
+    if (path.isVoid())
+        return std::nullopt;
+    return setterForm(
+        "devices.applyState",
+        editParams({{"devicePath", path},
+                    {"device", ProjectSerializer::serializeDeviceInfo(presetState_)},
+                    {"parameterRemaps", parameterRemapsParam(parameterRemaps_)}}),
+        editParams({{"devicePath", path},
+                    {"device", ProjectSerializer::serializeDeviceInfo(previousState_)},
+                    {"parameterRemaps", parameterRemapsParam(reversedRemaps(parameterRemaps_))}}));
 }
 
 ApplyTrackPresetCommand::ApplyTrackPresetCommand(
@@ -1765,6 +2302,7 @@ void ApplyTrackPresetCommand::execute() {
 
     remapReferences(referenceRemaps_);
     executed_ = tracks.applyPreparedTrackPreset(trackId_, presetState_);
+    applied_ = applied_ || executed_;
     if (!executed_)
         remapReferences(reverseMappings(referenceRemaps_));
 }
@@ -1776,6 +2314,22 @@ void ApplyTrackPresetCommand::undo() {
     remapReferences(reverseMappings(referenceRemaps_));
     TrackManager::getInstance().applyPreparedTrackPreset(trackId_, previousState_);
     executed_ = false;
+}
+
+std::optional<EditForm> ApplyTrackPresetCommand::editForm() const {
+    if (!applied_)
+        return EditForm{};
+    auto forward = referenceRemapsParam(referenceRemaps_);
+    auto inverse = referenceRemapsParam(reverseMappings(referenceRemaps_));
+    if (!forward || !inverse)
+        return std::nullopt;
+    return setterForm("tracks.applyChainState",
+                      editParams({{"trackId", trackId_},
+                                  {"track", ProjectSerializer::serializeTrackInfo(presetState_)},
+                                  {"referenceRemaps", *forward}}),
+                      editParams({{"trackId", trackId_},
+                                  {"track", ProjectSerializer::serializeTrackInfo(previousState_)},
+                                  {"referenceRemaps", *inverse}}));
 }
 
 AddRackByPathCommand::AddRackByPathCommand(ChainNodePath parentPath, juce::String name)
@@ -1821,6 +2375,25 @@ void AddRackByPathCommand::undo() {
     executed_ = false;
 }
 
+std::optional<EditForm> AddRackByPathCommand::editForm() const {
+    if (!hasMaterialisedRack_)
+        return EditForm{};
+    return reversedForm(rackRemovalForm(createdRackPath_, insertIndex_, materialisedRack_));
+}
+
+namespace {
+/// A chain added at @p index, with the bands it split when they changed; undone by removing it.
+std::optional<EditForm> chainAdditionForm(const ChainNodePath& chainPath, int index,
+                                          const ChainInfo& chain,
+                                          const std::vector<Crossover>& before,
+                                          const std::vector<Crossover>& after) {
+    auto form = reversedForm(chainRemovalForm(chainPath, index, chain, after));
+    if (form && before == after)
+        form->forward[0].params.getDynamicObject()->removeProperty("crossovers");
+    return form;
+}
+}  // namespace
+
 AddChainByPathCommand::AddChainByPathCommand(ChainNodePath rackPath, juce::String name)
     : rackPath_(std::move(rackPath)), name_(std::move(name)) {}
 
@@ -1831,6 +2404,8 @@ void AddChainByPathCommand::execute() {
         return;
     }
 
+    if (const auto* rack = tracks.getRackByPath(rackPath_))
+        crossoversBefore_ = rack->crossovers;
     createdChainId_ = tracks.addChainToRack(rackPath_, name_);
     if (createdChainId_ == INVALID_CHAIN_ID)
         return;
@@ -1852,8 +2427,16 @@ void AddChainByPathCommand::execute() {
 
     insertIndex_ = static_cast<int>(std::distance(rack->chains.begin(), found));
     materialisedChain_ = *chain;
+    crossoversAfter_ = rack->crossovers;
     hasMaterialisedChain_ = true;
     executed_ = true;
+}
+
+std::optional<EditForm> AddChainByPathCommand::editForm() const {
+    if (!hasMaterialisedChain_)
+        return EditForm{};
+    return chainAdditionForm(createdChainPath_, insertIndex_, materialisedChain_, crossoversBefore_,
+                             crossoversAfter_);
 }
 
 void AddChainByPathCommand::undo() {
@@ -1873,12 +2456,22 @@ void SplitRackBandCommand::execute() {
         executed_ = tracks.insertChainIntoRackByPath(rackPath_, createdChain_, band_ + 1);
         return;
     }
+    if (const auto* rack = tracks.getRackByPath(rackPath_))
+        crossoversBefore_ = rack->crossovers;
     const auto chainId = tracks.splitRackBand(rackPath_, band_);
     if (const auto* chain = tracks.getChainByPath(rackPath_.withChain(chainId))) {
         createdChain_ = *chain;
+        crossoversAfter_ = tracks.getRackByPath(rackPath_)->crossovers;
         hasCreatedChain_ = true;
         executed_ = true;
     }
+}
+
+std::optional<EditForm> SplitRackBandCommand::editForm() const {
+    if (!hasCreatedChain_)
+        return EditForm{};
+    return chainAdditionForm(rackPath_.withChain(createdChain_.id), band_ + 1, createdChain_,
+                             crossoversBefore_, crossoversAfter_);
 }
 
 void SplitRackBandCommand::undo() {
@@ -1907,6 +2500,9 @@ void SetRackPropertiesByPathCommand::execute() {
     }
     if (patch_.bypassed)
         tracks.setRackBypassedByPath(rackPath_, *patch_.bypassed);
+    if (patch_.deltaSolo && tracks.getRackByPath(rackPath_)->deltaSolo != *patch_.deltaSolo)
+        tracks.setRackDeltaSoloByPath(rackPath_, *patch_.deltaSolo);
+    deltaSoloAfter_ = tracks.getRackByPath(rackPath_)->deltaSolo;
     if (patch_.volumeDb)
         tracks.setRackVolume(rackPath_, *patch_.volumeDb);
     if (patch_.chainSelector)
@@ -1926,6 +2522,56 @@ void SetRackPropertiesByPathCommand::undo() {
     tracks.setRackChainSelector(rackPath_, previousChainSelector_);
     tracks.setRackCrossovers(rackPath_, previousCrossovers_);
     executed_ = false;
+}
+
+std::optional<EditForm> SetRackPropertiesByPathCommand::editForm() const {
+    if (!captured_)
+        return EditForm{};
+    const auto path = devicePathParam(rackPath_);
+    if (path.isVoid())
+        return std::nullopt;
+    auto* forward = new juce::DynamicObject();
+    auto* inverse = new juce::DynamicObject();
+    const juce::var forwardParams(forward);
+    const juce::var inverseParams(inverse);
+    const auto set = [&](const char* name, const juce::var& after, const juce::var& before) {
+        forward->setProperty(name, after);
+        inverse->setProperty(name, before);
+    };
+    set("rackPath", path, path);
+    if (patch_.bypassed)
+        set("bypassed", *patch_.bypassed, previousBypassed_);
+    if (patch_.bypassed || patch_.deltaSolo)
+        set("deltaSolo", deltaSoloAfter_, previousDeltaSolo_);
+    if (patch_.volumeDb)
+        set("volumeDb", *patch_.volumeDb, previousVolumeDb_);
+    if (patch_.chainSelector)
+        set("chainSelector", *patch_.chainSelector, previousChainSelector_);
+    if (patch_.crossovers)
+        set("crossovers", ProjectSerializer::serializeCrossovers(*patch_.crossovers),
+            ProjectSerializer::serializeCrossovers(previousCrossovers_));
+    return setterForm("racks.setState", forwardParams, inverseParams);
+}
+
+void recordChainNoteDelayDrag(const std::vector<std::pair<ChainNodePath, ChainNoteDelay>>& starts) {
+    auto& tracks = TrackManager::getInstance();
+    std::vector<std::tuple<ChainNodePath, ChainNoteDelay, ChainNoteDelay>> moved;
+    for (const auto& [path, start] : starts)
+        if (const auto* chain = tracks.getChainByPath(path);
+            chain != nullptr && !(chain->noteDelay == start))
+            moved.emplace_back(path, start, chain->noteDelay);
+    if (moved.empty())
+        return;
+    auto& undo = UndoManager::getInstance();
+    undo.beginCompoundOperation("Chain Note Delay");
+    for (const auto& [path, start, end] : moved) {
+        // Back to the start first, so the command captures the chain as the drag found it.
+        tracks.setChainNoteDelay(path, start);
+        ChainPropertyPatch patch;
+        patch.noteDelay = end;
+        undo.executeCommand(std::make_unique<SetChainPropertiesByPathCommand>(path, patch));
+    }
+    undo.endCompoundOperation();
 }
 
 SetChainPropertiesByPathCommand::SetChainPropertiesByPathCommand(ChainNodePath chainPath,
@@ -1957,6 +2603,8 @@ void SetChainPropertiesByPathCommand::execute() {
         tracks.setChainPan(chainPath_, *patch_.pan);
     if (patch_.zones)
         tracks.setChainZones(chainPath_, *patch_.zones);
+    if (patch_.noteDelay)
+        tracks.setChainNoteDelay(chainPath_, *patch_.noteDelay);
     executed_ = true;
 }
 
@@ -1972,7 +2620,44 @@ void SetChainPropertiesByPathCommand::undo() {
     tracks.setChainVolume(chainPath_, previous_.volume);
     tracks.setChainPan(chainPath_, previous_.pan);
     tracks.setChainZones(chainPath_, previous_.zones);
+    tracks.setChainNoteDelay(chainPath_, previous_.noteDelay);
     executed_ = false;
+}
+
+std::optional<EditForm> SetChainPropertiesByPathCommand::editForm() const {
+    if (!captured_)
+        return EditForm{};
+    const auto path = devicePathParam(chainPath_);
+    if (path.isVoid())
+        return std::nullopt;
+    auto* forward = new juce::DynamicObject();
+    auto* inverse = new juce::DynamicObject();
+    const juce::var forwardParams(forward);
+    const juce::var inverseParams(inverse);
+    const auto set = [&](const char* name, const juce::var& after, const juce::var& before) {
+        forward->setProperty(name, after);
+        inverse->setProperty(name, before);
+    };
+    set("chainPath", path, path);
+    if (patch_.name)
+        set("name", *patch_.name, previous_.name);
+    if (patch_.outputIndex)
+        set("outputIndex", *patch_.outputIndex, previous_.outputIndex);
+    if (patch_.muted)
+        set("muted", *patch_.muted, previous_.muted);
+    if (patch_.solo)
+        set("solo", *patch_.solo, previous_.solo);
+    if (patch_.bypassed)
+        set("bypassed", *patch_.bypassed, previous_.bypassed);
+    if (patch_.volumeDb)
+        set("volumeDb", *patch_.volumeDb, previous_.volume);
+    if (patch_.pan)
+        set("pan", *patch_.pan, previous_.pan);
+    if (patch_.zones)
+        set("zones", zonesParam(*patch_.zones), zonesParam(previous_.zones));
+    if (patch_.noteDelay)
+        set("noteDelay", noteDelayParam(*patch_.noteDelay), noteDelayParam(previous_.noteDelay));
+    return setterForm("chains.update", forwardParams, inverseParams);
 }
 
 RemoveDeviceByPathCommand::RemoveDeviceByPathCommand(const ChainNodePath& devicePath)
@@ -2005,31 +2690,15 @@ void RemoveDeviceByPathCommand::execute() {
 void RemoveDeviceByPathCommand::undo() {
     if (!executed_)
         return;
-
-    auto& tm = TrackManager::getInstance();
-
-    // The two flat sections hold bare devices in their own list, which the
-    // chain-element insert cannot address.
-    if (devicePath_.isPostFx() || devicePath_.isMixerAnalysis()) {
-        tm.insertFlatSectionDeviceByPath(devicePath_, savedDevice_, savedIndex_);
-        DBG("UNDO: Restored flat-section device " << savedDevice_.name << " at index "
-                                                  << savedIndex_);
-        return;
-    }
-
-    // Re-insert with ids preserved. The ordinary add path runs the device
-    // through prepareNewDevice, which stamps a fresh DeviceId — undo would then
-    // restore the device under a different id, leaving every automation lane,
-    // macro link, and alias that targeted it pointing at nothing.
-    // ChainElement holds a unique_ptr, so build the vector by move rather than
-    // from an initializer list.
-    std::vector<ChainElement> elements;
-    elements.push_back(makeDeviceElement(savedDevice_));
-    tm.insertChainElementsByPath(parentPath_, std::move(elements), savedIndex_,
-                                 /*reassignIds=*/false);
-
+    restoreDeviceAt(devicePath_, savedDevice_, savedIndex_);
     DBG("UNDO: Restored device " << savedDevice_.name << " (id=" << savedDevice_.id << ") at index "
                                  << savedIndex_);
+}
+
+std::optional<EditForm> RemoveDeviceByPathCommand::editForm() const {
+    if (!executed_)
+        return EditForm{};
+    return deviceRemovalForm(devicePath_, savedIndex_, savedDevice_);
 }
 
 RemoveRackByPathCommand::RemoveRackByPathCommand(const ChainNodePath& rackPath)
@@ -2063,6 +2732,12 @@ void RemoveRackByPathCommand::execute() {
     executed_ = true;
     DBG("UNDO: Removed rack " << savedRack_.name << " (id=" << savedRack_.id << ") at index "
                               << savedIndex_);
+}
+
+std::optional<EditForm> RemoveRackByPathCommand::editForm() const {
+    if (!executed_)
+        return EditForm{};
+    return rackRemovalForm(rackPath_, savedIndex_, savedRack_);
 }
 
 void RemoveRackByPathCommand::undo() {
@@ -2116,6 +2791,12 @@ void RemoveChainByPathCommand::execute() {
     executed_ = true;
     DBG("UNDO: Removed chain " << savedChain_.name << " (id=" << savedChain_.id << ") at index "
                                << savedIndex_);
+}
+
+std::optional<EditForm> RemoveChainByPathCommand::editForm() const {
+    if (!executed_)
+        return EditForm{};
+    return chainRemovalForm(chainPath_, savedIndex_, savedChain_, savedCrossovers_);
 }
 
 void RemoveChainByPathCommand::undo() {

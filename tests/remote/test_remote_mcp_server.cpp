@@ -25,7 +25,9 @@
 #include "MockMagdaApi.hpp"
 #include "RemoteTestScopes.hpp"
 #include "magda/daw/api/remote_clients.hpp"
+#include "magda/daw/api/remote_mcp_prompts.hpp"
 #include "magda/daw/api/remote_mcp_server.hpp"
+#include "magda/daw/api/remote_process.hpp"
 #include "magda/daw/api/remote_service.hpp"
 #include "magda/daw/api/remote_subscriptions.hpp"
 
@@ -41,7 +43,7 @@ constexpr const char* kOrigin = "http://localhost:5173";
 constexpr const char* kVersion = "2026-07-28";
 
 /// Reads MagdaApi live state, which asserts the message thread. The Catch2
-/// runner has no MessageManager, so suspend that assertion — the same
+/// runner has no MessageManager, so suspend that assertion - the same
 /// accommodation the other remote tests make. With no message thread to hop to,
 /// dispatch runs inline on the connection's own thread, which makes these tests
 /// deterministic rather than timing-dependent.
@@ -299,7 +301,7 @@ TEST_CASE("A refusal reaches a client that sent a body and asked for the connect
     REQUIRE(server.start());
 
     // Refusing a request before its body has been read leaves that body unread
-    // in the socket, and closing on unread data sends RST rather than FIN —
+    // in the socket, and closing on unread data sends RST rather than FIN -
     // which discards the refusal the client had already been sent. A one-shot
     // client, which is what `httplib::Client` is by default, asks for the close
     // that triggers it. Any single attempt usually wins the race, so this
@@ -521,7 +523,7 @@ TEST_CASE("A tool call and a resource read return the same projection",
     REQUIRE(viaResource.status == 200);
 
     // The acceptance criterion: one operation, one projection, whichever surface
-    // asked for it — byte for byte.
+    // asked for it - byte for byte.
     const auto* contents = viaResource.json["result"]["contents"].getArray();
     REQUIRE(contents != nullptr);
     REQUIRE((*contents)[0]["text"].toString() ==
@@ -542,7 +544,7 @@ TEST_CASE("An array-valued operation differs across the surfaces only by its wra
     // `structuredContent` as an object, so a list read is wrapped as
     // `{"items": [...]}` on the tool surface while the resource returns it
     // bare. Both carry the same data, and asserting only the object-valued
-    // operation left the wrapper unexercised — which is how the two surfaces
+    // operation left the wrapper unexercised - which is how the two surfaces
     // came to disagree in a way nothing in the tree noticed.
     MessageThreadRelaxation relax;
     MockMagdaApi api;
@@ -585,7 +587,7 @@ TEST_CASE("An array-valued operation differs across the surfaces only by its wra
 TEST_CASE("A cacheable modern result carries its cache directives", "[remote][mcp-http][parity]") {
     // `2026-07-28` makes `ttlMs` and `cacheScope` required on a cacheable
     // result rather than optional, so a client validating against the schema
-    // rejects a response that stamps `resultType` alone — the catalogue fails
+    // rejects a response that stamps `resultType` alone - the catalogue fails
     // to parse and the session is useless from its first call.
     MessageThreadRelaxation relax;
     MockMagdaApi api;
@@ -620,7 +622,7 @@ TEST_CASE("A cacheable modern result carries its cache directives", "[remote][mc
     REQUIRE(discover.json["result"]["cacheScope"].toString() == "private");
 
     // `tools/call` is not cacheable, and the schema for that method has no
-    // place for the directives — stamping them would be as wrong as omitting
+    // place for the directives - stamping them would be as wrong as omitting
     // them from the ones above.
     const auto called =
         call(client, "tools/call",
@@ -649,7 +651,7 @@ TEST_CASE("A mutation through MCP is one undo step", "[remote][mcp-http][parity]
     REQUIRE_FALSE(static_cast<bool>(reply.json["result"]["isError"]));
 
     // The dispatcher wraps every mutating request in exactly one named compound,
-    // so one Undo reverses one remote call — the acceptance criterion from
+    // so one Undo reverses one remote call - the acceptance criterion from
     // #1858, and the reason MCP must not reach MagdaApi directly.
     REQUIRE(api.undo_.compoundDescriptions.size() == 1);
     REQUIRE(api.undo_.maxCompoundDepth == 1);
@@ -724,7 +726,7 @@ TEST_CASE("A request without jsonrpc 2.0 is refused before it can act",
 
     // A *numeric* 2.0 is refused too. JSON has one numeric type and JUCE
     // renders that number as the text "2.0", so comparing the rendering alone
-    // would let this through — and JSON-RPC requires a string.
+    // would let this through - and JSON-RPC requires a string.
     auto* numeric = new juce::DynamicObject();
     numeric->setProperty("jsonrpc", 2.0);
     numeric->setProperty("id", 3);
@@ -912,7 +914,7 @@ TEST_CASE("A subscriber hears only about what it subscribed to",
     REQUIRE(stream.waitFor(1));
 
     // A topic this client did not ask about must not produce an event, and must
-    // not count as a delivery failure either — otherwise a client watching one
+    // not count as a delivery failure either - otherwise a client watching one
     // quiet resource would be disconnected by an unrelated busy one.
     api.project_.info.tempo = 155.0;
     service.noteModelChanged(Topic::Project);
@@ -982,7 +984,7 @@ TEST_CASE("A legacy client initializes, subscribes, and is served on its GET str
 
     httplib::Client client(base(server));
 
-    // The handshake. No `_meta`, no mirrored headers — this is the shape hosts
+    // The handshake. No `_meta`, no mirrored headers - this is the shape hosts
     // that have not moved to 2026-07-28 still speak.
     const auto initialized =
         post(client, authorised(),
@@ -1022,7 +1024,7 @@ TEST_CASE("A legacy client initializes, subscribes, and is served on its GET str
     // A client is in the hub from the moment its stream attaches, which is a
     // moment before the topics it asked for are registered against it, and
     // counting clients cannot see that second step. Announcing once can
-    // therefore land in the gap — and the hub publishes against a baseline it
+    // therefore land in the gap - and the hub publishes against a baseline it
     // updates whether or not anybody was listening, so that announcement is not
     // merely early, it is spent: re-announcing the same state is no longer a
     // change and says nothing. Move the state each round instead, so whichever
@@ -1097,7 +1099,7 @@ TEST_CASE("A modern request ignores a session header rather than honouring it",
         client, authorised(), body(1, "initialize", object({{"protocolVersion", "2025-11-25"}})));
     REQUIRE_FALSE(initialized.sessionId.empty());
 
-    // 2026-07-28 requires a stale session header to be ignored, not honoured —
+    // 2026-07-28 requires a stale session header to be ignored, not honoured -
     // a client that kept one from an earlier connection must be served
     // statelessly rather than quietly given semantics it no longer expects.
     auto headers = modernHeaders("tools/list");
@@ -1107,6 +1109,79 @@ TEST_CASE("A modern request ignores a session header rather than honouring it",
     REQUIRE(reply.json["result"]["resultType"].toString() == "complete");
     // No session is echoed, because none was created or used.
     REQUIRE(reply.sessionId.empty());
+}
+
+TEST_CASE("A session ends when the process that opened it has exited",
+          "[remote][mcp-http][legacy][lifetime]") {
+    MessageThreadRelaxation relax;
+    MockMagdaApi api;
+    RemoteApiService service(api);
+    auto options = testOptions();
+    options.maxSessions = 1;
+    RemoteMcpServer server(service, options);
+    REQUIRE(server.start());
+
+    httplib::Client client(base(server));
+    const auto initialize = body(1, "initialize", object({{"protocolVersion", "2025-11-25"}}));
+
+    // Above any pid_max, so no process has it: a bridge that was killed.
+    auto orphaned = authorised();
+    orphaned.emplace("Magda-Client-Pid", "2000000000");
+    REQUIRE(post(client, orphaned, initialize).status == 200);
+
+    // The one slot is free again for the next script, without a DELETE (#3625).
+    auto alive = authorised();
+    alive.emplace("Magda-Client-Pid", std::to_string(currentProcessId()));
+    const auto next = post(client, alive, initialize);
+    REQUIRE(next.status == 200);
+    REQUIRE_FALSE(next.sessionId.empty());
+
+    // A session whose bridge is still running keeps its slot.
+    REQUIRE(post(client, authorised(), initialize).status == 503);
+    REQUIRE(server.sessionCount() == 1);
+}
+
+TEST_CASE("An exited bridge's session is collected with no further request",
+          "[remote][mcp-http][legacy][lifetime]") {
+    MessageThreadRelaxation relax;
+    MockMagdaApi api;
+    RemoteApiService service(api);
+    auto options = testOptions();
+    options.sessionSweepIntervalMs = 20;
+    RemoteMcpServer server(service, options);
+    REQUIRE(server.start());
+
+    httplib::Client client(base(server));
+    auto orphaned = authorised();
+    orphaned.emplace("Magda-Client-Pid", "2000000000");
+    REQUIRE(
+        post(client, orphaned, body(1, "initialize", object({{"protocolVersion", "2025-11-25"}})))
+            .status == 200);
+
+    // The Clients page reads the registry, so the row has to go without a request.
+    REQUIRE(waitUntil([&server] { return server.sessionCount() == 0; }));
+}
+
+TEST_CASE("system.describe over MCP gives the session limit and idle timeout",
+          "[remote][mcp-http][legacy]") {
+    MessageThreadRelaxation relax;
+    MockMagdaApi api;
+    RemoteApiService service(api);
+    auto options = testOptions();
+    options.maxSessions = 5;
+    options.sessionIdleSeconds = 90;
+    RemoteMcpServer server(service, options);
+    REQUIRE(server.start());
+
+    httplib::Client client(base(server));
+    const auto reply = call(
+        client, "tools/call",
+        object({{"name", "system.describe"}, {"arguments", juce::var(new juce::DynamicObject())}}),
+        "system.describe");
+    REQUIRE(reply.status == 200);
+    const auto sessions = reply.json["result"]["structuredContent"]["sessions"];
+    REQUIRE(static_cast<int>(sessions["max"]) == 5);
+    REQUIRE(static_cast<int>(sessions["idleTimeoutSeconds"]) == 90);
 }
 
 TEST_CASE("Shutdown ends streams, drops sessions, and joins every thread",
@@ -1154,4 +1229,48 @@ TEST_CASE("Shutdown ends streams, drops sessions, and joins every thread",
 
     // Idempotent, and the destructor calls it too.
     server.stop();
+}
+
+TEST_CASE("A listener is told when the agent folders change", "[remote][mcp-http][3447]") {
+    MessageThreadRelaxation relax;
+    std::mutex promptsMutex;
+    std::vector<McpPrompt> prompts{{"vocal", "Vocal Leveller", "", "Level the vocal.", {}}};
+    setMcpPromptSource([&] {
+        const std::scoped_lock lock(promptsMutex);
+        return prompts;
+    });
+    // Declared before the server, so it uninstalls the source after the sweeper has stopped.
+    struct Uninstall {
+        ~Uninstall() {
+            setMcpPromptSource({});
+        }
+    } uninstall;
+
+    MockMagdaApi api;
+    RemoteApiService service(api);
+    SubscriptionHub hub(api, service);
+    auto options = testOptions();
+    options.sessionSweepIntervalMs = 20;
+    RemoteMcpServer server(service, options, &hub);
+    REQUIRE(server.start());
+
+    SseStream stream(base(server));
+    stream.openPost(
+        modernHeaders("subscriptions/listen"),
+        body(1, "subscriptions/listen",
+             modernParams(object({{"notifications", object({{"promptsListChanged", true}})}}))));
+    REQUIRE(stream.waitFor(1));
+    CHECK(static_cast<bool>(
+        stream.events().front()["params"]["notifications"]["promptsListChanged"]));
+
+    {
+        const std::scoped_lock lock(promptsMutex);
+        prompts[0].text = "Level the vocal, then name the clips.";
+    }
+    REQUIRE(stream.waitFor(2));
+    const auto changed = stream.events().at(1);
+    CHECK(changed["method"].toString() == "notifications/prompts/list_changed");
+    CHECK(static_cast<int>(changed["params"]["_meta"][MCP_META_SUBSCRIPTION_ID]) == 1);
+
+    stream.close();
 }

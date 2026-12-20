@@ -146,20 +146,20 @@ juce::String stripDuplicateRuntimePluginState(const juce::String& pluginState) {
     return pluginState;
 }
 
-void scanEmbeddedDeviceIds(const juce::ValueTree& tree, int& maxDeviceId) {
+void scanEmbeddedDeviceIds(const juce::ValueTree& tree, IdAllocator& deviceIds) {
     static const juce::Identifier embeddedDeviceIdProp("magdaDeviceId");
 
     if (tree.hasProperty(embeddedDeviceIdProp)) {
         const int embeddedDeviceId = static_cast<int>(tree.getProperty(embeddedDeviceIdProp));
         if (embeddedDeviceId != INVALID_DEVICE_ID)
-            maxDeviceId = std::max(maxDeviceId, embeddedDeviceId);
+            deviceIds.note(embeddedDeviceId);
     }
 
     for (auto child : children(tree))
-        scanEmbeddedDeviceIds(child, maxDeviceId);
+        scanEmbeddedDeviceIds(child, deviceIds);
 }
 
-void scanEmbeddedDeviceIds(const juce::String& pluginState, int& maxDeviceId) {
+void scanEmbeddedDeviceIds(const juce::String& pluginState, IdAllocator& deviceIds) {
     static const juce::Identifier embeddedDeviceIdProp("magdaDeviceId");
 
     if (pluginState.isEmpty())
@@ -172,7 +172,7 @@ void scanEmbeddedDeviceIds(const juce::String& pluginState, int& maxDeviceId) {
             if (const auto* value = node.props.getVarPointer(embeddedDeviceIdProp)) {
                 const int embeddedDeviceId = static_cast<int>(*value);
                 if (embeddedDeviceId != INVALID_DEVICE_ID)
-                    maxDeviceId = std::max(maxDeviceId, embeddedDeviceId);
+                    deviceIds.note(embeddedDeviceId);
             }
         });
         return;
@@ -184,7 +184,7 @@ void scanEmbeddedDeviceIds(const juce::String& pluginState, int& maxDeviceId) {
 
     auto state = juce::ValueTree::fromXml(*xml);
     if (state.isValid())
-        scanEmbeddedDeviceIds(state, maxDeviceId);
+        scanEmbeddedDeviceIds(state, deviceIds);
 }
 
 /// Point a duplicated track's links at the copy, and strip the runtime state
@@ -311,7 +311,7 @@ TrackId TrackManager::createTrackWithPlugin(const juce::DynamicObject& pluginObj
 // Track Operations
 // ============================================================================
 
-TrackId TrackManager::createTrack(const juce::String& name, TrackType type) {
+TrackId TrackManager::createTrack(const juce::String& name, TrackType type, TrackId id) {
     // The chord track is project-wide state, not a repeatable track kind. Keep
     // the invariant at the model boundary so UI, command, and remote callers
     // cannot accidentally materialise a second one through a lower-level path.
@@ -320,8 +320,19 @@ TrackId TrackManager::createTrack(const juce::String& name, TrackType type) {
             return existing;
     }
 
+    if (id != INVALID_TRACK_ID && getTrack(id) != nullptr)
+        return INVALID_TRACK_ID;
+
+    // The chord track comes with two devices, so it needs their ids as well.
+    if (type == TrackType::Chord && !ids_.fxDevices.canTake(2))
+        return INVALID_TRACK_ID;
+
     TrackInfo track;
-    track.id = nextTrackId_++;
+    if (id != INVALID_TRACK_ID)
+        ids_.tracks.note(id);
+    track.id = id != INVALID_TRACK_ID ? id : ids_.tracks.take();
+    if (track.id == INVALID_TRACK_ID)
+        return INVALID_TRACK_ID;
     track.type = type;
 
     // Allocate an aux return's stable bus number before deriving its default
@@ -421,9 +432,9 @@ TrackId TrackManager::createTrack(const juce::String& name, TrackType type) {
     return trackId;
 }
 
-TrackId TrackManager::createGroupTrack(const juce::String& name) {
+TrackId TrackManager::createGroupTrack(const juce::String& name, TrackId id) {
     juce::String groupName = name.isEmpty() ? "Group" : name;
-    return createTrack(groupName, TrackType::Group);
+    return createTrack(groupName, TrackType::Group, id);
 }
 
 TrackId TrackManager::getChordTrackId() const {
@@ -627,6 +638,14 @@ void TrackManager::deleteTrack(TrackId trackId) {
     if (track->padLink)
         padChannelStash_[{track->padLink->gridId, track->padLink->padId}] = *track;
 
+    // Copied out: the calls below change tracks_, which can move or remove this entry (#3732).
+    const auto parentId = track->hasParent() ? track->parentId : INVALID_TRACK_ID;
+    std::vector<DeviceId> multiOutDevices;
+    for (const auto& element : track->chain.fxChainElements)
+        if (isDevice(element) && magda::getDevice(element).multiOut.isMultiOut)
+            multiOutDevices.push_back(magda::getDevice(element).id);
+    track = nullptr;
+
     auto& clipManager = magda::ClipManager::getInstance();
     auto clipIds = clipManager.getClipsOnTrack(trackId);
     DBG("TrackManager::deleteTrack clip cleanup trackId=" << trackId
@@ -637,25 +656,19 @@ void TrackManager::deleteTrack(TrackId trackId) {
         << trackId << " remainingClipIds=" << formatClipIds(clipManager.getClipsOnTrack(trackId)));
 
     // If this track has a parent, remove it from parent's children
-    if (track->hasParent()) {
-        if (auto* parent = getTrack(track->parentId)) {
+    if (parentId != INVALID_TRACK_ID) {
+        if (auto* parent = getTrack(parentId)) {
             std::erase(parent->childIds, trackId);
         }
     }
 
     // Clean up multi-out pairs for any instruments on this track
-    for (const auto& element : track->chain.fxChainElements) {
-        if (isDevice(element)) {
-            const auto& device = magda::getDevice(element);
-            if (device.multiOut.isMultiOut) {
-                deactivateAllMultiOutPairs(trackId, device.id);
-            }
-        }
-    }
+    for (const auto deviceId : multiOutDevices)
+        deactivateAllMultiOutPairs(trackId, deviceId);
 
     // If this is a group or instrument with children, recursively delete all children
-    if (track->hasChildren()) {
-        auto childrenCopy = track->childIds;
+    if (const auto* remaining = getTrack(trackId); remaining && remaining->hasChildren()) {
+        const auto childrenCopy = remaining->childIds;
         for (auto childId : childrenCopy) {
             deleteTrack(childId);
         }
@@ -670,6 +683,10 @@ void TrackManager::deleteTrack(TrackId trackId) {
     const juce::String trackInputId = "track:" + juce::String(trackId);
     std::vector<TrackId> audioInputListeners;
     std::vector<TrackId> midiInputListeners;
+    // First, so clearing an audio input below does not put back a MIDI input naming this track.
+    for (auto& t : tracks_)
+        if (t.midiInputBeforeAudio == trackInputId)
+            t.midiInputBeforeAudio = {};
     for (const auto& t : tracks_) {
         if (t.audioInputDevice == trackInputId)
             audioInputListeners.push_back(t.id);
@@ -810,7 +827,9 @@ TrackId TrackManager::activateMultiOutPair(TrackId parentTrackId, DeviceId devic
         return existing;
 
     // Create the output track
-    TrackId newTrackId = nextTrackId_++;
+    const TrackId newTrackId = ids_.tracks.take();
+    if (newTrackId == INVALID_TRACK_ID)
+        return INVALID_TRACK_ID;
 
     TrackInfo newTrack;
     newTrack.id = newTrackId;
@@ -971,9 +990,11 @@ ExternalTrackRouting TrackManager::externalRoutingInto(const std::vector<TrackId
         });
         if (sendsIn || listensToADoomedTrack(track.audioInputDevice) ||
             listensToADoomedTrack(track.midiInputDevice) ||
-            listensToADoomedTrack(track.midiOutputDevice))
+            listensToADoomedTrack(track.midiOutputDevice) ||
+            listensToADoomedTrack(track.midiInputBeforeAudio))
             routing.tracks.push_back({track.id, track.sends, track.audioInputDevice,
-                                      track.midiInputDevice, track.midiOutputDevice});
+                                      track.midiInputDevice, track.midiOutputDevice,
+                                      track.midiInputBeforeAudio});
 
         collectSidechainsInto(track.chain.fxChainElements, ChainNodePath::trackLevel(track.id),
                               doomed, routing.sidechains);
@@ -996,6 +1017,8 @@ void TrackManager::restoreExternalRouting(const ExternalTrackRouting& routing) {
         // Through the setters, so the engine follows the routing back.
         setTrackAudioInput(entry.trackId, entry.audioInputDevice);
         setTrackMidiInput(entry.trackId, entry.midiInputDevice);
+        if (auto* track = getTrack(entry.trackId))
+            track->midiInputBeforeAudio = entry.midiInputBeforeAudio;
         if (entry.midiOutputDevice.startsWith("track:"))
             setTrackMidiOutput(entry.trackId, entry.midiOutputDevice);
     }
@@ -1029,10 +1052,7 @@ void TrackManager::restoreTrack(const TrackInfo& trackInfo, TrackRestorePosition
     // restore rather than let stale on-disk state reintroduce it.
     inserted->normalizeForType();
 
-    // Ensure nextTrackId_ is beyond any restored track IDs
-    if (trackInfo.id >= nextTrackId_) {
-        nextTrackId_ = trackInfo.id + 1;
-    }
+    ids_.tracks.note(trackInfo.id);
 
     // If track has a parent, add it back to parent's children -- where it stood,
     // not at the end. A group's order is its `childIds` order, so appending a
@@ -1058,7 +1078,8 @@ void TrackManager::restoreTrack(const TrackInfo& trackInfo, TrackRestorePosition
     DBG("Restored track: " << trackInfo.name << " (id=" << trackInfo.id << ")");
 }
 
-TrackId TrackManager::duplicateTrack(TrackId trackId, bool includeDevices) {
+TrackId TrackManager::duplicateTrack(TrackId trackId, bool includeDevices,
+                                     DuplicatePathRemap* remapPath) {
     const auto matchesId = [trackId](const TrackInfo& t) { return t.id == trackId; };
     auto it = std::ranges::find_if(tracks_, matchesId);
 
@@ -1071,8 +1092,9 @@ TrackId TrackManager::duplicateTrack(TrackId trackId, bool includeDevices) {
         return INVALID_TRACK_ID;
     }
 
+    const auto savedIds = ids_;
     TrackInfo newTrack = *it;
-    newTrack.id = nextTrackId_++;
+    newTrack.id = ids_.tracks.take();
     if (it->name.isNotEmpty())
         newTrack.name = it->name + " Copy";
     newTrack.childIds.clear();  // Don't duplicate children references
@@ -1112,9 +1134,11 @@ TrackId TrackManager::duplicateTrack(TrackId trackId, bool includeDevices) {
     // from the right counter (sharing ids = sharing audio-engine plugin slots).
     // Empty when !includeDevices, so these loops are no-ops in that case.
     for (auto& element : newTrack.chain.postFxChainElements)
-        element.device.id = nextPostFxDeviceId_++;
+        element.device.id = ids_.postFxDevices.take();
     for (auto& element : newTrack.chain.mixerAnalysisElements)
-        element.device.id = nextMixerAnalysisDeviceId_++;
+        element.device.id = ids_.mixerAnalysisDevices.take();
+    if (ranOutOfIds(savedIds))
+        return INVALID_TRACK_ID;
 
     // Log all device IDs after reassignment
     DBG("duplicateTrack: original trackId=" << trackId << " -> newTrackId=" << newTrack.id);
@@ -1166,6 +1190,9 @@ TrackId TrackManager::duplicateTrack(TrackId trackId, bool includeDevices) {
 
     // Register for MIDI input monitoring (no-op for input-less tracks).
     startMidiMonitoring(newTrack, newTrack.midiInputDevice);
+
+    if (remapPath != nullptr)
+        *remapPath = [remap](ChainNodePath& path) { remapDuplicatedPath(path, remap); };
 
     notifyTracksChanged();
     DBG("Duplicated track: " << newTrack.name << " (id=" << newId << ")");
@@ -1537,6 +1564,13 @@ void TrackManager::setTrackColour(TrackId trackId, juce::Colour colour) {
     }
 }
 
+void TrackManager::setTrackRole(TrackId trackId, TrackRole role) {
+    if (auto* track = getTrack(trackId)) {
+        track->role = role;
+        notifyTrackPropertyChanged(trackId);
+    }
+}
+
 void TrackManager::setTrackVolume(TrackId trackId, float volume, bool fromAutomation) {
     // The master is authoritative in masterChannel_; route track-level writes to
     // the master setter so every observer (inspector, mixer, headers) stays in sync.
@@ -1775,6 +1809,9 @@ void TrackManager::setTrackMidiInput(TrackId trackId, const juce::String& device
         }
     }
 
+    // A MIDI input chosen here replaces the one an audio input put aside.
+    track->midiInputBeforeAudio = {};
+
     // Audio and MIDI input are mutually exclusive — clear audio input when enabling MIDI
     if (!deviceId.isEmpty() && !track->audioInputDevice.isEmpty()) {
         DBG("  -> Clearing audio input (mutually exclusive with MIDI)");
@@ -1896,12 +1933,14 @@ void TrackManager::setTrackAudioInput(TrackId trackId, const juce::String& devic
     // Audio and MIDI input are mutually exclusive — clear MIDI input when enabling audio
     if (!deviceId.isEmpty() && !track->midiInputDevice.isEmpty()) {
         DBG("  -> Clearing MIDI input (mutually exclusive with audio)");
+        const auto midiInput = track->midiInputDevice;
         setTrackMidiInput(trackId, "");
         // Re-fetch: setTrackMidiInput triggers notifyTrackPropertyChanged which may
         // cause listeners to modify the tracks_ vector, invalidating our pointer.
         track = getTrack(trackId);
         if (!track)
             return;
+        track->midiInputBeforeAudio = midiInput;
     }
 
     // Update track state
@@ -1910,6 +1949,12 @@ void TrackManager::setTrackAudioInput(TrackId trackId, const juce::String& devic
     notifyTrackAudioInputChanged(trackId);
     notifyTrackPropertyChanged(trackId);
     syncMultiOutChildOutputsForSource(trackId);
+
+    track = getTrack(trackId);
+    if (deviceId.isEmpty() && track != nullptr && track->midiInputBeforeAudio.isNotEmpty()) {
+        const auto midiInput = track->midiInputBeforeAudio;
+        setTrackMidiInput(trackId, midiInput);
+    }
 }
 
 void TrackManager::setTrackAudioOutput(TrackId trackId, const juce::String& routing) {
@@ -1957,6 +2002,12 @@ bool TrackManager::applyTrackRoutingStates(const std::vector<TrackRoutingState>&
     // listeners may read other tracks synchronously from their callbacks.
     for (const auto& state : states) {
         auto* track = getTrack(state.trackId);
+        // A state is whole: one that sets the MIDI input or clears the audio input drops what was
+        // put aside, and one that turns the audio input on puts the MIDI input aside.
+        if (state.midiInput.isNotEmpty() || state.audioInput.isEmpty())
+            track->midiInputBeforeAudio = {};
+        else if (track->audioInputDevice.isEmpty() && track->midiInputDevice.isNotEmpty())
+            track->midiInputBeforeAudio = track->midiInputDevice;
         track->audioInputDevice = state.audioInput;
         track->midiInputDevice = state.midiInput;
         track->audioOutputDevice = state.audioOutput;
@@ -2115,6 +2166,12 @@ const std::vector<ChainElement>& TrackManager::getChainElements(TrackId trackId)
     return empty;
 }
 
+std::string TrackManager::getMixRole(TrackId trackId) const {
+    if (const auto* track = getTrack(trackId); track != nullptr && track->role != TrackRole::None)
+        return std::string(trackRoleId(track->role));
+    return getPrimaryInstrument(trackId) ? "MIDI" : "audio";
+}
+
 std::vector<std::string> TrackManager::getChainSummary(TrackId trackId) const {
     std::vector<std::string> out;
     const auto* track = getTrack(trackId);
@@ -2269,9 +2326,12 @@ DeviceId TrackManager::addDeviceToTrack(TrackId trackId, const DeviceInfo& devic
             DBG("Cannot add MIDI generator to master track");
             return INVALID_DEVICE_ID;
         }
+        const auto savedIds = ids_;
         DeviceInfo newDevice = prepareNewDevice(trackId, device);
         adoptDefaultPresetIfFresh(device, newDevice,
                                   ChainNodePath::topLevelDevice(trackId, newDevice.id));
+        if (ranOutOfIds(savedIds))
+            return INVALID_DEVICE_ID;
         seedSidechainModIfMissing(newDevice, ChainNodePath::topLevelDevice(trackId, newDevice.id));
         track->chain.fxChainElements.push_back(makeDeviceElement(newDevice));
         notifyTrackDevicesChanged(trackId);
@@ -2304,9 +2364,12 @@ DeviceId TrackManager::addDeviceToTrack(TrackId trackId, const DeviceInfo& devic
             DBG("Cannot add MIDI generator to master track");
             return INVALID_DEVICE_ID;
         }
+        const auto savedIds = ids_;
         DeviceInfo newDevice = prepareNewDevice(trackId, device);
         adoptDefaultPresetIfFresh(device, newDevice,
                                   ChainNodePath::topLevelDevice(trackId, newDevice.id));
+        if (ranOutOfIds(savedIds))
+            return INVALID_DEVICE_ID;
         seedSidechainModIfMissing(newDevice, ChainNodePath::topLevelDevice(trackId, newDevice.id));
 
         // Clamp insert index to valid range
@@ -2374,7 +2437,9 @@ DeviceId TrackManager::addDeviceToPostFx(TrackId trackId, const DeviceInfo& devi
     }
 
     DeviceInfo newDevice = device;
-    newDevice.id = nextPostFxDeviceId_++;
+    newDevice.id = ids_.postFxDevices.take();
+    if (newDevice.id == INVALID_DEVICE_ID)
+        return INVALID_DEVICE_ID;
     applyCachedCapabilitiesToDevice(newDevice);
     daw::audio::applyDeviceDeclaration(newDevice);
     adoptDefaultPresetIfFresh(device, newDevice,
@@ -2448,7 +2513,9 @@ DeviceId TrackManager::addDeviceToMixerAnalysis(TrackId trackId, const DeviceInf
     }
 
     DeviceInfo newDevice = device;
-    newDevice.id = nextMixerAnalysisDeviceId_++;
+    newDevice.id = ids_.mixerAnalysisDevices.take();
+    if (newDevice.id == INVALID_DEVICE_ID)
+        return INVALID_DEVICE_ID;
     applyCachedCapabilitiesToDevice(newDevice);
     daw::audio::applyDeviceDeclaration(newDevice);
     adoptDefaultPresetIfFresh(device, newDevice,
@@ -2620,14 +2687,17 @@ RackId TrackManager::addRackToTrack(TrackId trackId, const juce::String& name) {
     if (auto* track = getTrack(trackId)) {
         if (!track->carriesSignal())
             return INVALID_RACK_ID;
+        const auto savedIds = ids_;
         RackInfo rack;
-        rack.id = nextRackId_++;
+        rack.id = ids_.racks.take();
         rack.name = name.isEmpty() ? ("Rack " + juce::String(rack.id)) : name;
 
         // Add a default chain to the new rack
         ChainInfo defaultChain;
-        defaultChain.id = nextChainId_++;
+        defaultChain.id = ids_.chains.take();
         rack.chains.push_back(std::move(defaultChain));
+        if (ranOutOfIds(savedIds))
+            return INVALID_RACK_ID;
 
         RackId newRackId = rack.id;
         track->chain.fxChainElements.push_back(makeRackElement(std::move(rack)));
@@ -2666,16 +2736,19 @@ RackId TrackManager::addMultibandRackToTrack(TrackId trackId, const juce::String
     auto* track = getTrack(trackId);
     if (track == nullptr)
         return INVALID_RACK_ID;
+    const auto savedIds = ids_;
     RackInfo rack;
-    rack.id = nextRackId_++;
+    rack.id = ids_.racks.take();
     rack.name = name;
     rack.multiband = true;
     rack.crossovers = defaultCrossovers();
     for (std::size_t band = 0; band <= rack.crossovers.size(); ++band) {
         ChainInfo chain;
-        chain.id = nextChainId_++;
+        chain.id = ids_.chains.take();
         rack.chains.push_back(std::move(chain));
     }
+    if (ranOutOfIds(savedIds))
+        return INVALID_RACK_ID;
     const auto rackId = rack.id;
     track->chain.fxChainElements.push_back(makeRackElement(std::move(rack)));
     notifyTrackDevicesChanged(trackId);
@@ -2710,7 +2783,9 @@ ChainId TrackManager::splitRackBand(const ChainNodePath& rackPath, int band) {
         band >= static_cast<int>(rack->chains.size()))
         return INVALID_CHAIN_ID;
     ChainInfo chain;
-    chain.id = nextChainId_++;
+    chain.id = ids_.chains.take();
+    if (chain.id == INVALID_CHAIN_ID)
+        return INVALID_CHAIN_ID;
     const auto chainId = chain.id;
     return insertChainIntoRackByPath(rackPath, std::move(chain), band + 1) ? chainId
                                                                            : INVALID_CHAIN_ID;
@@ -3000,10 +3075,11 @@ const RackInfo* TrackManager::getRackByPath(const ChainNodePath& rackPath) const
 
 ChainId TrackManager::addChainToRack(const ChainNodePath& rackPath, const juce::String& name) {
     if (auto* rack = getRackByPath(rackPath)) {
-        if (!insertBandCrossover(*rack, static_cast<int>(rack->chains.size())))
+        if (!ids_.chains.canTake(1) ||
+            !insertBandCrossover(*rack, static_cast<int>(rack->chains.size())))
             return INVALID_CHAIN_ID;
         ChainInfo chain;
-        chain.id = nextChainId_++;
+        chain.id = ids_.chains.take();
         chain.name = name;
         rack->chains.push_back(chain);
         notifyTrackDevicesChanged(rackPath.trackId);
@@ -3277,6 +3353,21 @@ void TrackManager::setChainZones(const ChainNodePath& chainPath, const ChainZone
         return;
     chain->zones = clamped;
     notifyTrackDevicesChanged(chainPath.trackId);
+}
+
+void TrackManager::setChainNoteDelay(const ChainNodePath& chainPath, const ChainNoteDelay& delay) {
+    auto* chain = getChainByPath(chainPath);
+    auto clamped = delay;
+    clamped.ms = ChainNoteDelay::snapMs(delay.ms);
+    clamped.noteValue = ChainNoteDelay::clampedNoteValue(delay.noteValue);
+    if (chain == nullptr || chain->noteDelay == clamped)
+        return;
+    chain->noteDelay = clamped;
+    // Not a devices change, which rebuilds the chain UI: a drag sets this at every step (#3590).
+    // The engine still compiles and compares, so a delay op coming or going reshapes the plan.
+    notifyTrackPropertyChanged(chainPath.trackId);
+    // Remote device subscriptions carry the chain's delay.
+    notifyDevicePropertyChanged(chainPath);
 }
 
 void TrackManager::setChainExpanded(TrackId trackId, RackId rackId, ChainId chainId,
@@ -3567,12 +3658,9 @@ void TrackManager::clearAllTracks() {
     masterTrack_.chain.postFxChainElements.clear();
     masterTrack_.chain.mixerAnalysisElements.clear();
     masterTrack_.audioOutputDevice = {};
-    nextTrackId_ = 1;
-    nextFxDeviceId_ = 1;
-    nextPostFxDeviceId_ = 1;
-    nextMixerAnalysisDeviceId_ = 1;
-    nextRackId_ = 1;
-    nextChainId_ = 1;
+    for (auto* ids : {&ids_.tracks, &ids_.fxDevices, &ids_.postFxDevices,
+                      &ids_.mixerAnalysisDevices, &ids_.racks, &ids_.chains})
+        ids->restart();
     nextAuxBusIndex_ = 0;
 
     // Reset MIDI trigger state so stale held-note counts don't block
@@ -3597,18 +3685,19 @@ void TrackManager::clearAllTracks() {
 }
 
 void TrackManager::refreshIdCountersFromTracks() {
-    int maxTrackId = 0;
-    int maxFxDeviceId = 0;
-    int maxPostFxDeviceId = 0;
-    int maxMixerAnalysisDeviceId = 0;
-    int maxRackId = 0;
-    int maxChainId = 0;
+    for (auto* ids : {&ids_.tracks, &ids_.fxDevices, &ids_.postFxDevices,
+                      &ids_.mixerAnalysisDevices, &ids_.racks, &ids_.chains})
+        ids->restart();
+    noteIdsInUse();
+}
 
-    // Helper lambda to scan a chain element (device or rack)
+void TrackManager::noteIdsInUse() {
+    // Every id is noted, not just the highest: one inside a range has to stop that range
+    // handing it out again.
     auto scanChainElement = [&](const ChainElement& element, auto& self) -> void {
         if (std::holds_alternative<DeviceInfo>(element)) {
             const auto& device = std::get<DeviceInfo>(element);
-            maxFxDeviceId = std::max(maxFxDeviceId, device.id);
+            ids_.fxDevices.note(device.id);
             // A pad's devices and racks come out of the same counters, so a Drum
             // Grid's pads have to be scanned or the next one added anywhere on
             // the project reuses one of theirs (#2207).
@@ -3616,70 +3705,70 @@ void TrackManager::refreshIdCountersFromTracks() {
                 for (const auto& pad : device.pads->chains)
                     for (const auto& padElement : pad.elements)
                         self(padElement, self);
-            scanEmbeddedDeviceIds(device.pluginState, maxFxDeviceId);
+            scanEmbeddedDeviceIds(device.pluginState, ids_.fxDevices);
         } else if (std::holds_alternative<std::unique_ptr<RackInfo>>(element)) {
             const auto& rackPtr = std::get<std::unique_ptr<RackInfo>>(element);
             if (rackPtr) {
-                maxRackId = std::max(maxRackId, rackPtr->id);
-
-                // Scan all chains in the rack
+                ids_.racks.note(rackPtr->id);
                 for (const auto& chain : rackPtr->chains) {
-                    maxChainId = std::max(maxChainId, chain.id);
-
-                    // Recursively scan elements in this chain
-                    for (const auto& chainElement : chain.elements) {
+                    ids_.chains.note(chain.id);
+                    for (const auto& chainElement : chain.elements)
                         self(chainElement, self);
-                    }
                 }
             }
         }
     };
 
-    int maxAuxBusIndex = -1;
-
-    // Scan all tracks
-    for (const auto& track : tracks_) {
-        maxTrackId = std::max(maxTrackId, track.id);
-
-        if (track.auxBusIndex >= 0) {
-            maxAuxBusIndex = std::max(maxAuxBusIndex, track.auxBusIndex);
-        }
-
-        // Scan the track's chain elements
-        for (const auto& element : track.chain.fxChainElements) {
+    // Flat sections each have their own section-local DeviceId counter.
+    auto scanChain = [&](const TrackChain& chain) {
+        for (const auto& element : chain.fxChainElements)
             scanChainElement(element, scanChainElement);
+        for (const auto& elem : chain.postFxChainElements) {
+            ids_.postFxDevices.note(elem.device.id);
+            scanEmbeddedDeviceIds(elem.device.pluginState, ids_.postFxDevices);
         }
-        // Flat sections each have their own section-local DeviceId counter.
-        for (const auto& elem : track.chain.postFxChainElements) {
-            maxPostFxDeviceId = std::max(maxPostFxDeviceId, elem.device.id);
-            scanEmbeddedDeviceIds(elem.device.pluginState, maxPostFxDeviceId);
+        for (const auto& elem : chain.mixerAnalysisElements) {
+            ids_.mixerAnalysisDevices.note(elem.device.id);
+            scanEmbeddedDeviceIds(elem.device.pluginState, ids_.mixerAnalysisDevices);
         }
-        for (const auto& elem : track.chain.mixerAnalysisElements) {
-            maxMixerAnalysisDeviceId = std::max(maxMixerAnalysisDeviceId, elem.device.id);
-            scanEmbeddedDeviceIds(elem.device.pluginState, maxMixerAnalysisDeviceId);
-        }
-    }
+    };
 
-    for (const auto& element : masterTrack_.chain.fxChainElements) {
-        scanChainElement(element, scanChainElement);
+    int maxAuxBusIndex = -1;
+    for (const auto& track : tracks_) {
+        ids_.tracks.note(track.id);
+        if (track.auxBusIndex >= 0)
+            maxAuxBusIndex = std::max(maxAuxBusIndex, track.auxBusIndex);
+        scanChain(track.chain);
     }
-    for (const auto& elem : masterTrack_.chain.postFxChainElements) {
-        maxPostFxDeviceId = std::max(maxPostFxDeviceId, elem.device.id);
-        scanEmbeddedDeviceIds(elem.device.pluginState, maxPostFxDeviceId);
-    }
-    for (const auto& elem : masterTrack_.chain.mixerAnalysisElements) {
-        maxMixerAnalysisDeviceId = std::max(maxMixerAnalysisDeviceId, elem.device.id);
-        scanEmbeddedDeviceIds(elem.device.pluginState, maxMixerAnalysisDeviceId);
-    }
+    scanChain(masterTrack_.chain);
 
-    // Update counters to max + 1
-    nextTrackId_ = maxTrackId + 1;
-    nextFxDeviceId_ = maxFxDeviceId + 1;
-    nextPostFxDeviceId_ = maxPostFxDeviceId + 1;
-    nextMixerAnalysisDeviceId_ = maxMixerAnalysisDeviceId + 1;
-    nextRackId_ = maxRackId + 1;
-    nextChainId_ = maxChainId + 1;
     nextAuxBusIndex_ = maxAuxBusIndex + 1;
+}
+
+bool TrackManager::ranOutOfIds(const IdCounters& saved) {
+    if (ids_.misses() == saved.misses())
+        return false;
+    ids_ = saved;
+    return true;
+}
+
+IdAllocator* TrackManager::idAllocator(IdKind kind) {
+    switch (kind) {
+        case IdKind::Track:
+            return &ids_.tracks;
+        case IdKind::Device:
+            return &ids_.fxDevices;
+        case IdKind::PostFxDevice:
+            return &ids_.postFxDevices;
+        case IdKind::MixerAnalysisDevice:
+            return &ids_.mixerAnalysisDevices;
+        case IdKind::Rack:
+            return &ids_.racks;
+        case IdKind::Chain:
+            return &ids_.chains;
+        default:
+            return nullptr;
+    }
 }
 
 // ============================================================================

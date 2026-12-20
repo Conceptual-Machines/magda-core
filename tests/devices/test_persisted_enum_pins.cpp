@@ -169,6 +169,7 @@ static_assert(static_cast<int>(ModType::LFO) == 0);
 static_assert(static_cast<int>(ModType::Envelope) == 1);
 static_assert(static_cast<int>(ModType::Random) == 2);
 static_assert(static_cast<int>(ModType::Follower) == 3);
+static_assert(static_cast<int>(ModType::Extension) == 4);
 
 static_assert(static_cast<int>(LFOWaveform::Sine) == 0);
 static_assert(static_cast<int>(LFOWaveform::Triangle) == 1);
@@ -355,6 +356,7 @@ std::vector<Pin> allPins() {
         PIN(ModType, Envelope, 1),
         PIN(ModType, Random, 2),
         PIN(ModType, Follower, 3),
+        PIN(ModType, Extension, 4),
         PIN(ModTapPoint, PreFx, 0),
         PIN(ModTapPoint, PostFader, 1),
         PIN(ModTapPoint, PostFx, 2),

@@ -274,11 +274,11 @@ TEST_CASE("@ resolution prefers selected-chain devices over registry", "[aliases
 }
 
 TEST_CASE("@ resolution falls back to registry when no track selected", "[aliases][resolver]") {
-    // No track selected — resolution must fall through to AliasRegistry.
+    // No track selected - resolution must fall through to AliasRegistry.
     DeviceInfo serum = makeDevice(10, "Serum", {"Filter Cutoff"});
 
     FixedChainContext ctx;
-    // No setSelectedTrack — selectedTrack() returns INVALID_TRACK_ID
+    // No setSelectedTrack - selectedTrack() returns INVALID_TRACK_ID
     ctx.addDevice(makePath(1, 10), serum);
 
     auto& reg = AliasRegistry::getInstance();
@@ -587,7 +587,7 @@ TEST_CASE("FocusedDeviceMacroResolver consumes focusedMacroOwner, not focusedDev
           "[aliases][resolver][rack-automap]") {
     // The resolver must read focusedMacroOwner() exclusively. Set the
     // two getters to different paths and verify the resolver follows
-    // the macro-owner one. This documents the contract — the live
+    // the macro-owner one. This documents the contract - the live
     // path-walk logic (rack/chain/device → owner) lives in
     // DefaultChainContext::focusedMacroOwner() and is not exercised here.
     auto rackPath = ChainNodePath::rack(1, /*rackId=*/7);

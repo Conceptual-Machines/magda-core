@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "magda/daw/audio/WaveformPeakCache.hpp"
+#include "magda/daw/core/AppPaths.hpp"
 
 namespace {
 
@@ -189,4 +190,10 @@ TEST_CASE("WaveformPeakCache - a wide range matches its buckets taken one by one
 
     magda::WaveformPeakCache::getCacheFileFor(file).deleteFile();
     dir.deleteRecursively();
+}
+
+TEST_CASE("WaveformPeakCache - the cache lives in the data folder", "[audio][peaks]") {
+    const auto source = juce::File::getCurrentWorkingDirectory().getChildFile("take.wav");
+    const auto cacheFile = magda::WaveformPeakCache::getCacheFileFor(source);
+    CHECK(cacheFile.getParentDirectory() == magda::paths::dataDir().getChildFile("peaks"));
 }

@@ -26,6 +26,7 @@
 #include "MediaDatabase.hpp"
 #include "MediaDbZeroShotTags.hpp"
 #include "PathRules.hpp"
+#include "PresetCategory.hpp"
 #include "RobertaTokenizer.hpp"
 #include "Scan.hpp"
 #include "TempoEstimator.hpp"
@@ -549,13 +550,16 @@ void deleteEmbeddings(sqlite3* db, std::int64_t fileId) {
     sqlite3_finalize(stmt);
 }
 
+// Throws MediaDatabaseError when either statement fails.
 void upsertFts(sqlite3* db, std::int64_t fileId, const std::string& pathText,
                const std::string& tagText) {
     sqlite3_stmt* del = nullptr;
     sqlite3_prepare_v2(db, "DELETE FROM media_fts WHERE rowid = ?", -1, &del, nullptr);
     sqlite3_bind_int64(del, 1, fileId);
-    sqlite3_step(del);
+    const int deleted = sqlite3_step(del);
     sqlite3_finalize(del);
+    if (deleted != SQLITE_DONE)
+        throw MediaDatabaseError("delete media_fts row failed: " + sqliteLastError(db));
 
     sqlite3_stmt* ins = nullptr;
     sqlite3_prepare_v2(db, "INSERT INTO media_fts (rowid, path_text, tag_text) VALUES (?, ?, ?)",
@@ -563,8 +567,10 @@ void upsertFts(sqlite3* db, std::int64_t fileId, const std::string& pathText,
     sqlite3_bind_int64(ins, 1, fileId);
     sqlite3_bind_text(ins, 2, pathText.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(ins, 3, tagText.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_step(ins);
+    const int inserted = sqlite3_step(ins);
     sqlite3_finalize(ins);
+    if (inserted != SQLITE_DONE)
+        throw MediaDatabaseError("insert media_fts row failed: " + sqliteLastError(db));
 }
 
 std::string buildPathText(const std::filesystem::path& path) {
@@ -699,11 +705,45 @@ void applyZeroShotTagging(sqlite3* db, std::int64_t fileId,
 // by embedMissingAudio() after the scan, so slow CLAP work cannot make file
 // discovery/indexing appear stuck.
 
+// A preset's category (#3598); folders count from @p root, or from a standard preset folder.
+// Without a root and with neither of those, nullopt keeps the category the folder scan found.
+std::optional<std::string> categoryOf(const ScannedFile& f, const std::filesystem::path& root,
+                                      const std::vector<std::pair<std::string, float>>& tags) {
+    PresetCategorySources sources;
+    if (f.format == "vstpreset") {
+        if (auto info = readVstPresetInfo(f.path)) {
+            sources.metadata = info->category;
+            sources.deviceNames.push_back(info->pluginName);
+        }
+    }
+    sources.folders = presetCategoryFolders(f.path, root.empty() ? root : libraryPath(root));
+    if (root.empty() && sources.metadata.empty() && sources.folders.empty())
+        return std::nullopt;
+    for (const auto& tag : tags)
+        sources.tags.push_back(tag.first);
+    return presetCategory(sources);
+}
+
+void writeCategory(sqlite3* db, std::int64_t fileId, const std::string& category) {
+    sqlite3_stmt* stmt = nullptr;
+    sqlite3_prepare_v2(db, "UPDATE media_file SET category = ? WHERE id = ?", -1, &stmt, nullptr);
+    if (category.empty())
+        sqlite3_bind_null(stmt, 1);
+    else
+        sqlite3_bind_text(stmt, 1, category.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 2, fileId);
+    const int rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE)
+        throw MediaDatabaseError("update category failed: " + sqliteLastError(db));
+}
+
 void processOneFile(sqlite3* sqlDb, const ScannedFile& scanned, MediaDbIndexer::Stats& stats,
                     MediaDbIndexer::Mode mode, bool wrapWritesInTransaction,
                     const MediaDbIndexer::FailureFn& failure,
                     const MediaDbIndexer::ShouldCancelFn& shouldCancelFn,
-                    const MediaDbIndexer::ScanTagOptions& scanTagOptions) {
+                    const MediaDbIndexer::ScanTagOptions& scanTagOptions,
+                    const std::filesystem::path& root = {}) {
     ScannedFile f = scanned;
     f.path = libraryPath(scanned.path);
     bool transactionOpen = false;
@@ -774,6 +814,7 @@ void processOneFile(sqlite3* sqlDb, const ScannedFile& scanned, MediaDbIndexer::
         for (const auto& tag : scanTagsFor(f.path, scanTagOptions)) {
             addTag(tags, tag.first);
         }
+        const auto category = storedKind == "preset" ? categoryOf(f, root, tags) : std::nullopt;
 
         // Expensive reads/analysis happen before the write transaction. In
         // parallel scans this keeps SQLite writer locks short; holding a
@@ -791,6 +832,8 @@ void processOneFile(sqlite3* sqlDb, const ScannedFile& scanned, MediaDbIndexer::
         }
 
         replaceTags(sqlDb, fileId, tags, "path");
+        if (category)
+            writeCategory(sqlDb, fileId, *category);
         if (existing && f.kind == "audio") {
             deleteEmbeddings(sqlDb, fileId);
             // Stale CLAP zero-shot tags described the previous audio
@@ -1119,11 +1162,11 @@ std::vector<std::filesystem::path> pathsForIds(sqlite3* db,
 
 // ---- Public --------------------------------------------------------------
 
-MediaDbIndexer::MediaDbIndexer(MediaDatabase& db, ClapAudioEncoder* encoder,
+MediaDbIndexer::MediaDbIndexer(MediaDatabase& db, std::shared_ptr<ClapAudioEncoder> encoder,
                                TextEncoderProvider textEncoderProvider,
                                TokenizerProvider tokenizerProvider)
     : db_(db),
-      encoder_(encoder),
+      encoder_(std::move(encoder)),
       textEncoderProvider_(std::move(textEncoderProvider)),
       tokenizerProvider_(std::move(tokenizerProvider)) {}
 
@@ -1138,6 +1181,8 @@ namespace {
 // loop degrades to "audio embedding only", reporting the failure once via
 // the failure callback so the per-file path stays quiet.
 ZeroShotTagger* ensureZeroShotTagger(std::unique_ptr<ZeroShotTagger>& slot,
+                                     std::shared_ptr<ClapTextEncoder>& textEncoder,
+                                     std::shared_ptr<RobertaTokenizer>& tokenizer,
                                      const MediaDbIndexer::TextEncoderProvider& textProvider,
                                      const MediaDbIndexer::TokenizerProvider& tokenizerProvider,
                                      const MediaDbIndexer::FailureFn& failure) {
@@ -1147,8 +1192,8 @@ ZeroShotTagger* ensureZeroShotTagger(std::unique_ptr<ZeroShotTagger>& slot,
     if (!textProvider || !tokenizerProvider) {
         return nullptr;
     }
-    auto* textEncoder = textProvider();
-    auto* tokenizer = tokenizerProvider();
+    textEncoder = textProvider();
+    tokenizer = tokenizerProvider();
     if (textEncoder == nullptr || tokenizer == nullptr) {
         return nullptr;
     }
@@ -1200,7 +1245,8 @@ MediaDbIndexer::Stats MediaDbIndexer::indexDirectory(const std::filesystem::path
             if (shouldCancel(shouldCancel_)) {
                 break;
             }
-            processOneFile(sqlDb, f, stats, mode, true, failure_, shouldCancel_, scanTagOptions_);
+            processOneFile(sqlDb, f, stats, mode, true, failure_, shouldCancel_, scanTagOptions_,
+                           root);
             ++done;
             if (progress_) {
                 progress_(done, total, f.path);
@@ -1262,7 +1308,7 @@ MediaDbIndexer::Stats MediaDbIndexer::indexDirectory(const std::filesystem::path
                         break;
                     }
                     processOneFile(sqlDb, files[i], local, mode, true, failureRef, cancelCallback,
-                                   scanTagOptions);
+                                   scanTagOptions, root);
                     const int nowDone = ++doneCounter;
                     if (progressRef) {
                         std::scoped_lock lock(progressMutex);
@@ -1359,8 +1405,8 @@ MediaDbIndexer::EmbeddingStats MediaDbIndexer::embedMissingAudio(
     // the load cost for nothing.
     ZeroShotTagger* tagger = nullptr;
     if (!files.empty()) {
-        tagger = ensureZeroShotTagger(zeroShotTagger_, textEncoderProvider_, tokenizerProvider_,
-                                      failure_);
+        tagger = ensureZeroShotTagger(zeroShotTagger_, textEncoder_, tokenizer_,
+                                      textEncoderProvider_, tokenizerProvider_, failure_);
     }
 
     int done = 0;
@@ -1434,8 +1480,8 @@ MediaDbIndexer::EmbeddingStats MediaDbIndexer::embedAudioFileIds(
 
     ZeroShotTagger* tagger = nullptr;
     if (!files.empty()) {
-        tagger = ensureZeroShotTagger(zeroShotTagger_, textEncoderProvider_, tokenizerProvider_,
-                                      failure_);
+        tagger = ensureZeroShotTagger(zeroShotTagger_, textEncoder_, tokenizer_,
+                                      textEncoderProvider_, tokenizerProvider_, failure_);
     }
 
     int done = 0;

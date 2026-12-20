@@ -37,12 +37,13 @@ class ActiveNoteList {
     static constexpr int kChannels = 16;
     static constexpr int kNotes = 128;
 
-    void start(int channel, int note, ClipId clipId, double timelineBeat,
-               double endBeat = INFINITY) {
+    void start(int channel, int note, ClipId clipId, double timelineBeat, double endBeat = INFINITY,
+               bool generated = false) {
         auto& entry = at(channel, note);
         entry.clipId = clipId;
         entry.startBeat = timelineBeat;
         entry.endBeat = endBeat;
+        entry.generated = generated;
         mark(channel, note, clipId != INVALID_CLIP_ID);
     }
 
@@ -70,6 +71,11 @@ class ActiveNoteList {
         return at(channel, note).endBeat;
     }
 
+    /// Whether the sounding note came from the clip's generated events rather than its notes.
+    bool generated(int channel, int note) const {
+        return at(channel, note).generated;
+    }
+
     bool any() const {
         for (const auto word : sounding_)
             if (word != 0)
@@ -93,6 +99,7 @@ class ActiveNoteList {
         ClipId clipId = INVALID_CLIP_ID;
         double startBeat = 0.0;
         double endBeat = INFINITY;
+        bool generated = false;
     };
 
     static std::size_t index(int channel, int note) {

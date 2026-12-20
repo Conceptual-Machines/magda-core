@@ -8,9 +8,12 @@
 #include <algorithm>
 #include <chrono>
 
+#include "../core/RestoreCommands.hpp"
+#include "../core/TrackMeasurementManager.hpp"
 #include "magda_api.hpp"
 #include "remote_diagnostics.hpp"
 #include "remote_engine_jobs.hpp"
+#include "remote_proposals.hpp"
 #include "remote_session_recordings.hpp"
 #include "undo_api.hpp"
 
@@ -79,12 +82,15 @@ std::vector<Topic> topicsFor(const juce::String& operationName) {
     return {Topic::Project};
 }
 
-/// A batch publishes each topic its steps touch, once.
+/// A batch or an applied step publishes each topic its operations touch, once.
 std::vector<Topic> topicsFor(const juce::String& operationName, const juce::var& input) {
-    if (operationName != "batch.apply")
+    const auto* listKey = operationName == "batch.apply"         ? "steps"
+                          : operationName == "history.applyStep" ? "operations"
+                                                                 : nullptr;
+    if (listKey == nullptr)
         return topicsFor(operationName);
     std::vector<Topic> topics;
-    for (const auto& step : *input["steps"].getArray())
+    for (const auto& step : *input[listKey].getArray())
         for (const auto topic : topicsFor(step["method"].toString()))
             if (!std::ranges::contains(topics, topic))
                 topics.push_back(topic);
@@ -117,8 +123,9 @@ class ScopedExecutingThread {
 /// even on the early-return paths inside a handler.
 class ScopedUndoStep {
   public:
-    ScopedUndoStep(UndoApi& undo, const juce::String& description) : undo_(undo) {
-        undo_.beginCompound(description);
+    ScopedUndoStep(UndoApi& undo, const juce::String& description, const juce::String& author)
+        : undo_(undo) {
+        undo_.beginCompound(description, author);
     }
     ~ScopedUndoStep() {
         undo_.endCompound();
@@ -173,6 +180,9 @@ RemoteApiService::RemoteApiService(MagdaApi& api)
     state_->service = this;
     sessionRecordings_ = std::make_shared<RemoteSessionRecordings>(api_, jobs_, revision_);
     jobs_->setChangeCallback([this] { changes_.markChanged(Topic::Jobs, currentRevision()); });
+    jobs_->trackContent(contentRevision_);
+    // Edit steps name devices in the wire form (#3524).
+    setDevicePathWriter([](const ChainNodePath& path) { return toJson(makeDevicePathDto(path)); });
 }
 
 RemoteApiService::~RemoteApiService() {
@@ -363,6 +373,55 @@ Response RemoteApiService::dispatchSync(const juce::String& operationName, const
     return response;
 }
 
+Response RemoteApiService::applyProposal() {
+    auto& board = ProposalBoard::getInstance();
+    auto proposal = board.take();
+    if (!proposal)
+        return Response::failure(ErrorCode::NotFound, "no proposal is waiting", currentRevision());
+
+    auto* input = new juce::DynamicObject();
+    input->setProperty("steps", proposal->steps);
+    Response response;
+    {
+        // The batch's own step nests inside this one, so the proposal names it.
+        const ScopedUndoStep step(api_.undo(), proposal->name, undoAuthor(proposal->client));
+        response = dispatchSync("batch.apply", juce::var(input), proposal->client);
+    }
+    board.settle({proposal->id, proposal->name, response.ok ? "applied" : "failed",
+                  response.ok ? juce::String() : response.error.message});
+    return response;
+}
+
+Response RemoteApiService::applyEditStep(const juce::String& name,
+                                         const std::vector<EditOperation>& operations,
+                                         const juce::String& author) {
+    RequestContext context;
+    context.clientName = author;
+    context.transport = "local";
+    context.scopes = allScopes();
+    auto* input = new juce::DynamicObject();
+    input->setProperty("name", name);
+    input->setProperty("operations", toJson(operations));
+    return dispatchSync("history.applyStep", juce::var(input), context);
+}
+
+Response RemoteApiService::applyEditStepUnrecorded(const juce::String& name,
+                                                   const std::vector<EditOperation>& operations,
+                                                   const juce::String& author) {
+    api_.undo().beginUnrecorded();
+    auto response = applyEditStep(name, operations, author);
+    const auto inverse = api_.undo().endUnrecorded();
+    if (auto* result = response.ok ? response.result.getDynamicObject() : nullptr)
+        result->setProperty("inverse", inverse ? toJson(*inverse) : juce::var());
+    return response;
+}
+
+void RemoteApiService::declineProposal() {
+    auto& board = ProposalBoard::getInstance();
+    if (auto proposal = board.take())
+        board.settle({proposal->id, proposal->name, "declined", {}});
+}
+
 Response RemoteApiService::execute(const OperationDescriptor& operation, const juce::var& input,
                                    const RequestContext& context) {
     // Shaped after the idempotency cache, which keeps the full reply, so a
@@ -382,6 +441,10 @@ Response RemoteApiService::executeFull(const OperationDescriptor& operation, con
     const bool isCommand = operation.access != OperationAccess::Read;
     const bool isProjectLifecycle =
         operation.name == "project.new" || operation.name == "project.close";
+    // Undo and redo move existing steps, and applyStep names its own.
+    const bool movesHistory = operation.name == "history.undo" ||
+                              operation.name == "history.redo" ||
+                              operation.name == "history.applyStep";
     const auto key = idempotencyKey(context);
 
     // Cache lookup must happen under the execution lock. An earlier lookup on
@@ -422,6 +485,7 @@ Response RemoteApiService::executeFull(const OperationDescriptor& operation, con
     handlerContext.sessionRecordingsOwner = sessionRecordings_;
     handlerContext.engineJobs = engineJobs_.get();
     handlerContext.engineJobsOwner = engineJobs_;
+    handlerContext.edits = &edits_;
     handlerContext.revision = revision;
     handlerContext.revisionOwner = revision_;
     HandlerResult result;
@@ -431,8 +495,9 @@ Response RemoteApiService::executeFull(const OperationDescriptor& operation, con
         // those re-entrant callbacks apart from a genuine concurrent UI edit,
         // so one request produces one revision instead of one per notification.
         const ScopedExecutingThread marker(executingThread_);
-        if (isWrite && !isProjectLifecycle) {
-            const ScopedUndoStep step(api_.undo(), operation.summary);
+        handlerChangedContent_ = false;
+        if (isWrite && !isProjectLifecycle && !movesHistory) {
+            const ScopedUndoStep step(api_.undo(), operation.summary, undoAuthor(context));
             result = operation.handler(api_, input, handlerContext);
         } else {
             result = operation.handler(api_, input, handlerContext);
@@ -454,8 +519,13 @@ Response RemoteApiService::executeFull(const OperationDescriptor& operation, con
     const bool committed = isWrite && result.mutated && !isProjectLifecycle;
     if (committed) {
         revision = revision_->fetch_add(1, std::memory_order_acq_rel) + 1;
-        for (const auto topic : topicsFor(operation.name, input))
+        bool content = handlerChangedContent_;
+        for (const auto topic : topicsFor(operation.name, input)) {
             changes_.markChanged(topic, revision);
+            content = content || isContentTopic(topic);
+        }
+        if (content)
+            contentRevision_->fetch_add(1, std::memory_order_acq_rel);
     }
     if (isProjectLifecycle)
         revision = currentRevision();
@@ -518,6 +588,11 @@ void RemoteApiService::projectReplaced() {
     if (diagnostics_)
         diagnostics_->projectReplaced();
     jobs_->projectReplaced();
+    edits_.reset();
+    // Its steps name the outgoing project's tracks and devices.
+    if (auto stale = ProposalBoard::getInstance().take())
+        ProposalBoard::getInstance().settle(
+            {stale->id, stale->name, "declined", "the project it was for closed"});
 
     // Retire the outgoing state. Install the new one only after the revision,
     // notifications, and idempotency cache have crossed the boundary, so a
@@ -548,6 +623,7 @@ void RemoteApiService::projectReplaced() {
     // continuous topics are excluded because nothing marks them — a meter
     // reading is sampled, not invalidated.
     const auto revision = revision_->fetch_add(1, std::memory_order_acq_rel) + 1;
+    contentRevision_->fetch_add(1, std::memory_order_acq_rel);
     changes_.discardPending();
     for (std::size_t index = 0; index < TOPIC_COUNT; ++index) {
         const auto topic = static_cast<Topic>(index);
@@ -587,15 +663,29 @@ void RemoteApiService::noteModelChanged(std::initializer_list<Topic> topics) {
     // revision for the whole request when the handler returns, so bumping again
     // here would advance it two or more times for one logical write. The topics
     // are still marked, so subscribers see the change either way.
+    const bool content = std::ranges::any_of(topics, isContentTopic);
     if (isExecutingOnThisThread()) {
         for (const auto topic : topics)
             changes_.markChanged(topic, currentRevision() + 1);
+        handlerChangedContent_ = handlerChangedContent_ || content;
         return;
     }
 
     const auto revision = revision_->fetch_add(1, std::memory_order_acq_rel) + 1;
     for (const auto topic : topics)
         changes_.markChanged(topic, revision);
+    if (content)
+        contentRevision_->fetch_add(1, std::memory_order_acq_rel);
+}
+
+Revision RemoteApiService::noteUndoStep() {
+    // Inside a handler the dispatcher publishes the next revision when the write returns.
+    if (isExecutingOnThisThread())
+        return currentRevision() + 1;
+    if (shutdown_.load(std::memory_order_acquire))
+        return currentRevision();
+    contentRevision_->fetch_add(1, std::memory_order_acq_rel);
+    return revision_->fetch_add(1, std::memory_order_acq_rel) + 1;
 }
 
 void RemoteApiService::noteModelActivity(Topic topic) {
@@ -604,6 +694,14 @@ void RemoteApiService::noteModelActivity(Topic topic) {
     if (projectReplacementInProgress_.load(std::memory_order_acquire))
         return;
     changes_.markChanged(topic, currentRevision());
+}
+
+EditStream& RemoteApiService::edits() {
+    return edits_;
+}
+
+const EditStream& RemoteApiService::edits() const {
+    return edits_;
 }
 
 ChangeSource& RemoteApiService::changes() {
@@ -628,8 +726,12 @@ void RemoteApiService::pollSessionRecordings() {
 }
 
 void RemoteApiService::clientDisconnected(const juce::String& clientId) {
-    if (clientId.isNotEmpty())
-        jobs_->ownerDisconnected(clientId);
+    if (clientId.isEmpty())
+        return;
+    jobs_->ownerDisconnected(clientId);
+    // The transports report from their own threads; the measurement layer is the message thread's.
+    juce::MessageManager::callAsync(
+        [clientId] { TrackMeasurementManager::getInstance().releaseLease(clientId); });
 }
 
 void RemoteApiService::setAuditLog(std::shared_ptr<RemoteAuditLog> log) {

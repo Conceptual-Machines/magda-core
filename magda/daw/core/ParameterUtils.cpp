@@ -73,6 +73,79 @@ ParameterModelValue realToModelValue(float real, const ParameterInfo& info) {
                                   info);
 }
 
+float teToRealValue(float te, const ParameterInfo& info) {
+    const bool teUsesDisplayRange = std::abs(info.minValue - info.teMinValue) < 1e-6f &&
+                                    std::abs(info.maxValue - info.teMaxValue) < 1e-6f;
+    if (info.valueConvention == ParameterValueConvention::Real && teUsesDisplayRange)
+        return te;
+
+    const float teSpan = info.teMaxValue - info.teMinValue;
+    if (teSpan <= 0.0f)
+        return modelToRealValue({te}, info);
+    return normalizedToReal(juce::jlimit(0.0f, 1.0f, (te - info.teMinValue) / teSpan), info);
+}
+
+std::optional<float> listedValueForText(const juce::String& text, const ParameterInfo& info) {
+    const auto wanted = text.trim();
+    if (wanted.isEmpty())
+        return std::nullopt;
+    if (info.scale == ParameterScale::Discrete)
+        for (size_t i = 0; i < info.choices.size(); ++i)
+            if (info.choices[i].trim().equalsIgnoreCase(wanted))
+                return static_cast<float>(i);
+
+    const auto count = info.valueTable.size();
+    for (size_t i = 0; i < count; ++i)
+        if (info.valueTable[i].trim().equalsIgnoreCase(wanted))
+            return normalizedToReal(
+                count > 1 ? static_cast<float>(i) / static_cast<float>(count - 1) : 0.0f, info);
+    return std::nullopt;
+}
+
+std::optional<float> typedValueForText(const juce::String& text, const ParameterInfo& info) {
+    if (const auto value = parseValue(text, info, false)) {
+        const auto real =
+            std::isinf(*value) ? (*value < 0.0f ? info.minValue : info.maxValue) : *value;
+        const bool number =
+            text.trim().initialSectionContainingOnly("+-0123456789.").containsAnyOf("0123456789");
+        if (number || text.trim().equalsIgnoreCase(formatValue(real, info)))
+            return real;
+    }
+    return listedValueForText(text, info);
+}
+
+bool parameterTextsAgree(const juce::String& typed, const juce::String& shown) {
+    if (typed.trim().equalsIgnoreCase(shown.trim()))
+        return true;
+    struct Quantity {
+        double number;
+        juce::String unit;
+    };
+    // "2 kHz" is 2000 "hz", so "2000 Hz" and "2.00 kHz" name the same value.
+    const auto quantity = [](const juce::String& text) -> std::optional<Quantity> {
+        const auto trimmed = text.trim();
+        const auto lead = trimmed.initialSectionContainingOnly("+-0123456789.");
+        if (!lead.containsAnyOf("0123456789"))
+            return std::nullopt;
+        Quantity q{lead.getDoubleValue(), trimmed.substring(lead.length()).trim().toLowerCase()};
+        if (q.unit.length() > 1 && q.unit.startsWith("k")) {
+            q.number *= 1000.0;
+            q.unit = q.unit.substring(1);
+        }
+        return q;
+    };
+    const auto a = quantity(typed);
+    const auto b = quantity(shown);
+    if (!a || !b)
+        return false;
+    // A unit typed must be the unit shown: "1 kHz" read as "1 Hz" is a plugin ignoring the "k".
+    if (a->unit.isNotEmpty() && a->unit != b->unit)
+        return false;
+    // Half a percent covers a plugin rounding what it shows ("1234" shown as "1230 Hz").
+    return std::abs(a->number - b->number) <=
+           1e-6 + 0.005 * std::max(std::abs(a->number), std::abs(b->number));
+}
+
 float modelToTeValue(ParameterModelValue model, const ParameterInfo& info) {
     const bool teUsesDisplayRange = std::abs(info.minValue - info.teMinValue) < 1e-6f &&
                                     std::abs(info.maxValue - info.teMaxValue) < 1e-6f;
@@ -299,6 +372,15 @@ std::optional<float> parseMs(juce::String text) {
     return static_cast<float>(lower.getDoubleValue());
 }
 
+/// A plugin's text that is a bare number, with @p unit after it (#3218).
+juce::String withUnit(const juce::String& text, const juce::String& unit) {
+    const auto number = text.trim();
+    if (unit.isEmpty() || !number.containsOnly("0123456789.,+- ") ||
+        !number.containsAnyOf("0123456789"))
+        return text;
+    return number + " " + unit;
+}
+
 }  // namespace
 
 juce::String formatValue(float realValue, const ParameterInfo& info, int decimalPlaces) {
@@ -311,7 +393,7 @@ juce::String formatValue(float realValue, const ParameterInfo& info, int decimal
         const float teRaw = modelToTeValue(realToModelValue(realValue, info), info);
         auto text = info.displayText->format(teRaw);
         if (text.isNotEmpty())
-            return text;
+            return withUnit(text, info.unit);
     }
 
     // Sampled value table fallback (from ParameterConfigDialog or legacy).
@@ -386,7 +468,8 @@ juce::String formatValue(float realValue, const ParameterInfo& info, int decimal
     return {realValue, decimalPlaces};
 }
 
-std::optional<float> parseValue(const juce::String& text, const ParameterInfo& info) {
+std::optional<float> parseValue(const juce::String& text, const ParameterInfo& info,
+                                bool clampToRange) {
     auto trimmed = text.trim();
     if (trimmed.isEmpty())
         return std::nullopt;
@@ -412,7 +495,7 @@ std::optional<float> parseValue(const juce::String& text, const ParameterInfo& i
     }
 
     auto clamp = [&](std::optional<float> v) -> std::optional<float> {
-        if (!v || !std::isfinite(*v))
+        if (!v || !std::isfinite(*v) || !clampToRange)
             return v;  // keep +/-inf for Decibels "-inf" path; caller clamps on setValue
         return juce::jlimit(info.minValue, info.maxValue, *v);
     };

@@ -169,6 +169,8 @@ void SamplerVoice::startNote(int midiNoteNumber, float velocity, juce::Synthesis
 
     velocityGain = 1.0f - velAmount * (1.0f - velocity);
     zoneGain = juce::Decibels::decibelsToGain(zone_->settings.gainDb);
+    chokeGain = 1.0f;
+    chokeStep = 0.0f;
     noteVelocity = velocity;
     playingNote = midiNoteNumber;
 
@@ -185,8 +187,9 @@ void SamplerVoice::startNote(int midiNoteNumber, float velocity, juce::Synthesis
     // on it, so the sample begins at the note's own instant (#2741).
     const auto fraction = synth_ != nullptr ? synth_->eventFraction() : 0.0f;
     const double length = zone_->audio->lengthSeconds();
-    sourceSamplePosition = juce::jlimit(0.0, length, region().start) * zone_->audio->sourceRate -
-                           fraction * pitchRatio;
+    const double startFrame = juce::jlimit(0.0, length, region().start) * zone_->audio->sourceRate;
+    sourceSamplePosition = startFrame - fraction * pitchRatio;
+    noteFirstFrame = juce::jmax(0, static_cast<int>(startFrame));
 
     adsr.setSampleRate(getSampleRate());
     adsr.setParameters(adsrParams);
@@ -204,6 +207,12 @@ void SamplerVoice::startNote(int midiNoteNumber, float velocity, juce::Synthesis
                       filterSettings.mode, filterSettings.poleIndex);
 }
 
+void SamplerVoice::choke() {
+    if (!isVoiceActive() || chokeStep > 0.0f)
+        return;
+    chokeStep = 1.0f / static_cast<float>(std::max(1.0, kChokeSeconds * getSampleRate()));
+}
+
 void SamplerVoice::stopNote(float /*velocity*/, bool allowTailOff) {
     if (allowTailOff) {
         adsr.noteOff();
@@ -219,6 +228,9 @@ void SamplerVoice::stopNote(float /*velocity*/, bool allowTailOff) {
 
 void SamplerVoice::renderNextBlock(juce::AudioBuffer<float>& outputBuffer, int startSample,
                                    int numSamples) {
+    // JUCE renders idle voices too, and an idle voice's zone may be in a freed map (#3637).
+    if (!isVoiceActive())
+        return;
     if (zone_ == nullptr || !zone_->hasAudio()) {
         clearCurrentNote();
         return;
@@ -237,7 +249,6 @@ void SamplerVoice::renderNextBlock(juce::AudioBuffer<float>& outputBuffer, int s
     const auto frames = [&](double seconds) {
         return juce::jlimit(0.0, length, seconds) * audio.sourceRate;
     };
-    const double sampleStartOffset = frames(markers.start);
     const double sampleEndSample = markers.end > 0.0 ? frames(markers.end) : 0.0;
     const double loopStartSample = frames(markers.loopStart);
     const double loopEndSample = frames(markers.loopEnd);
@@ -264,7 +275,7 @@ void SamplerVoice::renderNextBlock(juce::AudioBuffer<float>& outputBuffer, int s
     float gains[kFilterChunk];
     // Behind the first frame is silence rather than trimmed material, and a note that falls
     // part way into its sample starts there.
-    const int firstFrame = juce::jmax(0, static_cast<int>(sampleStartOffset));
+    const int firstFrame = noteFirstFrame;
 
     bool ended = false;
     for (int done = 0; done < numSamples && !ended;) {
@@ -278,7 +289,7 @@ void SamplerVoice::renderNextBlock(juce::AudioBuffer<float>& outputBuffer, int s
             if (rendered == 0)
                 filterEnvAtStart = filterEnvLevel;
 
-            if (!adsr.isActive()) {
+            if (!adsr.isActive() || chokeGain <= 0.0f) {
                 ended = true;
                 break;
             }
@@ -302,7 +313,8 @@ void SamplerVoice::renderNextBlock(juce::AudioBuffer<float>& outputBuffer, int s
             }
 
             positions[rendered] = sourceSamplePosition;
-            gains[rendered] = envLevel * velocityGain * zoneGain;
+            gains[rendered] = envLevel * velocityGain * zoneGain * chokeGain;
+            chokeGain -= chokeStep;
 
             sourceSamplePosition +=
                 pitchEnvSemitones != 0.0f
@@ -454,6 +466,16 @@ void SamplerSynth::noteOn(int midiChannel, int midiNoteNumber, float velocity) {
                 voice->isPlayingChannel(midiChannel))
                 stopVoice(voice, 1.0f, true);
         }
+        // A zone's choke groups silence what is playing in them (#3534).
+        std::uint32_t choking = 0;
+        for (const auto& picked : picked_)
+            choking |= picked.zone->settings.chokeGroups;
+        if (choking != 0)
+            for (int i = 0; i < getNumVoices(); ++i)
+                if (auto* voice = dynamic_cast<SamplerVoice*>(getVoice(i));
+                    voice != nullptr && voice->zone() != nullptr &&
+                    (voice->zone()->settings.chokedBy & choking) != 0)
+                    voice->choke();
         // Every zone that answers sounds, each on its own voice.
         for (const auto& [zone, zoneVelocity] : picked_)
             startZone(dynamic_cast<SamplerVoice*>(findFreeVoice(

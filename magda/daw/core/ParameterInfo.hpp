@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "ChainNodePath.hpp"
+#include "ChainNoteDelay.hpp"
 #include "TechnicalText.hpp"
 
 namespace magda {
@@ -91,6 +92,8 @@ struct ParameterInfo {
     // a dropdown when the list is too long to fit a cell. Set by Faust
     // `[style:radio{…}]`; `[style:menu{…}]` leaves it false.
     bool radioChoices = false;
+    // With radioChoices: the buttons as a column even when a row would fit (#3643).
+    bool stackChoices = false;
 
     // Curated tick labels for the automation lane axis. When non-empty (and
     // scale==Discrete), the lane uses these (realValue, label) pairs for tick
@@ -372,6 +375,30 @@ inline ParameterInfo chainSelector(int index, const juce::String& name = "Chain 
     info.maxValue = 127.0f;
     info.defaultValue = 0.0f;
     info.scale = ParameterScale::Linear;
+    return info;
+}
+
+/**
+ * @brief A rack chain's note delay (#3578), in the chain's mode: milliseconds, skewed so the
+ *        short delays get most of the travel, or the index of a note value.
+ */
+inline ParameterInfo chainNoteDelay(const ChainNoteDelay& delay, int index = -1,
+                                    const juce::String& name = "Note Delay") {
+    ParameterInfo info;
+    info.paramIndex = index;
+    info.name = name;
+    info.defaultValue = 0.0f;
+    if (delay.mode == ChainNoteDelay::Mode::Synced) {
+        for (const auto& value : ChainNoteDelay::kNoteValues)
+            info.choices.emplace_back(value.label);
+        info.maxValue = static_cast<float>(info.choices.size() - 1);
+        info.scale = ParameterScale::Discrete;
+    } else {
+        info.unit = technicalText(TechnicalTextToken::Milliseconds);
+        info.maxValue = static_cast<float>(ChainNoteDelay::kMaxMs);
+        info.scale = ParameterScale::Exponential;
+        info.skewFactor = 4.0f;
+    }
     return info;
 }
 

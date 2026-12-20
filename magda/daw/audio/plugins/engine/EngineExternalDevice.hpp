@@ -7,6 +7,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <atomic>
+#include <bitset>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -79,8 +80,8 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
     /**
      * @brief What the plugin holds now: chunk, parameter values, VST3 records.
      *
-     * Call on the control executor (#2270): the read suspends the plugin, and
-     * process() honours that. Nullopt when the plugin throws describing itself.
+     * Call on the control executor (#2270). The plugin keeps processing during the
+     * read (#3702). Nullopt when the plugin throws describing itself.
      */
     std::optional<magda::ExternalPluginSnapshot> captureState();
 
@@ -101,6 +102,9 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
      * Empty for a slot with no live parameter and for the wrapper pair.
      */
     juce::String parameterText(int slot, float normalised) const;
+
+    /** @brief The normalised value the plugin reads from @p text at @p slot, if it can (#3631). */
+    std::optional<float> parameterValueForText(int slot, const juce::String& text) const;
 
     /**
      * @brief Every parameter the instance reports, at the values it holds now.
@@ -275,13 +279,19 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
     /**
      * @brief Make a capture carry every edit accepted before it.
      *
-     * Applies what the mailbox holds and, if the plugin has not processed an
-     * applied edit, runs it over one silent block nobody hears: some formats
-     * hand a set value to their processor only on a process call. False when
-     * the plugin cannot be run, so the capture fails rather than saves stale
-     * state. Control executor.
+     * Some formats hand a set value to their processor only on a process call. A rendered
+     * device waits up to two blocks for its next real one; otherwise, or when none comes, the
+     * edits are applied here and run over one silent block, which the audio thread then skips
+     * (#3702). False when the plugin cannot be run, so the capture fails rather than saves
+     * stale state. Control executor.
      */
     bool fenceParameterEdits();
+
+    /// Blocks process() skipped because the plugin was suspended or held by the control side.
+    std::uint64_t skippedBlocks() const;
+
+    /// The same, summed over every instance in the process. Any thread.
+    static std::uint64_t totalSkippedBlocks();
 
     /// What the live parameter at @p slot holds now. Absent for the wrapper
     /// pair and a slot with no live parameter.
@@ -336,6 +346,9 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
     void processThroughScratch(magda::engine::DeviceBlock& block, int numSamples, int destChannels);
 
     void readMidiIn(const juce::MidiBuffer& in, bool allNotesOff);
+    /// Notes what in a skipped block would end sound, to send with the next processed one.
+    void holdReleases(const juce::MidiBuffer& in, bool allNotesOff);
+    void sendHeldReleases();
     void writeMidiOut(juce::MidiBuffer& out, int numSamples) const;
 
     /// The plugin's further output pairs, onto the ports the plan opened.
@@ -447,6 +460,11 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
     /// An edit was applied and the plugin has not processed a block since.
     std::atomic<bool> awaitingBlock_{false};
 
+    std::atomic<std::uint64_t> skippedBlocks_{0};
+
+    /// Wait for process() to take and run the queued edits. False after two blocks without.
+    bool awaitRenderedBlock() const;
+
     /// What describeParameters() last read off the instance, values aside.
     mutable std::optional<magda::HostParameters> catalog_;
 
@@ -493,6 +511,12 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
     juce::AudioBuffer<float> dryScratch_;
 
     juce::MidiBuffer midi_;
+
+    /// Audio thread. Releases from blocks the plugin skipped (#3742): per channel and note.
+    std::bitset<16 * 128> heldNoteOffs_;
+    std::bitset<16> heldSustainUps_;
+    std::bitset<16> heldSustainDowns_;  ///< the pedal went back down after a held lift
+    std::bitset<16> heldAllNotesOffs_;
 
     double sampleRate_ = 44100.0;
 

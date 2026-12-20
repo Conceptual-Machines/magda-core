@@ -21,17 +21,12 @@ constexpr float kMinFrequency = 10.0f;
 constexpr float kMaxFrequency = 20000.0f;
 constexpr float kSmoothingSeconds = 0.01f;
 
-/// The formats an IR can arrive in. The retired device read through the
-/// engine's format manager; the basic JUCE set (WAV, AIFF, FLAC, OGG, and the
-/// OS codecs where present) is the same list for the files an IR actually is,
-/// and stays engine-neutral.
-juce::AudioFormatManager& irFormats() {
-    static juce::AudioFormatManager formats;
-    [[maybe_unused]] static const bool registered = [] {
-        formats.registerBasicFormats();
-        return true;
-    }();
-    return formats;
+/// A reader for an IR in any of the basic JUCE formats, or null. One manager per read: a static
+/// one outlives JUCE's leak counters and trips the detector.
+std::unique_ptr<juce::AudioFormatReader> createIrReader(std::unique_ptr<juce::InputStream> stream) {
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    return std::unique_ptr<juce::AudioFormatReader>(formats.createReaderFor(std::move(stream)));
 }
 
 /// One slot's metadata. The ids, order and normalised curves are pinned to
@@ -170,7 +165,7 @@ bool MagdaConvolutionPlugin::encodeImpulseResponse(const void* sourceData, size_
         return false;
 
     auto stream = std::make_unique<juce::MemoryInputStream>(sourceData, sourceDataSize, false);
-    std::unique_ptr<juce::AudioFormatReader> reader(irFormats().createReaderFor(std::move(stream)));
+    auto reader = createIrReader(std::move(stream));
     if (reader == nullptr || reader->numChannels == 0 || reader->lengthInSamples == 0)
         return false;
 
@@ -343,8 +338,7 @@ sdk::RestoreResult MagdaConvolutionPlugin::restoreState(const sdk::StateNode& st
     // device as it was.
     if (data.getSize() > 0) {
         auto stream = std::make_unique<juce::MemoryInputStream>(data, false);
-        std::unique_ptr<juce::AudioFormatReader> reader(
-            irFormats().createReaderFor(std::move(stream)));
+        auto reader = createIrReader(std::move(stream));
         if (reader == nullptr || reader->numChannels == 0 || reader->lengthInSamples == 0)
             return sdk::RestoreResult::error("the impulse response data is not readable audio");
     }
@@ -373,7 +367,7 @@ bool MagdaConvolutionPlugin::decodeImpulseResponse(const juce::MemoryBlock& enco
     // Read through a format manager rather than assuming FLAC: the blob is
     // whatever encoded the IR when it was stored.
     auto stream = std::make_unique<juce::MemoryInputStream>(encoded, false);
-    std::unique_ptr<juce::AudioFormatReader> reader(irFormats().createReaderFor(std::move(stream)));
+    auto reader = createIrReader(std::move(stream));
     if (reader == nullptr || reader->numChannels == 0 || reader->lengthInSamples == 0)
         return false;
 

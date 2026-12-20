@@ -69,7 +69,9 @@ float frequencyPosition(float hz) {
 }  // namespace
 
 SpectralFxUI::SpectralFxUI()
-    : history_(juce::Image::RGB, kHistoryColumns, kBands, true),
+    // Software: on Direct2D the scroll runs on the GPU, and the next column write uploads a
+    // main-memory copy that never scrolled, so only the right edge drew.
+    : history_(juce::Image::RGB, kHistoryColumns, kBands, true, juce::SoftwareImageType()),
       columns_(static_cast<size_t>(kHistoryColumns * kBands)) {
     history_.clear(history_.getBounds(), juce::Colour(colourForDb(SpectrogramTelemetry::kFloorDb)));
 

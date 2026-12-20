@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "../../layout/LayoutConfig.hpp"
+#include "../../state/TimelineState.hpp"
 #include "AutomationClipComponent.hpp"
 #include "AutomationCurveEditor.hpp"
 #include "core/AutomationInfo.hpp"
@@ -60,6 +61,13 @@ class AutomationLaneComponent : public juce::Component,
     }
     void setPixelsPerBeat(double ppb);
     void setTempoBPM(double bpm);
+    /** @brief Follow the arrangement's horizontal scroll, in whole content pixels. */
+    void setScrollX(double scrollX);
+
+    /** @brief The lane's x for a child edge at @p beats, keeping its true extent. */
+    int beatToBoundsX(double beats) const {
+        return mapping().beatToBoundsX(beats);
+    }
 
     /**
      * @brief Show a ghost outline where a dragged copy would land.
@@ -131,7 +139,16 @@ class AutomationLaneComponent : public juce::Component,
   private:
     AutomationLaneId laneId_;
     double pixelsPerBeat_ = 10.0;
+    double scrollX_ = 0.0;
     double tempoBPM_ = 120.0;
+
+    HorizontalMapping mapping() const {
+        return {pixelsPerBeat_, scrollX_, SCALE_LABEL_WIDTH};
+    }
+    /// The visible part of the scale-label strip, which scrolls away with the content.
+    int scaleLabelVisibleWidth() const {
+        return SCALE_LABEL_WIDTH - static_cast<int>(std::min(scrollX_, double(SCALE_LABEL_WIDTH)));
+    }
     bool isSelected_ = false;
     bool resizeHandleAtTop_ = false;
 

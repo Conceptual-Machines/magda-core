@@ -168,8 +168,9 @@ class SamplerVoice : public juce::SynthesiserVoice {
         zone_ = zone;
         zoneGeneration_ = generation;
     }
+    /// Null once the note has ended: the map it was read from may since have been freed (#3637).
     const SamplerZone* zone() const {
-        return zone_;
+        return isVoiceActive() ? zone_ : nullptr;
     }
     std::uint64_t zoneGeneration() const {
         return zoneGeneration_;
@@ -187,6 +188,9 @@ class SamplerVoice : public juce::SynthesiserVoice {
     void startNote(int midiNoteNumber, float velocity, juce::SynthesiserSound*,
                    int currentPitchWheelPosition) override;
     void stopNote(float velocity, bool allowTailOff) override;
+    /// Fades the note out over kChokeSeconds and ends it (#3534).
+    void choke();
+    static constexpr double kChokeSeconds = 0.005;
     void renderNextBlock(juce::AudioBuffer<float>& outputBuffer, int startSample,
                          int numSamples) override;
 
@@ -238,6 +242,9 @@ class SamplerVoice : public juce::SynthesiserVoice {
     float noteVelocity = 1.0f;
     double pitchRatio = 1.0;
     double sourceSamplePosition = 0.0;
+    /// The first frame this note plays, fixed at its start so a moving Sample Start cannot
+    /// silence it (#3731).
+    int noteFirstFrame = 0;
     float velocityGain = 0.0f;
     float velAmount = 1.0f;
     float pitchSemitones = 0.0f;
@@ -251,6 +258,8 @@ class SamplerVoice : public juce::SynthesiserVoice {
     bool glidePrimed = false;  // false until the first note; first note jumps (no glide)
 
     float zoneGain = 1.0f;
+    float chokeGain = 1.0f;
+    float chokeStep = 0.0f;
     const SamplerSynth* synth_ = nullptr;
 };
 

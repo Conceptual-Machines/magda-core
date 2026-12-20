@@ -137,6 +137,7 @@ class TabbedPanel : public juce::Component, public PanelStateListener {
 
     void setupExpandButton();
     void updateFromState();
+    std::unique_ptr<PanelContent> takeContentFromOtherPanel(PanelContentType type);
     void switchToContent(PanelContentType type);
     PanelContent* getOrCreateContent(PanelContentType type);
 

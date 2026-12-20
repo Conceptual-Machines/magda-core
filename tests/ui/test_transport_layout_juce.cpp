@@ -137,6 +137,22 @@ class TransportLayoutFontsTest final : public juce::UnitTest {
                    "the box clips the largest position");
         }
 
+        beginTest("A negative duration shows its magnitude with a minus on the bars");
+        {
+            magda::BarsBeatsTicksLabel label;
+            label.setRange(-8.0, 100.0, 0.0);
+            label.setBarsBeatsIsPosition(false);
+            label.setTimeSignature(4, 4);
+            label.setSize(120, 20);
+
+            label.setValue(-4.5, juce::dontSendNotification);
+            expect(label.getDisplayText().startsWith("-1.0."), label.getDisplayText());
+            expectWithinAbsoluteError(label.getValue(), -4.5, 1e-9);
+
+            label.setValue(0.0, juce::dontSendNotification);
+            expect(label.getDisplayText().startsWith("0.0."), label.getDisplayText());
+        }
+
         beginTest("A bar number that gains a digit re-proportions the readout's segments");
         {
             // The strip is shared out by the digits on screen, so "1.1.000"

@@ -84,6 +84,11 @@ class TakeCapture {
         return false;
     }
 
+    /// Whether a take records what the plan makes this block, so it captures after the plan runs.
+    virtual bool capturesAfterPlan() const {
+        return false;
+    }
+
     /// Whether a take must still see callbacks after its plan stopped naming it.
     virtual bool capturesPostRoll() const {
         return false;

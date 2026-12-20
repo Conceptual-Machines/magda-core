@@ -21,5 +21,9 @@ target_sources(magda_daw_app PRIVATE
     TimelineComponent.cpp
     TimelineFiller.cpp
     TimeRuler.cpp
+    TimelineImage.cpp
+    ClipImage.cpp
+    ClipImage.hpp
+    TimelineImage.hpp
     ZoomScrollBar.cpp
 )

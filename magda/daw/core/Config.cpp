@@ -152,10 +152,6 @@ juce::var Config::toVar() const {
     root->setProperty("defaultTimelineLengthBars", defaultTimelineLengthBars);
     root->setProperty("defaultZoomViewBars", defaultZoomViewBars);
 
-    // Zoom limits
-    root->setProperty("minZoomLevel", minZoomLevel);
-    root->setProperty("maxZoomLevel", maxZoomLevel);
-
     // Zoom sensitivity
     root->setProperty("zoomInSensitivity", zoomInSensitivity);
     root->setProperty("zoomOutSensitivity", zoomOutSensitivity);
@@ -264,7 +260,7 @@ juce::var Config::toVar() const {
     // magda::paths::resolve()). Render folder uses the same field as before.
     root->setProperty("dataDir", toJuceString(dataDir));
     root->setProperty("presetsDir", toJuceString(presetsDir));
-    root->setProperty("agentsDir", toJuceString(agentsDir));
+    root->setProperty("agentsDir", toJuceString(getAgentsDir()));
 
     // Render
     root->setProperty("renderFolder", toJuceString(renderFolder));
@@ -631,8 +627,6 @@ void Config::fromVar(const juce::var& parsed) {
 
     defaultTimelineLengthBars = getInt("defaultTimelineLengthBars", defaultTimelineLengthBars);
     defaultZoomViewBars = getInt("defaultZoomViewBars", defaultZoomViewBars);
-    minZoomLevel = getDouble("minZoomLevel", minZoomLevel);
-    maxZoomLevel = getDouble("maxZoomLevel", maxZoomLevel);
 
     zoomInSensitivity = getDouble("zoomInSensitivity", zoomInSensitivity);
     zoomOutSensitivity = getDouble("zoomOutSensitivity", zoomOutSensitivity);
@@ -737,7 +731,7 @@ void Config::fromVar(const juce::var& parsed) {
 
     dataDir = getString("dataDir", dataDir);
     presetsDir = getString("presetsDir", presetsDir);
-    agentsDir = getString("agentsDir", agentsDir);
+    setAgentsDir(getString("agentsDir", getAgentsDir()));
     renderFolder = getString("renderFolder", renderFolder);
     renderSampleRate = getDouble("renderSampleRate", renderSampleRate);
     renderBitDepth = getInt("renderBitDepth", renderBitDepth);

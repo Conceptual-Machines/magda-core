@@ -154,7 +154,18 @@ RecoverySession::RecoverySession(const juce::File& root, juce::String build)
 }
 
 // Destruction alone is not a clean quit; the OS also releases this lock on a crash.
-RecoverySession::~RecoverySession() = default;
+RecoverySession::~RecoverySession() {
+    removeIfEmpty();
+}
+
+void RecoverySession::removeIfEmpty() {
+    // A session with no snapshot has nothing to offer; left behind, they pile up (#3740).
+    if (lock_ == nullptr || read(directory_).snapshot.existsAsFile())
+        return;
+    lock_.reset();
+    ready_ = false;
+    directory_.deleteRecursively();
+}
 
 juce::File RecoverySession::snapshot() const {
     return read(directory_).snapshot;
@@ -195,19 +206,38 @@ RecoveryEntry RecoverySession::projectCandidate(const juce::File& project,
 
 bool RecoverySession::write(RecoveryEntry entry,
                             const std::function<bool(const juce::File&)>& writer) {
-    if (!ready_ || !directory_.isDirectory())
+    const auto target = nextSnapshot();
+    if (target == juce::File())
         return false;
+    if (!writer(target)) {
+        target.deleteFile();
+        return false;
+    }
+    return commit(std::move(entry), target);
+}
+
+juce::File RecoverySession::nextSnapshot() const {
+    if (!ready_ || !directory_.isDirectory())
+        return {};
+    return directory_.getChildFile(juce::Uuid().toString() + ".autosave");
+}
+
+bool RecoverySession::commit(RecoveryEntry entry, const juce::File& written) {
+    if (!ready_ || written.getParentDirectory() != directory_) {
+        written.deleteFile();
+        return false;
+    }
     const auto oldSnapshot = snapshot();
     entry.directory = directory_;
     entry.build = build_;
     entry.running = true;
     entry.offered = false;
-    entry.snapshot = directory_.getChildFile(juce::Uuid().toString() + ".autosave");
-    if (!writer(entry.snapshot) || !save(entry)) {
-        entry.snapshot.deleteFile();
+    entry.snapshot = written;
+    if (!save(entry)) {
+        written.deleteFile();
         return false;
     }
-    if (oldSnapshot != juce::File())
+    if (oldSnapshot != juce::File() && oldSnapshot != written)
         oldSnapshot.deleteFile();
     return true;
 }
@@ -284,13 +314,17 @@ void RecoverySession::finish(const juce::File& copiedRoot) {
     if (save(entry))
         clear();
     ready_ = false;
+    removeIfEmpty();
 }
 
-void RecoverySession::pruneEmptySessions(juce::Time cutoff) {
+void RecoverySession::pruneEmptySessions(juce::Time now) {
+    // The grace covers a session made but not yet locked by another process.
+    const auto settled = now - juce::RelativeTime::minutes(1);
     for (const auto& directory : root_.findChildFiles(juce::File::findDirectories, false)) {
+        // Read before locking: making the lock file moves the folder's time.
+        const auto modified = directory.getLastModificationTime();
         RecoverySessionLock guard(directory);
-        if (guard && directory.getLastModificationTime() < cutoff &&
-            !read(directory).snapshot.existsAsFile())
+        if (guard && modified < settled && !read(directory).snapshot.existsAsFile())
             directory.deleteRecursively();
     }
 }

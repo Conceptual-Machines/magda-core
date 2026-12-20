@@ -175,9 +175,12 @@ void ClipMidiSource::startNote(juce::MidiBuffer& out, const BlockInfo& block,
         active_.startBeat(channel, note) == timelineBeat)
         return;
 
-    // A bend strikes a pitch again while it still sounds; the old one ends where the new begins.
-    if (std::isfinite(endBeat) && active_.active(channel, note) &&
-        active_.owner(channel, note) == clip.clipId)
+    // A pitch struck again while it still sounds ends where the new note begins: the compile
+    // dropped the first note's off, and a receiver may ignore a note-on for a held key (#3729).
+    // A generated note and a clip note of one pitch share the key instead (#3640).
+    const bool sharesKey = event.generated || active_.generated(channel, note);
+    if (active_.active(channel, note) && active_.owner(channel, note) == clip.clipId &&
+        (std::isfinite(endBeat) || !sharesKey))
         endNote(out, block.eventForBeat(timelineBeat), channel, note);
 
     // The dynamics scale the velocity as it plays; the clip keeps the one written.
@@ -190,7 +193,7 @@ void ClipMidiSource::startNote(juce::MidiBuffer& out, const BlockInfo& block,
     if (!active_.active(channel, note))
         ++activeCount_;
 
-    active_.start(channel, note, clip.clipId, timelineBeat, endBeat);
+    active_.start(channel, note, clip.clipId, timelineBeat, endBeat, event.generated);
 }
 
 void ClipMidiSource::collectBentHits(const MidiClipPlayback& clip, const MidiFoldPass& pass,
@@ -444,10 +447,9 @@ void ClipMidiSource::renderClip(juce::MidiBuffer& out, const BlockInfo& block,
                 if ((isOn || isOff || followsNotes) != (phase == 1))
                     continue;
 
+                // The search above decided this block owns the event. Filtering again on the
+                // timeline beat can round the other way and lose it between two blocks (#3730).
                 const auto timelineBeat = pass.timelineOfContentZero + event.beat;
-
-                if (timelineBeat < from || timelineBeat >= to)
-                    continue;
 
                 if (isOn) {
                     // Past its own pass. The pass end below has already ended
@@ -597,7 +599,11 @@ void ClipMidiSource::expectLane(juce::MidiBuffer& out, const BlockInfo& block,
             // alone is still active and owned by its own clip, and was skipped
             // above. So an unrelated edit somewhere else in the project, which
             // republishes the whole snapshot, re-strikes nothing.
-            startNote(out, block, clip, index, from);
+            // A bent note keeps the end its strike scheduled, which no note-off in the list
+            // carries.
+            startNote(out, block, clip, index, from,
+                      clip.bend.isActive() ? scratchEnds_[i] : INFINITY,
+                      dynamicsAt(clip, passes[0].timelineOfContentZero + event.beat));
         }
     }
 }
@@ -629,20 +635,32 @@ bool ClipMidiSource::renderSession(juce::MidiBuffer& out, const BlockInfo& block
 
     // The whole block rather than a piece of it: a MIDI event is placed at a
     // sample of the callback, so the sub-range decides which events are emitted
-    // and not where they land (SessionPlayback.hpp).
-    const auto eachPlaying = [&block](const SplitStatus& status, const auto& fn) {
-        const auto play = [&](const BlockPiece& piece) {
+    // and not where they land (SessionPlayback.hpp). atCut runs where the event
+    // cuts the block: between its halves, or ahead of it for an event on its first sample.
+    const auto eachPlaying = [&block](const SplitStatus& status, const auto& fn,
+                                      const auto& atCut) {
+        // A run beginning at the cut is a jump for its material even when it joins one already
+        // under way, so the notes it lands inside are chased.
+        const auto play = [&](const BlockPiece& piece, bool afterCut) {
             if (!piece.origin)
                 return;
 
-            fn(materialBlock(block, piece.range, *piece.origin),
-               piece.range.start - piece.origin->beat, piece.range.end - piece.origin->beat);
+            auto material = materialBlock(block, piece.range, *piece.origin);
+            if (afterCut && status.runBeganAt)
+                material.continuous = false;
+            fn(material, piece.range.start - piece.origin->beat,
+               piece.range.end - piece.origin->beat);
         };
 
-        play(status.beforeEvent);
+        if (!status.afterEvent)
+            atCut();
 
-        if (status.afterEvent)
-            play(*status.afterEvent);
+        play(status.beforeEvent, !status.afterEvent);
+
+        if (status.afterEvent) {
+            atCut();
+            play(*status.afterEvent, true);
+        }
     };
 
     if (reconcile) {
@@ -652,9 +670,12 @@ bool ClipMidiSource::renderSession(juce::MidiBuffer& out, const BlockInfo& block
 
         forEachSlot(*handles.get(), track,
                     [&](const SessionSlotPlayback& slot, const SplitStatus& status) {
-                        eachPlaying(status, [&](const BlockInfo& material, double from, double to) {
-                            expectLane(out, material, slot.midi, from, to, expected);
-                        });
+                        eachPlaying(
+                            status,
+                            [&](const BlockInfo& material, double from, double to) {
+                                expectLane(out, material, slot.midi, from, to, expected);
+                            },
+                            [] {});
                     });
 
         endUnexpected(out, expected);
@@ -662,9 +683,21 @@ bool ClipMidiSource::renderSession(juce::MidiBuffer& out, const BlockInfo& block
 
     forEachSlot(
         *handles.get(), track, [&](const SessionSlotPlayback& slot, const SplitStatus& status) {
-            eachPlaying(status, [&](const BlockInfo& material, double from, double to) {
-                playLane(out, material, slot.midi, from, to);
-            });
+            // A run that ended here, a loop wrap included, ends its notes at the cut. The wrap is
+            // floored to a sample, so the half before it can stop short of the span end that would
+            // end them, and the run after it restarts the beats they were scheduled on (#3726).
+            eachPlaying(
+                status,
+                [&](const BlockInfo& material, double from, double to) {
+                    playLane(out, material, slot.midi, from, to);
+                },
+                [&] {
+                    if (status.runEndedAt)
+                        endSlot(
+                            out,
+                            EventSample{std::min(status.runEndedAt->value, block.numSamples - 1)},
+                            slot);
+                });
 
             // The session's own way for a note to end: a stop is not a hole,
             // not a snapshot swap and not the end of a span.

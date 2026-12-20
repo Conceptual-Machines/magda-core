@@ -12,7 +12,7 @@
 using namespace magda;
 
 // ============================================================================
-// Sidechain device (issue #1591) — registration + creation-time mod seeding
+// Sidechain device (issue #1591) - registration + creation-time mod seeding
 // ============================================================================
 
 TEST_CASE("Sidechain device - classification and registry", "[sidechain][device]") {

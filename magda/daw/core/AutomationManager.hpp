@@ -13,6 +13,7 @@
 
 #include "AutomationInfo.hpp"
 #include "AutomationTypes.hpp"
+#include "IdAllocator.hpp"
 #include "TrackManager.hpp"
 #include "TypeIds.hpp"
 
@@ -124,6 +125,11 @@ class AutomationManager : public TrackManagerListener {
      */
     void restoreLaneState(const AutomationLaneInfo& laneState,
                           const std::vector<AutomationClipInfo>& clips);
+
+    /// Set a lane's whole state with its ids, creating it at @p index when missing (#3526).
+    /// @p clips replace the lane's clips; the id counters stay above every id it holds.
+    void setLaneState(AutomationLaneInfo laneState, const std::vector<AutomationClipInfo>& clips,
+                      size_t index);
 
     /**
      * @brief Delete an automation lane
@@ -449,11 +455,8 @@ class AutomationManager : public TrackManagerListener {
     void addListener(AutomationManagerListener* listener);
     void removeListener(AutomationManagerListener* listener);
 
-    // Coalesce automationPointsChanged notifications across a batch. While
-    // suppression is active, notifyPointsChanged() records the affected lane
-    // IDs and returns without firing. The outermost endBatch() fires one
-    // notification per distinct lane. Nestable via a counter — safe to call
-    // from compound undo ops that themselves wrap other batched work.
+    // Hold back lane, lane-property, clip and point notifications until the outermost batch
+    // ends, which fires one of each per lane still present. Nestable.
     void beginNotificationBatch();
     void endNotificationBatch();
 
@@ -527,6 +530,11 @@ class AutomationManager : public TrackManagerListener {
      */
     void refreshIdCountersFromLanes();
 
+    /// The allocator for @p kind, or null for a kind another manager owns.
+    IdAllocator* idAllocator(IdKind kind);
+    /// Notes every lane, clip and point id, so a range just added skips the ones in use.
+    void noteIdsInUse();
+
     // ========================================================================
     // TrackManagerListener - Updates automation when faders move
     // ========================================================================
@@ -596,11 +604,16 @@ class AutomationManager : public TrackManagerListener {
 
     AuthorityStateListener authorityStateListener_;
 
-    int nextLaneId_ = 1;
-    int nextClipId_ = 1;
-    int nextPointId_ = 1;
+    IdAllocator laneIds_;
+    IdAllocator clipIds_;
+    IdAllocator pointIds_;
+    void noteLaneIds(const AutomationLaneInfo& lane);
+    void noteClipIds(const AutomationClipInfo& clip);
 
     int notificationBatchDepth_ = 0;
+    bool pendingLanesChanged_ = false;
+    std::vector<AutomationLaneId> pendingLanePropertyLanes_;
+    std::vector<AutomationLaneId> pendingClipsChangedLanes_;
     std::vector<AutomationLaneId> pendingPointsChangedLanes_;
 
     bool globalLaneVisibilityEnabled_ = true;

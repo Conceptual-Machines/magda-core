@@ -80,8 +80,9 @@ MagdaAudioEngine::MagdaAudioEngine(AudioEngineOptions options) : headless_(optio
     api_->setTransportEngineState({
         .playing = [this] { return isPlaying(); },
         .recording = [this] { return isRecording(); },
+        .recordingBlocker = [this] { return host_->recordingBlocker().toStdString(); },
         .looping = [this] { return isLooping(); },
-        .positionBeats = [this] { return tempoMap()->timeToBeat(getCurrentPosition()); },
+        .positionBeats = [this] { return host_->positionBeats(); },
         .beatsPerBar =
             [this] {
                 int numerator = 4, denominator = 4;
@@ -114,6 +115,12 @@ void MagdaAudioEngine::meterInto() {
         meters_.setRemotePeak(trackId, data);
     });
 
+    host_->meterOutputInto([this](bool measured, float peakL, float peakR) {
+        if (measured)
+            meters_.setOutputPeak(peakL, peakR);
+        else
+            meters_.clearOutputPeak();
+    });
     host_->meterDevicesInto(deviceMeters_);
 }
 
@@ -172,11 +179,16 @@ bool MagdaAudioEngine::initialize() {
     // project names rather than going without them until the second (#2566).
     host_->setPluginServices(*plugins.formats(), *plugins.knownList());
 
-    setDeviceParameterFormatter([this](const ChainNodePath& devicePath, int paramIndex,
-                                       float normalised) {
-        return host_ != nullptr ? host_->formatDeviceParameter(devicePath, paramIndex, normalised)
-                                : juce::String{};
-    });
+    setDeviceParameterFormatter(
+        [this](const ChainNodePath& devicePath, int paramIndex, float normalised) {
+            return host_ != nullptr
+                       ? host_->formatDeviceParameter(devicePath, paramIndex, normalised)
+                       : juce::String{};
+        },
+        [this](const ChainNodePath& devicePath, int paramIndex, const juce::String& text) {
+            return host_ != nullptr ? host_->parseDeviceParameter(devicePath, paramIndex, text)
+                                    : std::nullopt;
+        });
 
     meterInto();
 
@@ -301,8 +313,8 @@ void MagdaAudioEngine::pause() {
     host_->stopPlaying();
 }
 void MagdaAudioEngine::record() {
-    host_->beginArmedSessionSlotRecordings(getCurrentPosition());
-    host_->startMidiRecording(getCurrentPosition());
+    host_->beginArmedSessionSlotRecordings(host_->positionBeats());
+    host_->startMidiRecording(host_->positionBeats());
 }
 void MagdaAudioEngine::locate(double positionSeconds) {
     host_->locateSeconds(positionSeconds);
@@ -318,13 +330,13 @@ bool MagdaAudioEngine::isRecording() const {
 }
 // The session launcher, off the handle the engine publishes per slot and the
 // tap the block that advanced it wrote (#2552). SlotLauncher.hpp is the whole of it.
-double MagdaAudioEngine::getSessionPlayheadPosition() const {
-    return host_->sessionPlayheadSeconds();
+double MagdaAudioEngine::getSessionPlayheadBeats() const {
+    return host_->sessionPlayheadBeats();
 }
 ClipId MagdaAudioEngine::getSessionPlayheadClipId() const {
     return host_->sessionPlayheadClip();
 }
-std::unordered_map<ClipId, double> MagdaAudioEngine::getActiveClipPlayheadPositions() const {
+std::unordered_map<ClipId, double> MagdaAudioEngine::getActiveClipPlayheadBeats() const {
     return host_->sessionPlayheads();
 }
 SessionClipPlayState MagdaAudioEngine::getSessionClipPlayState(ClipId clipId) const {
@@ -513,6 +525,12 @@ std::optional<AudioEngine::RenderAheadCounters> MagdaAudioEngine::renderAheadCou
     return RenderAheadCounters{misses, discards};
 }
 
+std::optional<std::uint64_t> MagdaAudioEngine::skippedPluginBlocks() const {
+    if (host_ == nullptr)
+        return std::nullopt;
+    return host_->skippedPluginBlocks();
+}
+
 /** @brief The host's instances, which are the only ones there are (#2579). */
 HostParameters MagdaAudioEngine::describeDeviceParameters(const ChainNodePath& devicePath) const {
     return host_ != nullptr ? host_->describeDeviceParameters(devicePath) : HostParameters{};
@@ -565,6 +583,22 @@ std::vector<float> MagdaAudioEngine::recentPeaks(std::int64_t first, std::int64_
                                                  int slices) const {
     return host_ != nullptr ? host_->recentPeaks(first, end, slices) : std::vector<float>{};
 }
+daw::audio::TrackMeasurementTap* MagdaAudioEngine::ensureTrackMeasurementTap(TrackId trackId) {
+    return host_ != nullptr ? host_->ensureTrackMeasurementTap(trackId) : nullptr;
+}
+
+daw::audio::TrackMeasurementTap* MagdaAudioEngine::trackMeasurementTap(TrackId trackId) const {
+    return host_ != nullptr ? host_->trackMeasurementTap(trackId) : nullptr;
+}
+
+void MagdaAudioEngine::removeTrackMeasurementTap(TrackId trackId) {
+    if (host_ != nullptr)
+        host_->removeTrackMeasurementTap(trackId);
+}
+
+RecentPasses MagdaAudioEngine::recentPasses() const {
+    return host_ != nullptr ? host_->recentPasses() : RecentPasses{};
+}
 bool MagdaAudioEngine::readRecent(std::int64_t first, std::int64_t frames,
                                   juce::AudioBuffer<float>& out) const {
     return host_ != nullptr && host_->readRecent(first, frames, out);
@@ -599,8 +633,13 @@ void MagdaAudioEngine::adoptTrackFreeze(TrackId trackId, const OfflineRenderRequ
     TrackManager::getInstance().setTrackFrozen(trackId, true);
 }
 
-bool MagdaAudioEngine::setMasterInputSource(const juce::File& file) {
-    return host_->setMasterInput(file);
+bool MagdaAudioEngine::setMasterInputSource(const juce::File& file,
+                                            const ClipGainEnvelope& gainEnvelope) {
+    return host_->setMasterInput(file, gainEnvelope);
+}
+
+bool MagdaAudioEngine::setMasterInputGainEnvelope(const ClipGainEnvelope& gainEnvelope) {
+    return host_->setMasterInputGainEnvelope(gainEnvelope);
 }
 
 void MagdaAudioEngine::clearMasterInputSource() {
@@ -609,6 +648,22 @@ void MagdaAudioEngine::clearMasterInputSource() {
 
 bool MagdaAudioEngine::hasMasterInputSource() const {
     return host_->hasMasterInput();
+}
+
+bool MagdaAudioEngine::setAuditionSource(int slot, const juce::File& file, float gainDecibels,
+                                         double offsetBeats) {
+    return slot >= 0 && host_->setAuditionSource(static_cast<std::size_t>(slot), file, gainDecibels,
+                                                 offsetBeats);
+}
+
+void MagdaAudioEngine::clearAuditionSource(int slot) {
+    if (slot >= 0)
+        host_->clearAuditionSource(static_cast<std::size_t>(slot));
+}
+
+void MagdaAudioEngine::hearAuditionSource(int slot) {
+    host_->hearAuditionSource(slot >= 0 ? std::optional{static_cast<std::size_t>(slot)}
+                                        : std::nullopt);
 }
 
 void MagdaAudioEngine::setTrackFrozen(TrackId trackId, bool frozen) {
@@ -672,32 +727,31 @@ void MagdaAudioEngine::audition(TrackId trackId, const juce::MidiMessage& messag
 }
 // The UI's own transport, which TimelineController drives. Deliberately not
 // forwarded: the engine's transport is started only by play().
-void MagdaAudioEngine::onTransportPlay(double positionSeconds) {
-    locate(positionSeconds);
+void MagdaAudioEngine::onTransportPlay(double positionBeat) {
+    host_->locateBeat(positionBeat);
     play();
     api_->notifyTransportStateChanged();
 }
-void MagdaAudioEngine::onTransportStop(double returnPositionSeconds) {
+void MagdaAudioEngine::onTransportStop(double returnBeat) {
     stop();
-    locate(returnPositionSeconds);
+    host_->locateBeat(returnBeat);
     api_->notifyTransportStateChanged();
 }
 void MagdaAudioEngine::onTransportPause() {
     pause();
     api_->notifyTransportStateChanged();
 }
-void MagdaAudioEngine::onTransportRecord(double positionSeconds) {
+void MagdaAudioEngine::onTransportRecord(double positionBeat) {
     const auto punch = host_->punch();
     const auto validPunch =
         punch.endBeat > punch.startBeat && (punch.punchInEnabled || punch.punchOutEnabled);
     if (validPunch) {
-        const auto waiting = punch.punchInEnabled &&
-                             host_->tempoMap()->timeToBeat(positionSeconds) < punch.startBeat;
-        host_->startPunchRecording(positionSeconds,
+        const auto waiting = punch.punchInEnabled && positionBeat < punch.startBeat;
+        host_->startPunchRecording(positionBeat,
                                    waiting ? std::optional<double>{punch.startBeat} : std::nullopt);
     } else {
-        host_->beginArmedSessionSlotRecordings(positionSeconds);
-        host_->startMidiRecording(positionSeconds);
+        host_->beginArmedSessionSlotRecordings(positionBeat);
+        host_->startMidiRecording(positionBeat);
     }
     api_->notifyTransportStateChanged();
 }
@@ -705,13 +759,13 @@ void MagdaAudioEngine::onTransportStopRecording() {
     host_->stopMidiRecording();
     api_->notifyTransportStateChanged();
 }
-void MagdaAudioEngine::onEditPositionChanged(double positionSeconds) {
+void MagdaAudioEngine::onEditPositionChanged(double positionBeat) {
     // Only while stopped: this
     // fires whenever the edit cursor moves, and clicking in the piano roll to
     // place a note moves it. Seeking on that would drag the transport out from
     // under whoever is listening.
     if (!isPlaying())
-        locate(positionSeconds);
+        host_->locateBeat(positionBeat);
 }
 void MagdaAudioEngine::onTempoChanged(double bpm) {
     host_->setTempo(bpm);
@@ -719,10 +773,8 @@ void MagdaAudioEngine::onTempoChanged(double bpm) {
 void MagdaAudioEngine::onTimeSignatureChanged(int numerator, int denominator) {
     host_->setTimeSignature(numerator, denominator);
 }
-void MagdaAudioEngine::onLoopRegionChanged(double startSeconds, double endSeconds, bool enabled) {
-    // The UI sends a loop in seconds; the transport is published in beats.
-    const auto* map = host_->tempoMap();
-    host_->setLoop(enabled, map->timeToBeat(startSeconds), map->timeToBeat(endSeconds));
+void MagdaAudioEngine::onLoopRegionChanged(double startBeat, double endBeat, bool enabled) {
+    host_->setLoop(enabled, startBeat, endBeat);
     api_->notifyTransportStateChanged();
 }
 void MagdaAudioEngine::onLoopEnabledChanged(bool enabled) {
@@ -765,11 +817,9 @@ const std::unordered_map<TrackId, RecordingPreview>& MagdaAudioEngine::getRecord
     return host_->recordingPreviews();
 }
 
-void MagdaAudioEngine::onPunchRegionChanged(double startSeconds, double endSeconds,
-                                            bool punchInEnabled, bool punchOutEnabled) {
-    const auto* map = host_->tempoMap();
-    host_->setPunch(map->timeToBeat(startSeconds), map->timeToBeat(endSeconds), punchInEnabled,
-                    punchOutEnabled);
+void MagdaAudioEngine::onPunchRegionChanged(double startBeat, double endBeat, bool punchInEnabled,
+                                            bool punchOutEnabled) {
+    host_->setPunch(startBeat, endBeat, punchInEnabled, punchOutEnabled);
 }
 
 void MagdaAudioEngine::onPunchEnabledChanged(bool punchInEnabled, bool punchOutEnabled) {

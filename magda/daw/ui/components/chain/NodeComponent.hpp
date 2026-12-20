@@ -391,6 +391,10 @@ class NodeComponent : public juce::Component,
     }
     virtual void onModAudioAttackChangedInternal(int /*modIndex*/, float /*ms*/) {}
     virtual void onModAudioReleaseChangedInternal(int /*modIndex*/, float /*ms*/) {}
+    virtual void onModStartDelayChangedInternal(int /*modIndex*/,
+                                                const magda::ChainNoteDelay& /*delay*/) {}
+    virtual void onModVelocityDepthChangedInternal(int /*modIndex*/, float /*depth*/) {}
+    virtual void onModVelocityCurveChangedInternal(int /*modIndex*/, float /*curve*/) {}
     virtual void onModEnvelopeChangedInternal(int /*modIndex*/, const magda::ModInfo& /*mod*/) {}
     virtual void onModRandomChangedInternal(int /*modIndex*/, const magda::ModInfo& /*mod*/) {}
     virtual void onModFollowerChangedInternal(int /*modIndex*/, const magda::ModInfo& /*mod*/) {}
@@ -422,7 +426,8 @@ class NodeComponent : public juce::Component,
     virtual void onModClickedInternal(int /*modIndex*/) {}
     virtual void onMacroClickedInternal(int /*macroIndex*/) {}
     virtual void onAddModRequestedInternal(int /*slotIndex*/, magda::ModType /*type*/,
-                                           magda::LFOWaveform /*waveform*/) {}
+                                           magda::LFOWaveform /*waveform*/,
+                                           const juce::String& /*extensionType*/) {}
     virtual void onModRemoveRequestedInternal(int /*modIndex*/) {}
     virtual void onModEnableToggledInternal(int /*modIndex*/, bool /*enabled*/) {}
 

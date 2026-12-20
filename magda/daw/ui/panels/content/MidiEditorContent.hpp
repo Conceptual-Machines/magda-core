@@ -6,6 +6,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "PanelContent.hpp"
@@ -179,6 +180,14 @@ class MidiEditorContent : public PanelContent,
   protected:
     // --- Shared state ---
     magda::ClipId editingClipId_ = magda::INVALID_CLIP_ID;
+    /// A ruler edge drag's frame, fixed when it began: the beat display zero is, and the clip's
+    /// start and end beats.
+    struct ClipEdgeDragFrame {
+        double originBeat = 0.0;
+        double startBeat = 0.0;
+        double endBeat = 0.0;
+    };
+    std::optional<ClipEdgeDragFrame> clipEdgeDrag_;
     double horizontalZoom_ = 50.0;  // pixels per beat
     bool relativeTimeMode_ = false;
     double lastScrolledPlacementStartBeat_ = std::numeric_limits<double>::quiet_NaN();
@@ -189,6 +198,11 @@ class MidiEditorContent : public PanelContent,
 
     double snapBeatToGrid(double beat) const;
     void updateGridResolution();
+
+    /// Set 1 Here (#3651): makes @p contentBeat the clip's beat 1, as one undo step.
+    static void setBeatOne(magda::ClipId clipId, double contentBeat);
+    /// Where the editor's grid counts from, in content beats: beat 1 in clip view, else 0.
+    double gridOriginBeats(magda::ClipId clipId) const;
 
     // --- Layout constants ---
     // The compact v1 ruler: loop strip on top, labels beside their lines.
@@ -256,12 +270,16 @@ class MidiEditorContent : public PanelContent,
     double previewLoopLengthBeats_ = 0.0;
 
     // --- Shared zoom methods ---
-    void performAnchorPointZoom(double newZoom, double anchorTime, int anchorScreenX);
+    void performAnchorPointZoom(double newZoom, double anchorBeat, int anchorScreenX);
     void performWheelZoom(double zoomFactor, int mouseXInViewport);
-    void zoomToTimeRange(double startTime, double endTime);
+    void zoomToBeatRange(double startBeat, double endBeat);
 
     // --- Shared TimeRuler method (virtual for subclass extension) ---
     virtual void updateTimeRuler();
+    /// Every clip the editor shows, the edited one included.
+    virtual std::vector<magda::ClipId> shownClipIds() const {
+        return {editingClipId_};
+    }
     void scrollToClipStartForTimeMode();
 
     // --- Pure virtual methods for subclasses ---
@@ -272,7 +290,7 @@ class MidiEditorContent : public PanelContent,
     virtual void setGridPlayheadBeat(double timelineBeat) = 0;
 
     // --- Edit cursor (subclass must forward to its grid component) ---
-    virtual void setGridEditCursorPosition(double positionSeconds, bool visible) = 0;
+    virtual void setGridEditCursorPosition(double timelineBeat, bool visible) = 0;
 
     // --- Optional virtual hooks ---
     virtual void onScrollPositionChanged(int /*scrollX*/, int /*scrollY*/) {}
@@ -299,7 +317,6 @@ class MidiEditorContent : public PanelContent,
     // out to the highlight hooks. Invoked from the chained MidiBridge callback.
     void handleMidiNoteEvent(magda::TrackId trackId, const magda::MidiNoteEvent& event);
 
-    std::function<void(magda::TrackId, const magda::MidiNoteEvent&)> previousMidiNoteCallback_;
     bool midiNoteMonitorInstalled_ = false;
 
   protected:
@@ -319,8 +336,8 @@ class MidiEditorContent : public PanelContent,
     }
 
     // --- Edit cursor (local to MIDI editor, independent from arrangement) ---
-    void setLocalEditCursor(double positionSeconds);
-    double localEditCursorPosition_ = -1.0;  // seconds, -1 = hidden
+    void setLocalEditCursor(double timelineBeat);
+    double localEditCursorBeat_ = -1.0;  // timeline beats, -1 = hidden
     bool editCursorBlinkVisible_ = true;
 
     // Inner timer for edit cursor blink (avoids juce::Timer diamond with subclasses)

@@ -6,6 +6,7 @@
 #include <BinaryData.h>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <optional>
 #include <ranges>
@@ -17,6 +18,7 @@
 #include "PluginDrop.hpp"
 #include "audio/DeviceMeters.hpp"
 #include "audio/TrackMeters.hpp"
+#include "core/ChainWalk.hpp"
 #include "core/Config.hpp"
 #include "core/PresetManager.hpp"
 #include "core/RangesHelpers.hpp"
@@ -377,6 +379,10 @@ void RackComponent::initializeCommon(const magda::RackInfo& rack) {
     selector_->setTooltip("Chain select");
     addChildComponent(*selector_);
 
+    // After every part the rack lays out exists: a view change lays the rack out.
+    viewHost_ = std::make_unique<magda::RackViewHost>(rackPath_, [this] { syncExtensionViews(); });
+    syncExtensionViews();
+
     // Build chain rows
     updateFromRack(rack);
 
@@ -414,6 +420,50 @@ void RackComponent::timerCallback() {
         levelMeter_.setLevels(levels.peakL, levels.peakR);
 }
 
+void RackComponent::syncExtensionViews() {
+    if (viewHost_ == nullptr)
+        return;
+    const auto& views = viewHost_->views();
+    // A show or hide keeps the toggles: rebuilding them would delete the one being clicked.
+    const bool same =
+        viewToggles_.size() == views.size() &&
+        std::ranges::equal(viewToggles_, views, [](const auto& toggle, const auto& p) {
+            return toggle->getName() == p.id;
+        });
+    // A registration made again under the same id brings new components.
+    for (const auto& placed : views)
+        if (placed.component->getParentComponent() != this)
+            addChildComponent(*placed.component);
+    if (same) {
+        for (std::size_t i = 0; i < views.size(); ++i)
+            viewToggles_[i]->setToggleState(views[i].shown, juce::dontSendNotification);
+        if (!views.empty())
+            childLayoutChanged();
+        return;
+    }
+    viewToggles_.clear();
+    for (const auto& placed : views) {
+        const auto& icon = placed.view.iconSvg;
+        auto toggle =
+            icon.isNotEmpty()
+                ? std::make_unique<magda::SvgButton>(placed.id, icon.toRawUTF8(),
+                                                     icon.getNumBytesAsUTF8())
+                : std::make_unique<magda::SvgButton>(placed.id, BinaryData::mbfaceplate_svg,
+                                                     BinaryData::mbfaceplate_svgSize);
+        toggle->setTooltip("Show " + placed.view.name);
+        toggle->setToggleState(placed.shown, juce::dontSendNotification);
+        toggle->onClick = [this, id = placed.id] {
+            for (const auto& view : viewHost_->views())
+                if (view.id == id)
+                    viewHost_->setShown(id, !view.shown);
+        };
+        addChildComponent(*toggle);
+        viewToggles_.push_back(std::move(toggle));
+    }
+    styleShellControls();
+    childLayoutChanged();
+}
+
 void RackComponent::toggleListView(bool faceplate) {
     auto& shown = faceplate ? faceplateShown_ : bandsShown_;
     const auto& other = faceplate ? bandsShown_ : faceplateShown_;
@@ -440,6 +490,10 @@ void RackComponent::toggleChainView() {
 }
 
 void RackComponent::mouseDown(const juce::MouseEvent& e) {
+    if (e.mods.isPopupMenu() && !collapsed_ && chainTabsArea_.contains(e.getPosition())) {
+        showChainTabsMenu();
+        return;
+    }
     if (e.mods.isPopupMenu()) {
         showContextMenu();
         return;
@@ -454,10 +508,79 @@ void RackComponent::mouseDown(const juce::MouseEvent& e) {
     NodeComponent::mouseDown(e);
 }
 
+namespace {
+
+constexpr std::array<std::pair<RackComponent::ChainView, int>, 5> kChainTabBits{{
+    {RackComponent::ChainView::Mix, magda::chain_tabs::Mix},
+    {RackComponent::ChainView::Key, magda::chain_tabs::Key},
+    {RackComponent::ChainView::Velocity, magda::chain_tabs::Velocity},
+    {RackComponent::ChainView::Fade, magda::chain_tabs::Fade},
+    {RackComponent::ChainView::Time, magda::chain_tabs::Time},
+}};
+
+const char* chainTabName(RackComponent::ChainView view) {
+    using View = RackComponent::ChainView;
+    return view == View::Mix        ? "MIX"
+           : view == View::Key      ? "KEY"
+           : view == View::Velocity ? "VEL"
+           : view == View::Fade     ? "FADE"
+                                    : "TIME";
+}
+
+/// MIX and FADE for every rack; the note tabs where a chain holds something that takes notes.
+int defaultChainTabs(const magda::RackInfo& rack, const magda::ChainNodePath& rackPath) {
+    using namespace magda::chain_tabs;
+    for (const auto& chain : rack.chains)
+        if (magda::chain_walk::findDevice(
+                chain.elements, rackPath.withChain(chain.id), magda::chain_walk::Pads::Skip,
+                [](const magda::DeviceInfo& device, const magda::ChainNodePath&) {
+                    return device.consumesMidi();
+                }) != nullptr)
+            return All;
+    return Mix | Fade;
+}
+
+}  // namespace
+
 std::vector<RackComponent::ChainView> RackComponent::shownChainViews() const {
-    if (getNodePath().isPadOwned())
-        return {ChainView::Mix, ChainView::Velocity, ChainView::Fade};
-    return {ChainView::Mix, ChainView::Key, ChainView::Velocity, ChainView::Fade};
+    std::vector<ChainView> views;
+    for (const auto& [view, bit] : kChainTabBits)
+        if ((chainTabs_ & bit) != 0 && !(view == ChainView::Key && getNodePath().isPadOwned()))
+            views.push_back(view);
+    if (views.empty())
+        views.push_back(ChainView::Mix);
+    return views;
+}
+
+void RackComponent::syncChainTabs(const magda::RackInfo& rack) {
+    chainTabs_ = rack.chainTabs >= 0 ? rack.chainTabs : defaultChainTabs(rack, rackPath_);
+}
+
+void RackComponent::showChainTabsMenu() {
+    juce::PopupMenu menu;
+    for (const auto& [view, bit] : kChainTabBits) {
+        if (view == ChainView::Key && getNodePath().isPadOwned())
+            continue;
+        const auto views = shownChainViews();
+        const bool shown = (chainTabs_ & bit) != 0;
+        // The last ticked tab stays: the list always shows one.
+        const bool last = shown && views.size() == 1;
+        menu.addItem(juce::PopupMenu::Item(chainTabName(view))
+                         .setID(bit)
+                         .setTicked(shown)
+                         .setEnabled(!last));
+    }
+    menu.showMenuAsync(
+        juce::PopupMenu::Options(),
+        [safe = juce::Component::SafePointer<RackComponent>(this)](int bit) {
+            if (safe == nullptr || bit <= 0)
+                return;
+            safe->chainTabs_ ^= bit;
+            if (auto* rack = magda::TrackManager::getInstance().getRackByPath(safe->rackPath_))
+                rack->chainTabs = safe->chainTabs_;
+            safe->resized();
+            safe->repaint();
+        });
 }
 
 juce::Rectangle<int> RackComponent::chainTabBounds(ChainView view) const {
@@ -494,6 +617,10 @@ void RackComponent::styleShellControls() {
             node_header::applyDeviceIconStyle(*toggle, DeviceIcon::Toggle, key,
                                               ActiveTheme::DEVICE_BLUE,
                                               static_cast<float>(getHeaderButtonSize().y));
+    for (auto& toggle : viewToggles_)
+        node_header::applyDeviceIconStyle(*toggle, DeviceIcon::Toggle, key,
+                                          ActiveTheme::DEVICE_BLUE,
+                                          static_cast<float>(getHeaderButtonSize().y));
     auto& save = presetSelector_->getSaveButton();
     node_header::applyDeviceIconStyle(save, DeviceIcon::Action, key, ActiveTheme::PRESET_INDIGO,
                                       static_cast<float>(getHeaderButtonSize().y));
@@ -530,7 +657,7 @@ int RackComponent::headerWidth() const {
         return 0;
     const bool faceplate = multiband_ && faceplateShown_;
     return 2 + getLeftPanelsWidth() + SIDEBAR_WIDTH + (bandsShown_ ? CHAIN_LIST_WIDTH : 0) +
-           (faceplate ? FACEPLATE_WIDTH : 0);
+           (faceplate ? FACEPLATE_WIDTH : 0) + (viewHost_ ? viewHost_->shownWidth() : 0);
 }
 
 juce::Rectangle<int> RackComponent::getHeaderInnerArea(juce::Rectangle<int> header) const {
@@ -557,10 +684,7 @@ void RackComponent::paintContent(juce::Graphics& g, juce::Rectangle<int> /*conte
     if (!chainTabsArea_.isEmpty()) {
         g.setFont(fonts.getMonoFont(10.0f).withExtraKerningFactor(0.08f));
         for (const auto view : shownChainViews()) {
-            const auto* name = view == ChainView::Mix        ? "MIX"
-                               : view == ChainView::Key      ? "KEY"
-                               : view == ChainView::Velocity ? "VEL"
-                                                             : "FADE";
+            const auto* name = chainTabName(view);
             const auto area = chainTabBounds(view);
             const bool active = view == chainView_;
             g.setColour(ActiveTheme::getColour(active ? ActiveTheme::DEVICE_VALUE_TEXT
@@ -573,6 +697,11 @@ void RackComponent::paintContent(juce::Graphics& g, juce::Rectangle<int> /*conte
         }
         g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_LINE));
         g.fillRect(chainTabsArea_.withTop(chainTabsArea_.getBottom() - 1));
+    }
+
+    if (!viewRule_.isEmpty()) {
+        g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_LINE));
+        g.fillRect(viewRule_);
     }
 
     if (!viewportArea_.isEmpty()) {
@@ -593,6 +722,12 @@ void RackComponent::resizedContent(juce::Rectangle<int> contentArea) {
         shellRows_.footer = shellRows_.midiLed = shellRows_.sidebar = shellRows_.sideStrip = {};
         for (auto* toggle : {listToggle_.get(), chainToggle_.get(), faceplateToggle_.get()})
             toggle->setVisible(false);
+        for (auto& toggle : viewToggles_)
+            toggle->setVisible(false);
+        if (viewHost_)
+            for (const auto& placed : viewHost_->views())
+                placed.component->setVisible(false);
+        viewRule_ = {};
         if (crossoverDisplay_)
             crossoverDisplay_->setVisible(false);
         if (selector_)
@@ -638,6 +773,17 @@ void RackComponent::resizedContent(juce::Rectangle<int> contentArea) {
         }
     }
 
+    // Extensions' views stand after the chain list and faceplate, inset as the faceplate is.
+    if (viewHost_)
+        for (const auto& placed : viewHost_->views()) {
+            placed.component->setVisible(placed.shown);
+            if (placed.shown)
+                placed.component->setBounds(contentArea.removeFromLeft(placed.view.width)
+                                                .withTrimmedTop(8)
+                                                .withTrimmedRight(12)
+                                                .withTrimmedBottom(12));
+        }
+
     // The chain's devices take the rack's full height, their headers on the rack header's row,
     // from the chain list to the strip.
     if (chainShown_)
@@ -653,6 +799,8 @@ void RackComponent::layoutChainList(juce::Rectangle<int> list) {
     auto area = list.withTrimmedTop(4).reduced(12, 0).withTrimmedBottom(12);
     if (!multiband_)
         chainTabsArea_ = area.removeFromTop(CHAIN_TABS_HEIGHT);
+    if (const auto views = shownChainViews(); std::ranges::find(views, chainView_) == views.end())
+        chainView_ = views.front();
 
     const auto rowView = static_cast<ChainRowComponent::View>(static_cast<int>(chainView_));
     for (auto& row : chainRows_)
@@ -710,6 +858,15 @@ void RackComponent::layoutSidebar(juce::Rectangle<int> bar) {
         toggle->setBounds(area.removeFromTop(size.y).withSizeKeepingCentre(size.x, size.y));
         toggle->setVisible(true);
         area.removeFromTop(getHeaderButtonGap());
+    }
+    viewRule_ = {};
+    if (!viewToggles_.empty()) {
+        viewRule_ = area.removeFromTop(9).withSizeKeepingCentre(bar.getWidth() - 12, 1);
+        for (auto& toggle : viewToggles_) {
+            toggle->setBounds(area.removeFromTop(size.y).withSizeKeepingCentre(size.x, size.y));
+            toggle->setVisible(true);
+            area.removeFromTop(getHeaderButtonGap());
+        }
     }
     // Bands are chosen by frequency, never by the selector.
     if (selector_) {
@@ -795,8 +952,8 @@ int RackComponent::fixedWidth() const {
     // Content padding: NodeComponent insets the content 2px each side.
     const bool faceplate = multiband_ && faceplateShown_;
     return SIDEBAR_WIDTH + (bandsShown_ ? CHAIN_LIST_WIDTH : 0) +
-           (faceplate ? FACEPLATE_WIDTH : 0) + SIDE_STRIP_WIDTH + 4 + getLeftPanelsWidth() +
-           getRightPanelsWidth();
+           (faceplate ? FACEPLATE_WIDTH : 0) + (viewHost_ ? viewHost_->shownWidth() : 0) +
+           SIDE_STRIP_WIDTH + 4 + getLeftPanelsWidth() + getRightPanelsWidth();
 }
 
 int RackComponent::getPreferredWidth() const {
@@ -949,6 +1106,7 @@ void RackComponent::rebuildChainRows() {
     chainRows_ = std::move(newRows);
     for (size_t i = 0; i < chainRows_.size(); ++i)
         chainRows_[i]->setColourIndex(static_cast<int>(i));
+    syncChainTabs(*rack);
     syncMultiband(*rack);
 
     resized();
@@ -1207,6 +1365,19 @@ void RackComponent::onModAudioReleaseChangedInternal(int modIndex, float ms) {
     magda::TrackManager::getInstance().setModAudioRelease(rackPath_, modIndex, ms);
 }
 
+void RackComponent::onModStartDelayChangedInternal(int modIndex,
+                                                   const magda::ChainNoteDelay& delay) {
+    magda::TrackManager::getInstance().setModStartDelay(rackPath_, modIndex, delay);
+}
+
+void RackComponent::onModVelocityDepthChangedInternal(int modIndex, float depth) {
+    magda::TrackManager::getInstance().setModVelocityDepth(rackPath_, modIndex, depth);
+}
+
+void RackComponent::onModVelocityCurveChangedInternal(int modIndex, float curve) {
+    magda::TrackManager::getInstance().setModVelocityCurve(rackPath_, modIndex, curve);
+}
+
 void RackComponent::onModEnvelopeChangedInternal(int modIndex, const magda::ModInfo& mod) {
     magda::TrackManager::getInstance().setModEnvelope(rackPath_, modIndex, mod);
 }
@@ -1258,8 +1429,9 @@ void RackComponent::onMacroClickedInternal(int macroIndex) {
 // === Virtual callbacks for page management ===
 
 void RackComponent::onAddModRequestedInternal(int slotIndex, magda::ModType type,
-                                              magda::LFOWaveform waveform) {
-    magda::TrackManager::getInstance().addMod(rackPath_, slotIndex, type, waveform);
+                                              magda::LFOWaveform waveform,
+                                              const juce::String& extensionType) {
+    magda::TrackManager::getInstance().addMod(rackPath_, slotIndex, type, waveform, extensionType);
     // Refresh both panels so the macro-link menu picks up the new mod as a
     // possible target — the f4f556f regression was a missing macro refresh
     // here. refreshPanels() guards each by its own visibility flag.

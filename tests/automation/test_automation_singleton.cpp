@@ -215,7 +215,7 @@ TEST_CASE("AutomationManager::restoreLane skips duplicate targets", "[automation
 
     // Simulate a corrupt save file offering a second volume lane.
     AutomationLaneInfo dup;
-    dup.id = first + 1000;  // distinct id — the dedup check uses target, not id
+    dup.id = first + 1000;  // distinct id - the dedup check uses target, not id
     dup.target = volumeTarget(trackId);
     dup.type = AutomationLaneType::Absolute;
     mgr.restoreLane(dup);
@@ -411,6 +411,43 @@ TEST_CASE("A Linear segment's shaper handle bends the evaluated value", "[automa
 
     // The midpoint must now follow the bend, not the straight line.
     REQUIRE(mgr.getValueAtBeat(laneId, 2.0) < 0.45);
+}
+
+namespace {
+struct CountingAutomationListener : AutomationManagerListener {
+    int lanesChanged = 0;
+    std::vector<AutomationLaneId> pointLanes;
+    void automationLanesChanged() override {
+        ++lanesChanged;
+    }
+    void automationPointsChanged(AutomationLaneId laneId) override {
+        pointLanes.push_back(laneId);
+    }
+};
+}  // namespace
+
+TEST_CASE("A batch tells lane listeners once, and only about lanes that remain",
+          "[automation][batch][3746]") {
+    resetState();
+    auto& mgr = AutomationManager::getInstance();
+    const auto trackId = makeTrack("Batch");
+
+    CountingAutomationListener listener;
+    mgr.addListener(&listener);
+    AutomationLaneId kept = INVALID_AUTOMATION_LANE_ID;
+    {
+        AutomationManager::BatchScope batch;
+        kept = mgr.createLane(volumeTarget(trackId), AutomationLaneType::Absolute);
+        const auto removed = mgr.createLane(panTarget(trackId), AutomationLaneType::Absolute);
+        mgr.addPoint(kept, 1.0, 0.5);
+        mgr.addPoint(removed, 1.0, 0.5);
+        mgr.deleteLane(removed);
+        CHECK(listener.lanesChanged == 0);
+    }
+    mgr.removeListener(&listener);
+
+    CHECK(listener.lanesChanged == 1);
+    CHECK(listener.pointLanes == std::vector<AutomationLaneId>{kept});
 }
 
 namespace {

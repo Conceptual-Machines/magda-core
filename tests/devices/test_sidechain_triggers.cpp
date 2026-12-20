@@ -61,7 +61,7 @@ struct AudioTriggerFixture {
 TEST_CASE("Audio trigger - gate opens on peak above threshold", "[sidechain][audio-trigger]") {
     AudioTriggerFixture f;
 
-    // No audio — mod should not trigger
+    // No audio - mod should not trigger
     f.setPeak(0.0f);
     f.tick();
     auto& mod = f.getMod();
@@ -69,7 +69,7 @@ TEST_CASE("Audio trigger - gate opens on peak above threshold", "[sidechain][aud
     REQUIRE_FALSE(mod.running);
     REQUIRE(mod.triggerCount == 0);
 
-    // Peak above threshold (0.1) — should trigger
+    // Peak above threshold (0.1) - should trigger
     f.setPeak(0.5f);
     f.tick();
     REQUIRE(mod.audioGateOpen);
@@ -122,7 +122,7 @@ TEST_CASE("Audio trigger - does not re-trigger while gate is still open",
     f.tick();
     REQUIRE(f.getMod().triggerCount == 1);
 
-    // Still above threshold — should NOT re-trigger
+    // Still above threshold - should NOT re-trigger
     f.setPeak(0.3f);
     f.tick();
     REQUIRE(f.getMod().triggerCount == 1);
@@ -138,7 +138,7 @@ TEST_CASE("Audio trigger - peak exactly at threshold does not trigger",
           "[sidechain][audio-trigger]") {
     AudioTriggerFixture f;
 
-    f.setPeak(0.1f);  // Exactly at threshold — not above
+    f.setPeak(0.1f);  // Exactly at threshold - not above
     f.tick();
     REQUIRE_FALSE(f.getMod().audioGateOpen);
     REQUIRE(f.getMod().triggerCount == 0);
@@ -155,7 +155,7 @@ TEST_CASE("Audio trigger - envelope follower tracks peak", "[sidechain][audio-tr
     f.tick();
     REQUIRE(f.getMod().audioEnvLevel == Catch::Approx(0.0f));
 
-    // Sudden peak — envelope should rise toward it
+    // Sudden peak - envelope should rise toward it
     f.setPeak(0.8f);
     f.tick(0.016);
     REQUIRE(f.getMod().audioEnvLevel > 0.0f);
@@ -165,7 +165,7 @@ TEST_CASE("Audio trigger - envelope follower tracks peak", "[sidechain][audio-tr
         f.tick(0.016);
     REQUIRE(f.getMod().audioEnvLevel > 0.5f);
 
-    // Drop to silence — envelope decays slowly
+    // Drop to silence - envelope decays slowly
     f.setPeak(0.0f);
     f.tick(0.016);
     float afterOneTick = f.getMod().audioEnvLevel;
@@ -192,7 +192,7 @@ TEST_CASE("Audio trigger - mod advances phase when running", "[sidechain][audio-
     f.tick(0.016);  // Trigger
     REQUIRE(f.getMod().running);
 
-    // Keep gate open and tick — phase should advance
+    // Keep gate open and tick - phase should advance
     f.tick(0.1);
     REQUIRE(f.getMod().phase > 0.0f);
 }
@@ -208,10 +208,10 @@ TEST_CASE("Audio trigger - cross-track sidechain routes source track peak",
     auto& bus = SidechainTriggerBus::getInstance();
     bus.clearAll();
 
-    // Track A (source) — has audio, no mods
+    // Track A (source) - has audio, no mods
     TrackId sourceTrackId = tm.createTrack();
 
-    // Track B (destination) — has device with mod, sidechained from Track A
+    // Track B (destination) - has device with mod, sidechained from Track A
     TrackId destTrackId = tm.createTrack();
     DeviceInfo device;
     device.name = "DestSynth";
@@ -275,7 +275,7 @@ TEST_CASE("Audio trigger - cross-track sidechain does not trigger on dest track'
 
     tm.updateAllMods(0.016, 120.0, false, false, false);
 
-    // Should NOT trigger — source is silent
+    // Should NOT trigger - source is silent
     REQUIRE_FALSE(mod.audioGateOpen);
     REQUIRE_FALSE(mod.running);
     REQUIRE(mod.triggerCount == 0);
@@ -565,7 +565,7 @@ TEST_CASE("Audio trigger - self-track trigger uses own peak", "[sidechain][audio
     TrackId trackId = tm.createTrack();
     DeviceInfo device;
     device.name = "Synth";
-    // No sidechain config — uses own track audio
+    // No sidechain config - uses own track audio
     DeviceId deviceId = tm.addDeviceToTrack(trackId, device);
 
     ChainNodePath devicePath;
@@ -602,7 +602,7 @@ TEST_CASE("Audio trigger - one-shot plays through once and stops",
     AudioTriggerFixture f;
     auto& mod = f.getMod();
     mod.oneShot = true;
-    mod.rate = 2.0f;  // 2 Hz — completes in 0.5s
+    mod.rate = 2.0f;  // 2 Hz - completes in 0.5s
 
     // Trigger with audio
     f.setPeak(0.5f);
@@ -624,7 +624,7 @@ TEST_CASE("Audio trigger - one-shot does not retrigger while gate is still open"
     AudioTriggerFixture f;
     auto& mod = f.getMod();
     mod.oneShot = true;
-    mod.rate = 10.0f;  // Fast — completes in 0.1s
+    mod.rate = 10.0f;  // Fast - completes in 0.1s
 
     // Trigger
     f.setPeak(0.5f);
@@ -638,7 +638,7 @@ TEST_CASE("Audio trigger - one-shot does not retrigger while gate is still open"
     REQUIRE(mod.oneShotComplete);
     REQUIRE(mod.triggerCount == 1);  // No re-trigger
 
-    // Even more ticks with gate still open — still no re-trigger
+    // Even more ticks with gate still open - still no re-trigger
     f.setPeak(0.8f);
     f.tick(0.016);
     REQUIRE(mod.triggerCount == 1);
@@ -660,13 +660,13 @@ TEST_CASE("Audio trigger - one-shot re-arms after gate closes and re-opens",
     REQUIRE(mod.oneShotComplete);
     REQUIRE(mod.triggerCount == 1);
 
-    // Gate closes (silence) — re-arms
+    // Gate closes (silence) - re-arms
     f.setPeak(0.02f);
     f.tick(0.016);
     REQUIRE_FALSE(mod.audioGateOpen);
     REQUIRE_FALSE(mod.oneShotComplete);
 
-    // Second transient — should trigger again
+    // Second transient - should trigger again
     f.setPeak(0.6f);
     f.tick(0.016);
     REQUIRE(mod.running);
@@ -679,7 +679,7 @@ TEST_CASE("Audio trigger - one-shot does not retrigger when gate bounces mid-cyc
     AudioTriggerFixture f;
     auto& mod = f.getMod();
     mod.oneShot = true;
-    mod.rate = 1.0f;  // Slow — 1s cycle
+    mod.rate = 1.0f;  // Slow - 1s cycle
 
     // Initial trigger
     f.setPeak(0.5f);
@@ -701,7 +701,7 @@ TEST_CASE("Audio trigger - one-shot does not retrigger when gate bounces mid-cyc
     REQUIRE(mod.running);  // Still running (one-shot)
 
     f.setPeak(0.6f);
-    f.tick(0.016);  // Gate re-opens — should NOT retrigger
+    f.tick(0.016);  // Gate re-opens - should NOT retrigger
     REQUIRE(mod.audioGateOpen);
     REQUIRE(mod.running);
     REQUIRE(mod.triggerCount == 1);      // No retrigger!
@@ -713,14 +713,14 @@ TEST_CASE("Audio trigger - one-shot continues running after gate closes mid-cycl
     AudioTriggerFixture f;
     auto& mod = f.getMod();
     mod.oneShot = true;
-    mod.rate = 2.0f;  // Slow — 0.5s cycle
+    mod.rate = 2.0f;  // Slow - 0.5s cycle
 
     // Trigger
     f.setPeak(0.5f);
     f.tick(0.016);
     REQUIRE(mod.running);
 
-    // Gate closes mid-cycle — one-shot should keep running
+    // Gate closes mid-cycle - one-shot should keep running
     f.setPeak(0.02f);
     f.tick(0.016);
     REQUIRE_FALSE(mod.audioGateOpen);
@@ -785,7 +785,7 @@ TEST_CASE("MIDI trigger - one-shot plays through after note-off",
     REQUIRE(mod.running);
     REQUIRE(mod.triggerCount == 1);
 
-    // Note-off — one-shot should keep running
+    // Note-off - one-shot should keep running
     bus.triggerNoteOff(trackId);
     tm.updateAllMods(0.016, 120.0, false, false, false);
     REQUIRE(mod.running);  // Still running through one-shot
@@ -833,10 +833,10 @@ TEST_CASE("MIDI trigger - one-shot re-arms and re-triggers on next note-on",
         tm.updateAllMods(0.016, 120.0, false, false, false);
     REQUIRE(mod.oneShotComplete);
 
-    // Note-off mid-hold (cycle already done) — does NOT re-arm for MIDI
+    // Note-off mid-hold (cycle already done) - does NOT re-arm for MIDI
     bus.triggerNoteOff(trackId);
     tm.updateAllMods(0.016, 120.0, false, false, false);
-    REQUIRE(mod.oneShotComplete);  // Still complete — MIDI re-arms on next note-on
+    REQUIRE(mod.oneShotComplete);  // Still complete - MIDI re-arms on next note-on
 
     // Second note-on: re-arms AND triggers in the same tick
     bus.triggerNoteOn(trackId);
@@ -904,7 +904,7 @@ TEST_CASE("Audio trigger - looping mode still re-triggers normally (no one-shot 
     f.tick(0.016);
     REQUIRE(mod.running);
 
-    // Run past one full cycle — phase should wrap, not clamp
+    // Run past one full cycle - phase should wrap, not clamp
     for (int i = 0; i < 20; ++i)
         f.tick(0.016);
     REQUIRE(mod.phase < 1.0f);  // Wrapped around
@@ -947,4 +947,52 @@ TEST_CASE("Audio trigger - simulated 4/4 kick pattern triggers on every beat",
 
     REQUIRE(triggers == 4);
     REQUIRE(f.getMod().triggerCount == 4);
+}
+
+TEST_CASE("MIDI trigger - an idle one-shot shows its held end value at the cycle's end",
+          "[sidechain][midi-trigger][one-shot]") {
+    auto& tm = TrackManager::getInstance();
+    tm.clearAllTracks();
+    SidechainTriggerBus::getInstance().clearAll();
+
+    TrackId trackId = tm.createTrack();
+    DeviceInfo device;
+    device.name = "Synth";
+    DeviceId deviceId = tm.addDeviceToTrack(trackId, device);
+    auto devicePath = ChainNodePath::topLevelDevice(trackId, deviceId);
+    tm.addMod(devicePath, 0, ModType::LFO, LFOWaveform::Custom);
+    tm.setModTriggerMode(devicePath, 0, LFOTriggerMode::MIDI);
+
+    auto& mod = tm.getDeviceInChainByPath(devicePath)->mods[0];
+    CurvePointData start;
+    start.phase = 0.0f;
+    start.value = 0.0f;
+    CurvePointData end;
+    end.phase = 1.0f;
+    end.value = 1.0f;
+    mod.curvePoints = {start, end};
+    mod.oneShot = true;
+    mod.rate = 1.0f;
+
+    // Before any note the one-shot holds its end value with its phase still at 0 (#3758).
+    tm.updateAllMods(0.1, 120.0, false, false, false);
+    REQUIRE_FALSE(mod.running);
+    REQUIRE(mod.value == Catch::Approx(1.0f));
+    REQUIRE(mod.phase == Catch::Approx(0.0f));
+    CHECK(mod.indicatorPhase() == Catch::Approx(1.0f));
+
+    tm.triggerMidiNoteOn(trackId);
+    tm.updateAllMods(0.25, 120.0, false, false, false);
+    REQUIRE(mod.running);
+    CHECK(mod.indicatorPhase() == Catch::Approx(mod.phase));
+    CHECK(mod.value == Catch::Approx(mod.phase));
+
+    for (int i = 0; i < 10; ++i)
+        tm.updateAllMods(0.1, 120.0, false, false, false);
+    REQUIRE_FALSE(mod.running);
+    CHECK(mod.indicatorPhase() == Catch::Approx(1.0f));
+    CHECK(mod.value == Catch::Approx(1.0f));
+
+    tm.clearAllTracks();
+    SidechainTriggerBus::getInstance().clearAll();
 }

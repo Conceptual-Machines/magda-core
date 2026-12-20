@@ -10,6 +10,7 @@
 
 #include "audio/plugins/AnalysisTelemetry.hpp"
 #include "audio/plugins/MagdaDevice.hpp"
+#include "custom_ui/RenderedDeviceQuery.hpp"
 #include "custom_ui/TelemetrySources.hpp"
 #include "devices/spectral/SpectrogramTelemetry.hpp"
 
@@ -27,10 +28,6 @@
  */
 
 namespace magda::daw::ui {
-
-/// How a source reaches the device rendering behind its slot, asked on every
-/// read. Null or empty means nothing renders there now.
-using RenderedDeviceQuery = std::function<std::shared_ptr<magda::daw::audio::MagdaDevice>()>;
 
 namespace detail {
 

@@ -55,6 +55,9 @@ std::optional<Topic> parseTopic(juce::StringRef topic);
  */
 bool isContinuousTopic(Topic topic);
 
+/// True for the topics that describe the project's content: not selection, transport or jobs.
+bool isContentTopic(Topic topic);
+
 /**
  * @brief Coalescing, revisioned source of "what changed".
  *

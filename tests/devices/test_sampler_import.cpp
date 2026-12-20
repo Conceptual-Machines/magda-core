@@ -368,3 +368,85 @@ TEST_CASE("Loading a sample keeps the Root a sampler already has", "[sampler][im
 
     TrackManager::getInstance().clearAllTracks();
 }
+
+TEST_CASE("An SFZ's group and off_by import as choke groups", "[sampler][import][3534]") {
+    const auto dir = freshDir("sfz_choke");
+    for (const auto* name : {"closed.wav", "open.wav", "pedal.wav", "kick.wav"})
+        writeWav(dir.getChildFile(name));
+    const auto sfz = dir.getChildFile("Hats.sfz");
+    sfz.replaceWithText(R"(<group> group=1 off_by=1
+<region> sample=closed.wav key=42
+<region> sample=pedal.wav key=44
+<region> sample=open.wav key=46 group=2 off_by=1
+<group>
+<region> sample=kick.wav key=36 group=7
+)");
+
+    const auto instrument = si::importSfz(sfz);
+    REQUIRE(instrument.error.isEmpty());
+    CHECK_FALSE(instrument.dropped.contains("choke groups"));
+    const auto* closed = zoneFor(instrument, "closed.wav");
+    const auto* pedal = zoneFor(instrument, "pedal.wav");
+    const auto* open = zoneFor(instrument, "open.wav");
+    const auto* kick = zoneFor(instrument, "kick.wav");
+    REQUIRE(closed != nullptr);
+    REQUIRE(pedal != nullptr);
+    REQUIRE(open != nullptr);
+    REQUIRE(kick != nullptr);
+
+    // Group 1 is the only group anything is silenced by, so the only one with a bit.
+    CHECK(closed->chokeGroups == 1u);
+    CHECK(closed->chokedBy == 1u);
+    CHECK(pedal->chokeGroups == 1u);
+    // The open hat is stopped by the closed and pedal hats, and stops nothing.
+    CHECK(open->chokeGroups == 0u);
+    CHECK(open->chokedBy == 1u);
+    CHECK(kick->chokeGroups == 0u);
+    CHECK(kick->chokedBy == 0u);
+}
+
+TEST_CASE("A DecentSampler preset's tags import as choke groups", "[sampler][import][3534]") {
+    const auto dir = freshDir("dspreset_choke");
+    writeWav(dir.getChildFile("closed.wav"));
+    writeWav(dir.getChildFile("open.wav"));
+    const auto preset = dir.getChildFile("Hats.dspreset");
+    preset.replaceWithText(R"(<?xml version="1.0" encoding="UTF-8"?>
+<DecentSampler>
+  <groups>
+    <group>
+      <sample path="closed.wav" rootNote="42" loNote="42" hiNote="42" tags="hat"/>
+      <sample path="open.wav" rootNote="46" loNote="46" hiNote="46" tags="hat"
+              silencedByTags="hat"/>
+    </group>
+  </groups>
+</DecentSampler>
+)");
+
+    const auto instrument = si::importDecentSampler(preset);
+    REQUIRE(instrument.error.isEmpty());
+    CHECK_FALSE(instrument.dropped.contains("choke groups"));
+    const auto* closed = zoneFor(instrument, "closed.wav");
+    const auto* open = zoneFor(instrument, "open.wav");
+    REQUIRE(closed != nullptr);
+    REQUIRE(open != nullptr);
+    CHECK(closed->chokeGroups == 1u);
+    CHECK(closed->chokedBy == 0u);
+    CHECK(open->chokedBy == 1u);
+}
+
+TEST_CASE("A zone's choke groups survive the sampler's state", "[sampler][import][3534]") {
+    const auto path = addSampler();
+    daw::audio::SamplerZoneSettings first;
+    first.source = "/tmp/a.wav";
+    first.chokeGroups = 1u;
+    daw::audio::SamplerZoneSettings second;
+    second.source = "/tmp/b.wav";
+    second.chokedBy = 3u;
+    REQUIRE(sampler_edits::setZones(path, {first, second}));
+
+    const auto zones = sampler_edits::zones(path);
+    REQUIRE(zones.size() == 2);
+    CHECK(zones[0].chokeGroups == 1u);
+    CHECK(zones[0].chokedBy == 0u);
+    CHECK(zones[1].chokedBy == 3u);
+}

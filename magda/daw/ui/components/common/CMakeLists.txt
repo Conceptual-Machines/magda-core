@@ -12,6 +12,7 @@ target_sources(magda_daw_app PRIVATE
     MagdaAlertWindow.cpp
     ChordAuditionControl.cpp
     MonitorControl.cpp
+    TrackRoleIcon.cpp
     MidiActivityLed.cpp
     QwertyKeyboardPopup.cpp
     IconSelector.cpp
@@ -26,9 +27,12 @@ target_sources(magda_daw_app PRIVATE
     BarsBeatsTicksLabel.cpp
     InternalFileDrag.cpp
     PreviewStretchSource.cpp
+    ProposalControls.cpp
     NoteSlicePopup.hpp
+    ProposalControls.hpp
     InternalFileDrag.hpp
     MasterSpeakerButton.hpp
+    TrackRoleIcon.hpp
     SvgButton.hpp
     PresetSelector.hpp
     AiSoundDesignerIcon.hpp

@@ -43,7 +43,7 @@ set "BUILD_DIR=cmake-build-debug"
 set "BUILD_DIR_RELEASE=cmake-build-release"
 set "MAGDA_EXE=%BUILD_DIR%\magda\daw\magda_daw_app_artefacts\Debug\MAGDA.exe"
 set "MAGDA_EXE_RELEASE=%BUILD_DIR_RELEASE%\magda\daw\magda_daw_app_artefacts\Release\MAGDA.exe"
-set "TEST_EXE=%BUILD_DIR%\tests\magda_tests.exe"
+set "TEST_LIST=%BUILD_DIR%\tests\magda_test_executables.txt"
 
 REM --- Parse command ---
 if "%1"=="" goto :debug
@@ -98,15 +98,25 @@ goto :end
 call :test-build
 if errorlevel 1 goto :end
 echo Running all tests...
-"%TEST_EXE%"
+call :run-tests
 goto :end
 
 :test-verbose
 call :test-build
 if errorlevel 1 goto :end
 echo Running tests (verbose)...
-"%TEST_EXE%" -s
+call :run-tests -s
 goto :end
+
+REM Each test executable the build lists, with the same arguments.
+:run-tests
+set "TESTS_FAILED="
+for /f "usebackq delims=" %%T in ("%TEST_LIST%") do (
+    echo === %%T
+    "%BUILD_DIR%\tests\%%T" %* || set "TESTS_FAILED=1"
+)
+if defined TESTS_FAILED exit /b 1
+exit /b 0
 
 :run
 call :debug

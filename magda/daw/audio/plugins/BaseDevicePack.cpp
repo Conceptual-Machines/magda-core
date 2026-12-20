@@ -13,10 +13,13 @@
 #include "plugins/FaustInstrumentPlugin.hpp"
 #include "plugins/FaustPlugin.hpp"
 #include "plugins/InternalPluginRegistry.hpp"
+#include "plugins/KeysPlugin.hpp"
 #include "plugins/LevelsPlugin.hpp"
 #include "plugins/MagdaConvolutionPlugin.hpp"
 #include "plugins/MagdaSamplerPlugin.hpp"
 #include "plugins/MidiChordEnginePlugin.hpp"
+#include "plugins/MidiFilterPlugin.hpp"
+#include "plugins/MidiKeyPlugin.hpp"
 #include "plugins/MidiStrumPlugin.hpp"
 #include "plugins/OscilloscopePlugin.hpp"
 #include "plugins/PolyStepSequencerPlugin.hpp"
@@ -29,6 +32,7 @@
 #include "plugins/mutable/MutableCloudsPlugin.hpp"
 #include "plugins/mutable/MutableElementsPlugin.hpp"
 #include "plugins/mutable/MutableRingsPlugin.hpp"
+#include "unreleased_features.hpp"
 
 namespace magda::daw::audio {
 
@@ -81,6 +85,8 @@ constexpr const char* kDrumGridTags[] = {"drum-grid"};
 constexpr const char* kChordEngineTags[] = {"chord-engine"};
 constexpr const char* kArpeggiatorTags[] = {"arpeggiator", "midi-generator"};
 constexpr const char* kStrumTags[] = {"strum"};
+constexpr const char* kMidiKeyTags[] = {"midi-key"};
+constexpr const char* kMidiFilterTags[] = {"midi-filter"};
 // "expandable-faceplate": the slot offers to lend the faceplate to the arrangement's area.
 constexpr const char* kSamplerTags[] = {"expandable-faceplate"};
 constexpr const char* kStepSequencerTags[] = {"step-sequencer", "midi-generator",
@@ -218,6 +224,26 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
                    .tags = kStrumTags,
                    .tagCount = static_cast<int>(std::size(kStrumTags)),
                    .createDevice = createDevice<MidiStrumPlugin>});
+    add(registry, {.pluginId = MidiKeyPlugin::xmlTypeName,
+                   .displayName = "Key",
+                   .browserCategory = "MIDI",
+                   .description = "Fits notes to a root and scale, then moves them by scale steps, "
+                                  "semitones and octaves.",
+                   .createMode = InternalPluginCreateMode::SavedStateOrFresh,
+                   .showInBrowser = true,
+                   .tags = kMidiKeyTags,
+                   .tagCount = static_cast<int>(std::size(kMidiKeyTags)),
+                   .createDevice = createDevice<MidiKeyPlugin>});
+    add(registry, {.pluginId = MidiFilterPlugin::xmlTypeName,
+                   .displayName = "MIDI Filter",
+                   .browserCategory = "MIDI",
+                   .description = "Passes or blocks MIDI by note range, velocity, channel and "
+                                  "message type, and shows the messages it sees.",
+                   .createMode = InternalPluginCreateMode::SavedStateOrFresh,
+                   .showInBrowser = true,
+                   .tags = kMidiFilterTags,
+                   .tagCount = static_cast<int>(std::size(kMidiFilterTags)),
+                   .createDevice = createDevice<MidiFilterPlugin>});
     add(registry,
         {.pluginId = StepSequencerPlugin::xmlTypeName,
          .displayName = "Step Sequencer",
@@ -340,6 +366,16 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
          .tags = kLevelsTags,
          .tagCount = static_cast<int>(std::size(kLevelsTags)),
          .createDevice = createDevice<LevelsPlugin>});
+    add(registry, {.pluginId = KeysPlugin::xmlTypeName,
+                   .displayName = KeysPlugin::getPluginName(),
+                   .browserCategory = "Synth",
+                   .description = "An electric piano, tine or reed, by modal synthesis.",
+                   .createMode = InternalPluginCreateMode::FreshValueTree,
+                   // Off in release builds: not in the browser, nor the agents' catalog.
+                   .canCreateOnTrack = kUnreleasedFeatures,
+                   .showInBrowser = kUnreleasedFeatures,
+                   .isInstrument = true,
+                   .createDevice = createDevice<KeysPlugin>});
     add(registry,
         {.pluginId = MutableElementsPlugin::xmlTypeName,
          .displayName = "Materia",

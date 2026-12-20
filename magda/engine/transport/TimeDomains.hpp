@@ -342,6 +342,9 @@ struct MaterialOrigin {
     double beat = 0.0;
     double seconds = 0.0;
 
+    /// The material beat the run entered at: zero for a launch, past the intro for a repeat.
+    double entryBeat = 0.0;
+
     bool operator==(const MaterialOrigin&) const = default;
 };
 

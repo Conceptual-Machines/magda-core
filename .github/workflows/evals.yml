@@ -121,7 +121,7 @@ jobs:
           ${{ steps.dsp-r2.outputs.mutable_hit == 'true' && format('-DMAGDA_MUTABLE_PREBUILT_DIR={0}/third_party/eurorack/build', github.workspace) || '' }}
 
     - name: Build
-      run: cmake --build build --config Debug --target magda_tests -j"$(nproc)"
+      run: cmake --build build --config Debug --target magda_api_tests -j"$(nproc)"
 
     - name: Anthropic
       id: anthropic
@@ -131,7 +131,7 @@ jobs:
         MAGDA_EVAL_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         MAGDA_EVAL_PROVIDER: anthropic
         MAGDA_EVAL_MODEL: claude-haiku-4-5-20251001
-      run: scripts/run-evals.sh build/tests/magda_tests anthropic
+      run: scripts/run-evals.sh build/tests/magda_api_tests anthropic
 
     - name: OpenAI
       id: openai
@@ -141,7 +141,7 @@ jobs:
         MAGDA_EVAL_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         MAGDA_EVAL_PROVIDER: openai_responses
         MAGDA_EVAL_MODEL: gpt-5-mini
-      run: scripts/run-evals.sh build/tests/magda_tests openai
+      run: scripts/run-evals.sh build/tests/magda_api_tests openai
 
     - name: Upload eval logs
       if: always()

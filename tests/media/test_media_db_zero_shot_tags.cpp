@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Issue #1319 tests — CLAP zero-shot tagger.
+// Issue #1319 tests - CLAP zero-shot tagger.
 //
 // Pure-function paths (familyForLabel, familyFromTopLabels, label list
 // shape) run unconditionally; the matrix-build path needs the text encoder
@@ -34,7 +34,7 @@ TEST_CASE("default label list is terse and covers expected families", "[media_db
     const auto& labels = defaultZeroShotLabels();
     REQUIRE(labels.size() >= 30);
 
-    // Labels must NOT carry the "the sound of " prompt wrapper — that
+    // Labels must NOT carry the "the sound of " prompt wrapper - that
     // wrapping is an internal detail of the embedding step, and storing the
     // wrapped form would pollute media_tag and the FTS index. Asserting
     // this directly so future taxonomy edits don't accidentally reintroduce
@@ -44,7 +44,7 @@ TEST_CASE("default label list is terse and covers expected families", "[media_db
     }
 
     // Spot-check the families we care about most. The set must be a
-    // superset of these — concrete label strings can change without
+    // superset of these - concrete label strings can change without
     // breaking the test as long as the family map keeps producing the
     // expected coarse buckets.
     std::set<std::string> families;
@@ -60,7 +60,7 @@ TEST_CASE("default label list is terse and covers expected families", "[media_db
 TEST_CASE("familyForLabel returns unknown for strings not in the map", "[media_db][zero-shot]") {
     REQUIRE(familyForLabel("not a real label") == "unknown");
     REQUIRE(familyForLabel("") == "unknown");
-    // The wrapped prompt form is explicitly NOT in the map — a regression
+    // The wrapped prompt form is explicitly NOT in the map - a regression
     // here would mean someone re-keyed the map on prompts instead of labels.
     REQUIRE(familyForLabel("the sound of a kick drum") == "unknown");
 }
@@ -120,7 +120,7 @@ TEST_CASE("familyFromTopLabels picks the top non-texture instrument tag", "[medi
             {"a kick drum", kZeroShotFamilyFloor - 0.001F},
             {"a vocal", kZeroShotFamilyFloor + 0.05F},
         };
-        // Sorted descending — kick is "first" but below floor, so we stop.
+        // Sorted descending - kick is "first" but below floor, so we stop.
         // (Matches the prototype's behaviour: the floor short-circuits the
         // walk before later candidates can be considered.)
         REQUIRE(familyFromTopLabels(tags).empty());
@@ -143,20 +143,20 @@ TEST_CASE("ZeroShotTagger builds prompt matrix and scores audio embeddings",
     REQUIRE(tagger.numLabels() == defaultZeroShotLabels().size());
     REQUIRE(tagger.embeddingDim() == 512);
 
-    // Score a zero vector — every cosine is 0, so the tagger should emit no
+    // Score a zero vector - every cosine is 0, so the tagger should emit no
     // tags at the default threshold. Exercises the scoring math
     // independently of which audio CLAP would actually recognize.
     std::vector<float> zeros(tagger.embeddingDim(), 0.0F);
     const auto hitsAtThreshold = tagger.scoreEmbedding(zeros.data(), zeros.size());
     REQUIRE(hitsAtThreshold.empty());
 
-    // Same vector with a negative threshold returns every label — every
+    // Same vector with a negative threshold returns every label - every
     // cosine is 0 which exceeds -1.
     const auto allHits = tagger.scoreEmbedding(zeros.data(), zeros.size(), -1.0F);
     REQUIRE(allHits.size() == tagger.numLabels());
 
     // Take the wrapped prompt embedding for "a kick drum" and use it as
-    // the "audio" embedding — its cosine with itself must be ~1.0 and the
+    // the "audio" embedding - its cosine with itself must be ~1.0 and the
     // returned label must be the terse form (not the wrapped prompt).
     const auto enc = tokenizer.encode("the sound of a kick drum");
     auto kickVec = textEncoder.embedTokens(enc.inputIds, enc.attentionMask);

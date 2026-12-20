@@ -25,6 +25,7 @@
 #include "../panels/TransportPanel.hpp"
 #include "../panels/content/MidiEditorContent.hpp"
 #include "../state/MarkerRippleCommand.hpp"
+#include "../state/ModeContent.hpp"
 #include "../state/TimelineController.hpp"
 #include "../state/TimelineEvents.hpp"
 #include "../views/MainView.hpp"
@@ -36,26 +37,13 @@
 #include "core/ViewModeController.hpp"
 #include "engine/AudioEngine.hpp"
 #include "project/ProjectManager.hpp"
+#include "unreleased_features.hpp"
 
 namespace magda {
 
 namespace {
 
 constexpr double kZoomStepFactor = 1.5;
-
-// Route through the position-aware tempo facade when wired (message thread);
-// bpm fallback only before injection.
-double timelineStartSeconds(const ClipInfo& clip, double bpm) {
-    if (auto* tc = TimelineController::getCurrent(); tc && tc->tempoMap())
-        return clip.getTimelineStart(*tc->tempoMap());
-    return clip.getTimelineStart(bpm);
-}
-
-double timelineEndSeconds(const ClipInfo& clip, double bpm) {
-    if (auto* tc = TimelineController::getCurrent(); tc && tc->tempoMap())
-        return clip.getTimelineEnd(*tc->tempoMap());
-    return clip.getTimelineEnd(bpm);
-}
 
 ViewMode getNextCycledViewMode(ViewMode mode, bool forward) {
     switch (mode) {
@@ -98,15 +86,12 @@ bool canNudgeSelectedClips() {
            std::ranges::none_of(arrangementClips, onFrozenTrack);
 }
 
-bool containsTimelineTime(const ClipInfo& clip, double timeSeconds, double bpm) {
-    return timeSeconds > timelineStartSeconds(clip, bpm) &&
-           timeSeconds < timelineEndSeconds(clip, bpm);
+bool containsBeat(const ClipInfo& clip, double beat) {
+    return beat > clip.placement.startBeat && beat < clip.placement.endBeat();
 }
 
-bool overlapsTimelineRange(const ClipInfo& clip, double startSeconds, double endSeconds,
-                           double bpm) {
-    return timelineStartSeconds(clip, bpm) < endSeconds &&
-           timelineEndSeconds(clip, bpm) > startSeconds;
+bool overlapsBeatRange(const ClipInfo& clip, double startBeat, double endBeat) {
+    return clip.placement.startBeat < endBeat && clip.placement.endBeat() > startBeat;
 }
 
 /** @brief Snap note starts to @p gridBeats: the selected notes, else every note of the selected
@@ -189,6 +174,8 @@ void MainWindow::MainComponent::getAllCommands(juce::Array<juce::CommandID>& com
         openPreferences, openAudioSettings};
 
     commands.addArray(allCommands, juce::numElementsInArray(allCommands));
+    if (kUnreleasedFeatures)
+        commands.add(commitVersion);
 }
 
 void MainWindow::MainComponent::getCommandInfo(juce::CommandID commandID,
@@ -450,6 +437,11 @@ void MainWindow::MainComponent::getCommandInfo(juce::CommandID commandID,
             result.addDefaultKeypress('s', juce::ModifierKeys::commandModifier |
                                                juce::ModifierKeys::shiftModifier);
             break;
+        case commitVersion:
+            result.setInfo("Commit Version", "Save the project as a new version", "File", 0);
+            result.addDefaultKeypress('s', juce::ModifierKeys::commandModifier |
+                                               juce::ModifierKeys::altModifier);
+            break;
         case exportAudio:
             result.setInfo("Export Audio", "Export project to audio file", "File", 0);
             break;
@@ -538,11 +530,15 @@ void MainWindow::MainComponent::getCommandInfo(juce::CommandID commandID,
         case newAudioTrack:
             result.setInfo("New Track", "Add a new track", "Track", 0);
             result.addDefaultKeypress('t', juce::ModifierKeys::commandModifier);
+            result.setActive(magda::cornerShortcutActive(
+                ViewModeController::getInstance().getViewMode(), magda::CornerButton::AddTrack));
             break;
         case newMidiTrack:
             result.setInfo("New Group Track", "Add a new group track", "Track", 0);
             result.addDefaultKeypress('t', juce::ModifierKeys::commandModifier |
                                                juce::ModifierKeys::shiftModifier);
+            result.setActive(magda::cornerShortcutActive(
+                ViewModeController::getInstance().getViewMode(), magda::CornerButton::AddTrack));
             break;
         case deleteTrack:
             result.setInfo("Delete Track", "Delete selected track", "Track", 0);
@@ -653,6 +649,36 @@ void MainWindow::MainComponent::getCommandInfo(juce::CommandID commandID,
     }
 }
 
+std::vector<TrackId> MainWindow::MainComponent::timeSelectionTrackIds() const {
+    std::vector<TrackId> trackIds;
+    if (!mainView)
+        return trackIds;
+    const auto& sel = mainView->getTimelineController().getState().selection;
+    auto visibleTracks = TrackManager::getInstance().getVisibleTracks(
+        ViewModeController::getInstance().getViewMode());
+    if (sel.isAllTracks())
+        return visibleTracks;
+    for (int idx : sel.trackIndices) {
+        if (idx >= 0 && idx < static_cast<int>(visibleTracks.size()))
+            trackIds.push_back(visibleTracks[idx]);
+    }
+    return trackIds;
+}
+
+bool MainWindow::MainComponent::bounceTimeSelection(TrackBounceTarget target) {
+    if (!mainView)
+        return false;
+    const auto& selection = mainView->getTimelineController().getState().selection;
+    if (!selection.isVisuallyActive() || selection.automationOnly)
+        return false;
+    const BounceRange range{selection.startBeats, selection.endBeats};
+    if (const auto error =
+            bounceTracksInApp(timeSelectionTrackIds(), range, target, getAudioEngine());
+        error.isNotEmpty())
+        daw::ui::Toast::showGlobal(error, 5000);
+    return true;
+}
+
 bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
     using namespace CommandIDs;
 
@@ -660,24 +686,7 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
     auto& selectionManager = SelectionManager::getInstance();
     auto selectedClips = selectionManager.getSelectedClips();
 
-    // Helper: resolve time selection track indices to TrackIds
-    auto resolveTimeSelectionTrackIds = [this]() -> std::vector<TrackId> {
-        std::vector<TrackId> trackIds;
-        if (!mainView)
-            return trackIds;
-        const auto& sel = mainView->getTimelineController().getState().selection;
-        auto visibleTracks = TrackManager::getInstance().getVisibleTracks(
-            ViewModeController::getInstance().getViewMode());
-        if (sel.isAllTracks()) {
-            trackIds = std::move(visibleTracks);
-        } else {
-            for (int idx : sel.trackIndices) {
-                if (idx >= 0 && idx < static_cast<int>(visibleTracks.size()))
-                    trackIds.push_back(visibleTracks[idx]);
-            }
-        }
-        return trackIds;
-    };
+    auto resolveTimeSelectionTrackIds = [this] { return timeSelectionTrackIds(); };
 
     // Helper: check if time selection is active and visible
     auto hasActiveTimeSelection = [this]() -> bool {
@@ -790,8 +799,9 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                     return true;
                 }
                 auto trackIds = resolveTimeSelectionTrackIds();
-                clipManager.copyTimeRangeToClipboard(
-                    state.selection.startTime, state.selection.endTime, trackIds, state.tempo.bpm);
+                clipManager.copyBeatRangeToClipboard(state.selection.startBeats,
+                                                     state.selection.endBeats, trackIds,
+                                                     state.tempo.bpm);
                 return true;
             }
             const auto& noteSel = selectionManager.getNoteSelection();
@@ -890,20 +900,18 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                     }
                 } else {
                     // Arrangement view: paste at edit cursor position
-                    double pasteTime = 0.0;
+                    double pasteBeat = 0.0;
                     if (mainView) {
                         const auto& state = mainView->getTimelineController().getState();
-                        pasteTime = state.editCursorPosition;
-                        if (pasteTime < 0) {
-                            pasteTime = state.playhead.editPosition;
+                        pasteBeat = state.editCursorBeats;
+                        if (pasteBeat < 0) {
+                            pasteBeat = state.playhead.editPositionBeats;
                         }
-                        if (pasteTime < 0) {
-                            pasteTime = 0.0;
+                        if (pasteBeat < 0) {
+                            pasteBeat = 0.0;
                         }
                     }
 
-                    const double bpm =
-                        mainView ? mainView->getTimelineController().getState().tempo.bpm : 120.0;
                     const auto target =
                         resolvePasteTarget(viewMode, PasteTrackMode::PinToResolvedTrack,
                                            PasteInvocation::fromSelection());
@@ -913,7 +921,7 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                     const TrackId targetTrack = target.trackId;
 
                     auto cmd = std::make_unique<PasteClipCommand>(
-                        BeatPosition{pasteTime * bpm / 60.0}, targetTrack, ClipView::Arrangement);
+                        BeatPosition{pasteBeat}, targetTrack, ClipView::Arrangement);
                     auto* cmdPtr = cmd.get();
                     UndoManager::getInstance().executeCommand(std::move(cmd));
 
@@ -957,17 +965,15 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                 const auto& sel = state.selection;
                 auto trackIds = resolveTimeSelectionTrackIds();
                 if (!sel.automationOnly) {
-                    clipManager.copyTimeRangeToClipboard(sel.startTime, sel.endTime, trackIds,
+                    clipManager.copyBeatRangeToClipboard(sel.startBeats, sel.endBeats, trackIds,
                                                          state.tempo.bpm);
                 } else {
                     clipManager.clearClipboard();
                 }
                 const bool hasClipsToDuplicate =
                     !sel.automationOnly && clipManager.hasClipsInClipboard();
-                const double startBeat =
-                    sel.startBeats >= 0.0 ? sel.startBeats : sel.startTime * state.tempo.bpm / 60.0;
-                const double endBeat =
-                    sel.endBeats >= 0.0 ? sel.endBeats : sel.endTime * state.tempo.bpm / 60.0;
+                const double startBeat = sel.startBeats;
+                const double endBeat = sel.endBeats;
                 std::vector<AutomationLaneId> automationLaneIds(sel.automationLaneIds.begin(),
                                                                 sel.automationLaneIds.end());
 
@@ -999,11 +1005,10 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                     selectionManager.clearSelection();
 
                     // Move time selection to the duplicated region
-                    double duration = sel.endTime - sel.startTime;
                     auto& timelineController = mainView->getTimelineController();
-                    timelineController.dispatch(
-                        SetTimeSelectionEvent{sel.endTime, sel.endTime + duration, sel.trackIndices,
-                                              sel.automationOnly, sel.automationLaneIds});
+                    timelineController.dispatch(SetTimeSelectionBeatsEvent{
+                        endBeat, endBeat + (endBeat - startBeat), sel.trackIndices,
+                        sel.automationOnly, sel.automationLaneIds});
                 }
                 return true;
             }
@@ -1192,14 +1197,13 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                 const auto& state = mainView->getTimelineController().getState();
                 const auto& sel = state.selection;
                 auto trackIds = resolveTimeSelectionTrackIds();
-                auto cmd = std::make_unique<DeleteTimeSelectionCommand>(sel.startTime, sel.endTime,
-                                                                        trackIds, state.tempo.bpm);
+                const double cursorBeats = sel.startBeats;
+                auto cmd = std::make_unique<DeleteTimeSelectionCommand>(
+                    sel.startBeats, sel.endBeats, trackIds, state.tempo.bpm);
                 UndoManager::getInstance().executeCommand(std::move(cmd));
 
                 // Move edit cursor to deletion point and clear selection
                 auto& timelineController = mainView->getTimelineController();
-                double cursorBeats =
-                    sel.startBeats >= 0.0 ? sel.startBeats : sel.startTime * state.tempo.bpm / 60.0;
                 timelineController.dispatch(SetEditCursorEvent{cursorBeats});
                 timelineController.dispatch(ClearTimeSelectionEvent{});
                 return true;
@@ -1427,12 +1431,10 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
             if (!mainView)
                 return true;
             const auto& state = mainView->getTimelineController().getState();
-            if (state.editCursorPosition < 0.0)
+            if (state.editCursorBeats < 0.0)
                 return true;
-            const double bpm = state.tempo.bpm;
-            const double cursorBeat = state.editCursorPosition * bpm / 60.0;
-            UndoManager::getInstance().executeCommand(
-                std::make_unique<SplitClipsAtBeatCommand>(cursorBeat, std::vector<TrackId>{}, bpm));
+            UndoManager::getInstance().executeCommand(std::make_unique<SplitClipsAtBeatCommand>(
+                state.editCursorBeats, std::vector<TrackId>{}, state.tempo.bpm));
             return true;
         }
 
@@ -1525,8 +1527,8 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
             double targetBeat = -1.0;
             if (state.selection.isVisuallyActive())
                 targetBeat = state.selection.startBeats;
-            else if (state.editCursorPosition >= 0.0)
-                targetBeat = state.editCursorPosition * bpm / 60.0;
+            else if (state.editCursorBeats >= 0.0)
+                targetBeat = state.editCursorBeats;
             else if (state.loop.isValid())
                 targetBeat = state.loop.startBeats;
             if (targetBeat < 0.0)
@@ -1562,9 +1564,14 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                 focusTracker_ ? focusTracker_->getActiveRegion() : FocusRegion::None;
             if (region == FocusRegion::Left || region == FocusRegion::Right)
                 return true;
-            // If a note selection is active, select all notes in that clip
-            if (region != FocusRegion::Content && selectionManager.hasNoteSelection()) {
-                auto clipId = selectionManager.getNoteSelection().clipId;
+            // The notes of the clip with a note selection, else of the clip open in the
+            // editor when the editor has focus (#3749).
+            ClipId clipId = INVALID_CLIP_ID;
+            if (region != FocusRegion::Content && selectionManager.hasNoteSelection())
+                clipId = selectionManager.getNoteSelection().clipId;
+            else if (region == FocusRegion::Bottom)
+                clipId = selectionManager.getClipInEditor();
+            if (clipId != INVALID_CLIP_ID) {
                 const auto* clip = clipManager.getClip(clipId);
                 if (clip && clip->isMidi()) {
                     std::vector<size_t> allIndices;
@@ -1592,11 +1599,13 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                 double tempo =
                     mainView ? mainView->getTimelineController().getState().tempo.bpm : 120.0;
 
-                const auto joined =
+                const auto join =
                     joinClipsInApp(std::vector<ClipId>(selectedClips.begin(), selectedClips.end()),
                                    getAudioEngine(), tempo);
-                if (joined != INVALID_CLIP_ID)
-                    selectionManager.selectClips({joined});
+                if (join.joined != INVALID_CLIP_ID)
+                    selectionManager.selectClips({join.joined});
+                else if (join.refusal.isNotEmpty())
+                    daw::ui::Toast::showGlobal(join.refusal);
             }
             return true;
 
@@ -1610,8 +1619,8 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                 if (!state.selection.automationOnly && !state.selection.visuallyHidden &&
                     state.selection.isActive()) {
                     // TIME SELECTION EXISTS → Split clips at selection boundaries
-                    double trimStart = state.selection.startTime;
-                    double trimEnd = state.selection.endTime;
+                    const double trimStart = state.selection.startBeats;
+                    const double trimEnd = state.selection.endBeats;
 
                     const auto selectedTrackIds = resolveTimeSelectionTrackIds();
                     const std::unordered_set<TrackId> selectedTrackSet(selectedTrackIds.begin(),
@@ -1621,8 +1630,7 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                     for (const auto& clip : clipManager.getArrangementClips()) {
                         const bool trackInSelection = state.selection.isAllTracks() ||
                                                       selectedTrackSet.count(clip.trackId) > 0;
-                        if (trackInSelection &&
-                            overlapsTimelineRange(clip, trimStart, trimEnd, tempo)) {
+                        if (trackInSelection && overlapsBeatRange(clip, trimStart, trimEnd)) {
                             clipsToSplit.push_back(clip.id);
                         }
                     }
@@ -1637,8 +1645,8 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                             if (!clip)
                                 continue;
 
-                            double clipStart = timelineStartSeconds(*clip, tempo);
-                            double clipEnd = timelineEndSeconds(*clip, tempo);
+                            const double clipStart = clip->placement.startBeat;
+                            double clipEnd = clip->placement.endBeat();
                             if (clipStart >= trimEnd || clipEnd <= trimStart)
                                 continue;
 
@@ -1647,7 +1655,7 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                             // Split at left edge if clip extends before selection
                             if (clipStart < trimStart && trimStart < clipEnd) {
                                 auto splitCmd = std::make_unique<SplitClipCommand>(
-                                    currentClipId, BeatPosition{trimStart * tempo / 60.0}, tempo);
+                                    currentClipId, BeatPosition{trimStart}, tempo);
                                 auto* cmdPtr = splitCmd.get();
                                 UndoManager::getInstance().executeCommand(std::move(splitCmd));
                                 currentClipId = cmdPtr->getRightClipId();
@@ -1655,13 +1663,13 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                                 clip = clipManager.getClip(currentClipId);
                                 if (!clip)
                                     continue;
-                                clipEnd = timelineEndSeconds(*clip, tempo);
+                                clipEnd = clip->placement.endBeat();
                             }
 
                             // Split at right edge if clip extends after selection
                             if (trimEnd < clipEnd) {
                                 auto splitCmd = std::make_unique<SplitClipCommand>(
-                                    currentClipId, BeatPosition{trimEnd * tempo / 60.0}, tempo);
+                                    currentClipId, BeatPosition{trimEnd}, tempo);
                                 UndoManager::getInstance().executeCommand(std::move(splitCmd));
                             }
 
@@ -1679,28 +1687,27 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
 
                         // Move cursor to end of selection
                         auto& timelineController = mainView->getTimelineController();
-                        timelineController.dispatch(
-                            SetEditCursorEvent{trimEnd * state.tempo.bpm / 60.0});
+                        timelineController.dispatch(SetEditCursorEvent{trimEnd});
                     }
                 } else {
                     // NO TIME SELECTION → Split at edit cursor.
                     // Prefer selected clips that contain the cursor; if the
                     // selection is elsewhere, split clips under the cursor.
-                    double splitTime = state.editCursorPosition;
-                    if (splitTime >= 0) {
+                    const double splitBeat = state.editCursorBeats;
+                    if (splitBeat >= 0) {
                         const auto& selectedClips = selectionManager.getSelectedClips();
                         std::vector<ClipId> clipsToSplit;
 
                         for (auto cid : selectedClips) {
                             const auto* clip = clipManager.getClip(cid);
-                            if (clip && containsTimelineTime(*clip, splitTime, tempo)) {
+                            if (clip && containsBeat(*clip, splitBeat)) {
                                 clipsToSplit.push_back(cid);
                             }
                         }
 
                         if (clipsToSplit.empty()) {
                             for (const auto& clip : clipManager.getArrangementClips()) {
-                                if (containsTimelineTime(clip, splitTime, tempo)) {
+                                if (containsBeat(clip, splitBeat)) {
                                     clipsToSplit.push_back(clip.id);
                                 }
                             }
@@ -1712,7 +1719,7 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                             }
                             for (auto cid : clipsToSplit) {
                                 auto cmd = std::make_unique<SplitClipCommand>(
-                                    cid, BeatPosition{splitTime * tempo / 60.0}, tempo);
+                                    cid, BeatPosition{splitBeat}, tempo);
                                 UndoManager::getInstance().executeCommand(std::move(cmd));
                             }
                             if (clipsToSplit.size() > 1) {
@@ -1784,7 +1791,7 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
 
             if (!trackIds.empty()) {
                 auto cmd = std::make_unique<RenderTimeSelectionCommand>(
-                    state.selection.startTime, state.selection.endTime, trackIds, engine);
+                    state.selection.startBeats, state.selection.endBeats, trackIds, engine);
                 auto* cmdPtr = cmd.get();
                 UndoManager::getInstance().executeCommand(std::move(cmd));
 
@@ -1802,9 +1809,8 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
             if (selectedClipId != INVALID_CLIP_ID) {
                 const auto* clip = clipManager.getClip(selectedClipId);
                 if (clip && mainView) {
-                    double tempo = mainView->getTimelineController().getState().tempo.bpm;
-                    mainView->getTimelineController().dispatch(SetLoopRegionEvent{
-                        timelineStartSeconds(*clip, tempo), timelineEndSeconds(*clip, tempo)});
+                    mainView->getTimelineController().dispatch(SetLoopRegionBeatsEvent{
+                        clip->placement.startBeat, clip->placement.endBeat()});
                 }
             }
             return true;

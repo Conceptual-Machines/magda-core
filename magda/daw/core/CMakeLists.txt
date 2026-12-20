@@ -14,6 +14,7 @@ target_sources(magda_daw PRIVATE
     ControlTarget.cpp
     MixerStripOrder.cpp
     UIScale.cpp
+    ProcessExit.cpp
     UpdateChecker.cpp
     ViewModeController.cpp
     ConsoleRouting.cpp
@@ -26,11 +27,20 @@ target_sources(magda_daw PRIVATE
     TrackManager.cpp
     TrackManagerModulation.cpp
     TrackManagerDevices.cpp
+    TrackManagerLayout.cpp
     TrackManagerPads.cpp
     TrackAvailability.cpp
     ModulatorEngine.cpp
     ClipManager.cpp
+    MidiEventGenerators.cpp
+    ExtensionLaneEdits.cpp
+    AutomationStateCapture.cpp
+    ClipStateCapture.cpp
+    SourceRestore.cpp
+    RestoreCommands.cpp
+    TrackLayoutCapture.cpp
     SourcePool.cpp
+    IdRanges.cpp
     ChordProgressionConverter.cpp
     SessionLaunchService.cpp
     MidiChordMarkers.cpp
@@ -52,6 +62,7 @@ target_sources(magda_daw PRIVATE
     StepPatternCommands.cpp
     TrackCommands.cpp
     PadCommands.cpp
+    PadSettings.cpp
     TrackPropertyCommands.cpp
     AutomationCommands.cpp
     TempoAutomationCommands.cpp
@@ -63,6 +74,7 @@ target_sources(magda_daw PRIVATE
     PresetManager.cpp
     PresetDrops.cpp
     RackDevices.cpp
+    RackSnapshot.cpp
     DevicePresetEnvelope.cpp
     SamplerDevices.cpp
     DrumkitManager.cpp
@@ -75,6 +87,7 @@ target_sources(magda_daw PRIVATE
     PluginPreferences.cpp
     PluginCapabilities.cpp
     PluginPresetScanner.cpp
+    DevicePresetList.cpp
     # Parameter alias system (issue #1062)
     aliases/Target.cpp
     aliases/ParamNameNormalize.cpp
@@ -116,13 +129,20 @@ target_sources(magda_daw PRIVATE
     TrackManager.hpp
     TrackTypes.hpp
     RackInfo.hpp
+    RackSnapshot.hpp
     ChainRoutingModel.hpp
     ChainNode.hpp
     TrackViewSettings.hpp
     ClipTypes.hpp
     ClipInfo.hpp
+    GeneratedMidiEvent.hpp
+    MidiEventGenerators.hpp
+    ExtensionLaneEdits.hpp
     ClipBatchEdit.hpp
     ClipManager.hpp
+    AutomationStateCapture.hpp
+    ClipStateCapture.hpp
+    RestoreCommands.hpp
     SessionLaunchService.hpp
     MidiFileReader.hpp
     MidiFileWriter.hpp
@@ -131,11 +151,13 @@ target_sources(magda_daw PRIVATE
     LinkModeManager.hpp
     GainStagingManager.hpp
     UndoManager.hpp
+    EditOperation.hpp
     ClipCommands.hpp
     ClipPropertyCommands.hpp
     WarpMarkerCommands.hpp
     TrackCommands.hpp
     PadCommands.hpp
+    PadSettings.hpp
     TrackPropertyCommands.hpp
     AutomationCommands.hpp
     MidiNoteCommands.hpp

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <ranges>
 
 #include "RangesHelpers.hpp"
@@ -217,6 +218,54 @@ std::vector<BeatRange> computeShowThroughRanges(const std::vector<ClipInfo>& tra
     return mergeRanges(trackClips | std::views::filter(showsThroughClip) |
                        std::views::transform(clampedToClip) | std::views::filter(isNonEmptyRange) |
                        toStd<std::vector<BeatRange>>());
+}
+
+void previewDropOutcome(std::vector<ClipInfo>& trackClips, const std::unordered_set<ClipId>& placed,
+                        bool keepsOverlap, const std::unordered_set<ClipId>& movingWith) {
+    if (keepsOverlap) {
+        for (auto& top : trackClips) {
+            if (!placed.contains(top.id))
+                continue;
+            for (auto& other : trackClips) {
+                if (placed.contains(other.id) || !overlaps(top, other))
+                    continue;
+                top.overlapPlaysBoth = other.overlapPlaysBoth = true;
+                if (top.isAudio() && other.isAudio())
+                    top.autoCrossfade = other.autoCrossfade = true;
+            }
+        }
+        return;
+    }
+
+    for (const auto& top : std::vector<ClipInfo>(trackClips)) {
+        if (!placed.contains(top.id))
+            continue;
+        const double start = top.placement.startBeat;
+        const double end = top.placement.endBeat();
+        std::vector<ClipInfo> tails;
+        for (auto& clip : trackClips) {
+            if (placed.contains(clip.id) || movingWith.contains(clip.id) || !overlaps(top, clip))
+                continue;
+            const double clipStart = clip.placement.startBeat;
+            const double clipEnd = clip.placement.endBeat();
+            if (clipEnd > end + kTolBeats && clipStart < start - kTolBeats) {
+                ClipInfo tail = clip;
+                tail.id = INVALID_CLIP_ID;  // drawn by no component, still shapes its neighbours
+                tail.setPlacementBeats(end, clipEnd - end);
+                tails.push_back(std::move(tail));
+            }
+            if (clipStart < start - kTolBeats)
+                clip.setPlacementBeats(clipStart, start - clipStart);
+            else if (clipEnd > end + kTolBeats)
+                clip.setPlacementBeats(end, clipEnd - end);
+            else
+                clip.placement.lengthBeats = 0.0;  // covered whole: removed below
+        }
+        // In the lane before the next placed clip, which trims them in turn.
+        std::ranges::move(tails, std::back_inserter(trackClips));
+    }
+    std::erase_if(trackClips,
+                  [](const ClipInfo& clip) { return clip.placement.lengthBeats <= 0.0; });
 }
 
 }  // namespace magda

@@ -915,7 +915,7 @@ TEST_CASE("A plan renders with values that belong to it, always", "[engine][sess
 //       -DCMAKE_CXX_FLAGS="-g -O1 -fno-omit-frame-pointer -fsanitize=thread" \
 //       -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
 //   cmake --build build-tsan --target magda_tests
-//   ./build-tsan/tests/magda_tests "[engine][session]"
+//   ./build-tsan/tests/magda_engine_tests "[engine][session]"
 //
 // A clean sanitizer run means nothing unless the harness can fail: a plain
 // non-atomic counter incremented from both threads below is enough to check

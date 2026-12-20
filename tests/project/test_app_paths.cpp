@@ -13,7 +13,7 @@ namespace paths = magda::paths;
 
 namespace {
 
-// Setenv helpers — cross-platform-ish; portable tests.
+// Setenv helpers - cross-platform-ish; portable tests.
 void setEnv(const char* name, const char* value) {
 #if defined(_WIN32)
     _putenv_s(name, value);

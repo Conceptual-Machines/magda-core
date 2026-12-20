@@ -24,6 +24,11 @@
 namespace magda::daw::ui {
 
 namespace {
+const magda::TempoMap* currentTempoMap() {
+    const auto* controller = magda::TimelineController::getCurrent();
+    return controller != nullptr ? controller->tempoMap() : nullptr;
+}
+
 double currentTimelineBpm() {
     if (auto* controller = magda::TimelineController::getCurrent())
         return controller->getState().tempo.bpm;
@@ -41,6 +46,17 @@ double facadeTimelineLength(const magda::ClipInfo& c, double bpm) {
     if (auto* tc = magda::TimelineController::getCurrent(); tc && tc->tempoMap())
         return c.getTimelineLength(*tc->tempoMap());
     return c.getTimelineLength(bpm);
+}
+// The clip's start and length on the editor's axis: beats for a musical clip.
+double axisClipStart(const magda::ClipInfo& c, double bpm) {
+    if (magda::ClipDisplayInfo::isMusical(magda::audioEventRef(c)))
+        return c.placement.startBeat;
+    return facadeTimelineStart(c, bpm);
+}
+double axisClipLength(const magda::ClipInfo& c, double bpm) {
+    if (magda::ClipDisplayInfo::isMusical(magda::audioEventRef(c)))
+        return c.placement.lengthBeats;
+    return facadeTimelineLength(c, bpm);
 }
 }  // namespace
 
@@ -108,27 +124,6 @@ void WaveformGridComponent::paint(juce::Graphics& g) {
     auto bounds = getLocalBounds();
     if (bounds.getWidth() <= 0 || bounds.getHeight() <= 0)
         return;
-
-    // Check if interaction has settled — if so, clear flag and we'll render high-res.
-    // If still active, schedule a deferred repaint for when it settles.
-    if (interactionActive_) {
-        juce::int64 now = juce::Time::currentTimeMillis();
-        if (now - lastInteractionTime_ >= INTERACTION_SETTLE_MS) {
-            interactionActive_ = false;
-        } else {
-            // Schedule a repaint after settle time to render high-res
-            juce::Timer::callAfterDelay(
-                INTERACTION_SETTLE_MS, [safeThis = juce::Component::SafePointer(this)] {
-                    if (safeThis != nullptr && safeThis->interactionActive_) {
-                        juce::int64 now = juce::Time::currentTimeMillis();
-                        if (now - safeThis->lastInteractionTime_ >= INTERACTION_SETTLE_MS) {
-                            safeThis->interactionActive_ = false;
-                            safeThis->repaint();
-                        }
-                    }
-                });
-        }
-    }
 
     // Background
     g.fillAll(ActiveTheme::getColour(ActiveTheme::MIDI_RAIL));
@@ -258,10 +253,9 @@ void WaveformGridComponent::paintWaveformThumbnail(juce::Graphics& g, const magd
     float gainLinear = juce::Decibels::decibelsToGain(clip.volumeDB + clip.gainDB);
     auto vertZoom = static_cast<float>(verticalZoom_) * gainLinear;
 
-    // During active interaction (zoom/drag/scroll), use fast thumbnail path
-    // to avoid blocking the message thread with raw sample disk reads.
-    // Full resolution renders after interaction settles.
-    bool useHighRes = !interactionActive_;
+    // Always the smooth renderer, as in the arrangement: the coarse thumbnail during a zoom
+    // read as a quality drop, and peaks keep it cheap.
+    constexpr bool useHighRes = true;
 
     g.saveState();
     if (g.reduceClipRegion(visibleRect)) {
@@ -420,7 +414,7 @@ void WaveformGridComponent::paintTakeLanes(juce::Graphics& g, const magda::ClipI
 
     auto& thumbnailManager = magda::AudioThumbnailManager::getInstance();
     updateWaveformLoadListener(audioEventRef(clip).sourceFilePath());
-    const bool useHighRes = !interactionActive_;
+    constexpr bool useHighRes = true;
     const float gainLinear = juce::Decibels::decibelsToGain(clip.volumeDB + clip.gainDB);
     const auto vertZoom = static_cast<float>(verticalZoom_) * gainLinear;
 
@@ -449,15 +443,19 @@ void WaveformGridComponent::paintTakeLanes(juce::Graphics& g, const magda::ClipI
         // Each take drawn at its natural length from the clip start.
         const double dur = takes[i].durationSeconds > 0.0 ? takes[i].durationSeconds : 0.0;
         if (dur > 0.0) {
-            const int takeEndX = clipStartX + static_cast<int>(std::round(dur * horizontalZoom_));
+            const int takeEndX =
+                clipStartX +
+                static_cast<int>(std::round(displayInfo_.sourceToTimeline(dur) * horizontalZoom_));
             const int visX0 = juce::jmax(clipStartX, localBounds.getX());
             const int visX1 = juce::jmin(takeEndX, localBounds.getRight());
             if (visX1 > visX0) {
                 juce::Rectangle<int> drawRect(visX0, laneY, visX1 - visX0, laneH);
                 drawRect = drawRect.reduced(0, juce::jmin(4, laneH / 4));
                 if (!drawRect.isEmpty()) {
-                    const double tStart = (visX0 - clipStartX) / horizontalZoom_;
-                    const double tEnd = (visX1 - clipStartX) / horizontalZoom_;
+                    const double tStart =
+                        displayInfo_.timelineToSource((visX0 - clipStartX) / horizontalZoom_);
+                    const double tEnd =
+                        displayInfo_.timelineToSource((visX1 - clipStartX) / horizontalZoom_);
                     const auto ink = deriveTrackAccent(clip.colour);
                     const auto waveColour = active ? ink : ink.withAlpha(0.45f);
                     thumbnailManager.drawWaveform(
@@ -474,9 +472,13 @@ void WaveformGridComponent::paintTakeLanes(juce::Graphics& g, const magda::ClipI
                 if (sec.takeIndex != i)
                     continue;
                 const int sx0 =
-                    clipStartX + static_cast<int>(std::round(sec.startSeconds * horizontalZoom_));
+                    clipStartX +
+                    static_cast<int>(std::round(displayInfo_.sourceToTimeline(sec.startSeconds) *
+                                                horizontalZoom_));
                 const int sx1 =
-                    clipStartX + static_cast<int>(std::round(sec.endSeconds * horizontalZoom_));
+                    clipStartX +
+                    static_cast<int>(std::round(displayInfo_.sourceToTimeline(sec.endSeconds) *
+                                                horizontalZoom_));
                 juce::Rectangle<int> band(sx0, laneY, juce::jmax(1, sx1 - sx0), laneH);
                 band = band.getIntersection(localBounds);
                 if (band.isEmpty())
@@ -602,10 +604,6 @@ void WaveformGridComponent::paintBeatGrid(juce::Graphics& g, const magda::ClipIn
     if (gridBeats <= 0.0)
         return;
 
-    double bpm = timeRuler_->getTempo();
-    if (bpm <= 0.0)
-        return;
-    double secondsPerBeat = 60.0 / bpm;
     const double beatsPerBar = timeRuler_->getBeatsPerBar();
     const double sigBeat = magda::signatureBeatLength(timeRuler_->getTimeSigDenominator());
 
@@ -614,7 +612,7 @@ void WaveformGridComponent::paintBeatGrid(juce::Graphics& g, const magda::ClipIn
     // multi-bar steps when zoomed out, so a long clip shows e.g. one line every
     // 16 bars instead of a wall. A finer snap resolution still snaps but does not
     // force the display denser.
-    const double pixelsPerBeat = secondsPerBeat * horizontalZoom_;
+    const double pixelsPerBeat = horizontalZoom_ * timeRuler_->fromBeats(1.0);
     constexpr int kMinGridLinePx = 50;  // matches LayoutConfig::minGridPixelSpacing
     {
         const double frac =
@@ -625,41 +623,31 @@ void WaveformGridComponent::paintBeatGrid(juce::Graphics& g, const magda::ClipIn
                                              pixelsPerBeat, beatsPerBar, kMinGridLinePx);
         gridBeats = std::max(gridBeats, adaptiveBeats);
     }
-    double secondsPerGrid = gridBeats * secondsPerBeat;
 
-    // Grid origin in display seconds. In REL display time is clip-local, so
-    // active clip start is 0. In ABS display time is project timeline seconds.
-    double originDisplay = timeRuler_ ? timeRuler_->getBarOrigin() : 0.0;
-
-    // Compute visible time range from pixel bounds and iterate only that range
-    // (avoids iterating the entire file extent for large audio files)
-    int visibleLeft = 0;
-    int visibleRight = getWidth();
-
-    double visibleStartDisplay = pixelToTime(visibleLeft);
-    double visibleEndDisplay = pixelToTime(visibleRight);
-
-    // Clamp to waveform extent
-    double waveformStartDisplay = displayStartTime;
-    double waveformEndDisplay = displayStartTime + fileExtent;
-    visibleStartDisplay = juce::jmax(visibleStartDisplay, waveformStartDisplay);
-    visibleEndDisplay = juce::jmin(visibleEndDisplay, waveformEndDisplay);
+    // Lines count in beats from the ruler's bar origin; the ruler's Unit places them.
+    const double originBeats = timeRuler_->toBeats(timeRuler_->getBarOrigin());
+    const double waveformStartDisplay = displayStartTime;
+    const double waveformEndDisplay = displayStartTime + fileExtent;
+    const double visibleStartBeats =
+        timeRuler_->toBeats(juce::jmax(pixelToTime(0), waveformStartDisplay));
+    const double visibleEndBeats =
+        timeRuler_->toBeats(juce::jmin(pixelToTime(getWidth()), waveformEndDisplay));
 
     // First grid line at or before the visible start.
-    double startK = std::floor((visibleStartDisplay - originDisplay) / secondsPerGrid);
-    double iterStart = originDisplay + startK * secondsPerGrid;
-    double iterEnd = visibleEndDisplay + secondsPerGrid;
+    const auto firstStep =
+        static_cast<long long>(std::floor((visibleStartBeats - originBeats) / gridBeats));
+    const auto lastStep =
+        static_cast<long long>(std::ceil((visibleEndBeats - originBeats) / gridBeats));
 
     auto& fontMgr = FontManager::getInstance();
 
-    for (double displayTime = iterStart; displayTime < iterEnd; displayTime += secondsPerGrid) {
-        int px = timeToPixel(displayTime);
+    for (auto step = firstStep; step <= lastStep; ++step) {
+        const double beatPos = static_cast<double>(step) * gridBeats;
+        int px = timeToPixel(timeRuler_->fromBeats(originBeats + beatPos));
 
         if (px < waveformRect.getX() || px > waveformRect.getRight())
             continue;
 
-        // Beat position relative to the grid origin
-        double beatPos = (displayTime - originDisplay) / secondsPerBeat;
         // Round to avoid floating-point drift
         double beatPosRounded = std::round(beatPos * 1000.0) / 1000.0;
         bool isBar = (std::fmod(std::abs(beatPosRounded), beatsPerBar) < 0.001);
@@ -747,33 +735,10 @@ void WaveformGridComponent::paintClipBoundaries(juce::Graphics& g) {
     }
 
     auto bounds = getLocalBounds();
-    bool isLooped = displayInfo_.isLooped();
-    const auto* clip = getClip();
-    const bool canResizeClipEnd = clip && !clip->loopEnabled;
-
-    double baseTime = getDisplayStartTime();
-    const double sampleStart = getSampleStartPositionSeconds();
-    const double offsetPosition = displayInfo_.offsetPositionSeconds;
-
-    // Loop boundaries are shown by the endpoint caps in the ruler strip above;
-    // no full-height loop lines are drawn over the waveform content.
-
-    const bool hasVisibleLoopPhase = isLooped && displayInfo_.loopLengthSeconds > 0.0;
-
-    // Offset marker — only meaningful in non-loop mode. In loop mode
-    // offset is represented by the phase marker inside the loop region.
-    if (!isLooped) {
-        int offsetX = timeToPixel(baseTime + offsetPosition);
-        auto offsetColour = ActiveTheme::getColour(ActiveTheme::OFFSET_MARKER);
-        float offsetAlpha = 0.8f;
-        g.setColour(offsetColour.withAlpha(offsetAlpha));
-        g.fillRect(offsetX - 1, 0, 2, bounds.getHeight());
-        g.setFont(FontManager::getInstance().getUIFont(10.0f));
-        g.drawText("O", offsetX + 3, 2, 12, 12, juce::Justification::centredLeft, false);
-    }
+    const double baseTime = getDisplayStartTime();
 
     // Loop phase marker — only visible when looped, shows phase within loop region
-    if (hasVisibleLoopPhase) {
+    if (displayInfo_.isLooped() && displayInfo_.loopLengthSeconds > 0.0) {
         int phaseX = timeToPixel(baseTime + displayInfo_.loopPhasePositionSeconds);
         auto phaseColour = ActiveTheme::getColour(ActiveTheme::OFFSET_MARKER);
         g.setColour(phaseColour.withAlpha(0.8f));
@@ -782,70 +747,28 @@ void WaveformGridComponent::paintClipBoundaries(juce::Graphics& g) {
         g.drawText("P", phaseX + 3, 2, 12, 12, juce::Justification::centredLeft, false);
     }
 
-    // Ghost overlays — dim everything outside the active source region
-    // When pre/post loop visibility is off, use fully opaque overlay to hide those regions
-    {
-        float leftGhostAlpha = showPreLoop_ ? 0.7f : 1.0f;
-        float rightGhostAlpha = showPostLoop_ ? 0.7f : 1.0f;
-        auto bgColour = ActiveTheme::getColour(ActiveTheme::MIDI_LANE);
-        int clipStartX = timeToPixel(baseTime + sampleStart);
-
-        // In loop mode, the right boundary is the loop end.
-        // In non-loop/non-beat mode, the right boundary is the active clip end
-        // (offset + length), so the unselected source tail is greyed out while
-        // the fixed source-file end marker remains visible.
-        int rightBoundaryX = 0;
-        if (isLooped) {
-            rightBoundaryX = timeToPixel(baseTime + displayInfo_.loopEndPositionSeconds);
-        } else if (canResizeClipEnd && clipLength_ > 0.0) {
-            const double activeClipEnd =
-                juce::jmin(displayInfo_.offsetPositionSeconds + clipLength_,
-                           displayInfo_.fileExtentTimeline());
-            rightBoundaryX = timeToPixel(baseTime + activeClipEnd);
-        } else {
-            rightBoundaryX = timeToPixel(baseTime + displayInfo_.fileExtentTimeline());
-        }
-
-        // Left ghost: dim everything before the active region start
-        // In loop mode: grey out before loop start (offset is phase, not trim)
-        // In non-loop mode: grey out before clip start (offset)
-        {
-            int leftBoundaryX = 0;
-            if (isLooped) {
-                leftBoundaryX = timeToPixel(baseTime + displayInfo_.loopStartPositionSeconds);
-            } else if (canResizeClipEnd) {
-                leftBoundaryX = timeToPixel(baseTime + offsetPosition);
-            } else {
-                leftBoundaryX = clipStartX;
-            }
-            int leftEdge = bounds.getX();
-            if (leftBoundaryX > leftEdge) {
-                g.setColour(bgColour.withAlpha(leftGhostAlpha));
-                g.fillRect(juce::Rectangle<int>(leftEdge, bounds.getY(), leftBoundaryX - leftEdge,
-                                                bounds.getHeight()));
-            }
-        }
-
-        // Right ghost: everything after the active region boundary
-        int rightEdge = bounds.getRight();
-        if (rightBoundaryX < rightEdge) {
-            g.setColour(bgColour.withAlpha(rightGhostAlpha));
-            g.fillRect(juce::Rectangle<int>(rightBoundaryX, bounds.getY(),
-                                            rightEdge - rightBoundaryX, bounds.getHeight()));
-        }
+    // The clip's edges where the ruler flags them, as the MIDI editors draw them. Outside is
+    // ghosted, fully when pre/post loop visibility is off; a loop before its phase still plays.
+    const auto [spanStart, spanEnd] = displayInfo_.clipEdgeSpan(clipLength_);
+    const int startX = timeToPixel(baseTime + spanStart);
+    const int endX = timeToPixel(baseTime + spanEnd);
+    const int ghostX = displayInfo_.isLooped()
+                           ? timeToPixel(baseTime + displayInfo_.loopStartPositionSeconds)
+                           : startX;
+    const auto ghost = ActiveTheme::getColour(ActiveTheme::MIDI_LANE);
+    if (ghostX > bounds.getX()) {
+        g.setColour(ghost.withAlpha(showPreLoop_ ? 0.7f : 1.0f));
+        g.fillRect(bounds.getX(), bounds.getY(), ghostX - bounds.getX(), bounds.getHeight());
+    }
+    if (endX < bounds.getRight()) {
+        g.setColour(ghost.withAlpha(showPostLoop_ ? 0.7f : 1.0f));
+        g.fillRect(endX, bounds.getY(), bounds.getRight() - endX, bounds.getHeight());
     }
 
-    // The active end, drawn after the ghosts. The file's own edges are the waveform border.
-    if (!isLooped && canResizeClipEnd) {
-        const double activeClipEnd = offsetPosition + clipLength_;
-        if (activeClipEnd > offsetPosition &&
-            activeClipEnd < displayInfo_.fileExtentTimeline() - 0.0001) {
-            int activeClipEndX = timeToPixel(baseTime + activeClipEnd);
-            auto activeEndColour = ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY);
-            g.setColour(activeEndColour.withAlpha(0.9f));
-            g.fillRect(activeClipEndX - 1, 0, 2, bounds.getHeight());
-        }
-    }
+    g.setColour(ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY));
+    for (const int x : {startX, endX})
+        if (x >= 0 && x <= bounds.getRight())
+            g.fillRect(x - 1, 0, 2, bounds.getHeight());
 }
 
 void WaveformGridComponent::paintTransientMarkers(juce::Graphics& g, const magda::ClipInfo& clip) {
@@ -950,8 +873,8 @@ void WaveformGridComponent::setClip(magda::ClipId clipId) {
     const auto* clip = getClip();
     if (clip) {
         double bpm = timeRuler_ ? timeRuler_->getTempo() : 120.0;
-        clipStartTime_ = facadeTimelineStart(*clip, bpm);
-        clipLength_ = facadeTimelineLength(*clip, bpm);
+        clipStartTime_ = axisClipStart(*clip, bpm);
+        clipLength_ = axisClipLength(*clip, bpm);
     } else {
         clipStartTime_ = 0.0;
         clipLength_ = 0.0;
@@ -971,11 +894,9 @@ void WaveformGridComponent::setRelativeMode(bool relative) {
     }
 }
 
-void WaveformGridComponent::setHorizontalZoom(double pixelsPerSecond) {
-    if (horizontalZoom_ != pixelsPerSecond) {
-        horizontalZoom_ = pixelsPerSecond;
-        interactionActive_ = true;
-        lastInteractionTime_ = juce::Time::currentTimeMillis();
+void WaveformGridComponent::setHorizontalZoom(double pixelsPerUnit) {
+    if (horizontalZoom_ != pixelsPerUnit) {
+        horizontalZoom_ = pixelsPerUnit;
         updateGridSize();
         repaint();
     }
@@ -1058,21 +979,22 @@ double WaveformGridComponent::getGridResolutionBeats() const {
     }
 }
 
-double WaveformGridComponent::snapTimeToGrid(double time) const {
-    double beatsPerGrid = getGridResolutionBeats();
-    double bpm = timeRuler_ ? timeRuler_->getTempo() : 0.0;
-    if (beatsPerGrid <= 0.0 || bpm <= 0.0) {
-        return time;
-    }
-    double secondsPerGrid = beatsPerGrid * 60.0 / bpm;
-    double origin = timeRuler_ ? displayInfo_.sourceToTimeline(timeRuler_->getBarOrigin()) : 0.0;
-    double snapped = std::round((time - origin) / secondsPerGrid) * secondsPerGrid + origin;
-    return snapped;
+double WaveformGridComponent::snapPositionToGrid(double position) const {
+    if (!timeRuler_)
+        return position;
+    return timeRuler_->fromBeats(snapBeatsToGrid(timeRuler_->toBeats(position)));
 }
 
-double WaveformGridComponent::getGridSpacingSeconds() const {
-    const double bpm = timeRuler_ ? timeRuler_->getTempo() : 0.0;
-    return bpm > 0.0 ? getGridResolutionBeats() * 60.0 / bpm : 0.0;
+double WaveformGridComponent::snapBeatsToGrid(double beats) const {
+    const double beatsPerGrid = getGridResolutionBeats();
+    if (beatsPerGrid <= 0.0 || !timeRuler_)
+        return beats;
+    const double origin = timeRuler_->toBeats(timeRuler_->getBarOrigin());
+    return origin + std::round((beats - origin) / beatsPerGrid) * beatsPerGrid;
+}
+
+double WaveformGridComponent::getGridSpacing() const {
+    return timeRuler_ ? timeRuler_->fromBeats(getGridResolutionBeats()) : 0.0;
 }
 
 void WaveformGridComponent::setSnapEnabled(bool enabled) {
@@ -1106,8 +1028,6 @@ void WaveformGridComponent::setScrollOffset(int x, int y) {
     if (scrollOffsetX_ != x || scrollOffsetY_ != y) {
         scrollOffsetX_ = x;
         scrollOffsetY_ = y;
-        interactionActive_ = true;
-        lastInteractionTime_ = juce::Time::currentTimeMillis();
         layoutGainEnvelope();
         repaint();
     }
@@ -1272,11 +1192,11 @@ bool WaveformGridComponent::snapsToGrid() const {
 }
 
 double WaveformGridComponent::snapToGrid(double x) const {
-    return snapTimeToGrid(x);
+    return snapPositionToGrid(x);
 }
 
 double WaveformGridComponent::gridSpacing() const {
-    return getGridSpacingSeconds();
+    return getGridSpacing();
 }
 
 double WaveformGridComponent::sourceToDisplayTime(double sourceSeconds) const {
@@ -1501,30 +1421,18 @@ void WaveformGridComponent::mouseDown(const juce::MouseEvent& event) {
     dragStartAudioOffset_ = clip->loopEnabled ? magda::audioEventRef(*clip).loopStartSeconds()
                                               : magda::audioEventRef(*clip).anchorSeconds();
     const double projectBpm = currentTimelineBpm();
-    dragStartStartTime_ = facadeTimelineStart(*clip, projectBpm);
     dragStartSpeedRatio_ = magda::audioEventRef(*clip).speedRatio;
-    dragStartClipLength_ = facadeTimelineLength(*clip, projectBpm);
     dragStartLengthBeats_ = clip->placement.lengthBeats;
 
-    if (dragMode_ == DragMode::PhaseMarker) {
-        double phase = magda::audioEventRef(*clip).anchorSeconds() -
-                       magda::audioEventRef(*clip).loopStartSeconds();
-        if (magda::audioEventRef(*clip).loopLengthSeconds() > 0.0) {
-            phase = std::fmod(std::fmod(phase, magda::audioEventRef(*clip).loopLengthSeconds()) +
-                                  magda::audioEventRef(*clip).loopLengthSeconds(),
-                              magda::audioEventRef(*clip).loopLengthSeconds());
-        } else {
-            phase = juce::jmax(0.0, phase);
-        }
-        dragStartLoopOffset_ = phase;
-    }
+    if (dragMode_ == DragMode::PhaseMarker)
+        dragStartPhaseAxis_ = displayInfo_.loopPhasePositionSeconds;
 
     // Use full file extent (timeline-time) for resize operations — that's
     // the visual boundary in the waveform editor. Falls back to clip
     // length if the file extent isn't known (no thumbnail yet).
     dragStartLength_ = displayInfo_.fileExtentTimeline();
     if (dragStartLength_ <= 0.0) {
-        dragStartLength_ = facadeTimelineLength(*clip, projectBpm);
+        dragStartLength_ = axisClipLength(*clip, projectBpm);
     }
 
     // Cache file duration for trim clamping
@@ -1585,7 +1493,7 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
         // Snap to grid when snap is enabled and Alt is not held
         if (snapEnabled_ && !event.mods.isAltDown()) {
             double timelinePos = displayInfo_.sourceTimeToDisplayPosition(newWarpTime);
-            timelinePos = snapTimeToGrid(timelinePos);
+            timelinePos = snapPositionToGrid(timelinePos);
             newWarpTime = displayInfo_.displayPositionToSourceTime(timelinePos);
         }
 
@@ -1622,24 +1530,19 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
     if (!clip || magda::audioEventRef(*clip).sourceFilePath().isEmpty())
         return;
 
-    double deltaSeconds = (event.x - dragStartX_) / horizontalZoom_;
+    double deltaOnAxis = (event.x - dragStartX_) / horizontalZoom_;
 
     // Calculate absolute values from original drag start values
     switch (dragMode_) {
         case DragMode::ResizeLeft: {
-            double fileDelta = displayInfo_.timelineToSource(deltaSeconds);
-            double newOffset = dragStartAudioOffset_ + fileDelta;
+            // The edge moves on the axis, which is warp time when warped.
+            double edgeAxis = displayInfo_.sourceToAxis(dragStartAudioOffset_) + deltaOnAxis;
+            if (snapEnabled_)
+                edgeAxis = snapPositionToGrid(edgeAxis);
+            double newOffset = displayInfo_.axisToSource(edgeAxis);
             if (dragStartFileDuration_ > 0.0)
                 newOffset = juce::jmin(newOffset, dragStartFileDuration_);
             newOffset = juce::jmax(0.0, newOffset);
-            if (snapEnabled_) {
-                double timelineOffset = displayInfo_.sourceToTimeline(newOffset);
-                timelineOffset = snapTimeToGrid(timelineOffset);
-                newOffset = displayInfo_.timelineToSource(timelineOffset);
-                if (dragStartFileDuration_ > 0.0)
-                    newOffset = juce::jmin(newOffset, dragStartFileDuration_);
-                newOffset = juce::jmax(0.0, newOffset);
-            }
 
             double bpm = timeRuler_ ? timeRuler_->getTempo() : magda::DEFAULT_BPM;
             if (clip->loopEnabled) {
@@ -1650,63 +1553,50 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
                 // this handle. Clip length is clamped to the remaining source so
                 // arrangement clips don't extend past the waveform.
                 magda::ClipOperations::setAudioOffsetPreservingSourceRegion(
-                    *clip, newOffset, dragStartFileDuration_, bpm, dragStartLengthBeats_);
+                    *clip, newOffset, dragStartFileDuration_, bpm, dragStartLengthBeats_,
+                    currentTempoMap());
             }
             break;
         }
         case DragMode::PhaseMarker: {
-            // Phase is in source seconds, wrapped into [0, loopLength). Convert the timeline-
-            // pixel delta to a source-time delta and add it to the captured start phase.
-            double timelineDelta = (event.x - dragStartX_) / horizontalZoom_;
-            double sourceDelta = displayInfo_.timelineToSource(timelineDelta);
-            double newPhase = dragStartLoopOffset_ + sourceDelta;
-            if (magda::audioEventRef(*clip).loopLengthSeconds() > 0.0) {
-                newPhase =
-                    std::fmod(std::fmod(newPhase, magda::audioEventRef(*clip).loopLengthSeconds()) +
-                                  magda::audioEventRef(*clip).loopLengthSeconds(),
-                              magda::audioEventRef(*clip).loopLengthSeconds());
-            } else {
-                newPhase = juce::jmax(0.0, newPhase);
-            }
-            if (snapEnabled_) {
-                double timelinePhase = displayInfo_.sourceToTimeline(newPhase);
-                timelinePhase = snapTimeToGrid(timelinePhase);
-                newPhase = displayInfo_.timelineToSource(timelinePhase);
-                if (magda::audioEventRef(*clip).loopLengthSeconds() > 0.0) {
-                    newPhase = std::fmod(
-                        std::fmod(newPhase, magda::audioEventRef(*clip).loopLengthSeconds()) +
-                            magda::audioEventRef(*clip).loopLengthSeconds(),
-                        magda::audioEventRef(*clip).loopLengthSeconds());
-                } else {
-                    newPhase = juce::jmax(0.0, newPhase);
-                }
-            }
+            // The marker moves on the axis and snaps to the lines drawn there; the phase is the
+            // source seconds from the loop start it then plays, wrapped into the loop.
+            double phaseAxis = dragStartPhaseAxis_ + deltaOnAxis;
+            if (snapEnabled_)
+                phaseAxis = snapPositionToGrid(phaseAxis);
+            double newPhase = displayInfo_.loopPhaseAt(phaseAxis);
+            const double loopLength = magda::audioEventRef(*clip).loopLengthSeconds();
+            newPhase = loopLength > 0.0 ? magda::wrapPhase(newPhase, loopLength)
+                                        : juce::jmax(0.0, newPhase);
             magda::ClipOperations::setAudioLoopPhaseClamped(*clip, newPhase);
             break;
         }
         case DragMode::ResizeRight: {
-            double newLength = dragStartClipLength_ + deltaSeconds;
-            newLength = juce::jmax(magda::ClipOperations::MIN_CLIP_LENGTH, newLength);
+            // The length stays in beats; the ruler's Unit reads the axis, the file end converts
+            // once.
+            const double bpm = timeRuler_ ? timeRuler_->getTempo() : magda::DEFAULT_BPM;
+            if (!magda::isValidBpm(bpm) || !timeRuler_)
+                break;
+            const double minLengthBeats = magda::ClipOperations::MIN_CLIP_LENGTH * bpm / 60.0;
+            double newLengthBeats = juce::jmax(
+                minLengthBeats, dragStartLengthBeats_ + timeRuler_->toBeats(deltaOnAxis));
 
-            const double offsetPosition = displayInfo_.sourceToTimeline(dragStartAudioOffset_);
             if (snapEnabled_) {
-                double activeEnd = snapTimeToGrid(offsetPosition + newLength);
-                newLength =
-                    juce::jmax(magda::ClipOperations::MIN_CLIP_LENGTH, activeEnd - offsetPosition);
+                const double offsetBeats =
+                    timeRuler_->toBeats(displayInfo_.sourceToAxis(dragStartAudioOffset_));
+                newLengthBeats = juce::jmax(
+                    minLengthBeats, snapBeatsToGrid(offsetBeats + newLengthBeats) - offsetBeats);
             }
 
             if (dragStartFileDuration_ > 0.0) {
-                const double maxSourceLength =
-                    juce::jmax(0.0, dragStartFileDuration_ - dragStartAudioOffset_);
-                const double maxTimelineLength = displayInfo_.sourceToTimeline(maxSourceLength);
-                newLength = juce::jlimit(
-                    magda::ClipOperations::MIN_CLIP_LENGTH,
-                    juce::jmax(magda::ClipOperations::MIN_CLIP_LENGTH, maxTimelineLength),
-                    newLength);
+                const double maxLengthBeats = magda::ClipOperations::beatsRemainingInSource(
+                    *clip, magda::audioEventRef(*clip), dragStartFileDuration_, bpm,
+                    currentTempoMap());
+                newLengthBeats = juce::jlimit(
+                    minLengthBeats, juce::jmax(minLengthBeats, maxLengthBeats), newLengthBeats);
             }
 
-            double bpm = timeRuler_ ? timeRuler_->getTempo() : 120.0;
-            magda::ClipOperations::resizeContainerFromRight(*clip, newLength, bpm);
+            magda::ClipOperations::resizeContainerFromRightBeats(*clip, newLengthBeats, bpm);
             break;
         }
         case DragMode::StretchRight: {
@@ -1714,7 +1604,7 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
             // speedRatio is a speed factor: timeline = source / speedRatio
             // wider visual → lower speedRatio → slower playback (stretched)
             // narrower visual → higher speedRatio → faster playback (compressed)
-            double newExtent = dragStartLength_ + deltaSeconds;
+            double newExtent = dragStartLength_ + deltaOnAxis;
             newExtent = juce::jmax(magda::ClipOperations::MIN_CLIP_LENGTH, newExtent);
             double stretchRatio = newExtent / dragStartLength_;
             double newSpeedRatio = dragStartSpeedRatio_ / stretchRatio;
@@ -1729,7 +1619,7 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
             // speedRatio is a speed factor: timeline = source / speedRatio
             // wider visual → lower speedRatio → slower playback (stretched)
             // narrower visual → higher speedRatio → faster playback (compressed)
-            double newExtent = dragStartLength_ - deltaSeconds;
+            double newExtent = dragStartLength_ - deltaOnAxis;
             newExtent = juce::jmax(magda::ClipOperations::MIN_CLIP_LENGTH, newExtent);
             double stretchRatio = newExtent / dragStartLength_;
             double newSpeedRatio = dragStartSpeedRatio_ / stretchRatio;
@@ -1749,13 +1639,9 @@ void WaveformGridComponent::mouseDrag(const juce::MouseEvent& event) {
     {
         double bpm = timeRuler_ ? timeRuler_->getTempo() : 120.0;
         displayInfo_ = magda::ClipDisplayInfo::from(*clip, bpm, dragStartFileDuration_);
-        clipLength_ = facadeTimelineLength(*clip, bpm);
-        clipStartTime_ = facadeTimelineStart(*clip, bpm);
+        clipLength_ = axisClipLength(*clip, bpm);
+        clipStartTime_ = axisClipStart(*clip, bpm);
     }
-
-    // Use fast paint during drag
-    interactionActive_ = true;
-    lastInteractionTime_ = juce::Time::currentTimeMillis();
 
     // Repaint locally for immediate feedback
     repaint();
@@ -1793,11 +1679,12 @@ void WaveformGridComponent::mouseUp(const juce::MouseEvent& event) {
                 double a = pixelToTime(juce::jmin(x0, x1)) - startSec;
                 double b = pixelToTime(juce::jmax(x0, x1)) - startSec;
                 if (snapEnabled_) {
-                    a = snapTimeToGrid(a);
-                    b = snapTimeToGrid(b);
+                    a = snapPositionToGrid(a);
+                    b = snapPositionToGrid(b);
                 }
                 if (b > a)
-                    onCompSectionSet(a, b, lane);
+                    onCompSectionSet(displayInfo_.timelineToSource(a),
+                                     displayInfo_.timelineToSource(b), lane);
             } else if (!swiped && onTakeSelected && lane != clip->audio().currentTakeIndex) {
                 onTakeSelected(lane);
             }
@@ -2056,8 +1943,16 @@ double WaveformGridComponent::snapToNearestTransient(double time) const {
 void WaveformGridComponent::showContextMenu(const juce::MouseEvent& event) {
     juce::PopupMenu menu;
 
-    if (timeRuler_ && timeRuler_->getBarOrigin() != 0.0)
-        menu.addItem(2, "Reset Beat Grid Origin");
+    // Beat 1 is an axis position from the file start, where the borders sit.
+    const double clickAxis = pixelToTime(event.x) - getDisplayStartTime();
+    const auto [edgeStart, edgeEnd] = displayInfo_.clipEdgeSpan(clipLength_);
+    const int beatOneEdge =
+        magda::GridConstants::beatOneEdge(clickAxis, {edgeStart, edgeEnd}, horizontalZoom_);
+    const double beatOneTime = beatOneEdge == 0   ? edgeStart
+                               : beatOneEdge == 1 ? edgeEnd
+                               : snapEnabled_     ? snapPositionToGrid(clickAxis)
+                                                  : clickAxis;
+    menu.addItem(2, "Set 1 Here", onSetBeatOne != nullptr);
     menu.addSeparator();
     menu.addItem(3, "Show Pre-Marker Audio", true, showPreLoop_);
     menu.addItem(4, "Show Post-Marker Audio", true, showPostLoop_);
@@ -2095,11 +1990,10 @@ void WaveformGridComponent::showContextMenu(const juce::MouseEvent& event) {
         }
     }
 
-    menu.showMenuAsync(juce::PopupMenu::Options(), [this, markerIndex, deleteLane](int result) {
-        if (result == 2) {
-            if (timeRuler_)
-                timeRuler_->setBarOrigin(0.0);
-            repaint();
+    menu.showMenuAsync(juce::PopupMenu::Options(), [this, markerIndex, deleteLane, beatOneTime,
+                                                    beatOneEdge](int result) {
+        if (result == 2 && onSetBeatOne) {
+            onSetBeatOne(beatOneTime, beatOneEdge == 0);
         } else if (result == 3) {
             showPreLoop_ = !showPreLoop_;
             repaint();

@@ -89,6 +89,18 @@ class ProjectSerializer {
      */
     static bool saveToFile(const juce::File& file, const ProjectInfo& info);
 
+    /** @brief Writes @p json, a serialized project, to @p file as one plain document; reads no
+     *         model, so it runs on any thread (#3675). */
+    static bool writeDocument(const juce::File& file, const juce::var& json);
+
+    /** @brief Writes @p json to @p file through its store when it is versioned, else as one
+     *         document. Reads no model, so it runs on any thread (#3738). */
+    static bool writeProject(const juce::File& file, const juce::var& json);
+
+    /** @brief Turns a plain project file into a versioned one, whose saves go through its
+     *  ProjectStore (#3130). A versioned file is left as it is. */
+    static bool convertToStore(const juce::File& file);
+
     /**
      * @brief Load entire project from .mgd file
      * @param file Source file path
@@ -197,6 +209,10 @@ class ProjectSerializer {
     static SourceId stageLegacySource(std::vector<Source>& legacySources,
                                       const juce::String& filePath, double fallbackDuration);
 
+    /// One clip's MIDI events with their ids, under a take's keys, and its nextEventId (#3523).
+    static juce::var serializeMidiEventState(const MidiEventState& state);
+    static bool deserializeMidiEventState(const juce::var& json, MidiEventState& outState);
+
     /// @param legacySources when non-null, a v1 clip's source is staged into it
     ///        under a provisional id instead of being pooled. Project loading
     ///        passes one; the migration tests drive a single clip and do not.
@@ -268,6 +284,16 @@ class ProjectSerializer {
     static juce::var serializeDeviceInfo(const DeviceInfo& device);
     static bool deserializeDeviceInfo(const juce::var& json, DeviceInfo& outDevice);
 
+    /// A send and a sidechain as a device or track writes them, for restore operations (#3524).
+    static juce::var serializeSendInfo(const SendInfo& data);
+    static bool deserializeSendInfo(const juce::var& json, SendInfo& outSend);
+    static juce::var serializeSidechainConfig(const SidechainConfig& config);
+    static bool deserializeSidechainConfig(const juce::var& json, SidechainConfig& outConfig);
+
+    /// A multiband rack's crossovers as a rack writes them, for chain restores (#3525).
+    static juce::var serializeCrossovers(const std::vector<Crossover>& crossovers);
+    static bool deserializeCrossovers(const juce::var& json, std::vector<Crossover>& outCrossovers);
+
     static juce::var serializeRackInfo(const RackInfo& rack);
     static bool deserializeRackInfo(const juce::var& json, RackInfo& outRack);
 
@@ -288,6 +314,9 @@ class ProjectSerializer {
 
     static juce::var serializeAutomationPoint(const AutomationPoint& point);
     static bool deserializeAutomationPoint(const juce::var& json, AutomationPoint& outPoint);
+
+    static juce::var serializeAutomationTarget(const AutomationTarget& target);
+    static bool deserializeAutomationTarget(const juce::var& json, AutomationTarget& outTarget);
 
   private:
     /**
@@ -330,6 +359,8 @@ class ProjectSerializer {
     static void read(const ser::ObjectReader& in, RackInfo& out);
     static void read(const ser::ObjectReader& in, ChainInfo& out);
     static void read(const ser::ObjectReader& in, SendInfo& out);
+    static void read(const ser::ObjectReader& in, SidechainConfig& out);
+    static void read(const ser::ObjectReader& in, Crossover& out);
     static void read(const ser::ObjectReader& in, ClipInfo& out, double projectTempo,
                      std::vector<Source>* legacySources);
     /// The keys one set of MIDI events sits under: a clip's and a take's differ.
@@ -371,16 +402,20 @@ class ProjectSerializer {
     // Writers
     // ========================================================================
 
+    static juce::DynamicObject* writeMidiEvents(
+        const std::vector<MidiNote>& notes, const std::vector<MidiCCData>& cc,
+        const std::vector<MidiPitchBendData>& pitchBend,
+        const std::vector<MidiChannelPressureData>& pressure,
+        const std::vector<MidiPolyAftertouchData>& aftertouch,
+        const std::vector<MidiProgramChangeData>& programChanges);
     static juce::var serializeMidiNote(const MidiNote& data);
     static juce::var serializeMidiCCData(const MidiCCData& data);
     static juce::var serializeMidiPitchBendData(const MidiPitchBendData& data);
     static juce::var serializeMidiChannelPressureData(const MidiChannelPressureData& data);
     static juce::var serializeMidiPolyAftertouchData(const MidiPolyAftertouchData& data);
     static juce::var serializeMidiProgramChangeData(const MidiProgramChangeData& data);
-    static juce::var serializeSendInfo(const SendInfo& data);
     static juce::var serializeMacroLink(const MacroLink& data);
     static juce::var serializeModLink(const ModLink& data);
-    static juce::var serializeAutomationTarget(const AutomationTarget& target);
     static juce::var serializeBezierHandle(const BezierHandle& handle);
     static juce::var serializeChainNodePath(const ChainNodePath& path);
     static juce::var serializeMacroInfo(const MacroInfo& macro);

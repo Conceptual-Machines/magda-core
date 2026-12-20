@@ -119,6 +119,11 @@ void CurvePointComponent::mouseDown(const juce::MouseEvent& e) {
 }
 
 void CurvePointComponent::mouseDrag(const juce::MouseEvent& e) {
+    // A rebuild retired this component mid-gesture (CurveEditorBase::retireChildComponents).
+    if (getParentComponent() == nullptr) {
+        isDragging_ = false;
+        return;
+    }
     if (!isDragging_ || !parentEditor_)
         return;
 
@@ -143,6 +148,11 @@ void CurvePointComponent::mouseDrag(const juce::MouseEvent& e) {
 }
 
 void CurvePointComponent::mouseUp(const juce::MouseEvent& e) {
+    // A rebuild retired this component mid-gesture (CurveEditorBase::retireChildComponents).
+    if (getParentComponent() == nullptr) {
+        isDragging_ = false;
+        return;
+    }
     if (isRightClickPending_ || e.mods.isPopupMenu()) {
         isRightClickPending_ = false;
         return;
@@ -196,6 +206,8 @@ void CurvePointComponent::mouseExit(const juce::MouseEvent& e) {
 
 void CurvePointComponent::mouseDoubleClick(const juce::MouseEvent& e) {
     juce::ignoreUnused(e);
+    if (getParentComponent() == nullptr)
+        return;
     // Double-click to delete point
     if (onPointDeleted) {
         onPointDeleted(pointId_);

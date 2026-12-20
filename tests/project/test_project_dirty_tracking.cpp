@@ -196,6 +196,31 @@ TEST_CASE("Undoable commands mark the project dirty", "[project][undo]") {
     undoManager.clearHistory();
 }
 
+TEST_CASE("An unrecorded step leaves the project unsaved until the next save (#3559)",
+          "[project][undo]") {
+    auto& projectManager = magda::ProjectManager::getInstance();
+    auto& undoManager = magda::UndoManager::getInstance();
+    TempProject tempProject;
+    int mine = 0;
+    int theirs = 0;
+
+    saveToCleanState(tempProject.file());
+    undoManager.clearHistory();
+    undoManager.executeCommand(std::make_unique<MergeableValueCommand>(mine, 1));
+    undoManager.beginUnrecordedOperation();
+    undoManager.executeCommand(std::make_unique<MergeableValueCommand>(theirs, 1));
+    undoManager.endUnrecordedOperation();
+    CHECK(projectManager.isDirty());
+
+    // Undo cannot take the other copy's change back out, so this is not the saved state.
+    REQUIRE(undoManager.undo());
+    CHECK(mine == 0);
+    CHECK(projectManager.isDirty());
+
+    saveToCleanState(tempProject.file());
+    undoManager.clearHistory();
+}
+
 TEST_CASE("Opening a project drops the previous project's undo history", "[project][undo]") {
     auto& projectManager = magda::ProjectManager::getInstance();
     auto& undoManager = magda::UndoManager::getInstance();
@@ -205,7 +230,7 @@ TEST_CASE("Opening a project drops the previous project's undo history", "[proje
     undoManager.clearHistory();
 
     // Save after the edit so the load below starts from a clean project and
-    // does not raise the unsaved-changes prompt — the history must survive the
+    // does not raise the unsaved-changes prompt - the history must survive the
     // save and be dropped only by the project boundary.
     undoManager.executeCommand(std::make_unique<NoOpCommand>());
     saveToCleanState(tempProject.file());

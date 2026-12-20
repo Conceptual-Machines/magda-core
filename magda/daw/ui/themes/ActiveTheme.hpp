@@ -285,10 +285,9 @@ enum class ColourRole : std::size_t {
     MIDI_TOOL_ACTIVE_BORDER,
     MIDI_ROW_OUT,
     MIDI_ROW_IN,
-    MIDI_ROW_ROOT,
+    MIDI_SCALE,
     MIDI_ROW_LINE,
     MIDI_KEY_WHITE,
-    MIDI_KEY_WHITE_OUT,
     MIDI_KEY_BLACK,
     MIDI_PLAYHEAD,
     MIDI_NOTE,
@@ -632,10 +631,9 @@ class ActiveTheme {
     static constexpr auto MIDI_TOOL_ACTIVE_BORDER = ColourRole::MIDI_TOOL_ACTIVE_BORDER;
     static constexpr auto MIDI_ROW_OUT = ColourRole::MIDI_ROW_OUT;
     static constexpr auto MIDI_ROW_IN = ColourRole::MIDI_ROW_IN;
-    static constexpr auto MIDI_ROW_ROOT = ColourRole::MIDI_ROW_ROOT;
+    static constexpr auto MIDI_SCALE = ColourRole::MIDI_SCALE;
     static constexpr auto MIDI_ROW_LINE = ColourRole::MIDI_ROW_LINE;
     static constexpr auto MIDI_KEY_WHITE = ColourRole::MIDI_KEY_WHITE;
-    static constexpr auto MIDI_KEY_WHITE_OUT = ColourRole::MIDI_KEY_WHITE_OUT;
     static constexpr auto MIDI_KEY_BLACK = ColourRole::MIDI_KEY_BLACK;
     static constexpr auto MIDI_PLAYHEAD = ColourRole::MIDI_PLAYHEAD;
     static constexpr auto MIDI_NOTE = ColourRole::MIDI_NOTE;

@@ -8,6 +8,8 @@
 #include "../PanelContent.hpp"
 #include "BaseInspector.hpp"
 #include "core/SelectionManager.hpp"
+#include "core/ViewModeController.hpp"
+#include "ui/state/ModeContent.hpp"
 
 namespace magda {
 class TimelineController;
@@ -26,11 +28,16 @@ namespace magda::daw::ui {
  * - Shows "No selection" message when nothing is selected
  * - Scrolls an inspector taller than the panel
  * - Shows a mod or macro selection as its owner's inspector with that item open
+ * - Shows the current view mode's section above it, or in its place (#3592)
  *
  * This architecture keeps each inspector focused (~200-1000 LOC) and
  * makes it easy to add new inspector types in the future.
  */
-class InspectorContainer : public PanelContent, public magda::SelectionManagerListener {
+class InspectorContainer : public PanelContent,
+                           public magda::SelectionManagerListener,
+                           public magda::ViewModeListener,
+                           private juce::ChangeListener,
+                           private juce::ComponentListener {
   public:
     InspectorContainer();
     ~InspectorContainer() override;
@@ -71,6 +78,14 @@ class InspectorContainer : public PanelContent, public magda::SelectionManagerLi
     void modsPanelSelectionChanged(const magda::ModsPanelSelection& selection) override;
     void macrosPanelSelectionChanged(const magda::MacrosPanelSelection& selection) override;
 
+    // ViewModeListener interface
+    void viewModeChanged(magda::ViewMode mode, const magda::AudioEngineProfile& profile) override;
+
+    /// The current mode's section, if it has one.
+    juce::Component* modeSection() const {
+        return modeSection_.get();
+    }
+
   private:
     // Current inspector (nullptr when no selection)
     std::unique_ptr<BaseInspector> currentInspector_;
@@ -79,6 +94,9 @@ class InspectorContainer : public PanelContent, public magda::SelectionManagerLi
     // No selection message
     juce::Label noSelectionLabel_;
 
+    // The mode's section above the selection's inspector, in the viewport.
+    juce::Component stack_;
+    magda::ModeInspectorSlot modeSection_;
     juce::Viewport viewport_;
     bool layingOut_ = false;
 
@@ -92,6 +110,10 @@ class InspectorContainer : public PanelContent, public magda::SelectionManagerLi
     /// Sizes the inspector to the panel, or to its preferred height when that is taller.
     void layoutInspector();
     void showModulationSelection();
+    void syncModeSection();
+    void changeListenerCallback(juce::ChangeBroadcaster* source) override;
+    void componentMovedOrResized(juce::Component& component, bool wasMoved,
+                                 bool wasResized) override;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(InspectorContainer)
 };

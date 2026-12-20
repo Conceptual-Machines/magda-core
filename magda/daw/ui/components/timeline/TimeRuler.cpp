@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "ActiveTheme.hpp"
 #include "CursorManager.hpp"
@@ -44,13 +45,92 @@ void TimeRuler::paint(juce::Graphics& g) {
     // Draw based on mode
     if (displayMode == DisplayMode::Seconds) {
         drawSecondsMode(g);
+        drawClipMarkers(g);
     } else {
         drawBarsBeatsMode(g);
     }
 }
 
+void TimeRuler::setClipMarkersEnabled(bool enabled) {
+    if (clipMarkersEnabled_ != enabled) {
+        clipMarkersEnabled_ = enabled;
+        repaint();
+    }
+}
+
+TimeRuler::ClipEdge TimeRuler::clipEdgeAt(int x, int y) const {
+    if (!clipMarkersEnabled_ || markerEnd() <= markerStart() ||
+        y < getHeight() - CLIP_FLAG_SIZE - 3)
+        return ClipEdge::None;
+    const int startX = positionToPixel(markerStart());
+    const int endX = positionToPixel(markerEnd());
+    const int toStart = std::abs(x - startX);
+    const int toEnd = std::abs(x - endX);
+    constexpr int reach = 6;
+    if (toStart > reach && toEnd > reach)
+        return ClipEdge::None;
+    return toStart <= toEnd ? ClipEdge::Start : ClipEdge::End;
+}
+
+void TimeRuler::setOtherClipSpans(std::vector<std::pair<double, double>> spans) {
+    if (otherClipSpans_ != spans) {
+        otherClipSpans_ = std::move(spans);
+        repaint();
+    }
+}
+
+void TimeRuler::clearTickUnder(juce::Graphics& g, int x) const {
+    const int top = getHeight() - tickHeightMajor();
+    g.setColour(
+        ActiveTheme::getColour(compact_ ? ActiveTheme::MIDI_LANE : ActiveTheme::BACKGROUND_ALT));
+    g.fillRect(x, top, 1, getHeight() - 1 - top);
+    g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER));
+    g.fillRect(x, getHeight() - 1, 1, 1);
+}
+
+void TimeRuler::drawClipMarkers(juce::Graphics& g) const {
+    // A downward triangle at each edge, the playhead's shape and place so the playhead hides it.
+    const auto bottom = static_cast<float>(getHeight() - 1);
+    const auto top = static_cast<float>(getHeight() - tickHeightMajor());
+    const auto flag = static_cast<float>(CLIP_FLAG_SIZE);
+    const auto width = static_cast<float>(getWidth());
+    const auto colour = ActiveTheme::getColour(ActiveTheme::CLIP_BOUNDARY);
+    const auto drawFlags = [&](double start, double end, float alpha) {
+        // Opaque, so a tick under a flag never shows through it.
+        const auto background =
+            ActiveTheme::getColour(compact_ ? ActiveTheme::MIDI_LANE : ActiveTheme::BACKGROUND_ALT);
+        const auto fill = background.interpolatedWith(colour.withAlpha(1.0f), alpha);
+        for (const double time : {start, end}) {
+            const int column = positionToPixel(time);
+            const auto x = static_cast<float>(column);
+            if (x < -flag || x > width + flag)
+                continue;
+            clearTickUnder(g, column);
+            g.setColour(fill);
+            juce::Path triangle;
+            triangle.addTriangle(x - flag, top, x + flag, top, x, bottom);
+            g.fillPath(triangle);
+        }
+    };
+
+    for (const auto& [start, end] : otherClipSpans_)
+        drawFlags(start, end, 0.45f);
+
+    if (!clipMarkersEnabled_ || markerEnd() <= markerStart())
+        return;
+    const bool dragging = clipEdgeDrag_ != ClipEdge::None;
+    drawFlags(dragging ? clipDragStart_ : markerStart(), dragging ? clipDragEnd_ : markerEnd(),
+              1.0f);
+}
+
 void TimeRuler::resized() {
     initLoopInteraction();
+}
+
+void TimeRuler::setUnit(Unit unit) {
+    unit_ = unit;
+    initLoopInteraction();
+    repaint();
 }
 
 void TimeRuler::setZoom(double pixelsPerBeat) {
@@ -58,8 +138,8 @@ void TimeRuler::setZoom(double pixelsPerBeat) {
     repaint();
 }
 
-void TimeRuler::setTimelineLength(double lengthInSeconds) {
-    timelineLength = lengthInSeconds;
+void TimeRuler::setTimelineLength(double length) {
+    timelineLength = length;
     repaint();
 }
 
@@ -94,14 +174,14 @@ void TimeRuler::setSnapEnabled(bool enabled) {
     snapEnabled = enabled;
 }
 
-void TimeRuler::setTimeOffset(double offsetSeconds) {
-    timeOffset = offsetSeconds;
+void TimeRuler::setTimeOffset(double offset) {
+    timeOffset = offset;
     repaint();
 }
 
-void TimeRuler::setBarOrigin(double originSeconds) {
-    if (barOriginSeconds != originSeconds) {
-        barOriginSeconds = originSeconds;
+void TimeRuler::setBarOrigin(double origin) {
+    if (barOrigin != origin) {
+        barOrigin = origin;
         repaint();
     }
 }
@@ -111,32 +191,27 @@ void TimeRuler::setRelativeMode(bool relative) {
     repaint();
 }
 
-void TimeRuler::setClipLength(double lengthSeconds) {
-    clipLength = lengthSeconds;
+void TimeRuler::setClipLength(double length) {
+    clipLength = length;
     repaint();
 }
 
-void TimeRuler::setClipContentOffset(double offsetSeconds) {
-    clipContentOffset = offsetSeconds;
-    repaint();
-}
-
-void TimeRuler::setPlayheadPosition(double positionSeconds) {
-    if (playheadPosition != positionSeconds) {
-        playheadPosition = positionSeconds;
+void TimeRuler::setPlayheadPosition(double position) {
+    if (playheadPosition != position) {
+        playheadPosition = position;
         repaint();
     }
 }
 
-void TimeRuler::setPlayheadHandlePosition(double positionSeconds) {
-    if (playheadHandlePosition_ != positionSeconds) {
-        playheadHandlePosition_ = positionSeconds;
+void TimeRuler::setPlayheadHandlePosition(double position) {
+    if (playheadHandlePosition_ != position) {
+        playheadHandlePosition_ = position;
         repaint();
     }
 }
 
-void TimeRuler::setEditCursorPosition(double positionSeconds, bool blinkVisible) {
-    editCursorPosition_ = positionSeconds;
+void TimeRuler::setEditCursorPosition(double position, bool blinkVisible) {
+    editCursorPosition_ = position;
     editCursorVisible_ = blinkVisible;
     repaint();
 }
@@ -146,17 +221,16 @@ void TimeRuler::setLeftPadding(int padding) {
     repaint();
 }
 
-void TimeRuler::setLoopRegion(double offsetSeconds, double lengthSeconds, bool enabled,
-                              bool active) {
-    loopOffset = offsetSeconds;
-    loopLength = lengthSeconds;
+void TimeRuler::setLoopRegion(double offset, double length, bool enabled, bool active) {
+    loopOffset = offset;
+    loopLength = length;
     loopEnabled = enabled;
     loopActive = active;
 
     // Sync loop interaction helper with absolute pixel coordinates
     // Don't reset during an active drag — it causes feedback loops
     if (!loopInteraction_.isDragging()) {
-        if (enabled && lengthSeconds > 0.0) {
+        if (enabled && length > 0.0) {
             double loopStartTime = relativeMode ? loopOffset : (timeOffset + loopOffset);
             double loopEndTime = loopStartTime + loopLength;
             loopInteraction_.setLoopRange(loopStartTime, loopEndTime, true);
@@ -169,10 +243,11 @@ void TimeRuler::setLoopRegion(double offsetSeconds, double lengthSeconds, bool e
     repaint();
 }
 
-void TimeRuler::setLoopPhaseMarker(double positionSeconds, bool visible) {
-    loopPhasePosition = positionSeconds;
+void TimeRuler::setLoopPhaseMarker(double position, bool visible) {
+    loopPhasePosition = position;
     loopPhaseVisible = visible;
-    loopPhaseHoverOnly = !visible && loopEnabled && positionSeconds == 0.0;
+    // No phase: the marker sits on the loop start, revealed on hover.
+    loopPhaseHoverOnly = !visible && loopEnabled && (position == 0.0 || position == loopOffset);
     repaint();
 }
 
@@ -207,12 +282,23 @@ void TimeRuler::mouseDown(const juce::MouseEvent& event) {
     // Alt+click near phase marker → start phase drag
     if (event.mods.isAltDown() && loopEnabled && (loopPhaseVisible || loopPhaseHoverOnly)) {
         double phaseTime = relativeMode ? loopPhasePosition : (timeOffset + loopPhasePosition);
-        int phaseX = timeToPixel(phaseTime);
+        int phaseX = positionToPixel(phaseTime);
         if (std::abs(event.x - phaseX) <= 8) {
             dragMode = DragMode::PhaseDrag;
             setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
             return;
         }
+    }
+
+    if (const auto edge = clipEdgeAt(event.x, event.y); edge != ClipEdge::None) {
+        clipEdgeDrag_ = edge;
+        clipDragStart_ = markerStart();
+        clipDragEnd_ = markerEnd();
+        clipDragMin_ = clipStartFloor_.value_or(relativeMode ? -timeOffset : 0.0);
+        clipDragFrom_ = edge == ClipEdge::Start ? clipDragStart_ : clipDragEnd_;
+        clipDragReported_ = false;
+        setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
+        return;
     }
 
     // Try loop marker interaction first
@@ -227,26 +313,44 @@ void TimeRuler::mouseDown(const juce::MouseEvent& event) {
     dragGestureAxis = GestureAxis::Vertical;
 
     // Capture anchor time at mouse position
-    zoomAnchorTime = pixelToTime(event.x);
-    zoomAnchorTime = juce::jlimit(0.0, timelineLength, zoomAnchorTime);
+    zoomAnchor = pixelToPosition(event.x);
+    zoomAnchor = juce::jlimit(0.0, timelineLength, zoomAnchor);
 }
 
 void TimeRuler::mouseDrag(const juce::MouseEvent& event) {
     // Phase marker drag
     if (dragMode == DragMode::PhaseDrag) {
-        double newPhaseTime = pixelToTime(event.x);
+        double newPhaseTime = pixelToPosition(event.x);
         // Convert to relative time if needed
         if (!relativeMode) {
             newPhaseTime -= timeOffset;
         }
         newPhaseTime = juce::jmax(0.0, newPhaseTime);
-        newPhaseTime = snapTimeToGrid(newPhaseTime);
+        newPhaseTime = snapPosition(newPhaseTime);
         // Clamp to loop length
         if (loopLength > 0.0) {
             newPhaseTime = juce::jmin(newPhaseTime, loopOffset + loopLength);
         }
         if (onPhaseMarkerChanged) {
             onPhaseMarkerChanged(newPhaseTime);
+        }
+        return;
+    }
+
+    if (clipEdgeDrag_ != ClipEdge::None) {
+        // A clip keeps at least a sixteenth, and its start stays on the timeline.
+        const double minLength = fromBeats(0.25);
+        const double time = snappedPositionAt(event.x);
+        const bool startEdge = clipEdgeDrag_ == ClipEdge::Start;
+        auto& edge = startEdge ? clipDragStart_ : clipDragEnd_;
+        const double moved = startEdge ? juce::jlimit(clipDragMin_, clipDragEnd_ - minLength, time)
+                                       : juce::jmax(clipDragStart_ + minLength, time);
+        if (std::abs(moved - edge) > 1e-9) {
+            edge = moved;
+            repaint();
+            clipDragReported_ = true;
+            if (onClipEdgeDragged)
+                onClipEdgeDragged(startEdge, edge, false);
         }
         return;
     }
@@ -295,7 +399,7 @@ void TimeRuler::mouseDrag(const juce::MouseEvent& event) {
         }
 
         if (onZoomChanged) {
-            onZoomChanged(newZoom, zoomAnchorTime, mouseDownX);
+            onZoomChanged(newZoom, zoomAnchor, mouseDownX);
         }
     } else if (dragMode == DragMode::Scrolling) {
         // Calculate scroll delta (inverted - drag right scrolls left)
@@ -314,17 +418,29 @@ void TimeRuler::mouseUp(const juce::MouseEvent& event) {
 
     if (dragMode == DragMode::PhaseDrag) {
         if (onPhaseDragEnded) {
-            double finalPhaseTime = pixelToTime(event.x);
+            double finalPhaseTime = pixelToPosition(event.x);
             if (!relativeMode)
                 finalPhaseTime -= timeOffset;
             finalPhaseTime = juce::jmax(0.0, finalPhaseTime);
-            finalPhaseTime = snapTimeToGrid(finalPhaseTime);
+            finalPhaseTime = snapPosition(finalPhaseTime);
             if (loopLength > 0.0)
                 finalPhaseTime = juce::jmin(finalPhaseTime, loopOffset + loopLength);
             onPhaseDragEnded(finalPhaseTime);
         }
         dragMode = DragMode::None;
         setMouseCursor(cursorAt(event.x, event.y, event.mods));
+        return;
+    }
+
+    if (clipEdgeDrag_ != ClipEdge::None) {
+        const bool startEdge = clipEdgeDrag_ == ClipEdge::Start;
+        const double edge = startEdge ? clipDragStart_ : clipDragEnd_;
+        clipEdgeDrag_ = ClipEdge::None;
+        // A drag that moved and came back still finishes: the live updates changed the clip.
+        if ((clipDragReported_ || std::abs(edge - clipDragFrom_) > 1e-9) && onClipEdgeDragged)
+            onClipEdgeDragged(startEdge, edge, true);
+        setMouseCursor(cursorAt(event.x, event.y, event.mods));
+        repaint();
         return;
     }
 
@@ -341,11 +457,11 @@ void TimeRuler::mouseUp(const juce::MouseEvent& event) {
         int deltaY = std::abs(event.y - mouseDownY);
 
         if (deltaX <= DRAG_THRESHOLD && deltaY <= DRAG_THRESHOLD) {
-            double time = pixelToTime(event.x);
+            double time = pixelToPosition(event.x);
             if (time >= 0.0 && time <= timelineLength) {
                 const bool bypassSnap = event.mods.isAltDown();
                 if (!bypassSnap)
-                    time = snapTimeToGrid(time);
+                    time = snappedPositionAt(event.x);
                 // The lens area above only zooms; a click there places nothing.
                 if (pressOnTicks_ && onPlayheadPositionClicked)
                     onPlayheadPositionClicked(time, bypassSnap);
@@ -370,11 +486,11 @@ void TimeRuler::mouseDoubleClick(const juce::MouseEvent& event) {
     }
 
     // A double-click on the time ticks places the edit cursor.
-    double time = pixelToTime(event.x);
+    double time = pixelToPosition(event.x);
     if (time >= 0.0 && time <= timelineLength) {
         const bool bypassSnap = event.mods.isAltDown();
         if (!bypassSnap)
-            time = snapTimeToGrid(time);
+            time = snappedPositionAt(event.x);
         if (onEditCursorRequested)
             onEditCursorRequested(time, bypassSnap);
     }
@@ -412,11 +528,14 @@ juce::MouseCursor TimeRuler::cursorAt(int x, int y, juce::ModifierKeys mods) con
     // Alt+hover near phase marker shows resize cursor
     if (mods.isAltDown() && loopEnabled && (loopPhaseVisible || loopPhaseHoverOnly)) {
         double phaseTime = relativeMode ? loopPhasePosition : (timeOffset + loopPhasePosition);
-        int phaseX = timeToPixel(phaseTime);
+        int phaseX = positionToPixel(phaseTime);
         if (std::abs(x - phaseX) <= 8) {
             desiredCursor = juce::MouseCursor::LeftRightResizeCursor;
         }
     }
+
+    if (clipEdgeAt(x, y) != ClipEdge::None)
+        return juce::MouseCursor::LeftRightResizeCursor;
 
     // Always consult loopInteraction for the cursor — its hit-zone may extend
     // a few pixels above the visible strip, and previously gating on a strict
@@ -438,7 +557,7 @@ void TimeRuler::mouseMove(const juce::MouseEvent& event) {
     // Check proximity to phase marker for hover display
     if (loopPhaseHoverOnly) {
         double phaseTime = relativeMode ? loopPhasePosition : (timeOffset + loopPhasePosition);
-        int phaseX = timeToPixel(phaseTime);
+        int phaseX = positionToPixel(phaseTime);
         bool wasHovered = loopPhaseHovered;
         loopPhaseHovered = std::abs(event.x - phaseX) <= 8;
         if (loopPhaseHovered != wasHovered) {
@@ -477,16 +596,18 @@ void TimeRuler::drawSecondsMode(juce::Graphics& g) {
     // Calculate marker interval based on zoom
     double interval = calculateMarkerInterval();
 
-    // Find first visible time
-    double startTime = pixelToTime(0);
+    // Labels are seconds at the ruler's tempo, whatever its unit.
+    const double secondsPerBeat = 60.0 / tempo;
+    double startTime = pixelToBeats(0) * secondsPerBeat;
     startTime = std::floor(startTime / interval) * interval;
     startTime = std::max<double>(startTime, 0);
+    const double endTime = toBeats(timelineLength) * secondsPerBeat;
 
     // Draw markers
     g.setFont(11.0f);
 
-    for (double time = startTime; time <= timelineLength; time += interval) {
-        int x = timeToPixel(time);
+    for (double time = startTime; time <= endTime; time += interval) {
+        int x = beatsToPixel(time / secondsPerBeat);
 
         if (x < 0)
             continue;
@@ -571,16 +692,14 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
     }
 
     int currentScrollOffset = linkedViewport ? linkedViewport->getViewPositionX() : scrollOffset;
-    double barOriginBeats = barOriginSeconds * tempo / 60.0;
+    double barOriginBeats = toBeats(barOrigin);
 
-    double firstVisibleBeat = (currentScrollOffset - leftPadding) / zoom + barOriginBeats;
-    firstVisibleBeat = std::max(firstVisibleBeat, barOriginBeats);
-
-    auto startStep =
+    // Bars count from the origin; those before it read 0, -1, ... back to the timeline's start.
+    const double firstVisibleBeat = std::max(0.0, (currentScrollOffset - leftPadding) / zoom);
+    const auto startStep =
         static_cast<long long>(std::floor((firstVisibleBeat - barOriginBeats) / intervalBeats));
-    startStep = std::max<long long>(startStep, 0);
 
-    double totalTimelineBeats = timelineLength * tempo / 60.0;
+    double totalTimelineBeats = toBeats(timelineLength);
     // Determine which musical subdivision level to label (must be power-of-2 division of a beat).
     // We pick the coarsest level where labels fit without overlap (~65px per label).
     // Levels: 1/2 beat, 1/4, 1/8, 1/16, 1/32 — we never label finer than 1/32.
@@ -616,13 +735,13 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
     // Pass 1: Draw grid ticks only (no labels)
     for (long long step = startStep;; ++step) {
         double beat = barOriginBeats + step * intervalBeats;
-        if (beat > barOriginBeats + totalTimelineBeats)
+        if (beat > totalTimelineBeats)
             break;
 
         int x = static_cast<int>(std::round(beat * zoom)) - currentScrollOffset + leftPadding;
         if (x > width)
             break;
-        if (x < 0)
+        if (x < 0 || beat < 0.0)
             continue;
 
         if (gridAligned) {
@@ -653,19 +772,18 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
     // Pass 2: Bar labels (highest priority — always drawn when interval allows)
     {
         // Iterate by bar
-        auto startBarStep = static_cast<long long>(
+        const auto startBarStep = static_cast<long long>(
             std::floor((firstVisibleBeat - barOriginBeats) / barLengthBeats));
-        startBarStep = std::max<long long>(startBarStep, 0);
 
         for (long long barStep = startBarStep;; ++barStep) {
             double beat = barOriginBeats + barStep * barLengthBeats;
-            if (beat > barOriginBeats + totalTimelineBeats)
+            if (beat > totalTimelineBeats)
                 break;
 
             int x = static_cast<int>(std::round(beat * zoom)) - currentScrollOffset + leftPadding;
             if (x > width)
                 break;
-            if (x < 0)
+            if (x < 0 || beat < 0.0)
                 continue;
 
             int bar = static_cast<int>(barStep) + 1;
@@ -686,28 +804,28 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
 
     // Pass 3: Beat labels (skip beat 1 = bar start, check overlap with bar labels)
     if (pixelsPerBeat >= 20) {
-        auto startBeatStep =
+        const auto startBeatStep =
             static_cast<long long>(std::floor((firstVisibleBeat - barOriginBeats) / sigBeat));
-        startBeatStep = std::max<long long>(startBeatStep, 0);
 
         for (long long beatStep = startBeatStep;; ++beatStep) {
             double beat = barOriginBeats + static_cast<double>(beatStep) * sigBeat;
-            if (beat > barOriginBeats + totalTimelineBeats)
+            if (beat > totalTimelineBeats)
                 break;
 
             int x = static_cast<int>(std::round(beat * zoom)) - currentScrollOffset + leftPadding;
             if (x > width)
                 break;
-            if (x < 0)
+            if (x < 0 || beat < 0.0)
                 continue;
 
             auto beatsFromOrigin = static_cast<double>(beatStep) * sigBeat;
-            double barRemainder = std::fmod(beatsFromOrigin, barLengthBeats);
+            const double barIndex = std::floor((beatsFromOrigin + 0.001) / barLengthBeats);
+            double barRemainder = beatsFromOrigin - barIndex * barLengthBeats;
             bool isBarStart = barRemainder < 0.001 || barRemainder > barLengthBeats - 0.001;
             if (isBarStart)
                 continue;
 
-            int bar = static_cast<int>((beatsFromOrigin + 0.001) / barLengthBeats) + 1;
+            int bar = static_cast<int>(barIndex) + 1;
             int beatInBar = static_cast<int>(std::round(barRemainder / sigBeat)) + 1;
 
             // Uniform interval: show every Nth beat within each bar (0-based index)
@@ -738,20 +856,19 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
     // Pass 4: Subdivision labels at musically meaningful positions
     if (subdivLabelBeats > 0.0 && gridAligned) {
         // Iterate at the subdivision label level (not at grid resolution)
-        auto startSubdivStep = static_cast<long long>(
+        const auto startSubdivStep = static_cast<long long>(
             std::floor((firstVisibleBeat - barOriginBeats) / subdivLabelBeats));
-        startSubdivStep = std::max<long long>(startSubdivStep, 0);
 
         for (long long subdivStep = startSubdivStep;; ++subdivStep) {
             double beatsFromOrigin = subdivStep * subdivLabelBeats;
             double beat = barOriginBeats + beatsFromOrigin;
-            if (beat > barOriginBeats + totalTimelineBeats)
+            if (beat > totalTimelineBeats)
                 break;
 
             int x = static_cast<int>(std::round(beat * zoom)) - currentScrollOffset + leftPadding;
             if (x > width)
                 break;
-            if (x < 0)
+            if (x < 0 || beat < 0.0)
                 continue;
 
             // Skip positions that are bar or beat starts (already labeled)
@@ -760,11 +877,10 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
             if (isBarStart || isBeatStart)
                 continue;
 
-            double beatsInBar = std::fmod(beatsFromOrigin, barLengthBeats);
-            if (beatsInBar < 0)
-                beatsInBar += barLengthBeats;
+            const double barIndex = std::floor(beatsFromOrigin / barLengthBeats);
+            double beatsInBar = beatsFromOrigin - barIndex * barLengthBeats;
 
-            int bar = static_cast<int>(beatsFromOrigin / barLengthBeats) + 1;
+            int bar = static_cast<int>(barIndex) + 1;
             int beatInBar = static_cast<int>(beatsInBar / sigBeat) + 1;
             double subdivInBeat = std::fmod(beatsInBar, sigBeat);
 
@@ -808,8 +924,8 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
         double loopStartTime = relativeMode ? loopOffset : (timeOffset + loopOffset);
         double loopEndTime = loopStartTime + loopLength;
 
-        int loopStartX = timeToPixel(loopStartTime);
-        int loopEndX = timeToPixel(loopEndTime);
+        int loopStartX = positionToPixel(loopStartTime);
+        int loopEndX = positionToPixel(loopEndTime);
 
         if (loopEndX >= 0 && loopStartX <= width) {
             LoopStripRenderer::draw(g, static_cast<float>(loopStartX), static_cast<float>(loopEndX),
@@ -817,10 +933,13 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
         }
     }
 
+    // Clip markers sit behind the phase marker, the edit cursor and the playhead.
+    drawClipMarkers(g);
+
     // Draw loop phase marker (yellow)
     if ((loopPhaseVisible || loopPhaseHovered) && loopEnabled) {
         double phaseTime = relativeMode ? loopPhasePosition : (timeOffset + loopPhasePosition);
-        int phaseX = timeToPixel(phaseTime);
+        int phaseX = positionToPixel(phaseTime);
         if (phaseX >= 0 && phaseX <= width) {
             auto col = ActiveTheme::getColour(ActiveTheme::OFFSET_MARKER);
             float alpha = loopPhaseVisible ? 1.0f : 0.4f;
@@ -840,7 +959,7 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
     if (editCursorPosition_ >= 0.0 && editCursorVisible_) {
         double displayTime =
             relativeMode ? (editCursorPosition_ - timeOffset) : editCursorPosition_;
-        int cursorX = timeToPixel(displayTime);
+        int cursorX = positionToPixel(displayTime);
         if (cursorX >= 0 && cursorX <= width) {
             g.setColour(juce::Colours::black.withAlpha(0.5f));
             g.drawLine(static_cast<float>(cursorX - 1), 0.f, static_cast<float>(cursorX - 1),
@@ -855,14 +974,16 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
 
     // Draw global playhead/edit handle in the lower strip.
     if (playheadHandlePosition_ >= 0.0) {
-        int handleX = timeToPixel(playheadHandlePosition_);
+        int handleX = positionToPixel(playheadHandlePosition_);
         if (handleX >= 0 && handleX <= width) {
             int tickAreaTop = height - tickHeightMajor();
+            clearTickUnder(g, handleX);
             g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
 
             // Size the triangle to the playhead band (the tick area below the
             // label divider) so it fills that rectangle instead of poking past
             // the ruler bottom into the grid.
+            // Centred on x, as the editor's playhead and clip edge lines below it are.
             juce::Path triangle;
             const auto x = static_cast<float>(handleX);
             const auto yTop = static_cast<float>(tickAreaTop);
@@ -875,7 +996,7 @@ void TimeRuler::drawBarsBeatsMode(juce::Graphics& g) {
     // Playhead tick if playing; the owner has already placed it on this ruler's axis. Editor
     // rulers leave it to the editor's playback line, as the arrangement does.
     if (playheadPosition >= 0.0 && !compact_) {
-        int playheadX = timeToPixel(playheadPosition);
+        int playheadX = positionToPixel(playheadPosition);
         if (playheadX >= 0 && playheadX <= width) {
             int tickAreaTop = height - tickHeightMajor();
             g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
@@ -928,51 +1049,58 @@ juce::String TimeRuler::formatTimeLabel(double time, double interval) {
     }
 }
 
-juce::String TimeRuler::formatBarsBeatsLabel(double time) const {
-    double secondsPerBeat = 60.0 / tempo * signatureBeatLength(timeSigDenominator);
-    double secondsPerBar = 60.0 / tempo * getBeatsPerBar();
-
-    int bar = static_cast<int>(time / secondsPerBar) + 1;
-    double remainder = std::fmod(time, secondsPerBar);
-    int beat = static_cast<int>(remainder / secondsPerBeat) + 1;
-
-    return juce::String::formatted("%d.%d", bar, beat);
+double TimeRuler::toBeats(double position) const {
+    return unit_ == Unit::Beats ? position : position * tempo / 60.0;
 }
 
-double TimeRuler::pixelToTime(int pixel) const {
-    // Use linked viewport's position for real-time scroll sync
-    // zoom is ppb, so pixel→beats→seconds
-    int currentScrollOffset = linkedViewport ? linkedViewport->getViewPositionX() : scrollOffset;
-    if (zoom > 0 && tempo > 0) {
-        double beats = (pixel + currentScrollOffset - leftPadding) / zoom;
-        return beats * 60.0 / tempo;
-    }
-    return 0.0;
+double TimeRuler::fromBeats(double beats) const {
+    return unit_ == Unit::Beats ? beats : beats * 60.0 / tempo;
 }
 
-int TimeRuler::timeToPixel(double time) const {
+double TimeRuler::pixelToBeats(int pixel) const {
     // Use linked viewport's position for real-time scroll sync
-    // zoom is ppb, so seconds→beats→pixel
     int currentScrollOffset = linkedViewport ? linkedViewport->getViewPositionX() : scrollOffset;
-    double beats = time * tempo / 60.0;
+    return zoom > 0 ? (pixel + currentScrollOffset - leftPadding) / zoom : 0.0;
+}
+
+int TimeRuler::beatsToPixel(double beats) const {
+    int currentScrollOffset = linkedViewport ? linkedViewport->getViewPositionX() : scrollOffset;
     return static_cast<int>(std::round(beats * zoom)) - currentScrollOffset + leftPadding;
 }
 
-double TimeRuler::snapTimeToGrid(double time) const {
-    if (!snapEnabled || tempo <= 0.0)
-        return time;
+double TimeRuler::pixelToPosition(int pixel) const {
+    return fromBeats(pixelToBeats(pixel));
+}
 
-    double secondsPerBeat = 60.0 / tempo;
-    double beat = time / secondsPerBeat;
-    double grid = gridResolutionBeats > 0.0 ? gridResolutionBeats : 1.0;
-    return std::round(beat / grid) * grid * secondsPerBeat;
+int TimeRuler::positionToPixel(double position) const {
+    return beatsToPixel(toBeats(position));
+}
+
+double TimeRuler::snapBeatsToGrid(double beats) const {
+    if (!snapEnabled)
+        return beats;
+
+    // The grid counts from the bar origin, where the drawn lines start.
+    const double origin = toBeats(barOrigin);
+    const double grid = gridResolutionBeats > 0.0 ? gridResolutionBeats : 1.0;
+    return origin + std::round((beats - origin) / grid) * grid;
+}
+
+double TimeRuler::snapPosition(double position) const {
+    if (!snapEnabled)
+        return position;
+    return fromBeats(snapBeatsToGrid(toBeats(position)));
+}
+
+double TimeRuler::snappedPositionAt(int pixel) const {
+    return fromBeats(snapBeatsToGrid(pixelToBeats(pixel)));
 }
 
 void TimeRuler::initLoopInteraction() {
     LoopMarkerInteraction::Host host;
-    host.pixelToPosition = [this](int pixel) { return pixelToTime(pixel); };
-    host.positionToPixel = [this](double time) { return timeToPixel(time); };
-    host.snapPosition = [this](double time) -> double { return snapTimeToGrid(time); };
+    host.pixelToPosition = [this](int pixel) { return pixelToPosition(pixel); };
+    host.positionToPixel = [this](double position) { return positionToPixel(position); };
+    host.snapPosition = [this](double position) -> double { return snapPosition(position); };
     host.onLoopChanged = [this](double start, double end) {
         if (onLoopRegionChanged)
             onLoopRegionChanged(start, end);

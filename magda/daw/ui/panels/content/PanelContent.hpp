@@ -29,7 +29,8 @@ enum class PanelContentType {
     DrumGridClipView,
     ChordClipView,
     AutomationClipEditor,
-    AudioClipProperties
+    AudioClipProperties,
+    Versions
 };
 
 /**
@@ -159,6 +160,6 @@ std::optional<PanelContentType> contentTypeFromId(const juce::String& id);
 
 /** Every PanelContentType, in declaration order. Backs the reverse id lookup;
  *  a new content type belongs here as well as in getContentTypeId. */
-std::array<PanelContentType, 14> allContentTypes();
+std::array<PanelContentType, 15> allContentTypes();
 
 }  // namespace magda::daw::ui

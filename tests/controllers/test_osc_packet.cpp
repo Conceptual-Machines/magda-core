@@ -268,7 +268,7 @@ TEST_CASE("An unknown type tag is rejected rather than guessed past", "[osc][pac
 
 TEST_CASE("A non-ASCII address is rejected", "[osc][packet]") {
     // OSC 1.0 says so, parseOscAddress would reject it a byte later, and
-    // juce::StringRef asserts on it — which from an unauthenticated UDP port
+    // juce::StringRef asserts on it - which from an unauthenticated UDP port
     // would be a debug-build crash rather than a dropped packet.
     std::vector<char> bytes;
     std::string address = "/th";

@@ -9,11 +9,13 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
 #include "ProjectInfo.hpp"
 #include "RecoverySession.hpp"
+#include "serialization/ProjectStore.hpp"
 
 namespace magda {
 
@@ -67,6 +69,9 @@ class ProjectManagerListener {
     /// Tempo, time signature, loop settings, or another persisted project
     /// property changed without replacing the project.
     virtual void projectPropertiesChanged() {}
+
+    /// A version was committed; a restore reports through projectOpened instead.
+    virtual void projectVersionsChanged() {}
 };
 
 /**
@@ -145,6 +150,8 @@ class ProjectManager {
      * @return true on success, false if no current file or save failed
      */
     bool saveProject();
+    /// saveProject() with the write off the message thread; @p onDone gets the result.
+    void saveProjectInBackground(std::function<void(bool)> onDone);
 
     /// A v0 project must be saved into a separate v1 project folder.
     bool requiresV1ProjectCopy() const;
@@ -171,8 +178,38 @@ class ProjectManager {
      */
     bool saveProjectAs(const juce::File& file, MediaTransfer transfer = MediaTransfer::Move);
 
+    /**
+     * @brief Save As whose compression and disk write run off the message thread (#3738).
+     *
+     * The model is read here; @p onDone gets the result on the message thread. An edit made
+     * while the file is written leaves the project dirty.
+     */
+    void saveProjectInBackground(const juce::File& file, std::function<void(bool)> onDone,
+                                 MediaTransfer transfer = MediaTransfer::Move);
+
     /** Resolve the on-disk .mgd written by Save As, including its wrapper folder. */
     static juce::File saveTargetFor(const juce::File& file);
+
+    /** @brief Saves the project and freezes it as the next version (#3131).
+     *  The first commit converts the project to its store. A never-saved project fails. */
+    bool commitVersion(const juce::String& message);
+
+    /** @brief Reopens the project as version @p number, committing the open state first unless a
+     *  version holds it. Like an open, it clears undo history; that commit is the way back. */
+    bool restoreVersion(int number,
+                        const std::function<void(const ProjectInfo&)>& onBeforeCommit = nullptr);
+
+    /// The open project's versions, oldest first; empty when it is not versioned.
+    std::vector<ProjectVersion> getVersions() const;
+
+    /** @brief Where the open state stands against the versions (#3132). */
+    struct WorkingVersionState {
+        /// The version holding the open state; 0 when it is unsaved or none holds it.
+        int matches = 0;
+        /// The version it descends from: the one restored, else the latest; 0 when none.
+        int since = 0;
+    };
+    WorkingVersionState getWorkingVersionState() const;
 
     /**
      * @brief Load project from file (synchronous)
@@ -180,10 +217,13 @@ class ProjectManager {
      * @param onBeforeCommit Optional callback invoked after staging but before committing data.
      *                       Use this to set tempo/time sig on the audio engine so that clip sync
      *                       uses the correct BPM. Receives the loaded ProjectInfo.
+     * @param allowInteractiveRecovery false keeps the missing-media prompt away, for a caller
+     *                       that brings the files in itself (#3665).
      * @return true on success
      */
     bool loadProject(const juce::File& file,
-                     const std::function<void(const ProjectInfo&)>& onBeforeCommit = nullptr);
+                     const std::function<void(const ProjectInfo&)>& onBeforeCommit = nullptr,
+                     bool allowInteractiveRecovery = true);
 
     /**
      * @brief Make staged data the open project, as both load paths do after staging.
@@ -344,6 +384,19 @@ class ProjectManager {
      */
     std::function<void()> onBeforeSave;
 
+    /// What the timer's autosave captures instead of onBeforeSave: the same, minus plugin reads.
+    std::function<void()> onBeforeAutosave;
+
+    /**
+     * @brief One step per hosted plugin, each reading that plugin into the model. The timer's
+     * autosave runs one per message-loop turn, so the UI runs between reads.
+     */
+    std::function<std::vector<std::function<void()>>()> pluginStateCaptures;
+
+    /// True while the transport plays or records: the timer's autosave then reads no plugin,
+    /// because a read suspends it.
+    std::function<bool()> isTransportRunning;
+
     /**
      * @brief Callback invoked after loading a project to restore UI state (zoom, view mode)
      */
@@ -371,8 +424,43 @@ class ProjectManager {
         return autoSaveEnabled_;
     }
 
-    /** Run the same dirty/enabled check and save used by the autosave timer. */
+    /** Run the same dirty/enabled check and save used by the autosave timer, all on this thread. */
     bool performAutosave();
+
+    /// The timer's autosave: plugins read one per message-loop turn, the file written off it.
+    void autosaveInBackground();
+
+    /** @brief An autosave between its steps: the document built on the message thread, where it
+     *         goes, and the project state it was taken from. */
+    struct PendingAutosave {
+        juce::var document;
+        juce::File target;
+        RecoveryEntry entry;
+        std::uint64_t epoch = 0;
+        std::uint64_t revision = 0;
+        /// False when a plugin was not read for it: playing, or the project changed mid-read.
+        bool pluginsCurrent = true;
+    };
+
+    /// The autosave's steps (#3675): prepare and commit on the message thread, write on any. The
+    /// timer writes on a thread of its own; a save, open or close in between makes the commit drop
+    /// it.
+    std::optional<PendingAutosave> prepareAutosave(bool readPlugins = true);
+
+    /** @brief A save between its steps, as autosave splits them. */
+    struct PendingSave {
+        juce::var document;
+        juce::File file;
+        juce::String name;
+        std::uint64_t generation = 0;
+        std::uint64_t revision = 0;
+        std::uint64_t sequence = 0;
+    };
+    std::optional<PendingSave> prepareSave(const juce::File& file, MediaTransfer transfer);
+    static bool writeSave(const PendingSave& pending, juce::String& error);
+    bool commitSave(PendingSave pending, bool written, const juce::String& error);
+    static bool writeAutosave(const PendingAutosave& pending);
+    bool commitAutosave(const PendingAutosave& pending, bool written);
 
     void startRecoverySession();
     juce::File getAutosaveFile();
@@ -517,6 +605,12 @@ class ProjectManager {
     ~ProjectManager();
 
     void joinBackgroundThread();
+    void writeAutosaveInBackground(bool readPlugins, bool pluginsCurrent);
+    void runAutosaveCaptureStep();
+    bool autosaveWanted();
+    void joinAutosaveThread();
+    /// commitVersion, marking the commit a restore makes first with the version it goes to.
+    bool freezeVersion(const juce::String& message, int beforeRestoring);
     void startAutoSaveTimer(int intervalMs);
     void autoSaveTick();
     void deleteAutosaveFile();
@@ -548,6 +642,34 @@ class ProjectManager {
     juce::String lastError_;
     std::thread loadThread_;
 
+    /// A background save's writer, running from prepareSave until its commit.
+    std::thread saveThread_;
+    bool saveInFlight_ = false;
+    /// Saves in the order they were prepared; one prepared earlier never commits over a later one.
+    std::uint64_t saveSequence_ = 0;
+    std::uint64_t committedSaveSequence_ = 0;
+    void joinSaveThread();
+    bool canSaveInPlace();
+
+    /// The timer's autosave writer, and the snapshot it is writing until committed or dropped.
+    std::thread autosaveThread_;
+    juce::File autosaveInFlight_;
+    /// Bumped by whatever makes an autosave in flight stale: a save, a project replaced, shutdown.
+    std::uint64_t autosaveEpoch_ = 0;
+    /// The mutation revision the session's snapshot holds; a tick with nothing newer is skipped.
+    std::optional<std::uint64_t> autosavedRevision_;
+    /// Whether that snapshot read every plugin; if not, the next tick while stopped reads them.
+    bool autosavedPluginsCurrent_ = true;
+
+    /// The timer's autosave reading its plugins, one message-loop turn each.
+    struct AutosaveCapture {
+        std::vector<std::function<void()>> steps;
+        std::size_t next = 0;
+        std::uint64_t epoch = 0;
+        std::uint64_t revision = 0;
+    };
+    std::unique_ptr<AutosaveCapture> autosaveCapture_;
+
     void clearDirty();
     void beginUndoableMutation();
     void endUndoableMutation();
@@ -563,6 +685,7 @@ class ProjectManager {
     void notifyProjectSaved();
     void notifyProjectClosed();
     void notifyDirtyStateChanged();
+    void notifyVersionsChanged();
 
     /**
      * @brief Create a temp media directory for unsaved projects

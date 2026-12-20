@@ -207,7 +207,7 @@ TEST_CASE("paramInfoFromSlot - hidden slot degrades to a placeholder",
 // ============================================================================
 
 TEST_CASE("paramInfoFromSlot - discrete choices in value-sorted order", "[faust][paraminfo]") {
-    // Provide choices unsorted by value — sorted output must come back
+    // Provide choices unsorted by value - sorted output must come back
     // in {0,1,2} order regardless of input order.
     auto info = paramInfoFromSlot(
         makeDiscreteSlot(0, "Mode", {{2.0f, "High"}, {0.0f, "Off"}, {1.0f, "Low"}}));
@@ -225,7 +225,7 @@ TEST_CASE("paramInfoFromSlot - discrete default lookup by underlying value", "[f
     auto info = paramInfoFromSlot(makeDiscreteSlot(
         0, "Mode", {{0.0f, "Off"}, {1.0f, "Low"}, {2.0f, "High"}}, /*default=*/2.0f));
     // defaultValue=2.0 should map to the index of the choice whose
-    // underlying value is 2 — i.e. "High" at index 2 after sort.
+    // underlying value is 2 - i.e. "High" at index 2 after sort.
     REQUIRE(info.defaultValue == 2.0f);
 }
 

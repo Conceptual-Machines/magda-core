@@ -10,6 +10,7 @@ target_sources(magda_daw_app PRIVATE
     BottomPanel.cpp
     FooterBar.cpp
     InfoLine.cpp
+    RemoteApiPopover.cpp
     PanelTabBar.cpp
     TabbedPanel.cpp
     PanelFocusTracker.cpp
@@ -23,6 +24,7 @@ target_sources(magda_daw_app PRIVATE
     BottomPanel.hpp
     FooterBar.hpp
     InfoLine.hpp
+    RemoteApiPopover.hpp
     PanelTabBar.hpp
     TabbedPanel.hpp
     PanelFocusTracker.hpp

@@ -649,7 +649,7 @@ TEST_CASE("Cutoff modulation example from plan", "[parameter][example]") {
 }
 
 // ============================================================================
-// scaleAnchor — places a chosen real value at normalized 0.5.
+// scaleAnchor - places a chosen real value at normalized 0.5.
 // These pin the invariants the automation lane + sliders rely on.
 // ============================================================================
 
@@ -688,7 +688,7 @@ TEST_CASE("scaleAnchor - unset falls back to geometric mean (log)", "[parameter]
     info.minValue = 20.0f;
     info.maxValue = 20000.0f;
     info.scale = ParameterScale::Logarithmic;
-    // scaleAnchor left at 0.0 — pure exponential.
+    // scaleAnchor left at 0.0 - pure exponential.
 
     // norm 0.5 should map to sqrt(20 * 20000) = 632.455 Hz.
     REQUIRE(ParameterUtils::normalizedToReal(0.5f, info) ==
@@ -697,12 +697,12 @@ TEST_CASE("scaleAnchor - unset falls back to geometric mean (log)", "[parameter]
 
 TEST_CASE("scaleAnchor - Linear with bipolar anchor", "[parameter][anchor]") {
     // An EQ-style gain range where 0 dB is anchored at midpoint even though
-    // the range is asymmetric — e.g. -24..+12 dB.
+    // the range is asymmetric - e.g. -24..+12 dB.
     ParameterInfo info;
     info.minValue = -24.0f;
     info.maxValue = 12.0f;
     info.scale = ParameterScale::Linear;
-    info.scaleAnchor = 0.0f;  // would mean "unset" — use a non-zero asymmetry.
+    info.scaleAnchor = 0.0f;  // would mean "unset" - use a non-zero asymmetry.
 
     // Override with an explicit anchor.
     info.scaleAnchor = -6.0f;  // -6 dB at midpoint
@@ -713,7 +713,7 @@ TEST_CASE("scaleAnchor - Linear with bipolar anchor", "[parameter][anchor]") {
 }
 
 // ============================================================================
-// formatValue — dispatch on DisplayFormat.
+// formatValue - dispatch on DisplayFormat.
 // ============================================================================
 
 TEST_CASE("formatValue - DisplayFormat Decibels", "[parameter][format]") {
@@ -775,7 +775,7 @@ TEST_CASE("formatValue - Default dispatches on Hz unit", "[parameter][format]") 
 }
 
 // ============================================================================
-// parseValue — strict contract: returns nullopt on unparseable input, clamps
+// parseValue - strict contract: returns nullopt on unparseable input, clamps
 // to [min, max] otherwise.
 // ============================================================================
 
@@ -1077,4 +1077,52 @@ TEST_CASE("ParameterUtils - choice index without choices", "[parameter][conversi
     info.scale = ParameterScale::Discrete;
     REQUIRE(ParameterUtils::choiceIndexForModelValue(ParameterModelValue{0.7f}, info) == -1);
     REQUIRE(ParameterUtils::modelValueForChoiceIndex(3, info).value == Catch::Approx(0.0f));
+}
+
+TEST_CASE("A plugin's bare-number text shows the unit its parameter set gives it",
+          "[parameter][display][3218]") {
+    ParameterInfo info;
+    info.valueConvention = ParameterValueConvention::Normalized;
+    info.displayText = std::make_shared<ParameterInfo::DisplayTextProvider>();
+    info.displayText->formatter = [](const ParameterInfo::DisplayTextProvider&, float) {
+        return juce::String("12.5");
+    };
+
+    CHECK(ParameterUtils::formatValue(0.5f, info) == "12.5");
+
+    info.unit = "ms";
+    CHECK(ParameterUtils::formatValue(0.5f, info) == "12.5 ms");
+
+    // Text that carries its own words is the plugin's to keep.
+    info.displayText->formatter = [](const ParameterInfo::DisplayTextProvider&, float) {
+        return juce::String("12.5 Hz");
+    };
+    CHECK(ParameterUtils::formatValue(0.5f, info) == "12.5 Hz");
+}
+
+TEST_CASE("Parameter text matches listed values and a plugin's own reading",
+          "[parameter_utils][3631]") {
+    ParameterInfo table(0, "Shape", "", 0.0f, 1.0f, 0.0f);
+    table.valueTable = {"Sine", "Saw", "Square"};
+    CHECK(ParameterUtils::listedValueForText("saw", table) == 0.5f);
+    CHECK_FALSE(ParameterUtils::listedValueForText("Pulse", table).has_value());
+
+    CHECK(ParameterUtils::parameterTextsAgree("-6", "-6.0 dB"));
+    CHECK(ParameterUtils::parameterTextsAgree("Saw", "saw"));
+    CHECK(ParameterUtils::parameterTextsAgree("1234", "1230 Hz"));
+    CHECK_FALSE(ParameterUtils::parameterTextsAgree("Saw", "Sine"));
+    CHECK_FALSE(ParameterUtils::parameterTextsAgree("0.5", "50 %"));
+    CHECK(ParameterUtils::parameterTextsAgree("1000 Hz", "1.00 kHz"));
+    CHECK_FALSE(ParameterUtils::parameterTextsAgree("1 kHz", "1 Hz"));
+    CHECK_FALSE(ParameterUtils::parameterTextsAgree("1/4", "1/8"));
+
+    ParameterInfo gain(0, "Gain", "dB", -12.0f, 12.0f, 0.0f);
+    CHECK(ParameterUtils::typedValueForText("-6 dB", gain) == Catch::Approx(-6.0f));
+    CHECK_FALSE(ParameterUtils::typedValueForText("garbage1", gain).has_value());
+    CHECK(ParameterUtils::typedValueForText("40", gain) == Catch::Approx(40.0f));
+
+    ParameterInfo hosted(0, "Cutoff", "Hz", 20.0f, 20000.0f, 800.0f);
+    hosted.scale = ParameterScale::Linear;
+    hosted.valueConvention = ParameterValueConvention::Normalized;
+    CHECK(ParameterUtils::teToRealValue(0.5f, hosted) == Catch::Approx(10010.0f));
 }

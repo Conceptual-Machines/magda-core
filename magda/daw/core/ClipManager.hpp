@@ -3,16 +3,19 @@
 
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "ClipFades.hpp"
 #include "ClipInfo.hpp"
 #include "ClipOperations.hpp"
 #include "ClipTypes.hpp"
+#include "IdAllocator.hpp"
 #include "TrackTypes.hpp"
 
 namespace magda {
@@ -59,8 +62,8 @@ class ClipManagerListener {
     }
 
     // Called during clip drag for real-time preview updates
-    virtual void clipDragPreview(ClipId clipId, double previewStartTime, double previewLength) {
-        juce::ignoreUnused(clipId, previewStartTime, previewLength);
+    virtual void clipDragPreview(ClipId clipId, double startBeat, double lengthBeats) {
+        juce::ignoreUnused(clipId, startBeat, lengthBeats);
     }
 };
 
@@ -109,6 +112,14 @@ class ClipManager {
         sessionSlotIndex_.clear();
     }
 
+    /// The project's tempo map, which places free audio across tempo changes. Not owned.
+    void setTempoMap(const TempoMap* tempoMap) {
+        tempoMap_ = tempoMap;
+    }
+    const TempoMap* tempoMap() const {
+        return tempoMap_;
+    }
+
     // ========================================================================
     // Clip Creation
     // ========================================================================
@@ -125,6 +136,17 @@ class ClipManager {
         ClipOverlapPolicy overlapPolicy = ClipOverlapPolicy::PreserveExisting);
 
     /**
+     * @brief Create the clip for a file MAGDA just rendered. @p renderedBpm, the tempo the render
+     * ran at, is stated as the clip's own, so beat mode never measures the file.
+     */
+    ClipId createRenderedAudioClip(TrackId trackId, double startBeats, double lengthBeats,
+                                   const juce::String& renderedFilePath, double renderedBpm,
+                                   ClipView view = ClipView::Arrangement);
+
+    /** @brief State @p renderedBpm, or the project tempo when invalid, as a rendered clip's own. */
+    void adoptRenderTempo(ClipId clipId, double renderedBpm);
+
+    /**
      * @brief Insert a completed audio recording atomically (#2553).
      *
      * The active source, placement, Session slot and every loop pass are
@@ -134,17 +156,6 @@ class ClipManager {
         TrackId trackId, RecordedAudioClipData recording,
         ClipOverlapPolicy overlapPolicy = ClipOverlapPolicy::ResolveOverlaps,
         ClipView view = ClipView::Arrangement, int sceneIndex = -1);
-
-    /**
-     * @brief Create an audio clip from timeline seconds.
-     *
-     * Thin shim around createAudioClipBeats for UI/engine boundaries whose
-     * natural input is still seconds.
-     */
-    ClipId createAudioClip(TrackId trackId, double startTime, double length,
-                           const juce::String& audioFilePath, ClipView view = ClipView::Arrangement,
-                           double projectBPM = 0.0,
-                           ClipOverlapPolicy overlapPolicy = ClipOverlapPolicy::PreserveExisting);
 
     /**
      * @brief Create an empty MIDI clip — beats-authoritative API.
@@ -184,21 +195,6 @@ class ClipManager {
         const ClipInfo& source, double startBeat, double lengthBeats, double offsetBeats = 0.0,
         ClipOverlapPolicy overlapPolicy = ClipOverlapPolicy::ResolveOverlaps,
         double sourceTempo = 0.0);
-
-    /**
-     * @brief Create an empty MIDI clip from seconds.
-     *
-     * Thin shim around createMidiClipBeats — only legitimate when the
-     * caller's natural unit is seconds (recording from the audio thread,
-     * timeline drops measured in pixels-as-time). Anything driven by
-     * musical input should call createMidiClipBeats directly.
-     *
-     * @param view Which view the clip belongs to (Arrangement or Session)
-     * @param startTime Position on timeline - only used for Arrangement view
-     */
-    ClipId createMidiClip(TrackId trackId, double startTime, double length,
-                          ClipView view = ClipView::Arrangement,
-                          ClipOverlapPolicy overlapPolicy = ClipOverlapPolicy::PreserveExisting);
 
     /**
      * @brief Switch the active MIDI loop-record take (#1465).
@@ -291,16 +287,6 @@ class ClipManager {
     ClipId duplicateClipAtBeats(ClipId clipId, double startBeat, TrackId trackId = INVALID_TRACK_ID,
                                 double tempo = 0.0);
 
-    /**
-     * @brief Duplicate a clip at a specific timeline-second position.
-     * @param clipId The clip to duplicate
-     * @param startTime Where to place the duplicate
-     * @param trackId Track for the duplicate (INVALID_TRACK_ID = same track)
-     * @return The ID of the new clip
-     */
-    ClipId duplicateClipAt(ClipId clipId, double startTime, TrackId trackId = INVALID_TRACK_ID,
-                           double tempo = 120.0);
-
     // ========================================================================
     // Ghost clips (link groups)
     // ========================================================================
@@ -346,9 +332,6 @@ class ClipManager {
     /** @brief Move clip to a new start beat. */
     void moveClipBeats(ClipId clipId, double newStartBeat, double tempo = 0.0);
 
-    /** @brief Move clip to a new timeline-second start. */
-    void moveClip(ClipId clipId, double newStartTime, double tempo = 0.0);
-
     /**
      * @brief Move clip to a different track
      */
@@ -362,21 +345,12 @@ class ClipManager {
     void resizeClipBeats(ClipId clipId, double newLengthBeats, bool fromStart = false,
                          double tempo = 0.0);
 
-    /** @brief Resize clip to a new timeline-second length. */
-    void resizeClip(ClipId clipId, double newLength, bool fromStart = false, double tempo = 120.0);
-
     /** @brief Split a clip at a specific beat position. */
     ClipId splitClipAtBeat(ClipId clipId, double splitBeat, double tempo = 0.0);
-
-    /** @brief Split a clip at a specific timeline-second position. */
-    ClipId splitClip(ClipId clipId, double splitTime, double tempo = 120.0);
 
     /** @brief Trim clip to a beat range. */
     void trimClipBeats(ClipId clipId, double newStartBeat, double newLengthBeats,
                        double tempo = 0.0);
-
-    /** @brief Trim clip to a timeline-second range. */
-    void trimClip(ClipId clipId, double newStartTime, double newLength, double tempo = 0.0);
 
     // ========================================================================
     // Clip Properties
@@ -387,7 +361,10 @@ class ClipManager {
     /** @brief Enable/disable a clip (#1736). Disabled clips do not play. */
     void setClipEnabled(ClipId clipId, bool enabled);
     void setClipLoopEnabled(ClipId clipId, bool enabled, double projectBPM = 120.0);
-    void setClipMidiOffset(ClipId clipId, double offsetBeats);
+    /// Sets the content beat a MIDI clip's start reads.
+    void setClipMidiAnchor(ClipId clipId, double anchorBeats);
+    /// Puts a MIDI clip's start and loop region back as @p saved had them, for undo.
+    void restoreMidiPlayback(ClipId clipId, const MidiFold& saved);
     void setClipLaunchMode(ClipId clipId, LaunchMode mode);
     void setClipLaunchQuantize(ClipId clipId, LaunchQuantize quantize);
     void setClipFollowAction(ClipId clipId, FollowAction action);
@@ -420,11 +397,11 @@ class ClipManager {
 
     /** @brief Set the loop region start (source-time seconds). Does NOT
      *         touch offset / phase. */
-    void setLoopStart(ClipId clipId, double loopStart, double bpm = 120.0);
+    void setLoopStart(ClipId clipId, double loopStart);
 
     /** @brief Set the loop region length (source-time seconds). Does NOT
      *         touch offset / phase / loop start. */
-    void setLoopLength(ClipId clipId, double loopLength, double bpm = 120.0);
+    void setLoopLength(ClipId clipId, double loopLength);
 
     /** @brief Set an audio loop length in interpreted source beats. */
     void setAudioLoopLengthBeats(ClipId clipId, double loopLengthBeats);
@@ -432,9 +409,8 @@ class ClipManager {
     /** @brief Undo of setLoopLength: put the region's samples and extent back
      *         as they were, so an interpretation-sized region does not come
      *         back as an explicit range. */
-    void restoreLoopLength(ClipId clipId, const LoopLengthState& state, double bpm = 120.0);
-    void restoreLoopLength(ClipId clipId, int64_t loopLengthSamples, RegionExtent extent,
-                           double bpm = 120.0);
+    void restoreLoopLength(ClipId clipId, const LoopLengthState& state);
+    void restoreLoopLength(ClipId clipId, int64_t loopLengthSamples, RegionExtent extent);
 
     /** @brief Restore an audio loop's complete sample-domain undo snapshot. */
     void restoreAudioLoopRegion(ClipId clipId, int64_t loopStartSamples,
@@ -447,15 +423,18 @@ class ClipManager {
     /** @brief Set MIDI loop region length in beats. Does NOT touch offset / phase / loop start. */
     void setMidiLoopLengthBeats(ClipId clipId, double loopLengthBeats, double bpm = 120.0);
 
-    /** @brief Composite operation: relocate the loop region (start + length)
-     *         AND snap phase to 0 by setting offset = loopStart whenever
+    /** @brief Set a MIDI clip's loop region in content beats, start and length together. */
+    void setMidiLoopRegionBeats(ClipId clipId, double loopStartBeats, double loopLengthBeats);
+
+    /** @brief Composite operation: relocate an audio clip's loop region (start + length, in
+     *         source seconds) AND snap phase to 0 by setting offset = loopStart whenever
      *         loopStart actually moved.
      *
      *         Use this for editor drag gestures where the user is
      *         relocating the whole loop region as one unit. Use the
      *         narrower setLoopStart / setLoopLength setters for inspector
      *         spinner edits where phase must be preserved. */
-    void relocateLoopRegion(ClipId clipId, double loopStart, double loopLength, double bpm = 120.0);
+    void relocateLoopRegion(ClipId clipId, double loopStart, double loopLength);
 
     /** @brief Relocate an audio loop and author its length in source beats. */
     void relocateMusicalLoopRegion(ClipId clipId, double loopStart, double loopLengthBeats);
@@ -664,6 +643,12 @@ class ClipManager {
     /** @brief Sets a MIDI clip's time bend, sanitised. */
     void setTimeBend(ClipId clipId, const sdk::sequencer::TimeBend& bend);
 
+    // Beat 1 (#3651): where the clip's bars count from. Playback does not change.
+    /** @brief Puts a MIDI clip's beat 1 at @p contentBeats. */
+    void setMidiBeatOne(ClipId clipId, double contentBeats);
+    /** @brief Puts an audio clip's beat 1 at @p sourceSeconds into its source. */
+    void setAudioBeatOne(ClipId clipId, double sourceSeconds);
+
     // Per-clip grid settings (MIDI editor)
     void setClipGridSettings(ClipId clipId, bool autoGrid, int numerator, int denominator);
     void setClipSnapEnabled(ClipId clipId, bool enabled);
@@ -685,38 +670,6 @@ class ClipManager {
     // forceNotifyClipPropertyChanged() once on mouseUp.
     //
     // ========================================================================
-
-    /**
-     * @brief Trim/extend audio from left edge
-     * @param trimAmount Amount to trim in timeline seconds (positive=trim, negative=extend)
-     * @param fileDuration Total file duration for constraint checking (0 = no constraint)
-     */
-    void trimAudioLeft(ClipId clipId, double trimAmount, double fileDuration = 0.0);
-
-    /**
-     * @brief Trim/extend audio from right edge
-     * @param trimAmount Amount to trim in timeline seconds (positive=trim, negative=extend)
-     * @param fileDuration Total file duration for constraint checking (0 = no constraint)
-     */
-    void trimAudioRight(ClipId clipId, double trimAmount, double fileDuration = 0.0);
-
-    /**
-     * @brief Stretch audio from left edge (editor operation)
-     * @param newLength New timeline length
-     * @param oldLength Original timeline length at drag start
-     * @param originalSpeedRatio Original speed ratio at drag start
-     */
-    void stretchAudioLeft(ClipId clipId, double newLength, double oldLength,
-                          double originalSpeedRatio, double bpm = 0.0);
-
-    /**
-     * @brief Stretch audio from right edge (editor operation)
-     * @param newLength New timeline length
-     * @param oldLength Original timeline length at drag start
-     * @param originalSpeedRatio Original speed ratio at drag start
-     */
-    void stretchAudioRight(ClipId clipId, double newLength, double oldLength,
-                           double originalSpeedRatio, double bpm = 0.0);
 
     // MIDI-specific
     bool addMidiNote(ClipId clipId, const MidiNote& note);
@@ -741,6 +694,8 @@ class ClipManager {
      * @brief Get all arrangement clips (timeline-based)
      */
     std::vector<ClipInfo> getArrangementClips() const;
+    /** @brief How many arrangement clips there are, without copying them. */
+    int countArrangementClips() const;
 
     /**
      * @brief Get all session clips (scene-based)
@@ -761,6 +716,11 @@ class ClipManager {
      */
     void restoreClipCollection(const std::vector<ClipInfo>& clips);
 
+    /// The allocator for @p kind, or null for a kind another manager owns.
+    IdAllocator* idAllocator(IdKind kind);
+    /// Notes every clip and link group id, so a range just added skips the ones in use.
+    void noteIdsInUse();
+
     ClipInfo* getClip(ClipId clipId);
     const ClipInfo* getClip(ClipId clipId) const;
 
@@ -771,15 +731,9 @@ class ClipManager {
     std::vector<ClipId> getClipsOnTrack(TrackId trackId, ClipView view) const;
 
     /**
-     * @brief Get clip at a specific position on a track
-     * @return INVALID_CLIP_ID if no clip at position
+     * @brief Get arrangement clips that overlap a beat range on a track
      */
-    ClipId getClipAtPosition(TrackId trackId, double time) const;
-
-    /**
-     * @brief Get clips that overlap with a time range on a track
-     */
-    std::vector<ClipId> getClipsInRange(TrackId trackId, double startTime, double endTime) const;
+    std::vector<ClipId> getClipsInRange(TrackId trackId, double startBeat, double endBeat) const;
 
     // ========================================================================
     // Selection
@@ -822,15 +776,6 @@ class ClipManager {
                                   const std::vector<TrackId>& trackIds, double tempoBPM = 120.0);
 
     /**
-     * @brief Copy a time range to clipboard from timeline seconds.
-     *
-     * Thin shim around copyBeatRangeToClipboard for callers whose natural unit
-     * is still seconds (bridge/UI sites carrying the transitional seconds cache).
-     */
-    void copyTimeRangeToClipboard(double startTime, double endTime,
-                                  const std::vector<TrackId>& trackIds, double tempoBPM = 120.0);
-
-    /**
      * @brief Paste clips from clipboard at a beat position — beats-authoritative.
      * @param pasteBeat Timeline position to paste at (beats)
      * @param targetTrackId Track to paste on (INVALID_TRACK_ID = use original tracks)
@@ -840,17 +785,6 @@ class ClipManager {
                                                 TrackId targetTrackId = INVALID_TRACK_ID,
                                                 ClipView targetView = ClipView::Arrangement,
                                                 int targetSceneIndex = -1);
-
-    /**
-     * @brief Paste clips from clipboard at a timeline-seconds position.
-     *
-     * Thin shim around pasteFromClipboardBeats for seconds-domain callers.
-     * @param pasteTime Timeline position to paste at (seconds)
-     */
-    std::vector<ClipId> pasteFromClipboard(double pasteTime,
-                                           TrackId targetTrackId = INVALID_TRACK_ID,
-                                           ClipView targetView = ClipView::Arrangement,
-                                           int targetSceneIndex = -1);
 
     /**
      * @brief Cut selected clips to clipboard (copy + delete)
@@ -996,7 +930,7 @@ class ClipManager {
     /**
      * @brief Broadcast drag preview event (called during clip drag for real-time updates)
      */
-    void notifyClipDragPreview(ClipId clipId, double previewStartTime, double previewLength);
+    void notifyClipDragPreview(ClipId clipId, double startBeat, double lengthBeats);
 
     // ========================================================================
     // Project Management
@@ -1005,28 +939,53 @@ class ClipManager {
     void clearAllClips();
 
     /**
-     * @brief Create random test clips for development
-     */
-    void createTestClips();
-
-    /**
-     * @brief Settle a lane after placing/moving a dominant clip
+     * @brief Trim what @p dominantClipId lands on, and put it on top of its lane (#3664).
      *
-     * The dominant goes to the top of its lane's stack and owns the span it
-     * covers, but nothing underneath is cut for it (#2003): covered clips keep
-     * their placement and content, and computeAudibleSpans decides what each of
-     * them plays, so moving the dominant away fills the gap by itself.
-     *
-     * Nothing else changes the model: no trim, no split, no delete, at any
-     * overlap shape. A drop landing strictly inside another audio clip used to
-     * split it into head / covered slice / tail; the clip snapshot now carries
-     * silenced ranges instead (#1890), so that case keeps whole clips too.
-     * Called internally by move methods and explicit opt-in creation paths.
+     * A clip it covers partly loses that part, one it lands inside is split around it, and one it
+     * covers whole is deleted, whatever a clip's play-through switch says: the drop decides.
+     * A move leaves the clips it was already playing through with; a resize trims them. Clips
+     * in a @ref PlacingTogether scope are left alone. Inside an @ref OverlapsHeld scope it only
+     * restacks; inside @ref KeepingOverlaps it keeps them.
      */
     void resolveOverlaps(ClipId dominantClipId);
+    /// Moves @p clipId by @p move, keeping the clips it plays through with (#3664).
+    void resolveMove(ClipId clipId, const std::function<void(ClipInfo&)>& move);
 
-    /// Reset a looped clip's length to its base loop length and disable looping
-    static void resetLoopedClipLength(ClipInfo& clip);
+    /// How many placements have trimmed or kept something, so a command can tell whether its
+    /// own did.
+    std::uint64_t overlapEdits() const {
+        return overlapEdits_;
+    }
+
+    /// Clips placed in one gesture, which move as a block and never trim one another.
+    class PlacingTogether {
+      public:
+        explicit PlacingTogether(std::unordered_set<ClipId> clips);
+        ~PlacingTogether();
+        PlacingTogether(const PlacingTogether&) = delete;
+        PlacingTogether& operator=(const PlacingTogether&) = delete;
+
+      private:
+        std::unordered_set<ClipId> previous_;
+    };
+
+    /// Placements that trim nothing, for a step whose final shape a later edit decides.
+    class OverlapsHeld {
+      public:
+        OverlapsHeld();
+        ~OverlapsHeld();
+        OverlapsHeld(const OverlapsHeld&) = delete;
+        OverlapsHeld& operator=(const OverlapsHeld&) = delete;
+    };
+
+    /// Placements that keep what they overlap, both clips playing; audio pairs crossfade.
+    class KeepingOverlaps {
+      public:
+        KeepingOverlaps();
+        ~KeepingOverlaps();
+        KeepingOverlaps(const KeepingOverlaps&) = delete;
+        KeepingOverlaps& operator=(const KeepingOverlaps&) = delete;
+    };
 
     /// Move every event off @p from and onto @p to. Used when a relink target
     /// turns out to be pooled already, so one file keeps one source.
@@ -1040,6 +999,8 @@ class ClipManager {
     juce::String clipboardSourcePathFor(const AudioEvent& event) const;
 
   private:
+    const TempoMap* tempoMap_ = nullptr;
+
     ClipManager();
     ~ClipManager() = default;
 
@@ -1060,8 +1021,11 @@ class ClipManager {
     // (bounded by the source read offset), right = past its current end
     // (bounded by the source duration). Unbounded (infinity) for looping
     // clips and when the source duration is unknown.
-    static double availableLeftExtensionBeats(const ClipInfo& clip, double bpm);
-    static double availableRightExtensionBeats(const ClipInfo& clip, double bpm);
+    /// Beats a clip can grow before it reads past its file; @p tempoMap times free audio.
+    static double availableLeftExtensionBeats(const ClipInfo& clip, double bpm,
+                                              const TempoMap* tempoMap = nullptr);
+    static double availableRightExtensionBeats(const ClipInfo& clip, double bpm,
+                                               const TempoMap* tempoMap = nullptr);
 
     // Unified clip storage — ClipView is a property, not storage identity
     std::unordered_map<ClipId, ClipInfo> clips_;
@@ -1105,9 +1069,18 @@ class ClipManager {
     std::vector<ClipId> batchedClipIds_;  // kept in insertion order, deduped
     bool batchedStructuralChange_ = false;
 
-    int nextClipId_ = 1;
-    int nextLinkGroupId_ = 1;
+    IdAllocator clipIds_;
+    IdAllocator linkGroupIds_;
     int nextStackOrder_ = 1;
+
+    /// See resolveOverlaps: the clips of the gesture in progress, holds in force, and whether a
+    /// trim is under way (its own resizes and splits must not resolve again).
+    std::unordered_set<ClipId> placingTogether_;
+    std::unordered_set<ClipId> movingWith_;  // what a moving clip already plays through with
+    int overlapsHeld_ = 0;
+    int keepingOverlaps_ = 0;
+    bool resolvingOverlaps_ = false;
+    std::uint64_t overlapEdits_ = 0;
     ClipId selectedClipId_ = INVALID_CLIP_ID;
     ClipId lastTriggeredSessionClipId_ = INVALID_CLIP_ID;
 
@@ -1117,7 +1090,14 @@ class ClipManager {
     /// the span it landed on.
     void bringToFrontOfStack(ClipInfo& clip);
 
-    /// Assign a fresh link group to the clip if it has none. Returns the group id.
+    /// MIDI clips that play over one another stack by start, the later one below.
+    void stackMidiPlayingTogether(ClipId clipId);
+
+    /// Both sides of every overlap of @p top play, and audio pairs crossfade.
+    void keepOverlapsOf(const ClipInfo& top);
+
+    /// Assign a fresh link group to the clip if it has none. Returns the group id, 0 when
+    /// the link group ranges are spent.
     int ensureLinkGroup(ClipInfo& clip);
 
     /// Mirror the clip's shared content to all link-group siblings (no-op when
@@ -1134,14 +1114,18 @@ class ClipManager {
     // ClipInfo structs) are reconciled in the notify funnels: per-clip in
     // notifyClipPropertyChanged, full rebuild in notifyClipsChanged. Project
     // load funnels through clearAllClips + restoreClip, which rebuild it.
-    std::unordered_map<int, std::vector<ClipId>> linkGroupMembers_;
-    std::unordered_map<ClipId, int> indexedGroupOf_;  // group recorded per clip
+    mutable std::unordered_map<int, std::vector<ClipId>> linkGroupMembers_;
+    mutable std::unordered_map<ClipId, int> indexedGroupOf_;  // group recorded per clip
+    /// A structural change inside a batch defers the rebuild to the next read (#3745).
+    mutable bool linkGroupIndexStale_ = false;
 
     /// Record `clipId` as belonging to `groupId` (0 = unlinked), moving it
     /// between member buckets as needed. No-op when already recorded.
     void indexClipGroup(ClipId clipId, int groupId);
     /// Rebuild both maps from clips_ (silent-write reconciliation).
-    void rebuildLinkGroupIndex();
+    void rebuildLinkGroupIndex() const;
+    /// Rebuilds the index first if a batched structural change left it stale.
+    void freshenLinkGroupIndex() const;
 
     // Notification helpers (public so scheduler can emit state changes)
   public:

@@ -4,7 +4,7 @@
 // Socket lifecycle for the OSC control-surface listener (#1757), and the real
 // datagrams that reach it.
 //
-// Lives in the JUCE target rather than magda_tests because juce::OSCReceiver
+// Lives in the JUCE target rather than magda_api_tests because juce::OSCReceiver
 // constructs a MessageListener, which asserts without a MessageManager. That is
 // not a detail worth working around: the thing under test here is a live
 // receive thread delivering packets, and the environment it runs in should be
@@ -129,6 +129,7 @@ class OscServiceTest final : public juce::UnitTest {
         testUnchangedConfigKeepsSocket();
         testPortChangeRebinds();
         testUnbindableAddressLeavesNothingListening();
+        testPortIsNotShared();
         testDatagramReachesSink();
         testBundlesAreUnpacked();
         testForeignAddressIsIgnored();
@@ -174,7 +175,7 @@ class OscServiceTest final : public juce::UnitTest {
         beginTest("Reapplying unchanged config keeps the established socket");
 
         // Every config save reaches every listener. Rebinding on each one would
-        // drop a surface mid-gesture because an unrelated setting changed — and
+        // drop a surface mid-gesture because an unrelated setting changed - and
         // with an ephemeral port configured, comparing the *bound* port against
         // the configured 0 would find a mismatch every single time.
         const ScopedOscConfig config(true, 0);
@@ -215,6 +216,20 @@ class OscServiceTest final : public juce::UnitTest {
 
         expect(!h.service->applyConfig(), "an unbindable address must not report success");
         expect(!h.service->isListening(), "and must not leave a socket open anywhere else");
+    }
+
+    void testPortIsNotShared() {
+        beginTest("Another socket cannot bind the listening port (#3615)");
+
+        // A JUCE DatagramSocket sets SO_REUSEADDR, so on Linux a second one could
+        // bind this port and the newest socket would receive the surface's traffic.
+        const ScopedOscConfig config(true, 0);
+        Harness h;
+        expect(h.service->applyConfig());
+
+        juce::DatagramSocket intruder(false);
+        expect(!intruder.bindToPort(h.service->boundPort(), "127.0.0.1"),
+               "the listening port must not be shared with another socket");
     }
 
     void testDatagramReachesSink() {
@@ -348,7 +363,7 @@ class OscServiceTest final : public juce::UnitTest {
         expect(ours.send(juce::OSCMessage("/magda/master/volume", 0.5f)));
         expect(h.waitForAccepted(1));
 
-        // All three came from loopback, so they are one peer by design — and
+        // All three came from loopback, so they are one peer by design - and
         // that peer is answerable only because the third was understood.
         const auto peers = h.router->peers().snapshot();
         expect(peers.size() == 1);

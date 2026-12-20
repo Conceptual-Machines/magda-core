@@ -45,6 +45,24 @@ class ClipComponent : public juce::Component,
         return clipId_;
     }
 
+    /**
+     * @brief Place the whole clip at @p extent, in the panel's coordinates.
+     *
+     * The component covers only the part within a margin of the panel (#3569), so its local
+     * coordinates stay small however far the clip runs off screen.
+     */
+    void setExtent(juce::Rectangle<int> extent);
+
+    /** @brief The whole clip in local coordinates; x < 0 where its start is cut off. */
+    juce::Rectangle<int> extentBounds() const {
+        return {-cutLeft_, 0, extentWidth_ > 0 ? extentWidth_ : getWidth(), getHeight()};
+    }
+
+    /** @brief The whole clip in the panel's coordinates. */
+    juce::Rectangle<int> getExtentInParent() const {
+        return extentBounds() + getPosition();
+    }
+
     // Component overrides
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -82,6 +100,16 @@ class ClipComponent : public juce::Component,
     /// beats. False when it is not being dragged, or when the gesture leaves it
     /// where it is (alt-drag duplicates the clip rather than moving it).
     bool previewPlacementBeats(double tempo, double& startBeat, double& lengthBeats) const;
+    /// Mid-drag: the drop moves or resizes the clip, so it trims or keeps what it lands on.
+    bool placesOnDrop() const;
+    /// Mid-drag: the drop moves the clip, keeping what it already plays through with.
+    bool movesOnDrop() const {
+        return isDragging_ && dragMode_ == DragMode::Move && !isDuplicating_;
+    }
+    /// Mid-drag: Cmd is held, so the drop keeps what the clip lands on (#3664).
+    bool dropKeepsOverlap() const {
+        return dropKeepsOverlap_;
+    }
 
     // Stretches of this clip where a clip it overlaps is playing with it, in
     // timeline beats (#2003). Pushed by the panel because it takes the whole
@@ -115,12 +143,14 @@ class ClipComponent : public juce::Component,
     }
 
     // Callbacks
-    std::function<void(ClipId, double)> onClipMoved;          // clipId, newStartTime
-    std::function<void(ClipId, TrackId)> onClipMovedToTrack;  // clipId, newTrackId
-    std::function<void(ClipId, double, bool)> onClipResized;  // clipId, newLength, fromStart
+    /// clipId, newStartBeat, and the track it moves to, or INVALID_TRACK_ID for its own.
+    /// clipId, newStartBeat, targetTrack, keepsOverlap (Cmd at the drop)
+    std::function<void(ClipId, double, TrackId, bool)> onClipMoved;
+    /// clipId, newLengthBeats, fromStart, keepsOverlap
+    std::function<void(ClipId, double, bool, bool)> onClipResized;
     std::function<void(ClipId)> onClipSelected;
     std::function<void(ClipId)> onClipDoubleClicked;
-    std::function<void(ClipId, double)> onClipSplit;          // clipId, splitTime (Alt+click)
+    std::function<void(ClipId, double)> onClipSplit;          // clipId, splitBeat (Alt+click)
     std::function<void(ClipId)> onClipRenderRequested;        // clipId (render clip to new file)
     std::function<void()> onRenderTimeSelectionRequested;     // render time selection
     std::function<void()> onInsertTimeRequested;              // ripple-insert empty time
@@ -136,12 +166,8 @@ class ClipComponent : public juce::Component,
     std::function<void()> onPasteRippleRequested;      // ripple-insert clipboard span, then paste
     std::function<void(ClipId)> onBounceInPlaceRequested;  // bounce MIDI clip in place (synth only)
     std::function<void(ClipId)>
-        onBounceToNewTrackRequested;               // bounce clip to new track (full chain)
-    std::function<double(double)> snapTimeToGrid;  // Optional grid snapping
-
-    // Real-time preview callbacks (called during drag, not just on mouseUp)
-    std::function<void(ClipId, double, double)>
-        onClipDragPreview;  // clipId, previewStartTime, previewLength
+        onBounceToNewTrackRequested;                // bounce clip to new track (full chain)
+    std::function<double(double)> snapBeatsToGrid;  // Optional grid snapping, in beats
 
     /** @brief A clip on a chord track, drawn as chord blocks rather than notes. */
     static bool isChordClip(const ClipInfo& clip);
@@ -175,35 +201,38 @@ class ClipComponent : public juce::Component,
 
     // Drag state
     juce::Point<int> dragStartPos_;
+    double dragStartScrollX_ = 0.0;        // The panel scrolls under a drag; deltas add it back
     juce::Point<int> dragStartBoundsPos_;  // Original bounds position at drag start
-    double dragStartTime_ = 0.0;
-    double dragStartLength_ = 0.0;
+    double dragStartLength_ = 0.0;         // seconds, the fade handles' scale
+    double dragStartBeats_ = 0.0;
     TrackId dragStartTrackId_ = INVALID_TRACK_ID;
 
     // Preview state during drag (visual only, not committed until mouseUp)
-    double previewStartTime_ = 0.0;
-    double previewLength_ = 0.0;
+    double previewLengthBeats_ = 0.0;  // right-edge resize and stretch: the length, in beats
+    double previewStartBeats_ = 0.0;   // move and left-edge drags: the start, kept in beats
     bool isDragging_ = false;
     bool isCommitting_ = false;             // True during mouseUp commit phase
     bool shouldDeselectOnMouseUp_ = false;  // Delayed deselection for multi-selection
     bool pendingCopyDragAction_ =
         false;  // copy-drag modifier: copy on drag, edit cursor on release
+    /// Cmd press: toggles the selection on a plain release, or moves on a drag (#3664).
+    bool pendingSelectionToggle_ = false;
+    bool dropKeepsOverlap_ = false;
     bool pendingCopyDragIsGhost_ = false;  // the pending copy is a ghost copy
 
     // Audio clip drag state
     double dragStartSpeedRatio_ = 1.0;
-    double dragStartAudioOffset_ = 0.0;
     double dragStartFileDuration_ = 0.0;
     ClipInfo dragStartClipSnapshot_;  // Full clip state at drag start (for undo)
     ClipInfo resizePreviewClip_;      // Preview clip state during resize-left drag
-    std::unordered_map<ClipId, double>
-        dragStartSelectedLengths_;  // Original lengths of other selected clips
     std::unordered_map<ClipId, ClipInfo>
-        dragStartSelectedClipSnapshots_;  // Original full state for multi-resize preview restore
-    double multiResizeMaxDelta_ =
-        std::numeric_limits<double>::max();  // Max length increase before collision (right edge)
-    double multiResizeMaxLeftDelta_ =
-        std::numeric_limits<double>::max();  // Same, for the left edge moving back
+        dragStartSelectedClipSnapshots_;  // Other selected clips at drag start, for multi-resize
+    double multiResizeMaxRightBeats_ =
+        std::numeric_limits<double>::max();  // Beats the right edge can move forward
+    double multiResizeMaxLeftBeats_ =
+        std::numeric_limits<double>::max();  // Beats the left edge can move back
+    /// The same limit counting only bar 0, for a Cmd resize that keeps overlaps (#3664).
+    double multiResizeMaxLeftToZeroBeats_ = std::numeric_limits<double>::max();
     DragThrottle stretchThrottle_{50};
     // Neighbours have to repaint while this clip is dragged: a crossfade is a
     // property of a pair, so the other side's overlay changes too (#2003).
@@ -251,6 +280,16 @@ class ClipComponent : public juce::Component,
     // tester so zone math can never drift from the paint metrics, #1719)
     static constexpr int RESIZE_HANDLE_WIDTH = interaction::ClipMetrics::RESIZE_HANDLE_WIDTH;
     static constexpr int CORNER_RADIUS = 0;  // clips are square-cornered
+
+    /// How far a cut edge sits past the component, so no stroke on it shows.
+    static constexpr int CUT_BLEED = 8;
+    int cutLeft_ = 0;      ///< Extent pixels left of the component's x = 0
+    int extentWidth_ = 0;  ///< The whole clip's width; 0 until setExtent
+
+    /** @brief @p r cut to what can show, so float shapes and pixel loops stay small. */
+    juce::Rectangle<int> shapeOf(juce::Rectangle<int> r) const {
+        return r.getIntersection(getLocalBounds().expanded(CUT_BLEED, 0));
+    }
     static constexpr int HEADER_HEIGHT = interaction::ClipMetrics::HEADER_HEIGHT;
     static constexpr int MIN_WIDTH_FOR_NAME = 40;
     /// HEADER_HEIGHT, or 0 on a compact lane.
@@ -295,6 +334,8 @@ class ClipComponent : public juce::Component,
                        const std::vector<BeatRange>& showThrough);
     void paintMidiNotes(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle<int> noteArea,
                         juce::Colour noteColour);
+    /** @brief The length drawn, in beats: the drag preview's while dragging, else the clip's. */
+    double displayLengthBeats(const ClipInfo& clip) const;
     // Chord-track clips render their chordAnnotations as named blocks instead of
     // a MIDI-note preview.
     void paintChordClip(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle<int> bounds);
@@ -317,7 +358,7 @@ class ClipComponent : public juce::Component,
     void commitGainDrag();
 
     // Interaction helpers
-    static bool isOnLeftEdge(int x);
+    bool isOnLeftEdge(int x) const;
     bool isOnRightEdge(int x) const;
     bool isOnFadeInHandle(int x, int y) const;
     bool isOnFadeOutHandle(int x, int y) const;
@@ -325,6 +366,8 @@ class ClipComponent : public juce::Component,
     // both derive from interaction::clipHit() so they can never disagree.
     interaction::ClipSnapshot makeHitSnapshot() const;
     void updateCursor(const juce::ModifierKeys& mods = {});
+    /// The overlap cursor while Cmd is held on a move or resize drag; false when not dragging.
+    bool updateDragCursor(const juce::ModifierKeys& mods);
     // Reactive recompute (#1720): re-derive hover flags + cursor from the
     // current mouse position when hit-test inputs change without a mouse
     // event (selection state, gesture end). No-op unless idle-hovering.
@@ -352,7 +395,7 @@ class ClipComponent : public juce::Component,
 
     static size_t computeWaveformHash(const ClipInfo& clip);
     void paintAudioClipDirect(juce::Graphics& g, const ClipInfo& clip,
-                              juce::Rectangle<int> waveformArea, double clipDisplayLength,
+                              juce::Rectangle<int> waveformArea, double lengthBeats,
                               juce::Colour waveColourOverride = {});
     void timerCallback() override;
 

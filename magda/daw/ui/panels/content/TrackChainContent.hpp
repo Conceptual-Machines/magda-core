@@ -6,6 +6,7 @@
 #include <BinaryData.h>
 
 #include <map>
+#include <optional>
 #include <vector>
 
 #include "../../../core/GainStagingManager.hpp"
@@ -17,6 +18,7 @@
 #include "core/SelectionManager.hpp"
 #include "core/TrackManager.hpp"
 #include "ui/components/chain/ChainPanel.hpp"
+#include "ui/components/chain/layout/ChainInsertStrip.hpp"
 #include "ui/components/common/ChordAuditionControl.hpp"
 #include "ui/components/common/DraggableValueLabel.hpp"
 #include "ui/components/common/MidiActivityLed.hpp"
@@ -241,7 +243,8 @@ class TrackChainContent : public PanelContent,
     void syncNodesToFreeze();
     int calculateTotalContentWidth() const;
     void layoutChainContent();
-    void onAddDeviceClicked();
+    /** @brief The add menu; a device goes in at @p insertIndex, or at the end without one. */
+    void showAddDeviceMenu(std::optional<int> insertIndex, juce::Component& anchor);
     void scrollToEndAsync();
 
     // Viewport for horizontal scrolling of chain content (with zoom support)
@@ -251,6 +254,10 @@ class TrackChainContent : public PanelContent,
     std::unique_ptr<ChainContainer> chainContainer_;
     std::unique_ptr<ViewportScrollBar> scrollBar_;  ///< In the bottom inset, over no node space.
     juce::TextButton addDeviceButton_;
+    std::unique_ptr<ChainInsertStrip>
+        insertStrip_;                   ///< After chainContainer_, which it listens to.
+    std::optional<int> openInsertGap_;  ///< The node index the strip's gap opens before.
+    bool slideLayout_ = false;          ///< The layout in progress slides the nodes into place.
 
     // All node components in signal flow order (devices and racks unified)
     std::vector<std::unique_ptr<NodeComponent>> nodeComponents_;

@@ -11,6 +11,7 @@
 #include "core/TrackManager.hpp"
 #include "core/controllers/BindingRegistry.hpp"
 #include "core/controllers/MidiLearnCoordinator.hpp"
+#include "modulation/RackLinkTargets.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -481,13 +482,9 @@ void MacroKnobComponent::showLinkMenu() {
         menu.addSubMenu("Modulators", modsMenu);
     }
 
-    // A rack's own chain selector (#1808).
-    constexpr int kChainSelectId = 45000;
-    if (parentPath_.getType() == magda::ChainNodeType::Rack) {
-        const auto selector = magda::ControlTarget::rackChainSelector(parentPath_);
-        menu.addItem(kChainSelectId, "Chain Select", true,
-                     currentMacro_.getLink(selector) != nullptr);
-    }
+    constexpr int kRackTargetsBaseId = 45000;
+    RackLinkTargets::addTo(menu, parentPath_, kRackTargetsBaseId,
+                           [this](const auto& t) { return currentMacro_.getLink(t) != nullptr; });
 
     // Add submenu for each available device, optionally grouped by chain.
     //
@@ -556,7 +553,7 @@ void MacroKnobComponent::showLinkMenu() {
             continue;
         juce::String paramName;
         if (link.target.kind == magda::ControlTarget::Kind::ModParam ||
-            link.target.kind == magda::ControlTarget::Kind::RackChainSelector) {
+            RackLinkTargets::isRackTarget(link.target)) {
             paramName = magda::getDisplayNameForTarget(link.target);
         } else {
             auto it = deviceParamNames_.find(link.target.deviceId());
@@ -664,10 +661,10 @@ void MacroKnobComponent::showLinkMenu() {
             return;
         }
 
-        constexpr int kChainSelectId = 45000;
-        if (result == kChainSelectId) {
+        if (const auto target =
+                RackLinkTargets::targetFor(result, parentPath, kRackTargetsBaseId)) {
             if (safeThis->onTargetChanged)
-                safeThis->onTargetChanged(magda::ControlTarget::rackChainSelector(parentPath));
+                safeThis->onTargetChanged(*target);
             return;
         }
 

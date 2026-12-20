@@ -17,6 +17,7 @@
 #include "JuceTestStateGuard.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/ClipOcclusion.hpp"
+#include "magda/daw/core/SelectionManager.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/ui/components/clips/ClipComponent.hpp"
 #include "magda/daw/ui/components/tracks/TrackContentPanel.hpp"
@@ -200,6 +201,62 @@ class ClipDropStackOrderJuceTest final : public juce::UnitTest {
         testTrimmedClipCopiedOntoAnotherLandsInFront();
         testOptionDragInSelectionCopiesOnlyTheSlice();
         testOptionPressInSelectionGoesToTheSelection();
+        testCmdHeldFromThePressKeepsTheOverlap();
+        testCmdClickStillTogglesTheSelection();
+    }
+
+    void testCmdHeldFromThePressKeepsTheOverlap() {
+        beginTest("Cmd held from the press drags the clip and keeps what it lands on");
+
+        magda::test::runWithCleanJuceState([this] {
+            StackFixture f;
+            auto* later = f.clipComponentDrawnAt(14.0);
+            expect(later != nullptr && later->getClipId() == f.later, "the later clip is at 14");
+            if (later == nullptr)
+                return;
+
+            // 12..16 dragged 8 beats left, to 4..8, over the earlier clip's tail.
+            const auto cmd = juce::ModifierKeys(juce::ModifierKeys::commandModifier);
+            dragGesture(f.panel, *later, {f.x(14.0), f.upperY()}, {f.x(6.0), f.upperY()}, cmd);
+
+            auto& clipManager = ClipManager::getInstance();
+            const auto* moved = clipManager.getClip(f.later);
+            const auto* earlier = clipManager.getClip(f.earlier);
+            expect(moved != nullptr && earlier != nullptr, "a clip went missing");
+            if (moved == nullptr || earlier == nullptr)
+                return;
+            expect(near(moved->placement.startBeat, 4.0),
+                   "the clip should move to beat 4, got " +
+                       juce::String(moved->placement.startBeat));
+            expect(near(earlier->placement.lengthBeats, 8.0), "the clip under it stays whole");
+            expect(moved->overlapPlaysBoth && earlier->overlapPlaysBoth, "both clips play");
+            expect(clipSitsBelow(*moved, *earlier), "the clip on the right stacks below");
+        });
+    }
+
+    void testCmdClickStillTogglesTheSelection() {
+        beginTest("Cmd-click without a drag adds the clip to the selection");
+
+        magda::test::runWithCleanJuceState([this] {
+            StackFixture f;
+            auto& selection = SelectionManager::getInstance();
+            selection.selectClip(f.earlier);
+            auto* later = f.clipComponentDrawnAt(14.0);
+            if (later == nullptr)
+                return;
+
+            const juce::Point<int> at{f.x(14.0), f.upperY()};
+            const auto cmd = juce::ModifierKeys(juce::ModifierKeys::commandModifier);
+            later->mouseDown(mouseEvent(f.panel, *later, at, at,
+                                        cmd.withFlags(juce::ModifierKeys::leftButtonModifier),
+                                        false));
+            expect(!selection.isClipSelected(f.later), "the press alone selects nothing yet");
+            later->mouseUp(mouseEvent(f.panel, *later, at, at, cmd, false));
+
+            expect(selection.isClipSelected(f.earlier) && selection.isClipSelected(f.later),
+                   "the release adds the clip to the selection");
+            selection.clearSelection();
+        });
     }
 
     // hitTest reads the live modifiers, so they are set for the check and restored after.
@@ -237,24 +294,22 @@ class ClipDropStackOrderJuceTest final : public juce::UnitTest {
     }
 
   private:
+    /** @brief The drop covers the later clip end to end, so it takes its place (#3664). */
     void expectDroppedClipInFront(StackFixture& f, ClipId dropped) {
         const auto* droppedClip = ClipManager::getInstance().getClip(dropped);
-        const auto* laterClip = ClipManager::getInstance().getClip(f.later);
-        expect(droppedClip != nullptr && laterClip != nullptr, "a clip went missing");
-        if (droppedClip == nullptr || laterClip == nullptr)
+        expect(droppedClip != nullptr, "the dropped clip went missing");
+        if (droppedClip == nullptr)
             return;
 
         expect(std::abs(droppedClip->placement.startBeat - 12.0) < 1.0e-6,
                "dropped clip should start on the later clip, at beat 12, got " +
                    juce::String(droppedClip->placement.startBeat));
-        expect(clipSitsBelow(*laterClip, *droppedClip),
-               "the dropped clip should stack above the clip it landed on");
+        expect(ClipManager::getInstance().getClip(f.later) == nullptr,
+               "the clip it covers end to end should be removed");
 
         const auto spans = f.audibleSpans();
         expect(spans.at(dropped).audible, "the dropped clip should be heard");
-        expect(!spans.at(f.later).audible, "the clip it covers should be silenced");
-
-        expect(f.clipDrawnAt(14.0) == dropped, "the dropped clip should be drawn on top");
+        expect(f.clipDrawnAt(14.0) == dropped, "the dropped clip should be drawn there");
     }
 
     void testTrimmedClipMovedOntoAnotherLandsInFront() {
@@ -353,11 +408,11 @@ class ClipDropStackOrderJuceTest final : public juce::UnitTest {
                    "the copy should play the slice, not the clip's start, anchor " +
                        juce::String(audioEventRef(*copied).anchorSeconds()));
 
-            expect(clipSitsBelow(*later, *copied),
-                   "the copy should stack above the clip it covers");
-            const auto spans = f.audibleSpans();
-            expect(near(spans.at(f.later).startBeat, 14.0),
-                   "the covered clip should be heard only after the copy, from beat 14");
+            // Only the slice trims what it lands on, so the later clip keeps 14..16 (#3664).
+            expect(near(later->placement.startBeat, 14.0) &&
+                       near(later->placement.lengthBeats, 2.0),
+                   "the later clip should be trimmed to start after the copy, at beat 14, got " +
+                       juce::String(later->placement.startBeat));
             expect(f.clipDrawnAt(13.0) == copy, "the copy should be drawn on top");
         });
     }

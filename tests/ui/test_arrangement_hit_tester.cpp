@@ -124,7 +124,7 @@ TEST_CASE("Panel: selection edges win within the threshold, left first", "[hit-t
     REQUIRE(panelZone(100 + SELECTION_EDGE_THRESHOLD + 1, 20, s) == PanelZone::SelectionBody);
     REQUIRE(panelZone(300 + SELECTION_EDGE_THRESHOLD + 1, 20, s) == PanelZone::EmptyLaneUpper);
 
-    // A degenerate selection: both boundaries within threshold of x — the
+    // A degenerate selection: both boundaries within threshold of x - the
     // left edge is checked first (historical isOnSelectionEdge order).
     const auto tiny = makePanelWithSelection(100.0, 104.0);
     REQUIRE(panelZone(102, 20, tiny) == PanelZone::SelectionEdgeLeft);
@@ -154,7 +154,7 @@ TEST_CASE("Panel: panelHit exposes the raw facts gesture code branches on", "[hi
     const auto s = makePanelWithSelection(100.0, 300.0);
 
     // A point just inside the left boundary is BOTH on the edge (zone) and
-    // inside the selection rectangle — gesture code needs the raw fact, the
+    // inside the selection rectangle - gesture code needs the raw fact, the
     // cursor needs the priority. The old duplicated predicates kept these
     // subtly different; panelHit carries both.
     const auto nearEdgeInside = panelHit(103, 20, s);
@@ -182,6 +182,15 @@ TEST_CASE("Panel: panelHit exposes the raw facts gesture code branches on", "[hi
     const auto outside = panelHit(400, 250, makePanel());
     REQUIRE(outside.laneIndex == -1);
     REQUIRE_FALSE(outside.selectable);
+}
+
+TEST_CASE("Panel: a scrolled panel hits the selection where it is drawn", "[hit-tester]") {
+    auto s = makePanelWithSelection(1100.0, 1300.0);
+    s.scrollX = 1000.0;
+
+    REQUIRE(panelZone(200, 20, s) == PanelZone::SelectionBody);
+    REQUIRE(panelZone(103, 20, s) == PanelZone::SelectionEdgeLeft);
+    REQUIRE(panelZone(500, 20, s) == PanelZone::EmptyLaneUpper);
 }
 
 TEST_CASE("Panel: selection needs a lane hit band, automation gaps miss", "[hit-tester]") {
@@ -230,6 +239,20 @@ TEST_CASE("Clip: resize edges and the lower-half band", "[hit-tester]") {
     REQUIRE(clipCursor(lower, false, NO_MODS) == CursorKind::IBeam);
 }
 
+TEST_CASE("Clip: a cut clip hits where its edges really are", "[hit-tester]") {
+    // The component covers only the view; the clip runs 1e9 px past it both ways (#3569).
+    auto s = makeAudioClip();
+    s.left = -1000000000;
+    s.width = 2000000000;
+    s.fadeInSeconds = 0.0;
+
+    REQUIRE(clipHit(3, 10, s).zone == ClipZone::Body);
+    REQUIRE(clipHit(s.left + 3, 10, s).zone == ClipZone::EdgeLeft);
+    REQUIRE(clipHit(s.left + s.width - 3, 10, s).zone == ClipZone::EdgeRight);
+    // The volume handle sits at the clip's centre, which is x = 0 here.
+    REQUIRE(clipHit(0, 30, s).zone == ClipZone::Volume);
+}
+
 TEST_CASE("Clip: body is grab-when-selected, inert otherwise", "[hit-tester]") {
     const auto s = makeAudioClip();
     const auto body = clipHit(100, 10, s);
@@ -248,7 +271,7 @@ TEST_CASE("Clip: fade handles exist on selected audio clips only", "[hit-tester]
     REQUIRE(clipCursor(onHandle, true, NO_MODS) == CursorKind::PointingHand);
 
     // Fade-out handle at the waveform right edge; it also overlaps the
-    // resize edge — the fade handle wins (historical cursor priority).
+    // resize edge - the fade handle wins (historical cursor priority).
     const auto onFadeOut = clipHit(197, 20, s);
     REQUIRE(onFadeOut.onFadeOut);
     REQUIRE(onFadeOut.onRightEdge);
@@ -358,4 +381,15 @@ TEST_CASE("Clip: modifier tools override every zone", "[hit-tester]") {
     // Tools also override the handles.
     const auto onHandle = clipHit(51, 20, s);
     REQUIRE(clipCursor(onHandle, true, ERASE) == CursorKind::Erase);
+}
+
+TEST_CASE("Clip: Cmd shows the overlap cursor before the press (#3664)", "[hit-tester]") {
+    const auto s = makeAudioClip();
+    constexpr ModifierSnapshot CMD{false, false, false, true};
+
+    REQUIRE(clipCursor(clipHit(100, 10, s), true, CMD) == CursorKind::Overlap);
+    REQUIRE(clipCursor(clipHit(100, 10, s), false, CMD) == CursorKind::Overlap);
+    REQUIRE(clipCursor(clipHit(3, 10, s), true, CMD) == CursorKind::Overlap);
+    // The lower band stays a time selection.
+    REQUIRE(clipCursor(clipHit(100, 45, s), true, CMD) == CursorKind::IBeam);
 }

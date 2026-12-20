@@ -121,6 +121,17 @@ struct MidiNoteDto {
     bool operator==(const MidiNoteDto&) const = default;
 };
 
+/** One point of a note's MPE lane; `value` is semitones for pitch and 0..1 otherwise. */
+struct MidiExpressionPointDto {
+    double beat = 0.0;
+    double value = 0.0;
+    double tension = 0.0;
+
+    bool operator==(const MidiExpressionPointDto&) const = default;
+};
+
+using MidiExpressionLaneDto = std::optional<std::vector<MidiExpressionPointDto>>;
+
 /** One typed MIDI event in the public Remote API representation. */
 struct MidiEventDto {
     EventId id = INVALID_EVENT_ID;
@@ -132,6 +143,10 @@ struct MidiEventDto {
     double beat = 0.0;
     double lengthBeats = 0.0;
     bool keyswitch = false;
+    // A note's MPE lanes (#3465). Absent on read means empty; absent on update keeps the note's.
+    MidiExpressionLaneDto pitchExpression;
+    MidiExpressionLaneDto timbreExpression;
+    MidiExpressionLaneDto pressureExpression;
 
     bool operator==(const MidiEventDto&) const = default;
 };
@@ -164,6 +179,7 @@ struct TrackDto {
     std::optional<TrackId> parentId;
     std::vector<TrackId> childIds;
     double volume = 1.0;
+    std::optional<double> volumeDb = 0.0;  // null when the track is silent (#3493)
     double pan = 0.0;
     bool muted = false;
     bool soloed = false;
@@ -174,6 +190,7 @@ struct TrackDto {
     juce::String midiInputDevice;
     juce::String audioOutputDevice;
     juce::String midiOutputDevice;
+    juce::String role = "none";  // A TrackRole id (#3504)
 
     bool operator==(const TrackDto&) const = default;
 };
@@ -459,11 +476,14 @@ struct DeviceParameterDto {
     double defaultValue = 0.0;
     double currentValue = 0.0;
     double normalizedValue = 0.0;
+    juce::String text;  // what the device panel shows for currentValue (#3631)
     ParameterScale scale = ParameterScale::Linear;  // serialized as the store's wire strings
     std::vector<juce::String> choices;  // labels for discrete parameters; empty otherwise
     bool visible = false;
     bool miniMixer = false;
     bool aiAgentEnabled = false;
+    /// On a write's reply only: the device has yet to report the value written (#3626).
+    std::optional<bool> pending;
 
     bool operator==(const DeviceParameterDto&) const = default;
 };
@@ -480,6 +500,7 @@ struct ChainDto {
     double volumeDb = 0.0;
     double pan = 0.0;
     ChainZones zones;
+    ChainNoteDelay noteDelay;
     std::vector<DeviceId> deviceIds;
     std::vector<RackId> nestedRackIds;
 
@@ -722,6 +743,8 @@ struct RequestContext {
     std::shared_ptr<class RemoteSessionRecordings> sessionRecordingsOwner;
     class EngineJobSource* engineJobs = nullptr;
     std::shared_ptr<class EngineJobSource> engineJobsOwner;
+    /// Installed by RemoteApiService for history.edits (#3511).
+    class EditStream* edits = nullptr;
     // The validated project revision at handler entry. Future job-producing
     // handlers capture this as RemoteJobSpec::acceptedRevision; client values
     // are overwritten alongside the two service pointers above.
@@ -752,6 +775,10 @@ struct RequestContext {
     juce::String clientName;
     /// `websocket` or `mcp`, for the audit record.
     juce::String transport;
+    /// The transport's session limits, which `system.describe` reports (#3625).
+    /// Zero when the transport keeps no sessions.
+    int maxSessions = 0;
+    int sessionIdleSeconds = 0;
     /// Idempotency key. Repeating a completed write with the same id returns
     /// the first response instead of applying the mutation twice.
     juce::String requestId;
@@ -777,6 +804,11 @@ struct RequestContext {
     /// rather than executing late.
     std::optional<std::chrono::steady_clock::time_point> deadline;
 };
+
+/// Who an undo step made by this caller is recorded under; empty means the user.
+inline juce::String undoAuthor(const RequestContext& context) {
+    return context.clientName.isNotEmpty() ? context.clientName : context.clientId;
+}
 
 /**
  * @brief What a handler returns: exactly one of a result value or an error.
@@ -932,6 +964,9 @@ juce::var toJson(const DeviceDto& dto);
 juce::var toJson(const ChainZones& zones);
 /// @p zones with whichever fields @p json carries written over it.
 ChainZones zonesFromJson(const juce::var& json, ChainZones zones = {});
+juce::var toJson(const ChainNoteDelay& delay);
+/// @p delay with whichever fields @p json carries written over it, clamped.
+ChainNoteDelay noteDelayFromJson(const juce::var& json, ChainNoteDelay delay = {});
 juce::var toJson(const ChainDto& dto);
 juce::var toJson(const RackDto& dto);
 juce::var toJson(const DeviceGraphDto& dto);
@@ -1030,6 +1065,15 @@ DevicePresetDto makeDevicePresetDto(const DevicePresetEntry& entry);
  */
 std::vector<DeviceParameterDto> makeDeviceParameterDtos(const DeviceInfo& device,
                                                         const ChainNodePath& devicePath);
+/**
+ * @brief The parameter at @p index after a write of @p applied, in real units (#3626).
+ *
+ * A hosted plugin takes a write at its next render, so until it reports the value back the DTO
+ * carries @p applied with `pending` set.
+ */
+std::optional<DeviceParameterDto> makeWrittenParameterDto(const DeviceInfo& device,
+                                                          const ChainNodePath& devicePath,
+                                                          int index, double applied);
 SelectionDto makeSelectionDto(MagdaApi& api);
 /// @p target converts the clip's points into its lane target's units.
 AutomationClipDto makeAutomationClipDto(const AutomationClipInfo& clip,

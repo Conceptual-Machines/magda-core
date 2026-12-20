@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "StructuralRoundTrip.hpp"
+#include "magda/daw/core/AutomationManager.hpp"
 #include "magda/daw/core/DrumGridPads.hpp"
 #include "magda/daw/core/RackInfo.hpp"
 #include "magda/daw/core/SelectionManager.hpp"
@@ -12,6 +13,7 @@
 #include "magda/daw/core/UndoManager.hpp"
 
 using namespace magda;
+using magda::structural_test::modelDifference;
 using magda::structural_test::resetState;
 using magda::structural_test::snapshot;
 
@@ -307,6 +309,56 @@ TEST_CASE("Redoing a track duplication reproduces the track it made",
     tm.createTrack("After");
 
     requireUndoRoundTrip(std::make_unique<DuplicateTrackCommand>(trackId));
+}
+
+TEST_CASE("Duplicating a track copies its automation to the duplicate (#3752)",
+          "[structural][undo][automation]") {
+    resetState();
+    auto& tm = TrackManager::getInstance();
+    auto& automation = AutomationManager::getInstance();
+    automation.clearAll();
+
+    const auto trackId = tm.createTrack("Track");
+    const auto deviceId = tm.addDeviceToTrack(trackId, effect("Delay"));
+    const auto volumeLane =
+        automation.createLane(ControlTarget::trackVolume(trackId), AutomationLaneType::Absolute);
+    automation.addPoint(volumeLane, 4.0, 0.25);
+    const auto paramLane = automation.createLane(
+        ControlTarget::pluginParam(ChainNodePath::topLevelDevice(trackId, deviceId), 2),
+        AutomationLaneType::ClipBased);
+    const auto clipId = automation.createClip(paramLane, 8.0, 4.0);
+    automation.addPointToClip(clipId, 1.0, 0.75);
+
+    auto& undo = UndoManager::getInstance();
+    undo.executeCommand(std::make_unique<DuplicateTrackCommand>(trackId));
+    const auto copyId = tm.getTracks()[1].id;
+    REQUIRE(copyId != trackId);
+
+    const auto copiedLanes = automation.getLanesForTrack(copyId);
+    REQUIRE(copiedLanes.size() == 2);
+    const auto copiedVolume = automation.getLaneForTarget(ControlTarget::trackVolume(copyId));
+    REQUIRE(copiedVolume != INVALID_AUTOMATION_LANE_ID);
+    CHECK(automation.getLane(copiedVolume)->absolutePoints.size() ==
+          automation.getLane(volumeLane)->absolutePoints.size());
+
+    const auto copyDeviceId = getDevice(tm.getTrack(copyId)->chain.fxChainElements.front()).id;
+    REQUIRE(copyDeviceId != deviceId);
+    const auto copiedParam = automation.getLaneForTarget(
+        ControlTarget::pluginParam(ChainNodePath::topLevelDevice(copyId, copyDeviceId), 2));
+    REQUIRE(copiedParam != INVALID_AUTOMATION_LANE_ID);
+    const auto& copiedClips = automation.getLane(copiedParam)->clipIds;
+    REQUIRE(copiedClips.size() == 1);
+    CHECK(copiedClips.front() != clipId);
+    CHECK(automation.getClip(copiedClips.front())->points.size() ==
+          automation.getClip(clipId)->points.size());
+
+    REQUIRE(undo.undo());
+    CHECK(automation.getLanesForTrack(copyId).empty());
+    CHECK(automation.getLanesForTrack(trackId).size() == 2);
+
+    REQUIRE(undo.redo());
+    CHECK(automation.getLanesForTrack(copyId) == copiedLanes);
+    automation.clearAll();
 }
 
 TEST_CASE("Undoing a track deletion puts the track back in its place",
@@ -750,4 +802,43 @@ TEST_CASE("Splitting and merging multiband bands round-trips through undo",
         rack = tm.getRackByPath(rackPath);
         CHECK(rack->crossovers[0].frequencyHz < rack->crossovers[1].frequencyHz);
     }
+}
+
+TEST_CASE("A group deletion's inverse operation puts back what undo puts back (#3524)",
+          "[structural][undo][edits]") {
+    // A copy applies tracks.restore instead of running the command's undo, so the
+    // operation has to carry the whole subtree: children, their devices and racks.
+    resetState();
+    auto& tm = TrackManager::getInstance();
+
+    tm.createTrack("Before");
+    const auto groupId = tm.createGroupTrack("Group");
+    const auto first = tm.createTrack("First");
+    const auto second = tm.createTrack("Second");
+    tm.addTrackToGroup(first, groupId);
+    tm.addTrackToGroup(second, groupId);
+    tm.addDeviceToTrack(first, effect("Child FX"));
+    const auto rackId = tm.addRackToTrack(second, "Child Rack");
+    tm.addChainToRack(ChainNodePath::rack(second, rackId));
+    tm.createTrack("After");
+    const auto before = snapshot();
+
+    DeleteTrackCommand deletion(groupId);
+    deletion.execute();
+    const auto after = snapshot();
+    const auto form = deletion.editForm();
+    REQUIRE(form.has_value());
+    REQUIRE(form->inverse.size() == 1);
+    REQUIRE(form->inverse[0].method == "tracks.restore");
+
+    juce::String error;
+    auto restore = readTrackRestore(form->inverse[0].params, error);
+    REQUIRE(restore.has_value());
+    CHECK(restore->tracks.size() == 3);
+    RestoreTracksCommand restoring(std::move(*restore));
+    restoring.execute();
+    CHECK(modelDifference(before, snapshot()).empty());
+
+    restoring.undo();
+    CHECK(modelDifference(after, snapshot()).empty());
 }

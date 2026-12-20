@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <memory>
+#include <vector>
 
 #include "../../core/AutomationTypes.hpp"
 #include "../../engine/AudioEngine.hpp"
@@ -21,6 +22,7 @@
 #include "core/MixAnalysisService.hpp"
 #include "core/TempoUtils.hpp"
 #include "project/ProjectManager.hpp"
+#include "ui/state/TransportExtensions.hpp"
 
 namespace magda {
 
@@ -30,7 +32,8 @@ class QwertyMidiKeyboard;
 // the edit (#886) -- playback is blocked then, so the controls shouldn't look live.
 class TransportPanel : public juce::Component,
                        public juce::TooltipClient,
-                       public MixAnalysisService::Listener {
+                       public MixAnalysisService::Listener,
+                       private juce::ChangeListener {
   public:
     TransportPanel();
     ~TransportPanel() override;
@@ -75,28 +78,27 @@ class TransportPanel : public juce::Component,
     std::function<void()> onGoToPrev;
     std::function<void()> onGoToNext;
     std::function<void(double)> onPlayheadEdit;            // beats
-    std::function<void(double, double)> onLoopRegionEdit;  // startSeconds, endSeconds
+    std::function<void(double, double)> onLoopRegionEdit;  // startBeats, endBeats
     std::function<void(bool)> onPunchInToggle;
     std::function<void(bool)> onPunchOutToggle;
-    std::function<void(double, double)> onPunchRegionEdit;    // startSeconds, endSeconds
-    std::function<void(double, double)> onTimeSelectionEdit;  // startSeconds, endSeconds
+    std::function<void(double, double)> onPunchRegionEdit;    // startBeats, endBeats
+    std::function<void(double, double)> onTimeSelectionEdit;  // startBeats, endBeats
     std::function<void(double)> onEditCursorEdit;             // beats
     std::function<void()> onBackToArrangement;
 
-    // Update displays - simplified API
-    void setPlayheadPosition(double positionInSeconds);
-    void setEditCursorPosition(double positionInSeconds);
-    void setTimeSelection(double startTime, double endTime, bool hasSelection);
-    void setLoopRegion(double startTime, double endTime, bool loopEnabled);
+    // Positions and ranges are beats; the playhead's seconds feed only the clock text.
+    void setPlayheadPosition(double beats, double seconds);
+    void setEditCursorPosition(double beats);
+    void setTimeSelection(double startBeats, double endBeats, bool hasSelection);
+    void setLoopRegion(double startBeats, double endBeats, bool loopEnabled);
     void setTempo(double bpm);
-    // Display-only: update just the BPM readout (e.g. to follow a tempo curve
-    // during playback) without touching the conversion base or other displays.
+    // Display-only: updates just the BPM readout, e.g. to follow a tempo curve during playback.
     void setLiveTempoDisplay(double bpm);
     void setTimeSignature(int numerator, int denominator);
     void setSnapEnabled(bool enabled);
     void setCountInMode(int mode);
     void setGridQuantize(bool autoGrid, int numerator, int denominator, bool isBars = false);
-    void setPunchRegion(double startTime, double endTime, bool punchInEnabled,
+    void setPunchRegion(double startBeats, double endBeats, bool punchInEnabled,
                         bool punchOutEnabled);
 
     void setAutomationWriteEnabled(bool enabled);
@@ -184,6 +186,17 @@ class TransportPanel : public juce::Component,
     // collapsible item is hidden; hidden when everything fits.
     std::unique_ptr<SvgButton> overflowButton;
     void showOverflowMenu();
+
+    // Buttons extensions add (#3673), in the registry's order.
+    struct ExtensionButton {
+        juce::String id;
+        juce::String iconSvg;
+        std::unique_ptr<SvgButton> button;
+    };
+    std::vector<ExtensionButton> extensionButtons_;
+    void syncExtensionButtons();
+    void paintExtensionStatus(juce::Graphics& g) const;
+    void changeListenerCallback(juce::ChangeBroadcaster* source) override;
 
     // Punch in/out button
     std::unique_ptr<SvgButton> punchInButton;
@@ -299,9 +312,10 @@ class TransportPanel : public juce::Component,
     // The playhead in seconds, drawn beside the headline readout.
     juce::String clockText_ = "0:00.000";
 
-    // Cached state for display updates
-    double cachedPlayheadPosition = 0.0;
-    double cachedEditCursorPosition = 0.0;
+    // Cached display state in beats; the clock keeps its seconds
+    double cachedPlayheadBeats = 0.0;
+    double cachedPlayheadSeconds = 0.0;
+    double cachedEditCursorBeats = 0.0;
     double cachedSelectionStart = -1.0;
     double cachedSelectionEnd = -1.0;
     bool cachedSelectionActive = false;

@@ -7,6 +7,7 @@
 
 #include "../audio/TrackMeters.hpp"
 #include "../audio/io/AudioIOControl.hpp"
+#include "../core/TrackMeasurementManager.hpp"
 #include "../engine/AudioEngine.hpp"
 #include "remote_diagnostics.hpp"
 #include "remote_subscriptions.hpp"
@@ -68,6 +69,18 @@ juce::var object() {
     return new juce::DynamicObject();
 }
 
+juce::var finiteOrNull(float value) {
+    return std::isfinite(value) ? juce::var(value) : juce::var();
+}
+
+/// Loudness and correlation where a tap measures @p trackId and the transport plays it (#3492).
+void setLoudness(juce::DynamicObject& entry, TrackId trackId) {
+    const auto levels = TrackMeasurementManager::getInstance().getLiveSnapshot(trackId);
+    entry.setProperty("momentaryLufs", levels ? finiteOrNull(levels->momentaryLufs) : juce::var());
+    entry.setProperty("shortTermLufs", levels ? finiteOrNull(levels->shortTermLufs) : juce::var());
+    entry.setProperty("correlation", levels ? finiteOrNull(levels->correlation) : juce::var());
+}
+
 class LiveDiagnosticsSource final : public DiagnosticsSource {
   public:
     LiveDiagnosticsSource(AudioEngine& engine, std::shared_ptr<MeterSource> meters)
@@ -84,6 +97,7 @@ class LiveDiagnosticsSource final : public DiagnosticsSource {
         auto* io = engine_.getAudioIO();
         lastXruns_ = io != nullptr ? io->status().xruns : 0;
         accumulatedXruns_ = 0;
+        skippedAtStart_ = engine_.skippedPluginBlocks().value_or(0);
         xrunProblems_.reset();
         XrunLog::Event stale;
         while (io != nullptr && io->xrunLog().pop(stale)) {
@@ -145,6 +159,11 @@ class LiveDiagnosticsSource final : public DiagnosticsSource {
         obj->setProperty("renderAheadDiscards",
                          ahead ? juce::var(static_cast<juce::int64>(ahead->discards))
                                : juce::var());
+        const auto skipped = engine_.skippedPluginBlocks();
+        obj->setProperty("pluginBlocksSkipped",
+                         projectBound && skipped
+                             ? juce::var(static_cast<juce::int64>(*skipped - skippedAtStart_))
+                             : juce::var());
         obj->setProperty("problemCoverage", "audioIoObservations");
         juce::Array<juce::var> problems;
         for (const auto& problem : problems_)
@@ -155,6 +174,8 @@ class LiveDiagnosticsSource final : public DiagnosticsSource {
     }
 
     juce::var meters(const std::vector<TrackId>& trackIds) override {
+        // Loudness reads from the next pass the transport plays, for a minute past the last read.
+        TrackMeasurementManager::getInstance().renewLoudnessLease("meters.read");
         const auto now = juce::Time::currentTimeMillis();
         const auto sampled = meters_->sample();
         auto result = object();
@@ -177,6 +198,7 @@ class LiveDiagnosticsSource final : public DiagnosticsSource {
                               found != sampled.end() ? juce::var(found->peakR) : juce::var());
             item->setProperty("clipped",
                               found != sampled.end() ? juce::var(found->clipped) : juce::var());
+            setLoudness(*item, trackId);
             tracks.add(entry);
         }
         obj->setProperty("tracks", tracks);
@@ -194,6 +216,7 @@ class LiveDiagnosticsSource final : public DiagnosticsSource {
                                found != sampled.end() ? juce::var(found->peakR) : juce::var());
         masterObj->setProperty("clipped",
                                found != sampled.end() ? juce::var(found->clipped) : juce::var());
+        setLoudness(*masterObj, MASTER_TRACK_ID);
         obj->setProperty("master", master);
         return result;
     }
@@ -211,6 +234,7 @@ class LiveDiagnosticsSource final : public DiagnosticsSource {
     std::shared_ptr<MeterSource> meters_;
     juce::int64 sinceMs_ = 0;
     juce::int64 accumulatedXruns_ = 0;
+    std::uint64_t skippedAtStart_ = 0;
     int lastXruns_ = 0;
     XrunProblems xrunProblems_;
     bool missingDeviceReported_ = false;

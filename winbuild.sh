@@ -61,7 +61,7 @@ case "${1:-debug}" in
       cd "$BUILD_DIR" && cmake "${CMAKE_ARGS[@]}" ..
       cd ..
     fi
-    cd "$BUILD_DIR" && ninja magda_tests && ./tests/magda_tests.exe
+    cd "$BUILD_DIR" && ninja magda_tests && ../scripts/run-tests.sh .
     ;;
   probe-on|probe-off)
     # The render probe (#3368) in the debug build: reconfigure, then build as usual.

@@ -1256,10 +1256,10 @@ void MediaExplorerContent::applyView(const ViewState& target) {
     }
 
     // 2–5. Mode-specific application.
+    viewModeSelector_.setVisible(target.mode == ViewState::Mode::Filesystem);
     if (target.mode == ViewState::Mode::Filesystem) {
         if (dbBrowser_) {
             dbBrowser_->setVisible(false);
-            dbBrowser_->setKindFilter(std::nullopt);
         }
         if (fileBrowser_) {
             fileBrowser_->setVisible(true);
@@ -1287,24 +1287,12 @@ void MediaExplorerContent::applyView(const ViewState& target) {
             fileBrowser_->setVisible(false);
         }
         if (dbBrowser_) {
-            dbBrowser_->setKindFilter(std::nullopt);
+            dbBrowser_->setKindFilter(libraryKind_);
             dbBrowser_->setVisible(true);
             dbBrowser_->setQueryText(searchTerm_);
             dbBrowser_->refresh();
         }
-        // All icons off — library-mode radio starts at "All kinds".
-        if (audioFilterButton_) {
-            audioFilterButton_->setToggleState(false, juce::dontSendNotification);
-        }
-        if (midiFilterButton_) {
-            midiFilterButton_->setToggleState(false, juce::dontSendNotification);
-        }
-        if (presetFilterButton_) {
-            presetFilterButton_->setToggleState(false, juce::dontSendNotification);
-        }
-        if (progressionFilterButton_) {
-            progressionFilterButton_->setToggleState(false, juce::dontSendNotification);
-        }
+        showLibraryKind();
     }
 
     currentView_ = target;
@@ -1321,6 +1309,20 @@ void MediaExplorerContent::applyView(const ViewState& target) {
     resized();
 }
 
+std::array<std::pair<std::string, magda::SvgButton*>, 4> MediaExplorerContent::libraryKindButtons()
+    const {
+    return {{{"audio", audioFilterButton_.get()},
+             {"clip", midiFilterButton_.get()},
+             {"preset", presetFilterButton_.get()},
+             {"progression", progressionFilterButton_.get()}}};
+}
+
+void MediaExplorerContent::showLibraryKind() {
+    for (const auto& [kind, button] : libraryKindButtons())
+        if (button != nullptr)
+            button->setToggleState(kind == libraryKind_, juce::dontSendNotification);
+}
+
 void MediaExplorerContent::onTypeIconClicked(magda::SvgButton* clicked) {
     if (!clicked) {
         return;
@@ -1328,28 +1330,13 @@ void MediaExplorerContent::onTypeIconClicked(magda::SvgButton* clicked) {
     const bool nowOn = clicked->getToggleState();  // setClickingTogglesState flipped it already
 
     if (inLibraryMode()) {
-        // Radio: when one activates, the others go off. All-off means
-        // "any kind" (no filter).
-        if (nowOn) {
-            for (auto* other : {audioFilterButton_.get(), midiFilterButton_.get(),
-                                presetFilterButton_.get(), progressionFilterButton_.get()}) {
-                if (other != clicked) {
-                    other->setToggleState(false, juce::dontSendNotification);
-                }
-            }
-        }
-        std::optional<std::string> kind;
-        if (audioFilterButton_ && audioFilterButton_->getToggleState()) {
-            kind = "audio";
-        } else if (midiFilterButton_ && midiFilterButton_->getToggleState()) {
-            kind = "clip";
-        } else if (presetFilterButton_ && presetFilterButton_->getToggleState()) {
-            kind = "preset";
-        } else if (progressionFilterButton_ && progressionFilterButton_->getToggleState()) {
-            kind = "progression";
-        }
+        // Radio with one kind always on: clicking the lit icon leaves it lit.
+        for (const auto& [kind, button] : libraryKindButtons())
+            if (button == clicked)
+                libraryKind_ = kind;
+        showLibraryKind();
         if (dbBrowser_) {
-            dbBrowser_->setKindFilter(kind);
+            dbBrowser_->setKindFilter(libraryKind_);
         }
         return;
     }
@@ -1485,7 +1472,11 @@ void MediaExplorerContent::loadFileForPreview(const juce::File& file) {
         }
     } else {
         playButton_->setEnabled(false);
-        fileInfoLabel_.setText("Could not load: " + file.getFullPathName(),
+        // A preset has no audio to preview; only an audio file that fails to open is an error.
+        const bool audio =
+            formatManager_.findFormatForFileExtension(file.getFileExtension()) != nullptr;
+        fileInfoLabel_.setText(audio ? "Could not load: " + file.getFullPathName()
+                                     : file.getFileName(),
                                juce::dontSendNotification);
         fileInfoLabel_.setTooltip(file.getFullPathName());
 
@@ -1824,9 +1815,11 @@ void MediaExplorerContent::paint(juce::Graphics& g) {
         g.fillRoundedRectangle(group, 6.0f);
         g.setColour(ActiveTheme::getBorderColour());
         g.drawRoundedRectangle(group.reduced(0.5f), 6.0f, 1.0f);
-        for (auto* btn :
-             {midiFilterButton_.get(), progressionFilterButton_.get(), presetFilterButton_.get()})
-            g.drawVerticalLine(btn->getX(), group.getY() + 1.0f, group.getBottom() - 1.0f);
+        // On the segment edges: the buttons sit inset inside their segments.
+        const float segment = group.getWidth() / static_cast<float>(kFilterSegments);
+        for (int i = 1; i < kFilterSegments; ++i)
+            g.drawVerticalLine(juce::roundToInt(group.getX() + segment * static_cast<float>(i)),
+                               group.getY() + 1.0f, group.getBottom() - 1.0f);
     }
 
     if (!previewBounds_.isEmpty()) {
@@ -1840,22 +1833,23 @@ void MediaExplorerContent::resized() {
     auto bounds = getLocalBounds().reduced(8, 6);
 
     constexpr int kSegmentWidth = 34;
-    constexpr int kSegments = 4;
-    constexpr int kViewModeWidth = 72;
     constexpr int kMinSearchWidth = 160;
+    // List or tree is a file view's choice; the library has neither.
+    const int viewModeWidth = viewModeSelector_.isVisible() ? 72 + 8 : 0;
     auto topBar = bounds.removeFromTop(SearchTextEditor::kHeight);
     // Too narrow for one row (#3117): the search keeps the first row, filters and view drop below.
     auto controlsRow = topBar;
-    if (topBar.getWidth() < kMinSearchWidth + kSegmentWidth * kSegments + kViewModeWidth + 16) {
+    if (topBar.getWidth() < kMinSearchWidth + kSegmentWidth * kFilterSegments + viewModeWidth + 8) {
         searchBox_.setBounds(topBar);
         bounds.removeFromTop(6);
         controlsRow = bounds.removeFromTop(SearchTextEditor::kHeight);
     }
-    viewModeSelector_.setBounds(
-        controlsRow.removeFromRight(kViewModeWidth).withSizeKeepingCentre(kViewModeWidth, 30));
-    controlsRow.removeFromRight(8);
+    if (viewModeWidth > 0) {
+        viewModeSelector_.setBounds(controlsRow.removeFromRight(72).withSizeKeepingCentre(72, 30));
+        controlsRow.removeFromRight(8);
+    }
 
-    filterGroupBounds_ = controlsRow.removeFromRight(kSegmentWidth * kSegments);
+    filterGroupBounds_ = controlsRow.removeFromRight(kSegmentWidth * kFilterSegments);
     auto group = filterGroupBounds_;
     for (auto* btn : {audioFilterButton_.get(), midiFilterButton_.get(),
                       progressionFilterButton_.get(), presetFilterButton_.get()})

@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <vector>
 
+#include "../MidiClipTestAccess.hpp"
 #include "core/ClipManager.hpp"
 #include "core/ClipPlacementPolicy.hpp"
 #include "core/TrackManager.hpp"
@@ -171,7 +172,7 @@ TEST_CASE("A Session recording publishes its slot and MIDI together without chan
             const auto* clip = manager.getClip(manager.getClipInSlot(44, 3));
             complete = clip != nullptr && clip->view == ClipView::Session &&
                        clip->placement.startBeat == 0.0 && clip->placement.lengthBeats == 4.0 &&
-                       clip->loopEnabled && clip->loopLengthBeats == 4.0 &&
+                       clip->loopEnabled && clip->midiFold().loopLengthBeats == 4.0 &&
                        clip->midiNotes.size() == 1 && clip->midiCCData.size() == 1 &&
                        clip->midiPitchBendData.size() == 1;
         }

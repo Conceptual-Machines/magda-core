@@ -53,6 +53,19 @@ class ExpandedFaceplateTest final : public juce::UnitTest {
         expect(!expanded.isPendingFor(first));
         expect(expanded.holds(b));
         expanded.collapse();
+
+        beginTest("A released part is lent again by its id (#3208)");
+        juce::Component part;
+        part.setComponentID("timeBend");
+        expanded.expand(first, part, "A", [] {});
+        expanded.release(part);
+        expectEquals(expanded.pendingPart(), juce::String("timeBend"));
+        expanded.collapse();
+        expect(expanded.pendingPart().isEmpty());
+        expanded.expand(first, a, "A", [] {});
+        expanded.release(a);
+        expect(expanded.pendingPart().isEmpty(), "a part with no id is the slot's default");
+        expanded.collapse();
     }
 };
 

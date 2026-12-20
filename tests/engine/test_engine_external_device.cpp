@@ -1279,6 +1279,87 @@ TEST_CASE("A panic on the port reaches the plugin as MIDI", "[engine][external][
         CHECK(!event.getMessage().isAllNotesOff());
 }
 
+TEST_CASE("Releases in a block the plugin skipped reach it with the next one",
+          "[engine][external][3742]") {
+    auto plugin = std::make_unique<StubPlugin>();
+    auto* raw = plugin.get();
+
+    adapter::EngineExternalDevice device(std::move(plugin), externalDevice(), false);
+    const auto context = contextFor();
+    device.prepare(context);
+
+    ParamArena arena({0.0f, 1.0f, 1.0f, 0.0f});
+    Block block(context, 2);
+    juce::MidiBuffer out;
+    auto deviceBlock = block.deviceBlock(arena.params(context.maxBlockSize));
+    deviceBlock.midiOut = &out;
+
+    juce::MidiBuffer skipped;
+    skipped.addEvent(juce::MidiMessage::noteOff(2, 60), 5);
+    skipped.addEvent(juce::MidiMessage::controllerEvent(2, 64, 0), 6);
+    skipped.addEvent(juce::MidiMessage::noteOn(2, 62, 0.8f), 7);
+    raw->suspendProcessing(true);
+    deviceBlock.midiIn = &skipped;
+    device.process(deviceBlock);
+
+    raw->suspendProcessing(false);
+    raw->midiSeen.clear();
+    juce::MidiBuffer next;
+    next.addEvent(juce::MidiMessage::noteOn(2, 60, 0.8f), 0);
+    deviceBlock.midiIn = &next;
+    device.process(deviceBlock);
+
+    std::vector<juce::MidiMessage> seen;
+    for (const auto event : raw->midiSeen)
+        seen.push_back(event.getMessage());
+    REQUIRE(seen.size() == 3);
+    CHECK(seen[0].isSustainPedalOff());
+    CHECK(seen[1].isNoteOff());
+    CHECK(seen[1].getNoteNumber() == 60);
+    CHECK(seen[1].getChannel() == 2);
+    CHECK(seen[2].isNoteOn());
+
+    raw->midiSeen.clear();
+    device.process(deviceBlock);
+    CHECK(raw->midiSeen.getNumEvents() == 1);
+}
+
+TEST_CASE("A pedal lifted and pressed again in skipped blocks still ends what it sustained",
+          "[engine][external][3742]") {
+    auto plugin = std::make_unique<StubPlugin>();
+    auto* raw = plugin.get();
+
+    adapter::EngineExternalDevice device(std::move(plugin), externalDevice(), false);
+    const auto context = contextFor();
+    device.prepare(context);
+
+    ParamArena arena({0.0f, 1.0f, 1.0f, 0.0f});
+    Block block(context, 2);
+    juce::MidiBuffer out;
+    auto deviceBlock = block.deviceBlock(arena.params(context.maxBlockSize));
+    deviceBlock.midiOut = &out;
+
+    juce::MidiBuffer skipped;
+    skipped.addEvent(juce::MidiMessage::controllerEvent(1, 64, 0), 3);
+    skipped.addEvent(juce::MidiMessage::controllerEvent(1, 64, 127), 9);
+    raw->suspendProcessing(true);
+    deviceBlock.midiIn = &skipped;
+    device.process(deviceBlock);
+
+    raw->suspendProcessing(false);
+    raw->midiSeen.clear();
+    juce::MidiBuffer none;
+    deviceBlock.midiIn = &none;
+    device.process(deviceBlock);
+
+    std::vector<juce::MidiMessage> seen;
+    for (const auto event : raw->midiSeen)
+        seen.push_back(event.getMessage());
+    REQUIRE(seen.size() == 2);
+    CHECK(seen[0].isSustainPedalOff());
+    CHECK(seen[1].isSustainPedalOn());
+}
+
 TEST_CASE("A plugin with no MIDI of its own hands none back", "[engine][external][2348]") {
     // JUCE's AU path only clears the shared buffer under wantsMidiMessages, so
     // a plugin that neither accepts nor produces MIDI leaves the input sitting
@@ -2649,13 +2730,10 @@ TEST_CASE("A plugin that is not a VST3 never sees a preset", "[engine][external]
 // Saving: what a project keeps about a plugin the native engine holds (#2244)
 // ============================================================================
 
-TEST_CASE("A block that arrives during a state read does not reach the plugin",
+TEST_CASE("A block that arrives while the plugin is suspended does not reach it",
           "[engine][external][state]") {
-    // Suspension is worth nothing unless the host honours it. A save reads the
-    // plugin's chunk, its parameters and its preset from the message thread with
-    // the plugin suspended, and a block that ran the plugin anyway would have
-    // third-party DSP and a third-party state handler in the same instance at
-    // the same time.
+    // A restore writes the plugin's state with it suspended, and a block that ran the
+    // plugin anyway would render a half-written patch.
     auto plugin = std::make_unique<StubPlugin>(2, 2, 0);
     auto* raw = plugin.get();
 
@@ -2665,8 +2743,7 @@ TEST_CASE("A block that arrives during a state read does not reach the plugin",
     const auto context = contextFor();
     result.device->prepare(context);
 
-    // Suspended, the way captureExternalPluginState() suspends it for the duration
-    // of its read.
+    // Suspended, the way applySavedPluginState() suspends it while it writes.
     raw->suspendProcessing(true);
 
     const auto gainWrites = raw->gain->writes;
@@ -2684,10 +2761,7 @@ TEST_CASE("A block that arrives during a state read does not reach the plugin",
     auto deviceBlock = block.deviceBlock(arena.params(context.maxBlockSize));
     result.device->process(deviceBlock);
 
-    // Nothing plugin-facing happened. Not its DSP, and not its parameters
-    // either: a capture reads the chunk and then the parameter values, and a
-    // block that moved one between the two saves a pair that disagrees with
-    // itself.
+    // Nothing plugin-facing happened: not its DSP, and not its parameters either.
     CHECK(raw->samplesSeen == 0);
     CHECK(raw->gain->writes == gainWrites);
     CHECK(raw->tone->writes == toneWrites);
@@ -2697,6 +2771,9 @@ TEST_CASE("A block that arrives during a state read does not reach the plugin",
     // already gives a Device op with no instance bound. The stub would have
     // added its per-channel marker had it run.
     CHECK(block.buffer.getSample(0, 0) == Catch::Approx(0.5f));
+    auto* external = dynamic_cast<adapter::EngineExternalDevice*>(result.device.get());
+    REQUIRE(external != nullptr);
+    CHECK(external->skippedBlocks() == 1);
 
     raw->suspendProcessing(false);
 }
@@ -2807,16 +2884,35 @@ TEST_CASE("A plugin that throws describing itself leaves the last good save",
     CHECK(model.parameters[0].currentValue == Catch::Approx(0.1f));
 }
 
-TEST_CASE("A save is not left holding the plugin suspended", "[engine][external][state]") {
-    // The plugin is suspended across the read, and a plugin left suspended
-    // by its own throw would render silence for the rest of the session.
+TEST_CASE("A block that arrives during a save's state read reaches the plugin",
+          "[engine][external][state]") {
+    // A suspended read silenced the plugin for as long as its state took to read (#3702).
     auto plugin = std::make_unique<StubPlugin>(2, 2, 0);
     auto* raw = plugin.get();
-    raw->throwsSavingState = true;
 
-    auto model = externalDevice();
-    CHECK_FALSE(captureInto(*raw, model));
-    CHECK_FALSE(raw->isSuspended());
+    auto result = adapter::adaptExternalPluginInstance(std::move(plugin), externalDevice());
+    REQUIRE(result.device != nullptr);
+
+    const auto context = contextFor();
+    result.device->prepare(context);
+
+    ParamArena arena({0.0f, 1.0f, 0.3f, 0.7f});
+    Block block(context, 2);
+    block.fill(0.5f);
+
+    bool suspendedDuringRead = true;
+    raw->whileDescribingItself = [&] {
+        suspendedDuringRead = raw->isSuspended();
+        auto deviceBlock = block.deviceBlock(arena.params(context.maxBlockSize));
+        result.device->process(deviceBlock);
+    };
+
+    auto* external = dynamic_cast<adapter::EngineExternalDevice*>(result.device.get());
+    REQUIRE(external != nullptr);
+    REQUIRE(external->captureState().has_value());
+    CHECK_FALSE(suspendedDuringRead);
+    CHECK(raw->samplesSeen == context.maxBlockSize);
+    CHECK(external->skippedBlocks() == 0);
 }
 
 TEST_CASE("A save refreshes the portable VST3 records", "[engine][external][state]") {

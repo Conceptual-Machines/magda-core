@@ -25,7 +25,7 @@ ChainNodePath roundTrip(const ChainNodePath& path) {
 }  // namespace
 
 // ============================================================================
-// ControlTarget — equality and validity per kind
+// ControlTarget - equality and validity per kind
 // ============================================================================
 
 TEST_CASE("ControlTarget - PluginParam validity", "[control_target]") {
@@ -173,7 +173,7 @@ TEST_CASE("ChainNodePath - JSON round-trip preserves every representation",
 
 TEST_CASE("ChainNodePath - the three per-section device spaces stay distinct",
           "[control_target][serialization]") {
-    // Same DeviceId, three different devices — the section discriminator lives
+    // Same DeviceId, three different devices - the section discriminator lives
     // in the leading Segment step and must survive serialization.
     const auto fx = ChainNodePath::topLevelDevice(1, 3);
     const auto postFx = ChainNodePath::postFxDevice(1, 3);
@@ -215,7 +215,7 @@ TEST_CASE("ChainNodePath - malformed input fails closed", "[control_target][seri
     REQUIRE_FALSE(fromVar(juce::var(42), out));
 
     SECTION("an unknown step type is rejected, not skipped") {
-        // Skipping would shorten this to [Device 3], which still resolves — to
+        // Skipping would shorten this to [Device 3], which still resolves - to
         // a different device than the one addressed.
         REQUIRE_FALSE(fromVar(rawPath(1, {{99, 5}, {DEVICE_STEP, 3}}), out));
     }
@@ -353,7 +353,7 @@ TEST_CASE("ChainNodePath - the three representations are mutually exclusive",
         REQUIRE(fromVar(toVar(ChainNodePath::trackLevel(1)), out));
         REQUIRE(fromVar(toVar(ChainNodePath::topLevelDevice(1, 5)), out));
         REQUIRE(fromVar(toVar(ChainNodePath::chainDevice(1, 2, 4, 6)), out));
-        // A default path names nothing and stays parseable — edit-scoped
+        // A default path names nothing and stays parseable - edit-scoped
         // targets serialize one, and callers check isValid().
         REQUIRE(fromVar(toVar(ChainNodePath{}), out));
         REQUIRE_FALSE(out.isValid());

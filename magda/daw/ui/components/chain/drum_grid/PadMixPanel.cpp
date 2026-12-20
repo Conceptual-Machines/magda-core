@@ -5,6 +5,7 @@
 
 #include <cmath>
 
+#include "core/RackInfo.hpp"
 #include "drum_grid/PadNameEditor.hpp"
 #include "layout/DeviceShellPainter.hpp"
 #include "layout/NodeHeaderStyles.hpp"
@@ -56,6 +57,22 @@ PadMixPanel::PadMixPanel() {
     };
     addChildComponent(rootLabel_);
 
+    chokeLabel_.setRange(0.0, magda::ChainInfo::kMaxChokeGroup, 0.0);
+    chokeLabel_.setSnapToInteger(true);
+    chokeLabel_.setMinimumText("Off");
+    chokeLabel_.setTooltip("A note on a pad in this group stops the others in it");
+    chokeLabel_.onDragStart = [this]() { chokeDragging_ = true; };
+    chokeLabel_.onDragEnd = [this](double) {
+        chokeDragging_ = false;
+        reportChoke();
+    };
+    chokeLabel_.onValueChange = [this]() {
+        if (!chokeDragging_)
+            reportChoke();
+    };
+    chokeLabel_.onClick = [this]() { showChokeMenu(); };
+    addChildComponent(chokeLabel_);
+
     muteButton_.setTooltip("Mute pad");
     muteButton_.onClick = [this]() {
         pad_.mute = muteButton_.getToggleState();
@@ -95,6 +112,12 @@ void PadMixPanel::styleControls() {
     rootLabel_.setShowFillIndicator(false);
     rootLabel_.setFont(FontManager::getInstance().getMonoFont(10.5f));
     rootLabel_.setTextColour(ActiveTheme::getColour(ActiveTheme::DEVICE_VALUE_TEXT));
+    chokeLabel_.setDrawBackground(false);
+    chokeLabel_.setDrawBorder(false);
+    chokeLabel_.setShowFillIndicator(false);
+    chokeLabel_.setFont(FontManager::getInstance().getMonoFont(10.5f));
+    chokeLabel_.setTextColour(ActiveTheme::getColour(
+        pad_.chokeGroup > 0 ? ActiveTheme::DEVICE_VALUE_TEXT : ActiveTheme::DEVICE_DIM2));
     node_header::applyDeviceMuteStyle(muteButton_, kButtonHeight);
     node_header::applyDeviceSoloStyle(soloButton_, kButtonHeight);
     node_header::applyDeviceIconStyle(powerButton_, DeviceIcon::Power, juce::Colour(0xFFE6E6E6),
@@ -115,6 +138,9 @@ void PadMixPanel::setPad(const PadMixView& pad) {
     }
     if (!rootDragging_)
         rootLabel_.setValue(pad.rootNote, juce::dontSendNotification);
+    if (!chokeDragging_)
+        chokeLabel_.setValue(pad.chokeGroup, juce::dontSendNotification);
+    styleControls();
     syncMuteGlyph(muteButton_, pad.mute);
     soloButton_.setToggleState(pad.solo, juce::dontSendNotification);
     powerButton_.setToggleState(!pad.bypassed, juce::dontSendNotification);
@@ -128,8 +154,8 @@ void PadMixPanel::setMixable(bool mixable) {
     mixable_ = mixable;
     for (juce::Component* control :
          {static_cast<juce::Component*>(&gainLabel_), static_cast<juce::Component*>(&panLabel_),
-          static_cast<juce::Component*>(&rootLabel_), static_cast<juce::Component*>(&muteButton_),
-          static_cast<juce::Component*>(&soloButton_),
+          static_cast<juce::Component*>(&rootLabel_), static_cast<juce::Component*>(&chokeLabel_),
+          static_cast<juce::Component*>(&muteButton_), static_cast<juce::Component*>(&soloButton_),
           static_cast<juce::Component*>(&powerButton_)})
         control->setVisible(mixable);
     resized();
@@ -145,6 +171,28 @@ void PadMixPanel::reportRoot() {
     const auto root = static_cast<int>(std::round(rootLabel_.getValue()));
     if (root != pad_.rootNote && onRootChanged)
         onRootChanged(root);
+}
+
+void PadMixPanel::reportChoke() {
+    const auto group = static_cast<int>(std::round(chokeLabel_.getValue()));
+    if (group == pad_.chokeGroup)
+        return;
+    pad_.chokeGroup = group;
+    styleControls();
+    if (onChokeChanged)
+        onChokeChanged(group);
+}
+
+void PadMixPanel::showChokeMenu() {
+    juce::PopupMenu menu;
+    menu.addItem(1, "Off", true, pad_.chokeGroup == 0);
+    for (int group = 1; group <= magda::ChainInfo::kMaxChokeGroup; ++group)
+        menu.addItem(group + 1, juce::String(group), true, pad_.chokeGroup == group);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&chokeLabel_),
+                       [safe = juce::Component::SafePointer<PadMixPanel>(this)](int result) {
+                           if (result > 0 && safe != nullptr)
+                               safe->chokeLabel_.setValue(result - 1);
+                       });
 }
 
 void PadMixPanel::paint(juce::Graphics& g) {
@@ -176,13 +224,16 @@ void PadMixPanel::paint(juce::Graphics& g) {
     g.drawText("Gain", gainCaption_, juce::Justification::centredLeft, false);
     g.drawText("Pan", panCaption_, juce::Justification::centredLeft, false);
     g.drawText("Root", rootCaption_, juce::Justification::centredRight, false);
+    g.drawText("Choke", chokeCaption_, juce::Justification::centredLeft, false);
 
-    // The root is a field like the faders' wells, its note drawn by the label over it.
-    const auto well = rootLabel_.getBounds().toFloat();
-    g.setColour(colour(ActiveTheme::DEVICE_WELL));
-    g.fillRoundedRectangle(well, 4.0f);
-    g.setColour(colour(ActiveTheme::DEVICE_FIELD_BORDER));
-    g.drawRoundedRectangle(well.reduced(0.5f), 4.0f, 1.0f);
+    // The root and choke are fields like the faders' wells, their values drawn by the labels.
+    for (const auto* field : {&rootLabel_, &chokeLabel_}) {
+        const auto well = field->getBounds().toFloat();
+        g.setColour(colour(ActiveTheme::DEVICE_WELL));
+        g.fillRoundedRectangle(well, 4.0f);
+        g.setColour(colour(ActiveTheme::DEVICE_FIELD_BORDER));
+        g.drawRoundedRectangle(well.reduced(0.5f), 4.0f, 1.0f);
+    }
 
     g.beginTransparencyLayer(pad_.bypassed ? 0.55f : 1.0f);
     device_shell::paintGainSlider(g, gainLabel_.getBounds(), gainLabel_.getValue(), kMinGainDb);
@@ -245,8 +296,19 @@ void PadMixPanel::finishRename(bool commit) {
 }
 
 void PadMixPanel::resized() {
-    auto area = getLocalBounds().reduced(10, 10);
+    auto area = getLocalBounds().reduced(10, 0).withTrimmedTop(10).withTrimmedBottom(4);
     area.removeFromLeft(1);
+    // The rows keep their heights; the gaps between them give way when the panel is short.
+    constexpr int kRows = 18 + 16 + 14 + 18 + 14 + 18 + 18;
+    constexpr int kGaps[] = {10, 10, 8, 10};
+    constexpr int kGapTotal = 38;
+    const float squeeze =
+        juce::jlimit(0.0f, 1.0f, static_cast<float>(area.getHeight() - kRows) / kGapTotal);
+    int gapIndex = 0;
+    const auto gap = [&] {
+        area.removeFromTop(juce::roundToInt(static_cast<float>(kGaps[gapIndex++]) * squeeze));
+    };
+
     nameArea_ = area.removeFromTop(18);
     // The switches end the name row, power last, as on a device header.
     for (juce::Component* button :
@@ -257,7 +319,7 @@ void PadMixPanel::resized() {
                 .withSizeKeepingCentre(kButtonWidth, static_cast<int>(kButtonHeight)));
         nameArea_.removeFromRight(4);
     }
-    area.removeFromTop(10);
+    gap();
     {
         // The pad's note, then the root it sends its devices, on one row.
         auto row = area.removeFromTop(16).withTrimmedLeft(14);
@@ -266,13 +328,18 @@ void PadMixPanel::resized() {
         row.removeFromRight(6);
         rootCaption_ = row.removeFromRight(30);
     }
-    area.removeFromTop(10);
+    gap();
 
     gainCaption_ = area.removeFromTop(14);
     gainLabel_.setBounds(area.removeFromTop(18));
-    area.removeFromTop(8);
+    gap();
     panCaption_ = area.removeFromTop(14);
     panLabel_.setBounds(area.removeFromTop(18));
+    gap();
+
+    auto chokeRow = area.removeFromTop(18);
+    chokeLabel_.setBounds(chokeRow.removeFromRight(40));
+    chokeCaption_ = chokeRow;
 }
 
 }  // namespace magda::daw::ui

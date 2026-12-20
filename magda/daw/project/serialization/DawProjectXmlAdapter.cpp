@@ -15,6 +15,7 @@
 #include <set>
 #include <tuple>
 
+#include "../../core/MidiClipEdit.hpp"
 #include "../../core/ParameterUtils.hpp"
 #include "../../core/TempoUtils.hpp"
 #include "version.hpp"
@@ -777,10 +778,11 @@ juce::XmlElement& addClipElement(juce::XmlElement& parent, const ClipInfo& clip,
 
     // Playback offset + loop region, in the clip's content time unit.
     if (clip.isMidi()) {
-        clipElement->setAttribute("playStart", clip.midiOffset);
-        if (clip.loopEnabled && clip.loopLengthBeats > 0.0) {
-            clipElement->setAttribute("loopStart", clip.loopStartBeats);
-            clipElement->setAttribute("loopEnd", clip.loopStartBeats + clip.loopLengthBeats);
+        const auto fold = clip.midiFold();
+        clipElement->setAttribute("playStart", fold.anchorBeats);
+        if (fold.loops()) {
+            clipElement->setAttribute("loopStart", fold.loopStartBeats);
+            clipElement->setAttribute("loopEnd", fold.loopStartBeats + fold.loopLengthBeats);
         }
     } else if (event != nullptr && beatContent) {
         clipElement->setAttribute("playStart", event->anchorBeats());
@@ -955,11 +957,13 @@ ClipInfo clipFromXml(const juce::XmlElement& clipElement, TrackId trackId, ClipI
             clip.midiNotes.push_back(note);
         }
 
-        clip.midiOffset = toBeats(playStart, contentInSeconds);
         if (hasLoop) {
             clip.loopEnabled = true;
-            clip.loopStartBeats = toBeats(loopStart, contentInSeconds);
-            clip.loopLengthBeats = toBeats(loopLength, contentInSeconds);
+            MidiClipEdit::restore(clip, toBeats(playStart, contentInSeconds),
+                                  toBeats(loopStart, contentInSeconds),
+                                  toBeats(loopLength, contentInSeconds));
+        } else {
+            MidiClipEdit::restore(clip, toBeats(playStart, contentInSeconds), 0.0, 0.0);
         }
         return clip;
     }

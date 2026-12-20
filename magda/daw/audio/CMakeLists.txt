@@ -277,6 +277,8 @@ add_custom_target(magda_compiled_dsps
 )
 add_dependencies(magda_base_devices magda_compiled_dsps)
 target_include_directories(magda_base_devices PRIVATE "${CMAKE_BINARY_DIR}/compiled_dsps")
+# unreleased_features.hpp (magda/daw/CMakeLists.txt)
+target_include_directories(magda_base_devices PRIVATE "${CMAKE_BINARY_DIR}/magda/daw/generated")
 
 set(_magda_device_sdk_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/DeviceParameterHandle.hpp"
@@ -344,6 +346,7 @@ set(_magda_base_device_support_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/analysis/SpectrumAnalysis.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/analysis/SpectrumAnalysis.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/analysis/MaskingDetector.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/analysis/PassBands.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/insert_capture/CaptureWindowMath.hpp"
 )
 file(GLOB _magda_device_dsp_sources CONFIGURE_DEPENDS
@@ -360,9 +363,15 @@ set(_magda_neutral_base_device_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/DeviceNoteSink.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MagdaDevice.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiMagdaDevice.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiFilterPlugin.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiFilterPlugin.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiKeyPlugin.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiKeyPlugin.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiNoteRules.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiStrumPlugin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiStrumPlugin.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/OscilloscopePlugin.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/KeysPlugin.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/OscilloscopePlugin.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/PolyStepSequencerPlugin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/PolyStepSequencerPlugin.hpp"
@@ -476,8 +485,11 @@ target_sources(magda_daw PRIVATE
     AudioThumbnailManager.cpp
     SpectrogramCache.cpp
     WaveformPeakCache.cpp
+    analysis/ClipHealth.cpp
     analysis/MixAnalysisInput.cpp
     analysis/OfflineMixAnalysis.cpp
+    analysis/PhaseAlignment.cpp
+    analysis/PitchTracker.cpp
     analysis/SpeechAnalysis.cpp
     MidiBridge.cpp
     midi/ActiveMidiInputs.cpp

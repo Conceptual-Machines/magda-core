@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "clip/ClipSnapshotCompiler.hpp"
+#include "core/ClipGainEnvelope.hpp"
 #include "core/TrackInfo.hpp"
 #include "transport/TempoMap.hpp"
 
@@ -27,6 +28,8 @@ constexpr TrackId MASTER_INPUT_TRACK_ID = -3;
 struct MasterInput {
     SourceId source = INVALID_SOURCE_ID;
     double durationSeconds = 0.0;
+    /// Applied before the master chain, in the file's seconds (#3593).
+    ClipGainEnvelope gainEnvelope;
 
     bool operator==(const MasterInput&) const = default;
 };

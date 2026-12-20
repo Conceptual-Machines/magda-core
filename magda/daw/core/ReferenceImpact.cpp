@@ -100,6 +100,18 @@ ReferenceAddress targetAddress(const ControlTarget& target, const DevicesByPath&
             address.kind = ReferenceAddressKind::Routing;
             address.route = ReferenceRouteKind::RackChainSelector;
             break;
+        case ControlTarget::Kind::RackChainNoteDelay:
+            address.kind = ReferenceAddressKind::Routing;
+            address.route = ReferenceRouteKind::RackChainNoteDelay;
+            break;
+        case ControlTarget::Kind::RackChainVolume:
+            address.kind = ReferenceAddressKind::Routing;
+            address.route = ReferenceRouteKind::RackChainVolume;
+            break;
+        case ControlTarget::Kind::RackChainPan:
+            address.kind = ReferenceAddressKind::Routing;
+            address.route = ReferenceRouteKind::RackChainPan;
+            break;
     }
     return address;
 }
@@ -366,6 +378,12 @@ const char* toString(ReferenceRouteKind kind) {
             return "tempo";
         case ReferenceRouteKind::RackChainSelector:
             return "rack_chain_selector";
+        case ReferenceRouteKind::RackChainNoteDelay:
+            return "rack_chain_note_delay";
+        case ReferenceRouteKind::RackChainVolume:
+            return "rack_chain_volume";
+        case ReferenceRouteKind::RackChainPan:
+            return "rack_chain_pan";
     }
     return "unknown";
 }

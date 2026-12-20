@@ -35,7 +35,7 @@ class TimerEngine final : public magda::test::TestAudioEngine {
         return sampleAccuratePunch;
     }
 
-    std::unordered_map<magda::ClipId, double> getActiveClipPlayheadPositions() const override {
+    std::unordered_map<magda::ClipId, double> getActiveClipPlayheadBeats() const override {
         return clipPositions;
     }
 
@@ -67,12 +67,12 @@ class PositionListener final : public magda::TimelineStateListener {
 
         const auto* clip = magda::ClipManager::getInstance().getClip(observed_);
         observations.push_back({.timelineSeconds = state.playhead.playbackPosition,
-                                .clipSeconds = clip != nullptr ? clip->sessionPlayheadPos : -1.0});
+                                .clipBeats = clip != nullptr ? clip->sessionPlayheadBeats : -1.0});
     }
 
     struct Observation {
         double timelineSeconds = 0.0;
-        double clipSeconds = -1.0;
+        double clipBeats = -1.0;
     };
 
     std::vector<Observation> observations;
@@ -267,11 +267,11 @@ class PlaybackPositionTimerTest final : public juce::UnitTest {
             return;
         }
         for (auto index = firstObservation; index < listener.observations.size(); ++index)
-            expectWithinAbsoluteError(listener.observations[index].clipSeconds, 0.25, 1.0e-9,
+            expectWithinAbsoluteError(listener.observations[index].clipBeats, 0.25, 1.0e-9,
                                       "Every first-tick Playhead callback sees current clip state");
         expectWithinAbsoluteError(listener.observations.back().timelineSeconds, 0.25, 1.0e-9,
                                   "The timeline receives the first transport position");
-        expectWithinAbsoluteError(listener.observations.back().clipSeconds, 0.25, 1.0e-9,
+        expectWithinAbsoluteError(listener.observations.back().clipBeats, 0.25, 1.0e-9,
                                   "and sees the same tick's Session position");
 
         engine.transportSeconds = 0.75;
@@ -286,7 +286,7 @@ class PlaybackPositionTimerTest final : public juce::UnitTest {
         }
         expectWithinAbsoluteError(listener.observations.back().timelineSeconds, 0.75, 1.0e-9,
                                   "A running tick advances the timeline");
-        expectWithinAbsoluteError(listener.observations.back().clipSeconds, 0.75, 1.0e-9,
+        expectWithinAbsoluteError(listener.observations.back().clipBeats, 0.75, 1.0e-9,
                                   "without leaving the listener one clip tick behind");
 
         engine.transportSeconds = 1.0;
@@ -301,7 +301,7 @@ class PlaybackPositionTimerTest final : public juce::UnitTest {
         }
         expectWithinAbsoluteError(listener.observations.back().timelineSeconds, 1.0, 1.0e-9,
                                   "The transport continues across a Session wrap");
-        expectWithinAbsoluteError(listener.observations.back().clipSeconds, 0.05, 1.0e-9,
+        expectWithinAbsoluteError(listener.observations.back().clipBeats, 0.05, 1.0e-9,
                                   "and the listener sees the wrapped clip position immediately");
         expect(engine.triggerUpdates >= 3 && engine.sessionPolls >= 3,
                "The regression drives the timer's real polling path");

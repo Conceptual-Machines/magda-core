@@ -3,7 +3,9 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <functional>
 #include <memory>
+#include <string>
 
 #include "magda/daw/audio/ara/AraDocument.hpp"
 #include "magda/daw/engine/host/EngineRuntimeFactory.hpp"
@@ -113,8 +115,9 @@ class AraDocumentTest final : public juce::UnitTest {
         return factory.value_or(juce::ARAFactoryWrapper{});
     }
 
-    static ara::AraRegionSpec spec(const juce::File& file, ara::AraRegionTiming timing) {
-        return {.clipId = 1,
+    static ara::AraRegionSpec spec(const juce::File& file, ara::AraRegionTiming timing,
+                                   magda::ClipId clip = 1) {
+        return {.clipId = clip,
                 .eventId = 1,
                 .trackId = 1,
                 .sourceId = 1,
@@ -181,10 +184,22 @@ class AraDocumentTest final : public juce::UnitTest {
     }
 
     void testSyncFollowsTheModel(ara::AraDocument& document, const juce::File& file) {
-        beginTest("a region whose event is gone is removed with its source");
+        beginTest(
+            "a region whose event is gone goes, and its modification and source stay (#3708)");
+        const auto* kept = document.modification(1, 1);
+        expect(kept != nullptr);
         document.syncRegions({});
         expectEquals(static_cast<int>(document.regionCount()), 0);
-        expectEquals(static_cast<int>(document.sourceCount()), 0);
+        expectEquals(static_cast<int>(document.sourceCount()), 1);
+        expect(document.modification(1, 1) == kept);
+
+        beginTest("an event that comes back, as an undone delete, gets its modification back");
+        document.syncRegions(
+            {spec(file, {.durationInModification = 1.0, .durationInPlayback = 1.0})});
+        expect(document.region(1, 1) != nullptr);
+        expect(document.modification(1, 1) == kept);
+
+        testStoreLeavesOutGoneClips(document, file);
 
         beginTest("a source that cannot be opened is refused, not placed");
         const auto refused = document.syncRegions(
@@ -212,6 +227,26 @@ class AraDocumentTest final : public juce::UnitTest {
         expectEquals(static_cast<int>(document.sourceCount()), 1);
         copy.deleteFile();
         document.syncRegions({});
+    }
+
+    void testStoreLeavesOutGoneClips(ara::AraDocument& document, const juce::File& file) {
+        beginTest("a store leaves out a modification whose clip is gone, and keeps it otherwise");
+        const ara::AraRegionTiming timing{.durationInModification = 1.0, .durationInPlayback = 1.0};
+        document.syncRegions({spec(file, timing, 1), spec(file, timing, 2)});
+        document.syncRegions({spec(file, timing, 1)});
+
+        const auto stored = [&document](const std::function<bool(magda::ClipId)>& exists) {
+            const auto data = document.store(exists);
+            return data ? std::string(static_cast<const char*>(data->getData()), data->getSize())
+                        : std::string{};
+        };
+        const auto withoutGone = stored([](magda::ClipId clip) { return clip == 1; });
+        expect(withoutGone.find("clip:1/event:1") != std::string::npos);
+        expect(withoutGone.find("clip:2/event:1") == std::string::npos,
+               "the gone clip is left out");
+        expect(stored({}).find("clip:2/event:1") != std::string::npos,
+               "with no filter, everything");
+        expect(document.modification(2, 1) != nullptr, "still kept for an undo");
     }
 };
 

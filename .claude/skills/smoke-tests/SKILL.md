@@ -58,7 +58,7 @@ reaches the synth. Stochas varies each pass slightly, so it sets `"compare": fal
 3. Write `<name>.smoke.json`: range in beats, tracks that must sound or stay silent, `requires`,
    `parameters` for restored plugin state,
    one `listen` line, and a `scenario` if nothing sounds until something is launched.
-4. `make test-build`, then `./tests/magda_tests "[smoke]"` from `cmake-build-debug`.
+4. `make test-build`, then `./tests/magda_daw_tests "[smoke]"` from `cmake-build-debug`.
 
 The core set uses only MAGDA's own devices and audio inside the project folder; anything naming a
 plugin or hardware goes in `requires` and becomes the optional tier.

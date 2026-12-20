@@ -4,7 +4,7 @@
 // Audio-to-MIDI transcription tests (issue #1168).
 //
 // Two layers:
-//   1. BasicPitchPostprocess.decodeNotes on a hand-built posteriorgram — pure,
+//   1. BasicPitchPostprocess.decodeNotes on a hand-built posteriorgram - pure,
 //      no model, validates the note-decoding port deterministically.
 //   2. BasicPitchTranscriber end-to-end on a synthesized tone, using the
 //      checked-in 230 KB model (resources/models/basic_pitch.onnx).

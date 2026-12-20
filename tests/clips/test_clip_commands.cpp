@@ -4,16 +4,23 @@
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <set>
 #include <unordered_set>
 
+#include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "magda/daw/core/ClipCommands.hpp"
+#include "magda/daw/core/ClipDisplayInfo.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/ClipOcclusion.hpp"
+#include "magda/daw/core/ClipOperations.hpp"
 #include "magda/daw/core/ClipPropertyCommands.hpp"
+#include "magda/daw/core/SelectionManager.hpp"
 #include "magda/daw/core/TempoMap.hpp"
 #include "magda/daw/core/TrackManager.hpp"
+#include "magda/daw/engine/AudioEngine.hpp"
 #include "magda/daw/project/ProjectManager.hpp"
+#include "magda/daw/ui/components/waveform/WarpedWaveformRenderer.hpp"
 
 /**
  * Tests for ClipCommand undo/redo operations
@@ -39,10 +46,10 @@ static TrackId createTrack(const char* name = "Track", TrackType type = TrackTyp
     return TrackManager::getInstance().createTrack(name, type);
 }
 
-static ClipId createMidi(TrackId trackId, double start, double length,
+static ClipId createMidi(TrackId trackId, double startBeats, double lengthBeats,
                          const std::vector<double>& noteBeatPositions = {}) {
     auto& cm = ClipManager::getInstance();
-    ClipId id = cm.createMidiClip(trackId, start, length, ClipView::Arrangement);
+    ClipId id = cm.createMidiClipBeats(trackId, startBeats, lengthBeats, ClipView::Arrangement);
     if (!noteBeatPositions.empty()) {
         auto* clip = cm.getClip(id);
         for (double beat : noteBeatPositions) {
@@ -57,9 +64,9 @@ static ClipId createMidi(TrackId trackId, double start, double length,
     return id;
 }
 
-static ClipId createAudio(TrackId trackId, double start, double length) {
-    return ClipManager::getInstance().createAudioClip(trackId, start, length, "test.wav",
-                                                      ClipView::Arrangement);
+static ClipId createAudio(TrackId trackId, double startBeats, double lengthBeats) {
+    return ClipManager::getInstance().createAudioClipBeats(trackId, startBeats, lengthBeats,
+                                                           "test.wav", ClipView::Arrangement);
 }
 
 static BeatPosition secondsToBeatPosition(double seconds, double bpm = 120.0) {
@@ -119,7 +126,7 @@ struct RecordingClipListener : ClipManagerListener {
 TEST_CASE("DuplicateClipCommand - basic duplicate", "[clip][command][duplicate]") {
     resetState();
     TrackId track = createTrack();
-    ClipId original = createMidi(track, 0.0, 2.0, {0.0, 1.0, 2.0});
+    ClipId original = createMidi(track, 0.0, 4.0, {0.0, 1.0, 2.0});
 
     SECTION("Duplicate places copy after source") {
         DuplicateClipCommand cmd(original);
@@ -169,7 +176,7 @@ TEST_CASE("DuplicateClipCommand - basic duplicate", "[clip][command][duplicate]"
 TEST_CASE("DuplicateClipCommand - undo/redo", "[clip][command][duplicate][undo]") {
     resetState();
     TrackId track = createTrack();
-    ClipId original = createMidi(track, 0.0, 2.0, {0.0, 2.0});
+    ClipId original = createMidi(track, 0.0, 4.0, {0.0, 2.0});
 
     DuplicateClipCommand cmd(original);
     cmd.execute();
@@ -198,7 +205,7 @@ TEST_CASE("DuplicateClipCommand - session undo removes duplicate only",
     resetState();
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack();
-    ClipId original = cm.createMidiClip(track, 0.0, 4.0, ClipView::Session);
+    ClipId original = cm.createMidiClipBeats(track, 0.0, 8.0, ClipView::Session);
     cm.setClipSceneIndex(original, 0);
 
     auto cmd = DuplicateClipCommand::forSessionSlot(original, INVALID_TRACK_ID, 2);
@@ -225,7 +232,7 @@ TEST_CASE("DuplicateClipCommand - session undo removes duplicate only",
 TEST_CASE("DuplicateClipCommand - audio clip", "[clip][command][duplicate]") {
     resetState();
     TrackId track = createTrack("Audio Track", TrackType::Media);
-    ClipId original = createAudio(track, 1.0, 3.0);
+    ClipId original = createAudio(track, 2.0, 6.0);
 
     DuplicateClipCommand cmd(original);
     cmd.execute();
@@ -248,7 +255,7 @@ TEST_CASE("DuplicateClipCommand - audio duplicate is placed after the original i
     REQUIRE(proj.getCurrentProjectInfo().tempo == Catch::Approx(90.0));
 
     TrackId track = createTrack("Audio Track", TrackType::Media);
-    ClipId original = createAudio(track, 2.0, 4.0);
+    ClipId original = createAudio(track, 3.0, 6.0);
 
     auto* origBeforeDup = ClipManager::getInstance().getClip(original);
     REQUIRE(origBeforeDup != nullptr);
@@ -274,8 +281,8 @@ TEST_CASE("Arrangement multi-clip duplicate preserves selection spacing",
           "[clip][command][duplicate][multi]") {
     resetState();
     TrackId track = createTrack();
-    ClipId left = createMidi(track, 0.0, 1.0);
-    ClipId right = createMidi(track, 1.0, 1.0);
+    ClipId left = createMidi(track, 0.0, 2.0);
+    ClipId right = createMidi(track, 2.0, 2.0);
 
     auto commands = createArrangementBlockDuplicateCommands({left, right}, 120.0);
     REQUIRE(commands.size() == 2);
@@ -303,7 +310,7 @@ TEST_CASE("Arrangement multi-clip duplicate preserves selection spacing",
 // must preserve the relative spacing of clips inside the range, regardless
 // of project tempo: the gap between the A and B copies equals the gap
 // between A and B in the source range.
-TEST_CASE("copyTimeRangeToClipboard + paste - preserves internal clip spacing",
+TEST_CASE("copyBeatRangeToClipboard + paste - preserves internal clip spacing",
           "[clip][duplicate][time-selection][bpm-snap-regression]") {
     resetState();
     auto& proj = ProjectManager::getInstance();
@@ -311,13 +318,13 @@ TEST_CASE("copyTimeRangeToClipboard + paste - preserves internal clip spacing",
     proj.setTempo(90.0);
 
     TrackId track = createTrack("Audio Track", TrackType::Media);
-    // Selection [2.0, 6.0] (4 seconds = 6 beats at 90 BPM).
-    // Two audio clips inside the range, 0.5s of internal gap.
-    ClipId a = createAudio(track, 2.0, 1.5);  // ends at 3.5
-    ClipId b = createAudio(track, 4.0, 1.5);  // starts 0.5s after A's end
+    // Selection [3, 9] beats (2s..6s at 90 BPM).
+    // Two audio clips inside the range, 0.75 beats of internal gap.
+    ClipId a = createAudio(track, 3.0, 2.25);  // ends at beat 5.25
+    ClipId b = createAudio(track, 6.0, 2.25);  // starts 0.75 beats after A's end
 
     auto& cm = ClipManager::getInstance();
-    cm.copyTimeRangeToClipboard(2.0, 6.0, {track}, /*tempoBPM=*/90.0);
+    cm.copyBeatRangeToClipboard(3.0, 9.0, {track}, /*tempoBPM=*/90.0);
 
     PasteClipCommand paste(secondsToBeatPosition(6.0, 90.0));
     paste.execute();
@@ -344,7 +351,7 @@ TEST_CASE("copyTimeRangeToClipboard + paste - preserves internal clip spacing",
     juce::ignoreUnused(a, b);
 }
 
-TEST_CASE("copyTimeRangeToClipboard + paste - trimmed audio keeps beat placement in sync",
+TEST_CASE("copyBeatRangeToClipboard + paste - trimmed audio keeps beat placement in sync",
           "[clip][duplicate][time-selection][ui-placement]") {
     resetState();
     auto& proj = ProjectManager::getInstance();
@@ -352,7 +359,7 @@ TEST_CASE("copyTimeRangeToClipboard + paste - trimmed audio keeps beat placement
     proj.setTempo(90.0);
 
     TrackId track = createTrack("Audio Track", TrackType::Media);
-    ClipId sourceId = createAudio(track, 1.0, 8.0);
+    ClipId sourceId = createAudio(track, 1.5, 12.0);
 
     auto& cm = ClipManager::getInstance();
     auto* source = cm.getClip(sourceId);
@@ -360,9 +367,9 @@ TEST_CASE("copyTimeRangeToClipboard + paste - trimmed audio keeps beat placement
     REQUIRE(source->startBeats == Catch::Approx(1.5));
     REQUIRE(source->lengthBeats == Catch::Approx(12.0));
 
-    // Selection cuts a 4s slice out of the middle. The clipboard entry must
-    // carry that 4s / 6-beat placement, not the original 8s / 12-beat width.
-    cm.copyTimeRangeToClipboard(2.0, 6.0, {track}, /*tempoBPM=*/90.0);
+    // Selection cuts a 6-beat slice out of the middle. The clipboard entry must
+    // carry that 6-beat placement, not the original 12-beat width.
+    cm.copyBeatRangeToClipboard(3.0, 9.0, {track}, /*tempoBPM=*/90.0);
 
     PasteClipCommand paste(secondsToBeatPosition(6.0, 90.0));
     paste.execute();
@@ -380,7 +387,7 @@ TEST_CASE("copyTimeRangeToClipboard + paste - trimmed audio keeps beat placement
     proj.setTempo(originalTempo);
 }
 
-TEST_CASE("copyTimeRangeToClipboard + paste - trims a beat-mode clip from its beat placement",
+TEST_CASE("copyBeatRangeToClipboard + paste - trims a beat-mode clip from its beat placement",
           "[clip][duplicate][time-selection][ui-placement]") {
     resetState();
     auto& proj = ProjectManager::getInstance();
@@ -388,7 +395,7 @@ TEST_CASE("copyTimeRangeToClipboard + paste - trims a beat-mode clip from its be
     proj.setTempo(120.0);
 
     TrackId track = createTrack("Audio Track", TrackType::Media);
-    ClipId sourceId = createAudio(track, 1.0, 2.0);
+    ClipId sourceId = createAudio(track, 2.0, 4.0);
 
     auto& cm = ClipManager::getInstance();
     auto* source = cm.getClip(sourceId);
@@ -406,7 +413,7 @@ TEST_CASE("copyTimeRangeToClipboard + paste - trims a beat-mode clip from its be
     primaryEventOf(source)->setAnchorBeats(0.0);
     source->setPlacementBeats(2.0, 4.0);  // 1s..3s at 120 BPM
 
-    cm.copyTimeRangeToClipboard(1.5, 2.0, {track}, /*tempoBPM=*/120.0);
+    cm.copyBeatRangeToClipboard(3.0, 4.0, {track}, /*tempoBPM=*/120.0);
 
     PasteClipCommand paste(secondsToBeatPosition(3.0, 120.0));
     paste.execute();
@@ -423,7 +430,7 @@ TEST_CASE("copyTimeRangeToClipboard + paste - trims a beat-mode clip from its be
     proj.setTempo(originalTempo);
 }
 
-TEST_CASE("copyTimeRangeToClipboard + paste - exact beat slice keeps waveform identity",
+TEST_CASE("copyBeatRangeToClipboard + paste - exact beat slice keeps waveform identity",
           "[clip][duplicate][time-selection][ui-placement][waveform]") {
     resetState();
     auto& proj = ProjectManager::getInstance();
@@ -431,7 +438,7 @@ TEST_CASE("copyTimeRangeToClipboard + paste - exact beat slice keeps waveform id
     proj.setTempo(120.0);
 
     TrackId track = createTrack("Audio Track", TrackType::Media);
-    ClipId sourceId = createAudio(track, 0.5, 0.5);
+    ClipId sourceId = createAudio(track, 1.0, 1.0);
 
     auto& cm = ClipManager::getInstance();
     auto* source = cm.getClip(sourceId);
@@ -453,8 +460,8 @@ TEST_CASE("copyTimeRangeToClipboard + paste - exact beat slice keeps waveform id
     primaryEventOf(source)->setLoopLengthSeconds(primaryEventOf(source)->sourceDurationSeconds());
     source->setPlacementBeats(1.0, 1.0);
 
-    cm.copyTimeRangeToClipboard(source->getTimelineStart(120.0), source->getTimelineEnd(120.0),
-                                {track}, /*tempoBPM=*/120.0);
+    cm.copyBeatRangeToClipboard(source->placement.startBeat, source->placement.endBeat(), {track},
+                                /*tempoBPM=*/120.0);
 
     PasteClipCommand paste(secondsToBeatPosition(2.0, 120.0));
     paste.execute();
@@ -501,8 +508,8 @@ TEST_CASE("JoinClipsCommand - basic MIDI join", "[clip][command][join]") {
     TrackId track = createTrack();
 
     SECTION("Join two adjacent MIDI clips") {
-        ClipId left = createMidi(track, 0.0, 2.0, {0.0, 2.0});
-        ClipId right = createMidi(track, 2.0, 2.0, {0.0, 1.0});
+        ClipId left = createMidi(track, 0.0, 4.0, {0.0, 2.0});
+        ClipId right = createMidi(track, 4.0, 4.0, {0.0, 1.0});
 
         JoinClipsCommand cmd(left, right);
         REQUIRE(cmd.canExecute());
@@ -526,14 +533,14 @@ TEST_CASE("JoinClipsCommand - basic MIDI join", "[clip][command][join]") {
     }
 
     SECTION("Join looped MIDI clips flattens the joined result") {
-        ClipId left = createMidi(track, 0.0, 2.0, {0.0});
-        ClipId right = createMidi(track, 2.0, 2.0, {0.0});
+        ClipId left = createMidi(track, 0.0, 4.0, {0.0});
+        ClipId right = createMidi(track, 4.0, 4.0, {0.0});
 
         auto& cm = ClipManager::getInstance();
         auto* leftClip = cm.getClip(left);
         REQUIRE(leftClip != nullptr);
         leftClip->loopEnabled = true;
-        leftClip->loopLengthBeats = leftClip->placement.lengthBeats;
+        magda::test::setMidiLoopLength(*leftClip, leftClip->placement.lengthBeats);
 
         JoinClipsCommand cmd(left, right);
         REQUIRE(cmd.canExecute());
@@ -543,17 +550,16 @@ TEST_CASE("JoinClipsCommand - basic MIDI join", "[clip][command][join]") {
         REQUIRE(joined != nullptr);
         REQUIRE(joined->lengthBeats == Catch::Approx(8.0));
         REQUIRE_FALSE(joined->loopEnabled);
-        REQUIRE(joined->loopLengthBeats == Catch::Approx(0.0));
-        REQUIRE(joined->midiOffset == Catch::Approx(0.0));
-        REQUIRE(joined->midiTrimOffset == Catch::Approx(0.0));
+        REQUIRE(joined->midiFold().loopLengthBeats == Catch::Approx(0.0));
+        REQUIRE(joined->midiFold().anchorBeats == Catch::Approx(0.0));
         REQUIRE(joined->midiNotes.size() == 2);
         REQUIRE(joined->midiNotes[0].startBeat == Catch::Approx(0.0));
         REQUIRE(joined->midiNotes[1].startBeat == Catch::Approx(4.0));
     }
 
     SECTION("Join notifies that the left MIDI clip changed") {
-        ClipId left = createMidi(track, 0.0, 2.0, {0.0});
-        ClipId right = createMidi(track, 2.0, 2.0, {0.0});
+        ClipId left = createMidi(track, 0.0, 4.0, {0.0});
+        ClipId right = createMidi(track, 4.0, 4.0, {0.0});
 
         RecordingClipListener listener;
         ClipManager::getInstance().addListener(&listener);
@@ -569,9 +575,9 @@ TEST_CASE("JoinClipsCommand - basic MIDI join", "[clip][command][join]") {
     }
 
     SECTION("Join three clips sequentially") {
-        ClipId c1 = createMidi(track, 0.0, 2.0, {0.0});
-        ClipId c2 = createMidi(track, 2.0, 2.0, {0.0});
-        ClipId c3 = createMidi(track, 4.0, 2.0, {0.0});
+        ClipId c1 = createMidi(track, 0.0, 4.0, {0.0});
+        ClipId c2 = createMidi(track, 4.0, 4.0, {0.0});
+        ClipId c3 = createMidi(track, 8.0, 4.0, {0.0});
 
         // Join c1+c2
         JoinClipsCommand cmd1(c1, c2);
@@ -618,9 +624,8 @@ TEST_CASE("FlattenMidiClipCommand - renders a looped MIDI clip across its full l
     // A two-beat pattern with one beat phase offset renders at beats 0..9,
     // including controller data and pitch bends.
     clip->loopEnabled = true;
-    clip->loopLengthBeats = 2.0;
-    clip->midiOffset = 1.0;
-    clip->midiTrimOffset = 1.25;
+    magda::test::setMidiLoopLength(*clip, 2.0);
+    magda::test::setMidiStart(*clip, 1.0);
     MidiCCData cc;
     cc.controller = 1;
     cc.value = 64;
@@ -636,27 +641,28 @@ TEST_CASE("FlattenMidiClipCommand - renders a looped MIDI clip across its full l
     cmd.execute();
 
     REQUIRE_FALSE(clip->loopEnabled);
-    REQUIRE(clip->loopLengthBeats == Catch::Approx(0.0));
-    REQUIRE(clip->midiOffset == Catch::Approx(0.0));
-    REQUIRE(clip->midiTrimOffset == Catch::Approx(0.0));
+    REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(0.0));
+    REQUIRE(clip->midiFold().anchorBeats == Catch::Approx(0.0));
     REQUIRE(clip->midiNotes.size() == 10);
     for (size_t i = 0; i < clip->midiNotes.size(); ++i) {
         REQUIRE(clip->midiNotes[i].startBeat == Catch::Approx(static_cast<double>(i)));
         REQUIRE(clip->midiNotes[i].lengthBeats == Catch::Approx(1.0));
     }
-    REQUIRE(clip->midiCCData.size() == 5);
-    REQUIRE(clip->midiPitchBendData.size() == 5);
+    // The start is past the controllers at 0.5, so playback chases them at beat 0.
+    REQUIRE(clip->midiCCData.size() == 6);
+    REQUIRE(clip->midiPitchBendData.size() == 6);
+    REQUIRE(clip->midiCCData[0].beatPosition == Catch::Approx(0.0));
+    REQUIRE(clip->midiPitchBendData[0].beatPosition == Catch::Approx(0.0));
     for (size_t i = 0; i < 5; ++i) {
         const double expectedBeat = 1.5 + static_cast<double>(i) * 2.0;
-        REQUIRE(clip->midiCCData[i].beatPosition == Catch::Approx(expectedBeat));
-        REQUIRE(clip->midiPitchBendData[i].beatPosition == Catch::Approx(expectedBeat));
+        REQUIRE(clip->midiCCData[i + 1].beatPosition == Catch::Approx(expectedBeat));
+        REQUIRE(clip->midiPitchBendData[i + 1].beatPosition == Catch::Approx(expectedBeat));
     }
 
     cmd.undo();
     REQUIRE(clip->loopEnabled == original.loopEnabled);
-    REQUIRE(clip->loopLengthBeats == Catch::Approx(original.loopLengthBeats));
-    REQUIRE(clip->midiOffset == Catch::Approx(original.midiOffset));
-    REQUIRE(clip->midiTrimOffset == Catch::Approx(original.midiTrimOffset));
+    REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(original.midiFold().loopLengthBeats));
+    REQUIRE(clip->midiFold().anchorBeats == Catch::Approx(original.midiFold().anchorBeats));
     REQUIRE(clip->midiNotes.size() == original.midiNotes.size());
     REQUIRE(clip->midiCCData.size() == original.midiCCData.size());
     REQUIRE(clip->midiPitchBendData.size() == original.midiPitchBendData.size());
@@ -674,7 +680,7 @@ TEST_CASE("FlattenMidiClipCommand - respects loop and clip boundaries",
         REQUIRE(clip != nullptr);
 
         clip->loopEnabled = true;
-        clip->loopLengthBeats = 2.0;
+        magda::test::setMidiLoopLength(*clip, 2.0);
         MidiNote note;
         note.startBeat = 0.0;
         clip->midiNotes.push_back(note);
@@ -693,7 +699,7 @@ TEST_CASE("FlattenMidiClipCommand - respects loop and clip boundaries",
         REQUIRE(clip != nullptr);
 
         clip->loopEnabled = true;
-        clip->loopLengthBeats = 2.0;
+        magda::test::setMidiLoopLength(*clip, 2.0);
         MidiNote note;
         note.startBeat = 1.5;
         clip->midiNotes.push_back(note);
@@ -715,8 +721,8 @@ TEST_CASE("FlattenMidiClipCommand - respects loop and clip boundaries",
         REQUIRE(clip != nullptr);
 
         clip->loopEnabled = true;
-        clip->loopLengthBeats = 2.0;
-        clip->midiOffset = 3.0;
+        magda::test::setMidiLoopLength(*clip, 2.0);
+        magda::test::setMidiStart(*clip, 3.0);
         for (const double startBeat : {0.0, 1.0}) {
             MidiNote note;
             note.startBeat = startBeat;
@@ -731,14 +737,14 @@ TEST_CASE("FlattenMidiClipCommand - respects loop and clip boundaries",
             REQUIRE(clip->midiNotes[i].startBeat == Catch::Approx(static_cast<double>(i)));
     }
 
-    SECTION("negative serialized phase offsets wrap without dropping the clip head") {
+    SECTION("a start before the loop plays once into it (P3)") {
         const ClipId clipId = cm.createMidiClipBeats(track, 0.0, 6.0, ClipView::Arrangement);
         auto* clip = cm.getClip(clipId);
         REQUIRE(clip != nullptr);
 
         clip->loopEnabled = true;
-        clip->loopLengthBeats = 2.0;
-        clip->midiOffset = -1.0;
+        magda::test::setMidiLoopLength(*clip, 2.0);
+        magda::test::setMidiStart(*clip, -1.0);
         for (const double startBeat : {0.0, 1.0}) {
             MidiNote note;
             note.startBeat = startBeat;
@@ -748,9 +754,10 @@ TEST_CASE("FlattenMidiClipCommand - respects loop and clip boundaries",
         FlattenMidiClipCommand cmd(clipId);
         cmd.execute();
 
-        REQUIRE(clip->midiNotes.size() == 6);
+        // A beat of nothing before the loop, then the loop's two notes, then the loop again.
+        REQUIRE(clip->midiNotes.size() == 5);
         for (size_t i = 0; i < clip->midiNotes.size(); ++i)
-            REQUIRE(clip->midiNotes[i].startBeat == Catch::Approx(static_cast<double>(i)));
+            REQUIRE(clip->midiNotes[i].startBeat == Catch::Approx(static_cast<double>(i + 1)));
     }
 }
 
@@ -760,39 +767,72 @@ TEST_CASE("JoinClipsCommand - canExecute validation", "[clip][command][join]") {
     TrackId track2 = createTrack("T2");
 
     SECTION("Cannot join non-adjacent clips") {
-        ClipId c1 = createMidi(track1, 0.0, 2.0);
-        ClipId c2 = createMidi(track1, 3.0, 2.0);  // gap at 2-3s
+        ClipId c1 = createMidi(track1, 0.0, 4.0);
+        ClipId c2 = createMidi(track1, 6.0, 4.0);  // gap at beats 4-6
         JoinClipsCommand cmd(c1, c2);
         REQUIRE_FALSE(cmd.canExecute());
     }
 
     SECTION("Cannot join clips on different tracks") {
-        ClipId c1 = createMidi(track1, 0.0, 2.0);
-        ClipId c2 = createMidi(track2, 2.0, 2.0);
+        ClipId c1 = createMidi(track1, 0.0, 4.0);
+        ClipId c2 = createMidi(track2, 4.0, 4.0);
         JoinClipsCommand cmd(c1, c2);
         REQUIRE_FALSE(cmd.canExecute());
     }
 
     SECTION("Cannot join clips of different types") {
         TrackId audioTrack = createTrack("Audio", TrackType::Media);
-        ClipId midi = createMidi(track1, 0.0, 2.0);
-        ClipId audio = createAudio(audioTrack, 2.0, 2.0);
+        ClipId midi = createMidi(track1, 0.0, 4.0);
+        ClipId audio = createAudio(audioTrack, 4.0, 4.0);
         JoinClipsCommand cmd(midi, audio);
         REQUIRE_FALSE(cmd.canExecute());
     }
 
     SECTION("Cannot join with invalid clip IDs") {
-        ClipId c1 = createMidi(track1, 0.0, 2.0);
+        ClipId c1 = createMidi(track1, 0.0, 4.0);
         JoinClipsCommand cmd(c1, 9999);
         REQUIRE_FALSE(cmd.canExecute());
+    }
+}
+
+TEST_CASE("Audio clips join across a gap or an overlap; a refused join says why (#3652)",
+          "[clip][command][join]") {
+    resetState();
+    const TrackId track = createTrack("Audio");
+    const TrackId other = createTrack("Other");
+
+    SECTION("Audio clips with a gap between them join") {
+        CHECK_FALSE(joinRefusal({createAudio(track, 0.0, 4.0), createAudio(track, 6.0, 4.0)}));
+    }
+
+    SECTION("Overlapping audio clips join") {
+        CHECK_FALSE(joinRefusal({createAudio(track, 0.0, 4.0), createAudio(track, 3.0, 4.0)}));
+    }
+
+    SECTION("MIDI clips with a gap between them are refused with a reason") {
+        CHECK(joinRefusal({createMidi(track, 0.0, 4.0), createMidi(track, 6.0, 4.0)}));
+        CHECK_FALSE(joinRefusal({createMidi(track, 0.0, 4.0), createMidi(track, 4.0, 4.0)}));
+    }
+
+    SECTION("Clips on two tracks or of two kinds are refused with a reason") {
+        CHECK(joinRefusal({createAudio(track, 0.0, 4.0), createAudio(other, 4.0, 4.0)}));
+        CHECK(joinRefusal({createMidi(track, 0.0, 4.0), createAudio(track, 4.0, 4.0)}));
+        CHECK(joinRefusal({createAudio(track, 0.0, 4.0)}));
+    }
+
+    SECTION("Session clips are refused with a reason") {
+        auto& clips = ClipManager::getInstance();
+        const auto a = clips.createAudioClipBeats(track, 0.0, 4.0, "test.wav", ClipView::Session);
+        const auto b = clips.createAudioClipBeats(track, 0.0, 4.0, "test.wav", ClipView::Session);
+        CHECK(joinRefusal({a, b}));
     }
 }
 
 TEST_CASE("JoinClipsCommand - undo/redo", "[clip][command][join][undo]") {
     resetState();
     TrackId track = createTrack();
-    ClipId left = createMidi(track, 0.0, 2.0, {0.0, 2.0});
-    ClipId right = createMidi(track, 2.0, 2.0, {0.0, 1.0});
+    ClipId left = createMidi(track, 0.0, 4.0, {0.0, 2.0});
+    ClipId right = createMidi(track, 4.0, 4.0, {0.0, 1.0});
 
     // Capture original state
     auto& cm = ClipManager::getInstance();
@@ -824,7 +864,7 @@ TEST_CASE("JoinClipsCommand - undo/redo", "[clip][command][join][undo]") {
 TEST_CASE("JoinClipsCommand - split then join roundtrip", "[clip][command][join][split]") {
     resetState();
     TrackId track = createTrack();
-    ClipId original = createMidi(track, 0.0, 4.0, {0.0, 2.0, 4.0, 6.0});
+    ClipId original = createMidi(track, 0.0, 8.0, {0.0, 2.0, 4.0, 6.0});
 
     auto& cm = ClipManager::getInstance();
     size_t originalNoteCount = cm.getClip(original)->midiNotes.size();
@@ -849,7 +889,7 @@ TEST_CASE("SplitClipCommand - time-based audio ignores detected BPM for source o
           "[clip][command][split][audio]") {
     resetState();
     TrackId track = createTrack();
-    ClipId original = createAudio(track, 0.0, 4.0);
+    ClipId original = createAudio(track, 0.0, 8.0);
 
     auto& cm = ClipManager::getInstance();
     auto* source = cm.getClip(original);
@@ -875,7 +915,7 @@ TEST_CASE("SplitClipCommand - undo notifies restored left clip property",
           "[clip][command][split][undo]") {
     resetState();
     TrackId track = createTrack();
-    ClipId original = createAudio(track, 0.0, 4.0);
+    ClipId original = createAudio(track, 0.0, 8.0);
 
     RecordingClipListener listener;
     auto& cm = ClipManager::getInstance();
@@ -901,7 +941,7 @@ TEST_CASE("SplitClipCommand - every piece keeps the clip's name (#3339)",
           "[clip][command][split]") {
     resetState();
     TrackId track = createTrack();
-    ClipId original = createAudio(track, 0.0, 4.0);
+    ClipId original = createAudio(track, 0.0, 8.0);
 
     auto& cm = ClipManager::getInstance();
     cm.getClip(original)->name = "Bass";
@@ -925,7 +965,7 @@ TEST_CASE("SplitClipCommand - every piece keeps the clip's name (#3339)",
 TEST_CASE("DeleteClipCommand - basic delete", "[clip][command][delete]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createMidi(track, 0.0, 2.0, {0.0, 1.0});
+    ClipId clipId = createMidi(track, 0.0, 4.0, {0.0, 1.0});
 
     DeleteClipCommand cmd(clipId);
     cmd.execute();
@@ -936,7 +976,7 @@ TEST_CASE("DeleteClipCommand - basic delete", "[clip][command][delete]") {
 TEST_CASE("DeleteClipCommand - undo/redo", "[clip][command][delete][undo]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createMidi(track, 1.0, 3.0, {0.0, 2.0, 4.0});
+    ClipId clipId = createMidi(track, 2.0, 6.0, {0.0, 2.0, 4.0});
 
     auto& cm = ClipManager::getInstance();
 
@@ -968,7 +1008,7 @@ TEST_CASE("DeleteClipCommand - undo/redo", "[clip][command][delete][undo]") {
 TEST_CASE("MoveClipCommand - basic move", "[clip][command][move]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createMidi(track, 0.0, 2.0, {0.0, 1.0});
+    ClipId clipId = createMidi(track, 0.0, 4.0, {0.0, 1.0});
 
     MoveClipCommand cmd(clipId, secondsToBeatPosition(5.0));
     cmd.execute();
@@ -983,7 +1023,7 @@ TEST_CASE("MoveClipCommand - basic move", "[clip][command][move]") {
 TEST_CASE("MoveClipCommand - undo/redo", "[clip][command][move][undo]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createMidi(track, 1.0, 2.0);
+    ClipId clipId = createMidi(track, 2.0, 4.0);
 
     MoveClipCommand cmd(clipId, secondsToBeatPosition(5.0));
     cmd.execute();
@@ -999,9 +1039,31 @@ TEST_CASE("MoveClipCommand - undo/redo", "[clip][command][move][undo]") {
 // Regression: ClipManager::moveClip used to default tempo to 120 BPM, and
 // MoveClipCommand::execute called it without an override. Anyone running a
 // project at any other tempo therefore got a wrong startBeats baked in,
-// which the next BPM change then translated into a wrong position — clips
+// which the next BPM change then translated into a wrong position - clips
 // snapping to bizarre positions. The fix has moveClip read the live project
 // tempo from ProjectManager when no explicit tempo is passed.
+TEST_CASE("Undoing a move tells listeners once, however many clips the arrangement has",
+          "[clip][command][move][undo][3745]") {
+    resetState();
+    TrackId track = createTrack();
+    ClipId moved = INVALID_CLIP_ID;
+    for (int index = 0; index < 20; ++index)
+        moved = createMidi(track, index * 4.0, 2.0);
+
+    MoveClipCommand cmd(moved, BeatPosition{100.0});
+    cmd.execute();
+
+    RecordingClipListener listener;
+    auto& cm = ClipManager::getInstance();
+    cm.addListener(&listener);
+    cmd.undo();
+    cm.removeListener(&listener);
+
+    REQUIRE(cm.getArrangementClips().size() == 20);
+    REQUIRE(cm.getClip(moved)->placement.startBeat == Catch::Approx(76.0));
+    REQUIRE(listener.clipsChangedCount == 1);
+}
+
 TEST_CASE("MoveClipCommand - startBeats derived from live project tempo, not 120",
           "[clip][command][move][bpm-snap-regression]") {
     resetState();
@@ -1010,7 +1072,7 @@ TEST_CASE("MoveClipCommand - startBeats derived from live project tempo, not 120
     proj.setTempo(90.0);
 
     TrackId track = createTrack();
-    ClipId clipId = createAudio(track, 0.0, 2.0);
+    ClipId clipId = createAudio(track, 0.0, 3.0);
 
     MoveClipCommand cmd(clipId, secondsToBeatPosition(6.0, 90.0));
     cmd.execute();
@@ -1026,7 +1088,7 @@ TEST_CASE("MoveClipCommand - startBeats derived from live project tempo, not 120
 TEST_CASE("MoveClipCommand - merge consecutive moves", "[clip][command][move][merge]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createMidi(track, 0.0, 2.0);
+    ClipId clipId = createMidi(track, 0.0, 4.0);
 
     MoveClipCommand cmd1(clipId, secondsToBeatPosition(1.0));
     MoveClipCommand cmd2(clipId, secondsToBeatPosition(3.0));
@@ -1048,7 +1110,7 @@ TEST_CASE("MoveClipToTrackCommand - basic", "[clip][command][move][track]") {
     resetState();
     TrackId track1 = createTrack("T1");
     TrackId track2 = createTrack("T2");
-    ClipId clipId = createMidi(track1, 0.0, 2.0);
+    ClipId clipId = createMidi(track1, 0.0, 4.0);
 
     MoveClipToTrackCommand cmd(clipId, track2);
     REQUIRE(cmd.canExecute());
@@ -1062,7 +1124,7 @@ TEST_CASE("MoveClipToTrackCommand - undo/redo", "[clip][command][move][track][un
     resetState();
     TrackId track1 = createTrack("T1");
     TrackId track2 = createTrack("T2");
-    ClipId clipId = createMidi(track1, 0.0, 2.0);
+    ClipId clipId = createMidi(track1, 0.0, 4.0);
 
     MoveClipToTrackCommand cmd(clipId, track2);
     cmd.execute();
@@ -1078,7 +1140,7 @@ TEST_CASE("MoveClipToTrackCommand - undo/redo", "[clip][command][move][track][un
 TEST_CASE("MoveClipToTrackCommand - cannot move to invalid track", "[clip][command][move][track]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createMidi(track, 0.0, 2.0);
+    ClipId clipId = createMidi(track, 0.0, 4.0);
 
     MoveClipToTrackCommand cmd(clipId, INVALID_TRACK_ID);
     REQUIRE_FALSE(cmd.canExecute());
@@ -1091,7 +1153,7 @@ TEST_CASE("MoveClipToTrackCommand - cannot move to invalid track", "[clip][comma
 TEST_CASE("ResizeClipCommand - resize from right", "[clip][command][resize]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createMidi(track, 0.0, 4.0);
+    ClipId clipId = createMidi(track, 0.0, 8.0);
 
     ResizeClipCommand cmd(clipId, secondsToBeatDuration(2.0), false);
     cmd.execute();
@@ -1104,7 +1166,7 @@ TEST_CASE("ResizeClipCommand - resize from right", "[clip][command][resize]") {
 TEST_CASE("ResizeClipCommand - resize from left", "[clip][command][resize]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createMidi(track, 2.0, 4.0);
+    ClipId clipId = createMidi(track, 4.0, 8.0);
 
     ResizeClipCommand cmd(clipId, secondsToBeatDuration(2.0), true);
     cmd.execute();
@@ -1118,7 +1180,7 @@ TEST_CASE("ResizeClipCommand - resize from left", "[clip][command][resize]") {
 TEST_CASE("ResizeClipCommand - undo/redo", "[clip][command][resize][undo]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createMidi(track, 0.0, 4.0);
+    ClipId clipId = createMidi(track, 0.0, 8.0);
 
     ResizeClipCommand cmd(clipId, secondsToBeatDuration(2.0), false);
     cmd.execute();
@@ -1137,7 +1199,7 @@ TEST_CASE("ResizeClipCommand - undo/redo", "[clip][command][resize][undo]") {
 TEST_CASE("ResizeClipCommand - merge consecutive resizes", "[clip][command][resize][merge]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createMidi(track, 0.0, 4.0);
+    ClipId clipId = createMidi(track, 0.0, 8.0);
 
     ResizeClipCommand cmd1(clipId, secondsToBeatDuration(3.0), false);
     ResizeClipCommand cmd2(clipId, secondsToBeatDuration(2.0), false);
@@ -1154,22 +1216,22 @@ TEST_CASE("MIDI loop start command stores beats without seconds reinterpretation
     resetState();
     constexpr double bpm = 90.0;
     TrackId track = createTrack("MIDI");
-    ClipId clipId = createMidi(track, 0.0, 4.0);
+    ClipId clipId = createMidi(track, 0.0, 8.0);
 
     auto* clip = ClipManager::getInstance().getClip(clipId);
     REQUIRE(clip != nullptr);
-    clip->loopStartBeats = 3.0;
+    magda::test::setMidiLoopStart(*clip, 3.0);
 
     SetMidiClipLoopStartBeatsCommand cmd(clipId, 6.0, bpm);
     cmd.execute();
 
     clip = ClipManager::getInstance().getClip(clipId);
-    REQUIRE(clip->loopStartBeats == Catch::Approx(6.0));
+    REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(6.0));
 
     cmd.undo();
 
     clip = ClipManager::getInstance().getClip(clipId);
-    REQUIRE(clip->loopStartBeats == Catch::Approx(3.0));
+    REQUIRE(clip->midiFold().loopStartBeats == Catch::Approx(3.0));
 }
 
 TEST_CASE("MIDI loop length command stores beats without seconds reinterpretation",
@@ -1177,43 +1239,29 @@ TEST_CASE("MIDI loop length command stores beats without seconds reinterpretatio
     resetState();
     constexpr double bpm = 90.0;
     TrackId track = createTrack("MIDI");
-    ClipId clipId = createMidi(track, 0.0, 4.0);
+    ClipId clipId = createMidi(track, 0.0, 8.0);
 
     auto* clip = ClipManager::getInstance().getClip(clipId);
     REQUIRE(clip != nullptr);
-    clip->loopLengthBeats = 3.0;
+    magda::test::setMidiLoopLength(*clip, 3.0);
 
     SetMidiClipLoopLengthBeatsCommand cmd(clipId, 6.0, bpm);
     cmd.execute();
 
     clip = ClipManager::getInstance().getClip(clipId);
-    REQUIRE(clip->loopLengthBeats == Catch::Approx(6.0));
+    REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(6.0));
 
     cmd.undo();
 
     clip = ClipManager::getInstance().getClip(clipId);
-    REQUIRE(clip->loopLengthBeats == Catch::Approx(3.0));
-}
-
-TEST_CASE("MIDI loop start setter takes seconds and stores clip beats",
-          "[clip][midi][loop][beats]") {
-    resetState();
-    constexpr double bpm = 90.0;
-    TrackId track = createTrack("MIDI");
-    ClipId clipId = createMidi(track, 0.0, 4.0);
-
-    ClipManager::getInstance().setLoopStart(clipId, 4.0, bpm);
-
-    auto* clip = ClipManager::getInstance().getClip(clipId);
-    REQUIRE(clip != nullptr);
-    REQUIRE(clip->loopStartBeats == Catch::Approx(6.0));
+    REQUIRE(clip->midiFold().loopLengthBeats == Catch::Approx(3.0));
 }
 
 // An audio clip whose loop region follows an 8-beat interpretation at 120 BPM.
 // The source is longer than the region so no sanitize clamp re-tags it.
 static ClipId createInterpretationSizedAudio(int64_t& snapshotSamples) {
     TrackId track = createTrack("Audio", TrackType::Media);
-    ClipId clipId = createAudio(track, 0.0, 4.0);
+    ClipId clipId = createAudio(track, 0.0, 8.0);
 
     auto* clip = ClipManager::getInstance().getClip(clipId);
     REQUIRE(clip != nullptr);
@@ -1239,7 +1287,7 @@ TEST_CASE("SetClipLoopLengthCommand - undo keeps the region following the interp
     ClipId clipId = createInterpretationSizedAudio(snapshotSamples);
     auto& cm = ClipManager::getInstance();
 
-    SetClipLoopLengthCommand cmd(clipId, 2.0, 120.0);
+    SetClipLoopLengthCommand cmd(clipId, 2.0);
     cmd.execute();
 
     auto* ev = primaryEventOf(cm.getClip(clipId));
@@ -1260,7 +1308,7 @@ TEST_CASE("SetClipLoopRangeCommand - undo keeps the region following the interpr
     ClipId clipId = createInterpretationSizedAudio(snapshotSamples);
     auto& cm = ClipManager::getInstance();
 
-    SetClipLoopRangeCommand cmd(clipId, 1.0, 2.0, 120.0);
+    SetClipLoopRangeCommand cmd(clipId, 1.0, 2.0);
     cmd.execute();
 
     auto* ev = primaryEventOf(cm.getClip(clipId));
@@ -1280,7 +1328,7 @@ TEST_CASE("Musical loop commands preserve intent and undo exact source positions
           "[clip][command][loop][undo][issue-2675]") {
     resetState();
     TrackId track = createTrack("Audio", TrackType::Media);
-    ClipId clipId = createAudio(track, 0.0, 4.0);
+    ClipId clipId = createAudio(track, 0.0, 8.0);
     auto& clips = ClipManager::getInstance();
     auto* event = primaryEventOf(clips.getClip(clipId));
     REQUIRE(event != nullptr);
@@ -1377,7 +1425,7 @@ TEST_CASE("SetSourceTempoCommand - execute then undo restores bpm, beat count an
           "[clip][command][tempo][undo]") {
     resetState();
     TrackId track = createTrack("Audio", TrackType::Media);
-    ClipId clipId = createAudio(track, 0.0, 4.0);
+    ClipId clipId = createAudio(track, 0.0, 8.0);
     auto& cm = ClipManager::getInstance();
     auto* clip = cm.getClip(clipId);
     REQUIRE(clip != nullptr);
@@ -1416,7 +1464,7 @@ TEST_CASE("SetSourceBeatCountCommand - two edits merge and a single undo restore
           "[clip][command][tempo][merge][undo]") {
     resetState();
     TrackId track = createTrack("Audio", TrackType::Media);
-    ClipId clipId = createAudio(track, 0.0, 4.0);
+    ClipId clipId = createAudio(track, 0.0, 8.0);
     auto& cm = ClipManager::getInstance();
     auto* clip = cm.getClip(clipId);
     REQUIRE(clip != nullptr);
@@ -1456,7 +1504,7 @@ TEST_CASE(
     "[clip][command][beatmode][undo]") {
     resetState();
     TrackId track = createTrack("Audio", TrackType::Media);
-    ClipId clipId = createAudio(track, 0.0, 4.0);
+    ClipId clipId = createAudio(track, 0.0, 8.0);
     auto& cm = ClipManager::getInstance();
     auto* clip = cm.getClip(clipId);
     REQUIRE(clip != nullptr);
@@ -1496,7 +1544,7 @@ TEST_CASE("SetClipSpeedRatioCommand - undo restores an explicit region matching 
           "[clip][command][speed][loop][undo]") {
     resetState();
     TrackId track = createTrack("Audio", TrackType::Media);
-    ClipId clipId = createAudio(track, 0.0, 4.0);
+    ClipId clipId = createAudio(track, 0.0, 8.0);
     auto& cm = ClipManager::getInstance();
     auto* clip = cm.getClip(clipId);
     REQUIRE(clip != nullptr);
@@ -1527,7 +1575,7 @@ TEST_CASE("SetClipSpeedRatioCommand leaves a musical loop authoritative",
           "[clip][command][speed][loop][undo][issue-2675]") {
     resetState();
     TrackId track = createTrack("Audio", TrackType::Media);
-    ClipId clipId = createAudio(track, 0.0, 4.0);
+    ClipId clipId = createAudio(track, 0.0, 8.0);
     auto& clips = ClipManager::getInstance();
     auto* event = primaryEventOf(clips.getClip(clipId));
     REQUIRE(event != nullptr);
@@ -1552,9 +1600,9 @@ TEST_CASE("DeleteTimeSelectionCommand - trim keeps beat placement in sync",
           "[clip][command][time-selection][delete]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createAudio(track, 0.0, 4.0);
+    ClipId clipId = createAudio(track, 0.0, 8.0);
 
-    DeleteTimeSelectionCommand cmd(2.0, 6.0, {track}, 120.0);
+    DeleteTimeSelectionCommand cmd(4.0, 12.0, {track}, 120.0);
     cmd.execute();
 
     auto* clip = ClipManager::getInstance().getClip(clipId);
@@ -1575,14 +1623,14 @@ TEST_CASE("DeleteTimeSelectionCommand - looped trim keeps beat placement in sync
           "[clip][command][time-selection][delete][loop]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createAudio(track, 2.0, 4.0);
+    ClipId clipId = createAudio(track, 4.0, 8.0);
 
     auto* before = ClipManager::getInstance().getClip(clipId);
     REQUIRE(before != nullptr);
     before->loopEnabled = true;
     magda::primaryEventOf(before)->setLoopLengthSeconds(4.0);
 
-    DeleteTimeSelectionCommand cmd(0.0, 3.0, {track}, 120.0);
+    DeleteTimeSelectionCommand cmd(0.0, 6.0, {track}, 120.0);
     cmd.execute();
 
     auto* clip = ClipManager::getInstance().getClip(clipId);
@@ -1596,14 +1644,12 @@ TEST_CASE("DeleteTimeSelectionCommand - looped trim keeps beat placement in sync
 // ============================================================================
 // InsertTimeCommand (ripple insert, beats-native)
 // ============================================================================
-// At 120 BPM: 1 second = 2 beats. Helpers create clips in seconds, so the
-// beat placements below are 2x the seconds passed to createAudio().
 
 TEST_CASE("InsertTimeCommand - shifts later clip right",
           "[clip][command][time-selection][insert]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createAudio(track, 2.0, 1.0);  // beats [4, 6]
+    ClipId clipId = createAudio(track, 4.0, 2.0);  // beats [4, 6]
 
     // Insert 2 beats at beat 2: the clip starts after the insert point, so it
     // shifts right by 2 beats to [6, 8].
@@ -1625,7 +1671,7 @@ TEST_CASE("InsertTimeCommand - splits clip spanning the insert beat",
           "[clip][command][time-selection][insert]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createAudio(track, 0.0, 2.0);  // beats [0, 4]
+    ClipId clipId = createAudio(track, 0.0, 4.0);  // beats [0, 4]
 
     // Insert 2 beats at beat 2: the clip spans the insert point, so it splits
     // into a head [0, 2] (keeps clipId) and a tail pushed right to [4, 6].
@@ -1660,7 +1706,7 @@ TEST_CASE("InsertTimeCommand - looped clip spanning insert beat grows",
           "[clip][command][time-selection][insert][loop]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createAudio(track, 0.0, 2.0);  // beats [0, 4]
+    ClipId clipId = createAudio(track, 0.0, 4.0);  // beats [0, 4]
 
     auto* before = ClipManager::getInstance().getClip(clipId);
     REQUIRE(before != nullptr);
@@ -1684,7 +1730,7 @@ TEST_CASE("InsertTimeCommand - clip entirely before insert beat is untouched",
           "[clip][command][time-selection][insert]") {
     resetState();
     TrackId track = createTrack();
-    ClipId clipId = createAudio(track, 0.0, 1.0);  // beats [0, 2]
+    ClipId clipId = createAudio(track, 0.0, 2.0);  // beats [0, 2]
 
     InsertTimeCommand cmd(4.0, 2.0, {track}, 120.0);
     cmd.execute();
@@ -1704,9 +1750,9 @@ TEST_CASE("SplitClipsAtBeatCommand - splits crossing clips on all tracks",
     resetState();
     TrackId t1 = createTrack("T1");
     TrackId t2 = createTrack("T2");
-    ClipId a = createAudio(t1, 0.0, 2.0);  // beats [0, 4] - crosses beat 2
-    createAudio(t2, 0.0, 2.0);             // beats [0, 4] - crosses beat 2
-    createAudio(t2, 3.0, 1.0);             // beats [6, 8] - entirely after beat 2
+    ClipId a = createAudio(t1, 0.0, 4.0);  // beats [0, 4] - crosses beat 2
+    createAudio(t2, 0.0, 4.0);             // beats [0, 4] - crosses beat 2
+    createAudio(t2, 6.0, 2.0);             // beats [6, 8] - entirely after beat 2
 
     SplitClipsAtBeatCommand cmd(2.0, {}, 120.0);  // empty trackIds = all tracks
     cmd.execute();
@@ -1731,7 +1777,7 @@ TEST_CASE("SplitClipsAtBeatCommand - clips on the boundary are not split",
           "[clip][command][split]") {
     resetState();
     TrackId t1 = createTrack("T1");
-    createAudio(t1, 0.0, 2.0);  // beats [0, 4]
+    createAudio(t1, 0.0, 4.0);  // beats [0, 4]
 
     // Beat 4 is the clip's end (not strictly inside) - no split.
     SplitClipsAtBeatCommand cmd(4.0, {}, 120.0);
@@ -1749,8 +1795,8 @@ TEST_CASE("RippleDeleteRangeCommand - shifts later clips left to close the gap",
           "[clip][command][ripple-delete]") {
     resetState();
     TrackId t1 = createTrack("T1");
-    ClipId a = createAudio(t1, 0.0, 2.0);  // beats [0, 4]
-    ClipId b = createAudio(t1, 3.0, 1.0);  // beats [6, 8]
+    ClipId a = createAudio(t1, 0.0, 4.0);  // beats [0, 4]
+    ClipId b = createAudio(t1, 6.0, 2.0);  // beats [6, 8]
 
     // Delete beats [4, 6] (the empty gap): a is untouched, b shifts left by 2.
     RippleDeleteRangeCommand cmd(4.0, 6.0, {}, 120.0);
@@ -1772,7 +1818,7 @@ TEST_CASE("RippleDeleteRangeCommand - splits a spanning clip and closes the gap"
           "[clip][command][ripple-delete]") {
     resetState();
     TrackId t1 = createTrack("T1");
-    ClipId a = createAudio(t1, 0.0, 4.0);  // beats [0, 8]
+    ClipId a = createAudio(t1, 0.0, 8.0);  // beats [0, 8]
 
     // Delete beats [2, 4] from the middle: head [0,2] stays, the tail [4,8]
     // collapses left to [2,6].
@@ -1893,7 +1939,7 @@ TEST_CASE("CreateClipCommand - validation", "[clip][command][create]") {
 TEST_CASE("PasteClipCommand - paste from clipboard", "[clip][command][paste]") {
     resetState();
     TrackId track = createTrack();
-    ClipId original = createMidi(track, 0.0, 2.0, {0.0, 2.0});
+    ClipId original = createMidi(track, 0.0, 4.0, {0.0, 2.0});
 
     auto& cm = ClipManager::getInstance();
 
@@ -1919,7 +1965,7 @@ TEST_CASE("PasteClipCommand - paste from clipboard", "[clip][command][paste]") {
 TEST_CASE("PasteClipCommand - undo/redo", "[clip][command][paste][undo]") {
     resetState();
     TrackId track = createTrack();
-    ClipId original = createMidi(track, 0.0, 2.0);
+    ClipId original = createMidi(track, 0.0, 4.0);
 
     auto& cm = ClipManager::getInstance();
     cm.copyToClipboard({original});
@@ -1951,8 +1997,8 @@ TEST_CASE("PasteClipCommand - cannot paste empty clipboard", "[clip][command][pa
 TEST_CASE("PasteClipCommand - paste multiple clips", "[clip][command][paste]") {
     resetState();
     TrackId track = createTrack();
-    ClipId c1 = createMidi(track, 0.0, 2.0);
-    ClipId c2 = createMidi(track, 2.0, 1.0);
+    ClipId c1 = createMidi(track, 0.0, 4.0);
+    ClipId c2 = createMidi(track, 4.0, 2.0);
 
     auto& cm = ClipManager::getInstance();
     cm.copyToClipboard({c1, c2});
@@ -1972,7 +2018,7 @@ TEST_CASE("PasteClipCommand - paste multiple clips", "[clip][command][paste]") {
 TEST_CASE("Paste preserves the enabled flag", "[clip][command][paste]") {
     resetState();
     TrackId track = createTrack();
-    ClipId original = createMidi(track, 0.0, 2.0, {0.0});
+    ClipId original = createMidi(track, 0.0, 4.0, {0.0});
 
     auto& cm = ClipManager::getInstance();
     cm.getClip(original)->enabled = false;
@@ -1983,31 +2029,59 @@ TEST_CASE("Paste preserves the enabled flag", "[clip][command][paste]") {
     REQUIRE_FALSE(cm.getClip(pasted.front())->enabled);
 }
 
-// ============================================================================
-// resolveOverlaps - covering a clip never destroys it (#2003)
-// ============================================================================
-
-/// What a clip plays once the clips stacked over it are taken into account. The
-/// model keeps every clip whole, so a cover only shows up here.
-static AudibleSpan audibleSpanFor(ClipId clipId) {
+TEST_CASE("The clipboard holds the last thing copied, clips or notes", "[clip][command][paste]") {
+    resetState();
+    const TrackId track = createTrack();
+    const ClipId clip = createMidi(track, 0.0, 4.0, {0.0});
     auto& cm = ClipManager::getInstance();
-    const auto* clip = cm.getClip(clipId);
-    REQUIRE(clip != nullptr);
 
-    std::vector<ClipInfo> lane;
-    for (ClipId other : cm.getClipsOnTrack(clip->trackId, ClipView::Arrangement)) {
-        if (const auto* c = cm.getClip(other))
-            lane.push_back(*c);
-    }
-    return computeAudibleSpans(lane).at(clipId);
+    cm.copyNotesToClipboard(clip, {0});
+    cm.copyToClipboard({clip});
+    CHECK(cm.hasClipsInClipboard());
+    CHECK_FALSE(cm.hasNotesInClipboard());
+
+    cm.copyNotesToClipboard(clip, {0});
+    CHECK(cm.hasNotesInClipboard());
+    CHECK_FALSE(cm.hasClipsInClipboard());
 }
 
-// Moving a clip used to read as an eraser: whatever it landed on top of was
-// trimmed back or deleted outright. Nothing is cut now — a covered clip keeps
-// its placement and its content and simply stops being heard, so dragging the
-// covering clip away fills the gap with no restore step.
-TEST_CASE("resolveOverlaps - covering a clip leaves it whole and gives it back",
-          "[clip][overlap][regression]") {
+TEST_CASE("A Session MIDI clip pastes into the arrangement as its start and one loop",
+          "[clip][command][paste]") {
+    resetState();
+    const TrackId track = createTrack();
+    auto& cm = ClipManager::getInstance();
+    const ClipId slot = cm.createMidiClipBeats(track, 0.0, 4.0, ClipView::Session);
+    auto* clip = cm.getClip(slot);
+    REQUIRE(clip != nullptr);
+    for (int beat = 0; beat < 8; ++beat) {
+        MidiNote note;
+        note.noteNumber = 60;
+        note.startBeat = beat;
+        note.lengthBeats = 0.5;
+        note.velocity = 100;
+        clip->midiNotes.push_back(note);
+    }
+    clip->loopEnabled = true;
+    MidiClipEdit::restore(*clip, 0.0, 4.0, 4.0);
+    clip->setPlacementBeats(0.0, 4.0);
+
+    cm.copyToClipboard({slot});
+    const auto pasted = cm.pasteFromClipboardBeats(16.0, track, ClipView::Arrangement);
+    REQUIRE(pasted.size() == 1);
+    const auto* copy = cm.getClip(pasted.front());
+    REQUIRE(copy != nullptr);
+    CHECK(copy->placement.startBeat == Catch::Approx(16.0));
+    CHECK(copy->placement.lengthBeats == Catch::Approx(8.0));
+    for (const auto& note : copy->midiNotes)
+        CHECK(ClipOperations::midiNotePlays(*copy, note));
+}
+
+// ============================================================================
+// resolveOverlaps - a placed clip trims what it lands on (#3664)
+// ============================================================================
+
+// A clip placed over others trims them, so one clip has material at each beat (#3664).
+TEST_CASE("resolveOverlaps - a clip landing on another trims it", "[clip][overlap][3664]") {
     resetState();
     auto& proj = ProjectManager::getInstance();
     const double originalTempo = proj.getCurrentProjectInfo().tempo;
@@ -2016,50 +2090,90 @@ TEST_CASE("resolveOverlaps - covering a clip leaves it whole and gives it back",
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack("Track", TrackType::Media);
 
-    SECTION("covered end to end") {
-        ClipId covered = createAudio(track, 2.0, 2.0);  // [4,8] beats
-        ClipId mover = createAudio(track, 8.0, 8.0);    // [16,32] beats
-        // AUTO-XFADE off on both: with it on these two would fade into each
-        // other instead, which is its own test in test_clip_crossfades.
-        cm.setAutoCrossfade(covered, false);
-        cm.setAutoCrossfade(mover, false);
-        cm.moveClipBeats(mover, 0.0, 120.0);  // -> [0,16], swallows it
+    SECTION("covered end to end, it is deleted") {
+        ClipId covered = createAudio(track, 4.0, 4.0);  // [4,8] beats
+        ClipId mover = createAudio(track, 16.0, 16.0);  // [16,32] beats
+        cm.moveClipBeats(mover, 0.0, 120.0);            // -> [0,16], swallows it
 
-        REQUIRE(cm.getClipsOnTrack(track).size() == 2);
-        const auto* still = cm.getClip(covered);
-        REQUIRE(still != nullptr);
-        CHECK(still->enabled);
-        CHECK(still->placement.startBeat == Catch::Approx(4.0));
-        CHECK(still->placement.lengthBeats == Catch::Approx(4.0));
-        CHECK_FALSE(audibleSpanFor(covered).audible);
-
-        cm.moveClipBeats(mover, 32.0, 120.0);
-        CHECK(audibleSpanFor(covered).lengthBeats == Catch::Approx(4.0));
+        CHECK(cm.getClip(covered) == nullptr);
+        CHECK(cm.getClipsOnTrack(track) == std::vector<ClipId>{mover});
     }
 
-    SECTION("covered at one edge") {
-        ClipId covered = createMidi(track, 0.0, 4.0);  // [0,8] beats
-        ClipId mover = createMidi(track, 8.0, 4.0);    // [16,24] beats
-        cm.moveClipBeats(mover, 4.0, 120.0);           // -> [4,12], covers the tail
+    SECTION("covered at its tail, it ends where the clip begins") {
+        ClipId covered = createMidi(track, 0.0, 8.0);  // [0,8] beats
+        ClipId mover = createMidi(track, 16.0, 8.0);   // [16,24] beats
+        cm.moveClipBeats(mover, 4.0, 120.0);           // -> [4,12]
 
-        const auto* still = cm.getClip(covered);
-        REQUIRE(still != nullptr);
-        CHECK(still->placement.lengthBeats == Catch::Approx(8.0));
-        CHECK(audibleSpanFor(covered).lengthBeats == Catch::Approx(4.0));
+        CHECK(cm.getClip(covered)->placement.startBeat == Catch::Approx(0.0));
+        CHECK(cm.getClip(covered)->placement.lengthBeats == Catch::Approx(4.0));
+    }
 
-        cm.moveClipBeats(mover, 16.0, 120.0);
-        CHECK(audibleSpanFor(covered).lengthBeats == Catch::Approx(8.0));
+    SECTION("covered at its head, it starts where the clip ends") {
+        ClipId covered = createAudio(track, 8.0, 8.0);  // [8,16] beats
+        ClipId mover = createAudio(track, 20.0, 4.0);   // [20,24] beats
+        cm.moveClipBeats(mover, 6.0, 120.0);            // -> [6,10]
+
+        CHECK(cm.getClip(covered)->placement.startBeat == Catch::Approx(10.0));
+        CHECK(cm.getClip(covered)->placement.lengthBeats == Catch::Approx(6.0));
+    }
+
+    SECTION("clips that kept an overlap before are trimmed by a normal drop") {
+        ClipId covered = createAudio(track, 0.0, 8.0);
+        ClipId mover = createAudio(track, 16.0, 8.0);
+        cm.setOverlapPlaysBoth(covered, true);
+        cm.setOverlapPlaysBoth(mover, true);
+        cm.moveClipBeats(mover, 4.0, 120.0);
+
+        CHECK(cm.getClip(covered)->placement.lengthBeats == Catch::Approx(4.0));
+    }
+
+    SECTION("a move keeps the crossfade the clip already had; a resize trims it") {
+        ClipId left = createAudio(track, 0.0, 8.0);
+        ClipId right = createAudio(track, 16.0, 8.0);
+        {
+            const ClipManager::KeepingOverlaps keeping;
+            cm.moveClipBeats(right, 6.0, 120.0);
+        }
+        REQUIRE(cm.getCrossfadeAtStart(right).has_value());
+
+        cm.moveClipBeats(right, 5.0, 120.0);
+        CHECK(cm.getClip(left)->placement.lengthBeats == Catch::Approx(8.0));
+        CHECK(cm.getCrossfadeAtStart(right).has_value());
+
+        cm.resizeClipBeats(right, 10.0, true, 120.0);  // left edge to 3
+        CHECK(cm.getClip(left)->placement.lengthBeats == Catch::Approx(3.0));
+    }
+
+    SECTION("clips in the same gesture do not trim each other") {
+        ClipId first = createAudio(track, 0.0, 4.0);   // [0,4]
+        ClipId second = createAudio(track, 4.0, 4.0);  // [4,8]
+        {
+            const ClipManager::PlacingTogether together({first, second});
+            cm.moveClipBeats(first, 2.0, 120.0);  // over where second still sits
+            cm.moveClipBeats(second, 6.0, 120.0);
+        }
+
+        CHECK(cm.getClip(first)->placement.lengthBeats == Catch::Approx(4.0));
+        CHECK(cm.getClip(second)->placement.lengthBeats == Catch::Approx(4.0));
+    }
+
+    SECTION("a held placement only restacks") {
+        ClipId covered = createAudio(track, 0.0, 8.0);
+        ClipId mover = createAudio(track, 16.0, 8.0);
+        {
+            const ClipManager::OverlapsHeld held;
+            cm.moveClipBeats(mover, 4.0, 120.0);
+        }
+
+        CHECK(cm.getClip(covered)->placement.lengthBeats == Catch::Approx(8.0));
+        CHECK(cm.getClip(mover)->stackOrder > cm.getClip(covered)->stackOrder);
     }
 
     proj.setTempo(originalTempo);
 }
 
-// The last case that used to cut: a drop landing strictly inside an audio clip
-// split it into head, covered slice and tail. The native engine carries the
-// silenced range on the clip snapshot (#1890), so nothing on a lane is cut now,
-// at any shape.
-TEST_CASE("resolveOverlaps - a clip dropped inside another leaves it whole",
-          "[clip][overlap][regression]") {
+TEST_CASE("resolveOverlaps - a clip dropped inside another splits it around the drop",
+          "[clip][overlap][3664]") {
     resetState();
     auto& proj = ProjectManager::getInstance();
     const double originalTempo = proj.getCurrentProjectInfo().tempo;
@@ -2069,45 +2183,33 @@ TEST_CASE("resolveOverlaps - a clip dropped inside another leaves it whole",
     TrackId trackC = createTrack("Long", TrackType::Media);
     TrackId trackS = createTrack("Source", TrackType::Media);
 
-    ClipId longClip = createAudio(trackC, 0.0, 8.0);  // [0,16] beats
-    ClipId source = createAudio(trackS, 0.0, 2.0);    // [0,4] beats
-
-    cm.setAutoCrossfade(longClip, false);
-    cm.setAutoCrossfade(source, false);
+    ClipId longClip = createAudio(trackC, 0.0, 16.0);  // [0,16] beats
+    ClipId source = createAudio(trackS, 0.0, 4.0);     // [0,4] beats
+    const auto anchor = cm.getClip(longClip)->primaryEvent()->sourceAnchorSamples;
 
     ClipId dropped = cm.duplicateClipAtBeats(source, 6.0, trackC, 120.0);  // [6,10]
     REQUIRE(dropped != INVALID_CLIP_ID);
-    cm.setAutoCrossfade(dropped, false);
 
-    // Two clips, and the long one is untouched: no split, no lost material.
-    REQUIRE(cm.getClipsOnTrack(trackC).size() == 2);
-    const auto* whole = cm.getClip(longClip);
-    REQUIRE(whole != nullptr);
-    CHECK(whole->placement.startBeat == Catch::Approx(0.0));
-    CHECK(whole->placement.lengthBeats == Catch::Approx(16.0));
+    const auto onTrack = cm.getClipsOnTrack(trackC);
+    REQUIRE(onTrack.size() == 3);
+    const auto* head = cm.getClip(longClip);
+    CHECK(head->placement.startBeat == Catch::Approx(0.0));
+    CHECK(head->placement.lengthBeats == Catch::Approx(6.0));
 
-    // It plays around the drop: full span, one hole where the drop sits.
-    const auto span = audibleSpanFor(longClip);
-    CHECK(span.lengthBeats == Catch::Approx(16.0));
-    REQUIRE(span.silenced.size() == 1);
-    CHECK(span.silenced[0].start.value == Catch::Approx(6.0));
-    CHECK(span.silenced[0].end.value == Catch::Approx(10.0));
-
-    // Move the drop away and the hole closes, with no restore step.
-    cm.moveClipBeats(dropped, 40.0, 120.0);
-    CHECK(audibleSpanFor(longClip).silenced.empty());
-    CHECK(cm.getClipsOnTrack(trackC).size() == 2);
+    const ClipInfo* tail = nullptr;
+    for (const auto id : onTrack)
+        if (id != longClip && id != dropped)
+            tail = cm.getClip(id);
+    REQUIRE(tail != nullptr);
+    CHECK(tail->placement.startBeat == Catch::Approx(10.0));
+    CHECK(tail->placement.lengthBeats == Catch::Approx(6.0));
+    // It reads on from where it was cut, not from the file's start.
+    CHECK(tail->primaryEvent()->sourceAnchorSamples > anchor);
 
     proj.setTempo(originalTempo);
 }
 
-// The reported loss: a clip dropped into the middle of a MIDI part used to
-// split it into pieces and delete the covered slice, taking the notes in that
-// span with it. MIDI clips are not split at all now — the part stays one clip
-// with every note still on it, and the notes under the drop simply are not
-// played until the drop moves away.
-TEST_CASE("resolveOverlaps - dropping a clip inside a MIDI clip keeps it whole",
-          "[clip][overlap][regression]") {
+TEST_CASE("resolveOverlaps - undo gives back what a move trimmed", "[clip][overlap][3664]") {
     resetState();
     auto& proj = ProjectManager::getInstance();
     const double originalTempo = proj.getCurrentProjectInfo().tempo;
@@ -2115,34 +2217,273 @@ TEST_CASE("resolveOverlaps - dropping a clip inside a MIDI clip keeps it whole",
 
     auto& cm = ClipManager::getInstance();
     TrackId track = createTrack("Track", TrackType::Media);
+    TrackId other = createTrack("Other", TrackType::Media);
 
-    // [0,16] beats with a note before, under and after the drop.
-    ClipId part = createMidi(track, 0.0, 8.0, {2.0, 8.0, 14.0});
-    ClipId dropped = cm.createMidiClipBeats(track, 6.0, 4.0, ClipView::Arrangement,
-                                            ClipOverlapPolicy::ResolveOverlaps);
-    REQUIRE(dropped != INVALID_CLIP_ID);
+    // [0,16] with a note before, under and after where the drop lands.
+    ClipId part = createMidi(track, 0.0, 16.0, {2.0, 8.0, 14.0});
+    ClipId mover = createMidi(other, 0.0, 4.0);
 
-    // No split: two clips, and the part is untouched.
-    REQUIRE(cm.getClipsOnTrack(track).size() == 2);
-    const auto* whole = cm.getClip(part);
-    REQUIRE(whole != nullptr);
-    CHECK(whole->placement.startBeat == Catch::Approx(0.0));
-    CHECK(whole->placement.lengthBeats == Catch::Approx(16.0));
-    CHECK(whole->midiNotes.size() == 3);
+    SECTION("moved to another track and beat in one step") {
+        MoveClipCommand move(mover, BeatPosition{6.0}, 120.0, track);
+        move.execute();
+        REQUIRE(cm.getClipsOnTrack(track).size() == 3);
+        CHECK(cm.getClipsOnTrack(other).empty());
+        // The source track is not trimmed on the way.
+        CHECK(cm.getClip(mover)->trackId == track);
 
-    // It plays around the drop: full span, one hole where the drop sits.
-    const auto span = audibleSpanFor(part);
-    CHECK(span.lengthBeats == Catch::Approx(16.0));
-    REQUIRE(span.silenced.size() == 1);
-    CHECK(span.silenced[0].start.value == Catch::Approx(6.0));
-    CHECK(span.silenced[0].end.value == Catch::Approx(10.0));
+        move.undo();
+        CHECK(cm.getClipsOnTrack(track) == std::vector<ClipId>{part});
+        CHECK(cm.getClip(part)->placement.lengthBeats == Catch::Approx(16.0));
+        CHECK(cm.getClip(part)->midiNotes.size() == 3);
+    }
 
-    // Move the drop away and the hole closes on its own.
-    cm.moveClipBeats(dropped, 40.0, 120.0);
-    CHECK(audibleSpanFor(part).silenced.empty());
-    CHECK(cm.getClip(part)->midiNotes.size() == 3);
+    SECTION("resized over it") {
+        ClipId beside = createMidi(track, 16.0, 4.0);                       // [16,20]
+        ResizeClipCommand resize(beside, BeatDuration{12.0}, true, 120.0);  // -> [8,20]
+        resize.execute();
+        CHECK(cm.getClip(part)->placement.lengthBeats == Catch::Approx(8.0));
+
+        resize.undo();
+        CHECK(cm.getClip(part)->placement.lengthBeats == Catch::Approx(16.0));
+        CHECK(cm.getClip(beside)->placement.startBeat == Catch::Approx(16.0));
+    }
+
+    SECTION("duplicated onto it") {
+        DuplicateClipCommand duplicate(mover, BeatPosition{0.0}, track, 120.0);
+        duplicate.execute();
+        CHECK(cm.getClip(part)->placement.startBeat == Catch::Approx(4.0));
+
+        duplicate.undo();
+        CHECK(cm.getClipsOnTrack(track) == std::vector<ClipId>{part});
+        CHECK(cm.getClip(part)->placement.startBeat == Catch::Approx(0.0));
+    }
 
     proj.setTempo(originalTempo);
+}
+
+TEST_CASE("resolveOverlaps - a gesture's copies are all made before any trims",
+          "[clip][overlap][3664]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+
+    // Copying [A][B] one clip-length right: A's copy lands on B, which still has to be copied.
+    ClipId a = createAudio(track, 0.0, 4.0);
+    ClipId b = createAudio(track, 4.0, 4.0);
+
+    DuplicateClipCommand copyA(a, BeatPosition{4.0}, track, 120.0);
+    DuplicateClipCommand copyB(b, BeatPosition{8.0}, track, 120.0);
+    copyA.setTrimsUnder(false);
+    copyB.setTrimsUnder(false);
+    copyA.execute();
+    copyB.execute();
+    REQUIRE(copyB.getDuplicatedClipId() != INVALID_CLIP_ID);
+
+    TrimUnderClipsCommand trim({&copyA, &copyB});
+    trim.execute();
+    CHECK(cm.getClip(b) == nullptr);
+    CHECK(cm.getClipsOnTrack(track).size() == 3);
+
+    trim.undo();
+    CHECK(cm.getClip(b) != nullptr);
+    CHECK(cm.getClipsOnTrack(track).size() == 4);
+
+    // Redone, each copy comes back under its id, so steps that named it still find it.
+    const ClipId firstCopy = copyA.getDuplicatedClipId();
+    copyB.undo();
+    copyA.undo();
+    copyA.execute();
+    copyB.execute();
+    CHECK(copyA.getDuplicatedClipId() == firstCopy);
+    trim.execute();
+    CHECK(cm.getClip(b) == nullptr);
+    CHECK(cm.getClipsOnTrack(track).size() == 3);
+}
+
+TEST_CASE("resolveOverlaps - a move that trimmed is its own undo step", "[clip][overlap][3664]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+
+    ClipId covered = createAudio(track, 4.0, 4.0);
+    ClipId mover = createAudio(track, 16.0, 4.0);
+
+    MoveClipCommand onto(mover, BeatPosition{4.0}, 120.0);
+    onto.execute();
+    REQUIRE(cm.getClip(covered) == nullptr);
+
+    // Merged, redo would replay only the move away and never delete the covered clip.
+    MoveClipCommand away(mover, BeatPosition{20.0}, 120.0);
+    away.execute();
+    CHECK_FALSE(onto.canMergeWith(&away));
+}
+
+TEST_CASE("resolveOverlaps - a leftover shorter than a clip can be is removed",
+          "[clip][overlap][3664]") {
+    resetState();
+    auto& proj = ProjectManager::getInstance();
+    const double originalTempo = proj.getCurrentProjectInfo().tempo;
+    proj.setTempo(120.0);
+
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+    ClipId covered = createAudio(track, 3.0, 1.0);  // [3,4]
+    ClipId mover = createAudio(track, 8.0, 3.9);
+    cm.moveClipBeats(mover, 0.0, 120.0);  // [0,3.9] leaves a tenth of a beat
+
+    CHECK(cm.getClip(covered) == nullptr);
+    proj.setTempo(originalTempo);
+}
+
+TEST_CASE("resolveOverlaps - a split's short tail never reaches past the clip",
+          "[clip][overlap][3664]") {
+    resetState();
+    auto& proj = ProjectManager::getInstance();
+    const double originalTempo = proj.getCurrentProjectInfo().tempo;
+    proj.setTempo(120.0);
+
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+    ClipId longClip = createAudio(track, 0.0, 8.0);
+    ClipId neighbour = createAudio(track, 8.0, 4.0);
+    ClipId mover = createAudio(track, 20.0, 5.9);
+    cm.moveClipBeats(mover, 2.0, 120.0);  // [2,7.9] leaves a tenth of a beat inside [0,8]
+
+    CHECK(cm.getClip(longClip)->placement.lengthBeats == Catch::Approx(2.0));
+    CHECK(cm.getClip(neighbour)->placement.startBeat == Catch::Approx(8.0));
+    CHECK(cm.getClip(neighbour)->placement.lengthBeats == Catch::Approx(4.0));
+    CHECK(cm.getClipsOnTrack(track).size() == 3);
+    proj.setTempo(originalTempo);
+}
+
+TEST_CASE("resolveOverlaps - a paste trims what it lands on", "[clip][overlap][3664]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+    ClipId under = createMidi(track, 0.0, 8.0);
+    ClipId source = createMidi(track, 16.0, 2.0);
+    ClipId second = createMidi(track, 19.0, 2.0);
+
+    cm.copyToClipboard({source, second});
+    const auto pasted = cm.pasteFromClipboardBeats(2.0, track);
+    REQUIRE(pasted.size() == 2);
+
+    // [2,4] and [5,7] land inside [0,8], leaving [0,2], [4,5] and [7,8].
+    CHECK(cm.getClip(under)->placement.lengthBeats == Catch::Approx(2.0));
+    CHECK(cm.getClipsOnTrack(track).size() == 7);
+    for (const auto id : pasted)
+        CHECK(cm.getClip(id)->placement.lengthBeats == Catch::Approx(2.0));
+}
+
+TEST_CASE("resolveOverlaps - clips resized together never trim each other",
+          "[clip][overlap][3664]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+    ClipId a = createMidi(track, 0.0, 4.0);
+    ClipId b = createMidi(track, 4.0, 4.0);
+    ClipId after = createMidi(track, 8.0, 4.0);
+    const std::unordered_set<ClipId> together{a, b};
+
+    ResizeClipCommand growA(a, BeatDuration{6.0}, false, 120.0);
+    ResizeClipCommand growB(b, BeatDuration{6.0}, false, 120.0);
+    growA.setTogether(together);
+    growB.setTogether(together);
+    growA.execute();
+    growB.execute();
+
+    CHECK(cm.getClip(b)->placement.startBeat == Catch::Approx(4.0));
+    CHECK(cm.getClip(b)->placement.lengthBeats == Catch::Approx(6.0));
+    // A clip outside the gesture is still trimmed.
+    CHECK(cm.getClip(after)->placement.startBeat == Catch::Approx(10.0));
+}
+
+TEST_CASE("resolveOverlaps - a clip trimmed away leaves the selection", "[clip][overlap][3664]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    auto& selection = SelectionManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+    ClipId covered = createMidi(track, 4.0, 2.0);
+    ClipId kept = createMidi(track, 12.0, 2.0);
+    ClipId mover = createMidi(track, 20.0, 4.0);
+    selection.selectClips({covered, kept});
+
+    cm.moveClipBeats(mover, 3.0, 120.0);
+
+    CHECK_FALSE(selection.isClipSelected(covered));
+    CHECK(selection.isClipSelected(kept));
+    selection.clearSelection();
+}
+
+TEST_CASE("Cmd at the drop keeps the overlap, both clips playing", "[clip][overlap][3664]") {
+    resetState();
+    auto& cm = ClipManager::getInstance();
+    TrackId track = createTrack("Track", TrackType::Media);
+
+    SECTION("MIDI: the clip on the right stacks below") {
+        ClipId left = createMidi(track, 0.0, 8.0);
+        ClipId right = createMidi(track, 16.0, 8.0);
+
+        MoveClipCommand move(right, BeatPosition{4.0}, 120.0);
+        move.setKeepsOverlap(true);
+        move.execute();
+
+        const auto* l = cm.getClip(left);
+        const auto* r = cm.getClip(right);
+        CHECK(l->placement.lengthBeats == Catch::Approx(8.0));
+        CHECK((l->overlapPlaysBoth && r->overlapPlaysBoth));
+        CHECK(clipSitsBelow(*r, *l));
+
+        // Moved again with Cmd and still over it, it stays below.
+        MoveClipCommand nudge(right, BeatPosition{5.0}, 120.0);
+        nudge.setKeepsOverlap(true);
+        nudge.execute();
+        CHECK(clipSitsBelow(*cm.getClip(right), *cm.getClip(left)));
+
+        // Moved without Cmd, it keeps the overlap it already had, still below.
+        MoveClipCommand plain(right, BeatPosition{6.0}, 120.0);
+        plain.execute();
+        CHECK(cm.getClip(left)->placement.lengthBeats == Catch::Approx(8.0));
+        CHECK(clipSitsBelow(*cm.getClip(right), *cm.getClip(left)));
+
+        plain.undo();
+        nudge.undo();
+        move.undo();
+        CHECK_FALSE(cm.getClip(left)->overlapPlaysBoth);
+        CHECK_FALSE(cm.getClip(right)->overlapPlaysBoth);
+    }
+
+    SECTION("audio: the overlap crossfades") {
+        ClipId left = createAudio(track, 0.0, 8.0);
+        ClipId right = createAudio(track, 16.0, 8.0);
+        cm.setAutoCrossfade(left, false);
+        cm.setAutoCrossfade(right, false);
+
+        ResizeClipCommand grow(left, BeatDuration{18.0}, false, 120.0);  // over [16,18]
+        grow.setKeepsOverlap(true);
+        grow.execute();
+
+        CHECK(cm.getClip(right)->placement.startBeat == Catch::Approx(16.0));
+        const auto fade = cm.getCrossfadeAtStart(right);
+        REQUIRE(fade.has_value());
+        CHECK(fade->leftClipId == left);
+        CHECK(fade->endBeat == Catch::Approx(18.0));
+    }
+
+    SECTION("copies keep what they land on") {
+        ClipId under = createMidi(track, 0.0, 8.0);
+        ClipId source = createMidi(track, 16.0, 4.0);
+        DuplicateClipCommand copy(source, BeatPosition{2.0}, track, 120.0);
+        copy.setTrimsUnder(false);
+        copy.execute();
+        TrimUnderClipsCommand keep({&copy});
+        keep.setKeepsOverlap(true);
+        keep.execute();
+
+        CHECK(cm.getClip(under)->placement.lengthBeats == Catch::Approx(8.0));
+        CHECK(cm.getClipsOnTrack(track).size() == 3);
+        CHECK(cm.getClip(copy.getDuplicatedClipId())->overlapPlaysBoth);
+    }
 }
 
 // ============================================================================
@@ -2193,6 +2534,195 @@ TEST_CASE("Bounce render range keeps beats authoritative through tempo conversio
 
         REQUIRE(range.startBeats == Catch::Approx(4.0));
         REQUIRE(range.endBeats == Catch::Approx(16.0));
+    }
+}
+
+TEST_CASE("A bounce renders exactly its range", "[clip][command][bounce][3693]") {
+    // Two bars at 100 BPM: 8 beats, 4.8 seconds, and nothing rendered past them.
+    const BounceRenderRange range{4.0, 12.0, 2.4, 7.2};
+    const auto request =
+        bounceRenderRequest(range, 3, 9, juce::File("/tmp/bounce.wav"), 24, 48000.0, false);
+
+    CHECK(request.range.start.value == Catch::Approx(4.0));
+    CHECK(request.range.end.value == Catch::Approx(12.0));
+    REQUIRE(request.tailSeconds.has_value());
+    CHECK(*request.tailSeconds == 0.0);
+    CHECK(request.trackIds == std::vector<TrackId>{3});
+    CHECK(request.clipIds == std::vector<ClipId>{9});
+    CHECK_FALSE(request.useTrackEffects);
+    CHECK_FALSE(request.useMasterPlugins);
+}
+
+static ClipInfo makeSliceClip(double startBeats, double lengthBeats) {
+    ClipInfo clip;
+    clip.view = ClipView::Arrangement;
+    clip.setPlacementBeats(startBeats, lengthBeats);
+    test::giveAudioEvent(clip, "slice_source.wav", 30.0);
+    return clip;
+}
+
+/// Four beats at 120 BPM, two seconds of warp time reading source 0 to 4 s, with markers at
+/// source 0, 2, 4 and 8.
+static ClipInfo makeWarpedSliceClip() {
+    auto clip = makeSliceClip(0.0, 4.0);
+    auto& event = *clip.primaryEvent();
+    event.interpBpm = 120.0;
+    event.speedRatio = 1.0;
+    event.autoTempo = false;
+    event.warpEnabled = true;
+    event.warpMarkers = {{0.0, 0.0}, {2.0, 1.0}, {4.0, 2.0}, {8.0, 8.0}};
+    return clip;
+}
+
+TEST_CASE("Set 1 Here on a warped clip's left border puts bar 1 on the border",
+          "[clip][display][warp][3651]") {
+    auto clip = makeWarpedSliceClip();
+    auto& event = *clip.primaryEvent();
+
+    SECTION("the border is where the anchor's warp time is") {
+        event.setAnchorSeconds(2.0);  // warp time 1 s
+    }
+    SECTION("the file start plays a second into warp time") {
+        event.warpMarkers = {{0.0, 1.0}, {4.0, 5.0}};
+        event.setAnchorSeconds(0.0);
+    }
+
+    const auto info = ClipDisplayInfo::from(clip, 120.0, 30.0);
+    const double border = info.clipEdgeSpan(2.0).first;
+    // As the audio editor stores a caught start border: the clip's own start instant.
+    event.beatOneSamples = event.secondsToSourceSamples(info.startEdgeSource);
+    REQUIRE(event.beatOneSeconds() == event.anchorSeconds());
+    REQUIRE(ClipDisplayInfo::from(clip, 120.0, 30.0).beatOnePositionSeconds ==
+            Catch::Approx(border));
+}
+
+TEST_CASE("A warped loop sits on the axis where playback folds it", "[clip][display][warp][loop]") {
+    // Markers (0,0) (2,1) (4,2) (8,8) at 120 BPM: an axis beat is half a warp second.
+    auto clip = makeWarpedSliceClip();
+    clip.loopEnabled = true;
+    auto& event = *clip.primaryEvent();
+    event.setLoopStartSeconds(2.0);   // warp 1 s, beat 2
+    event.setLoopLengthSeconds(2.0);  // to source 4 s, warp 2 s, beat 4
+    event.setAnchorSeconds(3.0);      // warp 1.5 s, beat 3
+    const auto info = ClipDisplayInfo::from(clip, 120.0, 30.0);
+
+    REQUIRE(info.loopStartPositionSeconds == Catch::Approx(2.0));
+    REQUIRE(info.loopEndPositionSeconds == Catch::Approx(4.0));
+    REQUIRE(info.loopPhasePositionSeconds == Catch::Approx(3.0));
+    REQUIRE(info.clipEdgeSpan(4.0).first == Catch::Approx(3.0));
+
+    SECTION("the loop drawn where it is moves nothing") {
+        const auto edit = info.loopEdit(2.0, 4.0, false);
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Move);
+        REQUIRE(edit.startSeconds == Catch::Approx(2.0));
+    }
+
+    SECTION("a loop end dragged reads the source through the warp") {
+        const auto edit = info.loopEdit(2.0, 6.0, false);  // to warp 3 s, source 4 2/3 s
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Source);
+        REQUIRE(edit.lengthSeconds == Catch::Approx(2.0 + 2.0 / 3.0));
+        REQUIRE(info.loopEdit(2.0, 6.0, true).lengthBeats ==
+                Catch::Approx(2.0 * (2.0 + 2.0 / 3.0)));
+    }
+
+    SECTION("a loop moved along the warp keeps its ends where they were drawn") {
+        const auto edit = info.loopEdit(4.0, 6.0, false);  // warp 2 to 3 s
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Source);
+        REQUIRE(edit.startSeconds == Catch::Approx(4.0));
+        REQUIRE(edit.lengthSeconds == Catch::Approx(2.0 / 3.0));
+    }
+
+    SECTION("a phase dragged to an axis position plays the audio under it") {
+        REQUIRE(info.loopPhaseAt(3.0) == Catch::Approx(1.0));
+        REQUIRE(info.loopPhaseAt(5.0) == Catch::Approx(1.0));  // a cycle later
+    }
+
+    SECTION("Set 1 Here on the loop's start border puts bar 1 there") {
+        event.beatOneSamples = event.secondsToSourceSamples(info.startEdgeSource);
+        REQUIRE(ClipDisplayInfo::from(clip, 120.0, 30.0).beatOnePositionSeconds ==
+                Catch::Approx(3.0));
+    }
+
+    SECTION("the arrangement draws one cycle of the loop, bounded by the warp map") {
+        const auto cycle = daw::ui::loopCycleMarkers(event.warpMarkers, 1.0, 2.0);
+        REQUIRE(cycle.size() == 2);
+        REQUIRE(cycle.front().sourceTime == Catch::Approx(2.0));
+        REQUIRE(cycle.back().sourceTime == Catch::Approx(4.0));
+        const auto wider = daw::ui::loopCycleMarkers(event.warpMarkers, 0.5, 3.0);
+        REQUIRE(wider.size() == 4);
+        REQUIRE(wider.front().sourceTime == Catch::Approx(1.0));
+        REQUIRE(wider.back().sourceTime == Catch::Approx(4.0 + 4.0 / 6.0));
+    }
+}
+
+TEST_CASE("A looped clip's start border is its phase within the loop", "[clip][display][3651]") {
+    auto clip = makeSliceClip(0.0, 4.0);
+    clip.loopEnabled = true;
+    auto& event = *clip.primaryEvent();
+    event.setLoopStartSeconds(1.0);
+    event.setLoopLengthSeconds(2.0);
+    event.setAnchorSeconds(4.5);  // wraps to 1.5 s into the loop
+    const auto info = ClipDisplayInfo::from(clip, 120.0, 30.0);
+    REQUIRE(info.startEdgeSource == Catch::Approx(2.5));
+    REQUIRE(info.sourceToTimeline(info.startEdgeSource) ==
+            Catch::Approx(info.clipEdgeSpan(4.0).first));
+}
+
+TEST_CASE("Slicing to a Drum Grid makes no empty slice", "[clip][command][slice][3654]") {
+    // 100 BPM: a beat is 0.6 s, which no binary fraction holds exactly.
+    constexpr double bpm = 100.0;
+    const auto clip = makeSliceClip(2.0, 8.0);
+    const double clipStart = clip.getTimelineStart(bpm);
+    const double clipEnd = clip.getTimelineEnd(bpm);
+
+    SECTION("at the grid, a slice per line and none of no length") {
+        for (const double gridBeats : {0.25, 1.0 / 3.0}) {
+            const auto slices = drumGridSlicesAtGrid(clip, gridBeats, bpm);
+            CHECK(slices.size() == static_cast<size_t>(std::llround(8.0 / gridBeats)));
+            REQUIRE_FALSE(slices.empty());
+            CHECK(slices.front().clipBeat == Catch::Approx(0.0));
+            for (const auto& slice : slices)
+                CHECK(slice.sourceEnd - slice.sourceStart ==
+                      Catch::Approx(gridBeats * 60.0 / bpm).epsilon(1.0e-6));
+        }
+    }
+
+    SECTION("at warp markers, cut to what the clip plays") {
+        // The clip plays source 0 to 4.8 s; the outer markers sit past both ends.
+        const std::vector<WarpMarker> markers{{-1.0, -1.0}, {1.0, 1.0}, {2.5, 2.5}, {6.0, 6.0}};
+        const auto slices = drumGridSlicesAtMarkers(clip, markers, bpm);
+        REQUIRE(slices.size() == 3);
+        CHECK(slices[0].sourceStart == Catch::Approx(0.0));
+        CHECK(slices[0].clipBeat == Catch::Approx(0.0));
+        CHECK(slices[1].sourceStart == Catch::Approx(1.0));
+        CHECK(slices[2].sourceEnd == Catch::Approx(clipEnd - clipStart));
+    }
+
+    SECTION("a marker on the clip's end makes no slice after it") {
+        const std::vector<WarpMarker> markers{{0.0, 0.0}, {2.0, 2.0}, {4.8, 4.8}, {9.0, 9.0}};
+        const auto slices = drumGridSlicesAtMarkers(clip, markers, bpm);
+        CHECK(slices.size() == 2);
+    }
+
+    SECTION("at warp markers of a warped clip, cut and placed where the warp plays them") {
+        const auto warped = makeWarpedSliceClip();
+        const auto slices =
+            drumGridSlicesAtMarkers(warped, warped.primaryEvent()->warpMarkers, 120.0);
+        REQUIRE(slices.size() == 2);
+        CHECK(slices[0].clipBeat == Catch::Approx(0.0));
+        CHECK(slices[1].sourceStart == Catch::Approx(2.0));
+        CHECK(slices[1].sourceEnd == Catch::Approx(4.0));
+        CHECK(slices[1].clipBeat == Catch::Approx(2.0));
+    }
+
+    SECTION("at the grid of a warped clip, each slice reads what the warp plays there") {
+        const auto slices = drumGridSlicesAtGrid(makeWarpedSliceClip(), 1.0, 120.0);
+        REQUIRE(slices.size() == 4);
+        for (size_t i = 0; i < slices.size(); ++i) {
+            CHECK(slices[i].sourceStart == Catch::Approx(static_cast<double>(i)));
+            CHECK(slices[i].sourceEnd == Catch::Approx(static_cast<double>(i + 1)));
+            CHECK(slices[i].clipBeat == Catch::Approx(static_cast<double>(i)));
+        }
     }
 }
 
@@ -2247,6 +2777,185 @@ TEST_CASE("BounceInPlaceReplacement preserves unselected source and undo restore
 }
 
 // ============================================================================
+// BounceTrackRangeCommand - what a track plays over a range, clips or none (#3633)
+// ============================================================================
+
+static TrackId createInstrumentTrack(const char* name = "Synth") {
+    const auto trackId = createTrack(name);
+    DeviceInfo synth;
+    synth.name = "Synth";
+    synth.pluginId = "synth";
+    synth.isInstrument = true;
+    REQUIRE(TrackManager::getInstance().addDeviceToTrack(trackId, synth) != INVALID_DEVICE_ID);
+    return trackId;
+}
+
+static juce::File renderedBounceFile() {
+    auto file = juce::File::createTempFile(".wav");
+    file.replaceWithText("rendered");
+    return file;
+}
+
+TEST_CASE("A track bounce refuses a track with nothing to bounce",
+          "[clip][command][bounce][3633]") {
+    resetState();
+    const auto synth = createInstrumentTrack();
+    const auto audio = createTrack("Audio");
+    const BounceRange range{4.0, 12.0};
+    using Target = TrackBounceTarget;
+
+    // An instrument plays without clips, so its track bounces either way.
+    CHECK(BounceTrackRangeCommand::refusal(synth, range, Target::InPlace).isEmpty());
+    CHECK(BounceTrackRangeCommand::refusal(synth, range, Target::NewTrack).isEmpty());
+
+    CHECK(BounceTrackRangeCommand::refusal(audio, range, Target::NewTrack).isNotEmpty());
+    createAudio(audio, 10.0, 4.0);
+    CHECK(BounceTrackRangeCommand::refusal(audio, range, Target::NewTrack).isEmpty());
+    CHECK(BounceTrackRangeCommand::refusal(audio, range, Target::InPlace).isNotEmpty());
+
+    CHECK(BounceTrackRangeCommand::refusal(synth, {8.0, 8.0}, Target::NewTrack).isNotEmpty());
+    CHECK(BounceTrackRangeCommand::refusal(MASTER_TRACK_ID, range, Target::NewTrack).isNotEmpty());
+    TrackManager::getInstance().getTrack(synth)->frozen = true;
+    CHECK(BounceTrackRangeCommand::refusal(synth, range, Target::InPlace).isNotEmpty());
+}
+
+TEST_CASE("A track bounce renders the whole track over its range",
+          "[clip][command][bounce][3633]") {
+    resetState();
+    auto& tracks = TrackManager::getInstance();
+    const auto group = createTrack("Group", TrackType::Group);
+    const auto child = createInstrumentTrack("Child");
+    tracks.addTrackToGroup(child, group);
+    const juce::File destination("/tmp/track-bounce.wav");
+    const BounceRange range{2.0, 10.0};
+
+    SECTION("in place: the instrument alone, every clip on the track") {
+        const auto request = trackBounceRenderRequest(child, range, TrackBounceTarget::InPlace,
+                                                      destination, 24, 48000.0);
+        CHECK(request.trackIds == std::vector<TrackId>{child});
+        CHECK(request.clipIds.empty());
+        CHECK_FALSE(request.useTrackEffects);
+        CHECK(request.stemTrackId == INVALID_TRACK_ID);
+        CHECK(request.range.start.value == Catch::Approx(2.0));
+        CHECK(request.range.end.value == Catch::Approx(10.0));
+        REQUIRE(request.tailSeconds.has_value());
+        CHECK(*request.tailSeconds == 0.0);
+    }
+
+    SECTION("to a new track: the group's output, its child included") {
+        CHECK(
+            BounceTrackRangeCommand::refusal(group, range, TrackBounceTarget::NewTrack).isEmpty());
+        const auto request = trackBounceRenderRequest(group, range, TrackBounceTarget::NewTrack,
+                                                      destination, 24, 48000.0);
+        CHECK(std::ranges::find(request.trackIds, group) != request.trackIds.end());
+        CHECK(std::ranges::find(request.trackIds, child) != request.trackIds.end());
+        CHECK(request.clipIds.empty());
+        CHECK(request.useTrackEffects);
+        CHECK_FALSE(request.useMasterPlugins);
+        CHECK(request.stemTrackId == group);
+    }
+}
+
+TEST_CASE("A track bounce to a new track renders the tracks keying its sidechains",
+          "[clip][command][bounce][3633]") {
+    resetState();
+    auto& tracks = TrackManager::getInstance();
+    const auto bass = createInstrumentTrack("Bass");
+    const auto kick = createTrack("Kick");
+    DeviceInfo compressor;
+    compressor.name = "Compressor";
+    compressor.pluginId = "compressor";
+    compressor.sidechain.type = SidechainConfig::Type::Audio;
+    compressor.sidechain.sourceTrackId = kick;
+    REQUIRE(tracks.addDeviceToTrack(bass, compressor) != INVALID_DEVICE_ID);
+
+    const BounceRange range{0.0, 4.0};
+    const juce::File destination("/tmp/track-bounce.wav");
+    const auto toNewTrack = trackBounceRenderRequest(bass, range, TrackBounceTarget::NewTrack,
+                                                     destination, 24, 48000.0);
+    CHECK(std::ranges::find(toNewTrack.trackIds, kick) != toNewTrack.trackIds.end());
+    CHECK(toNewTrack.stemTrackId == bass);
+
+    // In place renders no effect, so no key.
+    const auto inPlace =
+        trackBounceRenderRequest(bass, range, TrackBounceTarget::InPlace, destination, 24, 48000.0);
+    CHECK(inPlace.trackIds == std::vector<TrackId>{bass});
+}
+
+TEST_CASE("A track bounce in place replaces the range and undo restores it",
+          "[clip][command][bounce][undo][3633]") {
+    resetState();
+    auto& clipManager = ClipManager::getInstance();
+    const auto synth = createInstrumentTrack();
+    const auto midi = createMidi(synth, 0.0, 16.0);
+    const auto file = renderedBounceFile();
+
+    BounceTrackRangeCommand cmd(synth, {4.0, 12.0}, TrackBounceTarget::InPlace, file);
+    cmd.execute();
+
+    const auto bounced = cmd.getNewClipId();
+    const auto* clip = clipManager.getClip(bounced);
+    REQUIRE(clip != nullptr);
+    CHECK(clip->isAudio());
+    CHECK(clip->trackId == synth);
+    CHECK(clip->placement.startBeat == Catch::Approx(4.0));
+    CHECK(clip->placement.lengthBeats == Catch::Approx(8.0));
+
+    std::vector<std::pair<double, double>> midiPieces;
+    for (const auto id : clipManager.getClipsOnTrack(synth))
+        if (const auto* piece = clipManager.getClip(id); piece != nullptr && piece->isMidi())
+            midiPieces.emplace_back(piece->placement.startBeat, piece->placement.endBeat());
+    std::ranges::sort(midiPieces);
+    REQUIRE(midiPieces.size() == 2);
+    CHECK(midiPieces[0].first == Catch::Approx(0.0));
+    CHECK(midiPieces[0].second == Catch::Approx(4.0));
+    CHECK(midiPieces[1].first == Catch::Approx(12.0));
+    CHECK(midiPieces[1].second == Catch::Approx(16.0));
+
+    cmd.undo();
+    REQUIRE(clipManager.getClipsOnTrack(synth).size() == 1);
+    REQUIRE(clipManager.getClip(midi) != nullptr);
+    CHECK(clipManager.getClip(midi)->placement.lengthBeats == Catch::Approx(16.0));
+
+    cmd.execute();
+    CHECK(clipManager.getClip(bounced) != nullptr);
+    file.deleteFile();
+}
+
+TEST_CASE("A track bounce to a new track adds one after the source and undo removes it",
+          "[clip][command][bounce][undo][3633]") {
+    resetState();
+    auto& tracks = TrackManager::getInstance();
+    auto& clipManager = ClipManager::getInstance();
+    const auto synth = createInstrumentTrack();
+    const auto after = createTrack("After");
+    const auto file = renderedBounceFile();
+    const auto trackCount = tracks.getTracks().size();
+
+    BounceTrackRangeCommand cmd(synth, {2.0, 6.0}, TrackBounceTarget::NewTrack, file);
+    cmd.execute();
+
+    const auto* clip = clipManager.getClip(cmd.getNewClipId());
+    REQUIRE(clip != nullptr);
+    CHECK(clip->placement.startBeat == Catch::Approx(2.0));
+    CHECK(clip->placement.lengthBeats == Catch::Approx(4.0));
+    const auto newTrack = clip->trackId;
+    CHECK(newTrack != synth);
+    CHECK(tracks.getTracks().size() == trackCount + 1);
+    CHECK(tracks.getTrackIndex(newTrack) == tracks.getTrackIndex(synth) + 1);
+    CHECK(tracks.getTrackIndex(after) == tracks.getTrackIndex(newTrack) + 1);
+    CHECK(clipManager.getClipsOnTrack(synth).empty());
+
+    cmd.undo();
+    CHECK(tracks.getTrack(newTrack) == nullptr);
+    CHECK(tracks.getTracks().size() == trackCount);
+
+    cmd.execute();
+    CHECK(tracks.getTrack(newTrack) != nullptr);
+    file.deleteFile();
+}
+
+// ============================================================================
 // FlattenClipStackCommand - fold overlapping MIDI clips into one (#2003)
 // ============================================================================
 
@@ -2270,9 +2979,14 @@ TEST_CASE("FlattenClipStackCommand - commits what the stack plays into one clip"
 
     // [0,16] with notes at 2, 8 and 14; the drop covers [6,10], so the note at
     // 8 is the one nobody hears.
-    ClipId part = createMidi(track, 0.0, 8.0, {2.0, 8.0, 14.0});
-    ClipId dropped = cm.createMidiClipBeats(track, 6.0, 4.0, ClipView::Arrangement,
-                                            ClipOverlapPolicy::ResolveOverlaps);
+    ClipId part = createMidi(track, 0.0, 16.0, {2.0, 8.0, 14.0});
+    ClipId dropped = INVALID_CLIP_ID;
+    {
+        // A stack is an overlap kept on purpose, which a held placement makes.
+        const ClipManager::OverlapsHeld held;
+        dropped = cm.createMidiClipBeats(track, 6.0, 4.0, ClipView::Arrangement,
+                                         ClipOverlapPolicy::ResolveOverlaps);
+    }
     REQUIRE(dropped != INVALID_CLIP_ID);
     // One note inside the dropped clip, at timeline beat 7.
     cm.addMidiNote(dropped, {72, 100, 1.0, 1.0});
@@ -2318,6 +3032,13 @@ TEST_CASE("FlattenClipStackCommand - commits what the stack plays into one clip"
         REQUIRE(merged->midiNotes.size() == 4);
         CHECK(merged->midiNotes[1].startBeat == Catch::Approx(7.0));
         CHECK(merged->midiNotes[2].startBeat == Catch::Approx(8.0));
+
+        // Each member numbered its notes from 1, and the merged clip keeps them apart (#3541).
+        std::set<EventId> ids;
+        for (const auto& note : merged->midiNotes)
+            ids.insert(note.id);
+        CHECK(ids.size() == merged->midiNotes.size());
+        CHECK(*ids.rbegin() < merged->midi().nextEventId);
     }
 }
 
@@ -2332,20 +3053,22 @@ TEST_CASE("FlattenClipStackCommand - only offers itself when there is a stack to
     TrackId track = createTrack("Track", TrackType::Media);
 
     SECTION("abutting clips are not a stack") {
-        ClipId a = createMidi(track, 0.0, 4.0, {0.0});
-        createMidi(track, 4.0, 4.0, {0.0});
+        ClipId a = createMidi(track, 0.0, 8.0, {0.0});
+        createMidi(track, 8.0, 8.0, {0.0});
         CHECK(FlattenClipStackCommand::collectStack(a).empty());
     }
 
-    SECTION("an audio clip in the way refuses — that is what Bounce is for") {
-        ClipId midi = createMidi(track, 0.0, 8.0, {0.0});
-        ClipId audio = createAudio(track, 2.0, 4.0);
+    SECTION("an audio clip in the way refuses - that is what Bounce is for") {
+        ClipId midi = createMidi(track, 0.0, 16.0, {0.0});
+        ClipId audio = createAudio(track, 4.0, 8.0);
+        const ClipManager::OverlapsHeld held;
         cm.moveClipBeats(audio, 8.0, 120.0);
         CHECK(FlattenClipStackCommand::collectStack(midi).empty());
     }
 
     SECTION("a chain of overlaps folds in one go") {
-        ClipId a = createMidi(track, 0.0, 8.0, {0.0});
+        const ClipManager::OverlapsHeld held;
+        ClipId a = createMidi(track, 0.0, 16.0, {0.0});
         ClipId b = cm.createMidiClipBeats(track, 12.0, 16.0, ClipView::Arrangement,
                                           ClipOverlapPolicy::ResolveOverlaps);
         ClipId c = cm.createMidiClipBeats(track, 24.0, 16.0, ClipView::Arrangement,
@@ -2367,7 +3090,7 @@ TEST_CASE("No gesture puts a clip on a track that takes none", "[clip][command][
     resetState();
     auto& cm = ClipManager::getInstance();
     const TrackId media = createTrack();
-    const ClipId source = cm.createMidiClip(media, 0.0, 4.0, ClipView::Session);
+    const ClipId source = cm.createMidiClipBeats(media, 0.0, 8.0, ClipView::Session);
     cm.setClipSceneIndex(source, 0);
 
     for (const auto type : {TrackType::Group, TrackType::Aux}) {
@@ -2397,4 +3120,162 @@ TEST_CASE("No gesture puts a clip on a track that takes none", "[clip][command][
               .canExecute());
     cm.copyToClipboard({source});
     CHECK(cm.pasteFromClipboardBeats(0.0, other, ClipView::Session, 1).size() == 1);
+}
+
+// ============================================================================
+// A left-trimmed MIDI clip keeps what it plays
+// ============================================================================
+
+namespace {
+
+/// A two-bar clip at bar 9 trimmed a bar into its notes, with a preset loop region.
+ClipId createTrimmedMidiClip(TrackId track) {
+    auto& cm = ClipManager::getInstance();
+    const ClipId clipId = cm.createMidiClipBeats(track, 32.0, 8.0, ClipView::Arrangement);
+    auto* clip = cm.getClip(clipId);
+    for (int i = 0; i < 12; ++i) {
+        MidiNote note;
+        note.noteNumber = 60 + i;
+        note.startBeat = static_cast<double>(i);
+        note.lengthBeats = 0.5;
+        clip->midiNotes.push_back(note);
+    }
+    magda::test::setMidiStart(*clip, 4.0);
+    magda::test::setMidiLoopLength(*clip, 8.0);
+    return clipId;
+}
+
+/// The content beat heard at each half beat of the clip, from @p firstBeat on the timeline.
+std::vector<double> heardFrom(ClipId clipId, double firstBeat) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    std::vector<double> heard;
+    for (double beat = 0.0; beat < clip->placement.lengthBeats; beat += 0.5)
+        heard.push_back(
+            ClipOperations::contentBeatAtTimelineBeat(*clip, firstBeat + beat, 120.0).value_or(-1));
+    return heard;
+}
+
+void requireSameContent(const std::vector<double>& actual, const std::vector<double>& expected) {
+    REQUIRE(actual.size() == expected.size());
+    for (size_t i = 0; i < actual.size(); ++i)
+        REQUIRE(actual[i] == Catch::Approx(expected[i]));
+}
+
+}  // namespace
+
+TEST_CASE("A trimmed MIDI clip with no loop region plays the same notes with its loop on and off",
+          "[clip][midi][loop]") {
+    resetState();
+    const TrackId track = createTrack();
+    auto& cm = ClipManager::getInstance();
+    const ClipId clipId = createTrimmedMidiClip(track);
+    magda::test::setMidiLoopLength(*cm.getClip(clipId), 0.0);
+    const auto before = heardFrom(clipId, 32.0);
+    REQUIRE(before.front() == Catch::Approx(4.0));
+
+    cm.setClipLoopEnabled(clipId, true, 120.0);
+    requireSameContent(heardFrom(clipId, 32.0), before);
+
+    cm.setClipLoopEnabled(clipId, false, 120.0);
+    requireSameContent(heardFrom(clipId, 32.0), before);
+}
+
+TEST_CASE("A pasted MIDI clip keeps its trim", "[clip][midi][paste]") {
+    resetState();
+    const TrackId track = createTrack();
+    auto& cm = ClipManager::getInstance();
+    const ClipId clipId = createTrimmedMidiClip(track);
+
+    cm.copyToClipboard({clipId});
+    const auto pasted = cm.pasteFromClipboardBeats(48.0, track, ClipView::Arrangement);
+    REQUIRE(pasted.size() == 1);
+    requireSameContent(heardFrom(pasted.front(), 48.0), heardFrom(clipId, 32.0));
+}
+
+TEST_CASE("A range copied from a MIDI clip plays what the range played", "[clip][midi][paste]") {
+    resetState();
+    const TrackId track = createTrack();
+    auto& cm = ClipManager::getInstance();
+    const ClipId clipId = createTrimmedMidiClip(track);
+
+    for (const bool looped : {false, true}) {
+        cm.setClipLoopEnabled(clipId, looped, 120.0);
+        cm.copyBeatRangeToClipboard(34.0, 38.0, {track}, 120.0);
+        const auto pasted = cm.pasteFromClipboardBeats(48.0, track, ClipView::Arrangement);
+        REQUIRE(pasted.size() == 1);
+
+        const auto expected = heardFrom(clipId, 34.0);
+        const auto actual = heardFrom(pasted.front(), 48.0);
+        REQUIRE(actual.size() == 8);
+        for (size_t i = 0; i < actual.size(); ++i)
+            REQUIRE(actual[i] == Catch::Approx(expected[i]));
+        cm.deleteClip(pasted.front());
+    }
+}
+
+TEST_CASE("The audio editor works a beat-mode clip in its own beats at any project tempo",
+          "[clip][display][bpm][tempo][waveform]") {
+    resetState();
+    const auto track = createTrack("Audio", TrackType::Media);
+    const auto clipId = createAudio(track, 0.0, 16.0);
+    auto& clips = ClipManager::getInstance();
+    magda::test::setSourceDuration(*clips.getClip(clipId), 10.0, 48000.0);
+    auto* event = primaryEventOf(clips.getClip(clipId));
+    REQUIRE(event != nullptr);
+    // At 96 BPM a source beat is 0.625 s, a whole number of samples.
+    REQUIRE(event->adoptBpm(96.0, Provenance::User));
+    event->setBeatMode(true);
+    REQUIRE(event->autoTempo);
+    clips.getClip(clipId)->loopEnabled = true;
+    event->setLoopStartSeconds(0.0);
+    event->setLoopLengthBeats(8.0);
+
+    const auto infoAt = [&](double projectBpm) {
+        return ClipDisplayInfo::from(*clips.getClip(clipId), projectBpm, 10.0);
+    };
+
+    for (const double projectBpm : {120.0, 133.0}) {
+        const auto info = infoAt(projectBpm);
+        REQUIRE(info.musical);
+        REQUIRE(info.loopLengthSeconds == 8.0);
+        REQUIRE(info.fileExtentTimeline() == 16.0);
+    }
+
+    SECTION("A loop drawn from beat 1 to beat 7 commits six beats") {
+        const auto edit = infoAt(133.0).loopEdit(1.0, 7.0, true);
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Musical);
+        REQUIRE(edit.startSeconds == 0.625);
+        REQUIRE(edit.lengthBeats == 6.0);
+
+        SetMusicalClipLoopRangeCommand cmd(clipId, edit.startSeconds, edit.lengthBeats);
+        cmd.execute();
+        REQUIRE(primaryEventOf(clips.getClip(clipId))->loopLengthBeats() == 6.0);
+        for (const double projectBpm : {120.0, 133.0}) {
+            const auto shown = infoAt(projectBpm);
+            REQUIRE(shown.loopStartPositionSeconds == 1.0);
+            REQUIRE(shown.loopEndPositionSeconds == 7.0);
+        }
+    }
+
+    SECTION("A loop dragged whole moves without a new length") {
+        const auto edit = infoAt(133.0).loopEdit(2.0, 10.0, true);
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Move);
+        REQUIRE(edit.startSeconds == 1.25);
+    }
+
+    SECTION("Set 1 Here on beat 3 reads beat 3 back at any project tempo") {
+        clips.setAudioBeatOne(clipId, infoAt(133.0).timelineToSource(3.0));
+        for (const double projectBpm : {120.0, 133.0})
+            REQUIRE(infoAt(projectBpm).beatOnePositionSeconds == 3.0);
+    }
+
+    SECTION("A free clip's axis stays in seconds") {
+        primaryEventOf(clips.getClip(clipId))->setBeatMode(false);
+        const auto info = infoAt(120.0);
+        REQUIRE_FALSE(info.musical);
+        REQUIRE(info.fileExtentTimeline() == 10.0);
+        const auto edit = info.loopEdit(1.0, 3.0, false);
+        REQUIRE(edit.kind == ClipDisplayInfo::LoopEdit::Kind::Source);
+        REQUIRE(edit.lengthSeconds == 2.0);
+    }
 }

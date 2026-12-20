@@ -5,7 +5,10 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
+#include <initializer_list>
+#include <map>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -15,13 +18,18 @@
 #include "magda/daw/api/magda_api_live.hpp"
 #include "magda/daw/api/remote_engine_jobs.hpp"
 #include "magda/daw/api/remote_model_bridge.hpp"
+#include "magda/daw/api/remote_proposals.hpp"
 #include "magda/daw/api/remote_service.hpp"
 #include "magda/daw/api/remote_speech_to_text.hpp"
+#include "magda/daw/audio/analysis/MaskingDetector.hpp"
 #include "magda/daw/core/AutomationManager.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/SelectionManager.hpp"
 #include "magda/daw/core/TempoMap.hpp"
+#include "magda/daw/core/TrackCommands.hpp"
 #include "magda/daw/core/TrackManager.hpp"
+#include "magda/daw/core/TrackMeasurementManager.hpp"
+#include "magda/daw/core/TrackPropertyCommands.hpp"
 #include "magda/daw/core/UndoManager.hpp"
 #include "magda/daw/project/ProjectManager.hpp"
 #include "magda/daw/project/serialization/ProjectSerializer.hpp"
@@ -30,7 +38,7 @@
 // assert on what actually happens to the project rather than on what a mock
 // recorded. They live in the JUCE target because executing an undoable command
 // constructs ProjectManager through UndoableMutationScope, whose constructor
-// starts a timer — that needs an initialised message system to be valid, which
+// starts a timer - that needs an initialised message system to be valid, which
 // the Catch2 runner does not have.
 
 namespace {
@@ -38,6 +46,16 @@ namespace {
 using namespace magda;
 using namespace magda::remote;
 using magda::test::fullyGrantedContext;
+
+/** @brief A step with no operation form. */
+class FormlessCommand final : public UndoableCommand {
+  public:
+    void execute() override {}
+    void undo() override {}
+    juce::String getDescription() const override {
+        return "Formless";
+    }
+};
 
 juce::var object(std::initializer_list<std::pair<const char*, juce::var>> fields) {
     auto* result = new juce::DynamicObject();
@@ -119,6 +137,82 @@ juce::File writeVoice(const juce::File& file) {
     return file;
 }
 
+/// Two seconds of one noise at 48 kHz, @p delay samples late and scaled by @p gain: a mic on it.
+juce::File writeMic(const juce::File& file, int delay, float gain) {
+    file.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        wav.createWriterFor(new juce::FileOutputStream(file), 48000.0, 1, 24, {}, 0));
+    juce::AudioBuffer<float> buffer(1, 2 * 48000);
+    buffer.clear();
+    juce::Random random(3495);
+    for (int i = 0; i < buffer.getNumSamples(); ++i) {
+        const float value = (random.nextFloat() - 0.5f) * 0.2f;
+        if (i + delay < buffer.getNumSamples())
+            buffer.setSample(0, i + delay, gain * value);
+    }
+    writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples());
+    return file;
+}
+
+/// Two seconds at 44.1 kHz: silence, then a tone clipped flat from 1 s to 1.5 s, then silence.
+juce::File writeClipped(const juce::File& file) {
+    file.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        wav.createWriterFor(new juce::FileOutputStream(file), 44100.0, 1, 24, {}, 0));
+    juce::AudioBuffer<float> buffer(1, 2 * 44100);
+    buffer.clear();
+    for (int i = 44100; i < 44100 + 22050; ++i) {
+        const double phase = 2.0 * juce::MathConstants<double>::pi * 220.0 * i / 44100.0;
+        buffer.setSample(0, i,
+                         juce::jlimit(-1.0f, 1.0f, static_cast<float>(1.5 * std::sin(phase))));
+    }
+    writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples());
+    return file;
+}
+
+/// Two seconds at 48 kHz with a short noise hit starting at each of @p hits seconds.
+juce::File writeHits(const juce::File& file, std::initializer_list<double> hits) {
+    file.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        wav.createWriterFor(new juce::FileOutputStream(file), 48000.0, 1, 24, {}, 0));
+    juce::AudioBuffer<float> buffer(1, 2 * 48000);
+    buffer.clear();
+    juce::Random random(3750);
+    for (const double hit : hits) {
+        const auto start = static_cast<int>(hit * 48000.0);
+        for (int i = 0; i < 1440 && start + i < buffer.getNumSamples(); ++i)
+            buffer.setSample(0, start + i,
+                             (random.nextFloat() * 2.0f - 1.0f) * 0.8f *
+                                 std::exp(-static_cast<float>(i) / 240.0f));
+    }
+    writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples());
+    return file;
+}
+
+/// Two seconds at 48 kHz: A3 15 cents sharp from 0 to 0.8 s, E4 20 cents flat from 1 s to 1.8 s.
+juce::File writeTwoNotes(const juce::File& file) {
+    file.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        wav.createWriterFor(new juce::FileOutputStream(file), 48000.0, 1, 24, {}, 0));
+    juce::AudioBuffer<float> buffer(1, 2 * 48000);
+    buffer.clear();
+    const auto tone = [&](double from, double to, double hz) {
+        double phase = 0.0;
+        for (auto i = static_cast<int>(from * 48000.0); i < static_cast<int>(to * 48000.0); ++i) {
+            phase += 2.0 * juce::MathConstants<double>::pi * hz / 48000.0;
+            buffer.setSample(0, i, static_cast<float>(0.4 * std::sin(phase)));
+        }
+    };
+    tone(0.0, 0.8, 220.0 * std::pow(2.0, 15.0 / 1200.0));
+    tone(1.0, 1.8, 329.6276 * std::pow(2.0, -20.0 / 1200.0));
+    writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples());
+    return file;
+}
+
 /// Renders by writing a sample of the range's length, at once, so a render job finishes inline.
 class SampleWritingEngineJobs final : public EngineJobSource {
   public:
@@ -128,10 +222,14 @@ class SampleWritingEngineJobs final : public EngineJobSource {
         lastRequest = request;
         writeSample(request.destination,
                     (request.range.end.value - request.range.start.value) * 60.0 / 120.0);
-        if (onComplete)
+        if (deferRender)
+            pendingRender = std::move(onComplete);
+        else if (onComplete)
             onComplete({EngineJobResultStatus::Succeeded});
         return EngineJobStartStatus::Started;
     }
+    bool deferRender = false;
+    CompletionCallback pendingRender;
     EngineJobStartStatus freezeTrack(TrackId, std::shared_ptr<std::atomic_bool>, ProgressCallback,
                                      CompletionCallback, juce::String&) override {
         return EngineJobStartStatus::Unavailable;
@@ -160,9 +258,44 @@ class SampleWritingEngineJobs final : public EngineJobSource {
         onComplete();
         return EngineJobStartStatus::Started;
     }
+    EngineJobStartStatus measureMix(daw::audio::OfflineMixAnalysis::Request request,
+                                    std::shared_ptr<std::atomic_bool>,
+                                    std::function<void(double, const juce::String&)>,
+                                    std::function<void(MixMeasureOutcome)> onComplete) override {
+        lastMeasure = std::move(request);
+        if (measureStatus != EngineJobStartStatus::Started)
+            return measureStatus;
+        onComplete({EngineJobResultStatus::Succeeded, measured, {}});
+        return EngineJobStartStatus::Started;
+    }
+    double deviceSampleRate() const override {
+        return deviceRate;
+    }
     void shutdown() override {}
 
+    double deviceRate = 0.0;
+
+    RecentPasses recentPasses() const override {
+        return passes;
+    }
+    bool readRecent(std::int64_t first, std::int64_t frames,
+                    juce::AudioBuffer<float>& out) const override {
+        if (recentGone || first < 0 || first + frames > recent.getNumSamples())
+            return false;
+        out.setSize(recent.getNumChannels(), static_cast<int>(frames));
+        for (int channel = 0; channel < recent.getNumChannels(); ++channel)
+            out.copyFrom(channel, 0, recent, channel, static_cast<int>(first),
+                         static_cast<int>(frames));
+        return true;
+    }
+
+    RecentPasses passes;
+    juce::AudioBuffer<float> recent;
+    bool recentGone = false;
     OfflineRenderRequest lastRequest;
+    daw::audio::OfflineMixAnalysis::Request lastMeasure;
+    MixAnalysisData measured;
+    EngineJobStartStatus measureStatus = EngineJobStartStatus::Started;
     /// Holds a file task until the test runs it, as a long analysis keeps its job running.
     bool deferFileTasks = false;
     std::function<void()> pendingFileTask;
@@ -1045,7 +1178,7 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             Fixture fixture;
             const auto before = fixture.service.currentRevision();
             // Not routed through the dispatcher, so the re-entrancy guard must
-            // not suppress it — this is what the bridge exists for.
+            // not suppress it - this is what the bridge exists for.
             TrackManager::getInstance().createTrack("By hand", TrackType::Media);
             expect(fixture.service.currentRevision() > before);
         }
@@ -1663,6 +1796,80 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             dir.deleteRecursively();
         }
 
+        beginTest("A track bounces over a beat range to a new track as a job (#3633)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            const auto engine = std::make_shared<SampleWritingEngineJobs>();
+            fixture.service.setEngineJobSource(engine);
+            const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                 .getChildFile("magda-track-bounce-test");
+            dir.createDirectory();
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Drums"}, {"type", "audio"}}))
+                    .result["id"]);
+            auto owner = fullyGrantedContext();
+            owner.clientId = "bounce-client";
+            const auto bounce = [&](int track, double start, double end, const char* target) {
+                return fixture.run("tracks.bounce",
+                                   object({{"trackId", track},
+                                           {"startBeat", start},
+                                           {"endBeat", end},
+                                           {"target", target}}),
+                                   owner);
+            };
+
+            const auto silent = bounce(trackId, 0.0, 4.0, "newTrack");
+            expect(!silent.ok && silent.error.code == ErrorCode::Conflict);
+
+            const auto sample = writeSample(dir.getChildFile("loop.wav"), 4.0);
+            fixture.run("clips.loadSample",
+                        object({{"samplePath", sample.getFullPathName()},
+                                {"placement", arrangementDestination(trackId, 0.0)}}));
+            const auto noInstrument = bounce(trackId, 2.0, 6.0, "inPlace");
+            expect(!noInstrument.ok && noInstrument.error.code == ErrorCode::Conflict);
+
+            const auto tracksBefore = TrackManager::getInstance().getTracks().size();
+            const auto bounced = bounce(trackId, 2.0, 6.0, "newTrack");
+            expect(bounced.ok, bounced.error.message);
+            expect(bounced.result["kind"].toString() == "tracks.bounce");
+            expect(bounced.result["state"].toString() == "completed",
+                   bounced.result["state"].toString());
+            const auto& clip = bounced.result["result"];
+            expect(static_cast<int>(clip["trackId"]) != trackId);
+            expectWithinAbsoluteError(static_cast<double>(clip["startBeat"]), 2.0, 1e-9);
+            expectWithinAbsoluteError(static_cast<double>(clip["lengthBeats"]), 4.0, 1e-6);
+            expect(engine->lastRequest.clipIds.empty() && engine->lastRequest.useTrackEffects);
+            expect(engine->lastRequest.stemTrackId == static_cast<TrackId>(trackId));
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()),
+                         static_cast<int>(tracksBefore) + 1);
+
+            expect(UndoManager::getInstance().undo());
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()),
+                         static_cast<int>(tracksBefore));
+
+            // An edit in the range while it renders leaves the track as edited.
+            engine->deferRender = true;
+            const auto pending = bounce(trackId, 2.0, 6.0, "newTrack");
+            expect(pending.ok && pending.result["state"].toString() == "running",
+                   pending.result["state"].toString());
+            const auto clipId = ClipManager::getInstance().getClipsOnTrack(
+                static_cast<TrackId>(trackId), ClipView::Arrangement)[0];
+            expect(fixture
+                       .run("clips.updateAudio",
+                            object({{"clipId", static_cast<int>(clipId)}, {"fadeInSeconds", 0.1}}))
+                       .ok);
+            engine->pendingRender({EngineJobResultStatus::Succeeded});
+            const auto stale = fixture.run(
+                "jobs.get", object({{"jobId", pending.result["id"].toString()}}), owner);
+            expect(stale.result["state"].toString() == "failed", stale.result["state"].toString());
+            expect(!engine->lastRequest.destination.existsAsFile());
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()),
+                         static_cast<int>(tracksBefore));
+            dir.deleteRecursively();
+        }
+
         beginTest("A vocal clip's phrases come back in timeline beats (#3444)");
         {
             Fixture fixture;
@@ -1740,6 +1947,22 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             const auto* kept = unnamed.result["result"]["phrases"].getArray();
             expect(kept != nullptr && kept->size() == 1 && kept->getReference(0)["text"].isVoid());
 
+            // Activity mode reports regions and no breaths, and does not transcribe (#3494).
+            const auto active = fixture.run(
+                "clips.analyzeSpeech", object({{"clipId", clipId}, {"mode", "activity"}}), owner);
+            const auto* regions = active.result["result"]["regions"].getArray();
+            expect(regions != nullptr && regions->size() == 1,
+                   juce::JSON::toString(active.result, true));
+            expect(active.result["result"]["phrases"].isVoid());
+            expect(active.result["result"]["breaths"].isVoid());
+            if (regions != nullptr && regions->size() == 1)
+                expectWithinAbsoluteError(
+                    static_cast<double>(regions->getReference(0)["startBeat"]), 6.0, 0.1);
+            const auto spokenActivity = fixture.run(
+                "clips.analyzeSpeech",
+                object({{"clipId", clipId}, {"mode", "activity"}, {"transcribe", true}}), owner);
+            expect(!spokenActivity.ok && spokenActivity.error.code == ErrorCode::ValidationFailed);
+
             setSpeechToText({});
             const auto missing = fixture.run(
                 "clips.analyzeSpeech", object({{"clipId", clipId}, {"transcribe", true}}), owner);
@@ -1751,6 +1974,900 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
                 fixture.run("clips.analyzeSpeech", object({{"clipId", clipId}}), owner);
             expect(!looped.ok && looped.error.code == ErrorCode::Conflict);
             dir.deleteRecursively();
+        }
+
+        beginTest("A late, inverted mic reads its offset and polarity against the other (#3495)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            fixture.service.setEngineJobSource(std::make_shared<SampleWritingEngineJobs>());
+            const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                 .getChildFile("magda-phase-analysis-test");
+            dir.createDirectory();
+            const auto load = [&](const juce::File& sample, const char* name) {
+                const auto trackId = static_cast<int>(
+                    fixture.run("tracks.create", object({{"name", name}, {"type", "audio"}}))
+                        .result["id"]);
+                return static_cast<int>(
+                    fixture
+                        .run("clips.loadSample",
+                             object({{"samplePath", sample.getFullPathName()},
+                                     {"placement", arrangementDestination(trackId, 4.0)}}))
+                        .result["id"]);
+            };
+            const auto kickIn = load(writeMic(dir.getChildFile("in.wav"), 0, 1.0f), "Kick In");
+            const auto kickOut = load(writeMic(dir.getChildFile("out.wav"), 24, -0.7f), "Kick Out");
+
+            auto owner = fullyGrantedContext();
+            owner.clientId = "phase-client";
+            const auto found =
+                fixture.run("clips.analyzePhase",
+                            object({{"clipId", kickOut}, {"referenceClipId", kickIn}}), owner);
+            expect(found.ok, found.error.message);
+            const auto& result = found.result["result"];
+            expect(found.result["state"].toString() == "completed",
+                   juce::JSON::toString(found.result, true));
+            expectWithinAbsoluteError(static_cast<double>(result["offsetSamples"]), 24.0, 0.1);
+            expectWithinAbsoluteError(static_cast<double>(result["offsetBeats"]), 0.001, 1.0e-5);
+            expect(static_cast<bool>(result["inverted"]));
+            expect(static_cast<double>(result["correlation"]) < -0.9);
+            expect(static_cast<double>(result["confidence"]) > 0.3);
+            expectWithinAbsoluteError(static_cast<double>(result["startBeat"]), 4.0, 1.0e-6);
+
+            const auto same =
+                fixture.run("clips.analyzePhase",
+                            object({{"clipId", kickIn}, {"referenceClipId", kickIn}}), owner);
+            expect(!same.ok && same.error.code == ErrorCode::ValidationFailed);
+            const auto apart = fixture.run(
+                "clips.analyzePhase",
+                object({{"clipId", kickOut}, {"referenceClipId", kickIn}, {"startBeat", 20.0}}),
+                owner);
+            expect(!apart.ok && apart.error.code == ErrorCode::ValidationFailed);
+            dir.deleteRecursively();
+        }
+
+        beginTest(
+            "A health report finds a clip's clipping and a file rate unlike the engine's (#3496)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            auto engine = std::make_shared<SampleWritingEngineJobs>();
+            engine->deviceRate = 48000.0;
+            fixture.service.setEngineJobSource(engine);
+            const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                 .getChildFile("magda-health-analysis-test");
+            dir.createDirectory();
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Bass"}, {"type", "audio"}}))
+                    .result["id"]);
+            const auto clipId = static_cast<int>(
+                fixture
+                    .run("clips.loadSample",
+                         object({{"samplePath",
+                                  writeClipped(dir.getChildFile("hot.wav")).getFullPathName()},
+                                 {"placement", arrangementDestination(trackId, 4.0)}}))
+                    .result["id"]);
+
+            auto owner = fullyGrantedContext();
+            owner.clientId = "health-client";
+            const auto report =
+                fixture.run("clips.analyzeHealth",
+                            object({{"clipIds", juce::Array<juce::var>{clipId}}}), owner);
+            expect(report.ok, report.error.message);
+            const auto& result = report.result["result"];
+            expect(static_cast<double>(result["engineSampleRate"]) == 48000.0,
+                   juce::JSON::toString(report.result, true));
+            const auto& clip = result["clips"][0];
+            expectWithinAbsoluteError(static_cast<double>(clip["peakDb"]), 0.0, 0.1);
+            juce::var clipping;
+            juce::var rate;
+            if (const auto* findings = clip["findings"].getArray())
+                for (const auto& found : *findings) {
+                    if (found["kind"].toString() == "clipping")
+                        clipping = found;
+                    if (found["kind"].toString() == "sampleRate")
+                        rate = found;
+                }
+            expect(clipping.isObject(), juce::JSON::toString(clip, true));
+            const auto* regions = clipping["regions"].getArray();
+            expect(regions != nullptr && regions->size() == 1);
+            if (regions != nullptr && regions->size() == 1) {
+                // 1 s to 1.5 s of the file plays at beats 6 to 7 at 120 BPM.
+                expectWithinAbsoluteError(
+                    static_cast<double>(regions->getReference(0)["startBeat"]), 6.0, 0.02);
+                expectWithinAbsoluteError(static_cast<double>(regions->getReference(0)["endBeat"]),
+                                          7.0, 0.02);
+            }
+            expect(static_cast<double>(rate["fileRate"]) == 44100.0);
+            expect(static_cast<double>(rate["engineRate"]) == 48000.0);
+
+            const auto twice =
+                fixture.run("clips.analyzeHealth",
+                            object({{"clipIds", juce::Array<juce::var>{clipId, clipId}}}), owner);
+            expect(!twice.ok && twice.error.code == ErrorCode::ValidationFailed);
+            expect(fixture.run("clips.updateAudio", object({{"clipId", clipId}, {"looping", true}}))
+                       .ok);
+            const auto looped =
+                fixture.run("clips.analyzeHealth",
+                            object({{"clipIds", juce::Array<juce::var>{clipId}}}), owner);
+            expect(!looped.ok && looped.error.code == ErrorCode::Conflict);
+            dir.deleteRecursively();
+        }
+
+        beginTest("A take's hits come back in beats with their offset from the grid (#3750)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            fixture.service.setEngineJobSource(std::make_shared<SampleWritingEngineJobs>());
+            const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                 .getChildFile("magda-transient-analysis-test");
+            dir.createDirectory();
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Drums"}, {"type", "audio"}}))
+                    .result["id"]);
+            // At 120 BPM a beat is 0.5 s; the last hit is 30 ms, 28.8 ticks, behind its grid line.
+            const auto hits = writeHits(dir.getChildFile("hits.wav"), {0.25, 0.5, 0.75, 1.0, 1.53});
+            const auto clipId = static_cast<int>(
+                fixture
+                    .run("clips.loadSample",
+                         object({{"samplePath", hits.getFullPathName()},
+                                 {"placement", arrangementDestination(trackId, 4.0)}}))
+                    .result["id"]);
+
+            auto owner = fullyGrantedContext();
+            owner.clientId = "transient-client";
+            const auto report =
+                fixture.run("clips.analyzeTransients", object({{"clipId", clipId}}), owner);
+            expect(report.ok, report.error.message);
+            const auto& result = report.result["result"];
+            expect(report.result["state"].toString() == "completed",
+                   juce::JSON::toString(report.result, true));
+            const auto* onsets = result["onsets"].getArray();
+            expect(onsets != nullptr && onsets->size() == 5, juce::JSON::toString(result, true));
+            if (onsets != nullptr && onsets->size() == 5) {
+                const double expected[] = {4.5, 5.0, 5.5, 6.0, 7.06};
+                for (int i = 0; i < 5; ++i)
+                    expectWithinAbsoluteError(static_cast<double>(onsets->getReference(i)["beat"]),
+                                              expected[i], 0.01);
+                expect(static_cast<int>(onsets->getReference(4)["bar"]) == 2);
+                expectWithinAbsoluteError(static_cast<double>(onsets->getReference(4)["gridBeat"]),
+                                          7.0, 1.0e-6);
+                expectWithinAbsoluteError(
+                    static_cast<double>(onsets->getReference(4)["offsetTicks"]), 28.8, 5.0);
+            }
+            const auto& timing = result["timing"];
+            expectWithinAbsoluteError(static_cast<double>(timing["percentWithinTolerance"]), 80.0,
+                                      1.0e-6);
+            expectWithinAbsoluteError(static_cast<double>(timing["mostOff"][0]["beat"]), 7.06,
+                                      0.01);
+
+            const auto later =
+                fixture.run("clips.analyzeTransients",
+                            object({{"clipId", clipId}, {"startBeat", 5.75}}), owner);
+            expect(later.ok, later.error.message);
+            expect(static_cast<int>(later.result["result"]["onsetCount"]) == 2,
+                   juce::JSON::toString(later.result, true));
+            const auto outside =
+                fixture.run("clips.analyzeTransients",
+                            object({{"clipId", clipId}, {"startBeat", 20.0}}), owner);
+            expect(!outside.ok && outside.error.code == ErrorCode::ValidationFailed);
+            dir.deleteRecursively();
+        }
+
+        beginTest("A take's notes come back in beats with their cents off (#3750)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            fixture.service.setEngineJobSource(std::make_shared<SampleWritingEngineJobs>());
+            const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                 .getChildFile("magda-pitch-analysis-test");
+            dir.createDirectory();
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Vocal"}, {"type", "audio"}}))
+                    .result["id"]);
+            const auto clipId = static_cast<int>(
+                fixture
+                    .run("clips.loadSample",
+                         object({{"samplePath",
+                                  writeTwoNotes(dir.getChildFile("notes.wav")).getFullPathName()},
+                                 {"placement", arrangementDestination(trackId, 4.0)}}))
+                    .result["id"]);
+
+            auto owner = fullyGrantedContext();
+            owner.clientId = "pitch-client";
+            const auto report =
+                fixture.run("clips.analyzePitch", object({{"clipId", clipId}}), owner);
+            expect(report.ok, report.error.message);
+            const auto& result = report.result["result"];
+            const auto* notes = result["notes"].getArray();
+            expect(notes != nullptr && notes->size() == 2, juce::JSON::toString(result, true));
+            if (notes != nullptr && notes->size() == 2) {
+                const auto& first = notes->getReference(0);
+                const auto& second = notes->getReference(1);
+                expect(first["note"].toString() == "A3");
+                expectWithinAbsoluteError(static_cast<double>(first["cents"]), 15.0, 2.0);
+                expectWithinAbsoluteError(static_cast<double>(first["beat"]), 4.0, 0.05);
+                expectWithinAbsoluteError(static_cast<double>(first["lengthBeats"]), 1.6, 0.1);
+                expect(second["note"].toString() == "E4");
+                expectWithinAbsoluteError(static_cast<double>(second["cents"]), -20.0, 2.0);
+                expectWithinAbsoluteError(static_cast<double>(second["beat"]), 6.0, 0.05);
+            }
+            const auto& tuning = result["tuning"];
+            expectWithinAbsoluteError(static_cast<double>(tuning["percentWithin10Cents"]), 0.0,
+                                      1.0e-6);
+            expectWithinAbsoluteError(static_cast<double>(tuning["percentWithin25Cents"]), 100.0,
+                                      1.0e-6);
+            expect(tuning["mostOutOfTune"][0]["note"].toString() == "E4");
+
+            expect(
+                fixture.run("clips.updateAudio", object({{"clipId", clipId}, {"reversed", true}}))
+                    .ok);
+            const auto reversed =
+                fixture.run("clips.analyzePitch", object({{"clipId", clipId}}), owner);
+            expect(!reversed.ok && reversed.error.code == ErrorCode::Conflict);
+            dir.deleteRecursively();
+        }
+
+        beginTest("history lists who made each undo step and guards undo by author (#3486)");
+        {
+            Fixture fixture;
+            auto& undo = UndoManager::getInstance();
+            auto agent = fullyGrantedContext();
+            agent.clientId = "mcp:a";
+            agent.clientName = "agent-a";
+            auto other = fullyGrantedContext();
+            other.clientId = "mcp:b";
+            other.clientName = "agent-b";
+
+            const auto made =
+                fixture.run("tracks.create", object({{"name", "Bass"}, {"type", "audio"}}), agent);
+            expect(made.ok);
+            expect(undo.getUndoDescription() == "agent-a: Create a track");
+
+            // The user's own edit after the agent's turn.
+            undo.executeCommand(std::make_unique<CreateTrackCommand>(TrackType::Media, "Keys"));
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()), 2);
+
+            const auto since = static_cast<juce::int64>(made.revision);
+            const auto listed =
+                fixture.run("history.list", object({{"sinceRevision", since}}), agent);
+            expect(listed.ok);
+            const auto* steps = listed.result["steps"].getArray();
+            expect(steps != nullptr && steps->size() == 1);
+            if (steps != nullptr && steps->size() == 1) {
+                expect(steps->getReference(0)["author"].isVoid());
+                expect(!static_cast<bool>(steps->getReference(0)["mine"]));
+                expect(static_cast<juce::int64>(steps->getReference(0)["revision"]) > since);
+                expect(static_cast<juce::int64>(steps->getReference(0)["revision"]) <=
+                       static_cast<juce::int64>(listed.revision));
+            }
+            const auto all = fixture.run("history.list", object({}), agent);
+            expectEquals(all.result["steps"].getArray()->size(), 2);
+            expect(all.result["steps"][0]["author"].toString() == "agent-a");
+            expect(static_cast<bool>(all.result["steps"][0]["mine"]));
+            expectEquals(static_cast<juce::int64>(all.result["steps"][0]["revision"]), since);
+
+            const auto refused = fixture.run("history.undo", object({}), agent);
+            expect(!refused.ok && refused.error.code == ErrorCode::Conflict);
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()), 2);
+
+            const auto forced = fixture.run("history.undo", object({{"anyAuthor", true}}), agent);
+            expect(forced.ok);
+            expect(forced.result["step"]["author"].isVoid());
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()), 1);
+            expectEquals(static_cast<juce::int64>(forced.result["step"]["revision"]),
+                         static_cast<juce::int64>(forced.revision));
+            expect(!undo.isInCompoundOperation());
+
+            const auto afterUndo =
+                fixture.run("history.list", object({{"sinceRevision", since}}), agent);
+            expectEquals(afterUndo.result["steps"].getArray()->size(), 0);
+            expectEquals(afterUndo.result["undone"].getArray()->size(), 1);
+            expect(afterUndo.result["nextUndo"]["author"].toString() == "agent-a");
+
+            const auto notTheirs = fixture.run("history.undo", object({}), other);
+            expect(!notTheirs.ok && notTheirs.error.code == ErrorCode::Conflict);
+            const auto own = fixture.run("history.undo", object({}), agent);
+            expect(own.ok);
+            expect(static_cast<bool>(own.result["step"]["mine"]));
+            expect(TrackManager::getInstance().getTracks().empty());
+            const auto empty = fixture.run("history.undo", object({}), agent);
+            expect(!empty.ok && empty.error.code == ErrorCode::NotFound);
+
+            const auto redone = fixture.run("history.redo", object({}), agent);
+            expect(redone.ok);
+            expectEquals(static_cast<int>(TrackManager::getInstance().getTracks().size()), 1);
+            const auto userRedo = fixture.run("history.redo", object({}), agent);
+            expect(!userRedo.ok && userRedo.error.code == ErrorCode::Conflict);
+            expectEquals(undo.undoSteps().size(), static_cast<std::size_t>(1));
+            expectEquals(undo.redoSteps().size(), static_cast<std::size_t>(1));
+        }
+
+        beginTest("Edit steps replay on a fresh copy, keep their ids and fail whole (#3511)");
+        {
+            Fixture fixture;
+            auto& undo = UndoManager::getInstance();
+            auto& tracks = TrackManager::getInstance();
+            auto agent = fullyGrantedContext();
+            agent.clientId = "mcp:a";
+            agent.clientName = "agent-a";
+
+            // A decoy first, so the replayed track's id is not the one a fresh copy would pick.
+            undo.executeCommand(std::make_unique<CreateTrackCommand>(TrackType::Media, "Decoy"));
+            const auto decoy = tracks.getTracks().front().id;
+            undo.executeCommand(std::make_unique<CreateTrackCommand>(TrackType::Media, "Bass"));
+            const auto bass = tracks.getTracks().back().id;
+            for (const float volume : {0.9f, 0.7f, 0.5f})
+                undo.executeCommand(std::make_unique<SetTrackVolumeCommand>(bass, volume));
+            fixture.service.edits().settle();
+            expect(
+                fixture.run("tracks.update", object({{"trackId", bass}, {"name", "Lead"}}), agent)
+                    .ok);
+
+            const auto edits = fixture.run("history.edits", object({}), agent);
+            expect(edits.ok);
+            const auto* steps = edits.result["steps"].getArray();
+            expect(steps != nullptr && steps->size() == 4);
+            if (steps == nullptr || steps->size() != 4)
+                return;
+            for (const auto& step : *steps)
+                expect(static_cast<bool>(step["reproducible"]));
+            const auto& volumeStep = steps->getReference(2);
+            expectEquals(volumeStep["operations"].getArray()->size(), 1);
+            expectWithinAbsoluteError(
+                static_cast<double>(volumeStep["operations"][0]["params"]["volume"]), 0.5, 1e-6);
+            expect(steps->getReference(3)["author"].toString() == "agent-a");
+            expect(static_cast<bool>(steps->getReference(3)["mine"]));
+
+            // The copy starts from the state before the first step; the decoy is not replayed.
+            Fixture::reset();
+            const auto apply = [&](const juce::var& step) {
+                return fixture.run(
+                    "history.applyStep",
+                    object({{"name", step["name"]}, {"operations", step["operations"]}}), agent);
+            };
+            for (int index = 1; index < steps->size(); ++index)
+                expect(apply(steps->getReference(index)).ok);
+            expectEquals(static_cast<int>(tracks.getTracks().size()), 1);
+            const auto* replayed = tracks.getTrack(bass);
+            expect(replayed != nullptr && bass != decoy);
+            if (replayed != nullptr) {
+                expect(replayed->name == "Lead");
+                expectWithinAbsoluteError(replayed->volume, 0.5f, 1e-6f);
+            }
+            expectEquals(undo.undoSteps().size(), static_cast<std::size_t>(3));
+            expect(undo.getUndoDescription() ==
+                   "agent-a: " + steps->getReference(3)["name"].toString());
+
+            const auto collision = apply(steps->getReference(1));
+            expect(!collision.ok && collision.error.code == ErrorCode::Conflict);
+            expectEquals(static_cast<int>(tracks.getTracks().size()), 1);
+
+            const auto ops = juce::Array<juce::var>{
+                object({{"method", "tracks.update"},
+                        {"params", object({{"trackId", bass}, {"muted", true}})}}),
+                object({{"method", "tracks.update"},
+                        {"params", object({{"trackId", bass + 100}, {"muted", true}})}})};
+            const auto failed = fixture.run("history.applyStep",
+                                            object({{"name", "Mute"}, {"operations", ops}}), agent);
+            expect(!failed.ok && failed.error.code == ErrorCode::NotFound);
+            expect(failed.error.message.startsWith("operation 1 (tracks.update)"));
+            expect(!tracks.getTrack(bass)->muted);
+            expectEquals(undo.undoSteps().size(), static_cast<std::size_t>(3));
+
+            // Undo publishes the inverse; replaying it puts the old name back.
+            const auto before = static_cast<juce::int64>(failed.revision);
+            expect(fixture.run("history.undo", object({}), agent).ok);
+            const auto undone =
+                fixture.run("history.edits", object({{"sinceRevision", before}}), agent);
+            const auto& undoStep = undone.result["steps"][0];
+            expect(undoStep["kind"].toString() == "undo");
+            expect(undoStep["operations"][0]["params"]["name"].toString() == "Bass");
+            expect(!undoStep["moves"].isVoid());
+
+            // A command with no operation form still publishes its step.
+            undo.executeCommand(std::make_unique<FormlessCommand>());
+            const auto formless = fixture.run("history.edits", object({}), agent);
+            const auto* latest = formless.result["steps"].getArray();
+            expect(!static_cast<bool>(latest->getLast()["reproducible"]));
+            expectEquals(latest->getLast()["operations"].getArray()->size(), 0);
+        }
+
+        beginTest("Clip edits replay on a fresh copy as clip states (#3522)");
+        {
+            Fixture fixture;
+            auto& clips = ClipManager::getInstance();
+            const auto snapshot = [&clips] {
+                std::map<ClipId, juce::String> out;
+                for (const auto& clip : clips.getClips())
+                    out[clip.id] =
+                        juce::JSON::toString(ProjectSerializer::serializeClipInfo(clip), true);
+                return out;
+            };
+
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Keys"}, {"type", "audio"}}))
+                    .result["id"]);
+            const auto clipId = static_cast<int>(
+                fixture
+                    .run("clips.createMidi",
+                         object({{"lengthBeats", 8.0},
+                                 {"placement", arrangementDestination(trackId, 0.0)}}))
+                    .result["id"]);
+            expect(
+                fixture.run("clips.update", object({{"clipId", clipId}, {"enabled", false}})).ok);
+            expect(fixture
+                       .run("clips.resize",
+                            object({{"clipId", clipId}, {"lengthBeats", 6.0}, {"edge", "end"}}))
+                       .ok);
+            const auto split = fixture.run(
+                "clips.split",
+                object({{"clipId", clipId}, {"beats", juce::Array<juce::var>{juce::var(2.0)}}}));
+            expect(split.ok);
+            expect(fixture
+                       .run("clips.move",
+                            object({{"clipId", clipId},
+                                    {"destination", arrangementDestination(trackId, 12.0)}}))
+                       .ok);
+            fixture.service.edits().settle();
+            const auto expected = snapshot();
+            expectEquals(static_cast<int>(expected.size()), 2);
+
+            const auto edits = fixture.run("history.edits", object({}));
+            const auto* steps = edits.result["steps"].getArray();
+            expect(steps != nullptr && steps->size() == 6);
+            if (steps == nullptr)
+                return;
+            for (const auto& step : *steps)
+                expect(static_cast<bool>(step["reproducible"]),
+                       "not reproducible: " + step["name"].toString());
+
+            Fixture::reset();
+            for (const auto& step : *steps)
+                expect(fixture
+                           .run("history.applyStep", object({{"name", step["name"]},
+                                                             {"operations", step["operations"]}}))
+                           .ok,
+                       "replay failed: " + step["name"].toString());
+            expect(snapshot() == expected);
+
+            // Undoing the replayed move and split returns the copy to one clip.
+            expect(fixture.run("history.undo", object({{"anyAuthor", true}})).ok);
+            expect(fixture.run("history.undo", object({{"anyAuthor", true}})).ok);
+            expectEquals(static_cast<int>(clips.getClips().size()), 1);
+
+            const auto badTrack = juce::Array<juce::var>{object(
+                {{"method", "clips.applyStates"},
+                 {"params",
+                  object(
+                      {{"states", juce::Array<juce::var>{ProjectSerializer::serializeClipInfo([&] {
+                            auto clip = *clips.getClip(clipId);
+                            clip.trackId = trackId + 100;
+                            return clip;
+                        }())}},
+                       {"remove", juce::Array<juce::var>{}}})}})};
+            const auto refused = fixture.run("history.applyStep",
+                                             object({{"name", "Bad"}, {"operations", badTrack}}));
+            expect(!refused.ok && refused.error.code == ErrorCode::ValidationFailed);
+            expect(clips.getClip(clipId)->trackId == trackId);
+        }
+
+        beginTest("MIDI event edits replay on a fresh copy and keep their ids (#3523)");
+        {
+            Fixture fixture;
+            auto& clips = ClipManager::getInstance();
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Keys"}, {"type", "audio"}}))
+                    .result["id"]);
+            const auto clipId = static_cast<int>(
+                fixture
+                    .run("clips.createMidi",
+                         object({{"lengthBeats", 4.0},
+                                 {"placement", arrangementDestination(trackId, 0.0)}}))
+                    .result["id"]);
+            juce::Array<juce::var> additions;
+            additions.add(object({{"type", "note"},
+                                  {"note", 60},
+                                  {"velocity", 100},
+                                  {"beat", 0.0},
+                                  {"lengthBeats", 1.0}}));
+            additions.add(object(
+                {{"type", "controlChange"}, {"controller", 74}, {"value", 96}, {"beat", 0.5}}));
+            const auto added = fixture.run("clips.addMidiEvents",
+                                           object({{"clipId", clipId}, {"events", additions}}));
+            expect(added.ok);
+            const auto noteId = static_cast<int>(added.result["midiEvents"][0]["id"]);
+            const auto ccId = static_cast<int>(added.result["midiEvents"][1]["id"]);
+            expect(fixture
+                       .run("clips.updateMidiEvents",
+                            object({{"clipId", clipId},
+                                    {"events",
+                                     juce::Array<juce::var>{object({{"id", noteId},
+                                                                    {"type", "note"},
+                                                                    {"note", 62},
+                                                                    {"velocity", 90},
+                                                                    {"beat", 1.0},
+                                                                    {"lengthBeats", 0.5},
+                                                                    {"keyswitch", false}})}}}))
+                       .ok);
+            expect(fixture
+                       .run("clips.deleteMidiEvents",
+                            object({{"clipId", clipId},
+                                    {"eventIds", juce::Array<juce::var>{juce::var(ccId)}}}))
+                       .ok);
+            fixture.service.edits().settle();
+            const auto expected = clips.getClip(static_cast<ClipId>(clipId))->midiEventState();
+
+            const auto edits = fixture.run("history.edits", object({}));
+            const auto* steps = edits.result["steps"].getArray();
+            expect(steps != nullptr && steps->size() == 5);
+            if (steps == nullptr)
+                return;
+            for (const auto& step : *steps)
+                expect(static_cast<bool>(step["reproducible"]),
+                       "not reproducible: " + step["name"].toString());
+
+            Fixture::reset();
+            for (const auto& step : *steps)
+                expect(fixture
+                           .run("history.applyStep", object({{"name", step["name"]},
+                                                             {"operations", step["operations"]}}))
+                           .ok,
+                       "replay failed: " + step["name"].toString());
+            const auto* replayed = clips.getClip(static_cast<ClipId>(clipId));
+            expect(replayed != nullptr && replayed->midiEventState() == expected);
+
+            // A later step that names the note by id finds it on the copy.
+            expect(fixture
+                       .run("clips.deleteMidiEvents",
+                            object({{"clipId", clipId},
+                                    {"eventIds", juce::Array<juce::var>{juce::var(noteId)}}}))
+                       .ok);
+
+            auto events = ProjectSerializer::serializeMidiEventState(expected);
+            const juce::var copy = events["notes"][0];
+            events["notes"].getArray()->add(copy);
+            const auto repeated = fixture.run("clips.setMidiEvents",
+                                              object({{"clipId", clipId}, {"events", events}}));
+            expect(!repeated.ok && repeated.error.code == ErrorCode::ValidationFailed);
+        }
+
+        beginTest("Deleted tracks and devices come back whole on a copy (#3524)");
+        {
+            Fixture fixture;
+            auto& tracks = TrackManager::getInstance();
+            const auto snapshot = [&tracks] {
+                juce::StringArray out;
+                for (const auto& track : tracks.getTracks())
+                    out.add(
+                        juce::JSON::toString(ProjectSerializer::serializeTrackInfo(track), true));
+                for (const auto& clip : ClipManager::getInstance().getClips())
+                    out.add(juce::JSON::toString(ProjectSerializer::serializeClipInfo(clip), true));
+                return out.joinIntoString("\n");
+            };
+            const auto create = [&](const char* name) {
+                return static_cast<TrackId>(static_cast<int>(
+                    fixture.run("tracks.create", object({{"name", name}, {"type", "audio"}}))
+                        .result["id"]));
+            };
+            const auto source = create("Vocal");
+            const auto doomed = create("Bus");
+            tracks.addSend(source, doomed);
+            expect(fixture
+                       .run("clips.createMidi",
+                            object({{"lengthBeats", 4.0},
+                                    {"placement", arrangementDestination(doomed, 0.0)}}))
+                       .ok);
+            const auto added = fixture.run(
+                "devices.add", object({{"trackId", doomed}, {"catalogId", "magda_compressor"}}));
+            expect(added.ok);
+            const auto devicePath = added.result["devicePath"];
+            expect(fixture
+                       .run("devices.add",
+                            object({{"trackId", doomed}, {"catalogId", "magda_compressor"}}))
+                       .ok);
+            const auto before = snapshot();
+
+            const auto mark = static_cast<juce::int64>(fixture.service.currentRevision());
+            expect(fixture.run("devices.remove", object({{"devicePath", devicePath}})).ok);
+            expect(fixture.run("tracks.delete", object({{"trackId", doomed}})).ok);
+            expect(tracks.getTrack(doomed) == nullptr);
+            expect(tracks.getTrack(source)->sends.empty());
+            fixture.service.edits().settle();
+            const auto after = snapshot();
+
+            const auto edits = fixture.run("history.edits", object({{"sinceRevision", mark}}));
+            const auto* steps = edits.result["steps"].getArray();
+            expect(steps != nullptr && steps->size() == 2);
+            if (steps == nullptr || steps->size() != 2)
+                return;
+            const auto& removal = steps->getReference(0);
+            const auto& deletion = steps->getReference(1);
+            expect(static_cast<bool>(removal["reproducible"]) &&
+                   static_cast<bool>(deletion["reproducible"]));
+            expect(deletion["inverse"][0]["method"].toString() == "tracks.restore");
+            expect(removal["inverse"][0]["method"].toString() == "devices.restore");
+
+            // This project is a copy in the state after both steps: their inverses undo them.
+            const auto apply = [&](const juce::var& step, const char* list) {
+                return fixture.run("history.applyStep",
+                                   object({{"name", step["name"]}, {"operations", step[list]}}));
+            };
+            expect(apply(deletion, "inverse").ok);
+            expect(apply(removal, "inverse").ok);
+            expect(snapshot() == before, "restoring did not give back the track and device");
+            expect(tracks.getTrack(source)->sends.size() == 1);
+
+            const auto taken = apply(deletion, "inverse");
+            expect(!taken.ok && taken.error.code == ErrorCode::Conflict);
+            const auto takenDevice = apply(removal, "inverse");
+            expect(!takenDevice.ok && takenDevice.error.code == ErrorCode::Conflict);
+
+            expect(apply(removal, "operations").ok);
+            expect(apply(deletion, "operations").ok);
+            expect(snapshot() == after);
+        }
+
+        beginTest("A proposal changes nothing until the user applies it as one step (#3488)");
+        {
+            Fixture fixture;
+            auto& board = ProposalBoard::getInstance();
+            auto& undo = UndoManager::getInstance();
+            auto agent = fullyGrantedContext();
+            agent.clientId = "mcp:a";
+            agent.clientName = "agent-a";
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Bass"}, {"type", "audio"}}), agent)
+                    .result["id"]);
+            const auto steps = [](std::initializer_list<juce::var> items) {
+                return juce::var(juce::Array<juce::var>(items));
+            };
+            const auto step = [](const char* method, juce::var params) {
+                return object({{"method", method}, {"params", std::move(params)}});
+            };
+            const auto propose = [&](const char* name, juce::var list) {
+                return fixture.run("proposals.propose",
+                                   object({{"name", name}, {"steps", std::move(list)}}), agent);
+            };
+            const auto deviceCount = [&] {
+                return fixture.run("devices.list", object({{"trackId", trackId}}), agent)
+                    .result["devices"]
+                    .size();
+            };
+
+            const auto addCompressor = step(
+                "devices.add", object({{"trackId", trackId}, {"catalogId", "magda_compressor"}}));
+            const auto proposed =
+                propose("Compress the bass",
+                        steps({addCompressor,
+                               step("devices.setBypassed",
+                                    object({{"devicePath", object({{"$ref", "0.devicePath"}})},
+                                            {"bypassed", true}}))}));
+            expect(!proposed.ok && proposed.error.code == ErrorCode::ValidationFailed,
+                   "a step outside the batch set is refused when proposed");
+
+            const auto revision = fixture.service.currentRevision();
+            const auto undoSteps = undo.undoSteps().size();
+            const auto first = propose("Compress the bass", steps({addCompressor}));
+            expect(first.ok, first.error.message);
+            expect(first.result["pending"]["author"] == juce::var("agent-a"));
+            expectEquals(deviceCount(), 0);
+            expectEquals(undo.undoSteps().size(), undoSteps);
+            expectEquals(static_cast<juce::int64>(fixture.service.currentRevision()),
+                         static_cast<juce::int64>(revision));
+            const auto second = propose("Another", steps({addCompressor}));
+            expect(!second.ok && second.error.code == ErrorCode::Conflict);
+
+            const auto applied = fixture.service.applyProposal();
+            expect(applied.ok, applied.error.message);
+            expectEquals(deviceCount(), 1);
+            expectEquals(undo.undoSteps().size(), undoSteps + 1);
+            expect(undo.getUndoDescription() == "agent-a: Compress the bass");
+            expect(!board.pending().has_value());
+            expect(board.lastOutcome()->status == "applied");
+            const auto read = fixture.run("proposals.get", object({}), agent);
+            expect(read.result["pending"].isVoid());
+            expect(read.result["last"]["status"] == juce::var("applied"));
+            expect(fixture.run("history.undo", object({}), agent).ok);
+            expectEquals(deviceCount(), 0);
+
+            // A later step may name the device an earlier one added.
+            const auto chained =
+                propose("Compress and bypass",
+                        steps({addCompressor,
+                               step("devices.setParameter",
+                                    object({{"devicePath", object({{"$ref", "0.devicePath"}})},
+                                            {"parameterIndex", 0},
+                                            {"value", -1.0e9}}))}));
+            expect(chained.ok, chained.error.message);
+            const auto rejected = fixture.service.applyProposal();
+            expect(!rejected.ok, "an out-of-range value fails the apply");
+            expect(rejected.error.message.startsWith("step 1 (devices.setParameter)"),
+                   rejected.error.message);
+            expect(board.lastOutcome()->status == "failed");
+            expectEquals(deviceCount(), 0);
+            expectEquals(undo.undoSteps().size(), undoSteps);
+
+            expect(propose("Quieter", steps({step("tracks.update", object({{"trackId", trackId},
+                                                                           {"volume", 0.5}}))}))
+                       .ok);
+            fixture.service.declineProposal();
+            expectWithinAbsoluteError(TrackManager::getInstance().getTrack(trackId)->volume, 1.0f,
+                                      1e-6f);
+            expect(board.lastOutcome()->status == "declined");
+            expectEquals(undo.undoSteps().size(), undoSteps);
+        }
+
+        beginTest("analysis.measurePass measures the latest finished pass in the buffer (#3487)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            const auto engine = std::make_shared<SampleWritingEngineJobs>();
+            fixture.service.setEngineJobSource(engine);
+            auto owner = fullyGrantedContext();
+            owner.clientId = "pass-client";
+            const auto run = [&](juce::var input) {
+                return fixture.run("analysis.measurePass", std::move(input), owner);
+            };
+
+            const auto off = run(object({}));
+            expect(!off.ok && off.error.code == ErrorCode::Conflict);
+
+            // Two loop passes over beats 0 to 4, two seconds each; the second is louder.
+            constexpr double kRate = 48000.0;
+            constexpr int kPass = 96000;
+            engine->recent.setSize(2, 2 * kPass + 4000);
+            for (int i = 0; i < engine->recent.getNumSamples(); ++i) {
+                const auto gain = i < kPass ? 0.05f : 0.5f;
+                const auto value =
+                    gain * static_cast<float>(std::sin(2.0 * juce::MathConstants<double>::pi *
+                                                       1000.0 * i / kRate));
+                engine->recent.setSample(0, i, value);
+                engine->recent.setSample(1, i, value);
+            }
+            engine->passes = {.sampleRate = kRate,
+                              .writtenFrames = engine->recent.getNumSamples(),
+                              .passes = {{0, kPass, 0.0, 4.0}, {kPass, 2 * kPass, 0.0, 4.0}}};
+
+            const auto latest = run(object({{"segments", 4}}));
+            expect(latest.ok, latest.error.message);
+            expect(latest.result["state"].toString() == "completed",
+                   juce::JSON::toString(latest.result, true));
+            const auto& result = latest.result["result"];
+            expectEquals(static_cast<juce::int64>(result["passId"]),
+                         static_cast<juce::int64>(kPass));
+            expect(static_cast<juce::int64>(result["cursor"]) >=
+                   static_cast<juce::int64>(engine->recent.getNumSamples()));
+            expectWithinAbsoluteError(static_cast<double>(result["range"]["endBeat"]), 4.0, 1e-9);
+            expectEquals(static_cast<double>(result["sampleRate"]), kRate);
+            expectEquals(result["bandEdgesHz"].size(), 31);
+            expectEquals(result["tracks"].size(), 0);
+            const auto loud = static_cast<double>(result["master"]["integratedLufs"]);
+            expect(loud > -10.0 && loud < -4.0, juce::String(loud));
+            expectEquals(result["timeline"].size(), 4);
+            expect(static_cast<double>(result["timeline"][3]["endBeat"]) <= 4.0 + 1e-6);
+
+            const auto cursor = static_cast<juce::int64>(result["cursor"]);
+            const auto waiting = run(object({{"after", cursor}}));
+            expect(!waiting.ok && waiting.error.code == ErrorCode::Conflict);
+            expectEquals(static_cast<juce::int64>(waiting.error.details["cursor"]), cursor);
+
+            const auto since = run(object({{"after", static_cast<juce::int64>(kPass)}}));
+            expectEquals(static_cast<juce::int64>(since.result["result"]["passId"]),
+                         static_cast<juce::int64>(kPass));
+
+            engine->passes.passes.pop_back();
+            const auto earlier = run(object({}));
+            expectEquals(static_cast<juce::int64>(earlier.result["result"]["passId"]),
+                         static_cast<juce::int64>(0));
+            expect(static_cast<double>(earlier.result["result"]["master"]["integratedLufs"]) <
+                   loud - 15.0);
+
+            engine->recentGone = true;
+            const auto gone = run(object({}));
+            expect(!gone.ok && gone.error.code == ErrorCode::Conflict);
+
+            // Each request armed every track from the next pass on (#3502).
+            auto& measurement = TrackMeasurementManager::getInstance();
+            expect(measurement.isLeased());
+            measurement.releaseLease("pass-client");
+            expect(!measurement.isLeased());
+        }
+
+        beginTest("analysis.measure returns the mix's measurements by track and beat (#3485)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            const auto engine = std::make_shared<SampleWritingEngineJobs>();
+            fixture.service.setEngineJobSource(engine);
+            const auto trackOf = [&](const char* name) {
+                return static_cast<int>(
+                    fixture.run("tracks.create", object({{"name", name}, {"type", "audio"}}))
+                        .result["id"]);
+            };
+            const auto kick = trackOf("Kick");
+            const auto bass = trackOf("Bass");
+
+            const auto measuredTrack = [](int trackId, const char* name) {
+                MixAnalysisData::Track track;
+                track.trackId = trackId;
+                track.name = name;
+                track.integratedLufs = -18.04f;
+                track.tonalDb = {-30.0f, -20.0f, -25.0f, -28.0f, -35.0f, -40.0f};
+                track.bandsDb.assign(daw::audio::kNumMaskingBands, -50.0f);
+                return track;
+            };
+            engine->measured.tracks = {measuredTrack(kick, "Kick"), measuredTrack(bass, "Bass")};
+            engine->measured.master = measuredTrack(-1, "Master");
+            engine->measured.masking = {{"Kick", "Bass", 50.0f, 120.0f, 0.6f, 0, 1}};
+            engine->measured.timeline = {{"1/2", 0.0f, 1.0f, -14.0f, 900.0f, 0.2f, {-20.0f}}};
+
+            auto owner = fullyGrantedContext();
+            owner.clientId = "measure-client";
+            const auto range = object({{"unit", "beats"}, {"start", 4.0}, {"end", 12.0}});
+            const auto run = [&](juce::var input) {
+                return fixture.run("analysis.measure", std::move(input), owner);
+            };
+            const auto measured =
+                run(object({{"range", range},
+                            {"trackIds", juce::var(juce::Array<juce::var>{kick, bass, kick})}}));
+            expect(measured.ok, measured.error.message);
+            expect(measured.result["state"].toString() == "completed",
+                   juce::JSON::toString(measured.result, true));
+            expectWithinAbsoluteError(engine->lastMeasure.beats->start.value, 4.0, 1e-9);
+            expectWithinAbsoluteError(engine->lastMeasure.beats->end.value, 12.0, 1e-9);
+            expect(engine->lastMeasure.trackSet == std::vector<TrackId>{kick, bass});
+            expectEquals(engine->lastMeasure.sampleRate, 22050.0);
+
+            const auto& result = measured.result["result"];
+            // 22.05 kHz measures the bands up to its Nyquist: 27 of the 30.
+            expectEquals(result["bandEdgesHz"].size(), 28);
+            const auto& tracks = result["tracks"];
+            expectEquals(tracks.size(), 2);
+            expectEquals(static_cast<int>(tracks[0]["trackId"]), kick);
+            expectEquals(tracks[0]["bandsDb"].size(), 27);
+            expectWithinAbsoluteError(static_cast<double>(tracks[0]["integratedLufs"]), -18.0,
+                                      1e-9);
+            expectWithinAbsoluteError(static_cast<double>(tracks[0]["tonalDb"]["low"]), -20.0,
+                                      1e-9);
+            expect(result["master"]["trackId"].isVoid());
+            expectEquals(static_cast<int>(result["masking"][0]["trackIdA"]), kick);
+            expectEquals(static_cast<int>(result["masking"][0]["trackIdB"]), bass);
+            // One second from beat 4 at 120 BPM.
+            expectWithinAbsoluteError(static_cast<double>(result["timeline"][0]["startBeat"]), 4.0,
+                                      1e-9);
+            expectWithinAbsoluteError(static_cast<double>(result["timeline"][0]["endBeat"]), 6.0,
+                                      1e-9);
+
+            const auto wide = run(object({{"range", range}, {"fullBandwidth", true}}));
+            expectEquals(engine->lastMeasure.sampleRate, 44100.0);
+            expectEquals(wide.result["result"]["tracks"][0]["bandsDb"].size(), 30);
+
+            const auto missing = run(
+                object({{"range", range}, {"trackIds", juce::var(juce::Array<juce::var>{9999})}}));
+            expect(!missing.ok && missing.error.code == ErrorCode::NotFound);
+            const auto masterOnly =
+                run(object({{"range", range},
+                            {"depth", "master"},
+                            {"trackIds", juce::var(juce::Array<juce::var>{kick})}}));
+            expect(!masterOnly.ok && masterOnly.error.code == ErrorCode::ValidationFailed);
+            const auto noReference = run(object(
+                {{"range", range},
+                 {"references", juce::var(juce::Array<juce::var>{"/no/such/reference.wav"})}}));
+            expect(!noReference.ok && noReference.error.code == ErrorCode::NotFound);
+
+            engine->measureStatus = EngineJobStartStatus::Busy;
+            const auto busy = run(object({{"range", range}}));
+            expect(busy.ok);
+            expect(busy.result["state"].toString() == "failed");
+            expect(busy.result["error"]["code"].toString() == "conflict",
+                   juce::JSON::toString(busy.result, true));
         }
 
         beginTest("An agent's call that starts a job returns the finished job (#3445)");
@@ -2225,7 +3342,7 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             const auto response =
                 fixture.run("automation.clearLane", object({{"laneId", static_cast<int>(laneId)}}));
 
-            // Succeeds — the lane is in the requested state — but nothing
+            // Succeeds - the lane is in the requested state - but nothing
             // changed, so the revision holds.
             expect(response.ok);
             expect(fixture.service.currentRevision() == before);
@@ -2656,6 +3773,7 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             TrackManager::getInstance().clearAllTracks();
             UndoManager::getInstance().clearHistory();
             SelectionManager::getInstance().clearSelection();
+            ProposalBoard::getInstance().clear();
         }
 
         Response run(const juce::String& name, const juce::var& input,

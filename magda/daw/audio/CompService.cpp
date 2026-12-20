@@ -58,8 +58,38 @@ struct CompSnapshot {
     std::vector<CompSection> sections;
     juce::File outputFile;
     ClipId clipId = INVALID_CLIP_ID;
+    std::uint64_t projectGeneration = 0;
     engine::AudioFileMetadata metadata;
 };
+
+// A render applies only to the comp it was stitched from, in the project folder that asked for it.
+bool isCurrentComp(const CompSnapshot& snap) {
+    const auto& projects = ProjectManager::getInstance();
+    if (projects.getProjectGeneration() != snap.projectGeneration ||
+        snap.outputFile.getParentDirectory() != projects.getRendersDirectory())
+        return false;
+    const auto* clip = ClipManager::getInstance().getClip(snap.clipId);
+    if (!clip || !clip->isAudio() || !clip->audio().compActive ||
+        clip->audio().comp != snap.sections)
+        return false;
+    return std::ranges::equal(clip->audio().takes, snap.takePaths, {}, &AudioTake::filePath);
+}
+
+// Point the clip at the render. Returns false when the render no longer applies.
+bool applyCompRender(const CompSnapshot& snap, double durationSeconds) {
+    if (!isCurrentComp(snap))
+        return false;
+    auto& sources = SourcePool::getInstance();
+    const juce::String path = snap.outputFile.getFullPathName();
+    auto* event = ClipManager::getInstance().getClip(snap.clipId)->primaryEvent();
+    if (event == nullptr || !sources.canAcquire(path))
+        return false;
+    event->sourceId = sources.acquire(path);
+    if (auto* source = sources.getMutable(event->sourceId))
+        source->durationSeconds = durationSeconds;
+    ClipManager::getInstance().forceNotifyClipPropertyChanged(snap.clipId);
+    return true;
+}
 
 // Read [startSample, startSample + numSamples) of a take into dest at destOffset,
 // zero-filling past the take's length. dest must already be sized.
@@ -225,11 +255,14 @@ void CompService::clearComp(ClipId clipId) {
     auto& audio = clip->audio();
     if (!audio.compActive && audio.comp.empty())
         return;
+    const int idx = juce::jlimit(0, juce::jmax(0, static_cast<int>(audio.takes.size()) - 1),
+                                 audio.currentTakeIndex);
+    if (idx < static_cast<int>(audio.takes.size()) &&
+        !SourcePool::getInstance().canAcquire(audio.takes[idx].filePath))
+        return;
     ClipInfo before = *clip;
     audio.comp.clear();
     audio.compActive = false;
-    const int idx = juce::jlimit(0, juce::jmax(0, static_cast<int>(audio.takes.size()) - 1),
-                                 audio.currentTakeIndex);
     if (idx < static_cast<int>(audio.takes.size())) {
         if (auto* event = audio.primaryEvent())
             event->sourceId = SourcePool::getInstance().acquire(audio.takes[idx].filePath);
@@ -251,34 +284,38 @@ void CompService::renderComp(ClipId clipId) {
 
     CompSnapshot snap;
     snap.clipId = clipId;
+    snap.projectGeneration = ProjectManager::getInstance().getProjectGeneration();
     snap.metadata = renderFileMetadata(ProjectManager::getInstance().getCurrentProjectInfo(), 0.0,
                                        "MAGDA comp render");
     snap.sections = clip->audio().comp;
     for (const auto& t : clip->audio().takes)
         snap.takePaths.push_back(t.filePath);
-    snap.outputFile = rendersDir.getNonexistentChildFile(
-        "comp_" + juce::String(static_cast<int>(clipId)), ".wav");
+    // Unique per request: a queued render must not rewrite a file the clip already plays.
+    snap.outputFile = rendersDir.getChildFile("comp_" + juce::String(static_cast<int>(clipId)) +
+                                              "_" + juce::Uuid().toDashedString() + ".wav");
 
+    ++pending_[clipId];
     pool_->addJob([snap]() {
         const double dur = stitchComp(snap);
-        if (dur <= 0.0)
-            return;
-        const juce::String path = snap.outputFile.getFullPathName();
-        const ClipId clipId = snap.clipId;
-        juce::MessageManager::callAsync([clipId, path, dur]() {
-            auto& cm = ClipManager::getInstance();
-            auto* clip = cm.getClip(clipId);
-            if (!clip || !clip->isAudio() || !clip->audio().compActive)
-                return;
-            auto* event = clip->primaryEvent();
-            if (event == nullptr)
-                return;
-            event->sourceId = SourcePool::getInstance().acquire(path);
-            if (auto* source = SourcePool::getInstance().getMutable(event->sourceId))
-                source->durationSeconds = dur;
-            cm.forceNotifyClipPropertyChanged(clipId);
+        juce::MessageManager::callAsync([snap, dur]() {
+            auto& pending = getInstance().pending_;
+            if (auto it = pending.find(snap.clipId); it != pending.end() && --it->second <= 0)
+                pending.erase(it);
+            if (dur <= 0.0 || !applyCompRender(snap, dur))
+                snap.outputFile.deleteFile();
         });
     });
+}
+
+void CompService::rerenderPending() {
+    const auto clipIds = pending_ | std::views::keys | toStd<std::vector<ClipId>>();
+    for (const auto clipId : clipIds)
+        renderComp(clipId);
+}
+
+void CompService::afterQueuedRenders(std::function<void()> fn) {
+    // One worker runs jobs in order, so this posts after every earlier render's result.
+    pool_->addJob([fn = std::move(fn)]() { juce::MessageManager::callAsync(fn); });
 }
 
 }  // namespace magda

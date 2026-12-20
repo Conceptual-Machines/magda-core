@@ -16,6 +16,7 @@
 #include "../core/RangesHelpers.hpp"
 #include "../engine/AudioEngine.hpp"
 #include "../engine/RenderProgressWindow.hpp"
+#include "../engine/host/StemRender.hpp"
 #include "../project/ProjectManager.hpp"
 #include "../ui/state/TimelineController.hpp"
 #include "audio/insert_capture/InsertRenderCapture.hpp"
@@ -28,12 +29,17 @@
 #include "core/Config.hpp"
 #include "core/ControlTarget.hpp"
 #include "core/DrumGridPads.hpp"
+#include "core/MidiClipEdit.hpp"
+#include "core/SourceRestore.hpp"
 #include "core/TrackManager.hpp"
 #include "core/WarpMarkerCommands.hpp"
 
 namespace magda {
 
 namespace {
+
+/// How far apart two clip edges may sit and still count as touching.
+constexpr double kAdjacentBeats = 0.001;
 
 /// Expand a file naming pattern with token substitution.
 /// Tokens: <clip-name>, <track-name>, <project-name>, <date-time>
@@ -95,6 +101,16 @@ double timelineSecondsForBeat(double beat, const TempoMap* tempoMap) {
     if (tempoMap != nullptr)
         return tempoMap->beatToTime(beat);
     return beat * 60.0 / currentProjectBpm();
+}
+
+/// The tempo a render of @p beats over @p seconds ran at, averaged over any tempo change in it.
+double renderedBpm(double beats, double seconds) {
+    return seconds > 0.0 ? beats * 60.0 / seconds : 0.0;
+}
+
+double renderedBpm(double startBeats, double endBeats, const TempoMap* tempoMap) {
+    return renderedBpm(endBeats - startBeats, timelineSecondsForBeat(endBeats, tempoMap) -
+                                                  timelineSecondsForBeat(startBeats, tempoMap));
 }
 
 /**
@@ -191,9 +207,6 @@ struct InsertCaptureScope {
     }
 };
 
-/// Rendered past a bounce's range, for reverb and delay tails.
-constexpr double kBounceTailSeconds = 2.0;
-
 struct PlaybackResumeScope {
     explicit PlaybackResumeScope(AudioEngine& engine)
         : engine(engine), resumeWhenDone(engine.isPlaying()) {
@@ -209,6 +222,16 @@ struct PlaybackResumeScope {
     AudioEngine& engine;
     bool resumeWhenDone = false;
 };
+
+/// Puts the arrangement back to @p snapshot as one change, not one per clip (#3745).
+void replaceArrangement(ClipManager& clipManager, const std::vector<ClipInfo>& snapshot) {
+    const ClipManager::BatchScope batch;
+    for (const auto& clip : clipManager.getArrangementClips())
+        clipManager.deleteClip(clip.id);
+    for (const auto& clip : snapshot)
+        clipManager.restoreClip(clip);
+    clipManager.forceNotifyClipsChanged();
+}
 
 }  // namespace
 
@@ -259,6 +282,24 @@ BounceRenderRange resolveBounceRenderRange(const ClipInfo& clip, const BounceRan
             timelineSecondsForBeat(endBeats, tempoMap)};
 }
 
+OfflineRenderRequest bounceRenderRequest(const BounceRenderRange& range, TrackId trackId,
+                                         ClipId clipId, const juce::File& destination, int bitDepth,
+                                         double sampleRate, bool trackEffects) {
+    OfflineRenderRequest request;
+    request.destination = destination;
+    request.bitDepth = bitDepth;
+    request.sampleRate = sampleRate;
+    request.usePlugins = true;
+    request.useMasterPlugins = false;
+    request.useTrackEffects = trackEffects;
+    request.range = {{range.startBeats}, {range.endBeats}};
+    // A tail is kept by selecting past the clip's end.
+    request.tailSeconds = 0.0;
+    request.trackIds = {trackId};
+    request.clipIds = {clipId};
+    return request;
+}
+
 void BounceInPlaceReplacement::setOriginalClip(const ClipInfo& originalClip) {
     originalClip_ = originalClip;
     sourceFragmentIds_.clear();
@@ -298,9 +339,10 @@ bool BounceInPlaceReplacement::replace(ClipManager& clipManager, ClipId sourceCl
     }
 
     clipManager.deleteClip(replacementSourceId);
-    newClipId_ = clipManager.createAudioClipBeats(originalClip_.trackId, range.startBeats,
-                                                  range.lengthBeats(), renderedFilePath,
-                                                  ClipView::Arrangement);
+    newClipId_ = clipManager.createRenderedAudioClip(
+        originalClip_.trackId, range.startBeats, range.lengthBeats(), renderedFilePath,
+        renderedBpm(range.lengthBeats(), range.endSeconds - range.startSeconds),
+        ClipView::Arrangement);
     if (newClipId_ == INVALID_CLIP_ID) {
         restoreOriginalClip(clipManager);
         return false;
@@ -366,7 +408,15 @@ void SplitClipCommand::restoreState(const ClipInfo& state) {
 }
 
 void SplitClipCommand::performAction() {
+    states_.watchClip(clipId_);
+    states_.captureBefore();
     rightClipId_ = ClipManager::getInstance().splitClipAtBeat(clipId_, splitBeat_, tempo_);
+    states_.watchClip(rightClipId_);
+    states_.captureAfter();
+}
+
+std::optional<EditForm> SplitClipCommand::editForm() const {
+    return wasExecuted() ? states_.form() : EditForm{};
 }
 
 bool SplitClipCommand::validateState() const {
@@ -398,8 +448,8 @@ bool SplitClipCommand::validateState() const {
         }
 
         // Validate clips are adjacent and continuous
-        const double bpm = resolveTimelineBpm(tempo_);
-        if (std::abs(leftClip->getTimelineEnd(bpm) - rightClip->getTimelineStart(bpm)) > 0.001) {
+        if (std::abs(leftClip->placement.endBeat() - rightClip->placement.startBeat) >
+            kAdjacentBeats) {
             return false;
         }
     }
@@ -407,12 +457,37 @@ bool SplitClipCommand::validateState() const {
     return true;
 }
 
+namespace {
+
+/// The arrangement clips of @p track, for an edit whose trims stay on that lane.
+std::vector<ClipInfo> laneOf(const ClipManager& clipManager, TrackId track) {
+    auto lane = clipManager.getArrangementClips();
+    std::erase_if(lane, [track](const ClipInfo& clip) { return clip.trackId != track; });
+    return lane;
+}
+
+/// Put @p track's arrangement lane back as @p lane held it: trims, splits and deletes undone.
+void restoreLane(ClipManager& clipManager, TrackId track, const std::vector<ClipInfo>& lane) {
+    const ClipManager::BatchScope batch;
+    for (const auto& clip : laneOf(clipManager, track))
+        clipManager.deleteClip(clip.id);
+    for (const auto& clip : lane)
+        clipManager.restoreClip(clip);
+}
+
+}  // namespace
+
 // ============================================================================
 // MoveClipCommand
 // ============================================================================
 
-MoveClipCommand::MoveClipCommand(ClipId clipId, BeatPosition newStartBeat, double tempo)
-    : clipId_(clipId), newStartBeat_(newStartBeat.value), tempo_(tempo) {}
+MoveClipCommand::MoveClipCommand(ClipId clipId, BeatPosition newStartBeat, double tempo,
+                                 TrackId targetTrackId, std::unordered_set<ClipId> together)
+    : clipId_(clipId),
+      newStartBeat_(newStartBeat.value),
+      tempo_(tempo),
+      targetTrackId_(targetTrackId),
+      together_(std::move(together)) {}
 
 void MoveClipCommand::execute() {
     auto& clipManager = ClipManager::getInstance();
@@ -422,7 +497,29 @@ void MoveClipCommand::execute() {
         arrangementSnapshot_ = clipManager.getArrangementClips();
     }
 
-    clipManager.moveClipBeats(clipId_, newStartBeat_, tempo_);
+    // The track, since resolving overlaps trims or deletes its other clips.
+    states_.watchClip(clipId_);
+    const auto* clip = clipManager.getClip(clipId_);
+    const bool changesTrack =
+        clip != nullptr && targetTrackId_ != INVALID_TRACK_ID && clip->trackId != targetTrackId_;
+    if (clip != nullptr)
+        states_.watchTrack(clip->trackId);
+    if (changesTrack)
+        states_.watchTrack(targetTrackId_);
+    states_.captureBefore();
+    const auto trimsBefore = clipManager.overlapEdits();
+    {
+        const ClipManager::PlacingTogether moving(together_);
+        std::optional<ClipManager::KeepingOverlaps> keeping;
+        if (keepsOverlap_)
+            keeping.emplace();
+        if (changesTrack)
+            clipManager.placeArrangementClip(clipId_, targetTrackId_, newStartBeat_, tempo_);
+        else
+            clipManager.moveClipBeats(clipId_, newStartBeat_, tempo_);
+    }
+    trimmed_ = clipManager.overlapEdits() != trimsBefore;
+    states_.captureAfter();
     executed_ = true;
 }
 
@@ -432,23 +529,14 @@ void MoveClipCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    // Delete all current arrangement clips
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    // Restore from snapshot
-    for (const auto& clip : arrangementSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, arrangementSnapshot_);
 }
 
 bool MoveClipCommand::canMergeWith(const UndoableCommand* other) const {
     const auto* otherMove = dynamic_cast<const MoveClipCommand*>(other);
-    return otherMove != nullptr && otherMove->clipId_ == clipId_;
+    return otherMove != nullptr && !trimmed_ && otherMove->clipId_ == clipId_ &&
+           otherMove->targetTrackId_ == targetTrackId_ && otherMove->together_ == together_ &&
+           otherMove->keepsOverlap_ == keepsOverlap_;
 }
 
 void MoveClipCommand::mergeWith(const UndoableCommand* other) {
@@ -456,7 +544,65 @@ void MoveClipCommand::mergeWith(const UndoableCommand* other) {
     if (otherMove) {
         // Keep our original snapshot, just update the target position
         newStartBeat_ = otherMove->newStartBeat_;
+        trimmed_ = otherMove->trimmed_;
+        states_.adoptAfter(otherMove->states_);
     }
+}
+
+std::optional<EditForm> MoveClipCommand::editForm() const {
+    return executed_ ? states_.form() : EditForm{};
+}
+
+// ============================================================================
+// TrimUnderClipsCommand
+// ============================================================================
+
+TrimUnderClipsCommand::TrimUnderClipsCommand(std::vector<const DuplicateClipCommand*> copies)
+    : copies_(std::move(copies)) {}
+
+void TrimUnderClipsCommand::execute() {
+    auto& clipManager = ClipManager::getInstance();
+    std::vector<ClipId> placed;
+    for (const auto* copy : copies_)
+        if (copy->getDuplicatedClipId() != INVALID_CLIP_ID)
+            placed.push_back(copy->getDuplicatedClipId());
+
+    lanes_.clear();
+    for (const auto id : placed) {
+        const auto* clip = clipManager.getClip(id);
+        if (clip == nullptr || clip->view != ClipView::Arrangement ||
+            std::ranges::any_of(lanes_,
+                                [clip](const auto& lane) { return lane.first == clip->trackId; }))
+            continue;
+        lanes_.emplace_back(clip->trackId, laneOf(clipManager, clip->trackId));
+        states_.watchTrack(clip->trackId);
+    }
+
+    states_.captureBefore();
+    {
+        const ClipManager::PlacingTogether placing({placed.begin(), placed.end()});
+        std::optional<ClipManager::KeepingOverlaps> keeping;
+        if (keepsOverlap_)
+            keeping.emplace();
+        for (const auto id : placed)
+            clipManager.resolveOverlaps(id);
+    }
+    states_.captureAfter();
+    clipManager.forceNotifyClipsChanged();
+    executed_ = true;
+}
+
+void TrimUnderClipsCommand::undo() {
+    if (!executed_)
+        return;
+    auto& clipManager = ClipManager::getInstance();
+    for (const auto& [track, lane] : lanes_)
+        restoreLane(clipManager, track, lane);
+    clipManager.forceNotifyClipsChanged();
+}
+
+std::optional<EditForm> TrimUnderClipsCommand::editForm() const {
+    return executed_ ? states_.form() : EditForm{};
 }
 
 // ============================================================================
@@ -490,11 +636,19 @@ void MoveSessionClipCommand::execute() {
         originalSceneIndex_ = clip->sceneIndex;
     }
 
+    states_.watchClip(clipId_);
+    states_.watchTrack(targetTrackId_);
+    states_.captureBefore();
     if (clip->trackId != targetTrackId_)
         clipManager.moveClipToTrack(clipId_, targetTrackId_);
 
     clipManager.setClipSceneIndex(clipId_, targetSceneIndex_);
+    states_.captureAfter();
     executed_ = true;
+}
+
+std::optional<EditForm> MoveSessionClipCommand::editForm() const {
+    return executed_ ? states_.form() : EditForm{};
 }
 
 void MoveSessionClipCommand::undo() {
@@ -513,8 +667,9 @@ void MoveSessionClipCommand::undo() {
 // MoveClipToTrackCommand
 // ============================================================================
 
-MoveClipToTrackCommand::MoveClipToTrackCommand(ClipId clipId, TrackId newTrackId)
-    : clipId_(clipId), newTrackId_(newTrackId) {}
+MoveClipToTrackCommand::MoveClipToTrackCommand(ClipId clipId, TrackId newTrackId,
+                                               std::unordered_set<ClipId> together)
+    : clipId_(clipId), newTrackId_(newTrackId), together_(std::move(together)) {}
 
 bool MoveClipToTrackCommand::canExecute() const {
     auto* clip = ClipManager::getInstance().getClip(clipId_);
@@ -540,8 +695,21 @@ void MoveClipToTrackCommand::execute() {
         arrangementSnapshot_ = clipManager.getArrangementClips();
     }
 
-    clipManager.moveClipToTrack(clipId_, newTrackId_);
+    states_.watchClip(clipId_);
+    if (const auto* clip = clipManager.getClip(clipId_))
+        states_.watchTrack(clip->trackId);
+    states_.watchTrack(newTrackId_);
+    states_.captureBefore();
+    {
+        const ClipManager::PlacingTogether moving(together_);
+        clipManager.moveClipToTrack(clipId_, newTrackId_);
+    }
+    states_.captureAfter();
     executed_ = true;
+}
+
+std::optional<EditForm> MoveClipToTrackCommand::editForm() const {
+    return executed_ ? states_.form() : EditForm{};
 }
 
 void MoveClipToTrackCommand::undo() {
@@ -550,16 +718,7 @@ void MoveClipToTrackCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    for (const auto& clip : arrangementSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, arrangementSnapshot_);
 }
 
 // ============================================================================
@@ -577,20 +736,48 @@ ClipInfo ResizeClipCommand::captureState() {
 
 void ResizeClipCommand::restoreState(const ClipInfo& state) {
     auto& clipManager = ClipManager::getInstance();
-    if (auto* clip = clipManager.getClip(clipId_)) {
+    if (state.view == ClipView::Arrangement && !laneBefore_.empty()) {
+        restoreLane(clipManager, state.trackId, laneBefore_);
+        clipManager.forceNotifyClipsChanged();
+    } else if (auto* clip = clipManager.getClip(clipId_)) {
         *clip = state;
         clipManager.forceNotifyClipsChanged();
     }
 }
 
 void ResizeClipCommand::performAction() {
-    ClipManager::getInstance().resizeClipBeats(clipId_, newLengthBeats_, fromStart_, tempo_);
+    auto& clipManager = ClipManager::getInstance();
+    states_.watchClip(clipId_);
+    if (const auto* clip = clipManager.getClip(clipId_)) {
+        states_.watchTrack(clip->trackId);
+        if (clip->view == ClipView::Arrangement)
+            laneBefore_ = laneOf(clipManager, clip->trackId);
+    }
+    states_.captureBefore();
+    const auto trimsBefore = clipManager.overlapEdits();
+    {
+        const ClipManager::PlacingTogether resizing(together_);
+        std::optional<ClipManager::KeepingOverlaps> keeping;
+        if (keepsOverlap_)
+            keeping.emplace();
+        std::optional<ClipManager::OverlapsHeld> held;
+        if (!trimsUnder_)
+            held.emplace();
+        clipManager.resizeClipBeats(clipId_, newLengthBeats_, fromStart_, tempo_);
+    }
+    trimmed_ = clipManager.overlapEdits() != trimsBefore;
+    states_.captureAfter();
+}
+
+std::optional<EditForm> ResizeClipCommand::editForm() const {
+    return wasExecuted() ? states_.form() : EditForm{};
 }
 
 bool ResizeClipCommand::canMergeWith(const UndoableCommand* other) const {
     const auto* otherResize = dynamic_cast<const ResizeClipCommand*>(other);
-    return otherResize != nullptr && otherResize->clipId_ == clipId_ &&
-           otherResize->fromStart_ == fromStart_;
+    return otherResize != nullptr && !trimmed_ && otherResize->clipId_ == clipId_ &&
+           otherResize->fromStart_ == fromStart_ && otherResize->trimsUnder_ == trimsUnder_ &&
+           otherResize->together_ == together_ && otherResize->keepsOverlap_ == keepsOverlap_;
 }
 
 void ResizeClipCommand::mergeWith(const UndoableCommand* other) {
@@ -598,6 +785,8 @@ void ResizeClipCommand::mergeWith(const UndoableCommand* other) {
     if (otherResize) {
         // Update to their new length
         newLengthBeats_ = otherResize->newLengthBeats_;
+        trimmed_ = otherResize->trimmed_;
+        states_.adoptAfter(otherResize->states_);
     }
 }
 
@@ -617,7 +806,14 @@ void DeleteClipCommand::restoreState(const ClipInfo& state) {
 }
 
 void DeleteClipCommand::performAction() {
+    states_.watchClip(clipId_);
+    states_.captureBefore();
     ClipManager::getInstance().deleteClip(clipId_);
+    states_.captureAfter();
+}
+
+std::optional<EditForm> DeleteClipCommand::editForm() const {
+    return wasExecuted() ? states_.form() : EditForm{};
 }
 
 bool DeleteClipCommand::validateState() const {
@@ -664,6 +860,8 @@ void CreateClipCommand::execute() {
         arrangementSnapshot_ = clipManager.getArrangementClips();
     }
 
+    states_.watchTrack(trackId_);
+    states_.captureBefore();
     if (type_ == ClipType::Audio) {
         createdClipId_ = clipManager.createAudioClipBeats(trackId_, startBeat_, lengthBeats_,
                                                           audioFilePath_, view_, overlapPolicy_);
@@ -674,7 +872,12 @@ void CreateClipCommand::execute() {
     if (view_ == ClipView::Session && createdClipId_ != INVALID_CLIP_ID)
         clipManager.setClipSceneIndex(createdClipId_, sceneIndex_);
 
+    states_.captureAfter();
     executed_ = true;
+}
+
+std::optional<EditForm> CreateClipCommand::editForm() const {
+    return executed_ ? states_.form() : EditForm{};
 }
 
 void CreateClipCommand::undo() {
@@ -682,22 +885,14 @@ void CreateClipCommand::undo() {
         return;
 
     auto& clipManager = ClipManager::getInstance();
+    const ClipManager::BatchScope batch;
 
     // The arrangement snapshot does not hold Session clips.
     if (view_ == ClipView::Session && createdClipId_ != INVALID_CLIP_ID)
         clipManager.deleteClip(createdClipId_);
 
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    for (const auto& clip : arrangementSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
+    replaceArrangement(clipManager, arrangementSnapshot_);
     createdClipId_ = INVALID_CLIP_ID;
-    clipManager.forceNotifyClipsChanged();
 }
 
 // ============================================================================
@@ -743,11 +938,34 @@ bool DuplicateClipCommand::canExecute() const {
 }
 
 void DuplicateClipCommand::execute() {
+    auto& clipManager = ClipManager::getInstance();
+    // A redo puts back what the first run made, so later steps find the copy by its id.
+    if (madeClipId_ != INVALID_CLIP_ID) {
+        states_.restoreAfter();
+        duplicatedClipId_ = madeClipId_;
+        executed_ = true;
+        clipManager.forceNotifyClipsChanged();
+        return;
+    }
     if (!canExecute())
         return;
 
-    auto& clipManager = ClipManager::getInstance();
-
+    states_.watchClip(sourceClipId_);
+    if (const auto* source = clipManager.getClip(sourceClipId_))
+        states_.watchTrack(source->trackId);
+    states_.watchTrack(targetTrackId_);
+    if (const auto* source = clipManager.getClip(sourceClipId_);
+        source != nullptr && source->view == ClipView::Arrangement) {
+        laneTrack_ = targetTrackId_ != INVALID_TRACK_ID ? targetTrackId_ : source->trackId;
+        laneBefore_ = laneOf(clipManager, laneTrack_);
+    }
+    states_.captureBefore();
+    std::optional<ClipManager::KeepingOverlaps> keeping;
+    if (keepsOverlap_)
+        keeping.emplace();
+    std::optional<ClipManager::OverlapsHeld> held;
+    if (!trimsUnder_)
+        held.emplace();
     if (asGhost_) {
         const auto* source = clipManager.getClip(sourceClipId_);
         sourceWasUnlinked_ = source != nullptr && source->linkGroupId == 0;
@@ -771,7 +989,14 @@ void DuplicateClipCommand::execute() {
             clipManager.setClipSceneIndex(duplicatedClipId_, targetSceneIndex_);
     }
 
+    states_.watchClip(duplicatedClipId_);
+    states_.captureAfter();
+    madeClipId_ = duplicatedClipId_;
     executed_ = true;
+}
+
+std::optional<EditForm> DuplicateClipCommand::editForm() const {
+    return executed_ ? states_.form() : EditForm{};
 }
 
 void DuplicateClipCommand::undo() {
@@ -780,7 +1005,10 @@ void DuplicateClipCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    if (duplicatedClipId_ != INVALID_CLIP_ID)
+    // Restoring the lane takes the copy away too, and gives back what it trimmed.
+    if (laneTrack_ != INVALID_TRACK_ID)
+        restoreLane(clipManager, laneTrack_, laneBefore_);
+    else if (duplicatedClipId_ != INVALID_CLIP_ID)
         clipManager.deleteClip(duplicatedClipId_);
 
     // If the ghost duplicate created the source's link group, revert the
@@ -804,6 +1032,22 @@ bool MakeClipUniqueCommand::canExecute() const {
 }
 
 void MakeClipUniqueCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchClip(clipId_);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> MakeClipUniqueCommand::editForm() const {
+    return states_.form();
+}
+
+void MakeClipUniqueCommand::run() {
     if (!canExecute())
         return;
     auto& clipManager = ClipManager::getInstance();
@@ -827,7 +1071,6 @@ void MakeClipUniqueCommand::undo() {
 std::vector<std::unique_ptr<DuplicateClipCommand>> createArrangementBlockDuplicateCommands(
     const std::unordered_set<ClipId>& clipIds, double tempo, bool asGhost) {
     auto& clipManager = ClipManager::getInstance();
-    const double bpm = resolveTimelineBpm(tempo);
 
     std::vector<ClipId> arrangementClipIds;
     arrangementClipIds.reserve(clipIds.size());
@@ -846,9 +1089,8 @@ std::vector<std::unique_ptr<DuplicateClipCommand>> createArrangementBlockDuplica
                   const auto* clipB = clipManager.getClip(b);
                   if (!clipA || !clipB)
                       return a < b;
-                  const double bpm = currentProjectBpm();
-                  const double startA = clipA->getTimelineStart(bpm);
-                  const double startB = clipB->getTimelineStart(bpm);
+                  const double startA = clipA->placement.startBeat;
+                  const double startB = clipB->placement.startBeat;
                   if (startA != startB)
                       return startA < startB;
                   if (clipA->trackId != clipB->trackId)
@@ -871,21 +1113,19 @@ std::vector<std::unique_ptr<DuplicateClipCommand>> createArrangementBlockDuplica
         const auto* clip = clipManager.getClip(clipId);
         if (!clip)
             continue;
-        const double clipStart = clip->getTimelineStart(bpm);
-        const double clipEnd = clipStart + clip->getTimelineLength(bpm);
-        selectionStart = std::min(selectionStart, clipStart);
-        selectionEnd = std::max(selectionEnd, clipEnd);
+        selectionStart = std::min(selectionStart, clip->placement.startBeat);
+        selectionEnd = std::max(selectionEnd, clip->placement.endBeat());
     }
 
-    const double blockLength = selectionEnd - selectionStart;
-    if (blockLength <= 0.0)
+    const double blockLengthBeats = selectionEnd - selectionStart;
+    if (blockLengthBeats <= 0.0)
         return commands;
 
     for (ClipId clipId : arrangementClipIds) {
         const auto* clip = clipManager.getClip(clipId);
         if (!clip)
             continue;
-        const double newStartBeat = clip->getStartBeats(bpm) + blockLength * bpm / 60.0;
+        const double newStartBeat = clip->placement.startBeat + blockLengthBeats;
         commands.push_back(std::make_unique<DuplicateClipCommand>(
             clipId, BeatPosition{newStartBeat}, INVALID_TRACK_ID, tempo, -1, asGhost));
     }
@@ -910,6 +1150,22 @@ bool PasteClipCommand::canExecute() const {
 }
 
 void PasteClipCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchAll();
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> PasteClipCommand::editForm() const {
+    return states_.form();
+}
+
+void PasteClipCommand::run() {
     if (!canExecute())
         return;
 
@@ -931,26 +1187,15 @@ void PasteClipCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    // Restore arrangement clips
-    auto currentArrangement = clipManager.getArrangementClips();
-    for (const auto& clip : currentArrangement) {
-        clipManager.deleteClip(clip.id);
+    {
+        const ClipManager::BatchScope batch;
+        for (const auto& clip : clipManager.getSessionClips())
+            clipManager.deleteClip(clip.id);
+        for (const auto& clip : sessionSnapshot_)
+            clipManager.restoreClip(clip);
+        replaceArrangement(clipManager, arrangementSnapshot_);
     }
-    for (const auto& clip : arrangementSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    // Restore session clips
-    auto currentSession = clipManager.getSessionClips();
-    for (const auto& clip : currentSession) {
-        clipManager.deleteClip(clip.id);
-    }
-    for (const auto& clip : sessionSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
     pastedClipIds_.clear();
-    clipManager.forceNotifyClipsChanged();
 }
 
 // ============================================================================
@@ -975,8 +1220,7 @@ bool JoinClipsCommand::canExecute() const {
         return false;
 
     // Must be adjacent (left ends where right starts)
-    const double bpm = resolveTimelineBpm(tempo_);
-    return std::abs(left->getTimelineEnd(bpm) - right->getTimelineStart(bpm)) <= 0.001;
+    return std::abs(left->placement.endBeat() - right->placement.startBeat) <= kAdjacentBeats;
 }
 
 bool JoinClipsCommand::keepsAudio(const ClipInfo& left, const ClipInfo& right, double bpm) {
@@ -1011,7 +1255,7 @@ ReplaceWithRenderedClipCommand::ReplaceWithRenderedClipCommand(std::vector<ClipI
                                                                juce::File rendered)
     : clipIds_(std::move(clipIds)), rendered_(std::move(rendered)) {}
 
-void ReplaceWithRenderedClipCommand::execute() {
+void ReplaceWithRenderedClipCommand::join() {
     auto& clipManager = ClipManager::getInstance();
     originals_.clear();
     for (const auto id : clipIds_)
@@ -1026,11 +1270,14 @@ void ReplaceWithRenderedClipCommand::execute() {
     double endBeat = first.placement.endBeat();
     for (const auto& clip : originals_)
         endBeat = std::max(endBeat, clip.placement.endBeat());
+    const ClipManager::BatchScope batch;
     for (const auto& clip : originals_)
         clipManager.deleteClip(clip.id);
-    joinedId_ = clipManager.createAudioClipBeats(first.trackId, first.placement.startBeat,
-                                                 endBeat - first.placement.startBeat,
-                                                 rendered_.getFullPathName());
+    const auto* tempoMap =
+        TimelineController::getCurrent() ? TimelineController::getCurrent()->tempoMap() : nullptr;
+    joinedId_ = clipManager.createRenderedAudioClip(
+        first.trackId, first.placement.startBeat, endBeat - first.placement.startBeat,
+        rendered_.getFullPathName(), renderedBpm(first.placement.startBeat, endBeat, tempoMap));
     if (auto* joined = clipManager.getClip(joinedId_)) {
         joined->name = first.name;
         joined->colour = first.colour;
@@ -1038,15 +1285,25 @@ void ReplaceWithRenderedClipCommand::execute() {
     clipManager.forceNotifyClipsChanged();
 }
 
-void ReplaceWithRenderedClipCommand::undo() {
-    auto& clipManager = ClipManager::getInstance();
-    if (joinedId_ != INVALID_CLIP_ID) {
-        clipManager.deleteClip(joinedId_);
-        joinedId_ = INVALID_CLIP_ID;
+void ReplaceWithRenderedClipCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
     }
-    for (const auto& clip : originals_)
-        clipManager.restoreClip(clip);
-    clipManager.forceNotifyClipsChanged();
+    states_.watchAll();
+    states_.captureBefore();
+    join();
+    states_.captureAfter();
+}
+
+void ReplaceWithRenderedClipCommand::undo() {
+    // The rendered file stays: a redo or a copy that applied the step plays it.
+    states_.restoreBefore();
+}
+
+std::optional<EditForm> ReplaceWithRenderedClipCommand::editForm() const {
+    return states_.formWithSources();
 }
 
 namespace {
@@ -1112,23 +1369,46 @@ bool ReplaceWithRenderedClipCommand::fillRender(OfflineRenderRequest& request,
     return true;
 }
 
-ClipId joinClipsInApp(std::vector<ClipId> clipIds, AudioEngine* engine, double bpm) {
+std::optional<juce::String> joinRefusal(const std::vector<ClipId>& clipIds) {
     auto& clipManager = ClipManager::getInstance();
-    if (clipIds.size() < 2 ||
-        std::ranges::any_of(clipIds, [&](ClipId id) { return clipManager.getClip(id) == nullptr; }))
-        return INVALID_CLIP_ID;
+    std::vector<const ClipInfo*> clips;
+    for (const auto id : clipIds)
+        if (const auto* clip = clipManager.getClip(id))
+            clips.push_back(clip);
+    if (clips.size() < 2 || clips.size() != clipIds.size())
+        return juce::String("Select two or more clips to join.");
+    std::ranges::sort(clips, {}, [](const ClipInfo* clip) { return clip->placement.startBeat; });
+
+    if (std::ranges::any_of(
+            clips, [](const ClipInfo* clip) { return clip->view != ClipView::Arrangement; }))
+        return juce::String("Only clips in the arrangement join.");
+    for (size_t i = 1; i < clips.size(); ++i) {
+        if (clips[i]->trackId != clips[0]->trackId)
+            return juce::String("Only clips on one track join.");
+        if (clips[i]->getType() != clips[0]->getType())
+            return juce::String("Audio and MIDI clips do not join.");
+        if (clips[0]->isMidi() && std::abs(clips[i - 1]->placement.endBeat() -
+                                           clips[i]->placement.startBeat) > kAdjacentBeats)
+            return juce::String("MIDI clips join only where each one ends as the next starts.");
+    }
+    return std::nullopt;
+}
+
+JoinResult joinClipsInApp(std::vector<ClipId> clipIds, AudioEngine* engine, double bpm) {
+    const auto refuse = [](const juce::String& why) { return JoinResult{.refusal = why}; };
+    if (const auto why = joinRefusal(clipIds))
+        return refuse(*why);
+
+    auto& clipManager = ClipManager::getInstance();
     std::ranges::sort(clipIds, {}, [&clipManager](ClipId id) {
         return clipManager.getClip(id)->placement.startBeat;
     });
 
     bool keepsAudio = true;
-    for (size_t i = 1; i < clipIds.size(); ++i) {
-        if (!JoinClipsCommand(clipIds[i - 1], clipIds[i], bpm).canExecute())
-            return INVALID_CLIP_ID;
-        keepsAudio =
-            keepsAudio && JoinClipsCommand::keepsAudio(*clipManager.getClip(clipIds[i - 1]),
-                                                       *clipManager.getClip(clipIds[i]), bpm);
-    }
+    for (size_t i = 1; i < clipIds.size(); ++i)
+        keepsAudio = keepsAudio && JoinClipsCommand(clipIds[i - 1], clipIds[i], bpm).canExecute() &&
+                     JoinClipsCommand::keepsAudio(*clipManager.getClip(clipIds[i - 1]),
+                                                  *clipManager.getClip(clipIds[i]), bpm);
 
     auto& undo = UndoManager::getInstance();
     if (keepsAudio) {
@@ -1137,26 +1417,30 @@ ClipId joinClipsInApp(std::vector<ClipId> clipIds, AudioEngine* engine, double b
             undo.executeCommand(
                 std::make_unique<JoinClipsCommand>(clipIds.front(), clipIds[i], bpm));
         undo.endCompoundOperation();
-        return clipIds.front();
+        return {.joined = clipIds.front()};
     }
 
+    // Rendered, so an overlap joins as it sounds and a gap joins as silence.
+    if (engine == nullptr || !engine->hasActiveEdit())
+        return refuse("Joining these clips needs the audio engine.");
+    if (!ReplaceWithRenderedClipCommand::spanHoldsOnly(clipIds))
+        return refuse("Another clip lies in the range to join. Select it too, or move it.");
     OfflineRenderRequest request;
-    if (engine == nullptr || !engine->hasActiveEdit() ||
-        !ReplaceWithRenderedClipCommand::spanHoldsOnly(clipIds) ||
-        !ReplaceWithRenderedClipCommand::fillRender(request, clipIds))
-        return INVALID_CLIP_ID;
+    if (!ReplaceWithRenderedClipCommand::fillRender(request, clipIds))
+        return {};
     auto session = engine->createOfflineRenderSession(engine->isPlaying());
     if (!session)
-        return INVALID_CLIP_ID;
+        return refuse("The render that joins these clips could not start.");
     RenderProgressWindow progress("Joining clips...", session->createTask(request));
-    if (!progress.runThread() || !progress.wasSuccessful()) {
+    const bool finished = progress.runThread();
+    if (!finished || !progress.wasSuccessful()) {
         request.destination.deleteFile();
-        return INVALID_CLIP_ID;
+        return finished ? refuse("The render that joins these clips failed.") : JoinResult{};
     }
     auto command = std::make_unique<ReplaceWithRenderedClipCommand>(clipIds, request.destination);
     auto* raw = command.get();
     undo.executeCommand(std::move(command));
-    return raw->getJoinedClipId();
+    return {.joined = raw->getJoinedClipId()};
 }
 
 JoinClipsState JoinClipsCommand::captureState() {
@@ -1192,6 +1476,22 @@ void JoinClipsCommand::restoreState(const JoinClipsState& state) {
 }
 
 void JoinClipsCommand::performAction() {
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchClip(leftClipId_);
+    states_.watchClip(rightClipId_);
+    states_.captureBefore();
+    join();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> JoinClipsCommand::editForm() const {
+    return wasExecuted() ? states_.form() : EditForm{};
+}
+
+void JoinClipsCommand::join() {
     auto& clipManager = ClipManager::getInstance();
     auto* left = clipManager.getClip(leftClipId_);
     auto* right = clipManager.getClip(rightClipId_);
@@ -1219,6 +1519,7 @@ void JoinClipsCommand::performAction() {
         left->midiChannelPressureData = std::move(flattenedLeft.midiChannelPressureData);
         left->midiPolyAftertouchData = std::move(flattenedLeft.midiPolyAftertouchData);
         left->midiProgramChangeData = std::move(flattenedLeft.midiProgramChangeData);
+        left->extensionLanes = std::move(flattenedLeft.extensionLanes);
 
         for (const auto& note : flattenedRight.midiNotes) {
             MidiNote adjustedNote = note;
@@ -1253,12 +1554,13 @@ void JoinClipsCommand::performAction() {
             adjusted.beatPosition += beatOffset;
             left->midiProgramChangeData.push_back(adjusted);
         }
+        for (const auto& [id, events] : flattenedRight.extensionLanes)
+            for (auto adjusted : events) {
+                adjusted.beatPosition += beatOffset;
+                left->extensionLanes[id].push_back(std::move(adjusted));
+            }
 
-        left->loopEnabled = false;
-        left->loopStartBeats = 0.0;
-        left->loopLengthBeats = 0.0;
-        left->midiOffset = 0.0;
-        left->midiTrimOffset = 0.0;
+        MidiClipEdit::clear(*left);
     } else if (auto* event = left->primaryEvent()) {
         // The left clip's read carries on over the right one; the joined end is the right's.
         if (const auto* tail = right->primaryEvent()) {
@@ -1272,7 +1574,8 @@ void JoinClipsCommand::performAction() {
     left->setPlacementBeats(leftStartBeats, joinedLengthBeats);
     // A non-looped event's region is exactly what it plays, as splitClipAtBeat leaves each half.
     if (auto* event = left->primaryEvent(); event != nullptr && !left->loopEnabled)
-        event->setLoopLengthSeconds(event->timelineToSource(left->getTimelineLength(bpm)));
+        event->setLoopLengthSeconds(
+            event->sourceExtentSeconds(left->placement.lengthBeats, left->getTimelineLength(bpm)));
 
     // Delete right clip
     clipManager.deleteClip(rightClipId_);
@@ -1316,6 +1619,12 @@ void StretchClipCommand::execute() {
     }
 }
 
+std::optional<EditForm> StretchClipCommand::editForm() const {
+    if (afterState_.id == INVALID_CLIP_ID)
+        return EditForm{};
+    return clipStatesForm({beforeState_}, {afterState_});
+}
+
 void StretchClipCommand::undo() {
     auto& clipManager = ClipManager::getInstance();
     if (auto* clip = clipManager.getClip(clipId_)) {
@@ -1348,6 +1657,12 @@ void SetFadeCommand::execute() {
     }
 }
 
+std::optional<EditForm> SetFadeCommand::editForm() const {
+    if (afterState_.id == INVALID_CLIP_ID)
+        return EditForm{};
+    return clipStatesForm({beforeState_}, {afterState_});
+}
+
 void SetFadeCommand::undo() {
     auto& clipManager = ClipManager::getInstance();
     if (auto* clip = clipManager.getClip(clipId_)) {
@@ -1376,8 +1691,12 @@ SetCrossfadeCommand::SetCrossfadeCommand(ClipId leftId, ClipId rightId, double s
 void SetCrossfadeCommand::execute() {
     if (!captured_)
         return;
+    states_.watchClip(leftId_);
+    states_.watchClip(rightId_);
+    states_.captureBefore();
     succeeded_ = ClipManager::getInstance().setCrossfadeRegionBeats(leftId_, rightId_, startBeat_,
                                                                     endBeat_, tempo_);
+    states_.captureAfter();
 }
 
 void SetCrossfadeCommand::undo() {
@@ -1415,6 +1734,12 @@ void SetVolumeCommand::execute() {
     }
 }
 
+std::optional<EditForm> SetVolumeCommand::editForm() const {
+    if (afterState_.id == INVALID_CLIP_ID)
+        return EditForm{};
+    return clipStatesForm({beforeState_}, {afterState_});
+}
+
 void SetVolumeCommand::undo() {
     auto& clipManager = ClipManager::getInstance();
     if (auto* clip = clipManager.getClip(clipId_)) {
@@ -1430,7 +1755,7 @@ void SetVolumeCommand::undo() {
 RenderClipCommand::RenderClipCommand(ClipId clipId, AudioEngine* engine)
     : clipId_(clipId), engine_(engine) {}
 
-void RenderClipCommand::execute() {
+void RenderClipCommand::render() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isAudio() || !engine_) {
@@ -1486,24 +1811,20 @@ void RenderClipCommand::execute() {
     }
 
     // Capture original clip properties before deletion
-    const double projectBPM = currentProjectBpm();
-    double startBeats = clip->getStartBeats(projectBPM);
-    double lengthBeats = clip->getLengthInBeats();
-    double startTime = clip->getTimelineStart(projectBPM);
-    double length = clip->getTimelineLength(projectBPM);
+    const double startBeats = clip->placement.startBeat;
+    const double lengthBeats = clip->placement.lengthBeats;
     TrackId trackId = clip->trackId;
     juce::Colour colour = clip->colour;
     juce::String name = clip->name;
 
     clipManager.deleteClip(clipId_);
 
-    newClipId_ =
-        clipManager.createAudioClip(trackId, startTime, length, renderedFile_.getFullPathName());
+    newClipId_ = clipManager.createRenderedAudioClip(
+        trackId, startBeats, lengthBeats, renderedFile_.getFullPathName(),
+        renderedBpm(startBeats, startBeats + lengthBeats, engine_->tempoMap()));
 
-    // Copy over beat-domain values and visual properties to the new clip
+    // Copy over visual properties to the new clip
     if (auto* newClip = clipManager.getClip(newClipId_)) {
-        newClip->startBeats = startBeats;
-        newClip->lengthBeats = lengthBeats;
         newClip->colour = colour;
         newClip->name = name.isNotEmpty() ? name : renderedFile_.getFileNameWithoutExtension();
         clipManager.forceNotifyClipsChanged();
@@ -1515,40 +1836,40 @@ void RenderClipCommand::execute() {
     success_ = true;
 }
 
-void RenderClipCommand::undo() {
-    if (!success_)
+void RenderClipCommand::execute() {
+    // A redo puts back what the first run made, ids included, and renders nothing.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        success_ = true;
         return;
-
-    auto& clipManager = ClipManager::getInstance();
-
-    // Delete the replacement clip
-    if (newClipId_ != INVALID_CLIP_ID) {
-        clipManager.deleteClip(newClipId_);
-        newClipId_ = INVALID_CLIP_ID;
     }
+    states_.watchAll();
+    states_.captureBefore();
+    render();
+    states_.captureAfter();
+}
 
-    // Restore original clip from snapshot
-    clipManager.restoreClip(originalClipSnapshot_);
-
-    // Delete the rendered file
-    if (renderedFile_.existsAsFile()) {
-        renderedFile_.deleteFile();
-    }
-
+void RenderClipCommand::undo() {
+    // The rendered file stays: a redo or a copy that applied the step plays it.
+    states_.restoreBefore();
     success_ = false;
+}
+
+std::optional<EditForm> RenderClipCommand::editForm() const {
+    return states_.formWithSources();
 }
 
 // ============================================================================
 // RenderTimeSelectionCommand
 // ============================================================================
 
-RenderTimeSelectionCommand::RenderTimeSelectionCommand(double startTime, double endTime,
+RenderTimeSelectionCommand::RenderTimeSelectionCommand(double startBeat, double endBeat,
                                                        const std::vector<TrackId>& trackIds,
                                                        AudioEngine* engine)
-    : startTime_(startTime), endTime_(endTime), trackIds_(trackIds), engine_(engine) {}
+    : startBeat_(startBeat), endBeat_(endBeat), trackIds_(trackIds), engine_(engine) {}
 
-void RenderTimeSelectionCommand::execute() {
-    if (!engine_ || startTime_ >= endTime_ || trackIds_.empty()) {
+void RenderTimeSelectionCommand::render() {
+    if (!engine_ || startBeat_ >= endBeat_ || trackIds_.empty()) {
         DBG("RenderTimeSelectionCommand: invalid inputs");
         return;
     }
@@ -1563,14 +1884,7 @@ void RenderTimeSelectionCommand::execute() {
     trackStates_.clear();
     newClipIds_.clear();
 
-    // The timeline selection is held in seconds; the render takes beats.
-    const auto* tempoMap = engine_->tempoMap();
-    if (tempoMap == nullptr) {
-        DBG("RenderTimeSelectionCommand: no tempo map");
-        return;
-    }
-    const BeatRange selectionBeats{{tempoMap->timeToBeat(startTime_)},
-                                   {tempoMap->timeToBeat(endTime_)}};
+    const BeatRange selectionBeats{{startBeat_}, {endBeat_}};
 
     auto renderSession = engine_->createOfflineRenderSession(engine_->isPlaying());
     if (!renderSession) {
@@ -1582,7 +1896,7 @@ void RenderTimeSelectionCommand::execute() {
     for (auto trackId : trackIds_) {
         ++trackIndex_;
         // Get overlapping clips on this track
-        auto overlappingIds = clipManager.getClipsInRange(trackId, startTime_, endTime_);
+        auto overlappingIds = clipManager.getClipsInRange(trackId, startBeat_, endBeat_);
         if (overlappingIds.empty())
             continue;
 
@@ -1655,11 +1969,11 @@ void RenderTimeSelectionCommand::execute() {
         }
 
         // Create new clean clip at selection start with selection length
-        double newLength = endTime_ - startTime_;
         juce::Colour colour = trackState.originalClips[0].colour;
 
-        trackState.newClipId = clipManager.createAudioClip(
-            trackId, startTime_, newLength, trackState.renderedFile.getFullPathName());
+        trackState.newClipId = clipManager.createRenderedAudioClip(
+            trackId, startBeat_, endBeat_ - startBeat_, trackState.renderedFile.getFullPathName(),
+            renderedBpm(startBeat_, endBeat_, engine_->tempoMap()));
 
         if (auto* newClip = clipManager.getClip(trackState.newClipId)) {
             newClip->colour = colour;
@@ -1676,39 +1990,33 @@ void RenderTimeSelectionCommand::execute() {
     }
 }
 
-void RenderTimeSelectionCommand::undo() {
-    if (!success_)
+void RenderTimeSelectionCommand::execute() {
+    // A redo puts back what the first run made, ids included, and renders nothing.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        success_ = true;
         return;
-
-    auto& clipManager = ClipManager::getInstance();
-
-    for (auto& trackState : trackStates_) {
-        // Delete the new rendered clip
-        if (trackState.newClipId != INVALID_CLIP_ID) {
-            clipManager.deleteClip(trackState.newClipId);
-            trackState.newClipId = INVALID_CLIP_ID;
-        }
-
-        // Restore all original clips
-        for (const auto& originalClip : trackState.originalClips) {
-            clipManager.restoreClip(originalClip);
-        }
-
-        // Delete rendered file
-        if (trackState.renderedFile.existsAsFile()) {
-            trackState.renderedFile.deleteFile();
-        }
     }
+    states_.watchAll();
+    states_.captureBefore();
+    render();
+    states_.captureAfter();
+}
 
-    clipManager.forceNotifyClipsChanged();
-    newClipIds_.clear();
+void RenderTimeSelectionCommand::undo() {
+    // The rendered file stays: a redo or a copy that applied the step plays it.
+    states_.restoreBefore();
     success_ = false;
+}
+
+std::optional<EditForm> RenderTimeSelectionCommand::editForm() const {
+    return states_.formWithSources();
 }
 
 // ============================================================================
 namespace {
 bool trimLoopedClip(ClipManager& clipManager, const ClipInfo& clip, double selStart, double selEnd,
-                    bool ripple, double duration, std::vector<ClipId>& clipsToDelete,
+                    bool ripple, double durationBeats, std::vector<ClipId>& clipsToDelete,
                     std::vector<ClipId>& clipsToResync, double tempo) {
     if (!clip.loopEnabled)
         return false;
@@ -1718,9 +2026,9 @@ bool trimLoopedClip(ClipManager& clipManager, const ClipInfo& clip, double selSt
         return false;
 
     const double bpm = resolveTimelineBpm(tempo);
-    const double clipStart = clip.getTimelineStart(bpm);
-    const double clipLength = clip.getTimelineLength(bpm);
-    const double clipEnd = clip.getTimelineEnd(bpm);
+    const double clipStart = clip.placement.startBeat;
+    const double clipLength = clip.placement.lengthBeats;
+    const double clipEnd = clip.placement.endBeat();
     bool startsBeforeSel = clipStart < selStart;
     bool endsAfterSel = clipEnd > selEnd;
 
@@ -1730,33 +2038,24 @@ bool trimLoopedClip(ClipManager& clipManager, const ClipInfo& clip, double selSt
             return false;
         }
         // Ripple: reduce length by duration, gap gets closed
-        ClipOperations::setTimelinePlacement(*liveClip, liveClip->getTimelineStart(bpm),
-                                             liveClip->getTimelineLength(bpm) - duration, bpm);
+        ClipOperations::setBeatPlacement(*liveClip, liveClip->placement.startBeat,
+                                         liveClip->placement.lengthBeats - durationBeats, bpm);
         clipsToResync.push_back(clip.id);
     } else if (startsBeforeSel) {
         // Spans left boundary: trim right edge
-        ClipOperations::setTimelinePlacement(*liveClip, liveClip->getTimelineStart(bpm),
-                                             selStart - clipStart, bpm);
+        ClipOperations::setBeatPlacement(*liveClip, liveClip->placement.startBeat,
+                                         selStart - clipStart, bpm);
         clipsToResync.push_back(clip.id);
     } else if (endsAfterSel) {
         // Spans right boundary: trim left edge, adjust phase
-        double trimAmount = selEnd - clipStart;
-        ClipOperations::setTimelinePlacement(*liveClip, ripple ? selStart : selEnd,
-                                             clipLength - trimAmount, bpm);
+        const double trimBeats = selEnd - clipStart;
+        ClipOperations::setBeatPlacement(*liveClip, ripple ? selStart : selEnd,
+                                         clipLength - trimBeats, bpm);
         clipsToResync.push_back(clip.id);
 
-        // Adjust midiOffset (phase) for the trimmed portion
-        if (clip.isMidi()) {
-            double trimBeats = trimAmount * bpm / 60.0;
-            double loopLengthBeats =
-                clip.loopLengthBeats > 0.0 ? clip.loopLengthBeats : clip.placement.lengthBeats;
-            if (loopLengthBeats > 0.0) {
-                double newPhase = std::fmod(clip.midiOffset + trimBeats, loopLengthBeats);
-                if (newPhase < 0.0)
-                    newPhase += loopLengthBeats;
-                liveClip->midiOffset = newPhase;
-            }
-        }
+        // E1: the start is the content heard past the trimmed portion.
+        if (clip.isMidi())
+            MidiClipEdit::startAt(*liveClip, clip, trimBeats);
     } else {
         // Fully inside: delete
         clipsToDelete.push_back(clip.id);
@@ -1764,101 +2063,100 @@ bool trimLoopedClip(ClipManager& clipManager, const ClipInfo& clip, double selSt
 
     return true;
 }
+
+/// Removes what @p trackIds (all when empty) hold between the beats, without moving what follows.
+void clearBeatRange(double startBeat, double endBeat, const std::vector<TrackId>& trackIds,
+                    double tempo) {
+    auto& clipManager = ClipManager::getInstance();
+    const double durationBeats = endBeat - startBeat;
+    const double bpm = resolveTimelineBpm(tempo);
+
+    auto isAffectedTrack = [&trackIds](TrackId trackId) {
+        return trackIds.empty() || std::ranges::find(trackIds, trackId) != trackIds.end();
+    };
+
+    std::vector<ClipId> clipsToDelete;
+    // Trimmed in place, so they need a property notification for the engine to take the new
+    // length: forceNotifyClipsChanged() only reconciles add, remove and move.
+    std::vector<ClipId> clipsToResync;
+
+    for (const auto& clip : clipManager.getArrangementClips()) {
+        if (!isAffectedTrack(clip.trackId))
+            continue;
+
+        const double clipStart = clip.placement.startBeat;
+        const double clipEnd = clip.placement.endBeat();
+        if (clipStart >= endBeat || clipEnd <= startBeat)
+            continue;
+
+        // Looped clips: just adjust boundaries, don't split/delete notes
+        if (trimLoopedClip(clipManager, clip, startBeat, endBeat, false, durationBeats,
+                           clipsToDelete, clipsToResync, tempo))
+            continue;
+
+        const bool startsBeforeSel = clipStart < startBeat;
+        const bool endsAfterSel = clipEnd > endBeat;
+
+        if (startsBeforeSel && endsAfterSel) {
+            // Keep both sides: split at each edge and delete the middle piece.
+            const ClipId rightId = clipManager.splitClipAtBeat(clip.id, startBeat, tempo);
+            if (rightId != INVALID_CLIP_ID) {
+                clipManager.splitClipAtBeat(rightId, endBeat, tempo);
+                clipsToDelete.push_back(rightId);
+            }
+        } else if (startsBeforeSel) {
+            if (auto* liveClip = clipManager.getClip(clip.id)) {
+                ClipOperations::setBeatPlacement(*liveClip, liveClip->placement.startBeat,
+                                                 startBeat - clipStart, bpm);
+                clipsToResync.push_back(clip.id);
+            }
+        } else if (endsAfterSel) {
+            clipManager.splitClipAtBeat(clip.id, endBeat, tempo);
+            clipsToDelete.push_back(clip.id);
+        } else {
+            clipsToDelete.push_back(clip.id);
+        }
+    }
+
+    for (const auto clipId : clipsToDelete)
+        clipManager.deleteClip(clipId);
+
+    clipManager.forceNotifyClipsChanged();
+    clipManager.forceNotifyMultipleClipPropertiesChanged(clipsToResync);
+}
 }  // namespace
 
 // ============================================================================
 // DeleteTimeSelectionCommand (no ripple)
 // ============================================================================
 
-DeleteTimeSelectionCommand::DeleteTimeSelectionCommand(double startTime, double endTime,
+DeleteTimeSelectionCommand::DeleteTimeSelectionCommand(double startBeat, double endBeat,
                                                        const std::vector<TrackId>& trackIds,
                                                        double tempo)
-    : startTime_(startTime), endTime_(endTime), trackIds_(trackIds), tempo_(tempo) {}
+    : startBeat_(startBeat), endBeat_(endBeat), trackIds_(trackIds), tempo_(tempo) {}
 
 void DeleteTimeSelectionCommand::execute() {
-    auto& clipManager = ClipManager::getInstance();
-
-    // Snapshot all arrangement clips for reliable undo
-    snapshot_ = clipManager.getArrangementClips();
-
-    double duration = endTime_ - startTime_;
-    if (duration <= 0.0)
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
         return;
-    const double bpm = resolveTimelineBpm(tempo_);
-
-    auto isAffectedTrack = [this](TrackId trackId) {
-        if (trackIds_.empty())
-            return true;
-        return std::find(trackIds_.begin(), trackIds_.end(), trackId) != trackIds_.end();
-    };
-
-    std::vector<ClipId> clipsToDelete;
-    // Clips whose placement is trimmed in place (not split/deleted). These need
-    // an explicit property notification so ClipSynchronizer pushes the new
-    // length/position to the engine — forceNotifyClipsChanged() below only
-    // reconciles add/remove/move topology, so a clean end-trim would otherwise
-    // update the UI but leave the engine clip playing its original length.
-    std::vector<ClipId> clipsToResync;
-
-    auto allClips = clipManager.getArrangementClips();
-    for (const auto& clip : allClips) {
-        if (!isAffectedTrack(clip.trackId))
-            continue;
-
-        const double clipStart = clip.getTimelineStart(bpm);
-        const double clipEnd = clip.getTimelineEnd(bpm);
-
-        // No overlap
-        if (clipStart >= endTime_ || clipEnd <= startTime_)
-            continue;
-
-        // Looped clips: just adjust boundaries, don't split/delete notes
-        if (trimLoopedClip(clipManager, clip, startTime_, endTime_, false, duration, clipsToDelete,
-                           clipsToResync, tempo_))
-            continue;
-
-        bool startsBeforeSel = clipStart < startTime_;
-        bool endsAfterSel = clipEnd > endTime_;
-
-        if (startsBeforeSel && endsAfterSel) {
-            // Clip spans both boundaries: split at startTime_, split again at endTime_,
-            // delete the middle piece. Preserves both left and right portions.
-            ClipId rightId = clipManager.splitClip(clip.id, startTime_, tempo_);
-            if (rightId != INVALID_CLIP_ID) {
-                ClipId tailId = clipManager.splitClip(rightId, endTime_, tempo_);
-                clipsToDelete.push_back(rightId);
-                // tailId stays at endTime_ (no shift — non-ripple)
-                juce::ignoreUnused(tailId);
-            }
-        } else if (startsBeforeSel) {
-            // Clip spans left boundary: trim right edge to startTime_
-            double newLength = startTime_ - clipStart;
-            auto* liveClip = clipManager.getClip(clip.id);
-            if (liveClip) {
-                ClipOperations::setTimelinePlacement(*liveClip, liveClip->getTimelineStart(bpm),
-                                                     newLength, bpm);
-                clipsToResync.push_back(clip.id);
-            }
-        } else if (endsAfterSel) {
-            // Clip spans right boundary: split at endTime_, delete left portion
-            ClipId tailId = clipManager.splitClip(clip.id, endTime_, tempo_);
-            clipsToDelete.push_back(clip.id);
-            // tailId stays at endTime_ (no shift — non-ripple)
-            juce::ignoreUnused(tailId);
-        } else {
-            // Fully inside selection: delete
-            clipsToDelete.push_back(clip.id);
-        }
     }
+    states_.watchTracks(trackIds_);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
 
-    for (auto clipId : clipsToDelete) {
-        clipManager.deleteClip(clipId);
-    }
+std::optional<EditForm> DeleteTimeSelectionCommand::editForm() const {
+    return states_.form();
+}
 
-    // No ripple shift — clips after selection stay where they are
-
-    clipManager.forceNotifyClipsChanged();
-    clipManager.forceNotifyMultipleClipPropertiesChanged(clipsToResync);
+void DeleteTimeSelectionCommand::run() {
+    // Snapshot all arrangement clips for reliable undo
+    snapshot_ = ClipManager::getInstance().getArrangementClips();
+    if (endBeat_ <= startBeat_)
+        return;
+    clearBeatRange(startBeat_, endBeat_, trackIds_, tempo_);
     executed_ = true;
 }
 
@@ -1868,16 +2166,7 @@ void DeleteTimeSelectionCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    for (const auto& clip : snapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, snapshot_);
     // Re-trimmed/kept clips keep their engine mapping, so forceNotifyClipsChanged
     // (topology only) won't restore their length/position. Push every restored
     // clip's placement back to the engine; unchanged clips are cheap no-ops.
@@ -1895,6 +2184,22 @@ InsertTimeCommand::InsertTimeCommand(double insertBeat, double durationBeats,
     : insertBeat_(insertBeat), durationBeats_(durationBeats), trackIds_(trackIds), tempo_(tempo) {}
 
 void InsertTimeCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchTracks(trackIds_);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> InsertTimeCommand::editForm() const {
+    return states_.form();
+}
+
+void InsertTimeCommand::run() {
     auto& clipManager = ClipManager::getInstance();
 
     // Snapshot all arrangement clips for reliable undo
@@ -1980,18 +2285,7 @@ void InsertTimeCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    // Delete all current arrangement clips
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    // Restore from snapshot
-    for (const auto& clip : snapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, snapshot_);
     // Push every restored placement back to the engine so shifted/split clips
     // return to their pre-insert positions; unchanged clips are cheap no-ops.
     clipManager.forceNotifyMultipleClipPropertiesChanged(
@@ -2008,6 +2302,22 @@ SplitClipsAtBeatCommand::SplitClipsAtBeatCommand(double splitBeat,
     : splitBeat_(splitBeat), trackIds_(trackIds), tempo_(tempo) {}
 
 void SplitClipsAtBeatCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchTracks(trackIds_);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> SplitClipsAtBeatCommand::editForm() const {
+    return states_.form();
+}
+
+void SplitClipsAtBeatCommand::run() {
     auto& clipManager = ClipManager::getInstance();
 
     // Snapshot all arrangement clips for reliable undo
@@ -2050,18 +2360,7 @@ void SplitClipsAtBeatCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    // Delete all current arrangement clips
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    // Restore from snapshot
-    for (const auto& clip : snapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, snapshot_);
     // Re-merged clips keep their engine mapping, so push every restored
     // placement back to the engine; unchanged clips are cheap no-ops.
     clipManager.forceNotifyMultipleClipPropertiesChanged(
@@ -2080,6 +2379,22 @@ RippleDeleteRangeCommand::RippleDeleteRangeCommand(double startBeat, double endB
     : startBeat_(startBeat), endBeat_(endBeat), trackIds_(trackIds), tempo_(tempo) {}
 
 void RippleDeleteRangeCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchTracks(trackIds_);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> RippleDeleteRangeCommand::editForm() const {
+    return states_.form();
+}
+
+void RippleDeleteRangeCommand::run() {
     auto& clipManager = ClipManager::getInstance();
 
     snapshot_ = clipManager.getArrangementClips();
@@ -2129,18 +2444,8 @@ void RippleDeleteRangeCommand::execute() {
                 clipsToResync.push_back(clip.id);
             } else if (spansEnd) {
                 ClipOperations::setBeatPlacement(*live, startBeat_, clipEnd - endBeat_, bpm);
-                if (clip.isMidi()) {
-                    const double trimBeats = endBeat_ - clipStart;
-                    const double loopLenBeats = clip.loopLengthBeats > 0.0
-                                                    ? clip.loopLengthBeats
-                                                    : clip.placement.lengthBeats;
-                    if (loopLenBeats > 0.0) {
-                        double phase = std::fmod(clip.midiOffset + trimBeats, loopLenBeats);
-                        if (phase < 0.0)
-                            phase += loopLenBeats;
-                        live->midiOffset = phase;
-                    }
-                }
+                if (clip.isMidi())
+                    MidiClipEdit::startAt(*live, clip, endBeat_ - clipStart);
                 clipsToResync.push_back(clip.id);
             } else {
                 clipsToDelete.push_back(clip.id);
@@ -2211,16 +2516,7 @@ void RippleDeleteRangeCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-
-    for (const auto& clip : snapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, snapshot_);
     clipManager.forceNotifyMultipleClipPropertiesChanged(
         snapshot_ | std::views::transform(&ClipInfo::id) | toStd<std::vector<ClipId>>());
     executed_ = false;
@@ -2233,7 +2529,7 @@ void RippleDeleteRangeCommand::undo() {
 BounceInPlaceCommand::BounceInPlaceCommand(ClipId clipId, AudioEngine* engine, BounceRange range)
     : clipId_(clipId), engine_(engine), range_(range) {}
 
-void BounceInPlaceCommand::execute() {
+void BounceInPlaceCommand::render() {
     // Reset per-run so a stale failure message can't leak into a later
     // success/cancel (redo re-invokes execute() on the same object).
     errorMessage_.clear();
@@ -2308,8 +2604,8 @@ void BounceInPlaceCommand::execute() {
     InsertCaptureScope captureScope;
     if (trackNeedsInsertCapture(clip->trackId)) {
         const double renderRate = ProjectManager::getInstance().getCurrentProjectInfo().sampleRate;
-        if (!runInsertCapturePass(*engine_, bounceRange.startSeconds,
-                                  bounceRange.endSeconds + kBounceTailSeconds, renderRate)) {
+        if (!runInsertCapturePass(*engine_, bounceRange.startSeconds, bounceRange.endSeconds,
+                                  renderRate)) {
             // A user cancel (no recorded error) stays quiet; a real capture
             // failure gets the toast.
             auto* service = engine_->getInsertRenderCapture();
@@ -2333,19 +2629,9 @@ void BounceInPlaceCommand::execute() {
     }
 
     const auto& project = ProjectManager::getInstance().getCurrentProjectInfo();
-    OfflineRenderRequest request;
-    request.destination = renderedFile_;
-    request.bitDepth = project.bounceBitDepth;
-    request.sampleRate = project.sampleRate;
-    request.usePlugins = true;
-    request.useMasterPlugins = false;
-
     // The instrument's own output: the effects after it stay out of the bounce.
-    request.useTrackEffects = false;
-    request.range = {{bounceRange.startBeats}, {bounceRange.endBeats}};
-    request.tailSeconds = kBounceTailSeconds;
-    request.trackIds = {clip->trackId};
-    request.clipIds = {clipId_};
+    const auto request = bounceRenderRequest(bounceRange, clip->trackId, clipId_, renderedFile_,
+                                             project.bounceBitDepth, project.sampleRate, false);
 
     // Render
     bool userCancelled = false;
@@ -2391,20 +2677,27 @@ void BounceInPlaceCommand::execute() {
     success_ = true;
 }
 
-void BounceInPlaceCommand::undo() {
-    if (!success_)
+void BounceInPlaceCommand::execute() {
+    // A redo puts back what the first run made, ids included, and renders nothing.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        success_ = true;
         return;
-
-    auto& clipManager = ClipManager::getInstance();
-
-    replacement_.undo(clipManager);
-
-    // Delete the rendered file
-    if (renderedFile_.existsAsFile()) {
-        renderedFile_.deleteFile();
     }
+    states_.watchAll();
+    states_.captureBefore();
+    render();
+    states_.captureAfter();
+}
 
+void BounceInPlaceCommand::undo() {
+    // The rendered file stays: a redo or a copy that applied the step plays it.
+    states_.restoreBefore();
     success_ = false;
+}
+
+std::optional<EditForm> BounceInPlaceCommand::editForm() const {
+    return states_.formWithSources();
 }
 
 // ============================================================================
@@ -2415,7 +2708,7 @@ BounceToNewTrackCommand::BounceToNewTrackCommand(ClipId clipId, AudioEngine* eng
                                                  BounceRange range)
     : clipId_(clipId), engine_(engine), range_(range) {}
 
-void BounceToNewTrackCommand::execute() {
+void BounceToNewTrackCommand::render() {
     // Reset per-run so a stale failure message can't leak into a later
     // success/cancel (redo re-invokes execute() on the same object).
     errorMessage_.clear();
@@ -2481,8 +2774,7 @@ void BounceToNewTrackCommand::execute() {
     // External insert returns only exist live — capture them first (#1623).
     InsertCaptureScope captureScope;
     if (trackNeedsInsertCapture(sourceTrackId)) {
-        if (!runInsertCapturePass(*engine_, bounceRange.startSeconds,
-                                  bounceRange.endSeconds + kBounceTailSeconds,
+        if (!runInsertCapturePass(*engine_, bounceRange.startSeconds, bounceRange.endSeconds,
                                   project.sampleRate)) {
             auto* service = engine_->getInsertRenderCapture();
             if (service != nullptr &&
@@ -2495,16 +2787,8 @@ void BounceToNewTrackCommand::execute() {
         captureScope.service = engine_->getInsertRenderCapture();
     }
 
-    OfflineRenderRequest request;
-    request.destination = renderedFile_;
-    request.bitDepth = project.bounceBitDepth;
-    request.sampleRate = project.sampleRate;
-    request.usePlugins = true;
-    request.useMasterPlugins = false;
-    request.range = {{bounceRange.startBeats}, {bounceRange.endBeats}};
-    request.tailSeconds = kBounceTailSeconds;
-    request.trackIds = {sourceTrackId};
-    request.clipIds = {clipId_};
+    const auto request = bounceRenderRequest(bounceRange, sourceTrackId, clipId_, renderedFile_,
+                                             project.bounceBitDepth, project.sampleRate, true);
 
     // Render
     bool userCancelled = false;
@@ -2543,9 +2827,11 @@ void BounceToNewTrackCommand::execute() {
     }
 
     // Create audio clip on new track
-    newClipId_ = clipManager.createAudioClipBeats(
+    newClipId_ = clipManager.createRenderedAudioClip(
         newTrackId_, bounceRange.startBeats, bounceRange.lengthBeats(),
-        renderedFile_.getFullPathName(), ClipView::Arrangement);
+        renderedFile_.getFullPathName(),
+        renderedBpm(bounceRange.lengthBeats(), bounceRange.endSeconds - bounceRange.startSeconds),
+        ClipView::Arrangement);
 
     if (auto* newClip = clipManager.getClip(newClipId_)) {
         newClip->colour = sourceClipColour;
@@ -2557,30 +2843,341 @@ void BounceToNewTrackCommand::execute() {
     success_ = true;
 }
 
+void BounceToNewTrackCommand::execute() {
+    // A redo puts back the track the first run made, ids included, and renders nothing.
+    if (made_) {
+        restoreTracks(*made_);
+        success_ = true;
+        return;
+    }
+    render();
+    if (success_)
+        made_ = TrackRestore{newTrackId_, collectTrackSubtree(newTrackId_), {}};
+}
+
 void BounceToNewTrackCommand::undo() {
     if (!success_)
         return;
+    // The rendered file stays: a redo or a copy that applied the step plays it.
+    TrackManager::getInstance().deleteTrack(made_->rootId);
+    success_ = false;
+}
+
+std::optional<EditForm> BounceToNewTrackCommand::editForm() const {
+    if (!made_)
+        return EditForm{};
+    EditForm form;
+    if (auto pooled = sourcesRestoreOperation(made_->tracks.front().clips))
+        form.forward.push_back(std::move(*pooled));
+    form.append(trackCreationForm(*made_));
+    return form;
+}
+
+// ============================================================================
+// BounceTrackRangeCommand
+// ============================================================================
+
+namespace {
+
+/// The tracks keying a sidechain on a device or rack of @p track.
+std::vector<TrackId> sidechainKeys(const TrackInfo& track) {
+    std::vector<TrackId> keys;
+    const auto collect = [&keys](const SidechainConfig& sidechain) {
+        if (sidechain.isActive())
+            keys.push_back(sidechain.sourceTrackId);
+    };
+    chain_walk::forEachNode(
+        track.chain.fxChainElements, ChainNodePath::trackLevel(track.id), chain_walk::Pads::Enter,
+        [&](const DeviceInfo& device, const ChainNodePath&) { collect(device.sidechain); },
+        [&](const RackInfo& rack, const ChainNodePath&) {
+            collect(rack.sidechain);
+            return chain_walk::Descend::Into;
+        });
+    for (const auto& element : track.chain.postFxChainElements)
+        collect(element.device.sidechain);
+    return keys;
+}
+
+/**
+ * @brief The tracks a track bounce renders: the track alone in place; to a new track, its stem's
+ *        sources and whatever keys their sidechains, which the stem render keeps out of its output.
+ */
+std::vector<TrackId> trackBounceSources(TrackId trackId, TrackBounceTarget target) {
+    if (target == TrackBounceTarget::InPlace)
+        return {trackId};
+    auto& trackManager = TrackManager::getInstance();
+    const auto& tracks = trackManager.getTracks();
+    auto sources = daw::engine_host::stemSources(tracks, trackId);
+    for (size_t i = 0; i < sources.size(); ++i) {
+        const auto* track = trackManager.getTrack(sources[i]);
+        if (track == nullptr)
+            continue;
+        for (const auto key : sidechainKeys(*track))
+            for (const auto source : daw::engine_host::stemSources(tracks, key))
+                if (std::ranges::find(sources, source) == sources.end())
+                    sources.push_back(source);
+    }
+    return sources;
+}
+
+const TempoMap* currentTempoMap() {
+    auto* controller = TimelineController::getCurrent();
+    return controller != nullptr ? controller->tempoMap() : nullptr;
+}
+
+}  // namespace
+
+OfflineRenderRequest trackBounceRenderRequest(TrackId trackId, const BounceRange& range,
+                                              TrackBounceTarget target,
+                                              const juce::File& destination, int bitDepth,
+                                              double sampleRate) {
+    const bool toNewTrack = target == TrackBounceTarget::NewTrack;
+    OfflineRenderRequest request;
+    request.destination = destination;
+    request.bitDepth = bitDepth;
+    request.sampleRate = sampleRate;
+    request.usePlugins = true;
+    request.useMasterPlugins = false;
+    request.useTrackEffects = toNewTrack;
+    request.range = {{range.startBeats}, {range.endBeats}};
+    // A tail is kept by selecting past the end, as for a clip bounce (#3693).
+    request.tailSeconds = 0.0;
+    request.trackIds = trackBounceSources(trackId, target);
+    request.stemTrackId = toNewTrack ? trackId : INVALID_TRACK_ID;
+    return request;
+}
+
+BounceTrackRangeCommand::BounceTrackRangeCommand(TrackId trackId, BounceRange range,
+                                                 TrackBounceTarget target, juce::File rendered)
+    : trackId_(trackId), range_(range), target_(target), rendered_(std::move(rendered)) {}
+
+juce::String BounceTrackRangeCommand::refusal(TrackId trackId, const BounceRange& range,
+                                              TrackBounceTarget target) {
+    if (!range.isValid())
+        return "The range to bounce is empty.";
+    auto& trackManager = TrackManager::getInstance();
+    const auto* track = trackManager.getTrack(trackId);
+    if (track == nullptr)
+        return "The track to bounce is gone.";
+    if (track->type == TrackType::Master || !traitsOf(track->type).isRendered)
+        return track->name + " can't be bounced.";
+
+    if (target == TrackBounceTarget::InPlace) {
+        if (track->frozen)
+            return track->name + " is frozen, so it can't be bounced in place.";
+        if (!traitsOf(track->type).hasTimeline || !track->hasInstrument())
+            return "Bounce In Place needs an instrument on " + track->name + ".";
+    }
+
+    // Without a clip or an instrument among the rendered tracks the render is silence.
+    const auto sources = trackBounceSources(trackId, target);
+    const bool sounds = std::ranges::any_of(sources, [&](TrackId id) {
+        const auto* source = trackManager.getTrack(id);
+        return source != nullptr && (source->hasInstrument() ||
+                                     !ClipManager::getInstance()
+                                          .getClipsInRange(id, range.startBeats, range.endBeats)
+                                          .empty());
+    });
+    if (!sounds)
+        return "Nothing plays on " + track->name + " in the range to bounce.";
+    return {};
+}
+
+juce::String BounceTrackRangeCommand::fillRender(OfflineRenderRequest& request, TrackId trackId,
+                                                 const BounceRange& range,
+                                                 TrackBounceTarget target) {
+    if (auto why = refusal(trackId, range, target); why.isNotEmpty())
+        return why;
+
+    // In the project's media tree, so save and collect keep the file the clip plays.
+    const auto rendersDir = ProjectManager::getInstance().getRendersDirectory();
+    if (rendersDir == juce::File() || rendersDir.createDirectory().failed() ||
+        !rendersDir.hasWriteAccess())
+        return "Bounce failed: can't write to the renders folder:\n" + rendersDir.getFullPathName();
+
+    const auto trackName = TrackManager::getInstance().getTrack(trackId)->name;
+    const auto& project = ProjectManager::getInstance().getCurrentProjectInfo();
+    request =
+        trackBounceRenderRequest(trackId, range, target,
+                                 rendersDir.getNonexistentChildFile(
+                                     expandBouncePattern(trackName, trackName), ".wav", false),
+                                 project.bounceBitDepth, project.sampleRate);
+    return {};
+}
+
+bool BounceTrackRangeCommand::needsInsertCapture(TrackId trackId, TrackBounceTarget target) {
+    return std::ranges::any_of(trackBounceSources(trackId, target), trackNeedsInsertCapture);
+}
+
+void BounceTrackRangeCommand::bounceInPlace() {
+    auto& clipManager = ClipManager::getInstance();
+    const auto* track = TrackManager::getInstance().getTrack(trackId_);
+    if (track == nullptr || !rendered_.existsAsFile())
+        return;
+
+    clearBeatRange(range_.startBeats, range_.endBeats, {trackId_}, resolveTimelineBpm(0.0));
+    newClipId_ = clipManager.createRenderedAudioClip(
+        trackId_, range_.startBeats, range_.endBeats - range_.startBeats,
+        rendered_.getFullPathName(),
+        renderedBpm(range_.startBeats, range_.endBeats, currentTempoMap()));
+    if (auto* clip = clipManager.getClip(newClipId_)) {
+        clip->name = track->name;
+        clip->colour = track->colour;
+    }
+    clipManager.forceNotifyClipsChanged();
+}
+
+void BounceTrackRangeCommand::bounceToNewTrack() {
+    auto& trackManager = TrackManager::getInstance();
+    const auto* source = trackManager.getTrack(trackId_);
+    if (source == nullptr || !rendered_.existsAsFile())
+        return;
+    const auto sourceName = source->name;
+    const auto sourceColour = source->colour;
+
+    const auto newTrackId = trackManager.createTrack(sourceName + " (bounced)", TrackType::Media);
+    if (newTrackId == INVALID_TRACK_ID)
+        return;
+    if (const int sourceIndex = trackManager.getTrackIndex(trackId_); sourceIndex >= 0)
+        trackManager.moveTrack(newTrackId, sourceIndex + 1);
 
     auto& clipManager = ClipManager::getInstance();
+    newClipId_ = clipManager.createRenderedAudioClip(
+        newTrackId, range_.startBeats, range_.endBeats - range_.startBeats,
+        rendered_.getFullPathName(),
+        renderedBpm(range_.startBeats, range_.endBeats, currentTempoMap()));
+    if (auto* clip = clipManager.getClip(newClipId_)) {
+        clip->name = sourceName;
+        clip->colour = sourceColour;
+    }
+    clipManager.forceNotifyClipsChanged();
+    made_ = TrackRestore{newTrackId, collectTrackSubtree(newTrackId), {}};
+}
 
-    // Delete the new audio clip
-    if (newClipId_ != INVALID_CLIP_ID) {
-        clipManager.deleteClip(newClipId_);
-        newClipId_ = INVALID_CLIP_ID;
+void BounceTrackRangeCommand::execute() {
+    // A redo puts back what the first run made, ids included.
+    if (target_ == TrackBounceTarget::NewTrack) {
+        if (made_)
+            restoreTracks(*made_);
+        else
+            bounceToNewTrack();
+        return;
+    }
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchTracks({trackId_});
+    states_.captureBefore();
+    bounceInPlace();
+    states_.captureAfter();
+}
+
+void BounceTrackRangeCommand::undo() {
+    // The rendered file stays: a redo or a copy that applied the step plays it.
+    if (target_ == TrackBounceTarget::NewTrack) {
+        if (made_)
+            TrackManager::getInstance().deleteTrack(made_->rootId);
+        return;
+    }
+    states_.restoreBefore();
+}
+
+std::optional<EditForm> BounceTrackRangeCommand::editForm() const {
+    if (target_ == TrackBounceTarget::InPlace)
+        return states_.formWithSources();
+    if (!made_)
+        return EditForm{};
+    EditForm form;
+    if (auto pooled = sourcesRestoreOperation(made_->tracks.front().clips))
+        form.forward.push_back(std::move(*pooled));
+    form.append(trackCreationForm(*made_));
+    return form;
+}
+
+juce::String bounceTracksInApp(const std::vector<TrackId>& trackIds, const BounceRange& range,
+                               TrackBounceTarget target, AudioEngine* engine) {
+    if (engine == nullptr || !engine->hasActiveEdit())
+        return "Bouncing needs the audio engine.";
+
+    struct Rendered {
+        TrackId trackId;
+        juce::File file;
+    };
+    std::vector<Rendered> rendered;
+    juce::String firstRefusal;
+    bool cancelled = false;
+    {
+        // Stopped before a capture pass or render, and resumed once every one is done.
+        PlaybackResumeScope playbackScope(*engine);
+        const auto* tempoMap = currentTempoMap();
+        const auto& project = ProjectManager::getInstance().getCurrentProjectInfo();
+        int index = 0;
+        for (const auto trackId : trackIds) {
+            ++index;
+            OfflineRenderRequest request;
+            if (auto why = BounceTrackRangeCommand::fillRender(request, trackId, range, target);
+                why.isNotEmpty()) {
+                if (firstRefusal.isEmpty())
+                    firstRefusal = why;
+                continue;
+            }
+
+            InsertCaptureScope captureScope;
+            if (BounceTrackRangeCommand::needsInsertCapture(trackId, target)) {
+                if (!runInsertCapturePass(
+                        *engine, timelineSecondsForBeat(range.startBeats, tempoMap),
+                        timelineSecondsForBeat(range.endBeats, tempoMap), project.sampleRate)) {
+                    auto* service = engine->getInsertRenderCapture();
+                    cancelled = service == nullptr ||
+                                service->getLastPassError() == InsertRenderCapture::PassError::None;
+                    if (!cancelled && firstRefusal.isEmpty())
+                        firstRefusal =
+                            "Bounce failed: couldn't capture the external insert return.";
+                    break;
+                }
+                captureScope.service = engine->getInsertRenderCapture();
+            }
+
+            const auto* track = TrackManager::getInstance().getTrack(trackId);
+            auto title = (target == TrackBounceTarget::InPlace ? "Bouncing In Place: "
+                                                               : "Bouncing To New Track: ") +
+                         (track != nullptr ? track->name : juce::String());
+            if (trackIds.size() > 1)
+                title << " (" << index << " of " << static_cast<int>(trackIds.size()) << ")";
+            auto session = engine->createOfflineRenderSession(false);
+            RenderProgressWindow progress(title, session ? session->createTask(request) : nullptr);
+            const bool finished = progress.runThread();
+            if (!finished || !progress.wasSuccessful()) {
+                request.destination.deleteFile();
+                cancelled = !finished;
+                if (finished && firstRefusal.isEmpty())
+                    firstRefusal = "Bounce failed: couldn't write the audio file "
+                                   "(the disk may be full or unwritable):\n" +
+                                   request.destination.getFullPathName();
+                if (cancelled)
+                    break;
+                continue;
+            }
+            rendered.push_back({trackId, request.destination});
+        }
     }
 
-    // Delete the new track
-    if (newTrackId_ != INVALID_TRACK_ID) {
-        TrackManager::getInstance().deleteTrack(newTrackId_);
-        newTrackId_ = INVALID_TRACK_ID;
+    // A cancel keeps nothing, so one undo never holds half a selection.
+    if (cancelled) {
+        for (const auto& [trackId, file] : rendered)
+            file.deleteFile();
+        return {};
     }
 
-    // Delete the rendered file
-    if (renderedFile_.existsAsFile()) {
-        renderedFile_.deleteFile();
-    }
-
-    success_ = false;
+    auto& undo = UndoManager::getInstance();
+    undo.beginCompoundOperation(target == TrackBounceTarget::InPlace ? "Bounce In Place"
+                                                                     : "Bounce To New Track");
+    for (const auto& [trackId, file] : rendered)
+        undo.executeCommand(
+            std::make_unique<BounceTrackRangeCommand>(trackId, range, target, file));
+    undo.endCompoundOperation();
+    return firstRefusal;
 }
 
 // ============================================================================
@@ -2590,6 +3187,22 @@ void BounceToNewTrackCommand::undo() {
 FlattenMidiClipCommand::FlattenMidiClipCommand(ClipId clipId) : clipId_(clipId) {}
 
 void FlattenMidiClipCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    states_.watchClip(clipId_);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> FlattenMidiClipCommand::editForm() const {
+    return states_.form();
+}
+
+void FlattenMidiClipCommand::run() {
     auto& clipManager = ClipManager::getInstance();
     auto* clip = clipManager.getClip(clipId_);
     if (!clip || !clip->isMidi())
@@ -2694,6 +3307,23 @@ std::vector<ClipId> FlattenClipStackCommand::collectStack(ClipId anchorClipId) {
 }
 
 void FlattenClipStackCommand::execute() {
+    // A redo puts back what the first run made, so later steps find the ids they named.
+    if (states_.hasAfter()) {
+        states_.restoreAfter();
+        return;
+    }
+    if (const auto* anchor = ClipManager::getInstance().getClip(anchorId_))
+        states_.watchTrack(anchor->trackId);
+    states_.captureBefore();
+    run();
+    states_.captureAfter();
+}
+
+std::optional<EditForm> FlattenClipStackCommand::editForm() const {
+    return states_.form();
+}
+
+void FlattenClipStackCommand::run() {
     auto& clipManager = ClipManager::getInstance();
 
     const auto stack = collectStack(anchorId_);
@@ -2742,6 +3372,7 @@ void FlattenClipStackCommand::execute() {
     std::vector<MidiChannelPressureData> mergedChannelPressure;
     std::vector<MidiPolyAftertouchData> mergedPolyAftertouch;
     std::vector<MidiProgramChangeData> mergedProgramChanges;
+    ExtensionLanes mergedExtensionLanes;
 
     for (const auto& member : members) {
         // Unroll first: what a looped clip plays is its expanded note list, and
@@ -2802,6 +3433,15 @@ void FlattenClipStackCommand::execute() {
             moved.beatPosition = timelineBeat - mergedStart;
             mergedProgramChanges.push_back(moved);
         }
+        for (const auto& [id, events] : flattened.extensionLanes)
+            for (const auto& event : events) {
+                const double timelineBeat = flattened.placement.startBeat + event.beatPosition;
+                if (!playsAt(span, timelineBeat))
+                    continue;
+                auto moved = event;
+                moved.beatPosition = timelineBeat - mergedStart;
+                mergedExtensionLanes[id].push_back(std::move(moved));
+            }
     }
 
     std::sort(mergedNotes.begin(), mergedNotes.end(),
@@ -2826,9 +3466,12 @@ void FlattenClipStackCommand::execute() {
     target->midiChannelPressureData = std::move(mergedChannelPressure);
     target->midiPolyAftertouchData = std::move(mergedPolyAftertouch);
     target->midiProgramChangeData = std::move(mergedProgramChanges);
-    target->loopEnabled = false;
-    target->midiOffset = 0.0;
-    target->midiTrimOffset = 0.0;
+    for (auto& [id, events] : mergedExtensionLanes)
+        std::ranges::stable_sort(events, {}, &ExtensionLaneEvent::beatPosition);
+    target->extensionLanes = std::move(mergedExtensionLanes);
+    // The members numbered their events apart, so the merged set repeats ids.
+    target->ensureMidiEventIds();
+    MidiClipEdit::clear(*target);
     ClipOperations::setBeatPlacement(*target, mergedStart, mergedEnd - mergedStart,
                                      isValidBpm(bpm) ? bpm : 120.0);
 
@@ -2842,15 +3485,7 @@ void FlattenClipStackCommand::undo() {
 
     auto& clipManager = ClipManager::getInstance();
 
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-    for (const auto& clip : arrangementSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, arrangementSnapshot_);
     executed_ = false;
 }
 
@@ -2872,14 +3507,7 @@ void RecordSessionToArrangementCommand::execute() {
         snapshotCaptured_ = true;
     } else {
         // Redo: restore post-recording state
-        auto currentClips = clipManager.getArrangementClips();
-        for (const auto& clip : currentClips) {
-            clipManager.deleteClip(clip.id);
-        }
-        for (const auto& clip : postRecordSnapshot_) {
-            clipManager.restoreClip(clip);
-        }
-        clipManager.forceNotifyClipsChanged();
+        replaceArrangement(clipManager, postRecordSnapshot_);
     }
 }
 
@@ -2887,14 +3515,7 @@ void RecordSessionToArrangementCommand::undo() {
     auto& clipManager = ClipManager::getInstance();
 
     // Restore arrangement to pre-recording state
-    auto currentClips = clipManager.getArrangementClips();
-    for (const auto& clip : currentClips) {
-        clipManager.deleteClip(clip.id);
-    }
-    for (const auto& clip : preRecordSnapshot_) {
-        clipManager.restoreClip(clip);
-    }
-    clipManager.forceNotifyClipsChanged();
+    replaceArrangement(clipManager, preRecordSnapshot_);
 }
 
 // ============================================================================
@@ -2929,6 +3550,7 @@ void RecordTakeCommand::undo() {
 
 void RecordTakeCommand::replaceWith(const std::vector<ClipInfo>& clips) {
     auto& clipManager = ClipManager::getInstance();
+    const ClipManager::BatchScope batch;
     for (const auto clipId : clipManager.getClipsOnTrack(trackId_, view_))
         clipManager.deleteClip(clipId);
     for (const auto& clip : clips)
@@ -2940,19 +3562,18 @@ void RecordTakeCommand::replaceWith(const std::vector<ClipInfo>& clips) {
 // Slice Utilities
 // ============================================================================
 
-void sliceClipAtTimes(ClipId clipId, const std::vector<double>& splitTimes, double tempo) {
-    if (splitTimes.empty())
+void sliceClipAtBeats(ClipId clipId, const std::vector<double>& splitBeats, double tempo) {
+    if (splitBeats.empty())
         return;
 
     auto& undoManager = UndoManager::getInstance();
     undoManager.beginCompoundOperation("Slice Clip");
 
     ClipId currentClipId = clipId;
+    const double bpm = resolveTimelineBpm(tempo);
 
-    for (double splitTime : splitTimes) {
-        const double bpm = resolveTimelineBpm(tempo);
-        auto cmd = std::make_unique<SplitClipCommand>(currentClipId,
-                                                      BeatPosition{splitTime * bpm / 60.0}, bpm);
+    for (double splitBeat : splitBeats) {
+        auto cmd = std::make_unique<SplitClipCommand>(currentClipId, BeatPosition{splitBeat}, bpm);
         auto* cmdPtr = cmd.get();
         undoManager.executeCommand(std::move(cmd));
         currentClipId = cmdPtr->getRightClipId();
@@ -2972,48 +3593,39 @@ void sliceClipAtWarpMarkers(ClipId clipId, double tempo) {
     if (markers.size() <= 2)
         return;  // Only boundary markers
 
-    // Disable warp before splitting — splitClip uses a linear formula
-    // (tempo/source interpretation BPM or speedRatio) to compute source offsets, but warp
-    // markers define a non-linear mapping.  With warp off the linear formula
-    // is correct, so we convert marker sourceTime values to the linear
-    // timeline domain.
+    // Splits map source offsets linearly, which warp markers do not; with warp off
+    // each marker's sourceTime converts to a linear timeline beat.
     if (auto* warpEvent = clip->primaryEvent()) {
         warpEvent->warpEnabled = false;
         warpEvent->warpMarkers.clear();
     }
 
     const double bpm = resolveTimelineBpm(tempo);
-    double clipStart = clip->getTimelineStart(bpm);
-    double clipEnd = clip->getTimelineEnd(bpm);
-    double clipOffset = magda::audioEventRef(*clip).anchorSeconds();
+    const double clipStart = clip->placement.startBeat;
+    const double clipEnd = clip->placement.endBeat();
+    const auto& event = magda::audioEventRef(*clip);
+    const auto* tempoMap = ClipManager::getInstance().tempoMap();
 
-    std::vector<double> splitTimes;
-    splitTimes.reserve(markers.size());
+    std::vector<double> splitBeats;
+    splitBeats.reserve(markers.size());
 
     // Skip first and last markers (boundary markers at 0 and file end).
-    // Convert each marker's sourceTime to a linear timeline position using
-    // the inverse of splitClip's offset formula.
     for (size_t i = 1; i + 1 < markers.size(); ++i) {
-        double sourceDelta = markers[i].sourceTime - clipOffset;
-        double splitTime = NAN;
-        if (magda::audioEventRef(*clip).autoTempo && magda::audioEventRef(*clip).interpBpm > 0.0) {
-            splitTime = clipStart + sourceDelta * magda::audioEventRef(*clip).interpBpm / bpm;
-        } else {
-            splitTime = clipStart + sourceDelta / magda::audioEventRef(*clip).speedRatio;
-        }
-        if (splitTime > clipStart && splitTime < clipEnd) {
-            splitTimes.push_back(splitTime);
+        const double splitBeat = ClipOperations::unloopedTimelineBeat(
+            *clip, event, markers[i].sourceTime, bpm, tempoMap);
+        if (splitBeat > clipStart && splitBeat < clipEnd) {
+            splitBeats.push_back(splitBeat);
         }
     }
 
-    std::sort(splitTimes.begin(), splitTimes.end());
-    splitTimes.erase(std::unique(splitTimes.begin(), splitTimes.end()), splitTimes.end());
+    std::sort(splitBeats.begin(), splitBeats.end());
+    splitBeats.erase(std::unique(splitBeats.begin(), splitBeats.end()), splitBeats.end());
 
-    sliceClipAtTimes(clipId, splitTimes, tempo);
+    sliceClipAtBeats(clipId, splitBeats, tempo);
 }
 
-void sliceClipAtGrid(ClipId clipId, double gridInterval, double tempo) {
-    if (gridInterval <= 0.0)
+void sliceClipAtGrid(ClipId clipId, double gridBeats, double tempo) {
+    if (gridBeats <= 0.0)
         return;
 
     auto* clip = ClipManager::getInstance().getClip(clipId);
@@ -3026,29 +3638,23 @@ void sliceClipAtGrid(ClipId clipId, double gridInterval, double tempo) {
         warpEvent->warpMarkers.clear();
     }
 
-    const double bpm = resolveTimelineBpm(tempo);
-    double clipStart = clip->getTimelineStart(bpm);
-    double clipEnd = clip->getTimelineEnd(bpm);
+    const double clipStart = clip->placement.startBeat;
+    const double clipEnd = clip->placement.endBeat();
 
-    double startK = std::ceil(clipStart / gridInterval);
-    double iterStart = startK * gridInterval;
-
-    std::vector<double> splitTimes;
-    for (double t = iterStart; t < clipEnd; t += gridInterval) {
-        if (t > clipStart && t < clipEnd)
-            splitTimes.push_back(t);
+    // Each line is a multiple of the grid, not a running sum, so none drifts off it.
+    std::vector<double> splitBeats;
+    for (double k = std::ceil(clipStart / gridBeats);; k += 1.0) {
+        const double beat = k * gridBeats;
+        if (beat >= clipEnd)
+            break;
+        if (beat > clipStart)
+            splitBeats.push_back(beat);
     }
 
-    sliceClipAtTimes(clipId, splitTimes, tempo);
+    sliceClipAtBeats(clipId, splitBeats, tempo);
 }
 
 namespace {
-
-struct SliceRegion {
-    double sourceStart;
-    double sourceEnd;
-    double timelinePos;
-};
 
 void prepareDrumGridAdsrMacros(DeviceInfo& drumGridDevice) {
     static constexpr std::array<const char*, 4> kMacroNames = {"Attack", "Decay", "Sustain",
@@ -3118,8 +3724,8 @@ void linkAssignedDrumGridSamplerAdsrMacros(DeviceInfo& drumGridDevice, TrackId t
  * Core helper: given pre-computed slice regions, create a DrumGrid
  * track, load each region to a pad, and write a MIDI clip.
  */
-void buildDrumGridFromSlices(const std::vector<SliceRegion>& slices, const ClipInfo& clip,
-                             const juce::File& audioFile, double tempo) {
+void buildDrumGridFromSlices(const std::vector<DrumGridSlice>& slices, const ClipInfo& clip,
+                             const juce::File& audioFile) {
     if (slices.empty())
         return;
 
@@ -3127,10 +3733,7 @@ void buildDrumGridFromSlices(const std::vector<SliceRegion>& slices, const ClipI
     numSlices = std::min(numSlices, kPadCount);
 
     // Read before any edit: creating tracks and clips can move the clip's storage.
-    const double bpm = resolveTimelineBpm(tempo);
-    const double clipStart = clip.getTimelineStart(bpm);
-    const double clipEnd = clip.getTimelineEnd(bpm);
-    const double clipLength = clip.getTimelineLength(bpm);
+    const auto placement = clip.placement;
 
     // Create Instrument track with DrumGridPlugin
     auto& trackManager = TrackManager::getInstance();
@@ -3145,6 +3748,8 @@ void buildDrumGridFromSlices(const std::vector<SliceRegion>& slices, const ClipI
     dgDevice.pluginId = "drumgrid";
     dgDevice.format = PluginFormat::Internal;
     dgDevice.isInstrument = true;
+    dgDevice.padPage = 0;  // The slices fill the pads from C0, so open where they start.
+    dgDevice.selectedPad = 0;
     DeviceId drumGridDeviceId = trackManager.addDeviceToTrack(newTrackId, dgDevice);
     if (drumGridDeviceId == INVALID_DEVICE_ID)
         return;
@@ -3182,23 +3787,18 @@ void buildDrumGridFromSlices(const std::vector<SliceRegion>& slices, const ClipI
 
     // Create MIDI clip with notes triggering each pad
     auto& clipManager = ClipManager::getInstance();
-    ClipId midiClipId = clipManager.createMidiClip(newTrackId, clipStart, clipLength);
+    ClipId midiClipId =
+        clipManager.createMidiClipBeats(newTrackId, placement.startBeat, placement.lengthBeats);
     if (midiClipId == INVALID_CLIP_ID)
         return;
 
-    double beatsPerSecond = bpm / 60.0;
-
     for (int i = 0; i < numSlices; ++i) {
         const auto& slice = slices[static_cast<size_t>(i)];
-        double noteStartTime = slice.timelinePos - clipStart;
-        double noteStartBeat = noteStartTime * beatsPerSecond;
+        const double noteStartBeat = std::max(slice.clipBeat, 0.0);
+        const double nextBeat = (i + 1 < numSlices) ? slices[static_cast<size_t>(i) + 1].clipBeat
+                                                    : placement.lengthBeats;
+        double noteLengthBeats = nextBeat - slice.clipBeat;
 
-        double nextTimeline =
-            (i + 1 < numSlices) ? slices[static_cast<size_t>(i) + 1].timelinePos : clipEnd;
-        double noteDuration = nextTimeline - slice.timelinePos;
-        double noteLengthBeats = noteDuration * beatsPerSecond;
-
-        noteStartBeat = std::max(noteStartBeat, 0.0);
         if (noteLengthBeats <= 0.0)
             noteLengthBeats = 0.01;
 
@@ -3215,71 +3815,95 @@ void buildDrumGridFromSlices(const std::vector<SliceRegion>& slices, const ClipI
 
 }  // namespace
 
-void sliceWarpMarkersToDrumGrid(ClipId clipId, double tempo) {
-    auto* clip = ClipManager::getInstance().getClip(clipId);
-    if (!clip || !clip->isAudio() || magda::audioEventRef(*clip).sourceFilePath().isEmpty())
-        return;
+namespace {
 
-    auto markers = getClipWarpMarkers(clipId);
-    if (markers.size() <= 2)
-        return;
+/// Under one sample at any rate: a slice this short holds no audio (#3654).
+constexpr double kMinSliceSeconds = 1.0e-6;
 
-    juce::File audioFile(magda::audioEventRef(*clip).sourceFilePath());
-    if (!audioFile.existsAsFile())
-        return;
+}  // namespace
 
-    const double bpm = resolveTimelineBpm(tempo);
-    double clipStart = clip->getTimelineStart(bpm);
-    double clipEnd = clip->getTimelineEnd(bpm);
-    double clipOffset = magda::audioEventRef(*clip).anchorSeconds();
-
-    // Build sorted interior marker source times
-    std::vector<double> interiorSourceTimes;
-    interiorSourceTimes.reserve(markers.size());
-    for (size_t i = 1; i + 1 < markers.size(); ++i) {
-        interiorSourceTimes.push_back(markers[i].sourceTime);
-    }
-    std::sort(interiorSourceTimes.begin(), interiorSourceTimes.end());
-
-    // Build region boundaries: [first boundary, interior..., last boundary]
-    double regionStart = markers.front().sourceTime;
-    double regionEnd = markers.back().sourceTime;
+std::vector<DrumGridSlice> drumGridSlicesAtMarkers(const ClipInfo& clip,
+                                                   const std::vector<WarpMarker>& markers,
+                                                   double bpm) {
+    if (!clip.isAudio() || markers.size() <= 2 || !isValidBpm(bpm))
+        return {};
 
     std::vector<double> boundaries;
-    boundaries.push_back(regionStart);
-    for (double t : interiorSourceTimes) {
-        if (t > regionStart && t < regionEnd)
-            boundaries.push_back(t);
+    boundaries.reserve(markers.size());
+    for (const auto& marker : markers)
+        boundaries.push_back(marker.sourceTime);
+    std::sort(boundaries.begin(), boundaries.end());
+
+    // Through the clip's warp: a warped clip reads its source at no single rate.
+    const auto sourceMap =
+        ClipSourceMap::of(clip, bpm, magda::audioEventRef(clip).sourceSampleRate());
+    if (!sourceMap)
+        return {};
+    constexpr int kSteps = 4096;
+    const double lengthBeats = clip.placement.endBeat() - clip.placement.startBeat;
+
+    // Cut to what the clip plays: a region outside it would load a pad with nothing heard.
+    double playedStart = std::numeric_limits<double>::infinity();
+    double playedEnd = -std::numeric_limits<double>::infinity();
+    for (int i = 0; i <= kSteps; ++i) {
+        const double source = sourceMap->sourceSecondsAt(lengthBeats * i / kSteps);
+        playedStart = std::min(playedStart, source);
+        playedEnd = std::max(playedEnd, source);
     }
-    boundaries.push_back(regionEnd);
 
-    auto sourceToTimeline = [&](double sourceTime) -> double {
-        double sourceDelta = sourceTime - clipOffset;
-        if (magda::audioEventRef(*clip).autoTempo && magda::audioEventRef(*clip).interpBpm > 0.0)
-            return clipStart + sourceDelta * magda::audioEventRef(*clip).interpBpm / bpm;
-        else
-            return clipStart + sourceDelta / magda::audioEventRef(*clip).speedRatio;
-    };
-
-    std::vector<SliceRegion> slices;
+    std::vector<DrumGridSlice> slices;
     for (size_t i = 0; i + 1 < boundaries.size(); ++i) {
-        double tlPos = sourceToTimeline(boundaries[i]);
-        if (tlPos >= clipEnd)
-            break;
-        double tlEnd = sourceToTimeline(boundaries[i + 1]);
-        if (tlEnd <= clipStart)
+        const double start = std::max(boundaries[i], playedStart);
+        const double end = std::min(boundaries[i + 1], playedEnd);
+        if (end - start <= kMinSliceSeconds)
             continue;
-        slices.push_back({boundaries[i], boundaries[i + 1], tlPos});
+        const auto beats = sourceMap->clipBeatsOf(start, 0.0, lengthBeats, kSteps);
+        const double beat = beats.empty() ? 0.0 : beats.front();
+        slices.push_back({start, end, beat});
     }
 
-    buildDrumGridFromSlices(slices, *clip, audioFile, tempo);
+    return slices;
 }
 
-void sliceAtGridToDrumGrid(ClipId clipId, double gridInterval, double tempo) {
-    if (gridInterval <= 0.0)
-        return;
+std::vector<DrumGridSlice> drumGridSlicesAtGrid(const ClipInfo& clip, double gridBeats,
+                                                double bpm) {
+    if (!clip.isAudio() || gridBeats <= 0.0 || !isValidBpm(bpm))
+        return {};
 
-    auto* clip = ClipManager::getInstance().getClip(clipId);
+    const auto sourceMap =
+        ClipSourceMap::of(clip, bpm, magda::audioEventRef(clip).sourceSampleRate());
+    if (!sourceMap)
+        return {};
+    const double startBeat = clip.placement.startBeat;
+    const double lengthBeats = clip.placement.endBeat() - startBeat;
+
+    // Multiples of the grid, as sliceClipAtGrid cuts; a line a rounding error from
+    // either end would cut a slice of no length.
+    const double tolerance = gridBeats * 1.0e-6;
+    std::vector<double> beats{0.0};
+    for (double k = std::ceil(startBeat / gridBeats);; k += 1.0) {
+        const double beat = (k * gridBeats) - startBeat;
+        if (beat >= lengthBeats - tolerance)
+            break;
+        if (beat > tolerance)
+            beats.push_back(beat);
+    }
+    beats.push_back(lengthBeats);
+
+    // Through the clip's warp; a slice ending on a loop's wrap reads up to the wrap.
+    std::vector<DrumGridSlice> slices;
+    for (size_t i = 0; i + 1 < beats.size(); ++i) {
+        const double start = sourceMap->sourceSecondsAt(beats[i]);
+        double end = sourceMap->sourceSecondsAt(beats[i + 1]);
+        if (end <= start)
+            end = sourceMap->sourceSecondsAt(beats[i + 1] - tolerance);
+        slices.push_back({start, end, beats[i]});
+    }
+    return slices;
+}
+
+void sliceWarpMarkersToDrumGrid(ClipId clipId, double tempo) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
     if (!clip || !clip->isAudio() || magda::audioEventRef(*clip).sourceFilePath().isEmpty())
         return;
 
@@ -3287,41 +3911,22 @@ void sliceAtGridToDrumGrid(ClipId clipId, double gridInterval, double tempo) {
     if (!audioFile.existsAsFile())
         return;
 
-    const double bpm = resolveTimelineBpm(tempo);
-    double clipStart = clip->getTimelineStart(bpm);
-    double clipEnd = clip->getTimelineEnd(bpm);
-    double clipOffset = magda::audioEventRef(*clip).anchorSeconds();
+    buildDrumGridFromSlices(
+        drumGridSlicesAtMarkers(*clip, getClipWarpMarkers(clipId), resolveTimelineBpm(tempo)),
+        *clip, audioFile);
+}
 
-    // Convert timeline grid lines to source-file boundaries
-    auto timelineToSource = [&](double timelinePos) -> double {
-        double delta = timelinePos - clipStart;
-        if (magda::audioEventRef(*clip).autoTempo && magda::audioEventRef(*clip).interpBpm > 0.0)
-            return clipOffset + delta * bpm / magda::audioEventRef(*clip).interpBpm;
-        else
-            return clipOffset + delta * magda::audioEventRef(*clip).speedRatio;
-    };
+void sliceAtGridToDrumGrid(ClipId clipId, double gridBeats, double tempo) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    if (!clip || !clip->isAudio() || magda::audioEventRef(*clip).sourceFilePath().isEmpty())
+        return;
 
-    // Build timeline grid positions within the clip
-    double startK = std::ceil(clipStart / gridInterval);
-    double iterStart = startK * gridInterval;
+    juce::File audioFile(magda::audioEventRef(*clip).sourceFilePath());
+    if (!audioFile.existsAsFile())
+        return;
 
-    std::vector<double> gridTimes;
-    gridTimes.push_back(clipStart);  // Always start at clip start
-    for (double t = iterStart; t < clipEnd; t += gridInterval) {
-        if (t > clipStart && t < clipEnd)
-            gridTimes.push_back(t);
-    }
-    gridTimes.push_back(clipEnd);  // Always end at clip end
-
-    // Convert to slice regions
-    std::vector<SliceRegion> slices;
-    for (size_t i = 0; i + 1 < gridTimes.size(); ++i) {
-        double srcStart = timelineToSource(gridTimes[i]);
-        double srcEnd = timelineToSource(gridTimes[i + 1]);
-        slices.push_back({srcStart, srcEnd, gridTimes[i]});
-    }
-
-    buildDrumGridFromSlices(slices, *clip, audioFile, tempo);
+    buildDrumGridFromSlices(drumGridSlicesAtGrid(*clip, gridBeats, resolveTimelineBpm(tempo)),
+                            *clip, audioFile);
 }
 
 }  // namespace magda

@@ -6,6 +6,7 @@
 #include "ChainNodeDeletion.hpp"
 #include "audio/plugins/AnalysisTelemetry.hpp"
 #include "core/DeviceStateCommands.hpp"
+#include "core/PluginPreferences.hpp"
 #include "core/SelectionManager.hpp"
 #include "core/TrackCommands.hpp"
 #include "core/TrackManager.hpp"
@@ -16,6 +17,7 @@
 #include "custom_ui/SpectrumAnalyzerUI.hpp"
 #include "engine/AudioEngine.hpp"
 #include "ui/components/common/SvgButton.hpp"
+#include "ui/dialogs/ParameterConfigDialog.hpp"
 
 namespace magda::daw::ui {
 
@@ -90,6 +92,14 @@ void showDeviceSlotContextMenu(juce::Component& owner, const magda::ChainNodePat
         selection.isChainNodeSelected(nodePath) && selection.getSelectedChainNodes().size() > 1;
     menu.addItem(1, hasMultiSelection ? "Add Selection to New Rack" : "Add to New Rack");
 
+    // The plug-in browser's dialog, for the plug-in this device hosts (#3623).
+    juce::String configId, configName;
+    if (const auto* device = magda::TrackManager::getInstance().getDeviceInChainByPath(nodePath)) {
+        configId = magda::PluginPreferences::identifierForDevice(*device);
+        configName = device->name;
+    }
+    menu.addItem(2, "Configure Parameters...", configId.isNotEmpty());
+
     menu.addSeparator();
     menu.addItem(100, "Delete");
 
@@ -99,20 +109,22 @@ void showDeviceSlotContextMenu(juce::Component& owner, const magda::ChainNodePat
     auto selectedPaths = hasMultiSelection ? selection.getSelectedChainNodes()
                                            : std::vector<magda::ChainNodePath>{path};
 
-    menu.showMenuAsync(
-        juce::PopupMenu::Options(), [safeOwner, path, callback, selectedPaths](int result) {
-            if (safeOwner == nullptr || result == 0)
-                return;
+    menu.showMenuAsync(juce::PopupMenu::Options(), [safeOwner, path, callback, selectedPaths,
+                                                    configId, configName](int result) {
+        if (safeOwner == nullptr || result == 0)
+            return;
 
-            if (result == 1) {
-                magda::UndoManager::getInstance().executeCommand(
-                    std::make_unique<magda::WrapChainElementsInRackCommand>(selectedPaths));
-            } else if (result == 100) {
-                deleteChainNodes(chainNodesToDelete(path));
-                if (callback)
-                    juce::MessageManager::callAsync(callback);
-            }
-        });
+        if (result == 1) {
+            magda::UndoManager::getInstance().executeCommand(
+                std::make_unique<magda::WrapChainElementsInRackCommand>(selectedPaths));
+        } else if (result == 2) {
+            ParameterConfigDialog::showForPlugin(configId, configName, safeOwner.getComponent());
+        } else if (result == 100) {
+            deleteChainNodes(chainNodesToDelete(path));
+            if (callback)
+                juce::MessageManager::callAsync(callback);
+        }
+    });
 }
 
 }  // namespace magda::daw::ui

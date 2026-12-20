@@ -3,6 +3,7 @@ target_sources(magda_daw_app PRIVATE
     MainWindowMenus.cpp
     MainWindowCommands.cpp
     MainWindowExport.cpp
+    WindowCapture.cpp
     MenuManager.cpp
     FloatingWindows.cpp
     CpuLoadWindow.cpp
@@ -10,5 +11,6 @@ target_sources(magda_daw_app PRIVATE
     FloatingWindows.hpp
     CpuLoadWindow.hpp
     MainWindow.hpp
+    WindowCapture.hpp
     MenuManager.hpp
 )

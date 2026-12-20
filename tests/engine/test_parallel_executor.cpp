@@ -1405,7 +1405,7 @@ TEST_CASE("A plan swap carries what the differ matched, and renders the same eit
 
 /// Hidden: a measurement, not a check. Wall clock is a property of the machine
 /// it runs on, so this asserts nothing and prints what it saw. Run it with
-/// `magda_tests "[bench]"`, and read it as scaling rather than as CPU: the test
+/// `magda_engine_tests "[bench]"`, and read it as scaling rather than as CPU: the test
 /// binary is a debug build, so the ops are slower than they will ever be in
 /// release and the schedule looks cheaper by comparison than it is.
 TEST_CASE("How a heavy graph scales across threads", "[.][bench]") {

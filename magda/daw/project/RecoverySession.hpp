@@ -46,17 +46,23 @@ class RecoverySession {
     std::vector<RecoveryEntry> entries(bool includeLive = false) const;
 
     bool write(RecoveryEntry entry, const std::function<bool(const juce::File&)>& writer);
+    /// Where the next snapshot goes, or none before the session is ready.
+    juce::File nextSnapshot() const;
+    /// Makes @p written, a snapshot written to nextSnapshot(), the session's in place of the last.
+    bool commit(RecoveryEntry entry, const juce::File& written);
     bool adopt(const RecoveryEntry& entry);
     bool markOffered(const RecoveryEntry& entry);
     bool discard(const RecoveryEntry& entry);
     void clear();
     void finish(const juce::File& copiedRoot = {});
-    void pruneEmptySessions(juce::Time cutoff);
+    /// Removes every unlocked session that holds no snapshot and is a minute older than @p now.
+    void pruneEmptySessions(juce::Time now = juce::Time::getCurrentTime());
 
   private:
     static RecoveryEntry read(const juce::File& directory);
     static bool save(const RecoveryEntry& entry);
     bool belongsToStore(const RecoveryEntry& entry) const;
+    void removeIfEmpty();
 
     juce::File root_;
     juce::File directory_;

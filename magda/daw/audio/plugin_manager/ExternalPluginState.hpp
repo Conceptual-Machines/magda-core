@@ -308,16 +308,8 @@ struct ExternalPluginSnapshot {
  * contents. Symmetry aside, it is what keeps the commit a separate step the
  * caller can refuse.
  *
- * Message thread, and the plugin is suspended across the whole read: a plugin
- * asked to describe itself mid-block is entitled to answer with half of one state and half of
- * another, and that applies to its parameter values and its portable preset as much as to its
- * chunk.
- *
- * Suspension is only worth anything because the host honours it. A block that
- * arrives while this is in flight passes through without touching the plugin at
- * all, parameter writes included (EngineExternalDevice::process), which is what
- * makes suspendProcessing() wait for one already in progress rather than merely
- * set a flag nobody reads.
+ * Message thread, while the plugin keeps processing: VST3 and AU expect a state read during
+ * playback, and a suspension here silenced the plugin for the whole read (#3702).
  *
  * Nullopt when the plugin threw describing itself. The records have to agree
  * with each other -- the array is the baseline the chunk overlays -- so a read

@@ -22,10 +22,16 @@ namespace magda::daw::audio::engine_adapter {
 
 namespace {
 
+/// Every instance's skipped blocks, for engine.health.
+std::atomic<std::uint64_t> skippedEverywhere{0};
+
 /// What an encoded event costs before its own bytes, as EngineMagdaDevice
 /// derives it.
 constexpr int kMidiEventOverheadBytes =
     magda::engine::kMidiShortMessageBytes - 3;  // a short message is three bytes of data
+
+/// The most the held releases add to a block: every note and both controllers on each channel.
+constexpr int kHeldReleaseBytes = 16 * (128 + 3) * magda::engine::kMidiShortMessageBytes;
 
 /// Below this the dry level is off and the mix is skipped.
 constexpr float kDryLevelFloor = 0.00004f;
@@ -546,6 +552,9 @@ bool EngineExternalDevice::editsFenced() const {
 }
 
 bool EngineExternalDevice::fenceParameterEdits() {
+    if (isRendered() && awaitRenderedBlock())
+        return true;
+
     const juce::ScopedLock lock(instance_->getCallbackLock());
     if (applyParameterEdits())
         edits_->wakeHost();
@@ -564,6 +573,30 @@ bool EngineExternalDevice::fenceParameterEdits() {
 
     awaitingBlock_.store(false, std::memory_order_release);
     return true;
+}
+
+bool EngineExternalDevice::awaitRenderedBlock() const {
+    if (!prepared_ || preparedBlockSize_ <= 0)
+        return editsFenced();
+
+    // The block in flight and the next one. A rendered device that misses both is not being
+    // rendered now, whatever the plan says.
+    const auto blockMs = 1000.0 * preparedBlockSize_ / sampleRate_;
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 2.0 * blockMs;
+    while (!editsFenced()) {
+        if (juce::Time::getMillisecondCounterHiRes() >= deadline)
+            return false;
+        juce::Thread::sleep(1);
+    }
+    return true;
+}
+
+std::uint64_t EngineExternalDevice::skippedBlocks() const {
+    return skippedBlocks_.load(std::memory_order_relaxed);
+}
+
+std::uint64_t EngineExternalDevice::totalSkippedBlocks() {
+    return skippedEverywhere.load(std::memory_order_relaxed);
 }
 
 bool EngineExternalDevice::applyParameterEdits() {
@@ -669,7 +702,7 @@ void EngineExternalDevice::prepare(const magda::engine::RenderContext& context) 
 
     // What comes in, plus room for a plugin that answers with more.
     midi_.ensureSize(static_cast<std::size_t>(midiInputBoundBytes_) +
-                     magda::engine::kMaxMidiBytesPerPort);
+                     magda::engine::kMaxMidiBytesPerPort + kHeldReleaseBytes);
 }
 
 void EngineExternalDevice::reset() {
@@ -685,7 +718,7 @@ void EngineExternalDevice::setMidiInputBoundBytes(int bytes) {
 
     if (prepared_)
         midi_.ensureSize(static_cast<std::size_t>(midiInputBoundBytes_) +
-                         magda::engine::kMaxMidiBytesPerPort);
+                         magda::engine::kMaxMidiBytesPerPort + kHeldReleaseBytes);
 }
 
 void EngineExternalDevice::setMidiOutputBoundBytes(int bytes) {
@@ -763,9 +796,58 @@ void EngineExternalDevice::readMidiIn(const juce::MidiBuffer& in, bool allNotesO
     if (allNotesOff)
         for (int channel = 1; channel <= 16; ++channel)
             midi_.addEvent(juce::MidiMessage::allNotesOff(channel), 0);
+    sendHeldReleases();
 
     for (const auto metadata : in)
         midi_.addEvent(metadata.data, metadata.numBytes, metadata.samplePosition);
+}
+
+void EngineExternalDevice::holdReleases(const juce::MidiBuffer& in, bool allNotesOff) {
+    if (allNotesOff)
+        heldAllNotesOffs_.set();
+
+    for (const auto metadata : in) {
+        if (metadata.numBytes < 3)
+            continue;
+        const auto type = metadata.data[0] & 0xf0;
+        const auto channel = static_cast<std::size_t>(metadata.data[0] & 0x0f);
+        const auto data1 = metadata.data[1] & 0x7f;
+        const auto data2 = metadata.data[2] & 0x7f;
+        if (type == 0x80 || (type == 0x90 && data2 == 0)) {
+            heldNoteOffs_.set(channel * 128 + static_cast<std::size_t>(data1));
+        } else if (type == 0xb0 && data1 == 64) {
+            // A lift is kept even if the pedal goes down again: it ends what it was sustaining.
+            const bool down = data2 >= 64;
+            if (!down)
+                heldSustainUps_.set(channel);
+            heldSustainDowns_.set(channel, down && heldSustainUps_.test(channel));
+        } else if (type == 0xb0 && (data1 == 120 || data1 == 123)) {
+            heldAllNotesOffs_.set(channel);
+        }
+    }
+}
+
+void EngineExternalDevice::sendHeldReleases() {
+    if (heldNoteOffs_.none() && heldSustainUps_.none() && heldAllNotesOffs_.none())
+        return;
+    // Same-time events keep the order they are added: lift, note-offs, then the pedal back down.
+
+    for (int channel = 0; channel < 16; ++channel) {
+        const auto index = static_cast<std::size_t>(channel);
+        if (heldAllNotesOffs_.test(index))
+            midi_.addEvent(juce::MidiMessage::allNotesOff(channel + 1), 0);
+        if (heldSustainUps_.test(index))
+            midi_.addEvent(juce::MidiMessage::controllerEvent(channel + 1, 64, 0), 0);
+        for (int note = 0; note < 128; ++note)
+            if (heldNoteOffs_.test(index * 128 + static_cast<std::size_t>(note)))
+                midi_.addEvent(juce::MidiMessage::noteOff(channel + 1, note), 0);
+        if (heldSustainDowns_.test(index))
+            midi_.addEvent(juce::MidiMessage::controllerEvent(channel + 1, 64, 127), 0);
+    }
+    heldNoteOffs_.reset();
+    heldSustainUps_.reset();
+    heldSustainDowns_.reset();
+    heldAllNotesOffs_.reset();
 }
 
 void EngineExternalDevice::writeMidiOut(juce::MidiBuffer& out, int numSamples) const {
@@ -911,8 +993,13 @@ void EngineExternalDevice::process(magda::engine::DeviceBlock& block) {
     // mid-transaction passes through. Parameter writes are inside the gate so
     // a capture's chunk and parameter values agree.
     const juce::ScopedTryLock guard(instance_->getCallbackLock());
-    if (!guard.isLocked() || instance_->isSuspended())
+    if (!guard.isLocked() || instance_->isSuspended()) {
+        skippedBlocks_.fetch_add(1, std::memory_order_relaxed);
+        skippedEverywhere.fetch_add(1, std::memory_order_relaxed);
+        if (block.midiIn != nullptr)
+            holdReleases(*block.midiIn, block.midiInAllNotesOff);
         return;
+    }
 
     // One-off edits before the table, so a slot both carry ends on the table's value.
     const auto editsApplied = applyParameterEdits();
@@ -923,10 +1010,12 @@ void EngineExternalDevice::process(magda::engine::DeviceBlock& block) {
 
     playHead_->setBlock(block.block, sampleRate_);
 
-    if (block.midiIn != nullptr)
+    if (block.midiIn != nullptr) {
         readMidiIn(*block.midiIn, block.midiInAllNotesOff);
-    else
+    } else {
         midi_.clear();
+        sendHeldReleases();
+    }
 
     if (destChannels == processChannels_ && sidechainInputChannels_ == 0 &&
         outputChannels_ >= destChannels && block.extraOutputs.empty()) {
@@ -1057,7 +1146,6 @@ bool EngineExternalDevice::isEditorOpen() const {
 }
 
 std::optional<magda::ExternalPluginSnapshot> EngineExternalDevice::captureState() {
-    // Defined in ExternalPluginState.hpp; process() honours the suspension it asks for.
     return magda::captureExternalPluginState(*instance_);
 }
 
@@ -1134,6 +1222,23 @@ juce::String EngineExternalDevice::parameterText(int slot, float normalised) con
 
     constexpr int kMaxTextLength = 16;
     return parameter->getText(std::clamp(normalised, 0.0f, 1.0f), kMaxTextLength);
+}
+
+std::optional<float> EngineExternalDevice::parameterValueForText(int slot,
+                                                                 const juce::String& text) const {
+    if (slot < 0 || slot >= static_cast<int>(parameters_.size()))
+        return std::nullopt;
+    const auto* parameter = parameters_[static_cast<std::size_t>(slot)].parameter;
+    if (parameter == nullptr)
+        return std::nullopt;
+
+    const auto value = parameter->getValueForText(text.trim());
+    if (!std::isfinite(value) || value < 0.0f || value > 1.0f)
+        return std::nullopt;
+    // JUCE answers a number even when the plugin could not read the text.
+    if (!magda::ParameterUtils::parameterTextsAgree(text, parameterText(slot, value)))
+        return std::nullopt;
+    return value;
 }
 
 }  // namespace magda::daw::audio::engine_adapter

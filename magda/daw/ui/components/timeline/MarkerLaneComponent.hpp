@@ -30,10 +30,12 @@ class MarkerLaneComponent : public juce::Component, public TimelineStateListener
 
     std::vector<TimelineMarker> markers_;
     double pixelsPerBeat_ = 10.0;
+    double scrollX_ = 0.0;
     double timelineLengthBeats_ = 0.0;
     int selectedMarkerId_ = 0;
     int hoveredMarkerId_ = 0;
 
+    HorizontalMapping mapping() const;
     int markerToX(const TimelineMarker& marker) const;
     int markerAt(juce::Point<int> point) const;
     const TimelineMarker* findMarker(int markerId) const;

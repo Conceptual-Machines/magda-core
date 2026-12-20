@@ -137,6 +137,22 @@ TEST_CASE("One alias is one agent, the first folder by name", "[agents][user-age
     CHECK(findFailedUserAgent(loads, "b-copy") == &loads[1]);
 }
 
+TEST_CASE("The agents that load are MCP prompts, named by alias", "[agents][user-agents][3447]") {
+    AgentsDir dir;
+    dir.write("a-leveller",
+              R"({"name":"Vocal Leveller","alias":"level","description":"Even out a vocal.",
+                               "tools":["clips.get","clips.split"]})");
+    dir.write("b-broken", R"({"name":"Broken","alias":"broken","tools":["clips.nope"]})");
+
+    const auto prompts = toMcpPrompts(loadUserAgents(dir.root));
+    REQUIRE(prompts.size() == 1);
+    CHECK(prompts[0].name == "level");
+    CHECK(prompts[0].title == "Vocal Leveller");
+    CHECK(prompts[0].description == "Even out a vocal.");
+    CHECK(prompts[0].text == "Level the vocal.");
+    CHECK(prompts[0].operations == std::vector<juce::String>{"clips.get", "clips.split"});
+}
+
 TEST_CASE("A user agent runs with its own tools, budget and prompt", "[agents][user-agents]") {
     AgentsDir dir;
     const auto agent = loadUserAgent(dir.write("leveller", R"({"name":"A","alias":"level",
@@ -201,6 +217,24 @@ TEST_CASE("The Vocal Leveller MAGDA ships loads as /vocal (#3445)", "[agents][us
     CHECK(leveller->name == "Vocal Leveller");
     CHECK(std::ranges::contains(leveller->tools, std::string("clips.analyzeSpeech")));
     CHECK(std::ranges::contains(leveller->tools, std::string("batch.apply")));
+}
+
+TEST_CASE("The Instrument Cleanup MAGDA ships loads as /cleanup (#3494)", "[agents][user-agents]") {
+    const auto loads = loadUserAgents(juce::File(MAGDA_REPO_ROOT).getChildFile("resources/agents"));
+    const auto* cleanup = findUserAgent(loads, "cleanup");
+    REQUIRE(cleanup != nullptr);
+    CHECK(cleanup->name == "Instrument Cleanup");
+    CHECK(std::ranges::contains(cleanup->tools, std::string("clips.analyzeSpeech")));
+    CHECK(std::ranges::contains(cleanup->tools, std::string("clips.delete")));
+}
+
+TEST_CASE("The Preset Designer MAGDA ships loads as /preset", "[agents][user-agents]") {
+    const auto loads = loadUserAgents(juce::File(MAGDA_REPO_ROOT).getChildFile("resources/agents"));
+    const auto* designer = findUserAgent(loads, "preset");
+    REQUIRE(designer != nullptr);
+    CHECK(designer->name == "Preset Designer");
+    CHECK(std::ranges::contains(designer->tools, std::string("devices.setParameters")));
+    CHECK(std::ranges::contains(designer->tools, std::string("devicePresets.save")));
 }
 
 TEST_CASE("A user agent replaces the stock agent with its alias or folder name",

@@ -15,6 +15,7 @@
 #include "core/controllers/BindingRegistry.hpp"
 #include "core/controllers/MidiLearnCoordinator.hpp"
 #include "modulation/FollowerEditorPanel.hpp"
+#include "modulation/ModulatorPanelRegistry.hpp"
 #include "ui/components/chain/modulation/SyncDivisionUi.hpp"
 #include "ui/components/chain/params/ParamLinkResolver.hpp"
 #include "ui/themes/ActiveTheme.hpp"
@@ -31,6 +32,10 @@ constexpr std::array<magda::LFOWaveform, 5> kLfoShapes{
 constexpr int kRowH = 18;
 constexpr int kGap = 4;
 constexpr int kTabGap = 14;
+constexpr int kNameTab = 0;
+constexpr int kNoteTab = 1;
+constexpr int kLinksTab = 2;
+constexpr int kCaptionH = 14;
 }  // namespace
 
 // ============================================================================
@@ -189,6 +194,8 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
     // The controls tab: every generator control lives here, at the panel's own coordinates.
     controlsPage_.setInterceptsMouseClicks(false, true);
     addAndMakeVisible(controlsPage_);
+    notePage_.setInterceptsMouseClicks(false, true);
+    addChildComponent(notePage_);
 
     // Renaming happens over the name tab; the tab paints the name otherwise.
     nameLabel_.setFont(FontManager::getInstance().getUIFont(11.0f));
@@ -459,6 +466,7 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
             audioAttackSlider_.setVisible(isAudioTrigger);
             audioReleaseSlider_.setVisible(isAudioTrigger);
             resized();
+            repaint();  // the NOTE tab comes and goes with MIDI
             if (onTriggerModeChanged) {
                 onTriggerModeChanged(mode);
             }
@@ -493,6 +501,62 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
         }
     };
     controlsPage_.addChildComponent(audioReleaseSlider_);
+
+    delaySyncToggle_.setClickingTogglesState(true);
+    delaySyncToggle_.setLookAndFeel(&DeviceControlLookAndFeel::getInstance());
+    delaySyncToggle_.setTooltip("Sync the start delay to the tempo");
+    delaySyncToggle_.onClick = [this]() {
+        auto delay = currentMod_.startDelay;
+        delay.mode = delaySyncToggle_.getToggleState() ? magda::ChainNoteDelay::Mode::Synced
+                                                       : magda::ChainNoteDelay::Mode::Time;
+        commitStartDelay(delay);
+    };
+    notePage_.addAndMakeVisible(delaySyncToggle_);
+
+    device_controls::styleValue(delaySlider_);
+    delaySlider_.setTooltip("Start delay: the modulator starts this long after its note");
+    delaySlider_.setValueFormatter([this](double v) {
+        auto delay = currentMod_.startDelay;
+        delay.ms = v;
+        delay.noteValue = static_cast<int>(std::lround(v));
+        return delay.describe();
+    });
+    delaySlider_.onValueChanged = [this](double value) {
+        auto delay = currentMod_.startDelay;
+        if (delay.mode == magda::ChainNoteDelay::Mode::Synced)
+            delay.noteValue =
+                magda::ChainNoteDelay::clampedNoteValue(static_cast<int>(std::lround(value)));
+        else
+            delay.ms = magda::ChainNoteDelay::clampMs(std::round(value));
+        commitStartDelay(delay);
+    };
+    notePage_.addAndMakeVisible(delaySlider_);
+
+    velocityDepthSlider_.setRange(0.0, 1.0, 0.01);
+    device_controls::styleValue(velocityDepthSlider_);
+    velocityDepthSlider_.setTooltip("How far the note's velocity scales the output");
+    velocityDepthSlider_.setValueFormatter(
+        [](double v) { return "Depth " + juce::String(juce::roundToInt(v * 100.0)) + "%"; });
+    velocityDepthSlider_.onValueChanged = [this](double value) {
+        currentMod_.velocityDepth = static_cast<float>(value);
+        if (selectedModIndex_ >= 0 && onVelocityDepthChanged)
+            onVelocityDepthChanged(currentMod_.velocityDepth);
+    };
+    notePage_.addAndMakeVisible(velocityDepthSlider_);
+
+    velocityCurveSlider_.setRange(-0.5, 0.5, 0.01);
+    device_controls::styleValue(velocityCurveSlider_);
+    velocityCurveSlider_.setTooltip("Bends the velocity response");
+    velocityCurveSlider_.setValueFormatter([](double v) {
+        const bool zero = std::abs(v) < 0.005;
+        return "Curve " + juce::String(zero ? 0.0 : v, zero ? 0 : 2);
+    });
+    velocityCurveSlider_.onValueChanged = [this](double value) {
+        currentMod_.velocityCurve = static_cast<float>(value);
+        if (selectedModIndex_ >= 0 && onVelocityCurveChanged)
+            onVelocityCurveChanged(currentMod_.velocityCurve);
+    };
+    notePage_.addAndMakeVisible(velocityCurveSlider_);
 
     // ADSR envelope controls (shown only when type == Envelope)
     controlsPage_.addChildComponent(envelopeDisplay_);
@@ -884,6 +948,10 @@ void ModulatorEditorPanel::setSelectedModIndex(int index) {
         triggerModeCombo_.setEnabled(false);
         audioAttackSlider_.setEnabled(false);
         audioReleaseSlider_.setEnabled(false);
+        delaySyncToggle_.setEnabled(false);
+        delaySlider_.setEnabled(false);
+        velocityDepthSlider_.setEnabled(false);
+        velocityCurveSlider_.setEnabled(false);
         advancedButton_->setEnabled(false);
     } else {
         waveformChoice_.setEnabled(true);
@@ -893,9 +961,33 @@ void ModulatorEditorPanel::setSelectedModIndex(int index) {
         triggerModeCombo_.setEnabled(true);
         audioAttackSlider_.setEnabled(true);
         audioReleaseSlider_.setEnabled(true);
+        delaySyncToggle_.setEnabled(true);
+        delaySlider_.setEnabled(true);
+        velocityDepthSlider_.setEnabled(true);
+        velocityCurveSlider_.setEnabled(true);
         nameLabel_.setEditable(false, true, false);
         // advancedButton_ enabled state is set in updateFromMod() based on trigger mode
     }
+}
+
+void ModulatorEditorPanel::showExtensionPanel() {
+    // Rebuilt only when the type changes, so the panel keeps its own view state across edits.
+    if (extensionPanel_ == nullptr || extensionPanelType_ != currentMod_.extensionType) {
+        if (extensionPanel_)
+            removeChildComponent(extensionPanel_.get());
+        extensionPanel_ = createModulatorPanel(currentMod_);
+        extensionPanelType_ = currentMod_.extensionType;
+        if (extensionPanel_) {
+            extensionPanel_->onStateChanged = [this](const juce::var& state) {
+                if (currentMod_.id != magda::INVALID_MOD_ID)
+                    magda::TrackManager::getInstance().setModExtensionState(ownerDevicePath_,
+                                                                            currentMod_.id, state);
+            };
+            addChildComponent(*extensionPanel_);
+        }
+    }
+    if (extensionPanel_)
+        extensionPanel_->updateFromMod(currentMod_);
 }
 
 void ModulatorEditorPanel::setGeneratorControlsVisible(bool v) {
@@ -931,7 +1023,18 @@ void ModulatorEditorPanel::updateFromMod() {
     // The envelope follower has its own editor; hand off to it and hide our
     // own (generator) controls entirely.
     isFollowerMode_ = (currentMod_.type == magda::ModType::Follower);
+    isExtensionMode_ = (currentMod_.type == magda::ModType::Extension);
     nameLabel_.setText(currentMod_.name, juce::dontSendNotification);
+    if (isExtensionMode_) {
+        setGeneratorControlsVisible(false);
+        showExtensionPanel();
+        updateModMatrix();
+        if (tab_ == kNoteTab)
+            tab_ = kNameTab;
+        showTab();
+        resized();
+        return;
+    }
     if (isFollowerMode_) {
         setGeneratorControlsVisible(false);
         followerEditorPanel_->setSelectedModIndex(selectedModIndex_);
@@ -1051,6 +1154,9 @@ void ModulatorEditorPanel::updateFromMod() {
         audioAttackSlider_.setValue(currentMod_.audioAttackMs, juce::dontSendNotification);
         audioReleaseSlider_.setValue(currentMod_.audioReleaseMs, juce::dontSendNotification);
     }
+    showNoteSettings();
+    if (tab_ == kNoteTab && !noteTabShown())
+        tab_ = kNameTab;
 
     // Update mod matrix
     updateModMatrix();
@@ -1058,6 +1164,42 @@ void ModulatorEditorPanel::updateFromMod() {
 
     // Update layout since curve/LFO mode affects component positions
     resized();
+}
+
+bool ModulatorEditorPanel::noteTabShown() const {
+    return !controlsPageReplaced() && currentMod_.triggerMode == magda::LFOTriggerMode::MIDI;
+}
+
+void ModulatorEditorPanel::showNoteSettings() {
+    velocityDepthSlider_.setValue(currentMod_.velocityDepth, juce::dontSendNotification);
+    velocityCurveSlider_.setValue(currentMod_.velocityCurve, juce::dontSendNotification);
+
+    const auto& delay = currentMod_.startDelay;
+    const bool synced = delay.mode == magda::ChainNoteDelay::Mode::Synced;
+    delaySyncToggle_.setToggleState(synced, juce::dontSendNotification);
+    delaySyncToggle_.setButtonText(synced ? "Sync" : "ms");
+    if (synced) {
+        const double last = static_cast<double>(magda::ChainNoteDelay::kNoteValues.size() - 1);
+        delaySlider_.setRange(0.0, last, 1.0);
+        delaySlider_.setSkewForCentre(last / 2.0);
+        delaySlider_.setValue(delay.noteValue, juce::dontSendNotification);
+    } else {
+        // Matches the chain delay's skew: half the travel reaches 1/16 of the range.
+        delaySlider_.setRange(0.0, magda::ChainNoteDelay::kMaxMs, 1.0);
+        delaySlider_.setSkewForCentre(magda::ChainNoteDelay::kMaxMs / 16.0);
+        delaySlider_.setValue(delay.ms, juce::dontSendNotification);
+    }
+}
+
+void ModulatorEditorPanel::commitStartDelay(const magda::ChainNoteDelay& delay) {
+    if (delay == currentMod_.startDelay)
+        return;
+    const bool modeChanged = delay.mode != currentMod_.startDelay.mode;
+    currentMod_.startDelay = delay;
+    if (modeChanged)
+        showNoteSettings();
+    if (selectedModIndex_ >= 0 && onStartDelayChanged)
+        onStartDelayChanged(delay);
 }
 
 magda::ModInfo* ModulatorEditorPanel::liveModForEditing() {
@@ -1268,8 +1410,10 @@ void ModulatorEditorPanel::lookAndFeelChanged() {
 }
 
 juce::String ModulatorEditorPanel::tabText(int index) const {
-    if (index == 0)
+    if (index == kNameTab)
         return nameLabel_.getText().toUpperCase();
+    if (index == kNoteTab)
+        return "NOTE";
     const auto count = std::count_if(currentMod_.links.begin(), currentMod_.links.end(),
                                      [](const auto& link) { return link.isValid(); });
     return count > 0 ? "LINKS " + juce::String(count) : juce::String("LINKS");
@@ -1278,29 +1422,45 @@ juce::String ModulatorEditorPanel::tabText(int index) const {
 juce::Rectangle<int> ModulatorEditorPanel::tabBounds(int index) const {
     auto row = getLocalBounds().removeFromTop(TAB_HEIGHT).reduced(10, 0);
     const auto font = device_controls::labelFont();
-    const int linksW = juce::GlyphArrangement::getStringWidthInt(font, tabText(1)) + 1;
-    const int nameW = juce::jmin(juce::GlyphArrangement::getStringWidthInt(font, tabText(0)) + 1,
-                                 row.getWidth() - linksW - kTabGap);
+    const auto widthOf = [&](int tab) {
+        return juce::GlyphArrangement::getStringWidthInt(font, tabText(tab)) + 1;
+    };
+    const bool note = noteTabShown();
+    const int linksW = widthOf(kLinksTab);
+    const int noteW = note ? widthOf(kNoteTab) : 0;
+    const int nameW = juce::jmin(widthOf(kNameTab),
+                                 row.getWidth() - linksW - kTabGap - (note ? noteW + kTabGap : 0));
     const auto name = row.removeFromLeft(juce::jmax(0, nameW));
-    if (index == 0)
+    if (index == kNameTab)
         return name;
     row.removeFromLeft(kTabGap);
+    if (note) {
+        const auto noteTab = row.removeFromLeft(noteW);
+        if (index == kNoteTab)
+            return noteTab;
+        row.removeFromLeft(kTabGap);
+    } else if (index == kNoteTab) {
+        return {};
+    }
     return row.removeFromLeft(linksW);
 }
 
-void ModulatorEditorPanel::showLinks(bool links) {
-    if (linksShown_ == links)
+void ModulatorEditorPanel::selectTab(int tab) {
+    if (tab_ == tab)
         return;
-    linksShown_ = links;
+    tab_ = tab;
     showTab();
     resized();
     repaint();
 }
 
 void ModulatorEditorPanel::showTab() {
-    controlsPage_.setVisible(!linksShown_ && !isFollowerMode_);
-    followerEditorPanel_->setVisible(!linksShown_ && isFollowerMode_);
-    modMatrixViewport_.setVisible(linksShown_);
+    controlsPage_.setVisible(tab_ == kNameTab && !controlsPageReplaced());
+    followerEditorPanel_->setVisible(tab_ == kNameTab && isFollowerMode_);
+    if (extensionPanel_)
+        extensionPanel_->setVisible(tab_ == kNameTab && isExtensionMode_);
+    notePage_.setVisible(tab_ == kNoteTab);
+    modMatrixViewport_.setVisible(tab_ == kLinksTab);
 }
 
 void ModulatorEditorPanel::paint(juce::Graphics& g) {
@@ -1310,10 +1470,12 @@ void ModulatorEditorPanel::paint(juce::Graphics& g) {
 
     // The name and Links tabs: the shown one lit and underlined, as the faceplates' tabs.
     g.setFont(device_controls::labelFont());
-    for (int i = 0; i < 2; ++i) {
+    for (int i = kNameTab; i <= kLinksTab; ++i) {
         const auto tab = tabBounds(i);
-        const bool selected = (i == 1) == linksShown_;
-        if (i == 1 || !nameLabel_.isVisible()) {
+        if (tab.isEmpty())
+            continue;
+        const bool selected = i == tab_;
+        if (i != kNameTab || !nameLabel_.isVisible()) {
             g.setColour(ActiveTheme::getColour(selected ? ActiveTheme::DEVICE_TITLE
                                                         : ActiveTheme::DEVICE_DIM));
             g.drawText(tabText(i), tab, juce::Justification::centredLeft, true);
@@ -1324,7 +1486,24 @@ void ModulatorEditorPanel::paint(juce::Graphics& g) {
         }
     }
 
-    if (linksShown_ || isFollowerMode_)
+    if (tab_ == kNoteTab) {
+        for (auto* slider : {&delaySlider_, &velocityDepthSlider_, &velocityCurveSlider_})
+            device_controls::paintField(g, slider->getBounds().toFloat(),
+                                        slider->isEnabled() ? 1.0f : 0.4f);
+        g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_DIM));
+        g.setFont(device_controls::labelFont(9.0f));
+        g.drawText("START DELAY", delayCaption_, juce::Justification::centredLeft, false);
+        g.drawText("VELOCITY", velocityCaption_, juce::Justification::centredLeft, false);
+        return;
+    }
+    // A type no extension provides has no panel to show; say so where its controls would be.
+    if (tab_ == kNameTab && isExtensionMode_ && extensionPanel_ == nullptr) {
+        g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_DIM));
+        g.setFont(device_controls::labelFont());
+        g.drawFittedText(currentMod_.extensionType + " is not available", pageArea(),
+                         juce::Justification::centred, 2);
+    }
+    if (tab_ == kLinksTab || controlsPageReplaced())
         return;
 
     // Value sliders draw no frame of their own; their fields go under them.
@@ -1348,15 +1527,20 @@ void ModulatorEditorPanel::paint(juce::Graphics& g) {
     }
 }
 
+juce::Rectangle<int> ModulatorEditorPanel::pageArea() const {
+    return getLocalBounds()
+        .withTrimmedTop(TAB_HEIGHT + 4)
+        .withTrimmedRight(1)
+        .withTrimmedBottom(6)
+        .reduced(6, 0);
+}
+
 void ModulatorEditorPanel::resized() {
     controlsPage_.setBounds(getLocalBounds());
-    const auto content = getLocalBounds()
-                             .withTrimmedTop(TAB_HEIGHT + 4)
-                             .withTrimmedRight(1)
-                             .withTrimmedBottom(6)
-                             .reduced(6, 0);
+    notePage_.setBounds(getLocalBounds());
+    const auto content = pageArea();
 
-    if (linksShown_) {
+    if (tab_ == kLinksTab) {
         const int rowsH = static_cast<int>(currentMod_.links.size()) * ModMatrixContent::ROW_HEIGHT;
         const bool scrolls = rowsH > content.getHeight();
         modMatrixViewport_.setBounds(content);
@@ -1367,10 +1551,14 @@ void ModulatorEditorPanel::resized() {
 
     if (followerEditorPanel_)
         followerEditorPanel_->setBounds(content);
+    if (extensionPanel_)
+        extensionPanel_->setBounds(content);
 
     triggerCaption_ = {};
-    if (!linksShown_ && !isFollowerMode_)
+    if (tab_ == kNameTab && !controlsPageReplaced())
         layoutControls(content);
+    if (tab_ == kNoteTab)
+        layoutNotePage(content);
 }
 
 void ModulatorEditorPanel::layoutControls(juce::Rectangle<int> area) {
@@ -1447,14 +1635,32 @@ void ModulatorEditorPanel::layoutControls(juce::Rectangle<int> area) {
     curveEditor_.setBounds(area.expanded(curveEditor_.getPadding()));
 }
 
+void ModulatorEditorPanel::layoutNotePage(juce::Rectangle<int> area) {
+    area.removeFromTop(kGap);
+    delayCaption_ = area.removeFromTop(kCaptionH);
+    {
+        auto row = area.removeFromTop(kRowH);
+        delaySyncToggle_.setBounds(row.removeFromLeft(38));
+        row.removeFromLeft(kGap);
+        delaySlider_.setBounds(row);
+    }
+    area.removeFromTop(kGap * 2);
+    velocityCaption_ = area.removeFromTop(kCaptionH);
+    auto row = area.removeFromTop(kRowH);
+    const int width = (row.getWidth() - kGap) / 2;
+    velocityDepthSlider_.setBounds(row.removeFromLeft(width));
+    row.removeFromLeft(kGap);
+    velocityCurveSlider_.setBounds(row);
+}
+
 bool ModulatorEditorPanel::keyPressed(const juce::KeyPress& key) {
     return key == juce::KeyPress::returnKey;
 }
 
 void ModulatorEditorPanel::mouseDown(const juce::MouseEvent& e) {
-    for (int i = 0; i < 2; ++i) {
+    for (int i = kNameTab; i <= kLinksTab; ++i) {
         if (tabBounds(i).contains(e.getPosition())) {
-            showLinks(i == 1);
+            selectTab(i);
             return;
         }
     }

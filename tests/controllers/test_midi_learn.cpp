@@ -194,7 +194,7 @@ TEST_CASE("MidiLearn - program change while armed does not capture", "[midi-lear
     LearnSessionConfig cfg;
     router.beginLearnSession(cfg, [&](const LearnCapture&) { fired = true; });
 
-    // Program change is non-qualifying — session stays armed
+    // Program change is non-qualifying - session stays armed
     auto pcMsg = juce::MidiMessage::programChange(1, 5);
     router.injectMessageForTest("learn_port_4", pcMsg);
 
@@ -306,7 +306,7 @@ TEST_CASE("AliasReverseIndex - findAliasesByPath autoGenOnly=true returns only A
     REQUIRE(matches[0].canonicalName == "serum.filter_cutoff");
     REQUIRE(matches[0].layer == AliasLayer::AutoGen);
 
-    // autoGenOnly=false: all layers — should find both AutoGen and UserProject
+    // autoGenOnly=false: all layers - should find both AutoGen and UserProject
     auto allMatches = findAliasesByPath(reg, path1, 3, false);
     REQUIRE(allMatches.size() == 2);
 
@@ -571,11 +571,11 @@ TEST_CASE("MidiLearnCoordinator - macro Learn capture builds DeviceMacro Control
     auto c = makeController("coord_port_macro");
     ControllerRegistry::getInstance().add(c);
 
-    // Track-level macro path — exercises the broader macro coverage.
+    // Track-level macro path - exercises the broader macro coverage.
     ChainNodePath path = ChainNodePath::trackLevel(40);
     int macroIndex = 3;
 
-    // Seed an alias for (path, macroIndex) — Learn must NOT prefer it for macros.
+    // Seed an alias for (path, macroIndex) - Learn must NOT prefer it for macros.
     StoredAlias alias;
     alias.pluginTypeKey = "synth";
     alias.paramIndex = macroIndex;
@@ -586,7 +586,7 @@ TEST_CASE("MidiLearnCoordinator - macro Learn capture builds DeviceMacro Control
     coord.beginLearn(ControlTarget::deviceMacro(path, macroIndex), "Macro 4");
 
     REQUIRE(coord.isLearning(ControlTarget::deviceMacro(path, macroIndex)));
-    // The plugin-param target must NOT match — kinds are distinct.
+    // The plugin-param target must NOT match - kinds are distinct.
     REQUIRE_FALSE(coord.isLearning(ControlTarget::pluginParam(path, macroIndex)));
 
     auto msg = juce::MidiMessage::controllerEvent(1, 50, 64);
@@ -602,7 +602,7 @@ TEST_CASE("MidiLearnCoordinator - macro Learn capture builds DeviceMacro Control
     REQUIRE(st.devicePath == path);
     REQUIRE(st.paramIndex == macroIndex);
 
-    // The dot-painting query must agree — this is what flips the macro knob's
+    // The dot-painting query must agree - this is what flips the macro knob's
     // indicator from green (automap) to orange (Learn'd).
     REQUIRE(BindingRegistry::getInstance().hasActiveStaticBindingForMacro(path, macroIndex));
 
@@ -648,7 +648,7 @@ TEST_CASE("MidiLearnCoordinator - macro Learn does not stage plugin-param listen
           "[midi-learn][coordinator]") {
     CoordinatorFixture fix;
 
-    // Same path (a 4osc-style device path), same index — but different owner kinds.
+    // Same path (a 4osc-style device path), same index - but different owner kinds.
     // A macro-Learn at (path, 0, DeviceMacro) must NOT pulse a plugin-param at
     // (path, 0, PluginParam). This is the regression that caused OSC1 Tune to light
     // up when the user clicked Learn on macro 0.

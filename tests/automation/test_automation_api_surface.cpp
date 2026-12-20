@@ -78,7 +78,7 @@ TEST_CASE("Edit-scoped lanes are enumerable even though no track owns them",
         automation.createLane(AutomationTarget::tempo(), AutomationLaneType::Absolute);
 
     AutomationApiLive api;
-    // Tempo has no devicePath, so getLanesForTrack can never reach it — without
+    // Tempo has no devicePath, so getLanesForTrack can never reach it - without
     // this accessor it would be invisible to a remote caller.
     const auto editScoped = api.getEditScopedLanes();
     REQUIRE(contains(editScoped, tempoLane));
@@ -110,7 +110,7 @@ TEST_CASE("Bulk point writes are one undo step", "[automation-api][bulk]") {
     REQUIRE(api.setLanePoints(laneId, points));
     REQUIRE(api.getLane(laneId)->absolutePoints.size() == 64);
 
-    // The whole curve is one entry, not 64 — otherwise undoing a generated
+    // The whole curve is one entry, not 64 - otherwise undoing a generated
     // curve means one Undo per sample.
     auto& undo = UndoManager::getInstance();
     REQUIRE(undo.canUndo());

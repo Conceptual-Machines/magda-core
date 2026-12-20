@@ -54,9 +54,31 @@ void mirrorDeleteToMediaDb(const juce::File& presetFile) {
     }
 }
 
+// The factory preset at a user preset's path. A user preset at the same path wins.
+juce::File factoryTwin(const juce::File& userFile) {
+    return magda::paths::factoryPresetsDir().getChildFile(
+        userFile.getRelativePathFrom(magda::paths::presetsDir()));
+}
+
+juce::File resolvePresetFile(const juce::File& userFile) {
+    if (userFile.existsAsFile())
+        return userFile;
+    if (auto factory = factoryTwin(userFile); factory.existsAsFile())
+        return factory;
+    return userFile;
+}
+
+bool isFactoryOnly(const juce::File& userFile) {
+    return !userFile.existsAsFile() && factoryTwin(userFile).existsAsFile();
+}
+
 // Delete the on-disk preset file and its media DB row. Returns false
 // when the file is missing or the OS delete fails.
 bool deletePresetFile(const juce::File& target, juce::String& outError) {
+    if (isFactoryOnly(target)) {
+        outError = "Factory presets can't be deleted.";
+        return false;
+    }
     if (!target.existsAsFile()) {
         outError = "Preset file not found: " + target.getFullPathName();
         return false;
@@ -74,6 +96,10 @@ bool deletePresetFile(const juce::File& target, juce::String& outError) {
 // silently clobber another preset.
 bool renamePresetFile(const juce::File& presetsRoot, const juce::File& source,
                       const juce::File& dest, juce::String& outError) {
+    if (isFactoryOnly(source)) {
+        outError = "Factory presets can't be renamed.";
+        return false;
+    }
     if (!source.existsAsFile()) {
         outError = "Preset file not found: " + source.getFullPathName();
         return false;
@@ -109,7 +135,8 @@ juce::String sanitizeRelativePath(const juce::String& relativePath) {
     juce::StringArray cleaned;
     for (const auto& part : parts) {
         auto trimmed = part.trim();
-        if (trimmed.isEmpty())
+        // A name never climbs out of its folder.
+        if (trimmed.isEmpty() || trimmed == "." || trimmed == "..")
             continue;
         cleaned.add(juce::File::createLegalFileName(trimmed));
     }
@@ -118,21 +145,38 @@ juce::String sanitizeRelativePath(const juce::String& relativePath) {
     return cleaned.joinIntoString("/");
 }
 
-// Walk a preset directory tree, appending forward-slash relative paths
-// (no extension) for every .mps file encountered. Directories first then
+// Walk preset directory trees together, appending forward-slash relative paths
+// (no extension) for every .mps file, each path once. Directories first then
 // files, alphabetical within each, so the menu order is predictable.
-void collectPresetsRecursive(const juce::File& root, const juce::String& prefix,
+void collectPresetsRecursive(const juce::Array<juce::File>& roots, const juce::String& prefix,
                              juce::StringArray& out) {
-    if (!root.isDirectory())
-        return;
-    auto subdirs = root.findChildFiles(juce::File::findDirectories, false);
-    auto files = root.findChildFiles(juce::File::findFiles, false, "*.mps");
-    subdirs.sort();
-    files.sort();
-    for (const auto& sub : subdirs)
-        collectPresetsRecursive(sub, prefix + sub.getFileName() + "/", out);
+    const bool ignoreCase = !juce::File::areFileNamesCaseSensitive();
+    juce::StringArray subdirs, files;
+    for (const auto& root : roots) {
+        if (!root.isDirectory())
+            continue;
+        for (const auto& sub : root.findChildFiles(juce::File::findDirectories, false))
+            subdirs.addIfNotAlreadyThere(sub.getFileName(), ignoreCase);
+        for (const auto& f : root.findChildFiles(juce::File::findFiles, false, "*.mps"))
+            files.addIfNotAlreadyThere(f.getFileNameWithoutExtension(), ignoreCase);
+    }
+    subdirs.sort(ignoreCase);
+    files.sort(ignoreCase);
+    for (const auto& sub : subdirs) {
+        juce::Array<juce::File> children;
+        for (const auto& root : roots)
+            children.add(root.getChildFile(sub));
+        collectPresetsRecursive(children, prefix + sub + "/", out);
+    }
     for (const auto& f : files)
-        out.add(prefix + f.getFileNameWithoutExtension());
+        out.add(prefix + f);
+}
+
+// The user's presets under @p userDir and the factory presets at the same place.
+juce::StringArray listPresets(const juce::File& userDir) {
+    juce::StringArray out;
+    collectPresetsRecursive({userDir, factoryTwin(userDir)}, "", out);
+    return out;
 }
 
 // Read the persisted opaque id, or derive one for a legacy envelope.
@@ -293,8 +337,8 @@ bool PresetManager::saveChainPreset(const TrackInfo& track, const juce::String& 
 
 bool PresetManager::loadChainPreset(const juce::String& presetName,
                                     std::vector<ChainElement>& outChainElements) {
-    auto source =
-        getChainsDirectory().getChildFile(sanitizeRelativePath(presetName) + kPresetExtension);
+    auto source = resolvePresetFile(
+        getChainsDirectory().getChildFile(sanitizeRelativePath(presetName) + kPresetExtension));
     juce::var payload;
     juce::String savedVersion;
     if (!readPresetFile(source, kKindChain, payload, lastError_, &savedVersion))
@@ -336,9 +380,7 @@ bool PresetManager::loadChainPreset(const juce::String& presetName,
 }
 
 juce::StringArray PresetManager::getChainPresets() const {
-    juce::StringArray out;
-    collectPresetsRecursive(getChainsDirectory(), "", out);
-    return out;
+    return listPresets(getChainsDirectory());
 }
 
 std::vector<PresetManager::TrackPresetMetadata> PresetManager::getTrackPresetMetadata() const {
@@ -347,8 +389,8 @@ std::vector<PresetManager::TrackPresetMetadata> PresetManager::getTrackPresetMet
     result.reserve(static_cast<std::size_t>(relativeNames.size()));
 
     for (const auto& relativeName : relativeNames) {
-        const auto file =
-            getChainsDirectory().getChildFile(relativeName + juce::String(kPresetExtension));
+        const auto file = resolvePresetFile(
+            getChainsDirectory().getChildFile(relativeName + juce::String(kPresetExtension)));
         const auto rawId = idFromPresetFile(file);
         if (rawId.isEmpty())
             continue;
@@ -364,8 +406,8 @@ std::vector<PresetManager::TrackPresetMetadata> PresetManager::getTrackPresetMet
 bool PresetManager::loadTrackPresetById(const juce::String& presetId, TrackPreset& outPreset) {
     const auto relativeNames = getChainPresets();
     for (const auto& relativeName : relativeNames) {
-        const auto file =
-            getChainsDirectory().getChildFile(relativeName + juce::String(kPresetExtension));
+        const auto file = resolvePresetFile(
+            getChainsDirectory().getChildFile(relativeName + juce::String(kPresetExtension)));
         if ("track-preset:" + idFromPresetFile(file) != presetId)
             continue;
 
@@ -442,10 +484,16 @@ bool PresetManager::renameChainPreset(const juce::String& oldName, const juce::S
 }
 
 std::optional<PresetManager::PresetRef> PresetManager::classifyPresetFile(
-    const juce::File& file) const {
-    if (!file.hasFileExtension(kPresetExtension)) {
+    const juce::File& presetFile) const {
+    if (!presetFile.hasFileExtension(kPresetExtension)) {
         return std::nullopt;
     }
+    // A factory preset is addressed by the same name as a user preset at its path.
+    const auto factory = magda::paths::factoryPresetsDir();
+    const auto file =
+        presetFile.isAChildOf(factory) && !presetFile.isAChildOf(getPresetsDirectory())
+            ? getPresetsDirectory().getChildFile(presetFile.getRelativePathFrom(factory))
+            : presetFile;
 
     // Relative path from a preset subtree, normalised to forward slashes with
     // the .mps extension stripped — the form the load APIs accept.
@@ -497,8 +545,8 @@ bool PresetManager::saveRackPreset(const RackInfo& rack, const juce::String& pre
 }
 
 bool PresetManager::loadRackPreset(const juce::String& presetName, RackInfo& outRack) {
-    auto source =
-        getRacksDirectory().getChildFile(sanitizeRelativePath(presetName) + kPresetExtension);
+    auto source = resolvePresetFile(
+        getRacksDirectory().getChildFile(sanitizeRelativePath(presetName) + kPresetExtension));
     juce::var payload;
     juce::String savedVersion;
     if (!readPresetFile(source, kKindRack, payload, lastError_, &savedVersion))
@@ -518,14 +566,12 @@ bool PresetManager::loadRackPreset(const juce::String& presetName, RackInfo& out
 }
 
 juce::StringArray PresetManager::getRackPresets() const {
-    juce::StringArray out;
-    collectPresetsRecursive(getRacksDirectory(), "", out);
-    return out;
+    return listPresets(getRacksDirectory());
 }
 
 bool PresetManager::isMultibandRackPreset(const juce::String& presetName) const {
-    const auto source =
-        getRacksDirectory().getChildFile(sanitizeRelativePath(presetName) + kPresetExtension);
+    const auto source = resolvePresetFile(
+        getRacksDirectory().getChildFile(sanitizeRelativePath(presetName) + kPresetExtension));
     juce::var payload;
     juce::String error;
     return readPresetFile(source, kKindRack, payload, error) &&
@@ -563,6 +609,10 @@ juce::File PresetManager::getDevicePluginDirectory(const juce::String& pluginFol
     return getDevicesDirectory().getChildFile(sanitizeName(pluginFolder));
 }
 
+juce::File PresetManager::getFactoryDevicePluginDirectory(const juce::String& pluginFolder) const {
+    return factoryTwin(getDevicePluginDirectory(pluginFolder));
+}
+
 bool PresetManager::saveDevicePreset(const DeviceInfo& device, const juce::String& presetName) {
     auto pluginDir = getDevicePluginDirectory(device.name);
     auto target = pluginDir.getChildFile(sanitizeRelativePath(presetName) + kPresetExtension);
@@ -597,8 +647,9 @@ bool PresetManager::writeDevicePresetFile(const DeviceInfo& device, const juce::
 bool PresetManager::loadDevicePreset(const juce::String& pluginFolder,
                                      const juce::String& presetRelativePath,
                                      DeviceInfo& outDevice) {
-    auto source = getDevicePluginDirectory(pluginFolder)
-                      .getChildFile(sanitizeRelativePath(presetRelativePath) + kPresetExtension);
+    auto source = resolvePresetFile(
+        getDevicePluginDirectory(pluginFolder)
+            .getChildFile(sanitizeRelativePath(presetRelativePath) + kPresetExtension));
     if (!readDevicePresetFile(source, outDevice))
         return false;
     outDevice.presetName = presetRelativePath;
@@ -667,9 +718,7 @@ bool PresetManager::loadDefaultDevicePreset(const juce::String& pluginFolder,
 }
 
 juce::StringArray PresetManager::getDevicePresets(const juce::String& pluginFolder) const {
-    juce::StringArray out;
-    collectPresetsRecursive(getDevicePluginDirectory(pluginFolder), "", out);
-    return out;
+    return listPresets(getDevicePluginDirectory(pluginFolder));
 }
 
 std::vector<PresetManager::DevicePresetMetadata> PresetManager::getDevicePresetMetadata(
@@ -678,26 +727,34 @@ std::vector<PresetManager::DevicePresetMetadata> PresetManager::getDevicePresetM
     const auto relativeNames = getDevicePresets(pluginFolder);
     result.reserve(static_cast<std::size_t>(relativeNames.size()));
 
-    for (const auto& relativeName : relativeNames) {
-        const auto file = getDevicePluginDirectory(pluginFolder)
-                              .getChildFile(relativeName + juce::String(kPresetExtension));
-        const auto rawId = idFromPresetFile(file);
-        if (rawId.isEmpty())
-            continue;
-
-        const auto slash = relativeName.lastIndexOfChar('/');
-        result.push_back({"device-preset:" + rawId,
-                          slash >= 0 ? relativeName.substring(slash + 1) : relativeName,
-                          slash >= 0 ? relativeName.substring(0, slash) : juce::String()});
-    }
+    for (const auto& relativeName : relativeNames)
+        if (auto metadata = findDevicePresetMetadata(pluginFolder, relativeName))
+            result.push_back(std::move(*metadata));
     return result;
+}
+
+std::optional<PresetManager::DevicePresetMetadata> PresetManager::findDevicePresetMetadata(
+    const juce::String& pluginFolder, const juce::String& presetRelativePath) const {
+    const auto relativeName = sanitizeRelativePath(presetRelativePath);
+    const auto file = resolvePresetFile(
+        getDevicePluginDirectory(pluginFolder).getChildFile(relativeName + kPresetExtension));
+    if (!file.existsAsFile())
+        return std::nullopt;
+    const auto rawId = idFromPresetFile(file);
+    if (rawId.isEmpty())
+        return std::nullopt;
+
+    const auto slash = relativeName.lastIndexOfChar('/');
+    return DevicePresetMetadata{"device-preset:" + rawId,
+                                slash >= 0 ? relativeName.substring(slash + 1) : relativeName,
+                                slash >= 0 ? relativeName.substring(0, slash) : juce::String()};
 }
 
 bool PresetManager::loadDevicePresetById(const juce::String& pluginFolder,
                                          const juce::String& presetId, DeviceInfo& outDevice) {
     for (const auto& relativeName : getDevicePresets(pluginFolder)) {
-        const auto file = getDevicePluginDirectory(pluginFolder)
-                              .getChildFile(relativeName + juce::String(kPresetExtension));
+        const auto file = resolvePresetFile(
+            getDevicePluginDirectory(pluginFolder).getChildFile(relativeName + kPresetExtension));
         if ("device-preset:" + idFromPresetFile(file) == presetId)
             return loadDevicePreset(pluginFolder, relativeName, outDevice);
     }
@@ -757,8 +814,8 @@ bool PresetManager::saveCurvePreset(const std::vector<CurvePointData>& points,
 
 bool PresetManager::loadCurvePreset(const juce::String& presetName,
                                     std::vector<CurvePointData>& outPoints) {
-    auto source =
-        getCurvesDirectory().getChildFile(sanitizeRelativePath(presetName) + kPresetExtension);
+    auto source = resolvePresetFile(
+        getCurvesDirectory().getChildFile(sanitizeRelativePath(presetName) + kPresetExtension));
     juce::var payload;
     if (!readPresetFile(source, kKindCurve, payload, lastError_))
         return false;
@@ -788,9 +845,7 @@ bool PresetManager::loadCurvePreset(const juce::String& presetName,
 }
 
 juce::StringArray PresetManager::getCurvePresets() const {
-    juce::StringArray out;
-    collectPresetsRecursive(getCurvesDirectory(), "", out);
-    return out;
+    return listPresets(getCurvesDirectory());
 }
 
 // ============================================================================

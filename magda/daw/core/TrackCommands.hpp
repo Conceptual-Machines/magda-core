@@ -5,8 +5,10 @@
 
 #include <vector>
 
+#include "AutomationStateCapture.hpp"
 #include "ClipInfo.hpp"
 #include "ReferenceImpact.hpp"
+#include "RestoreCommands.hpp"
 #include "TrackManager.hpp"
 #include "UndoManager.hpp"
 
@@ -17,13 +19,16 @@ namespace magda {
  */
 class CreateTrackCommand : public UndoableCommand {
   public:
+    /// @p trackId, when given, is the new track's id; a taken id creates nothing.
     explicit CreateTrackCommand(TrackType type = TrackType::Media,
                                 juce::String name = juce::String(),
-                                TrackId afterTrackId = INVALID_TRACK_ID);
+                                TrackId afterTrackId = INVALID_TRACK_ID,
+                                TrackId trackId = INVALID_TRACK_ID);
 
     void execute() override;
     void undo() override;
     juce::String getDescription() const override;
+    std::optional<EditForm> editForm() const override;
 
     TrackId getCreatedTrackId() const {
         return createdTrackId_;
@@ -33,7 +38,11 @@ class CreateTrackCommand : public UndoableCommand {
     TrackType type_;
     juce::String name_;
     TrackId afterTrackId_ = INVALID_TRACK_ID;
+    TrackId requestedTrackId_ = INVALID_TRACK_ID;
     TrackId createdTrackId_ = INVALID_TRACK_ID;
+    juce::String createdName_;
+    /// The track went after afterTrackId_; a master or missing anchor leaves it appended.
+    bool placedAfter_ = false;
     bool executed_ = false;
 };
 
@@ -48,6 +57,7 @@ class SetTrackRoutingCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Track Routing";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didApply() const {
         return applied_;
@@ -70,6 +80,7 @@ class SetTrackSendsCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Set Track Sends";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didApply() const {
         return applied_;
@@ -96,10 +107,13 @@ class EnsureChordTrackCommand : public UndoableCommand {
     TrackId getChordTrackId() const {
         return chordTrackId_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     TrackId chordTrackId_ = INVALID_TRACK_ID;
     bool created_ = false;
+    /// The track the first run made, so a redo restores it with its id (#3540).
+    std::optional<TrackRestore> made_;
 };
 
 /** Create and fully populate one track from a saved track-chain preset. */
@@ -116,6 +130,8 @@ class CreateTrackFromPresetCommand : public UndoableCommand {
     TrackId getCreatedTrackId() const {
         return createdTrackId_;
     }
+    /// The track it made, restored whole on a copy (#3524).
+    std::optional<EditForm> editForm() const override;
 
   private:
     TrackInfo presetTrack_;
@@ -167,34 +183,14 @@ class DeleteTrackCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Delete Track";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
-    /// One deleted track, with everything needed to put it back as it was.
-    struct DeletedTrack {
-        TrackInfo track;
-        /// Where it stood -- in the project and among its group's children --
-        /// so undo puts it back there rather than at the end of either.
-        TrackRestorePosition position;
-        std::vector<ClipInfo> clips;
-    };
-
-    /// @p trackId and everything under it, each with where it stood and what
-    /// it held, ordered by their places in the project.
-    static std::vector<DeletedTrack> collectSubtree(TrackId trackId);
-
     TrackId trackId_;
-    /// The whole subtree, in the order it stood in the project.
-    ///
-    /// Deleting a group deletes its children with it, so storing only the track
-    /// the user named restored the group alone: its tracks, their devices and
-    /// their clips were gone for good, and the restored group listed children
-    /// that no longer existed (#2229).
-    std::vector<DeletedTrack> storedTracks_;
-    /// What the deletion cleared on the tracks that outlived it: their sends
-    /// into the subtree, their inputs listening to it, their sidechains on it.
-    /// None of that is inside the subtree, so restoring the subtree alone left
-    /// a project that had permanently lost them (#2229).
-    ExternalTrackRouting storedRouting_;
+    /// The whole subtree, in the order it stood in the project, and what the deletion cleared
+    /// on the tracks that outlived it: their sends into the subtree, their inputs listening to
+    /// it, their sidechains on it (#2229).
+    TrackRestore stored_;
     bool executed_ = false;
 };
 
@@ -221,6 +217,7 @@ class DuplicateTrackCommand : public UndoableCommand {
     TrackId getDuplicatedTrackId() const {
         return duplicatedTrackId_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     TrackId sourceTrackId_;
@@ -236,6 +233,8 @@ class DuplicateTrackCommand : public UndoableCommand {
     /// replays what it materialised and a wrap reuses its rack's id (#2229).
     TrackInfo storedTrack_;
     std::vector<ClipInfo> storedClips_;
+    /// The source's automation lanes as the duplicate got them, ids included (#3752).
+    std::vector<AutomationLaneState> storedLanes_;
     TrackRestorePosition storedPosition_;
     bool executed_ = false;
 };
@@ -252,6 +251,7 @@ class AddDeviceToTrackCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Add Device to Track";
     }
+    std::optional<EditForm> editForm() const override;
 
     DeviceId getCreatedDeviceId() const {
         return createdDeviceId_;
@@ -263,6 +263,9 @@ class AddDeviceToTrackCommand : public UndoableCommand {
     DeviceId createdDeviceId_ = INVALID_DEVICE_ID;
     /// Set instead of createdDeviceId_ when device_ is a rack device.
     RackId createdRackId_ = INVALID_RACK_ID;
+    /// What the add made and where, published as its restore (#3525).
+    ChainElement materialised_;
+    int index_ = -1;
     bool executed_ = false;
 };
 
@@ -279,6 +282,7 @@ class MoveChainElementCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Move Chain Element";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didMove() const {
         return executed_;
@@ -286,6 +290,9 @@ class MoveChainElementCommand : public UndoableCommand {
 
   private:
     ChainNodePath buildMovedPath(const ChainNodePath& destinationChainPath) const;
+
+    /// Where undo puts the element, taken while the model is as the move left it.
+    int undoDropIndex_ = -1;
 
     ChainNodePath sourceElementPath_;
     ChainNodePath destinationChainPath_;
@@ -311,6 +318,8 @@ class MoveChainElementsCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Move Chain Elements";
     }
+    /// Each move in turn; the inverse undoes them last to first.
+    std::optional<EditForm> editForm() const override;
 
     bool didMove() const {
         return executed_;
@@ -343,6 +352,7 @@ class PasteChainElementsCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Paste Chain Elements";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didPaste() const {
         return executed_;
@@ -360,19 +370,25 @@ class PasteChainElementsCommand : public UndoableCommand {
     std::vector<ChainElement> materialised_;
     std::vector<ChainNodePath> insertedPaths_;
     int insertIndex_ = 0;
+    /// The index the elements actually went in at.
+    int insertedAt_ = 0;
     bool executed_ = false;
 };
 
 class WrapChainElementsInRackCommand : public UndoableCommand {
   public:
+    /// @p rackId and @p chainId, when valid, are the new rack's and its chain's ids.
     explicit WrapChainElementsInRackCommand(std::vector<ChainNodePath> sourceElementPaths,
-                                            juce::String rackName = "Rack");
+                                            juce::String rackName = "Rack",
+                                            RackId rackId = INVALID_RACK_ID,
+                                            ChainId chainId = INVALID_CHAIN_ID);
 
     void execute() override;
     void undo() override;
     juce::String getDescription() const override {
         return "Add Devices to New Rack";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didWrap() const {
         return executed_;
@@ -391,6 +407,8 @@ class WrapChainElementsInRackCommand : public UndoableCommand {
     /// reinserting everything from there closed the gaps, so wrapping the first
     /// and third of three and undoing reordered the chain (#2221).
     std::vector<int> sourceIndices_;
+    /// What undo does, as operations: each child back to its index, then the rack removed.
+    std::optional<std::vector<EditOperation>> unwrap_;
     bool executed_ = false;
 };
 
@@ -403,6 +421,7 @@ class SetMacroNameCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Rename Macro";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     void applyName(const juce::String& name);
@@ -414,6 +433,30 @@ class SetMacroNameCommand : public UndoableCommand {
     bool valid_ = false;
 };
 
+/** @brief A modulator's curve, put back as it was on undo. */
+class SetModCurveCommand : public UndoableCommand {
+  public:
+    SetModCurveCommand(ChainNodePath ownerPath, int modIndex, CurvePreset beforePreset,
+                       std::vector<CurvePointData> beforePoints, CurvePreset afterPreset,
+                       std::vector<CurvePointData> afterPoints, juce::String description);
+
+    void execute() override;
+    void undo() override;
+    juce::String getDescription() const override {
+        return description_;
+    }
+    std::optional<EditForm> editForm() const override;
+
+  private:
+    ChainNodePath ownerPath_;
+    int modIndex_ = -1;
+    CurvePreset beforePreset_ = CurvePreset::Custom;
+    std::vector<CurvePointData> beforePoints_;
+    CurvePreset afterPreset_ = CurvePreset::Custom;
+    std::vector<CurvePointData> afterPoints_;
+    juce::String description_;
+};
+
 class SetModNameCommand : public UndoableCommand {
   public:
     SetModNameCommand(ChainNodePath path, int modIndex, juce::String newName);
@@ -423,6 +466,7 @@ class SetModNameCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Rename Modulator";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     void applyName(const juce::String& name);
@@ -450,6 +494,7 @@ class CreateTrackWithDeviceCommand : public UndoableCommand {
     TrackId getCreatedTrackId() const {
         return createdTrackId_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     juce::String trackName_;
@@ -458,6 +503,8 @@ class CreateTrackWithDeviceCommand : public UndoableCommand {
     TrackId createdTrackId_ = INVALID_TRACK_ID;
     DeviceId createdDeviceId_ = INVALID_DEVICE_ID;
     bool executed_ = false;
+    /// The track the first run made, so a redo restores it with its ids (#3540).
+    std::optional<TrackRestore> made_;
 };
 
 /**
@@ -478,6 +525,7 @@ class AddDeviceByPathCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Add Device";
     }
+    std::optional<EditForm> editForm() const override;
 
     DeviceId getCreatedDeviceId() const {
         return createdDeviceId_;
@@ -519,10 +567,17 @@ class ReplaceDeviceByPathCommand : public UndoableCommand {
     bool didMutate() const override {
         return executed_;
     }
+    std::optional<EditForm> editForm() const override;
 
     const ChainNodePath& getReplacementPath() const {
         return replacementPath_;
     }
+
+    /// Puts @p replacement, as it was materialised, at @p replacementPath in place of the
+    /// device at @p devicePath, with @p referenceRemaps already naming it (#3525).
+    static std::unique_ptr<ReplaceDeviceByPathCommand> replaying(
+        ChainNodePath devicePath, ChainNodePath replacementPath, DeviceInfo replacement, int index,
+        std::vector<ReferenceTargetMapping> referenceRemaps);
 
   private:
     ChainNodePath devicePath_;
@@ -536,19 +591,24 @@ class ReplaceDeviceByPathCommand : public UndoableCommand {
     std::optional<juce::File> pluginPresetFile_;
     int insertIndex_ = -1;
     bool captured_ = false;
+    /// A replay takes the replaced device's state when it first runs.
+    bool needsPrevious_ = false;
     bool executed_ = false;
 };
 
 /** Set one device's bypass state while preserving delta-solo across undo. */
 class SetDeviceBypassedCommand : public UndoableCommand {
   public:
-    SetDeviceBypassedCommand(ChainNodePath devicePath, bool bypassed);
+    /// @p deltaSolo, when given, is set after the bypass, which clears it.
+    SetDeviceBypassedCommand(ChainNodePath devicePath, bool bypassed,
+                             std::optional<bool> deltaSolo = std::nullopt);
 
     void execute() override;
     void undo() override;
     juce::String getDescription() const override {
         return bypassed_ ? "Bypass Device" : "Enable Device";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didSet() const {
         return executed_;
@@ -557,6 +617,8 @@ class SetDeviceBypassedCommand : public UndoableCommand {
   private:
     ChainNodePath devicePath_;
     bool bypassed_ = false;
+    std::optional<bool> deltaSolo_;
+    bool deltaSoloAfter_ = false;
     bool previousBypassed_ = false;
     bool previousDeltaSolo_ = false;
     bool captured_ = false;
@@ -576,6 +638,7 @@ class SetSidechainConfigCommand : public UndoableCommand {
     bool didMutate() const override {
         return executed_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath ownerPath_;
@@ -596,6 +659,7 @@ class ApplyDevicePresetCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Apply Device Preset";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didApply() const {
         return executed_;
@@ -607,6 +671,7 @@ class ApplyDevicePresetCommand : public UndoableCommand {
     DeviceInfo previousState_;
     std::vector<std::pair<int, int>> parameterRemaps_;
     bool captured_ = false;
+    bool applied_ = false;
     bool executed_ = false;
 };
 
@@ -622,6 +687,7 @@ class EditInsertCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return description_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     void apply(const DeviceInfo& state);
@@ -646,6 +712,7 @@ class ApplyTrackPresetCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Apply Track Preset";
     }
+    std::optional<EditForm> editForm() const override;
 
     bool didApply() const {
         return executed_;
@@ -657,6 +724,7 @@ class ApplyTrackPresetCommand : public UndoableCommand {
     TrackInfo previousState_;
     std::vector<ReferenceTargetMapping> referenceRemaps_;
     bool captured_ = false;
+    bool applied_ = false;
     bool executed_ = false;
 };
 
@@ -670,6 +738,7 @@ class AddRackByPathCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Add Rack";
     }
+    std::optional<EditForm> editForm() const override;
 
     RackId getCreatedRackId() const {
         return createdRackId_;
@@ -696,6 +765,7 @@ class AddChainByPathCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Add Rack Chain";
     }
+    std::optional<EditForm> editForm() const override;
 
     ChainId getCreatedChainId() const {
         return createdChainId_;
@@ -709,6 +779,9 @@ class AddChainByPathCommand : public UndoableCommand {
     ChainInfo materialisedChain_;
     int insertIndex_ = -1;
     bool hasMaterialisedChain_ = false;
+    /// The rack's bands before and after, which a chain added to a multiband rack splits.
+    std::vector<Crossover> crossoversBefore_;
+    std::vector<Crossover> crossoversAfter_;
     bool executed_ = false;
 };
 
@@ -722,17 +795,22 @@ class SplitRackBandCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Split Band";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath rackPath_;
     int band_ = 0;
     ChainInfo createdChain_;
     bool hasCreatedChain_ = false;
+    std::vector<Crossover> crossoversBefore_;
+    std::vector<Crossover> crossoversAfter_;
     bool executed_ = false;
 };
 
 struct RackPropertyPatch {
     std::optional<bool> bypassed;
+    /// Set after bypassed, which clears it.
+    std::optional<bool> deltaSolo;
     std::optional<float> volumeDb;
     std::optional<float> chainSelector;
     std::optional<std::vector<Crossover>> crossovers;
@@ -748,10 +826,12 @@ class SetRackPropertiesByPathCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Update Rack";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath rackPath_;
     RackPropertyPatch patch_;
+    bool deltaSoloAfter_ = false;
     bool previousBypassed_ = false;
     bool previousDeltaSolo_ = false;
     float previousVolumeDb_ = 0.0f;
@@ -770,6 +850,7 @@ struct ChainPropertyPatch {
     std::optional<float> volumeDb;
     std::optional<float> pan;
     std::optional<ChainZones> zones;
+    std::optional<ChainNoteDelay> noteDelay;
 };
 
 /** Apply one atomic chain property patch at any nesting depth. */
@@ -782,6 +863,7 @@ class SetChainPropertiesByPathCommand : public UndoableCommand {
     juce::String getDescription() const override {
         return "Update Rack Chain";
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath chainPath_;
@@ -790,6 +872,9 @@ class SetChainPropertiesByPathCommand : public UndoableCommand {
     bool captured_ = false;
     bool executed_ = false;
 };
+
+/// Records a note delay drag, already applied step by step, as one undo step back to @p starts.
+void recordChainNoteDelayDrag(const std::vector<std::pair<ChainNodePath, ChainNoteDelay>>& starts);
 
 /**
  * @brief Remove a device addressed by path, restoring it in place on undo.
@@ -810,6 +895,7 @@ class RemoveDeviceByPathCommand : public UndoableCommand {
     bool didRemove() const {
         return executed_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath devicePath_;
@@ -844,6 +930,7 @@ class RemoveRackByPathCommand : public UndoableCommand {
     bool didRemove() const {
         return executed_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath rackPath_;
@@ -872,6 +959,7 @@ class RemoveChainByPathCommand : public UndoableCommand {
     bool didRemove() const {
         return executed_;
     }
+    std::optional<EditForm> editForm() const override;
 
   private:
     ChainNodePath chainPath_;

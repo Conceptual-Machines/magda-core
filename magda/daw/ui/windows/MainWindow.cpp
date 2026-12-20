@@ -17,6 +17,8 @@
 #include "../../engine/AudioEngine.hpp"
 #include "../../profiling/PerformanceProfiler.hpp"
 #include "../components/common/ResizeSeam.hpp"
+#include "../components/timeline/ClipImage.hpp"
+#include "../components/timeline/TimelineImage.hpp"
 #include "../debug/DebugDialog.hpp"
 #include "../debug/DebugSettings.hpp"
 #include "../dialogs/ExportAudioDialog.hpp"
@@ -48,6 +50,7 @@
 #include "AppShortcuts.hpp"
 #include "CpuLoadWindow.hpp"
 #include "FloatingWindows.hpp"
+#include "WindowCapture.hpp"
 #include "audio/MidiBridge.hpp"
 #include "audio/midi/QwertyMidiKeyboard.hpp"
 #include "audio/plugins/engine/EngineExternalDevice.hpp"
@@ -668,7 +671,11 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
 
     // Let the menu bar render its shortcut hints from these (live) mappings
     // instead of hardcoded per-platform strings (#1352).
-    MenuManager::getInstance().setCommandManager(&commandManager);
+    // Extensions add commands after the saved remaps load, so each addition loads them again.
+    MenuManager::getInstance().setCommandManager(&commandManager, [this] {
+        if (keyMappingStore_ != nullptr)
+            keyMappingStore_->restore();
+    });
 
     // Plugin editor windows are separate top-level windows in the engine layer,
     // outside this component's key chain. Inject the command manager so they can
@@ -805,6 +812,9 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
         SettingsWindow::show(SettingsSectionId::Connections,
                              magda::technicalText(magda::TechnicalTextToken::AbletonLink));
     };
+    footerBar->onRemoteClientsClicked = [] {
+        SettingsWindow::show(SettingsSectionId::Connections, "Clients");
+    };
     addAndMakeVisible(*footerBar);
 
     // Create views (now audioEngine is valid - use externalEngine which points to either external
@@ -842,11 +852,11 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
     focusTracker_->addRegion(*rightPanel, daw::ui::FocusRegion::Right);
 
     // Wire up callbacks between views and transport
-    mainView->onLoopRegionChanged = [this](double start, double end, bool enabled) {
-        transportPanel->setLoopRegion(start, end, enabled);
+    mainView->onLoopRegionChanged = [this](double startBeats, double endBeats, bool enabled) {
+        transportPanel->setLoopRegion(startBeats, endBeats, enabled);
     };
-    mainView->onPlayheadPositionChanged = [this](double position) {
-        transportPanel->setPlayheadPosition(position);
+    mainView->onPlayheadPositionChanged = [this](double beats, double seconds) {
+        transportPanel->setPlayheadPosition(beats, seconds);
         // Follow the tempo curve: show the BPM at the playhead, not a static
         // scalar. Walks the tempo map (constant tempo -> unchanged readout).
         // Not under a sync source: the tempo is flat, and the map carries its phase nudges.
@@ -854,10 +864,11 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
         const auto synced = (linkSession_ && linkSession_->isEnabled()) ||
                             (clockFollower_ && clockFollower_->isEnabled());
         if (tm != nullptr && !synced)
-            transportPanel->setLiveTempoDisplay(tm->bpmAt(tm->timeToBeat(position)));
+            transportPanel->setLiveTempoDisplay(tm->bpmAt(beats));
     };
-    mainView->onTimeSelectionChanged = [this](double start, double end, bool hasTimeSelection) {
-        transportPanel->setTimeSelection(start, end, hasTimeSelection);
+    mainView->onTimeSelectionChanged = [this](double startBeats, double endBeats,
+                                              bool hasTimeSelection) {
+        transportPanel->setTimeSelection(startBeats, endBeats, hasTimeSelection);
         // Refresh menu enabled state so Copy/Duplicate/Delete reflect time selection
         bool hasSelection = hasTimeSelection;
         if (!hasSelection) {
@@ -877,12 +888,12 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
             false, false, hasSelection, hasEditCursor, leftPanelVisible, rightPanelVisible,
             bottomPanelVisible, isPlaying, isRecording, isLooping);
     };
-    mainView->onEditCursorChanged = [this](double position) {
-        transportPanel->setEditCursorPosition(position);
+    mainView->onEditCursorChanged = [this](double beats) {
+        transportPanel->setEditCursorPosition(beats);
     };
-    mainView->onPunchRegionChanged = [this](double start, double end, bool punchInEnabled,
+    mainView->onPunchRegionChanged = [this](double startBeats, double endBeats, bool punchInEnabled,
                                             bool punchOutEnabled) {
-        transportPanel->setPunchRegion(start, end, punchInEnabled, punchOutEnabled);
+        transportPanel->setPunchRegion(startBeats, endBeats, punchInEnabled, punchOutEnabled);
     };
     mainView->onGridQuantizeChanged = [this](bool autoGrid, int numerator, int denominator,
                                              bool isBars) {
@@ -991,19 +1002,8 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
         getCommandManager().invokeDirectly(CommandIDs::pasteRipple, false);
     };
 
-    // Time selections and clip placement are authoritative in beats. Keep the
-    // bounce range in beats until ClipCommands converts it for the
-    // seconds-based renderer.
-    auto getBounceRange = [this]() -> BounceRange {
-        BounceRange timeSelection;
-        bool hasActiveTimeSelection = false;
-        if (mainView) {
-            const auto& selection = mainView->getTimelineController().getState().selection;
-            hasActiveTimeSelection = selection.isVisuallyActive() && !selection.automationOnly;
-            if (hasActiveTimeSelection)
-                timeSelection = {selection.startBeats, selection.endBeats};
-        }
-
+    // Without a time selection a clip bounce covers the selected clips.
+    auto getBounceRange = []() -> BounceRange {
         std::vector<ClipInfo> selectedArrangementClips;
         for (const auto clipId : SelectionManager::getInstance().getSelectedClips()) {
             const auto* clip = ClipManager::getInstance().getClip(clipId);
@@ -1011,12 +1011,18 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
                 continue;
             selectedArrangementClips.push_back(*clip);
         }
-        return resolveBounceSelectionRange(timeSelection, hasActiveTimeSelection,
-                                           selectedArrangementClips);
+        return resolveBounceSelectionRange({}, false, selectedArrangementClips);
     };
 
     // Wire bounce callbacks
+    mainView->onBounceTimeSelectionRequested = [this](TrackBounceTarget target) {
+        bounceTimeSelection(target);
+    };
+
+    // With a time selection, the clip menu's bounces print the selected tracks (#3633).
     mainView->onBounceInPlaceRequested = [this, getBounceRange](ClipId clipId) {
+        if (bounceTimeSelection(TrackBounceTarget::InPlace))
+            return;
         auto* engine = getAudioEngine();
         if (!engine) {
             DBG("BounceInPlace: no audio engine available");
@@ -1032,6 +1038,8 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
     };
 
     mainView->onBounceToNewTrackRequested = [this, getBounceRange](ClipId clipId) {
+        if (bounceTimeSelection(TrackBounceTarget::NewTrack))
+            return;
         auto* engine = getAudioEngine();
         if (!engine) {
             DBG("BounceToNewTrack: no audio engine available");
@@ -1209,6 +1217,7 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
     // Inject the position-aware tempo facade (engine -> UI). All beats<->seconds
     // conversions go through this, backed by the engine's tempo sequence.
     mainView->getTimelineController().setTempoMap(engine->tempoMap());
+    ClipManager::getInstance().setTempoMap(engine->tempoMap());
 
     // Create position timer for playhead updates (AudioEngine -> UI)
     // Timer runs continuously and detects play/stop state changes
@@ -1299,6 +1308,40 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
             mainView->getTimelineController().dispatch(
                 SetLoopRegionBeatsEvent{startBeats, endBeats, false});
         });
+        live->setViewHooks(
+            [this](const TimelineImageRequest& request) {
+                return std::optional(
+                    drawTimelineImage(request, mainView->getTimelineController().getState()));
+            },
+            [this](bool allWindows, int maxWidth) -> std::optional<WindowCapture> {
+                auto* window = getTopLevelComponent();
+                if (window == nullptr || !window->isOnDesktop())
+                    return std::nullopt;
+                return captureWindows(*window, allWindows, maxWidth);
+            });
+        live->setClipImageHook([this](const ClipImageRequest& request) {
+            return std::optional(
+                drawClipImage(request, mainView->getTimelineController().getState()));
+        });
+        live->setProjectMarkersAccess(
+            [this] {
+                std::vector<ProjectTimelineMarker> markers;
+                for (const auto& marker : mainView->getTimelineController().getState().markers)
+                    markers.push_back(
+                        {marker.id, marker.positionBeats, marker.name, marker.colour.getARGB()});
+                return markers;
+            },
+            [this](std::vector<ProjectTimelineMarker> markers) {
+                auto& timeline = mainView->getTimelineController();
+                const double bpm = timeline.getState().tempo.bpm;
+                std::vector<TimelineMarker> placed;
+                for (const auto& marker : markers) {
+                    placed.emplace_back(marker.id, marker.positionBeats, marker.name,
+                                        juce::Colour(marker.colourArgb));
+                    placed.back().setFromBeats(marker.positionBeats, bpm);
+                }
+                timeline.dispatch(SetMarkersEvent{std::move(placed)});
+            });
     }
 
     // Wire transport callbacks - just dispatch events, TimelineController notifies audio engine
@@ -1425,7 +1468,7 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
 
     // Navigation callbacks
     transportPanel->onGoHome = [this]() {
-        mainView->getTimelineController().dispatch(SetEditPositionEvent{0.0});
+        mainView->getTimelineController().dispatch(SetEditPositionBeatsEvent{0.0});
     };
     transportPanel->onGoToPrev = [this]() {
         mainView->getTimelineController().dispatch(GoToPreviousMarkerEvent{});
@@ -1434,15 +1477,14 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
         mainView->getTimelineController().dispatch(GoToNextMarkerEvent{});
     };
     transportPanel->onPlayheadEdit = [this](double beats) {
-        double bpm = mainView->getTimelineController().getState().tempo.bpm;
-        double seconds = (beats * 60.0) / bpm;
-        mainView->getTimelineController().dispatch(SetEditPositionEvent{seconds});
+        mainView->getTimelineController().dispatch(SetEditPositionBeatsEvent{beats});
     };
-    transportPanel->onLoopRegionEdit = [this](double startSec, double endSec) {
-        mainView->getTimelineController().dispatch(SetLoopRegionEvent{startSec, endSec});
+    transportPanel->onLoopRegionEdit = [this](double startBeats, double endBeats) {
+        mainView->getTimelineController().dispatch(SetLoopRegionBeatsEvent{startBeats, endBeats});
     };
-    transportPanel->onTimeSelectionEdit = [this](double startSec, double endSec) {
-        mainView->getTimelineController().dispatch(SetTimeSelectionEvent{startSec, endSec, {}});
+    transportPanel->onTimeSelectionEdit = [this](double startBeats, double endBeats) {
+        mainView->getTimelineController().dispatch(
+            SetTimeSelectionBeatsEvent{startBeats, endBeats, {}});
     };
     transportPanel->onEditCursorEdit = [this](double positionBeats) {
         mainView->getTimelineController().dispatch(SetEditCursorEvent{positionBeats});
@@ -1455,8 +1497,8 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
     transportPanel->onPunchOutToggle = [this](bool enabled) {
         mainView->getTimelineController().dispatch(SetPunchOutEnabledEvent{enabled});
     };
-    transportPanel->onPunchRegionEdit = [this](double startSec, double endSec) {
-        mainView->getTimelineController().dispatch(SetPunchRegionEvent{startSec, endSec});
+    transportPanel->onPunchRegionEdit = [this](double startBeats, double endBeats) {
+        mainView->getTimelineController().dispatch(SetPunchRegionBeatsEvent{startBeats, endBeats});
     };
 }
 
@@ -1613,6 +1655,7 @@ MainWindow::MainComponent::~MainComponent() {
     bottomResizer.reset();
 
     DBG("    [5n] Destroying internal audioEngine_...");
+    ClipManager::getInstance().setTempoMap(nullptr);
     audioEngine_.reset();
 
     DBG("    [5o] MainComponent::~MainComponent complete");
@@ -1623,8 +1666,8 @@ MainWindow::MainComponent::~MainComponent() {
 // ============================================================================
 
 juce::ApplicationCommandTarget* MainWindow::MainComponent::getNextCommandTarget() {
-    // We're the top-level command target
-    return nullptr;
+    // Commands this component does not list go on to the extensions' (#3076).
+    return &MenuManager::getInstance().getContributedCommands();
 }
 
 void MainWindow::MainComponent::paint(juce::Graphics& g) {

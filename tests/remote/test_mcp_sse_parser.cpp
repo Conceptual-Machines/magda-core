@@ -50,7 +50,7 @@ TEST_CASE("A stream stops retaining its body once it is known to be a stream", "
     SseParser parser;
 
     // Before the first frame the response might still be an ordinary JSON-RPC
-    // error — a refused subscriptions/listen — and the content receiver has
+    // error - a refused subscriptions/listen - and the content receiver has
     // already consumed the body by the time the status is known, so it has to
     // be kept.
     feed(parser, "data:");
@@ -62,7 +62,7 @@ TEST_CASE("A stream stops retaining its body once it is known to be a stream", "
     REQUIRE(parser.retainedBytes() == 0);
 
     // From here a subscription may stay open for the whole session. Nothing it
-    // carries may accumulate — this is the leak the bound exists to prevent.
+    // carries may accumulate - this is the leak the bound exists to prevent.
     const std::string frame = "data: {\"notification\":\"resources/updated\"}\n\n";
     for (int i = 0; i < 20000; ++i)
         parser.consume(frame, [](const std::string&) {});
@@ -79,7 +79,7 @@ TEST_CASE("A response that never frames is retained, but bounded", "[mcp][sse]")
 
     // The error-body case: no frames, so the parser cannot rule out needing the
     // bytes. It keeps them, because that is the only copy left once a content
-    // receiver has run — but a peer that streams unframed data forever must not
+    // receiver has run - but a peer that streams unframed data forever must not
     // be able to grow this without limit.
     const std::string junk(64 * 1024, 'x');
     for (int i = 0; i < 64; ++i)
@@ -101,7 +101,7 @@ TEST_CASE("A complete frame is judged on its own size, not the buffer's", "[mcp]
 
     // A good frame, then an unterminated partial that pushes the buffer over
     // the cap. Testing the total before parsing mistook the good frame for the
-    // oversized one — it was discarded, and the partial stayed put, still over
+    // oversized one - it was discarded, and the partial stayed put, still over
     // the limit. Completeness is a property of the frame, not of what arrived
     // behind it.
     const std::string partial(1024 * 1024 + 4096, 'x');
@@ -134,7 +134,7 @@ TEST_CASE("Resynchronising keeps whatever followed the oversized frame", "[mcp][
     // The chunk that crosses the limit carries the oversized frame's own
     // terminator *and* good frames behind it. Discarding the buffer wholesale
     // threw those separators away with it, and the resync flag then ate the
-    // next valid frame as well — two messages lost for one bad one.
+    // next valid frame as well - two messages lost for one bad one.
     const std::string oversized(1024 * 1024 + 4096, 'x');
     const auto emitted = feed(parser, "data: " + oversized + "\n\ndata: {\"same\":\"chunk\"}\n\n");
     REQUIRE(emitted == std::vector<std::string>{"{\"same\":\"chunk\"}"});
@@ -150,7 +150,7 @@ TEST_CASE("Framing resynchronises after an oversized partial", "[mcp][sse]") {
     SseParser parser;
 
     // A frame that never terminates. Past the cap it cannot complete, so the
-    // partial is dropped rather than held — and the truncated tail that follows
+    // partial is dropped rather than held - and the truncated tail that follows
     // must not be emitted as though it were a message.
     const std::string unterminated(1024 * 1024 + 4096, 'x');
     REQUIRE(feed(parser, "data: " + unterminated).empty());

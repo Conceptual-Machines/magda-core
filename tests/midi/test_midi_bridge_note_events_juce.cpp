@@ -9,7 +9,7 @@
 // Covers the note-event fan-out shared by the real-MIDI path
 // (handleIncomingMidiMessage) and the synthesized QWERTY path
 // (broadcastSynthesizedNote). The latter is public, so it exercises the shared
-// MidiBridge::notifyNoteEventIfMonitored helper directly: onNoteEvent must fire
+// MidiBridge::notifyNoteEventIfMonitored helper directly: note listeners must fire
 // only for tracks that are both routed to the source device and monitored.
 class MidiBridgeNoteEventsTest final : public juce::UnitTest {
   public:
@@ -20,6 +20,7 @@ class MidiBridgeNoteEventsTest final : public juce::UnitTest {
         testSynthesizedNoteSilentWhenNotMonitored();
         testSynthesizedNoteSilentForUnroutedDevice();
         testAllRoutingMatchesSynthesizedNote();
+        testRemovingOneListenerKeepsTheOthers();
 
         // The callbacks above close over stack frames that are gone.
         magda::MidiBridge::getInstance().resetTestState();
@@ -43,20 +44,21 @@ class MidiBridgeNoteEventsTest final : public juce::UnitTest {
         return bridge;
     }
 
-    // Installs an onNoteEvent callback that records what it receives.
+    // Adds a note listener that records what it receives.
     static void captureInto(magda::MidiBridge& bridge, Capture& capture) {
-        bridge.onNoteEvent = [&capture](magda::TrackId trackId, const magda::MidiNoteEvent& event) {
-            capture.lastTrack = trackId;
-            capture.lastEvent = event;
-            if (event.isNoteOn)
-                ++capture.noteOnCount;
-            else
-                ++capture.noteOffCount;
-        };
+        bridge.addNoteListener(
+            &capture, [&capture](magda::TrackId trackId, const magda::MidiNoteEvent& event) {
+                capture.lastTrack = trackId;
+                capture.lastEvent = event;
+                if (event.isNoteOn)
+                    ++capture.noteOnCount;
+                else
+                    ++capture.noteOffCount;
+            });
     }
 
     void testSynthesizedNoteFiresForMonitoredTrack() {
-        beginTest("Synthesized note fires onNoteEvent for a monitored, routed track");
+        beginTest("Synthesized note reaches the note listeners for a monitored, routed track");
 
         auto& bridge = freshBridge();
         bridge.setTrackMidiInput(kTrackId, kDeviceId);
@@ -129,6 +131,25 @@ class MidiBridgeNoteEventsTest final : public juce::UnitTest {
         expectEquals(capture.noteOnCount, 1, "\"all\" routing should match any source device");
         expectEquals(capture.lastEvent.noteNumber, 72,
                      "Note number should be forwarded under \"all\"");
+    }
+
+    void testRemovingOneListenerKeepsTheOthers() {
+        beginTest("Removing the first of two note listeners keeps the second (#3733)");
+
+        auto& bridge = freshBridge();
+        bridge.setTrackMidiInput(kTrackId, kDeviceId);
+        bridge.startMonitoring(kTrackId);
+
+        Capture first;
+        Capture second;
+        captureInto(bridge, first);
+        captureInto(bridge, second);
+        bridge.removeNoteListener(&first);
+
+        bridge.broadcastSynthesizedNote(kDeviceId, 64, 100, /*isNoteOn=*/true);
+        expectEquals(first.noteOnCount, 0, "A removed listener hears nothing");
+        expectEquals(second.noteOnCount, 1, "The other listener still hears the note");
+        bridge.removeNoteListener(&second);
     }
 };
 

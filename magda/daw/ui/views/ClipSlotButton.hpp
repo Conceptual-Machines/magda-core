@@ -70,8 +70,8 @@ class ClipSlotButton : public juce::TextButton {
     bool slotRecordArmed = false;
     bool slotIsRecording = false;
     juce::Colour clipColour;
-    double clipLength = 0.0;           // Clip duration in seconds (for progress bar)
-    double sessionPlayheadPos = -1.0;  // Looped playhead position in seconds
+    double cycleBeats = 0.0;             // What the playhead wraps at (for progress bar)
+    double sessionPlayheadBeats = -1.0;  // Clip-elapsed beats, looped
 
     // Group slot: shows play button for child clips, no clip creation
     bool isGroupSlot = false;
@@ -288,8 +288,8 @@ class ClipSlotButton : public juce::TextButton {
             g.drawText(getButtonText(), nameArea.toNearestInt(), juce::Justification::centredLeft,
                        true);
 
-            if (playing && clipLength > 0.0 && sessionPlayheadPos >= 0.0)
-                paintProgress(g, bounds, static_cast<float>(sessionPlayheadPos / clipLength),
+            if (playing && cycleBeats > 0.0 && sessionPlayheadBeats >= 0.0)
+                paintProgress(g, bounds, static_cast<float>(sessionPlayheadBeats / cycleBeats),
                               deriveTrackAccent(clipColour));
 
             if (const auto* clip = ClipManager::getInstance().getClip(clipId);

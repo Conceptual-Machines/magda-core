@@ -91,6 +91,7 @@ jobs:
           -DCMAKE_OSX_ARCHITECTURES="arm64" \
           -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0" \
           -DMAGDA_BUILD_TESTS=OFF \
+          -DMAGDA_UNRELEASED_FEATURES=OFF \
           -DMAGDA_FULL_VERSION="$VERSION" \
           -DCMAKE_C_COMPILER_LAUNCHER=sccache \
           -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
@@ -110,6 +111,17 @@ jobs:
         fi
         echo "MAGDA.app found at $APP_PATH"
         ls -la "$APP_PATH/Contents/MacOS/"
+
+    # MCP host skills from the shipped agent folders (#3448), published by create-release.
+    - name: Generate MCP skills
+      run: build/magda/daw/magda_cli_artefacts/Release/magda_cli skills resources/agents --out mcp-skills
+
+    - name: Upload MCP skills
+      uses: actions/upload-artifact@v7
+      with:
+        name: mcp-skills
+        path: mcp-skills/
+        if-no-files-found: error
 
     - name: Import signing certificate
       env:
@@ -390,6 +402,7 @@ jobs:
           -DCMAKE_OSX_ARCHITECTURES="x86_64" \
           -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0" \
           -DMAGDA_BUILD_TESTS=OFF \
+          -DMAGDA_UNRELEASED_FEATURES=OFF \
           -DMAGDA_FULL_VERSION="$VERSION" \
           -DCMAKE_C_COMPILER_LAUNCHER=sccache \
           -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
@@ -825,14 +838,18 @@ jobs:
         # sccache is deliberately NOT used here: release builds rarely hit the
         # cache (cold after most merges) and sccache's .obj interposition
         # bypasses /FS coordination, reintroducing C1041 PDB races.
+        # The empty launchers keep CMakeLists.txt from adding ccache.
         cmake -B build -G Ninja `
           -DCMAKE_BUILD_TYPE=Release `
           -DCMAKE_SYSTEM_PROCESSOR=x64 `
           -DMAGDA_BUILD_TESTS=OFF `
+          -DMAGDA_UNRELEASED_FEATURES=OFF `
           -DMAGDA_LLM_VULKAN=ON `
           -DMAGDA_FULL_VERSION="$env:VERSION" `
           -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
           -DVCPKG_TARGET_TRIPLET=x64-windows `
+          "-DCMAKE_C_COMPILER_LAUNCHER=" `
+          "-DCMAKE_CXX_COMPILER_LAUNCHER=" `
           ${{ steps.dsp-prebuilt.outputs.faust_hit == 'true' && format('-DMAGDA_FAUST_PREBUILT_DIR={0}', steps.dsp-prebuilt.outputs.faust_dir) || '' }} `
           ${{ steps.dsp-prebuilt.outputs.mutable_hit == 'true' && format('-DMAGDA_MUTABLE_PREBUILT_DIR={0}', steps.dsp-prebuilt.outputs.mutable_dir) || '' }}
 
@@ -1007,7 +1024,7 @@ jobs:
         # DawProjectValidator <exe>/dawproject/*.xsd), so mirror them into
         # staging. Without dawproject/ the validator falls back to the baked-in
         # build-tree source path, which does not exist on an end-user machine.
-        foreach ($dir in @("faustlibraries", "faust_dsp", "drumkits", "agents", "dawproject", "models")) {
+        foreach ($dir in @("faustlibraries", "faust_dsp", "drumkits", "agents", "presets", "dawproject", "models")) {
           $src = Join-Path $exeDir $dir
           if (-not (Test-Path $src)) {
             Write-Error "$dir/ missing next to MAGDA.exe at $src"
@@ -1157,6 +1174,7 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_INSTALL_PREFIX=/usr \
           -DMAGDA_BUILD_TESTS=OFF \
+          -DMAGDA_UNRELEASED_FEATURES=OFF \
           -DMAGDA_LLM_VULKAN=ON \
           -DMAGDA_FULL_VERSION="$VERSION" \
           -DCMAKE_C_COMPILER_LAUNCHER=sccache \
@@ -1251,7 +1269,7 @@ jobs:
         # DawProjectValidator <exe>/dawproject/*.xsd), so mirror them into the
         # AppDir. Without dawproject/ the validator falls back to the baked-in
         # build-tree source path, which does not exist on an end-user machine.
-        for dir in faustlibraries faust_dsp drumkits agents dawproject models; do
+        for dir in faustlibraries faust_dsp drumkits agents presets dawproject models; do
           src="$(dirname "$BINARY")/$dir"
           if [ ! -d "$src" ]; then
             echo "$dir/ missing next to MAGDA binary at $src"
@@ -1359,35 +1377,25 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v7
-      with:
-        fetch-depth: 0
-
-    - name: Generate changelog from commits
-      id: changelog
-      run: |
-        # Find previous tag
-        CURRENT_TAG="v${{ needs.build-macos.outputs.version }}"
-        PREV_TAG=$(git tag --sort=-v:refname | grep -v "$CURRENT_TAG" | head -1)
-        if [ -z "$PREV_TAG" ]; then
-          # No previous tag - list all commits
-          RANGE="HEAD"
-        else
-          RANGE="${PREV_TAG}..HEAD"
-        fi
-        # Build commit log
-        {
-          echo 'body<<CHANGELOG_EOF'
-          echo '## Commits'
-          echo ''
-          git log --format='- %s (%h)' "$RANGE"
-          echo 'CHANGELOG_EOF'
-        } >> "$GITHUB_OUTPUT"
 
     - name: Download all artifacts
       uses: actions/download-artifact@v8
 
     - name: List artifacts
       run: find . -type f | sort
+
+    # A re-run keeps the body of the draft it finds: generated notes would replace its highlights.
+    - name: Check for an existing release
+      id: existing
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: v${{ needs.build-macos.outputs.version }}
+      run: |
+        if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          echo "found=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "found=false" >> "$GITHUB_OUTPUT"
+        fi
 
     # One step and one file list for betas and stable releases: with two, the
     # pre-release list missed the Intel DMG when #3258 started building it for betas.
@@ -1396,10 +1404,10 @@ jobs:
       with:
         tag_name: v${{ needs.build-macos.outputs.version }}
         name: MAGDA v${{ needs.build-macos.outputs.version }}
-        body: ${{ steps.changelog.outputs.body }}
-        draft: false
+        # A draft, for its highlights to be written above the PR list GitHub generates (.github/release.yml).
+        draft: true
         prerelease: ${{ contains(needs.build-macos.outputs.version, '-') }}
-        generate_release_notes: true
+        generate_release_notes: ${{ steps.existing.outputs.found != 'true' }}
         fail_on_unmatched_files: true
         files: |
           macos-release/MAGDA-*-macOS-arm64.dmg
@@ -1410,3 +1418,59 @@ jobs:
           windows-x86_64-release/MAGDA-*-Windows-x86_64-Setup.exe.sha256
           windows-x86_64-release/MAGDA-*-Windows-x86_64.pdb
           linux-release/*
+
+  # The skills repo holds only what this writes: main follows stable releases, every release gets
+  # a tag. One run at a time, so two releases never race for main.
+  publish-skills:
+    needs: [build-macos, create-release]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: magda-skills-publish
+      cancel-in-progress: false
+    steps:
+    - name: Download MCP skills
+      uses: actions/download-artifact@v8
+      with:
+        name: mcp-skills
+        path: mcp-skills
+
+    - name: Publish MCP skills
+      env:
+        SKILLS_TOKEN: ${{ secrets.MAGDA_SKILLS_TOKEN }}
+        TAG: v${{ needs.build-macos.outputs.version }}
+        PRERELEASE: ${{ contains(needs.build-macos.outputs.version, '-') }}
+      run: |
+        set -euo pipefail
+        if [ -z "$SKILLS_TOKEN" ]; then
+          echo "::warning::MAGDA_SKILLS_TOKEN is not set, so the MCP skills were not published"
+          exit 0
+        fi
+        git clone "https://x-access-token:${SKILLS_TOKEN}@github.com/Conceptual-Machines/magda-skills.git" skills-repo
+        cd skills-repo
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        rm -rf skills
+        cp -R ../mcp-skills/skills skills
+        git add -A skills
+
+        # A re-run finds its tag: fine when it holds these skills, an error when it holds others.
+        if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+          if git diff --cached --quiet "$TAG" -- skills; then
+            echo "$TAG is already published"
+            exit 0
+          fi
+          echo "::error::$TAG exists in magda-skills with different skills"
+          exit 1
+        fi
+
+        if git diff --cached --quiet; then
+          echo "No skill changes since the last release"
+        else
+          git commit -m "Skills from MAGDA $TAG"
+        fi
+        git tag "$TAG"
+        if [ "$PRERELEASE" = "true" ]; then
+          git push origin "refs/tags/$TAG"
+        else
+          git push --atomic origin HEAD:main "refs/tags/$TAG"
+        fi

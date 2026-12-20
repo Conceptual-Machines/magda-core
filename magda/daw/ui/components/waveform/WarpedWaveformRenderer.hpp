@@ -47,6 +47,18 @@ struct WarpedWaveformSpec {
     double cycleWarp = 0.0;
 };
 
+/// One loop cycle's markers: those inside (@p startWarp, @p endWarp), with the warp map's own
+/// points at both ends, so a cycle draws all it plays and nothing past it.
+inline std::vector<magda::WarpMarker> loopCycleMarkers(
+    const std::vector<magda::WarpMarker>& markers, double startWarp, double endWarp) {
+    std::vector<magda::WarpMarker> cycle{{magda::unwarpedSeconds(markers, startWarp), startWarp}};
+    for (const auto& marker : markers)
+        if (marker.warpTime > startWarp && marker.warpTime < endWarp)
+            cycle.push_back(marker);
+    cycle.push_back({magda::unwarpedSeconds(markers, endWarp), endWarp});
+    return cycle;
+}
+
 inline void drawWarpedWaveform(juce::Graphics& g, magda::AudioThumbnailManager& thumbs,
                                const juce::String& file, std::vector<magda::WarpMarker> markers,
                                const WarpedWaveformSpec& spec) {
@@ -55,8 +67,12 @@ inline void drawWarpedWaveform(juce::Graphics& g, magda::AudioThumbnailManager& 
 
     std::ranges::sort(markers, {}, &magda::WarpMarker::warpTime);
 
-    const double leftX = spec.clipArea.getX();
-    const double rightX = spec.clipArea.getRight();
+    // Only the painted part: a clip's area can reach far past the window at deep zoom (#3569).
+    const auto area = spec.clipArea.getIntersection(g.getClipBounds());
+    if (area.isEmpty())
+        return;
+    const double leftX = area.getX();
+    const double rightX = area.getRight();
     const int areaY = spec.clipArea.getY();
     const int areaH = spec.clipArea.getHeight();
 

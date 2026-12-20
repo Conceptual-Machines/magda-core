@@ -9,6 +9,7 @@
 
 #include "clip/ClipSnapshot.hpp"
 #include "core/ClipInfo.hpp"
+#include "core/GeneratedMidiEvent.hpp"
 #include "core/TrackTypes.hpp"
 #include "core/TypeIds.hpp"
 #include "transport/TempoMap.hpp"
@@ -68,6 +69,9 @@ struct ClipLane {
     /// Scene indices of the empty slots this track records into (#2464). A
     /// slot that already holds a clip is not a target and is left alone.
     std::vector<int> recordSlots;
+
+    /// Events extensions add to MIDI clips, by clip (#3640). Compiled with the clip's own.
+    std::map<ClipId, std::vector<GeneratedMidiEvent>> generatedMidi;
 
     /// The track's TrackInfo::playbackMode. In Session mode the arrangement
     /// clips above are silenced at render time (#2485); the compiler copies

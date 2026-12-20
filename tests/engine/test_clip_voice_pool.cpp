@@ -1022,3 +1022,123 @@ TEST_CASE("A session past its budget says which slots have no reader",
           static_cast<std::size_t>(magda::engine::kMaxSessionReadersPerTrack) + 1);
     CHECK(pool.unprovisionedSlots() == 3);
 }
+
+namespace {
+
+/// A beat-synced clip over beats 0..8, laid out at @p bpm.
+AudioClipPlayback beatSyncedAt(double bpm, double startSeconds = 0.0) {
+    const auto beatSeconds = 60.0 / bpm;
+    auto clip = clipAt(1, startSeconds, startSeconds + 8.0 * beatSeconds);
+    clip.span.beats = {startSeconds / beatSeconds, startSeconds / beatSeconds + 8.0};
+    auto& event = clip.events.front();
+    event.span = clip.span;
+    event.autoTempo = true;
+    event.interpBpm = 120.0;
+    event.timeStretchMode = magda::time_stretch_mode::kSoundTouchNormal;
+    return clip;
+}
+
+std::pair<std::shared_ptr<magda::engine::PrefetchStream>,
+          std::shared_ptr<magda::engine::ClipStretcher>>
+publishedReader(ClipVoicePool& pool) {
+    const magda::engine::ClipStreamFeed::Reader published(pool.feed());
+    REQUIRE(published);
+    REQUIRE(published->entries.size() == 1);
+    return {published->entries.front().stream, published->entries.front().stretcher};
+}
+
+}  // namespace
+
+TEST_CASE("A tempo change keeps the stretcher of a beat-synced clip that is playing",
+          "[engine][clip][pool][stretch][tempo]") {
+    // Replacing it would prime the clip again mid-note, heard as a stutter.
+    TestFiles files;
+    PrefetchThread reader;
+    ClipVoicePool pool(files, reader, context());
+
+    pool.setSnapshot(snapshotOf({beatSyncedAt(120.0)}));
+    pool.setPosition(1.0);
+    pool.service();
+    const auto [stream, stretcher] = publishedReader(pool);
+
+    pool.setSnapshot(snapshotOf({beatSyncedAt(130.0)}));
+    pool.service();
+    const auto [keptStream, keptStretcher] = publishedReader(pool);
+
+    CHECK(keptStream == stream);
+    CHECK(keptStretcher == stretcher);
+}
+
+TEST_CASE("A tempo change past what a stretcher was sized for replaces it",
+          "[engine][clip][pool][stretch][tempo]") {
+    TestFiles files;
+    PrefetchThread reader;
+    ClipVoicePool pool(files, reader, context());
+
+    pool.setSnapshot(snapshotOf({beatSyncedAt(120.0)}));
+    pool.setPosition(1.0);
+    pool.service();
+    const auto [stream, stretcher] = publishedReader(pool);
+
+    pool.setSnapshot(snapshotOf({beatSyncedAt(240.0)}));
+    pool.service();
+    const auto [keptStream, replaced] = publishedReader(pool);
+
+    CHECK(keptStream == stream);
+    CHECK(replaced != stretcher);
+}
+
+TEST_CASE("A tempo change gives a beat-synced clip that has not started a stretcher for it",
+          "[engine][clip][pool][stretch][tempo]") {
+    TestFiles files;
+    PrefetchThread reader;
+    ClipVoicePool pool(files, reader, context());
+
+    pool.setSnapshot(snapshotOf({beatSyncedAt(120.0, 0.1)}));
+    pool.setPosition(0.0);
+    pool.service();
+    const auto [stream, stretcher] = publishedReader(pool);
+
+    pool.setSnapshot(snapshotOf({beatSyncedAt(130.0, 0.1)}));
+    pool.service();
+    const auto [keptStream, replaced] = publishedReader(pool);
+
+    CHECK(keptStream == stream);
+    CHECK(replaced != stretcher);
+}
+
+TEST_CASE("A tempo change keeps a beat-synced slot's stream and stretcher",
+          "[engine][clip][pool][stretch][tempo][session]") {
+    // A slot may be playing, and the pool can't tell: it keeps the reader and retains the
+    // opening at the new cue for the next launch instead.
+    TestFiles files;
+    PrefetchThread reader;
+    ClipVoicePool pool(files, reader, context());
+
+    const auto slotAt = [](double bpm) {
+        auto snapshot = std::make_shared<ClipSnapshot>();
+        TrackClipPlayback track;
+        track.trackId = kTrack;
+        magda::engine::SessionSlotPlayback slot;
+        slot.lengthBeats = 8.0;
+        slot.audio.push_back(beatSyncedAt(bpm));
+        track.session.push_back(std::move(slot));
+        snapshot->tracks.push_back(std::move(track));
+        return std::shared_ptr<const ClipSnapshot>(std::move(snapshot));
+    };
+
+    pool.setSnapshot(slotAt(120.0));
+    pool.setPosition(0.0);
+    pool.service();
+    const auto [stream, stretcher] = publishedReader(pool);
+    const auto opened = files.opens;
+
+    pool.setSnapshot(slotAt(130.0));
+    pool.service();
+    const auto [keptStream, keptStretcher] = publishedReader(pool);
+
+    CHECK(keptStream == stream);
+    CHECK(keptStretcher == stretcher);
+    // Reading the new opening is the only file opened.
+    CHECK(files.opens <= opened + 1);
+}

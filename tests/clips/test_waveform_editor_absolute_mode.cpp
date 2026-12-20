@@ -391,7 +391,7 @@ TEST_CASE("ClipOperations - non-loop right resize changes clip length only",
     magda::test::audioEvent(clip).setLoopStartSeconds(0.25);
     magda::test::audioEvent(clip).setAnchorSeconds(0.5);
 
-    ClipOperations::resizeContainerFromRight(clip, 3.0, 120.0);
+    ClipOperations::resizeContainerFromRightBeats(clip, 3.0 * 120.0 / 60.0, 120.0);
 
     const auto displayInfo = ClipDisplayInfo::from(clip, 120.0, 8.0);
 

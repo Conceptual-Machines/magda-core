@@ -32,9 +32,12 @@ void PianoRollKeyboard::paint(juce::Graphics& g) {
     auto bounds = getLocalBounds();
 
     // Keys stay physical (light naturals, dark accidentals) in every theme. With a lit key,
-    // out-of-scale naturals grey out and the root is labelled in orange.
+    // in-scale keys carry a dot in the scale colour and the root a warm dot and its name.
     const auto naturalKey = ActiveTheme::getColour(ActiveTheme::MIDI_KEY_WHITE);
-    const auto naturalOutOfScale = ActiveTheme::getColour(ActiveTheme::MIDI_KEY_WHITE_OUT);
+    const auto scaleColour = ActiveTheme::getColour(ActiveTheme::MIDI_SCALE);
+    const auto rootColour = ActiveTheme::getColour(ActiveTheme::MIDI_PLAYHEAD);
+    const float dotRadius = juce::jlimit(1.5f, 3.0f, static_cast<float>(noteHeight_) / 5.0f);
+    const int dotInset = 7;
     const auto accidentalKey = ActiveTheme::getColour(ActiveTheme::MIDI_KEY_BLACK);
     const auto keySeparator = naturalKey.darker(0.2f);
     const auto key = MidiEditorKeyState::getInstance().activeScale();
@@ -64,19 +67,25 @@ void PianoRollKeyboard::paint(juce::Graphics& g) {
         if (isPressed) {
             // Highlight color for pressed key
             g.setColour(ActiveTheme::getColour(ActiveTheme::PIANO_ROLL_KEY_HIGHLIGHT));
-        } else if (isBlackKey(note)) {
-            g.setColour(accidentalKey);
         } else {
-            g.setColour(key.contains(note) ? naturalKey : naturalOutOfScale);
+            g.setColour(isBlackKey(note) ? accidentalKey : naturalKey);
         }
         g.fillRect(keyArea);
 
+        if (key.valid() && key.contains(note)) {
+            const float cx = static_cast<float>(keyArea.getRight() - dotInset);
+            const float cy = static_cast<float>(y) + static_cast<float>(noteHeight_) * 0.5f;
+            g.setColour(key.isRoot(note) ? rootColour : scaleColour);
+            g.fillEllipse(cx - dotRadius, cy - dotRadius, dotRadius * 2.0f, dotRadius * 2.0f);
+        }
+
         if (key.isRoot(note) && noteHeight_ >= 9) {
-            g.setColour(ActiveTheme::getColour(ActiveTheme::MIDI_PLAYHEAD));
+            g.setColour(rootColour);
             g.setFont(FontManager::getInstance().getUIFontBold(
                 juce::jmin(10.0f, static_cast<float>(noteHeight_) - 1.0f)));
-            g.drawText(juce::MidiMessage::getMidiNoteName(note, true, true, 4),
-                       keyArea.withTrimmedRight(4), juce::Justification::centredRight, false);
+            g.drawText(juce::MidiMessage::getMidiNoteName(note, true, true, 3),
+                       keyArea.withTrimmedRight(dotInset + 5), juce::Justification::centredRight,
+                       false);
         }
 
         if (highlightedNotes_.find(note) != highlightedNotes_.end()) {

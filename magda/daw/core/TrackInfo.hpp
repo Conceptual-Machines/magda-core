@@ -11,6 +11,7 @@
 #include "ClipTypes.hpp"
 #include "RackInfo.hpp"
 #include "TrackChain.hpp"
+#include "TrackRole.hpp"
 #include "TrackTypes.hpp"
 #include "TrackViewSettings.hpp"
 
@@ -74,6 +75,8 @@ struct TrackInfo {
     TrackType type = TrackType::Media;  // Track type
     juce::String name;                  // Track name
     juce::Colour colour;                // Track color
+    /// What the track holds (#3497, #3504); the user or an agent sets it, never a guess.
+    TrackRole role = TrackRole::None;
 
     // Hierarchy
     TrackId parentId = INVALID_TRACK_ID;  // Parent track (for grouped tracks)
@@ -90,6 +93,9 @@ struct TrackInfo {
     float manualPan = 0.0f;
     bool muted = false;
     bool soloed = false;
+    /// Heard whatever else is soloed. The host's own tracks (master input, audition sources) are;
+    /// not saved (#3081).
+    bool soloSafe = false;
     bool recordArmed = false;
     InputMonitorMode inputMonitor = InputMonitorMode::Off;
     bool frozen = false;  // Track is frozen (rendered to audio, plugins disabled)
@@ -115,6 +121,8 @@ struct TrackInfo {
     juce::String audioOutputDevice;  // Audio output routing (default: "master")
     int midiInputChannel = 0;        // Channel the MIDI input passes, 1-16, or 0 for any (#2209)
     int midiOutputChannel = 0;       // Channel the MIDI Out rewrites to, 1-16, or 0 to leave as is
+    /// The MIDI input the audio input cleared, put back when the audio input goes back to none.
+    juce::String midiInputBeforeAudio;
 
     TrackRoutingState routingState() const {
         return {id,
@@ -175,6 +183,7 @@ struct TrackInfo {
             type = other.type;
             name = other.name;
             colour = other.colour;
+            role = other.role;
             parentId = other.parentId;
             childIds = other.childIds;
             volume = other.volume;
@@ -183,6 +192,7 @@ struct TrackInfo {
             manualPan = other.manualPan;
             muted = other.muted;
             soloed = other.soloed;
+            soloSafe = other.soloSafe;
             recordArmed = other.recordArmed;
             inputMonitor = other.inputMonitor;
             frozen = other.frozen;
@@ -192,6 +202,7 @@ struct TrackInfo {
             mixerFaderTopInset = other.mixerFaderTopInset;
             activeSessionClipId = other.activeSessionClipId;
             midiInputDevice = other.midiInputDevice;
+            midiInputBeforeAudio = other.midiInputBeforeAudio;
             midiOutputDevice = other.midiOutputDevice;
             audioInputDevice = other.audioInputDevice;
             audioOutputDevice = other.audioOutputDevice;
@@ -307,6 +318,7 @@ struct TrackInfo {
             recordArmed = false;
             inputMonitor = InputMonitorMode::Off;
             midiInputDevice = "";
+            midiInputBeforeAudio = "";
             midiInputChannel = 0;
             audioInputDevice = "";
         }

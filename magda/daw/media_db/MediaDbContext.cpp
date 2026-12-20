@@ -13,7 +13,10 @@
 #include "ClapAudioEncoder.hpp"
 #include "ClapTextEncoder.hpp"
 #include "MediaDatabase.hpp"
+#include "PathRules.hpp"
+#include "PresetDbIndexer.hpp"
 #include "RobertaTokenizer.hpp"
+#include "version.hpp"
 
 namespace magda::media {
 
@@ -21,6 +24,17 @@ namespace {
 constexpr const char* kAudioModelFilename = "clap_audio.onnx";
 constexpr const char* kTextModelFilename = "clap_text.onnx";
 constexpr const char* kTokenizerFilename = "tokenizer.json";
+constexpr const char* kPresetsIndexedVersion = "presets_indexed_version";
+constexpr const char* kFactoryPresetsRoot = "factory_presets_root";
+
+std::filesystem::path toPath(const juce::File& file) {
+    return std::filesystem::path(file.getFullPathName().toStdString());
+}
+
+// The spelling indexed rows use, so the rows under it can be found after a symlink goes.
+std::filesystem::path factoryPresetsRoot() {
+    return libraryPath(toPath(magda::paths::factoryPresetsDir()));
+}
 }  // namespace
 
 MediaDbContext& MediaDbContext::getInstance() {
@@ -118,6 +132,17 @@ bool MediaDbContext::ensureInitialized() {
         db_.reset();
         return false;
     }
+    // The first open after an install or upgrade reads the presets again (#3240), as does
+    // another build of MAGDA, whose factory folder is elsewhere. Here and not in the background:
+    // a background pass would share the connection's transactions.
+    try {
+        if (db_->setting(kPresetsIndexedVersion) != std::string(MAGDA_VERSION) ||
+            db_->setting(kFactoryPresetsRoot) != factoryPresetsRoot().string()) {
+            indexPresets();
+        }
+    } catch (const std::exception&) {
+        // The presets stay as they were until "Index presets"; the library still opens.
+    }
     // Encoders / tokenizer are loaded lazily — the audio one only when
     // indexing starts, the text one + tokenizer only when a text query
     // runs. See audioEncoder() / textEncoder() / tokenizer() below.
@@ -135,9 +160,18 @@ void MediaDbContext::preloadModels() {
 }
 
 void MediaDbContext::unloadModels() {
-    audioEnc_.reset();
-    textEnc_.reset();
-    tokenizer_.reset();
+    dropModels();
+}
+
+void MediaDbContext::dropModels() noexcept {
+    // Taken out under the lock and released after it: a job still holding one keeps it.
+    std::shared_ptr<ClapAudioEncoder> audio;
+    std::shared_ptr<ClapTextEncoder> text;
+    std::shared_ptr<RobertaTokenizer> tokens;
+    const std::scoped_lock lock(modelsMutex_);
+    audio = std::move(audioEnc_);
+    text = std::move(textEnc_);
+    tokens = std::move(tokenizer_);
 }
 
 bool MediaDbContext::wipeAll() {
@@ -200,6 +234,24 @@ bool MediaDbContext::wipeAll() {
     return true;
 }
 
+PresetDbIndexer::Stats MediaDbContext::indexPresets() {
+    PresetDbIndexer indexer(*db_);
+    const auto factory = factoryPresetsRoot();
+    PresetDbIndexer::Stats stats;
+    if (const auto previous = db_->setting(kFactoryPresetsRoot);
+        previous && *previous != factory.string())
+        stats.removed += indexer.removeUnder(*previous);
+    stats += indexer.indexAll(toPath(magda::paths::presetsDir()));
+    stats += indexer.indexAll(factory);
+    db_->setSetting(kFactoryPresetsRoot, factory.string());
+    // A scan that missed files runs again on the next open.
+    std::error_code ec;
+    if (stats.failed == 0 && std::filesystem::is_directory(factory, ec))
+        db_->setSetting(kPresetsIndexedVersion, MAGDA_VERSION);
+    bumpMediaRevision();
+    return stats;
+}
+
 std::uint64_t MediaDbContext::mediaRevision() const noexcept {
     return mediaRevision_.load(std::memory_order_acquire);
 }
@@ -209,17 +261,13 @@ void MediaDbContext::bumpMediaRevision() noexcept {
 }
 
 void MediaDbContext::resetForReopen() {
-    audioEnc_.reset();
-    textEnc_.reset();
-    tokenizer_.reset();
+    dropModels();
     db_.reset();
     initAttempted_ = false;
 }
 
 void MediaDbContext::shutdown() {
-    audioEnc_.reset();
-    textEnc_.reset();
-    tokenizer_.reset();
+    dropModels();
     db_.reset();
     initAttempted_ = false;
 }
@@ -250,12 +298,15 @@ bool MediaDbContext::hasTextSearch() const noexcept {
 }
 
 bool MediaDbContext::isAudioEncoderLoaded() const noexcept {
+    const std::scoped_lock lock(modelsMutex_);
     return audioEnc_ != nullptr;
 }
 bool MediaDbContext::isTextEncoderLoaded() const noexcept {
+    const std::scoped_lock lock(modelsMutex_);
     return textEnc_ != nullptr;
 }
 bool MediaDbContext::isTokenizerLoaded() const noexcept {
+    const std::scoped_lock lock(modelsMutex_);
     return tokenizer_ != nullptr;
 }
 bool MediaDbContext::isLoadInProgress() const noexcept {
@@ -289,55 +340,45 @@ MediaDatabase& MediaDbContext::db() {
 // (~100 MB for audio, ~480 MB for text) plus mmaps/allocates working
 // buffers, so deferring keeps app launch cheap and lets MAGDA hold zero
 // model state when the user only browses by filename / filters.
-ClapAudioEncoder* MediaDbContext::audioEncoder() noexcept {
-    if (audioEnc_) {
-        return audioEnc_.get();
+template <typename Model, typename File>
+std::shared_ptr<Model> MediaDbContext::loadModel(std::shared_ptr<Model>& slot, std::mutex& loading,
+                                                 File&& fileOf) noexcept {
+    {
+        const std::scoped_lock lock(modelsMutex_);
+        if (slot)
+            return slot;
+    }
+    const std::scoped_lock building(loading);
+    {
+        const std::scoped_lock lock(modelsMutex_);
+        if (slot)
+            return slot;  // built by another thread while this one waited
     }
     try {
+        const std::filesystem::path file = fileOf();
         std::error_code ec;
-        if (!std::filesystem::exists(audioModelPath(), ec)) {
+        if (!std::filesystem::exists(file, ec))
             return nullptr;
-        }
         LoadGuard guard(loadInProgress_);
-        audioEnc_ = std::make_unique<ClapAudioEncoder>(audioModelPath());
+        auto built = std::make_shared<Model>(file);
+        const std::scoped_lock lock(modelsMutex_);
+        slot = built;
+        return built;
     } catch (const std::exception&) {
-        audioEnc_.reset();
+        return nullptr;
     }
-    return audioEnc_.get();
 }
 
-ClapTextEncoder* MediaDbContext::textEncoder() noexcept {
-    if (textEnc_) {
-        return textEnc_.get();
-    }
-    try {
-        std::error_code ec;
-        if (!std::filesystem::exists(textModelPath(), ec)) {
-            return nullptr;
-        }
-        LoadGuard guard(loadInProgress_);
-        textEnc_ = std::make_unique<ClapTextEncoder>(textModelPath());
-    } catch (const std::exception&) {
-        textEnc_.reset();
-    }
-    return textEnc_.get();
+std::shared_ptr<ClapAudioEncoder> MediaDbContext::audioEncoder() noexcept {
+    return loadModel(audioEnc_, audioLoading_, [this] { return audioModelPath(); });
 }
 
-RobertaTokenizer* MediaDbContext::tokenizer() noexcept {
-    if (tokenizer_) {
-        return tokenizer_.get();
-    }
-    try {
-        std::error_code ec;
-        if (!std::filesystem::exists(tokenizerJsonPath(), ec)) {
-            return nullptr;
-        }
-        LoadGuard guard(loadInProgress_);
-        tokenizer_ = std::make_unique<RobertaTokenizer>(tokenizerJsonPath());
-    } catch (const std::exception&) {
-        tokenizer_.reset();
-    }
-    return tokenizer_.get();
+std::shared_ptr<ClapTextEncoder> MediaDbContext::textEncoder() noexcept {
+    return loadModel(textEnc_, textLoading_, [this] { return textModelPath(); });
+}
+
+std::shared_ptr<RobertaTokenizer> MediaDbContext::tokenizer() noexcept {
+    return loadModel(tokenizer_, tokenizerLoading_, [this] { return tokenizerJsonPath(); });
 }
 
 }  // namespace magda::media

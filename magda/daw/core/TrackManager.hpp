@@ -18,6 +18,7 @@
 #include "ChainPlacement.hpp"
 #include "DeviceState.hpp"
 #include "HostedParameterEdit.hpp"
+#include "IdAllocator.hpp"
 #include "PadChannels.hpp"
 #include "SelectionManager.hpp"
 #include "TrackInfo.hpp"
@@ -183,6 +184,16 @@ struct TrackRestorePosition {
     int siblingIndex = -1;
 };
 
+/** @brief A track's place in the tree: its parent, its children in order and its output. */
+struct TrackLayoutEntry {
+    TrackId trackId = INVALID_TRACK_ID;
+    TrackId parentId = INVALID_TRACK_ID;
+    std::vector<TrackId> childIds;
+    juce::String audioOutput;
+
+    bool operator==(const TrackLayoutEntry&) const = default;
+};
+
 /**
  * @brief What a track deletion clears on the tracks that outlive it.
  *
@@ -202,6 +213,7 @@ struct ExternalTrackRouting {
         juce::String audioInputDevice;
         juce::String midiInputDevice;
         juce::String midiOutputDevice;
+        juce::String midiInputBeforeAudio;
     };
 
     /// One device or rack that was sidechained to a deleted track.
@@ -233,26 +245,35 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     TrackManager(const TrackManager&) = delete;
     TrackManager& operator=(const TrackManager&) = delete;
 
-    // Allocate an FX-section DeviceId (used by DrumGrid for per-pad chain plugins)
+    // Allocate an FX-section DeviceId (used by DrumGrid for per-pad chain plugins).
+    // Each returns the kind's INVALID id when its ranges are spent.
     DeviceId allocateDeviceId() override {
-        return nextFxDeviceId_++;
+        return ids_.fxDevices.take();
     }
     RackId allocateRackId() {
-        return nextRackId_++;
+        return ids_.racks.take();
     }
     ChainId allocateChainId() {
-        return nextChainId_++;
+        return ids_.chains.take();
     }
     // Ensure restored DrumGrid pad/plugin IDs do not collide with FX-section IDs.
     void ensureDeviceIdAbove(DeviceId id) override {
-        nextFxDeviceId_ = std::max(nextFxDeviceId_, id + 1);
+        ids_.fxDevices.note(id);
     }
     void ensurePostFxDeviceIdAbove(DeviceId id) {
-        nextPostFxDeviceId_ = std::max(nextPostFxDeviceId_, id + 1);
+        ids_.postFxDevices.note(id);
     }
     void ensureMixerAnalysisDeviceIdAbove(DeviceId id) {
-        nextMixerAnalysisDeviceId_ = std::max(nextMixerAnalysisDeviceId_, id + 1);
+        ids_.mixerAnalysisDevices.note(id);
     }
+
+    /// The allocator for @p kind, or null for a kind another manager owns.
+    IdAllocator* idAllocator(IdKind kind);
+    /// Notes every id in the project, so a range just added skips the ones in use.
+    void noteIdsInUse();
+
+    // Track ids index fixed per-track arrays, so every one stays below this.
+    static constexpr int kMaxBusTracks = 512;
 
     /**
      * @brief Set the audio engine reference for routing operations
@@ -297,8 +318,10 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     static TrackId createTrackWithPlugin(const juce::DynamicObject& pluginObj);
 
     // Track operations
-    TrackId createTrack(const juce::String& name = "", TrackType type = TrackType::Media);
-    TrackId createGroupTrack(const juce::String& name = "");
+    /// @p id, when given, is the new track's id; INVALID_TRACK_ID comes back if it is taken.
+    TrackId createTrack(const juce::String& name = "", TrackType type = TrackType::Media,
+                        TrackId id = INVALID_TRACK_ID);
+    TrackId createGroupTrack(const juce::String& name = "", TrackId id = INVALID_TRACK_ID);
 
     /**
      * Materialise a saved track-chain preset as a new media track. All runtime
@@ -325,7 +348,10 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
      * created empty (no plugins / racks / chain elements), giving a clean
      * slate for workflows that want content-only duplication.
      */
-    TrackId duplicateTrack(TrackId trackId, bool includeDevices = true);
+    /// Rewrites a path on the source track to the duplicate's track, device, rack and chain ids.
+    using DuplicatePathRemap = std::function<void(ChainNodePath&)>;
+    TrackId duplicateTrack(TrackId trackId, bool includeDevices = true,
+                           DuplicatePathRemap* remapPath = nullptr);
     /// Put a track back. Both orders matter: a track deleted from the middle of
     /// a project and restored at the end has moved, and a child restored at the
     /// end of its group's `childIds` has changed the group's order even when its
@@ -344,6 +370,12 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     /// Put back what @p routing recorded.
     void restoreExternalRouting(const ExternalTrackRouting& routing);
     void moveTrack(TrackId trackId, int newIndex);
+
+    /// Every track's place, in project order (#3540).
+    std::vector<TrackLayoutEntry> getLayout() const;
+    /// Put the tracks in @p layout's order and places; false, changing nothing, unless it
+    /// names every track once.
+    bool applyLayout(const std::vector<TrackLayoutEntry>& layout);
 
     // Hierarchy operations
     void addTrackToGroup(TrackId trackId, TrackId groupId);
@@ -466,6 +498,7 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     // Track property setters (notify listeners)
     void setTrackName(TrackId trackId, const juce::String& name);
     void setTrackColour(TrackId trackId, juce::Colour colour);
+    void setTrackRole(TrackId trackId, TrackRole role);
     void setTrackVolume(TrackId trackId, float volume, bool fromAutomation = false);
     void setTrackPan(TrackId trackId, float pan, bool fromAutomation = false);
     void setTrackMuted(TrackId trackId, bool muted);
@@ -533,6 +566,8 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     /// analysis devices. Empty = no processing yet. Used as the mixing agent's
     /// raw-vs-worked signal (#886).
     std::vector<std::string> getChainSummary(TrackId trackId) const;
+    /// The role a mix measurement shows: the stored one, else whether the track plays MIDI.
+    std::string getMixRole(TrackId trackId) const;
 
     /// Routing owned by an External Instrument insert on a track. When such a
     /// device is present it owns the track's MIDI send and audio return, so the
@@ -630,12 +665,11 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
                                    const ChainNodePath& devicePath);
 
     // Common prep for the FX-chain and rack-chain add paths: assign a fresh
-    // DeviceId from nextFxDeviceId_, re-key and retarget its pads, stamp the
+    // FX-section DeviceId, re-key and retarget its pads, stamp the
     // default kit, and tag analysis devices. Returns the prepared copy; callers
     // insert it into @p trackId, then fire notifyDeviceAdded. Centralised so
     // these steps can't drift per call site. Post-fx and mixer-analysis keep
-    // their own ID spaces (nextPostFxDeviceId_, nextMixerAnalysisDeviceId_) and
-    // so do their own prep.
+    // their own ID spaces and so do their own prep.
     //
     // The track is taken because a pad path is rooted at one: a link inside a
     // Drum Grid's pads names the track the grid is on, and the copy is about to
@@ -739,6 +773,8 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void setPadMuted(const ChainNodePath& gridPath, int padIndex, bool muted);
     void setPadSolo(const ChainNodePath& gridPath, int padIndex, bool solo);
     void setPadBypassed(const ChainNodePath& gridPath, int padIndex, bool bypassed);
+    /// 0 for none, or 1 to ChainInfo::kMaxChokeGroup (#3534).
+    void setPadChokeGroup(const ChainNodePath& gridPath, int padIndex, int group);
 
     /// The mixer channel pad @p padIndex plays through, or null while it holds
     /// nothing (#3010). Its fader, pan and switches are the pad's.
@@ -796,6 +832,11 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
 
     /// Trade what two pads answer to, so a sound moves between them.
     void swapPads(const ChainNodePath& gridPath, int padA, int padB);
+
+    /// Put a copy of pad @p fromPad's sound on pad @p toPad, replacing what it held: its devices
+    /// under new ids, its name, root, choke group, note delay and mix. False when there is
+    /// nothing to copy, or @p toPad shares its chain with neighbouring pads.
+    bool copyPad(const ChainNodePath& gridPath, int fromPad, int toPad);
 
     // Wrap a device in a new rack (device moves into the rack's first chain)
     RackId wrapDeviceInRack(TrackId trackId, DeviceId deviceId,
@@ -886,6 +927,8 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void setRackChainSelector(const ChainNodePath& rackPath, float value);
     /// A rack chain's key, velocity and selector zones, clamped (#1808).
     void setChainZones(const ChainNodePath& chainPath, const ChainZones& zones);
+    /// A rack chain's note delay, clamped to its range (#3578).
+    void setChainNoteDelay(const ChainNodePath& chainPath, const ChainNoteDelay& delay);
 
     // Device management within chains
     DeviceId addDeviceToChain(TrackId trackId, RackId rackId, ChainId chainId,
@@ -1167,8 +1210,10 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void removeMacroPage(const ChainNodePath& path);
 
     // Unified mod management — works for Track, Rack, and Device scopes.
+    /// @p extensionType names the registered type of an Extension modulator (#3638); one no
+    /// extension provides adds nothing.
     void addMod(const ChainNodePath& path, int slotIndex, ModType type,
-                LFOWaveform waveform = LFOWaveform::Sine);
+                LFOWaveform waveform = LFOWaveform::Sine, const juce::String& extensionType = {});
     void removeMod(const ChainNodePath& path, int modIndex);
     void setModTarget(const ChainNodePath& path, int modIndex, const ControlTarget& target);
     void setModLinkAmount(const ChainNodePath& path, int modIndex, const ControlTarget& target,
@@ -1185,6 +1230,11 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void setModTempoSync(const ChainNodePath& path, int modIndex, bool tempoSync);
     void setModSyncDivision(const ChainNodePath& path, int modIndex, SyncDivision division);
     void setModOneShot(const ChainNodePath& path, int modIndex, bool oneShot);
+    void setModStartDelay(const ChainNodePath& path, int modIndex, const ChainNoteDelay& delay);
+    void setModVelocityDepth(const ChainNodePath& path, int modIndex, float depth);
+    void setModVelocityCurve(const ChainNodePath& path, int modIndex, float curve);
+    /// An Extension modulator's state, as its type reads it (#3638). Ignored on other kinds.
+    void setModExtensionState(const ChainNodePath& path, int modIndex, const juce::var& state);
     void setModTriggerMode(const ChainNodePath& path, int modIndex, LFOTriggerMode mode);
 
     /// Where in the source track's chain this modifier listens. Only means
@@ -1467,12 +1517,18 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
                                 DeviceInfo device, const juce::String& rackName);
 
     AudioEngine* audioEngine_ = nullptr;  // Non-owning pointer for routing operations
-    int nextTrackId_ = 1;
-    int nextFxDeviceId_ = 1;
-    int nextPostFxDeviceId_ = 1;
-    int nextMixerAnalysisDeviceId_ = 1;
-    int nextRackId_ = 1;
-    int nextChainId_ = 1;
+
+    // Copied before a creation that takes several ids, and put back if it runs out.
+    struct IdCounters {
+        IdAllocator tracks, fxDevices, postFxDevices, mixerAnalysisDevices, racks, chains;
+        int misses() const {
+            return tracks.misses() + fxDevices.misses() + postFxDevices.misses() +
+                   mixerAnalysisDevices.misses() + racks.misses() + chains.misses();
+        }
+    };
+    IdCounters ids_;
+    // True, with the counters put back to @p saved, when a take since then failed.
+    bool ranOutOfIds(const IdCounters& saved);
     int nextAuxBusIndex_ = 0;
 
     std::vector<TrackId> withChordTrackFirst(std::vector<TrackId> trackIds) const;
@@ -1511,7 +1567,6 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
 
     // SidechainTriggerBus counter tracking (read from mod timer, compared to detect new events)
     // Fixed-size arrays indexed by TrackId to avoid heap allocation on the mod timer path.
-    static constexpr int kMaxBusTracks = 512;
     std::array<uint64_t, kMaxBusTracks> lastBusNoteOn_{};
     std::array<uint64_t, kMaxBusTracks> lastBusNoteOff_{};
 

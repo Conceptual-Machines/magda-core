@@ -70,7 +70,7 @@ DeviceInfo makeDevice(DeviceId id, ModArray mods = {}, MacroArray macros = {},
 }  // namespace
 
 // ============================================================================
-// fingerprintOf — single-node invariants
+// fingerprintOf - single-node invariants
 // ============================================================================
 
 TEST_CASE("fingerprintOf - empty / invalid node", "[modulation][fingerprint]") {
@@ -189,7 +189,7 @@ TEST_CASE("ChainFingerprint - operator+= sums", "[modulation][fingerprint]") {
 }
 
 // ============================================================================
-// computeRackFingerprint — sums rack-scope + each enabled inner device
+// computeRackFingerprint - sums rack-scope + each enabled inner device
 // ============================================================================
 
 namespace {

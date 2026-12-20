@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The MCP protocol layer (#1858), with no sockets involved. What a request
-// becomes on the wire — headers, status codes, SSE — belongs to
+// becomes on the wire - headers, status codes, SSE - belongs to
 // test_remote_mcp_server.cpp; this is the mapping from MAGDA's shared operation
 // registry into MCP's vocabulary, and back.
 
@@ -12,6 +12,7 @@
 
 #include "MockMagdaApi.hpp"
 #include "magda/daw/api/remote_mcp.hpp"
+#include "magda/daw/api/remote_mcp_prompts.hpp"
 #include "magda/daw/api/remote_service.hpp"
 #include "magda/daw/api/remote_subscriptions.hpp"
 
@@ -22,7 +23,7 @@ using magda::test::MockMagdaApi;
 namespace {
 
 /// Reads MagdaApi live state, which asserts the message thread. The Catch2
-/// runner has no MessageManager, so suspend that assertion — the same
+/// runner has no MessageManager, so suspend that assertion - the same
 /// accommodation the other remote tests make. With no message thread to hop to,
 /// dispatch runs inline, which makes every call below synchronous.
 struct MessageThreadRelaxation {
@@ -40,7 +41,7 @@ juce::var object(std::initializer_list<std::pair<const char*, juce::var>> fields
  * @brief The fields every call here shares.
  *
  * Assigned by name rather than positionally. `Call` is a plain aggregate, so a
- * braced list silently re-maps when a field is inserted — which is exactly what
+ * braced list silently re-maps when a field is inserted - which is exactly what
  * happened when `clientName` and `scopes` landed in the middle of it (#1860) and
  * `idempotencyScope` quietly became the client's name.
  *
@@ -97,6 +98,22 @@ McpReply run(McpEndpoint& endpoint, const McpEndpoint::Call& call) {
     REQUIRE(completions == 1);
     return captured;
 }
+
+/// Installs a prompt source for one test and removes it after.
+struct PromptSource {
+    std::vector<McpPrompt> prompts{{"vocal",
+                                    "Vocal Leveller",
+                                    "Even out a vocal.",
+                                    "Level the vocal.\n",
+                                    {"clips.analyzeSpeech", "batch.apply"}}};
+
+    PromptSource() {
+        setMcpPromptSource([this] { return prompts; });
+    }
+    ~PromptSource() {
+        setMcpPromptSource({});
+    }
+};
 
 struct Harness {
     MessageThreadRelaxation relaxation;
@@ -209,7 +226,7 @@ TEST_CASE("Every executable operation is exposed as a tool, and nothing else is"
 
         // Both schemas must be object schemas. MCP constrains `inputSchema` and
         // `outputSchema` to `type: "object"`, and a client validates the whole
-        // `tools/list` response against that — so a single tool declaring an
+        // `tools/list` response against that - so a single tool declaring an
         // array-valued output does not go merely unvalidated, it rejects the
         // entire response and the server appears to have no tools at all. A real
         // host did exactly that over `tracks.list`, which is why the
@@ -335,7 +352,7 @@ TEST_CASE("An array-valued operation is wrapped, schema and result together", "[
     REQUIRE_FALSE(reply.failed());
     REQUIRE_FALSE(static_cast<bool>(reply.result["isError"]));
 
-    // An object, not an array — the thing a host actually enforces.
+    // An object, not an array - the thing a host actually enforces.
     const auto structured = reply.result["structuredContent"];
     REQUIRE_FALSE(structured.isArray());
     REQUIRE(structured.getDynamicObject() != nullptr);
@@ -564,7 +581,7 @@ TEST_CASE("An operation failure is a tool execution error, not a protocol error"
     // an error object does not satisfy it.
     REQUIRE(invalid.result["structuredContent"].isVoid());
 
-    // A missing track is the same kind of thing — actionable, so isError.
+    // A missing track is the same kind of thing - actionable, so isError.
     const auto missing = run(
         harness.endpoint,
         modernCall("tools/call",
@@ -573,7 +590,7 @@ TEST_CASE("An operation failure is a tool execution error, not a protocol error"
     REQUIRE(static_cast<bool>(missing.result["isError"]));
     REQUIRE((*missing.result["content"].getArray())[0]["text"].toString().contains("not_found"));
 
-    // An unknown tool is not actionable — no arguments would fix it — so it is a
+    // An unknown tool is not actionable - no arguments would fix it - so it is a
     // protocol error.
     const auto unknown =
         run(harness.endpoint, modernCall("tools/call", object({{"name", "tracks.teleport"}})));
@@ -741,7 +758,7 @@ TEST_CASE("expectedRevision rides in _meta under a vendor prefix", "[remote-api]
     REQUIRE((*stale.result["content"].getArray())[0]["text"].toString().contains("conflict"));
 
     // A value that is not a whole number is the client's mistake, and it is
-    // reported rather than quietly ignored — silently dropping it would run the
+    // reported rather than quietly ignored - silently dropping it would run the
     // write unconditionally, which is the opposite of what was asked for.
     auto malformed = modernCall("tools/call", object({{"name", "project.setTempo"},
                                                       {"arguments", object({{"tempo", 130.0}})}}));
@@ -785,7 +802,7 @@ TEST_CASE("Idempotency is opt-in and scoped by the client's own key", "[remote-a
     // Without a key there is no caching at all. MCP has no session and every
     // client behind the one bearer token looks alike from here, so deriving a
     // key from the JSON-RPC id would let two clients that both counted from 1
-    // receive each other's writes — a silent wrong answer, which is worse than
+    // receive each other's writes - a silent wrong answer, which is worse than
     // no idempotency.
     run(harness.endpoint, setTempo(111.0, nullptr));
     run(harness.endpoint, setTempo(122.0, nullptr));
@@ -884,4 +901,67 @@ TEST_CASE("MCP tools can create and inspect device modulation", "[remote-api][mc
     REQUIRE_FALSE(static_cast<bool>(listed.result["isError"]));
     REQUIRE(listed.result["structuredContent"]["items"].getArray()->size() == 1);
     REQUIRE(static_cast<int>(listed.result["structuredContent"]["items"][0]["modId"]) == 0);
+}
+
+TEST_CASE("Agent folders are served as MCP prompts", "[remote-api][mcp][3447]") {
+    Harness harness;
+    REQUIRE(harness.endpoint.capabilities()["prompts"].isVoid());
+
+    PromptSource source;
+    REQUIRE(static_cast<bool>(harness.endpoint.capabilities()["prompts"]["listChanged"]));
+
+    const auto list = run(harness.endpoint, modernCall("prompts/list"));
+    REQUIRE_FALSE(list.failed());
+    const auto* prompts = list.result["prompts"].getArray();
+    REQUIRE(prompts != nullptr);
+    REQUIRE(prompts->size() == 1);
+    CHECK((*prompts)[0]["name"].toString() == "vocal");
+    CHECK((*prompts)[0]["title"].toString() == "Vocal Leveller");
+    CHECK((*prompts)[0]["description"].toString() == "Even out a vocal.");
+    CHECK(list.result["cacheScope"].toString() == "private");
+
+    const auto get = run(harness.endpoint, modernCall("prompts/get", object({{"name", "vocal"}})));
+    REQUIRE_FALSE(get.failed());
+    CHECK(get.result["description"].toString() == "Even out a vocal.");
+    const auto* messages = get.result["messages"].getArray();
+    REQUIRE(messages != nullptr);
+    REQUIRE(messages->size() == 1);
+    CHECK((*messages)[0]["role"].toString() == "user");
+    CHECK((*messages)[0]["content"]["type"].toString() == "text");
+    CHECK((*messages)[0]["content"]["text"].toString() ==
+          "Level the vocal.\n\nMAGDA tools this recipe uses:\n- clips.analyzeSpeech\n- "
+          "batch.apply");
+    CHECK(get.result["cacheScope"].isVoid());
+
+    const auto unknown =
+        run(harness.endpoint, modernCall("prompts/get", object({{"name", "mastering"}})));
+    REQUIRE(unknown.failed());
+    CHECK(unknown.error->code == MCP_INVALID_PARAMS);
+    CHECK(unknown.error->message.contains("mastering"));
+    REQUIRE(run(harness.endpoint, modernCall("prompts/get")).failed());
+
+    auto unread = modernCall("prompts/list");
+    unread.scopes = {};
+    const auto denied = run(harness.endpoint, unread);
+    REQUIRE(denied.failed());
+    CHECK(denied.error->code == MCP_PERMISSION_DENIED);
+}
+
+TEST_CASE("A listener hears of prompt changes only while prompts are served",
+          "[remote-api][mcp][3447]") {
+    Harness harness;
+    const auto params = object({{"notifications", object({{"promptsListChanged", true}})}});
+    CHECK_FALSE(harness.endpoint.parseListenFilter(params).promptsListChanged);
+
+    PromptSource source;
+    const auto filter = harness.endpoint.parseListenFilter(params);
+    REQUIRE(filter.promptsListChanged);
+    REQUIRE(filter.wantsAnything());
+    CHECK(static_cast<bool>(
+        McpEndpoint::acknowledgment(filter, 3)["params"]["notifications"]["promptsListChanged"]));
+
+    const auto changed = McpEndpoint::promptsListChanged(3);
+    CHECK(changed["method"].toString() == "notifications/prompts/list_changed");
+    CHECK(static_cast<int>(changed["params"]["_meta"][MCP_META_SUBSCRIPTION_ID]) == 3);
+    CHECK(McpEndpoint::promptsListChanged({})["params"]["_meta"].isVoid());
 }

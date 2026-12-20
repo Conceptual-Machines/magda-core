@@ -260,13 +260,13 @@ class StartRecordEventTest final : public juce::UnitTest {
         tm.setSelectedTrack(trackId);
         tm.setTrackRecordArmed(trackId, true);
 
-        controller.dispatch(SetEditPositionEvent{1.0});
+        controller.dispatch(SetEditPositionBeatsEvent{2.0});
         controller.dispatch(StartRecordEvent{});
 
         auto& state = controller.getState();
         expect(state.playhead.isPlaying, "Should be playing");
         expect(state.playhead.isRecording, "Should be recording");
-        expectEquals(state.playhead.playbackPosition, 1.0);
+        expectEquals(state.playhead.playbackPositionBeats, 2.0);
 
         controller.dispatch(StopPlaybackEvent{});
         tm.setTrackRecordArmed(trackId, false);
@@ -283,13 +283,13 @@ class StartRecordEventTest final : public juce::UnitTest {
         tm.setSelectedTrack(trackId);
         tm.setTrackRecordArmed(trackId, true);
 
-        controller.dispatch(SetEditPositionEvent{2.0});
+        controller.dispatch(SetEditPositionBeatsEvent{4.0});
         controller.dispatch(StartRecordEvent{});
 
         auto& state = controller.getState();
         expect(state.playhead.isPlaying, "Should be playing");
         expect(state.playhead.isRecording, "Should be recording with armed track");
-        expectEquals(state.playhead.playbackPosition, 2.0);
+        expectEquals(state.playhead.playbackPositionBeats, 4.0);
 
         controller.dispatch(StopPlaybackEvent{});
         tm.setTrackRecordArmed(trackId, false);
@@ -301,7 +301,7 @@ class StartRecordEventTest final : public juce::UnitTest {
 
         TimelineController controller;
 
-        controller.dispatch(SetEditPositionEvent{3.0});
+        controller.dispatch(SetEditPositionBeatsEvent{6.0});
         controller.dispatch(StartPlaybackEvent{});
 
         auto& state = controller.getState();
@@ -432,7 +432,7 @@ class ProjectSerializerMidiRoundtripTest final : public juce::UnitTest {
 
         // Create a track and a MIDI clip
         auto trackId = TrackManager::getInstance().createTrack("Test Track");
-        auto clipId = ClipManager::getInstance().createMidiClip(trackId, 0.0, 4.0);
+        auto clipId = ClipManager::getInstance().createMidiClipBeats(trackId, 0.0, 8.0);
 
         // Add notes, CC, and pitch bend data
         ClipManager::getInstance().addMidiNote(clipId, {60, 100, 0.0, 1.0});

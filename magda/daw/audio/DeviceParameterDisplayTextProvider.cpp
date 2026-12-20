@@ -16,6 +16,11 @@ DeviceParameterFormatter& deviceParameterFormatter() {
     return formatter;
 }
 
+DeviceParameterParser& deviceParameterParser() {
+    static DeviceParameterParser parser;
+    return parser;
+}
+
 juce::String formatParameterDisplayTextFromDevice(
     const ParameterInfo::DisplayTextProvider& provider, float normalizedValue) {
     const auto& formatter = deviceParameterFormatter();
@@ -43,12 +48,20 @@ std::shared_ptr<ParameterInfo::DisplayTextProvider> makeDeviceParameterDisplayTe
 
 }  // namespace
 
-void setDeviceParameterFormatter(DeviceParameterFormatter formatter) {
+void setDeviceParameterFormatter(DeviceParameterFormatter formatter, DeviceParameterParser parser) {
     deviceParameterFormatter() = std::move(formatter);
+    deviceParameterParser() = std::move(parser);
 }
 
 void forgetDeviceParameterFormatter() {
     deviceParameterFormatter() = nullptr;
+    deviceParameterParser() = nullptr;
+}
+
+std::optional<float> parseDeviceParameterText(const ChainNodePath& devicePath, int paramIndex,
+                                              const juce::String& text) {
+    const auto& parser = deviceParameterParser();
+    return parser ? parser(devicePath, paramIndex, text) : std::nullopt;
 }
 
 void attachParameterTextProviders(DeviceInfo& device, const ChainNodePath& devicePath) {

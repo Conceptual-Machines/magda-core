@@ -123,7 +123,8 @@ void SlotLauncher::launch(ClipId clipId) {
         // Before the play and on the same lane, so the length is in place when
         // the run begins: the handle re-triggers on it, and the pass it defines
         // is what the playhead below is wrapped against (LaunchRequests.hpp).
-        gesture.setLooping(keyOf(*clip), clip->sessionCycleBeats(host_.launchTempo().bpmAt(0.0)));
+        gesture.setLooping(keyOf(*clip), clip->sessionCycleBeats(host_.launchTempo().bpmAt(0.0)),
+                           clip->sessionIntroBeats());
 
         // On the same beat as the launch below, so the track hands over on one
         // sample rather than sounding two slots across the gap.
@@ -195,7 +196,7 @@ void SlotLauncher::stopNow(ClipId clipId) {
     lastState_.erase(clipId);
 
     if (auto* mutableClip = clips.getClip(clipId); mutableClip != nullptr)
-        mutableClip->sessionPlayheadPos = -1.0;
+        mutableClip->sessionPlayheadBeats = -1.0;
 
     syncPlaybackModes();
     clips.notifyClipPlaybackStateChanged(clipId);
@@ -259,7 +260,8 @@ void SlotLauncher::launchScene(const std::vector<TrackId>& trackIds, int sceneIn
 
         for (const auto* clip : launching) {
             gesture.setLooping(keyOf(*clip),
-                               clip->sessionCycleBeats(host_.launchTempo().bpmAt(0.0)));
+                               clip->sessionCycleBeats(host_.launchTempo().bpmAt(0.0)),
+                               clip->sessionIntroBeats());
             handOver(*this, gesture, clip->trackId, keyOf(*clip), due, grid);
         }
 
@@ -391,7 +393,7 @@ void SlotLauncher::stopEverything() {
 
     for (const auto clipId : stopped) {
         if (auto* clip = clips.getClip(clipId); clip != nullptr)
-            clip->sessionPlayheadPos = -1.0;
+            clip->sessionPlayheadBeats = -1.0;
 
         clips.notifyClipPlaybackStateChanged(clipId);
     }
@@ -451,7 +453,7 @@ bool SlotLauncher::stopPending(TrackId trackId) const {
     return pending != stopping_.end() && pending->second.dueMonotonicBeat.has_value();
 }
 
-double SlotLauncher::playheadSeconds(ClipId clipId) const {
+double SlotLauncher::playheadBeats(ClipId clipId) const {
     if (!host_.launchTransportPlaying())
         return -1.0;
 
@@ -470,22 +472,23 @@ double SlotLauncher::playheadSeconds(ClipId clipId) const {
     const auto material = materialOf(*clip, host_.launchTempo().bpmAt(0.0));
     auto beats = reading.elapsedBeats;
 
-    if (material.looping && material.passBeats > 0.0)
-        beats = std::fmod(beats, material.passBeats);
-    else if (material.passBeats > 0.0)
+    // The intro plays once; the loop after it repeats.
+    const auto firstPass = material.introBeats + material.passBeats;
+    if (material.looping && material.passBeats > 0.0 && beats >= firstPass)
+        beats = material.introBeats + std::fmod(beats - material.introBeats, material.passBeats);
+    else if (!material.looping && material.passBeats > 0.0)
         beats = std::min(beats, material.passBeats);
 
-    const auto bpm = host_.launchTempo().bpmAt(0.0);
-    return bpm > 0.0 ? beats * 60.0 / bpm : -1.0;
+    return beats;
 }
 
 std::unordered_map<ClipId, double> SlotLauncher::playheads() const {
     std::unordered_map<ClipId, double> positions;
 
     for (const auto& clip : ClipManager::getInstance().getSessionClips()) {
-        const auto seconds = playheadSeconds(clip.id);
-        if (seconds >= 0.0)
-            positions[clip.id] = seconds;
+        const auto beats = playheadBeats(clip.id);
+        if (beats >= 0.0)
+            positions[clip.id] = beats;
     }
 
     return positions;
@@ -582,7 +585,7 @@ void SlotLauncher::processStateEvents() {
 
         if (!sounding) {
             if (auto* mutableClip = clips.getClip(clip.id); mutableClip != nullptr)
-                mutableClip->sessionPlayheadPos = -1.0;
+                mutableClip->sessionPlayheadBeats = -1.0;
         }
 
         auto& last = lastState_[clip.id];
@@ -650,10 +653,9 @@ std::optional<double> SlotLauncher::dueBeat(const ClipInfo& clip) const {
     if (session == nullptr || clip.launchQuantize == LaunchQuantize::None)
         return std::nullopt;
 
-    // Nothing to be in phase with yet. A first launch into a stopped transport
-    // would otherwise wait out a whole bar of silence before anything sounded,
-    // and the boundary it waited for only arrives once the transport rolls.
-    if (!host_.launchTransportPlaying() || !anythingActive())
+    // A launch into a stopped transport starts it, so there is no bar to wait for.
+    // A rolling transport has one even with no slot playing.
+    if (!host_.launchTransportPlaying())
         return std::nullopt;
 
     const auto period = quantizeBeats(clip.launchQuantize, host_.launchBeatsPerBar());
@@ -696,7 +698,9 @@ SlotLauncher::Material SlotLauncher::materialOf(const ClipInfo& clip, double pro
     // The cycle the engine re-triggers the slot on (ClipSnapshot.hpp), so the
     // only modulus a playhead can wrap against without drifting from what is
     // sounding.
-    return {.passBeats = clip.sessionCycleBeats(projectBpm), .looping = clip.loopEnabled};
+    return {.passBeats = clip.sessionCycleBeats(projectBpm),
+            .introBeats = clip.sessionIntroBeats(),
+            .looping = clip.loopEnabled};
 }
 
 void SlotLauncher::stopForTransport() {
@@ -717,7 +721,7 @@ void SlotLauncher::stopForTransport() {
     // arrangement rather than resurrecting it on restart.
     for (const auto& clip : clips.getSessionClips()) {
         if (auto* mutableClip = clips.getClip(clip.id); mutableClip != nullptr)
-            mutableClip->sessionPlayheadPos = -1.0;
+            mutableClip->sessionPlayheadBeats = -1.0;
 
         if (lastState_.contains(clip.id))
             clips.notifyClipPlaybackStateChanged(clip.id);
@@ -765,7 +769,8 @@ void SlotLauncher::relaunchActive() {
     engine::LaunchRequestQueue::Gesture gesture(session->launchRequests());
 
     for (const auto* clip : relaunching) {
-        gesture.setLooping(keyOf(*clip), clip->sessionCycleBeats(host_.launchTempo().bpmAt(0.0)));
+        gesture.setLooping(keyOf(*clip), clip->sessionCycleBeats(host_.launchTempo().bpmAt(0.0)),
+                           clip->sessionIntroBeats());
         gesture.play(keyOf(*clip));
         noteAsked(*clip);
     }

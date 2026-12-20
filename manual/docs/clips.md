@@ -243,8 +243,6 @@ Showing it is a view setting, not an undo step. While it is shown, the clip's wa
 
 A MIDI clip can carry a time bend: a curve that moves when its notes play, without changing the notes as written. Grooves are ready-made bends. Open it in the Inspector's **Time Bend** section, or with the Time Bend button in the [Piano Roll](panels/piano-roll.md) toolbar.
 
-![Groove Inspector](assets/images/panels/groove-inspector.png){ width="300" }
-
 Above the curve:
 
 - **GROOVE** loads a groove at full strength, from the Swing, Push Swing, Pull Swing, Push Snare, Pull Snare, Timing and Random families, or your own under **Custom**. **AMOUNT** sets how much of it you hear, and **None** turns it off.
@@ -255,8 +253,6 @@ See [Time Bend](time-bend.md) for editing the curve itself.
 ### Creating Grooves with AI
 
 You can create custom grooves using the `/groove` slash command in the AI Assistant:
-
-![Groove via AI](assets/images/panels/groove-ai.png){ width="400" }
 
 ```
 /groove funky 16th
@@ -311,4 +307,11 @@ These operations render a track or clip's output to audio, useful for reducing C
 - **Bounce In Place** — On a MIDI clip on a track with an instrument, right-click and choose **Bounce In Place** to render it through the instrument only, with no effects, and replace it with an audio clip on the same track.
 - **Bounce To New Track** — Right-click any clip and choose **Bounce To New Track** to render it through the track's full chain, instrument and effects, onto a new audio track below. The original is left unchanged. With several clips selected, each gets its own track.
 
-Bounces cover the time selection when there is one, and otherwise the selected clips.
+Without a time selection, a bounce covers the selected clips.
+
+If there is a time selection, the bounce covers each track in the time selection over its range. It renders what the track plays, with or without clips. Use this for an instrument that plays by itself, for example an arpeggiator or a generative instrument. Right-click a clip or an empty part of a track and choose **Bounce In Place** or **Bounce To New Track**.
+
+- **Bounce In Place** renders the instrument of each track, with no effects. The audio clip replaces the clips of the track in the range. A track with no instrument is skipped.
+- **Bounce To New Track** renders the output of each track, with its effects. For a group track, the output includes its child tracks. Each track gets a new audio track below it.
+
+A track that plays nothing in the range is skipped. One undo removes the bounce of all the tracks.

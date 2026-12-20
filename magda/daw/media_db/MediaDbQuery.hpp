@@ -22,6 +22,8 @@
 #include <string>
 #include <vector>
 
+#include "PresetCategory.hpp"
+
 namespace magda::media {
 
 class MediaDatabase;
@@ -29,7 +31,7 @@ class ClapTextEncoder;
 class RobertaTokenizer;
 
 struct QueryFilters {
-    std::optional<std::string> kind;    // "audio" | "preset" | "clip"
+    std::optional<std::string> kind;    // "audio" | "preset" | "clip" | "progression"
     std::optional<std::string> family;  // "drum", "vocal", ...
     std::optional<std::string> shape;   // "one-shot" | "loop" | "sustained"
     std::optional<bool> tonal;
@@ -44,6 +46,15 @@ struct QueryFilters {
     // FTS5 column-scoped MATCH on media_fts.tag_text so it scales with
     // library size.
     std::optional<std::string> tags;
+
+    std::optional<std::string> presetKind;  // "device" | "rack" | "chain"
+    /// A device the preset loads, by name.
+    std::optional<std::string> device;
+    /// "instrument" for a preset that loads one, "effect" for one that loads only effects.
+    std::optional<std::string> role;
+    /// A category path, as "Bass/Reese"; matches it and every category under it, case ignored.
+    /// Empty matches the presets without a category.
+    std::optional<std::string> category;
 };
 
 struct QueryResult {
@@ -68,6 +79,11 @@ struct QueryResult {
     // path tags AND user-added tags appear in the same list). Loaded via
     // GROUP_CONCAT in the main SELECT.
     std::vector<std::string> tags;
+    // Preset rows only: preset_kind and the names and formats of the devices it loads.
+    std::string presetKind;
+    std::vector<std::string> devices;
+    std::vector<std::string> formats;
+    std::string category;
     float score = 0.0F;  // NaN when no text query (filter-only browse)
 };
 
@@ -88,6 +104,9 @@ enum class QuerySortField {
     Key,
     Duration,
     Tags,
+    PresetKind,
+    Device,
+    Format,
 };
 
 struct QuerySort {
@@ -137,6 +156,12 @@ class MediaDbQuery {
 
     /** @brief Rows a filter-only browse with @p filters would page through. */
     [[nodiscard]] int countMatching(const QueryFilters& filters) const;
+
+    /** @brief Rows per category that @p filters match, the category filter left out. */
+    [[nodiscard]] std::vector<CategoryCount> categoryCounts(QueryFilters filters) const;
+
+    /** @brief Names of the devices the indexed presets load, alphabetical. */
+    [[nodiscard]] std::vector<std::string> presetDeviceNames() const;
 
     /** @brief Distinct library tags starting with @p prefix, most used first. */
     [[nodiscard]] std::vector<std::string> tagsWithPrefix(const std::string& prefix,

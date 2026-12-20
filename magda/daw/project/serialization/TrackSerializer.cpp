@@ -87,6 +87,8 @@ juce::var ProjectSerializer::serializeTrackInfo(const TrackInfo& track) {
 
     // Routing
     obj->setProperty("midiInputDevice", track.midiInputDevice);
+    if (track.midiInputBeforeAudio.isNotEmpty())
+        obj->setProperty("midiInputBeforeAudio", track.midiInputBeforeAudio);
     obj->setProperty("midiOutputDevice", track.midiOutputDevice);
     obj->setProperty("audioInputDevice", track.audioInputDevice);
     obj->setProperty("audioOutputDevice", track.audioOutputDevice);
@@ -164,6 +166,8 @@ juce::var ProjectSerializer::serializeTrackInfo(const TrackInfo& track) {
 
     if (track.chainPresetName.isNotEmpty())
         obj->setProperty("chainPresetName", track.chainPresetName);
+    if (track.role != TrackRole::None)
+        obj->setProperty("role", juce::String(std::string(trackRoleId(track.role))));
 
     // Track-level panel UI state
     obj->setProperty("globalModsPanelOpen", track.globalModsPanelOpen);
@@ -222,6 +226,7 @@ void ProjectSerializer::read(const ser::ObjectReader& in, TrackInfo& outTrack) {
     }
 
     in.required("midiInputDevice", outTrack.midiInputDevice);
+    in.optional("midiInputBeforeAudio", outTrack.midiInputBeforeAudio);
     in.required("midiOutputDevice", outTrack.midiOutputDevice);
     in.required("audioInputDevice", outTrack.audioInputDevice);
     in.required("audioOutputDevice", outTrack.audioOutputDevice);
@@ -291,6 +296,10 @@ void ProjectSerializer::read(const ser::ObjectReader& in, TrackInfo& outTrack) {
     }
 
     in.optional("chainPresetName", outTrack.chainPresetName);
+    // A role this build does not know reads as none (#3504).
+    juce::String role;
+    in.optional("role", role);
+    outTrack.role = trackRoleFromId(role.toStdString()).value_or(TrackRole::None);
     in.optional("globalModsPanelOpen", outTrack.globalModsPanelOpen);
     in.optional("globalMacrosPanelOpen", outTrack.globalMacrosPanelOpen);
     in.optional("selectedGlobalModIndex", outTrack.selectedGlobalModIndex);
@@ -385,7 +394,9 @@ juce::var ProjectSerializer::serializeDeviceInfo(const DeviceInfo& device) {
         obj->setProperty(key, juce::var(array));
     };
 
-    writeSlots("visibleParameterSlots", device.visibleParameters);
+    // Left out while the load still owes the plugin every parameter, so the next load does too.
+    if (!device.showEveryParameterOnLoad)
+        writeSlots("shownParameterSlots", device.visibleParameters);
     writeSlots("miniMixerParameterSlots", device.miniMixerParameters);
     writeSlots("aiSoundDesignerParameterSlots", device.aiSoundDesignerParameters);
     obj->setProperty("aiSoundDesignerPrompt", device.aiSoundDesignerPrompt);
@@ -409,6 +420,10 @@ juce::var ProjectSerializer::serializeDeviceInfo(const DeviceInfo& device) {
     obj->setProperty("mods", juce::var(modsArray));
 
     obj->setProperty("currentParameterPage", device.currentParameterPage);
+    if (device.padPage)
+        obj->setProperty("padPage", *device.padPage);
+    if (device.selectedPad)
+        obj->setProperty("selectedPad", *device.selectedPad);
 
     // Multi-output config
     if (device.multiOut.isMultiOut) {
@@ -502,35 +517,8 @@ juce::var ProjectSerializer::serializeDeviceInfo(const DeviceInfo& device) {
         obj->setProperty("insert", juce::var(insertObj));
     }
 
-    if (device.sidechain.isConfigured()) {
-        auto* scObj = new juce::DynamicObject();
-        scObj->setProperty("type", static_cast<int>(device.sidechain.type));
-        scObj->setProperty("sourceTrackId", device.sidechain.sourceTrackId);
-        if (!device.sidechain.enabled)
-            scObj->setProperty("enabled", false);
-        // Only when they are not the defaults a project that predates them
-        // reads back as: post-fader, no trim, not listening (#2329).
-        if (device.sidechain.tapPoint != ModTapPoint::PostFader)
-            scObj->setProperty("tapPoint", static_cast<int>(device.sidechain.tapPoint));
-        if (device.sidechain.gainDb != 0.0f)
-            scObj->setProperty("gainDb", device.sidechain.gainDb);
-        if (device.sidechain.listen)
-            scObj->setProperty("listen", true);
-        const SidechainConfig defaults;
-        if (device.sidechain.highPassEnabled)
-            scObj->setProperty("highPassEnabled", true);
-        if (device.sidechain.highPassHz != defaults.highPassHz)
-            scObj->setProperty("highPassHz", device.sidechain.highPassHz);
-        if (device.sidechain.lowPassEnabled)
-            scObj->setProperty("lowPassEnabled", true);
-        if (device.sidechain.lowPassHz != defaults.lowPassHz)
-            scObj->setProperty("lowPassHz", device.sidechain.lowPassHz);
-        if (device.sidechain.noteLow != defaults.noteLow)
-            scObj->setProperty("noteLow", device.sidechain.noteLow);
-        if (device.sidechain.noteHigh != defaults.noteHigh)
-            scObj->setProperty("noteHigh", device.sidechain.noteHigh);
-        obj->setProperty("sidechain", juce::var(scObj));
-    }
+    if (device.sidechain.isConfigured())
+        obj->setProperty("sidechain", serializeSidechainConfig(device.sidechain));
 
     // A pad-per-chain device's pads. Saved as the rack they are, so what the
     // model holds is what the project carries: nothing re-reads them out of
@@ -591,7 +579,8 @@ void ProjectSerializer::read(const ser::ObjectReader& raw, DeviceInfo& outDevice
         read(item, param);
         outDevice.parameters.push_back(param);
     });
-    in.readArray("visibleParameterSlots", outDevice.visibleParameters);
+    in.readArray("shownParameterSlots", outDevice.visibleParameters);
+    in.optional("showEveryParameter", outDevice.showEveryParameterOnLoad);
     in.readArray("miniMixerParameterSlots", outDevice.miniMixerParameters);
     in.readArray("aiSoundDesignerParameterSlots", outDevice.aiSoundDesignerParameters);
     in.optional("aiSoundDesignerPrompt", outDevice.aiSoundDesignerPrompt);
@@ -616,6 +605,10 @@ void ProjectSerializer::read(const ser::ObjectReader& raw, DeviceInfo& outDevice
         });
     }
     in.optional("currentParameterPage", outDevice.currentParameterPage);
+    if (int padPage = 0; in.optional("padPage", padPage))
+        outDevice.padPage = padPage;
+    if (int selectedPad = 0; in.optional("selectedPad", selectedPad))
+        outDevice.selectedPad = selectedPad;
 
     if (const auto multiOut = in.optionalObject("multiOut")) {
         multiOut->required("isMultiOut", outDevice.multiOut.isMultiOut);
@@ -684,22 +677,8 @@ void ProjectSerializer::read(const ser::ObjectReader& raw, DeviceInfo& outDevice
         });
     }
 
-    if (const auto sidechain = in.optionalObject("sidechain")) {
-        auto& config = outDevice.sidechain;
-        sidechain->required("type", config.type);
-        sidechain->required("sourceTrackId", config.sourceTrackId);
-        // Absent in a project that predates them: post-fader, no trim, not listening.
-        sidechain->optional("enabled", config.enabled);
-        sidechain->optional("tapPoint", config.tapPoint);
-        sidechain->optional("gainDb", config.gainDb);
-        sidechain->optional("listen", config.listen);
-        sidechain->optional("highPassEnabled", config.highPassEnabled);
-        sidechain->optional("highPassHz", config.highPassHz);
-        sidechain->optional("lowPassEnabled", config.lowPassEnabled);
-        sidechain->optional("lowPassHz", config.lowPassHz);
-        sidechain->optional("noteLow", config.noteLow);
-        sidechain->optional("noteHigh", config.noteHigh);
-    }
+    if (const auto sidechain = in.optionalObject("sidechain"))
+        read(*sidechain, outDevice.sidechain);
 
     project_migration::migrateDevice(outDevice);
     applyCachedCapabilitiesToDevice(outDevice);
@@ -722,18 +701,13 @@ juce::var ProjectSerializer::serializeRackInfo(const RackInfo& rack) {
     obj->setProperty("chainSelector", rack.chainSelector);
     if (rack.multiband) {
         obj->setProperty("multiband", true);
-        juce::Array<juce::var> crossovers;
-        for (const auto& crossover : rack.crossovers) {
-            auto* item = new juce::DynamicObject();
-            item->setProperty("frequencyHz", crossover.frequencyHz);
-            item->setProperty("slope", slopeDbPerOctave(crossover.slope));
-            crossovers.add(juce::var(item));
-        }
-        obj->setProperty("crossovers", juce::var(crossovers));
+        obj->setProperty("crossovers", serializeCrossovers(rack.crossovers));
         obj->setProperty("faceplateShown", rack.faceplateShown);
     }
     obj->setProperty("bandsShown", rack.bandsShown);
     obj->setProperty("chainShown", rack.chainShown);
+    if (rack.chainTabs >= 0)
+        obj->setProperty("chainTabs", rack.chainTabs);
 
     // Chains
     juce::Array<juce::var> chainsArray;
@@ -818,13 +792,7 @@ void ProjectSerializer::read(const ser::ObjectReader& in, RackInfo& outRack) {
     in.optional("multiband", outRack.multiband);
     outRack.crossovers.clear();
     in.forEachObject("crossovers", [&outRack](const ser::ObjectReader& item) {
-        float frequencyHz = 1000.0f;
-        int slope = 24;
-        item.optional("frequencyHz", frequencyHz);
-        item.optional("slope", slope);
-        outRack.crossovers.push_back({frequencyHz, slope == 12   ? CrossoverSlope::Db12
-                                                   : slope == 48 ? CrossoverSlope::Db48
-                                                                 : CrossoverSlope::Db24});
+        read(item, outRack.crossovers.emplace_back());
     });
     outRack.faceplateShown = true;
     in.optional("faceplateShown", outRack.faceplateShown);
@@ -832,6 +800,9 @@ void ProjectSerializer::read(const ser::ObjectReader& in, RackInfo& outRack) {
     in.optional("bandsShown", bandsShown);
     outRack.bandsShown = !outRack.faceplateShown || bandsShown;
     in.optional("chainShown", outRack.chainShown);
+    outRack.chainTabs = -1;
+    if (in.optional("chainTabs", outRack.chainTabs) && outRack.chainTabs >= 0)
+        outRack.chainTabs &= chain_tabs::All;
     normaliseMultiband(outRack);
 
     if (const auto sidechain = in.optionalObject("sidechain")) {
@@ -862,6 +833,8 @@ juce::var ProjectSerializer::serializeChainInfo(const ChainInfo& chain) {
         obj->setProperty("highNote", chain.highNote);
         obj->setProperty("rootNote", chain.rootNote);
     }
+    if (chain.chokeGroup != 0)
+        obj->setProperty("chokeGroup", chain.chokeGroup);
 
     if (!chain.zones.isOpen()) {
         auto* zones = new juce::DynamicObject();
@@ -879,6 +852,15 @@ juce::var ProjectSerializer::serializeChainInfo(const ChainInfo& chain) {
         zones->setProperty("selectorFadeLow", chain.zones.selectorFadeLow);
         zones->setProperty("selectorFadeHigh", chain.zones.selectorFadeHigh);
         obj->setProperty("zones", juce::var(zones));
+    }
+
+    if (!(chain.noteDelay == ChainNoteDelay{})) {
+        auto* delay = new juce::DynamicObject();
+        delay->setProperty("mode", chain.noteDelay.mode == ChainNoteDelay::Mode::Synced ? "synced"
+                                                                                        : "time");
+        delay->setProperty("ms", chain.noteDelay.ms);
+        delay->setProperty("noteValue", chain.noteDelay.noteValue);
+        obj->setProperty("noteDelay", juce::var(delay));
     }
 
     // Elements
@@ -916,6 +898,8 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ChainInfo& outChain) {
     in.optional("lowNote", outChain.lowNote);
     in.optional("highNote", outChain.highNote);
     in.optional("rootNote", outChain.rootNote);
+    if (in.optional("chokeGroup", outChain.chokeGroup))
+        outChain.chokeGroup = juce::jlimit(0, ChainInfo::kMaxChokeGroup, outChain.chokeGroup);
 
     // Clamped into MIDI's range; an inverted range is kept and plays nothing.
     if (const auto zones = in.optionalObject("zones")) {
@@ -939,6 +923,17 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ChainInfo& outChain) {
         readZone("selectorFadeHigh", z.selectorFadeHigh, 0, 127);
     }
 
+    if (const auto delay = in.optionalObject("noteDelay")) {
+        auto& d = outChain.noteDelay;
+        juce::String mode;
+        if (delay->optional("mode", mode))
+            d.mode = mode == "synced" ? ChainNoteDelay::Mode::Synced : ChainNoteDelay::Mode::Time;
+        if (delay->optional("ms", d.ms))
+            d.ms = ChainNoteDelay::clampMs(d.ms);
+        if (delay->optional("noteValue", d.noteValue))
+            d.noteValue = ChainNoteDelay::clampedNoteValue(d.noteValue);
+    }
+
     if (in.has("elements")) {
         outChain.elements.clear();
         in.forEachObject("elements", [&outChain](const ser::ObjectReader& item) {
@@ -947,6 +942,101 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ChainInfo& outChain) {
             outChain.elements.push_back(std::move(element));
         });
     }
+}
+
+juce::var ProjectSerializer::serializeSidechainConfig(const SidechainConfig& config) {
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty("type", static_cast<int>(config.type));
+    obj->setProperty("sourceTrackId", config.sourceTrackId);
+    if (!config.enabled)
+        obj->setProperty("enabled", false);
+    // Only when they are not the defaults a project that predates them
+    // reads back as: post-fader, no trim, not listening (#2329).
+    if (config.tapPoint != ModTapPoint::PostFader)
+        obj->setProperty("tapPoint", static_cast<int>(config.tapPoint));
+    if (config.gainDb != 0.0f)
+        obj->setProperty("gainDb", config.gainDb);
+    if (config.listen)
+        obj->setProperty("listen", true);
+    const SidechainConfig defaults;
+    if (config.highPassEnabled)
+        obj->setProperty("highPassEnabled", true);
+    if (config.highPassHz != defaults.highPassHz)
+        obj->setProperty("highPassHz", config.highPassHz);
+    if (config.lowPassEnabled)
+        obj->setProperty("lowPassEnabled", true);
+    if (config.lowPassHz != defaults.lowPassHz)
+        obj->setProperty("lowPassHz", config.lowPassHz);
+    if (config.noteLow != defaults.noteLow)
+        obj->setProperty("noteLow", config.noteLow);
+    if (config.noteHigh != defaults.noteHigh)
+        obj->setProperty("noteHigh", config.noteHigh);
+    return juce::var(obj);
+}
+
+void ProjectSerializer::read(const ser::ObjectReader& in, SidechainConfig& config) {
+    in.required("type", config.type);
+    in.required("sourceTrackId", config.sourceTrackId);
+    // Absent in a project that predates them: post-fader, no trim, not listening.
+    in.optional("enabled", config.enabled);
+    in.optional("tapPoint", config.tapPoint);
+    in.optional("gainDb", config.gainDb);
+    in.optional("listen", config.listen);
+    in.optional("highPassEnabled", config.highPassEnabled);
+    in.optional("highPassHz", config.highPassHz);
+    in.optional("lowPassEnabled", config.lowPassEnabled);
+    in.optional("lowPassHz", config.lowPassHz);
+    in.optional("noteLow", config.noteLow);
+    in.optional("noteHigh", config.noteHigh);
+}
+
+juce::var ProjectSerializer::serializeCrossovers(const std::vector<Crossover>& crossovers) {
+    juce::Array<juce::var> out;
+    for (const auto& crossover : crossovers) {
+        auto* item = new juce::DynamicObject();
+        item->setProperty("frequencyHz", crossover.frequencyHz);
+        item->setProperty("slope", slopeDbPerOctave(crossover.slope));
+        out.add(juce::var(item));
+    }
+    return out;
+}
+
+void ProjectSerializer::read(const ser::ObjectReader& in, Crossover& out) {
+    int slope = 24;
+    in.optional("frequencyHz", out.frequencyHz);
+    in.optional("slope", slope);
+    out.slope = slope == 12   ? CrossoverSlope::Db12
+                : slope == 48 ? CrossoverSlope::Db48
+                              : CrossoverSlope::Db24;
+}
+
+bool ProjectSerializer::deserializeCrossovers(const juce::var& json,
+                                              std::vector<Crossover>& outCrossovers) {
+    outCrossovers.clear();
+    const auto* items = json.getArray();
+    if (items == nullptr) {
+        lastError_ = "crossovers: expected an array";
+        return false;
+    }
+    for (const auto& item : *items)
+        if (!ser::decodeDocument(item, "crossover", lastError_, [&](const ser::ObjectReader& in) {
+                read(in, outCrossovers.emplace_back());
+            }))
+            return false;
+    return true;
+}
+
+bool ProjectSerializer::deserializeSidechainConfig(const juce::var& json,
+                                                   SidechainConfig& outConfig) {
+    outConfig = {};
+    return ser::decodeDocument(json, "sidechain", lastError_,
+                               [&outConfig](const ser::ObjectReader& in) { read(in, outConfig); });
+}
+
+bool ProjectSerializer::deserializeSendInfo(const juce::var& json, SendInfo& outSend) {
+    outSend = {};
+    return ser::decodeDocument(json, "send", lastError_,
+                               [&outSend](const ser::ObjectReader& in) { read(in, outSend); });
 }
 
 juce::var ProjectSerializer::serializeSendInfo(const SendInfo& data) {

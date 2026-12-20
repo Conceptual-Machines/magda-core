@@ -18,6 +18,7 @@
 
 #include "../../audio/DeviceMeters.hpp"
 #include "../../core/ChainNodePath.hpp"
+#include "../../core/ClipGainEnvelope.hpp"
 #include "../../core/ClipTypes.hpp"
 #include "../../core/HostedParameterEdit.hpp"
 #include "../../core/TypeIds.hpp"
@@ -49,13 +50,15 @@ struct MasterCaptureRequest;
 struct MasterCaptureResult;
 struct RecentCaptureResult;
 struct RecentCaptureMeter;
+struct RecentPasses;
 struct MasterCaptureState;
 enum class MasterCaptureStartStatus;
 }  // namespace magda
 
 namespace magda::daw::audio {
 class MagdaDevice;
-}
+class TrackMeasurementTap;
+}  // namespace magda::daw::audio
 
 /**
  * @file EngineHost.hpp
@@ -139,13 +142,31 @@ class EngineHost {
      * @brief Play @p file into the master chain in place of every track (#3081). Message thread.
      *
      * The file is the mix up to the master's input; beat zero of it is beat zero of the song.
+     * @p gainEnvelope shapes its level before the master chain, in the file's seconds (#3593).
      * False, and nothing changes, when the file does not resolve.
      */
-    bool setMasterInput(const juce::File& file);
+    bool setMasterInput(const juce::File& file, const ClipGainEnvelope& gainEnvelope = {});
+
+    /** @brief Replaces the playing master input's envelope without a plan rebuild. Message thread.
+     */
+    bool setMasterInputGainEnvelope(const ClipGainEnvelope& gainEnvelope);
 
     /** @brief Back to the tracks, at the current position. Message thread. */
     void clearMasterInput();
     bool hasMasterInput() const;
+
+    /**
+     * @brief Play @p file in @p slot beside the master path, from @p offsetBeats (#3081).
+     *
+     * It skips the master chain and fader and plays at @p gainDecibels. False, and nothing
+     * changes, when the slot is past kMaxAuditionSources or the file does not resolve.
+     */
+    bool setAuditionSource(std::size_t slot, const juce::File& file, float gainDecibels,
+                           double offsetBeats);
+    void clearAuditionSource(std::size_t slot);
+
+    /// Hear @p slot in place of the master path, or the master for none. Message thread.
+    void hearAuditionSource(std::optional<std::size_t> slot);
 
     /// Supply the wave-device names behind persisted output routes.
     void setHardwareOutputProvider(HardwareChannelProvider provider);
@@ -168,6 +189,11 @@ class EngineHost {
      */
     using MeterSink = std::function<void(TrackId trackId, float peakL, float peakR)>;
     void meterInto(MeterSink sink);
+
+    /// Where the level of what is heard goes (#3081), with whether an output select is compiled
+    /// to measure it. Same rate and thread as @ref meterInto.
+    using OutputMeterSink = std::function<void(bool measured, float peakL, float peakR)>;
+    void meterOutputInto(OutputMeterSink sink);
 
     /**
      * @brief Where the per-slot device levels go (#2570).
@@ -279,6 +305,10 @@ class EngineHost {
     juce::String formatDeviceParameter(const ChainNodePath& devicePath, int paramIndex,
                                        float normalised) const;
 
+    /** @brief The normalised value the plugin reads from @p text; same terms as above (#3631). */
+    std::optional<float> parseDeviceParameter(const ChainNodePath& devicePath, int paramIndex,
+                                              const juce::String& text) const;
+
     /** @brief The latency the device at @p devicePath declares, in seconds. Message thread. */
     double deviceLatencySeconds(const ChainNodePath& devicePath) const;
 
@@ -305,6 +335,9 @@ class EngineHost {
 
     /// The live session's render-ahead misses and discards; zeros without one. Message thread.
     std::pair<int, std::uint64_t> renderAheadCounters() const;
+
+    /// Blocks hosted plugins skipped since launch, every instance included (#3702).
+    std::uint64_t skippedPluginBlocks() const;
 
     /// @brief Rewrites every parameter of the MAGDA device at @p devicePath on its next block.
     /// For a state restored onto the rendered instance, which resets its parameters.
@@ -357,6 +390,7 @@ class EngineHost {
     void play();
     void stopPlaying();
     void locateSeconds(double seconds);
+    void locateBeat(double beat);
     bool isPlaying() const;
 
     /**
@@ -366,8 +400,8 @@ class EngineHost {
      * rolling, begins at the current cursor. Session clips need no armed input.
      * False means neither an eligible input nor Session material was available.
      */
-    bool startMidiRecording(double positionSeconds);
-    bool startPunchRecording(double positionSeconds, std::optional<double> punchInBeat);
+    bool startMidiRecording(double positionBeat);
+    bool startPunchRecording(double positionBeat, std::optional<double> punchInBeat);
 
     /// Finish Arrangement takes and Session capture without stopping playback.
     void stopMidiRecording();
@@ -375,9 +409,12 @@ class EngineHost {
     /// Whether this host currently owns any Arrangement recording work.
     bool isRecording() const;
 
+    /// Why Record would not start now, or empty when it would (#3632).
+    juce::String recordingBlocker() const;
+
     void armSessionSlotRecording(TrackId trackId, int sceneIndex);
     void beginArmedSessionSlotRecordings();
-    void beginArmedSessionSlotRecordings(double positionSeconds);
+    void beginArmedSessionSlotRecordings(double positionBeat);
     bool stopSessionSlotRecording(TrackId trackId, bool commit);
     bool isSessionSlotRecordArmed(TrackId trackId, int sceneIndex) const;
     bool isSessionSlotRecording(TrackId trackId, int sceneIndex) const;
@@ -457,6 +494,12 @@ class EngineHost {
     RecentCaptureMeter recentCaptureMeter(int slices, int bars, bool withNotes = false) const;
     RecentCaptureResult importRecent(std::int64_t first, std::int64_t end, bool audio, bool midi);
     std::vector<float> recentPeaks(std::int64_t first, std::int64_t end, int slices) const;
+    /// The finished passes the buffer still holds whole, oldest first (#3487). Message thread.
+    RecentPasses recentPasses() const;
+    /// @p trackId's post-fader measurement, per pass (#3502). Message thread.
+    daw::audio::TrackMeasurementTap* ensureTrackMeasurementTap(TrackId trackId);
+    daw::audio::TrackMeasurementTap* trackMeasurementTap(TrackId trackId) const;
+    void removeTrackMeasurementTap(TrackId trackId);
     bool readRecent(std::int64_t first, std::int64_t frames, juce::AudioBuffer<float>& out) const;
     void cancelMasterCapture();
     MasterCaptureState masterCaptureState() const;
@@ -515,13 +558,13 @@ class EngineHost {
     /** @brief Whether a quantized stop is in flight on @p trackId. */
     bool sessionTrackStopPending(TrackId trackId) const;
 
-    /** @brief Where the session playhead is, in seconds, or -1.0. */
-    double sessionPlayheadSeconds() const;
+    /** @brief Where the session playhead is, in clip-elapsed beats, or -1.0. */
+    double sessionPlayheadBeats() const;
 
     /** @brief The clip the session playhead follows, or INVALID_CLIP_ID. */
     ClipId sessionPlayheadClip() const;
 
-    /** @brief Every sounding slot's playhead, in seconds. */
+    /** @brief Every sounding slot's playhead, in clip-elapsed beats. */
     std::unordered_map<ClipId, double> sessionPlayheads() const;
 
     /** @brief Turn what the taps say into the model's own state, once a frame. */

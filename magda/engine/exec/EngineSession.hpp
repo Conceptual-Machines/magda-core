@@ -115,6 +115,13 @@ class EngineSession {
             renderAhead_->setRenderLoad(load);
     }
 
+    /// Whether a callback is attached, the host's, outliving this; null counts it attached. A
+    /// publish waits for the callback to play out what was rendered ahead only while one is
+    /// (#3677).
+    void setCallbackRunning(const std::atomic<bool>* running) {
+        callbackRunning_ = running;
+    }
+
     /// One round of the ahead thread's work, where it does not run in the background.
     int renderAheadOnce();
 
@@ -534,6 +541,16 @@ class EngineSession {
         return store_.meterTap(key);
     }
 
+    /// The measurement beside a TrackMeter op (#3502).
+    MeasureTap* measureTap(const OpKey& key) const {
+        return store_.measureTap(key);
+    }
+
+    /// A track's input as a take records it, when that input is another track (#3632).
+    TrackInputTap* trackInputTap(TrackId trackId) const {
+        return store_.trackInputTap(liveInputMeterKey(trackId));
+    }
+
     /// Every device slot's meter, by the device it measures (#2570).
     template <typename Visit> void forEachDeviceMeter(Visit&& visit) const {
         store_.forEachDeviceMeter(std::forward<Visit>(visit));
@@ -752,6 +769,7 @@ class EngineSession {
     std::unique_ptr<RenderAhead> renderAhead_;
     CaptureRing* captureRing_ = nullptr;
     RenderLoad* load_ = nullptr;
+    const std::atomic<bool>* callbackRunning_ = nullptr;
     int renderAheadDepth_ = 0;
 
     /// The callback's count of the blocks it has rendered, which numbers each block's

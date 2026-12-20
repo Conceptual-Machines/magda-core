@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -11,7 +12,7 @@
  *
  * Clips are never cut to make room for one another: the clip on top owns the
  * span it covers and the one underneath plays what is left, derived from the
- * placements every time. These are pure — no ClipManager, no engine.
+ * placements every time. These are pure - no ClipManager, no engine.
  */
 
 using namespace magda;
@@ -210,7 +211,7 @@ TEST_CASE("occlusion - covers accumulate down the stack", "[clip][occlusion]") {
 }
 
 // The hatch says "two clips are sounding here", so it appears exactly where
-// play-through is in effect — on both clips of the pair, and nowhere else.
+// play-through is in effect - on both clips of the pair, and nowhere else.
 TEST_CASE("occlusion - the hatch marks what plays together", "[clip][occlusion]") {
     SECTION("touching edges are not an overlap") {
         const std::vector<ClipInfo> lane{makeClip(1, 0.0, 8.0, 1), makeClip(2, 8.0, 8.0, 2)};
@@ -250,7 +251,7 @@ TEST_CASE("occlusion - the hatch marks what plays together", "[clip][occlusion]"
 }
 
 // The body of a clip goes translucent only where it stands on a clip that is
-// still heard — otherwise there is nothing left to show.
+// still heard - otherwise there is nothing left to show.
 TEST_CASE("occlusion - a clip shows through what it does not silence", "[clip][occlusion]") {
     SECTION("a plain cover shows nothing through") {
         const std::vector<ClipInfo> lane{makeClip(1, 0.0, 8.0, 1), makeClip(2, 6.0, 8.0, 2)};
@@ -292,10 +293,10 @@ TEST_CASE("occlusion - a clip shows through what it does not silence", "[clip][o
 }
 
 // Playing through is a per-clip switch, and it works the same for audio and for
-// MIDI — unlike the crossfade, which needs two waveforms (#2003).
+// MIDI - unlike the crossfade, which needs two waveforms (#2003).
 TEST_CASE("occlusion - a clip set to play through is not covered", "[clip][occlusion]") {
     // Either side can ask. The clip you reach for when something goes quiet is
-    // the one that went quiet, which is the one underneath — making the covering
+    // the one that went quiet, which is the one underneath - making the covering
     // clip the sole owner meant ticking it there did nothing at all (#2003).
     SECTION("the clip underneath asking is enough") {
         std::vector<ClipInfo> lane{makeClip(1, 0.0, 16.0, 1), makeClip(2, 4.0, 4.0, 2)};
@@ -334,7 +335,7 @@ TEST_CASE("occlusion - a clip set to play through is not covered", "[clip][occlu
     }
 }
 
-// A clip that swallows another whole draws no fade of its own — it has no edge
+// A clip that swallows another whole draws no fade of its own - it has no edge
 // inside the clip below it. What it does instead is show through: the swallowed
 // clip is still heard, so it is still seen, and it draws the fades it plays
 // (#2003).
@@ -355,4 +356,92 @@ TEST_CASE("occlusion - a clip that swallows another shows it through",
 
         CHECK(computeShowThroughRanges(unflagged, 2).empty());
     }
+}
+
+TEST_CASE("drop preview - a plain drop trims what the clip lands on (#3664)", "[clip][occlusion]") {
+    auto left = makeClip(1, 0.0, 8.0, 1);
+    auto right = makeClip(2, 6.0, 8.0, 2);
+    left.overlapPlaysBoth = right.overlapPlaysBoth = true;  // kept by an earlier Cmd drop
+    left.autoCrossfade = right.autoCrossfade = true;
+    std::vector<ClipInfo> lane{left, right, makeClip(3, 20.0, 4.0, 3), makeClip(4, 30.0, 2.0, 4)};
+    lane[3].setPlacementBeats(28.0, 2.0);
+
+    previewDropOutcome(lane, {2}, false);
+
+    CHECK(computeBothPlayRanges(lane, 2).empty());
+    CHECK(computeBothPlayRanges(lane, 1).empty());
+    const auto* trimmed = &*std::ranges::find(lane, ClipId{1}, &ClipInfo::id);
+    CHECK(trimmed->placement.lengthBeats == Catch::Approx(6.0));
+}
+
+TEST_CASE("drop preview - a clip covered whole is gone, one landed in is split",
+          "[clip][occlusion]") {
+    std::vector<ClipInfo> lane{makeClip(1, 0.0, 16.0, 1), makeClip(2, 4.0, 4.0, 2),
+                               makeClip(3, 20.0, 2.0, 3)};
+    lane[2].setPlacementBeats(5.0, 2.0);
+
+    previewDropOutcome(lane, {2}, false);
+
+    CHECK(std::ranges::find(lane, ClipId{3}, &ClipInfo::id) == lane.end());
+    const auto* head = &*std::ranges::find(lane, ClipId{1}, &ClipInfo::id);
+    CHECK(head->placement.lengthBeats == Catch::Approx(4.0));
+    const auto tail = std::ranges::find(lane, INVALID_CLIP_ID, &ClipInfo::id);
+    REQUIRE(tail != lane.end());
+    CHECK(tail->placement.startBeat == Catch::Approx(8.0));
+    CHECK(tail->placement.lengthBeats == Catch::Approx(8.0));
+}
+
+TEST_CASE("drop preview - under Cmd the overlap plays both and audio crossfades",
+          "[clip][occlusion]") {
+    std::vector<ClipInfo> lane{makeClip(1, 0.0, 8.0, 1), makeClip(2, 6.0, 8.0, 2)};
+
+    previewDropOutcome(lane, {2}, true);
+
+    CHECK(lane[0].placement.lengthBeats == Catch::Approx(8.0));
+    CHECK(lane[0].autoCrossfade);
+    CHECK(lane[1].autoCrossfade);
+    REQUIRE(computeBothPlayRanges(lane, 2).size() == 1);
+}
+
+TEST_CASE("drop preview - clips placed together never trim each other", "[clip][occlusion]") {
+    std::vector<ClipInfo> lane{makeClip(1, 0.0, 8.0, 1), makeClip(2, 6.0, 8.0, 2)};
+
+    previewDropOutcome(lane, {1, 2}, false);
+
+    CHECK(lane[0].placement.lengthBeats == Catch::Approx(8.0));
+    CHECK(lane[1].placement.lengthBeats == Catch::Approx(8.0));
+}
+
+TEST_CASE("drop preview - a move keeps the crossfade it already had", "[clip][occlusion]") {
+    std::vector<ClipInfo> lane{makeClip(1, 0.0, 8.0, 1), makeClip(2, 5.0, 8.0, 2)};
+    lane[0].overlapPlaysBoth = lane[1].overlapPlaysBoth = true;
+
+    previewDropOutcome(lane, {2}, false, {1});
+
+    CHECK(lane[0].placement.lengthBeats == Catch::Approx(8.0));
+    REQUIRE(computeBothPlayRanges(lane, 2).size() == 1);
+}
+
+TEST_CASE("drop preview - a second clip dropped in trims the first one's tail",
+          "[clip][occlusion]") {
+    std::vector<ClipInfo> lane{makeClip(1, 0.0, 20.0, 1), makeClip(2, 4.0, 4.0, 2),
+                               makeClip(3, 12.0, 4.0, 3)};
+
+    previewDropOutcome(lane, {2, 3}, false);
+
+    double covered = 0.0;
+    for (const auto& clip : lane)
+        if (clip.id == 1 || clip.id == INVALID_CLIP_ID)
+            covered += clip.placement.lengthBeats;
+    CHECK(covered == Catch::Approx(12.0));  // [0,4] [8,12] [16,20]
+}
+
+TEST_CASE("drop preview - clips dropped together under Cmd don't play through each other",
+          "[clip][occlusion]") {
+    std::vector<ClipInfo> lane{makeClip(1, 0.0, 8.0, 1), makeClip(2, 6.0, 8.0, 2)};
+
+    previewDropOutcome(lane, {1, 2}, true);
+
+    CHECK_FALSE(lane[0].overlapPlaysBoth);
+    CHECK_FALSE(lane[1].overlapPlaysBoth);
 }

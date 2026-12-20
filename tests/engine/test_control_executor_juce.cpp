@@ -8,7 +8,7 @@
 #include "magda/daw/audio/plugins/engine/ControlExecutor.hpp"
 
 /**
- * The message-thread executor, which magda_tests has no thread to run (#2270).
+ * The message-thread executor, which magda_engine_tests has no thread to run (#2270).
  *
  * Its queue is its own rather than the message loop's, so that a caller already
  * on the message thread can run what is waiting instead of returning to the

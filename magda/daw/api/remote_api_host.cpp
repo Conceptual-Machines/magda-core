@@ -16,6 +16,7 @@
 #include "remote_engine_jobs.hpp"
 #include "remote_mcp_server.hpp"
 #include "remote_model_bridge.hpp"
+#include "remote_process.hpp"
 #include "remote_service.hpp"
 #include "remote_subscriptions.hpp"
 #include "remote_websocket_server.hpp"
@@ -38,12 +39,12 @@ namespace {
 /**
  * Discovery records are per process, not per installation.
  *
- * MAGDA does not set `moreThanOneInstanceAllowed()` to false, so two instances
- * are a supported thing to run. Sharing one file between them means the second
- * to start hides the first, and the first to stop deletes the record of the one
- * still running. With a fixed port it is worse, because cpp-httplib sets
- * SO_REUSEPORT and both listeners bind: a client then holds one instance's token
- * and may be routed to the other, which does not accept it.
+ * A build with MAGDA_ALLOW_MULTIPLE_INSTANCES runs several instances at once
+ * (#3658). Sharing one file between them means the second to start hides the
+ * first, and the first to stop deletes the record of the one still running.
+ * With a fixed port it is worse, because cpp-httplib sets SO_REUSEPORT and both
+ * listeners bind: a client then holds one instance's token and may be routed to
+ * the other, which does not accept it.
  *
  * Naming the record after the process keeps each instance's file its own, and
  * the pid inside is what makes cleanup safe — an instance deletes only its own,
@@ -52,32 +53,6 @@ namespace {
 constexpr const char* kTokenFilePrefix = "remote-api-";
 constexpr const char* kTokenFileSuffix = ".json";
 constexpr const char* kTokenFilePattern = "remote-api-*.json";
-
-juce::int64 currentProcessId() {
-#if JUCE_WINDOWS
-    return static_cast<juce::int64>(GetCurrentProcessId());
-#else
-    return static_cast<juce::int64>(getpid());
-#endif
-}
-
-bool isProcessAlive(juce::int64 processId) {
-#if JUCE_WINDOWS
-    auto* handle =
-        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(processId));
-    if (handle == nullptr)
-        return false;
-    DWORD exitCode = 0;
-    const auto running = GetExitCodeProcess(handle, &exitCode) != 0 && exitCode == STILL_ACTIVE;
-    CloseHandle(handle);
-    return running;
-#else
-    // Signal 0 runs the existence and permission checks without delivering
-    // anything. EPERM means the process is there and belongs to someone else,
-    // which still counts as alive.
-    return kill(static_cast<pid_t>(processId), 0) == 0 || errno == EPERM;
-#endif
-}
 
 /**
  * @brief Delete records left by instances that are no longer running.
