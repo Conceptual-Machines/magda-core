@@ -56,6 +56,11 @@ void CurveTensionHandle::mouseDown(const juce::MouseEvent& e) {
 }
 
 void CurveTensionHandle::mouseDrag(const juce::MouseEvent& e) {
+    // A rebuild retired this component mid-gesture (CurveEditorBase::retireChildComponents).
+    if (getParentComponent() == nullptr) {
+        isDragging_ = false;
+        return;
+    }
     if (!isDragging_)
         return;
 
@@ -74,6 +79,11 @@ void CurveTensionHandle::mouseDrag(const juce::MouseEvent& e) {
 }
 
 void CurveTensionHandle::mouseUp(const juce::MouseEvent& /*e*/) {
+    // A rebuild retired this component mid-gesture (CurveEditorBase::retireChildComponents).
+    if (getParentComponent() == nullptr) {
+        isDragging_ = false;
+        return;
+    }
     if (isDragging_) {
         isDragging_ = false;
 

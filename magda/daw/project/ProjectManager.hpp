@@ -384,6 +384,19 @@ class ProjectManager {
      */
     std::function<void()> onBeforeSave;
 
+    /// What the timer's autosave captures instead of onBeforeSave: the same, minus plugin reads.
+    std::function<void()> onBeforeAutosave;
+
+    /**
+     * @brief One step per hosted plugin, each reading that plugin into the model. The timer's
+     * autosave runs one per message-loop turn, so the UI runs between reads.
+     */
+    std::function<std::vector<std::function<void()>>()> pluginStateCaptures;
+
+    /// True while the transport plays or records: the timer's autosave then reads no plugin,
+    /// because a read suspends it.
+    std::function<bool()> isTransportRunning;
+
     /**
      * @brief Callback invoked after loading a project to restore UI state (zoom, view mode)
      */
@@ -414,6 +427,9 @@ class ProjectManager {
     /** Run the same dirty/enabled check and save used by the autosave timer, all on this thread. */
     bool performAutosave();
 
+    /// The timer's autosave: plugins read one per message-loop turn, the file written off it.
+    void autosaveInBackground();
+
     /** @brief An autosave between its steps: the document built on the message thread, where it
      *         goes, and the project state it was taken from. */
     struct PendingAutosave {
@@ -427,7 +443,7 @@ class ProjectManager {
     /// The autosave's steps (#3675): prepare and commit on the message thread, write on any. The
     /// timer writes on a thread of its own; a save, open or close in between makes the commit drop
     /// it.
-    std::optional<PendingAutosave> prepareAutosave();
+    std::optional<PendingAutosave> prepareAutosave(bool readPlugins = true);
 
     /** @brief A save between its steps, as autosave splits them. */
     struct PendingSave {
@@ -587,7 +603,9 @@ class ProjectManager {
     ~ProjectManager();
 
     void joinBackgroundThread();
-    void autosaveInBackground();
+    void writeAutosaveInBackground(bool readPlugins);
+    void runAutosaveCaptureStep();
+    bool autosaveWanted();
     void joinAutosaveThread();
     /// commitVersion, marking the commit a restore makes first with the version it goes to.
     bool freezeVersion(const juce::String& message, int beforeRestoring);
@@ -638,6 +656,14 @@ class ProjectManager {
     std::uint64_t autosaveEpoch_ = 0;
     /// The mutation revision the session's snapshot holds; a tick with nothing newer is skipped.
     std::optional<std::uint64_t> autosavedRevision_;
+
+    /// The timer's autosave reading its plugins, one message-loop turn each.
+    struct AutosaveCapture {
+        std::vector<std::function<void()>> steps;
+        std::size_t next = 0;
+        std::uint64_t epoch = 0;
+    };
+    std::unique_ptr<AutosaveCapture> autosaveCapture_;
 
     void clearDirty();
     void beginUndoableMutation();

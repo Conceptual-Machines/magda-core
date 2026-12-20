@@ -867,14 +867,37 @@ std::vector<const CurvePoint*> CurveEditorBase::getRenderOrderedPoints() const {
         [this](const CurvePoint& point) { return getEffectivePosition(point).first; });
 }
 
+void CurveEditorBase::retireChildComponents() {
+    const auto retire = [this](auto& components) {
+        for (auto& component : components) {
+            removeChildComponent(component.get());
+            retiredComponents_.push_back(std::move(component));
+        }
+        components.clear();
+    };
+    retire(pointComponents_);
+    retire(handleComponents_);
+    retire(tensionHandles_);
+
+    if (retiredComponents_.empty() || retiredCleanupPending_)
+        return;
+    retiredCleanupPending_ = true;
+    juce::MessageManager::callAsync([safe = juce::Component::SafePointer<CurveEditorBase>(this)] {
+        if (safe == nullptr)
+            return;
+        safe->retiredCleanupPending_ = false;
+        // Taken out first, so a destructor reaching back into the editor sees an empty list.
+        auto retired = std::move(safe->retiredComponents_);
+        safe->retiredComponents_.clear();
+    });
+}
+
 void CurveEditorBase::rebuildPointComponents() {
     // Clear preview state when structure changes
     previewPointId_ = INVALID_CURVE_POINT_ID;
     tensionPreviewPointId_ = INVALID_CURVE_POINT_ID;
 
-    pointComponents_.clear();
-    handleComponents_.clear();
-    tensionHandles_.clear();
+    retireChildComponents();
 
     const auto& points = getPoints();
     for (const auto& point : points) {
@@ -945,13 +968,14 @@ void CurveEditorBase::rebuildPointComponents() {
                     }
                     finalPositions[pid] = {fx, fy};
                 }
+                multiDragStartPositions_.clear();
+                multiPreviewPositions_.clear();
                 onSelectedPointsMoved(finalPositions);
             } else {
+                multiDragStartPositions_.clear();
+                multiPreviewPositions_.clear();
                 onPointMoved(pointId, newX, newY);
             }
-
-            multiDragStartPositions_.clear();
-            multiPreviewPositions_.clear();
         };
 
         pc->onPointDragPreview = [this](uint32_t pointId, double newX, double newY) {

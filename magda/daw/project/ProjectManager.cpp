@@ -435,6 +435,7 @@ void ProjectManager::startAutoSaveTimer(int intervalMs) {
 
 ProjectManager::~ProjectManager() {
     autoSaveTimer_.reset();
+    autosaveCapture_.reset();
     joinBackgroundThread();
     joinSaveThread();
     joinAutosaveThread();
@@ -1726,6 +1727,7 @@ void ProjectManager::setAutoSaveEnabled(bool enabled, int intervalSeconds) {
         startAutoSaveTimer(intervalSeconds * 1000);
     } else {
         autoSaveTimer_.reset();
+        autosaveCapture_.reset();
     }
 }
 
@@ -1733,11 +1735,67 @@ void ProjectManager::autoSaveTick() {
     autosaveInBackground();
 }
 
+bool ProjectManager::autosaveWanted() {
+    if (!autoSaveEnabled_ || !isDirty_)
+        return false;
+    // Nothing changed since the last snapshot, so capturing again would only cost time (#3739).
+    return autosavedRevision_ != mutationRevision_ || !recoverySession().snapshot().existsAsFile();
+}
+
 void ProjectManager::autosaveInBackground() {
-    // One at a time, and not beside a save: a tick while either writes waits for the next.
-    if (autosaveInFlight_ != juce::File() || saveInFlight_)
+    // One at a time, and not beside a save: a tick while either runs waits for the next.
+    if (autosaveInFlight_ != juce::File() || saveInFlight_ || autosaveCapture_ || !autosaveWanted())
         return;
-    auto pending = prepareAutosave();
+    if (!onBeforeAutosave) {
+        writeAutosaveInBackground(true);
+        return;
+    }
+    // Playing, the snapshot keeps the plugin states the model already holds.
+    if ((isTransportRunning && isTransportRunning()) || !pluginStateCaptures) {
+        writeAutosaveInBackground(false);
+        return;
+    }
+    autosaveCapture_ = std::make_unique<AutosaveCapture>();
+    autosaveCapture_->steps = pluginStateCaptures();
+    autosaveCapture_->epoch = autosaveEpoch_;
+    runAutosaveCaptureStep();
+}
+
+/**
+ * @brief Read one plugin, then come back on the next message-loop turn for the next: the UI
+ * waits for the slowest plugin rather than for all of them (4.9 s on a 34-plugin project).
+ *
+ * A save, a replaced project or autosave switched off drops the capture. A transport started
+ * midway ends the reads; the rest keep the states the model holds.
+ */
+void ProjectManager::runAutosaveCaptureStep() {
+    if (autosaveCapture_ == nullptr)
+        return;
+    if (!autoSaveEnabled_ || saveInFlight_ || !isDirty_ ||
+        autosaveCapture_->epoch != autosaveEpoch_) {
+        autosaveCapture_.reset();
+        return;
+    }
+
+    const bool transportRunning = isTransportRunning && isTransportRunning();
+    if (!transportRunning && autosaveCapture_->next < autosaveCapture_->steps.size()) {
+        // Moved out first: a step drains engine work that may end this capture.
+        auto step = std::move(autosaveCapture_->steps[autosaveCapture_->next++]);
+        step();
+        if (autosaveCapture_ == nullptr)
+            return;
+        if (autosaveCapture_->next < autosaveCapture_->steps.size()) {
+            juce::MessageManager::callAsync([] { getInstance().runAutosaveCaptureStep(); });
+            return;
+        }
+    }
+
+    autosaveCapture_.reset();
+    writeAutosaveInBackground(false);
+}
+
+void ProjectManager::writeAutosaveInBackground(bool readPlugins) {
+    auto pending = prepareAutosave(readPlugins);
     if (!pending)
         return;
 
@@ -1785,17 +1843,18 @@ bool ProjectManager::performAutosave() {
     return pending && commitAutosave(*pending, writeAutosave(*pending));
 }
 
-std::optional<ProjectManager::PendingAutosave> ProjectManager::prepareAutosave() {
-    if (!autoSaveEnabled_ || !isDirty_)
-        return std::nullopt;
-    // Nothing changed since the last snapshot, so capturing again would only cost time (#3739).
-    if (autosavedRevision_ == mutationRevision_ && recoverySession().snapshot().existsAsFile())
+std::optional<ProjectManager::PendingAutosave> ProjectManager::prepareAutosave(bool readPlugins) {
+    if (!autosaveWanted())
         return std::nullopt;
     const auto target = recoverySession().nextSnapshot();
     if (target == juce::File())
         return std::nullopt;
-    if (onBeforeSave)
-        onBeforeSave();
+    if (readPlugins || !onBeforeAutosave) {
+        if (onBeforeSave)
+            onBeforeSave();
+    } else {
+        onBeforeAutosave();
+    }
 
     ProjectInfo info = currentProject_;
     info.version = MAGDA_VERSION;
@@ -1925,6 +1984,7 @@ void ProjectManager::cleanupRecovery() {
 void ProjectManager::prepareForCleanShutdown(const juce::File& copiedDataDirectory) {
     autoSaveEnabled_ = false;
     autoSaveTimer_.reset();
+    autosaveCapture_.reset();
     // A snapshot still being written is never committed now: its commit would follow the finish.
     ++autosaveEpoch_;
     joinSaveThread();

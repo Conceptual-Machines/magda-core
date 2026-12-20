@@ -9,9 +9,11 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "../MidiClipTestAccess.hpp"
 #include "AudioClipTestHelpers.hpp"
@@ -636,6 +638,116 @@ TEST_CASE("Autosave skips a tick with no edit since its last snapshot",
     CHECK_FALSE(projects.prepareAutosave().has_value());
     projects.setTempo(97.0);
     CHECK(projects.prepareAutosave().has_value());
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
+namespace {
+
+/// The app's autosave hooks, counted, and put back afterwards.
+struct AutosaveHooks {
+    // The reads and the commit come back as messages, which need a loop.
+    juce::ScopedJuceInitialiser_GUI gui;
+    std::function<void()> onBeforeSave, onBeforeAutosave;
+    std::function<std::vector<std::function<void()>>()> pluginStateCaptures;
+    std::function<bool()> isTransportRunning;
+    int fullCaptures = 0, sessionCaptures = 0, pluginReads = 0;
+    bool transportRunning = false;
+
+    explicit AutosaveHooks(int plugins) {
+        auto& projects = ProjectManager::getInstance();
+        onBeforeSave = projects.onBeforeSave;
+        onBeforeAutosave = projects.onBeforeAutosave;
+        pluginStateCaptures = projects.pluginStateCaptures;
+        isTransportRunning = projects.isTransportRunning;
+        projects.onBeforeSave = [this] { ++fullCaptures; };
+        projects.onBeforeAutosave = [this] { ++sessionCaptures; };
+        projects.pluginStateCaptures = [this, plugins] {
+            std::vector<std::function<void()>> steps;
+            for (int i = 0; i < plugins; ++i)
+                steps.emplace_back([this] { ++pluginReads; });
+            return steps;
+        };
+        projects.isTransportRunning = [this] { return transportRunning; };
+    }
+
+    ~AutosaveHooks() {
+        auto& projects = ProjectManager::getInstance();
+        projects.onBeforeSave = onBeforeSave;
+        projects.onBeforeAutosave = onBeforeAutosave;
+        projects.pluginStateCaptures = pluginStateCaptures;
+        projects.isTransportRunning = isTransportRunning;
+    }
+};
+
+bool pumpUntil(const std::function<bool()>& done) {
+    const auto deadline = juce::Time::getMillisecondCounter() + 10000;
+    while (!done() && juce::Time::getMillisecondCounter() < deadline)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+    return done();
+}
+
+}  // namespace
+
+TEST_CASE("The timer's autosave reads one plugin per message-loop turn", "[project][autosave]") {
+    ScopedTestDataDir dataDir("magda-stepped-autosave-test");
+    ProjectTestFixture fixture;
+    AutosaveHooks hooks(3);
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    projects.setTempo(133.0);
+
+    projects.autosaveInBackground();
+    CHECK(hooks.pluginReads == 1);
+
+    REQUIRE(pumpUntil([&] { return projects.getAutosaveFile().existsAsFile(); }));
+    CHECK(hooks.pluginReads == 3);
+    CHECK(hooks.sessionCaptures == 1);
+    CHECK(hooks.fullCaptures == 0);
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
+TEST_CASE("While the transport runs, the timer's autosave reads no plugin", "[project][autosave]") {
+    ScopedTestDataDir dataDir("magda-playing-autosave-test");
+    ProjectTestFixture fixture;
+    AutosaveHooks hooks(3);
+    hooks.transportRunning = true;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    projects.setTempo(133.0);
+
+    projects.autosaveInBackground();
+    REQUIRE(pumpUntil([&] { return projects.getAutosaveFile().existsAsFile(); }));
+    CHECK(hooks.pluginReads == 0);
+    CHECK(hooks.sessionCaptures == 1);
+    CHECK(hooks.fullCaptures == 0);
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
+TEST_CASE("A save made between the autosave's plugin reads ends them", "[project][autosave]") {
+    ScopedTestDataDir dataDir("magda-save-overtakes-reads-test");
+    ProjectTestFixture fixture;
+    AutosaveHooks hooks(3);
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    projects.setTempo(133.0);
+
+    projects.autosaveInBackground();
+    REQUIRE(hooks.pluginReads == 1);
+    REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
+
+    // The next read is already queued; it finds the project saved and stops.
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+    CHECK(hooks.pluginReads == 1);
+    CHECK(projects.getAutosaveFile() == juce::File());
+
+    // The capture is over, so the next tick may start one.
+    projects.setTempo(97.0);
+    projects.autosaveInBackground();
+    CHECK(hooks.pluginReads == 2);
+    REQUIRE(pumpUntil([&] { return projects.getAutosaveFile().existsAsFile(); }));
     projects.prepareForCleanShutdown();
     projects.setAutoSaveEnabled(true, 60);
 }
