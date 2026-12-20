@@ -108,3 +108,23 @@ TEST_CASE("A free clip's file runs out where the tempo map says", "[clip][tempo-
     clips.setClipLoopEnabled(clip->id, false, 120.0);
     CHECK(clips.getClip(clip->id)->placement.lengthBeats == Catch::Approx(5.0));
 }
+
+TEST_CASE("A beat of a free clip finds the second of its file through the tempo map",
+          "[clip][tempo-map]") {
+    resetState();
+    const test::TwoTempoMap tempoMap;
+    const HeldTempoMap held(tempoMap);
+    const auto track = TrackManager::getInstance().createTrack("Audio", TrackType::Media);
+    // Beat 6 is 3 s in; the 4 s file plays from there to 7 s, beat 11.
+    auto* clip = freeClip(track, 6.0, 8.0, "free_seconds.wav", 4.0, 0.0);
+    const auto secondsAt = [&](double beat) {
+        return ClipOperations::unloopedSourceSeconds(*clip, *primaryEventOf(clip), beat, 120.0,
+                                                     &tempoMap);
+    };
+    CHECK(secondsAt(6.0) == Catch::Approx(0.0).margin(1e-9));
+    CHECK(secondsAt(8.0) == Catch::Approx(1.0));
+    CHECK(secondsAt(9.0) == Catch::Approx(2.0));
+    // Outside the file the answer stays at its ends.
+    CHECK(secondsAt(5.0) == Catch::Approx(0.0).margin(1e-9));
+    CHECK(secondsAt(12.0) == Catch::Approx(4.0));
+}

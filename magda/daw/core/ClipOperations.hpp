@@ -202,6 +202,27 @@ class ClipOperations {
         return axis.toBeat(start + axis.at(sourceSeconds) - axis.at(event.anchorSeconds()));
     }
 
+    /// The second of @p event's file an unlooped clip plays at @p beat, kept inside the file.
+    /// unloopedTimelineBeat rises with the source, so bisection inverts it.
+    static inline double unloopedSourceSeconds(const ClipInfo& clip, const AudioEvent& event,
+                                               double beat, double bpm,
+                                               const TempoMap* tempoMap = nullptr) {
+        const auto beatOf = [&](double seconds) {
+            return unloopedTimelineBeat(clip, event, seconds, bpm, tempoMap);
+        };
+        double low = 0.0;
+        double high = event.sourceDurationSeconds();
+        if (beatOf(low) >= beat)
+            return low;
+        if (beatOf(high) <= beat)
+            return high;
+        for (int i = 0; i < 60; ++i) {
+            const double middle = 0.5 * (low + high);
+            (beatOf(middle) < beat ? low : high) = middle;
+        }
+        return 0.5 * (low + high);
+    }
+
     /// Beats from @p event's start until its file runs out, unlooped.
     static inline double beatsRemainingInSource(const ClipInfo& clip, const AudioEvent& event,
                                                 double fileDuration, double bpm,

@@ -25,25 +25,6 @@ constexpr int kSliceWidth = 4;
 /// The SDK spectrogram's lowest band (SpectrogramConfig::lowHz).
 constexpr double kLowHz = 30.0;
 
-/// The source second @p event plays at @p beat; the beat rises with the source, so bisect.
-double sourceSecondsAt(const ClipInfo& clip, const AudioEvent& event, double beat, double bpm,
-                       const TempoMap* tempoMap) {
-    const auto beatOf = [&](double seconds) {
-        return ClipOperations::unloopedTimelineBeat(clip, event, seconds, bpm, tempoMap);
-    };
-    double low = 0.0;
-    double high = event.sourceDurationSeconds();
-    if (beatOf(low) >= beat)
-        return low;
-    if (beatOf(high) <= beat)
-        return high;
-    for (int i = 0; i < 60; ++i) {
-        const double middle = 0.5 * (low + high);
-        (beatOf(middle) < beat ? low : high) = middle;
-    }
-    return 0.5 * (low + high);
-}
-
 /// The spectrogram of each event, a slice at a time, so warp and tempo changes stay in place.
 void paintSpectrogram(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle<int> body,
                       double startBeat, double endBeat, double bpm, const TempoMap* tempoMap,
@@ -56,8 +37,10 @@ void paintSpectrogram(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle<i
         const double to = std::min(endBeat, clip.placement.startBeat + event.endBeat());
         for (double beat = from; beat < to; beat += kSliceWidth * beatsPerPixel) {
             const double next = std::min(to, beat + kSliceWidth * beatsPerPixel);
-            const double first = sourceSecondsAt(clip, event, beat, bpm, tempoMap);
-            const double last = sourceSecondsAt(clip, event, next, bpm, tempoMap);
+            const double first =
+                ClipOperations::unloopedSourceSeconds(clip, event, beat, bpm, tempoMap);
+            const double last =
+                ClipOperations::unloopedSourceSeconds(clip, event, next, bpm, tempoMap);
             const auto x0 = juce::roundToInt(body.getX() + (beat - startBeat) / beatsPerPixel);
             const auto x1 = juce::roundToInt(body.getX() + (next - startBeat) / beatsPerPixel);
             if (last <= first || x1 <= x0)
