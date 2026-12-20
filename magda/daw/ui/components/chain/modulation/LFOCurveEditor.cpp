@@ -227,7 +227,7 @@ void LFOCurveEditor::syncSurface() {
     }
     core_.setLoopRegion(showLoopRegion_ && modInfo_->useLoopRegion, modInfo_->loopStart,
                         modInfo_->loopEnd);
-    core_.setIndicator(modInfo_->phase, modInfo_->value, triggerHoldFrames_ > 0);
+    core_.setIndicator(modInfo_->indicatorPhase(), modInfo_->value, triggerHoldFrames_ > 0);
 }
 
 void LFOCurveEditor::apply(const sdk::CurveEditorResponse& response) {
@@ -389,9 +389,9 @@ void LFOCurveEditor::timerCallback() {
         needsRepaint = true;
     }
 
-    if (std::abs(modInfo_->phase - lastPhase_) > 0.001f ||
+    if (std::abs(modInfo_->indicatorPhase() - lastPhase_) > 0.001f ||
         std::abs(modInfo_->value - lastValue_) > 0.001f) {
-        lastPhase_ = modInfo_->phase;
+        lastPhase_ = modInfo_->indicatorPhase();
         lastValue_ = modInfo_->value;
         needsRepaint = true;
     }

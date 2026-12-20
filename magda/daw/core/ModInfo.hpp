@@ -404,6 +404,14 @@ struct ModInfo {
         tapPoint = defaultModTapPoint(t);
     }
 
+    /// Where `value` sits in the cycle. A one-shot that is not advancing holds its end value,
+    /// so it sits at the cycle's end whatever `phase` was left at (#3758).
+    float indicatorPhase() const {
+        const bool advancing = triggerMode == LFOTriggerMode::Free || running;
+        const bool holdsEnd = type == ModType::LFO && oneShot && (phase >= 1.0f || !advancing);
+        return holdsEnd ? 1.0f : phase;
+    }
+
     bool isLinked() const {
         return !links.empty();
     }

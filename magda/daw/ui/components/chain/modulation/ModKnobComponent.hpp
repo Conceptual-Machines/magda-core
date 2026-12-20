@@ -97,7 +97,7 @@ class MiniWaveformDisplay : public juce::Component, private juce::Timer {
         g.strokePath(waveformPath, juce::PathStrokeType(1.0f));
 
         // Draw current phase indicator (smaller dot)
-        float currentX = bounds.getX() + mod_->phase * width;
+        float currentX = bounds.getX() + mod_->indicatorPhase() * width;
         float currentValue = mod_->value;
         float currentY = centerY + (0.5f - currentValue) * (height - 2.0f);
 

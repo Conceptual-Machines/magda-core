@@ -273,7 +273,8 @@ TEST_CASE("Killing another process releases its recovery slot and offers it once
     REQUIRE(child.start(juce::StringArray{
         juce::File::getSpecialLocation(juce::File::currentExecutableFile).getFullPathName(),
         "[.recovery-process-helper]", "--name", fixture.root.getFullPathName()}));
-    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000.0;
+    // Bounds a hung child only: a cold start of this binary on a loaded CI machine passed 5 s.
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 60000.0;
     while (!fixture.root.getChildFile("ready").existsAsFile() && child.isRunning() &&
            juce::Time::getMillisecondCounterHiRes() < deadline)
         juce::Thread::sleep(10);
