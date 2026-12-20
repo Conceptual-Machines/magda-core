@@ -75,6 +75,22 @@ TEST_CASE("Silence and a different reference pitch", "[audio][pitch]") {
     CHECK(notes[0].cents == Approx(31.8).margin(1.5));
 }
 
+TEST_CASE("High notes read in tune from 44.1 and 48 kHz files", "[audio][pitch]") {
+    // At 16 kHz alone they read sharp: +2.5 cents at 880 Hz, +6 at 1320 Hz.
+    for (const double rate : {44100.0, 48000.0})
+        for (const double hz : {660.0, 880.0, 1000.0, 1320.0}) {
+            std::vector<float> audio(static_cast<std::size_t>(0.5 * rate));
+            for (std::size_t i = 0; i < audio.size(); ++i)
+                audio[i] = static_cast<float>(
+                    0.3 * std::sin(2.0 * std::numbers::pi * hz * static_cast<double>(i) / rate));
+            const auto notes = segmentNotes(trackPitch(audio, rate, 40.0, 1500.0), hz, 0.08);
+            INFO(rate << " Hz file, " << hz << " Hz tone");
+            REQUIRE(notes.size() == 1);
+            CHECK(notes[0].midi == 69);
+            CHECK(std::abs(notes[0].cents) < 0.1);
+        }
+}
+
 TEST_CASE("Note names follow scientific pitch", "[audio][pitch]") {
     CHECK(noteName(69) == "A4");
     CHECK(noteName(60) == "C4");

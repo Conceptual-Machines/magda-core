@@ -945,8 +945,9 @@ read-scoped, return a job, and read one arrangement audio clip over the beats
 it plays, narrowed by an optional `startBeat` and `endBeat`; looped and
 reversed clips are refused. Positions are timeline beats through the clip's
 own mapping, with `bar` and `beatInBar` as `timeline.image` gives them.
-`limit` (200, at most 500) caps the entries listed; the counts and summaries
-cover all of them, and `truncated` says when some were left out. A clip
+`limit` (200; at most 500 hits or 350 notes) caps the entries listed. The
+counts and summaries cover all of them, and `truncated` says when some were
+left out, by the limit or to keep the report under the 60 KB result cap. A clip
 changed during the analysis fails the job.
 
 - `clips.analyzeTransients` runs the transient detector warp markers use, over

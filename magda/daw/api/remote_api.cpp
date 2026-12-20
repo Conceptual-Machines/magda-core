@@ -3959,7 +3959,7 @@ OperationRegistry::OperationRegistry() {
                 "endBeat":{"type":"number","minimum":0},
                 "instrument":{"type":"string","enum":["auto","voice","bass","guitar"]},
                 "referenceHz":{"type":"number","minimum":400,"maximum":480},
-                "limit":{"type":"integer","minimum":1,"maximum":500}
+                "limit":{"type":"integer","minimum":1,"maximum":350}
             },
             "required":["clipId"],"additionalProperties":false
         })json"),

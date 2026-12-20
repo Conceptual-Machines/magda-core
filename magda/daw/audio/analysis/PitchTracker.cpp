@@ -9,6 +9,7 @@
 #include <cmath>
 #include <numbers>
 #include <numeric>
+#include <optional>
 
 namespace magda::audio {
 namespace {
@@ -22,7 +23,7 @@ constexpr double kYinThreshold = 0.15;
 constexpr double kNewNoteSemitones = 0.7;
 constexpr int kGapFrames = 3;
 
-/// Low-passed by a 63-tap windowed sinc, then linearly resampled to @p target.
+/// Low-passed by a 63-tap windowed sinc, then taken at @p target's spacing.
 std::vector<float> resample(const std::vector<float>& in, double rate, double target) {
     if (rate <= target * 1.01)
         return in;
@@ -59,6 +60,37 @@ double median(std::vector<double> values) {
         return 0.0;
     std::ranges::nth_element(values, values.begin() + static_cast<long>(values.size() / 2));
     return values[values.size() / 2];
+}
+
+/**
+ * The period near @p lag (in samples of @p x), at the file's own rate: the raw difference
+ * function's minimum, interpolated. Interpolating YIN's normalised curve at 16 kHz read high
+ * notes sharp, +2.5 cents at 880 Hz and +6 at 1320 Hz (#3761).
+ */
+std::optional<double> refinePeriod(const std::vector<float>& x, std::size_t start, int length,
+                                   double lag) {
+    const int first = static_cast<int>(std::floor(lag)) - 2;
+    const int last = static_cast<int>(std::ceil(lag)) + 2;
+    if (first < 2 || start + static_cast<std::size_t>(length + last) > x.size())
+        return std::nullopt;
+    std::vector<double> difference(static_cast<std::size_t>(last - first + 1));
+    for (int tau = first; tau <= last; ++tau) {
+        double sum = 0.0;
+        for (int j = 0; j < length; ++j) {
+            const double delta = x[start + static_cast<std::size_t>(j)] -
+                                 x[start + static_cast<std::size_t>(j + tau)];
+            sum += delta * delta;
+        }
+        difference[static_cast<std::size_t>(tau - first)] = sum;
+    }
+    const auto lowest = std::ranges::min_element(difference) - difference.begin();
+    if (lowest == 0 || lowest + 1 == static_cast<long>(difference.size()))
+        return std::nullopt;
+    const auto i = static_cast<std::size_t>(lowest);
+    const double denominator = difference[i - 1] - 2.0 * difference[i] + difference[i + 1];
+    const double shift =
+        denominator > 1e-12 ? 0.5 * (difference[i - 1] - difference[i + 1]) / denominator : 0.0;
+    return first + static_cast<double>(lowest) + std::clamp(shift, -0.5, 0.5);
 }
 
 int fftOrderFor(int size) {
@@ -151,7 +183,12 @@ std::vector<PitchFrame> trackPitch(const std::vector<float>& input, double sampl
             const double shift = std::abs(denominator) > 1e-12
                                      ? 0.5 * (cmnd[b - 1] - cmnd[b + 1]) / denominator
                                      : 0.0;
-            const double hz = rate / (best + std::clamp(shift, -0.5, 0.5));
+            const double step = sampleRate / rate;
+            const double lag = (best + std::clamp(shift, -0.5, 0.5)) * step;
+            const auto period =
+                refinePeriod(input, static_cast<std::size_t>(static_cast<double>(start) * step),
+                             static_cast<int>(std::lround(half * step)), lag);
+            const double hz = sampleRate / period.value_or(lag);
             if (hz >= minHz * 0.95 && hz <= maxHz * 1.05) {
                 frame.hz = hz;
                 frame.clarity = std::clamp(1.0 - cmnd[b], 0.0, 1.0);

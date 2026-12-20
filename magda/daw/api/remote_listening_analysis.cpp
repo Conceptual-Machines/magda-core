@@ -250,11 +250,12 @@ HandlerResult runJob(MagdaApi& api, const RequestContext& context, const char* k
                     jobId, {ErrorCode::Conflict, "the clip changed while it was analysed", {}},
                     now));
             auto result = report(*live, *clip, *work);
-            if (juce::JSON::toString(result, true).getNumBytesAsUTF8() > kMaxResultBytes)
+            fitReport(result, result.hasProperty("notes") ? "notes" : "onsets", kMaxResultBytes);
+            if (jsonBytes(result) > kMaxResultBytes)
                 return void(jobs->fail(jobId,
                                        {ErrorCode::ValidationFailed,
-                                        "the report is too large for one result; lower limit or "
-                                        "analyse a shorter range",
+                                        "the report is too large for one result; analyse a "
+                                        "shorter range",
                                         {}},
                                        now));
             jobs->complete(jobId, std::move(result), now);
