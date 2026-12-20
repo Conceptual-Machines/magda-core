@@ -948,3 +948,51 @@ TEST_CASE("Audio trigger - simulated 4/4 kick pattern triggers on every beat",
     REQUIRE(triggers == 4);
     REQUIRE(f.getMod().triggerCount == 4);
 }
+
+TEST_CASE("MIDI trigger - an idle one-shot shows its held end value at the cycle's end",
+          "[sidechain][midi-trigger][one-shot]") {
+    auto& tm = TrackManager::getInstance();
+    tm.clearAllTracks();
+    SidechainTriggerBus::getInstance().clearAll();
+
+    TrackId trackId = tm.createTrack();
+    DeviceInfo device;
+    device.name = "Synth";
+    DeviceId deviceId = tm.addDeviceToTrack(trackId, device);
+    auto devicePath = ChainNodePath::topLevelDevice(trackId, deviceId);
+    tm.addMod(devicePath, 0, ModType::LFO, LFOWaveform::Custom);
+    tm.setModTriggerMode(devicePath, 0, LFOTriggerMode::MIDI);
+
+    auto& mod = tm.getDeviceInChainByPath(devicePath)->mods[0];
+    CurvePointData start;
+    start.phase = 0.0f;
+    start.value = 0.0f;
+    CurvePointData end;
+    end.phase = 1.0f;
+    end.value = 1.0f;
+    mod.curvePoints = {start, end};
+    mod.oneShot = true;
+    mod.rate = 1.0f;
+
+    // Before any note the one-shot holds its end value with its phase still at 0 (#3758).
+    tm.updateAllMods(0.1, 120.0, false, false, false);
+    REQUIRE_FALSE(mod.running);
+    REQUIRE(mod.value == Catch::Approx(1.0f));
+    REQUIRE(mod.phase == Catch::Approx(0.0f));
+    CHECK(mod.indicatorPhase() == Catch::Approx(1.0f));
+
+    tm.triggerMidiNoteOn(trackId);
+    tm.updateAllMods(0.25, 120.0, false, false, false);
+    REQUIRE(mod.running);
+    CHECK(mod.indicatorPhase() == Catch::Approx(mod.phase));
+    CHECK(mod.value == Catch::Approx(mod.phase));
+
+    for (int i = 0; i < 10; ++i)
+        tm.updateAllMods(0.1, 120.0, false, false, false);
+    REQUIRE_FALSE(mod.running);
+    CHECK(mod.indicatorPhase() == Catch::Approx(1.0f));
+    CHECK(mod.value == Catch::Approx(1.0f));
+
+    tm.clearAllTracks();
+    SidechainTriggerBus::getInstance().clearAll();
+}
