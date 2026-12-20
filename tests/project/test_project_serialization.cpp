@@ -722,6 +722,44 @@ TEST_CASE("While the transport runs, the timer's autosave reads no plugin", "[pr
     CHECK(hooks.pluginReads == 0);
     CHECK(hooks.sessionCaptures == 1);
     CHECK(hooks.fullCaptures == 0);
+    const auto playingSnapshot = projects.getAutosaveFile();
+
+    // Still playing, with no edit since: nothing to do.
+    projects.autosaveInBackground();
+    CHECK(hooks.sessionCaptures == 1);
+
+    // Stopped, the plugins the snapshot skipped are read, with no edit to prompt it.
+    hooks.transportRunning = false;
+    projects.autosaveInBackground();
+    REQUIRE(pumpUntil([&] { return projects.getAutosaveFile() != playingSnapshot; }));
+    CHECK(hooks.pluginReads == 3);
+
+    // Then the snapshot is current, and an unchanged project is left alone.
+    projects.autosaveInBackground();
+    CHECK(hooks.pluginReads == 3);
+    projects.prepareForCleanShutdown();
+    projects.setAutoSaveEnabled(true, 60);
+}
+
+TEST_CASE("An edit made between the autosave's plugin reads has them read again",
+          "[project][autosave]") {
+    ScopedTestDataDir dataDir("magda-edit-during-reads-test");
+    ProjectTestFixture fixture;
+    AutosaveHooks hooks(3);
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    projects.setTempo(133.0);
+
+    projects.autosaveInBackground();
+    REQUIRE(hooks.pluginReads == 1);
+    // A plugin moved now would leave the path a queued step reads.
+    projects.setTempo(97.0);
+    REQUIRE(pumpUntil([&] { return projects.getAutosaveFile().existsAsFile(); }));
+    REQUIRE(hooks.pluginReads == 3);
+
+    projects.autosaveInBackground();
+    CHECK(hooks.pluginReads == 4);
+    REQUIRE(pumpUntil([&] { return hooks.pluginReads == 6; }));
     projects.prepareForCleanShutdown();
     projects.setAutoSaveEnabled(true, 60);
 }

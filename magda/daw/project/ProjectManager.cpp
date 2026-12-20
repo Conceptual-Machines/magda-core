@@ -1738,26 +1738,30 @@ void ProjectManager::autoSaveTick() {
 bool ProjectManager::autosaveWanted() {
     if (!autoSaveEnabled_ || !isDirty_)
         return false;
-    // Nothing changed since the last snapshot, so capturing again would only cost time (#3739).
-    return autosavedRevision_ != mutationRevision_ || !recoverySession().snapshot().existsAsFile();
+    if (autosavedRevision_ != mutationRevision_ || !recoverySession().snapshot().existsAsFile())
+        return true;
+    // Nothing changed since the last snapshot, so capturing again would only cost time (#3739),
+    // unless it skipped plugins and the transport has stopped to let them be read.
+    return !autosavedPluginsCurrent_ && !(isTransportRunning && isTransportRunning());
 }
 
 void ProjectManager::autosaveInBackground() {
     // One at a time, and not beside a save: a tick while either runs waits for the next.
     if (autosaveInFlight_ != juce::File() || saveInFlight_ || autosaveCapture_ || !autosaveWanted())
         return;
-    if (!onBeforeAutosave) {
-        writeAutosaveInBackground(true);
+    if (!onBeforeAutosave || !pluginStateCaptures) {
+        writeAutosaveInBackground(true, true);
         return;
     }
     // Playing, the snapshot keeps the plugin states the model already holds.
-    if ((isTransportRunning && isTransportRunning()) || !pluginStateCaptures) {
-        writeAutosaveInBackground(false);
+    if (isTransportRunning && isTransportRunning()) {
+        writeAutosaveInBackground(false, false);
         return;
     }
     autosaveCapture_ = std::make_unique<AutosaveCapture>();
     autosaveCapture_->steps = pluginStateCaptures();
     autosaveCapture_->epoch = autosaveEpoch_;
+    autosaveCapture_->revision = mutationRevision_;
     runAutosaveCaptureStep();
 }
 
@@ -1790,14 +1794,18 @@ void ProjectManager::runAutosaveCaptureStep() {
         }
     }
 
+    // An edit during the reads may have moved a plugin away from the path its step reads.
+    const bool pluginsCurrent = autosaveCapture_->next == autosaveCapture_->steps.size() &&
+                                autosaveCapture_->revision == mutationRevision_;
     autosaveCapture_.reset();
-    writeAutosaveInBackground(false);
+    writeAutosaveInBackground(false, pluginsCurrent);
 }
 
-void ProjectManager::writeAutosaveInBackground(bool readPlugins) {
+void ProjectManager::writeAutosaveInBackground(bool readPlugins, bool pluginsCurrent) {
     auto pending = prepareAutosave(readPlugins);
     if (!pending)
         return;
+    pending->pluginsCurrent = pluginsCurrent;
 
     joinAutosaveThread();
     autosaveInFlight_ = pending->target;
@@ -1896,6 +1904,7 @@ bool ProjectManager::commitAutosave(const PendingAutosave& pending, bool written
     if (!recoverySession_->commit(pending.entry, pending.target))
         return false;
     autosavedRevision_ = pending.revision;
+    autosavedPluginsCurrent_ = pending.pluginsCurrent;
     return true;
 }
 

@@ -438,6 +438,8 @@ class ProjectManager {
         RecoveryEntry entry;
         std::uint64_t epoch = 0;
         std::uint64_t revision = 0;
+        /// False when a plugin was not read for it: playing, or the project changed mid-read.
+        bool pluginsCurrent = true;
     };
 
     /// The autosave's steps (#3675): prepare and commit on the message thread, write on any. The
@@ -603,7 +605,7 @@ class ProjectManager {
     ~ProjectManager();
 
     void joinBackgroundThread();
-    void writeAutosaveInBackground(bool readPlugins);
+    void writeAutosaveInBackground(bool readPlugins, bool pluginsCurrent);
     void runAutosaveCaptureStep();
     bool autosaveWanted();
     void joinAutosaveThread();
@@ -656,12 +658,15 @@ class ProjectManager {
     std::uint64_t autosaveEpoch_ = 0;
     /// The mutation revision the session's snapshot holds; a tick with nothing newer is skipped.
     std::optional<std::uint64_t> autosavedRevision_;
+    /// Whether that snapshot read every plugin; if not, the next tick while stopped reads them.
+    bool autosavedPluginsCurrent_ = true;
 
     /// The timer's autosave reading its plugins, one message-loop turn each.
     struct AutosaveCapture {
         std::vector<std::function<void()>> steps;
         std::size_t next = 0;
         std::uint64_t epoch = 0;
+        std::uint64_t revision = 0;
     };
     std::unique_ptr<AutosaveCapture> autosaveCapture_;
 
