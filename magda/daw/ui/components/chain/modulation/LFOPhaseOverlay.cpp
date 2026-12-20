@@ -133,7 +133,7 @@ void LFOPhaseOverlay::paintPhaseIndicator(juce::Graphics& g) {
 
     auto bounds = getLocalBounds();
 
-    float phase = mod->phase;
+    float phase = mod->indicatorPhase();
     float value = mod->value;
 
     int x = static_cast<int>(phase * bounds.getWidth());

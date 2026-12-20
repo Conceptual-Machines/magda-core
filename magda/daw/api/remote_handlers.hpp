@@ -135,6 +135,8 @@ HandlerResult clipsJoin(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAnalyzeSpeech(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAnalyzePhase(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAnalyzeHealth(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult clipsAnalyzeTransients(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult clipsAnalyzePitch(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsWaveformImage(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsSpectrogramImage(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult analysisMeasure(MagdaApi&, const juce::var&, const RequestContext&);

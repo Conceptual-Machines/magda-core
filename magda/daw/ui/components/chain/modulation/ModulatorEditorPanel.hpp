@@ -108,7 +108,7 @@ class WaveformDisplay : public juce::Component, private juce::Timer {
         g.strokePath(waveformPath, juce::PathStrokeType(1.5f));
 
         // Draw current phase indicator (dot) - use actual phase position
-        float displayX = bounds.getX() + mod->phase * width;
+        float displayX = bounds.getX() + mod->indicatorPhase() * width;
         float currentValue = mod->value;
         float currentY = centerY + (0.5f - currentValue) * (height - 8.0f);
 

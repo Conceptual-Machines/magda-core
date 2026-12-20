@@ -489,6 +489,7 @@ target_sources(magda_daw PRIVATE
     analysis/MixAnalysisInput.cpp
     analysis/OfflineMixAnalysis.cpp
     analysis/PhaseAlignment.cpp
+    analysis/PitchTracker.cpp
     analysis/SpeechAnalysis.cpp
     MidiBridge.cpp
     midi/ActiveMidiInputs.cpp
