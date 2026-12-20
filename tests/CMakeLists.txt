@@ -427,6 +427,7 @@ set(TEST_SOURCES
     remote/test_remote_xruns.cpp
     remote/test_transport_api_engine_state.cpp
     remote/test_remote_jobs.cpp
+    remote/test_remote_report_fit.cpp
     remote/test_remote_paths.cpp
     remote/test_remote_engine_jobs.cpp
     remote/test_remote_changes.cpp
@@ -469,6 +470,7 @@ set(TEST_SOURCES
     # Oscilloscope trigger, interpolation and envelope (#3186)
     audio/test_scope_analysis.cpp
     audio/test_clip_health.cpp
+    audio/test_pitch_tracker.cpp
     audio/test_phase_alignment.cpp
     audio/test_speech_analysis.cpp
     # Media database (issue #768) - Phase A: SQLite skeleton

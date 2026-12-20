@@ -36,6 +36,24 @@ inline ClipTempo clipTempo(MagdaApi& api, const ClipInfo& clip) {
     return {tempo != nullptr ? tempo->bpmAt(clip.placement.startBeat) : 0.0, tempo};
 }
 
+inline std::size_t jsonBytes(const juce::var& value) {
+    return juce::JSON::toString(value, true).getNumBytesAsUTF8();
+}
+
+/// Drops entries from the end of @p list until @p report fits @p maxBytes, and marks it truncated.
+inline void fitReport(juce::var& report, const juce::Identifier& list, std::size_t maxBytes) {
+    auto* entries = report[list].getArray();
+    for (auto bytes = jsonBytes(report);
+         bytes > maxBytes && entries != nullptr && !entries->isEmpty(); bytes = jsonBytes(report)) {
+        const auto each = std::max<std::size_t>(1, jsonBytes(report[list]) /
+                                                       static_cast<std::size_t>(entries->size()));
+        const auto excess = static_cast<int>((bytes - maxBytes) / each) + 1;
+        entries->removeRange(std::max(0, entries->size() - excess), excess);
+        if (auto* object = report.getDynamicObject())
+            object->setProperty("truncated", true);
+    }
+}
+
 /// The clip as the API reports it; a job compares it before and after to catch an edit.
 inline juce::var clipJson(MagdaApi& api, const ClipInfo& clip) {
     return toJson(makeClipDto(clip, api.project().tempoMap()));
