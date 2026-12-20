@@ -3929,6 +3929,41 @@ OperationRegistry::OperationRegistry() {
             "required":["clipIds"],"additionalProperties":false
         })json"),
         remoteJobSchema());
+    add("clips.analyzeTransients",
+        "Find the hits of an audio clip with the detector warp markers use, each in timeline "
+        "beats with its offset in ticks from the nearest grid line, and a timing summary; runs "
+        "as a job",
+        OperationAccess::Read, &handlers::clipsAnalyzeTransients, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "clipId":{"type":"integer","minimum":0},
+                "startBeat":{"type":"number","minimum":0},
+                "endBeat":{"type":"number","minimum":0},
+                "gridBeats":{"type":"number","minimum":0.0625,"maximum":4},
+                "toleranceTicks":{"type":"number","minimum":0,"maximum":480},
+                "sensitivity":{"type":"number","minimum":0,"maximum":1},
+                "limit":{"type":"integer","minimum":1,"maximum":500}
+            },
+            "required":["clipId"],"additionalProperties":false
+        })json"),
+        remoteJobSchema());
+    add("clips.analyzePitch",
+        "Find the notes of a monophonic audio clip (vocal, bass, lead), each in timeline beats "
+        "with its name and how many cents sharp or flat it is, and a tuning summary; runs as a "
+        "job",
+        OperationAccess::Read, &handlers::clipsAnalyzePitch, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "clipId":{"type":"integer","minimum":0},
+                "startBeat":{"type":"number","minimum":0},
+                "endBeat":{"type":"number","minimum":0},
+                "instrument":{"type":"string","enum":["auto","voice","bass","guitar"]},
+                "referenceHz":{"type":"number","minimum":400,"maximum":480},
+                "limit":{"type":"integer","minimum":1,"maximum":500}
+            },
+            "required":["clipId"],"additionalProperties":false
+        })json"),
+        remoteJobSchema());
     add("clips.duplicate", "Duplicate a clip to an arrangement position or session slot",
         OperationAccess::Write, &handlers::clipsDuplicate, operationInputSchema(R"json({
             "type":"object",

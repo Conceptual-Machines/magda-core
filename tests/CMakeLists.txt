@@ -469,6 +469,7 @@ set(TEST_SOURCES
     # Oscilloscope trigger, interpolation and envelope (#3186)
     audio/test_scope_analysis.cpp
     audio/test_clip_health.cpp
+    audio/test_pitch_tracker.cpp
     audio/test_phase_alignment.cpp
     audio/test_speech_analysis.cpp
     # Media database (issue #768) - Phase A: SQLite skeleton

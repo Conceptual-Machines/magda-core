@@ -32,6 +32,7 @@ target_sources(magda_daw PRIVATE
     remote_speech_analysis.cpp
     remote_phase_analysis.cpp
     remote_health_analysis.cpp
+    remote_listening_analysis.cpp
     remote_history.cpp
     remote_edit_operations.cpp
     remote_pad_operations.cpp
