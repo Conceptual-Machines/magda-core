@@ -215,7 +215,7 @@ TEST_CASE("AutomationManager::restoreLane skips duplicate targets", "[automation
 
     // Simulate a corrupt save file offering a second volume lane.
     AutomationLaneInfo dup;
-    dup.id = first + 1000;  // distinct id — the dedup check uses target, not id
+    dup.id = first + 1000;  // distinct id - the dedup check uses target, not id
     dup.target = volumeTarget(trackId);
     dup.type = AutomationLaneType::Absolute;
     mgr.restoreLane(dup);

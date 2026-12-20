@@ -36,6 +36,24 @@ inline ClipTempo clipTempo(MagdaApi& api, const ClipInfo& clip) {
     return {tempo != nullptr ? tempo->bpmAt(clip.placement.startBeat) : 0.0, tempo};
 }
 
+inline std::size_t jsonBytes(const juce::var& value) {
+    return juce::JSON::toString(value, true).getNumBytesAsUTF8();
+}
+
+/// Drops entries from the end of @p list until @p report fits @p maxBytes, and marks it truncated.
+inline void fitReport(juce::var& report, const juce::Identifier& list, std::size_t maxBytes) {
+    auto* entries = report[list].getArray();
+    for (auto bytes = jsonBytes(report);
+         bytes > maxBytes && entries != nullptr && !entries->isEmpty(); bytes = jsonBytes(report)) {
+        const auto each = std::max<std::size_t>(1, jsonBytes(report[list]) /
+                                                       static_cast<std::size_t>(entries->size()));
+        const auto excess = static_cast<int>((bytes - maxBytes) / each) + 1;
+        entries->removeRange(std::max(0, entries->size() - excess), excess);
+        if (auto* object = report.getDynamicObject())
+            object->setProperty("truncated", true);
+    }
+}
+
 /// The clip as the API reports it; a job compares it before and after to catch an edit.
 inline juce::var clipJson(MagdaApi& api, const ClipInfo& clip) {
     return toJson(makeClipDto(clip, api.project().tempoMap()));
@@ -47,20 +65,10 @@ inline double beatOf(const ClipInfo& clip, const AudioEvent& event, double secon
     return ClipOperations::unloopedTimelineBeat(clip, event, seconds, tempo.bpm, tempo.map);
 }
 
-/// The source second heard at @p beat; beatOf rises with the source, so bisection finds it.
+/// The source second heard at @p beat of an unlooped clip.
 inline double secondsAt(const ClipInfo& clip, const AudioEvent& event, double beat,
-                        const ClipTempo& tempo, double duration) {
-    double low = 0.0;
-    double high = duration;
-    if (beatOf(clip, event, low, tempo) >= beat)
-        return low;
-    if (beatOf(clip, event, high, tempo) <= beat)
-        return high;
-    for (int i = 0; i < 60; ++i) {
-        const double middle = 0.5 * (low + high);
-        (beatOf(clip, event, middle, tempo) < beat ? low : high) = middle;
-    }
-    return 0.5 * (low + high);
+                        const ClipTempo& tempo) {
+    return ClipOperations::unloopedSourceSeconds(clip, event, beat, tempo.bpm, tempo.map);
 }
 
 /// The part of one event a clip plays, as a stretch of its source file.
@@ -90,8 +98,8 @@ inline std::vector<PlayedSegment> playedSegments(const ClipInfo& clip, double ra
         segments.push_back({
             .eventId = event.id,
             .file = juce::File(event.sourceFilePath()),
-            .sourceStart = secondsAt(clip, event, firstBeat, tempo, duration),
-            .sourceEnd = secondsAt(clip, event, lastBeat, tempo, duration),
+            .sourceStart = secondsAt(clip, event, firstBeat, tempo),
+            .sourceEnd = secondsAt(clip, event, lastBeat, tempo),
             .firstBeat = firstBeat,
             .lastBeat = lastBeat,
             .left = event.leftChannelActive,

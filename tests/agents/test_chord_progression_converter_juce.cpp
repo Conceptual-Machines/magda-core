@@ -9,7 +9,7 @@
 #include "magda/daw/core/ChordProgressionConverter.hpp"
 
 /**
- * Unit tests for ChordProgressionConverter — the shared logic behind
+ * Unit tests for ChordProgressionConverter - the shared logic behind
  * "Extract chords to chord track" (#1506) and "Send progression as MIDI"
  * (#1503). Pure functions over MidiNote vectors and chord names; no Edit or
  * audio engine required.

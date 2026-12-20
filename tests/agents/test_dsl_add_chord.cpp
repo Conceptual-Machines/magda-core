@@ -418,7 +418,7 @@ TEST_CASE("clip.new without bar places after last clip", "[dsl][chord][autoplace
     // Create first clip at bar 1, 4 bars long (ends at bar 5)
     REQUIRE(interp.execute("track(name=\"Test\", type=\"midi\").clip.new(bar=1, length_bars=4)"));
 
-    // Create second clip without specifying bar — should auto-place at bar 5
+    // Create second clip without specifying bar - should auto-place at bar 5
     REQUIRE(interp.execute("track(name=\"Test\").clip.new(length_bars=2)"
                            ".notes.add_chord(root=C4, quality=major, beat=0, length=1)"));
 
@@ -494,7 +494,7 @@ TEST_CASE("notes.add_chord - unknown quality", "[dsl][chord][error]") {
 }
 
 // ============================================================================
-// Error recovery — failed statement doesn't block subsequent ones
+// Error recovery - failed statement doesn't block subsequent ones
 // ============================================================================
 
 TEST_CASE("notes.add_chord - continues after failed statement", "[dsl][chord][recovery]") {

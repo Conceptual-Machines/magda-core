@@ -5,10 +5,13 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <optional>
+
 #include "NodeComponent.hpp"
 #include "core/RackInfo.hpp"
 #include "core/SelectionManager.hpp"
 #include "core/TrackManager.hpp"
+#include "layout/ChainInsertStrip.hpp"
 #include "layout/DashedAddButton.hpp"
 #include "ui/components/common/ViewportScrollBar.hpp"
 
@@ -89,7 +92,8 @@ class ChainPanel : public NodeComponent, private juce::Timer {
     void rebuildElementSlots();
     /// The device in @p chain at the expanded device's position in this panel's chain, if any.
     magda::ChainNodePath expansionTargetIn(const magda::ChainNodePath& chain) const;
-    void onAddDeviceClicked();
+    /** @brief The add menu; a device goes in at @p insertIndex, or at the end without one. */
+    void showAddDeviceMenu(std::optional<int> insertIndex, juce::Component& anchor);
     int calculateTotalContentWidth() const;
     void scrollToEndAsync();
 
@@ -113,6 +117,9 @@ class ChainPanel : public NodeComponent, private juce::Timer {
     std::unique_ptr<ElementSlotsContainer> elementSlotsContainer_;
     std::unique_ptr<ViewportScrollBar> scrollBar_;  ///< In the bottom padding, over no slot space.
     DashedAddButton addDeviceButton_;
+    std::unique_ptr<ChainInsertStrip> insertStrip_;  ///< After the container, which it listens to.
+    std::optional<int> openInsertGap_;  ///< The slot index the strip's gap opens before.
+    bool slideLayout_ = false;          ///< The layout in progress slides the slots into place.
     std::vector<std::unique_ptr<NodeComponent>> elementSlots_;
 
     // Device selection

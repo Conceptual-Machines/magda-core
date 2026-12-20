@@ -141,6 +141,8 @@ set(TEST_SOURCES
     devices/test_arpeggiator_transport.cpp
     devices/test_midi_strum_lifecycle.cpp
     devices/test_midi_strum_provenance.cpp
+    devices/test_midi_note_rules.cpp
+    devices/test_midi_key_filter_devices.cpp
     devices/test_device_ui_context.cpp
     devices/test_device_telemetry_sources.cpp
     ui/test_levels_ui.cpp
@@ -269,6 +271,8 @@ set(TEST_SOURCES
     utilities/test_non_ascii_string_literals.cpp
     # Arrangement pointer hit tester (#1719)
     ui/test_arrangement_hit_tester.cpp
+    # Where a chain's insert strip shows (#3635)
+    ui/test_chain_insert_slot.cpp
     # Curve-view readout stays inside the plot (#2072)
     automation/test_curve_label_layout.cpp
     # Transport sections measure themselves instead of estimating (#2071/#2074).
@@ -406,7 +410,7 @@ set(TEST_SOURCES
     controllers/test_controller_profile.cpp
     # Lua runtime tests (issue #29)
     agents/test_lua_runtime.cpp
-    # Lua bindings tests (issue #30 — bind MagdaApi)
+    # Lua bindings tests (issue #30 - bind MagdaApi)
     agents/test_magda_api_lua_bindings.cpp
     remote/test_remote_api_contract.cpp
     remote/test_remote_openrpc.cpp
@@ -423,6 +427,7 @@ set(TEST_SOURCES
     remote/test_remote_xruns.cpp
     remote/test_transport_api_engine_state.cpp
     remote/test_remote_jobs.cpp
+    remote/test_remote_report_fit.cpp
     remote/test_remote_paths.cpp
     remote/test_remote_engine_jobs.cpp
     remote/test_remote_changes.cpp
@@ -442,7 +447,7 @@ set(TEST_SOURCES
     # Rack and chain addressing at depth through the facade (issue #1993)
     remote/test_track_api_nested_racks.cpp
     automation/test_automation_api_surface.cpp
-    # Lua controller tests (issue #592 — MIDI dispatch)
+    # Lua controller tests (issue #592 - MIDI dispatch)
     controllers/test_lua_controller.cpp
     # Focused device API tests
     integration/test_focused_api_live.cpp
@@ -465,22 +470,23 @@ set(TEST_SOURCES
     # Oscilloscope trigger, interpolation and envelope (#3186)
     audio/test_scope_analysis.cpp
     audio/test_clip_health.cpp
+    audio/test_pitch_tracker.cpp
     audio/test_phase_alignment.cpp
     audio/test_speech_analysis.cpp
-    # Media database (issue #768) — Phase A: SQLite skeleton
+    # Media database (issue #768) - Phase A: SQLite skeleton
     media/test_media_database.cpp
-    # Media database (issue #768) — Phase B: scanner + path rules
+    # Media database (issue #768) - Phase B: scanner + path rules
     media/test_media_db_scan.cpp
     media/test_media_db_path_rules.cpp
-    # Media database (issue #768) — Phase C: audio features
+    # Media database (issue #768) - Phase C: audio features
     media/test_media_db_audio_features.cpp
-    # Media database (issue #768) — Phase D: CLAP audio encoder + mel
+    # Media database (issue #768) - Phase D: CLAP audio encoder + mel
     media/test_media_db_clap_encoder.cpp
-    # Media database (issue #768) — Phase D2: CLAP text encoder
+    # Media database (issue #768) - Phase D2: CLAP text encoder
     media/test_media_db_clap_text_encoder.cpp
-    # Media database (issue #768) — Phase D3: RoBERTa tokenizer
+    # Media database (issue #768) - Phase D3: RoBERTa tokenizer
     media/test_media_db_roberta_tokenizer.cpp
-    # Media database (issue #768) — Phase E1: MediaDbIndexer
+    # Media database (issue #768) - Phase E1: MediaDbIndexer
     media/test_media_db_indexer.cpp
     # What a producer called a file (#2674)
     media/test_path_shape_hint.cpp
@@ -488,15 +494,15 @@ set(TEST_SOURCES
     media/test_tempo_estimator.cpp
     media/test_tempo_estimator_corpus.cpp
     media/test_tempo_hints.cpp
-    # Media database (issue #768) — Phase E2: MediaDbQuery (hybrid search)
+    # Media database (issue #768) - Phase E2: MediaDbQuery (hybrid search)
     media/test_media_db_query.cpp
-    # Media database (issue #1319) — CLAP zero-shot tagging
+    # Media database (issue #1319) - CLAP zero-shot tagging
     media/test_media_db_zero_shot_tags.cpp
     # Which devices a preset loads (#3467)
     media/test_preset_category.cpp
     media/test_preset_db_indexer.cpp
     audio/test_limiter_dsp.cpp
-    # Stem separation (issue #1288) — HPSS DSP engine + Demucs OLA geometry
+    # Stem separation (issue #1288) - HPSS DSP engine + Demucs OLA geometry
     audio/test_hpss_separator.cpp
     audio/test_demucs_chunking.cpp
     audio/test_demucs_separator.cpp
@@ -1125,6 +1131,8 @@ target_sources(magda_juce_tests PRIVATE
     # Files dropped straight onto a Drum Grid track (#2172)
     ui/test_drum_grid_file_drop_juce.cpp
     ui/test_multiband_curve_view_juce.cpp
+    # A released curve point outlives the rebuild its move commits
+    ui/test_curve_editor_rebuild_juce.cpp
     ui/test_time_bend_editor_layout_juce.cpp
     # The transport layout against the widths the shipped fonts really produce
     # (#2071). Needs a graphics context, so it lives here rather than in
@@ -1234,6 +1242,9 @@ target_sources(magda_juce_tests PRIVATE
     # timeline.image draws the arrangement with the clip painters (#3699).
     ui/test_timeline_image_juce.cpp
     ../magda/daw/ui/components/timeline/TimelineImage.cpp
+    # clips.waveformImage and clips.spectrogramImage draw one audio clip (#3750).
+    ui/test_clip_image_juce.cpp
+    ../magda/daw/ui/components/timeline/ClipImage.cpp
     ../magda/daw/ui/components/waveform/WaveformGridComponent.cpp
     ../magda/daw/ui/components/waveform/WaveformGridLabels.cpp
     ../magda/daw/ui/components/waveform/GainEnvelopeEditor.cpp
@@ -1322,7 +1333,7 @@ target_link_libraries(magda_juce_tests
     # once there; direct links would recompile the JUCE stack into this target.
     # Linux: juce_gui_extra is pulled in transitively via magda_daw's
     # JUCE_MODULE_AVAILABLE flags (so its .cpp gets compiled into this
-    # target). Its compilation requires GTK / WebKit headers — expose
+    # target). Its compilation requires GTK / WebKit headers - expose
     # the same pkgconfig deps the GUI app uses, plus curl.
     $<$<PLATFORM_ID:Linux>:juce::pkgconfig_JUCE_BROWSER_LINUX_DEPS>
     $<$<PLATFORM_ID:Linux>:juce::pkgconfig_JUCE_CURL_LINUX_DEPS>
@@ -1433,7 +1444,7 @@ add_test(NAME chord_progression_converter_juce
 
 # Remote API against the live facade. Runs here rather than in magda_api_tests
 # because executing an undoable command constructs ProjectManager through
-# UndoableMutationScope, and its constructor starts a JUCE timer — which needs
+# UndoableMutationScope, and its constructor starts a JUCE timer - which needs
 # an initialised message system to be valid.
 add_test(NAME remote_service_live_juce
          COMMAND magda_juce_tests "Remote Service Live")

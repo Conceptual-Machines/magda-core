@@ -411,7 +411,7 @@ TEST_CASE("Interpretation operations - all derived fields agree after edit",
     auto seed = makeSessionAutoTempoClip();
     ClipManager::getInstance().restoreClip(seed);
 
-    // Combine a BPM correction with a beat-length stretch and a loop resize —
+    // Combine a BPM correction with a beat-length stretch and a loop resize -
     // the inspector and waveform display read loopLength and loopLengthBeats.
     // They must be consistent after these calls.
     ClipManager::getInstance().setSourceTempo(seed.id, 100.0);
@@ -465,7 +465,7 @@ TEST_CASE("setLengthBeats - no-op for non-autoTempo clips", "[clip][bpm][issue-1
     ClipManager::getInstance().setLengthBeats(seed.id, 8.0, PROJECT_BPM);
 
     const auto* c = ClipManager::getInstance().getClip(seed.id);
-    // Update was rejected — non-autoTempo clips don't go through this path.
+    // Update was rejected - non-autoTempo clips don't go through this path.
     REQUIRE(c->placement.lengthBeats == Approx(2.0));
     REQUIRE(c->lengthBeats == Approx(2.0));
 }
@@ -487,7 +487,7 @@ TEST_CASE("setLengthBeats - source interpretation BPM unknown leaves source-seco
     const auto* c = ClipManager::getInstance().getClip(seed.id);
     REQUIRE(c->lengthBeats == Approx(8.0));
     REQUIRE(c->getTimelineLength(PROJECT_BPM) == Approx(4.0));  // 8 beats at 120 BPM
-    // loopLength stays 0 — we only touch source-domain seconds when source interpretation BPM
+    // loopLength stays 0 - we only touch source-domain seconds when source interpretation BPM
     // is known. ClipDisplayInfo and TE have fallback paths for the pre-detection
     // window.
     REQUIRE(primaryEventOf(c)->loopLengthSeconds() == Approx(0.0));
@@ -672,7 +672,7 @@ TEST_CASE("A split beat-mode clip's halves read the source at its own tempo",
 }
 
 // ============================================================================
-// BPM-change invariants — the core regression suite for issue #1157.
+// BPM-change invariants - the core regression suite for issue #1157.
 //
 // Project BPM and source BPM live in different domains:
 //   - project BPM change → lengthBeats unchanged, timeline seconds follow.

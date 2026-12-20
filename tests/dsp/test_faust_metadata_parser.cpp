@@ -8,7 +8,7 @@
 using namespace magda::devices::faust;
 
 // ============================================================================
-// parseFaustLabel — clean label
+// parseFaustLabel - clean label
 // ============================================================================
 
 TEST_CASE("parseFaustLabel - empty input", "[faust][metadata]") {
@@ -52,7 +52,7 @@ TEST_CASE("parseFaustLabel - unterminated bracket left verbatim", "[faust][metad
 }
 
 // ============================================================================
-// parseFaustLabel — slot index
+// parseFaustLabel - slot index
 // ============================================================================
 
 TEST_CASE("parseFaustLabel - idx zero", "[faust][metadata]") {
@@ -71,7 +71,7 @@ TEST_CASE("parseFaustLabel - idx out-of-range kept (pool decides policy)", "[fau
 }
 
 // ============================================================================
-// parseFaustLabel — scale
+// parseFaustLabel - scale
 // ============================================================================
 
 TEST_CASE("parseFaustLabel - scale log", "[faust][metadata]") {
@@ -90,7 +90,7 @@ TEST_CASE("parseFaustLabel - scale exp does not set log", "[faust][metadata]") {
 }
 
 // ============================================================================
-// parseFaustLabel — style menu / radio
+// parseFaustLabel - style menu / radio
 // ============================================================================
 
 TEST_CASE("parseFaustLabel - style menu populates choices", "[faust][metadata]") {
@@ -129,7 +129,7 @@ TEST_CASE("parseFaustLabel - style knob recognised but no menu", "[faust][metada
 }
 
 // ============================================================================
-// parseFaustLabel — tooltip
+// parseFaustLabel - tooltip
 // ============================================================================
 
 TEST_CASE("parseFaustLabel - tooltip is captured and stripped", "[faust][metadata]") {
@@ -168,7 +168,7 @@ TEST_CASE("parseFaustLabel - empty menu body yields empty choices", "[faust][met
 }
 
 // ============================================================================
-// applyFaustAnnotation — direct API
+// applyFaustAnnotation - direct API
 // ============================================================================
 
 TEST_CASE("applyFaustAnnotation - rejects unknown key", "[faust][metadata]") {
@@ -186,7 +186,7 @@ TEST_CASE("applyFaustAnnotation - case-insensitive key handled by caller", "[fau
 }
 
 // ============================================================================
-// mergeFaustMetadata — group-level vs control-level
+// mergeFaustMetadata - group-level vs control-level
 // ============================================================================
 
 TEST_CASE("mergeFaustMetadata - control wins on conflict", "[faust][metadata]") {
@@ -271,7 +271,7 @@ TEST_CASE("mergeFaustMetadata - group tooltip survives a silent control", "[faus
 }
 
 // ============================================================================
-// parseMenuChoices — direct
+// parseMenuChoices - direct
 // ============================================================================
 
 TEST_CASE("parseMenuChoices - basic", "[faust][metadata]") {

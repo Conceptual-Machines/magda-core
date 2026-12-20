@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Phase E2 tests — MediaDbQuery (issue #768).
+// Phase E2 tests - MediaDbQuery (issue #768).
 //
 // Uses the indexer to populate an in-memory DB from synthetic WAVs, then
 // runs queries against it. Encoder/tokenizer are nullable in the query layer
@@ -252,7 +252,7 @@ TEST_CASE("query: FTS-only when text given without encoder", "[media_db][query]"
 
     SECTION("text + family filter intersect") {
         // "drum" matches both /Drums/Kicks/ and /Drums/Snares/ via path FTS.
-        // Filter to shape=one-shot — both drums are one-shots, vocals/pads aren't.
+        // Filter to shape=one-shot - both drums are one-shots, vocals/pads aren't.
         QueryFilters f;
         f.shape = "one-shot";
         auto results = q.search("drum", f);

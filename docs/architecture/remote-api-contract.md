@@ -529,6 +529,25 @@ minimised ones. Off Windows, native plugin editors are not captured.
 
 Both fail with `conflict` when MAGDA's window is not open.
 
+`clips.waveformImage` and `clips.spectrogramImage` draw one arrangement audio
+clip as a PNG, for looking at a take while editing it (#3750). The range is the
+beats the clip plays, narrowed by an optional `startBeat` and `endBeat`, across
+`width` (1200) by `height` (300) pixels under a bar ruler. The result gives
+`start` and `end` as `timeline.image` does. `pending` is true when the drawing
+ran before all of the data had loaded; a later call shows it. A clip whose
+audio file is missing or cannot be read fails with `internal_error`.
+
+- `clips.waveformImage` uses the arrange view's `paintClipWaveform`, so warp,
+  loops, ARA raw clips and clip gain look as they do in the arrangement.
+- `clips.spectrogramImage` draws the audio editor's spectrogram cache: time by
+  log frequency from 30 Hz to 20 kHz (or half the file's rate), with lines at
+  100 Hz, 1 kHz and 10 kHz, levels 90 dB down from the file's loudest cell. It
+  is drawn in narrow slices, each mapped through the clip's own beats, so warp
+  and tempo changes stay in place. Looped and reversed clips are refused.
+
+Like the other images, both fail with `conflict` when MAGDA's window is not
+open.
+
 ### Device telemetry
 
 `devices.readTelemetry` takes a `devicePath` and returns what the device
@@ -938,6 +957,37 @@ gain; looped and reversed clips are refused. Per clip the result gives
   device open, and then no clip gets this finding.
 
 A clip changed during the analysis fails the job.
+
+`clips.analyzeTransients` and `clips.analyzePitch` say where a take's hits and
+notes fall, for editing it to the grid or tuning it (#3750). Both are
+read-scoped, return a job, and read one arrangement audio clip over the beats
+it plays, narrowed by an optional `startBeat` and `endBeat`; looped and
+reversed clips are refused. Positions are timeline beats through the clip's
+own mapping, with `bar` and `beatInBar` as `timeline.image` gives them.
+`limit` (200; at most 500 hits or 350 notes) caps the entries listed. The
+counts and summaries cover all of them, and `truncated` says when some were
+left out, by the limit or to keep the report under the 60 KB result cap. A clip
+changed during the analysis fails the job.
+
+- `clips.analyzeTransients` runs the transient detector warp markers use, over
+  the whole file at the clip's transient sensitivity unless `sensitivity` is
+  given, so it finds the hits the warp markers would. Each onset gives its
+  `gridBeat`, the nearest line of a `gridBeats` grid (0.25) counted from the
+  bar line, and `offsetTicks`, how far it lands after (positive) or before
+  that line in the transport's 480 ticks to a signature beat. `timing` gives
+  the `meanOffsetTicks`, the `spreadTicks` (their standard deviation), the
+  `percentWithinTolerance` of `toleranceTicks` (20), and the eight onsets
+  `mostOff` the grid.
+- `clips.analyzePitch` tracks a monophonic line (YIN, 5 ms frames) and joins
+  the frames into notes: a jump of more than 70 cents, or 20 ms unpitched,
+  starts the next note, and notes under 80 ms are dropped. `instrument`
+  (`auto`, `voice`, `bass`, `guitar`) sets the search range. Each note gives
+  its `lengthBeats`, `note` name, `midi`, `hz`, `cents` from the nearest
+  equal-tempered note at `referenceHz` (440), the `spreadCents` inside it
+  (vibrato and drift) and its `clarity`. `tuning` gives the `meanCents`, the
+  `medianAbsCents`, the share of notes within 10 and 25 cents, and the eight
+  `mostOutOfTune`, weighted so a short blip counts less than a held note.
+  A range that plays more than five minutes of audio is refused.
 
 `clips.resize` takes `lengthBeats` and an `edge` of `start` or `end`. All three
 operations are edit-scoped and commit as one undo action. A move that restates

@@ -63,7 +63,7 @@ TEST_CASE("Bindings unavailable when registerMagdaApi has not been called", "[lu
 TEST_CASE("Bindings raise a clear error if api was never registered but the "
           "magda table is somehow present",
           "[lua_bindings]") {
-    // This path is hard to hit naturally — registerMagdaApi installs both the
+    // This path is hard to hit naturally - registerMagdaApi installs both the
     // pointer and the table together. We simulate it by clearing the registry
     // entry directly. Confirms the safety net rather than the normal path.
     LuaRuntime rt;
@@ -455,7 +455,7 @@ TEST_CASE("magda.project.info returns tempo and time-sig fields", "[lua_bindings
     REQUIRE(rt.evalToInt("magda.project.info().time_sig_den") == std::optional<long long>{8});
     REQUIRE(rt.evalToString("tostring(magda.project.info().loop_enabled)") ==
             std::optional<juce::String>{"true"});
-    // tempo / sample_rate are floats — fetch as string and verify substring
+    // tempo / sample_rate are floats - fetch as string and verify substring
     auto tempo = rt.evalToString("tostring(magda.project.info().tempo)");
     REQUIRE(tempo.has_value());
     REQUIRE(tempo->contains("128.5"));
@@ -560,7 +560,7 @@ TEST_CASE("magda.midi.send_sysex rejects out-of-range bytes", "[lua_bindings][mi
     LuaRuntime rt;
     registerMagdaApi(rt.state(), mock);
 
-    // 200 is > 127 — must trigger the range check before any send.
+    // 200 is > 127 - must trigger the range check before any send.
     REQUIRE_FALSE(rt.eval("magda.midi.send_sysex('out', {0x00, 200})"));
     REQUIRE(rt.lastError().contains("out of range"));
     REQUIRE(mock.midi_.sends.empty());
@@ -683,7 +683,7 @@ TEST_CASE("Bindings reject wrong types via luaL_check*", "[lua_bindings]") {
     LuaRuntime rt;
     registerMagdaApi(rt.state(), mock);
 
-    // set_volume requires (int, number) — passing a string for the volume
+    // set_volume requires (int, number) - passing a string for the volume
     // should fail through luaL_checknumber.
     REQUIRE_FALSE(rt.eval("magda.tracks.set_volume(1, 'loud')"));
     REQUIRE(rt.lastError().contains("number expected"));

@@ -100,7 +100,7 @@ TEST_CASE("A disabled remote API opens no listener", "[remote][host][lifecycle]"
 
     // A crashed run never reaches stop(), so its token file outlives it. Left
     // alone, it advertises a port nothing is listening on and a credential that
-    // opens nothing — and if the OS hands that port to some other process, it
+    // opens nothing - and if the OS hands that port to some other process, it
     // points a client at a stranger.
     host.tokenFile().getParentDirectory().createDirectory();
     host.tokenFile().replaceWithText(R"({"port":1,"token":"stale","url":"ws://127.0.0.1:1/rpc"})");
@@ -117,7 +117,7 @@ TEST_CASE("A disabled remote API opens no listener", "[remote][host][lifecycle]"
 // A "port already taken" case would cover the other early returns, but there is
 // no portable way to make binding fail here: cpp-httplib sets SO_REUSEPORT where
 // it exists (httplib.h:10050), so a second listener on the same port succeeds on
-// macOS and Linux, and the alternatives — privileged ports — pass or fail
+// macOS and Linux, and the alternatives - privileged ports - pass or fail
 // depending on who the test runs as. The clearing happens before every early
 // return rather than on the disabled path alone, so the case above exercises the
 // same statement.
@@ -155,7 +155,7 @@ TEST_CASE("A live instance's record survives the sweep", "[remote][host][lifecyc
     MockMagdaApi api;
     RemoteApiHost host(api);
 
-    // The parent of this test process: alive, and not us. POSIX only — pid 1 is
+    // The parent of this test process: alive, and not us. POSIX only - pid 1 is
     // init there and would do just as well, but on Windows it is not a process
     // at all, and reaching a foreign pid's liveness portably needs a toolhelp
     // snapshot that is not worth a test. The abandoned-record case below covers
@@ -259,7 +259,7 @@ TEST_CASE("Turning the remote API off and on again leaves it working",
     // down, and that is one-way: the listeners would come back up around a
     // service whose execution state has been retired, so every operation
     // through them would answer `cancelled` and every subscription would fail
-    // to register — a server that looks healthy and does nothing.
+    // to register - a server that looks healthy and does nothing.
     host.stopListening();
     REQUIRE_FALSE(host.isRunning());
     REQUIRE(host.boundPort() == 0);
@@ -311,7 +311,7 @@ TEST_CASE("Restarting the listeners voids cached request identities", "[remote][
         params->setProperty("tempo", tempo);
         auto* request = new juce::DynamicObject();
         request->setProperty("jsonrpc", "2.0");
-        // The same JSON-RPC id every time — a client that counts from 1, which
+        // The same JSON-RPC id every time - a client that counts from 1, which
         // is every client.
         request->setProperty("id", 1);
         request->setProperty("method", "project.setTempo");
@@ -352,7 +352,7 @@ TEST_CASE("A client-supplied idempotency key still dedupes across a restart",
     // MCP keys are UUIDs the client chooses, and they are *meant* to outlive a
     // restart: that is what makes a retry safe when the endpoint went away
     // mid-request. Clearing the shared cache on restart would have broken this
-    // — the retry would apply the write a second time.
+    // - the retry would apply the write a second time.
     auto context = fullyGrantedContext();
     context.clientId = "mcp:stateless";
     context.requestId = "mcp::0f7c1a2b-3d4e-5f60-8a9b-cbd0e1f23456";
@@ -618,7 +618,7 @@ TEST_CASE("Rotating the token invalidates the old one and drops its clients",
     REQUIRE(after != before);
     REQUIRE(host.isRunning());
 
-    // Nothing admitted by the old one is still connected — a token that left its
+    // Nothing admitted by the old one is still connected - a token that left its
     // own sessions running would not have been revoked.
     REQUIRE(host.clients().connectionCount() == 0);
 

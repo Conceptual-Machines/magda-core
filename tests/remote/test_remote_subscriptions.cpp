@@ -99,7 +99,7 @@ juce::var params(std::initializer_list<std::pair<const char*, juce::var>> fields
 
 /// The hub answers through a callback because it hops to the message thread for
 /// anything that reads the model. With no MessageManager in this runner there is
-/// nowhere to hop, so the job runs inline and this is synchronous — the same
+/// nowhere to hop, so the job runs inline and this is synchronous - the same
 /// accommodation `RemoteApiService::dispatch` makes.
 Response call(SubscriptionHub& hub, SubscriptionHub::ClientId client, const char* method,
               const juce::var& input) {
@@ -267,7 +267,7 @@ TEST_CASE("A notification that changed nothing observable sends nothing",
     subscribe(hub, client, {"tracks"});
 
     // The model says the topic changed, and by the projection's reckoning it did
-    // not — a value that came back to where it started, or state this DTO does
+    // not - a value that came back to where it started, or state this DTO does
     // not expose. The cheapest event is the one never sent.
     api.tracks_.tracks[0].name = "Temporary";
     api.tracks_.tracks[0].name = "Drums";
@@ -474,7 +474,7 @@ TEST_CASE("Sampling costs nothing when nobody is subscribed to it",
     hub.sampleNow();
 
     // The meter source is never read on behalf of a subscriber that did not ask
-    // for meters — the whole point of making them opt-in.
+    // for meters - the whole point of making them opt-in.
     REQUIRE(metersRaw->calls == 0);
     REQUIRE(recorder.events.empty());
 }
@@ -668,7 +668,7 @@ TEST_CASE("A client that says it has state is not sent any", "[remote][subscript
     SubscriptionHub hub(api, service);
 
     const auto client = hub.addClient(recorder.sink(), recorder.disconnect());
-    // The client's assertion, not the server's inference — which is the whole
+    // The client's assertion, not the server's inference - which is the whole
     // difference. It is on the client to be right, and `subscriptions.resync` is
     // there for when it is not.
     const auto resumed = call(hub, client, "subscriptions.subscribe",
@@ -895,7 +895,7 @@ TEST_CASE("One flush projects each topic once, however many clients are watching
     api.tracks_.tracks[0].name = "Renamed";
     commit(service, Topic::Tracks);
 
-    // The projection is the expensive half — every track, every field — and it
+    // The projection is the expensive half - every track, every field - and it
     // is shared. Doing it per subscriber would make a busy project quadratic in
     // clients, which is the failure this design exists to avoid.
     REQUIRE(api.tracks_.getTracksCalls == 1);
@@ -1025,7 +1025,7 @@ TEST_CASE("A refused event is followed by a snapshot even if nothing else change
     REQUIRE(recorder.refused == 1);
 
     // The project goes quiet. Nothing will ever change this topic again, so a
-    // recovery that waited for the next observable change would wait forever —
+    // recovery that waited for the next observable change would wait forever -
     // the client would be silently stale until it thought to ask for a resync.
     recorder.accepting = true;
     service.changes().flush();
@@ -1160,7 +1160,7 @@ TEST_CASE("Keeping up on one topic is not keeping up", "[remote][subscriptions][
     options.droppedFlushesBeforeDisconnect = 3;
     SubscriptionHub hub(api, service, options);
 
-    // A client whose outgoing queue holds one event, drained between flushes —
+    // A client whose outgoing queue holds one event, drained between flushes -
     // the shape a real connection has when its writer is slower than the model.
     // Each flush it takes the first topic offered and refuses the second.
     struct Budgeted {

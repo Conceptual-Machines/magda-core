@@ -97,7 +97,7 @@ TEST_CASE("The same rules hold in the seconds domain", "[clip_nudge]") {
     // Seconds display mode feeds seconds and a second-based interval rather
     // than beats. At 90 BPM / 40 px per beat the drawn grid is 1 s while the
     // beat fraction is 2 beats (1.333 s), so the caller must pass the interval
-    // the ruler actually shows — and get a seconds delta straight back.
+    // the ruler actually shows - and get a seconds delta straight back.
     REQUIRE(horizontalDelta(horizontal(2.0, 1, 1.0)) == Approx(1.0));    // 2.0s -> 3.0s
     REQUIRE(horizontalDelta(horizontal(2.4, 1, 1.0)) == Approx(0.6));    // 2.4s -> 3.0s
     REQUIRE(horizontalDelta(horizontal(2.4, -1, 1.0)) == Approx(-0.4));  // 2.4s -> 2.0s

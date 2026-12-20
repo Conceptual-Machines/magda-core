@@ -46,6 +46,8 @@ class DeviceMidiBuffer : public sdk::MidiInput, public sdk::MidiOutput {
 
     // Output
     bool addEvent(const sdk::MidiEvent& event) override {
+        if (events.size() >= capacity)
+            return false;
         events.push_back({daw::audio::toJuceMessage(event, sampleRate), event.sourceId});
         return true;
     }
@@ -63,6 +65,8 @@ class DeviceMidiBuffer : public sdk::MidiInput, public sdk::MidiOutput {
 
     std::vector<daw::audio::DeviceMidiEvent> events;
     bool allNotesOff = false;
+    /// How many events the output takes before refusing more, as a full host buffer does.
+    std::size_t capacity = static_cast<std::size_t>(-1);
     double sampleRate = 48000.0;
 
   private:

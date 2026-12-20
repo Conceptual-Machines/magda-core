@@ -278,8 +278,8 @@ class ClipDragTargetsJuceTest final : public juce::UnitTest {
             SelectionManager::getInstance().selectClip(clip);
             f.panel.beginClipDragTargets({clip}, clip);
 
-            // Lanes 1 and 2 both refuse now — the separator by type, the
-            // middle track by being rendered to audio — so the drag reaches
+            // Lanes 1 and 2 both refuse now - the separator by type, the
+            // middle track by being rendered to audio - so the drag reaches
             // the bottom track or stays put, never either of them.
             for (int lane = 1; lane < 4; ++lane) {
                 const int delta = f.panel.clipDragSlotDelta(f.centreOfLane(lane));

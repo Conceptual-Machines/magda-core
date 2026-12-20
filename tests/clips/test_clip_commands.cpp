@@ -1039,7 +1039,7 @@ TEST_CASE("MoveClipCommand - undo/redo", "[clip][command][move][undo]") {
 // Regression: ClipManager::moveClip used to default tempo to 120 BPM, and
 // MoveClipCommand::execute called it without an override. Anyone running a
 // project at any other tempo therefore got a wrong startBeats baked in,
-// which the next BPM change then translated into a wrong position — clips
+// which the next BPM change then translated into a wrong position - clips
 // snapping to bizarre positions. The fix has moveClip read the live project
 // tempo from ProjectManager when no explicit tempo is passed.
 TEST_CASE("Undoing a move tells listeners once, however many clips the arrangement has",
@@ -3058,7 +3058,7 @@ TEST_CASE("FlattenClipStackCommand - only offers itself when there is a stack to
         CHECK(FlattenClipStackCommand::collectStack(a).empty());
     }
 
-    SECTION("an audio clip in the way refuses — that is what Bounce is for") {
+    SECTION("an audio clip in the way refuses - that is what Bounce is for") {
         ClipId midi = createMidi(track, 0.0, 16.0, {0.0});
         ClipId audio = createAudio(track, 4.0, 8.0);
         const ClipManager::OverlapsHeld held;

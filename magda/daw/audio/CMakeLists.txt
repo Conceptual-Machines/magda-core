@@ -363,6 +363,11 @@ set(_magda_neutral_base_device_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/DeviceNoteSink.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MagdaDevice.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiMagdaDevice.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiFilterPlugin.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiFilterPlugin.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiKeyPlugin.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiKeyPlugin.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiNoteRules.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiStrumPlugin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiStrumPlugin.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/OscilloscopePlugin.cpp"
@@ -484,6 +489,7 @@ target_sources(magda_daw PRIVATE
     analysis/MixAnalysisInput.cpp
     analysis/OfflineMixAnalysis.cpp
     analysis/PhaseAlignment.cpp
+    analysis/PitchTracker.cpp
     analysis/SpeechAnalysis.cpp
     MidiBridge.cpp
     midi/ActiveMidiInputs.cpp

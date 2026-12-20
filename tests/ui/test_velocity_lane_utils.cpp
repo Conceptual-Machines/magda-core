@@ -170,7 +170,7 @@ TEST_CASE("computeRampVelocities - evenly spaced notes", "[velocity_lane]") {
 }
 
 TEST_CASE("computeRampVelocities - notes at same position", "[velocity_lane]") {
-    // All notes at same beat — range is 0, all get startVel
+    // All notes at same beat - range is 0, all get startVel
     auto result = computeRampVelocities({2.0, 2.0, 2.0}, 60, 120);
     REQUIRE(result.size() == 3);
     for (int v : result) {

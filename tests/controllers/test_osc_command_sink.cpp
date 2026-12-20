@@ -164,7 +164,7 @@ TEST_CASE("Tracks hidden in the mixer take no position", "[osc][sink]") {
 
 TEST_CASE("Aux returns take no position among the strips", "[osc][sink]") {
     // The mixer draws aux returns in their own section, so an aux mid-list must
-    // not consume a fader — otherwise every strip after it drives the track one
+    // not consume a fader - otherwise every strip after it drives the track one
     // to the left of the one the user is looking at.
     Fixture f;
     f.addTrack("Drums");
@@ -365,7 +365,7 @@ TEST_CASE("Focused macros are numbered from 1 on the wire", "[osc][sink]") {
 
 TEST_CASE("A seek argument no bar count can hold is bounded, not wrapped", "[osc][sink]") {
     // OSC is unauthenticated UDP, so the argument is whatever a packet says.
-    // A float reaches 3.4e38 and llround is a domain error past about 9.2e18 —
+    // A float reaches 3.4e38 and llround is a domain error past about 9.2e18 -
     // unspecified, and LLONG_MIN for either sign on x86 and ARM, which would
     // send a huge *forward* seek to the start of the project.
     Fixture f;
@@ -383,7 +383,7 @@ TEST_CASE("A seek argument no bar count can hold is bounded, not wrapped", "[osc
 }
 
 TEST_CASE("A non-finite seek argument moves nothing", "[osc][sink]") {
-    // A clamp cannot catch NaN — every comparison against it is false, so it
+    // A clamp cannot catch NaN - every comparison against it is false, so it
     // would reach the same domain error the clamp exists to prevent.
     Fixture f;
     f.api.transport_.positionBeats = 32.0;

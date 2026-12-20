@@ -155,7 +155,7 @@ TEST_CASE("SelectionManager - track and clip multi-selections are mutually exclu
     ClipId clipA = cm.createMidiClipBeats(trackA, 0.0, 4.0, ClipView::Arrangement);
     ClipId clipB = cm.createMidiClipBeats(trackA, 4.0, 4.0, ClipView::Arrangement);
 
-    // A lingering multi-clip selection must not survive selecting a track —
+    // A lingering multi-clip selection must not survive selecting a track -
     // otherwise getSelectedClips() stays non-empty and Cmd+D duplicates clips
     // instead of the selected track.
     sm.selectClips({clipA, clipB});
@@ -187,7 +187,7 @@ TEST_CASE("SelectionManager - listener added during notify does not crash",
     ReentrantTrackListener added;
 
     // Force the vector to a small capacity so push_back during notify will
-    // reallocate — the exact pattern that crashed the in-flight ranged-for.
+    // reallocate - the exact pattern that crashed the in-flight ranged-for.
     sm.addListener(&outer);
 
     outer.onTrackChanged = [&]() {
@@ -231,7 +231,7 @@ TEST_CASE("SelectionManager - add+remove during notify cancels the deferred add"
     sm.selectTrack(TrackId{1});
 
     // After the add+remove pair during notify, transient must NOT linger in
-    // pendingAdditions_ — otherwise the outermost guard would resurrect it
+    // pendingAdditions_ - otherwise the outermost guard would resurrect it
     // and a later notify would call into a freed listener.
     outer.onTrackChanged = nullptr;
     sm.selectTrack(TrackId{2});

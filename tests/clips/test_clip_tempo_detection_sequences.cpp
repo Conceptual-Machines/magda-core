@@ -140,7 +140,7 @@ TEST_CASE("A detection that lands on a clip the user already set does not replac
 }
 
 // The boundary of the heuristic: a typed tempo off the project's survives,
-// and is refused the same way — no request goes out at all.
+// and is refused the same way - no request goes out at all.
 TEST_CASE("A detection that lands on a clip the user set to another tempo does not replace it",
           "[clip][tempo][sequence][detection]") {
     DetectionFixture fx;
@@ -306,7 +306,7 @@ TEST_CASE("A beat count that implies a tempo no file has is refused whole",
     const double beats = eventOf(clipId)->interpTotalBeats;
     REQUIRE(beats > 0.0);
 
-    // 1434 beats over a 7.5 s file is 11,000 BPM — the typo this guards.
+    // 1434 beats over a 7.5 s file is 11,000 BPM - the typo this guards.
     clips.setSourceBeatCount(clipId, 1434.0);
 
     REQUIRE(eventOf(clipId)->interpTotalBeats == Approx(beats));

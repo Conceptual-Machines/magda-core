@@ -794,7 +794,7 @@ TEST_CASE("Device macro target fires trackDevicesChanged", "[macro][notification
         fixture.tm().setMacroTarget(devicePath, 0, target);
         spy.modifiersChangedCount = 0;
 
-        // Same target again — link already exists, should not fire
+        // Same target again - link already exists, should not fire
         fixture.tm().setMacroTarget(devicePath, 0, target);
         REQUIRE(spy.modifiersChangedCount == 0);
     }
@@ -1370,7 +1370,7 @@ TEST_CASE("Rack macro target fires deviceModifiersChanged", "[macro][notificatio
 }
 
 // ============================================================================
-// Macro Name Changes (silent — no notification)
+// Macro Name Changes (silent - no notification)
 // ============================================================================
 
 TEST_CASE("Macro name changes are silent", "[macro][notification]") {

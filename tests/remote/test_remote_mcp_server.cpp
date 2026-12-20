@@ -43,7 +43,7 @@ constexpr const char* kOrigin = "http://localhost:5173";
 constexpr const char* kVersion = "2026-07-28";
 
 /// Reads MagdaApi live state, which asserts the message thread. The Catch2
-/// runner has no MessageManager, so suspend that assertion — the same
+/// runner has no MessageManager, so suspend that assertion - the same
 /// accommodation the other remote tests make. With no message thread to hop to,
 /// dispatch runs inline on the connection's own thread, which makes these tests
 /// deterministic rather than timing-dependent.
@@ -301,7 +301,7 @@ TEST_CASE("A refusal reaches a client that sent a body and asked for the connect
     REQUIRE(server.start());
 
     // Refusing a request before its body has been read leaves that body unread
-    // in the socket, and closing on unread data sends RST rather than FIN —
+    // in the socket, and closing on unread data sends RST rather than FIN -
     // which discards the refusal the client had already been sent. A one-shot
     // client, which is what `httplib::Client` is by default, asks for the close
     // that triggers it. Any single attempt usually wins the race, so this
@@ -523,7 +523,7 @@ TEST_CASE("A tool call and a resource read return the same projection",
     REQUIRE(viaResource.status == 200);
 
     // The acceptance criterion: one operation, one projection, whichever surface
-    // asked for it — byte for byte.
+    // asked for it - byte for byte.
     const auto* contents = viaResource.json["result"]["contents"].getArray();
     REQUIRE(contents != nullptr);
     REQUIRE((*contents)[0]["text"].toString() ==
@@ -544,7 +544,7 @@ TEST_CASE("An array-valued operation differs across the surfaces only by its wra
     // `structuredContent` as an object, so a list read is wrapped as
     // `{"items": [...]}` on the tool surface while the resource returns it
     // bare. Both carry the same data, and asserting only the object-valued
-    // operation left the wrapper unexercised — which is how the two surfaces
+    // operation left the wrapper unexercised - which is how the two surfaces
     // came to disagree in a way nothing in the tree noticed.
     MessageThreadRelaxation relax;
     MockMagdaApi api;
@@ -587,7 +587,7 @@ TEST_CASE("An array-valued operation differs across the surfaces only by its wra
 TEST_CASE("A cacheable modern result carries its cache directives", "[remote][mcp-http][parity]") {
     // `2026-07-28` makes `ttlMs` and `cacheScope` required on a cacheable
     // result rather than optional, so a client validating against the schema
-    // rejects a response that stamps `resultType` alone — the catalogue fails
+    // rejects a response that stamps `resultType` alone - the catalogue fails
     // to parse and the session is useless from its first call.
     MessageThreadRelaxation relax;
     MockMagdaApi api;
@@ -622,7 +622,7 @@ TEST_CASE("A cacheable modern result carries its cache directives", "[remote][mc
     REQUIRE(discover.json["result"]["cacheScope"].toString() == "private");
 
     // `tools/call` is not cacheable, and the schema for that method has no
-    // place for the directives — stamping them would be as wrong as omitting
+    // place for the directives - stamping them would be as wrong as omitting
     // them from the ones above.
     const auto called =
         call(client, "tools/call",
@@ -651,7 +651,7 @@ TEST_CASE("A mutation through MCP is one undo step", "[remote][mcp-http][parity]
     REQUIRE_FALSE(static_cast<bool>(reply.json["result"]["isError"]));
 
     // The dispatcher wraps every mutating request in exactly one named compound,
-    // so one Undo reverses one remote call — the acceptance criterion from
+    // so one Undo reverses one remote call - the acceptance criterion from
     // #1858, and the reason MCP must not reach MagdaApi directly.
     REQUIRE(api.undo_.compoundDescriptions.size() == 1);
     REQUIRE(api.undo_.maxCompoundDepth == 1);
@@ -726,7 +726,7 @@ TEST_CASE("A request without jsonrpc 2.0 is refused before it can act",
 
     // A *numeric* 2.0 is refused too. JSON has one numeric type and JUCE
     // renders that number as the text "2.0", so comparing the rendering alone
-    // would let this through — and JSON-RPC requires a string.
+    // would let this through - and JSON-RPC requires a string.
     auto* numeric = new juce::DynamicObject();
     numeric->setProperty("jsonrpc", 2.0);
     numeric->setProperty("id", 3);
@@ -914,7 +914,7 @@ TEST_CASE("A subscriber hears only about what it subscribed to",
     REQUIRE(stream.waitFor(1));
 
     // A topic this client did not ask about must not produce an event, and must
-    // not count as a delivery failure either — otherwise a client watching one
+    // not count as a delivery failure either - otherwise a client watching one
     // quiet resource would be disconnected by an unrelated busy one.
     api.project_.info.tempo = 155.0;
     service.noteModelChanged(Topic::Project);
@@ -984,7 +984,7 @@ TEST_CASE("A legacy client initializes, subscribes, and is served on its GET str
 
     httplib::Client client(base(server));
 
-    // The handshake. No `_meta`, no mirrored headers — this is the shape hosts
+    // The handshake. No `_meta`, no mirrored headers - this is the shape hosts
     // that have not moved to 2026-07-28 still speak.
     const auto initialized =
         post(client, authorised(),
@@ -1024,7 +1024,7 @@ TEST_CASE("A legacy client initializes, subscribes, and is served on its GET str
     // A client is in the hub from the moment its stream attaches, which is a
     // moment before the topics it asked for are registered against it, and
     // counting clients cannot see that second step. Announcing once can
-    // therefore land in the gap — and the hub publishes against a baseline it
+    // therefore land in the gap - and the hub publishes against a baseline it
     // updates whether or not anybody was listening, so that announcement is not
     // merely early, it is spent: re-announcing the same state is no longer a
     // change and says nothing. Move the state each round instead, so whichever
@@ -1099,7 +1099,7 @@ TEST_CASE("A modern request ignores a session header rather than honouring it",
         client, authorised(), body(1, "initialize", object({{"protocolVersion", "2025-11-25"}})));
     REQUIRE_FALSE(initialized.sessionId.empty());
 
-    // 2026-07-28 requires a stale session header to be ignored, not honoured —
+    // 2026-07-28 requires a stale session header to be ignored, not honoured -
     // a client that kept one from an earlier connection must be served
     // statelessly rather than quietly given semantics it no longer expects.
     auto headers = modernHeaders("tools/list");

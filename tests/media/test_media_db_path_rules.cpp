@@ -26,7 +26,7 @@ TEST_CASE("pathFamilyHint picks vocal from /Vocals/ folder", "[media_db][path_ru
 
 TEST_CASE("pathFamilyHint leaf folder beats pack-name ancestor", "[media_db][path_rules]") {
     // Pack name has 'Bass' in 'Drum & Bass Toolkit', but the leaf folder
-    // is /Snares/ — leaf-first traversal must win.
+    // is /Snares/ - leaf-first traversal must win.
     auto fam =
         pathFamilyHint("/SamplePacks/LAUT 'Drum & Bass Toolkit'/Snares/snare_resonating.wav");
     REQUIRE(fam.has_value());

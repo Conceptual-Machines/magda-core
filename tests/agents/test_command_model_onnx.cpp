@@ -81,7 +81,7 @@ TEST_CASE("ONNX command model reproduces the Python DSL byte-for-byte",
     }
 
     UNSCOPED_INFO("checked " << checked << " cases, " << mismatches << " mismatches");
-    // Every fixture row must actually run — a literal expected count goes stale
+    // Every fixture row must actually run - a literal expected count goes stale
     // whenever the eval sets change (removing intents shrank them from 231 to
     // 216), which turns a drift guard into a maintenance chore. The floor only
     // catches a fixture that emptied.

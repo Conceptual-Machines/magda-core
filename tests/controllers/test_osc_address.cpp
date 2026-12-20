@@ -180,7 +180,7 @@ TEST_CASE("Every address owns a distinct slot", "[osc][address]") {
             claim(OscCommand{OscCommandKind::TrackSend, track, send});
     }
 
-    // Exactly as many slots as the table is sized for — no dead space, and
+    // Exactly as many slots as the table is sized for - no dead space, and
     // nothing addressable left outside it.
     REQUIRE(static_cast<int>(used.size()) == kOscSlotCount);
 }

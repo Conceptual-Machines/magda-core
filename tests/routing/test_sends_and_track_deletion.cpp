@@ -97,7 +97,7 @@ TEST_CASE("Sends targeting deleted track are removed", "[sends][delete]") {
     auto* a = fixture.tm().getTrack(trackA);
     REQUIRE(a->sends.size() == 2);
 
-    // Delete B — send from A to B should be removed
+    // Delete B - send from A to B should be removed
     fixture.tm().deleteTrack(trackB);
 
     a = fixture.tm().getTrack(trackA);
@@ -119,7 +119,7 @@ TEST_CASE("Sends from multiple tracks to deleted track are all removed", "[sends
     REQUIRE(fixture.tm().getTrack(trackA)->sends.size() == 1);
     REQUIRE(fixture.tm().getTrack(trackB)->sends.size() == 1);
 
-    // Delete dest — sends from both A and B should be cleaned up
+    // Delete dest - sends from both A and B should be cleaned up
     fixture.tm().deleteTrack(dest);
 
     REQUIRE(fixture.tm().getTrack(trackA)->sends.empty());

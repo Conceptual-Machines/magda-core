@@ -5,7 +5,7 @@
 //
 // The acceptance criterion this file exists for is "WebSocket and MCP pass the
 // same operation test vectors". The risk it guards against is not that either
-// transport is wrong on its own — each has its own suite for that — but that
+// transport is wrong on its own - each has its own suite for that - but that
 // they drift: one refuses a read-only client's write and the other does not, or
 // they report the same refusal in shapes a client cannot tell apart.
 //
@@ -14,8 +14,8 @@
 // automatically a case for both; a transport that grows its own opinion about a
 // vector fails here rather than in a bug report.
 //
-// Each transport is reached the way a real client reaches it — a WebSocket
-// upgrade with `?client=`, an HTTP POST with `clientInfo` in `_meta` — because
+// Each transport is reached the way a real client reaches it - a WebSocket
+// upgrade with `?client=`, an HTTP POST with `clientInfo` in `_meta` - because
 // the identity plumbing is exactly what would otherwise differ between them.
 
 #include <httplib.h>
@@ -67,7 +67,7 @@ juce::var emptyObject() {
  * @brief One operation, and what a client holding `granted` should see.
  *
  * `granted` is the whole grant, not the missing piece, because that is what a
- * user actually configures — and a vector written the other way round would
+ * user actually configures - and a vector written the other way round would
  * stop describing a real configuration the moment scopes were split further.
  */
 struct Vector {
@@ -129,7 +129,7 @@ std::vector<Vector> vectors() {
 /// What a transport reported back, reduced to the two things both must agree on.
 struct Outcome {
     bool allowed = false;
-    /// MAGDA's own error code — `permission_denied` when refused. Always
+    /// MAGDA's own error code - `permission_denied` when refused. Always
     /// present in both wire formats, which is the point: a client should not
     /// have to learn each transport's numbering to tell why it failed.
     juce::String errorCode;
@@ -172,7 +172,7 @@ Outcome runOverWebSocket(httplib::ws::WebSocketClient& client, const Vector& tes
 /// its return value instead, and the load test asserts on the totals from the
 /// main thread once the workers are joined.
 struct RawOutcome {
-    /// False when the exchange itself failed — nothing was sent, nothing came
+    /// False when the exchange itself failed - nothing was sent, nothing came
     /// back, or what came back was not JSON.
     bool answered = false;
     bool allowed = false;
@@ -244,7 +244,7 @@ Outcome runOverMcp(httplib::Client& client, const Vector& testCase) {
 
     Outcome outcome;
     // A tool failure is an execution error carrying the MAGDA envelope, not a
-    // JSON-RPC failure — that is deliberate (a model can act on it), and it is
+    // JSON-RPC failure - that is deliberate (a model can act on it), and it is
     // why this reads `isError` rather than `error`.
     outcome.allowed = !static_cast<bool>(parsed["result"]["isError"]);
     if (!outcome.allowed) {
@@ -346,7 +346,7 @@ TEST_CASE("Both transports attribute a request to the name the client declared",
     httplib::Client mcpClient("http://127.0.0.1:" + std::to_string(mcpServer.boundPort()));
     REQUIRE(runOverMcp(mcpClient, read).allowed);
 
-    // One client, seen over two transports, is one entry in the settings list —
+    // One client, seen over two transports, is one entry in the settings list -
     // which is the whole reason grants are keyed by declared name rather than
     // by connection.
     const auto grants = registry.grants();
@@ -526,7 +526,7 @@ TEST_CASE("A transport with no registry refuses everything rather than allowing 
     // MCP too, and not only its dispatched surface. `tools/list` and the two
     // resource listings are answered from the endpoint's own catalogue without
     // ever building a RequestContext, so they were readable with no registry
-    // configured at all — the whole operation surface and its schemas, handed to
+    // configured at all - the whole operation surface and its schemas, handed to
     // a client entitled to nothing. Fail-closed has to mean these as well.
     RemoteMcpServer::Options mcpOptions;
     mcpOptions.bearerToken = kToken;
@@ -657,8 +657,8 @@ TEST_CASE("Permission decisions hold up under concurrent load",
     }
     // Enforcement reads a grant on every request from every connection at once,
     // while the settings dialog may be rewriting that grant from another thread.
-    // The property under test is not throughput — the dispatcher serialises
-    // handlers anyway — but that the answer is always one of the two correct
+    // The property under test is not throughput - the dispatcher serialises
+    // handlers anyway - but that the answer is always one of the two correct
     // ones, and that a revocation is never overtaken by a request that started
     // before it.
     const MessageThreadRelaxation relaxation;
@@ -682,7 +682,7 @@ TEST_CASE("Permission decisions hold up under concurrent load",
     options.audit = log;
     options.maxConnections = kClients + 2;
     // Above what the rounds below can generate, so a refusal here would be the
-    // rate limiter rather than the permission model — a different test.
+    // rate limiter rather than the permission model - a different test.
     options.maxRequestsPerSecond = 10'000.0;
     RemoteWebSocketServer server(service, options);
     REQUIRE(server.start());
@@ -700,7 +700,7 @@ TEST_CASE("Permission decisions hold up under concurrent load",
      * Polling a progress counter is not enough, and the earlier version of this
      * test proved it twice: a sleep-paced one flaked on CI, and the counter-paced
      * replacement was still wrong, because "a quarter of the work has finished"
-     * does not mean the main thread *resumes* at that boundary — it can wake with
+     * does not mean the main thread *resumes* at that boundary - it can wake with
      * the workers nearly done and have almost nothing left to deny.
      *
      * So the grant only ever moves while every worker is parked here. A request
@@ -714,7 +714,7 @@ TEST_CASE("Permission decisions hold up under concurrent load",
         int waiting = 0;  ///< Workers parked at the current boundary.
         bool aborted = false;
 
-        /// Worker: park until `round` opens. False means give up — the main
+        /// Worker: park until `round` opens. False means give up - the main
         /// thread has abandoned the test and is trying to join.
         bool await(int round) {
             std::unique_lock<std::mutex> lock(mutex);
@@ -758,7 +758,7 @@ TEST_CASE("Permission decisions hold up under concurrent load",
      * @brief The grant writer that races round 3, and the proof that it did.
      *
      * A flip count alone is not evidence. Sampling it on the main thread around the
-     * round leaves a gap at each end — a flip landing between the sample and the
+     * round leaves a gap at each end - a flip landing between the sample and the
      * release, with the flipper then descheduled for the whole round, satisfies
      * "the count moved" while nothing raced anything.
      *
@@ -781,7 +781,7 @@ TEST_CASE("Permission decisions hold up under concurrent load",
      * @brief Owns the workers, and joins them however this test leaves.
      *
      * A failed `REQUIRE` throws, and unwinding past a `std::thread` that is
-     * still joinable calls `std::terminate` — turning a legible assertion
+     * still joinable calls `std::terminate` - turning a legible assertion
      * failure into a process abort with no output. Aborting first is what makes
      * the join safe: workers parked at a barrier that will now never open would
      * otherwise deadlock the join they are being joined by.
@@ -821,7 +821,7 @@ TEST_CASE("Permission decisions hold up under concurrent load",
                     else if (outcome.errorCode == "permission_denied")
                         denied.fetch_add(1);
                     else
-                        // A timeout, a conflict, a dropped reply — the load
+                        // A timeout, a conflict, a dropped reply - the load
                         // itself broke something, which is what this watches for.
                         unexpected.fetch_add(1);
                 }
@@ -873,7 +873,7 @@ TEST_CASE("Permission decisions hold up under concurrent load",
 
     // Round 3 is the actual concurrency: the grant has to be moving *while* the
     // requests run. The flipper is its own thread, started before the round is
-    // released — releasing the workers and only then toggling on this thread
+    // released - releasing the workers and only then toggling on this thread
     // would let a deschedule at the handover produce a round that raced nothing.
     std::thread flipper([&] {
         while (racing.running.load()) {

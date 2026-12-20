@@ -112,7 +112,7 @@ TEST_CASE("A burst of model notifications coalesces to one delivery", "[remote][
         TrackManager::getInstance().notifyTrackDevicesChanged(trackId);
     fixture.service.changes().flush();
 
-    // 50 model callbacks, one notification — the property #1857 needs so a
+    // 50 model callbacks, one notification - the property #1857 needs so a
     // subscriber is not woken once per callback.
     const auto deviceChanges =
         std::count_if(fixture.seen.begin(), fixture.seen.end(),
@@ -175,7 +175,7 @@ TEST_CASE("Clip and track notifications also invalidate the session grid", "[rem
     REQUIRE(fixture.sawTopic(Topic::Clips));
     REQUIRE(fixture.sawTopic(Topic::Session));
 
-    // Two edits, two revisions — not four. A change that invalidates several
+    // Two edits, two revisions - not four. A change that invalidates several
     // topics is still one change, and advancing the counter per topic would make
     // every multi-topic edit look like several to an optimistic writer.
     REQUIRE(fixture.service.currentRevision() == before + 2);

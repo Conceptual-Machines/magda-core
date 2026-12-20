@@ -12,7 +12,7 @@
  *
  * Clips are never cut to make room for one another: the clip on top owns the
  * span it covers and the one underneath plays what is left, derived from the
- * placements every time. These are pure — no ClipManager, no engine.
+ * placements every time. These are pure - no ClipManager, no engine.
  */
 
 using namespace magda;
@@ -211,7 +211,7 @@ TEST_CASE("occlusion - covers accumulate down the stack", "[clip][occlusion]") {
 }
 
 // The hatch says "two clips are sounding here", so it appears exactly where
-// play-through is in effect — on both clips of the pair, and nowhere else.
+// play-through is in effect - on both clips of the pair, and nowhere else.
 TEST_CASE("occlusion - the hatch marks what plays together", "[clip][occlusion]") {
     SECTION("touching edges are not an overlap") {
         const std::vector<ClipInfo> lane{makeClip(1, 0.0, 8.0, 1), makeClip(2, 8.0, 8.0, 2)};
@@ -251,7 +251,7 @@ TEST_CASE("occlusion - the hatch marks what plays together", "[clip][occlusion]"
 }
 
 // The body of a clip goes translucent only where it stands on a clip that is
-// still heard — otherwise there is nothing left to show.
+// still heard - otherwise there is nothing left to show.
 TEST_CASE("occlusion - a clip shows through what it does not silence", "[clip][occlusion]") {
     SECTION("a plain cover shows nothing through") {
         const std::vector<ClipInfo> lane{makeClip(1, 0.0, 8.0, 1), makeClip(2, 6.0, 8.0, 2)};
@@ -293,10 +293,10 @@ TEST_CASE("occlusion - a clip shows through what it does not silence", "[clip][o
 }
 
 // Playing through is a per-clip switch, and it works the same for audio and for
-// MIDI — unlike the crossfade, which needs two waveforms (#2003).
+// MIDI - unlike the crossfade, which needs two waveforms (#2003).
 TEST_CASE("occlusion - a clip set to play through is not covered", "[clip][occlusion]") {
     // Either side can ask. The clip you reach for when something goes quiet is
-    // the one that went quiet, which is the one underneath — making the covering
+    // the one that went quiet, which is the one underneath - making the covering
     // clip the sole owner meant ticking it there did nothing at all (#2003).
     SECTION("the clip underneath asking is enough") {
         std::vector<ClipInfo> lane{makeClip(1, 0.0, 16.0, 1), makeClip(2, 4.0, 4.0, 2)};
@@ -335,7 +335,7 @@ TEST_CASE("occlusion - a clip set to play through is not covered", "[clip][occlu
     }
 }
 
-// A clip that swallows another whole draws no fade of its own — it has no edge
+// A clip that swallows another whole draws no fade of its own - it has no edge
 // inside the clip below it. What it does instead is show through: the swallowed
 // clip is still heard, so it is still seen, and it draws the fades it plays
 // (#2003).

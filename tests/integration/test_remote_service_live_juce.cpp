@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <thread>
@@ -37,7 +38,7 @@
 // assert on what actually happens to the project rather than on what a mock
 // recorded. They live in the JUCE target because executing an undoable command
 // constructs ProjectManager through UndoableMutationScope, whose constructor
-// starts a timer — that needs an initialised message system to be valid, which
+// starts a timer - that needs an initialised message system to be valid, which
 // the Catch2 runner does not have.
 
 namespace {
@@ -167,6 +168,47 @@ juce::File writeClipped(const juce::File& file) {
         buffer.setSample(0, i,
                          juce::jlimit(-1.0f, 1.0f, static_cast<float>(1.5 * std::sin(phase))));
     }
+    writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples());
+    return file;
+}
+
+/// Two seconds at 48 kHz with a short noise hit starting at each of @p hits seconds.
+juce::File writeHits(const juce::File& file, std::initializer_list<double> hits) {
+    file.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        wav.createWriterFor(new juce::FileOutputStream(file), 48000.0, 1, 24, {}, 0));
+    juce::AudioBuffer<float> buffer(1, 2 * 48000);
+    buffer.clear();
+    juce::Random random(3750);
+    for (const double hit : hits) {
+        const auto start = static_cast<int>(hit * 48000.0);
+        for (int i = 0; i < 1440 && start + i < buffer.getNumSamples(); ++i)
+            buffer.setSample(0, start + i,
+                             (random.nextFloat() * 2.0f - 1.0f) * 0.8f *
+                                 std::exp(-static_cast<float>(i) / 240.0f));
+    }
+    writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples());
+    return file;
+}
+
+/// Two seconds at 48 kHz: A3 15 cents sharp from 0 to 0.8 s, E4 20 cents flat from 1 s to 1.8 s.
+juce::File writeTwoNotes(const juce::File& file) {
+    file.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        wav.createWriterFor(new juce::FileOutputStream(file), 48000.0, 1, 24, {}, 0));
+    juce::AudioBuffer<float> buffer(1, 2 * 48000);
+    buffer.clear();
+    const auto tone = [&](double from, double to, double hz) {
+        double phase = 0.0;
+        for (auto i = static_cast<int>(from * 48000.0); i < static_cast<int>(to * 48000.0); ++i) {
+            phase += 2.0 * juce::MathConstants<double>::pi * hz / 48000.0;
+            buffer.setSample(0, i, static_cast<float>(0.4 * std::sin(phase)));
+        }
+    };
+    tone(0.0, 0.8, 220.0 * std::pow(2.0, 15.0 / 1200.0));
+    tone(1.0, 1.8, 329.6276 * std::pow(2.0, -20.0 / 1200.0));
     writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples());
     return file;
 }
@@ -1136,7 +1178,7 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             Fixture fixture;
             const auto before = fixture.service.currentRevision();
             // Not routed through the dispatcher, so the re-entrancy guard must
-            // not suppress it — this is what the bridge exists for.
+            // not suppress it - this is what the bridge exists for.
             TrackManager::getInstance().createTrack("By hand", TrackType::Media);
             expect(fixture.service.currentRevision() > before);
         }
@@ -2051,6 +2093,122 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
                 fixture.run("clips.analyzeHealth",
                             object({{"clipIds", juce::Array<juce::var>{clipId}}}), owner);
             expect(!looped.ok && looped.error.code == ErrorCode::Conflict);
+            dir.deleteRecursively();
+        }
+
+        beginTest("A take's hits come back in beats with their offset from the grid (#3750)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            fixture.service.setEngineJobSource(std::make_shared<SampleWritingEngineJobs>());
+            const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                 .getChildFile("magda-transient-analysis-test");
+            dir.createDirectory();
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Drums"}, {"type", "audio"}}))
+                    .result["id"]);
+            // At 120 BPM a beat is 0.5 s; the last hit is 30 ms, 28.8 ticks, behind its grid line.
+            const auto hits = writeHits(dir.getChildFile("hits.wav"), {0.25, 0.5, 0.75, 1.0, 1.53});
+            const auto clipId = static_cast<int>(
+                fixture
+                    .run("clips.loadSample",
+                         object({{"samplePath", hits.getFullPathName()},
+                                 {"placement", arrangementDestination(trackId, 4.0)}}))
+                    .result["id"]);
+
+            auto owner = fullyGrantedContext();
+            owner.clientId = "transient-client";
+            const auto report =
+                fixture.run("clips.analyzeTransients", object({{"clipId", clipId}}), owner);
+            expect(report.ok, report.error.message);
+            const auto& result = report.result["result"];
+            expect(report.result["state"].toString() == "completed",
+                   juce::JSON::toString(report.result, true));
+            const auto* onsets = result["onsets"].getArray();
+            expect(onsets != nullptr && onsets->size() == 5, juce::JSON::toString(result, true));
+            if (onsets != nullptr && onsets->size() == 5) {
+                const double expected[] = {4.5, 5.0, 5.5, 6.0, 7.06};
+                for (int i = 0; i < 5; ++i)
+                    expectWithinAbsoluteError(static_cast<double>(onsets->getReference(i)["beat"]),
+                                              expected[i], 0.01);
+                expect(static_cast<int>(onsets->getReference(4)["bar"]) == 2);
+                expectWithinAbsoluteError(static_cast<double>(onsets->getReference(4)["gridBeat"]),
+                                          7.0, 1.0e-6);
+                expectWithinAbsoluteError(
+                    static_cast<double>(onsets->getReference(4)["offsetTicks"]), 28.8, 5.0);
+            }
+            const auto& timing = result["timing"];
+            expectWithinAbsoluteError(static_cast<double>(timing["percentWithinTolerance"]), 80.0,
+                                      1.0e-6);
+            expectWithinAbsoluteError(static_cast<double>(timing["mostOff"][0]["beat"]), 7.06,
+                                      0.01);
+
+            const auto later =
+                fixture.run("clips.analyzeTransients",
+                            object({{"clipId", clipId}, {"startBeat", 5.75}}), owner);
+            expect(later.ok, later.error.message);
+            expect(static_cast<int>(later.result["result"]["onsetCount"]) == 2,
+                   juce::JSON::toString(later.result, true));
+            const auto outside =
+                fixture.run("clips.analyzeTransients",
+                            object({{"clipId", clipId}, {"startBeat", 20.0}}), owner);
+            expect(!outside.ok && outside.error.code == ErrorCode::ValidationFailed);
+            dir.deleteRecursively();
+        }
+
+        beginTest("A take's notes come back in beats with their cents off (#3750)");
+        {
+            Fixture fixture;
+            FlatTempoMap tempo(120.0);
+            fixture.api.setProjectTempoMap([&tempo] { return &tempo; });
+            fixture.service.setEngineJobSource(std::make_shared<SampleWritingEngineJobs>());
+            const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                 .getChildFile("magda-pitch-analysis-test");
+            dir.createDirectory();
+            const auto trackId = static_cast<int>(
+                fixture.run("tracks.create", object({{"name", "Vocal"}, {"type", "audio"}}))
+                    .result["id"]);
+            const auto clipId = static_cast<int>(
+                fixture
+                    .run("clips.loadSample",
+                         object({{"samplePath",
+                                  writeTwoNotes(dir.getChildFile("notes.wav")).getFullPathName()},
+                                 {"placement", arrangementDestination(trackId, 4.0)}}))
+                    .result["id"]);
+
+            auto owner = fullyGrantedContext();
+            owner.clientId = "pitch-client";
+            const auto report =
+                fixture.run("clips.analyzePitch", object({{"clipId", clipId}}), owner);
+            expect(report.ok, report.error.message);
+            const auto& result = report.result["result"];
+            const auto* notes = result["notes"].getArray();
+            expect(notes != nullptr && notes->size() == 2, juce::JSON::toString(result, true));
+            if (notes != nullptr && notes->size() == 2) {
+                const auto& first = notes->getReference(0);
+                const auto& second = notes->getReference(1);
+                expect(first["note"].toString() == "A3");
+                expectWithinAbsoluteError(static_cast<double>(first["cents"]), 15.0, 2.0);
+                expectWithinAbsoluteError(static_cast<double>(first["beat"]), 4.0, 0.05);
+                expectWithinAbsoluteError(static_cast<double>(first["lengthBeats"]), 1.6, 0.1);
+                expect(second["note"].toString() == "E4");
+                expectWithinAbsoluteError(static_cast<double>(second["cents"]), -20.0, 2.0);
+                expectWithinAbsoluteError(static_cast<double>(second["beat"]), 6.0, 0.05);
+            }
+            const auto& tuning = result["tuning"];
+            expectWithinAbsoluteError(static_cast<double>(tuning["percentWithin10Cents"]), 0.0,
+                                      1.0e-6);
+            expectWithinAbsoluteError(static_cast<double>(tuning["percentWithin25Cents"]), 100.0,
+                                      1.0e-6);
+            expect(tuning["mostOutOfTune"][0]["note"].toString() == "E4");
+
+            expect(
+                fixture.run("clips.updateAudio", object({{"clipId", clipId}, {"reversed", true}}))
+                    .ok);
+            const auto reversed =
+                fixture.run("clips.analyzePitch", object({{"clipId", clipId}}), owner);
+            expect(!reversed.ok && reversed.error.code == ErrorCode::Conflict);
             dir.deleteRecursively();
         }
 
@@ -3184,7 +3342,7 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             const auto response =
                 fixture.run("automation.clearLane", object({{"laneId", static_cast<int>(laneId)}}));
 
-            // Succeeds — the lane is in the requested state — but nothing
+            // Succeeds - the lane is in the requested state - but nothing
             // changed, so the revision holds.
             expect(response.ok);
             expect(fixture.service.currentRevision() == before);

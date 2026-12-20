@@ -4,7 +4,7 @@
 // A sampler's faceplate edits land on the model, not on the runtime (#2379).
 //
 // No audio engine in this binary: TrackManager skips the projection, so what is
-// under test is exactly the model-side half — the document a save writes and a
+// under test is exactly the model-side half - the document a save writes and a
 // rebuild reads back.
 
 #include <catch2/catch_approx.hpp>
@@ -23,7 +23,7 @@ using Sampler = magda::daw::audio::MagdaSamplerPlugin;
 namespace {
 
 /// A sampler on a fresh track, with its parameters seeded the way the engine
-/// sync seeds them once a processor exists — nothing else would put them there
+/// sync seeds them once a processor exists - nothing else would put them there
 /// in a binary with no engine, and a parameter write needs the entry.
 ChainNodePath addSampler() {
     auto& tracks = TrackManager::getInstance();

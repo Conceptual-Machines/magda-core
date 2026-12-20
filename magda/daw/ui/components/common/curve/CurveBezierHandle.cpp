@@ -54,6 +54,11 @@ void CurveBezierHandle::mouseDown(const juce::MouseEvent& e) {
 }
 
 void CurveBezierHandle::mouseDrag(const juce::MouseEvent& e) {
+    // A rebuild retired this component mid-gesture (CurveEditorBase::retireChildComponents).
+    if (getParentComponent() == nullptr) {
+        isDragging_ = false;
+        return;
+    }
     if (!isDragging_ || !parentPoint_)
         return;
 
@@ -87,6 +92,11 @@ void CurveBezierHandle::mouseDrag(const juce::MouseEvent& e) {
 
 void CurveBezierHandle::mouseUp(const juce::MouseEvent& e) {
     juce::ignoreUnused(e);
+    // A rebuild retired this component mid-gesture (CurveEditorBase::retireChildComponents).
+    if (getParentComponent() == nullptr) {
+        isDragging_ = false;
+        return;
+    }
 
     if (isDragging_) {
         isDragging_ = false;

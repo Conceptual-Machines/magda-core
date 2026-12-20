@@ -373,7 +373,7 @@ TEST_CASE("GestureRouter: copy-on-drag gesture", "[gesture]") {
         const GestureInput cmdBody{GestureInputKind::Drag, GestureArea::Body, GestureAxis::Vertical,
                                    GestureMod_Command};
         // Disabling a default means setting it to None (clearBinding would not
-        // persist — toVar only stores diffs from defaults), exactly as the
+        // persist - toVar only stores diffs from defaults), exactly as the
         // preferences page does when a gesture's modifier is reassigned.
         router.setBinding(GestureContext::Arrangement, altBody,
                           {GestureActionType::None, 1.0f, false});
