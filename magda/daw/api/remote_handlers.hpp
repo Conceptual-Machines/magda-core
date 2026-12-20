@@ -137,6 +137,8 @@ HandlerResult clipsAnalyzePhase(MagdaApi&, const juce::var&, const RequestContex
 HandlerResult clipsAnalyzeHealth(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAnalyzeTransients(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult clipsAnalyzePitch(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult clipsWaveformImage(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult clipsSpectrogramImage(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult analysisMeasure(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult analysisMeasurePass(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult historyList(MagdaApi&, const juce::var&, const RequestContext&);

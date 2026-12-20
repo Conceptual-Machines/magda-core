@@ -31,6 +31,14 @@ class SpectrogramListener {
     virtual void spectrogramChanged(const juce::String& filePath) = 0;
 };
 
+/** @brief How much of what draw() was asked for it had. */
+enum class SpectrogramState {
+    Unknown,     ///< The file has not been opened yet; nothing was drawn.
+    Unreadable,  ///< The file cannot be read; nothing was drawn.
+    Partial,     ///< Some columns were missing or stood in by a coarser level.
+    Complete,
+};
+
 /**
  * @brief Per-file spectrograms in multi-resolution tiles, drawn over any source range.
  *
@@ -55,10 +63,11 @@ class SpectrogramCache {
      * Levels run kRangeDb down from the file's loudest cell. Parts not computed yet draw at the
      * floor and are requested; listeners hear when they arrive.
      *
+     * @param state Set, when given, to how much of the range was ready.
      * @return False when nothing about the file is known yet, or it cannot be read.
      */
     bool draw(juce::Graphics& g, juce::Rectangle<int> area, const juce::String& filePath,
-              double startSeconds, double endSeconds);
+              double startSeconds, double endSeconds, SpectrogramState* state = nullptr);
 
     /** @brief The colour for @p v in [0, 1]: matplotlib's inferno, even in lightness. */
     static juce::Colour colourAt(float v);
@@ -126,9 +135,12 @@ class SpectrogramCache {
     void receiveFineTile(const juce::String& filePath, std::uint64_t generation, std::uint64_t key,
                          Cells cells);
 
-    /** @brief One column's cells at @p level, or a coarser stand-in; nullptr when none is ready. */
+    /**
+     * @brief One column's cells at @p level, or a coarser stand-in; nullptr when none is ready.
+     * @param exact Whether the cells are of @p level itself.
+     */
     const std::uint8_t* column(const juce::String& filePath, FileData& file, int level,
-                               std::int64_t index);
+                               std::int64_t index, bool& exact);
     void evictFiles();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpectrogramCache)

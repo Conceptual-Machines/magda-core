@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
 #include <cmath>
 
+#include "../core/ClipInfo.hpp"
 #include "../project/ProjectInfo.hpp"
+#include "clip_api.hpp"
 #include "magda_api.hpp"
 #include "project_api.hpp"
 #include "remote_handlers.hpp"
@@ -53,7 +56,70 @@ HandlerResult noUi() {
                                                     "nothing to draw or capture");
 }
 
+/// One arrangement audio clip drawn over the beats of it in range (#3750).
+HandlerResult clipImage(MagdaApi& api, const juce::var& input, ClipImageKind kind) {
+    const auto clipId = static_cast<ClipId>(static_cast<int>(input["clipId"]));
+    const auto* clip = api.clips().getClip(clipId);
+    if (clip == nullptr)
+        return HandlerResult::fail(ErrorCode::NotFound,
+                                   "clip " + juce::String(clipId) + " not found");
+    if (!clip->isAudio())
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "clip " + juce::String(clipId) + " is not an audio clip");
+    if (clip->view != ClipView::Arrangement)
+        return HandlerResult::fail(ErrorCode::Conflict, "only arrangement clips are drawn");
+    if (kind == ClipImageKind::Spectrogram) {
+        // Each stretch of the file is drawn where it plays once, forwards.
+        if (clip->loopEnabled)
+            return HandlerResult::fail(ErrorCode::Conflict,
+                                       "clip " + juce::String(clipId) +
+                                           " is looped; turn its loop off first");
+        for (const auto& event : clip->events())
+            if (event.reversed)
+                return HandlerResult::fail(ErrorCode::Conflict,
+                                           "clip " + juce::String(clipId) +
+                                               " plays its audio backwards; un-reverse it first");
+    }
+    ClipImageRequest request{.clipId = clipId, .kind = kind};
+    request.startBeat = std::max(clip->placement.startBeat,
+                                 static_cast<double>(input.getProperty("startBeat", 0.0)));
+    request.endBeat = clip->placement.endBeat();
+    if (input.hasProperty("endBeat"))
+        request.endBeat = std::min(request.endBeat, static_cast<double>(input["endBeat"]));
+    if (request.endBeat <= request.startBeat)
+        return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                   "the clip does not play in that range");
+    request.width = input.getProperty("width", request.width);
+    request.height = input.getProperty("height", request.height);
+
+    const auto drawn = api.view().clipImage(request);
+    if (!drawn)
+        return noUi();
+    if (!drawn->image.isValid())
+        return HandlerResult::fail(ErrorCode::NotFound,
+                                   "clip " + juce::String(clipId) + " not found");
+    if (drawn->unreadable)
+        return HandlerResult::fail(ErrorCode::InternalError,
+                                   "clip " + juce::String(clipId) + "'s audio file cannot be read");
+    const double beatsPerBar = api.project().getCurrentProjectInfo().beatsPerBar();
+    auto result = object();
+    put(result, "clipId", clipId);
+    put(result, "start", position(request.startBeat, beatsPerBar));
+    put(result, "end", position(request.endBeat, beatsPerBar));
+    put(result, "pending", drawn->pending);
+    put(result, "image", imageJson(drawn->image, 0.0f));
+    return HandlerResult::unchanged(result);
+}
+
 }  // namespace
+
+HandlerResult clipsWaveformImage(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    return clipImage(api, input, ClipImageKind::Waveform);
+}
+
+HandlerResult clipsSpectrogramImage(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    return clipImage(api, input, ClipImageKind::Spectrogram);
+}
 
 HandlerResult timelineImage(MagdaApi& api, const juce::var& input, const RequestContext&) {
     TimelineImageRequest request;
