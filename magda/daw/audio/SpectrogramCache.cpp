@@ -272,16 +272,20 @@ void SpectrogramCache::receiveFineTile(const juce::String& filePath, std::uint64
 }
 
 const std::uint8_t* SpectrogramCache::column(const juce::String& filePath, FileData& file,
-                                             int level, std::int64_t index) {
+                                             int level, std::int64_t index, bool& exact) {
     // Only the level asked for is requested; the levels above stand in while it computes.
-    for (const int asked = level; level < kCoarseLevel; ++level, index >>= 1) {
+    const int asked = level;
+    exact = true;
+    for (; level < kCoarseLevel; ++level, index >>= 1) {
         const std::int64_t tile = index / kTileColumns;
         const auto it = file.fine.find(fineKey(level, tile));
+        exact = level == asked;
         if (it != file.fine.end())
             return it->second.data() + static_cast<std::size_t>(index % kTileColumns) * kRows;
         if (level == asked)
             requestFineTile(filePath, file, level, tile);
     }
+    exact = level == asked;
     const int above = level - kCoarseLevel;
     if ((index << above) >= file.coarseFilled)
         return nullptr;
@@ -290,11 +294,19 @@ const std::uint8_t* SpectrogramCache::column(const juce::String& filePath, FileD
 }
 
 bool SpectrogramCache::draw(juce::Graphics& g, juce::Rectangle<int> area,
-                            const juce::String& filePath, double startSeconds, double endSeconds) {
+                            const juce::String& filePath, double startSeconds, double endSeconds,
+                            SpectrogramState* state) {
     JUCE_ASSERT_MESSAGE_THREAD;
+    const auto report = [state](SpectrogramState drawn) {
+        if (state != nullptr)
+            *state = drawn;
+    };
+    report(SpectrogramState::Unknown);
     if (filePath.isEmpty() || area.isEmpty() || endSeconds <= startSeconds)
         return false;
     auto& file = fileFor(filePath);
+    if (file.unreadable)
+        report(SpectrogramState::Unreadable);
     if (!file.infoKnown || file.unreadable)
         return false;
 
@@ -315,6 +327,8 @@ bool SpectrogramCache::draw(juce::Graphics& g, juce::Rectangle<int> area,
     // Clamped so missing and silent cells stay at the floor while nothing louder is known.
     const float lowCode = std::max(0.0f, static_cast<float>(file.top) - kRangeDb / kStepDb);
 
+    // The levels are final once the whole-file pass has seen the loudest cell.
+    bool ready = file.coarseFilled >= columnsAt(file.columns, kCoarseLevel);
     juce::Image image(juce::Image::ARGB, width, kRows, false);
     {
         const juce::Image::BitmapData pixels(image, juce::Image::BitmapData::writeOnly);
@@ -327,11 +341,16 @@ bool SpectrogramCache::draw(juce::Graphics& g, juce::Rectangle<int> area,
             c0 = std::clamp<std::int64_t>(c0, 0, levelColumns);
             c1 = std::clamp<std::int64_t>(std::max(c1, c0 + 1), 0, levelColumns);
             cells.fill(0);
-            for (auto c = c0; c < c1 && c < c0 + 4; ++c)
-                if (const auto* col = column(filePath, file, level, c))
-                    for (int r = 0; r < kRows; ++r)
-                        cells[static_cast<std::size_t>(r)] =
-                            std::max(cells[static_cast<std::size_t>(r)], col[r]);
+            for (auto c = c0; c < c1 && c < c0 + 4; ++c) {
+                bool exact = false;
+                const auto* col = column(filePath, file, level, c, exact);
+                ready &= col != nullptr && exact;
+                if (col == nullptr)
+                    continue;
+                for (int r = 0; r < kRows; ++r)
+                    cells[static_cast<std::size_t>(r)] =
+                        std::max(cells[static_cast<std::size_t>(r)], col[r]);
+            }
             for (int r = 0; r < kRows; ++r) {
                 const float v = (cells[static_cast<std::size_t>(r)] - lowCode) * kStepDb / kRangeDb;
                 const auto i = static_cast<std::size_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f);
@@ -340,6 +359,7 @@ bool SpectrogramCache::draw(juce::Graphics& g, juce::Rectangle<int> area,
         }
     }
     g.drawImage(image, area.toFloat());
+    report(ready ? SpectrogramState::Complete : SpectrogramState::Partial);
     return true;
 }
 

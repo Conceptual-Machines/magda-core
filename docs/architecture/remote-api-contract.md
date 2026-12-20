@@ -534,7 +534,8 @@ clip as a PNG, for looking at a take while editing it (#3750). The range is the
 beats the clip plays, narrowed by an optional `startBeat` and `endBeat`, across
 `width` (1200) by `height` (300) pixels under a bar ruler. The result gives
 `start` and `end` as `timeline.image` does. `pending` is true when the drawing
-ran before the data had loaded; the next call shows it.
+ran before all of the data had loaded; a later call shows it. A clip whose
+audio file is missing or cannot be read fails with `internal_error`.
 
 - `clips.waveformImage` uses the arrange view's `paintClipWaveform`, so warp,
   loops, ARA raw clips and clip gain look as they do in the arrangement.

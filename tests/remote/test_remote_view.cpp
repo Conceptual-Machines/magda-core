@@ -208,6 +208,14 @@ TEST_CASE("A clip's waveform and spectrogram images cover the beats it plays (#3
     CHECK(run(service, "clips.waveformImage", object({{"clipId", 7}})).ok);
     CHECK(run(service, "clips.spectrogramImage", object({{"clipId", 7}})).error.code ==
           ErrorCode::Conflict);
+
+    // A file that cannot be read fails; it would never stop being pending.
+    api.view_.setClipImageHook([](const ClipImageRequest& request) {
+        return std::optional(
+            ClipImage{.image = solid(request.width, request.height), .unreadable = true});
+    });
+    CHECK(run(service, "clips.waveformImage", object({{"clipId", 7}})).error.code ==
+          ErrorCode::InternalError);
 }
 
 TEST_CASE("The clip images fail cleanly without the app's window (#3750)", "[remote][view]") {

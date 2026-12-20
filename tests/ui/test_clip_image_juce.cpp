@@ -23,7 +23,7 @@ class ClipImageTests final : public juce::UnitTest {
         auto& tracks = TrackManager::getInstance();
         tracks.createTrack("Bass", TrackType::Media);
         const auto bass = tracks.getVisibleTracks(ViewMode::Arrange).back();
-        // A file that is not there: the painter shows its placeholder and the image is pending.
+        // A file that is not there: the painter shows its placeholder and the image says so.
         const auto missing = juce::File::getSpecialLocation(juce::File::tempDirectory)
                                  .getChildFile("magda-clip-image-test-missing.wav");
         missing.deleteFile();
@@ -33,14 +33,15 @@ class ClipImageTests final : public juce::UnitTest {
         TimelineState state;
         state.tempo.bpm = 120.0;
 
-        beginTest("The image has the size asked for, and says the waveform is still to come");
+        beginTest("The image has the size asked for, and says the file cannot be read");
         ClipImageRequest request{.clipId = clip, .startBeat = 4.0, .endBeat = 12.0};
         request.width = 800;
         request.height = 200;
         const auto drawn = drawClipImage(request, state);
         expectEquals(drawn.image.getWidth(), 800);
         expectEquals(drawn.image.getHeight(), 200);
-        expect(drawn.pending);
+        expect(drawn.unreadable);
+        expect(!drawn.pending);
 
         beginTest("Bar lines fall where the bars start, through the clip");
         const auto ruler = ActiveTheme::getColour(ActiveTheme::BACKGROUND_ALT);

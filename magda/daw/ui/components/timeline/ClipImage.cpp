@@ -45,11 +45,11 @@ double sourceSecondsAt(const ClipInfo& clip, const AudioEvent& event, double bea
 }
 
 /// The spectrogram of each event, a slice at a time, so warp and tempo changes stay in place.
-bool paintSpectrogram(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle<int> body,
-                      double startBeat, double endBeat, double bpm, const TempoMap* tempoMap) {
+void paintSpectrogram(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle<int> body,
+                      double startBeat, double endBeat, double bpm, const TempoMap* tempoMap,
+                      ClipImage& result) {
     auto& cache = SpectrogramCache::getInstance();
     const double beatsPerPixel = (endBeat - startBeat) / body.getWidth();
-    bool complete = true;
     for (const auto& event : clip.events()) {
         const auto path = event.sourceFilePath();
         const double from = std::max(startBeat, clip.placement.startBeat + event.startBeat);
@@ -60,11 +60,14 @@ bool paintSpectrogram(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle<i
             const double last = sourceSecondsAt(clip, event, next, bpm, tempoMap);
             const auto x0 = juce::roundToInt(body.getX() + (beat - startBeat) / beatsPerPixel);
             const auto x1 = juce::roundToInt(body.getX() + (next - startBeat) / beatsPerPixel);
-            if (last > first && x1 > x0)
-                complete &= cache.draw(g, body.withX(x0).withWidth(x1 - x0), path, first, last);
+            if (last <= first || x1 <= x0)
+                continue;
+            auto state = SpectrogramState::Unknown;
+            cache.draw(g, body.withX(x0).withWidth(x1 - x0), path, first, last, &state);
+            result.unreadable |= state == SpectrogramState::Unreadable;
+            result.pending |= state != SpectrogramState::Complete;
         }
     }
-    return complete;
 }
 
 /// Faint lines at 100 Hz, 1 kHz and 10 kHz on the spectrogram's log axis.
@@ -110,8 +113,8 @@ ClipImage drawClipImage(const ClipImageRequest& request, const TimelineState& st
     g.reduceClipRegion(body);
     const auto colour = clip->enabled ? clip->colour : juce::Colour(0xFF707070);
     if (request.kind == ClipImageKind::Spectrogram) {
-        result.pending = !paintSpectrogram(g, *clip, body, request.startBeat, request.endBeat, bpm,
-                                           state.tempoMap);
+        paintSpectrogram(g, *clip, body, request.startBeat, request.endBeat, bpm, state.tempoMap,
+                         result);
         if (const auto* event = clip->primaryEvent())
             paintFrequencyAxis(g, body, event->sourceSampleRate());
     } else {
@@ -132,7 +135,8 @@ ClipImage drawClipImage(const ClipImageRequest& request, const TimelineState& st
         for (const auto& event : clip->events()) {
             const auto* thumbnail =
                 AudioThumbnailManager::getInstance().getThumbnail(event.sourceFilePath());
-            result.pending |= thumbnail == nullptr || !thumbnail->isFullyLoaded();
+            result.unreadable |= thumbnail == nullptr;
+            result.pending |= thumbnail != nullptr && !thumbnail->isFullyLoaded();
         }
     }
     g.restoreState();
@@ -154,6 +158,7 @@ ClipImage drawClipImage(const ClipImageRequest& request, const TimelineState& st
             g.drawText(juce::String(bar + 1), x + 3, 4, 40, 14, juce::Justification::left);
         }
     }
+    result.pending &= !result.unreadable;
     return result;
 }
 

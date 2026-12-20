@@ -98,6 +98,9 @@ HandlerResult clipImage(MagdaApi& api, const juce::var& input, ClipImageKind kin
     if (!drawn->image.isValid())
         return HandlerResult::fail(ErrorCode::NotFound,
                                    "clip " + juce::String(clipId) + " not found");
+    if (drawn->unreadable)
+        return HandlerResult::fail(ErrorCode::InternalError,
+                                   "clip " + juce::String(clipId) + "'s audio file cannot be read");
     const double beatsPerBar = api.project().getCurrentProjectInfo().beatsPerBar();
     auto result = object();
     put(result, "clipId", clipId);

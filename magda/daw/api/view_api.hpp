@@ -47,6 +47,8 @@ struct ClipImage {
     juce::Image image;
     /// Drawn before the clip's peaks or spectrogram had loaded; asking again shows them.
     bool pending = false;
+    /// An audio file of the clip is missing or cannot be read, so it never will load.
+    bool unreadable = false;
 };
 
 struct WindowImage {
