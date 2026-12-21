@@ -40,8 +40,9 @@ class TranscriptionService {
 
     // Transcribe the source of an existing audio clip and create a MIDI clip
     // on the same track over the same beat range. No-op (error completion) if
-    // the clip isn't audio or the backend is unavailable.
-    void transcribeAudioClip(ClipId sourceClipId, Completion onComplete);
+    // the clip isn't audio or the backend is unavailable. Without pitch glides
+    // the clip is plain MIDI on one channel; with them it plays as MPE (#3771).
+    void transcribeAudioClip(ClipId sourceClipId, bool pitchGlides, Completion onComplete);
 
     TranscriptionService(const TranscriptionService&) = delete;
     TranscriptionService& operator=(const TranscriptionService&) = delete;
