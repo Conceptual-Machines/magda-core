@@ -32,6 +32,7 @@ set(TEST_SOURCES
     midi/test_midi_clip_split.cpp
     midi/test_midi_legato.cpp
     midi/test_midi_split_glue.cpp
+    midi/test_midi_note_mute.cpp
     midi/test_midi_key_scale.cpp
     midi/test_midi_offset.cpp
     midi/test_midi_export_range.cpp
@@ -419,6 +420,7 @@ set(TEST_SOURCES
     remote/test_remote_permission_conformance.cpp
     remote/test_remote_service.cpp
     remote/test_remote_mpe_expression.cpp
+    remote/test_remote_note_mute.cpp
     remote/test_remote_markers.cpp
     remote/test_remote_view.cpp
     remote/test_remote_track_roles.cpp

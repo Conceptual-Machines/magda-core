@@ -309,6 +309,8 @@ MidiEventDto midiEventInput(const juce::var& value, bool hasId) {
         event.beat = readDouble(value, "beat");
         event.lengthBeats = readDouble(value, "lengthBeats");
         event.keyswitch = readBool(value, "keyswitch");
+        if (has(value, "muted"))
+            event.muted = readBool(value, "muted");
         event.pitchExpression = midiExpressionLaneFromJson(value["pitchExpression"], "semitones");
         event.timbreExpression = midiExpressionLaneFromJson(value["timbreExpression"], "value");
         event.pressureExpression = midiExpressionLaneFromJson(value["pressureExpression"], "value");
@@ -401,6 +403,7 @@ void appendMidiEvent(MidiEventState& state, const MidiEventDto& dto, EventId id)
         note.startBeat = dto.beat;
         note.lengthBeats = dto.lengthBeats;
         note.keyswitch = dto.keyswitch;
+        note.muted = dto.muted.value_or(false);
         assignNoteExpression(note, dto);
         state.notes.push_back(std::move(note));
     } else if (dto.type == "controlChange") {
@@ -444,6 +447,7 @@ void updateMidiEvent(MidiEventState& state, const MidiEventDto& dto) {
             note.startBeat = dto.beat;
             note.lengthBeats = dto.lengthBeats;
             note.keyswitch = dto.keyswitch;
+            note.muted = dto.muted.value_or(note.muted);
             assignNoteExpression(note, dto);
             return note;
         });

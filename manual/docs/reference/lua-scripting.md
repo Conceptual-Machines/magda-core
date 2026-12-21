@@ -199,8 +199,8 @@ end
 | `magda.clips.list_arrangement()` | array of tables | Each table: `{ id, track_id, name, start_beats, length_beats }` |
 | `magda.clips.set_name(id, name)` | — | |
 | `magda.clips.set_groove(id, template_name [, strength])` | — | Load a groove into the clip's [time bend](../time-bend.md) by name; `strength` (default 1) is the bend's AMOUNT. An empty name clears the bend. Raises an error for an unknown groove |
-| `magda.clips.add_midi_note(id, start_beats, note, length_beats [, velocity [, expression]])` | boolean | Add a note; `velocity` defaults to 100. `expression` is an optional MPE table, see below |
-| `magda.clips.notes(id)` | array of tables or nil | Each table: `{ note, velocity, start_beats, length_beats, keyswitch }`, plus the MPE lanes the note has. nil when the clip isn't a MIDI clip |
+| `magda.clips.add_midi_note(id, start_beats, note, length_beats [, velocity [, expression]])` | boolean | Add a note; `velocity` defaults to 100. `expression` is an optional MPE table, see below; `muted = true` in it adds a muted note |
+| `magda.clips.notes(id)` | array of tables or nil | Each table: `{ note, velocity, start_beats, length_beats, keyswitch, muted }`, plus the MPE lanes the note has. nil when the clip isn't a MIDI clip |
 | `magda.clips.quantize_notes(id, grid_beats, mode, {index, ...})` | boolean | Quantize the listed notes to a grid in beats; `mode` is `"start"`, `"length"` or `"both"` |
 | `magda.clips.slice_notes(id, subdivisions, {index, ...})` | boolean | Split each listed note into `subdivisions` equal parts (2 or more) |
 | `magda.clips.transpose_midi_clip(id, semitones)` | boolean | Transpose every note in a MIDI clip |

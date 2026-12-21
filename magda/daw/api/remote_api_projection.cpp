@@ -625,6 +625,7 @@ MidiExpressionLaneDto expressionLaneDto(const std::vector<Point>& lane, Value Po
 MidiEventDto noteEventDto(const MidiNote& note) {
     MidiEventDto dto{note.id, "note",         note.noteNumber,  note.velocity, 0,
                      0,       note.startBeat, note.lengthBeats, note.keyswitch};
+    dto.muted = note.muted;
     dto.pitchExpression =
         expressionLaneDto(note.pitchExpression, &MidiPitchExpressionPoint::semitones);
     dto.timbreExpression =

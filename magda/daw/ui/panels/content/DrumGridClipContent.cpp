@@ -2372,8 +2372,13 @@ DrumGridClipContent::DrumGridClipContent() {
         if (!clip || noteIndex >= clip->midiNotes.size())
             return;
         const auto& srcNote = clip->midiNotes[noteIndex];
-        auto cmd = std::make_unique<magda::AddMidiNoteCommand>(
-            clipId, destBeat, destNoteNumber, srcNote.lengthBeats, srcNote.velocity);
+        magda::MidiNote copy;
+        copy.startBeat = destBeat;
+        copy.noteNumber = destNoteNumber;
+        copy.lengthBeats = srcNote.lengthBeats;
+        copy.velocity = srcNote.velocity;
+        copy.muted = srcNote.muted;
+        auto cmd = std::make_unique<magda::AddMidiNoteCommand>(clipId, std::move(copy));
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
     };
 

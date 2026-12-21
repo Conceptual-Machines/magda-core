@@ -1035,6 +1035,8 @@ MIDI clips expose one stable per-clip ID space across notes, keyswitch notes,
 control changes, pitch bend, channel pressure, and polyphonic aftertouch.
 Keyswitches use the `note` event shape with `"keyswitch": true`; they remain
 ordinary notes on the MIDI wire while retaining their authored role.
+A note with `"muted": true` stays in the clip but is not played or exported.
+Absent on create, a note is unmuted; absent on update, it keeps its mute.
 
 A `note` event may carry the note's MPE lanes: `pitchExpression` as
 `{beat, semitones, tension}` points, and `timbreExpression` and

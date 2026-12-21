@@ -333,6 +333,7 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
     // ---- Notes -------------------------------------------------------------
 
     auto notes = clip.midiNotes;
+    std::erase_if(notes, [](const MidiNote& note) { return note.muted; });
     std::ranges::stable_sort(notes, {}, &MidiNote::startBeat);
 
     const auto hasExpression = [](const MidiNote& note) { return note.hasExpression(); };

@@ -367,6 +367,25 @@ TEST_CASE("magda.clips.add_midi_note writes MPE lanes that notes() reads back (#
     CHECK(mock.clips_.noteAdds.size() == 1);
 }
 
+TEST_CASE("magda.clips.add_midi_note can add a muted note that notes() reports (#3771)",
+          "[lua_bindings][clips]") {
+    MockMagdaApi mock;
+    magda::ClipInfo clip;
+    clip.id = 101;
+    clip.setMidiContent();
+    mock.clips_.clips.emplace(clip.id, clip);
+    LuaRuntime rt;
+    registerMagdaApi(rt.state(), mock);
+
+    REQUIRE(rt.eval(R"lua(
+        magda.clips.add_midi_note(101, 0, 60, 1, 90, { muted = true })
+        notes = magda.clips.notes(101)
+    )lua"));
+    REQUIRE(mock.clips_.noteAdds.size() == 1);
+    CHECK(mock.clips_.noteAdds[0].second.muted);
+    CHECK(rt.evalToInt("notes[1].muted and 1 or 0") == std::optional<long long>{1});
+}
+
 // ---- session ---------------------------------------------------------------
 
 TEST_CASE("magda.session.launch_clip routes to SessionApi", "[lua_bindings][session]") {

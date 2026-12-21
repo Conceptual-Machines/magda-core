@@ -61,6 +61,19 @@ std::optional<MidiEventState> splitMidiNoteAt(const MidiEventState& state, size_
  */
 std::optional<MidiEventState> glueMidiNoteToNext(const MidiEventState& state, size_t noteIndex);
 
+/** @brief True when every index names a note and each of those notes is muted. */
+bool allMidiNotesMuted(const MidiEventState& state, const std::vector<size_t>& noteIndices);
+
+/**
+ * @brief Sets the mute of the notes at @p noteIndices; indices past the notes are ignored.
+ * @return nullopt when no note changes.
+ */
+std::optional<MidiEventState> setMidiNotesMuted(const MidiEventState& state,
+                                                const std::vector<size_t>& noteIndices, bool muted);
+
+/** @brief setMidiNotesMuted on a clip, as one undo step. */
+void setMidiNotesMutedWithUndo(ClipId clipId, const std::vector<size_t>& noteIndices, bool muted);
+
 /**
  * @brief Command for adding a MIDI note to a clip
  */

@@ -102,6 +102,8 @@ struct MidiNote {
     // authored role lets remote clients and editors distinguish articulation
     // triggers from musical notes without changing playback semantics.
     bool keyswitch = false;
+    /// Kept in the clip and drawn, but neither played nor exported (#3771).
+    bool muted = false;
     EventId id = INVALID_EVENT_ID;
 
     /// Extension data by drawer lane id (#3639). Replaced, never changed in place: copies share it.
