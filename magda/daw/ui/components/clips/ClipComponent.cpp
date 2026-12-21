@@ -865,17 +865,24 @@ void ClipComponent::paintChordClip(juce::Graphics& g, const ClipInfo& clip,
                 magda::TrackManager::getInstance().getChordTrackId()))
             blockColour = chordTrack->colour;
 
+        // A block cut to the damage keeps its spine, corners and outline outside it (#3768).
+        constexpr double kEdgeMargin = 16.0;
+        const auto damage = g.getClipBounds();
+        const double pixelsPerBeat = blockArea.getWidth() / beatRange;
+
         auto drawBlock = [&](const juce::String& name, double startBeat, double lengthBeats) {
             const double visibleStart = juce::jmax(0.0, startBeat);
             const double visibleEnd = juce::jmin(beatRange, startBeat + lengthBeats);
             if (visibleEnd - visibleStart <= 0.0)
                 return;
             const auto span = daw::ui::visibleSpan(blockArea, visibleStart, visibleEnd, beatRange,
-                                                   g.getClipBounds(), 2.0);
+                                                   damage, 2.0, kEdgeMargin);
             if (span.isEmpty())
                 return;
-            const float w = span.getLength();
-            juce::Rectangle<float> block(span.getStart(), static_cast<float>(blockArea.getY()), w,
+            const double blockX = blockArea.getX() + visibleStart * pixelsPerBeat;
+            const double blockWidth = (visibleEnd - visibleStart) * pixelsPerBeat;
+            juce::Rectangle<float> block(span.getStart(), static_cast<float>(blockArea.getY()),
+                                         span.getLength(),
                                          static_cast<float>(blockArea.getHeight()));
             auto inner = block.reduced(1.0f, 0.0f);
             // Glassy translucent block: a soft vertical gradient instead of a
@@ -888,9 +895,17 @@ void ClipComponent::paintChordClip(juce::Graphics& g, const ClipInfo& clip,
             g.fillRect(inner.getX(), inner.getY(), 2.0f, inner.getHeight());  // accent spine
             g.setColour(juce::Colours::white.withAlpha(0.12f));
             g.drawRoundedRectangle(inner, 2.0f, 1.0f);  // subtle glass edge
-            if (w > MIN_WIDTH_FOR_NAME) {
+            // The label box is the text's own width from the block's true start, so it neither
+            // depends on the damage nor grows with the zoom.
+            const double textWidth =
+                juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), name) + 8.0;
+            const double labelWidth = std::min(blockWidth, textWidth);
+            if (blockWidth > MIN_WIDTH_FOR_NAME && blockX + labelWidth > damage.getX() &&
+                blockX < damage.getRight()) {
+                const auto label =
+                    juce::Rectangle<double>(blockX, block.getY(), labelWidth, block.getHeight());
                 g.setColour(juce::Colours::white);
-                g.drawText(name, block.toNearestInt().reduced(4, 0),
+                g.drawText(name, label.toNearestInt().reduced(4, 0),
                            juce::Justification::centredLeft, true);
             }
         };
@@ -1074,7 +1089,8 @@ void ClipComponent::paintClipHeader(juce::Graphics& g, const ClipInfo& clip,
     // group members share their name, the #index tells them apart)
     if (bounds.getWidth() > MIN_WIDTH_FOR_NAME) {
         auto nameArea = headerArea.withWidth(juce::jmin(headerArea.getWidth(), 300)).reduced(4, 0);
-        if (nameArea.intersects(g.getClipBounds())) {
+        // expanded: the full-bar socket reaches 3 px past the name on each side.
+        if (nameArea.expanded(3, 0).intersects(g.getClipBounds())) {
             auto nameFont = FontManager::getInstance().getUIFont(10.5f);
             g.setFont(ghosted ? nameFont.italicised() : nameFont);
             auto displayName = clip.name;
