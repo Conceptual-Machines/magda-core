@@ -1950,7 +1950,8 @@ juce::var toJson(const MidiEventDto& dto) {
         object->setProperty("beat", dto.beat);
         object->setProperty("lengthBeats", dto.lengthBeats);
         object->setProperty("keyswitch", dto.keyswitch);
-        object->setProperty("muted", dto.muted.value_or(false));
+        if (dto.muted)
+            object->setProperty("muted", *dto.muted);
         writeExpressionLane(*object, "pitchExpression", "semitones", dto.pitchExpression);
         writeExpressionLane(*object, "timbreExpression", "value", dto.timbreExpression);
         writeExpressionLane(*object, "pressureExpression", "value", dto.pressureExpression);
