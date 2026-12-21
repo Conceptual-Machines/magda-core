@@ -126,6 +126,7 @@ class NoteComponent : public juce::Component, private juce::Timer {
     double lengthBeats_ = 1.0;
     int velocity_ = 100;
     juce::Colour colour_;
+    bool muted_ = false;
     bool ghost_ = false;
     Style style_ = Style::Plain;
 

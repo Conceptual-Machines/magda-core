@@ -2124,3 +2124,28 @@ TEST_CASE("A generated note under a clip note of its pitch does not cut it",
         CHECK(recorder.noteOffs().front().beat() == Approx(2.0).margin(1e-9));
     }
 }
+
+TEST_CASE("A muted note is not played", "[engine][clip][midi][3771]") {
+    auto clip = makeMidiClip(1, 0.0, 4.0);
+    clip.midiNotes.push_back(note(60, 0.0, 1.0));
+    auto muted = note(64, 1.0, 1.0);
+    muted.muted = true;
+    clip.midiNotes.push_back(muted);
+
+    const auto list = compileMidiEvents(clip, 0.0);
+    REQUIRE(list.events.size() == 2);
+    CHECK(list.events[0].data1 == 60);
+    CHECK(list.events[1].data1 == 60);
+}
+
+TEST_CASE("A muted glide does not put the clip on MPE channels", "[engine][clip][midi][3771]") {
+    auto clip = makeMidiClip(1, 0.0, 4.0);
+    clip.midiNotes.push_back(note(60, 0.0, 1.0));
+    auto glide = note(64, 1.0, 1.0);
+    glide.pitchExpression = {MidiPitchExpressionPoint{0.0, 0.0},
+                             MidiPitchExpressionPoint{1.0, 2.0}};
+    glide.muted = true;
+    clip.midiNotes.push_back(glide);
+
+    CHECK_FALSE(compileMidiEvents(clip, 0.0).mpe);
+}

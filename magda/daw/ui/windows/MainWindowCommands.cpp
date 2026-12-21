@@ -363,7 +363,8 @@ void MainWindow::MainComponent::getCommandInfo(juce::CommandID commandID,
             break;
 
         case toggleClipEnabled:
-            result.setInfo("Enable/Disable Clip", "Enable or disable selected clips", "Edit", 0);
+            result.setInfo("Enable/Disable Clip",
+                           "Enable or disable selected clips, or mute selected notes", "Edit", 0);
             result.addDefaultKeypress('0', 0);
             break;
 
@@ -1834,6 +1835,14 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
         }
 
         case toggleClipEnabled: {
+            if (selectionManager.hasNoteSelection()) {
+                const auto& notes = selectionManager.getNoteSelection();
+                if (const auto* clip = clipManager.getClip(notes.clipId); clip != nullptr)
+                    setMidiNotesMutedWithUndo(
+                        notes.clipId, notes.noteIndices,
+                        !allMidiNotesMuted(clip->midiEventState(), notes.noteIndices));
+                return true;
+            }
             const auto selectedClips = selectionManager.getSelectedClips();
             if (!selectedClips.empty()) {
                 // Uniform set: the anchor clip (the inspector's "primary" =

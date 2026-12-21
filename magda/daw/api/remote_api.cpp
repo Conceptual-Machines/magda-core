@@ -155,7 +155,8 @@ const juce::var& midiEventSchema() {
             "velocity":{"type":"integer","minimum":1,"maximum":127},
             "beat":{"type":"number","minimum":0},
             "lengthBeats":{"type":"number","exclusiveMinimum":0},
-            "keyswitch":{"type":"boolean"}},
+            "keyswitch":{"type":"boolean"},
+            "muted":{"type":"boolean"}},
          "required":["id","type","note","velocity","beat","lengthBeats","keyswitch"],
          "additionalProperties":false},
         {"type":"object","properties":{
@@ -197,7 +198,8 @@ const juce::var& midiEventCreateSchema() {
             "velocity":{"type":"integer","minimum":1,"maximum":127},
             "beat":{"type":"number","minimum":0},
             "lengthBeats":{"type":"number","exclusiveMinimum":0},
-            "keyswitch":{"type":"boolean"}},
+            "keyswitch":{"type":"boolean"},
+            "muted":{"type":"boolean"}},
          "required":["type","note","velocity","beat","lengthBeats"],
          "additionalProperties":false},
         {"type":"object","properties":{
@@ -1948,6 +1950,8 @@ juce::var toJson(const MidiEventDto& dto) {
         object->setProperty("beat", dto.beat);
         object->setProperty("lengthBeats", dto.lengthBeats);
         object->setProperty("keyswitch", dto.keyswitch);
+        if (dto.muted)
+            object->setProperty("muted", *dto.muted);
         writeExpressionLane(*object, "pitchExpression", "semitones", dto.pitchExpression);
         writeExpressionLane(*object, "timbreExpression", "value", dto.timbreExpression);
         writeExpressionLane(*object, "pressureExpression", "value", dto.pressureExpression);
@@ -2534,6 +2538,8 @@ std::optional<MidiEventDto> midiEventFromJson(const juce::var& json, Error& erro
         dto.beat = static_cast<double>(json["beat"]);
         dto.lengthBeats = static_cast<double>(json["lengthBeats"]);
         dto.keyswitch = static_cast<bool>(json["keyswitch"]);
+        if (json.hasProperty("muted"))
+            dto.muted = static_cast<bool>(json["muted"]);
         dto.pitchExpression = midiExpressionLaneFromJson(json["pitchExpression"], "semitones");
         dto.timbreExpression = midiExpressionLaneFromJson(json["timbreExpression"], "value");
         dto.pressureExpression = midiExpressionLaneFromJson(json["pressureExpression"], "value");

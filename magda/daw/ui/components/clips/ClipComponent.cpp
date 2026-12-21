@@ -3505,7 +3505,13 @@ void ClipComponent::showContextMenu() {
                 juce::File(magda::audioEventRef(*singleClip).sourceFilePath()).existsAsFile() &&
                 magda::transcription::TranscriptionService::getInstance().isAvailable();
         }
-        menu.addItem(22, "Transcribe to MIDI", canTranscribe);
+        // Plain MIDI stays on one channel; pitch glides make the clip MPE (#3771).
+        {
+            juce::PopupMenu transcribeMenu;
+            transcribeMenu.addItem(29, "Plain MIDI");
+            transcribeMenu.addItem(22, "With Pitch Glides (MPE)");
+            menu.addSubMenu("Transcribe to MIDI", transcribeMenu, canTranscribe);
+        }
 
         // Split into stems (#1288): audio clips only, one item per engine.
         {
@@ -4021,10 +4027,11 @@ void ClipComponent::showContextMenu() {
                 break;
             }
 
-            case 22: {  // Transcribe to MIDI
+            case 22:    // Transcribe to MIDI, with pitch glides
+            case 29: {  // Transcribe to MIDI, plain
                 magda::daw::ui::Toast::showGlobal("Transcribing audio to MIDI...");
                 magda::transcription::TranscriptionService::getInstance().transcribeAudioClip(
-                    clipId_, [](magda::ClipId newClipId, juce::String err) {
+                    clipId_, result == 22, [](magda::ClipId newClipId, juce::String err) {
                         if (newClipId == magda::INVALID_CLIP_ID)
                             magda::daw::ui::Toast::showGlobal(
                                 err.isNotEmpty() ? err : juce::String("Transcription failed"));

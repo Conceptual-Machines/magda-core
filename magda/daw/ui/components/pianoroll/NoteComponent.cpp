@@ -49,6 +49,17 @@ void NoteComponent::paint(juce::Graphics& g) {
         return;
     }
 
+    // A muted note keeps its outline only, so it reads as there but silent.
+    if (muted_) {
+        const auto grey = colour_.withSaturation(0.0f);
+        g.setColour(grey.withAlpha(0.25f));
+        g.fillRoundedRectangle(bounds, CORNER_RADIUS);
+        g.setColour(isSelected_ ? ActiveTheme::getColour(ActiveTheme::TEXT_BRIGHT)
+                                : grey.withAlpha(0.7f));
+        g.drawRoundedRectangle(bounds.reduced(0.5f), CORNER_RADIUS, isSelected_ ? 2.0f : 1.0f);
+        return;
+    }
+
     if (style_ == Style::DrumHit) {
         paintDrumHit(g, bounds);
         return;
@@ -479,6 +490,7 @@ void NoteComponent::updateFromNote(const MidiNote& note, juce::Colour colour) {
     startBeat_ = note.startBeat;
     lengthBeats_ = note.lengthBeats;
     velocity_ = note.velocity;
+    muted_ = note.muted;
     colour_ = colour;
     repaint();
 }

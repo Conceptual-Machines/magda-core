@@ -4430,6 +4430,7 @@ TEST_CASE("Expressive MIDI events and stable ids roundtrip", "[project][serializ
     keyswitch.startBeat = 0.0;
     keyswitch.lengthBeats = 0.25;
     keyswitch.keyswitch = true;
+    keyswitch.muted = true;
     clip.midiNotes.push_back(keyswitch);
 
     MidiCCData cc;
@@ -4472,6 +4473,7 @@ TEST_CASE("Expressive MIDI events and stable ids roundtrip", "[project][serializ
     REQUIRE(loaded->midiNotes.size() == 1);
     REQUIRE(loaded->midiNotes[0].id == 1);
     REQUIRE(loaded->midiNotes[0].keyswitch);
+    REQUIRE(loaded->midiNotes[0].muted);
     REQUIRE(loaded->midiCCData.size() == 1);
     REQUIRE(loaded->midiCCData[0].id == 2);
     REQUIRE(loaded->midiCCData[0].curveType == MidiCurveType::Bezier);

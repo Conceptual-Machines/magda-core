@@ -565,6 +565,11 @@ class PianoRollGridComponent : public juce::Component,
     void clearNoteComponents();
     void updateNoteComponentBounds();
     void rebuildSelectedPitchRows();
+    /// Selected notes by the clip they belong to; the grid may show several clips.
+    std::map<ClipId, std::vector<size_t>> selectedNotesByClip() const;
+    bool selectedNotesAllMuted() const;
+    /// Mutes the selection, or unmutes it when every selected note is muted (#3771).
+    void toggleSelectedNotesMuted();
 
     // Velocity wheel editing (#1706). For a note under the cursor: adjusts the
     // whole selection when the note is part of it, else just that note. The

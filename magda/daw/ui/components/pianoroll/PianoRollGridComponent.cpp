@@ -51,6 +51,7 @@ double timelineLengthBeats(const ClipInfo& clip, double bpm) {
 double timelineEndBeats(const ClipInfo& clip, double bpm) {
     return clip.getEndBeats(bpm);
 }
+
 }  // namespace
 
 PianoRollGridComponent::PianoRollGridComponent() {
@@ -603,6 +604,7 @@ void PianoRollGridComponent::mouseDown(const juce::MouseEvent& e) {
             menu.addItem(11, "Paste", ClipManager::getInstance().hasNotesInClipboard());
             menu.addItem(12, "Duplicate", hasSelection);
             menu.addItem(13, "Delete", hasSelection);
+            menu.addItem(17, selectedNotesAllMuted() ? "Unmute Notes" : "Mute Notes", hasSelection);
             menu.addSeparator();
             addDefaultNoteMenuItems(menu);
             menu.addSeparator();
@@ -680,6 +682,8 @@ void PianoRollGridComponent::mouseDown(const juce::MouseEvent& e) {
                     onDuplicateNotes(clipId_, indices);
                 else if (result == 13 && onDeleteNotes)
                     onDeleteNotes(clipId_, indices);
+                else if (result == 17)
+                    toggleSelectedNotesMuted();
                 else if (result == 14 && onLegatoNotes)
                     onLegatoNotes(clipId_, indices);
                 else if (result == 15)
@@ -1086,6 +1090,8 @@ void PianoRollGridComponent::getAllCommands(juce::Array<juce::CommandID>& comman
     // Context commands this view claims when focused. selectAll means "select
     // all notes in the edited clip" here, vs "select all clips" globally (#25).
     commands.add(CommandIDs::selectAll);
+    // Mutes selected notes; with none selected it falls through to the clip toggle.
+    commands.add(CommandIDs::toggleClipEnabled);
 }
 
 void PianoRollGridComponent::getCommandInfo(juce::CommandID commandID,
@@ -1093,10 +1099,17 @@ void PianoRollGridComponent::getCommandInfo(juce::CommandID commandID,
     if (commandID == CommandIDs::selectAll) {
         result.setInfo("Select All Notes", "Select every note in the edited clip", "Piano Roll", 0);
         result.setActive(clipId_ != INVALID_CLIP_ID);
+    } else if (commandID == CommandIDs::toggleClipEnabled) {
+        result.setInfo("Mute Notes", "Mute or unmute the selected notes", "Piano Roll", 0);
+        result.setActive(!selectedNotesByClip().empty());
     }
 }
 
 bool PianoRollGridComponent::perform(const InvocationInfo& info) {
+    if (info.commandID == CommandIDs::toggleClipEnabled) {
+        toggleSelectedNotesMuted();
+        return true;
+    }
     if (info.commandID != CommandIDs::selectAll)
         return false;
 
@@ -1117,6 +1130,32 @@ bool PianoRollGridComponent::perform(const InvocationInfo& info) {
     }
     repaint();
     return true;
+}
+
+std::map<ClipId, std::vector<size_t>> PianoRollGridComponent::selectedNotesByClip() const {
+    std::map<ClipId, std::vector<size_t>> byClip;
+    for (const auto& nc : noteComponents_)
+        if (nc->isSelected())
+            byClip[nc->getSourceClipId()].push_back(nc->getNoteIndex());
+    return byClip;
+}
+
+bool PianoRollGridComponent::selectedNotesAllMuted() const {
+    const auto byClip = selectedNotesByClip();
+    return !byClip.empty() && std::ranges::all_of(byClip, [](const auto& entry) {
+        const auto* clip = ClipManager::getInstance().getClip(entry.first);
+        return clip != nullptr && allMidiNotesMuted(clip->midiEventState(), entry.second);
+    });
+}
+
+void PianoRollGridComponent::toggleSelectedNotesMuted() {
+    const auto byClip = selectedNotesByClip();
+    if (byClip.empty())
+        return;
+    const bool mute = !selectedNotesAllMuted();
+    CompoundOperationScope scope(mute ? "Mute Notes" : "Unmute Notes");
+    for (const auto& [clipId, indices] : byClip)
+        setMidiNotesMutedWithUndo(clipId, indices, mute);
 }
 
 bool PianoRollGridComponent::keyStateChanged(bool /*isKeyDown*/) {
@@ -2447,6 +2486,8 @@ void PianoRollGridComponent::createNoteComponents() {
                 menu.addItem(11, "Paste", ClipManager::getInstance().hasNotesInClipboard());
                 menu.addItem(12, "Duplicate", hasSelection);
                 menu.addItem(13, "Delete", hasSelection);
+                menu.addItem(17, selectedNotesAllMuted() ? "Unmute Notes" : "Mute Notes",
+                             hasSelection);
                 menu.addSeparator();
                 addDefaultNoteMenuItems(menu);
                 menu.addSeparator();
@@ -2504,6 +2545,8 @@ void PianoRollGridComponent::createNoteComponents() {
                             onDuplicateNotes(clipId, indices);
                         else if (result == 13 && onDeleteNotes)
                             onDeleteNotes(clipId, indices);
+                        else if (result == 17)
+                            toggleSelectedNotesMuted();
                         else if (result == 14 && onLegatoNotes)
                             onLegatoNotes(clipId, indices);
                         else if (result == 15)

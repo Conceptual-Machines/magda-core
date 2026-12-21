@@ -133,3 +133,14 @@ TEST_CASE("MIDI export writes channel pressure and poly aftertouch", "[midi][exp
     REQUIRE(aftertouch.isAftertouch());
     REQUIRE(aftertouch.getAfterTouchValue() == 40);
 }
+
+TEST_CASE("MIDI export leaves out muted notes (#3771)", "[midi][export]") {
+    juce::MidiMessageSequence seq;
+    auto muted = note(1.0, 1.0, 64);
+    muted.muted = true;
+    MidiFileWriter::appendClipInRange(seq, {note(0.0, 1.0, 60), muted}, {}, {}, 0.0, 8.0, 1);
+
+    const auto pairs = pairedNotes(seq);
+    REQUIRE(pairs.size() == 1);
+    CHECK(pairs[0].first == 0.0);
+}
