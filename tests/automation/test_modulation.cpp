@@ -515,6 +515,51 @@ TEST_CASE("TrackManager - Device mod operations", "[modulation][mod][integration
     trackManager.deleteTrack(trackId);
 }
 
+TEST_CASE("Modulators on a drum grid pad's device animate", "[modulation][mod][pads][3767]") {
+    auto& tm = TrackManager::getInstance();
+    tm.clearAllTracks();
+
+    const auto trackId = tm.createTrack("Drums");
+    DeviceInfo grid;
+    grid.name = "Grid";
+    grid.pluginId = "drumgrid";
+    grid.format = PluginFormat::Internal;
+    grid.isInstrument = true;
+    grid.deviceType = DeviceType::Instrument;
+    const auto gridId = tm.addDeviceToTrack(trackId, grid);
+    const auto gridPath = ChainNodePath::topLevelDevice(trackId, gridId);
+    const auto padChainId = tm.ensurePad(gridPath, 0);
+
+    DeviceInfo onPad;
+    onPad.name = "OnPad";
+    onPad.pluginId = "delay";
+    onPad.format = PluginFormat::Internal;
+    const auto padDeviceId = tm.addDeviceToPad(gridPath, padChainId, onPad);
+    REQUIRE(padDeviceId != INVALID_DEVICE_ID);
+    const auto padPath =
+        ChainNodePath::padChain(trackId, gridId, padChainId).withDevice(padDeviceId);
+
+    tm.addMod(padPath, 0, ModType::Random, LFOWaveform::Sine);
+    tm.addMod(padPath, 1, ModType::LFO, LFOWaveform::Sine);
+    for (int mod = 0; mod < 2; ++mod) {
+        tm.setModTriggerMode(padPath, mod, LFOTriggerMode::Free);
+        tm.setModTempoSync(padPath, mod, false);
+        tm.setModRate(padPath, mod, 1.0f);
+    }
+
+    // Past one cycle, so the random modulator has picked a new target.
+    for (int tick = 0; tick < 13; ++tick)
+        tm.updateAllMods(0.1, 120.0, false, false, false, false);
+
+    const auto* device = tm.getDeviceInChainByPath(padPath);
+    REQUIRE(device != nullptr);
+    CHECK(device->mods[0].phase == Catch::Approx(0.3f).margin(0.001));
+    CHECK(device->mods[0].randomCurrent != ModInfo{}.randomCurrent);
+    CHECK(device->mods[1].phase == Catch::Approx(0.3f).margin(0.001));
+
+    tm.clearAllTracks();
+}
+
 TEST_CASE("TrackManager - Rack vs Device macro isolation", "[modulation][macro][integration]") {
     auto& trackManager = TrackManager::getInstance();
 
