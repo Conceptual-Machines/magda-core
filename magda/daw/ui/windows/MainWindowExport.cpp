@@ -23,6 +23,7 @@
 #include "core/TechnicalText.hpp"
 #include "core/TrackManager.hpp"
 #include "engine/AudioEngine.hpp"
+#include "engine/OfflineRenderRefusal.hpp"
 #include "engine/host/StemRender.hpp"
 #include "project/ProjectManager.hpp"
 
@@ -289,10 +290,24 @@ std::vector<OfflineRenderRequest> stemRequests(const OfflineRenderRequest& base,
     return requests;
 }
 
+/** @brief Tells the user why @p engine cannot export now; false when it can. */
+bool refuseExport(const AudioEngine& engine) {
+    const auto why = offlineRenderRefusal(engine);
+    if (why.isEmpty())
+        return false;
+    juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,
+                                           tr("dialogs.export_audio"), why);
+    return true;
+}
+
 /** @brief Render @p requests, after the capture pass when hardware inserts need one (#1623). */
 void startAudioExport(AudioEngine* engine, std::vector<OfflineRenderRequest> requests,
                       const juce::String& title, const juce::String& successMessage,
                       double startSeconds, double endSeconds, bool resumePlayback) {
+    // Recording may have started while the file was being chosen.
+    if (refuseExport(*engine))
+        return;
+
     auto* captureService = engine->getInsertRenderCapture();
 
     auto launchRender = [engine, requests, title, successMessage, resumePlayback,
@@ -377,6 +392,9 @@ void MainWindow::performExport(const ExportAudioDialog::Settings& settings, Audi
                                                tr("dialogs.error.export_no_edit"));
         return;
     }
+
+    if (refuseExport(*engine))
+        return;
 
     launchAudioExport(settings, engine, selection);
 }

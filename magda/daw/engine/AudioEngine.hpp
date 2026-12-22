@@ -536,6 +536,7 @@ class AudioEngine : public AudioEngineListener {
     virtual InsertRenderCapture* getInsertRenderCapture() = 0;
 
     // ===== Offline Rendering =====
+    /// Null while recording, since a session ends a take (#3781).
     virtual std::unique_ptr<OfflineRenderSession> createOfflineRenderSession(
         bool resumePlaybackWhenFinished) = 0;
 

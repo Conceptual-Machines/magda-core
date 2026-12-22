@@ -415,6 +415,10 @@ while the project is played and edited, so its revision is checked only at
 start. An existing target is replaceable
 only when the request says `replace`.
 
+An offline render would end a take, so while the transport records,
+`engine.renderRange`, `tracks.freeze`, `tracks.bounce`, `analysis.measure` and a
+`clips.join` that renders are refused with `conflict` before a job starts (#3781).
+
 `analysis.measure` renders an explicit beat or time `range` of the mix offline
 and measures it, as a job (#3485). It is the mixing analysis the app runs from
 the mixer. With `depth` `tracks` (the default) it renders the master and every
@@ -430,10 +434,11 @@ so only the bands under 11 kHz are measured; `fullBandwidth` renders at
 frequency range and a severity from 0 to 1. `timeline` slices the master into
 `segments` (16) by `startBeat` and `endBeat`. Up to four absolute
 `references` paths are measured as master fingerprints at their own rate.
-The render stops playback while it runs, so the operation is control-access and
-needs `edit`. It is refused while the app's own analysis, a render or a capture
-runs, a change to the project during the job fails it, and a result over 60 KiB
-fails it with a request to measure fewer tracks at once.
+The render stops playback while it runs and starts it again when it ends, so the
+operation is control-access and needs `edit`. It is refused while the transport
+records, and while the app's own analysis, a render or a capture runs. A change
+to the project during the job fails it, and a result over 60 KiB fails it with a
+request to measure fewer tracks at once.
 
 `analysis.measurePass` measures what the user just heard (#3487): the latest
 pass the transport finished playing, read from the recent-audio buffer with no

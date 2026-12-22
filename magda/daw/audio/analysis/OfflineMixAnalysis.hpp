@@ -95,8 +95,9 @@ class OfflineMixAnalysis {
     /**
      * Kick off an offline analysis. Call on the MESSAGE thread. Returns
      * immediately (with a CancelToken; set it to abort); onProgress / onMeasured /
-     * onComplete fire on the message thread. If the engine has no edit, onComplete
-     * is called synchronously with an error and a null token is returned.
+     * onComplete fire on the message thread. If the engine has no edit or is recording,
+     * onComplete is called synchronously with an error and a null token is returned.
+     * Playback the render stopped starts again when it ends.
      * onMeasured (optional) delivers the measured data on success. A given @p cancel is
      * the one returned.
      */

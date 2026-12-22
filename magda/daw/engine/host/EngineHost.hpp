@@ -482,7 +482,7 @@ class EngineHost {
      * @brief An offline render over this host's devices (#2555).
      *
      * The live callback is off and publishes are held until the session is
-     * destroyed. Message thread.
+     * destroyed. Null while recording (#3781). Message thread.
      */
     std::unique_ptr<OfflineRenderSession> createOfflineRenderSession(
         bool resumePlaybackWhenFinished);

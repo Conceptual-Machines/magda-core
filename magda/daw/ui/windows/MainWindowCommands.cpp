@@ -36,6 +36,7 @@
 #include "core/TempoAutomationCommands.hpp"
 #include "core/ViewModeController.hpp"
 #include "engine/AudioEngine.hpp"
+#include "engine/OfflineRenderRefusal.hpp"
 #include "project/ProjectManager.hpp"
 #include "unreleased_features.hpp"
 
@@ -1736,6 +1737,10 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
             auto* engine = getAudioEngine();
             if (!engine || selectedClips.empty())
                 return true;
+            if (const auto why = offlineRenderRefusal(*engine); why.isNotEmpty()) {
+                daw::ui::Toast::showGlobal(why, 5000);
+                return true;
+            }
 
             std::vector<ClipId> audioClips;
             for (auto cid : selectedClips) {
@@ -1776,6 +1781,10 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
             const auto& state = mainView->getTimelineController().getState();
             if (!state.selection.isActive() || state.selection.visuallyHidden)
                 return true;
+            if (const auto why = offlineRenderRefusal(*engine); why.isNotEmpty()) {
+                daw::ui::Toast::showGlobal(why, 5000);
+                return true;
+            }
 
             auto visibleTracks = TrackManager::getInstance().getVisibleTracks(
                 ViewModeController::getInstance().getViewMode());

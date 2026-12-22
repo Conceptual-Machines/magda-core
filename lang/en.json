@@ -511,6 +511,9 @@
     "alert.replace_button": "Replace",
     "error.no_stems": "There are no tracks to export: every track is muted or off."
   },
+  "render": {
+    "refused_recording": "Stop recording first. Rendering would end the take."
+  },
   "mix_analysis": {
     "cleanup_failed": "Cleaning up after mix analysis failed."
   },

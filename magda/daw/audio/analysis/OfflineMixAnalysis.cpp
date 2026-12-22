@@ -20,6 +20,8 @@ namespace magda::daw::audio {
 
 namespace {
 
+constexpr auto kRecordingRefusal = "Stop recording before analysing the mix.";
+
 // Load an audio file into an in-memory buffer. Returns false on read failure.
 bool loadAudio(juce::AudioFormatManager& fm, const juce::File& file, juce::AudioBuffer<float>& out,
                double& sampleRateOut) {
@@ -114,10 +116,19 @@ class MessageThreadRenderSession {
         }
     }
 
-    bool open() {
-        return runOnMessageThreadBlocking(
-                   [this]() { session_ = engine_.createOfflineRenderSession(false); }) &&
-               session_ != nullptr;
+    /// Why the session did not open; empty when it did.
+    std::string open() {
+        bool recording = false;
+        const bool ran = runOnMessageThreadBlocking([this, &recording]() {
+            // Opening a session ends a take, and one may have begun since start() looked (#3781).
+            recording = engine_.isRecording();
+            if (!recording)
+                session_ = engine_.createOfflineRenderSession(engine_.isPlaying());
+        });
+        if (recording)
+            return kRecordingRefusal;
+        return ran && session_ != nullptr ? std::string()
+                                          : "Could not prepare the edit for offline analysis.";
     }
 
     std::unique_ptr<OfflineRenderTask> createTask(const OfflineRenderRequest& request) {
@@ -253,9 +264,9 @@ class AnalysisJob : public juce::Thread {
         base.tailSeconds = 2.0;
 
         MessageThreadRenderSession renderSession(engine_);
-        if (!renderSession.open()) {
+        if (auto refusal = renderSession.open(); !refusal.empty()) {
             err.hasError = true;
-            err.error = "Could not prepare the edit for offline analysis.";
+            err.error = std::move(refusal);
             return err;
         }
 
@@ -459,10 +470,11 @@ OfflineMixAnalysis::CancelToken OfflineMixAnalysis::start(AudioEngine& engine, R
                                                           CompletionFn onComplete,
                                                           MeasuredFn onMeasured,
                                                           CancelToken cancel) {
-    if (!engine.hasActiveEdit()) {
+    const bool hasEdit = engine.hasActiveEdit();
+    if (!hasEdit || engine.isRecording()) {
         Result r;
         r.hasError = true;
-        r.error = "No active edit to analyse.";
+        r.error = hasEdit ? kRecordingRefusal : "No active edit to analyse.";
         if (onComplete)
             onComplete(std::move(r));
         return nullptr;

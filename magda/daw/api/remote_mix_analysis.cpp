@@ -22,6 +22,7 @@
 #include "remote_handlers.hpp"
 #include "remote_jobs.hpp"
 #include "track_api.hpp"
+#include "transport_api.hpp"
 
 namespace magda::remote::handlers {
 namespace {
@@ -198,6 +199,9 @@ HandlerResult analysisMeasure(MagdaApi& api, const juce::var& input,
         MixAnalysisService::getInstance().busyMode() == MixAnalysisService::Mode::Offline)
         return HandlerResult::fail(ErrorCode::Conflict,
                                    "the app is analysing the mix; try again when it ends");
+    if (api.transport().isRecording())
+        return HandlerResult::fail(ErrorCode::Conflict,
+                                   "the transport is recording; stop recording first");
 
     daw::audio::OfflineMixAnalysis::Request request;
     request.depth = input["depth"].toString() == "master"
