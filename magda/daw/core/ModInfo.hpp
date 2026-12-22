@@ -328,7 +328,8 @@ struct ModInfo {
     float envReleaseCurve = 0.0f;
 
     // ADSR runtime state (not serialized)
-    int envStage = 0;  // Current ADSR stage ordinal, for the UI display
+    // The engine's AdsrStage ordinal, for the UI (TrackManager::setModLiveValue)
+    int envStage = 0;
 
     // Random modulator settings (type == Random; serialized).
     // Timing reuses
@@ -341,9 +342,7 @@ struct ModInfo {
     float randomStepDepth = 1.0f;  // 0..1, range of variation per step
 
     // Random modulator runtime state (not serialized). Drives the MAGDA-side
-    // visual simulation in TrackManager::updateAllMods so the editor preview
-    // keeps animating between audio-thread updates (the audio Random modifier only
-    // advances while the playback graph is processing).
+    // visual simulation in TrackManager::updateAllMods.
     float randomCurrent = 0.5f;
     float randomPrev = 0.5f;
     float randomDiff = 0.0f;

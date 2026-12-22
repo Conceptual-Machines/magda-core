@@ -150,7 +150,8 @@ class RuntimeStateFactory {
      * hand-built ParamKey carries -- index 0 is the modifier's own Rate
      * parameter, so a default-index key would ask about the rate rather
      * than the output. modifierKeyFor() builds the right shape from a
-     * ControlTarget so callers don't have to choose.
+     * ControlTarget so callers don't have to choose. An envelope's level and
+     * stage are the same key at kEnvelopeLevel and kEnvelopeStage.
      *
      * Shaped as one question rather than a createValueTap() beside the
      * others because of scale: a plan has hundreds of ops and a host with a

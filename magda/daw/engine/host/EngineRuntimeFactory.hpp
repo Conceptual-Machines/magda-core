@@ -24,6 +24,7 @@
 #include "io/LiveInput.hpp"
 #include "io/LiveInsert.hpp"
 #include "launch/SessionLauncher.hpp"
+#include "param/ParamKey.hpp"
 
 /**
  * @file EngineRuntimeFactory.hpp
@@ -137,6 +138,12 @@ class EngineRuntimeFactory final : public engine::RuntimeStateFactory {
         return externals_ != nullptr ? externals_->loading() : 0;
     }
 
+    /// Names the values the app reads back (RuntimeStateFactory::valuesToTap). Asked at every
+    /// structural publish, on the publishing thread; set before the first.
+    void tapValuesWith(std::function<std::vector<engine::ParamKey>()> wanted) {
+        valuesToTap_ = std::move(wanted);
+    }
+
     /// Record what reaches every device this makes from now on (#2568). Set
     /// before the first publish, and only when the trace is switched on: a
     /// device already made is not wrapped retrospectively.
@@ -164,6 +171,9 @@ class EngineRuntimeFactory final : public engine::RuntimeStateFactory {
     std::set<engine::DeviceKey> devicesToRebuild() override;
     std::unique_ptr<engine::LevelTap> createMeter(const engine::OpKey& key) override;
     std::unique_ptr<engine::NoteOnTap> createNoteOnTap(const engine::OpKey& key) override;
+    std::vector<engine::ParamKey> valuesToTap() override {
+        return valuesToTap_ ? valuesToTap_() : std::vector<engine::ParamKey>{};
+    }
     std::unique_ptr<engine::EngineAudioSource> createClipAudioSource(TrackId trackId) override;
     std::unique_ptr<engine::EngineMidiSource> createClipMidiSource(TrackId trackId) override;
     std::unique_ptr<engine::EngineAudioSource> createSessionAudioSource(TrackId trackId) override;
@@ -192,6 +202,7 @@ class EngineRuntimeFactory final : public engine::RuntimeStateFactory {
     InsertRouter routeInsert_;
     InsertWrapper wrapInsert_;
     DeviceStateReporter reportDeviceState_;
+    std::function<std::vector<engine::ParamKey>()> valuesToTap_;
 
     /// Held by the reporters handed to devices, so one outliving the factory finds it gone.
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
 #include <cmath>
 #include <magda/sdk/lockfree/SidechainTriggerBus.hpp>
 #include <set>
@@ -728,6 +729,18 @@ void TrackManager::setModEnabled(const ChainNodePath& path, int modIndex, bool e
     notifyTrackDevicesChanged(path.trackId);
 }
 
+void TrackManager::setModLiveValue(const ChainNodePath& path, ModId modId, ModType type,
+                                   float value, int envStage) {
+    auto node = resolveChainNode(path);
+    if (node.mods == nullptr)
+        return;
+    const auto mod = std::ranges::find(*node.mods, modId, &ModInfo::id);
+    if (mod == node.mods->end() || mod->type != type)
+        return;
+    mod->value = value;
+    mod->envStage = envStage;
+}
+
 void TrackManager::addModPage(const ChainNodePath& path) {
     auto node = resolveChainNode(path);
     if (!node.valid())
@@ -918,12 +931,8 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
         }
 
         if (mod.type == ModType::Envelope) {
-            // The ADSR is generated on the audio thread; here we only maintain
-            // `running` so applyADSRProperties can open/close the gate (note-on
-            // opens it, all-notes-off starts the release). Free mode keeps the
-            // gate open so the engine free-cycles A-D-R. The value/stage shown
-            // in the UI are overlaid from the live modifier, not simulated
-            // here, so there is no phase advance.
+            // Only `running` is kept here. The value and stage are the engine's
+            // (setModLiveValue).
             if (mod.triggerMode == LFOTriggerMode::Free) {
                 mod.running = true;
             } else {
@@ -1052,12 +1061,9 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
         }
 
         if (mod.type == ModType::Random) {
-            // The audio Random modifier only advances while the playback graph is
-            // processing, so its value freezes when the transport is stopped.
-            // Simulate it here for the editor preview: a phase ramp at `rate`, a fresh
-            // random target each time the phase wraps, and a shape-driven
-            // hold->ramp between targets. The live audio value is overlaid on
-            // top (syncLFOValuesToVisuals) when the graph is running.
+            // A preview of the engine's walk rather than a reading of it: a phase ramp at
+            // `rate`, a fresh random target each time the phase wraps, and a shape-driven
+            // hold->ramp between targets.
             bool triggerRequested = computeTriggerRequest(mod, inputs);
             if (shouldApplyTrigger(mod, triggerRequested)) {
                 mod.phase = 0.0f;
@@ -1143,6 +1149,15 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
             for (auto& mod : device.mods) {
                 changed |= updateMod(mod, deviceMidiTriggered, deviceMidiNoteOff, deviceAudioPeak,
                                      device.macros, device.mods);
+            }
+            if (device.pads) {
+                for (auto& pad : device.pads->chains) {
+                    for (auto& padElement : pad.elements) {
+                        // The grid's own sidechain is not its pads'.
+                        changed |= updateElementMods(padElement, midiTriggered, midiNoteOff,
+                                                     audioPeak, ownerTrackId);
+                    }
+                }
             }
         } else if (isRack(element)) {
             RackInfo& rack = magda::getRack(element);
