@@ -3220,7 +3220,7 @@ OperationRegistry::OperationRegistry() {
         "Render a range of the mix offline and measure it: per track and for the master, "
         "loudness (LUFS, LRA), peaks, dynamics, stereo image, tonal balance and 1/3-octave "
         "bands; masking between tracks; a loudness timeline in beats; optional reference files. "
-        "Stops playback while it renders; runs as a job",
+        "Pauses playback while it renders and is refused while recording; runs as a job",
         OperationAccess::Control, &handlers::analysisMeasure, operationInputSchema(R"json({
             "type":"object",
             "properties":{

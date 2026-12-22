@@ -5267,6 +5267,8 @@ void EngineHost::unloadDevicesBakedInto(TrackId trackId) {
 
 std::unique_ptr<OfflineRenderSession> EngineHost::createOfflineRenderSession(
     bool resumePlaybackWhenFinished) {
+    if (isRecording())
+        return nullptr;
     return createEngineOfflineRenderSession(*impl_, resumePlaybackWhenFinished);
 }
 

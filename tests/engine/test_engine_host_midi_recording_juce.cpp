@@ -213,6 +213,7 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
         magda::test::runWithCleanJuceState([this] { armedSessionSlotFollowsNativePunchWindow(); });
         magda::test::runWithCleanJuceState([this] { enablingPunchOutStopsOngoingRecording(); });
         magda::test::runWithCleanJuceState([this] { movedPunchInReschedulesWaitingSlot(); });
+        magda::test::runWithCleanJuceState([this] { renderSessionWaitsForTheTake(); });
         magda::test::runWithCleanJuceState([this] { punchOutCancelsSlotWaitingForNextBar(); });
     }
 
@@ -286,6 +287,31 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
                 expectWithinAbsoluteError(clips[0].midiNotes[0].lengthBeats, 0.03, 0.001);
             }
         }
+        host.stop();
+        devices.closeAudioDevice();
+    }
+
+    void renderSessionWaitsForTheTake() {
+        beginTest("an offline render session is refused while recording (#3781)");
+        PumpDeviceManager devices;
+        expect(open(devices), "fake device opens");
+        if (devices.device == nullptr)
+            return;
+        const auto trackId = magda::TrackManager::getInstance().createTrack("Take");
+        preparePunchTrack(trackId);
+        magda::daw::engine_host::EngineHost host;
+        host.registerVirtualMidiSource("keyboard");
+        host.start(devices);
+        settle();
+        expect(host.startMidiRecording(0.0));
+        devices.device->pump();
+
+        expect(host.createOfflineRenderSession(false) == nullptr);
+        expect(host.isRecording(), "the take goes on");
+
+        host.stopMidiRecording();
+        settle();
+        expect(host.createOfflineRenderSession(false) != nullptr);
         host.stop();
         devices.closeAudioDevice();
     }

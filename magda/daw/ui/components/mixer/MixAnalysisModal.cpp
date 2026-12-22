@@ -148,6 +148,8 @@ MixAnalysisModal::MixAnalysisModal(MixAnalysisService::Mode mode) : mode_(mode) 
     auto& svc = MixAnalysisService::getInstance();
     const bool haveCached = svc.cached(mode_).has_value();
     const bool busyOrCapturing = svc.isBusy() || svc.isCapturing();
+    if (haveCached && !busyOrCapturing)
+        svc.clearLastError();  // an earlier run's, which would hide the findings
     if (!haveCached && !busyOrCapturing) {
         if (mode_ == MixAnalysisService::Mode::Live)
             svc.startLiveCapture();
@@ -186,10 +188,11 @@ MixAnalysisModal::State MixAnalysisModal::deriveState() const {
         return State::Listening;
     if (svc.isBusy())
         return State::Loading;
-    if (svc.cached(mode_).has_value())
-        return State::Results;
+    // Before the cache: a refused re-run says why instead of showing the old findings.
     if (svc.lastError().isNotEmpty())
         return State::Error;
+    if (svc.cached(mode_).has_value())
+        return State::Results;
     return State::Idle;  // nothing running / cached -> stopped or not started
 }
 
