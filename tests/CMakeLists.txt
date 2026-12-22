@@ -612,6 +612,10 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES engine/test_value_taps.cpp)
     # The host copying them into the model for the envelope and follower displays.
     list(APPEND TEST_SOURCES engine/test_modifier_readouts.cpp)
+    # A Drum Grid's modifiers and macros reaching its pads. ParamLinkResolver builds into
+    # magda_daw_app, so the test needs it directly.
+    list(APPEND TEST_SOURCES engine/test_pad_modulation_scope.cpp)
+    list(APPEND TEST_SOURCES ../magda/daw/ui/components/chain/params/ParamLinkResolver.cpp)
     list(APPEND TEST_SOURCES engine/test_tempo_map.cpp)
     list(APPEND TEST_SOURCES engine/test_transport_clock.cpp)
     # What crosses between the transport and a Link session (#3189).

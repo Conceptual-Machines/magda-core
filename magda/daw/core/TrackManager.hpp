@@ -1215,6 +1215,8 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void addMod(const ChainNodePath& path, int slotIndex, ModType type,
                 LFOWaveform waveform = LFOWaveform::Sine, const juce::String& extensionType = {});
     void removeMod(const ChainNodePath& path, int modIndex);
+    /// Links at 100%, so a target picked from a menu is heard at once. An existing link keeps
+    /// its amount.
     void setModTarget(const ChainNodePath& path, int modIndex, const ControlTarget& target);
     void setModLinkAmount(const ChainNodePath& path, int modIndex, const ControlTarget& target,
                           float amount);

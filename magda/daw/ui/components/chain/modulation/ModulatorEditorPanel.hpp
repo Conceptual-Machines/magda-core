@@ -432,11 +432,6 @@ class ModulatorEditorPanel : public juce::Component,
     // highlight + touch-suppression that plugin-param sliders already use.
     void setOwnerPath(magda::TrackId trackId, const magda::ChainNodePath& devicePath);
 
-    // Set a resolver for getting parameter names from device/param IDs
-    void setParamNameResolver(std::function<juce::String(magda::DeviceId, int)> resolver) {
-        paramNameResolver_ = std::move(resolver);
-    }
-
     // Set the selected mod index (-1 for none)
     void setSelectedModIndex(int index);
     int getSelectedModIndex() const {
@@ -631,7 +626,6 @@ class ModulatorEditorPanel : public juce::Component,
     bool controlsPageReplaced() const {
         return isFollowerMode_ || isExtensionMode_;
     }
-    std::function<juce::String(magda::DeviceId, int)> paramNameResolver_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ModulatorEditorPanel)
 };

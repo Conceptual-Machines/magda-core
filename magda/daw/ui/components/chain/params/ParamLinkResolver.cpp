@@ -288,6 +288,12 @@ bool isInScopeOf(const magda::ChainNodePath& devicePath, const magda::ChainNodeP
     if (parentPath.isTrackLevel)
         return true;
 
+    // A Drum Grid reaches its pads, whose paths name it by device id instead of descending
+    // through its own path.
+    if (devicePath.isPadOwned() && !parentPath.isPostFx() && !parentPath.isMixerAnalysis() &&
+        parentPath.getDeviceId() == devicePath.getPadOwnerDeviceId())
+        return true;
+
     // Top-level device parent: only that exact device is in scope.
     if (parentPath.topLevelDeviceId != magda::INVALID_DEVICE_ID) {
         return devicePath.topLevelDeviceId == parentPath.topLevelDeviceId;

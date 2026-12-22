@@ -9,21 +9,12 @@
 #include "core/AutomationManager.hpp"
 #include "core/ClipManager.hpp"
 #include "core/UndoManager.hpp"
+#include "modulation/ModulationOwnerPath.hpp"
 #include "state/TimelineController.hpp"
 
 namespace magda::daw::ui {
 
 namespace {
-
-/** Innermost rack enclosing the device path (matches ctx.rackMods' owner). */
-magda::ChainNodePath enclosingRackPath(const magda::ChainNodePath& devicePath) {
-    auto path = devicePath;
-    path.isTrackLevel = false;
-    path.topLevelDeviceId = magda::INVALID_DEVICE_ID;
-    while (!path.steps.empty() && !magda::isRackStep(path.steps.back().type))
-        path.steps.pop_back();
-    return path;
-}
 
 void collectFromScope(const magda::ModArray* mods, const magda::ChainNodePath& scopePath,
                       const magda::ControlTarget& target, BakeableModLinks& out) {
@@ -47,7 +38,7 @@ BakeableModLinks collectBakeableModLinks(const ParamLinkContext& ctx,
                                          const magda::ControlTarget& target) {
     BakeableModLinks out;
     collectFromScope(ctx.deviceMods, ctx.devicePath, target, out);
-    collectFromScope(ctx.rackMods, enclosingRackPath(ctx.devicePath), target, out);
+    collectFromScope(ctx.rackMods, enclosingModulationOwner(ctx.devicePath), target, out);
     collectFromScope(ctx.trackMods, magda::ChainNodePath::trackLevel(ctx.devicePath.trackId),
                      target, out);
     return out;

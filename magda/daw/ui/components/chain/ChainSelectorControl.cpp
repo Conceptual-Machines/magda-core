@@ -3,9 +3,12 @@
 
 #include "ChainSelectorControl.hpp"
 
+#include <utility>
+
 #include "core/TrackManager.hpp"
 #include "modulation/MacroKnobComponent.hpp"
 #include "modulation/ModKnobComponent.hpp"
+#include "modulation/ModulationOwnerPath.hpp"
 #include "params/ParamLinkResolver.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 
@@ -120,18 +123,15 @@ std::optional<float> ChainSelectorControl::modulatedValue() const {
     if (track == nullptr)
         return std::nullopt;
 
-    // The track's own, then each rack from the outermost in to this one.
+    // The track's own, then this rack and each owner around it.
     std::vector<const magda::MacroArray*> macros{&track->macros};
     std::vector<const magda::ModArray*> mods{&track->mods};
-    for (std::size_t i = 0; i < rackPath_.steps.size(); ++i) {
-        if (rackPath_.steps[i].type != magda::ChainStepType::Rack)
-            continue;
-        auto path = rackPath_;
-        path.steps.resize(i + 1);
-        if (const auto* rack = tracks.getRackByPath(path)) {
-            macros.push_back(&rack->macros);
-            mods.push_back(&rack->mods);
-        }
+    for (auto path = rackPath_; path.isValid(); path = enclosingModulationOwner(path.parent())) {
+        const auto owner = std::as_const(tracks).resolveChainNode(path);
+        if (!owner.valid())
+            break;
+        macros.push_back(owner.macros);
+        mods.push_back(owner.mods);
     }
 
     const auto target = magda::ControlTarget::rackChainSelector(rackPath_);

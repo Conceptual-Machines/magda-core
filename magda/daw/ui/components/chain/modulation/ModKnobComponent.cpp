@@ -621,7 +621,7 @@ void ModKnobComponent::showContextMenu() {
                     if (!safeThis->currentMod_.getLink(t)) {
                         magda::ModLink link;
                         link.target = t;
-                        link.amount = 0.0f;
+                        link.amount = 1.0f;
                         safeThis->currentMod_.links.push_back(link);
                     }
                     safeThis->repaint();
