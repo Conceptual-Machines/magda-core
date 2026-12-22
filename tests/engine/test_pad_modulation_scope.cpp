@@ -159,3 +159,30 @@ TEST_CASE("A link to a pad device is named by its parameter", "[engine][pads][mo
     for (const auto* grid : {&project.top, &project.nested})
         CHECK(getDisplayNameForTarget(ControlTarget::pluginParam(grid->onPad, 0)) == "Amount");
 }
+
+TEST_CASE("A selected modulator is read from its owner, not the nearest rack",
+          "[engine][pads][modulation]") {
+    Project project;
+    auto& model = project.model;
+    const auto padRack =
+        project.top.padChain.withRack(model.addRackToChainByPath(project.top.padChain));
+    model.addMod(project.top.path, 0, ModType::LFO, LFOWaveform::Sine);
+    model.addMod(padRack, 0, ModType::LFO, LFOWaveform::Sine);
+
+    for (const auto& owner : {project.top.path, padRack}) {
+        const auto node = std::as_const(model).resolveChainNode(owner);
+        REQUIRE(node.valid());
+
+        ModSelection mod;
+        mod.parentPath = owner;
+        mod.modIndex = 0;
+        CHECK(magda::daw::ui::resolveModPtr(mod) == &node.mods->front());
+        mod.modIndex = static_cast<int>(node.mods->size());
+        CHECK(magda::daw::ui::resolveModPtr(mod) == nullptr);
+
+        MacroSelection macro;
+        macro.parentPath = owner;
+        macro.macroIndex = 0;
+        CHECK(magda::daw::ui::resolveMacroPtr(macro) == &node.macros->front());
+    }
+}

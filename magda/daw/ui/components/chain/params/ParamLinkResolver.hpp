@@ -83,26 +83,11 @@ float totalLinkOffset(const magda::ControlTarget& target,
                       const std::vector<const magda::MacroArray*>& macros,
                       const std::vector<const magda::ModArray*>& mods);
 
-/**
- * @brief Resolve a ModSelection to a concrete ModInfo pointer.
- *
- * Uses the parentPath in the selection to decide whether the mod is
- * device-level or rack-level, then validates the index.
- */
-const magda::ModInfo* resolveModPtr(const magda::ModSelection& sel,
-                                    const magda::ChainNodePath& devicePath,
-                                    const magda::ModArray* deviceMods,
-                                    const magda::ModArray* rackMods,
-                                    const magda::ModArray* trackMods = nullptr);
+/// The modifier @p sel names, looked up on the node that owns it; null when it is gone.
+const magda::ModInfo* resolveModPtr(const magda::ModSelection& sel);
 
-/**
- * @brief Resolve a MacroSelection to a concrete MacroInfo pointer.
- */
-const magda::MacroInfo* resolveMacroPtr(const magda::MacroSelection& sel,
-                                        const magda::ChainNodePath& devicePath,
-                                        const magda::MacroArray* deviceMacros,
-                                        const magda::MacroArray* rackMacros,
-                                        const magda::MacroArray* trackMacros = nullptr);
+/// The macro @p sel names, looked up on the node that owns it; null when it is gone.
+const magda::MacroInfo* resolveMacroPtr(const magda::MacroSelection& sel);
 
 /**
  * @brief Check if a device path is within the scope of a parent path.
