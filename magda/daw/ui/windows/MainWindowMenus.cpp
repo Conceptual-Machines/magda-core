@@ -19,6 +19,7 @@
 #include "../dialogs/settings/SettingsWindow.hpp"
 #include "../state/TimelineController.hpp"
 #include "../state/TimelineEvents.hpp"
+#include "../utils/OverwritePrompt.hpp"
 #include "../views/MainView.hpp"
 #include "../views/MixerView.hpp"
 #include "MainWindow.hpp"
@@ -169,6 +170,25 @@ void savedAs(bool saved) {
     config.addRecentProject(projectManager.getCurrentProjectFile().getFullPathName().toStdString());
     config.save();
     MenuManager::getInstance().menuItemsChanged();
+}
+
+/** @brief Saves to the path a Save As dialog returned, asking first if that replaces a project the
+ *  dialog did not ask about. */
+void saveAsChosen(const juce::File& chosen) {
+    if (chosen.getFullPathName().isEmpty())
+        return;  // User cancelled
+
+    const auto file = daw::ui::withSaveExtension(chosen, ".mgd");
+    auto save = [file] { ProjectManager::getInstance().saveProjectInBackground(file, savedAs); };
+
+    const auto replaced = ProjectManager::getInstance().projectReplacedUnasked(file, chosen);
+    if (replaced == juce::File{}) {
+        save();
+        return;
+    }
+    daw::ui::askToOverwrite(
+        tr("dialogs.overwrite_project.title"),
+        tr("dialogs.overwrite_project.body").replace("{0}", replaced.getFullPathName()), save);
 }
 
 }  // namespace
@@ -721,18 +741,9 @@ void MainWindow::setupMenuCallbacks() {
                          juce::FileBrowserComponent::warnAboutOverwriting;
 
             fileChooser_->launchAsync(flags, [this](const juce::FileChooser& chooser) {
-                auto file = chooser.getResult();
+                const auto chosen = chooser.getResult();
                 fileChooser_.reset();
-
-                if (!file.getFullPathName().isNotEmpty())
-                    return;  // User cancelled
-
-                // Ensure .mgd extension
-                if (!file.hasFileExtension(".mgd")) {
-                    file = file.withFileExtension(".mgd");
-                }
-
-                ProjectManager::getInstance().saveProjectInBackground(file, savedAs);
+                saveAsChosen(chosen);
             });
             return;
         }
@@ -770,18 +781,9 @@ void MainWindow::setupMenuCallbacks() {
                      juce::FileBrowserComponent::warnAboutOverwriting;
 
         fileChooser_->launchAsync(flags, [this](const juce::FileChooser& chooser) {
-            auto file = chooser.getResult();
+            const auto chosen = chooser.getResult();
             fileChooser_.reset();
-
-            if (!file.getFullPathName().isNotEmpty())
-                return;  // User cancelled
-
-            // Ensure .mgd extension
-            if (!file.hasFileExtension(".mgd")) {
-                file = file.withFileExtension(".mgd");
-            }
-
-            ProjectManager::getInstance().saveProjectInBackground(file, savedAs);
+            saveAsChosen(chosen);
         });
     };
 
@@ -961,24 +963,20 @@ void MainWindow::setupMenuCallbacks() {
                      juce::FileBrowserComponent::warnAboutOverwriting;
 
         fileChooser_->launchAsync(flags, [this](const juce::FileChooser& chooser) {
-            auto file = chooser.getResult();
+            const auto chosen = chooser.getResult();
             fileChooser_.reset();
 
-            if (!file.getFullPathName().isNotEmpty())
-                return;  // User cancelled
-
-            if (!file.hasFileExtension(".dawproject"))
-                file = file.withFileExtension(".dawproject");
-
-            auto& projectManager = ProjectManager::getInstance();
-            if (!projectManager.exportDawProject(file)) {
+            daw::ui::writeChosenFile(chosen, ".dawproject", [](const juce::File& file) {
+                auto& projectManager = ProjectManager::getInstance();
+                if (projectManager.exportDawProject(file))
+                    return;
                 juce::AlertWindow::showMessageBoxAsync(
                     juce::AlertWindow::WarningIcon,
                     tr("action.export")
                         .replace("{0}",
                                  magda::technicalText(magda::TechnicalTextToken::DawProject)),
                     tr("dialogs.error.export_failed") + " " + projectManager.getLastError());
-            }
+            });
         });
     };
 
