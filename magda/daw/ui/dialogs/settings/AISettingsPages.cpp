@@ -28,6 +28,7 @@
 #include "../../themes/DialogLookAndFeel.hpp"
 #include "../../themes/FontManager.hpp"
 #include "../../utils/ModelDownloadText.hpp"
+#include "../../utils/OverwritePrompt.hpp"
 #include "SettingsSections.hpp"
 #include "SettingsToolbar.hpp"
 #include "magda/agents/command_model_downloader.hpp"
@@ -905,11 +906,13 @@ class AISettingsPages::LocalPage : public juce::Component, private juce::Timer {
             juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles |
                 juce::FileBrowserComponent::warnAboutOverwriting,
             [this](const juce::FileChooser& fc) {
-                const auto result = fc.getResult();
-                if (result == juce::File())
-                    return;
-                ModelDownloadManager::getInstance().start(result.withFileExtension("gguf"));
-                refreshDownload();
+                daw::ui::writeChosenFile(
+                    fc.getResult(), ".gguf",
+                    [page = juce::Component::SafePointer<LocalPage>(this)](const juce::File& file) {
+                        ModelDownloadManager::getInstance().start(file);
+                        if (page != nullptr)
+                            page->refreshDownload();
+                    });
             });
     }
 

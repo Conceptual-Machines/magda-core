@@ -37,6 +37,7 @@
 #include "core/UIScale.hpp"
 #include "engine/AudioEngine.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
+#include "ui/utils/OverwritePrompt.hpp"
 
 // ---------------------------------------------------------------------------
 // Setup helpers — internal linkage, shared by all page classes
@@ -1377,13 +1378,11 @@ class AppearancePage : public juce::Component {
         fileChooser_->launchAsync(
             juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles |
                 juce::FileBrowserComponent::warnAboutOverwriting,
-            [this, baseId](const juce::FileChooser& fc) {
-                auto dest = fc.getResult();
-                if (dest == juce::File())
-                    return;
-                if (!dest.hasFileExtension("json"))
-                    dest = dest.withFileExtension("json");
-                writeThemeTemplate(dest, baseId, dest.getFileNameWithoutExtension().toStdString());
+            [baseId](const juce::FileChooser& fc) {
+                daw::ui::writeChosenFile(fc.getResult(), ".json", [baseId](const juce::File& dest) {
+                    writeThemeTemplate(dest, baseId,
+                                       dest.getFileNameWithoutExtension().toStdString());
+                });
             });
     }
 

@@ -2165,7 +2165,7 @@ bool ProjectManager::showUnsavedChangesDialog() {
                 !juce::AlertWindow::showOkCancelBox(
                     juce::AlertWindow::WarningIcon, tr("dialogs.overwrite_project.title"),
                     tr("dialogs.overwrite_project.body").replace("{0}", replaced.getFullPathName()),
-                    tr("dialogs.overwrite_project.button"), tr("dialogs.cancel"))) {
+                    tr("dialogs.overwrite"), tr("dialogs.cancel"))) {
                 lastError_.clear();
                 return false;
             }
