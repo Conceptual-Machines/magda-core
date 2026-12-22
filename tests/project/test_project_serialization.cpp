@@ -547,6 +547,31 @@ TEST_CASE("Never-saved projects autosave and recover with their temp media",
     REQUIRE(saved.info.autosaveMediaDirectory.isEmpty());
 }
 
+TEST_CASE("Save As reports the project it would replace inside the wrapper folder",
+          "[project][save][3775]") {
+    ScopedTestDataDir dataDir("magda-save-as-replace-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+
+    const auto typed = fixture.createTempProjectFile(".mgd");
+    const auto existing = ProjectTestFixture::wrappedPath(typed);
+    REQUIRE(projects.projectReplacedUnasked(typed, typed) == juce::File());
+
+    REQUIRE(projects.saveProjectAs(typed));
+    REQUIRE(existing.existsAsFile());
+    // Its own file is not another project.
+    REQUIRE(projects.projectReplacedUnasked(typed, typed) == juce::File());
+
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    REQUIRE(projects.projectReplacedUnasked(typed, typed) == existing);
+    REQUIRE(projects.projectReplacedUnasked(typed, typed.withFileExtension(".wav")) == existing);
+    // Picked inside its folder, where the dialog asked itself.
+    REQUIRE(projects.projectReplacedUnasked(existing, existing) == juce::File());
+    // There, but typed without the extension: the dialog checked another name.
+    REQUIRE(projects.projectReplacedUnasked(existing, existing.withFileExtension("")) == existing);
+}
+
 TEST_CASE("An autosave written off the message thread is the session's once committed",
           "[project][autosave][3675]") {
     ScopedTestDataDir dataDir("magda-background-autosave-test");

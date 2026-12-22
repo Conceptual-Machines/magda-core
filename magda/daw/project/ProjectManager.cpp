@@ -20,6 +20,7 @@
 #include "../core/AutomationManager.hpp"
 #include "../core/ClipManager.hpp"
 #include "../core/Config.hpp"
+#include "../core/StringTable.hpp"
 #include "../core/TempoUtils.hpp"
 #include "../core/TrackManager.hpp"
 #include "../core/UndoManager.hpp"
@@ -778,6 +779,14 @@ juce::File ProjectManager::saveTargetFor(const juce::File& file) {
     if (parent.getFileName() == projectName)
         return file;
     return parent.getChildFile(projectName).getChildFile(file.getFileName());
+}
+
+juce::File ProjectManager::projectReplacedUnasked(const juce::File& file,
+                                                  const juce::File& confirmed) const {
+    const auto target = saveTargetFor(file);
+    if (target == confirmed || target == currentFile_ || !target.existsAsFile())
+        return {};
+    return target;
 }
 
 bool ProjectManager::loadProject(const juce::File& file,
@@ -2151,6 +2160,15 @@ bool ProjectManager::showUnsavedChangesDialog() {
             auto file = chooser.getResult();
             if (!file.getFileExtension().equalsIgnoreCase(".mgd"))
                 file = file.withFileExtension("mgd");
+            const auto replaced = projectReplacedUnasked(file, chooser.getResult());
+            if (replaced != juce::File{} &&
+                !juce::AlertWindow::showOkCancelBox(
+                    juce::AlertWindow::WarningIcon, tr("dialogs.overwrite_project.title"),
+                    tr("dialogs.overwrite_project.body").replace("{0}", replaced.getFullPathName()),
+                    tr("dialogs.overwrite_project.button"), tr("dialogs.cancel"))) {
+                lastError_.clear();
+                return false;
+            }
             if (!saveProjectAs(file)) {
                 juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,
                                                        "Save Failed",
