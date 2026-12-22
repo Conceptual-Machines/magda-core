@@ -92,8 +92,12 @@ bool carries(const ParamTable& table, const ParamKey& key) {
     if (table.find(key) != INVALID_PARAM_ID)
         return true;
 
+    if (key.kind != ParamKey::Kind::ModParam || key.index >= 0)
+        return false;
+
+    const auto source = modifierOf(key);
     for (const auto& modifier : table.modifiers)
-        if (modifier.key == key)
+        if (modifier.key == source)
             return true;
 
     return false;

@@ -608,6 +608,8 @@ set(TEST_SOURCES
     # What the UI reads back (#2122): the modifier's output and the parameter's
     # resolved value, published by the block that produced them.
     list(APPEND TEST_SOURCES engine/test_value_taps.cpp)
+    # The host copying them into the model for the envelope and follower displays.
+    list(APPEND TEST_SOURCES engine/test_modifier_readouts.cpp)
     list(APPEND TEST_SOURCES engine/test_tempo_map.cpp)
     list(APPEND TEST_SOURCES engine/test_transport_clock.cpp)
     # What crosses between the transport and a Link session (#3189).

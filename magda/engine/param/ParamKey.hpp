@@ -34,6 +34,13 @@ namespace magda::engine {
 using ParamId = int;
 constexpr ParamId INVALID_PARAM_ID = -1;
 
+/// What a ModParam key reads when it names the modifier rather than one of its
+/// parameters. Its output is what its links see; the other two are where an envelope is on the
+/// shape as drawn: its level before velocity scales it, and its AdsrStage ordinal.
+constexpr int kModifierOutput = -1;
+constexpr int kEnvelopeLevel = -2;
+constexpr int kEnvelopeStage = -3;
+
 /** @brief What a parameter is, and whose it is. */
 struct ParamKey {
     enum class Kind : std::uint8_t {
@@ -78,7 +85,8 @@ struct ParamKey {
     /// The modifier, for Kind::ModParam. A modifier addressed as a source
     /// rather than as a set of parameters leaves @ref index at -1: it names the
     /// modifier itself, which is a thing that produces a value rather than a
-    /// value something can write.
+    /// value something can write. The other negative indices read an envelope
+    /// (kEnvelopeLevel, kEnvelopeStage).
     ModId modId = INVALID_MOD_ID;
 
     /// The device's parameter index, the macro's index, or the modifier
@@ -91,6 +99,9 @@ struct ParamKey {
     }
     bool operator<(const ParamKey& o) const;
 };
+
+/// The modifier @p key reads or belongs to, as ParamModifier::key spells it.
+ParamKey modifierOf(ParamKey key);
 
 struct ParamKeyHash {
     std::size_t operator()(const ParamKey& key) const noexcept;

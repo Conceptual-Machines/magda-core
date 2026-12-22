@@ -75,6 +75,7 @@
 #include "LiveMidiRouting.hpp"
 #include "LiveMidiSources.hpp"
 #include "MasterInputSource.hpp"
+#include "ModifierReadouts.hpp"
 #include "SessionArrangementCapture.hpp"
 #include "SlotLauncher.hpp"
 #include "TrackFreeze.hpp"
@@ -454,6 +455,15 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
             writeReportedDeviceState(key, state);
         });
 
+        // Off the live model rather than the last plan's reading of it: a modifier added or
+        // changed in kind republishes the plan from publishValues().
+        factory_.tapValuesWith([this] {
+            const auto& model = TrackManager::getInstance();
+            if (const auto* master = model.getTrack(MASTER_TRACK_ID))
+                modifierReadouts_.collect(model.getTracks(), *master);
+            return modifierReadouts_.keys();
+        });
+
         // Captures nothing: the model is a singleton and the request guards
         // the key, so a project that closed first is a no-op.
         loader_.onPluginEdit(
@@ -537,6 +547,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         publishDeviceMeters();
         publishRackMeters();
         publishNoteTriggers();
+        if (session_ != nullptr)
+            modifierReadouts_.publish(*session_, TrackManager::getInstance());
 
         for (const auto& line : trace_.drain())
             EngineTrace::print(line);
@@ -2809,6 +2821,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         }
         devicePaths_.clear();
         deviceKeys_.clear();
+        modifierReadouts_.clear();
         ++publishCount_;
 
         // Before the next project names the same addresses, since the first
@@ -4708,6 +4721,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
 
     /// The same map turned round, for the faceplates that look a device up by path every frame.
     std::map<ChainNodePath, engine::DeviceKey> deviceKeys_;
+
+    ModifierReadouts modifierReadouts_;
 
     /// Moves whenever what renderedDevice() answers may have changed.
     std::uint64_t publishCount_ = 0;
