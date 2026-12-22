@@ -1144,6 +1144,15 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
                 changed |= updateMod(mod, deviceMidiTriggered, deviceMidiNoteOff, deviceAudioPeak,
                                      device.macros, device.mods);
             }
+            if (device.pads) {
+                for (auto& pad : device.pads->chains) {
+                    for (auto& padElement : pad.elements) {
+                        // The grid's own sidechain is not its pads'.
+                        changed |= updateElementMods(padElement, midiTriggered, midiNoteOff,
+                                                     audioPeak, ownerTrackId);
+                    }
+                }
+            }
         } else if (isRack(element)) {
             RackInfo& rack = magda::getRack(element);
             bool rackMidiTriggered = midiTriggered;
