@@ -1303,43 +1303,6 @@ void TrackChainContent::initGlobalModsPanel() {
             magda::TrackManager::getInstance().setModLinkAmount(
                 ChainNodePath::trackLevel(selectedTrackId_), modIndex, std::move(target), amount);
     };
-    globalModEditorPanel_->setParamNameResolver(
-        [this](magda::DeviceId deviceId, int paramIndex) -> juce::String {
-            if (selectedTrackId_ == magda::INVALID_TRACK_ID)
-                return "P" + juce::String(paramIndex);
-            const auto* track = magda::TrackManager::getInstance().getTrack(selectedTrackId_);
-            if (!track)
-                return "P" + juce::String(paramIndex);
-            std::function<juce::String(const std::vector<magda::ChainElement>&)> findParam;
-            findParam = [&](const std::vector<magda::ChainElement>& elements) -> juce::String {
-                for (const auto& element : elements) {
-                    if (magda::isDevice(element)) {
-                        const auto& device = magda::getDevice(element);
-                        if (device.id == deviceId && paramIndex >= 0) {
-                            // Search both buckets by ParameterInfo::paramIndex, not
-                            // array position: the wrapper dry/wet pair lives in
-                            // wrapperParameters.
-                            for (const auto& p : device.parameters)
-                                if (p.paramIndex == paramIndex)
-                                    return p.name;
-                            for (const auto& p : device.wrapperParameters)
-                                if (p.paramIndex == paramIndex)
-                                    return p.name;
-                        }
-                    } else {
-                        const auto& rack = magda::getRack(element);
-                        for (const auto& chain : rack.chains) {
-                            auto result = findParam(chain.elements);
-                            if (result.isNotEmpty())
-                                return result;
-                        }
-                    }
-                }
-                return {};
-            };
-            auto name = findParam(track->chain.fxChainElements);
-            return name.isNotEmpty() ? name : ("P" + juce::String(paramIndex));
-        });
     addChildComponent(*globalModEditorPanel_);
 }
 
@@ -1435,43 +1398,6 @@ void TrackChainContent::initGlobalMacrosPanel() {
             updateGlobalMacrosPanel();
         }
     };
-    globalMacroEditorPanel_->setParamNameResolver(
-        [this](magda::DeviceId deviceId, int paramIndex) -> juce::String {
-            if (selectedTrackId_ == magda::INVALID_TRACK_ID)
-                return "P" + juce::String(paramIndex);
-            const auto* track = magda::TrackManager::getInstance().getTrack(selectedTrackId_);
-            if (!track)
-                return "P" + juce::String(paramIndex);
-            std::function<juce::String(const std::vector<magda::ChainElement>& elements)> findParam;
-            findParam = [&](const std::vector<magda::ChainElement>& elements) -> juce::String {
-                for (const auto& element : elements) {
-                    if (magda::isDevice(element)) {
-                        const auto& device = magda::getDevice(element);
-                        if (device.id == deviceId && paramIndex >= 0) {
-                            // Search both buckets by ParameterInfo::paramIndex, not
-                            // array position: the wrapper dry/wet pair lives in
-                            // wrapperParameters.
-                            for (const auto& p : device.parameters)
-                                if (p.paramIndex == paramIndex)
-                                    return p.name;
-                            for (const auto& p : device.wrapperParameters)
-                                if (p.paramIndex == paramIndex)
-                                    return p.name;
-                        }
-                    } else {
-                        const auto& rack = magda::getRack(element);
-                        for (const auto& chain : rack.chains) {
-                            auto result = findParam(chain.elements);
-                            if (result.isNotEmpty())
-                                return result;
-                        }
-                    }
-                }
-                return {};
-            };
-            auto name = findParam(track->chain.fxChainElements);
-            return name.isNotEmpty() ? name : ("P" + juce::String(paramIndex));
-        });
     globalMacroEditorPanel_->setModNameResolver(
         [this](magda::ModId modId, int modParamIndex) -> juce::String {
             // Same scope as the macro itself — track-level mods. Look up the

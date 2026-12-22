@@ -60,8 +60,6 @@ void linkCompiledParameter(int paramIndex, float amount,
             return;
 
         const auto ownerPath = modulationOwnerPathForSelection(selection.parentPath);
-        if (!updateAmountOnly)
-            magda::TrackManager::getInstance().setModTarget(ownerPath, selection.modIndex, target);
         magda::TrackManager::getInstance().setModLinkAmount(ownerPath, selection.modIndex, target,
                                                             amount);
 

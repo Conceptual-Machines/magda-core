@@ -209,11 +209,8 @@ void MacroEditorPanel::updateFromMacro() {
             if (modName.isEmpty())
                 modName = magda::getDisplayNameForTarget(link.target);
             row.paramName = modName;
-        } else if (paramNameResolver_) {
-            row.paramName = paramNameResolver_(link.target.deviceId(), link.target.paramIndex);
         } else {
-            row.paramName = "Device " + juce::String(link.target.deviceId()) + " P" +
-                            juce::String(link.target.paramIndex + 1);
+            row.paramName = magda::getDisplayNameForTarget(link.target);
         }
         rows.push_back(row);
     }

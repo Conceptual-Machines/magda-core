@@ -1929,13 +1929,7 @@ void ModulatorEditorPanel::updateModMatrix() {
         row.bipolar = link.bipolar;
         row.enabled = link.enabled;
 
-        if (link.target.kind == magda::ControlTarget::Kind::ModParam) {
-            row.paramName = magda::getDisplayNameForTarget(link.target);
-        } else if (paramNameResolver_) {
-            row.paramName = paramNameResolver_(link.target.deviceId(), link.target.paramIndex);
-        } else {
-            row.paramName = "Unresolved parameter";
-        }
+        row.paramName = magda::getDisplayNameForTarget(link.target);
 
         rows.push_back(row);
     }

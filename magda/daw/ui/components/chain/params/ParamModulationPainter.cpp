@@ -69,9 +69,7 @@ void paintVerticalModulationIndicators(juce::Graphics& g, const ModulationPaintC
 
         if (ctx.activeMacro.isValid() && ctx.activeMacro.macroIndex >= 0) {
             auto target = targetOf(ctx.linkCtx);
-            const auto* macro =
-                resolveMacroPtr(ctx.activeMacro, ctx.linkCtx.devicePath, ctx.linkCtx.deviceMacros,
-                                ctx.linkCtx.rackMacros, ctx.linkCtx.trackMacros);
+            const auto* macro = resolveMacroPtr(ctx.activeMacro);
             if (macro) {
                 if (const auto* link = macro->getLink(target)) {
                     const int barHeight = static_cast<int>(maxHeight * link->amount);
@@ -84,9 +82,7 @@ void paintVerticalModulationIndicators(juce::Graphics& g, const ModulationPaintC
 
         if (ctx.activeMod.isValid() && ctx.activeMod.modIndex >= 0) {
             auto target = targetOf(ctx.linkCtx);
-            const auto* modPtr =
-                resolveModPtr(ctx.activeMod, ctx.linkCtx.devicePath, ctx.linkCtx.deviceMods,
-                              ctx.linkCtx.rackMods, ctx.linkCtx.trackMods);
+            const auto* modPtr = resolveModPtr(ctx.activeMod);
             if (modPtr) {
                 if (const auto* link = modPtr->getLink(target)) {
                     if (link->enabled) {
@@ -182,9 +178,7 @@ void paintModulationIndicators(juce::Graphics& g, const ModulationPaintContext& 
             int y = macroY;
             magda::ControlTarget thisTarget = targetOf(ctx.linkCtx);
 
-            const auto* macro =
-                resolveMacroPtr(ctx.activeMacro, ctx.linkCtx.devicePath, ctx.linkCtx.deviceMacros,
-                                ctx.linkCtx.rackMacros, ctx.linkCtx.trackMacros);
+            const auto* macro = resolveMacroPtr(ctx.activeMacro);
 
             if (macro) {
                 if (const auto* link = macro->getLink(thisTarget)) {
@@ -202,9 +196,7 @@ void paintModulationIndicators(juce::Graphics& g, const ModulationPaintContext& 
 
         // Draw MOD amount line at BOTTOM - only for the ACTIVE mod in link mode
         if (ctx.activeMod.isValid() && ctx.activeMod.modIndex >= 0) {
-            const auto* modPtr =
-                resolveModPtr(ctx.activeMod, ctx.linkCtx.devicePath, ctx.linkCtx.deviceMods,
-                              ctx.linkCtx.rackMods, ctx.linkCtx.trackMods);
+            const auto* modPtr = resolveModPtr(ctx.activeMod);
 
             if (modPtr) {
                 int y = modY;

@@ -3,11 +3,14 @@
 
 #include "LinkableValueLabel.hpp"
 
+#include <utility>
+
 #include "core/AutomationInfo.hpp"
 #include "core/ParameterUtils.hpp"
 #include "core/TrackManager.hpp"
 #include "modulation/MacroKnobComponent.hpp"
 #include "modulation/ModKnobComponent.hpp"
+#include "modulation/ModulationOwnerPath.hpp"
 #include "params/ParamLinkResolver.hpp"
 #include "params/ParamModulationPainter.hpp"
 #include "ui/themes/ActiveTheme.hpp"
@@ -21,34 +24,11 @@ constexpr float kDefaultLinkAmount = 0.3f;
 constexpr float kAmountPerPixel = 0.005f;
 
 const magda::MacroArray* macrosAt(const magda::ChainNodePath& path) {
-    auto& tracks = magda::TrackManager::getInstance();
-    if (path.isTrackLevel) {
-        const auto* track = tracks.getTrack(path.trackId);
-        return track == nullptr ? nullptr : &track->macros;
-    }
-    const auto* rack = tracks.getRackByPath(path);
-    return rack == nullptr ? nullptr : &rack->macros;
+    return std::as_const(magda::TrackManager::getInstance()).resolveChainNode(path).macros;
 }
 
 const magda::ModArray* modsAt(const magda::ChainNodePath& path) {
-    auto& tracks = magda::TrackManager::getInstance();
-    if (path.isTrackLevel) {
-        const auto* track = tracks.getTrack(path.trackId);
-        return track == nullptr ? nullptr : &track->mods;
-    }
-    const auto* rack = tracks.getRackByPath(path);
-    return rack == nullptr ? nullptr : &rack->mods;
-}
-
-/// The rack around @p rackPath, or an invalid path for a top-level rack.
-magda::ChainNodePath enclosingRack(const magda::ChainNodePath& rackPath) {
-    auto path = rackPath;
-    while (!path.steps.empty()) {
-        path.steps.pop_back();
-        if (!path.steps.empty() && path.steps.back().type == magda::ChainStepType::Rack)
-            return path;
-    }
-    return {};
+    return std::as_const(magda::TrackManager::getInstance()).resolveChainNode(path).mods;
 }
 
 /// The owning rack in the device slot, so a selection resolves to its own rack and not to
@@ -60,7 +40,7 @@ ParamLinkContext linkContextFor(const magda::ControlTarget& target,
     link.devicePath = ownerPath;
     link.deviceMacros = macrosAt(ownerPath);
     link.deviceMods = modsAt(ownerPath);
-    if (const auto outer = enclosingRack(ownerPath); outer.isValid()) {
+    if (const auto outer = enclosingModulationOwner(ownerPath.parent()); outer.isValid()) {
         link.rackMacros = macrosAt(outer);
         link.rackMods = modsAt(outer);
     }

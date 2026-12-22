@@ -431,10 +431,8 @@ void TrackManager::setModTarget(const ChainNodePath& path, int modIndex,
         return;
     auto& mod = (*node.mods)[modIndex];
 
-    if (target.isValid()) {
-        const float defaultAmount = pickedFromMenu(target.kind) ? 1.0f : 0.0f;
-        mod.addLink(target, defaultAmount);
-    }
+    if (target.isValid() && mod.getLink(target) == nullptr)
+        mod.addLink(target, 1.0f);
     notifyDeviceModifiersChanged(path.trackId);
 }
 
