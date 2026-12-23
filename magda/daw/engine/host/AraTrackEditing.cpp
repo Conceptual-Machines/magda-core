@@ -3,6 +3,7 @@
 
 #include "AraTrackEditing.hpp"
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <tuple>
@@ -149,7 +150,18 @@ class AraTrackEditing::Binding final : public ExternalDevice::Attachment {
         };
         std::erase_if(assigned_, gone);
         std::erase_if(withheld_, gone);
-        for (const auto& key : keys()) {
+        const auto wanted = keys();
+        // Moved to another track: the region lives on, so it has to be taken out here.
+        std::erase_if(assigned_, [this, &wanted](const EventKey& key) {
+            if (std::ranges::binary_search(wanted, key))
+                return false;
+            auto& region = *document_->ara->region(key.first, key.second);
+            if (withheld_.erase(key) == 0)
+                playback_.remove(region);
+            editor_.remove(region);
+            return true;
+        });
+        for (const auto& key : wanted) {
             auto* region = document_->ara->region(key.first, key.second);
             if (region == nullptr || !assigned_.insert(key).second)
                 continue;
