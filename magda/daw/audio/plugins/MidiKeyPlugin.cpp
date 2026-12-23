@@ -108,6 +108,7 @@ void MidiKeyPlugin::reset() {
 }
 
 void MidiKeyPlugin::process(DeviceProcessContext& context) {
+    noteDisplay_.beginBlock();
     if (context.midiIn == nullptr || context.midiOut == nullptr)
         return;
     const auto& in = *context.midiIn;

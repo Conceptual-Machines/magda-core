@@ -1891,10 +1891,13 @@ void Compiler::addMidiOutPoint(const ChainSite& site, RackId rackId, DeviceId de
                                PortRef midi) {
     if (!options_.deviceMeters || !midi.valid())
         return;
-    plan_.midiOutPoints.push_back({.key = OpKey{site.trackId, rackId, site.chainId, deviceId,
-                                                OpRole::ChainMidiOut, 0, site.segment},
-                                   .source = plan_.ops[static_cast<std::size_t>(midi.op)].key,
-                                   .port = midi.port});
+    plan_.midiOutPoints.push_back(
+        {.key = OpKey{site.trackId, rackId, site.chainId, deviceId, OpRole::ChainMidiOut, 0,
+                      site.segment},
+         .source = plan_.ops[static_cast<std::size_t>(midi.op)].key,
+         .port = midi.port,
+         .site = OpKey{site.trackId, site.rackId, site.chainId, INVALID_DEVICE_ID,
+                       OpRole::RackChainFader, 0, site.segment}});
 }
 
 ChainSignal Compiler::emitElements(const std::vector<ChainElement>& elements, const ChainSite& site,

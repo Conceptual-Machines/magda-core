@@ -159,3 +159,26 @@ TEST_CASE("Adding a device that is off still changes the plan's fingerprint",
     CHECK(before.ops.size() == after.ops.size());
     CHECK(magda::engine::planFingerprint(before) != magda::engine::planFingerprint(after));
 }
+
+TEST_CASE("Devices in a muted rack chain keep their MIDI dots dark", "[engine][midi][3798]") {
+    ChainInfo inner;
+    inner.id = 1;
+    inner.elements.push_back(makeDeviceElement(listener(kLast)));
+    RackInfo nested;
+    nested.id = kRack + 1;
+    nested.chains.push_back(std::move(inner));
+
+    ChainInfo chain;
+    chain.id = 1;
+    chain.muted = true;
+    chain.elements.push_back(makeDeviceElement(listener(kEffect)));
+    chain.elements.push_back(makeRackElement(std::move(nested)));
+    RackInfo rack;
+    rack.id = kRack;
+    rack.chains.push_back(std::move(chain));
+
+    // The notes carry on past the rack itself.
+    std::vector<ChainElement> elements;
+    elements.push_back(makeRackElement(std::move(rack)));
+    CHECK(litBy(std::move(elements), kNote) == Lit{{kRack, INVALID_DEVICE_ID}});
+}

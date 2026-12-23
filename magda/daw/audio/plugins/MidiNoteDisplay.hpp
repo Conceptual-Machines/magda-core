@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -20,6 +21,13 @@ namespace magda::daw::audio {
  */
 class MidiNoteDisplay {
   public:
+    /// Audio thread, first thing in every block: a device nobody renders shows no notes.
+    void beginBlock() noexcept {
+        blocks_.fetch_add(1, std::memory_order_relaxed);
+        if (stale_.exchange(false, std::memory_order_acquire))
+            clear();
+    }
+
     /// Audio thread: follows one message the device sent.
     void track(const sdk::MidiEvent& event) noexcept {
         if (event.numBytes < 2)
@@ -50,6 +58,14 @@ class MidiNoteDisplay {
     /// UI thread: each note's velocity, 0 for one that hasn't sounded since the last poll.
     std::array<std::uint8_t, 128> poll() noexcept {
         std::array<std::uint8_t, 128> velocities{};
+        // Bypassed or in a muted chain: the note-offs of what it held never reach it.
+        const auto blocks = blocks_.load(std::memory_order_relaxed);
+        idlePolls_ = blocks == lastBlocks_ ? std::min(idlePolls_ + 1, kIdlePolls) : 0;
+        lastBlocks_ = blocks;
+        if (idlePolls_ == kIdlePolls) {
+            stale_.store(true, std::memory_order_release);
+            return velocities;
+        }
         for (std::size_t word = 0; word < sounding_.size(); ++word) {
             const auto lit = started_[word].exchange(0, std::memory_order_acquire) |
                              sounding_[word].load(std::memory_order_acquire);
@@ -61,6 +77,9 @@ class MidiNoteDisplay {
     }
 
   private:
+    /// About a quarter of a second at the slot's 30 Hz, past the longest audio block.
+    static constexpr int kIdlePolls = 8;
+
     static constexpr std::uint64_t bit(std::size_t note) noexcept {
         return std::uint64_t{1} << (note % 64);
     }
@@ -75,6 +94,10 @@ class MidiNoteDisplay {
     std::array<std::atomic<std::uint8_t>, 128> velocity_{};
     std::array<std::atomic<std::uint64_t>, 2> started_{};  ///< Since the last poll.
     std::array<std::atomic<std::uint64_t>, 2> sounding_{};
+    std::atomic<std::uint32_t> blocks_{0};
+    std::atomic<bool> stale_{false};  ///< The reader gave up on the notes held.
+    std::uint32_t lastBlocks_ = 0;    ///< The reader's alone, as is idlePolls_.
+    int idlePolls_ = 0;
 };
 
 }  // namespace magda::daw::audio

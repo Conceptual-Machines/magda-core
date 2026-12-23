@@ -246,3 +246,21 @@ TEST_CASE("The note meter reports a note shorter than its poll once", "[midi][fi
     CHECK(filter.noteDisplay()->poll()[60] == 100);
     CHECK(filter.noteDisplay()->poll()[60] == 0);
 }
+
+TEST_CASE("The note meter lets go of held notes once the device stops rendering",
+          "[midi][key][3798]") {
+    audio::MidiKeyPlugin key;
+    prepare(key);
+    run(key, {on(1, 60)});
+    CHECK(key.noteDisplay()->poll()[60] == 100);
+
+    // Bypassed: no block arrives, and neither does the note-off.
+    for (int poll = 0; poll < 10; ++poll)
+        key.noteDisplay()->poll();
+    CHECK(key.noteDisplay()->poll()[60] == 0);
+
+    run(key, {});
+    CHECK(key.noteDisplay()->poll()[60] == 0);
+    run(key, {on(1, 64)});
+    CHECK(key.noteDisplay()->poll()[64] == 100);
+}

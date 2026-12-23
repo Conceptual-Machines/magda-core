@@ -156,6 +156,7 @@ int MidiFilterPlugin::readMonitor(std::span<MonitorEntry> out) {
 }
 
 void MidiFilterPlugin::process(DeviceProcessContext& context) {
+    noteDisplay_.beginBlock();
     if (context.midiIn == nullptr || context.midiOut == nullptr)
         return;
     const auto& in = *context.midiIn;

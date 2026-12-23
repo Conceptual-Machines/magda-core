@@ -1006,6 +1006,7 @@ class PlanExecutor {
     struct MidiOutTap {
         int port = 0;
         MidiTap* tap = nullptr;
+        OpId chainFader = INVALID_OP_ID;  ///< Silent while the rack chain it sits in is.
     };
     std::vector<std::vector<MidiOutTap>> midiOutTapsForOp_;
     void tapMidiOut(OpId id, const BlockInfo& block);
@@ -1186,6 +1187,8 @@ class PlanExecutor {
      * the two may render different blocks at once; a whole block sets both.
      */
     std::array<const ParamTable*, 2> blockTables_{};
+    /// The values of the block each side is rendering, or null while they do not fit the plan.
+    std::array<const PlanValues*, 2> blockValues_{};
 
     /// The table @p op's side resolved against.
     const ParamTable* tableFor(std::size_t op) const {

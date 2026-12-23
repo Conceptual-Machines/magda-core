@@ -590,6 +590,7 @@ struct MidiOutPoint {
     OpKey key;     ///< Role ChainMidiOut, at the device or rack.
     OpKey source;  ///< The op whose output it is; by key, so passes that renumber ops keep it.
     int port = 0;
+    OpKey site;  ///< Its track, and the rack chain it sits in, if any.
 };
 
 struct RenderPlan {
