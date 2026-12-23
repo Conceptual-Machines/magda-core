@@ -138,6 +138,7 @@ class AraTrackEditingTest final : public juce::UnitTest {
             testFollowsAMovedClip(*device);
             testPlaysAReversedClipRaw(*device);
             testPlaysALoopingClipOnce(*device);
+            testLeavesTheTrackItMovedFrom(editing, *device);
             testArchives(editing);
 
             // Devices first, as the host lets them go, then the documents.
@@ -258,6 +259,43 @@ class AraTrackEditingTest final : public juce::UnitTest {
         clip = clips.getClip(clip_);
         clip->loopEnabled = false;
         clips.forceNotifyClipPropertyChanged(clip_);
+    }
+
+    void testLeavesTheTrackItMovedFrom(AraTrackEditing& editing, EngineExternalDevice& device) {
+        beginTest("A clip moved to another track of the same plugin plays only there");
+        constexpr magda::TrackId kOther = kTrack + 1;
+        auto other = load();
+        if (other == nullptr)
+            return;
+        editing.attach(kOther, *other);
+        other->prepare({.sampleRate = kRate, .maxBlockSize = kBlock, .numChannels = 2});
+
+        auto& clips = magda::ClipManager::getInstance();
+        clips.moveClipToTrack(clip_, kOther);
+        expectEquals(mismatches(blockAt(*other, 4.0), 0), 0, "on the new track");
+        expectEquals(mismatches(blockAt(device, 4.0), -kFileSamples), 0, "on the old: silence");
+
+        const auto before = prepares(device);
+        clips.forceNotifyClipPropertyChanged(clip_);
+        expectEquals(prepares(device), before, "the old track's plugin is left alone after");
+
+        clips.moveClipToTrack(clip_, kTrack);
+        expectEquals(mismatches(blockAt(device, 4.0), 0), 0, "back on the first track");
+        expectEquals(mismatches(blockAt(*other, 4.0), -kFileSamples), 0, "and gone from the other");
+
+        beginTest("A clip a render withholds can move to another track and back");
+        const magda::engine::RenderContext context{
+            .sampleRate = kRate, .maxBlockSize = kBlock, .numChannels = 2};
+        device.playOnly({clip_ + 1000});
+        device.prepare(context);
+        expectEquals(mismatches(blockAt(device, 4.0), -kFileSamples), 0, "withheld");
+        clips.moveClipToTrack(clip_, kOther);
+        device.playOnly({});
+        device.prepare(context);
+        expectEquals(mismatches(blockAt(*other, 4.0), 0), 0, "on the new track");
+        expectEquals(mismatches(blockAt(device, 4.0), -kFileSamples), 0, "on the old: silence");
+        clips.moveClipToTrack(clip_, kTrack);
+        expectEquals(mismatches(blockAt(device, 4.0), 0), 0, "back on the first track");
     }
 
     void testArchives(AraTrackEditing& editing) {
