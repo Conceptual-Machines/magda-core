@@ -5,6 +5,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <memory>
+#include <utility>
+#include <vector>
 
 #include "JuceTestStateGuard.hpp"
 #include "magda/daw/audio/AraTracks.hpp"
@@ -14,6 +16,7 @@
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/engine/PluginService.hpp"
 #include "magda/daw/engine/host/AraTrackEditing.hpp"
+#include "magda/daw/engine/host/EngineOfflineRender.hpp"
 #include "magda/daw/project/ProjectManager.hpp"
 #include "transport/TempoMap.hpp"
 
@@ -40,12 +43,7 @@ float sampleAt(int channel, int index) {
     return channel == 0 ? ramp : -ramp;
 }
 
-juce::File writeRampFile(const juce::File& file) {
-    juce::AudioBuffer<float> buffer(2, kFileSamples);
-    for (int c = 0; c < 2; ++c)
-        for (int i = 0; i < kFileSamples; ++i)
-            buffer.setSample(c, i, sampleAt(c, i));
-
+juce::File writeFile(const juce::File& file, const juce::AudioBuffer<float>& buffer) {
     file.deleteFile();
     juce::WavAudioFormat wav;
     std::unique_ptr<juce::OutputStream> stream(file.createOutputStream().release());
@@ -56,6 +54,52 @@ juce::File writeRampFile(const juce::File& file) {
     writer->writeFromAudioSampleBuffer(buffer, 0, kFileSamples);
     return file;
 }
+
+juce::File writeRampFile(const juce::File& file) {
+    juce::AudioBuffer<float> buffer(2, kFileSamples);
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < kFileSamples; ++i)
+            buffer.setSample(c, i, sampleAt(c, i));
+    return writeFile(file, buffer);
+}
+
+juce::File writeLevelFile(const juce::File& file, float level) {
+    juce::AudioBuffer<float> buffer(2, kFileSamples);
+    for (int c = 0; c < 2; ++c)
+        juce::FloatVectorOperations::fill(buffer.getWritePointer(c), level, kFileSamples);
+    return writeFile(file, buffer);
+}
+
+/** @brief A host whose live session holds one ARA device, which its renders borrow. */
+class LendingHost final : public magda::daw::engine_host::OfflineRenderHost {
+  public:
+    LendingHost(magda::DeviceId id, std::shared_ptr<EngineExternalDevice> device)
+        : id_(id), device_(std::move(device)) {}
+
+    void beginOfflineRender() override {}
+    void endOfflineRender(bool) override {}
+    std::shared_ptr<magda::engine::EngineDevice> liveDevice(
+        magda::engine::DeviceKey key) const override {
+        return key.deviceId == id_ ? device_ : nullptr;
+    }
+    std::optional<magda::engine::RenderContext> liveContext() const override {
+        return live;
+    }
+    magda::engine::TempoMap renderTempo() const override {
+        return {};
+    }
+    magda::daw::audio::engine_adapter::ExternalPluginServices pluginServices() const override {
+        return {};
+    }
+
+    /// Not the renders' block size, so each has to prepare the plugin anyway.
+    std::optional<magda::engine::RenderContext> live{
+        {.sampleRate = kRate, .maxBlockSize = 2 * kBlock, .numChannels = 2}};
+
+  private:
+    magda::DeviceId id_;
+    std::shared_ptr<EngineExternalDevice> device_;
+};
 
 class AraTrackEditingTest final : public juce::UnitTest {
   public:
@@ -105,6 +149,7 @@ class AraTrackEditingTest final : public juce::UnitTest {
         testRestoresFromTheArchive(folder);
         testFindsTheAraPluginOnATrack();
         testHoldsTracksNotYetBound(file);
+        testRendersOnlyTheClipsAsked(folder);
 
         magda::test::resetJuceProjectState();
         folder.deleteRecursively();
@@ -350,6 +395,194 @@ class AraTrackEditingTest final : public juce::UnitTest {
         tracks.deleteTrack(elsewhere);
         service.knownList()->removeType(plugin_);
         service.knownList()->removeType(otherFormat);
+        service.knownList()->sendSynchronousChangeMessage();
+    }
+
+    /** @brief What a clip two seconds long, starting at @p slot times that, plays. */
+    using Levels = std::vector<float>;
+
+    /** @brief Expect the live plugin to play @p levels, a clip after the other. */
+    void expectPlays(EngineExternalDevice& device, const Levels& levels, const juce::String& when) {
+        for (std::size_t slot = 0; slot < levels.size(); ++slot) {
+            const auto audio = blockAt(device, 2.0 * static_cast<double>(slot) + 1.0);
+            expectWithinAbsoluteError(audio.getSample(0, kBlock / 2), levels[slot], 1.0e-6f,
+                                      when + ", clip " + juce::String(slot + 1));
+        }
+    }
+
+    /** @brief Expect @p file to hold @p levels, a clip after the other and nothing else. */
+    void expectHolds(const juce::File& file, const Levels& levels) {
+        std::unique_ptr<juce::AudioFormatReader> reader(
+            juce::WavAudioFormat().createReaderFor(file.createInputStream().release(), true));
+        expect(reader != nullptr, file.getFileName());
+        if (reader == nullptr)
+            return;
+        const auto length = static_cast<int>(levels.size()) * kFileSamples;
+        expectEquals(static_cast<int>(reader->lengthInSamples), length);
+        juce::AudioBuffer<float> audio(2, length);
+        reader->read(&audio, 0, length, 0, true, true);
+        for (std::size_t slot = 0; slot < levels.size(); ++slot) {
+            const auto range = juce::FloatVectorOperations::findMinAndMax(
+                audio.getReadPointer(0, static_cast<int>(slot) * kFileSamples), kFileSamples);
+            const auto what = file.getFileName() + ", clip " + juce::String(slot + 1);
+            expectWithinAbsoluteError(range.getStart(), levels[slot], 1.0e-4f, what);
+            expectWithinAbsoluteError(range.getEnd(), levels[slot], 1.0e-4f, what);
+        }
+    }
+
+    void testRendersOnlyTheClipsAsked(const juce::File& folder) {
+        auto& service = magda::PluginService::getInstance();
+        if (service.knownList() == nullptr)
+            service.useOwnList();
+        service.knownList()->addType(plugin_);
+        service.knownList()->sendSynchronousChangeMessage();
+
+        auto& tracks = magda::TrackManager::getInstance();
+        auto& clips = magda::ClipManager::getInstance();
+        const auto track = tracks.createTrack("Takes");
+        magda::DeviceInfo info;
+        info.name = plugin_.name;
+        info.format = magda::PluginFormat::VST3;
+        info.uniqueId = plugin_.createIdentifierString();
+        const auto id = tracks.addDeviceToTrack(track, info);
+
+        const Levels all{0.1f, 0.2f, 0.4f};
+        std::vector<magda::ClipId> ids;
+        for (std::size_t slot = 0; slot < all.size(); ++slot)
+            ids.push_back(clips.createAudioClipBeats(
+                track, 4.0 * static_cast<double>(slot), 4.0,
+                writeLevelFile(folder.getChildFile("take" + juce::String(slot) + ".wav"), all[slot])
+                    .getFullPathName()));
+
+        {
+            AraTrackEditing editing(formats_, known_, tempo);
+            std::shared_ptr<EngineExternalDevice> device = load();
+            if (device == nullptr)
+                return;
+            editing.attach(track, *device);
+            device->prepare({.sampleRate = kRate, .maxBlockSize = 2 * kBlock, .numChannels = 2});
+            {
+                LendingHost host(id, device);
+                const auto open = [&host] {
+                    return magda::daw::engine_host::createEngineOfflineRenderSession(host, false);
+                };
+                const auto request = [&](const juce::File& file, std::vector<magda::ClipId> only) {
+                    magda::OfflineRenderRequest made;
+                    made.destination = file;
+                    made.bitDepth = 32;
+                    made.sampleRate = kRate;
+                    made.blockSize = kBlock;
+                    made.range = {{0.0}, {12.0}};
+                    made.useMasterPlugins = false;
+                    made.trackIds = {track};
+                    made.clipIds = std::move(only);
+                    return made;
+                };
+
+                beginTest("A render of one clip holds only that clip, and all play after (#3777)");
+                expectPlays(*device, all, "before");
+                const auto start = prepares(*device);
+                const auto whole = folder.getChildFile("whole.wav");
+                expect(open()->createTask(request(whole, {}))->run().success);
+                expectHolds(whole, all);
+                const auto usual = prepares(*device) - start;
+                expectGreaterThan(usual, 0);
+                for (std::size_t slot = 0; slot < all.size(); ++slot) {
+                    const auto file = folder.getChildFile("only" + juce::String(slot) + ".wav");
+                    const auto before = prepares(*device);
+                    const auto result = open()->createTask(request(file, {ids[slot]}))->run();
+                    expect(result.success, result.error);
+                    Levels only(all.size(), 0.0f);
+                    only[slot] = all[slot];
+                    expectHolds(file, only);
+                    expectPlays(*device, all, "after render " + juce::String(slot + 1));
+                    expectEquals(prepares(*device) - before, usual, "no more than any render");
+                }
+
+                beginTest("One session renders some clips, then the whole track");
+                {
+                    const auto session = open();
+                    const auto two = folder.getChildFile("two.wav");
+                    expect(session->createTask(request(two, {ids[0], ids[2]}))->run().success);
+                    expectHolds(two, {all[0], 0.0f, all[2]});
+                    expect(session->createTask(request(whole, {}))->run().success);
+                    expectHolds(whole, all);
+                }
+
+                beginTest("All clips play again after a render is cancelled or fails");
+                {
+                    const auto session = open();
+                    const auto task =
+                        session->createTask(request(folder.getChildFile("no.wav"), {ids[1]}));
+                    expect(!task->run([] { return true; }, {}).success);
+                    expectPlays(*device, {0.0f, all[1], 0.0f}, "cancelled, session open");
+                }
+                expectPlays(*device, all, "after the cancel");
+                expect(!open()->createTask(request(folder, {ids[1]}))->run().success);
+                expectPlays(*device, all, "after the failure");
+
+                beginTest("A clip edited during a render of another is not handed over early");
+                const auto file = folder.getChildFile("edited.wav");
+                const auto added = clips.createAudioClipBeats(
+                    track, 20.0, 4.0, folder.getChildFile("take0.wav").getFullPathName());
+                {
+                    const auto session = open();
+                    const auto task = session->createTask(request(file, {ids[1]}));
+                    // Moved, deleted and made, each of which syncs the document.
+                    clips.getClip(ids[2])->setPlacementBeats(12.0, 4.0);
+                    clips.forceNotifyClipPropertyChanged(ids[2]);
+                    clips.deleteClip(added);
+                    ids.push_back(clips.createAudioClipBeats(
+                        track, 8.0, 4.0, folder.getChildFile("take0.wav").getFullPathName()));
+                    expectPlays(*device, {0.0f, all[1], 0.0f, 0.0f}, "during");
+                    expect(task->run().success);
+                    expectHolds(file, {0.0f, all[1], 0.0f});
+
+                    const auto media = magda::ProjectManager::getInstance().getMediaDirectory();
+                    editing.saveArchives(media);
+                    const auto archive =
+                        AraTrackEditing::archiveFile(media, plugin_.createIdentifierString());
+                    juce::MemoryBlock data;
+                    archive.loadFileAsData(data);
+                    const std::string bytes(static_cast<const char*>(data.getData()),
+                                            data.getSize());
+                    for (const auto clip : ids)
+                        expect(bytes.find("clip:" + std::to_string(clip) + "/event:") !=
+                                   std::string::npos,
+                               "the document keeps every clip");
+                    archive.deleteFile();
+                }
+                const Levels edited{all[0], all[1], all[0], all[2]};
+                expectPlays(*device, edited, "after");
+
+                beginTest("A render at the live rate and block size is narrowed too");
+                host.live->maxBlockSize = kBlock;
+                device->prepare(*host.live);
+                const auto first = prepares(*device);
+                expect(open()->createTask(request(whole, {}))->run().success);
+                const auto second = prepares(*device);
+                expect(open()->createTask(request(file, {ids[1]}))->run().success);
+                expectEquals(prepares(*device) - second, second - first + 2, "one more each way");
+                expectHolds(file, {0.0f, all[1], 0.0f});
+                expectPlays(*device, edited, "after");
+
+                beginTest("A plugin whose live session went during the render is left as it is");
+                {
+                    const auto session = open();
+                    expect(session->createTask(request(file, {ids[1]}))->run().success);
+                    host.live.reset();
+                }
+                expectPlays(*device, {0.0f, all[1], 0.0f, 0.0f}, "after");
+            }
+
+            device.reset();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+            editing.forgetProject();
+        }
+        for (const auto clip : ids)
+            clips.deleteClip(clip);
+        tracks.deleteTrack(track);
+        service.knownList()->removeType(plugin_);
         service.knownList()->sendSynchronousChangeMessage();
     }
 
