@@ -445,6 +445,18 @@ inline OpKey liveInputMeterKey(TrackId trackId) {
                  INVALID_DEVICE_ID, OpRole::LiveInputMeter, 0};
 }
 
+/// The key of the gate @p trackId's MIDI input arrives through when it names another track.
+inline OpKey midiInputRouteKey(TrackId trackId) {
+    return OpKey{trackId,           INVALID_RACK_ID,        INVALID_CHAIN_ID,
+                 INVALID_DEVICE_ID, OpRole::InputRouteGate, 1};
+}
+
+/// The key of the gate @p senderId's MIDI Out reaches another track through (#2209).
+inline OpKey midiOutRouteKey(TrackId senderId) {
+    return OpKey{senderId,          INVALID_RACK_ID,      INVALID_CHAIN_ID,
+                 INVALID_DEVICE_ID, OpRole::MidiOutRoute, 0};
+}
+
 /// The key of the Meter op at @p rackId's output, for the same reason (#2649).
 /// A rack id is the project's, so the segment is what the rack stands in
 /// rather than part of its identity -- one rack, one meter.

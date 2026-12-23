@@ -38,6 +38,7 @@
 #include "../themes/ActiveTheme.hpp"
 #include "../themes/FontManager.hpp"
 #include "../themes/SmallButtonLookAndFeel.hpp"
+#include "../utils/RecordToggle.hpp"
 #include "../utils/SelectionPolicy.hpp"
 #include "ClipSlotButton.hpp"
 #include "PinnedSectionDivider.hpp"
@@ -2848,7 +2849,7 @@ void SessionView::wireClipSlotCallbacks(ClipSlotButton& slot, int trackIndex, in
                     audioEngine_->play();
                 }
             } else {
-                timelineController_->dispatch(StartRecordEvent{});
+                toggleRecord(*timelineController_, audioEngine_);
             }
         } else {
             audioEngine_->beginArmedSessionSlotRecordings();

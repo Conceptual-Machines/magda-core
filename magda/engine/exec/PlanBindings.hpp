@@ -17,6 +17,7 @@
 #include "tap/MeasureTap.hpp"
 #include "tap/MidiTap.hpp"
 #include "tap/TrackInputTap.hpp"
+#include "tap/TrackMidiTap.hpp"
 
 namespace magda::engine {
 
@@ -115,6 +116,9 @@ struct PlanBindings {
     /// A track's input as a take records it, beside its LiveInputMeter op (#3632). Dormant until
     /// armed.
     std::map<OpKey, TrackInputTap*> trackInputTaps;
+
+    /// The MIDI one track hands another, beside the gate it passes (#3797).
+    std::map<OpKey, TrackMidiTap*> trackMidiTaps;
 
     /**
      * @brief Where a merged-MIDI op publishes what reached it.

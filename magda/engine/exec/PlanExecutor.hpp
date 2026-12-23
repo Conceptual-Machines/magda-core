@@ -995,6 +995,7 @@ class PlanExecutor {
     std::vector<LevelTap*> meterForOp_;
     std::vector<MeasureTap*> measureForOp_;
     std::vector<TrackInputTap*> trackInputForOp_;
+    std::vector<TrackMidiTap*> trackMidiForOp_;
     int boundMeterCount_ = 0;
 
     /// Where a MergeMidi, MidiNoteGate or ModSource op publishes the MIDI it read, or
