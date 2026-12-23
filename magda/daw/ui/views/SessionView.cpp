@@ -12,6 +12,7 @@
 #include <iterator>
 #include <magda/sdk/lockfree/MeteringBuffer.hpp>
 #include <set>
+#include <span>
 #include <tuple>
 #include <unordered_map>
 
@@ -39,6 +40,8 @@
 #include "../themes/SmallButtonLookAndFeel.hpp"
 #include "../utils/SelectionPolicy.hpp"
 #include "ClipSlotButton.hpp"
+#include "PinnedSectionDivider.hpp"
+#include "PinnedSectionPolicy.hpp"
 #include "TrackWidthPresetButtons.hpp"
 #include "core/ClipCommands.hpp"
 #include "core/ClipPropertyCommands.hpp"
@@ -455,21 +458,48 @@ class SessionView::FaderContainer : public juce::Component {
     int scrollOffset_ = 0;
 };
 
-// Stands between the scrolling columns and the pinned ones in a row (#3228)
+/** @brief Holds a row's pinned columns, clipped, over the scrolling ones (#3228, #3778). */
 class SessionView::PinnedBackdrop : public juce::Component {
   public:
+    PinnedBackdrop() {
+        columns_.setInterceptsMouseClicks(false, true);
+        addAndMakeVisible(columns_);
+    }
+
+    std::function<bool(const juce::MouseEvent&, juce::MouseWheelDetails&)> onWheel;
+
+    juce::Component& columns() {
+        return columns_;
+    }
+
+    void setVisibleWidth(int width) {
+        columns_.setBounds(PINNED_SPACER_WIDTH, 0, width, getHeight());
+    }
+
     void setColumnCards(std::vector<juce::Range<int>> cards) {
-        cards_ = std::move(cards);
-        repaint();
+        columns_.cards = std::move(cards);
+        columns_.repaint();
     }
 
     void paint(juce::Graphics& g) override {
         g.fillAll(ActiveTheme::getColour(ActiveTheme::BACKGROUND));
-        paintColumnCards(g, getHeight(), cards_);
+    }
+
+    void mouseWheelMove(const juce::MouseEvent& event,
+                        const juce::MouseWheelDetails& wheel) override {
+        auto remaining = wheel;
+        if (!onWheel || !onWheel(event, remaining))
+            juce::Component::mouseWheelMove(event, remaining);
     }
 
   private:
-    std::vector<juce::Range<int>> cards_;
+    struct Columns : juce::Component {
+        void paint(juce::Graphics& g) override {
+            paintColumnCards(g, getHeight(), cards);
+        }
+        std::vector<juce::Range<int>> cards;
+    };
+    Columns columns_;
 };
 
 // Container for the stop row's track buttons
@@ -1454,12 +1484,12 @@ SessionView::SessionView() {
     addAndMakeVisible(*faderContainer);
 
     stopRowContainer_ = std::make_unique<StopRowContainer>();
-    pinnedBackdrops_[HeaderRow] = std::make_unique<PinnedBackdrop>();
-    pinnedBackdrops_[GridRow] = std::make_unique<PinnedBackdrop>();
-    pinnedBackdrops_[StopRow] = std::make_unique<PinnedBackdrop>();
-    pinnedBackdrops_[SendRow] = std::make_unique<PinnedBackdrop>();
-    pinnedBackdrops_[IORow] = std::make_unique<PinnedBackdrop>();
-    pinnedBackdrops_[FaderRow] = std::make_unique<PinnedBackdrop>();
+    for (auto& backdrop : pinnedBackdrops_) {
+        backdrop = std::make_unique<PinnedBackdrop>();
+        backdrop->onWheel = [this](const juce::MouseEvent& event, juce::MouseWheelDetails& wheel) {
+            return scrollPinnedColumns(event, wheel);
+        };
+    }
     headerContainer->addChildComponent(*pinnedBackdrops_[HeaderRow]);
     gridContent->addChildComponent(*pinnedBackdrops_[GridRow]);
     stopRowContainer_->addChildComponent(*pinnedBackdrops_[StopRow]);
@@ -1467,6 +1497,25 @@ SessionView::SessionView() {
     ioContainer_->addChildComponent(*pinnedBackdrops_[IORow]);
     faderContainer->addChildComponent(*pinnedBackdrops_[FaderRow]);
     addAndMakeVisible(*stopRowContainer_);
+
+    pinnedScroll_ = std::make_unique<MainViewScrollContainer>();
+    pinnedScroll_->setRangeChangedCallback(
+        MainViewScrollContainer::Axis::Horizontal, [this](double start, double) {
+            setPinnedScrollOffset(juce::roundToInt(start * getPinnedColumnsWidth()));
+        });
+    pinnedScroll_->setWheelCallback(
+        MainViewScrollContainer::Axis::Horizontal,
+        [this](const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) {
+            auto remaining = wheel;
+            scrollPinnedColumns(event, remaining);
+        });
+    addAndMakeVisible(*pinnedScroll_);
+
+    pinnedDivider_ = std::make_unique<PinnedSectionDivider>();
+    pinnedDivider_->currentWidth = [this] { return pinnedVisibleWidth_; };
+    pinnedDivider_->relayout = [this] { resized(); };
+    addChildComponent(*pinnedDivider_);
+
     stopAllButton_ = std::make_unique<SessionStopButton>("STOP ALL");
     stopAllButton_->onClick = []() { ClipManager::getInstance().stopAllClips(); };
     addAndMakeVisible(*stopAllButton_);
@@ -1620,7 +1669,7 @@ bool SessionView::isPinnedColumn(int trackIndex) const {
 
 int SessionView::getTrackX(int trackIndex) const {
     const bool pinned = isPinnedColumn(trackIndex);
-    int x = pinned ? trackHeaderScrollOffset + scrollingAreaWidth_ + PINNED_SPACER_WIDTH : 0;
+    int x = pinned ? getPinnedAreaX() - pinnedScrollOffset_ : 0;
     for (int i = pinned ? firstPinnedIndex_ : 0;
          i < trackIndex && i < static_cast<int>(trackColumnWidths_.size()); ++i) {
         x += trackColumnWidths_[i] + TRACK_SEPARATOR_WIDTH;
@@ -1635,28 +1684,32 @@ int SessionView::getScrollingTracksWidth() const {
     return total;
 }
 
-int SessionView::getPinnedSectionWidth() const {
-    if (!isPinnedColumn(firstPinnedIndex_))
-        return 0;
-    int total = PINNED_SPACER_WIDTH;
+int SessionView::getPinnedColumnsWidth() const {
+    int total = 0;
     for (int i = firstPinnedIndex_; i < static_cast<int>(trackColumnWidths_.size()); ++i)
         total += trackColumnWidths_[i] + TRACK_SEPARATOR_WIDTH;
     return total;
 }
 
-int SessionView::getTotalTracksWidth() const {
-    return getScrollingTracksWidth() + getPinnedSectionWidth();
+int SessionView::getPinnedAreaX() const {
+    return trackHeaderScrollOffset + scrollingAreaWidth_ + PINNED_SPACER_WIDTH;
+}
+
+juce::Range<int> SessionView::visibleSectionRange(bool pinned) const {
+    return pinned ? juce::Range<int>::withStartAndLength(scrollingAreaWidth_ + PINNED_SPACER_WIDTH,
+                                                         pinnedVisibleWidth_)
+                  : juce::Range<int>(0, scrollingAreaWidth_);
 }
 
 int SessionView::getTrackIndexAtX(int x) const {
     // What is under the pinned section is hidden, so the pinned columns answer first.
     if (isPinnedColumn(firstPinnedIndex_) && x - trackHeaderScrollOffset >= scrollingAreaWidth_) {
-        for (int i = firstPinnedIndex_; i < static_cast<int>(trackColumnWidths_.size()); ++i) {
-            const int left = getTrackX(i);
-            if (x >= left && x < left + trackColumnWidths_[i] + TRACK_SEPARATOR_WIDTH)
-                return i;
-        }
-        return -1;
+        const auto widths = std::span<const int>(trackColumnWidths_)
+                                .subspan(static_cast<size_t>(firstPinnedIndex_));
+        const int column =
+            pinned_section::columnAt(widths, TRACK_SEPARATOR_WIDTH, pinnedVisibleWidth_,
+                                     pinnedScrollOffset_, x - getPinnedAreaX());
+        return column < 0 ? -1 : firstPinnedIndex_ + column;
     }
 
     int cumX = 0;
@@ -2035,7 +2088,7 @@ void SessionView::rebuildTracks() {
         trackSendStrips_.push_back(std::move(strip));
     }
 
-    stackPinnedColumnsOverBackdrops();
+    movePinnedColumnsIntoBackdrops();
     resized();
     updateTrackShades();
     updateHeaderSelectionVisuals();
@@ -2177,7 +2230,11 @@ void SessionView::paintOverChildren(juce::Graphics& g) {
             int trackW = (pluginDropTrackIndex_ < static_cast<int>(trackColumnWidths_.size()))
                              ? trackColumnWidths_[pluginDropTrackIndex_]
                              : DEFAULT_CLIP_SLOT_WIDTH;
-            auto colBounds = juce::Rectangle<int>(trackX, 0, trackW, vpBounds.getBottom());
+            const auto section = visibleSectionRange(isPinnedColumn(pluginDropTrackIndex_));
+            const auto colBounds =
+                juce::Rectangle<int>(trackX, 0, trackW, vpBounds.getBottom())
+                    .getIntersection({vpBounds.getX() + section.getStart(), 0, section.getLength(),
+                                      vpBounds.getBottom()});
             g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY).withAlpha(0.2f));
             g.fillRect(colBounds);
             g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY).withAlpha(0.5f));
@@ -2283,7 +2340,6 @@ void SessionView::resized() {
     };
 
     const int sceneRowHeight = CLIP_SLOT_HEIGHT + CLIP_SLOT_MARGIN;
-    const int gridWidth = getTotalTracksWidth();
     const int gridHeight = numScenes_ * sceneRowHeight + ADD_SCENE_BUTTON_HEIGHT;
     const int verticalBarWidth = ZoomScrollBar::DEFAULT_THICKNESS;
     const int mixerStripHeight =
@@ -2296,9 +2352,23 @@ void SessionView::resized() {
         gridHeight > juce::jmax(0, bounds.getHeight() - fixedRowsHeight);
     const int trackAreaWidth =
         juce::jmax(0, bounds.getWidth() - SCENE_BUTTON_WIDTH - TRACK_SEPARATOR_WIDTH);
-    const bool needsHorizontalScrollBar =
-        gridWidth > juce::jmax(0, trackAreaWidth - (needsVerticalScrollBar ? verticalBarWidth : 0));
-    const int pinnedWidth = getPinnedSectionWidth();
+    const int gridViewWidth =
+        juce::jmax(0, trackAreaWidth - (needsVerticalScrollBar ? verticalBarWidth : 0));
+
+    laidOutAuxWidth_ = Config::getInstance().getAuxSectionWidth();
+    const bool hasPinned = isPinnedColumn(firstPinnedIndex_);
+    const int pinnedColumnsWidth = getPinnedColumnsWidth();
+    const int sharedWidth = gridViewWidth - PINNED_SPACER_WIDTH;
+    const auto pinnedLimits = pinned_section::sizeLimits(
+        pinnedColumnsWidth, sharedWidth, DEFAULT_CLIP_SLOT_WIDTH, DEFAULT_CLIP_SLOT_WIDTH);
+    pinnedVisibleWidth_ =
+        pinned_section::visibleSize(pinnedLimits, sharedWidth / 4, laidOutAuxWidth_);
+    pinnedScrollOffset_ =
+        pinned_section::clampScroll(pinnedScrollOffset_, pinnedColumnsWidth, pinnedVisibleWidth_);
+    const int pinnedWidth = hasPinned ? pinnedVisibleWidth_ + PINNED_SPACER_WIDTH : 0;
+    scrollingAreaWidth_ = juce::jmax(0, gridViewWidth - pinnedWidth);
+    const int gridWidth = getScrollingTracksWidth() + pinnedWidth;
+    const bool needsHorizontalScrollBar = gridWidth > gridViewWidth;
 
     // Bottom up: mixer strips, I/O, sends, stop row.
     auto mixerRow = bounds.removeFromBottom(mixerStripHeight);
@@ -2307,10 +2377,17 @@ void SessionView::resized() {
     // The strips reach into the bottom gutter, where each draws the foot the bar overlays.
     faderContainer->setBounds(mixerRow.withHeight(mixerRow.getHeight() + GRID_PADDING));
 
-    scrollContainer_->setAxisLayout(
-        MainViewScrollContainer::Axis::Horizontal,
-        mixerRow.withY(mixerRow.getBottom()).withHeight(GRID_PADDING).withTrimmedRight(pinnedWidth),
-        needsHorizontalScrollBar);
+    const auto scrollBarRow = mixerRow.withY(mixerRow.getBottom()).withHeight(GRID_PADDING);
+    scrollContainer_->setAxisLayout(MainViewScrollContainer::Axis::Horizontal,
+                                    scrollBarRow.withWidth(scrollingAreaWidth_),
+                                    needsHorizontalScrollBar);
+    const auto pinnedRange = visibleSectionRange(true);
+    pinnedScroll_->setBounds(getLocalBounds());
+    pinnedScroll_->setAutoHideEnabled(Config::getInstance().getMainViewScrollbarsAutoHide());
+    pinnedScroll_->setAxisLayout(MainViewScrollContainer::Axis::Horizontal,
+                                 scrollBarRow.withX(scrollBarRow.getX() + pinnedRange.getStart())
+                                     .withWidth(pinnedRange.getLength()),
+                                 hasPinned && pinnedColumnsWidth > pinnedVisibleWidth_);
 
     ioContainer_->setVisible(ioRowVisible_);
     if (ioRowVisible_) {
@@ -2356,7 +2433,6 @@ void SessionView::resized() {
 
     // Pinned columns sit at the viewport's right edge however few tracks there are,
     // so the content has to reach that far.
-    scrollingAreaWidth_ = juce::jmax(0, bounds.getWidth() - pinnedWidth);
     gridViewport->setBounds(bounds);
     gridContent->setSize(juce::jmax(gridWidth, bounds.getWidth()), gridHeight);
     gridContent->setTrackWidths(trackColumnWidths_);
@@ -2364,6 +2440,13 @@ void SessionView::resized() {
 
     scrollContainer_->syncFromViewport();
     scrollContainer_->toFront(false);
+    pinnedScroll_->toFront(false);
+
+    pinnedDivider_->setVisible(hasPinned && pinnedLimits.min < pinnedLimits.max);
+    pinnedDivider_->setBounds(headerContainer->getX() + scrollingAreaWidth_,
+                              headerContainer->getY(), PINNED_SPACER_WIDTH,
+                              mixerRow.getBottom() - headerContainer->getY());
+    pinnedDivider_->toFront(false);
 
     for (int track = 0; track < static_cast<int>(clipSlots.size()); ++track)
         layoutColumnSlots(track);
@@ -2374,7 +2457,7 @@ void SessionView::resized() {
 
 void SessionView::layoutColumnSlots(int track) {
     const int sceneRowHeight = CLIP_SLOT_HEIGHT + CLIP_SLOT_MARGIN;
-    const int trackX = getTrackX(track);
+    const int trackX = getTrackX(track) - (isPinnedColumn(track) ? getPinnedAreaX() : 0);
     const int w = trackColumnWidths_[static_cast<size_t>(track)];
     for (int scene = 0; scene < static_cast<int>(clipSlots[track].size()); ++scene)
         clipSlots[track][scene]->setBounds(trackX, scene * sceneRowHeight, w, CLIP_SLOT_HEIGHT);
@@ -2415,6 +2498,7 @@ void SessionView::layoutPinnedSection() {
         if (hasPinned)
             backdrop.setBounds(x, 0, juce::jmax(0, container.getWidth() - x),
                                container.getHeight());
+        backdrop.setVisibleWidth(pinnedVisibleWidth_);
     };
     place(HeaderRow, *headerContainer, scrollingAreaWidth_);
     place(GridRow, *gridContent, scrolledEdge);
@@ -2426,32 +2510,67 @@ void SessionView::layoutPinnedSection() {
     if (!hasPinned)
         return;
 
-    const auto cards = columnCards(firstPinnedIndex_, numTracks, scrolledEdge);
+    const auto cards = columnCards(firstPinnedIndex_, numTracks, getPinnedAreaX());
     pinnedBackdrops_[SendRow]->setColumnCards(cards);
     pinnedBackdrops_[IORow]->setColumnCards(cards);
 
     for (int track = firstPinnedIndex_; track < static_cast<int>(clipSlots.size()); ++track)
         layoutColumnSlots(track);
+
+    if (const double total = getPinnedColumnsWidth(); total > 0.0)
+        pinnedScroll_->setVisibleRange(MainViewScrollContainer::Axis::Horizontal,
+                                       pinnedScrollOffset_ / total,
+                                       (pinnedScrollOffset_ + pinnedVisibleWidth_) / total);
 }
 
-void SessionView::stackPinnedColumnsOverBackdrops() {
+void SessionView::setPinnedScrollOffset(int offset) {
+    offset = pinned_section::clampScroll(offset, getPinnedColumnsWidth(), pinnedVisibleWidth_);
+    if (offset == pinnedScrollOffset_)
+        return;
+    pinnedScrollOffset_ = offset;
+    layoutTrackColumns();
+    pinnedScroll_->reveal(MainViewScrollContainer::Axis::Horizontal);
+}
+
+bool SessionView::scrollPinnedColumns(const juce::MouseEvent& event,
+                                      juce::MouseWheelDetails& wheel) {
+    if (getPinnedColumnsWidth() <= pinnedVisibleWidth_ || event.mods.isAltDown() ||
+        event.mods.isCtrlDown() || event.mods.isCommandDown())
+        return false;
+
+    const bool sideways = std::abs(wheel.deltaX) > std::abs(wheel.deltaY);
+    if (!sideways && !event.mods.isShiftDown() && gridViewport->canScrollVertically()) {
+        wheel.deltaX = 0.0f;  // Or the tracks would drift under the pointer.
+        return false;
+    }
+
+    // juce::Viewport's own wheel distance: 14 steps of 16 px.
+    const float distance = (sideways ? wheel.deltaX : wheel.deltaY) * 14.0f * 16.0f;
+    if (distance != 0.0f)
+        setPinnedScrollOffset(pinnedScrollOffset_ -
+                              juce::roundToInt(distance < 0.0f ? std::min(distance, -1.0f)
+                                                               : std::max(distance, 1.0f)));
+    return true;
+}
+
+void SessionView::movePinnedColumnsIntoBackdrops() {
     for (auto& backdrop : pinnedBackdrops_)
         backdrop->toFront(false);
 
-    const auto raise = [](auto& columns, size_t column) {
+    const auto move = [this](PinnedRow row, auto& columns, size_t column) {
         if (column < columns.size())
-            columns[column]->toFront(false);
+            pinnedBackdrops_[row]->columns().addChildComponent(*columns[column]);
     };
     for (size_t i = static_cast<size_t>(firstPinnedIndex_); i < visibleTrackIds_.size(); ++i) {
-        raise(trackHeaders, i);
-        raise(trackResizeHandles_, i);
-        raise(addSceneCells_, i);
-        raise(trackStopButtons_, i);
-        raise(trackMiniStrips_, i);
-        raise(trackIOStrips_, i);
-        raise(trackSendViewports_, i);
+        move(HeaderRow, trackHeaders, i);
+        move(HeaderRow, trackResizeHandles_, i);
+        move(GridRow, addSceneCells_, i);
+        move(StopRow, trackStopButtons_, i);
+        move(FaderRow, trackMiniStrips_, i);
+        move(IORow, trackIOStrips_, i);
+        move(SendRow, trackSendViewports_, i);
         for (auto& slot : clipSlots[i])
-            slot->toFront(false);
+            pinnedBackdrops_[GridRow]->columns().addChildComponent(*slot);
     }
 }
 
@@ -2461,7 +2580,7 @@ void SessionView::layoutTrackColumns() {
     const int stripHeight = faderContainer->getHeight();
 
     for (int i = 0; i < numTracks; ++i) {
-        const int x = getTrackX(i) - scroll;
+        const int x = getTrackX(i) - (isPinnedColumn(i) ? getPinnedAreaX() : scroll);
         const int w = trackColumnWidths_[static_cast<size_t>(i)];
         trackHeaders[static_cast<size_t>(i)]->setBounds(x, 0, w, TRACK_HEADER_HEIGHT);
         if (i < static_cast<int>(trackResizeHandles_.size()))
@@ -3080,6 +3199,9 @@ void SessionView::clearSceneSelection() {
 }
 
 void SessionView::configChanged() {
+    // The Mixer drags the same width.
+    if (Config::getInstance().getAuxSectionWidth() != laidOutAuxWidth_)
+        resized();
     updateHeaderSelectionVisuals();
     for (auto& strip : trackMiniStrips_) {
         strip->resized();
@@ -3120,6 +3242,12 @@ void SessionView::calculateHeaderDropTarget(int mouseX) {
     if (dragged != nullptr && dragged->type == TrackType::Chord)
         return;
     const bool draggingPinned = isPinnedColumn(headerDragIndex_);
+    // Columns scrolled out of the pinned area are no target.
+    if (draggingPinned) {
+        if (mouseX < getPinnedAreaX())
+            return;
+        mouseX = juce::jmin(mouseX, getPinnedAreaX() + pinnedVisibleWidth_ - 1);
+    }
 
     for (int i = 0; i < numTracks; ++i) {
         if (i == headerDragIndex_ || isPinnedColumn(i) != draggingPinned)
@@ -3223,6 +3351,11 @@ void SessionView::resetHeaderDragState() {
 void SessionView::paintHeaderDragFeedback(juce::Graphics& g) {
     if (!headerIsDragging_ || headerDragIndex_ < 0)
         return;
+    // The drop line reaches 2 px past its column.
+    const auto section = visibleSectionRange(isPinnedColumn(headerDragIndex_)).expanded(2);
+    juce::Graphics::ScopedSaveState state(g);
+    g.reduceClipRegion(section.getStart(), 0, section.getLength(), headerContainer->getHeight());
+
     // Highlight dragged header
     int dx = getTrackX(headerDragIndex_) - trackHeaderScrollOffset;
     int dw = trackColumnWidths_[headerDragIndex_];
@@ -4046,7 +4179,7 @@ void SessionView::updateDragGhost(const juce::StringArray& files, int trackIndex
                      : DEFAULT_CLIP_SLOT_WIDTH;
     } else {
         // Past last track — position ghost in "new track" column
-        ghostX = getTotalTracksWidth();
+        ghostX = getScrollingTracksWidth();
         ghostW = DEFAULT_CLIP_SLOT_WIDTH;
     }
     int ghostY = sceneIndex * sceneRowHeight;

@@ -23,6 +23,7 @@
 #include "../themes/ActiveTheme.hpp"
 #include "../themes/FontManager.hpp"
 #include "../utils/SelectionPolicy.hpp"
+#include "PinnedSectionDivider.hpp"
 #include "PinnedSectionPolicy.hpp"
 #include "components/chain/custom_ui/DeviceTelemetrySources.hpp"
 #include "core/ChainNodePath.hpp"
@@ -1842,6 +1843,9 @@ void MixerView::configChanged() {
     for (auto* strips : {&channelStrips, &pinnedStrips})
         for (auto& strip : *strips)
             strip->applyLabelColour();
+    // The Session View drags the same width.
+    if (Config::getInstance().getAuxSectionWidth() != laidOutAuxWidth_)
+        resized();
     repaint();
 }
 
@@ -2039,6 +2043,11 @@ MixerView::MixerView(AudioEngine* audioEngine) : audioEngine_(audioEngine) {
     pinnedScroll_->bindViewport(*pinnedViewport_, true, false);
     addAndMakeVisible(*pinnedScroll_);
 
+    pinnedDivider_ = std::make_unique<PinnedSectionDivider>();
+    pinnedDivider_->currentWidth = [this] { return pinnedViewport_->getWidth(); };
+    pinnedDivider_->relayout = [this] { resized(); };
+    addChildComponent(*pinnedDivider_);
+
     // Create master strip (uses shared MasterChannelStrip component)
     masterStrip = std::make_unique<MasterChannelStrip>(MasterChannelStrip::Orientation::Vertical);
     masterStrip->onSendAreaResized = [this]() { relayoutAllStrips(); };
@@ -2120,6 +2129,7 @@ MixerView::~MixerView() {
     pinnedStrips.clear();
     masterStrip.reset();
     debugPanel_.reset();
+    pinnedDivider_.reset();
     pinnedScroll_.reset();
     pinnedContainer.reset();
     pinnedViewport_.reset();
@@ -2740,7 +2750,7 @@ void MixerView::resized() {
         containerWidth += stripWidth;
     }
 
-    layoutPinnedStrips(bounds, containerWidth);
+    layoutPinnedStrips(bounds);
 
     const bool needsHorizontalScrollBar = containerWidth > bounds.getWidth();
     scrollContainer_->setAxisLayout(
@@ -2768,16 +2778,23 @@ void MixerView::resized() {
     scrollContainer_->toFront(false);
 }
 
-void MixerView::layoutPinnedStrips(juce::Rectangle<int>& bounds, int tracksWidth) {
+void MixerView::layoutPinnedStrips(juce::Rectangle<int>& bounds) {
+    laidOutAuxWidth_ = Config::getInstance().getAuxSectionWidth();
     int pinnedWidth = 0;
     for (const auto& strip : pinnedStrips)
         pinnedWidth += strip->preferredChannelWidth();
 
     juce::Rectangle<int> area;
     if (pinnedWidth > 0) {
-        area = bounds.removeFromRight(pinned_section::visibleWidth(
-            pinnedWidth, tracksWidth, bounds.getWidth() - PINNED_SPACER_WIDTH));
-        bounds.removeFromRight(PINNED_SPACER_WIDTH);
+        const int available = bounds.getWidth() - PINNED_SPACER_WIDTH;
+        const auto limits = pinned_section::sizeLimits(
+            pinnedWidth, available, DEFAULT_CHANNEL_WIDTH, DEFAULT_CHANNEL_WIDTH);
+        area = bounds.removeFromRight(
+            pinned_section::visibleSize(limits, available / 4, laidOutAuxWidth_));
+        pinnedDivider_->setBounds(bounds.removeFromRight(PINNED_SPACER_WIDTH));
+        pinnedDivider_->setVisible(limits.min < limits.max);
+    } else {
+        pinnedDivider_->setVisible(false);
     }
 
     pinnedViewport_->setBounds(area);
