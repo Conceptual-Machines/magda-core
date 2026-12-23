@@ -77,6 +77,7 @@ class MixerView : public juce::Component,
     }
 
     void paint(juce::Graphics& g) override;
+    void paintOverChildren(juce::Graphics& g) override;
     void resized() final;
     void lookAndFeelChanged() override;
     void configChanged() override;
@@ -455,7 +456,9 @@ class MixerView : public juce::Component,
 
     // Plugin drag-and-drop state
     bool showPluginDropOverlay_ = false;
-    int dropTargetStripIndex_ = -1;  // -1 = empty area (new track)
+    juce::Component::SafePointer<juce::Component> dropTargetStrip_;  // Null = new track
+    /** @brief The channel or aux strip showing at @p position, or null. */
+    juce::Component* stripUnder(juce::Point<int> position) const;
 
     // Dragging a strip by its head reorders it, or moves it into or out of a group.
     struct StripDropTarget {

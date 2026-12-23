@@ -88,6 +88,15 @@ TEST_CASE("Clicks and drops find the aux column where it has scrolled to", "[ui]
     CHECK(columnAt(widths, 6, 400, 0, 270) == -1);
 }
 
+TEST_CASE("A drop beside the Mixer's channels never finds a hidden one", "[ui][mixer][3788]") {
+    using magda::pinned_section::columnAt;
+    constexpr std::array channels{100, 100, 100, 100};  // 250 of them on screen
+    CHECK(columnAt(channels, 0, 250, 0, 249) == 2);
+    CHECK(columnAt(channels, 0, 250, 0, 250) == -1);
+    CHECK(columnAt(channels, 0, 250, 0, 350) == -1);
+    CHECK(columnAt(channels, 0, 250, 150, 249) == 3);
+}
+
 TEST_CASE("Aux scroll stays within the columns", "[ui][session][3778]") {
     using magda::pinned_section::clampScroll;
     CHECK(clampScroll(-5, 270, 150) == 0);

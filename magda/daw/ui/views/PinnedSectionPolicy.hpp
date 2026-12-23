@@ -32,7 +32,7 @@ inline int clampScroll(int offset, int pinnedSize, int visible) {
     return std::clamp(offset, 0, std::max(0, pinnedSize - visible));
 }
 
-/** @brief The aux column at @p x from the left of the visible area, or -1. A column takes the
+/** @brief The column at @p x from the left of the visible area, or -1. A column takes the
  * gap on its right. */
 inline int columnAt(std::span<const int> widths, int gap, int visible, int scroll, int x) {
     if (x < 0 || x >= visible)
