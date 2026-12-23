@@ -181,6 +181,8 @@ juce::var Config::toVar() const {
     root->setProperty("leftPanelWidth", leftPanelWidth);
     root->setProperty("rightPanelWidth", rightPanelWidth);
     root->setProperty("bottomPanelHeight", bottomPanelHeight);
+    root->setProperty("auxSectionWidth", auxSectionWidth);
+    root->setProperty("auxSectionHeight", auxSectionHeight);
 
     // Panel tab layout (front tab + left-to-right order, by content-type id)
     {
@@ -653,6 +655,8 @@ void Config::fromVar(const juce::var& parsed) {
     leftPanelWidth = getInt("leftPanelWidth", leftPanelWidth);
     rightPanelWidth = getInt("rightPanelWidth", rightPanelWidth);
     bottomPanelHeight = getInt("bottomPanelHeight", bottomPanelHeight);
+    auxSectionWidth = getInt("auxSectionWidth", auxSectionWidth);
+    auxSectionHeight = getInt("auxSectionHeight", auxSectionHeight);
 
     // Panel tab layout. Absent (a config written before this shipped) leaves
     // the members empty, which PanelController reads as "use the defaults".

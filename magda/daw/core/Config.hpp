@@ -256,6 +256,22 @@ class Config {
         bottomPanelHeight = height;
     }
 
+    /** @brief Width dragged for the aux section beside the master (0 = automatic). */
+    int getAuxSectionWidth() const {
+        return auxSectionWidth;
+    }
+    void setAuxSectionWidth(int width) {
+        auxSectionWidth = width;
+    }
+
+    /** @brief Height dragged for the Arrangement's aux section (0 = automatic). */
+    int getAuxSectionHeight() const {
+        return auxSectionHeight;
+    }
+    void setAuxSectionHeight(int height) {
+        auxSectionHeight = height;
+    }
+
     // Panel tab layout, restored by PanelController on startup. Content types
     // are stable string ids ("pluginBrowser", "inspector", …) rather than tab
     // indices, so changing the enum or the default tab list later cannot
@@ -1704,6 +1720,8 @@ class Config {
     int leftPanelWidth = 0;
     int rightPanelWidth = 0;
     int bottomPanelHeight = 0;
+    int auxSectionWidth = 0;   // 0 = automatic
+    int auxSectionHeight = 0;  // 0 = automatic
 
     // Panel tab layout (empty = use getDefaultPanelStates())
     PanelTabsConfig leftPanelTabs;

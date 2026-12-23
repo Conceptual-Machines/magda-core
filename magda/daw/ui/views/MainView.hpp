@@ -151,6 +151,7 @@ class MainView : public juce::Component,
     void mouseUp(const juce::MouseEvent& event) override;
     void mouseMove(const juce::MouseEvent& event) override;
     void mouseExit(const juce::MouseEvent& event) override;
+    void mouseDoubleClick(const juce::MouseEvent& event) override;
 
   private:
     // Timeline state management (single source of truth)
@@ -218,14 +219,18 @@ class MainView : public juce::Component,
     ViewMode currentViewMode_ = ViewMode::Arrange;
     bool masterVisible_ = true;
 
-    // Fixed aux track section above master (one row per aux track)
+    // Aux section above master: one row per aux track, scrolling when they don't all fit
     class AuxHeadersPanel;
     class AuxContentPanel;
     std::unique_ptr<AuxHeadersPanel> auxHeadersPanel;
     std::unique_ptr<AuxContentPanel> auxContentPanel;
-    int auxSectionHeight = 0;
+    std::unique_ptr<WheelForwardingViewport> auxHeadersViewport_;
+    std::unique_ptr<MainViewScrollContainer> auxScroll_;
+    int auxRowsHeight_ = 0;  // every row, visible or not
+    void setAuxSectionHeight(int height);
     bool auxVisible_ = false;
     static constexpr int AUX_ROW_HEIGHT = 30;
+    static constexpr int MAX_VISIBLE_AUX_ROWS = 4;  // more than this scroll, dragged or not
     // Two 18px control rows with 4px padding around and between them, plus the 2px border inset.
     static constexpr int MIN_MASTER_STRIP_HEIGHT = 52;
     static constexpr int MAX_MASTER_STRIP_HEIGHT = 150;
@@ -306,6 +311,10 @@ class MainView : public juce::Component,
         juce::Rectangle<int> masterAutomationContentArea;
         juce::Rectangle<int> auxHeadersArea;
         juce::Rectangle<int> auxContentArea;
+        juce::Rectangle<int> auxScrollBarArea;
+        juce::Rectangle<int> masterResizeHandleArea;
+        juce::Rectangle<int> auxResizeHandleArea;  ///< the aux section's top edge
+        bool auxResizable = false;
     };
     ArrangementLayout computeArrangementLayout() const;
     juce::Rectangle<int> trackAreaBounds(const ArrangementLayout& layout) const;
@@ -319,9 +328,10 @@ class MainView : public juce::Component,
 
     // Resize handle state (vertical - master strip height)
     bool isResizingMasterStrip = false;
+    bool isResizingAuxSection_ = false;
     int resizeStartY = 0;
     int resizeStartHeight = 0;
-    static constexpr int MASTER_RESIZE_HANDLE_HEIGHT = 4;
+    static constexpr int ROW_RESIZE_HANDLE_HEIGHT = 4;
 
     // Time selection and loop region are now managed by TimelineController
     // Local caches for quick access (updated via listener callbacks)
@@ -349,9 +359,10 @@ class MainView : public juce::Component,
 
     // Resize handle helper methods
     juce::Rectangle<int> getResizeHandleArea() const;
-    juce::Rectangle<int> getMasterResizeHandleArea() const;
+    void repaintResizeHandles();
     void paintResizeHandle(juce::Graphics& g);
-    void paintMasterResizeHandle(juce::Graphics& g);
+    void paintRowResizeHandle(juce::Graphics& g, juce::Rectangle<int> area, bool active,
+                              bool enabled);
 
     // Selection and loop helper methods
     void setupSelectionCallbacks();
@@ -641,8 +652,25 @@ class MainView::AuxContentPanel : public juce::Component {
         repaint();
     }
 
+    /** @brief Follow the header rows' scroll position. */
+    void setScrollY(int scrollY) {
+        if (scrollY_ == scrollY)
+            return;
+        scrollY_ = scrollY;
+        repaint();
+    }
+
+    void mouseWheelMove(const juce::MouseEvent& event,
+                        const juce::MouseWheelDetails& wheel) override {
+        if (onWheel)
+            onWheel(event, wheel);
+    }
+
+    std::function<void(const juce::MouseEvent&, const juce::MouseWheelDetails&)> onWheel;
+
   private:
     int auxTrackCount_ = 0;
+    int scrollY_ = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AuxContentPanel)
 };
