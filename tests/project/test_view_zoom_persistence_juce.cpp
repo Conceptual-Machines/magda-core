@@ -56,6 +56,16 @@ class ViewZoomPersistenceTest final : public juce::UnitTest {
             expectEquals(controller.getState().zoom.verticalZoom, 2.0);
         }
 
+        beginTest("A new project made just after a load keeps its own zoom");
+        {
+            magda::TimelineController controller;
+            expect(projects.loadProject(file), projects.getLastError());
+            expect(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+            controller.dispatch(magda::SetVerticalZoomEvent{1.0});
+            magda::test::drainJuceAsyncWork();
+            expectEquals(controller.getState().zoom.verticalZoom, 1.0);
+        }
+
         projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard);
         folder.deleteRecursively();
     }
