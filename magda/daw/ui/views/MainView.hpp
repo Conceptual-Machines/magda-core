@@ -56,7 +56,6 @@ class MainView : public juce::Component,
 
     // Zoom and scroll controls
     void setHorizontalZoom(double zoomFactor);
-    void setVerticalZoom(double zoomFactor);
     void applyInitialZoomForProject(const ProjectInfo& info);
     void scrollToTrack(int trackIndex);
 
@@ -345,6 +344,8 @@ class MainView : public juce::Component,
     void dispatchArrangementGesture(const ResolvedGesture& gesture);
     // Apply a new vertical track-height zoom multiplier and resync the panels.
     void applyVerticalZoom(double newVerticalZoom);
+    /// Set the zoom on the track panels and in the timeline state, which the project saves.
+    void storeVerticalZoom(double newVerticalZoom);
     void syncHorizontalScrolling();
     void syncTrackHeights();
     void setupTrackSynchronization();

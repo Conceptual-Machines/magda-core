@@ -32,6 +32,7 @@ enum class ChangeFlags : uint32_t {
     Timeline = 1 << 8,
     Punch = 1 << 9,
     Markers = 1 << 10,
+    VerticalZoom = 1 << 11,
     All = 0xFFFFFFFF
 };
 
@@ -203,6 +204,7 @@ class TimelineController {
     ChangeFlags handleEvent(const SetZoomAnchoredBeatsEvent& e);
     ChangeFlags handleEvent(const ZoomToFitBeatsEvent& e);
     ChangeFlags handleEvent(const ResetZoomEvent& e);
+    ChangeFlags handleEvent(const SetVerticalZoomEvent& e);
     ChangeFlags handleEvent(const ZoomStepEvent& e);
 
     ChangeFlags handleEvent(const SetScrollPositionEvent& e);

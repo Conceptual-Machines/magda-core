@@ -105,23 +105,20 @@ void hookProjectState() {
         BindingRegistry::getInstance().loadProject(info.projectBindings);
 
         // Restore zoom/scroll state
-        if (info.horizontalZoom > 0.0) {
-            double hz = info.horizontalZoom;
-            double sx = info.scrollX;
-            int sy = info.scrollY;
-            // Try immediate dispatch first
-            if (auto* tc = TimelineController::getCurrent()) {
-                tc->dispatch(SetZoomEvent{hz});
-                tc->dispatch(SetScrollPositionEvent{sx, sy});
+        const auto restoreView = [] {
+            auto* tc = TimelineController::getCurrent();
+            if (tc == nullptr)
+                return;
+            const auto& view = ProjectManager::getInstance().getCurrentProjectInfo();
+            tc->dispatch(SetVerticalZoomEvent{view.verticalZoom});
+            if (view.horizontalZoom > 0.0) {
+                tc->dispatch(SetZoomEvent{view.horizontalZoom});
+                tc->dispatch(SetScrollPositionEvent{view.scrollX, view.scrollY});
             }
-            // Also defer to catch cases where UI isn't ready yet
-            juce::MessageManager::callAsync([hz, sx, sy]() {
-                if (auto* tc = TimelineController::getCurrent()) {
-                    tc->dispatch(SetZoomEvent{hz});
-                    tc->dispatch(SetScrollPositionEvent{sx, sy});
-                }
-            });
-        }
+        };
+        restoreView();
+        // Also deferred, for a UI that isn't ready yet. Another project may be open by then.
+        juce::MessageManager::callAsync(restoreView);
     };
 }
 

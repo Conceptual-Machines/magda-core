@@ -55,6 +55,13 @@ struct ZoomToFitBeatsEvent {
 struct ResetZoomEvent {};
 
 /**
+ * @brief Set the arrangement's track height multiplier
+ */
+struct SetVerticalZoomEvent {
+    double zoom;
+};
+
+/**
  * @brief Multiply horizontal zoom by a factor, anchored on the playhead, else the
  * edit cursor, else the view centre (whichever is on screen first)
  */
@@ -458,7 +465,7 @@ struct SetTimelineLengthBeatsEvent {
 using TimelineEvent = std::variant<
     // Zoom events
     SetZoomEvent, SetZoomCenteredBeatsEvent, SetZoomAnchoredBeatsEvent, ZoomToFitBeatsEvent,
-    ResetZoomEvent, ZoomStepEvent,
+    ResetZoomEvent, ZoomStepEvent, SetVerticalZoomEvent,
     // Scroll events
     SetScrollPositionEvent, ScrollByDeltaEvent, ScrollToBeatEvent,
     // Playhead events

@@ -150,6 +150,16 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const ResetZoomE
     return ChangeFlags::Zoom | ChangeFlags::Scroll;
 }
 
+TimelineController::ChangeFlags TimelineController::handleEvent(const SetVerticalZoomEvent& e) {
+    const double newZoom =
+        juce::jlimit(ZoomState::kMinVerticalZoom, ZoomState::kMaxVerticalZoom, e.zoom);
+    if (newZoom == state.zoom.verticalZoom)
+        return ChangeFlags::None;
+
+    state.zoom.verticalZoom = newZoom;
+    return ChangeFlags::VerticalZoom;
+}
+
 TimelineController::ChangeFlags TimelineController::handleEvent(const ZoomStepEvent& e) {
     const double currentZoom = state.zoom.horizontalZoom;
     if (currentZoom <= 0.0)
