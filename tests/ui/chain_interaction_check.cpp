@@ -40,6 +40,7 @@
 #include "ui/components/common/MidiActivityLed.hpp"
 #include "ui/components/common/SegmentedChoice.hpp"
 #include "ui/components/mixer/LevelMeter.hpp"
+#include "ui/panels/content/MediaExplorerContent.hpp"
 #include "ui/panels/content/TrackChainContent.hpp"
 #include "ui/panels/content/inspector/InspectorContainer.hpp"
 #include "ui/state/ExpandedFaceplate.hpp"
@@ -86,6 +87,17 @@ template <typename UI> UI* findUI(juce::Component& root) {
             return nested;
     }
     return nullptr;
+}
+// Writes what the component paints to MAGDA_UI_SNAPSHOTS, when set, for a look by eye.
+void snapshot(juce::Component& component, const juce::String& name) {
+    const auto folder = juce::SystemStats::getEnvironmentVariable("MAGDA_UI_SNAPSHOTS", {});
+    if (folder.isEmpty())
+        return;
+    static int count = 0;
+    juce::FileOutputStream out(
+        juce::File(folder).getChildFile(name + juce::String(++count).paddedLeft('0', 2) + ".png"));
+    juce::PNGImageFormat().writeImageToStream(
+        component.createComponentSnapshot(component.getLocalBounds(), true, 2.0f), out);
 }
 void unchanged(NodeComponent& node) {
     check(!node.isCollapsed(), "selection collapsed the node");
@@ -202,6 +214,59 @@ int main() {
                 check(!node->isParamPanelVisible(), "collapsed selection opened panel");
                 click(*node, 8, 0, 2);
                 unchanged(*node);
+            }
+            {
+                // With the chain list hidden, the header is too narrow for its toggles (#3792).
+                // A fresh rack: a closed panel holds its width until its fade ends.
+                RackComponent narrow(track, *tracks.getRack(track, rackId));
+                narrow.setVisible(true);
+                const std::array names{"Macro", "Mod", "ChainList", "Chain"};
+                const auto checkFitted = [&] {
+                    narrow.setSize(narrow.getPreferredWidth(), 350);
+                    snapshot(narrow, "rack");
+                    for (std::size_t i = 0; i < names.size(); ++i)
+                        for (std::size_t j = i + 1; j < names.size(); ++j)
+                            check(!button(narrow, names[i])
+                                       .getBounds()
+                                       .intersects(button(narrow, names[j]).getBounds()),
+                                  "rack toggles overlap with the chain list hidden");
+                };
+                checkFitted();
+                press(button(narrow, "ChainList"));
+                checkFitted();
+                check(narrow.getWidth() < 150, "the rack did not narrow with its chain list");
+                press(button(narrow, "Chain"));
+                checkFitted();
+                press(button(narrow, "Macro"));
+                checkFitted();
+                press(button(narrow, "Mod"));
+                checkFitted();
+                press(button(narrow, "Chain"));
+                press(button(narrow, "ChainList"));
+                checkFitted();
+                press(button(narrow, "Macro"));
+                press(button(narrow, "Mod"));
+            }
+            {
+                // At the side panel's narrowest the filters still share one row evenly (#3799).
+                MediaExplorerContent browser;
+                browser.setVisible(true);
+                for (const int width : {200, 240, 420, 700}) {
+                    browser.setSize(width, 500);
+                    snapshot(browser, "media");
+                    const std::array filters{button(browser, "Audio").getBounds(),
+                                             button(browser, "MIDI").getBounds(),
+                                             button(browser, "Progressions").getBounds(),
+                                             button(browser, "Presets").getBounds()};
+                    const int pitch = filters[1].getCentreX() - filters[0].getCentreX();
+                    for (std::size_t i = 0; i < filters.size(); ++i) {
+                        check(filters[i].getWidth() == 22 && filters[i].getHeight() >= 20,
+                              "a media filter is squashed");
+                        check(i == 0 ||
+                                  filters[i].getCentreX() - filters[i - 1].getCentreX() == pitch,
+                              "media filters are not evenly spaced");
+                    }
+                }
             }
             // Parameter identity must survive offset indices, custom ordering and pages.
             ParamHostComponent grid(std::make_unique<StandardDeviceLayout>());
