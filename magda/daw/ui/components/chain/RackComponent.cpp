@@ -17,7 +17,6 @@
 #include "ChainRowComponent.hpp"
 #include "PluginDrop.hpp"
 #include "audio/DeviceMeters.hpp"
-#include "audio/TrackMeters.hpp"
 #include "core/ChainWalk.hpp"
 #include "core/Config.hpp"
 #include "core/PresetManager.hpp"
@@ -28,7 +27,6 @@
 #include "layout/NodeHeaderStyles.hpp"
 #include "ui/components/common/InternalFileDrag.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
-#include "ui/components/common/MidiActivityLed.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -408,10 +406,7 @@ void RackComponent::timerCallback() {
     if (!audioEngine)
         return;
 
-    const auto* track = magda::TrackManager::getInstance().getTrack(trackId_);
-    if (midiLed_.update(audioEngine->meters().midiActivity.getActivityCounter(trackId_),
-                        track != nullptr &&
-                            showsLiveMidiActivity(*track, audioEngine->isPlaying())))
+    if (midiLed_.update(audioEngine->deviceMeters().rackMidiOut(rackId_), true))
         repaint(shellRows_.midiLed.expanded(4));
 
     // The engine's own meters (#2570).

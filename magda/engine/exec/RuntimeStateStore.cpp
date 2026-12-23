@@ -267,6 +267,14 @@ PlanBindings RuntimeStateStore::realise(const RenderPlan& plan, const RenderCont
         }
     }
 
+    if (factory_.watchesMidiOut())
+        for (const auto& point : plan.midiOutPoints) {
+            auto& tap = midiOutTaps_[point.key];
+            if (tap == nullptr)
+                tap = std::make_unique<MidiActivityTap>();
+            bindings.midiTaps[point.key] = tap.get();
+        }
+
     // The values the host wants read back (#2122). Off the host's list rather
     // than off the table, because the list is the few dozen a window is drawing
     // and the table is every parameter in the project.
@@ -389,6 +397,12 @@ std::size_t RuntimeStateStore::releaseDeleted(const RenderPlan& livePlan,
     });
     removed += std::erase_if(noteOnTaps_, [&liveMidiOps](const auto& entry) {
         return !liveMidiOps.contains(entry.first);
+    });
+    std::set<OpKey> liveMidiOutPoints;
+    for (const auto& point : livePlan.midiOutPoints)
+        liveMidiOutPoints.insert(point.key);
+    removed += std::erase_if(midiOutTaps_, [&liveMidiOutPoints](const auto& entry) {
+        return !liveMidiOutPoints.contains(entry.first);
     });
 
     // The live table first and unconditionally, on the same reading the plan
@@ -655,9 +669,9 @@ std::shared_ptr<EngineDevice> RuntimeStateStore::device(DeviceKey key) const {
 std::size_t RuntimeStateStore::size() const {
     return devices_.size() + retired_.size() + clipAudio_.size() + clipMidi_.size() +
            sessionAudio_.size() + sessionMidi_.size() + handles_.size() + audioInputs_.size() +
-           midiInputs_.size() + meters_.size() + noteOnTaps_.size() + valueTaps_.size() +
-           takes_.size() + takeTaps_.size() + inserts_.size() + retiredInserts_.size() +
-           trackMidiOuts_.size();
+           midiInputs_.size() + meters_.size() + noteOnTaps_.size() + midiOutTaps_.size() +
+           valueTaps_.size() + takes_.size() + takeTaps_.size() + inserts_.size() +
+           retiredInserts_.size() + trackMidiOuts_.size();
 }
 
 }  // namespace magda::engine

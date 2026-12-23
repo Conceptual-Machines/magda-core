@@ -23,6 +23,7 @@
 #include "audio/plugins/MagdaConvolutionPlugin.hpp"
 #include "audio/plugins/MagdaSamplerPlugin.hpp"
 #include "audio/plugins/MidiChordEnginePlugin.hpp"
+#include "audio/plugins/MidiNoteDisplay.hpp"
 #include "audio/plugins/MidiStrumPlugin.hpp"
 #include "audio/plugins/OscilloscopePlugin.hpp"
 #include "audio/plugins/PolyStepSequencerPlugin.hpp"
@@ -738,6 +739,20 @@ void DeviceCustomUIManager::refreshChordEngineMidiActivity(magda::MidiNoteStrip&
         strip.setNote(note, 100);
     }
     lastChordCount = count;
+}
+
+void DeviceCustomUIManager::refreshSentNotes(magda::MidiNoteStrip& strip,
+                                             std::bitset<128>& lastNotes) const {
+    const auto device = liveDevice();
+    auto* midiDevice = dynamic_cast<daw::audio::MidiMagdaDevice*>(device.get());
+    auto* display = midiDevice != nullptr ? midiDevice->noteDisplay() : nullptr;
+    const auto velocities = display != nullptr ? display->poll() : std::array<std::uint8_t, 128>{};
+    for (std::size_t note = 0; note < velocities.size(); ++note) {
+        const bool lit = velocities[note] > 0;
+        if (lit || lastNotes[note])
+            strip.setNote(static_cast<int>(note), velocities[note]);
+        lastNotes[note] = lit;
+    }
 }
 
 namespace {

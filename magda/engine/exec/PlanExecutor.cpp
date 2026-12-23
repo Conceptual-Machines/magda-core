@@ -474,6 +474,7 @@ void PlanExecutor::reset() {
     trackMidiForOp_.clear();
     boundMeterCount_ = 0;
     midiTapForOp_.clear();
+    midiOutTapsForOp_.clear();
     paramTaps_.clear();
     modTaps_.clear();
     unboundTaps_.clear();
@@ -559,6 +560,7 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
     trackInputForOp_.assign(numOps, nullptr);
     trackMidiForOp_.assign(numOps, nullptr);
     midiTapForOp_.assign(numOps, nullptr);
+    midiOutTapsForOp_.assign(numOps, {});
     paramWindowForOp_.assign(numOps, ParamTable::DeviceWindow{});
     runSide_.assign(numOps, 0);
     for (std::size_t i = 0; i < numOps; ++i)
@@ -970,6 +972,16 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
                 break;
         }
     }
+
+    std::map<OpKey, std::vector<MidiOutTap>> watched;
+    for (const auto& point : plan.midiOutPoints)
+        if (const auto found = bindings.midiTaps.find(point.key);
+            found != bindings.midiTaps.end() && found->second != nullptr)
+            watched[point.source].push_back({.port = point.port, .tap = found->second});
+    if (!watched.empty())
+        for (std::size_t i = 0; i < numOps; ++i)
+            if (const auto found = watched.find(plan.ops[i].key); found != watched.end())
+                midiOutTapsForOp_[i] = found->second;
 
     // --- what the bindings decide -------------------------------------------
     //
@@ -2265,12 +2277,19 @@ void PlanExecutor::renderOp(OpId id, const OpValue& published, const BlockInfo& 
                             juce::AudioBuffer<float>& output) {
     if (load_ == nullptr) {
         renderOpUntimed(id, published, block, output);
+        tapMidiOut(id, block);
         return;
     }
     const auto started = std::chrono::steady_clock::now();
     renderOpUntimed(id, published, block, output);
     load_->addOp(plan_->ops[static_cast<std::size_t>(id)],
                  std::chrono::steady_clock::now() - started);
+    tapMidiOut(id, block);
+}
+
+void PlanExecutor::tapMidiOut(OpId id, const BlockInfo& block) {
+    for (const auto& out : midiOutTapsForOp_[static_cast<std::size_t>(id)])
+        out.tap->write(midiOut(id, out.port), block);
 }
 
 void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const BlockInfo& block,

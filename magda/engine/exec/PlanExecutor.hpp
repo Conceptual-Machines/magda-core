@@ -1002,6 +1002,14 @@ class PlanExecutor {
     /// nullptr. See PlanBindings::midiTaps.
     std::vector<MidiTap*> midiTapForOp_;
 
+    /// Per op: the watched device and rack outputs its ports are, in midiOutTaps_ (#3798).
+    struct MidiOutTap {
+        int port = 0;
+        MidiTap* tap = nullptr;
+    };
+    std::vector<std::vector<MidiOutTap>> midiOutTapsForOp_;
+    void tapMidiOut(OpId id, const BlockInfo& block);
+
     /** @brief One value the block publishes for whoever is drawing it (#2122). */
     struct BoundValueTap {
         /// A ParamId, or an index into the modifier runtime.

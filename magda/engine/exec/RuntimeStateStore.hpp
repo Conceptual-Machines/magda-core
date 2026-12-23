@@ -20,6 +20,7 @@
 #include "launch/LaunchHandle.hpp"
 #include "launch/SessionLauncher.hpp"
 #include "plan/RenderPlan.hpp"
+#include "tap/MidiActivityTap.hpp"
 #include "tap/NoteOnTap.hpp"
 #include "tap/RecordTap.hpp"
 
@@ -136,6 +137,11 @@ class RuntimeStateFactory {
     /// Declined in the ordinary case, like a meter.
     virtual std::unique_ptr<NoteOnTap> createNoteOnTap(const OpKey&) {
         return nullptr;
+    }
+
+    /// Whether the host draws a MIDI dot for each device and rack (#3798).
+    virtual bool watchesMidiOut() const {
+        return false;
     }
 
     /**
@@ -358,6 +364,13 @@ class RuntimeStateStore {
             visit(key, *tap);
     }
 
+    /// Every device's and rack's MIDI output (#3798). @p visit is called with
+    /// `(const OpKey&, MidiActivityTap&)`; one visitor, since a take is destructive.
+    template <typename Visit> void forEachMidiOut(Visit&& visit) const {
+        for (const auto& [key, tap] : midiOutTaps_)
+            visit(key, *tap);
+    }
+
     /**
      * @brief Make a handle for every slot @p clips names, publish them, and
      *        retire the ones the snapshot has stopped naming.
@@ -554,6 +567,7 @@ class RuntimeStateStore {
 
     /// Keyed and retained the way meters_ is, for the same reason (#2669).
     std::map<OpKey, std::unique_ptr<NoteOnTap>> noteOnTaps_;
+    std::map<OpKey, std::unique_ptr<MidiActivityTap>> midiOutTaps_;
 
     /// The values the host has asked to read back, kept across publishes so
     /// an edit elsewhere in the project doesn't restate a number something

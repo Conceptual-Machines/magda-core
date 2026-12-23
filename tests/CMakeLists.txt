@@ -601,6 +601,7 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES engine/test_mod_random.cpp)
     list(APPEND TEST_SOURCES engine/test_mod_follower.cpp)
     list(APPEND TEST_SOURCES engine/test_mod_feeds.cpp)
+    list(APPEND TEST_SOURCES engine/test_chain_midi_out.cpp)
     list(APPEND TEST_SOURCES engine/test_mod_sample_identity.cpp)
     # Note-triggered modifiers at the note's sample (#3530).
     list(APPEND TEST_SOURCES engine/test_mod_note_timing.cpp)

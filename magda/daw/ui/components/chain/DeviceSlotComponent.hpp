@@ -5,6 +5,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <bitset>
+
 #include "NodeComponent.hpp"
 #include "compiled/CompiledPluginPresentation.hpp"
 #include "core/AutomationManager.hpp"
@@ -459,6 +461,7 @@ class DeviceSlotComponent : public NodeComponent,
     int lastMidiNote_ = -1;
     std::array<int, 32> lastChordNotes_{};
     int lastChordCount_ = 0;
+    std::bitset<128> lastSentNotes_;
 
     // Controller indicator state + refresh now live on NodeComponent
     // (the base class) so racks share the same logic.

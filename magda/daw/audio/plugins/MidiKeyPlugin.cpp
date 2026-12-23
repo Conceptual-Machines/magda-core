@@ -103,6 +103,7 @@ int MidiKeyPlugin::displayIndex(int index) const {
 
 void MidiKeyPlugin::reset() {
     held_.clear();
+    noteDisplay_.clear();
     sounding_.store(0, std::memory_order_relaxed);
 }
 
@@ -114,11 +115,13 @@ void MidiKeyPlugin::process(DeviceProcessContext& context) {
 
     if (in.isAllNotesOff()) {
         held_.clear();
+        noteDisplay_.clear();
         out.setAllNotesOff(true);
     }
     bool overflowed = false;
-    const auto emit = [&out, &overflowed](const sdk::MidiEvent& event) {
+    const auto emit = [this, &out, &overflowed](const sdk::MidiEvent& event) {
         overflowed |= !out.addEvent(event);
+        noteDisplay_.track(event);
     };
 
     const auto& scales = music::scaleIntervals;
@@ -198,6 +201,7 @@ void MidiKeyPlugin::process(DeviceProcessContext& context) {
     // A full output loses note-offs, so every note ends rather than hang.
     if (overflowed) {
         held_.clear();
+        noteDisplay_.clear();
         out.setAllNotesOff(true);
     }
     sounding_.store(held_.soundingPitchClasses(), std::memory_order_relaxed);

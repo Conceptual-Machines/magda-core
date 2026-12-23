@@ -4,6 +4,7 @@
 #pragma once
 
 #include <bitset>
+#include <cstdint>
 #include <map>
 
 #include "../core/ChainNodePath.hpp"
@@ -82,6 +83,24 @@ class DeviceMeters {
         return started;
     }
 
+    /// MIDI left the device or rack since the last tick (#3798).
+    void countDeviceMidiOut(const ChainNodePath& devicePath) {
+        ++deviceMidiOut_[devicePath];
+    }
+    void countRackMidiOut(RackId rackId) {
+        ++rackMidiOut_[rackId];
+    }
+
+    /// Counts up while MIDI leaves the device or rack; compare with the last one read.
+    std::uint32_t deviceMidiOut(const ChainNodePath& devicePath) const {
+        const auto found = deviceMidiOut_.find(devicePath);
+        return found != deviceMidiOut_.end() ? found->second : 0;
+    }
+    std::uint32_t rackMidiOut(RackId rackId) const {
+        const auto found = rackMidiOut_.find(rackId);
+        return found != rackMidiOut_.end() ? found->second : 0;
+    }
+
     /// Called at a project boundary by whichever engine feeds this
     /// (EngineHost::projectTeardown, AudioBridge::projectTeardown): the next
     /// project's devices reuse these ids, and a slot that has not rendered yet
@@ -91,12 +110,16 @@ class DeviceMeters {
         devices_.clear();
         racks_.clear();
         padNotes_.clear();
+        deviceMidiOut_.clear();
+        rackMidiOut_.clear();
     }
 
   private:
     std::map<ChainNodePath, Levels> devices_;
     std::map<RackId, Levels> racks_;
     std::map<ChainNodePath, std::bitset<128>> padNotes_;
+    std::map<ChainNodePath, std::uint32_t> deviceMidiOut_;
+    std::map<RackId, std::uint32_t> rackMidiOut_;
 };
 
 }  // namespace magda

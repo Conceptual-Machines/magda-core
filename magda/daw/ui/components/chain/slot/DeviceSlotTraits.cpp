@@ -16,6 +16,8 @@ DeviceSlotTraits makeDeviceSlotTraits(const juce::String& pluginId) {
     traits.isStrum = audio::internalPluginHasTag(pluginId, "strum");
     traits.isStepSequencer = audio::internalPluginHasTag(pluginId, "step-sequencer");
     traits.isPolyStepSequencer = audio::internalPluginHasTag(pluginId, "poly-step-sequencer");
+    traits.showsSentNotes = audio::internalPluginHasTag(pluginId, "midi-key") ||
+                            audio::internalPluginHasTag(pluginId, "midi-filter");
     traits.expandsFaceplate = audio::internalPluginHasTag(pluginId, "expandable-faceplate");
     // Runtime Faust effects and instruments share the header, parameter-grid
     // renderer, and author-group page layout. The flags remain distinct for
