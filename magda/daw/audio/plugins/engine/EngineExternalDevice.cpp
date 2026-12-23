@@ -1137,6 +1137,19 @@ void EngineExternalDevice::whileUnprepared(const std::function<void()>& change) 
         instance_->prepareToPlay(sampleRate_, preparedBlockSize_);
 }
 
+void EngineExternalDevice::unprepareFor(const std::function<void()>& change) {
+    const juce::ScopedLock lock(instance_->getCallbackLock());
+    if (prepared_)
+        instance_->releaseResources();
+    prepared_ = false;
+    change();
+}
+
+void EngineExternalDevice::playOnly(const std::vector<magda::ClipId>& clips) {
+    if (attachment_ != nullptr)
+        attachment_->playOnly(clips);
+}
+
 void EngineExternalDevice::hideEditor() {
     editor_.reset();
 }

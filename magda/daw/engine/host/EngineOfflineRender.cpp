@@ -149,8 +149,10 @@ class BorrowedDevice final : public engine::EngineDevice {
  */
 class OfflineRuntimeFactory final : public engine::RuntimeStateFactory {
   public:
-    OfflineRuntimeFactory(const OfflineRenderHost& host, BorrowedDevices& borrowed)
-        : host_(host), borrowed_(borrowed) {}
+    /// @p clips are the only ones the render plays, or none for all.
+    OfflineRuntimeFactory(const OfflineRenderHost& host, BorrowedDevices& borrowed,
+                          std::vector<ClipId> clips)
+        : host_(host), borrowed_(borrowed), clipIds_(std::move(clips)) {}
 
     void setModel(const OfflineRenderModel& model) {
         devices_.clear();
@@ -210,8 +212,10 @@ class OfflineRuntimeFactory final : public engine::RuntimeStateFactory {
     std::unique_ptr<engine::EngineDevice> lend(engine::DeviceKey key,
                                                std::shared_ptr<engine::EngineDevice> live) {
         live->setOfflineRender(true);
-        if (auto* external = externalIn(*live))
+        if (auto* external = externalIn(*live)) {
             external->setRendered(true);
+            external->playOnly(clipIds_);
+        }
 
         borrowed_[key] = live;
         return std::make_unique<BorrowedDevice>(std::move(live));
@@ -219,6 +223,7 @@ class OfflineRuntimeFactory final : public engine::RuntimeStateFactory {
 
     const OfflineRenderHost& host_;
     BorrowedDevices& borrowed_;
+    std::vector<ClipId> clipIds_;
     std::map<engine::DeviceKey, DeviceInfo> devices_;
     std::map<engine::DeviceKey, std::unique_ptr<engine::EngineDevice>> loaded_;
     engine::CaptureWindow insertWindow_;
@@ -324,7 +329,7 @@ struct OfflineRuntime {
           metadata(renderFileMetadata(ProjectManager::getInstance().getCurrentProjectInfo(), 0.0,
                                       "MAGDA offline render")),
           services(host.pluginServices()),
-          factory(host, borrowed) {
+          factory(host, borrowed, request.clipIds) {
         services.context = context;
     }
 
@@ -675,8 +680,11 @@ class EngineOfflineRenderSession final : public OfflineRenderSession {
 
         for (const auto& [key, device] : borrowed_) {
             device->setOfflineRender(false);
-            if (live.has_value())
+            if (live.has_value()) {
+                if (auto* external = externalIn(*device))
+                    external->playOnly({});
                 device->prepare(*live);
+            }
             device->reset();
         }
     }

@@ -106,7 +106,8 @@ class AraTrackEditing::Binding final : public ExternalDevice::Attachment {
         // JUCE 9.0.3's registry destructor erases from the map it walks, so both die empty.
         for (const auto& key : assigned_)
             if (auto* region = document_->ara->region(key.first, key.second)) {
-                playback_.remove(*region);
+                if (!withheld_.contains(key))
+                    playback_.remove(*region);
                 editor_.remove(*region);
             }
         std::erase(document_->bindings, this);
@@ -142,22 +143,54 @@ class AraTrackEditing::Binding final : public ExternalDevice::Attachment {
      */
     void assign(const std::set<EventKey>& created) {
         // A deleted region has already left the renderers through its deletion listener.
-        std::erase_if(assigned_, [this, &created](const EventKey& key) {
+        const auto gone = [this, &created](const EventKey& key) {
             return created.contains(key) ||
                    document_->ara->region(key.first, key.second) == nullptr;
-        });
+        };
+        std::erase_if(assigned_, gone);
+        std::erase_if(withheld_, gone);
         for (const auto& key : keys()) {
             auto* region = document_->ara->region(key.first, key.second);
             if (region == nullptr || !assigned_.insert(key).second)
                 continue;
-            if (playback_.isValid())
-                playback_.add(*region);
+            withheld_.insert(key);
             if (editor_.isValid())
                 editor_.add(*region);
         }
+        settlePlayback();
+    }
+
+    /// The document and the editor keep every region. A sync meanwhile stays narrowed (#3777).
+    void playOnly(const std::vector<ClipId>& clips) override {
+        only_ = {clips.begin(), clips.end()};
+        if (std::ranges::any_of(assigned_, [this](const EventKey& key) { return misplaced(key); }))
+            device_.unprepareFor([this] { settlePlayback(); });
     }
 
   private:
+    /** @brief Whether the playback renderer holds @p key and should not, or the reverse. */
+    bool misplaced(const EventKey& key) const {
+        const bool plays = only_.empty() || only_.contains(key.first);
+        return plays == withheld_.contains(key);
+    }
+
+    /** @brief Move regions in and out of the playback renderer; the plugin is unprepared. */
+    void settlePlayback() {
+        for (const auto& key : assigned_) {
+            auto* region = document_->ara->region(key.first, key.second);
+            if (region == nullptr || !misplaced(key))
+                continue;
+            if (withheld_.erase(key) > 0) {
+                if (playback_.isValid())
+                    playback_.add(*region);
+            } else {
+                withheld_.insert(key);
+                if (playback_.isValid())
+                    playback_.remove(*region);
+            }
+        }
+    }
+
     std::vector<EventKey> keys() const {
         std::set<EventKey> found;
         for (const auto& region : document_->regions)
@@ -173,6 +206,10 @@ class AraTrackEditing::Binding final : public ExternalDevice::Attachment {
     juce::ARAHostModel::PlaybackRendererInterface playback_;
     juce::ARAHostModel::EditorRendererInterface editor_;
     std::set<EventKey> assigned_;
+    /// Those of assigned_ the playback renderer does not hold.
+    std::set<EventKey> withheld_;
+    /// The clips a render is narrowed to, or empty.
+    std::set<ClipId> only_;
 };
 
 // ============================================================================
