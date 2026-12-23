@@ -344,8 +344,10 @@ class MixerView : public juce::Component,
     std::unique_ptr<juce::Component> channelContainer;
     std::unique_ptr<MainViewScrollContainer> scrollContainer_;
 
-    // Aux container (fixed, not scrollable, between channels and master)
+    // Aux section between channels and master, scrolling apart from the channels
     std::unique_ptr<juce::Component> pinnedContainer;
+    std::unique_ptr<WheelForwardingViewport> pinnedViewport_;
+    std::unique_ptr<MainViewScrollContainer> pinnedScroll_;
     static constexpr int PINNED_SPACER_WIDTH = 16;
 
     // Resize handle for channel width
@@ -401,7 +403,7 @@ class MixerView : public juce::Component,
     std::unique_ptr<MixerToggleRail> toggleRail_;
 
     void rebuildChannelStrips();
-    void updateStripWidths();
+    void layoutPinnedStrips(juce::Rectangle<int>& bounds, int tracksWidth);
     void relayoutAllStrips();
     void refreshAllAnalyserSettings();
     // Ensure every non-master track has (or lacks) the Oscilloscope /

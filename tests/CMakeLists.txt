@@ -285,6 +285,7 @@ set(TEST_SOURCES
     # Hardware channels labelled by the interface's own names (#2734)
     ui/test_channel_labels.cpp
     ui/test_overwrite_prompt.cpp
+    ui/test_pinned_section_policy.cpp
     # Tracktion's saved audio interface, migrated to AudioIOService (#2746)
     audio/test_legacy_audio_settings.cpp
     # The CPU readout averaged over whole windows, not a few blocks
