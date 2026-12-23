@@ -120,6 +120,8 @@ add_library(magda_engine STATIC
     tap/RecordTap.hpp
     tap/TrackInputTap.cpp
     tap/TrackInputTap.hpp
+    tap/TrackMidiTap.cpp
+    tap/TrackMidiTap.hpp
     launch/FollowActions.cpp
     launch/FollowActions.hpp
     launch/LaunchHandle.cpp

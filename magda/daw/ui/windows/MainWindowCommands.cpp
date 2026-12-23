@@ -28,6 +28,7 @@
 #include "../state/ModeContent.hpp"
 #include "../state/TimelineController.hpp"
 #include "../state/TimelineEvents.hpp"
+#include "../utils/RecordToggle.hpp"
 #include "../views/MainView.hpp"
 #include "../views/MixerView.hpp"
 #include "../views/SessionView.hpp"
@@ -1931,7 +1932,7 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
 
         case record:
             if (mainView)
-                mainView->getTimelineController().dispatch(StartRecordEvent{});
+                toggleRecord(mainView->getTimelineController(), getAudioEngine());
             return true;
 
         case goToStart:

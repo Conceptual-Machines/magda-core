@@ -2100,10 +2100,8 @@ void Compiler::emitTrack(const TrackInfo& track) {
                          std::to_string(track.id) + " produces no MIDI, not connected");
                 continue;
             }
-            const OpKey key{senderId,          INVALID_RACK_ID,      INVALID_CHAIN_ID,
-                            INVALID_DEVICE_ID, OpRole::MidiOutRoute, 0};
-            const auto gate =
-                addOp(OpKind::MidiNoteGate, key, {source->second}, {SignalKind::Midi});
+            const auto gate = addOp(OpKind::MidiNoteGate, midiOutRouteKey(senderId),
+                                    {source->second}, {SignalKind::Midi});
             plan_.ops[static_cast<std::size_t>(gate)].noteGateChannel =
                 static_cast<std::uint8_t>(sender->midiOutputChannel);
             midiSources.push_back(PortRef{gate, 0});

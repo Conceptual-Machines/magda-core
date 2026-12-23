@@ -21,6 +21,7 @@
 #include "io/TakePasses.hpp"
 #include "launch/SessionLauncher.hpp"
 #include "tap/RecordTap.hpp"
+#include "tap/TrackMidiTap.hpp"
 #include "transport/TempoMap.hpp"
 #include "transport/TimeDomains.hpp"
 #include "transport/TransportState.hpp"
@@ -81,6 +82,10 @@ struct MidiTakeRecorderSettings {
     /// The track's input channel, 1-16, or 0 for all (#2209).
     int channel = 0;
 
+    /// The MIDI another track hands this one, read instead of any input (#3797). Not owned, and
+    /// outlives the take. It arrives with the block that made it, so nothing is owed.
+    TrackMidiTap* trackInput = nullptr;
+
     /// The recording adjustment, in samples (#2459, #2751). An event's place
     /// on the timeline is `arrival - latency`.
     int latencySamples = 0;
@@ -121,7 +126,7 @@ class MidiTakeRecorder final : public TakeCapture {
     MidiTakeRecorder(const LiveInputFeed& feed, RecordTap& tap,
                      const MidiTakeRecorderSettings& settings);
 
-    ~MidiTakeRecorder() override = default;
+    ~MidiTakeRecorder() override;
 
     /// Neither copied nor moved: the queue holds a reference to the sink.
     MidiTakeRecorder(const MidiTakeRecorder&) = delete;
@@ -139,6 +144,9 @@ class MidiTakeRecorder final : public TakeCapture {
 
     bool followsArrangement() const override {
         return !settings_.slot.has_value();
+    }
+    bool capturesAfterPlan() const override {
+        return settings_.trackInput != nullptr;
     }
     void punchOut() override;
     bool requestPostRoll() override;

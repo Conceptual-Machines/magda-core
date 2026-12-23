@@ -401,6 +401,13 @@ MidiTakeRecorder::MidiTakeRecorder(const LiveInputFeed& feed, RecordTap& tap,
     events_.ensureSize(static_cast<std::size_t>(kMaxMidiBytesPerPort));
     incoming_.ensureSize(static_cast<std::size_t>(kMaxMidiBytesPerPort));
     leadInEvents_.ensureSize(static_cast<std::size_t>(kMaxMidiBytesPerPort));
+    if (settings_.trackInput != nullptr)
+        settings_.trackInput->hold();
+}
+
+MidiTakeRecorder::~MidiTakeRecorder() {
+    if (settings_.trackInput != nullptr)
+        settings_.trackInput->release();
 }
 
 void MidiTakeRecorder::capture(const BlockInfo& block, bool countingIn, const LoopRange& loop) {
@@ -664,7 +671,10 @@ void MidiTakeRecorder::capturePostRoll(const BlockInfo& block, int from, int to)
 
 void MidiTakeRecorder::collect(const BlockInfo& block, int from, int to) {
     incoming_.clear();
-    input_.render(block, incoming_);
+    if (settings_.trackInput != nullptr)
+        settings_.trackInput->read(block.monotonicSamples.start, block.numSamples, incoming_);
+    else
+        input_.render(block, incoming_);
 
     // The whole block, which is every arrangement take: a swap rather than a
     // copy, so the common path costs nothing.

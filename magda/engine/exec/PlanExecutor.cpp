@@ -471,6 +471,7 @@ void PlanExecutor::reset() {
     meterForOp_.clear();
     measureForOp_.clear();
     trackInputForOp_.clear();
+    trackMidiForOp_.clear();
     boundMeterCount_ = 0;
     midiTapForOp_.clear();
     paramTaps_.clear();
@@ -556,6 +557,7 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
     meterForOp_.assign(numOps, nullptr);
     measureForOp_.assign(numOps, nullptr);
     trackInputForOp_.assign(numOps, nullptr);
+    trackMidiForOp_.assign(numOps, nullptr);
     midiTapForOp_.assign(numOps, nullptr);
     paramWindowForOp_.assign(numOps, ParamTable::DeviceWindow{});
     runSide_.assign(numOps, 0);
@@ -954,6 +956,9 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
                 // same reason: an observation point nobody is watching is the
                 // ordinary case, and reporting one would put a line per track in
                 // front of every render that is not being observed.
+                if (const auto routed = bindings.trackMidiTaps.find(op.key);
+                    routed != bindings.trackMidiTaps.end())
+                    trackMidiForOp_[i] = routed->second;
                 const auto found = bindings.midiTaps.find(op.key);
                 if (found == bindings.midiTaps.end() || found->second == nullptr)
                     break;
@@ -2482,6 +2487,14 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
             out.clear();
             auto& fractions = fractionsOut(id, 0);
             fractions.clear();
+
+            // A take reads the input whether or not the track monitors it, but a muted sender's
+            // MIDI Out sends nothing to record (#3797).
+            if (auto* tap = trackMidiForOp_[i]; tap != nullptr) {
+                const bool sent = !value.silent || op.key.role == OpRole::InputRouteGate;
+                tap->write(sent ? midiIn(op.inputs[0]) : noMidi_, op.noteGateChannel,
+                           !sent || block.owesPanic() || midiInPanic(op.inputs[0]), block);
+            }
 
             // Going silent is itself an all-notes-off. Nothing downstream will
             // ever see the note-offs for what already went through, and the

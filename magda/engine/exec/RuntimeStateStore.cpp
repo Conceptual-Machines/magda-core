@@ -251,6 +251,13 @@ PlanBindings RuntimeStateStore::realise(const RenderPlan& plan, const RenderCont
             case OpKind::MergeMidi:
             case OpKind::MidiNoteGate:
             case OpKind::ModSource:
+                if (op.key == midiInputRouteKey(op.key.trackId) ||
+                    op.key == midiOutRouteKey(op.key.trackId)) {
+                    auto& routed = trackMidiTaps_[op.key];
+                    if (routed == nullptr)
+                        routed = std::make_unique<TrackMidiTap>();
+                    bindings.trackMidiTaps[op.key] = routed.get();
+                }
                 if (auto* tap = realiseNoteOnTap(op.key))
                     bindings.midiTaps[op.key] = tap;
                 break;
@@ -376,6 +383,9 @@ std::size_t RuntimeStateStore::releaseDeleted(const RenderPlan& livePlan,
     // A take still reading one keeps it until the take goes (#3632).
     removed += std::erase_if(trackInputTaps_, [&liveMeters](const auto& entry) {
         return !liveMeters.contains(entry.first) && !entry.second->held();
+    });
+    removed += std::erase_if(trackMidiTaps_, [&liveMidiOps](const auto& entry) {
+        return !liveMidiOps.contains(entry.first) && !entry.second->held();
     });
     removed += std::erase_if(noteOnTaps_, [&liveMidiOps](const auto& entry) {
         return !liveMidiOps.contains(entry.first);
@@ -618,6 +628,11 @@ MeasureTap* RuntimeStateStore::measureTap(const OpKey& key) const {
 TrackInputTap* RuntimeStateStore::trackInputTap(const OpKey& key) const {
     const auto found = trackInputTaps_.find(key);
     return found == trackInputTaps_.end() ? nullptr : found->second.get();
+}
+
+TrackMidiTap* RuntimeStateStore::trackMidiTap(const OpKey& key) const {
+    const auto found = trackMidiTaps_.find(key);
+    return found == trackMidiTaps_.end() ? nullptr : found->second.get();
 }
 
 LevelTap* RuntimeStateStore::meterTap(const OpKey& key) const {

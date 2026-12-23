@@ -316,6 +316,10 @@ class RuntimeStateStore {
     /// publish.
     TrackInputTap* trackInputTap(const OpKey& key) const;
 
+    /// What the MIDI route's gate at @p key hands a take, or nullptr (#3797). Good until the next
+    /// publish.
+    TrackMidiTap* trackMidiTap(const OpKey& key) const;
+
     /**
      * @brief Every device-slot meter the store holds, with the device each
      *        measures (#2570).
@@ -530,6 +534,7 @@ class RuntimeStateStore {
     /// recorder is built against it (#2465).
     /// Before the takes, so a take reading one is gone before it is (#3632).
     std::map<OpKey, std::unique_ptr<TrackInputTap>> trackInputTaps_;
+    std::map<OpKey, std::unique_ptr<TrackMidiTap>> trackMidiTaps_;
     std::map<TakeKey, std::unique_ptr<TakeCapture>> takes_;
     std::map<TakeKey, std::unique_ptr<RecordTap>> takeTaps_;
 
