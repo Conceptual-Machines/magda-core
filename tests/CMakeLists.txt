@@ -1158,6 +1158,7 @@ target_sources(magda_juce_tests PRIVATE
     # test is duplicated per target because each uses its own framework.
     TestConfigRedirect.cpp
     project/test_config_path_redirect_juce.cpp
+    project/test_view_zoom_persistence_juce.cpp
     # Boolean param cells follow value-only refreshes (#2072 follow-up).
     # ParamSlotComponent builds into magda_daw_app, so the test target needs it
     # and the param helpers it calls into compiled in directly.
