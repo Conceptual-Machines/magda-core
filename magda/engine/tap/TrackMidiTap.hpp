@@ -10,6 +10,7 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 #include "exec/RenderContext.hpp"
 
@@ -42,8 +43,10 @@ class TrackMidiTap {
                const BlockInfo& block) noexcept;
 
     /// Audio thread: the events in the @p numSamples from @p start on, offset to it, into @p out.
-    /// @p out has room for kMaxMidiBytesPerPort, and nothing past that is added.
-    void read(SamplePosition start, int numSamples, juce::MidiBuffer& out) const;
+    /// Leaves out what sounded before @p notBefore. @p out has room for kMaxMidiBytesPerPort, and
+    /// nothing past that is added.
+    void read(SamplePosition start, int numSamples, juce::MidiBuffer& out,
+              std::int64_t notBefore = std::numeric_limits<std::int64_t>::min()) const;
 
   private:
     /// Atomics so a slot written again ahead of the reader is not a data race.

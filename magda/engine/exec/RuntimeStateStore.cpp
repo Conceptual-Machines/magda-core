@@ -433,7 +433,14 @@ RuntimeStateIds collectRuntimeStateIds(const std::vector<TrackInfo>& tracks,
                                        const TrackInfo& master) {
     RuntimeStateIds ids;
 
-    const auto collectTrack = [&ids](const TrackInfo& track) {
+    // A track another's MIDI Out names has MIDI to record without an input of its own (#3797).
+    const auto isSentMidi = [&tracks](TrackId trackId) {
+        const auto destination = "track:" + juce::String(trackId);
+        return std::ranges::any_of(
+            tracks, [&](const auto& sender) { return sender.midiOutputDevice == destination; });
+    };
+
+    const auto collectTrack = [&](const TrackInfo& track) {
         ids.tracks.insert(track.id);
 
         // A take may run while the track is armed and has an input of that
@@ -443,7 +450,7 @@ RuntimeStateIds collectRuntimeStateIds(const std::vector<TrackInfo>& tracks,
         if (track.takesExternalInput() && track.recordArmed) {
             if (!track.audioInputDevice.isEmpty())
                 ids.takes.insert(TakeKey{track.id, RecordMaterial::audio});
-            if (!track.midiInputDevice.isEmpty())
+            if (!track.midiInputDevice.isEmpty() || isSentMidi(track.id))
                 ids.takes.insert(TakeKey{track.id, RecordMaterial::midi});
         }
 

@@ -66,6 +66,8 @@ struct Setup {
     bool throughMidiOut = false;
     InputMonitorMode monitor = InputMonitorMode::Off;
     bool sourceMuted = false;
+    /// What an input recorded beside the track's MIDI is corrected by.
+    int latency = 0;
 };
 
 /// Records @p numSamples of track 2, whose MIDI input is track 1.
@@ -109,12 +111,17 @@ RecordedMidiTake recordFromTrack(const Setup& setup, int numSamples) {
 
     session.startTake(kTakeKey, {}, [&](RecordTap& recordTap) {
         MidiTakeRecorderSettings settings;
-        settings.trackInput = tap;
+        settings.trackInputs = {tap};
+        settings.latencySamples = setup.latency;
         return std::make_unique<MidiTakeRecorder>(session.liveInputs(), recordTap, settings);
     });
     CHECK(tap->held());
     run(numSamples);
 
+    if (setup.latency > 0) {
+        (void)session.stopTakeAfterPostRoll(kTakeKey);
+        run(setup.latency + kBlockSize);
+    }
     auto closed = session.stopTake(kTakeKey);
     auto* take = dynamic_cast<MidiTakeRecorder*>(closed.take.get());
     REQUIRE(take != nullptr);
@@ -184,6 +191,12 @@ TEST_CASE("A track whose MIDI input is another track records that track's MIDI",
     SECTION("carried by the source's MIDI Out instead") {
         requireEveryNote(recordFromTrack({.renderAhead = 3, .throughMidiOut = true}, 1024), 0,
                          1024);
+    }
+
+    SECTION("beside an input that owes latency") {
+        requireEveryNote(
+            recordFromTrack({.renderAhead = 3, .playedBefore = 512, .latency = 150}, 1024), 512,
+            1024);
     }
 
     SECTION("a muted source's MIDI Out hands over nothing") {

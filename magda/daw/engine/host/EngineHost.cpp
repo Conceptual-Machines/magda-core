@@ -984,7 +984,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         publishedHardwareOutputs_ = hardwareOutputs_;
         publishedTakeKeys_ = ids.takes;
         harvestClosedTakes();
-        if (takesTrackMidi())
+        if (std::ranges::any_of(TrackManager::getInstance().getTracks(),
+                                [this](const auto& track) { return recordsTrackMidi(track); }))
             reconcileRecording();
         traceEdit(EngineTrace::Kind::Swap);
         tracePlan(*livePlan_);
@@ -1221,10 +1222,10 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
 
     // ===== Arrangement input recording (#2553) =====
 
-    /// What a MIDI take reads: hardware inputs, or the MIDI another track hands this one (#3797).
+    /// What a MIDI take reads: hardware inputs, and the MIDI other tracks hand this one (#3797).
     struct MidiTakeInput {
         std::vector<engine::LiveMidiSourceId> sources;
-        engine::TrackMidiTap* fromTrack = nullptr;
+        std::vector<engine::TrackMidiTap*> fromTracks;
 
         bool operator==(const MidiTakeInput&) const = default;
     };
@@ -1303,66 +1304,80 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         return track.recordArmed && track.takesExternalInput() && !frozen(track.id);
     }
 
-    static bool namesTrackMidi(const TrackInfo& track) {
-        return track.midiInputDevice.startsWith("track:");
+    static bool sendsMidiTo(const TrackInfo& sender, const TrackInfo& track) {
+        return sender.midiOutputDevice == "track:" + juce::String(track.id);
     }
 
-    bool takesTrackMidi() const {
-        return std::ranges::any_of(
-            TrackManager::getInstance().getTracks(),
-            [this](const auto& track) { return armedToRecord(track) && namesTrackMidi(track); });
+    /// Whether another track may hand @p track MIDI to record: its input names one, or one's MIDI
+    /// Out names it.
+    static bool takesTrackMidi(const TrackInfo& track) {
+        return track.audioInputDevice.isEmpty() &&
+               (track.midiInputDevice.startsWith("track:") ||
+                std::ranges::any_of(
+                    TrackManager::getInstance().getTracks(),
+                    [&](const auto& sender) { return sendsMidiTo(sender, track); }));
     }
 
-    /// The tap on the MIDI @p track takes from the track its input names, or null when nothing
-    /// carries it. The sender's MIDI Out carries it when that names @p track too.
-    engine::TrackMidiTap* midiFromTrack(const TrackInfo& track) const {
-        if (session_ == nullptr)
-            return nullptr;
-        const auto senderId = track.midiInputDevice.fromFirstOccurrenceOf(":", false, false);
-        const auto* sender = TrackManager::getInstance().getTrack(senderId.getIntValue());
-        if (sender == nullptr)
-            return nullptr;
-
-        const auto viaMidiOut = sender->midiOutputDevice == "track:" + juce::String(track.id);
-        const auto route =
-            viaMidiOut ? engine::midiOutRouteKey(sender->id) : engine::midiInputRouteKey(track.id);
-        // A take keeps a tap past its route, so the live plan says whether anything feeds it.
-        if (livePlan_ == nullptr ||
-            std::ranges::none_of(livePlan_->ops, [&](const auto& op) { return op.key == route; }))
-            return nullptr;
-        return viaMidiOut ? session_->midiOutTap(sender->id) : session_->midiInputTap(track.id);
+    bool recordsTrackMidi(const TrackInfo& track) const {
+        return armedToRecord(track) && takesTrackMidi(track);
     }
 
-    std::optional<MidiTakeInput> recordingMidiInput(
+    /// A take keeps a tap past its route, so the live plan says whether anything feeds it.
+    bool routeIsLive(const engine::OpKey& route) const {
+        return livePlan_ != nullptr &&
+               std::ranges::any_of(livePlan_->ops, [&](const auto& op) { return op.key == route; });
+    }
+
+    /// The taps on the MIDI other tracks hand @p track. An input track whose MIDI Out names
+    /// @p track as well is one connection, carried by the MIDI Out.
+    std::vector<engine::TrackMidiTap*> midiFromTracks(const TrackInfo& track) const {
+        std::vector<engine::TrackMidiTap*> taps;
+        if (session_ == nullptr || !takesTrackMidi(track))
+            return taps;
+
+        for (const auto& sender : TrackManager::getInstance().getTracks())
+            if (sendsMidiTo(sender, track) && routeIsLive(engine::midiOutRouteKey(sender.id)))
+                taps.push_back(session_->midiOutTap(sender.id));
+        // Compiled only for an input its MIDI Out does not already carry.
+        if (track.midiInputDevice.startsWith("track:") &&
+            routeIsLive(engine::midiInputRouteKey(track.id)))
+            taps.push_back(session_->midiInputTap(track.id));
+
+        std::erase(taps, nullptr);
+        std::ranges::sort(taps, std::less<>{});
+        return taps;
+    }
+
+    std::vector<engine::LiveMidiSourceId> recordingDevices(
         const TrackInfo& track, const std::vector<engine::LiveMidiSourceId>& devices) {
-        if (!armedToRecord(track) || track.midiInputDevice.isEmpty())
-            return std::nullopt;
-
-        if (namesTrackMidi(track)) {
-            auto* tap = midiFromTrack(track);
-            if (tap == nullptr)
-                return std::nullopt;
-            return MidiTakeInput{.sources = {}, .fromTrack = tap};
-        }
-
-        if (track.midiInputDevice == "all") {
-            if (devices.empty())
-                return std::nullopt;
-            return MidiTakeInput{.sources = devices};
-        }
+        if (track.midiInputDevice.isEmpty() || track.midiInputDevice.startsWith("track:"))
+            return {};
+        if (track.midiInputDevice == "all")
+            return devices;
 
         const auto source = sources_.resolveRoute(track.midiInputDevice);
         if (source == LiveMidiSources::kNoSource ||
             std::ranges::find(devices, source) == devices.end())
+            return {};
+        return {source};
+    }
+
+    std::optional<MidiTakeInput> recordingMidiInput(
+        const TrackInfo& track, const std::vector<engine::LiveMidiSourceId>& devices) {
+        if (!armedToRecord(track))
             return std::nullopt;
 
-        return MidiTakeInput{.sources = {source}};
+        MidiTakeInput reads{.sources = recordingDevices(track, devices),
+                            .fromTracks = midiFromTracks(track)};
+        if (reads.sources.empty() && reads.fromTracks.empty())
+            return std::nullopt;
+        return reads;
     }
 
     static ActiveMidiRoute midiRouteFor(const TrackInfo& track, MidiTakeInput reads,
                                         std::optional<int> sessionScene) {
         // The input channel picks from hardware inputs; a track's MIDI arrives whole.
-        const auto channel = reads.fromTrack != nullptr ? 0 : track.midiInputChannel;
+        const auto channel = reads.sources.empty() ? 0 : track.midiInputChannel;
         return {.input = track.midiInputDevice,
                 .reads = std::move(reads),
                 .sessionScene = sessionScene,
@@ -1467,11 +1482,15 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
             [this, route = std::move(route), adjustment, sessionScene,
              trackId = track.id](engine::RecordTap& tap) mutable {
                 engine::MidiTakeRecorderSettings settings;
+                settings.trackInputs = std::move(route.reads.fromTracks);
+                // Another track's MIDI is not late: alone it is owed no correction, and beside
+                // an input it is read back by one, which cannot be negative.
+                if (settings.trackInputs.empty())
+                    settings.latencySamples = adjustment;
+                else if (!route.reads.sources.empty())
+                    settings.latencySamples = std::max(0, adjustment);
                 settings.sources = std::move(route.reads.sources);
                 settings.channel = route.channel;
-                settings.trackInput = route.reads.fromTrack;
-                // A track's MIDI arrives with the block that made it, so nothing to correct.
-                settings.latencySamples = settings.trackInput != nullptr ? 0 : adjustment;
                 if (sessionScene)
                     settings.slot = session_->slotRunTarget({trackId, *sessionScene});
                 auto recorder = std::make_unique<engine::MidiTakeRecorder>(session_->liveInputs(),
@@ -2323,8 +2342,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                 continue;
             }
 
-            if (trackInputs == TrackInputs::afterPublish && armedToRecord(*track) &&
-                namesTrackMidi(*track))
+            if (trackInputs == TrackInputs::afterPublish && recordsTrackMidi(*track))
                 continue;
 
             const auto reads = recordingMidiInput(*track, devices);
@@ -2349,8 +2367,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
 
         std::set<TrackId> eligible;
         for (const auto& track : TrackManager::getInstance().getTracks()) {
-            if (trackInputs == TrackInputs::afterPublish && armedToRecord(track) &&
-                namesTrackMidi(track)) {
+            if (trackInputs == TrackInputs::afterPublish && recordsTrackMidi(track)) {
                 eligible.insert(track.id);
                 continue;
             }

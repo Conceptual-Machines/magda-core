@@ -124,12 +124,14 @@ void TrackMidiTap::write(const juce::MidiBuffer& midi, int channel, bool panic,
     end_.store(writing_, std::memory_order_release);
 }
 
-void TrackMidiTap::read(SamplePosition start, int numSamples, juce::MidiBuffer& out) const {
+void TrackMidiTap::read(SamplePosition start, int numSamples, juce::MidiBuffer& out,
+                        std::int64_t notBefore) const {
+    const auto first = std::max(start.sample, notBefore);
     const auto end = end_.load(std::memory_order_acquire);
     const auto oldest = std::max<std::int64_t>(0, end - kCapacity);
 
     auto from = end;
-    while (from > oldest && slotAt(from - 1).sample.load(std::memory_order_relaxed) >= start.sample)
+    while (from > oldest && slotAt(from - 1).sample.load(std::memory_order_relaxed) >= first)
         --from;
 
     for (auto index = from; index < end; ++index) {

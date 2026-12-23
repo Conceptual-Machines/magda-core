@@ -178,6 +178,8 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
     void runTest() override {
         magda::test::runWithCleanJuceState([this] { recordsFromTheRealDeviceCallback(); });
         magda::test::runWithCleanJuceState([this] { recordsAnotherTracksMidi(); });
+        magda::test::runWithCleanJuceState([this] { recordsWhatMidiOutSends("all"); });
+        magda::test::runWithCleanJuceState([this] { recordsWhatMidiOutSends({}); });
         magda::test::runWithCleanJuceState([this] { trackInputFollowsRouteChanges(); });
         magda::test::runWithCleanJuceState([this] { saysWhyRecordWillNotStart(); });
         magda::test::runWithCleanJuceState([this] { immediateRecordFlushesArmAndMonitorAuto(); });
@@ -811,6 +813,57 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
         recordFromTrack(true);
     }
 
+    /// The source's MIDI Out names the armed track, whose own input stays @p input.
+    void recordsWhatMidiOutSends(const juce::String& input) {
+        beginTest("an armed track records what a MIDI Out sends it, input '" + input + "' (#3797)");
+        PumpDeviceManager devices;
+        expect(open(devices), "fake device opens");
+        if (devices.device == nullptr)
+            return;
+        devices.device->outputLatencySamples = 960;
+
+        auto& tracks = magda::TrackManager::getInstance();
+        auto& clipManager = magda::ClipManager::getInstance();
+        const auto source = tracks.createTrack("Source");
+        const auto recorder = tracks.createTrack("Recorder");
+        const auto sourceClip =
+            clipManager.createMidiClipBeats(source, 0.0, 4.0, magda::ClipView::Arrangement);
+        magda::MidiNote note;
+        note.noteNumber = 64;
+        note.startBeat = 0.05;
+        note.lengthBeats = 0.1;
+        clipManager.addMidiNote(sourceClip, note);
+        tracks.setTrackMidiOutput(source, "track:" + juce::String(recorder));
+        tracks.setTrackMidiInput(recorder, input);
+        tracks.setTrackRecordArmed(recorder, true);
+
+        magda::daw::engine_host::EngineHost host;
+        host.registerVirtualMidiSource("keyboard");
+        host.start(devices);
+        settle();
+        expect(host.startMidiRecording(0.0));
+        for (int i = 0; i < 20; ++i)
+            devices.device->pump();
+        host.stopMidiRecording();
+        // The input's latency is still owed when the take is asked to close.
+        for (int i = 0; i < 4; ++i)
+            devices.device->pump();
+        settle();
+
+        const auto clips = clipsOn(recorder);
+        expectEquals(static_cast<int>(clips.size()), 1);
+        if (clips.size() == 1) {
+            expectEquals(static_cast<int>(clips[0].midiNotes.size()), 1);
+            if (clips[0].midiNotes.size() == 1) {
+                expectEquals(clips[0].midiNotes[0].noteNumber, 64);
+                expectWithinAbsoluteError(clips[0].midiNotes[0].startBeat, 0.05, 0.001);
+                expectWithinAbsoluteError(clips[0].midiNotes[0].lengthBeats, 0.1, 0.001);
+            }
+        }
+        host.stop();
+        devices.closeAudioDevice();
+    }
+
     void trackInputFollowsRouteChanges() {
         beginTest("a track take follows its route while recording (#3797)");
         PumpDeviceManager devices;
@@ -841,8 +894,13 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
         host.pushMidi("keyboard", juce::MidiMessage::noteOff(1, 64));
         devices.device->pump();
 
-        // A group hands over no MIDI, so there is nothing left to record.
+        // The MIDI Out still feeds the take, whatever the track's own input becomes.
         tracks.setTrackMidiInput(recorder, "track:" + juce::String(group));
+        settle();
+        expect(host.isRecording(), "still fed by the MIDI Out");
+
+        // A group hands over no MIDI, so without the MIDI Out there is nothing left to record.
+        tracks.setTrackMidiOutput(source, {});
         settle();
         expect(!host.isRecording(), "a route that carries nothing ends the take");
         expect(host.recordingBlocker().isNotEmpty());

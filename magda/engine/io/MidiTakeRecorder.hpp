@@ -8,6 +8,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -82,9 +83,9 @@ struct MidiTakeRecorderSettings {
     /// The track's input channel, 1-16, or 0 for all (#2209).
     int channel = 0;
 
-    /// The MIDI another track hands this one, read instead of any input (#3797). Not owned, and
-    /// outlives the take. It arrives with the block that made it, so nothing is owed.
-    TrackMidiTap* trackInput = nullptr;
+    /// The MIDI other tracks hand this one, recorded beside the inputs above (#3797). Not owned,
+    /// and they outlive the take. @ref latencySamples does not move it. Needs that not negative.
+    std::vector<TrackMidiTap*> trackInputs;
 
     /// The recording adjustment, in samples (#2459, #2751). An event's place
     /// on the timeline is `arrival - latency`.
@@ -146,7 +147,7 @@ class MidiTakeRecorder final : public TakeCapture {
         return !settings_.slot.has_value();
     }
     bool capturesAfterPlan() const override {
-        return settings_.trackInput != nullptr;
+        return !settings_.trackInputs.empty();
     }
     void punchOut() override;
     bool requestPostRoll() override;
@@ -302,6 +303,11 @@ class MidiTakeRecorder final : public TakeCapture {
 
     std::array<LeadInEvent, kMaxLeadInEvents> leadIn_{};
     std::size_t numLeadIn_ = 0;
+
+    /// The block-clock sample other tracks' MIDI counts from: where the take opened, or anywhere
+    /// after a count-in, whose last notes the lead-in keeps.
+    std::int64_t trackMidiFrom_ = std::numeric_limits<std::int64_t>::min();
+    bool countedIn_ = false;
     juce::MidiBuffer leadInEvents_;
 
     /// Where the pass in flight began, in the take's own positions and in the
