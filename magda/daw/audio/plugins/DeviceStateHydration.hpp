@@ -43,7 +43,12 @@ bool hydrateParametersFromDeviceState(DeviceInfo& device, const Provenance& prov
 
 /// Hydrate, then seed the parameters the device declares but nothing saved (#2613).
 /// Seeding first would make a saved value look like one the model already had.
+/// A device whose patch is still compiling is marked as loading and left as it was saved
+/// (DevicePatchCompiler.hpp); completeReadyDevice() finishes it.
 void completeDeviceParameters(DeviceInfo& device, const Provenance& provenance = {});
+
+/// completeDeviceParameters() for a device whose patch has been compiled, or has failed to.
+void completeReadyDevice(DeviceInfo& device, const Provenance& provenance = {});
 
 /// Every internal device in a chain-element list, racks and pad chains included.
 void hydrateChainElements(std::vector<ChainElement>& elements, const Provenance& provenance = {});

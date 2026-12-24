@@ -17,6 +17,9 @@ class FaustParamPool;
 inline constexpr const char* kFaustDspNameProperty = "dspName";
 inline constexpr const char* kFaustDspSourceProperty = "dspSource";
 
+/// What a Faust device starts from: its built-in patch, or the one restoreState() brings next.
+enum class FaustInitialPatch { Default, FromState };
+
 /**
  * @brief Editor-facing contract shared by the Faust devices.
  *

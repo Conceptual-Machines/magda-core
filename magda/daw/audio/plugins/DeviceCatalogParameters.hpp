@@ -29,12 +29,19 @@ std::unique_ptr<MagdaDevice> createDetachedDevice(const juce::String& pluginId,
                                                   const juce::String& savedState = {},
                                                   const DevicePluginDefaults& defaults = {});
 
+/// @p pluginId built for a restoreState() that follows, so a patch it compiles is left out. Its
+/// slots and their ids are the device's; which of them a patch uses is not known yet.
+std::unique_ptr<MagdaDevice> createDeviceToRestore(const juce::String& pluginId);
+
 /// A device's saved state as a tree, in either format a project holds it in;
 /// `decode()` refuses the engine's v1 XML by design (#2602). Invalid when unreadable.
 juce::ValueTree deviceStateTree(const juce::String& savedState);
 
 /**
  * @brief Copy what a registered device declares onto its model record.
+ *
+ * A device whose saved patch is still compiling is marked as loading instead
+ * (DevicePatchCompiler.hpp), and declares when that finishes.
  *
  * Appends the declared parameters `DeviceInfo::parameters` is missing (#2613),
  * each at its own paramIndex and default value, and sets

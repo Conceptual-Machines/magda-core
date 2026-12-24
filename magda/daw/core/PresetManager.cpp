@@ -545,8 +545,15 @@ bool PresetManager::saveRackPreset(const RackInfo& rack, const juce::String& pre
 }
 
 bool PresetManager::loadRackPreset(const juce::String& presetName, RackInfo& outRack) {
-    auto source = resolvePresetFile(
+    const auto source = resolvePresetFile(
         getRacksDirectory().getChildFile(sanitizeRelativePath(presetName) + kPresetExtension));
+    if (!loadRackPresetFile(source, outRack))
+        return false;
+    outRack.presetName = presetName;
+    return true;
+}
+
+bool PresetManager::loadRackPresetFile(const juce::File& source, RackInfo& outRack) {
     juce::var payload;
     juce::String savedVersion;
     if (!readPresetFile(source, kKindRack, payload, lastError_, &savedVersion))
@@ -561,7 +568,9 @@ bool PresetManager::loadRackPreset(const juce::String& presetName, RackInfo& out
     device_param_migrations::migrateRackPreset(outRack);
     namespace hydration = daw::audio::device_state_hydration;
     hydration::hydrateRack(outRack, hydration::provenanceFromMagdaVersion(savedVersion));
-    outRack.presetName = presetName;
+
+    const auto ref = classifyPresetFile(source);
+    outRack.presetName = ref && ref->kind == PresetRef::Kind::Rack ? ref->name : juce::String();
     return true;
 }
 
@@ -653,6 +662,17 @@ bool PresetManager::loadDevicePreset(const juce::String& pluginFolder,
     if (!readDevicePresetFile(source, outDevice))
         return false;
     outDevice.presetName = presetRelativePath;
+    return true;
+}
+
+bool PresetManager::loadDevicePresetFile(const juce::String& pluginFolder, const juce::File& source,
+                                         DeviceInfo& outDevice) {
+    if (!readDevicePresetFile(source, outDevice))
+        return false;
+    const auto ref = classifyPresetFile(source);
+    const bool inLibrary = ref && ref->kind == PresetRef::Kind::Device &&
+                           ref->pluginFolder == sanitizeName(pluginFolder);
+    outDevice.presetName = inLibrary ? ref->name : juce::String();
     return true;
 }
 

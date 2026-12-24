@@ -159,6 +159,14 @@ class PresetManager {
     bool loadRackPreset(const juce::String& presetName, RackInfo& outRack);
 
     /**
+     * @brief Load the rack preset at @p source, in the library or not (#3794).
+     *
+     * A file outside the library leaves presetName empty: overwriting "the current preset" would
+     * otherwise write to a library preset of the same name.
+     */
+    bool loadRackPresetFile(const juce::File& source, RackInfo& outRack);
+
+    /**
      * @brief Get list of available rack presets
      */
     juce::StringArray getRackPresets() const;
@@ -194,6 +202,14 @@ class PresetManager {
      */
     bool loadDevicePreset(const juce::String& pluginFolder, const juce::String& presetRelativePath,
                           DeviceInfo& outDevice);
+
+    /**
+     * @brief Load the device preset at @p source, in the library or not (#3794).
+     *
+     * Only a file in @p pluginFolder's own library folder keeps a preset name, as for racks.
+     */
+    bool loadDevicePresetFile(const juce::String& pluginFolder, const juce::File& source,
+                              DeviceInfo& outDevice);
 
     /**
      * @brief List device presets for a single plugin, returned as forward-slash

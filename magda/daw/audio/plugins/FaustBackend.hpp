@@ -44,6 +44,13 @@ inline Factory* createFactoryFromString(const std::string& name, const std::stri
 #endif
 }
 
+/// See canCompileInBackground().
+#if MAGDA_FAUST_BACKEND_WASM
+inline constexpr bool kInstancesLeaveFactoryTableAlone = true;
+#else
+inline constexpr bool kInstancesLeaveFactoryTableAlone = false;
+#endif
+
 /** Drops a reference to a factory. Instances must be deleted first. */
 inline void deleteFactory(Factory* factory) {
     if (factory == nullptr)

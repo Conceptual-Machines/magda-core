@@ -77,7 +77,8 @@ A MAGDA preset captures **everything MAGDA knows about the device** — paramete
 
 - **Load** — click the preset box. The menu lists the device's MAGDA presets, with categories as submenus and the current preset ticked. Loading replaces the device's state in place, keeping its slot in the chain.
 - **Save** — click the floppy disk. It always asks for a name, pre-filled with the current preset's, and an optional category, which becomes a folder under the preset directory. Keep the name and press ++enter++ to overwrite the preset (MAGDA asks first); type a new name to save a copy.
-- **Reveal in Finder** at the bottom of the menu opens the device's preset folder.
+- **Load Preset File...** — load a preset for this device from anywhere on your computer, for example one that another user sent you. The file is not copied to your presets folder. To keep it there, click the floppy disk.
+- **Reveal in Finder** — open the device's preset folder.
 
 `.mps` is portable across MAGDA installations. The format is plugin-aware — loading a preset onto a slot whose plugin id doesn't match is rejected with a one-line error rather than silently overwriting state.
 
@@ -102,7 +103,12 @@ You can also drag a preset from the media browser onto the chain: a track preset
 
 ### Rack Presets
 
-Racks keep a small chevron beside their name. Its menu lists your rack presets, followed by **Save "*name*"** (once a preset is loaded), **Save as MAGDA Rack Preset...** and **Reveal in Finder**.
+The rack header has the same preset box and floppy disk as a device. The menu lists your rack presets, followed by:
+
+- **Load Preset File...** — load a rack preset from anywhere on your computer, for example one that another user sent you. The file is not copied to your presets folder. To keep it there, click the floppy disk.
+- **Save "*name*"** — overwrite the current preset. Shown once a preset from your presets folder is loaded.
+- **Save as MAGDA Rack Preset...** — save under a new name.
+- **Reveal in Finder** — open the rack presets folder.
 
 ## Racks
 

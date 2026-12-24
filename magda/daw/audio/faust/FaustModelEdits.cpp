@@ -4,6 +4,7 @@
 #include "faust/FaustModelEdits.hpp"
 
 #include <algorithm>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -12,6 +13,7 @@
 #include "core/TrackManager.hpp"
 #include "core/aliases/AutoAliasGenerator.hpp"
 #include "plugins/DeviceCatalogParameters.hpp"
+#include "plugins/DevicePatchCompiler.hpp"
 #include "plugins/FaustInstrumentPlugin.hpp"
 #include "plugins/FaustParamInfo.hpp"
 #include "plugins/FaustParamPool.hpp"
@@ -133,25 +135,60 @@ bool loadSource(const ChainNodePath& devicePath, const juce::String& name,
     return true;
 }
 
+namespace {
+
+/// The patches presets put on the model before they were compiled. Message thread.
+std::map<ChainNodePath, juce::String>& patchesToAdopt() {
+    static std::map<ChainNodePath, juce::String> patches;
+    return patches;
+}
+
+struct SavedPatch {
+    juce::String name;
+    juce::String source;
+};
+
+SavedPatch savedPatch(const juce::String& pluginState) {
+    const auto doc = device_state::decode(pluginState);
+    if (!doc.has_value())
+        return {};
+    return {doc->root.props[daw::audio::kFaustDspNameProperty].toString(),
+            doc->root.props[daw::audio::kFaustDspSourceProperty].toString()};
+}
+
+void adopt(const ChainNodePath& devicePath, const SavedPatch& patch) {
+    juce::String error;
+    if (!loadSource(devicePath, patch.name, patch.source, error))
+        DBG("Preset patch did not compile: " << error);
+}
+
+}  // namespace
+
 void adoptPresetPatch(const ChainNodePath& devicePath, const juce::String& previousState) {
-    const auto* device = TrackManager::getInstance().getDeviceInChainByPath(devicePath);
+    auto* device = TrackManager::getInstance().getDeviceInChainByPath(devicePath);
     if (device == nullptr || !isRuntimeFaust(*device))
         return;
 
-    const auto doc = device_state::decode(device->pluginState);
-    if (!doc.has_value())
-        return;
-    const auto source = doc->root.props[daw::audio::kFaustDspSourceProperty].toString();
-    const auto previous = device_state::decode(previousState);
-    if (source.isEmpty() ||
-        (previous.has_value() &&
-         previous->root.props[daw::audio::kFaustDspSourceProperty].toString() == source))
+    const auto patch = savedPatch(device->pluginState);
+    if (patch.source.isEmpty() || savedPatch(previousState).source == patch.source)
         return;
 
-    juce::String error;
-    if (!loadSource(devicePath, doc->root.props[daw::audio::kFaustDspNameProperty].toString(),
-                    source, error))
-        DBG("Preset patch did not compile: " << error);
+    if (daw::audio::waitsForPatch(*device) || device->loadState == DeviceLoadState::Loading) {
+        patchesToAdopt()[devicePath] = patch.source;
+        return;
+    }
+    adopt(devicePath, patch);
+}
+
+void finishPresetPatch(const ChainNodePath& devicePath) {
+    const auto waiting = patchesToAdopt().extract(devicePath);
+    const auto* device = TrackManager::getInstance().getDeviceInChainByPath(devicePath);
+    if (waiting.empty() || device == nullptr)
+        return;
+
+    const auto patch = savedPatch(device->pluginState);
+    if (patch.source == waiting.mapped() && !daw::audio::devicePatchFailed(*device))
+        adopt(devicePath, patch);
 }
 
 }  // namespace magda::faust_edits

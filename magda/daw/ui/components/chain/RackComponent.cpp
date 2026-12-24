@@ -27,6 +27,7 @@
 #include "layout/NodeHeaderStyles.hpp"
 #include "ui/components/common/InternalFileDrag.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
+#include "ui/components/common/PresetFileChooser.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -1540,6 +1541,7 @@ void RackComponent::showPresetMenu() {
     constexpr int kSaveOverwrite = 1;
     constexpr int kSaveAs = 2;
     constexpr int kRevealInFinder = 3;
+    constexpr int kLoadFile = 4;
     constexpr int kPresetIdBase = 1000;
 
     juce::PopupMenu menu;
@@ -1552,6 +1554,7 @@ void RackComponent::showPresetMenu() {
         menu.addItem(kPresetIdBase, "(no presets yet)", /*isActive*/ false);
 
     menu.addSeparator();
+    menu.addItem(kLoadFile, kLoadPresetFileItem);
     if (currentPresetName_.isNotEmpty())
         menu.addItem(kSaveOverwrite, "Save \"" + currentPresetName_ + "\"");
     menu.addItem(kSaveAs, "Save as MAGDA Rack Preset...");
@@ -1568,7 +1571,9 @@ void RackComponent::showPresetMenu() {
             presetSelector_->setMenuOpen(false);
             if (chosen == 0)
                 return;
-            if (chosen == kSaveAs) {
+            if (chosen == kLoadFile) {
+                chooseRackPresetFile();
+            } else if (chosen == kSaveAs) {
                 showSaveRackPresetDialog();
             } else if (chosen == kSaveOverwrite) {
                 saveCurrentRackPreset();
@@ -1663,6 +1668,26 @@ void RackComponent::loadRackPresetByName(const juce::String& presetName) {
         showRackPresetErrorAsync("Load Rack Preset Failed", pm.getLastError());
         return;
     }
+    applyLoadedRackPreset(preset);
+}
+
+void RackComponent::chooseRackPresetFile() {
+    choosePresetFile(
+        "Load Rack Preset", magda::PresetManager::getInstance().getRacksDirectory(),
+        [self = juce::Component::SafePointer<RackComponent>(this)](const juce::File& file) {
+            if (self == nullptr)
+                return;
+            auto& pm = magda::PresetManager::getInstance();
+            magda::RackInfo preset;
+            if (!pm.loadRackPresetFile(file, preset)) {
+                showRackPresetErrorAsync("Load Rack Preset Failed", pm.getLastError());
+                return;
+            }
+            self->applyLoadedRackPreset(preset);
+        });
+}
+
+void RackComponent::applyLoadedRackPreset(const magda::RackInfo& preset) {
     // The preset carries its name into the model, and the rebuild this triggers shows it.
     if (!magda::TrackManager::getInstance().applyRackPreset(rackPath_, preset))
         showRackPresetErrorAsync("Load Rack Preset Failed", "Failed to apply preset to live rack.");

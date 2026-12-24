@@ -168,6 +168,8 @@ class RackComponent : public NodeComponent, public juce::Timer {
     void showSaveRackPresetDialog();
     void saveCurrentRackPreset();
     void loadRackPresetByName(const juce::String& presetName);
+    void chooseRackPresetFile();
+    void applyLoadedRackPreset(const magda::RackInfo& preset);
 
     // Side strip fader: the gain slider overlays the meter, as on a device.
     magda::LevelMeter levelMeter_;

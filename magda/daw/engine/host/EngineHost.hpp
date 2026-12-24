@@ -236,8 +236,18 @@ class EngineHost {
     /// What a test waits on after an edit or a device restart.
     bool isSettled() const;
 
-    /// External plugins still opening. Their ops pass audio through until each arrives.
+    /// External plugins still opening and patches still compiling. Their ops pass audio through
+    /// until each arrives.
     std::size_t pluginsLoading() const;
+
+    /**
+     * @brief Compile the patches devices hold on a worker from here on, instead of on the message
+     *        thread as each device is built.
+     *
+     * A device shows as loading and makes no sound until its patch is ready. An offline render
+     * waits for every patch before it starts. @p runJob replaces the worker, for tests.
+     */
+    void compilePatchesInBackground(std::function<void(std::function<void()>)> runJob = {});
 
     /// The published plan's output latency, in samples. On the message thread.
     int latencySamples() const;
