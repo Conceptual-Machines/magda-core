@@ -160,11 +160,10 @@ void keyLinksById(const juce::var& owners, const std::function<juce::String(int)
 /// Which slot a stable id names, from what the device declares and what the preset recorded.
 class SlotResolver {
   public:
-    SlotResolver(const juce::String& pluginId, bool internal, const juce::String& savedState)
-        : pluginId_(pluginId) {
+    SlotResolver(const juce::String& pluginId, bool internal) : pluginId_(pluginId) {
         if (!internal)
             return;
-        const auto declared = daw::audio::createDetachedDevice(pluginId, savedState);
+        const auto declared = daw::audio::createDeviceToRestore(pluginId);
         if (declared == nullptr)
             return;
 
@@ -263,7 +262,7 @@ std::optional<juce::String> writeEnvelope(const DeviceInfo& device, const juce::
             return std::nullopt;
 
         preset.deviceType = doc.deviceType;
-        if (const auto declared = daw::audio::createDetachedDevice(device.pluginId))
+        if (const auto declared = daw::audio::createDeviceToRestore(device.pluginId))
             preset.deviceVersion = declared->properties().deviceVersion;
         preset.device = sdk::PresetMagdaDevice{std::move(doc)};
     } else {
@@ -471,7 +470,7 @@ ReadResult readEnvelope(const juce::String& text, const juce::File& presetFile,
         payload->setProperty("pluginState", pluginState);
 
     // Parameters: ids back to slots, values from the portable member.
-    SlotResolver resolver(pluginId, internal, pluginState);
+    SlotResolver resolver(pluginId, internal);
     std::map<juce::String, double> values;
     for (const auto& parameter : preset.parameters)
         values[utf8(parameter.id)] = parameter.value;
@@ -562,6 +561,21 @@ ReadResult readEnvelope(const juce::String& text, const juce::File& presetFile,
 
     legacy_devices::migrateRetiredDevice(device);
     daw::audio::device_state_hydration::completeDeviceParameters(device);
+
+    // Without a patch there is no declaration yet, so the values wait in the state's record.
+    if (internal && device.loadState == DeviceLoadState::Loading && !loose.empty()) {
+        device_state::Doc doc;
+        if (auto saved = device_state::decode(device.pluginState))
+            doc = std::move(*saved);
+        doc.deviceType = device.pluginId;
+        if (doc.params.empty() || doc.paramsAreDisplayDomain) {
+            doc.paramsAreDisplayDomain = true;
+            for (const auto& value : loose)
+                doc.params.push_back({value.index, value.id, static_cast<float>(value.value)});
+            device.pluginState = device_state::encode(doc);
+        }
+        loose.clear();
+    }
 
     // A parameter the preset has a value for but no record of: the declaration supplied the entry.
     for (const auto& value : loose) {

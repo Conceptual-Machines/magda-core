@@ -32,6 +32,7 @@
 #include "../../audio/io/XrunLog.hpp"
 #include "../../audio/midi/RecordingPreview.hpp"
 #include "../../audio/plugin_manager/ExternalPluginState.hpp"
+#include "../../audio/plugins/DevicePatchCompiler.hpp"
 #include "../../audio/plugins/DeviceStateDocument.hpp"
 #include "../../audio/plugins/engine/ControlExecutor.hpp"
 #include "../../audio/plugins/engine/DeviceControl.hpp"
@@ -60,6 +61,7 @@
 #include "../PhaseSource.hpp"
 #include "AraTrackEditing.hpp"
 #include "AuditionSources.hpp"
+#include "DevicePatchLoads.hpp"
 #include "EngineInsertCapture.hpp"
 #include "EngineOfflineRender.hpp"
 #include "EngineProject.hpp"
@@ -3226,6 +3228,10 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         if (offlineRenders_ > 0)
             return;
 
+        // An added or undone device can still be loading with nobody compiling its patch.
+        if (plan_.load(std::memory_order_relaxed) || shape_.load(std::memory_order_relaxed))
+            reconcilePatchLoads();
+
         const auto outputGeneration = hardwareOutputGeneration_.load(std::memory_order_acquire);
         const auto outputsMoved =
             hardwareOutputsStale_.exchange(false, std::memory_order_acq_rel) &&
@@ -3594,6 +3600,9 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     // ===== Offline renders (#2555) =====
 
     void beginOfflineRender() override {
+        // A device still compiling would render as nothing.
+        finishPatchLoads();
+
         if (offlineRenders_++ > 0)
             return;
 
@@ -4620,6 +4629,9 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     /// load nobody is waiting for.
     ExternalPluginLoader loader_;
 
+    /// Null when patches compile where a device is built, which is what a headless run wants.
+    std::unique_ptr<daw::audio::DevicePatchCompiler> patchCompiler_;
+
     /// Where everything that is not a block runs (#2270). The message thread,
     /// which is where a plugin's editor lives and where the model a completion
     /// writes is edited from.
@@ -4984,7 +4996,17 @@ bool EngineHost::isSettled() const {
 }
 
 std::size_t EngineHost::pluginsLoading() const {
-    return impl_->loader_.loading();
+    const auto& patches = impl_->patchCompiler_;
+    return impl_->loader_.loading() + (patches != nullptr ? patches->pending() : 0);
+}
+
+void EngineHost::compilePatchesInBackground(std::function<void(std::function<void()>)> runJob) {
+    impl_->patchCompiler_ = std::make_unique<daw::audio::DevicePatchCompiler>(
+        [impl = impl_.get()] {
+            reconcilePatchLoads();
+            impl->wantPlan();
+        },
+        std::move(runJob));
 }
 
 int EngineHost::latencySamples() const {

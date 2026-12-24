@@ -18,6 +18,8 @@
 #include "../audio/DeviceParameterDisplayTextProvider.hpp"
 #include "../audio/DeviceParameterList.hpp"
 #include "../audio/plugins/DeviceCatalogParameters.hpp"
+#include "../audio/plugins/DevicePatchCompiler.hpp"
+#include "../audio/plugins/DeviceStateHydration.hpp"
 #include "../audio/plugins/InternalPluginRegistry.hpp"
 #include "../audio/plugins/MagdaDevice.hpp"
 #include "../audio/plugins/compiled/CompiledPluginRegistry.hpp"
@@ -921,6 +923,15 @@ ReplaceDeviceResult DeviceApiLive::replaceDevice(const ChainNodePath& devicePath
                 return {ReplaceDeviceStatus::LoadFailed, {}, {}};
             if (loaded.pluginId != replacement->pluginId)
                 return {ReplaceDeviceStatus::Incompatible, {}, {}};
+            // The remaps below are proven against its parameters, so a preset that recorded none
+            // cannot wait for its patch.
+            if (auto* patches = daw::audio::DevicePatchCompiler::active();
+                patches != nullptr && loaded.loadState == DeviceLoadState::Loading &&
+                loaded.parameters.empty()) {
+                patches->compileNow(loaded);
+                daw::audio::device_state_hydration::completeReadyDevice(loaded);
+                loaded.loadState = DeviceLoadState::Loaded;
+            }
             replacement->parameters = loaded.parameters;
             presetState = std::move(loaded);
         } else if (entry->source == "plugin") {

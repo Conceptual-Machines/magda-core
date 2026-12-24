@@ -319,6 +319,117 @@ TEST_CASE("A rack preset dropped on a rack's chain lands in that chain", "[prese
     CHECK(tm.getChainByPath(chainPath)->elements.empty());
 }
 
+TEST_CASE("A rack preset file outside the library loads into a rack", "[presets][rack_file]") {
+    PresetDirectoryScope scope;
+    resetState();
+    auto& tm = TrackManager::getInstance();
+    auto& presets = PresetManager::getInstance();
+    const auto trackId = tm.createTrack("Track");
+    const auto rackPath = ChainNodePath::rack(trackId, tm.addRackToTrack(trackId));
+
+    savedRackPreset("Group/Shared");
+    const auto inLibrary = presets.getRacksDirectory().getChildFile("Group/Shared.mps");
+    // Outside Racks/, as a file downloaded from another user is.
+    const auto outside = scope.directory.getChildFile("Downloads/Shared.mps");
+    REQUIRE(outside.getParentDirectory().createDirectory());
+
+    SECTION("with no preset name, so a save can't overwrite a library namesake") {
+        // Its payload carries the sender's own preset name.
+        RackInfo sent;
+        REQUIRE(presets.loadRackPreset("Group/Shared", sent));
+        REQUIRE(sent.presetName == "Group/Shared");
+        REQUIRE(presets.saveRackPreset(sent, "Sent"));
+        REQUIRE(presets.getRacksDirectory().getChildFile("Sent.mps").moveFileTo(outside));
+
+        RackInfo loaded;
+        REQUIRE(presets.loadRackPresetFile(outside, loaded));
+        CHECK(loaded.presetName.isEmpty());
+
+        REQUIRE(tm.applyRackPreset(rackPath, loaded));
+        const auto* live = tm.getRackByPath(rackPath);
+        REQUIRE(live != nullptr);
+        CHECK(live->name == "Group/Shared");
+        CHECK(live->presetName.isEmpty());
+        REQUIRE(live->chains.size() == 1);
+        REQUIRE(live->chains.front().elements.size() == 1);
+        CHECK(getDevice(live->chains.front().elements.front()).name == "Inside");
+    }
+
+    SECTION("a library file picked by hand keeps its library name") {
+        RackInfo loaded;
+        REQUIRE(presets.loadRackPresetFile(inLibrary, loaded));
+        CHECK(loaded.presetName == "Group/Shared");
+    }
+
+    SECTION("another kind of preset is refused") {
+        REQUIRE(presets.writeDevicePresetFile(effect("Not a rack"), outside));
+        RackInfo loaded;
+        CHECK_FALSE(presets.loadRackPresetFile(outside, loaded));
+        CHECK(presets.getLastError().isNotEmpty());
+    }
+}
+
+TEST_CASE("A device preset file outside the library loads into its device",
+          "[presets][device_file]") {
+    PresetDirectoryScope scope;
+    resetState();
+    auto& tm = TrackManager::getInstance();
+    auto& presets = PresetManager::getInstance();
+    const auto trackId = tm.createTrack("Track");
+    auto echo = effect("Echo");
+    echo.pluginId = "preset-file-echo";  // an id no migration rewrites on load
+    const auto path = ChainNodePath::topLevelDevice(trackId, tm.addDeviceToTrack(trackId, echo));
+
+    // The payload carries the sender's own preset name.
+    auto sent = echo;
+    sent.presetName = "Group/Shared";
+    sent.gainDb = -6.0f;
+    const auto outside = scope.directory.getChildFile("Downloads/Shared.mps");
+    REQUIRE(outside.getParentDirectory().createDirectory());
+
+    DeviceInfo loaded;
+
+    SECTION("with no preset name") {
+        REQUIRE(presets.writeDevicePresetFile(sent, outside));
+        REQUIRE(presets.loadDevicePresetFile("Echo", outside, loaded));
+        CHECK(loaded.presetName.isEmpty());
+
+        tm.getDeviceInChainByPath(path)->presetName = "Earlier";
+        REQUIRE(tm.applyDevicePreset(path, loaded));
+        const auto* live = tm.getDeviceInChainByPath(path);
+        CHECK(live->gainDb == -6.0f);
+        CHECK(live->presetName.isEmpty());
+    }
+
+    SECTION("a file from the device's own library folder keeps its library name") {
+        REQUIRE(presets.saveDevicePreset(sent, "Group/Shared"));
+        const auto inLibrary =
+            presets.getDevicePluginDirectory("Echo").getChildFile("Group/Shared.mps");
+        REQUIRE(presets.loadDevicePresetFile("Echo", inLibrary, loaded));
+        CHECK(loaded.presetName == "Group/Shared");
+
+        // The name would address a file in the other device's folder.
+        REQUIRE(presets.loadDevicePresetFile("Other", inLibrary, loaded));
+        CHECK(loaded.presetName.isEmpty());
+    }
+
+    SECTION("another device's preset leaves the device alone") {
+        auto other = sent;
+        other.pluginId = "reverb";
+        REQUIRE(presets.writeDevicePresetFile(other, outside));
+        REQUIRE(presets.loadDevicePresetFile("Echo", outside, loaded));
+        CHECK_FALSE(tm.applyDevicePreset(path, loaded));
+        CHECK(tm.getDeviceInChainByPath(path)->gainDb == 0.0f);
+    }
+
+    SECTION("another kind of preset is refused") {
+        savedRackPreset("Rack");
+        CHECK_FALSE(presets.loadDevicePresetFile(
+            "Echo", presets.getRacksDirectory().getChildFile("Rack.mps"), loaded));
+        CHECK(presets.getLastError().isNotEmpty());
+    }
+}
+
 TEST_CASE("Preset folders merge into one tree, the first folder's file winning", "[presets]") {
     const auto base = juce::File::getSpecialLocation(juce::File::tempDirectory)
                           .getNonexistentChildFile("magda-preset-roots", {});

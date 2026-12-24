@@ -13,6 +13,7 @@
 #include "../audio/DeviceParameterDisplayTextProvider.hpp"
 #include "../audio/controllers/ControllerRouter.hpp"
 #include "../audio/io/LegacyAudioSettings.hpp"
+#include "../audio/plugins/FaustFactoryCache.hpp"
 #include "../audio/sampling/SamplerMedia.hpp"
 #include "../core/AppPaths.hpp"
 #include "../core/Config.hpp"
@@ -180,6 +181,10 @@ bool MagdaAudioEngine::initialize() {
     // Before the device, so the first publish can already load the plugins a
     // project names rather than going without them until the second (#2566).
     host_->setPluginServices(*plugins.formats(), *plugins.knownList());
+
+    // A window has something to freeze; a headless run would only wait elsewhere.
+    if (!app_services::isHeadless(headless_) && faust::canCompileInBackground())
+        host_->compilePatchesInBackground();
 
     setDeviceParameterFormatter(
         [this](const ChainNodePath& devicePath, int paramIndex, float normalised) {

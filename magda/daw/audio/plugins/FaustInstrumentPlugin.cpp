@@ -8,7 +8,6 @@
 #include <cmath>
 #include <map>
 
-#include "FaustBackend.hpp"
 #include "FaustResources.hpp"
 #include "FaustUIHarvester.hpp"
 #include "faust/dsp/poly-dsp.h"
@@ -229,33 +228,45 @@ juce::String ensureStdfaustImport(const juce::String& source) {
     return juce::String("import(\"stdfaust.lib\");\n") + source;
 }
 
-}  // namespace
+constexpr const char* kFactoryName = "magda_faust_instrument";
 
-FaustInstrumentPlugin::FaustState::~FaustState() {
-    // Every DSP instance has to die before the factory that made it: the
-    // interpreter/wasm factory owns the code and vtables its instances run on,
-    // so deleting it first turns the next ~dsp into a jump through freed
-    // memory. monoVoice is a second instance off the same factory, and as a
-    // member it would otherwise be destroyed after this body — reset it here.
-    monoVoice.reset();
-    poly.reset();  // deletes the per-voice DSPs it owns
-    if (factory)
-        magda::faust::deleteFactory(factory);
+std::vector<std::string> factoryArguments() {
+    return {"-I", getFaustLibrariesPath().getFullPathName().toStdString()};
 }
 
+std::shared_ptr<dsp_factory> patchFactory(const juce::String& source, std::string& error,
+                                          magda::faust::FailedCompile failed) {
+    return magda::faust::sharedFactory(kFactoryName, ensureStdfaustImport(source).toStdString(),
+                                       factoryArguments(), error, failed);
+}
+
+}  // namespace
+
+const DevicePatchHooks FaustInstrumentPlugin::kPatchHooks{
+    .defaultSource = [] { return juce::String(kDefaultDspSource); },
+    .status =
+        [](const juce::String& source) {
+            return magda::faust::factoryStatus(
+                kFactoryName, ensureStdfaustImport(source).toStdString(), factoryArguments());
+        },
+    .compile =
+        [](const juce::String& source, bool retryFailed, juce::String& error) {
+            std::string message;
+            const auto factory = patchFactory(source, message,
+                                              retryFailed ? magda::faust::FailedCompile::Retry
+                                                          : magda::faust::FailedCompile::Reuse);
+            error = juce::String(message);
+            return factory != nullptr;
+        },
+};
+
+FaustInstrumentPlugin::FaustState::~FaustState() = default;
+
 std::shared_ptr<FaustInstrumentPlugin::FaustState> FaustInstrumentPlugin::compile(
-    const juce::String& source, int sampleRate, juce::String& errorOut) {
-    const auto libsPath = getFaustLibrariesPath().getFullPathName().toStdString();
-    const juce::String normalised = ensureStdfaustImport(source);
-    const auto src = normalised.toStdString();
-
-    std::vector<const char*> argv;
-    argv.push_back("-I");
-    argv.push_back(libsPath.c_str());
-
+    const juce::String& source, int sampleRate, juce::String& errorOut,
+    magda::faust::FailedCompile failed) {
     std::string err;
-    auto* factory = magda::faust::createFactoryFromString(
-        "magda_faust_instrument", src, static_cast<int>(argv.size()), argv.data(), err);
+    auto factory = patchFactory(source, err, failed);
     if (!factory) {
         errorOut = juce::String(err);
         return nullptr;
@@ -270,7 +281,7 @@ std::shared_ptr<FaustInstrumentPlugin::FaustState> FaustInstrumentPlugin::compil
     ::dsp* voiceTemplate = factory->createDSPInstance();
     if (!voiceTemplate) {
         errorOut = "createDSPInstance returned null";
-        return nullptr;  // ~FaustState deletes the factory
+        return nullptr;
     }
     state->poly = std::make_unique<mydsp_poly>(voiceTemplate, FaustInstrumentPlugin::kNumVoices,
                                                /*control*/ true, /*group*/ false);
@@ -319,8 +330,8 @@ std::shared_ptr<FaustInstrumentPlugin::FaustState> FaustInstrumentPlugin::compil
 }
 
 std::shared_ptr<FaustInstrumentPlugin::FaustState> FaustInstrumentPlugin::compileAndRebind(
-    const juce::String& source, juce::String& errorOut) {
-    auto state = compile(source, currentSampleRate_, errorOut);
+    const juce::String& source, juce::String& errorOut, magda::faust::FailedCompile failed) {
+    auto state = compile(source, currentSampleRate_, errorOut, failed);
     if (!state) {
         DBG("[FaustInstrument] compileAndRebind: compile FAILED: " << errorOut);
         return nullptr;
@@ -669,7 +680,7 @@ void FaustInstrumentPlugin::initialiseUnsetPoolValues(
     refreshPoolDomains();
 }
 
-FaustInstrumentPlugin::FaustInstrumentPlugin() {
+FaustInstrumentPlugin::FaustInstrumentPlugin(FaustInitialPatch initial) {
     // 128 held pitches, never note-ons, thanks to handleMonoNoteOn's dedup (#2351).
     heldNotes_.reserve(128);
 
@@ -681,24 +692,16 @@ FaustInstrumentPlugin::FaustInstrumentPlugin() {
     // 2 semitones, the usual default, normalised against kMaxBendSemitones.
     hostValues_[2].store(2.0f / kMaxBendSemitones, std::memory_order_relaxed);
 
-    // The default patch, so the device is answerable before a project loads
-    // into it. A saved source arrives later through restoreState().
-    juce::String err;
-    auto compiled = compileAndRebind(kDefaultDspSource, err);
-
-    dspSource_ = kDefaultDspSource;
-    dspName_ = "Simple Synth";
-    // Derived, not restored: the source is the only thing that has to persist.
-    viewName_ = readCustomViewName(dspSource_);
-
-    reservePointerScratch(compiled);
-    std::atomic_store(&active_, compiled);
+    if (initial == FaustInitialPatch::Default)
+        installDefaultPatch();
 
     retireTimer_.startTimer(100);
+}
 
-    DBG("FaustInstrumentPlugin ctor: name="
-        << dspName_ << " in=" << (compiled ? compiled->dspIn : -1)
-        << " out=" << (compiled ? compiled->dspOut : -1) << " active=" << pool_.activeCount());
+void FaustInstrumentPlugin::installDefaultPatch() {
+    juce::String error;
+    if (!installPatch("Simple Synth", kDefaultDspSource, error, magda::faust::FailedCompile::Reuse))
+        stageSourceForEditing("Simple Synth", kDefaultDspSource);
 }
 
 FaustInstrumentPlugin::~FaustInstrumentPlugin() {
@@ -729,7 +732,13 @@ void FaustInstrumentPlugin::drainRetired() {
 
 bool FaustInstrumentPlugin::loadDspSource(const juce::String& name, const juce::String& source,
                                           juce::String& errorOut) {
-    auto compiled = compileAndRebind(source, errorOut);
+    return installPatch(name, source, errorOut, magda::faust::FailedCompile::Retry);
+}
+
+bool FaustInstrumentPlugin::installPatch(const juce::String& name, const juce::String& source,
+                                         juce::String& errorOut,
+                                         magda::faust::FailedCompile failed) {
+    auto compiled = compileAndRebind(source, errorOut, failed);
     if (!compiled)
         return false;
 
@@ -750,8 +759,8 @@ bool FaustInstrumentPlugin::loadDspSource(const juce::String& name, const juce::
     dspSource_ = source;
     viewName_ = readCustomViewName(source);
 
-    DBG("FaustInstrumentPlugin::loadDspSource ok name=" << name << " out=" << compiled->dspOut
-                                                        << " active=" << pool_.activeCount());
+    DBG("FaustInstrumentPlugin::installPatch ok name=" << name << " out=" << compiled->dspOut
+                                                       << " active=" << pool_.activeCount());
     return true;
 }
 
@@ -1049,21 +1058,27 @@ sdk::RestoreResult FaustInstrumentPlugin::restoreState(const sdk::StateNode& sta
         juce::String::fromUTF8(state.getString(stateKey(kFaustDspNameProperty)).c_str());
 
     if (savedSource.isNotEmpty() && savedSource != dspSource_) {
+        const auto name = savedName.isNotEmpty() ? savedName : juce::String("Loaded");
         juce::String err;
-        if (!loadDspSource(savedName.isNotEmpty() ? savedName : juce::String("Loaded"), savedSource,
-                           err)) {
+        if (!installPatch(name, savedSource, err, magda::faust::FailedCompile::Reuse)) {
             DBG("FaustInstrumentPlugin::restore: compile failed: " << err);
+            if (std::atomic_load(&active_) == nullptr)
+                installDefaultPatch();
 
             // Staged rather than dropped, as the effect does, so the source
             // stays editable instead of silently becoming the default.
-            stageSourceForEditing(savedName.isNotEmpty() ? savedName : juce::String("Loaded"),
-                                  savedSource);
+            stageSourceForEditing(name, savedSource);
         }
-    } else if (savedName.isNotEmpty()) {
-        // The name is state of its own: a patch renamed without being edited
-        // needs no recompile and would otherwise keep the default's name.
-        dspName_ = savedName;
+        return sdk::RestoreResult::success();
     }
+
+    if (std::atomic_load(&active_) == nullptr)
+        installDefaultPatch();
+
+    // The name is state of its own: a patch renamed without being edited
+    // needs no recompile and would otherwise keep the default's name.
+    if (savedName.isNotEmpty())
+        dspName_ = savedName;
 
     // Pool and host parameter values are the model's (#2317): DeviceInfo::parameters is
     // their only authority, and the adapter writes them into the slots.

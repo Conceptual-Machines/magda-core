@@ -8,7 +8,6 @@
 #include <cmath>
 #include <regex>
 
-#include "FaustBackend.hpp"
 #include "FaustResources.hpp"
 #include "FaustUIHarvester.hpp"
 #include "faust/dsp/dsp.h"
@@ -169,35 +168,45 @@ juce::String wrapDualMono(const juce::String& source) {
     return juce::String(renamed) + "\nprocess = par(i, 2, __magda_user);\n";
 }
 
+constexpr const char* kFactoryName = "magda_faust";
+
+// The bundled faustlibraries dir as `-I` so `import("stdfaust.lib")` and friends resolve. The
+// path may not exist outside the installed bundle (e.g. unit tests); libfaust then falls back to
+// its built-in search paths, and a DSP that imports nothing still compiles.
+std::vector<std::string> factoryArguments() {
+    return {"-I", getFaustLibrariesPath().getFullPathName().toStdString()};
+}
+
 }  // namespace
 
-FaustPlugin::FaustState::~FaustState() {
-    dsp.reset();
-    if (factory)
-        magda::faust::deleteFactory(factory);
-}
+const DevicePatchHooks FaustPlugin::kPatchHooks{
+    .defaultSource = [] { return juce::String(kDefaultDspSource); },
+    .status =
+        [](const juce::String& source) {
+            return magda::faust::factoryStatus(
+                kFactoryName, ensureStdfaustImport(source).toStdString(), factoryArguments());
+        },
+    // The whole build, because a one-output patch is only known to need its wrap once built.
+    .compile =
+        [](const juce::String& source, bool retryFailed, juce::String& error) {
+            return compile(source, 44100, error,
+                           retryFailed ? magda::faust::FailedCompile::Retry
+                                       : magda::faust::FailedCompile::Reuse) != nullptr;
+        },
+};
+
+FaustPlugin::FaustState::~FaustState() = default;
 
 std::shared_ptr<FaustPlugin::FaustState> FaustPlugin::compile(const juce::String& source,
                                                               int sampleRate,
-                                                              juce::String& errorOut) {
-    // Pass the bundled faustlibraries dir as `-I` so `import("stdfaust.lib")`
-    // and friends resolve at compile time. The path may not exist when running
-    // outside the installed bundle (e.g. unit tests) — libfaust falls back to
-    // its built-in search paths and a DSP that doesn't import any libs still
-    // compiles.
-    const auto libsPath = getFaustLibrariesPath().getFullPathName().toStdString();
-
+                                                              juce::String& errorOut,
+                                                              magda::faust::FailedCompile failed) {
     // Compile one source string into a fully-initialised FaustState (or null).
     auto compileSource = [&](const juce::String& s,
                              juce::String& e) -> std::shared_ptr<FaustState> {
         std::string err;
-        const auto src = s.toStdString();
-        std::vector<const char*> argv;
-        argv.push_back("-I");
-        argv.push_back(libsPath.c_str());
-
-        auto* factory = magda::faust::createFactoryFromString(
-            "magda_faust", src, static_cast<int>(argv.size()), argv.data(), err);
+        auto factory = magda::faust::sharedFactory(kFactoryName, s.toStdString(),
+                                                   factoryArguments(), err, failed);
         if (!factory) {
             e = juce::String(err);
             return nullptr;
@@ -207,7 +216,7 @@ std::shared_ptr<FaustPlugin::FaustState> FaustPlugin::compile(const juce::String
         state->dsp.reset(factory->createDSPInstance());
         if (!state->dsp) {
             e = "createDSPInstance returned null";
-            return nullptr;  // ~FaustState will delete the factory
+            return nullptr;
         }
         state->dsp->init(sampleRate);
         state->dspIn = state->dsp->getNumInputs();
@@ -237,9 +246,9 @@ std::shared_ptr<FaustPlugin::FaustState> FaustPlugin::compile(const juce::String
     return state;
 }
 
-std::shared_ptr<FaustPlugin::FaustState> FaustPlugin::compileAndRebind(const juce::String& source,
-                                                                       juce::String& errorOut) {
-    auto state = compile(source, currentSampleRate_, errorOut);
+std::shared_ptr<FaustPlugin::FaustState> FaustPlugin::compileAndRebind(
+    const juce::String& source, juce::String& errorOut, magda::faust::FailedCompile failed) {
+    auto state = compile(source, currentSampleRate_, errorOut, failed);
     if (!state) {
         DBG("[FaustPlugin] compileAndRebind: compile FAILED: " << errorOut);
         return nullptr;
@@ -301,31 +310,22 @@ void FaustPlugin::initialiseUnsetPoolValues(
     refreshPoolDomains();
 }
 
-FaustPlugin::FaustPlugin() {
+FaustPlugin::FaustPlugin(FaustInitialPatch initial) {
     // The pool is lifetime-stable and starts empty; a saved source arrives
-    // later through restoreState(), which recompiles and rebinds onto the same
-    // slots. Construction settles on the default patch so the device is
-    // answerable before any project has been loaded into it.
+    // later through restoreState(), which binds it onto the same slots.
     for (auto& value : poolValues_)
         value.store(0.0f, std::memory_order_relaxed);
 
-    juce::String err;
-    auto compiled = compileAndRebind(kDefaultDspSource, err);
-    activeDspMatchesSource_ = compiled != nullptr;
-
-    dspSource_ = kDefaultDspSource;
-    dspName_ = "Passthrough";
-    // Derived, not restored: the source is the only thing that has to persist.
-    viewName_ = readCustomViewName(dspSource_);
-
-    reservePointerScratch(compiled);
-    std::atomic_store(&active_, compiled);
+    if (initial == FaustInitialPatch::Default)
+        installDefaultPatch();
 
     retireTimer_.startTimer(100);
+}
 
-    DBG("FaustPlugin ctor: name=" << dspName_ << " in=" << (compiled ? compiled->dspIn : -1)
-                                  << " out=" << (compiled ? compiled->dspOut : -1)
-                                  << " active=" << pool_.activeCount());
+void FaustPlugin::installDefaultPatch() {
+    juce::String error;
+    if (!installPatch("Passthrough", kDefaultDspSource, error, magda::faust::FailedCompile::Reuse))
+        stageSourceForEditing("Passthrough", kDefaultDspSource);
 }
 
 FaustPlugin::~FaustPlugin() {
@@ -359,7 +359,12 @@ void FaustPlugin::drainRetired() {
 
 bool FaustPlugin::loadDspSource(const juce::String& name, const juce::String& source,
                                 juce::String& errorOut) {
-    auto compiled = compileAndRebind(source, errorOut);
+    return installPatch(name, source, errorOut, magda::faust::FailedCompile::Retry);
+}
+
+bool FaustPlugin::installPatch(const juce::String& name, const juce::String& source,
+                               juce::String& errorOut, magda::faust::FailedCompile failed) {
+    auto compiled = compileAndRebind(source, errorOut, failed);
     if (!compiled)
         return false;
 
@@ -385,9 +390,9 @@ bool FaustPlugin::loadDspSource(const juce::String& name, const juce::String& so
     dspSource_ = source;
     viewName_ = readCustomViewName(source);
 
-    DBG("FaustPlugin::loadDspSource ok name=" << name << " in=" << compiled->dspIn
-                                              << " out=" << compiled->dspOut
-                                              << " active=" << pool_.activeCount());
+    DBG("FaustPlugin::installPatch ok name=" << name << " in=" << compiled->dspIn
+                                             << " out=" << compiled->dspOut
+                                             << " active=" << pool_.activeCount());
     return true;
 }
 
@@ -549,32 +554,20 @@ sdk::RestoreResult FaustPlugin::restoreState(const sdk::StateNode& state) {
         juce::String::fromUTF8(state.getString(stateKey(kFaustDspNameProperty)).c_str());
 
     if (savedSource.isNotEmpty() && savedSource != dspSource_) {
+        const auto name = savedName.isNotEmpty() ? savedName : juce::String("Loaded");
         juce::String err;
-        if (!loadDspSource(savedName.isNotEmpty() ? savedName : juce::String("Loaded"), savedSource,
-                           err)) {
+        if (!installPatch(name, savedSource, err, magda::faust::FailedCompile::Reuse)) {
             DBG("FaustPlugin::restore: compile failed: " << err);
+            if (std::atomic_load(&active_) == nullptr)
+                installDefaultPatch();
 
-            // The saved source is what the project asked for and the live DSP
-            // is the passthrough the constructor settled on, which is precisely
-            // what activeDspMatchesSource() answers -- and it was left saying
-            // the opposite, because nothing on the failure path touched it and
-            // the constructor had just set it true.
-            //
-            // What reads it is the guard that clears a serialized audio
-            // sidechain when the live DSP has no key input to route into
-            // (clearStaleFaustAudioSidechain). So a project whose Faust source
-            // stopped compiling -- an older Faust's syntax, a library that
-            // moved -- opened with its sidechain routing deleted rather than
-            // held until the source is repaired, which is the one thing this
-            // flag exists to prevent.
-            //
-            // Staged rather than dropped: the source stays editable so whoever
-            // opens the project sees what failed and can fix it, which is the
-            // same state the editor puts a device in while its code is being
-            // worked on.
-            stageSourceForEditing(savedName.isNotEmpty() ? savedName : juce::String("Loaded"),
-                                  savedSource);
+            // Staged rather than dropped, so the source stays editable, and so
+            // activeDspMatchesSource() says the live DSP is not it: a serialized sidechain is
+            // kept until the source is repaired.
+            stageSourceForEditing(name, savedSource);
         }
+    } else if (std::atomic_load(&active_) == nullptr) {
+        installDefaultPatch();
     }
 
     // Pool values are the model's (#2317): DeviceInfo::parameters is their only

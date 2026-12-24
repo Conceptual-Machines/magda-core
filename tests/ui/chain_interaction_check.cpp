@@ -695,6 +695,9 @@ int main() {
                   "a device with no presets lost its menu");
             check(bare.contains("Save as Default Preset") && bare.contains("Load Default Preset"),
                   "the preset menu lost its default preset items (#3311)");
+            check(bare.contains("Load Preset File...") &&
+                      hostedItems.contains("Load Preset File..."),
+                  "the preset menu can't load a preset file (#3794)");
             for (const auto* absent : {"Built-in Programs", "Rescan"})
                 check(!bare.contains(absent), "a device without plugin presets shows their items");
 

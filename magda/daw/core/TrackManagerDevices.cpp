@@ -9,6 +9,7 @@
 
 #include "../audio/faust/FaustModelEdits.hpp"
 #include "../audio/plugins/DeviceCatalogParameters.hpp"
+#include "../audio/plugins/DevicePatchCompiler.hpp"
 #include "../audio/plugins/InternalPluginRegistry.hpp"
 #include "../audio/plugins/MagdaDevice.hpp"
 #include "../engine/AudioEngine.hpp"
@@ -1950,6 +1951,11 @@ void projectAuthoredStateToEngine(const ChainNodePath& devicePath, const juce::S
     if (!resetWhenUndecodable && !daw::audio::savedDeviceStateTree(docText).isValid())
         return;
 
+    // Restoring would compile it here. The engine builds the device again once it is compiled.
+    if (auto* device = TrackManager::getInstance().getDeviceInChainByPath(devicePath);
+        device != nullptr && daw::audio::waitsForPatch(*device))
+        return;
+
     PluginService::getInstance().projectAuthoredStateAt(devicePath);
 }
 
@@ -1974,9 +1980,12 @@ bool TrackManager::updateDeviceAuthoredState(const ChainNodePath& devicePath,
     // second persisted authority alive in every path that never passes through
     // a capture (preset saves, native-only sessions), free to
     // hydrate stale values on the next load. This edit is the moment the
-    // document goes canonical.
-    doc.params.clear();
-    doc.paramsAreDisplayDomain = false;
+    // document goes canonical. A loading device has not been through that
+    // hydration yet, so its record is still the only copy.
+    if (device->loadState != DeviceLoadState::Loading) {
+        doc.params.clear();
+        doc.paramsAreDisplayDomain = false;
+    }
 
     patch(doc);
 
@@ -2045,6 +2054,9 @@ std::optional<DeviceInfo> TrackManager::prepareDevicePresetState(
     prepared.gainValue = std::pow(10.0f, presetDevice.gainDb / 20.0f);
     prepared.pluginState = stripPresetRuntimePluginState(presetDevice.pluginState);
     prepared.presetName = presetDevice.presetName;
+    // Its parameters are complete only once its patch has compiled, which may be by now.
+    if (presetDevice.loadState == DeviceLoadState::Loading)
+        prepared.loadState = DeviceLoadState::Loading;
     retargetPresetLinks(prepared.macros, prepared.mods, presetDevice.id, devicePath);
     return prepared;
 }
@@ -2136,6 +2148,8 @@ void TrackManager::adoptDefaultPresetIfFresh(const DeviceInfo& source, DeviceInf
     dev.gainDb = preset.gainDb;
     dev.gainValue = std::pow(10.0f, preset.gainDb / 20.0f);
     dev.pluginState = stripPresetRuntimePluginState(preset.pluginState);
+    if (preset.loadState == DeviceLoadState::Loading)
+        dev.loadState = DeviceLoadState::Loading;
     retargetPresetLinks(dev.macros, dev.mods, preset.id, devicePath);
 
     if (preset.pads) {

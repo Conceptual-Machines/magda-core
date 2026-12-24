@@ -18,6 +18,9 @@ struct DevicePluginCreationContext {
     juce::ValueTree state;
     bool isNewPlugin = false;
 
+    /// restoreState() is called next, so a device need not compile its default patch.
+    bool restoresState = false;
+
     /// What the registry would have answered, for a creation with no session
     /// behind it: the native engine builds its devices detached, and the
     /// preferences a fresh analyser starts from are the host's to supply

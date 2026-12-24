@@ -746,6 +746,8 @@ set(TEST_SOURCES
     # The default Faust synth patch, compiled and played through libfaust (#2237).
     list(APPEND TEST_SOURCES dsp/test_faust_default_synth_patch.cpp)
     list(APPEND TEST_SOURCES dsp/test_faust_initial_smoothing.cpp)
+    list(APPEND TEST_SOURCES dsp/test_faust_factory_cache.cpp)
+    list(APPEND TEST_SOURCES devices/test_device_patch_loads.cpp)
 
     # The device layer under the engine (#2174): the app's own catalogs asked
     # for a Device op's device, and a shipped device rendered through the
