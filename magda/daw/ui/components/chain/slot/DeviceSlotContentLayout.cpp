@@ -8,6 +8,7 @@
 #include "drum_grid/DeviceSlotDrumGridBridge.hpp"
 #include "layout/FaceplateBelowGeometry.hpp"
 #include "params/ParamHostComponent.hpp"
+#include "slot/DeviceSlotHeaderSpec.hpp"
 #include "ui/debug/DebugSettings.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -18,11 +19,6 @@ namespace {
 void setVisibleIfPresent(juce::Component* component, bool shouldBeVisible) {
     if (component != nullptr)
         component->setVisible(shouldBeVisible);
-}
-
-bool isMidiUtility(const DeviceSlotTraits& traits) {
-    return traits.isChordEngine || traits.isArpeggiator || traits.isStrum ||
-           traits.isStepSequencer || traits.isPolyStepSequencer;
 }
 
 void layoutMeterStrip(juce::Rectangle<int>& contentArea, const DeviceSlotTraits& traits,
@@ -55,7 +51,7 @@ void layoutMeterStrip(juce::Rectangle<int>& contentArea, const DeviceSlotTraits&
         controls.mixKnob->toFront(false);
     }
 
-    const bool usesNoteStrip = isMidiUtility(traits);
+    const bool usesNoteStrip = showsMidiNoteStrip(traits);
     if (controls.levelMeter != nullptr) {
         controls.levelMeter->setBounds(stripBounds);
         controls.levelMeter->setVisible(!usesNoteStrip);
@@ -108,7 +104,7 @@ void showExpandedHeaderControls(const DeviceSlotTraits& traits, const magda::Dev
     setVisibleIfPresent(controls.uiButton,
                         !internalDevice || traits.isAnalysis || traits.showsAllControls);
     setVisibleIfPresent(controls.powerButton, true);
-    setVisibleIfPresent(controls.gainLabel, !isMidiUtility(traits) && !traits.isAnalysis);
+    setVisibleIfPresent(controls.gainLabel, !showsMidiNoteStrip(traits) && !traits.isAnalysis);
 }
 
 void layoutParamGrid(ParamHostComponent* paramGrid, juce::Rectangle<int> area) {
@@ -162,7 +158,7 @@ bool prepareDeviceSlotContentFrame(juce::Rectangle<int>& contentArea,
         const bool isMidiDevice =
             device.deviceType == magda::DeviceType::MIDI || traits.isChordEngine;
         const int effectiveMeterWidth =
-            (isMidiDevice && !isMidiUtility(traits)) ? 0 : meterStripWidth;
+            (isMidiDevice && !showsMidiNoteStrip(traits)) ? 0 : meterStripWidth;
         layoutMeterStrip(contentArea, traits, controls, effectiveMeterWidth);
     }
 

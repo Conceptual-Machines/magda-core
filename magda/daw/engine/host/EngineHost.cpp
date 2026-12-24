@@ -547,6 +547,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         publishDeviceMeters();
         publishRackMeters();
         publishNoteTriggers();
+        publishMidiOut();
         if (session_ != nullptr)
             modifierReadouts_.publish(*session_, TrackManager::getInstance());
 
@@ -721,6 +722,22 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
 
             for (const auto note : padNotesPlayed(*pad, started))
                 deviceMeters_->startPadNote(grid->second, note);
+        });
+    }
+
+    /// Which devices and racks sent MIDI on since the last tick, for their MIDI dots (#3798).
+    void publishMidiOut() {
+        if (session_ == nullptr || deviceMeters_ == nullptr)
+            return;
+
+        session_->forEachMidiOut([this](const engine::OpKey& key, engine::MidiActivityTap& tap) {
+            if (!tap.take())
+                return;
+            if (key.deviceId == INVALID_DEVICE_ID)
+                deviceMeters_->countRackMidiOut(key.rackId);
+            else if (const auto slot = devicePaths_.find(key.deviceKey());
+                     slot != devicePaths_.end())
+                deviceMeters_->countDeviceMidiOut(slot->second);
         });
     }
 

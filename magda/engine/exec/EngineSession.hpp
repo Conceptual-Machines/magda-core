@@ -576,6 +576,11 @@ class EngineSession {
         store_.forEachNoteOnTap(std::forward<Visit>(visit));
     }
 
+    /// Every device's and rack's MIDI output, by where it is (#3798).
+    template <typename Visit> void forEachMidiOut(Visit&& visit) const {
+        store_.forEachMidiOut(std::forward<Visit>(visit));
+    }
+
     /**
      * @brief The device at @p key, or null.
      *

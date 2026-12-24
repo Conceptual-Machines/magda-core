@@ -9,6 +9,7 @@
 
 #include "core/ParameterUtils.hpp"
 #include "plugins/MidiMagdaDevice.hpp"
+#include "plugins/MidiNoteDisplay.hpp"
 #include "plugins/MidiNoteRules.hpp"
 
 namespace magda::daw::audio {
@@ -67,6 +68,10 @@ class MidiFilterPlugin : public MidiMagdaDevice {
     void reset() override;
     void process(DeviceProcessContext& context) override;
 
+    MidiNoteDisplay* noteDisplay() override {
+        return &noteDisplay_;
+    }
+
     int parameterCount() const override {
         return kNumParams;
     }
@@ -84,6 +89,7 @@ class MidiFilterPlugin : public MidiMagdaDevice {
     std::array<float, kNumParams> values_{};
     std::array<ParameterUtils::ParameterDomain, kNumParams> domains_{};
     midi_rules::HeldNotes held_;
+    MidiNoteDisplay noteDisplay_;
     midi_rules::FilterSettings appliedFilter_;  ///< What the held notes were judged by.
 
     juce::AbstractFifo monitorFifo_{kMonitorCapacity};

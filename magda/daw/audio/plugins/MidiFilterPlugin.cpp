@@ -131,6 +131,7 @@ int MidiFilterPlugin::displayIndex(int index) const {
 
 void MidiFilterPlugin::reset() {
     held_.clear();
+    noteDisplay_.clear();
 }
 
 void MidiFilterPlugin::monitor(const sdk::MidiEvent& event, bool passed) {
@@ -155,6 +156,7 @@ int MidiFilterPlugin::readMonitor(std::span<MonitorEntry> out) {
 }
 
 void MidiFilterPlugin::process(DeviceProcessContext& context) {
+    noteDisplay_.beginBlock();
     if (context.midiIn == nullptr || context.midiOut == nullptr)
         return;
     const auto& in = *context.midiIn;
@@ -162,6 +164,7 @@ void MidiFilterPlugin::process(DeviceProcessContext& context) {
 
     if (in.isAllNotesOff()) {
         held_.clear();
+        noteDisplay_.clear();
         out.setAllNotesOff(true);
     }
 
@@ -176,8 +179,9 @@ void MidiFilterPlugin::process(DeviceProcessContext& context) {
         filter.kinds[static_cast<size_t>(kind)] = displayIndex(kNotes + kind) != 0;
 
     bool overflowed = false;
-    const auto emit = [&out, &overflowed](const sdk::MidiEvent& event) {
+    const auto emit = [this, &out, &overflowed](const sdk::MidiEvent& event) {
         overflowed |= !out.addEvent(event);
+        noteDisplay_.track(event);
     };
 
     // A change re-judges the notes already held, so it is heard at once, not on the next note.
@@ -243,6 +247,7 @@ void MidiFilterPlugin::process(DeviceProcessContext& context) {
     // A full output loses note-offs, so every note ends rather than hang.
     if (overflowed) {
         held_.clear();
+        noteDisplay_.clear();
         out.setAllNotesOff(true);
     }
 }

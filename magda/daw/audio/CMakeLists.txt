@@ -367,6 +367,7 @@ set(_magda_neutral_base_device_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiFilterPlugin.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiKeyPlugin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiKeyPlugin.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiNoteDisplay.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiNoteRules.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiStrumPlugin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiStrumPlugin.hpp"

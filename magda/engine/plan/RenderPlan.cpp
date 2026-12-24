@@ -236,6 +236,8 @@ const char* toString(OpRole role) {
             return "rackBandSplit";
         case OpRole::RackChainNoteDelay:
             return "rackChainNoteDelay";
+        case OpRole::ChainMidiOut:
+            return "chainMidiOut";
     }
     return "?";
 }
@@ -383,19 +385,23 @@ std::uint64_t planFingerprint(const RenderPlan& plan) {
         }
     };
 
+    const auto mixKey = [&mix](const OpKey& key) {
+        mix(static_cast<std::uint64_t>(key.trackId));
+        mix(static_cast<std::uint64_t>(key.rackId));
+        mix(static_cast<std::uint64_t>(key.chainId));
+        mix(static_cast<std::uint64_t>(key.segment));
+        mix(static_cast<std::uint64_t>(key.deviceId));
+        mix(static_cast<std::uint64_t>(key.role));
+        mix(static_cast<std::uint64_t>(key.index));
+    };
+
     mix(static_cast<std::uint64_t>(plan.version));
     mix(plan.ops.size());
 
     for (const auto& op : plan.ops) {
         mix(static_cast<std::uint64_t>(op.kind));
         mix(static_cast<std::uint64_t>(op.liveness));
-        mix(static_cast<std::uint64_t>(op.key.trackId));
-        mix(static_cast<std::uint64_t>(op.key.rackId));
-        mix(static_cast<std::uint64_t>(op.key.chainId));
-        mix(static_cast<std::uint64_t>(op.key.segment));
-        mix(static_cast<std::uint64_t>(op.key.deviceId));
-        mix(static_cast<std::uint64_t>(op.key.role));
-        mix(static_cast<std::uint64_t>(op.key.index));
+        mixKey(op.key);
 
         mix(op.inputs.size());
         for (const auto& input : op.inputs) {
@@ -418,6 +424,14 @@ std::uint64_t planFingerprint(const RenderPlan& plan) {
                 mix(((*notes >> (word * 64)) & std::bitset<128>(~0ULL)).to_ullong());
         mix(static_cast<std::uint64_t>(op.hardwareOutput.leftChannel));
         mix(static_cast<std::uint64_t>(op.hardwareOutput.rightChannel));
+    }
+
+    // A bypassed device adds no op, but its dot still has a point to read.
+    mix(plan.midiOutPoints.size());
+    for (const auto& point : plan.midiOutPoints) {
+        mixKey(point.key);
+        mixKey(point.source);
+        mix(static_cast<std::uint64_t>(point.port));
     }
 
     return hash;

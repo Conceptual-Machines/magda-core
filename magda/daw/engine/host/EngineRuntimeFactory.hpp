@@ -171,6 +171,9 @@ class EngineRuntimeFactory final : public engine::RuntimeStateFactory {
     std::set<engine::DeviceKey> devicesToRebuild() override;
     std::unique_ptr<engine::LevelTap> createMeter(const engine::OpKey& key) override;
     std::unique_ptr<engine::NoteOnTap> createNoteOnTap(const engine::OpKey& key) override;
+    bool watchesMidiOut() const override {
+        return true;
+    }
     std::vector<engine::ParamKey> valuesToTap() override {
         return valuesToTap_ ? valuesToTap_() : std::vector<engine::ParamKey>{};
     }

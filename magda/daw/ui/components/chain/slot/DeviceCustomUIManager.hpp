@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
+#include <bitset>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -207,6 +208,7 @@ class DeviceCustomUIManager {
     void refreshChordEngineMidiActivity(magda::MidiNoteStrip& strip,
                                         std::array<int, 32>& lastChordNotes,
                                         int& lastChordCount) const;
+    void refreshSentNotes(magda::MidiNoteStrip& strip, std::bitset<128>& lastNotes) const;
 
     // Direct accessors needed by DeviceSlotComponent for setNodePath() and getDrumPad*()
     DrumGridUI* getDrumGridUI() const {

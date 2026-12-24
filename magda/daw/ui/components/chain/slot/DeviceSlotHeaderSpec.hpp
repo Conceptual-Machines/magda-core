@@ -76,6 +76,9 @@ struct HeaderControlSpec {
 
 bool isMidiUtilityDeviceSlot(const DeviceSlotTraits& traits);
 
+/// Whether the slot meters notes rather than audio.
+bool showsMidiNoteStrip(const DeviceSlotTraits& traits);
+
 HeaderControlVisibility getHeaderControlVisibility(const DeviceSlotTraits& traits,
                                                    const magda::DeviceInfo& device,
                                                    bool isInternalDevice);

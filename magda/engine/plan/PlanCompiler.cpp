@@ -305,6 +305,8 @@ class Compiler {
     ChainSignal emitDevice(const DeviceInfo& device, const ChainSite& site, ChainSignal signal);
     ChainSignal emitInsert(const DeviceInfo& device, const ChainSite& site, ChainSignal signal);
     ChainSignal emitRack(const RackInfo& rack, const ChainSite& site, ChainSignal signal);
+    /// Notes where the MIDI leaving @p rackId's @p deviceId, or the rack itself, can be read.
+    void addMidiOutPoint(const ChainSite& site, RackId rackId, DeviceId deviceId, PortRef midi);
     OpId emitBandSplit(const RackInfo& rack, const ChainSite& site, PortRef input);
     /// The chain's notes through its delay, where it has one or something reaches it.
     PortRef emitNoteDelay(const ChainInfo& chain, const ChainSite& site, PortRef midi);
@@ -1885,6 +1887,19 @@ ChainSignal Compiler::emitPadRack(const DeviceInfo& device, const ChainSite& sit
     return out;
 }
 
+void Compiler::addMidiOutPoint(const ChainSite& site, RackId rackId, DeviceId deviceId,
+                               PortRef midi) {
+    if (!options_.deviceMeters || !midi.valid())
+        return;
+    plan_.midiOutPoints.push_back(
+        {.key = OpKey{site.trackId, rackId, site.chainId, deviceId, OpRole::ChainMidiOut, 0,
+                      site.segment},
+         .source = plan_.ops[static_cast<std::size_t>(midi.op)].key,
+         .port = midi.port,
+         .site = OpKey{site.trackId, site.rackId, site.chainId, INVALID_DEVICE_ID,
+                       OpRole::RackChainFader, 0, site.segment}});
+}
+
 ChainSignal Compiler::emitElements(const std::vector<ChainElement>& elements, const ChainSite& site,
                                    ChainSignal signal) {
     // Only the track's own list, and only while a trigger tap is still wanted.
@@ -1912,8 +1927,10 @@ ChainSignal Compiler::emitElements(const std::vector<ChainElement>& elements, co
             const auto& device = getDevice(element);
             signal =
                 device.pads ? emitPadRack(device, site, signal) : emitDevice(device, site, signal);
+            addMidiOutPoint(site, site.rackId, device.id, signal.midi);
         } else if (isRack(element)) {
             signal = emitRack(getRack(element), site, signal);
+            addMidiOutPoint(site, getRack(element).id, INVALID_DEVICE_ID, signal.midi);
         }
 
         // Immediately after whatever makes the sound on a track that has an
@@ -2159,13 +2176,17 @@ PortRef Compiler::emitStrip(const TrackInfo& track, ChainSignal signal) {
     auto emitPostFx = [&](ChainSignal in) {
         const ChainSite postFxSite{track.id, INVALID_RACK_ID, INVALID_CHAIN_ID,
                                    ChainSegment::PostFx};
-        for (const auto& element : track.chain.postFxChainElements)
+        for (const auto& element : track.chain.postFxChainElements) {
             in = emitDevice(element.device, postFxSite, in);
+            addMidiOutPoint(postFxSite, INVALID_RACK_ID, element.device.id, in.midi);
+        }
 
         const ChainSite analysisSite{track.id, INVALID_RACK_ID, INVALID_CHAIN_ID,
                                      ChainSegment::MixerAnalysis};
-        for (const auto& element : track.chain.mixerAnalysisElements)
+        for (const auto& element : track.chain.mixerAnalysisElements) {
             in = emitDevice(element.device, analysisSite, in);
+            addMidiOutPoint(analysisSite, INVALID_RACK_ID, element.device.id, in.midi);
+        }
         return in;
     };
 

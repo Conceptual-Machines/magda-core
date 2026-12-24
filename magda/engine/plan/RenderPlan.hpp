@@ -281,6 +281,7 @@ enum class OpRole : std::uint8_t {
     RackBandSplit,       ///< a multiband rack's input, split into its bands
     InsertMidiChannel,   ///< the channel an external instrument's MIDI send goes out on (#3164)
     RackChainNoteDelay,  ///< one rack chain's note delay (#3578)
+    ChainMidiOut,        ///< the MIDI leaving a device or rack; a tap's key, never an op's (#3798)
 };
 
 // The four things that identify a fade, packed into OpKey::index, low bits
@@ -584,6 +585,14 @@ inline std::vector<OpId> distinctProducers(const PlanOp& op) {
  * lets the parallel executor's scheduling constants be baked here at compile
  * time rather than rebuilt on the audio thread every block.
  */
+/// Where the MIDI leaving one device or rack can be read, for its MIDI dot (#3798).
+struct MidiOutPoint {
+    OpKey key;     ///< Role ChainMidiOut, at the device or rack.
+    OpKey source;  ///< The op whose output it is; by key, so passes that renumber ops keep it.
+    int port = 0;
+    OpKey site;  ///< Its track, and the rack chain it sits in, if any.
+};
+
 struct RenderPlan {
     static constexpr int kVersion = 1;
 
@@ -592,6 +601,8 @@ struct RenderPlan {
 
     /// Ops that drive hardware; the block is finished when these have run.
     std::vector<OpId> outputOps;
+
+    std::vector<MidiOutPoint> midiOutPoints;
 
     // --- Scheduling constants, baked by bakeScheduling() ---
 
