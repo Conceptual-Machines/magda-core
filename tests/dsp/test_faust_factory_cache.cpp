@@ -171,8 +171,9 @@ TEST_CASE("A change in a library that a library imports recompiles the source",
     const auto source = (import(outer.getFile()) + "process = channels;\n").toStdString();
     REQUIRE(outer.getFile().replaceWithText(import(inner.getFile())));
 
-    // A failure is remembered only until the library that caused it changes.
-    REQUIRE(inner.getFile().replaceWithText("channels = not valid;\n"));
+    // A failure is remembered only until the library that caused it changes. An undefined name,
+    // because libfaust leaves a file with a syntax error open and Windows then won't replace it.
+    REQUIRE(inner.getFile().replaceWithText("channels = undefinedName;\n"));
     std::string error;
     CHECK(sharedFactory("cache_test", source, arguments, error) == nullptr);
 
