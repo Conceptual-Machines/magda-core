@@ -113,13 +113,9 @@ void ChainInsertStrip::pointerLeft() {
 }
 
 bool ChainInsertStrip::inReach(juce::Point<int> containerPoint) const {
-    // Scrolled, the container runs on under whatever sits beside its view.
     const auto* view = container_.getParentComponent();
-    if (view == nullptr)
-        return false;
-    const int leadIn = containerPoint.x < 0 ? chain_insert::kFirstLeadIn : 0;
-    return view->getLocalBounds().withTrimmedLeft(-leadIn).contains(containerPoint +
-                                                                    container_.getPosition());
+    return view != nullptr &&
+           isChainPointInView(view->getLocalBounds(), container_.getPosition(), containerPoint);
 }
 
 std::optional<ChainInsertSlot> ChainInsertStrip::slotAt(juce::Point<int> containerPoint) const {

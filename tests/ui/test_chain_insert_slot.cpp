@@ -87,3 +87,18 @@ TEST_CASE("An open slot is found again from the devices laid out with its gap op
     CHECK(openChainInsertSlot(open, 1, kHeader) == closed);
     CHECK_FALSE(openChainInsertSlot(open, 3, kHeader));
 }
+
+TEST_CASE("The margin beside the view counts only while the chain is not scrolled",
+          "[ui][chain][3635][3804]") {
+    using magda::daw::ui::isChainPointInView;
+    const juce::Rectangle<int> view(0, 0, 400, 200);
+
+    CHECK(isChainPointInView(view, {0, 0}, {-chain_insert::kFirstLeadIn, 100}));
+    CHECK_FALSE(isChainPointInView(view, {0, 0}, {-chain_insert::kFirstLeadIn - 1, 100}));
+    CHECK_FALSE(isChainPointInView(view, {0, 0}, {400, 100}));
+
+    // Scrolled 4px: the first device's edge is cut off at the view's left.
+    CHECK_FALSE(isChainPointInView(view, {-4, 0}, {-2, 100}));
+    CHECK_FALSE(isChainPointInView(view, {-4, 0}, {3, 100}));
+    CHECK(isChainPointInView(view, {-4, 0}, {4, 100}));
+}

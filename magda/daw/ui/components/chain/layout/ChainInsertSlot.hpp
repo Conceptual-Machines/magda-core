@@ -78,6 +78,19 @@ inline std::optional<ChainInsertSlot> findChainInsertSlot(
     return std::nullopt;
 }
 
+/**
+ * @brief Whether @p point, in the container's coordinates, is on the part of it in view.
+ *
+ * Scrolled, the container runs on under whatever sits beside its view. The margin left of the view
+ * counts only while the container's left end is in view.
+ */
+inline bool isChainPointInView(juce::Rectangle<int> view, juce::Point<int> containerPosition,
+                               juce::Point<int> point) {
+    const bool atStart = containerPosition.x >= view.getX();
+    return view.withTrimmedLeft(atStart ? -chain_insert::kFirstLeadIn : 0)
+        .contains(point + containerPosition);
+}
+
 /** @brief Slot @p index again, from @p nodes laid out with its gap open; none past the end. */
 inline std::optional<ChainInsertSlot> openChainInsertSlot(
     std::span<const juce::Rectangle<int>> nodes, int index, int headerHeight) {
