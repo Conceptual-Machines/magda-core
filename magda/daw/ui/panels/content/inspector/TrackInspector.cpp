@@ -161,13 +161,9 @@ TrackInspector::TrackInspector() {
     addAndMakeVisible(trackNameValue_);
     addChildComponent(roleIcon_);
     nameBorder_ = trackNameValue_.getBorderSize();
-    nameHoverListener_.onChange = [safe = juce::Component::SafePointer(this)] {
-        juce::MessageManager::callAsync([safe] {
-            if (safe != nullptr)
-                safe->refreshNameHover();
-        });
-    };
+    nameHoverListener_.onCheck = [this] { return refreshNameHover(); };
     trackNameValue_.addMouseListener(&nameHoverListener_, true);
+    roleIcon_.setShowsEmptySlot(false);
     roleIcon_.addMouseListener(&nameHoverListener_, false);
     trackNameValue_.onEditorShow = [this] { applyNameIndent(); };
 
@@ -745,13 +741,15 @@ void TrackInspector::onDeactivated() {
     magda::TrackManager::getInstance().removeListener(this);
 }
 
-void TrackInspector::refreshNameHover() {
-    const bool hovered = trackNameValue_.isMouseOver(true) || roleIcon_.isMouseOver(true);
+bool TrackInspector::refreshNameHover() {
+    const bool overName = trackNameValue_.isMouseOver(true) || roleIcon_.isMouseOver(true);
+    const bool hovered = roleIcon_.pointerRestsAtSlot(overName, kRoleIconSize);
     if (hovered == nameHovered_)
-        return;
+        return overName;
     nameHovered_ = hovered;
-    roleIcon_.setAlwaysShowsEmptySlot(hovered);
+    roleIcon_.setShowsEmptySlot(hovered);
     applyNameIndent();
+    return overName;
 }
 
 void TrackInspector::applyNameIndent() {

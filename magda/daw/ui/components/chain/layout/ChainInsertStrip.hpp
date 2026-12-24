@@ -25,7 +25,8 @@ class ChainInsertStrip : public juce::Component, private juce::Timer {
     /// The devices' bounds in signal order, in the container's coordinates.
     using NodeBounds = std::function<std::vector<juce::Rectangle<int>>()>;
 
-    ChainInsertStrip(juce::Component& container, NodeBounds nodeBounds);
+    /** @brief @p hoverArea holds the container's view and the margin left of it. */
+    ChainInsertStrip(juce::Component& hoverArea, juce::Component& container, NodeBounds nodeBounds);
     ~ChainInsertStrip() override;
 
     /// Called on a click with the chain index to insert at; the strip stays until release().
@@ -50,16 +51,21 @@ class ChainInsertStrip : public juce::Component, private juce::Timer {
     /** @brief Moves @p component to @p bounds, sliding at the strip's pace when @p slide is set. */
     static void place(juce::Component& component, juce::Rectangle<int> bounds, bool slide);
 
+    /** @brief Where @p component is, or where its slide ends. */
+    static juce::Rectangle<int> restingBounds(juce::Component& component);
+
   private:
     class Tracker;
 
     void pointerMoved(juce::Point<int> containerPoint, bool buttonDown, bool overStrip);
     void pointerLeft();
+    bool inReach(juce::Point<int> containerPoint) const;
     std::optional<ChainInsertSlot> slotAt(juce::Point<int> containerPoint) const;
     void show(const ChainInsertSlot& slot);
     void hide();
     void timerCallback() override;
 
+    juce::Component& hoverArea_;
     juce::Component& container_;
     NodeBounds nodeBounds_;
     std::unique_ptr<Tracker> tracker_;

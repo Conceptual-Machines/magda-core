@@ -52,13 +52,18 @@ TEST_CASE("A gap's zone reaches a few pixels into the devices beside it and no f
     CHECK_FALSE(findChainInsertSlot(kNodes, {162 + chain_insert::kEdgeReach, 100}, kHeader));
 }
 
-TEST_CASE("The first device's left edge offers index 0, the strip over that edge",
-          "[ui][chain][3635]") {
+TEST_CASE("The first device's left edge and the margin beside it offer index 0",
+          "[ui][chain][3635][3804]") {
     const auto slot = findChainInsertSlot(kNodes, {3, 100}, kHeader);
     REQUIRE(slot);
     CHECK(slot->index == 0);
     CHECK(slot->strip.getX() == 0);
+    CHECK(findChainInsertSlot(kNodes, {-chain_insert::kFirstLeadIn, 100}, kHeader) == slot);
+    CHECK(findChainInsertSlot(kNodes, {chain_insert::kFirstEdgeReach - 1, 100}, kHeader) == slot);
+    CHECK_FALSE(findChainInsertSlot(kNodes, {-chain_insert::kFirstLeadIn - 1, 100}, kHeader));
     CHECK_FALSE(findChainInsertSlot(kNodes, {chain_insert::kFirstEdgeReach, 100}, kHeader));
+    // Open, it still holds the pointer where it opened the gap, in the margin too.
+    CHECK(slot->openZone.contains(-chain_insert::kFirstLeadIn, 100));
 }
 
 TEST_CASE("No slot over a device header, a device body, or past the last device",
