@@ -380,6 +380,7 @@ class DeviceSlotComponent : public NodeComponent,
         int slot = -1;
         std::unique_ptr<magda::SegmentedChoice> segments;
         std::unique_ptr<juce::ComboBox> dropdown;
+        std::unique_ptr<juce::Label> caption;  ///< Null unless the spec asks for one.
         juce::Component* component() const {
             return segments != nullptr ? static_cast<juce::Component*>(segments.get())
                                        : dropdown.get();

@@ -22,10 +22,9 @@ struct Event {
 };
 
 /** @brief The left channel of @p events played for @p numSamples, @p blockSize at a time. */
-std::vector<float> render(const std::vector<Event>& events, int numSamples, int blockSize = 256,
-                          int panicAtSample = -1) {
+std::vector<float> play(MagdaPianoforteCompiledPlugin& piano, const std::vector<Event>& events,
+                        int numSamples, int blockSize = 256, int panicAtSample = -1) {
     const juce::ScopedNoDenormals noDenormals;
-    MagdaPianoforteCompiledPlugin piano;
     piano.prepare({.sampleRate = kSampleRate, .maximumBlockSize = blockSize});
 
     std::vector<float> samples;
@@ -49,6 +48,12 @@ std::vector<float> render(const std::vector<Event>& events, int numSamples, int 
         samples.insert(samples.end(), audio.getReadPointer(0), audio.getReadPointer(0) + blockSize);
     }
     return samples;
+}
+
+std::vector<float> render(const std::vector<Event>& events, int numSamples, int blockSize = 256,
+                          int panicAtSample = -1) {
+    MagdaPianoforteCompiledPlugin piano;
+    return play(piano, events, numSamples, blockSize, panicAtSample);
 }
 
 float peak(const std::vector<float>& samples, double fromSeconds, double toSeconds) {
@@ -92,4 +97,31 @@ TEST_CASE("The Pianoforte stays finite and under the ceiling with every voice ta
     const auto samples = render(events, kSecond);
     CHECK(std::ranges::all_of(samples,
                               [](float s) { return std::isfinite(s) && std::abs(s) <= 0.9f; }));
+}
+
+TEST_CASE("The Pianoforte reports its keys held, ringing and the pedal",
+          "[devices][compiled][pianoforte]") {
+    using magda::devices::keys::KeysTelemetry;
+    MagdaPianoforteCompiledPlugin piano;
+    const auto* keys = dynamic_cast<const KeysTelemetry*>(piano.telemetry(KeysTelemetry::kKey));
+    REQUIRE(keys != nullptr);
+
+    play(piano, {kStrike}, kSecond / 4);
+    CHECK(keys->down(48));
+    const float struck = keys->level(48);
+    CHECK(struck > 0.1f);
+    CHECK(struck <= 1.0f);
+    CHECK(keys->level(49) == 0.0f);
+    CHECK(keys->sustain() == 0.0f);
+
+    // Half a pedal keeps the released string ringing, and reads as half.
+    play(piano,
+         {{0, juce::MidiMessage::controllerEvent(1, 64, 64)}, kStrike, {4800, kRelease.message}},
+         kSecond / 4);
+    CHECK_FALSE(keys->down(48));
+    CHECK(keys->level(48) > 0.0f);
+    CHECK(std::abs(keys->sustain() - 64.0f / 127.0f) < 1.0e-4f);
+
+    play(piano, {kStrike, {4800, kRelease.message}}, 4 * kSecond);
+    CHECK(keys->level(48) == 0.0f);
 }

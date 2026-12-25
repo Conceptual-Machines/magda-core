@@ -19,6 +19,19 @@ MagdaPianoforteCompiledPlugin::MagdaPianoforteCompiledPlugin() {
     initInstrument();
 }
 
+void MagdaPianoforteCompiledPlugin::process(DeviceProcessContext& context) {
+    MagdaCompiledPolyInstrument::process(context);
+    reportKeys(keys_, context.numSamples());
+}
+
+DeviceTelemetry* MagdaPianoforteCompiledPlugin::telemetry(std::string_view key) {
+    return key == devices::keys::KeysTelemetry::kKey ? &keys_ : nullptr;
+}
+
+const DeviceTelemetry* MagdaPianoforteCompiledPlugin::telemetry(std::string_view key) const {
+    return key == devices::keys::KeysTelemetry::kKey ? &keys_ : nullptr;
+}
+
 ::dsp* MagdaPianoforteCompiledPlugin::createVoiceDsp() const {
     return new MagdaPianoforteDsp();
 }

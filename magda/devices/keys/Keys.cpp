@@ -93,7 +93,7 @@ void Keys::reset() {
 void Keys::publishSilence() {
     for (int note = 0; note < 128; ++note)
         telemetry_.setKey(note, 0.0f, false);
-    telemetry_.setSustain(false);
+    telemetry_.setSustain(0.0f);
 }
 
 void Keys::noteOn(int note, double velocity) {
@@ -307,7 +307,7 @@ void Keys::report() {
     }
     for (int note = 0; note < 128; ++note)
         telemetry_.setKey(note, levels[static_cast<size_t>(note)], down[static_cast<size_t>(note)]);
-    telemetry_.setSustain(sustain_);
+    telemetry_.setSustain(sustain_ ? 1.0f : 0.0f);
 }
 
 sdk::DeviceTelemetry* Keys::telemetry(std::string_view key) {

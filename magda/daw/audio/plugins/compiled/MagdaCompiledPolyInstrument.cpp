@@ -128,6 +128,9 @@ constexpr float kCeiling = 0.9f;  // hard output ceiling
 /// -100 dBFS: a mix stage under this for kMixStageHoldSeconds has rung out.
 constexpr float kMixStageFloor = 1.0e-5f;
 constexpr double kMixStageHoldSeconds = 0.25;
+// A key's light spans this much of its voice's level.
+constexpr float kKeyLevelFloorDb = -70.0f;
+constexpr float kKeyLevelFullDb = -10.0f;
 
 inline float midiNoteToHz(int note) {
     return 440.0f * std::pow(2.0f, (static_cast<float>(note) - 69.0f) / 12.0f);
@@ -271,6 +274,8 @@ void MagdaCompiledPolyInstrument::rebuildEngineState(int sampleRate) {
     auto* impl = static_cast<mydsp_poly*>(poly_.get());
     voiceExpression_.assign(impl->fVoiceTable.size(), {});
     voiceChannel_.assign(impl->fVoiceTable.size(), 1);
+    voicePitch_.assign(impl->fVoiceTable.size(), -1);
+    voiceShownLevel_.assign(impl->fVoiceTable.size(), 0.0f);
     for (size_t i = 0; i < impl->fVoiceTable.size(); ++i) {
         PolyVoiceHarvester voiceHarvester;
         impl->fVoiceTable[i]->buildUserInterface(&voiceHarvester);
@@ -509,9 +514,42 @@ void MagdaCompiledPolyInstrument::strikePolyVoice(int channel, int pitch, int ve
     for (size_t i = 0; i < std::min(voiceExpression_.size(), impl->fVoiceTable.size()); ++i)
         if (static_cast<MapUI*>(impl->fVoiceTable[i]) == struck) {
             voiceChannel_[i] = channel;
+            voicePitch_[i] = pitch;
             voiceExpression_[i].write(mpeChannels_[channel]);
             break;
         }
+}
+
+void MagdaCompiledPolyInstrument::reportKeys(devices::keys::KeysTelemetry& telemetry,
+                                             int numSamples) {
+    // A low note's level dips between its cycles, so the reported one falls no faster than this.
+    constexpr double kFallSeconds = 0.08;
+    const auto fall = static_cast<float>(
+        std::exp(-static_cast<double>(numSamples) / (kFallSeconds * sampleRate_)));
+
+    std::array<float, 128> levels{};
+    std::array<bool, 128> down{};
+    const auto* impl = static_cast<const mydsp_poly*>(poly_.get());
+    const auto voices =
+        impl != nullptr ? std::min(voicePitch_.size(), impl->fVoiceTable.size()) : size_t{0};
+    for (size_t i = 0; i < voices; ++i) {
+        const auto* voice = impl->fVoiceTable[i];
+        auto& shown = voiceShownLevel_[i];
+        if (voice->fCurNote == kFreeVoice || voicePitch_[i] < 0 || voicePitch_[i] > 127) {
+            shown = 0.0f;
+            continue;
+        }
+        shown = std::max(static_cast<float>(voice->fLevel), shown * fall);
+        const float ring = juce::jmap(juce::Decibels::gainToDecibels(shown, kKeyLevelFloorDb),
+                                      kKeyLevelFloorDb, kKeyLevelFullDb, 0.0f, 1.0f);
+        const auto key = static_cast<size_t>(voicePitch_[i]);
+        levels[key] = std::max(levels[key], juce::jlimit(0.0f, 1.0f, ring));
+        down[key] = down[key] || voice->fCurNote >= 0 || voice->fCurNote == kLegatoVoice;
+    }
+    for (int note = 0; note < 128; ++note)
+        telemetry.setKey(note, levels[static_cast<size_t>(note)], down[static_cast<size_t>(note)]);
+    telemetry.setSustain(sustainSlot() >= 0 ? std::max(sustainPedal_, slotRealValue(sustainSlot()))
+                                            : 0.0f);
 }
 
 void MagdaCompiledPolyInstrument::releasePolyVoicesForPitch(int pitch) {

@@ -11,6 +11,7 @@
 
 #include "core/ParameterInfo.hpp"
 #include "core/ParameterUtils.hpp"
+#include "devices/keys/KeysTelemetry.hpp"
 #include "plugins/MpeChannelState.hpp"
 #include "plugins/compiled/CompiledFaustInterface.hpp"
 
@@ -190,6 +191,10 @@ class MagdaCompiledPolyInstrument : public CompiledFaustDevice {
         return -1;
     }
 
+    /// Reports each key held or ringing, and the pedal, after a block of @p numSamples. Audio
+    /// thread.
+    void reportKeys(devices::keys::KeysTelemetry& telemetry, int numSamples);
+
     // Concrete constructors call this once, after their config hooks are valid.
     void initInstrument();
 
@@ -322,6 +327,10 @@ class MagdaCompiledPolyInstrument : public CompiledFaustDevice {
     /// Parallel to the allocator's voice table, with the channel each voice was struck on.
     std::vector<ExpressionZones> voiceExpression_;
     std::vector<int> voiceChannel_;
+    /// The pitch each voice was struck at, which the allocator forgets on release, and the level
+    /// reportKeys() last gave it.
+    std::vector<int> voicePitch_;
+    std::vector<float> voiceShownLevel_;
     ExpressionZones monoExpression_;
     int monoChannel_ = 1;
 

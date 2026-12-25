@@ -2,16 +2,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Full component regression check. Run with run_chain_interaction_check.py.
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <iostream>
 #include <map>
+#include <numeric>
 #include <stdexcept>
 #include <typeinfo>
 
+#include "../DeviceTestBlock.hpp"
+#include "../TestDeviceMidiBuffer.hpp"
 #include "audio/AudioThumbnailManager.hpp"
 #include "audio/plugins/FaustPlugin.hpp"
 #include "audio/plugins/compiled/MagdaFilterCompiledPlugin.hpp"
+#include "audio/plugins/compiled/MagdaPianoforteCompiledPlugin.hpp"
 #include "core/ClipManager.hpp"
 #include "core/Config.hpp"
 #include "core/ModulatorEngine.hpp"
@@ -26,6 +31,7 @@
 #include "ui/components/chain/compiled/CompiledMultibandBandLayout.hpp"
 #include "ui/components/chain/custom_ui/FaustMeterPanel.hpp"
 #include "ui/components/chain/custom_ui/FaustUI.hpp"
+#include "ui/components/chain/custom_ui/PianoKeyboardPanel.hpp"
 #include "ui/components/chain/custom_ui/SamplerUI.hpp"
 #include "ui/components/chain/custom_ui/StepSequencerUI.hpp"
 #include "ui/components/chain/layout/CompiledFaustDeviceLayout.hpp"
@@ -606,6 +612,105 @@ int main() {
             check(!grid.getSlot(4)->isVisible(), "a cell outside the fitted grid stayed visible");
             check(grid.fitColumnsToControls(patch, false) && grid.getSlotCount() == 16,
                   "the grid didn't go back to its full width");
+        }
+        {
+            // Pianoforte's faceplate carries each of its controls once: a tab's tiles, or the
+            // strip.
+            using Piano = daw::audio::compiled::MagdaPianoforteCompiledPlugin;
+            const auto piano = std::make_shared<Piano>();
+            DeviceInfo model;
+            model.name = "Pianoforte";
+            model.pluginId = Piano::xmlTypeName;
+            model.format = PluginFormat::Internal;
+            model.loadState = DeviceLoadState::Loaded;
+            model.isInstrument = true;
+            for (int i = 0; i < piano->hostSlotCount(); ++i) {
+                const auto& slot = piano->hostSlotInfo(i);
+                ParameterInfo info;
+                info.paramIndex = i;
+                info.name = slot.name;
+                info.unit = slot.unit;
+                info.minValue = slot.minValue;
+                info.maxValue = slot.maxValue;
+                info.defaultValue = info.currentValue = slot.defaultValue;
+                info.scale = slot.scale;
+                info.choices = slot.choices;
+                model.parameters.push_back(info);
+            }
+            const auto* spec = findCompiledPresentation(model.pluginId);
+            check(spec != nullptr, "Pianoforte has no faceplate");
+            std::vector<int> shown(spec->knobSlots.begin(), spec->knobSlots.end());
+            shown.insert(shown.end(), spec->faceplateSlots.begin(), spec->faceplateSlots.end());
+            std::ranges::sort(shown);
+            std::vector<int> all(static_cast<size_t>(piano->hostSlotCount()));
+            std::iota(all.begin(), all.end(), 0);
+            check(shown == all, "a Pianoforte control is missing or shown twice");
+            check(piano->hostSlotInfo(spec->faceplateSlots[0]).name == "Octave",
+                  "the strip over Pianoforte's keyboard isn't Octave");
+            check(piano->hostSlotInfo(spec->knobSlots[0]).name == "Hammer" &&
+                      piano->hostSlotInfo(spec->knobSlots[14]).name == "Gain",
+                  "Pianoforte's tabs don't follow its slots");
+
+            DeviceSlotComponent slot(model);
+            slot.setSize(slot.getPreferredWidth(), 260);
+            auto* keyboard = findUI<PianoKeyboardPanel>(slot);
+            check(keyboard != nullptr && keyboard->isVisible() && !keyboard->getBounds().isEmpty(),
+                  "Pianoforte's keyboard is not shown");
+
+            piano->prepare({.sampleRate = 48000.0, .maximumBlockSize = 512});
+            test::DeviceMidiBuffer midi;
+            midi.events.push_back({juce::MidiMessage::controllerEvent(1, 64, 64), 0});
+            for (const int note : {36, 48, 60, 64, 67, 100})
+                midi.events.push_back({juce::MidiMessage::noteOn(1, note, 0.9f), 0});
+            juce::AudioBuffer<float> audio(2, 512);
+            audio.clear();
+            test::DeviceTestBlock block(audio, 512);
+            block.context.midiIn = &midi;
+            piano->process(block.context);
+            keyboard->bindDevice(piano);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+            snapshot(slot, "pianoforte");
+
+            // The mouse plays the keys, one at a time, and works the pedal.
+            std::vector<juce::MidiMessage> sent;
+            keyboard->setOnAudition([&sent](const auto& message) { sent.push_back(message); });
+            const auto mouseAt = [keyboard](juce::Point<float> at) {
+                const auto now = juce::Time::getCurrentTime();
+                return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), at,
+                                        juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+                                        1, 0, 0, 0, 0, keyboard, keyboard, now, at, now, 1, false);
+            };
+            const float whiteKey = (static_cast<float>(keyboard->getWidth()) - 16.0f) / 52.0f;
+            const float keysFoot = static_cast<float>(keyboard->getHeight()) - 40.0f;
+            const juce::Point<float> middleC{8.0f + 23.5f * whiteKey, keysFoot};
+            const juce::Point<float> cSharp{8.0f + 24.0f * whiteKey, keysFoot - 45.0f};
+            keyboard->mouseDown(mouseAt(middleC));
+            keyboard->mouseDrag(mouseAt(middleC));
+            keyboard->mouseDrag(mouseAt(cSharp));
+            keyboard->mouseUp(mouseAt(cSharp));
+            check(sent.size() == 4 && sent[0].isNoteOn() && sent[0].getNoteNumber() == 60 &&
+                      sent[1].isNoteOff() && sent[1].getNoteNumber() == 60 && sent[2].isNoteOn() &&
+                      sent[2].getNoteNumber() == 61 && sent[3].isNoteOff() &&
+                      sent[3].getNoteNumber() == 61,
+                  "a drag over the keys didn't play C then C sharp");
+
+            sent.clear();
+            const juce::Point<float> pedal{20.0f,
+                                           static_cast<float>(keyboard->getHeight()) - 14.0f};
+            keyboard->mouseDown(mouseAt(pedal));
+            keyboard->mouseUp(mouseAt(pedal));
+            check(sent.size() == 1 && sent[0].isControllerOfType(64) &&
+                      sent[0].getControllerValue() == 0,
+                  "a click didn't lift the pedal");
+
+            sent.clear();
+            keyboard->mouseDown(mouseAt(middleC));
+            keyboard->bindDevice(nullptr);
+            check(sent.size() == 2 && sent[1].isNoteOff(), "an unbound keyboard left a note on");
+            keyboard->mouseUp(mouseAt(middleC));
+            keyboard->bindDevice(piano);
+            slot.setSize(slot.getPreferredWidth(), 180);
+            snapshot(slot, "pianoforte-short");
         }
         {
             // A failed load shows in the strip, and the next good one clears it.

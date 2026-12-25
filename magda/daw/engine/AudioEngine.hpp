@@ -656,6 +656,8 @@ class AudioEngine : public AudioEngineListener {
      */
     virtual void previewNoteOnTrack(const std::string& track_id, int noteNumber, int velocity,
                                     bool isNoteOn) = 0;
+    /** @brief Send @p message to a track's instruments, as an on-screen keyboard does. */
+    virtual void audition(TrackId /*trackId*/, const juce::MidiMessage& /*message*/) {}
 
     // ===== Recording Preview =====
     /**

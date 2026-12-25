@@ -45,29 +45,31 @@ const CompiledPresentationSpec& getMagdaTomPresentation();
 const CompiledPresentationSpec& getToneGeneratorPresentation();
 const CompiledPresentationSpec& getExternalInsertPresentation();
 const CompiledPresentationSpec& getKeysPresentation();
+const CompiledPresentationSpec& getMagdaPianofortePresentation();
 
 namespace {
 
 // Built on first use, so a lookup from an extension's static initialiser finds them made.
 std::span<const CompiledPresentationSpec* const> builtIns() {
     static const CompiledPresentationSpec* const kAllPresentations[] = {
-        &getMagdaFilterPresentation(),    &getMagdaSaturatorPresentation(),
-        &getMagdaDelayPresentation(),     &getMagdaGrainDelayPresentation(),
-        &getMagdaGritPresentation(),      &getMagdaMultibandPresentation(),
-        &getMagdaPhaserPresentation(),    &getMagdaCompressorPresentation(),
-        &getMagdaModPresentation(),       &getMagdaChorusPresentation(),
-        &getMagdaFlangerPresentation(),   &getMagdaRingModPresentation(),
-        &getMagdaFreqShiftPresentation(), &getMagdaLimiterPresentation(),
-        &getMagdaClipperPresentation(),   &getMagdaReverbPresentation(),
-        &getMagdaEqPresentation(),        &getMagdaDimensionPresentation(),
-        &getMagdaPitchPresentation(),     &getMagdaBitcrusherPresentation(),
-        &getMagdaGatePresentation(),      &getMagdaUtilityPresentation(),
-        &getArpeggiatorPresentation(),    &getStrumPresentation(),
-        &getMagdaKickPresentation(),      &getMagdaSnarePresentation(),
-        &getMagdaClapPresentation(),      &getMagdaHatPresentation(),
-        &getMagdaTomPresentation(),       &getToneGeneratorPresentation(),
-        &getExternalInsertPresentation(), &getKeysPresentation(),
-        &getMidiFilterPresentation(),     &getMidiKeyPresentation(),
+        &getMagdaFilterPresentation(),     &getMagdaSaturatorPresentation(),
+        &getMagdaDelayPresentation(),      &getMagdaGrainDelayPresentation(),
+        &getMagdaGritPresentation(),       &getMagdaMultibandPresentation(),
+        &getMagdaPhaserPresentation(),     &getMagdaCompressorPresentation(),
+        &getMagdaModPresentation(),        &getMagdaChorusPresentation(),
+        &getMagdaFlangerPresentation(),    &getMagdaRingModPresentation(),
+        &getMagdaFreqShiftPresentation(),  &getMagdaLimiterPresentation(),
+        &getMagdaClipperPresentation(),    &getMagdaReverbPresentation(),
+        &getMagdaEqPresentation(),         &getMagdaDimensionPresentation(),
+        &getMagdaPitchPresentation(),      &getMagdaBitcrusherPresentation(),
+        &getMagdaGatePresentation(),       &getMagdaUtilityPresentation(),
+        &getArpeggiatorPresentation(),     &getStrumPresentation(),
+        &getMagdaKickPresentation(),       &getMagdaSnarePresentation(),
+        &getMagdaClapPresentation(),       &getMagdaHatPresentation(),
+        &getMagdaTomPresentation(),        &getToneGeneratorPresentation(),
+        &getExternalInsertPresentation(),  &getKeysPresentation(),
+        &getMidiFilterPresentation(),      &getMidiKeyPresentation(),
+        &getMagdaPianofortePresentation(),
     };
     return {kAllPresentations, std::size(kAllPresentations)};
 }

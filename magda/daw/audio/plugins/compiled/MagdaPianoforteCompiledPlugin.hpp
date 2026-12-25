@@ -30,6 +30,10 @@ class MagdaPianoforteCompiledPlugin : public MagdaCompiledPolyInstrument {
         return "Pianoforte";
     }
 
+    void process(DeviceProcessContext& context) override;
+    DeviceTelemetry* telemetry(std::string_view key) override;
+    const DeviceTelemetry* telemetry(std::string_view key) const override;
+
   protected:
     ::dsp* createVoiceDsp() const override;
     ::dsp* createMixDsp() const override;
@@ -47,6 +51,8 @@ class MagdaPianoforteCompiledPlugin : public MagdaCompiledPolyInstrument {
     }
 
   private:
+    devices::keys::KeysTelemetry keys_;
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MagdaPianoforteCompiledPlugin)
 };
 
