@@ -14,6 +14,7 @@
 #include "../audio/plugins/MagdaDevice.hpp"
 #include "../engine/AudioEngine.hpp"
 #include "../engine/PluginService.hpp"
+#include "../project/ProjectManager.hpp"
 #include "ChainWalk.hpp"
 #include "DeviceState.hpp"
 #include "DeviceStateCommands.hpp"
@@ -355,6 +356,12 @@ TrackId TrackManager::createTrackFromPreset(TrackInfo presetTrack, const juce::S
     presetTrack.activeSessionClipId = INVALID_CLIP_ID;
     presetTrack.multiOutLink.reset();
     presetTrack.auxBusIndex = -1;
+    // A chain-only preset carries no colour.
+    if (presetTrack.colour.isTransparent()) {
+        const auto& defaults = ProjectManager::getInstance().getCurrentProjectInfo().defaults;
+        presetTrack.colour =
+            juce::Colour(defaults.colourForIndex(static_cast<int>(tracks_.size())));
+    }
 
     PresetIdRemap remap;
     remap.trackId = presetTrack.id;

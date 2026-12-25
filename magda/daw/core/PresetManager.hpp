@@ -109,6 +109,9 @@ class PresetManager {
     bool loadChainPreset(const juce::String& presetName,
                          std::vector<ChainElement>& outChainElements);
 
+    /** @brief Load the chain of the track preset at @p source, in the library or not (#3795). */
+    bool loadChainPresetFile(const juce::File& source, std::vector<ChainElement>& outChainElements);
+
     /**
      * @brief Get list of available chain presets
      */
@@ -131,6 +134,13 @@ class PresetManager {
 
     /** Resolve an opaque id returned by getTrackPresetMetadata(). */
     bool loadTrackPresetById(const juce::String& presetId, TrackPreset& outPreset);
+
+    /**
+     * @brief Load the track preset at @p source, in the library or not (#3795).
+     *
+     * A file outside the library leaves chainPresetName empty, as for racks.
+     */
+    bool loadTrackPresetFile(const juce::File& source, TrackPreset& outPreset);
 
     /** @brief Delete a chain preset file (and its media DB row). */
     bool deleteChainPreset(const juce::String& presetName);
@@ -296,12 +306,19 @@ class PresetManager {
      * no extension) accepted by loadChainPreset / loadRackPreset. For Device,
      * `pluginFolder` is the first segment under Devices/ and `name` is the
      * remaining relative path accepted by loadDevicePreset.
+     *
+     * A preset outside the library has its path in `file`; `name` is then only a label.
      */
     struct PresetRef {
         enum class Kind { Chain, Rack, Device, Curve };
         Kind kind{};
         juce::String name;
         juce::String pluginFolder;  // device only; empty for chain/rack
+        juce::File file{};          // only for a preset outside the library
+
+        bool inLibrary() const {
+            return file == juce::File();
+        }
     };
 
     /**
@@ -312,6 +329,15 @@ class PresetManager {
      * folder (and so cannot be addressed by loadDevicePreset).
      */
     std::optional<PresetRef> classifyPresetFile(const juce::File& file) const;
+
+    /** @brief What a preset file says it holds. */
+    struct PresetFileContent {
+        PresetRef::Kind kind{};
+        juce::String pluginId;  // device only
+    };
+
+    /** @brief Reads what the .mps at @p file holds, wherever it is; nullopt for any other file. */
+    static std::optional<PresetFileContent> readPresetFileContent(const juce::File& file);
 
     // ========================================================================
     // Suggested Preset Names
