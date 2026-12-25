@@ -1085,6 +1085,26 @@ TEST_CASE("A mono plugin is fed the average and answers on both sides", "[engine
     CHECK(block.buffer.getSample(1, 0) == Catch::Approx(expected));
 }
 
+TEST_CASE("A plugin with no audio channels leaves the chain's audio alone", "[engine][external]") {
+    adapter::EngineExternalDevice device(StubPlugin::withoutBuses(), externalDevice(), false);
+    const auto context = contextFor();
+    device.prepare(context);
+
+    // Half wet, which must not turn the audio it never touches down either.
+    ParamArena arena({0.5f, 0.5f, 1.0f, 0.0f});
+    Block block(context, 2);
+    juce::FloatVectorOperations::fill(block.buffer.getWritePointer(0), 0.25f,
+                                      block.buffer.getNumSamples());
+    juce::FloatVectorOperations::fill(block.buffer.getWritePointer(1), 0.75f,
+                                      block.buffer.getNumSamples());
+
+    auto deviceBlock = block.deviceBlock(arena.params(context.maxBlockSize));
+    device.process(deviceBlock);
+
+    CHECK(block.buffer.getSample(0, 0) == Catch::Approx(0.25f));
+    CHECK(block.buffer.getSample(1, 0) == Catch::Approx(0.75f));
+}
+
 TEST_CASE("A stereo plugin in a mono slot is handed the channel twice", "[engine][external]") {
     auto plugin = std::make_unique<StubPlugin>(2, 2, 0);
     auto* raw = plugin.get();
