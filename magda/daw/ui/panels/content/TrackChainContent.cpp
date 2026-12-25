@@ -650,7 +650,7 @@ class TrackChainContent::ChainContainer : public juce::Component,
                 continue;
             }
             if (!insertsElements)
-                owner_.setTrackPresetName(trackId, ref->name);
+                owner_.refreshPresetLabel();
             insertIndex += result.elementsInserted;
         }
     }

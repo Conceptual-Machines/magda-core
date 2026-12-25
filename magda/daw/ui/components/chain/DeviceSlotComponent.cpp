@@ -21,6 +21,7 @@
 #include "core/PluginCapabilities.hpp"
 #include "core/PluginParameterConfigStore.hpp"
 #include "core/PluginPresetScanner.hpp"
+#include "core/PresetDrops.hpp"
 #include "core/SelectionManager.hpp"
 #include "core/TrackAvailability.hpp"
 #include "core/TrackCommands.hpp"
@@ -1814,7 +1815,8 @@ juce::File DeviceSlotComponent::fittingPresetIn(const juce::StringArray& files) 
     const auto& device = live != nullptr ? *live : device_;
     for (const auto& path : files) {
         const juce::File file(path);
-        if (magda::PluginPresetScanner::presetFitsDevice(file, device))
+        if (magda::PluginPresetScanner::presetFitsDevice(file, device) ||
+            magda::magdaPresetFitsDevice(file, device))
             return file;
     }
     return {};
@@ -1840,6 +1842,12 @@ void DeviceSlotComponent::filesDropped(const juce::StringArray& files, int, int)
     const auto file = fittingPresetIn(files);
     if (file == juce::File())
         return;
+
+    if (magda::magdaPresetFitsDevice(file, device_)) {
+        magda::daw::ui::loadMagdaPresetFile(file, device_.name, nodePath_,
+                                            presetMenuCallbacks().onPresetLoaded);
+        return;
+    }
 
     juce::Component::SafePointer<DeviceSlotComponent> self(this);
     magda::daw::ui::loadPluginPresetFile(nodePath_, file, [self]() {

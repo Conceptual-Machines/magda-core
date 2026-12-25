@@ -23,6 +23,12 @@ inline constexpr const char* kRackPresetDevicePrefix = "magda_rack_preset:";
 /** @brief The device id that stands for the rack preset @p presetName. */
 juce::String rackPresetDeviceId(const juce::String& presetName);
 
+/// Followed by the path of a rack preset outside the library (#3795).
+inline constexpr const char* kRackPresetFileDevicePrefix = "magda_rack_preset_file:";
+
+/** @brief The device id that stands for the rack preset at @p file. */
+juce::String rackPresetFileDeviceId(const juce::File& file);
+
 /** @brief Whether @p device stands for a rack rather than a device. */
 bool isRackDevice(const DeviceInfo& device);
 

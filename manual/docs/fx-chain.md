@@ -99,7 +99,13 @@ The preset box on the track chain header holds track presets. A track preset cap
 
 The box lists your track presets; loading one replaces the track's chain. The floppy disk asks for a name, pre-filled with the current one; use `/` to file it in a folder (for example `Bass/808 Stack`). Saving over an existing name asks first.
 
-You can also drag a preset from the media browser onto the chain: a track preset replaces the chain, and a device preset is inserted where you drop it.
+You can also drag a `.mps` preset onto the chain, from the media browser or from any folder on your computer:
+
+- A track preset replaces the chain.
+- A rack or device preset is inserted where you drop it.
+- A device preset dropped on the same kind of device loads into that device.
+
+Drop a preset on a track header to load it into that track, or on the arrangement to make a new track. MAGDA does not copy the file to your presets folder. To keep it there, click the floppy disk.
 
 ### Rack Presets
 

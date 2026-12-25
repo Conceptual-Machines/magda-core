@@ -163,13 +163,7 @@ void chooseMagdaPresetFile(const juce::String& pluginFolder, const magda::ChainN
             // The device can be deleted while the dialog is open.
             if (magda::TrackManager::getInstance().getDeviceInChainByPath(nodePath) == nullptr)
                 return;
-            loadMagdaPreset(
-                "Load Preset Failed", nodePath,
-                [&](magda::DeviceInfo& preset) {
-                    return magda::PresetManager::getInstance().loadDevicePresetFile(pluginFolder,
-                                                                                    file, preset);
-                },
-                onLoaded);
+            loadMagdaPresetFile(file, pluginFolder, nodePath, onLoaded);
         });
 }
 
@@ -184,6 +178,18 @@ void saveDefaultPreset(const magda::DeviceInfo& device, const magda::ChainNodePa
 }
 
 }  // namespace
+
+void loadMagdaPresetFile(const juce::File& file, const juce::String& pluginFolder,
+                         const magda::ChainNodePath& devicePath,
+                         const std::function<void(const magda::DeviceInfo& liveDevice)>& onLoaded) {
+    loadMagdaPreset(
+        "Load Preset Failed", devicePath,
+        [&](magda::DeviceInfo& preset) {
+            return magda::PresetManager::getInstance().loadDevicePresetFile(pluginFolder, file,
+                                                                            preset);
+        },
+        onLoaded);
+}
 
 void loadPluginPresetFile(const magda::ChainNodePath& devicePath, const juce::File& file,
                           const std::function<void()>& onLoaded) {
