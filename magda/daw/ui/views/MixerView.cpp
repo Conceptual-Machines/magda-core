@@ -25,6 +25,7 @@
 #include "../utils/SelectionPolicy.hpp"
 #include "PinnedSectionDivider.hpp"
 #include "PinnedSectionPolicy.hpp"
+#include "components/chain/PluginDrop.hpp"
 #include "components/chain/custom_ui/DeviceTelemetrySources.hpp"
 #include "core/ChainNodePath.hpp"
 #include "core/Config.hpp"
@@ -3385,7 +3386,8 @@ void MixerView::itemDropped(const SourceDetails& details) {
         // Drop on existing strip — add plugin to that track's chain
         if (auto* cs = dynamic_cast<ChannelStrip*>(targetStrip)) {
             TrackId trackId = cs->getTrackId();
-            TrackManager::getInstance().addDeviceToTrack(trackId, device);
+            if (!daw::ui::warnIfDeviceRefused(ChainNodePath::trackLevel(trackId), device))
+                TrackManager::getInstance().addDeviceToTrack(trackId, device);
         }
     } else {
         // Drop on empty area — create new track with plugin

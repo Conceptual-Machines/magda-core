@@ -60,6 +60,7 @@
 #include "core/TrackShade.hpp"
 #include "core/UndoManager.hpp"
 #include "core/ViewModeController.hpp"
+#include "ui/components/chain/PluginDrop.hpp"
 #include "ui/utils/AudioFileTypes.hpp"
 
 namespace magda {
@@ -4311,7 +4312,8 @@ void SessionView::itemDropped(const SourceDetails& details) {
         if (trackIndex >= 0 && trackIndex < static_cast<int>(visibleTrackIds_.size())) {
             // Drop on existing track — add plugin to chain
             TrackId trackId = visibleTrackIds_[trackIndex];
-            TrackManager::getInstance().addDeviceToTrack(trackId, device);
+            if (!daw::ui::warnIfDeviceRefused(ChainNodePath::trackLevel(trackId), device))
+                TrackManager::getInstance().addDeviceToTrack(trackId, device);
         } else {
             // Drop past last track — create new track with plugin
             TrackType trackType = TrackType::Media;

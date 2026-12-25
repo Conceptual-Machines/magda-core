@@ -130,7 +130,6 @@ bool internalPluginHasTag(const InternalPluginSpec& spec, const char* tag);
 bool internalPluginHasTag(const juce::String& pluginId, const char* tag);
 const InternalPluginSpec* findInternalPluginSpecWithTag(const char* tag);
 bool isInternalAnalysisPlugin(const juce::String& pluginId);
-bool isInternalMidiGeneratorPlugin(const juce::String& pluginId);
 int internalPostFxAnalysisOrder(const juce::String& pluginId);
 
 std::unique_ptr<MagdaDevice> createRegisteredDevice(const DevicePluginCreationContext& context);

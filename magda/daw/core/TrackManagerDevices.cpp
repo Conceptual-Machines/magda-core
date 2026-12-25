@@ -407,11 +407,9 @@ DeviceId TrackManager::addDeviceToChain(TrackId trackId, RackId rackId, ChainId 
                       std::numeric_limits<int>::max());
         return INVALID_DEVICE_ID;
     }
-    if (auto* track = getTrack(trackId)) {
-        if (!track->canHostInstrument() && device.isInstrument) {
-            return INVALID_DEVICE_ID;
-        }
-    }
+    if (checkNewDevice(ChainNodePath::chain(trackId, rackId, chainId), device) !=
+        PlacementRefusal::Allowed)
+        return INVALID_DEVICE_ID;
     if (auto* chain = getChain(trackId, rackId, chainId)) {
         const auto savedIds = ids_;
         DeviceInfo newDevice = prepareNewDevice(trackId, device);
@@ -441,11 +439,8 @@ DeviceId TrackManager::addDeviceToChainByPath(const ChainNodePath& chainPath,
         addRackDevice(chainPath, device, insertIndex);
         return INVALID_DEVICE_ID;
     }
-    if (auto* track = getTrack(chainPath.trackId)) {
-        if (!track->canHostInstrument() && device.isInstrument) {
-            return INVALID_DEVICE_ID;
-        }
-    }
+    if (checkNewDevice(chainPath, device) != PlacementRefusal::Allowed)
+        return INVALID_DEVICE_ID;
 
     // A rack's chain or a Drum Grid pad's: both are ordinary chains by path.
     auto* chain = getChainByPath(chainPath);
@@ -852,6 +847,24 @@ PlacementRefusal TrackManager::checkPlacement(const PlacementRequest& request) c
     if (ownsMultiOutChildTracks(*this, *request.subtree, request.sourcePath.trackId))
         return PlacementRefusal::OwnsMultiOutChildTracks;
 
+    return PlacementRefusal::Allowed;
+}
+
+PlacementRefusal TrackManager::checkNewDevice(const ChainNodePath& chainPath,
+                                              const DeviceInfo& device) const {
+    if (isRackDevice(device)) {
+        auto rack = rackForDevice(device);
+        if (!rack)
+            return PlacementRefusal::Allowed;
+        const auto element = makeRackElement(std::move(*rack));
+        return checkPlacement({&element, {}, chainPath, true, chainPath.steps.empty()});
+    }
+
+    const auto* track = getTrack(chainPath.trackId);
+    if (track == nullptr)
+        return PlacementRefusal::DestinationCannotHostInstrument;
+    if (device.isInstrument && (chainPath.isPostFx() || !track->canHostInstrument()))
+        return PlacementRefusal::DestinationCannotHostInstrument;
     return PlacementRefusal::Allowed;
 }
 

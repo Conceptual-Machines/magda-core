@@ -207,3 +207,48 @@ TEST_CASE("Adding a rack device to a track undoes as one step", "[racks][browser
     REQUIRE(UndoManager::getInstance().undo());
     CHECK(tm.getChainElements(trackId).size() == 1);
 }
+
+TEST_CASE("A new device is checked against the track it would land on", "[rack][device][master]") {
+    PresetDirectoryScope presets;
+    resetState();
+    auto& tm = TrackManager::getInstance();
+    const auto media = ChainNodePath::trackLevel(tm.createTrack("Media", TrackType::Media));
+    const auto aux = ChainNodePath::trackLevel(tm.createTrack("Aux", TrackType::Aux));
+    const auto master = ChainNodePath::trackLevel(MASTER_TRACK_ID);
+
+    DeviceInfo synth = effect("Synth");
+    synth.isInstrument = true;
+    synth.deviceType = DeviceType::Instrument;
+    DeviceInfo midi = effect("Arp");
+    midi.deviceType = DeviceType::MIDI;
+
+    using enum PlacementRefusal;
+    CHECK(tm.checkNewDevice(media, synth) == Allowed);
+    CHECK(tm.checkNewDevice(aux, synth) == DestinationCannotHostInstrument);
+    CHECK(tm.checkNewDevice(master, synth) == DestinationCannotHostInstrument);
+    CHECK(tm.checkNewDevice(ChainNodePath::postFxSection(media.trackId), synth) ==
+          DestinationCannotHostInstrument);
+
+    CHECK(tm.checkNewDevice(media, midi) == Allowed);
+    CHECK(tm.checkNewDevice(master, midi) == Allowed);
+    CHECK(tm.checkNewDevice(master, effect("Delay")) == Allowed);
+    CHECK(tm.checkNewDevice(master, rackDevice(kRackDeviceId)) == Allowed);
+
+    // The adds answer the same way.
+    CHECK(tm.addDeviceToTrack(MASTER_TRACK_ID, synth) == INVALID_DEVICE_ID);
+    CHECK(tm.addDeviceToPostFx(media.trackId, synth) == INVALID_DEVICE_ID);
+    CHECK(tm.getChainElements(MASTER_TRACK_ID).empty());
+    CHECK(tm.addDeviceToTrack(MASTER_TRACK_ID, midi, 0) != INVALID_DEVICE_ID);
+
+    // A rack preset is judged by what it holds.
+    const auto rackId = tm.addRackToTrack(media.trackId, "Keys");
+    const auto rackPath = ChainNodePath::rack(media.trackId, rackId);
+    REQUIRE(tm.getRackByPath(rackPath) != nullptr);
+    const auto chainId = tm.getRackByPath(rackPath)->chains.front().id;
+    REQUIRE(tm.addDeviceToChainByPath(rackPath.withChain(chainId), synth) != INVALID_DEVICE_ID);
+    REQUIRE(PresetManager::getInstance().saveRackPreset(*tm.getRackByPath(rackPath), "Keys"));
+    const auto preset = rackDevice(rackPresetDeviceId("Keys"));
+    CHECK(tm.checkNewDevice(media, preset) == Allowed);
+    CHECK(tm.checkNewDevice(master, preset) == DestinationCannotHostInstrument);
+    resetState();
+}

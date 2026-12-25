@@ -38,6 +38,7 @@
 #include "../automation/AutomationLaneComponent.hpp"
 #include "../automation/AutomationMenu.hpp"
 #include "../chain/ChainNodePathDrag.hpp"
+#include "../chain/PluginDrop.hpp"
 #include "../common/InternalFileDrag.hpp"
 #include "../common/MasterSpeakerButton.hpp"
 #include "../common/MidiActivityLed.hpp"
@@ -4396,9 +4397,11 @@ void TrackHeadersPanel::itemDropped(const SourceDetails& details) {
     if (targetIndex >= 0 && targetIndex < static_cast<int>(visibleTrackIds_.size())) {
         // Dropped on existing track header → add plugin to that track
         TrackId trackId = visibleTrackIds_[targetIndex];
-        auto cmd = std::make_unique<AddDeviceToTrackCommand>(trackId, device);
-        UndoManager::getInstance().executeCommand(std::move(cmd));
-        TrackManager::getInstance().setSelectedTrack(trackId);
+        if (!daw::ui::warnIfDeviceRefused(ChainNodePath::trackLevel(trackId), device)) {
+            auto cmd = std::make_unique<AddDeviceToTrackCommand>(trackId, device);
+            UndoManager::getInstance().executeCommand(std::move(cmd));
+            TrackManager::getInstance().setSelectedTrack(trackId);
+        }
 
         DBG("Dropped plugin on track header: " << juce::String(device.name) << " -> track "
                                                << trackId);

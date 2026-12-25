@@ -525,13 +525,16 @@ class TrackChainContent::ChainContainer : public juce::Component,
             // Create DeviceInfo from dropped plugin
             const auto device = deviceInfoFromPluginDrag(*obj);
 
-            owner_.scrollToEndAfterNextDeviceChange_ = shouldScrollToEnd;
-            owner_.suppressNextImplicitScrollToEnd_ = !shouldScrollToEnd;
-            magda::TrackManager::getInstance().addDeviceToTrack(owner_.selectedTrackId_, device,
-                                                                insertIndex);
+            if (!warnIfDeviceRefused(magda::ChainNodePath::trackLevel(owner_.selectedTrackId_),
+                                     device)) {
+                owner_.scrollToEndAfterNextDeviceChange_ = shouldScrollToEnd;
+                owner_.suppressNextImplicitScrollToEnd_ = !shouldScrollToEnd;
+                magda::TrackManager::getInstance().addDeviceToTrack(owner_.selectedTrackId_, device,
+                                                                    insertIndex);
 
-            DBG("Dropped plugin: " + juce::String(device.name) + " at index " +
-                juce::String(insertIndex));
+                DBG("Dropped plugin: " + juce::String(device.name) + " at index " +
+                    juce::String(insertIndex));
+            }
         }
         owner_.dropInsertIndex_ = -1;
         owner_.stopTimer();
@@ -2837,7 +2840,7 @@ void TrackChainContent::showAddDeviceMenu(std::optional<int> insertIndex, juce::
             safeThis->insertStrip_->release();
     };
     showDeviceAddPopup(
-        {}, anchor,
+        magda::ChainNodePath::trackLevel(selectedTrackId_), anchor,
         [safeThis, trackId = selectedTrackId_, insertIndex](const magda::DeviceInfo& device) {
             if (safeThis != nullptr) {
                 safeThis->scrollToEndAfterNextDeviceChange_ = !insertIndex;

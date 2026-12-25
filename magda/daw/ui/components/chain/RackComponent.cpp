@@ -197,8 +197,9 @@ class RackComponent::ChainListDropArea : public juce::Component,
         const auto end = static_cast<int>(chain->elements.size());
         auto& undo = magda::UndoManager::getInstance();
         if (payload.device.has_value())
-            return undo.executeCommand(
-                std::make_unique<magda::AddDeviceByPathCommand>(chainPath, *payload.device, end));
+            return !warnIfDeviceRefused(chainPath, *payload.device) &&
+                   undo.executeCommand(std::make_unique<magda::AddDeviceByPathCommand>(
+                       chainPath, *payload.device, end));
         if (!payload.elements.empty())
             return undo.executeCommand(std::make_unique<magda::MoveChainElementsCommand>(
                 payload.elements, chainPath, end));

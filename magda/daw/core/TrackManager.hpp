@@ -436,6 +436,13 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     /// as it was and notifies nothing.
     PlacementRefusal checkPlacement(const PlacementRequest& request) const;
 
+    /**
+     * @brief Whether @p device, picked or dropped from the browser, may be added at @p chainPath.
+     *
+     * A rack device is judged by the rack it stands for, which loads its preset.
+     */
+    PlacementRefusal checkNewDevice(const ChainNodePath& chainPath, const DeviceInfo& device) const;
+
     /// Give every device, rack and chain in @p elements a fresh id, recording
     /// what moved where in @p remap.
     ///
