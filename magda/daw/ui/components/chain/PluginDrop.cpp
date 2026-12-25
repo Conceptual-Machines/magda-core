@@ -52,6 +52,24 @@ magda::DeviceInfo deviceInfoFromPluginDrag(const juce::DynamicObject& obj) {
     return device;
 }
 
+bool warnIfDeviceRefused(const magda::ChainNodePath& chainPath, const magda::DeviceInfo& device) {
+    auto& tm = magda::TrackManager::getInstance();
+    const auto refusal = tm.checkNewDevice(chainPath, device);
+    const auto* track = tm.getTrack(chainPath.trackId);
+    if (refusal == magda::PlacementRefusal::Allowed || track == nullptr)
+        return refusal != magda::PlacementRefusal::Allowed;
+
+    const auto target = track->name + (chainPath.isPostFx() ? " Post FX" : "");
+    juce::AlertWindow::showAsync(juce::MessageBoxOptions()
+                                     .withIconType(juce::MessageBoxIconType::WarningIcon)
+                                     .withTitle("Device Not Added")
+                                     .withMessage("\"" + device.name + "\" can't be added. " +
+                                                  target + " doesn't take instruments.")
+                                     .withButton("OK", 0),
+                                 nullptr);
+    return true;
+}
+
 bool isChainDroppableFile(const juce::String& path) {
     return isAudioFile(path) || magda::chainDropPreset(juce::File(path)).has_value();
 }
@@ -60,12 +78,17 @@ int dropFilesIntoChain(const juce::StringArray& files, const magda::ChainNodePat
                        int insertIndex) {
     auto& tm = magda::TrackManager::getInstance();
     int at = insertIndex;
+    bool samplesRefused = false;
     for (const auto& path : files) {
         if (isAudioFile(path)) {
+            if (samplesRefused)
+                continue;
             // Rooted on what the pad sends, so it plays at the sample's own pitch.
-            if (magda::UndoManager::getInstance().executeCommand(
-                    std::make_unique<magda::AddDeviceByPathCommand>(
-                        chainPath, magda::padSamplerDevice(path, tm.padRootNoteAt(chainPath)), at)))
+            const auto sampler = magda::padSamplerDevice(path, tm.padRootNoteAt(chainPath));
+            samplesRefused = warnIfDeviceRefused(chainPath, sampler);
+            if (!samplesRefused &&
+                magda::UndoManager::getInstance().executeCommand(
+                    std::make_unique<magda::AddDeviceByPathCommand>(chainPath, sampler, at)))
                 ++at;
             continue;
         }

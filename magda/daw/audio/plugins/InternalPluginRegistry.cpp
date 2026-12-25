@@ -171,10 +171,6 @@ bool isInternalAnalysisPlugin(const juce::String& pluginId) {
     return internalPluginHasTag(pluginId, "analysis");
 }
 
-bool isInternalMidiGeneratorPlugin(const juce::String& pluginId) {
-    return internalPluginHasTag(pluginId, "midi-generator");
-}
-
 int internalPostFxAnalysisOrder(const juce::String& pluginId) {
     if (internalPluginHasTag(pluginId, "post-fx-analysis-0"))
         return 0;

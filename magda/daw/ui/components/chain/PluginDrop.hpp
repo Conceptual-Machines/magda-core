@@ -13,6 +13,13 @@ namespace magda::daw::ui {
 /** @brief The device a plugin browser drag describes, ready to add to a chain. */
 magda::DeviceInfo deviceInfoFromPluginDrag(const juce::DynamicObject& obj);
 
+/**
+ * @brief Warns when the chain at @p chainPath refuses @p device, and says whether it does (#3802).
+ *
+ * Asked before a browser drop or pick adds the device, which would otherwise fail silently.
+ */
+bool warnIfDeviceRefused(const magda::ChainNodePath& chainPath, const magda::DeviceInfo& device);
+
 /** @brief Whether a chain takes @p path when dropped: a sample or a chain, rack or device preset.
  */
 bool isChainDroppableFile(const juce::String& path);

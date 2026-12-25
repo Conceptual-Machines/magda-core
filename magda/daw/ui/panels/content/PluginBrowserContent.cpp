@@ -40,6 +40,7 @@
 #include "core/TrackManager.hpp"
 #include "engine/PluginMetadataStore.hpp"
 #include "engine/PluginService.hpp"
+#include "ui/components/chain/PluginDrop.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
 
 namespace magda::daw::ui {
@@ -179,6 +180,8 @@ std::vector<PluginBrowserInfo> externalEntries() {
     return entries;
 }
 
+}  // namespace
+
 magda::DeviceInfo deviceForPlugin(const PluginBrowserInfo& plugin) {
     magda::DeviceInfo device;
     applyRawPluginFieldsToDevice(plugin, device);
@@ -196,8 +199,6 @@ magda::DeviceInfo deviceForPlugin(const PluginBrowserInfo& plugin) {
     }
     return device;
 }
-
-}  // namespace
 
 // =============================================================================
 // PluginBrowserInfo
@@ -899,8 +900,10 @@ void PluginBrowserContent::addToSelectedTrack(const PluginBrowserInfo& plugin) {
     auto& tm = magda::TrackManager::getInstance();
     const auto selectedTrack = tm.getSelectedTrack();
     // TODO: make the insertion point configurable; track devices display before racks.
-    if (selectedTrack != magda::INVALID_TRACK_ID)
-        tm.addDeviceToTrack(selectedTrack, deviceForPlugin(plugin));
+    const auto device = deviceForPlugin(plugin);
+    if (selectedTrack != magda::INVALID_TRACK_ID &&
+        !warnIfDeviceRefused(magda::ChainNodePath::trackLevel(selectedTrack), device))
+        tm.addDeviceToTrack(selectedTrack, device);
 }
 
 void PluginBrowserContent::showPluginContextMenu(const PluginBrowserInfo& plugin,
@@ -1003,10 +1006,13 @@ void PluginBrowserContent::showPluginContextMenu(const PluginBrowserInfo& plugin
                     break;
                 case 2: {
                     // Add to selected chain
-                    if (tm.hasSelectedChain()) {
-                        tm.addDeviceToChain(tm.getSelectedChainTrackId(),
-                                            tm.getSelectedChainRackId(), tm.getSelectedChainId(),
-                                            deviceForPlugin(plugin));
+                    const auto device = deviceForPlugin(plugin);
+                    const auto chainPath = magda::ChainNodePath::chain(tm.getSelectedChainTrackId(),
+                                                                       tm.getSelectedChainRackId(),
+                                                                       tm.getSelectedChainId());
+                    if (tm.hasSelectedChain() && !warnIfDeviceRefused(chainPath, device)) {
+                        tm.addDeviceToChain(chainPath.trackId, tm.getSelectedChainRackId(),
+                                            tm.getSelectedChainId(), device);
                         DBG("Added device: " + plugin.name + " to selected chain");
                     }
                     break;

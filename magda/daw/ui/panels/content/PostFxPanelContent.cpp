@@ -114,12 +114,11 @@ class PostFxPanelContent::Container : public juce::Component, public juce::DragA
             if (obj->getProperty("type").toString() == "plugin" &&
                 owner_.trackId_ != magda::INVALID_TRACK_ID) {
                 auto device = deviceInfoFromPluginDrag(*obj);
-                // Post-fx never holds instruments (addDeviceToPostFx also guards).
-                if (!device.isInstrument) {
+                const auto section = magda::ChainNodePath::postFxSection(owner_.trackId_);
+                if (!warnIfDeviceRefused(section, device)) {
                     magda::UndoManager::getInstance().executeCommand(
-                        std::make_unique<magda::AddDeviceByPathCommand>(
-                            magda::ChainNodePath::postFxSection(owner_.trackId_), device,
-                            insertIndex));
+                        std::make_unique<magda::AddDeviceByPathCommand>(section, device,
+                                                                        insertIndex));
                 }
             }
         }
@@ -451,7 +450,7 @@ void PostFxPanelContent::showAddDeviceMenu() {
     if (trackId_ == magda::INVALID_TRACK_ID)
         return;
 
-    showDeviceAddPopup({.postFader = true}, addButton_,
+    showDeviceAddPopup(magda::ChainNodePath::postFxSection(trackId_), addButton_,
                        [trackId = trackId_](const magda::DeviceInfo& device) {
                            magda::UndoManager::getInstance().executeCommand(
                                std::make_unique<magda::AddDeviceByPathCommand>(

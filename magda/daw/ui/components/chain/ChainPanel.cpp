@@ -254,7 +254,7 @@ class ChainPanel::ElementSlotsContainer : public juce::Component,
         owner_.dropInsertIndex_ = -1;
         owner_.stopTimer();
 
-        if (validDrop) {
+        if (validDrop && !warnIfDeviceRefused(chainPath, device)) {
             DBG("Dropped plugin: " + juce::String(device.name) + " into chain at index " +
                 juce::String(insertIndex));
             // This may destroy 'this' and owner_ — do not access any members after.
@@ -267,7 +267,7 @@ class ChainPanel::ElementSlotsContainer : public juce::Component,
             return;
         }
 
-        // Only reached if drop was not valid
+        // Only reached if nothing was added
         owner_.resized();
         repaint();
     }
@@ -835,7 +835,7 @@ void ChainPanel::showAddDeviceMenu(std::optional<int> insertIndex, juce::Compone
             safeThis->insertStrip_->release();
     };
     showDeviceAddPopup(
-        {}, anchor,
+        chainPath_, anchor,
         [safeThis, chainPath = chainPath_, insertIndex](const magda::DeviceInfo& device) {
             auto& tracks = magda::TrackManager::getInstance();
             if (insertIndex)
