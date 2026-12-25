@@ -9,6 +9,7 @@
 #include "TestDeviceMidiBuffer.hpp"
 #include "magda/daw/audio/plugins/MagdaSamplerPlugin.hpp"
 #include "magda/daw/audio/plugins/compiled/MagdaFMCompiledPlugin.hpp"
+#include "magda/daw/audio/plugins/compiled/MagdaPianoforteCompiledPlugin.hpp"
 #include "magda/daw/audio/plugins/compiled/MagdaPolySynthCompiledPlugin.hpp"
 
 // An instrument with nothing sounding and nothing arriving skips its render (#2786). The skip
@@ -88,6 +89,13 @@ TEST_CASE("An idle compiled instrument renders what the full path renders",
 
     SECTION("with the output stage in the dsp") {
         MagdaPolySynthCompiledPlugin skipping, rendering;
+        const auto skipped = render(skipping, kTimeline, kBlocks, false);
+        REQUIRE(silentBeforeSecondNote(skipped));
+        CHECK(skipped == render(rendering, kTimeline, kBlocks, true));
+    }
+
+    SECTION("with a shared stage ringing on after the voices") {
+        magda::daw::audio::compiled::MagdaPianoforteCompiledPlugin skipping, rendering;
         const auto skipped = render(skipping, kTimeline, kBlocks, false);
         REQUIRE(silentBeforeSecondNote(skipped));
         CHECK(skipped == render(rendering, kTimeline, kBlocks, true));

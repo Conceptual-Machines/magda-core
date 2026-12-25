@@ -176,6 +176,20 @@ class MagdaCompiledPolyInstrument : public CompiledFaustDevice {
         return -1;
     }
 
+    /**
+     * @brief A stereo dsp run once over the summed voices, ahead of the Gain slot.
+     *
+     * Its [idx:N] controls read the same slots as the voices'. Null for none.
+     */
+    virtual ::dsp* createMixDsp() const {
+        return nullptr;
+    }
+    // The 0..1 slot the sustain pedal (CC 64) also drives, whichever is higher;
+    // -1 if the pedal does nothing.
+    virtual int sustainSlot() const {
+        return -1;
+    }
+
     // Concrete constructors call this once, after their config hooks are valid.
     void initInstrument();
 
@@ -194,6 +208,12 @@ class MagdaCompiledPolyInstrument : public CompiledFaustDevice {
     //      hasVoiceModes() is true ----------------------------------------
     int readVoiceModeIndex() const;
     void resetAllVoices();
+    /** @brief Writes a slot's real value to its zones, in the voices and the mix stage. */
+    void writeSlotZones(int slot, float real);
+    void setSustainPedal(float position);
+    /** @brief Runs the mix stage over @p samples of scratchOut_, in place. */
+    void runMixStage(int samples);
+    void clearMixStage();
     // Mono/Legato note handling on the dedicated single voice. Returns true when
     // a one-sample gate edge is needed to retrigger (Mono only).
     bool handleMonoNoteOn(int note, int velocity, int channel, int mode);
@@ -262,6 +282,15 @@ class MagdaCompiledPolyInstrument : public CompiledFaustDevice {
     // Dedicated single voice for Mono/Legato (the poly allocator skips idle
     // voices, so it cannot be driven zone-only). Allocated only with voice modes.
     std::unique_ptr<::dsp> monoVoice_;
+    /// The shared stage after the voices (createMixDsp()), with its zones by slot.
+    std::unique_ptr<::dsp> mixDsp_;
+    std::vector<std::vector<float*>> mixZonesBySlot_;
+    juce::AudioBuffer<float> mixOut_;
+    /// Samples since the mix stage was last above kMixStageFloor or fed by a voice.
+    std::int64_t mixQuietSamples_ = 0;
+    float mixWindowPeak_ = 0.0f;
+    bool mixRinging_ = false;
+    float sustainPedal_ = 0.0f;
     int numOutputs_ = 0;
     double sampleRate_ = 44100.0;
 
