@@ -1766,10 +1766,15 @@ void MainView::setupTrackSynchronization() {
         updateContentSizes();
     };
 
-    trackHeadersPanel->onTrackHeaderDoubleClicked = [this](TrackId) {
+    const auto requestTrackChain = [this]() {
         if (onTrackChainRequested)
             onTrackChainRequested();
     };
+    trackHeadersPanel->onTrackHeaderDoubleClicked = [requestTrackChain](TrackId) {
+        requestTrackChain();
+    };
+    auxHeadersPanel->onDoubleClicked = requestTrackChain;
+    masterHeaderPanel->onDoubleClicked = requestTrackChain;
 
     trackContentPanel->onTrackSelected = [this](int trackIndex) {
         if (!isUpdatingTrackSelection) {
@@ -2693,6 +2698,11 @@ void MainView::MasterHeaderPanel::mouseDown(const juce::MouseEvent& event) {
         showMasterAutomationMenu(this);
 }
 
+void MainView::MasterHeaderPanel::mouseDoubleClick(const juce::MouseEvent& event) {
+    if (!event.mods.isPopupMenu() && onDoubleClicked)
+        onDoubleClicked();
+}
+
 void MainView::MasterHeaderPanel::showMasterAutomationMenu(juce::Component* anchor) {
     // Same menu builder as the per-track headers — it walks the master channel's
     // volume, macros, modulators, and device chain (pan/sends are skipped for
@@ -3175,6 +3185,20 @@ void MainView::AuxHeadersPanel::mouseDown(const juce::MouseEvent& event) {
                                });
         }
     }
+}
+
+void MainView::AuxHeadersPanel::mouseDoubleClick(const juce::MouseEvent& event) {
+    if (event.eventTime == lastDoubleClickEventTime_ || event.mods.isPopupMenu())
+        return;
+    lastDoubleClickEventTime_ = event.eventTime;
+
+    // The buttons and value labels keep their own double-click.
+    const auto* from = event.originalComponent;
+    const bool passive = from == this || std::ranges::any_of(auxRows_, [from](const auto& row) {
+                             return from == row->nameLabel.get() || from == row->peakMeter.get();
+                         });
+    if (passive && !auxRows_.empty() && onDoubleClicked)
+        onDoubleClicked();
 }
 
 void MainView::AuxHeadersPanel::resized() {
