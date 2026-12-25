@@ -10,7 +10,7 @@
 
 namespace magda::daw::ui {
 
-/** @brief Hears the pointer over the container and everything in it, the strip included. */
+/** @brief Hears the pointer over the hover area and everything in it, the strip included. */
 class ChainInsertStrip::Tracker : public juce::MouseListener {
   public:
     explicit Tracker(ChainInsertStrip& strip) : strip_(strip) {}
@@ -25,7 +25,7 @@ class ChainInsertStrip::Tracker : public juce::MouseListener {
         moved(e);
     }
     void mouseExit(const juce::MouseEvent&) override {
-        if (!strip_.container_.isMouseOver(true))
+        if (!strip_.hoverArea_.isMouseOver(true))
             strip_.pointerLeft();
     }
 
@@ -38,17 +38,19 @@ class ChainInsertStrip::Tracker : public juce::MouseListener {
     ChainInsertStrip& strip_;
 };
 
-ChainInsertStrip::ChainInsertStrip(juce::Component& container, NodeBounds nodeBounds)
-    : container_(container),
+ChainInsertStrip::ChainInsertStrip(juce::Component& hoverArea, juce::Component& container,
+                                   NodeBounds nodeBounds)
+    : hoverArea_(hoverArea),
+      container_(container),
       nodeBounds_(std::move(nodeBounds)),
       tracker_(std::make_unique<Tracker>(*this)) {
     setVisible(false);
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
-    container_.addMouseListener(tracker_.get(), true);
+    hoverArea_.addMouseListener(tracker_.get(), true);
 }
 
 ChainInsertStrip::~ChainInsertStrip() {
-    container_.removeMouseListener(tracker_.get());
+    hoverArea_.removeMouseListener(tracker_.get());
 }
 
 void ChainInsertStrip::release() {
@@ -82,6 +84,10 @@ void ChainInsertStrip::place(juce::Component& component, juce::Rectangle<int> bo
     component.setBounds(bounds);
 }
 
+juce::Rectangle<int> ChainInsertStrip::restingBounds(juce::Component& component) {
+    return juce::Desktop::getInstance().getAnimator().getComponentDestination(&component);
+}
+
 void ChainInsertStrip::pointerMoved(juce::Point<int> containerPoint, bool buttonDown,
                                     bool overStrip) {
     if (held_ || overStrip)
@@ -90,7 +96,7 @@ void ChainInsertStrip::pointerMoved(juce::Point<int> containerPoint, bool button
         hide();
         return;
     }
-    if (shown_ && shown_->openZone.contains(containerPoint))
+    if (shown_ && inReach(containerPoint) && shown_->openZone.contains(containerPoint))
         return;
     const auto slot = slotAt(containerPoint);
     if (slot && slot->index == pendingIndex_)
@@ -106,7 +112,15 @@ void ChainInsertStrip::pointerLeft() {
         hide();
 }
 
+bool ChainInsertStrip::inReach(juce::Point<int> containerPoint) const {
+    const auto* view = container_.getParentComponent();
+    return view != nullptr &&
+           isChainPointInView(view->getLocalBounds(), container_.getPosition(), containerPoint);
+}
+
 std::optional<ChainInsertSlot> ChainInsertStrip::slotAt(juce::Point<int> containerPoint) const {
+    if (!inReach(containerPoint))
+        return std::nullopt;
     const auto nodes = nodeBounds_();
     return findChainInsertSlot(nodes, containerPoint, DeviceSlotComponent::HEADER_BAR_HEIGHT);
 }
@@ -138,7 +152,7 @@ void ChainInsertStrip::timerCallback() {
     const auto pending = std::exchange(pendingIndex_, std::nullopt);
     const bool buttonDown = juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown();
     const bool suppressed = isSuppressed && isSuppressed();
-    const auto slot = container_.isMouseOver(true) ? slotAt(container_.getMouseXYRelative())
+    const auto slot = hoverArea_.isMouseOver(true) ? slotAt(container_.getMouseXYRelative())
                                                    : std::optional<ChainInsertSlot>{};
     if (slot && slot->index == pending && !buttonDown && !suppressed)
         show(*slot);

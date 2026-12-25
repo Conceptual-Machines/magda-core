@@ -382,10 +382,10 @@ ChainPanel::ChainPanel()
     addDeviceButton_.onClick = [this]() { showAddDeviceMenu(std::nullopt, addDeviceButton_); };
     elementSlotsContainer_->addAndMakeVisible(addDeviceButton_);
 
-    insertStrip_ = std::make_unique<ChainInsertStrip>(*elementSlotsContainer_, [this]() {
+    insertStrip_ = std::make_unique<ChainInsertStrip>(*this, *elementSlotsContainer_, [this]() {
         std::vector<juce::Rectangle<int>> bounds;
         for (const auto& slot : elementSlots_)
-            bounds.push_back(slot->getBounds());
+            bounds.push_back(ChainInsertStrip::restingBounds(*slot));
         return bounds;
     });
     insertStrip_->isSuppressed = [this]() {

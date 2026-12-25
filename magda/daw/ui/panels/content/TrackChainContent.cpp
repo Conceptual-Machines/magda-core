@@ -751,10 +751,10 @@ TrackChainContent::TrackChainContent()
     addDeviceButton_.setLookAndFeel(&SmallButtonLookAndFeel::getInstance());
     chainContainer_->addAndMakeVisible(addDeviceButton_);
 
-    insertStrip_ = std::make_unique<ChainInsertStrip>(*chainContainer_, [this]() {
+    insertStrip_ = std::make_unique<ChainInsertStrip>(*this, *chainContainer_, [this]() {
         std::vector<juce::Rectangle<int>> bounds;
         for (const auto& node : nodeComponents_)
-            bounds.push_back(node->getBounds());
+            bounds.push_back(ChainInsertStrip::restingBounds(*node));
         return bounds;
     });
     insertStrip_->isSuppressed = [this]() {
