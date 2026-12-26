@@ -12,6 +12,7 @@
 #include <set>
 #include <vector>
 
+#include "BentNoteMarks.hpp"
 #include "NoteComponent.hpp"
 #include "NoteGridHost.hpp"
 #include "core/ClipInfo.hpp"
@@ -381,6 +382,8 @@ class PianoRollGridComponent : public juce::Component,
 
     // Note components
     std::vector<std::unique_ptr<NoteComponent>> noteComponents_;
+    BentNoteMarks bentMarks_;
+    juce::Component::SafePointer<NoteComponent> pressedMark_;  // pressed through a mark
     // Transient velocity value badge shown during wheel velocity edits (#1706).
     std::unique_ptr<VelocityReadout> velocityReadout_;
 
@@ -490,8 +493,6 @@ class PianoRollGridComponent : public juce::Component,
     static constexpr double MAX_PITCH_EXPRESSION_SEMITONES = 48.0;
 
     void paintPitchExpression(juce::Graphics& g);
-    /// Where a clip's time bend plays its notes, over the written ones it dims (#3044).
-    void paintBentNotes(juce::Graphics& g);
     bool handleExpressionMouseDown(const juce::MouseEvent& e);
     void handleExpressionMouseDrag(const juce::MouseEvent& e);
     void handleExpressionMouseUp(const juce::MouseEvent& e);
@@ -588,6 +589,10 @@ class PianoRollGridComponent : public juce::Component,
     };
     std::optional<NoteInsertPosition> getNoteInsertPosition(juce::Point<int> localPos) const;
     double displayBeatForClipBeat(ClipId clipId, double clipBeat) const;
+    /// Where @p clip's time bend plays a note written at @p beat; there itself with no clip.
+    static std::vector<double> strikesFor(const ClipInfo* clip, double beat);
+    /// Where @p note, one of @p clipId's own, is drawn: where its time bend first strikes it.
+    double noteDisplayBeat(ClipId clipId, const MidiNote& note) const;
     double clipBeatForDisplayBeat(ClipId clipId, double displayBeat) const;
     double clipBeatForDisplayX(ClipId clipId, int mouseX, bool floorToCell = false) const;
     double absolutePlayheadBeatForDisplayX(int mouseX) const;

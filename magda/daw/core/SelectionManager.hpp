@@ -390,6 +390,22 @@ class SelectionManager {
         return selectionType_;
     }
 
+    /// Whether Delete, pressed in a MIDI editor, would take the clip, time range or tracks around
+    /// the notes instead of notes, devices or automation (#3814).
+    bool deleteWouldLeaveMidiEditor() const {
+        switch (selectionType_) {
+            case SelectionType::Note:
+                return !noteSelection_.isValid();
+            case SelectionType::ChainNode:
+            case SelectionType::MultiChainNode:
+            case SelectionType::AutomationClip:
+            case SelectionType::AutomationPoint:
+                return false;
+            default:
+                return true;
+        }
+    }
+
     // ========================================================================
     // Track Selection
     // ========================================================================
