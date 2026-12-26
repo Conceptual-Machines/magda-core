@@ -40,6 +40,8 @@
 #include "ui/components/common/MidiActivityLed.hpp"
 #include "ui/components/common/SegmentedChoice.hpp"
 #include "ui/components/mixer/LevelMeter.hpp"
+#include "ui/components/pianoroll/NoteComponent.hpp"
+#include "ui/panels/content/DrumGridClipContent.hpp"
 #include "ui/panels/content/MediaExplorerContent.hpp"
 #include "ui/panels/content/TrackChainContent.hpp"
 #include "ui/panels/content/inspector/InspectorContainer.hpp"
@@ -1122,6 +1124,69 @@ int main() {
                                           sibling->getBounds().getY() >= meter->getBottom());
                 check(belowIt, "a Session meter is not above its strip's controls");
             }
+        }
+        {
+            // A swung drum hit sits where it plays, and Delete with no note selected keeps the
+            // clip (#3814).
+            auto& clips = ClipManager::getInstance();
+            const auto clipId = clips.createMidiClipBeats(track, 0.0, 4.0);
+            clips.addMidiNote(clipId, MidiNote{36, 100, 1.0, 0.25});
+            daw::ui::DrumGridClipContent editor;
+            editor.setSize(1200, 600);
+            editor.setClip(clipId);
+            auto* hit = findUI<NoteComponent>(editor);
+            check(hit != nullptr, "the drum grid shows no hit");
+            const int writtenX = hit->getX();
+
+            auto bend = sdk::sequencer::makeTimeBend(sdk::sequencer::TimeBendShape::ThereAndBack);
+            bend.on = true;
+            clips.setTimeBend(clipId, bend);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+            hit = findUI<NoteComponent>(editor);
+            check(hit != nullptr && hit->getX() < writtenX, "a bent hit is not where it plays");
+            check(hit->getAlpha() == 1.0f, "a bent hit that plays is dimmed");
+            auto* grid = hit->getParentComponent();
+            check(grid->getComponentAt(hit->getBounds().getCentre()) == hit,
+                  "a bent hit cannot be clicked where it plays");
+            // The dim mark where it is written is a handle on the hit too.
+            const auto mark = hit->getBounds().withX(writtenX).getCentre().toFloat();
+            const auto now = juce::Time::getCurrentTime();
+            const juce::MouseEvent press(juce::Desktop::getInstance().getMainMouseSource(), mark,
+                                         juce::ModifierKeys::leftButtonModifier, 1, 0, 0, 0, 0,
+                                         grid, grid, now, mark, now, 1, false);
+            grid->mouseDown(press);
+            grid->mouseUp(press);
+            check(hit->isSelected(), "the dim mark of a bent hit does not select it");
+            check(clips.getClip(clipId)->midiNotes.size() == 1, "the dim mark added a hit");
+            snapshot(editor, "drum-grid-bent");
+
+            // Dragged a beat right by its mark, the hit keeps its pad and lands a beat later.
+            const auto pad = hit->getBounds();
+            const int beatWidth = 2 * (writtenX - pad.getX());
+            const auto dragged = [&](int x) {
+                const auto to = mark.translated(static_cast<float>(x), 0.0f);
+                return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), to,
+                                        juce::ModifierKeys::leftButtonModifier, 1, 0, 0, 0, 0, grid,
+                                        grid, now, mark, now, 1, x != 0);
+            };
+            grid->mouseDown(dragged(0));
+            for (int x = 1; x <= beatWidth; ++x) {
+                grid->mouseDrag(dragged(x));
+                check(hit->getY() == pad.getY() && hit->getWidth() == pad.getWidth() &&
+                          hit->getX() >= pad.getX() - 1 && hit->getX() <= pad.getX() + beatWidth,
+                      "a hit dragged by its dim mark is thrown or resized");
+            }
+            grid->mouseUp(dragged(beatWidth));
+            check(clips.getClip(clipId)->midiNotes.size() == 1 &&
+                      std::abs(clips.getClip(clipId)->midiNotes[0].startBeat - 2.0) < 0.1,
+                  "a hit dragged by its dim mark is not moved with the mouse");
+
+            selection.selectNotes(clipId, {0});
+            check(!editor.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)),
+                  "Delete does not reach the selected hit");
+            selection.clearNoteSelection();
+            check(editor.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)),
+                  "Delete with no hit selected reaches the clip");
         }
         selection.clearSelection();
         tracks.clearAllTracks();

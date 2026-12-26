@@ -123,6 +123,9 @@ class MidiEditorContent : public PanelContent,
     MidiEditorContent();
     ~MidiEditorContent() override;
 
+    /// Keeps a Delete no note took from reaching the edited clip (#3814).
+    bool keyPressed(const juce::KeyPress& key) override;
+
     magda::ClipId getEditingClipId() const {
         return editingClipId_;
     }
