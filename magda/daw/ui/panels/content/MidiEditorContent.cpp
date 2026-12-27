@@ -17,6 +17,7 @@
 #include "core/ClipOperations.hpp"
 #include "core/ClipPropertyCommands.hpp"
 #include "core/MidiNoteCommands.hpp"
+#include "core/SelectionManager.hpp"
 #include "core/TrackManager.hpp"
 #include "core/UndoManager.hpp"
 #include "engine/AudioEngine.hpp"
@@ -205,6 +206,9 @@ void VerticalZoomStrip::mouseExit(const juce::MouseEvent& /*event*/) {
 }
 
 MidiEditorContent::MidiEditorContent() {
+    // So a click on any part of the editor sends its keys here first.
+    setWantsKeyboardFocus(true);
+
     // Create time ruler
     timeRuler_ = std::make_unique<magda::TimeRuler>();
     timeRuler_->setDisplayMode(magda::TimeRuler::DisplayMode::BarsBeats);
@@ -431,6 +435,12 @@ MidiEditorContent::~MidiEditorContent() {
     if (auto* controller = magda::TimelineController::getCurrent()) {
         controller->removeListener(this);
     }
+}
+
+bool MidiEditorContent::keyPressed(const juce::KeyPress& key) {
+    if (key.isKeyCode(juce::KeyPress::deleteKey) || key.isKeyCode(juce::KeyPress::backspaceKey))
+        return magda::SelectionManager::getInstance().deleteWouldLeaveMidiEditor();
+    return PanelContent::keyPressed(key);
 }
 
 // ============================================================================

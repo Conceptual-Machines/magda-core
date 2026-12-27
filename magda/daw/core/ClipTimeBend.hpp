@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 #include <optional>
 #include <ranges>
@@ -72,6 +73,56 @@ inline std::vector<PlayedNote> playedNotes(const ClipInfo& clip, double beatsPer
     }
     std::ranges::stable_sort(played, {}, &PlayedNote::startBeat);
     return played;
+}
+
+/** @brief A clip's strikes by note: where each is first struck, and the strikes after it. */
+struct NoteStrikes {
+    /// Per note, the content beat of its first strike; empty for a note the bend holds over.
+    std::vector<std::optional<double>> first;
+    std::vector<PlayedNote> repeats;
+};
+
+/** @brief playedNotes() sorted into each note's first strike and its further ones. */
+inline NoteStrikes noteStrikes(const ClipInfo& clip, double beatsPerBar) {
+    NoteStrikes strikes;
+    strikes.first.resize(clip.midiNotes.size());
+    for (const auto& played : playedNotes(clip, beatsPerBar)) {
+        auto& first = strikes.first[played.noteIndex];
+        if (first)
+            strikes.repeats.push_back(played);
+        else
+            first = played.startBeat;
+    }
+    return strikes;
+}
+
+/**
+ * @brief Where @p clip's bend would strike a note written at content beat @p beat, in time order;
+ *        noteStrikes() for one note, wherever a drag holds it.
+ */
+inline std::vector<double> strikesAt(const ClipInfo& clip, double beat, double beatsPerBar) {
+    const auto pass = firstPass(clip.midiFold(), clip.placement.endBeat());
+    const double cycle = clip.timeBend.cycleBeats(beatsPerBar);
+    if (!clip.isMidi() || !clip.timeBend.isActive() || cycle <= 0.0 || beat < pass.windowStart ||
+        beat >= pass.windowEnd)
+        return {beat};
+
+    // A cycle only reads itself, up to and including the beat the next one starts on.
+    const double zero = pass.timelineOfContentZero;
+    const double at = zero + beat;
+    const double cycleStart = std::floor(at / cycle) * cycle;
+    const double from = at - cycleStart < 1.0e-6 ? cycleStart - cycle : cycleStart;
+    std::vector<double> strikes;
+    sdk::sequencer::forEachBentHit(
+        clip.timeBend, cycle, std::max(from, zero + pass.windowStart),
+        std::min(cycleStart + cycle, zero + pass.windowEnd),
+        [&](double lo, double hi, const auto& visit) {
+            if (at >= lo && at <= hi)
+                visit(at);
+        },
+        [&](double real) { strikes.push_back(real - zero); });
+    std::ranges::sort(strikes);
+    return strikes;
 }
 
 /**
