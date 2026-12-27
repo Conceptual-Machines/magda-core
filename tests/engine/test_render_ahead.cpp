@@ -689,3 +689,77 @@ TEST_CASE("Without render-ahead every instrument keeps its live input", "[engine
 
     CHECK(tracksWith(plan, magda::engine::OpKind::MidiInput, true) == std::set<TrackId>{3, 4});
 }
+
+namespace {
+
+/// Spends a fixed time on every block, to load the threads that render it.
+class BusyDevice final : public EngineDevice {
+  public:
+    void process(DeviceBlock&) override {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::microseconds(900);
+        while (std::chrono::steady_clock::now() < end) {
+        }
+    }
+};
+
+class BusyFactory final : public RuntimeStateFactory {
+  public:
+    std::unique_ptr<EngineDevice> createDevice(DeviceKey) override {
+        return std::make_unique<BusyDevice>();
+    }
+    std::unique_ptr<EngineAudioSource> createClipAudioSource(TrackId trackId) override {
+        return std::make_unique<CountingSource>(0.001f * static_cast<float>(trackId));
+    }
+};
+
+}  // namespace
+
+TEST_CASE("Pressing play gets through while the ahead thread is overloaded",
+          "[engine][session][3818]") {
+    // Two 900 us devices against a 1451 us block. The ahead thread never idles, and used to keep
+    // the publisher out for seconds.
+    BusyFactory factory;
+    EngineSession session{factory};
+    session.setRenderAhead(3, true);
+    const auto tracks = project();
+    const auto plan = std::make_shared<const RenderPlan>(
+        magda::engine::insertHandoffs(magda::engine::compileRenderPlan(tracks, makeMaster())));
+    PlanValues values;
+    magda::engine::resolvePlanValues(*plan, tracks, makeMaster(), values);
+    REQUIRE(session
+                .publish(plan, RenderContext{44100.0, kBlockSize, 2},
+                         magda::engine::collectRuntimeStateIds(tracks, makeMaster()),
+                         std::move(values))
+                .published);
+
+    std::atomic<bool> done{false};
+    std::atomic<int> callbacks{0};
+    std::thread audio([&] {
+        juce::AudioBuffer<float> out(2, kBlockSize);
+        auto next = std::chrono::steady_clock::now();
+        while (!done.load()) {
+            session.process(kBlockSize, out);
+            callbacks.fetch_add(1);
+            next =
+                std::max(next + std::chrono::microseconds(1451), std::chrono::steady_clock::now());
+            while (std::chrono::steady_clock::now() < next) {
+            }
+        }
+    });
+
+    auto transport = rolling(0.0);
+    auto longest = std::chrono::steady_clock::duration::zero();
+    for (int press = 0; press < 300; ++press) {
+        // Presses apart, so the ahead thread is back in its rounds before each one.
+        for (const auto from = callbacks.load(); callbacks.load() < from + 4;)
+            std::this_thread::yield();
+        ++transport.request.generation;
+        const auto asked = std::chrono::steady_clock::now();
+        session.publishTransport(transport);
+        longest = std::max(longest, std::chrono::steady_clock::now() - asked);
+    }
+    done.store(true);
+    audio.join();
+
+    CHECK(std::chrono::duration<double>(longest).count() < 1.0);
+}
