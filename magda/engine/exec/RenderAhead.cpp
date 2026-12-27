@@ -41,8 +41,16 @@ void RenderAhead::setDepth(int blocks) {
     depth_ = std::max(blocks, 1);
 }
 
+std::unique_lock<std::mutex> RenderAhead::claimBetweenRounds() {
+    claims_.fetch_add(1);
+    std::unique_lock<std::mutex> round(rendering_);
+    claims_.fetch_sub(1);
+    claims_.notify_all();
+    return round;
+}
+
 void RenderAhead::setEpoch(Epoch epoch) {
-    const std::lock_guard<std::mutex> round(rendering_);
+    const auto round = claimBetweenRounds();
     const std::lock_guard<std::mutex> guard(lock_);
     epoch_ = std::move(epoch);
 }
@@ -98,6 +106,8 @@ void RenderAhead::advanced(const ClockCore& core, std::uint64_t nextSequence, in
 }
 
 int RenderAhead::renderOnce() {
+    for (auto claims = claims_.load(); claims != 0; claims = claims_.load())
+        claims_.wait(claims);
     const std::lock_guard<std::mutex> round(rendering_);
     Clock clock;
     {

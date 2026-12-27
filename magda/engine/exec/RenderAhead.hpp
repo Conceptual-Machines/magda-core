@@ -124,7 +124,7 @@ class RenderAhead final : private juce::Thread {
     /// Run @p fn between rounds, so nothing renders through the epoch meanwhile. Not on the
     /// audio thread.
     template <typename Fn> void whileIdle(Fn&& fn) {
-        const std::lock_guard<std::mutex> round(rendering_);
+        const auto round = claimBetweenRounds();
         fn();
     }
 
@@ -163,6 +163,9 @@ class RenderAhead final : private juce::Thread {
 
     void run() override;
 
+    /// Takes @ref rendering_ ahead of the next round, which waits for the claim.
+    std::unique_lock<std::mutex> claimBetweenRounds();
+
     farbot::RealtimeObject<Clock, farbot::RealtimeObjectOptions::realtimeMutatable> clock_;
     std::atomic<std::uint64_t> wakes_{0};
     std::atomic<std::uint64_t> renderedThrough_{0};
@@ -182,6 +185,10 @@ class RenderAhead final : private juce::Thread {
 
     /// Held for a whole round, so a new epoch waits for the one in flight.
     std::mutex rendering_;
+
+    /// Publishers waiting for @ref rendering_. A mutex is not fair: an overloaded thread takes it
+    /// straight back between rounds, and the message thread waited for seconds (#3818).
+    std::atomic<int> claims_{0};
 
     /// This thread's own: one past the last block it rendered, and where it renders into.
     std::uint64_t rendered_ = 0;
