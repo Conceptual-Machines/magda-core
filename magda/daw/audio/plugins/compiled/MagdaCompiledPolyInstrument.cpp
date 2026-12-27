@@ -879,6 +879,8 @@ void MagdaCompiledPolyInstrument::process(DeviceProcessContext& context) {
                 setSustainPedal(static_cast<float>(m.getControllerValue()) / 127.0f);
             else if (m.isControllerOfType(121))  // reset all controllers
                 setSustainPedal(0.0f);
+            else if (m.isAllSoundOff())
+                clearMixStage();
 
             if (m.isPitchWheel()) {
                 if (!mpe::isMemberChannel(m.getChannel())) {

@@ -89,6 +89,14 @@ TEST_CASE("All-notes-off lifts the Pianoforte's pedal", "[devices][compiled][pia
     CHECK(peak(panicked, 1.8, 2.0) < 0.05f * peak(held, 1.8, 2.0));
 }
 
+TEST_CASE("All Sound Off silences the Pianoforte's resonance too",
+          "[devices][compiled][pianoforte]") {
+    const Event soundOff{kSecond, juce::MidiMessage::allSoundOff(1)};
+    const auto samples = render({kPedalDown, kStrike, soundOff}, 2 * kSecond);
+    REQUIRE(peak(samples, 0.9, 1.0) > 0.001f);
+    CHECK(peak(samples, 1.0, 2.0) == 0.0f);
+}
+
 TEST_CASE("The Pianoforte stays finite and under the ceiling with every voice taken",
           "[devices][compiled][pianoforte]") {
     std::vector<Event> events{kPedalDown};
