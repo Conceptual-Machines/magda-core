@@ -9,7 +9,6 @@
 #include "ModulatorEngine.hpp"
 #include "ModulatorType.hpp"
 #include "RackInfo.hpp"
-#include "SidechainTraversal.hpp"
 #include "TrackManager.hpp"
 
 namespace magda {
@@ -1137,7 +1136,8 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
                 auto srcId = device.sidechain.sourceTrackId;
                 // Replace self triggers with source track's MIDI triggers
                 deviceMidiTriggered = midiNoteOnTracks.count(srcId) > 0;
-                deviceMidiNoteOff = midiAllNotesOffTracks.count(srcId) > 0;
+                // Another track's releases stop nothing (PlanExecutor::feedNoteTriggers).
+                deviceMidiNoteOff = false;
 
                 // Audio peak from source track (for UI envelope tracking)
                 if (srcId >= 0 && srcId < kMaxBusTracks)
@@ -1163,13 +1163,12 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
             bool rackMidiNoteOff = midiNoteOff;
             float rackAudioPeak = audioPeak;
 
-            // A rack-level mod can inherit the first explicit sidechain source
-            // from nested rack/device contents when the rack itself has no
-            // source. Keep this recursive so nested racks behave like flat racks.
-            if (auto sourceTrackId = sidechain::findFirstSource(rack)) {
-                auto srcId = *sourceTrackId;
+            // A source belongs to its own scope: the rack takes none from its
+            // contents, and its contents take none from it (ModSources.cpp).
+            if (rack.sidechain.isActive()) {
+                const auto srcId = rack.sidechain.sourceTrackId;
                 rackMidiTriggered = midiNoteOnTracks.count(srcId) > 0;
-                rackMidiNoteOff = midiAllNotesOffTracks.count(srcId) > 0;
+                rackMidiNoteOff = false;
                 if (srcId >= 0 && srcId < kMaxBusTracks)
                     rackAudioPeak = audioPeakLevels[srcId];
             }
@@ -1180,8 +1179,8 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
             }
             for (auto& chain : rack.chains) {
                 for (auto& chainElement : chain.elements) {
-                    changed |= updateElementMods(chainElement, rackMidiTriggered, rackMidiNoteOff,
-                                                 rackAudioPeak, ownerTrackId);
+                    changed |= updateElementMods(chainElement, midiTriggered, midiNoteOff,
+                                                 audioPeak, ownerTrackId);
                 }
             }
         }
