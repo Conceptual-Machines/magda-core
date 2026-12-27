@@ -9,10 +9,12 @@
 
 #include "../audio/faust/FaustModelEdits.hpp"
 #include "../audio/plugins/DeviceCatalogParameters.hpp"
+#include "../audio/plugins/DevicePatchCompiler.hpp"
 #include "../audio/plugins/InternalPluginRegistry.hpp"
 #include "../audio/plugins/MagdaDevice.hpp"
 #include "../engine/AudioEngine.hpp"
 #include "../engine/PluginService.hpp"
+#include "../project/ProjectManager.hpp"
 #include "ChainWalk.hpp"
 #include "DeviceState.hpp"
 #include "DeviceStateCommands.hpp"
@@ -354,6 +356,12 @@ TrackId TrackManager::createTrackFromPreset(TrackInfo presetTrack, const juce::S
     presetTrack.activeSessionClipId = INVALID_CLIP_ID;
     presetTrack.multiOutLink.reset();
     presetTrack.auxBusIndex = -1;
+    // A chain-only preset carries no colour.
+    if (presetTrack.colour.isTransparent()) {
+        const auto& defaults = ProjectManager::getInstance().getCurrentProjectInfo().defaults;
+        presetTrack.colour =
+            juce::Colour(defaults.colourForIndex(static_cast<int>(tracks_.size())));
+    }
 
     PresetIdRemap remap;
     remap.trackId = presetTrack.id;
@@ -406,11 +414,9 @@ DeviceId TrackManager::addDeviceToChain(TrackId trackId, RackId rackId, ChainId 
                       std::numeric_limits<int>::max());
         return INVALID_DEVICE_ID;
     }
-    if (auto* track = getTrack(trackId)) {
-        if (!track->canHostInstrument() && device.isInstrument) {
-            return INVALID_DEVICE_ID;
-        }
-    }
+    if (checkNewDevice(ChainNodePath::chain(trackId, rackId, chainId), device) !=
+        PlacementRefusal::Allowed)
+        return INVALID_DEVICE_ID;
     if (auto* chain = getChain(trackId, rackId, chainId)) {
         const auto savedIds = ids_;
         DeviceInfo newDevice = prepareNewDevice(trackId, device);
@@ -440,11 +446,8 @@ DeviceId TrackManager::addDeviceToChainByPath(const ChainNodePath& chainPath,
         addRackDevice(chainPath, device, insertIndex);
         return INVALID_DEVICE_ID;
     }
-    if (auto* track = getTrack(chainPath.trackId)) {
-        if (!track->canHostInstrument() && device.isInstrument) {
-            return INVALID_DEVICE_ID;
-        }
-    }
+    if (checkNewDevice(chainPath, device) != PlacementRefusal::Allowed)
+        return INVALID_DEVICE_ID;
 
     // A rack's chain or a Drum Grid pad's: both are ordinary chains by path.
     auto* chain = getChainByPath(chainPath);
@@ -851,6 +854,24 @@ PlacementRefusal TrackManager::checkPlacement(const PlacementRequest& request) c
     if (ownsMultiOutChildTracks(*this, *request.subtree, request.sourcePath.trackId))
         return PlacementRefusal::OwnsMultiOutChildTracks;
 
+    return PlacementRefusal::Allowed;
+}
+
+PlacementRefusal TrackManager::checkNewDevice(const ChainNodePath& chainPath,
+                                              const DeviceInfo& device) const {
+    if (isRackDevice(device)) {
+        auto rack = rackForDevice(device);
+        if (!rack)
+            return PlacementRefusal::Allowed;
+        const auto element = makeRackElement(std::move(*rack));
+        return checkPlacement({&element, {}, chainPath, true, chainPath.steps.empty()});
+    }
+
+    const auto* track = getTrack(chainPath.trackId);
+    if (track == nullptr)
+        return PlacementRefusal::DestinationCannotHostInstrument;
+    if (device.isInstrument && (chainPath.isPostFx() || !track->canHostInstrument()))
+        return PlacementRefusal::DestinationCannotHostInstrument;
     return PlacementRefusal::Allowed;
 }
 
@@ -1950,6 +1971,11 @@ void projectAuthoredStateToEngine(const ChainNodePath& devicePath, const juce::S
     if (!resetWhenUndecodable && !daw::audio::savedDeviceStateTree(docText).isValid())
         return;
 
+    // Restoring would compile it here. The engine builds the device again once it is compiled.
+    if (auto* device = TrackManager::getInstance().getDeviceInChainByPath(devicePath);
+        device != nullptr && daw::audio::waitsForPatch(*device))
+        return;
+
     PluginService::getInstance().projectAuthoredStateAt(devicePath);
 }
 
@@ -1974,9 +2000,12 @@ bool TrackManager::updateDeviceAuthoredState(const ChainNodePath& devicePath,
     // second persisted authority alive in every path that never passes through
     // a capture (preset saves, native-only sessions), free to
     // hydrate stale values on the next load. This edit is the moment the
-    // document goes canonical.
-    doc.params.clear();
-    doc.paramsAreDisplayDomain = false;
+    // document goes canonical. A loading device has not been through that
+    // hydration yet, so its record is still the only copy.
+    if (device->loadState != DeviceLoadState::Loading) {
+        doc.params.clear();
+        doc.paramsAreDisplayDomain = false;
+    }
 
     patch(doc);
 
@@ -2045,6 +2074,9 @@ std::optional<DeviceInfo> TrackManager::prepareDevicePresetState(
     prepared.gainValue = std::pow(10.0f, presetDevice.gainDb / 20.0f);
     prepared.pluginState = stripPresetRuntimePluginState(presetDevice.pluginState);
     prepared.presetName = presetDevice.presetName;
+    // Its parameters are complete only once its patch has compiled, which may be by now.
+    if (presetDevice.loadState == DeviceLoadState::Loading)
+        prepared.loadState = DeviceLoadState::Loading;
     retargetPresetLinks(prepared.macros, prepared.mods, presetDevice.id, devicePath);
     return prepared;
 }
@@ -2136,6 +2168,8 @@ void TrackManager::adoptDefaultPresetIfFresh(const DeviceInfo& source, DeviceInf
     dev.gainDb = preset.gainDb;
     dev.gainValue = std::pow(10.0f, preset.gainDb / 20.0f);
     dev.pluginState = stripPresetRuntimePluginState(preset.pluginState);
+    if (preset.loadState == DeviceLoadState::Loading)
+        dev.loadState = DeviceLoadState::Loading;
     retargetPresetLinks(dev.macros, dev.mods, preset.id, devicePath);
 
     if (preset.pads) {

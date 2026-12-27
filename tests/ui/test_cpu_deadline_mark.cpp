@@ -7,6 +7,16 @@
 
 using magda::daw::ui::transport::CpuDeadlineMark;
 
+TEST_CASE("CpuDeadlineMark calls a block missed once it takes its whole deadline",
+          "[ui][cpu][3820]") {
+    using Level = CpuDeadlineMark::Level;
+    CHECK(CpuDeadlineMark::levelOf(0.69f) == Level::InTime);
+    CHECK(CpuDeadlineMark::levelOf(0.7f) == Level::Close);
+    CHECK(CpuDeadlineMark::levelOf(0.99f) == Level::Close);
+    CHECK(CpuDeadlineMark::levelOf(1.0f) == Level::Missed);
+    CHECK(CpuDeadlineMark::levelOf(1.1f) == Level::Missed);
+}
+
 TEST_CASE("CpuDeadlineMark rises at once to a slower block", "[ui][cpu][3375]") {
     CpuDeadlineMark mark;
     mark.update(0.3f);

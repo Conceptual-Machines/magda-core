@@ -50,7 +50,7 @@ TEST_CASE("Sidechain device - classification and registry", "[sidechain][device]
 
     SECTION("not an analysis device (keeps macros and mods)") {
         REQUIRE_FALSE(daw::audio::isInternalAnalysisPlugin("sidechain"));
-        REQUIRE_FALSE(daw::audio::isInternalMidiGeneratorPlugin("sidechain"));
+        REQUIRE_FALSE(daw::audio::internalPluginHasTag("sidechain", "midi-generator"));
     }
 }
 

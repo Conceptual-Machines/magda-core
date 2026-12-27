@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <optional>
 
 #include "core/TrackRole.hpp"
 #include "core/TypeIds.hpp"
@@ -19,39 +20,63 @@ std::unique_ptr<juce::Drawable> createTrackRoleDrawable(TrackRole role);
 juce::String trackRoleDisplayName(TrackRole role);
 
 /**
- * @brief A track's role icon; a click opens the role menu (#3504).
+ * @brief Follows the pointer over name fields and their role icons (#3504).
  *
- * With no role it paints a dashed ring, by default only while the pointer is over it.
+ * It checks on a timer while the pointer is over one, since JUCE sends no mouseExit to a component
+ * blocked by an open menu.
  */
-/**
- * @brief Hover entering or leaving a name field or its role icon (#3504).
- *
- * Owners re-check isMouseOver() asynchronously: on an exit, the component the mouse moved onto
- * is not under it yet.
- */
-struct RoleSlotHoverListener : juce::MouseListener {
-    std::function<void()> onChange;
+class RoleSlotHoverListener : public juce::MouseListener, private juce::Timer {
+  public:
+    static constexpr int kCheckMs = 50;
+
+    /// Shows or hides the empty slots. Returns whether the pointer is over any name or icon.
+    std::function<bool()> onCheck;
+
     void mouseEnter(const juce::MouseEvent&) override {
-        if (onChange)
-            onChange();
+        startTimer(kCheckMs);
     }
-    void mouseExit(const juce::MouseEvent&) override {
-        if (onChange)
-            onChange();
+
+  private:
+    void timerCallback() override {
+        if (!onCheck || !onCheck())
+            stopTimer();
     }
 };
 
+/**
+ * @brief A track's role icon; a click opens the role menu (#3504).
+ *
+ * With no role it paints a dashed ring while the pointer is over it, or when its owner says.
+ */
 class TrackRoleIcon : public juce::Component, public juce::SettableTooltipClient {
   public:
     TrackRoleIcon();
 
     void setTrack(TrackId trackId, TrackRole role);
+    /**
+     * @brief Whether the pointer has rested at the icon's end of the name field.
+     *
+     * That end is as wide as an icon of @p iconWidth plus a small margin. Call it on every hover
+     * check: the rest counts from the first one that finds the pointer there.
+     */
+    bool pointerRestsAtSlot(bool overName, int iconWidth) {
+        constexpr int kMargin = 4;
+        constexpr juce::uint32 kRestMs = 250;
+        if (!overName || getMouseXYRelative().x >= iconWidth + kMargin) {
+            atSlotSinceMs_.reset();
+            return false;
+        }
+        const auto now = juce::Time::getMillisecondCounter();
+        if (!atSlotSinceMs_)
+            atSlotSinceMs_ = now;
+        return now - *atSlotSinceMs_ >= kRestMs;
+    }
     bool hasRole() const {
         return role_ != TrackRole::None;
     }
-    void setAlwaysShowsEmptySlot(bool shows) {
-        if (alwaysShowsEmptySlot_ != shows) {
-            alwaysShowsEmptySlot_ = shows;
+    void setShowsEmptySlot(bool shows) {
+        if (showsEmptySlot_ != shows) {
+            showsEmptySlot_ = shows;
             repaint();
         }
     }
@@ -68,7 +93,8 @@ class TrackRoleIcon : public juce::Component, public juce::SettableTooltipClient
     TrackId trackId_ = INVALID_TRACK_ID;
     TrackRole role_ = TrackRole::None;
     std::unique_ptr<juce::Drawable> drawable_;
-    bool alwaysShowsEmptySlot_ = false;
+    std::optional<juce::uint32> atSlotSinceMs_;
+    std::optional<bool> showsEmptySlot_;  ///< Unset, the pointer over the icon decides.
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TrackRoleIcon)
 };

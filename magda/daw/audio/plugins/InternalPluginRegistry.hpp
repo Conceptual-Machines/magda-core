@@ -14,6 +14,19 @@ namespace magda::daw::audio {
 
 class MagdaDevice;
 
+enum class PatchStatus { NotCompiled, Compiled, Failed };
+
+/** @brief How to compile the source a device's state holds, ahead of building the device. */
+struct DevicePatchHooks {
+    /// What a device with no saved source runs.
+    juce::String (*defaultSource)() = nullptr;
+    /// Whether a device can be built from the source without compiling. Never waits.
+    PatchStatus (*status)(const juce::String& source) = nullptr;
+    /// Compiles the source unless it already is, on any thread. A source that failed is tried
+    /// again only with @p retryFailed.
+    bool (*compile)(const juce::String& source, bool retryFailed, juce::String& error) = nullptr;
+};
+
 enum class InternalPluginCreateMode {
     Unsupported,
     SavedStateOrFresh,
@@ -41,6 +54,8 @@ struct InternalPluginSpec {
     // The saved state decides which parameters the device has (a runtime Faust patch), so an
     // instance built from one state cannot stand in for another.
     bool stateDefinesParameters = false;
+    // Set for a device that compiles its patch when it is built.
+    const DevicePatchHooks* patch = nullptr;
     std::unique_ptr<MagdaDevice> (*createDevice)(const DevicePluginCreationContext&) = nullptr;
 };
 
@@ -115,7 +130,6 @@ bool internalPluginHasTag(const InternalPluginSpec& spec, const char* tag);
 bool internalPluginHasTag(const juce::String& pluginId, const char* tag);
 const InternalPluginSpec* findInternalPluginSpecWithTag(const char* tag);
 bool isInternalAnalysisPlugin(const juce::String& pluginId);
-bool isInternalMidiGeneratorPlugin(const juce::String& pluginId);
 int internalPostFxAnalysisOrder(const juce::String& pluginId);
 
 std::unique_ptr<MagdaDevice> createRegisteredDevice(const DevicePluginCreationContext& context);

@@ -14,6 +14,7 @@
 #include "engine/PluginService.hpp"
 #include "media_db/PresetCategory.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
+#include "ui/components/common/PresetFileChooser.hpp"
 #include "ui/components/common/TrackRoleIcon.hpp"
 
 namespace magda::daw::ui {
@@ -26,6 +27,7 @@ constexpr int kRescanPluginPresets = 3;
 constexpr int kSavePluginPreset = 4;
 constexpr int kSaveDefaultPreset = 5;
 constexpr int kLoadDefaultPreset = 6;
+constexpr int kLoadPresetFile = 7;
 constexpr int kPresetIdBase = 1000;
 constexpr int kProgramIdBase = 100000;
 
@@ -112,47 +114,57 @@ std::optional<magda::DeviceInfo> snapshotDeviceForPreset(const magda::DeviceInfo
     return fallbackDevice;
 }
 
-void loadMagdaPreset(const juce::String& pluginFolder, const magda::ChainNodePath& nodePath,
-                     const juce::String& presetRelativePath,
+/// Reads a MAGDA preset into its argument, or returns false with PresetManager's last error set.
+using PresetReader = std::function<bool(magda::DeviceInfo& preset)>;
+
+void loadMagdaPreset(const juce::String& errorTitle, const magda::ChainNodePath& nodePath,
+                     const PresetReader& read,
                      const std::function<void(const magda::DeviceInfo& liveDevice)>& onLoaded) {
     magda::DeviceInfo preset;
-    auto& presetManager = magda::PresetManager::getInstance();
-    if (!presetManager.loadDevicePreset(pluginFolder, presetRelativePath, preset)) {
-        showPresetErrorAsync("Load Preset Failed", presetManager.getLastError());
+    if (!read(preset)) {
+        showPresetErrorAsync(errorTitle, magda::PresetManager::getInstance().getLastError());
         return;
     }
 
     auto& trackManager = magda::TrackManager::getInstance();
     if (!trackManager.applyDevicePreset(nodePath, preset)) {
-        showPresetErrorAsync("Load Preset Failed",
-                             "Preset is for a different plugin (\"" + preset.pluginId + "\").");
-        return;
-    }
-
-    if (auto* live = trackManager.getDeviceInChainByPath(nodePath)) {
-        if (onLoaded)
-            onLoaded(*live);
-    }
-}
-
-void loadDefaultPreset(const juce::String& pluginFolder, const magda::ChainNodePath& nodePath,
-                       const std::function<void(const magda::DeviceInfo& liveDevice)>& onLoaded) {
-    magda::DeviceInfo preset;
-    auto& presetManager = magda::PresetManager::getInstance();
-    if (!presetManager.loadDefaultDevicePreset(pluginFolder, preset)) {
-        showPresetErrorAsync("Load Default Preset Failed", presetManager.getLastError());
-        return;
-    }
-
-    auto& trackManager = magda::TrackManager::getInstance();
-    if (!trackManager.applyDevicePreset(nodePath, preset)) {
-        showPresetErrorAsync("Load Default Preset Failed",
+        showPresetErrorAsync(errorTitle,
                              "Preset is for a different plugin (\"" + preset.pluginId + "\").");
         return;
     }
 
     if (auto* live = trackManager.getDeviceInChainByPath(nodePath); live != nullptr && onLoaded)
         onLoaded(*live);
+}
+
+void loadDefaultPreset(const juce::String& pluginFolder, const magda::ChainNodePath& nodePath,
+                       const std::function<void(const magda::DeviceInfo& liveDevice)>& onLoaded) {
+    loadMagdaPreset(
+        "Load Default Preset Failed", nodePath,
+        [&](magda::DeviceInfo& preset) {
+            return magda::PresetManager::getInstance().loadDefaultDevicePreset(pluginFolder,
+                                                                               preset);
+        },
+        onLoaded);
+}
+
+/// The preset folder of @p pluginFolder, or the one above it while nothing is saved there.
+juce::File magdaPresetFolder(const juce::String& pluginFolder) {
+    auto& presetManager = magda::PresetManager::getInstance();
+    const auto dir = presetManager.getDevicePluginDirectory(pluginFolder);
+    return dir.exists() ? dir : presetManager.getDevicesDirectory();
+}
+
+void chooseMagdaPresetFile(const juce::String& pluginFolder, const magda::ChainNodePath& nodePath,
+                           std::function<void(const magda::DeviceInfo& liveDevice)> onLoaded) {
+    choosePresetFile(
+        "Load Device Preset", magdaPresetFolder(pluginFolder),
+        [pluginFolder, nodePath, onLoaded = std::move(onLoaded)](const juce::File& file) {
+            // The device can be deleted while the dialog is open.
+            if (magda::TrackManager::getInstance().getDeviceInChainByPath(nodePath) == nullptr)
+                return;
+            loadMagdaPresetFile(file, pluginFolder, nodePath, onLoaded);
+        });
 }
 
 void saveDefaultPreset(const magda::DeviceInfo& device, const magda::ChainNodePath& nodePath) {
@@ -166,6 +178,18 @@ void saveDefaultPreset(const magda::DeviceInfo& device, const magda::ChainNodePa
 }
 
 }  // namespace
+
+void loadMagdaPresetFile(const juce::File& file, const juce::String& pluginFolder,
+                         const magda::ChainNodePath& devicePath,
+                         const std::function<void(const magda::DeviceInfo& liveDevice)>& onLoaded) {
+    loadMagdaPreset(
+        "Load Preset Failed", devicePath,
+        [&](magda::DeviceInfo& preset) {
+            return magda::PresetManager::getInstance().loadDevicePresetFile(pluginFolder, file,
+                                                                            preset);
+        },
+        onLoaded);
+}
 
 void loadPluginPresetFile(const magda::ChainNodePath& devicePath, const juce::File& file,
                           const std::function<void()>& onLoaded) {
@@ -382,14 +406,6 @@ void selectProgram(const magda::ChainNodePath& devicePath, int index,
         onNameChanged();
 }
 
-void revealMagdaPresets(const juce::String& pluginFolder) {
-    auto& presetManager = magda::PresetManager::getInstance();
-    auto dir = presetManager.getDevicePluginDirectory(pluginFolder);
-    if (!dir.exists())
-        dir = presetManager.getDevicesDirectory();
-    dir.revealToUser();
-}
-
 std::vector<magda::DevicePresetChoice> devicePresets(const magda::DeviceInfo& device,
                                                      const PluginPresetSources& plugin) {
     auto& presetManager = magda::PresetManager::getInstance();
@@ -402,7 +418,13 @@ void loadDevicePreset(const magda::DeviceInfo& device, const magda::ChainNodePat
                       const magda::DevicePresetChoice& preset,
                       const DevicePresetMenuCallbacks& callbacks) {
     if (preset.magdaPath.isNotEmpty()) {
-        loadMagdaPreset(device.name, devicePath, preset.magdaPath, callbacks.onPresetLoaded);
+        loadMagdaPreset(
+            "Load Preset Failed", devicePath,
+            [&](magda::DeviceInfo& loaded) {
+                return magda::PresetManager::getInstance().loadDevicePreset(
+                    device.name, preset.magdaPath, loaded);
+            },
+            callbacks.onPresetLoaded);
         return;
     }
     // Its folders tell it from a namesake in another category.
@@ -455,6 +477,7 @@ DevicePresetMenu buildDevicePresetMenu(
                  magda::PresetManager::getInstance().hasDefaultDevicePreset(device.name));
 
     menu.addSeparator();
+    menu.addItem(kLoadPresetFile, kLoadPresetFileItem);
     const bool hasPresetFiles = plugin.extension.isNotEmpty();
     if (hasPresetFiles)
         menu.addItem(kSavePluginPreset, "Save as " + plugin.extension + "...");
@@ -483,7 +506,9 @@ void showDevicePresetMenu(juce::Component* targetComponent, const magda::DeviceI
                 callbacks.onDismissed();
 
             if (chosen == kRevealInFinder) {
-                revealMagdaPresets(device.name);
+                magdaPresetFolder(device.name).revealToUser();
+            } else if (chosen == kLoadPresetFile) {
+                chooseMagdaPresetFile(device.name, devicePath, callbacks.onPresetLoaded);
             } else if (chosen == kRevealPluginUserDir) {
                 revealPluginPresets(device);
             } else if (chosen == kRescanPluginPresets) {

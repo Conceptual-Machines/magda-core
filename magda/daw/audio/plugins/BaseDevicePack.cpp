@@ -43,6 +43,12 @@ std::unique_ptr<MagdaDevice> createDevice(const DevicePluginCreationContext&) {
     return std::make_unique<DeviceType>();
 }
 
+template <typename FaustDevice>
+std::unique_ptr<MagdaDevice> createFaustDevice(const DevicePluginCreationContext& context) {
+    return std::make_unique<FaustDevice>(context.restoresState ? FaustInitialPatch::FromState
+                                                               : FaustInitialPatch::Default);
+}
+
 /// What a device is created from: the host's own preferences when it supplied
 /// them, and otherwise whatever the session it belongs to registered (#2663).
 DevicePluginDefaults defaultsFor(const DevicePluginCreationContext& context) {
@@ -316,7 +322,8 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
                    .tags = kFaustTags,
                    .tagCount = static_cast<int>(std::size(kFaustTags)),
                    .stateDefinesParameters = true,
-                   .createDevice = createDevice<FaustPlugin>});
+                   .patch = &FaustPlugin::kPatchHooks,
+                   .createDevice = createFaustDevice<FaustPlugin>});
     add(registry, {.pluginId = FaustInstrumentPlugin::xmlTypeName,
                    .displayName = "Faust Instrument",
                    .browserCategory = "Custom DSP",
@@ -329,7 +336,8 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
                    .tags = kFaustInstrumentTags,
                    .tagCount = static_cast<int>(std::size(kFaustInstrumentTags)),
                    .stateDefinesParameters = true,
-                   .createDevice = createDevice<FaustInstrumentPlugin>});
+                   .patch = &FaustInstrumentPlugin::kPatchHooks,
+                   .createDevice = createFaustDevice<FaustInstrumentPlugin>});
     add(registry,
         {.pluginId = OscilloscopePlugin::xmlTypeName,
          .displayName = "Oscilloscope",

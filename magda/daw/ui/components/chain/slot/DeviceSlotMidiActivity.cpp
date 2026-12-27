@@ -12,7 +12,8 @@ namespace magda::daw::ui {
 void refreshDeviceSlotMidiActivity(const DeviceSlotTraits& traits,
                                    const DeviceCustomUIManager& customUI,
                                    magda::MidiNoteStrip& midiNoteStrip, int& lastSingleNote,
-                                   std::array<int, 32>& lastChordNotes, int& lastChordCount) {
+                                   std::array<int, 32>& lastChordNotes, int& lastChordCount,
+                                   std::bitset<128>& lastSentNotes) {
     if (traits.isArpeggiator) {
         customUI.refreshArpeggiatorMidiActivity(midiNoteStrip, lastSingleNote);
     } else if (traits.isStrum) {
@@ -23,6 +24,8 @@ void refreshDeviceSlotMidiActivity(const DeviceSlotTraits& traits,
         customUI.refreshPolyStepSequencerMidiActivity(midiNoteStrip, lastSingleNote);
     } else if (traits.isChordEngine) {
         customUI.refreshChordEngineMidiActivity(midiNoteStrip, lastChordNotes, lastChordCount);
+    } else if (traits.showsSentNotes) {
+        customUI.refreshSentNotes(midiNoteStrip, lastSentNotes);
     }
 }
 

@@ -125,6 +125,13 @@ class PolyVoiceHarvester : public ::UI {
 
 constexpr float kCeiling = 0.9f;  // hard output ceiling
 
+/// -100 dBFS: a mix stage under this for kMixStageHoldSeconds has rung out.
+constexpr float kMixStageFloor = 1.0e-5f;
+constexpr double kMixStageHoldSeconds = 0.25;
+// A key's light spans this much of its voice's level.
+constexpr float kKeyLevelFloorDb = -70.0f;
+constexpr float kKeyLevelFullDb = -10.0f;
+
 inline float midiNoteToHz(int note) {
     return 440.0f * std::pow(2.0f, (static_cast<float>(note) - 69.0f) / 12.0f);
 }
@@ -267,6 +274,8 @@ void MagdaCompiledPolyInstrument::rebuildEngineState(int sampleRate) {
     auto* impl = static_cast<mydsp_poly*>(poly_.get());
     voiceExpression_.assign(impl->fVoiceTable.size(), {});
     voiceChannel_.assign(impl->fVoiceTable.size(), 1);
+    voicePitch_.assign(impl->fVoiceTable.size(), -1);
+    voiceShownLevel_.assign(impl->fVoiceTable.size(), 0.0f);
     for (size_t i = 0; i < impl->fVoiceTable.size(); ++i) {
         PolyVoiceHarvester voiceHarvester;
         impl->fVoiceTable[i]->buildUserInterface(&voiceHarvester);
@@ -278,6 +287,22 @@ void MagdaCompiledPolyInstrument::rebuildEngineState(int sampleRate) {
             *phase = static_cast<FAUSTFLOAT>(std::fmod(static_cast<double>(i) * 0.6180339887, 1.0));
     }
     mpeChannels_.reset();
+
+    mixDsp_.reset(createMixDsp());
+    mixZonesBySlot_.assign(static_cast<size_t>(hostSlotCountValue()), {});
+    if (mixDsp_ != nullptr) {
+        jassert(numOutputs_ == 2 && mixDsp_->getNumInputs() == 2 && mixDsp_->getNumOutputs() == 2);
+        mixDsp_->init(sampleRate);
+        PolyVoiceHarvester mixHarvester;
+        mixDsp_->buildUserInterface(&mixHarvester);
+        for (const auto& [slot, zones] : mixHarvester.zonesByIdx)
+            if (slot >= 0 && slot < hostSlotCountValue())
+                mixZonesBySlot_[static_cast<size_t>(slot)] = zones;
+    }
+    mixQuietSamples_ = 0;
+    mixWindowPeak_ = 0.0f;
+    mixRinging_ = false;
+    sustainPedal_ = 0.0f;
 
     // Dedicated mono voice (driven directly; the poly allocator skips idle
     // voices). Harvest its reserved freq/gain/gate plus its copy of each voice
@@ -368,12 +393,15 @@ void MagdaCompiledPolyInstrument::prepare(const DevicePrepareContext& context) {
     rebuildEngineState(static_cast<int>(context.sampleRate));
     reserveHeldNotes();
     scratchOut_.setSize(std::max(numOutputs_, 2), context.maximumBlockSize, false, true, true);
+    if (mixDsp_ != nullptr)
+        mixOut_.setSize(numOutputs_, context.maximumBlockSize, false, true, true);
     outPtrs_.assign(static_cast<size_t>(std::max(numOutputs_, 2)), nullptr);
     limEnv_ = 0.0f;
 }
 
 void MagdaCompiledPolyInstrument::release() {
     scratchOut_.setSize(0, 0);
+    mixOut_.setSize(0, 0);
     outPtrs_.clear();
 }
 
@@ -384,8 +412,68 @@ int MagdaCompiledPolyInstrument::readVoiceModeIndex() const {
     return juce::jlimit(0, 2, static_cast<int>(std::lround(slotRealValue(slot))));
 }
 
+void MagdaCompiledPolyInstrument::writeSlotZones(int slot, float real) {
+    if (slot == sustainSlot())
+        real = std::max(real, sustainPedal_);
+    const auto index = static_cast<size_t>(slot);
+    // Reused poly voices never portamento.
+    const FAUSTFLOAT polyReal = (slot == glideVoiceSlot()) ? FAUSTFLOAT(0) : FAUSTFLOAT(real);
+    for (FAUSTFLOAT* zone : voiceZonesBySlot_[index])
+        if (zone)
+            *zone = polyReal;
+    for (FAUSTFLOAT* zone : mixZonesBySlot_[index])
+        *zone = static_cast<FAUSTFLOAT>(real);
+    if (hasVoiceModes() && monoZonesBySlot_[index])
+        *monoZonesBySlot_[index] = static_cast<FAUSTFLOAT>(real);
+}
+
+void MagdaCompiledPolyInstrument::setSustainPedal(float position) {
+    sustainPedal_ = position;
+    if (sustainSlot() >= 0)
+        writeSlotZones(sustainSlot(), slotRealValue(sustainSlot()));
+}
+
+void MagdaCompiledPolyInstrument::clearMixStage() {
+    if (mixDsp_ != nullptr)
+        mixDsp_->instanceClear();
+    mixQuietSamples_ = 0;
+    mixWindowPeak_ = 0.0f;
+    mixRinging_ = false;
+}
+
+void MagdaCompiledPolyInstrument::runMixStage(int samples) {
+    const auto* impl = static_cast<const mydsp_poly*>(poly_.get());
+    const bool voicesSounding = std::ranges::any_of(
+        impl->fVoiceTable, [](const auto* voice) { return voice->fCurNote != kFreeVoice; });
+    if (!voicesSounding && !mixRinging_)
+        return;
+    mixRinging_ = true;
+
+    // Faust's scalar code may write one output before it reads the other input.
+    FAUSTFLOAT* inputs[] = {scratchOut_.getWritePointer(0), scratchOut_.getWritePointer(1)};
+    FAUSTFLOAT* outputs[] = {mixOut_.getWritePointer(0), mixOut_.getWritePointer(1)};
+    mixDsp_->compute(samples, inputs, outputs);
+    for (int ch = 0; ch < 2; ++ch)
+        scratchOut_.copyFrom(ch, 0, mixOut_, ch, 0, samples);
+
+    // Judged per window of the voice-level grid, so the host's buffer size cannot move it (#2436).
+    mixWindowPeak_ = voicesSounding
+                         ? std::numeric_limits<float>::max()
+                         : std::max(mixWindowPeak_, scratchOut_.getMagnitude(0, samples));
+    if ((renderPosition_ + samples) % kVoiceLevelWindowSamples != 0)
+        return;
+    mixQuietSamples_ =
+        mixWindowPeak_ < kMixStageFloor ? mixQuietSamples_ + kVoiceLevelWindowSamples : 0;
+    mixWindowPeak_ = 0.0f;
+    if (static_cast<double>(mixQuietSamples_) >= kMixStageHoldSeconds * sampleRate_)
+        clearMixStage();
+}
+
 void MagdaCompiledPolyInstrument::resetAllVoices() {
     limEnv_ = 0.0f;
+    // A stopped clip never sends its pedal-up either.
+    setSustainPedal(0.0f);
+    clearMixStage();
     if (poly_)
         poly_->ctrlChange(0, 123, 0);  // All Notes Off
     if (monoVoice_)
@@ -426,9 +514,42 @@ void MagdaCompiledPolyInstrument::strikePolyVoice(int channel, int pitch, int ve
     for (size_t i = 0; i < std::min(voiceExpression_.size(), impl->fVoiceTable.size()); ++i)
         if (static_cast<MapUI*>(impl->fVoiceTable[i]) == struck) {
             voiceChannel_[i] = channel;
+            voicePitch_[i] = pitch;
             voiceExpression_[i].write(mpeChannels_[channel]);
             break;
         }
+}
+
+void MagdaCompiledPolyInstrument::reportKeys(devices::keys::KeysTelemetry& telemetry,
+                                             int numSamples) {
+    // A low note's level dips between its cycles, so the reported one falls no faster than this.
+    constexpr double kFallSeconds = 0.08;
+    const auto fall = static_cast<float>(
+        std::exp(-static_cast<double>(numSamples) / (kFallSeconds * sampleRate_)));
+
+    std::array<float, 128> levels{};
+    std::array<bool, 128> down{};
+    const auto* impl = static_cast<const mydsp_poly*>(poly_.get());
+    const auto voices =
+        impl != nullptr ? std::min(voicePitch_.size(), impl->fVoiceTable.size()) : size_t{0};
+    for (size_t i = 0; i < voices; ++i) {
+        const auto* voice = impl->fVoiceTable[i];
+        auto& shown = voiceShownLevel_[i];
+        if (voice->fCurNote == kFreeVoice || voicePitch_[i] < 0 || voicePitch_[i] > 127) {
+            shown = 0.0f;
+            continue;
+        }
+        shown = std::max(static_cast<float>(voice->fLevel), shown * fall);
+        const float ring = juce::jmap(juce::Decibels::gainToDecibels(shown, kKeyLevelFloorDb),
+                                      kKeyLevelFloorDb, kKeyLevelFullDb, 0.0f, 1.0f);
+        const auto key = static_cast<size_t>(voicePitch_[i]);
+        levels[key] = std::max(levels[key], juce::jlimit(0.0f, 1.0f, ring));
+        down[key] = down[key] || voice->fCurNote >= 0 || voice->fCurNote == kLegatoVoice;
+    }
+    for (int note = 0; note < 128; ++note)
+        telemetry.setKey(note, levels[static_cast<size_t>(note)], down[static_cast<size_t>(note)]);
+    telemetry.setSustain(sustainSlot() >= 0 ? std::max(sustainPedal_, slotRealValue(sustainSlot()))
+                                            : 0.0f);
 }
 
 void MagdaCompiledPolyInstrument::releasePolyVoicesForPitch(int pitch) {
@@ -455,6 +576,8 @@ void MagdaCompiledPolyInstrument::releaseAllVoices() {
             if (voice != nullptr && (voice->fCurNote >= 0 || voice->fCurNote == kLegatoVoice))
                 voice->keyOff(/*hard*/ false);
 
+    // The pedal-up is not coming either.
+    setSustainPedal(0.0f);
     heldNotes_.clear();
     if (monoGateZone_)
         *monoGateZone_ = 0.0f;
@@ -467,6 +590,9 @@ bool MagdaCompiledPolyInstrument::isIdle(const DeviceProcessContext& context) co
 
     // Decays on silence too, so it only stops moving once it has reached zero.
     if (gainSlot() >= 0 && limEnv_ != 0.0f)
+        return false;
+
+    if (mixRinging_)
         return false;
 
     const auto* impl = static_cast<const mydsp_poly*>(poly_.get());
@@ -644,14 +770,7 @@ void MagdaCompiledPolyInstrument::process(DeviceProcessContext& context) {
             continue;
         fanned = norm;
 
-        const auto real = static_cast<FAUSTFLOAT>(
-            magda::ParameterUtils::normalizedToReal(norm, domainForSlot(slot)));
-        const FAUSTFLOAT polyReal = (slot == glideVoiceSlot()) ? FAUSTFLOAT(0) : real;
-        for (FAUSTFLOAT* zone : voiceZonesBySlot_[static_cast<size_t>(slot)])
-            if (zone)
-                *zone = polyReal;
-        if (hasVoiceModes() && monoZonesBySlot_[static_cast<size_t>(slot)])
-            *monoZonesBySlot_[static_cast<size_t>(slot)] = real;
+        writeSlotZones(slot, magda::ParameterUtils::normalizedToReal(norm, domainForSlot(slot)));
     }
 
     // The wheel's last position, so a rebuilt engine state picks up where the
@@ -699,6 +818,8 @@ void MagdaCompiledPolyInstrument::process(DeviceProcessContext& context) {
                 if ((renderPosition_ + chunk) % kVoiceLevelWindowSamples == 0)
                     closeVoiceLevelWindow();
             }
+            if (mixDsp_ != nullptr)
+                runMixStage(chunk);
             renderPosition_ += chunk;
 
             // Gain, peak limiter and NaN panic, for a device that leaves its
@@ -710,6 +831,7 @@ void MagdaCompiledPolyInstrument::process(DeviceProcessContext& context) {
                     if (!std::isfinite(mono)) {
                         limEnv_ = 0.0f;
                         active->instanceClear();
+                        clearMixStage();
                         for (int ch = 0; ch < numOutputs_; ++ch)
                             scratchOut_.setSample(ch, i, 0.0f);
                         continue;
@@ -752,6 +874,13 @@ void MagdaCompiledPolyInstrument::process(DeviceProcessContext& context) {
 
             if (const int channel = mpeChannels_.apply(m); channel > 0)
                 followMpeChannel(channel);
+
+            if (m.isControllerOfType(64) && sustainSlot() >= 0)
+                setSustainPedal(static_cast<float>(m.getControllerValue()) / 127.0f);
+            else if (m.isControllerOfType(121))  // reset all controllers
+                setSustainPedal(0.0f);
+            else if (m.isAllSoundOff())
+                clearMixStage();
 
             if (m.isPitchWheel()) {
                 if (!mpe::isMemberChannel(m.getChannel())) {

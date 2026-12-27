@@ -48,6 +48,7 @@ class MagdaDevice;
 
 // Forward declarations
 class AudioEngine;
+class PinnedSectionDivider;
 class UndoableCommand;
 
 /**
@@ -76,6 +77,7 @@ class MixerView : public juce::Component,
     }
 
     void paint(juce::Graphics& g) override;
+    void paintOverChildren(juce::Graphics& g) override;
     void resized() final;
     void lookAndFeelChanged() override;
     void configChanged() override;
@@ -344,9 +346,15 @@ class MixerView : public juce::Component,
     std::unique_ptr<juce::Component> channelContainer;
     std::unique_ptr<MainViewScrollContainer> scrollContainer_;
 
-    // Aux container (fixed, not scrollable, between channels and master)
+    // Aux section between channels and master, scrolling apart from the channels
     std::unique_ptr<juce::Component> pinnedContainer;
+    std::unique_ptr<WheelForwardingViewport> pinnedViewport_;
+    std::unique_ptr<MainViewScrollContainer> pinnedScroll_;
     static constexpr int PINNED_SPACER_WIDTH = 16;
+
+    // The gap between channels and aux strips, dragged to share the width between them
+    std::unique_ptr<PinnedSectionDivider> pinnedDivider_;
+    int laidOutAuxWidth_ = 0;  // The configured width at the last layout
 
     // Resize handle for channel width
     class ChannelResizeHandle : public juce::Component {
@@ -401,7 +409,7 @@ class MixerView : public juce::Component,
     std::unique_ptr<MixerToggleRail> toggleRail_;
 
     void rebuildChannelStrips();
-    void updateStripWidths();
+    void layoutPinnedStrips(juce::Rectangle<int>& bounds);
     void relayoutAllStrips();
     void refreshAllAnalyserSettings();
     // Ensure every non-master track has (or lacks) the Oscilloscope /
@@ -448,7 +456,9 @@ class MixerView : public juce::Component,
 
     // Plugin drag-and-drop state
     bool showPluginDropOverlay_ = false;
-    int dropTargetStripIndex_ = -1;  // -1 = empty area (new track)
+    juce::Component::SafePointer<juce::Component> dropTargetStrip_;  // Null = new track
+    /** @brief The channel or aux strip showing at @p position, or null. */
+    juce::Component* stripUnder(juce::Point<int> position) const;
 
     // Dragging a strip by its head reorders it, or moves it into or out of a group.
     struct StripDropTarget {

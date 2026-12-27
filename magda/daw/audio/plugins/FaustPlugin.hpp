@@ -8,9 +8,11 @@
 #include <memory>
 #include <vector>
 
+#include "FaustFactoryCache.hpp"
 #include "FaustParamPool.hpp"
 #include "IFaustEditorModel.hpp"
 #include "core/ParameterUtils.hpp"
+#include "plugins/InternalPluginRegistry.hpp"
 #include "plugins/MagdaDevice.hpp"
 
 // libfaust types are forward-declared here so consumers don't need the Faust
@@ -31,13 +33,14 @@ namespace magda::daw::audio {
 // indices that survive a recompile — see docs/architecture/faust-param-pool.md.
 class FaustPlugin : public MagdaDevice, public IFaustEditorModel {
   public:
-    FaustPlugin();
+    explicit FaustPlugin(FaustInitialPatch initial = FaustInitialPatch::Default);
     ~FaustPlugin() override;
 
     static const char* getPluginName() {
         return "Faust";
     }
     static const char* xmlTypeName;
+    static const DevicePatchHooks kPatchHooks;
 
     DeviceProperties properties() const override;
 
@@ -136,8 +139,9 @@ class FaustPlugin : public MagdaDevice, public IFaustEditorModel {
     // `applyToBuffer`; everything inside the bundle is immutable for
     // the snapshot's lifetime.
     struct FaustState {
+        /// Shared with other devices running this source, and first so it goes after `dsp`.
+        std::shared_ptr<dsp_factory> factory;
         std::unique_ptr<::dsp> dsp;
-        dsp_factory* factory = nullptr;
         int dspIn = 0;
         int dspOut = 0;
         /// The key this source declared, frozen with the compile that read it
@@ -152,11 +156,16 @@ class FaustPlugin : public MagdaDevice, public IFaustEditorModel {
     };
 
     static std::shared_ptr<FaustState> compile(const juce::String& source, int sampleRate,
-                                               juce::String& errorOut);
+                                               juce::String& errorOut,
+                                               magda::faust::FailedCompile failed);
     // Compile + harvest + pool rebind, returning the fresh state.
     // Stores diagnostics on `lastDiagnostics_`. Message-thread only.
-    std::shared_ptr<FaustState> compileAndRebind(const juce::String& source,
-                                                 juce::String& errorOut);
+    std::shared_ptr<FaustState> compileAndRebind(const juce::String& source, juce::String& errorOut,
+                                                 magda::faust::FailedCompile failed);
+    /// loadDspSource(), saying what to do about a source that failed before.
+    bool installPatch(const juce::String& name, const juce::String& source, juce::String& errorOut,
+                      magda::faust::FailedCompile failed);
+    void installDefaultPatch();
     void initialiseUnsetPoolValues(
         const std::vector<FaustParamPool::ActiveBindingDescriptor>& bindings,
         const std::array<FaustParamSlot, FaustParamPool::kSize>& previousSlots);

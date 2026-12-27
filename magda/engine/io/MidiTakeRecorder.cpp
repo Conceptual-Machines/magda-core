@@ -401,6 +401,13 @@ MidiTakeRecorder::MidiTakeRecorder(const LiveInputFeed& feed, RecordTap& tap,
     events_.ensureSize(static_cast<std::size_t>(kMaxMidiBytesPerPort));
     incoming_.ensureSize(static_cast<std::size_t>(kMaxMidiBytesPerPort));
     leadInEvents_.ensureSize(static_cast<std::size_t>(kMaxMidiBytesPerPort));
+    for (auto* tap : settings_.trackInputs)
+        tap->hold();
+}
+
+MidiTakeRecorder::~MidiTakeRecorder() {
+    for (auto* tap : settings_.trackInputs)
+        tap->release();
 }
 
 void MidiTakeRecorder::capture(const BlockInfo& block, bool countingIn, const LoopRange& loop) {
@@ -524,6 +531,9 @@ void MidiTakeRecorder::start(const BlockInfo& block, const LoopRange& loop, int 
         startBeat_ = block.beatAtTime(startSeconds_);
     }
 
+    if (!countedIn_)
+        trackMidiFrom_ = block.monotonicSamples.start.sample + from;
+
     sampleRate_ = block.rate();
     origin_ = block.materialOrigin;
     startedAtLoopStart_ = atLoopStart(block, loop);
@@ -539,6 +549,7 @@ void MidiTakeRecorder::start(const BlockInfo& block, const LoopRange& loop, int 
 }
 
 void MidiTakeRecorder::holdLeadIn(const BlockInfo& block) {
+    countedIn_ = true;
     collect(block, 0, block.numSamples);
 
     for (const auto metadata : events_) {
@@ -665,6 +676,11 @@ void MidiTakeRecorder::capturePostRoll(const BlockInfo& block, int from, int to)
 void MidiTakeRecorder::collect(const BlockInfo& block, int from, int to) {
     incoming_.clear();
     input_.render(block, incoming_);
+
+    // Read as late as an input arrives, so the one latency correction puts both in place.
+    const SamplePosition heard{block.monotonicSamples.start.sample - settings_.latencySamples};
+    for (const auto* tap : settings_.trackInputs)
+        tap->read(heard, block.numSamples, incoming_, trackMidiFrom_);
 
     // The whole block, which is every arrangement take: a swap rather than a
     // copy, so the common path costs nothing.

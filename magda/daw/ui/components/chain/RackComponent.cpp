@@ -17,7 +17,6 @@
 #include "ChainRowComponent.hpp"
 #include "PluginDrop.hpp"
 #include "audio/DeviceMeters.hpp"
-#include "audio/TrackMeters.hpp"
 #include "core/ChainWalk.hpp"
 #include "core/Config.hpp"
 #include "core/PresetManager.hpp"
@@ -28,7 +27,7 @@
 #include "layout/NodeHeaderStyles.hpp"
 #include "ui/components/common/InternalFileDrag.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
-#include "ui/components/common/MidiActivityLed.hpp"
+#include "ui/components/common/PresetFileChooser.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -198,8 +197,9 @@ class RackComponent::ChainListDropArea : public juce::Component,
         const auto end = static_cast<int>(chain->elements.size());
         auto& undo = magda::UndoManager::getInstance();
         if (payload.device.has_value())
-            return undo.executeCommand(
-                std::make_unique<magda::AddDeviceByPathCommand>(chainPath, *payload.device, end));
+            return !warnIfDeviceRefused(chainPath, *payload.device) &&
+                   undo.executeCommand(std::make_unique<magda::AddDeviceByPathCommand>(
+                       chainPath, *payload.device, end));
         if (!payload.elements.empty())
             return undo.executeCommand(std::make_unique<magda::MoveChainElementsCommand>(
                 payload.elements, chainPath, end));
@@ -408,10 +408,7 @@ void RackComponent::timerCallback() {
     if (!audioEngine)
         return;
 
-    const auto* track = magda::TrackManager::getInstance().getTrack(trackId_);
-    if (midiLed_.update(audioEngine->meters().midiActivity.getActivityCounter(trackId_),
-                        track != nullptr &&
-                            showsLiveMidiActivity(*track, audioEngine->isPlaying())))
+    if (midiLed_.update(audioEngine->deviceMeters().rackMidiOut(rackId_), true))
         repaint(shellRows_.midiLed.expanded(4));
 
     // The engine's own meters (#2570).
@@ -660,6 +657,12 @@ int RackComponent::headerWidth() const {
            (faceplate ? FACEPLATE_WIDTH : 0) + (viewHost_ ? viewHost_->shownWidth() : 0);
 }
 
+bool RackComponent::togglesInSidebar() const {
+    const bool faceplate = multiband_ && faceplateShown_;
+    return !collapsed_ && !bandsShown_ && !faceplate &&
+           (viewHost_ == nullptr || viewHost_->shownWidth() == 0);
+}
+
 juce::Rectangle<int> RackComponent::getHeaderInnerArea(juce::Rectangle<int> header) const {
     if (const int width = headerWidth(); width > 0)
         header.setWidth(width);
@@ -699,10 +702,10 @@ void RackComponent::paintContent(juce::Graphics& g, juce::Rectangle<int> /*conte
         g.fillRect(chainTabsArea_.withTop(chainTabsArea_.getBottom() - 1));
     }
 
-    if (!viewRule_.isEmpty()) {
-        g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_LINE));
-        g.fillRect(viewRule_);
-    }
+    g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_LINE));
+    for (const auto& rule : {modulationRule_, viewRule_})
+        if (!rule.isEmpty())
+            g.fillRect(rule);
 
     if (!viewportArea_.isEmpty()) {
         g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_WELL));
@@ -727,7 +730,7 @@ void RackComponent::resizedContent(juce::Rectangle<int> contentArea) {
         if (viewHost_)
             for (const auto& placed : viewHost_->views())
                 placed.component->setVisible(false);
-        viewRule_ = {};
+        viewRule_ = modulationRule_ = {};
         if (crossoverDisplay_)
             crossoverDisplay_->setVisible(false);
         if (selector_)
@@ -750,7 +753,6 @@ void RackComponent::resizedContent(juce::Rectangle<int> contentArea) {
     chainViewport_.setVisible(bandsShown);
     modButton_->setVisible(true);
     macroButton_->setVisible(true);
-    presetSelector_->setVisible(true);
     levelMeter_.setVisible(true);
 
     shellRows_.sidebar = contentArea.removeFromLeft(SIDEBAR_WIDTH);
@@ -851,22 +853,28 @@ void RackComponent::layoutSideStrip(juce::Rectangle<int> strip) {
 void RackComponent::layoutSidebar(juce::Rectangle<int> bar) {
     auto area = bar.reduced(0, 6);
     const auto size = getHeaderButtonSize();
-    faceplateToggle_->setVisible(multiband_);
-    for (auto* toggle : {listToggle_.get(), faceplateToggle_.get(), chainToggle_.get()}) {
-        if (toggle == faceplateToggle_.get() && !multiband_)
-            continue;
-        toggle->setBounds(area.removeFromTop(size.y).withSizeKeepingCentre(size.x, size.y));
-        toggle->setVisible(true);
+    const auto place = [&](juce::Component& toggle) {
+        toggle.setBounds(area.removeFromTop(size.y).withSizeKeepingCentre(size.x, size.y));
+        toggle.setVisible(true);
         area.removeFromTop(getHeaderButtonGap());
+    };
+    const auto placeRule = [&] {
+        return area.removeFromTop(9).withSizeKeepingCentre(bar.getWidth() - 12, 1);
+    };
+    modulationRule_ = viewRule_ = {};
+    if (togglesInSidebar()) {
+        place(*macroButton_);
+        place(*modButton_);
+        modulationRule_ = placeRule();
     }
-    viewRule_ = {};
+    faceplateToggle_->setVisible(multiband_);
+    for (auto* toggle : {listToggle_.get(), faceplateToggle_.get(), chainToggle_.get()})
+        if (toggle != faceplateToggle_.get() || multiband_)
+            place(*toggle);
     if (!viewToggles_.empty()) {
-        viewRule_ = area.removeFromTop(9).withSizeKeepingCentre(bar.getWidth() - 12, 1);
-        for (auto& toggle : viewToggles_) {
-            toggle->setBounds(area.removeFromTop(size.y).withSizeKeepingCentre(size.x, size.y));
-            toggle->setVisible(true);
-            area.removeFromTop(getHeaderButtonGap());
-        }
+        viewRule_ = placeRule();
+        for (auto& toggle : viewToggles_)
+            place(*toggle);
     }
     // Bands are chosen by frequency, never by the selector.
     if (selector_) {
@@ -878,25 +886,33 @@ void RackComponent::layoutSidebar(juce::Rectangle<int> bar) {
 }
 
 void RackComponent::resizedHeaderExtra(juce::Rectangle<int>& headerArea) {
+    shellRows_.headerSeparatorLeft = shellRows_.headerSeparatorPreset = {};
+    const bool sidebarOnly = togglesInSidebar();
+    // An open side panel widens the header enough for the preset box and the name.
+    const bool roomForPreset = !sidebarOnly || getLeftPanelsWidth() > 0;
+    presetSelector_->setVisible(roomForPreset);
+    if (!roomForPreset) {
+        shellRows_.midiLed = headerArea.withSizeKeepingCentre(7, 7);
+        headerArea = {};
+        return;
+    }
     const auto placeLeft = [this, &headerArea](juce::Component& button) {
         const auto size = getHeaderButtonSize();
         button.setBounds(headerArea.removeFromLeft(size.x).withSizeKeepingCentre(size.x, size.y));
         headerArea.removeFromLeft(getHeaderButtonGap());
     };
-    placeLeft(*macroButton_);
-    placeLeft(*modButton_);
-    // The separator carries its own 6px margins in place of the last gap.
-    headerArea.setLeft(headerArea.getX() - getHeaderButtonGap());
-    shellRows_.headerSeparatorLeft = headerArea.removeFromLeft(13).withSizeKeepingCentre(1, 14);
-    // The preset box stands before the name between separators, as on a device (#3234).
-    if (presetSelector_->isVisible()) {
-        const int width =
-            juce::jmin(presetSelector_->getPreferredWidth(), headerArea.getWidth() / 2);
-        presetSelector_->setBounds(
-            headerArea.removeFromLeft(width).withSizeKeepingCentre(width, getHeaderButtonSize().y));
-        shellRows_.headerSeparatorPreset =
-            headerArea.removeFromLeft(13).withSizeKeepingCentre(1, 14);
+    if (!sidebarOnly) {
+        placeLeft(*macroButton_);
+        placeLeft(*modButton_);
+        // The separator carries its own 6px margins in place of the last gap.
+        headerArea.setLeft(headerArea.getX() - getHeaderButtonGap());
+        shellRows_.headerSeparatorLeft = headerArea.removeFromLeft(13).withSizeKeepingCentre(1, 14);
     }
+    // The preset box stands before the name between separators, as on a device (#3234).
+    const int width = juce::jmin(presetSelector_->getPreferredWidth(), headerArea.getWidth() / 2);
+    presetSelector_->setBounds(
+        headerArea.removeFromLeft(width).withSizeKeepingCentre(width, getHeaderButtonSize().y));
+    shellRows_.headerSeparatorPreset = headerArea.removeFromLeft(13).withSizeKeepingCentre(1, 14);
     // The MIDI LED sits before the header's own buttons, as on a device.
     shellRows_.midiLed = headerArea.removeFromRight(7).withSizeKeepingCentre(7, 7);
     headerArea.removeFromRight(getHeaderButtonGap());
@@ -1526,6 +1542,7 @@ void RackComponent::showPresetMenu() {
     constexpr int kSaveOverwrite = 1;
     constexpr int kSaveAs = 2;
     constexpr int kRevealInFinder = 3;
+    constexpr int kLoadFile = 4;
     constexpr int kPresetIdBase = 1000;
 
     juce::PopupMenu menu;
@@ -1538,6 +1555,7 @@ void RackComponent::showPresetMenu() {
         menu.addItem(kPresetIdBase, "(no presets yet)", /*isActive*/ false);
 
     menu.addSeparator();
+    menu.addItem(kLoadFile, kLoadPresetFileItem);
     if (currentPresetName_.isNotEmpty())
         menu.addItem(kSaveOverwrite, "Save \"" + currentPresetName_ + "\"");
     menu.addItem(kSaveAs, "Save as MAGDA Rack Preset...");
@@ -1554,7 +1572,9 @@ void RackComponent::showPresetMenu() {
             presetSelector_->setMenuOpen(false);
             if (chosen == 0)
                 return;
-            if (chosen == kSaveAs) {
+            if (chosen == kLoadFile) {
+                chooseRackPresetFile();
+            } else if (chosen == kSaveAs) {
                 showSaveRackPresetDialog();
             } else if (chosen == kSaveOverwrite) {
                 saveCurrentRackPreset();
@@ -1649,6 +1669,26 @@ void RackComponent::loadRackPresetByName(const juce::String& presetName) {
         showRackPresetErrorAsync("Load Rack Preset Failed", pm.getLastError());
         return;
     }
+    applyLoadedRackPreset(preset);
+}
+
+void RackComponent::chooseRackPresetFile() {
+    choosePresetFile(
+        "Load Rack Preset", magda::PresetManager::getInstance().getRacksDirectory(),
+        [self = juce::Component::SafePointer<RackComponent>(this)](const juce::File& file) {
+            if (self == nullptr)
+                return;
+            auto& pm = magda::PresetManager::getInstance();
+            magda::RackInfo preset;
+            if (!pm.loadRackPresetFile(file, preset)) {
+                showRackPresetErrorAsync("Load Rack Preset Failed", pm.getLastError());
+                return;
+            }
+            self->applyLoadedRackPreset(preset);
+        });
+}
+
+void RackComponent::applyLoadedRackPreset(const magda::RackInfo& preset) {
     // The preset carries its name into the model, and the rebuild this triggers shows it.
     if (!magda::TrackManager::getInstance().applyRackPreset(rackPath_, preset))
         showRackPresetErrorAsync("Load Rack Preset Failed", "Failed to apply preset to live rack.");

@@ -279,7 +279,7 @@ class TrackHeadersPanel : public juce::Component,
 
     // Before trackHeaders: their labels hold it until they go.
     RoleSlotHoverListener roleHoverListener_;
-    void refreshRoleHover();
+    bool refreshRoleHover();
     void applyDecorations(TrackHeader& header);
     void paintDecorations(juce::Graphics& g);
     bool highlighting_ = false;

@@ -264,6 +264,9 @@ struct HorizontalMapping {
  * @brief Zoom state for the timeline
  */
 struct ZoomState {
+    static constexpr double kMinVerticalZoom = 0.5;
+    static constexpr double kMaxVerticalZoom = 3.0;
+
     double horizontalZoom = 10.0;  // Pixels per beat
     double verticalZoom = 1.0;     // Track height multiplier
     double scrollX = 0.0;          // Horizontal scroll in whole content pixels

@@ -177,6 +177,11 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
 
     void runTest() override {
         magda::test::runWithCleanJuceState([this] { recordsFromTheRealDeviceCallback(); });
+        magda::test::runWithCleanJuceState([this] { recordsAnotherTracksMidi(); });
+        magda::test::runWithCleanJuceState([this] { recordsWhatMidiOutSends("all"); });
+        magda::test::runWithCleanJuceState([this] { recordsWhatMidiOutSends({}); });
+        magda::test::runWithCleanJuceState([this] { trackInputFollowsRouteChanges(); });
+        magda::test::runWithCleanJuceState([this] { saysWhyRecordWillNotStart(); });
         magda::test::runWithCleanJuceState([this] { immediateRecordFlushesArmAndMonitorAuto(); });
         magda::test::runWithCleanJuceState([this] { immediateRecordFlushesArmWithMonitorIn(); });
         magda::test::runWithCleanJuceState([this] { allInputDoesNotRecordAudition(); });
@@ -743,6 +748,193 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
             }
         }
 
+        host.stop();
+        devices.closeAudioDevice();
+    }
+
+    /// Plays a note on a source track and records it on another whose MIDI input is that track.
+    void recordFromTrack(bool throughMidiOut) {
+        PumpDeviceManager devices;
+        expect(open(devices), "fake device opens");
+        if (devices.device == nullptr)
+            return;
+        // A device latency a hardware input would be corrected for, and a track is not.
+        devices.device->outputLatencySamples = 960;
+
+        auto& tracks = magda::TrackManager::getInstance();
+        const auto source = tracks.createTrack("Source");
+        const auto recorder = tracks.createTrack("Recorder");
+        tracks.setTrackInputMonitor(source, magda::InputMonitorMode::In);
+        tracks.setTrackMidiInput(source, "keyboard");
+        tracks.setTrackInputMonitor(recorder, magda::InputMonitorMode::Off);
+        tracks.setTrackMidiInput(recorder, "track:" + juce::String(source));
+        if (throughMidiOut)
+            tracks.setTrackMidiOutput(source, "track:" + juce::String(recorder));
+        tracks.setTrackRecordArmed(recorder, true);
+
+        magda::daw::engine_host::EngineHost host;
+        host.registerVirtualMidiSource("keyboard");
+        host.start(devices);
+        settle();
+
+        expect(host.recordingBlocker().isEmpty(), "nothing stops Record");
+        expect(host.startMidiRecording(0.0), "a track input records");
+        devices.device->pump();
+        host.pushMidi("keyboard", juce::MidiMessage::noteOn(1, 64, (juce::uint8)100));
+        for (int i = 0; i < 10; ++i)
+            devices.device->pump();
+        host.pushMidi("keyboard", juce::MidiMessage::noteOff(1, 64));
+        devices.device->pump();
+        host.stopMidiRecording();
+        expect(!host.isRecording());
+
+        expectEquals(static_cast<int>(clipsOn(source).size()), 0);
+        const auto clips = clipsOn(recorder);
+        expectEquals(static_cast<int>(clips.size()), 1);
+        if (clips.size() == 1) {
+            expectWithinAbsoluteError(clips[0].placement.startBeat, 0.0, 0.001);
+            expectEquals(static_cast<int>(clips[0].midiNotes.size()), 1);
+            if (clips[0].midiNotes.size() == 1) {
+                expectEquals(clips[0].midiNotes[0].noteNumber, 64);
+                expectWithinAbsoluteError(clips[0].midiNotes[0].startBeat, 0.02, 0.001);
+                expectWithinAbsoluteError(clips[0].midiNotes[0].lengthBeats, 0.2, 0.001);
+            }
+        }
+        host.stop();
+        devices.closeAudioDevice();
+    }
+
+    void recordsAnotherTracksMidi() {
+        beginTest("a track whose MIDI input is another track records it (#3797)");
+        recordFromTrack(false);
+        magda::ClipManager::getInstance().clearAllClips();
+        magda::TrackManager::getInstance().clearAllTracks();
+        beginTest("and once when the source's MIDI Out names it too (#3797)");
+        recordFromTrack(true);
+    }
+
+    /// The source's MIDI Out names the armed track, whose own input stays @p input.
+    void recordsWhatMidiOutSends(const juce::String& input) {
+        beginTest("an armed track records what a MIDI Out sends it, input '" + input + "' (#3797)");
+        PumpDeviceManager devices;
+        expect(open(devices), "fake device opens");
+        if (devices.device == nullptr)
+            return;
+        devices.device->outputLatencySamples = 960;
+
+        auto& tracks = magda::TrackManager::getInstance();
+        auto& clipManager = magda::ClipManager::getInstance();
+        const auto source = tracks.createTrack("Source");
+        const auto recorder = tracks.createTrack("Recorder");
+        const auto sourceClip =
+            clipManager.createMidiClipBeats(source, 0.0, 4.0, magda::ClipView::Arrangement);
+        magda::MidiNote note;
+        note.noteNumber = 64;
+        note.startBeat = 0.05;
+        note.lengthBeats = 0.1;
+        clipManager.addMidiNote(sourceClip, note);
+        tracks.setTrackMidiOutput(source, "track:" + juce::String(recorder));
+        tracks.setTrackMidiInput(recorder, input);
+        tracks.setTrackRecordArmed(recorder, true);
+
+        magda::daw::engine_host::EngineHost host;
+        host.registerVirtualMidiSource("keyboard");
+        host.start(devices);
+        settle();
+        expect(host.startMidiRecording(0.0));
+        for (int i = 0; i < 20; ++i)
+            devices.device->pump();
+        host.stopMidiRecording();
+        // The input's latency is still owed when the take is asked to close.
+        for (int i = 0; i < 4; ++i)
+            devices.device->pump();
+        settle();
+
+        const auto clips = clipsOn(recorder);
+        expectEquals(static_cast<int>(clips.size()), 1);
+        if (clips.size() == 1) {
+            expectEquals(static_cast<int>(clips[0].midiNotes.size()), 1);
+            if (clips[0].midiNotes.size() == 1) {
+                expectEquals(clips[0].midiNotes[0].noteNumber, 64);
+                expectWithinAbsoluteError(clips[0].midiNotes[0].startBeat, 0.05, 0.001);
+                expectWithinAbsoluteError(clips[0].midiNotes[0].lengthBeats, 0.1, 0.001);
+            }
+        }
+        host.stop();
+        devices.closeAudioDevice();
+    }
+
+    void trackInputFollowsRouteChanges() {
+        beginTest("a track take follows its route while recording (#3797)");
+        PumpDeviceManager devices;
+        expect(open(devices), "fake device opens");
+        if (devices.device == nullptr)
+            return;
+        auto& tracks = magda::TrackManager::getInstance();
+        const auto source = tracks.createTrack("Source");
+        const auto recorder = tracks.createTrack("Recorder");
+        const auto group = tracks.createTrack("Group", magda::TrackType::Group);
+        tracks.setTrackMidiInput(source, "keyboard");
+        tracks.setTrackInputMonitor(source, magda::InputMonitorMode::In);
+        tracks.setTrackMidiInput(recorder, "track:" + juce::String(source));
+        tracks.setTrackRecordArmed(recorder, true);
+        magda::daw::engine_host::EngineHost host;
+        host.registerVirtualMidiSource("keyboard");
+        host.start(devices);
+        settle();
+        expect(host.startMidiRecording(0.0));
+        devices.device->pump();
+
+        // The same connection, now made from the source's end: another route carries it.
+        tracks.setTrackMidiOutput(source, "track:" + juce::String(recorder));
+        settle();
+        expect(host.isRecording(), "still recording over the new route");
+        host.pushMidi("keyboard", juce::MidiMessage::noteOn(1, 64, (juce::uint8)100));
+        devices.device->pump();
+        host.pushMidi("keyboard", juce::MidiMessage::noteOff(1, 64));
+        devices.device->pump();
+
+        // The MIDI Out still feeds the take, whatever the track's own input becomes.
+        tracks.setTrackMidiInput(recorder, "track:" + juce::String(group));
+        settle();
+        expect(host.isRecording(), "still fed by the MIDI Out");
+
+        // A group hands over no MIDI, so without the MIDI Out there is nothing left to record.
+        tracks.setTrackMidiOutput(source, {});
+        settle();
+        expect(!host.isRecording(), "a route that carries nothing ends the take");
+        expect(host.recordingBlocker().isNotEmpty());
+
+        int notes = 0;
+        for (const auto& clip : clipsOn(recorder))
+            notes += static_cast<int>(clip.midiNotes.size());
+        expectEquals(notes, 1);
+        host.stop();
+        devices.closeAudioDevice();
+    }
+
+    void saysWhyRecordWillNotStart() {
+        beginTest("a refused Record names what is missing (#3797)");
+        PumpDeviceManager devices;
+        expect(open(devices), "fake device opens");
+        if (devices.device == nullptr)
+            return;
+        auto& tracks = magda::TrackManager::getInstance();
+        const auto trackId = tracks.createTrack("Lead");
+        magda::daw::engine_host::EngineHost host;
+        host.start(devices);
+        settle();
+        expectEquals(host.recordingBlocker(), juce::String("No track is armed for recording."));
+
+        // A group carries no MIDI of its own to hand over.
+        const auto group = tracks.createTrack("Group", magda::TrackType::Group);
+        tracks.setTrackMidiInput(trackId, "track:" + juce::String(group));
+        tracks.setTrackRecordArmed(trackId, true);
+        settle();
+        expect(!host.startMidiRecording(0.0));
+        expectEquals(host.recordingBlocker(),
+                     juce::String("No armed track can record: 'Lead' gets no MIDI from its input "
+                                  "track."));
         host.stop();
         devices.closeAudioDevice();
     }

@@ -79,6 +79,24 @@ class NoteComponent : public juce::Component, private juce::Timer {
         return ghost_;
     }
 
+    double getLengthBeats() const {
+        return lengthBeats_;
+    }
+    juce::Colour getColour() const {
+        return colour_;
+    }
+
+    /// Beats from where the note is written to where it is drawn, under a time bend (#3814).
+    void setPlayedOffset(double beats) {
+        playedOffset_ = beats;
+    }
+    double getPlayedOffset() const {
+        return playedOffset_;
+    }
+
+    /// A press at @p local on the note, or on a mark standing for it, which only moves it.
+    void press(const juce::MouseEvent& e, juce::Point<float> local, bool canResize);
+
     // Update note data from clip
     void updateFromNote(const MidiNote& note, juce::Colour colour);
     void updatePreviewPitch(int noteNumber);
@@ -112,7 +130,7 @@ class NoteComponent : public juce::Component, private juce::Timer {
 
   private:
     // Slice, Glue and Erase act on this note directly; returns true when the click was theirs.
-    bool handleToolClick(const juce::MouseEvent& e);
+    bool handleToolClick(juce::Point<float> local);
     void paintDrumHit(juce::Graphics& g, juce::Rectangle<float> bounds);
 
     size_t noteIndex_;
@@ -125,6 +143,7 @@ class NoteComponent : public juce::Component, private juce::Timer {
     double startBeat_ = 0.0;
     double lengthBeats_ = 1.0;
     int velocity_ = 100;
+    double playedOffset_ = 0.0;
     juce::Colour colour_;
     bool muted_ = false;
     bool ghost_ = false;

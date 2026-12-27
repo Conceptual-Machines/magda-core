@@ -5,6 +5,7 @@
 
 #include <utility>
 
+#include "../../audio/plugins/DevicePatchCompiler.hpp"
 #include "../../audio/plugins/InternalPluginRegistry.hpp"
 #include "../../audio/plugins/engine/EngineDeviceFactory.hpp"
 #include "../../audio/plugins/engine/EngineMagdaDevice.hpp"
@@ -244,6 +245,12 @@ std::unique_ptr<engine::EngineDevice> EngineRuntimeFactory::createDevice(engine:
     if (adapter::isExternalDevice(found->second))
         return handOver(key, found->second,
                         externals_ != nullptr ? externals_->device(key, found->second) : nullptr);
+
+    // Compiling, so not ready yet in the same sense: the store asks again at the publish that
+    // follows (DevicePatchLoads.hpp).
+    if (auto* patches = daw::audio::DevicePatchCompiler::active();
+        patches != nullptr && patches->mustWaitFor(found->second))
+        return nullptr;
 
     if (auto device = adapter::createEngineDevice(found->second)) {
         if (auto* hosted = dynamic_cast<adapter::EngineMagdaDevice*>(device.get())) {

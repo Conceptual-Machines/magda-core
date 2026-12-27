@@ -203,3 +203,64 @@ TEST_CASE("A full output ends every note rather than lose note-offs", "[midi][ke
     setReal(key, audio::MidiKeyPlugin::kSemitones, 2.0f);
     CHECK(run(key, {}).size() == 0);
 }
+
+TEST_CASE("Key's note meter shows the notes it sends, each at its velocity", "[midi][key][3798]") {
+    audio::MidiKeyPlugin key;
+    prepare(key);
+    setReal(key, audio::MidiKeyPlugin::kSemitones, 3.0f);
+    run(key, {on(1, 60, 90), on(1, 64, 40)});
+    auto notes = key.noteDisplay()->poll();
+    CHECK(notes[60] == 0);
+    CHECK(notes[63] == 90);
+    CHECK(notes[67] == 40);
+
+    run(key, {off(1, 60)});
+    notes = key.noteDisplay()->poll();
+    CHECK(notes[63] == 0);
+    CHECK(notes[67] == 40);
+
+    key.reset();
+    CHECK(key.noteDisplay()->poll()[67] == 0);
+}
+
+TEST_CASE("MIDI Filter's note meter shows only what passes", "[midi][filter][3798]") {
+    audio::MidiFilterPlugin filter;
+    prepare(filter);
+    setReal(filter, audio::MidiFilterPlugin::kNoteLow, 60.0f);
+    run(filter, {on(1, 48), on(1, 60), on(2, 60)});
+    auto notes = filter.noteDisplay()->poll();
+    CHECK(notes[48] == 0);
+    CHECK(notes[60] == 100);
+
+    // Another channel still holds the note.
+    run(filter, {off(1, 60)});
+    CHECK(filter.noteDisplay()->poll()[60] == 100);
+    run(filter, {juce::MidiMessage::allNotesOff(2)});
+    CHECK(filter.noteDisplay()->poll()[60] == 0);
+}
+
+TEST_CASE("The note meter reports a note shorter than its poll once", "[midi][filter][3798]") {
+    audio::MidiFilterPlugin filter;
+    prepare(filter);
+    run(filter, {on(1, 60), off(1, 60)});
+    CHECK(filter.noteDisplay()->poll()[60] == 100);
+    CHECK(filter.noteDisplay()->poll()[60] == 0);
+}
+
+TEST_CASE("The note meter lets go of held notes once the device stops rendering",
+          "[midi][key][3798]") {
+    audio::MidiKeyPlugin key;
+    prepare(key);
+    run(key, {on(1, 60)});
+    CHECK(key.noteDisplay()->poll()[60] == 100);
+
+    // Bypassed: no block arrives, and neither does the note-off.
+    for (int poll = 0; poll < 10; ++poll)
+        key.noteDisplay()->poll();
+    CHECK(key.noteDisplay()->poll()[60] == 0);
+
+    run(key, {});
+    CHECK(key.noteDisplay()->poll()[60] == 0);
+    run(key, {on(1, 64)});
+    CHECK(key.noteDisplay()->poll()[64] == 100);
+}

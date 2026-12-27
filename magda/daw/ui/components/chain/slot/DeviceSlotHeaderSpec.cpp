@@ -108,6 +108,10 @@ bool isMidiUtilityDeviceSlot(const DeviceSlotTraits& traits) {
            traits.isStepSequencer || traits.isPolyStepSequencer;
 }
 
+bool showsMidiNoteStrip(const DeviceSlotTraits& traits) {
+    return isMidiUtilityDeviceSlot(traits) || traits.showsSentNotes;
+}
+
 HeaderControlVisibility getHeaderControlVisibility(const DeviceSlotTraits& traits,
                                                    const magda::DeviceInfo& device,
                                                    bool isInternalDevice) {

@@ -20,6 +20,7 @@
 #include "../state/TimelineController.hpp"
 #include "../state/TimelineEvents.hpp"
 #include "../utils/OverwritePrompt.hpp"
+#include "../utils/RecordToggle.hpp"
 #include "../views/MainView.hpp"
 #include "../views/MixerView.hpp"
 #include "MainWindow.hpp"
@@ -1215,7 +1216,8 @@ void MainWindow::setupMenuCallbacks() {
 
     callbacks.onRecord = [this]() {
         if (mainComponent && mainComponent->mainView) {
-            mainComponent->mainView->getTimelineController().dispatch(StartRecordEvent{});
+            toggleRecord(mainComponent->mainView->getTimelineController(),
+                         mainComponent->getAudioEngine());
         }
     };
 

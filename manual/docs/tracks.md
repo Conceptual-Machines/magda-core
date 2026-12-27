@@ -83,6 +83,8 @@ When an instrument plugin has more than two output channels (e.g. Kontakt, Batte
 
 A track can take another track's output as its own input. Every other track appears in the audio-input and MIDI-input selectors, listed after a separator alongside the hardware inputs, in the [Inspector](panels/inspector.md), the track headers, the [Mixer](mixer-view.md), and [Session View](session-view.md).
 
+To record what the other track plays, arm the receiving track and press Record. Audio and MIDI both record this way, whatever the track's input monitor is set to. If Record cannot start, a message at the top right of the window says why.
+
 From the source side, **MIDI Out** can name another track instead of a hardware port. Each track has one MIDI Out, but any number of tracks can send to the same track, which still takes its own MIDI input as well.
 
 ### MIDI channels

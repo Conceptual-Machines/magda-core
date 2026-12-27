@@ -1849,11 +1849,14 @@ void MediaExplorerContent::resized() {
         controlsRow.removeFromRight(8);
     }
 
-    filterGroupBounds_ = controlsRow.removeFromRight(kSegmentWidth * kFilterSegments);
+    // At the panel's narrowest the segments shrink evenly to share the row (#3799).
+    const int segmentWidth = juce::jmin(kSegmentWidth, controlsRow.getWidth() / kFilterSegments);
+    filterGroupBounds_ = controlsRow.removeFromRight(segmentWidth * kFilterSegments);
     auto group = filterGroupBounds_;
     for (auto* btn : {audioFilterButton_.get(), midiFilterButton_.get(),
                       progressionFilterButton_.get(), presetFilterButton_.get()})
-        btn->setBounds(group.removeFromLeft(kSegmentWidth).reduced(6));
+        btn->setBounds(group.removeFromLeft(segmentWidth)
+                           .withSizeKeepingCentre(juce::jmin(22, segmentWidth), 22));
     controlsRow.removeFromRight(8);
     if (controlsRow.getY() == topBar.getY())
         searchBox_.setBounds(controlsRow);

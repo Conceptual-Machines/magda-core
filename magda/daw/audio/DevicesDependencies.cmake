@@ -176,6 +176,11 @@ else()
     # asserts on the c*c in Faust's own tf2s and aborted the host instead of the compile (#2238).
     if(TARGET staticlib)
         target_compile_definitions(staticlib PRIVATE NDEBUG)
+        # Optimised in Debug too: a patch compiles on the message thread, about five times slower
+        # at -O0. MSVC's Debug runtime checks (/RTC1) reject /O2.
+        if(NOT MSVC)
+            target_compile_options(staticlib PRIVATE $<$<CONFIG:Debug>:-O2>)
+        endif()
     endif()
 endif()
 

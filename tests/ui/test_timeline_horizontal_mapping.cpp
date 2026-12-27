@@ -183,3 +183,18 @@ TEST_CASE("The grid keeps lines apart at the deepest zoom", "[timeline][zoom][gr
     REQUIRE(magda::GridConstants::classifyBeatPosition(4.0, 4.0, 1.0, eps).isBar);
     REQUIRE_FALSE(magda::GridConstants::classifyBeatPosition(4.0 + interval, 4.0, 1.0, eps).isBeat);
 }
+
+TEST_CASE("Vertical zoom is kept in the timeline state", "[timeline][zoom]") {
+    magda::TimelineController controller;
+    const auto& zoom = controller.getState().zoom;
+    const double horizontal = zoom.horizontalZoom;
+
+    controller.dispatch(magda::SetVerticalZoomEvent{2.0});
+    REQUIRE(zoom.verticalZoom == 2.0);
+    REQUIRE(zoom.horizontalZoom == horizontal);
+
+    controller.dispatch(magda::SetVerticalZoomEvent{10.0});
+    REQUIRE(zoom.verticalZoom == magda::ZoomState::kMaxVerticalZoom);
+    controller.dispatch(magda::SetVerticalZoomEvent{0.0});
+    REQUIRE(zoom.verticalZoom == magda::ZoomState::kMinVerticalZoom);
+}

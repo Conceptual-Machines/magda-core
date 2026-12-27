@@ -38,6 +38,7 @@
 #include "../automation/AutomationLaneComponent.hpp"
 #include "../automation/AutomationMenu.hpp"
 #include "../chain/ChainNodePathDrag.hpp"
+#include "../chain/PluginDrop.hpp"
 #include "../common/InternalFileDrag.hpp"
 #include "../common/MasterSpeakerButton.hpp"
 #include "../common/MidiActivityLed.hpp"
@@ -480,12 +481,7 @@ TrackHeadersPanel::TrackHeadersPanel(AudioEngine* audioEngine) : audioEngine_(au
     setSize(TRACK_HEADER_WIDTH, 400);
     setWantsKeyboardFocus(true);
     addMouseListener(this, true);  // Receive child clicks for track selection
-    roleHoverListener_.onChange = [safe = juce::Component::SafePointer(this)] {
-        juce::MessageManager::callAsync([safe] {
-            if (safe != nullptr)
-                safe->refreshRoleHover();
-        });
-    };
+    roleHoverListener_.onCheck = [this] { return refreshRoleHover(); };
 
     // Register as TrackManager listener
     TrackManager::getInstance().addListener(this);
@@ -968,6 +964,7 @@ void TrackHeadersPanel::tracksChanged() {
         header->roleIcon->setTrack(trackId, track->role);
         addChildComponent(*header->roleIcon);
         header->nameLabel->addMouseListener(&roleHoverListener_, true);
+        header->roleIcon->setShowsEmptySlot(false);
         header->roleIcon->addMouseListener(&roleHoverListener_, false);
         if (header->isMaster) {
             addChildComponent(*header->muteButton);
@@ -2796,20 +2793,24 @@ void TrackHeadersPanel::layoutControlArea(TrackHeader& header, juce::Rectangle<i
     header.midiOutputSelector->setReadOnly(extRouting.present, extRouting.midiOut);
 }
 
-void TrackHeadersPanel::refreshRoleHover() {
+bool TrackHeadersPanel::refreshRoleHover() {
     bool moved = false;
+    bool over = false;
     for (auto& header : trackHeaders) {
-        const bool hovered =
+        const bool overName =
             !header->isChordTrack && !header->isSeparator &&
             (header->nameLabel->isMouseOver(true) || header->roleIcon->isMouseOver(true));
+        over = over || overName;
+        const bool hovered = header->roleIcon->pointerRestsAtSlot(overName, kRoleIconSize);
         if (hovered == header->roleHovered)
             continue;
         header->roleHovered = hovered;
-        header->roleIcon->setAlwaysShowsEmptySlot(hovered);
+        header->roleIcon->setShowsEmptySlot(hovered);
         moved = true;
     }
     if (moved)
         updateTrackHeaderLayout();
+    return over;
 }
 
 void TrackHeadersPanel::updateTrackHeaderLayout() {
@@ -2917,9 +2918,10 @@ void TrackHeadersPanel::updateTrackHeaderLayout() {
                 auto slot = nameRow.removeFromLeft(
                     roleShows ? kRoleIconSize
                               : juce::jmax(2, kNameIndent - (header.isGroup ? 3 : edge)));
+                // Shown, it fills the row: a gap above or below it would be over neither.
                 if (roleSlot)
-                    header.roleIcon->setBounds(
-                        slot.withSizeKeepingCentre(slot.getWidth(), kRoleIconSize));
+                    header.roleIcon->setBounds(slot.withSizeKeepingCentre(
+                        slot.getWidth(), roleShows ? slot.getHeight() : kRoleIconSize));
                 header.roleIcon->setVisible(roleSlot);
                 // The label covers the gap after the icon, so a still pointer stays over one of
                 // them.
@@ -4395,9 +4397,11 @@ void TrackHeadersPanel::itemDropped(const SourceDetails& details) {
     if (targetIndex >= 0 && targetIndex < static_cast<int>(visibleTrackIds_.size())) {
         // Dropped on existing track header → add plugin to that track
         TrackId trackId = visibleTrackIds_[targetIndex];
-        auto cmd = std::make_unique<AddDeviceToTrackCommand>(trackId, device);
-        UndoManager::getInstance().executeCommand(std::move(cmd));
-        TrackManager::getInstance().setSelectedTrack(trackId);
+        if (!daw::ui::warnIfDeviceRefused(ChainNodePath::trackLevel(trackId), device)) {
+            auto cmd = std::make_unique<AddDeviceToTrackCommand>(trackId, device);
+            UndoManager::getInstance().executeCommand(std::move(cmd));
+            TrackManager::getInstance().setSelectedTrack(trackId);
+        }
 
         DBG("Dropped plugin on track header: " << juce::String(device.name) << " -> track "
                                                << trackId);

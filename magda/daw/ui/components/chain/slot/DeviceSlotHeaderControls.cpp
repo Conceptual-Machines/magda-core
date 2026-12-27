@@ -151,7 +151,7 @@ void layoutCollapsedDeviceSlotControls(juce::Rectangle<int>& area,
                                        const DeviceSlotTraits& traits,
                                        const magda::DeviceInfo& device, bool isInternalDevice,
                                        DeviceSlotCollapsedControls controls, int maxButtonSize) {
-    const bool usesNoteStrip = isMidiUtilityDeviceSlot(traits);
+    const bool usesNoteStrip = showsMidiNoteStrip(traits);
     if (controls.levelMeter != nullptr) {
         controls.levelMeter->setBounds(collapsedMeterArea);
         controls.levelMeter->setVisible(!usesNoteStrip);

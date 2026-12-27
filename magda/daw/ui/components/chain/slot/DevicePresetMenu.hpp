@@ -62,6 +62,12 @@ bool stepDevicePreset(const magda::DeviceInfo& device, const magda::ChainNodePat
 void loadPluginPresetFile(const magda::ChainNodePath& devicePath, const juce::File& file,
                           const std::function<void()>& onLoaded);
 
+/** @brief Loads the MAGDA preset @p file, in the library or not, into the device at @p devicePath.
+ */
+void loadMagdaPresetFile(const juce::File& file, const juce::String& pluginFolder,
+                         const magda::ChainNodePath& devicePath,
+                         const std::function<void(const magda::DeviceInfo& liveDevice)>& onLoaded);
+
 /** @brief Ask for a name, pre-filled with the current preset's, and save a MAGDA preset. */
 void showSaveMagdaPresetDialog(const magda::DeviceInfo& device,
                                const magda::ChainNodePath& devicePath,

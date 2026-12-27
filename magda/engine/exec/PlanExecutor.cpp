@@ -471,8 +471,10 @@ void PlanExecutor::reset() {
     meterForOp_.clear();
     measureForOp_.clear();
     trackInputForOp_.clear();
+    trackMidiForOp_.clear();
     boundMeterCount_ = 0;
     midiTapForOp_.clear();
+    midiOutTapsForOp_.clear();
     paramTaps_.clear();
     modTaps_.clear();
     unboundTaps_.clear();
@@ -556,7 +558,9 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
     meterForOp_.assign(numOps, nullptr);
     measureForOp_.assign(numOps, nullptr);
     trackInputForOp_.assign(numOps, nullptr);
+    trackMidiForOp_.assign(numOps, nullptr);
     midiTapForOp_.assign(numOps, nullptr);
+    midiOutTapsForOp_.assign(numOps, {});
     paramWindowForOp_.assign(numOps, ParamTable::DeviceWindow{});
     runSide_.assign(numOps, 0);
     for (std::size_t i = 0; i < numOps; ++i)
@@ -954,6 +958,9 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
                 // same reason: an observation point nobody is watching is the
                 // ordinary case, and reporting one would put a line per track in
                 // front of every render that is not being observed.
+                if (const auto routed = bindings.trackMidiTaps.find(op.key);
+                    routed != bindings.trackMidiTaps.end())
+                    trackMidiForOp_[i] = routed->second;
                 const auto found = bindings.midiTaps.find(op.key);
                 if (found == bindings.midiTaps.end() || found->second == nullptr)
                     break;
@@ -965,6 +972,28 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
                 break;
         }
     }
+
+    const auto chainFaderOf = [&plan, numOps](const OpKey& site) {
+        if (site.chainId != INVALID_CHAIN_ID)
+            for (std::size_t i = 0; i < numOps; ++i) {
+                const auto& key = plan.ops[i].key;
+                if (key.role == OpRole::RackChainFader && key.trackId == site.trackId &&
+                    key.rackId == site.rackId && key.chainId == site.chainId &&
+                    key.segment == site.segment)
+                    return static_cast<OpId>(i);
+            }
+        return INVALID_OP_ID;
+    };
+    std::map<OpKey, std::vector<MidiOutTap>> watched;
+    for (const auto& point : plan.midiOutPoints)
+        if (const auto found = bindings.midiTaps.find(point.key);
+            found != bindings.midiTaps.end() && found->second != nullptr)
+            watched[point.source].push_back(
+                {.port = point.port, .tap = found->second, .chainFader = chainFaderOf(point.site)});
+    if (!watched.empty())
+        for (std::size_t i = 0; i < numOps; ++i)
+            if (const auto found = watched.find(plan.ops[i].key); found != watched.end())
+                midiOutTapsForOp_[i] = found->second;
 
     // --- what the bindings decide -------------------------------------------
     //
@@ -1603,8 +1632,10 @@ void PlanExecutor::settleBlockTable(const PlanValues& values, int only) {
     const auto* table =
         appliesValues(values) && fitsParameters(values) ? values.params.get() : nullptr;
     for (std::size_t side = 0; side < blockTables_.size(); ++side)
-        if (only < 0 || static_cast<int>(side) == only)
+        if (only < 0 || static_cast<int>(side) == only) {
             blockTables_[side] = table;
+            blockValues_[side] = appliesValues(values) ? &values : nullptr;
+        }
 }
 
 void PlanExecutor::renderMidiPrefix(const PlanValues& values, const BlockInfo& block, int only) {
@@ -2260,12 +2291,25 @@ void PlanExecutor::renderOp(OpId id, const OpValue& published, const BlockInfo& 
                             juce::AudioBuffer<float>& output) {
     if (load_ == nullptr) {
         renderOpUntimed(id, published, block, output);
+        tapMidiOut(id, block);
         return;
     }
     const auto started = std::chrono::steady_clock::now();
     renderOpUntimed(id, published, block, output);
     load_->addOp(plan_->ops[static_cast<std::size_t>(id)],
                  std::chrono::steady_clock::now() - started);
+    tapMidiOut(id, block);
+}
+
+void PlanExecutor::tapMidiOut(OpId id, const BlockInfo& block) {
+    const auto* values = blockValues_[runSide_[static_cast<std::size_t>(id)]];
+    for (const auto& out : midiOutTapsForOp_[static_cast<std::size_t>(id)]) {
+        // What reaches a muted chain is made outside it, so its producer still runs.
+        const bool muted = values != nullptr && out.chainFader != INVALID_OP_ID &&
+                           values->ops[static_cast<std::size_t>(out.chainFader)].silent;
+        if (!muted)
+            out.tap->write(midiOut(id, out.port), block);
+    }
 }
 
 void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const BlockInfo& block,
@@ -2482,6 +2526,14 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
             out.clear();
             auto& fractions = fractionsOut(id, 0);
             fractions.clear();
+
+            // A take reads the input whether or not the track monitors it, but a muted sender's
+            // MIDI Out sends nothing to record (#3797).
+            if (auto* tap = trackMidiForOp_[i]; tap != nullptr) {
+                const bool sent = !value.silent || op.key.role == OpRole::InputRouteGate;
+                tap->write(sent ? midiIn(op.inputs[0]) : noMidi_, op.noteGateChannel,
+                           !sent || block.owesPanic() || midiInPanic(op.inputs[0]), block);
+            }
 
             // Going silent is itself an all-notes-off. Nothing downstream will
             // ever see the note-offs for what already went through, and the

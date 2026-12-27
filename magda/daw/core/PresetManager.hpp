@@ -109,6 +109,9 @@ class PresetManager {
     bool loadChainPreset(const juce::String& presetName,
                          std::vector<ChainElement>& outChainElements);
 
+    /** @brief Load the chain of the track preset at @p source, in the library or not (#3795). */
+    bool loadChainPresetFile(const juce::File& source, std::vector<ChainElement>& outChainElements);
+
     /**
      * @brief Get list of available chain presets
      */
@@ -131,6 +134,13 @@ class PresetManager {
 
     /** Resolve an opaque id returned by getTrackPresetMetadata(). */
     bool loadTrackPresetById(const juce::String& presetId, TrackPreset& outPreset);
+
+    /**
+     * @brief Load the track preset at @p source, in the library or not (#3795).
+     *
+     * A file outside the library leaves chainPresetName empty, as for racks.
+     */
+    bool loadTrackPresetFile(const juce::File& source, TrackPreset& outPreset);
 
     /** @brief Delete a chain preset file (and its media DB row). */
     bool deleteChainPreset(const juce::String& presetName);
@@ -157,6 +167,14 @@ class PresetManager {
      * @return true on success, false on error
      */
     bool loadRackPreset(const juce::String& presetName, RackInfo& outRack);
+
+    /**
+     * @brief Load the rack preset at @p source, in the library or not (#3794).
+     *
+     * A file outside the library leaves presetName empty: overwriting "the current preset" would
+     * otherwise write to a library preset of the same name.
+     */
+    bool loadRackPresetFile(const juce::File& source, RackInfo& outRack);
 
     /**
      * @brief Get list of available rack presets
@@ -194,6 +212,14 @@ class PresetManager {
      */
     bool loadDevicePreset(const juce::String& pluginFolder, const juce::String& presetRelativePath,
                           DeviceInfo& outDevice);
+
+    /**
+     * @brief Load the device preset at @p source, in the library or not (#3794).
+     *
+     * Only a file in @p pluginFolder's own library folder keeps a preset name, as for racks.
+     */
+    bool loadDevicePresetFile(const juce::String& pluginFolder, const juce::File& source,
+                              DeviceInfo& outDevice);
 
     /**
      * @brief List device presets for a single plugin, returned as forward-slash
@@ -280,12 +306,19 @@ class PresetManager {
      * no extension) accepted by loadChainPreset / loadRackPreset. For Device,
      * `pluginFolder` is the first segment under Devices/ and `name` is the
      * remaining relative path accepted by loadDevicePreset.
+     *
+     * A preset outside the library has its path in `file`; `name` is then only a label.
      */
     struct PresetRef {
         enum class Kind { Chain, Rack, Device, Curve };
         Kind kind{};
         juce::String name;
         juce::String pluginFolder;  // device only; empty for chain/rack
+        juce::File file{};          // only for a preset outside the library
+
+        bool inLibrary() const {
+            return file == juce::File();
+        }
     };
 
     /**
@@ -296,6 +329,15 @@ class PresetManager {
      * folder (and so cannot be addressed by loadDevicePreset).
      */
     std::optional<PresetRef> classifyPresetFile(const juce::File& file) const;
+
+    /** @brief What a preset file says it holds. */
+    struct PresetFileContent {
+        PresetRef::Kind kind{};
+        juce::String pluginId;  // device only
+    };
+
+    /** @brief Reads what the .mps at @p file holds, wherever it is; nullopt for any other file. */
+    static std::optional<PresetFileContent> readPresetFileContent(const juce::File& file);
 
     // ========================================================================
     // Suggested Preset Names

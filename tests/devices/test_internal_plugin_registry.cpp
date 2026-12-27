@@ -230,9 +230,7 @@ TEST_CASE("Device packs can contribute parameter aliases", "[internal-plugin-reg
 }
 
 TEST_CASE("The Chord Engine is not a MIDI generator", "[devices][registry]") {
-    // It reads the chain's MIDI and writes none (#2427). The tag is what
-    // TrackManager reads to keep generators off the master track, and what the
-    // slot traits read; being tagged one gave it both by mistake.
-    CHECK_FALSE(magda::daw::audio::isInternalMidiGeneratorPlugin("midichordengine"));
+    // It reads the chain's MIDI and writes none (#2427), and the slot traits read the tag.
+    CHECK_FALSE(magda::daw::audio::internalPluginHasTag("midichordengine", "midi-generator"));
     CHECK(magda::daw::audio::internalPluginHasTag("midichordengine", "chord-engine"));
 }

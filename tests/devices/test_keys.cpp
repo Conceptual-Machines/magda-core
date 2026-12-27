@@ -233,7 +233,7 @@ TEST_CASE("Keys reports its keys held, ringing and the pedal", "[devices][keys]"
     const auto* t =
         dynamic_cast<const keys::KeysTelemetry*>(device.telemetry(keys::KeysTelemetry::kKey));
     REQUIRE(t != nullptr);
-    CHECK(t->sustain());
+    CHECK(t->sustain() == 1.0f);
     CHECK_FALSE(t->down(60));
     CHECK(t->level(60) > 0.1f);
     CHECK(t->level(60) <= 1.0f);

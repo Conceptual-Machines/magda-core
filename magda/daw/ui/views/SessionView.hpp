@@ -30,6 +30,7 @@ namespace magda {
 class TimelineController;
 class AudioEngine;
 class MainViewScrollContainer;
+class PinnedSectionDivider;
 
 /**
  * @brief Session view - Ableton-style clip launcher grid
@@ -150,9 +151,8 @@ class SessionView : public juce::Component,
     // Per-track column widths
     std::vector<int> trackColumnWidths_;
     /** @brief A column's left edge in grid content coordinates. A pinned column's moves with the
-        scroll offset, to hold still on screen. */
+        tracks' scroll offset, to hold still on screen, and against its own. */
     int getTrackX(int trackIndex) const;
-    int getTotalTracksWidth() const;
     int getTrackIndexAtX(int x) const;
 
     // The aux columns come last in visibleTrackIds_ and hold still beside the master
@@ -161,9 +161,22 @@ class SessionView : public juce::Component,
     static constexpr int GROUP_STRIP_HEIGHT = 5;
     int firstPinnedIndex_ = 0;
     int scrollingAreaWidth_ = 0;  // Of the grid viewport, what is left of the pinned section
+    int pinnedVisibleWidth_ = 0;  // The pinned columns' area, right of the spacer
+    int pinnedScrollOffset_ = 0;
+    int laidOutAuxWidth_ = 0;  // The configured width at the last layout
     bool isPinnedColumn(int trackIndex) const;
     int getScrollingTracksWidth() const;
-    int getPinnedSectionWidth() const;
+    int getPinnedColumnsWidth() const;
+    /** @brief The pinned columns' area in grid content coordinates. */
+    int getPinnedAreaX() const;
+    /** @brief What shows of a section's columns, in the rows' own coordinates. */
+    juce::Range<int> visibleSectionRange(bool pinned) const;
+    void setPinnedScrollOffset(int offset);
+    /** @brief Scrolls the pinned columns sideways. When false, @p wheel is what is left for the
+        grid to use. */
+    bool scrollPinnedColumns(const juce::MouseEvent& event, juce::MouseWheelDetails& wheel);
+    std::unique_ptr<MainViewScrollContainer> pinnedScroll_;
+    std::unique_ptr<PinnedSectionDivider> pinnedDivider_;
     /** @brief Where a dragged header's section ends: its drop index for "after the last one". */
     int headerDragSectionEnd() const;
     /** @brief A strip in the group's colour over its children, in the gutter above the headers. */
@@ -181,12 +194,12 @@ class SessionView : public juce::Component,
     /** @brief Sets every column to a width, but for strip-only ones, which keep their own. */
     void setAllColumnWidths(int width);
 
-    // Hides the scrolling columns beneath the pinned section, one per row.
+    // Holds a row's pinned columns, clipped, over the columns that scroll beneath them.
     class PinnedBackdrop;
     enum PinnedRow { HeaderRow, GridRow, StopRow, SendRow, IORow, FaderRow, NumPinnedRows };
     std::array<std::unique_ptr<PinnedBackdrop>, NumPinnedRows> pinnedBackdrops_;
     void layoutPinnedSection();
-    void stackPinnedColumnsOverBackdrops();
+    void movePinnedColumnsIntoBackdrops();
     /** @brief Whether a column shows anything in the routing and send rows. */
     bool columnHasRoutingRows(int column) const;
     std::vector<juce::Range<int>> columnCards(int firstIndex, int endIndex, int originX) const;

@@ -5,6 +5,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <bitset>
+
 #include "NodeComponent.hpp"
 #include "compiled/CompiledPluginPresentation.hpp"
 #include "core/AutomationManager.hpp"
@@ -378,6 +380,7 @@ class DeviceSlotComponent : public NodeComponent,
         int slot = -1;
         std::unique_ptr<magda::SegmentedChoice> segments;
         std::unique_ptr<juce::ComboBox> dropdown;
+        std::unique_ptr<juce::Label> caption;  ///< Null unless the spec asks for one.
         juce::Component* component() const {
             return segments != nullptr ? static_cast<juce::Component*>(segments.get())
                                        : dropdown.get();
@@ -459,6 +462,7 @@ class DeviceSlotComponent : public NodeComponent,
     int lastMidiNote_ = -1;
     std::array<int, 32> lastChordNotes_{};
     int lastChordCount_ = 0;
+    std::bitset<128> lastSentNotes_;
 
     // Controller indicator state + refresh now live on NodeComponent
     // (the base class) so racks share the same logic.

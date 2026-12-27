@@ -8,6 +8,8 @@
 #include "PluginBrowserContent.hpp"
 #include "PluginBrowserIcons.hpp"
 #include "audio/plugins/InternalPluginRegistry.hpp"
+#include "core/TrackManager.hpp"
+#include "ui/components/chain/PluginDrop.hpp"
 
 namespace magda::daw::ui {
 
@@ -47,15 +49,28 @@ bool postFaderAccepts(const PluginBrowserInfo& entry) {
     return entry.category != "Instrument" && !isRackBrowserEntry(entry) && !sidechain;
 }
 
+bool chainAccepts(const magda::ChainNodePath& chainPath, const PluginBrowserInfo& entry) {
+    if (chainPath.isPostFx())
+        return postFaderAccepts(entry);
+    // Judging a rack preset would load its file, for every preset on every refresh.
+    return isRackBrowserEntry(entry) ||
+           magda::TrackManager::getInstance().checkNewDevice(chainPath, deviceForPlugin(entry)) ==
+               magda::PlacementRefusal::Allowed;
+}
+
 }  // namespace
 
-void showDeviceAddPopup(DeviceAddFilter filter, juce::Component& anchor,
+void showDeviceAddPopup(const magda::ChainNodePath& chainPath, juce::Component& anchor,
                         std::function<void(const magda::DeviceInfo&)> onPick,
                         std::function<void()> onClose) {
     PluginBrowserContent::Picker picker;
-    if (filter.postFader)
-        picker.keep = postFaderAccepts;
-    picker.onPick = std::move(onPick);
+    picker.keep = [chainPath](const PluginBrowserInfo& entry) {
+        return chainAccepts(chainPath, entry);
+    };
+    picker.onPick = [chainPath, onPick = std::move(onPick)](const magda::DeviceInfo& device) {
+        if (!warnIfDeviceRefused(chainPath, device))
+            onPick(device);
+    };
     juce::CallOutBox::launchAsynchronously(
         std::make_unique<PopupFrame>(std::move(picker), std::move(onClose)),
         anchor.getScreenBounds(), nullptr);

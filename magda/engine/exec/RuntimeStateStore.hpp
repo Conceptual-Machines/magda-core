@@ -20,6 +20,7 @@
 #include "launch/LaunchHandle.hpp"
 #include "launch/SessionLauncher.hpp"
 #include "plan/RenderPlan.hpp"
+#include "tap/MidiActivityTap.hpp"
 #include "tap/NoteOnTap.hpp"
 #include "tap/RecordTap.hpp"
 
@@ -136,6 +137,11 @@ class RuntimeStateFactory {
     /// Declined in the ordinary case, like a meter.
     virtual std::unique_ptr<NoteOnTap> createNoteOnTap(const OpKey&) {
         return nullptr;
+    }
+
+    /// Whether the host draws a MIDI dot for each device and rack (#3798).
+    virtual bool watchesMidiOut() const {
+        return false;
     }
 
     /**
@@ -316,6 +322,10 @@ class RuntimeStateStore {
     /// publish.
     TrackInputTap* trackInputTap(const OpKey& key) const;
 
+    /// What the MIDI route's gate at @p key hands a take, or nullptr (#3797). Good until the next
+    /// publish.
+    TrackMidiTap* trackMidiTap(const OpKey& key) const;
+
     /**
      * @brief Every device-slot meter the store holds, with the device each
      *        measures (#2570).
@@ -351,6 +361,13 @@ class RuntimeStateStore {
     /// visitor, since a take is destructive.
     template <typename Visit> void forEachNoteOnTap(Visit&& visit) const {
         for (const auto& [key, tap] : noteOnTaps_)
+            visit(key, *tap);
+    }
+
+    /// Every device's and rack's MIDI output (#3798). @p visit is called with
+    /// `(const OpKey&, MidiActivityTap&)`; one visitor, since a take is destructive.
+    template <typename Visit> void forEachMidiOut(Visit&& visit) const {
+        for (const auto& [key, tap] : midiOutTaps_)
             visit(key, *tap);
     }
 
@@ -530,6 +547,7 @@ class RuntimeStateStore {
     /// recorder is built against it (#2465).
     /// Before the takes, so a take reading one is gone before it is (#3632).
     std::map<OpKey, std::unique_ptr<TrackInputTap>> trackInputTaps_;
+    std::map<OpKey, std::unique_ptr<TrackMidiTap>> trackMidiTaps_;
     std::map<TakeKey, std::unique_ptr<TakeCapture>> takes_;
     std::map<TakeKey, std::unique_ptr<RecordTap>> takeTaps_;
 
@@ -549,6 +567,7 @@ class RuntimeStateStore {
 
     /// Keyed and retained the way meters_ is, for the same reason (#2669).
     std::map<OpKey, std::unique_ptr<NoteOnTap>> noteOnTaps_;
+    std::map<OpKey, std::unique_ptr<MidiActivityTap>> midiOutTaps_;
 
     /// The values the host has asked to read back, kept across publishes so
     /// an edit elsewhere in the project doesn't restate a number something

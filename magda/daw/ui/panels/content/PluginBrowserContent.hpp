@@ -55,6 +55,9 @@ struct PluginBrowserInfo {
     static juce::String generateAlias(const juce::String& pluginName);
 };
 
+/** @brief The device @p plugin adds to a chain. */
+magda::DeviceInfo deviceForPlugin(const PluginBrowserInfo& plugin);
+
 /**
  * @brief Plugin browser panel content
  *

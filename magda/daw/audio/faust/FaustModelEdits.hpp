@@ -27,4 +27,12 @@ bool loadSource(const ChainNodePath& devicePath, const juce::String& name,
  */
 void adoptPresetPatch(const ChainNodePath& devicePath, const juce::String& previousState);
 
+/**
+ * @brief Finishes an adoptPresetPatch() that found the patch at @p devicePath still compiling.
+ *
+ * Nothing happens when none is due there: the device holds another source by now, or was loaded
+ * whole.
+ */
+void finishPresetPatch(const ChainNodePath& devicePath);
+
 }  // namespace magda::faust_edits

@@ -44,6 +44,7 @@
 #include "../themes/SmallComboBoxLookAndFeel.hpp"
 #include "../themes/ThemeFileWatcher.hpp"
 #include "../themes/UserTheme.hpp"
+#include "../utils/RecordToggle.hpp"
 #include "../views/MainView.hpp"
 #include "../views/MixerView.hpp"
 #include "../views/SessionView.hpp"
@@ -1379,7 +1380,7 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
     };
 
     transportPanel->onRecord = [this]() {
-        mainView->getTimelineController().dispatch(StartRecordEvent{});
+        toggleRecord(mainView->getTimelineController(), getAudioEngine());
     };
 
     transportPanel->onLoop = [this](bool enabled) {

@@ -2314,16 +2314,10 @@ DeviceId TrackManager::addDeviceToTrack(TrackId trackId, const DeviceInfo& devic
     if (auto* track = getTrack(trackId)) {
         if (!track->carriesSignal())
             return INVALID_DEVICE_ID;
-        if (!track->canHostInstrument() && device.isInstrument) {
-            DBG("Cannot add instrument '" << device.name << "' to track " << trackId
-                                          << " (type=" << static_cast<int>(track->type)
-                                          << " cannot host an instrument)");
-            return INVALID_DEVICE_ID;
-        }
-        if (track->type == TrackType::Master &&
-            (device.deviceType == DeviceType::MIDI ||
-             daw::audio::isInternalMidiGeneratorPlugin(device.pluginId))) {
-            DBG("Cannot add MIDI generator to master track");
+        const auto refusal = checkNewDevice(ChainNodePath::trackLevel(trackId), device);
+        if (refusal != PlacementRefusal::Allowed) {
+            DBG("Cannot add '" << device.name << "' to track " << trackId << ": "
+                               << describe(refusal));
             return INVALID_DEVICE_ID;
         }
         const auto savedIds = ids_;
@@ -2352,16 +2346,10 @@ DeviceId TrackManager::addDeviceToTrack(TrackId trackId, const DeviceInfo& devic
     if (auto* track = getTrack(trackId)) {
         if (!track->carriesSignal())
             return INVALID_DEVICE_ID;
-        if (!track->canHostInstrument() && device.isInstrument) {
-            DBG("Cannot add instrument '" << device.name << "' to track " << trackId
-                                          << " (type=" << static_cast<int>(track->type)
-                                          << " cannot host an instrument)");
-            return INVALID_DEVICE_ID;
-        }
-        if (track->type == TrackType::Master &&
-            (device.deviceType == DeviceType::MIDI ||
-             daw::audio::isInternalMidiGeneratorPlugin(device.pluginId))) {
-            DBG("Cannot add MIDI generator to master track");
+        const auto refusal = checkNewDevice(ChainNodePath::trackLevel(trackId), device);
+        if (refusal != PlacementRefusal::Allowed) {
+            DBG("Cannot add '" << device.name << "' to track " << trackId << ": "
+                               << describe(refusal));
             return INVALID_DEVICE_ID;
         }
         const auto savedIds = ids_;

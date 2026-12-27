@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
@@ -70,6 +71,9 @@ class CompiledDevicePanel {
     /// them through this rather than keeping a context, whose pointers a chain
     /// rebuild frees.
     virtual void setLinkContextProvider(std::function<std::optional<ParamLinkContext>()>) {}
+
+    /// Called with the MIDI a playable faceplate sends its own track (its keys, its pedal).
+    virtual void setOnAudition(std::function<void(const juce::MidiMessage&)>) {}
 
     /// Called with the part of the panel an expand button asks to lend to the arrangement.
     virtual void setOnExpandRequested(std::function<void(juce::Component& part)>) {}
@@ -152,6 +156,8 @@ struct CompiledPresentationSpec {
     int faceplateWidth = 0;
     /// Discrete slots shown in a strip across the top of the faceplate.
     std::span<const int> faceplateSlots;
+    /// Set, each control in that strip follows its parameter's name, for choices that don't say.
+    bool captionsFaceplateSlots = false;
     /// Set, no strip: the discrete slots stay with the knobs, for a faceplate that is one panel.
     bool keepsSlotsInGrid = false;
     /// Set, the header's expand button lends the panel's expandablePart() to the arrangement.

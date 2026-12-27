@@ -111,6 +111,7 @@ set(TEST_SOURCES
     devices/test_mpe_per_voice.cpp
     # An idle instrument skips its render, exactly (#2786)
     devices/test_instrument_idle.cpp
+    devices/test_pianoforte.cpp
     devices/test_polysynth_fresh.cpp
     devices/test_keys.cpp
     devices/test_device_sdk_handles.cpp
@@ -285,6 +286,7 @@ set(TEST_SOURCES
     # Hardware channels labelled by the interface's own names (#2734)
     ui/test_channel_labels.cpp
     ui/test_overwrite_prompt.cpp
+    ui/test_pinned_section_policy.cpp
     # Tracktion's saved audio interface, migrated to AudioIOService (#2746)
     audio/test_legacy_audio_settings.cpp
     # The CPU readout averaged over whole windows, not a few blocks
@@ -600,6 +602,7 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES engine/test_mod_random.cpp)
     list(APPEND TEST_SOURCES engine/test_mod_follower.cpp)
     list(APPEND TEST_SOURCES engine/test_mod_feeds.cpp)
+    list(APPEND TEST_SOURCES engine/test_chain_midi_out.cpp)
     list(APPEND TEST_SOURCES engine/test_mod_sample_identity.cpp)
     # Note-triggered modifiers at the note's sample (#3530).
     list(APPEND TEST_SOURCES engine/test_mod_note_timing.cpp)
@@ -694,6 +697,8 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES engine/test_take_across_swap.cpp)
     # A take of another track's output (#3632).
     list(APPEND TEST_SOURCES engine/test_take_from_track.cpp)
+    # A take of the MIDI another track hands one (#3797).
+    list(APPEND TEST_SOURCES engine/test_midi_take_from_track.cpp)
     list(APPEND TEST_SOURCES engine/test_clip_snapshot.cpp)
     list(APPEND TEST_SOURCES engine/test_clip_source_map.cpp)
     list(APPEND TEST_SOURCES engine/test_clip_tempo_engine_sequences.cpp)
@@ -742,6 +747,9 @@ set(TEST_SOURCES
     # The default Faust synth patch, compiled and played through libfaust (#2237).
     list(APPEND TEST_SOURCES dsp/test_faust_default_synth_patch.cpp)
     list(APPEND TEST_SOURCES dsp/test_faust_initial_smoothing.cpp)
+    list(APPEND TEST_SOURCES dsp/test_faust_factory_cache.cpp)
+    list(APPEND TEST_SOURCES dsp/test_faust_syntax_errors.cpp)
+    list(APPEND TEST_SOURCES devices/test_device_patch_loads.cpp)
 
     # The device layer under the engine (#2174): the app's own catalogs asked
     # for a Device op's device, and a shipped device rendered through the
@@ -1157,6 +1165,7 @@ target_sources(magda_juce_tests PRIVATE
     # test is duplicated per target because each uses its own framework.
     TestConfigRedirect.cpp
     project/test_config_path_redirect_juce.cpp
+    project/test_view_zoom_persistence_juce.cpp
     # Boolean param cells follow value-only refreshes (#2072 follow-up).
     # ParamSlotComponent builds into magda_daw_app, so the test target needs it
     # and the param helpers it calls into compiled in directly.
