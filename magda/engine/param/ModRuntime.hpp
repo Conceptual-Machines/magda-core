@@ -130,6 +130,9 @@ struct ModState {
     ModNoteQueue notes;
     ModStartQueue delayed;
 
+    /// Triggers taken, for the display's flash (kLfoTriggers).
+    std::uint32_t triggers = 0;
+
     /// The last note's velocity, 0 to 1, which scales the output until the next note (#3532).
     float velocity = 1.0f;
 
@@ -268,6 +271,12 @@ class ModRuntime {
     /// Where modifier @p index has got to, for read-back taps and tests.
     /// Null for an index this runtime does not have.
     const ModState* state(int index) const;
+
+    /// Whether @p modifier has @p reading, one of ParamKey.hpp's negative indices.
+    static bool hasReading(const ParamModifier& modifier, int reading);
+
+    /// What the last advance left @p reading of modifier @p index at; zero for one switched off.
+    float reading(int index, const ParamTable& table, int reading) const;
 
     /// The modifier at @p key, or -1. Off the audio thread: a scan, for a
     /// caller holding an address rather than an index.

@@ -263,10 +263,14 @@ std::string toString(const ParamKey& key) {
             text += ":mod" + std::to_string(key.modId);
             if (key.index >= 0)
                 text += ".param" + std::to_string(key.index);
-            else if (key.index == kEnvelopeLevel)
+            else if (key.index == kModifierLevel)
                 text += ".level";
             else if (key.index == kEnvelopeStage)
                 text += ".stage";
+            else if (key.index == kLfoPhase)
+                text += ".phase";
+            else if (key.index == kLfoTriggers)
+                text += ".triggers";
             break;
         case ParamKey::Kind::TrackVolume:
             text += ":volume";

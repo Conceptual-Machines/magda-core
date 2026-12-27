@@ -1279,14 +1279,13 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
                        bool transportPlaying = false);
 
     /**
-     * @brief Show where the engine has an envelope or a follower: its value, and an envelope's
-     *        stage as AdsrStage counts them.
+     * @brief Show where the engine has a modulator that follows it (ModInfo::followsEngine).
      *
-     * Silent, like updateAllMods, which leaves both kinds' values to this. Does nothing if
-     * @p path no longer holds a modifier @p modId of type @p type.
+     * Silent, like updateAllMods, which leaves these to it. Does nothing if @p path no longer
+     * holds such a modulator @p modId of type @p type.
      */
-    void setModLiveValue(const ChainNodePath& path, ModId modId, ModType type, float value,
-                         int envStage);
+    void setModLiveValue(const ChainNodePath& path, ModId modId, ModType type,
+                         const ModLiveValue& live);
 
     /**
      * @brief Signal that a MIDI note-on was received on a track
