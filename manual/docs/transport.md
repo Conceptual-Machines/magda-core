@@ -57,10 +57,12 @@ Hover the readout to see the audio device, the sample rate, the buffer size, the
 
 ### CPU Load window
 
-The **CPU Load** window shows where the CPU goes, for each track. To open it, click the **CPU** readout.
+The **CPU Load** window shows where the CPU goes, for each track, and if the audio is ready in time. To open it, click the **CPU** readout.
 
 - **The summary** - The CPU load, divided into **Realtime thread**, **Render ahead** and **Other**. **Other** is the rest of MAGDA's work, for example the interface. Each figure is a share of the whole computer, as in the transport.
 - **The graph** - The same figures for the last 30 seconds.
+- **Slowest block** - The slowest block of audio as a percentage of its deadline, and the number of **Xruns**. These are the same figures as in the transport. The figure can be more than 100% when the CPU load is low, because one busy thread is sufficient to make a block late.
+- **The deadline graph** - The slowest block in each half second, for the last 30 seconds. A bar that touches the **Deadline** line is a block that took all of its time or more. The bar colours have the same meaning as the mark colours in the transport.
 - **The track list** - One row for each track: its share of the CPU, where it renders (**Realtime**, **Ahead** or **Both**) and its number of devices. A row also shows **Armed**, **Monitoring** or **In the editor** when that keeps the track on the realtime thread. See [Rendering ahead](#rendering-ahead).
 
 To see the devices of a track, click its row. Each device shows its share of the CPU and its latency. Click the row again to hide them.

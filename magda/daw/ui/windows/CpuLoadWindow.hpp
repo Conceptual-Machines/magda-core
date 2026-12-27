@@ -15,7 +15,8 @@ namespace magda::daw::ui {
 
 /**
  * @brief The CPU readout expanded (#3357): load over the last 30 seconds on each render thread,
- *        and each track's share, opened by clicking the readout.
+ *        the slowest blocks against their deadline, and each track's share. Opened by clicking
+ *        the readout.
  *
  * Closing hides it; the owner reopens the same instance.
  */
