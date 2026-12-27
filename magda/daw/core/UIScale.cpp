@@ -31,6 +31,13 @@ double autoScaleForDpi(double dpi) {
         return 1.5;
     return 2.0;
 }
+
+// JUCE already draws at the desktop's own scale, so only add what that leaves out. Otherwise a
+// 2x desktop shows everything at 4x.
+double autoScaleForDisplay(const juce::Displays::Display& display) {
+    const double desktopScale = display.scale / juce::Desktop::getInstance().getGlobalScaleFactor();
+    return std::max(1.0, autoScaleForDpi(display.dpi) / desktopScale);
+}
 #endif
 
 }  // namespace
@@ -42,7 +49,7 @@ double dpiOnlyAutoScale() {
     return 1.0;
 #else
     if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
-        return autoScaleForDpi(d->dpi);
+        return autoScaleForDisplay(*d);
     return 1.0;
 #endif
 }
