@@ -120,8 +120,8 @@ TEST_CASE("Faust effects and instruments use identical page and parameter mappin
     DeviceSlotTraits instrumentTraits;
     instrumentTraits.isFaustInstrument = true;
 
-    auto effectLayout = createDeviceSlotParamLayout(effectTraits);
-    auto instrumentLayout = createDeviceSlotParamLayout(instrumentTraits);
+    auto effectLayout = createDeviceSlotParamLayout(effectTraits, true);
+    auto instrumentLayout = createDeviceSlotParamLayout(instrumentTraits, true);
     REQUIRE(dynamic_cast<FaustDeviceLayout*>(effectLayout.get()) != nullptr);
     REQUIRE(dynamic_cast<FaustDeviceLayout*>(instrumentLayout.get()) != nullptr);
 
@@ -290,4 +290,34 @@ TEST_CASE("The Faust instrument's voice mode sits on its Voice page, not in the 
     REQUIRE(layout.cellFor(device, 0, 1).targetParamIndex == 2048);
     REQUIRE(layout.cellFor(device, 3, 1).targetParamIndex == 2049);
     REQUIRE(faceplateShowsVoiceMode("faust-instrument"));
+}
+
+TEST_CASE("A hosted plug-in's grid is two columns, an internal device's four",
+          "[device][layout][3827]") {
+    const DeviceSlotTraits traits;
+    magda::DeviceInfo device;
+    device.format = magda::PluginFormat::Internal;
+    for (int i = 0; i < 9; ++i) {
+        magda::ParameterInfo param;
+        param.paramIndex = i;
+        device.parameters.push_back(param);
+    }
+
+    const auto internal = createDeviceSlotParamLayout(traits, true);
+    CHECK(internal->slotColumns() == 4);
+    CHECK(internal->maxCellCount() == 16);
+    CHECK(internal->totalPages(device) == 1);
+
+    const auto hosted = createDeviceSlotParamLayout(traits, false);
+    CHECK(hosted->slotColumns() == 2);
+    CHECK(hosted->maxCellCount() == 8);
+    CHECK(hosted->totalPages(device) == 2);
+    CHECK(hosted->pageForParameter(device, 8) == 1);
+
+    // Every control style asks for more columns than a plug-in has.
+    for (const int styleColumns : {3, 4}) {
+        REQUIRE(hosted->setShape(styleColumns, 3));
+        CHECK(hosted->cellsPerRow() == 2);
+        CHECK(hosted->cellCount() == 6);
+    }
 }

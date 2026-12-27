@@ -373,6 +373,8 @@ juce::var ProjectSerializer::serializeDeviceInfo(const DeviceInfo& device) {
     obj->setProperty("zonesShown", device.zonesShown);
     obj->setProperty("oscPanelShown", device.oscPanelShown);
     obj->setProperty("matrixShown", device.matrixShown);
+    obj->setProperty("filterPanelShown", device.filterPanelShown);
+    obj->setProperty("envelopePanelShown", device.envelopePanelShown);
     obj->setProperty("vizShown", device.vizShown);
     obj->setProperty("outputShown", device.outputShown);
     obj->setProperty("padPanelShown", device.padPanelShown);
@@ -569,6 +571,8 @@ void ProjectSerializer::read(const ser::ObjectReader& raw, DeviceInfo& outDevice
     in.optional("zonesShown", outDevice.zonesShown);
     in.optional("oscPanelShown", outDevice.oscPanelShown);
     in.optional("matrixShown", outDevice.matrixShown);
+    in.optional("filterPanelShown", outDevice.filterPanelShown);
+    in.optional("envelopePanelShown", outDevice.envelopePanelShown);
     in.optional("vizShown", outDevice.vizShown);
     in.optional("outputShown", outDevice.outputShown);
     in.optional("padPanelShown", outDevice.padPanelShown);

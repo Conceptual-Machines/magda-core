@@ -907,15 +907,16 @@ void DeviceCustomUIManager::setFaceplatePanelsShown(const magda::DeviceInfo& dev
     if (faceplate_)
         faceplate_->setPanelsShown(device);
     if (fmUI_)
-        fmUI_->setPanelsShown(device.oscPanelShown, device.matrixShown);
+        fmUI_->setPanelsShown(device.oscPanelShown, device.matrixShown, device.filterPanelShown);
     if (polySynthUI_)
-        polySynthUI_->setOscPanelShown(device.oscPanelShown);
+        polySynthUI_->setPanelsShown(device.oscPanelShown, device.filterPanelShown,
+                                     device.envelopePanelShown);
     if (materiaUI_)
         materiaUI_->setPanelsShown(device.oscPanelShown, device.vizShown);
     if (nimbusUI_)
         nimbusUI_->setCloudShown(device.vizShown);
     if (impulseResponseUI_)
-        impulseResponseUI_->setOutputShown(device.outputShown);
+        impulseResponseUI_->setPanelsShown(device.filterPanelShown, device.outputShown);
     if (struckUI_)
         struckUI_->setPanelsShown(device.paramsShown || !device.vizShown, device.vizShown);
 }

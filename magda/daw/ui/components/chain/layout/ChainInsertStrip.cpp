@@ -31,6 +31,10 @@ class ChainInsertStrip::Tracker : public juce::MouseListener {
 
   private:
     void moved(const juce::MouseEvent& e) {
+        if (ChainInsertStrip::isOverButton(*e.eventComponent)) {
+            strip_.pointerOnButton();
+            return;
+        }
         strip_.pointerMoved(e.getEventRelativeTo(&strip_.container_).getPosition(),
                             e.mods.isAnyMouseButtonDown(), e.eventComponent == &strip_);
     }
@@ -105,6 +109,16 @@ void ChainInsertStrip::pointerMoved(juce::Point<int> containerPoint, bool button
     pendingIndex_ = slot ? std::optional<int>(slot->index) : std::nullopt;
     if (slot)
         startTimer(kDwellMs);
+}
+
+bool ChainInsertStrip::isOverButton(juce::Component& component) {
+    return dynamic_cast<juce::Button*>(&component) != nullptr ||
+           component.findParentComponentOfClass<juce::Button>() != nullptr;
+}
+
+void ChainInsertStrip::pointerOnButton() {
+    stopTimer();
+    pendingIndex_.reset();
 }
 
 void ChainInsertStrip::pointerLeft() {

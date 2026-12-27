@@ -213,7 +213,8 @@ void ImpulseResponseUI::updateFromParameters(const std::vector<magda::ParameterI
 
 void ImpulseResponseUI::paint(juce::Graphics& g) {
     paintPanel(g, irPanel_);
-    paintPanel(g, filterPanel_);
+    if (filterShown_)
+        paintPanel(g, filterPanel_);
     if (outputShown_)
         paintPanel(g, outputPanel_);
 
@@ -223,7 +224,8 @@ void ImpulseResponseUI::paint(juce::Graphics& g) {
                                                (irChannels_ > 1 ? "stereo" : "mono");
     paintTitle(g, irTitle_.withTrimmedRight(loadButton_->getWidth() + 6),
                irName_.isEmpty() ? juce::String("IMPULSE RESPONSE") : irName_, detail);
-    paintTitle(g, filterTitle_, "FILTER");
+    if (filterShown_)
+        paintTitle(g, filterTitle_, "FILTER");
     if (outputShown_)
         paintTitle(g, outputTitle_, "OUTPUT");
 
@@ -334,34 +336,44 @@ void ImpulseResponseUI::paintResponse(juce::Graphics& g) const {
     g.strokePath(curve, juce::PathStrokeType(1.5f));
 }
 
-void ImpulseResponseUI::setOutputShown(bool shown) {
-    if (shown == outputShown_)
+void ImpulseResponseUI::setPanelsShown(bool filterShown, bool outputShown) {
+    if (filterShown == filterShown_ && outputShown == outputShown_)
         return;
-    outputShown_ = shown;
+    filterShown_ = filterShown;
+    outputShown_ = outputShown;
     resized();
     repaint();
 }
 
 int ImpulseResponseUI::preferredWidth() const {
-    return 2 * kPanelGap + kIrPanelW + kPanelGap + kFilterPanelW +
-           (outputShown_ ? kPanelGap + kOutputPanelW : 0);
+    return juce::jmax(sampler_tiles::kMinFaceplateWidth,
+                      sampler_tiles::kSlotFrame + 2 * kPanelGap + kIrPanelW +
+                          (filterShown_ ? kPanelGap + kFilterPanelW : 0) +
+                          (outputShown_ ? kPanelGap + kOutputPanelW : 0));
 }
 
 void ImpulseResponseUI::resized() {
     // Padded at the sides only: the header above and the slot's edge below frame the panels.
     auto r = getLocalBounds().reduced(kPanelGap, 0);
 
-    irPanel_ = r.removeFromLeft(kIrPanelW);
+    irPanel_ = filterShown_ || outputShown_ ? r.removeFromLeft(kIrPanelW) : r;
     r.removeFromLeft(kPanelGap);
-    filterPanel_ = r.removeFromLeft(kFilterPanelW);
-    r.removeFromLeft(kPanelGap);
+    filterPanel_ = filterShown_ ? r.removeFromLeft(kFilterPanelW) : juce::Rectangle<int>();
+    if (filterShown_)
+        r.removeFromLeft(kPanelGap);
     outputPanel_ = outputShown_ ? r : juce::Rectangle<int>();
 
     waveArea_ = panelBody(irPanel_, irTitle_, false);
     loadButton_->setBounds(irTitle_.removeFromRight(16).withHeight(16).translated(0, -2));
 
     // FILTER: the response over its three tiles.
-    {
+    curveArea_ = {};
+    for (auto* s : {&lowCut_, &highCut_, &filterQ_}) {
+        s->label.setVisible(filterShown_);
+        s->slider.setVisible(filterShown_);
+        s->tile = {};
+    }
+    if (filterShown_) {
         auto a = panelBody(filterPanel_, filterTitle_, true);
         auto row = a.removeFromBottom(juce::jmin(kTileH, a.getHeight()));
         a.removeFromBottom(kTileGap);

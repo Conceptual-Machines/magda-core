@@ -291,13 +291,20 @@ void PolySynthUI::refreshFilterPanel() {
         const auto& slots = kFilterSlots[static_cast<size_t>(f)];
         for (int slot : {slots.cutoff, slots.resonance, slots.envAmt, slots.drive}) {
             auto& c = controls_[static_cast<size_t>(slot)];
-            const bool shown = f == selectedFilter_ && !c.tile.isEmpty();
+            const bool shown = filterShown_ && f == selectedFilter_ && !c.tile.isEmpty();
             c.slider->setVisible(shown);
             c.label->setVisible(shown);
             c.slider->setAlpha(alpha);
             c.label->setAlpha(alpha);
         }
     }
+    for (juce::Component* c :
+         {static_cast<juce::Component*>(&typeChoice_), static_cast<juce::Component*>(&polesChoice_),
+          static_cast<juce::Component*>(&routingChoice_),
+          static_cast<juce::Component*>(filterCurve_.get()),
+          static_cast<juce::Component*>(controls_[kFilterBlendSlot].slider.get()),
+          static_cast<juce::Component*>(controls_[kFilterBlendSlot].label.get())})
+        c->setVisible(filterShown_);
     // Blend mixes the two only in parallel.
     const float blendAlpha = filterRouting_ == 1 ? 1.0f : 0.4f;
     controls_[kFilterBlendSlot].slider->setAlpha(blendAlpha);
@@ -312,14 +319,14 @@ void PolySynthUI::refreshFilterPanel() {
 }
 
 void PolySynthUI::refreshEnvelopePanel() {
-    ampGraph_->setVisible(!showFilterEnvelope_);
-    filterGraph_->setVisible(showFilterEnvelope_);
+    ampGraph_->setVisible(envelopeShown_ && !showFilterEnvelope_);
+    filterGraph_->setVisible(envelopeShown_ && showFilterEnvelope_);
     for (int stage = 0; stage < AdsrGraph::kNumStages; ++stage) {
         for (auto [base, shown] : {std::pair{kAmpAttackSlot, !showFilterEnvelope_},
                                    std::pair{kFilterAttackSlot, showFilterEnvelope_}}) {
             auto& c = controls_[static_cast<size_t>(base + stage)];
-            c.slider->setVisible(shown && !c.tile.isEmpty());
-            c.label->setVisible(shown && !c.tile.isEmpty());
+            c.slider->setVisible(envelopeShown_ && shown && !c.tile.isEmpty());
+            c.label->setVisible(envelopeShown_ && shown && !c.tile.isEmpty());
         }
     }
     repaint();
@@ -640,37 +647,49 @@ void PolySynthUI::layoutVoicePanel() {
                3);
 }
 
-void PolySynthUI::setOscPanelShown(bool shown) {
-    if (shown == oscShown_)
+void PolySynthUI::setPanelsShown(bool oscShown, bool filterShown, bool envelopeShown) {
+    if (oscShown == oscShown_ && filterShown == filterShown_ && envelopeShown == envelopeShown_)
         return;
-    oscShown_ = shown;
+    oscShown_ = oscShown;
+    filterShown_ = filterShown;
+    envelopeShown_ = envelopeShown;
     resized();
 }
 
 int PolySynthUI::preferredWidth() const {
-    return 2 * kPanelGap + kFilterPanelW + kPanelGap + kEnvelopePanelW +
-           (oscShown_ ? kOscPanelW + kPanelGap : 0);
+    const int panels = (oscShown_ ? kOscPanelW + kPanelGap : 0) +
+                       (filterShown_ ? kFilterPanelW + kPanelGap : 0) +
+                       (envelopeShown_ ? kEnvelopePanelW + kPanelGap : 0);
+    return juce::jmax(sampler_tiles::kMinFaceplateWidth,
+                      sampler_tiles::kSlotFrame + kPanelGap + panels);
 }
 
 void PolySynthUI::resized() {
     // Padded at the sides only: the header and the voice-mode footer already frame the panels.
     auto b = getLocalBounds().reduced(kPanelGap, 0);
-    oscPanel_ = {};
-    oscTabs_ = {};
-    if (oscShown_) {
-        oscPanel_ = b.removeFromLeft(kOscPanelW);
+    oscPanel_ = filterPanel_ = envelopePanel_ = polesCaption_ = {};
+    oscTabs_ = filterTabs_ = filterDots_ = envelopeTabs_ = {};
+    // The last panel shown takes what is left.
+    const auto takePanel = [&b](int width, bool last) {
+        const auto panel = last ? b : b.removeFromLeft(width);
         b.removeFromLeft(kPanelGap);
-    }
-    filterPanel_ = b.removeFromLeft(kFilterPanelW);
-    b.removeFromLeft(kPanelGap);
-    envelopePanel_ = b;
+        return panel;
+    };
+    if (oscShown_)
+        oscPanel_ = takePanel(kOscPanelW, !filterShown_ && !envelopeShown_);
+    if (filterShown_)
+        filterPanel_ = takePanel(kFilterPanelW, !envelopeShown_);
+    if (envelopeShown_)
+        envelopePanel_ = b;
 
     if (oscShown_) {
         layoutOscPanel();
         layoutVoicePanel();
     }
-    layoutFilterPanel();
-    layoutEnvelopePanel();
+    if (filterShown_)
+        layoutFilterPanel();
+    if (envelopeShown_)
+        layoutEnvelopePanel();
     // Placing tiles shows every one; the tabs then hide the unselected ones.
     refreshOscPanel();
     refreshFilterPanel();
@@ -796,7 +815,7 @@ void PolySynthUI::paint(juce::Graphics& g) {
     };
     tab(oscTabs_[0], "OSC", showsOsc(), false);
     tab(oscTabs_[1], "VOICE", showsVoice(), false);
-    for (int f = 0; f < kNumFilters; ++f) {
+    for (int f = 0; f < kNumFilters && filterShown_; ++f) {
         const auto i = static_cast<size_t>(f);
         tab(filterTabs_[i], "FILTER " + juce::String(f + 1), f == selectedFilter_, true);
         dot(filterDots_[i], filterEnabled_[i]);

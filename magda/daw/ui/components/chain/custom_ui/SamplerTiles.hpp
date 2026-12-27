@@ -19,6 +19,10 @@ namespace magda::daw::ui::sampler_tiles {
 
 constexpr int kWidth = 64;
 constexpr int kGap = 4;
+/// A faceplate with its panels hidden keeps this much, so the header's preset box and name fit.
+constexpr int kMinFaceplateWidth = 300;
+/// What the slot's frame takes from the content width it asks a faceplate for.
+constexpr int kSlotFrame = 12;
 constexpr int kMaxHeight = 48;  ///< The grid's text tile, so these read as its cells.
 
 /// A value box that sits inside a painted tile: no frame or fill of its own.

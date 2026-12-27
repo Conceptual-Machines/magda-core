@@ -657,7 +657,7 @@ int RackComponent::headerWidth() const {
            (faceplate ? FACEPLATE_WIDTH : 0) + (viewHost_ ? viewHost_->shownWidth() : 0);
 }
 
-bool RackComponent::togglesInSidebar() const {
+bool RackComponent::headerTooNarrow() const {
     const bool faceplate = multiband_ && faceplateShown_;
     return !collapsed_ && !bandsShown_ && !faceplate &&
            (viewHost_ == nullptr || viewHost_->shownWidth() == 0);
@@ -755,7 +755,6 @@ void RackComponent::resizedContent(juce::Rectangle<int> contentArea) {
     macroButton_->setVisible(true);
     levelMeter_.setVisible(true);
 
-    shellRows_.sidebar = contentArea.removeFromLeft(SIDEBAR_WIDTH);
     layoutSidebar(shellRows_.sidebar);
     if (bandsShown)
         layoutChainList(contentArea.removeFromLeft(CHAIN_LIST_WIDTH));
@@ -852,21 +851,28 @@ void RackComponent::layoutSideStrip(juce::Rectangle<int> strip) {
 
 void RackComponent::layoutSidebar(juce::Rectangle<int> bar) {
     auto area = bar.reduced(0, 6);
-    const auto size = getHeaderButtonSize();
+    // A short rack with many views tightens its buttons rather than running past its foot.
+    constexpr int kRuleHeight = 9, kSelectorHeight = 16;
+    const auto views = static_cast<int>(viewToggles_.size());
+    const int buttons = 4 + (multiband_ ? 1 : 0) + views;
+    const int rules = views > 0 ? 2 : 1;
+    const int room = area.getHeight() - rules * kRuleHeight -
+                     (selector_ != nullptr && !multiband_ ? kSelectorHeight : 0);
+    const int pitch =
+        juce::jmin(getHeaderButtonSize().y + getHeaderButtonGap(), juce::jmax(1, room / buttons));
+    const auto size = getHeaderButtonSize().withY(juce::jmin(getHeaderButtonSize().y, pitch));
     const auto place = [&](juce::Component& toggle) {
-        toggle.setBounds(area.removeFromTop(size.y).withSizeKeepingCentre(size.x, size.y));
+        toggle.setBounds(
+            area.removeFromTop(pitch).withHeight(size.y).withSizeKeepingCentre(size.x, size.y));
         toggle.setVisible(true);
-        area.removeFromTop(getHeaderButtonGap());
     };
     const auto placeRule = [&] {
-        return area.removeFromTop(9).withSizeKeepingCentre(bar.getWidth() - 12, 1);
+        return area.removeFromTop(kRuleHeight).withSizeKeepingCentre(bar.getWidth() - 12, 1);
     };
     modulationRule_ = viewRule_ = {};
-    if (togglesInSidebar()) {
-        place(*macroButton_);
-        place(*modButton_);
-        modulationRule_ = placeRule();
-    }
+    place(*macroButton_);
+    place(*modButton_);
+    modulationRule_ = placeRule();
     faceplateToggle_->setVisible(multiband_);
     for (auto* toggle : {listToggle_.get(), faceplateToggle_.get(), chainToggle_.get()})
         if (toggle != faceplateToggle_.get() || multiband_)
@@ -881,32 +887,21 @@ void RackComponent::layoutSidebar(juce::Rectangle<int> bar) {
         selector_->setVisible(!multiband_);
         // Centred on the strip as painted: it fills 2px left of the bar, and ends in a 1px rule.
         const auto strip = bar.withLeft(bar.getX() - 2).withTrimmedRight(1);
-        selector_->setBounds(strip.reduced(4, 0).withY(area.getBottom() - 16).withHeight(16));
+        selector_->setBounds(strip.reduced(4, 0)
+                                 .withY(area.getBottom() - kSelectorHeight)
+                                 .withHeight(kSelectorHeight));
     }
 }
 
 void RackComponent::resizedHeaderExtra(juce::Rectangle<int>& headerArea) {
-    shellRows_.headerSeparatorLeft = shellRows_.headerSeparatorPreset = {};
-    const bool sidebarOnly = togglesInSidebar();
+    shellRows_.headerSeparatorPreset = {};
     // An open side panel widens the header enough for the preset box and the name.
-    const bool roomForPreset = !sidebarOnly || getLeftPanelsWidth() > 0;
+    const bool roomForPreset = !headerTooNarrow() || getLeftPanelsWidth() > 0;
     presetSelector_->setVisible(roomForPreset);
     if (!roomForPreset) {
         shellRows_.midiLed = headerArea.withSizeKeepingCentre(7, 7);
         headerArea = {};
         return;
-    }
-    const auto placeLeft = [this, &headerArea](juce::Component& button) {
-        const auto size = getHeaderButtonSize();
-        button.setBounds(headerArea.removeFromLeft(size.x).withSizeKeepingCentre(size.x, size.y));
-        headerArea.removeFromLeft(getHeaderButtonGap());
-    };
-    if (!sidebarOnly) {
-        placeLeft(*macroButton_);
-        placeLeft(*modButton_);
-        // The separator carries its own 6px margins in place of the last gap.
-        headerArea.setLeft(headerArea.getX() - getHeaderButtonGap());
-        shellRows_.headerSeparatorLeft = headerArea.removeFromLeft(13).withSizeKeepingCentre(1, 14);
     }
     // The preset box stands before the name between separators, as on a device (#3234).
     const int width = juce::jmin(presetSelector_->getPreferredWidth(), headerArea.getWidth() / 2);

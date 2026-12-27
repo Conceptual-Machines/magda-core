@@ -3873,6 +3873,8 @@ TEST_CASE("A sequencer's hidden time bend survives a project roundtrip",
     device.pluginId = "internal.sequencer";
     device.format = PluginFormat::Internal;
     device.timeBendShown = false;
+    device.filterPanelShown = false;
+    device.envelopePanelShown = false;
     REQUIRE(trackManager.addDeviceToTrack(trackId, device) != INVALID_DEVICE_ID);
 
     ProjectInfo info;
@@ -3882,7 +3884,10 @@ TEST_CASE("A sequencer's hidden time bend survives a project roundtrip",
     const auto* track = trackManager.getTrack(trackId);
     REQUIRE(track != nullptr);
     REQUIRE(track->chain.fxChainElements.size() == 1);
-    CHECK_FALSE(getDevice(track->chain.fxChainElements[0]).timeBendShown);
+    const auto& loaded = getDevice(track->chain.fxChainElements[0]);
+    CHECK_FALSE(loaded.timeBendShown);
+    CHECK_FALSE(loaded.filterPanelShown);
+    CHECK_FALSE(loaded.envelopePanelShown);
 }
 
 TEST_CASE("Device channel counts survive a project roundtrip", "[project][serialization][device]") {
