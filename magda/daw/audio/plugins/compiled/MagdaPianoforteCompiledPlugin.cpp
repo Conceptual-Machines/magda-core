@@ -76,12 +76,12 @@ MagdaPianoforteCompiledPlugin::voiceSlotInfos() const {
 
 std::vector<MagdaPianoforteCompiledPlugin::HostSlotInfo> MagdaPianoforteCompiledPlugin::slotInfos()
     const {
-    // The voices leave the dsp hot, so Gain takes the range of the original Level control.
+    // The voices leave the dsp hot, so Gain only turns them down.
     auto infos = MagdaCompiledPolyInstrument::slotInfos();
     auto& gain = infos.back();
     gain.minValue = -36.0f;
     gain.maxValue = 0.0f;
-    gain.defaultValue = -18.0f;
+    gain.defaultValue = 0.0f;
     return infos;
 }
 

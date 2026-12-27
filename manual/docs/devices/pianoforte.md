@@ -37,7 +37,7 @@ While the pedal is down, the strings you do not play also resonate. **Sympatheti
 | **Width** | 0 to 100% | 62% | Stereo width of the keyboard |
 | **Octave** | -2 to +2 | 0 | Octave shift. Notes shifted outside the piano's range do not sound |
 | **Sympathetic** | 0 to 100% | 45% | Level of the resonance from the other strings |
-| **Gain** | -36 to 0 dB | -18 | Output level |
+| **Gain** | -36 to 0 dB | 0 | Output level |
 
 ## Credits
 
