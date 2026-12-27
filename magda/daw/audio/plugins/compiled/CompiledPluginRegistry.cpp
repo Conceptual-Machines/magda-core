@@ -46,6 +46,7 @@ const CompiledPluginSpec& getMagdaTomSpec();
 const CompiledPluginSpec& getMagdaMarimbaSpec();
 const CompiledPluginSpec& getMagdaDjembeSpec();
 const CompiledPluginSpec& getMagdaBellSpec();
+const CompiledPluginSpec& getMagdaPianoforteSpec();
 
 namespace {
 
@@ -60,7 +61,7 @@ const CompiledPluginSpec* const kAllSpecs[] = {
     &getMagdaUtilitySpec(),    &getMagdaPolySynthSpec(),  &getMagdaFMSpec(),
     &getMagdaKickSpec(),       &getMagdaSnareSpec(),      &getMagdaClapSpec(),
     &getMagdaHatSpec(),        &getMagdaTomSpec(),        &getMagdaMarimbaSpec(),
-    &getMagdaDjembeSpec(),     &getMagdaBellSpec(),
+    &getMagdaDjembeSpec(),     &getMagdaBellSpec(),       &getMagdaPianoforteSpec(),
 };
 
 }  // namespace

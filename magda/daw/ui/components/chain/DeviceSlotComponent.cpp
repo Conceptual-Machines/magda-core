@@ -1069,6 +1069,12 @@ void DeviceSlotComponent::createFaceplateSlotControls() {
             control.dropdown = std::make_unique<juce::ComboBox>();
         }
         addChildComponent(*control.component());
+        if (spec->captionsFaceplateSlots && param != nullptr) {
+            control.caption = std::make_unique<juce::Label>(juce::String(), param->name);
+            control.caption->setFont(FontManager::getInstance().getUIFont(10.5f));
+            control.caption->setBorderSize({});
+            addChildComponent(*control.caption);
+        }
         faceplateSlotControls_.push_back(std::move(control));
     }
     refreshFaceplateSlotControls();
@@ -1142,12 +1148,23 @@ void DeviceSlotComponent::layoutFaceplateSlotControls() {
     for (const auto& control : faceplateSlotControls_) {
         auto* component = control.component();
         component->setVisible(faceplateUp && faceplateSlotShown(control));
+        if (control.caption != nullptr)
+            control.caption->setVisible(component->isVisible());
         if (!component->isVisible())
             continue;
         if (strip.isEmpty()) {
             auto panel = compiledPanel_->component().getBounds();
             strip = panel.removeFromTop(kStripHeight);
             compiledPanel_->component().setBounds(panel.withTrimmedTop(4));
+        }
+        if (control.caption != nullptr) {
+            control.caption->setColour(juce::Label::textColourId,
+                                       ActiveTheme::getColour(ActiveTheme::DEVICE_DIM));
+            strip.removeFromLeft(8);
+            control.caption->setBounds(
+                strip.removeFromLeft(juce::GlyphArrangement::getStringWidthInt(
+                                         control.caption->getFont(), control.caption->getText()) +
+                                     8));
         }
         const int width = faceplateSlotControlWidth(control);
         component->setBounds(strip.removeFromLeft(width).withSizeKeepingCentre(width, 24));
@@ -2287,8 +2304,11 @@ void DeviceSlotComponent::mouseDrag(const juce::MouseEvent& e) {
 }
 
 void DeviceSlotComponent::resizedCollapsed(juce::Rectangle<int>& area) {
-    for (const auto& control : faceplateSlotControls_)
+    for (const auto& control : faceplateSlotControls_) {
         control.component()->setVisible(false);
+        if (control.caption != nullptr)
+            control.caption->setVisible(false);
+    }
     layoutCollapsedDeviceSlotControls(
         area, collapsedMeterArea_, traits_, device_, isInternalDevice(),
         {.levelMeter = stripsAnalysisChrome() ? nullptr : &levelMeter_,
@@ -2821,6 +2841,11 @@ void DeviceSlotComponent::setupCustomUILinking() {
             [this]() { return std::optional{resolveCurveLinkContext()}; });
         compiledPanel_->setOnExpandRequested(
             [this](juce::Component& part) { toggleFaceplateExpanded(&part); });
+        compiledPanel_->setOnAudition([this](const juce::MidiMessage& message) {
+            auto* engine = magda::TrackManager::getInstance().getAudioEngine();
+            if (engine != nullptr && nodePath_.isValid())
+                engine->audition(nodePath_.trackId, message);
+        });
         compiledPanel_->setOnPageRequested([this](int page) {
             if (paramGrid_ != nullptr && paramGrid_->onPageSelected)
                 paramGrid_->onPageSelected(page);

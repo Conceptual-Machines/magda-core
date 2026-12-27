@@ -111,6 +111,7 @@ set(TEST_SOURCES
     devices/test_mpe_per_voice.cpp
     # An idle instrument skips its render, exactly (#2786)
     devices/test_instrument_idle.cpp
+    devices/test_pianoforte.cpp
     devices/test_polysynth_fresh.cpp
     devices/test_keys.cpp
     devices/test_device_sdk_handles.cpp

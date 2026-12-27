@@ -207,7 +207,7 @@ On a [Faust](../devices/effects.md#faust-custom-dsp) device the panel writes DSP
 
 | Device | What the agent writes |
 |--------|-----------------------|
-| **MAGDA sound generators** — [Poly Synth](../devices/poly-synth.md), [FM0](../devices/fm0.md), the [Drum Kit](../devices/drum-kit.md) voices (Kick, Snare, Hat, Tom, Clap), the [Physical Models](../devices/physical-models.md) (Marimba, Djembe, Bell), and the [Mutable Instruments ports](../devices/mutable.md) Materia and Halo | Any of the device's own parameters |
+| **MAGDA sound generators** — [Poly Synth](../devices/poly-synth.md), [FM0](../devices/fm0.md), the [Drum Kit](../devices/drum-kit.md) voices (Kick, Snare, Hat, Tom, Clap), the [Physical Models](../devices/physical-models.md) (Marimba, Djembe, Bell), [Pianoforte](../devices/pianoforte.md), and the [Mutable Instruments ports](../devices/mutable.md) Materia and Halo | Any of the device's own parameters |
 | **[Step Sequencer](../devices/step-sequencer.md)** and **[Poly Sequencer](../devices/poly-sequencer.md)** | A pattern rather than a preset |
 | **[Faust](../devices/effects.md#faust-custom-dsp)** and **[Faust Instrument](../devices/faust-instrument.md)** | DSP code — the prompt reads *describe an effect or instrument...* |
 | **Third-party plugins** | The parameters you nominate — see [below](#ai-sound-design-for-third-party-plugins) |

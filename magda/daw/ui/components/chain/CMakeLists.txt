@@ -88,6 +88,8 @@ target_sources(magda_daw_app PRIVATE
     compiled/DevicePresentationRegistry.cpp
     compiled/MagdaDriveCurveView.cpp
     custom_ui/KeysUI.cpp
+    custom_ui/PianoforteUI.cpp
+    custom_ui/PianoKeyboardPanel.cpp
     custom_ui/ToneGeneratorUI.cpp
     custom_ui/SamplerEnvelopeView.cpp
     custom_ui/SamplerUI.cpp
