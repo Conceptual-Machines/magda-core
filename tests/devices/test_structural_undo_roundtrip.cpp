@@ -445,6 +445,17 @@ TEST_CASE("Undoing a track deletion puts back the routing it swept up",
     const auto compressor = tm.addDeviceToTrack(ducked, effect("Compressor"));
     tm.setSidechainSource(compressor, auxId, SidechainConfig::Type::Audio);
 
+    // A source's settings come back with it, not only the track it names (#3757).
+    const auto gate = tm.addDeviceToTrack(ducked, effect("Gate"));
+    tm.setSidechainSource(gate, auxId, SidechainConfig::Type::MIDI);
+    tm.setSidechainNoteRange(gate, 36, 38);
+    const auto rackPath = ChainNodePath::rack(ducked, tm.addRackToTrack(ducked, "Rack"));
+    auto rackSource = SidechainConfig{};
+    rackSource.type = SidechainConfig::Type::MIDI;
+    rackSource.sourceTrackId = auxId;
+    rackSource.noteLow = 36;
+    REQUIRE(tm.setSidechainConfigByPath(rackPath, rackSource));
+
     const auto* senderTrack = tm.getTrack(sender);
     REQUIRE(senderTrack != nullptr);
     REQUIRE(senderTrack->sends.size() == 1);

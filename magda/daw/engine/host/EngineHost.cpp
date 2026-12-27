@@ -701,8 +701,10 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         session_->forEachNoteOnTap([this](const engine::OpKey& key, engine::NoteOnTap& tap) {
             const auto started = tap.take();
             if (key.role == engine::OpRole::ModulationTap) {
-                if (started.any())
+                if (started.any()) {
                     SidechainTriggerBus::getInstance().triggerNoteOn(key.trackId);
+                    TrackManager::getInstance().triggerMidiNotesStarted(key.trackId, started);
+                }
                 if (tap.takeEnded())
                     TrackManager::getInstance().triggerMidiNotesEnded(key.trackId);
                 return;

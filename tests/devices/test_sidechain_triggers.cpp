@@ -329,6 +329,50 @@ TEST_CASE("MIDI trigger - cross-track sidechain routes source track MIDI",
     bus.clearAll();
 }
 
+TEST_CASE("MIDI trigger - a source's note range filters what restarts the shown modulator",
+          "[sidechain][midi-trigger][3757]") {
+    auto& tm = TrackManager::getInstance();
+    tm.clearAllTracks();
+    auto& bus = SidechainTriggerBus::getInstance();
+    bus.clearAll();
+
+    const TrackId sourceTrackId = tm.createTrack();
+    const TrackId destTrackId = tm.createTrack();
+    DeviceInfo device;
+    device.name = "DestSynth";
+    device.sidechain.type = SidechainConfig::Type::MIDI;
+    device.sidechain.sourceTrackId = sourceTrackId;
+    const DeviceId deviceId = tm.addDeviceToTrack(destTrackId, device);
+    const auto devicePath = ChainNodePath::topLevelDevice(destTrackId, deviceId);
+    tm.addMod(devicePath, 0, ModType::LFO, LFOWaveform::Sine);
+    tm.setModTriggerMode(devicePath, 0, LFOTriggerMode::MIDI);
+    tm.setSidechainNoteRange(deviceId, 36, 36);
+    auto& mod = tm.getDeviceInChainByPath(devicePath)->mods[0];
+
+    const auto tick = [&] { tm.updateAllMods(0.016, 120.0, false, false, false); };
+    const auto engineNote = [&](int note) {
+        bus.triggerNoteOn(sourceTrackId);
+        tm.triggerMidiNotesStarted(sourceTrackId,
+                                   std::bitset<128>{}.set(static_cast<std::size_t>(note)));
+    };
+
+    engineNote(38);
+    tm.triggerMidiNoteOn(sourceTrackId, 40);
+    tick();
+    CHECK(mod.triggerCount == 0);
+
+    engineNote(36);
+    tick();
+    CHECK(mod.triggerCount == 1);
+
+    tm.triggerMidiNoteOn(sourceTrackId, 36);
+    tick();
+    CHECK(mod.triggerCount == 2);
+
+    tm.clearAllTracks();
+    bus.clearAll();
+}
+
 TEST_CASE("MIDI trigger - a note the engine reports restarts the track's own LFO",
           "[sidechain][midi-trigger][3305]") {
     // The path clip and Step Sequencer notes take: the host passes what the
@@ -393,7 +437,7 @@ TEST_CASE("MIDI trigger - looping device mod stops on all-notes-off", "[sidechai
     auto& mod = tm.getDeviceInChainByPath(devicePath)->mods[0];
     mod.rate = 1.0f;
 
-    tm.triggerMidiNoteOn(trackId);
+    tm.triggerMidiNoteOn(trackId, 60);
     tm.updateAllMods(0.1, 120.0, false, false, false);
     REQUIRE(mod.running);
     REQUIRE(mod.phase > 0.0f);
@@ -505,7 +549,7 @@ TEST_CASE("MIDI trigger - another track's notes ending leaves a looping modulato
         sidechain->sourceTrackId = sourceTrackId;
     }
 
-    tm.triggerMidiNoteOn(sourceTrackId);
+    tm.triggerMidiNoteOn(sourceTrackId, 60);
     tm.updateAllMods(0.1, 120.0, false, false, false);
     CHECK(rack->mods[0].running);
     CHECK(device->mods[0].running);
@@ -537,7 +581,7 @@ TEST_CASE("MIDI trigger - looping rack-level mod stops on all-notes-off",
     rack->mods[0].rate = 1.0f;
 
     auto& mod = rack->mods[0];
-    tm.triggerMidiNoteOn(trackId);
+    tm.triggerMidiNoteOn(trackId, 60);
     tm.updateAllMods(0.1, 120.0, false, false, false);
     REQUIRE(mod.running);
     REQUIRE(mod.phase > 0.0f);
@@ -985,7 +1029,7 @@ TEST_CASE("MIDI trigger - an idle one-shot shows its held end value at the cycle
     REQUIRE(mod.phase == Catch::Approx(0.0f));
     CHECK(mod.indicatorPhase() == Catch::Approx(1.0f));
 
-    tm.triggerMidiNoteOn(trackId);
+    tm.triggerMidiNoteOn(trackId, 60);
     tm.updateAllMods(0.25, 120.0, false, false, false);
     REQUIRE(mod.running);
     CHECK(mod.indicatorPhase() == Catch::Approx(mod.phase));

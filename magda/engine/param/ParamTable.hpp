@@ -128,6 +128,10 @@ struct ParamModifier {
     /// since MIDI has no fader to sit either side of.
     magda::ModTapPoint tap = magda::ModTapPoint::PreFx;
 
+    /// The notes of another track that trigger it, inclusive (#3757).
+    int triggerNoteLow = 0;
+    int triggerNoteHigh = 127;
+
     /// The innermost rack chain around it whose notes are delayed (#3578), for a modifier
     /// listening to its own track. Its notes come from that chain's tap, not the track's.
     magda::RackId noteDelayRack = magda::INVALID_RACK_ID;

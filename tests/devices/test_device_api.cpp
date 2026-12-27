@@ -253,6 +253,16 @@ TEST_CASE("Path-addressed sidechains validate, retain disabled sources, and undo
     CHECK_FALSE(rackView->capabilities.gain);
     CHECK_FALSE(rackView->capabilities.listen);
     CHECK(rackView->capabilities.channelMappings.empty());
+    CHECK(rackView->capabilities.noteRange);
+
+    SidechainPatch rackNotes;
+    rackNotes.sourceEndpointId = std::optional<juce::String>{"track:" + juce::String(sourceTrack)};
+    rackNotes.type = SidechainConfig::Type::MIDI;
+    rackNotes.noteLow = 36;
+    rackNotes.noteHigh = 38;
+    REQUIRE(api.setSidechain(rackPath, rackNotes).status == SetSidechainStatus::Applied);
+    CHECK(tracks.getRackByPath(rackPath)->sidechain.noteLow == 36);
+    CHECK(tracks.getRackByPath(rackPath)->sidechain.noteHigh == 38);
 
     SidechainPatch unsupportedGain;
     unsupportedGain.gainDb = 0.0f;

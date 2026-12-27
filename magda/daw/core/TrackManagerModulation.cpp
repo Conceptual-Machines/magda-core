@@ -754,9 +754,15 @@ void TrackManager::removeModPage(const ChainNodePath& path) {
         notifyTrackDevicesChanged(path.trackId);
 }
 
-void TrackManager::triggerMidiNoteOn(TrackId trackId) {
+void TrackManager::triggerMidiNoteOn(TrackId trackId, int noteNumber) {
     std::scoped_lock lock(midiTriggerMutex_);
     pendingMidiNoteOns_[trackId]++;
+    pendingMidiNotes_[trackId].set(static_cast<std::size_t>(std::clamp(noteNumber, 0, 127)));
+}
+
+void TrackManager::triggerMidiNotesStarted(TrackId trackId, const std::bitset<128>& notes) {
+    std::scoped_lock lock(midiTriggerMutex_);
+    pendingMidiNotes_[trackId] |= notes;
 }
 
 const ModInfo* TrackManager::getModById(TrackId trackId, ModId modId) const {
@@ -827,11 +833,13 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
     // Snapshot MIDI trigger counts (thread-safe)
     std::map<TrackId, int> noteOnsThisTick;
     std::map<TrackId, int> noteOffsThisTick;
+    std::map<TrackId, std::bitset<128>> notesThisTick;
     std::set<TrackId> notesEndedThisTick;
     {
         std::scoped_lock lock(midiTriggerMutex_);
         noteOnsThisTick.swap(pendingMidiNoteOns_);
         noteOffsThisTick.swap(pendingMidiNoteOffs_);
+        notesThisTick.swap(pendingMidiNotes_);
         notesEndedThisTick.swap(pendingMidiNotesEnded_);
     }
 
@@ -905,6 +913,19 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
         // The engine's notes ending, clip and Step Sequencer ones included (#3305).
         midiAllNotesOffTracks.insert(notesEndedThisTick.begin(), notesEndedThisTick.end());
     }
+
+    // Whether a source's track started a note the source passes.
+    const auto sourceTriggered = [&](const SidechainConfig& source) {
+        if (!source.filtersNotes())
+            return midiNoteOnTracks.contains(source.sourceTrackId);
+        const auto notes = notesThisTick.find(source.sourceTrackId);
+        if (notes == notesThisTick.end())
+            return false;
+        for (int note = 0; note < 128; ++note)
+            if (notes->second.test(static_cast<std::size_t>(note)) && source.passesNote(note))
+                return true;
+        return false;
+    };
 
     // Lambda to update a single mod's phase and value.
     // Returns true if 'running' state changed (needs assignment sync).
@@ -1135,7 +1156,7 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
             if (device.sidechain.isActive()) {
                 auto srcId = device.sidechain.sourceTrackId;
                 // Replace self triggers with source track's MIDI triggers
-                deviceMidiTriggered = midiNoteOnTracks.count(srcId) > 0;
+                deviceMidiTriggered = sourceTriggered(device.sidechain);
                 // Another track's releases stop nothing (PlanExecutor::feedNoteTriggers).
                 deviceMidiNoteOff = false;
 
@@ -1167,7 +1188,7 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
             // contents, and its contents take none from it (ModSources.cpp).
             if (rack.sidechain.isActive()) {
                 const auto srcId = rack.sidechain.sourceTrackId;
-                rackMidiTriggered = midiNoteOnTracks.count(srcId) > 0;
+                rackMidiTriggered = sourceTriggered(rack.sidechain);
                 rackMidiNoteOff = false;
                 if (srcId >= 0 && srcId < kMaxBusTracks)
                     rackAudioPeak = audioPeakLevels[srcId];

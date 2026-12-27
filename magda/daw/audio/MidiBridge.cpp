@@ -221,7 +221,7 @@ bool MidiBridge::injectMidiToTrack(TrackId trackId, const juce::MidiMessage& msg
     if (msg.isNoteOn()) {
         if (auto* meters = meters_.load(std::memory_order_acquire))
             meters->midiActivity.triggerActivity(trackId);
-        TrackManager::getInstance().triggerMidiNoteOn(trackId);
+        TrackManager::getInstance().triggerMidiNoteOn(trackId, msg.getNoteNumber());
     } else if (msg.isNoteOff()) {
         TrackManager::getInstance().triggerMidiNoteOff(trackId);
     }
@@ -549,7 +549,7 @@ void MidiBridge::handleIncomingMidiMessage(juce::MidiInput* source,
             if (message.isNoteOn()) {
                 if (auto* meters = meters_.load(std::memory_order_acquire))
                     meters->midiActivity.triggerActivity(trackId);
-                TrackManager::getInstance().triggerMidiNoteOn(trackId);
+                TrackManager::getInstance().triggerMidiNoteOn(trackId, message.getNoteNumber());
             } else if (message.isNoteOff()) {
                 TrackManager::getInstance().triggerMidiNoteOff(trackId);
             }
@@ -631,7 +631,7 @@ void MidiBridge::broadcastSynthesizedNote(const juce::String& sourceDeviceId, in
         if (isNoteOn) {
             if (auto* meters = meters_.load(std::memory_order_acquire))
                 meters->midiActivity.triggerActivity(trackId);
-            TrackManager::getInstance().triggerMidiNoteOn(trackId);
+            TrackManager::getInstance().triggerMidiNoteOn(trackId, noteNumber);
         } else {
             TrackManager::getInstance().triggerMidiNoteOff(trackId);
         }

@@ -1679,30 +1679,27 @@ void PlanExecutor::feedNoteTriggers(std::size_t op, const juce::MidiBuffer& midi
     if (auto* tap = midiTapForOp_[op]; tap != nullptr)
         tap->write(midi, block);
 
-    // The block's first note, settled before anything is fed. A cross-track listener takes one
-    // trigger for the block rather than one per note, at that note's sample.
-    int firstNoteOn = -1;
-    float firstVelocity = 1.0f;
-    for (const auto metadata : midi)
-        if (metadata.getMessage().isNoteOn()) {
-            firstNoteOn = metadata.samplePosition;
-            firstVelocity = metadata.getMessage().getFloatVelocity();
-            break;
-        }
-
     for (const auto index : modSourceForOp_[op]) {
+        const auto& modifier = table.modifiers[static_cast<std::size_t>(index)];
         if (mods.listensFor(index, table) != ModListen::Midi ||
-            !hearsNotesAt(table.modifiers[static_cast<std::size_t>(index)], plan_->ops[op].key))
+            !hearsNotesAt(modifier, plan_->ops[op].key))
             continue;
 
         // A modifier living somewhere else is following this track rather than
         // playing it. The note-counting path refuses it by design, so a trigger
         // is the only door it has, and there is no note-off half: the gate is
-        // left alone so the modifier runs its full cycle after a hit.
+        // left alone so the modifier runs its full cycle after a hit. It takes one trigger
+        // for the block, at the first note its source passes.
         if (mods.drivenFromElsewhere(index, table)) {
-            if (firstNoteOn >= 0)
-                mods.queueNote(index, table, block, firstNoteOn, ModNote::Trigger, -1,
-                               firstVelocity);
+            for (const auto metadata : midi) {
+                const auto message = metadata.getMessage();
+                if (!message.isNoteOn() || message.getNoteNumber() < modifier.triggerNoteLow ||
+                    message.getNoteNumber() > modifier.triggerNoteHigh)
+                    continue;
+                mods.queueNote(index, table, block, metadata.samplePosition, ModNote::Trigger, -1,
+                               message.getFloatVelocity());
+                break;
+            }
             continue;
         }
 
