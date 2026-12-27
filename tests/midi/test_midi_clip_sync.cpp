@@ -538,6 +538,56 @@ TEST_CASE("Without a bend every note plays where it is written", "[midi][timeben
     CHECK(played[0].startBeat == 0.5);
 }
 
+TEST_CASE("A note's strikes are its first and the ones after it", "[midi][timebend]") {
+    using namespace magda;
+
+    auto& cm = ClipManager::getInstance();
+    cm.clearAllClips();
+    const ClipId clipId = cm.createMidiClipBeats(1, 0.0, 4.0);
+    REQUIRE(cm.addMidiNote(clipId, {64, 100, 1.0, 0.25}));
+
+    auto strikes = noteStrikes(*cm.getClip(clipId), 4.0);
+    REQUIRE(strikes.first.size() == 1);
+    CHECK(strikes.first[0] == 1.0);
+    CHECK(strikes.repeats.empty());
+
+    auto bend = sdk::sequencer::makeTimeBend(sdk::sequencer::TimeBendShape::ThereAndBack);
+    bend.on = true;
+    cm.setTimeBend(clipId, bend);
+    strikes = noteStrikes(*cm.getClip(clipId), 4.0);
+    REQUIRE(strikes.first[0].has_value());
+    CHECK(*strikes.first[0] == Catch::Approx(0.5).margin(1e-6));
+    REQUIRE(strikes.repeats.size() == 1);
+    CHECK(strikes.repeats[0].noteIndex == 0);
+    CHECK(strikes.repeats[0].startBeat == Catch::Approx(3.5).margin(1e-6));
+
+    // Asked for one beat, the answer is the same, on a cycle's edge and past the clip too.
+    for (const auto shape :
+         {sdk::sequencer::TimeBendShape::ThereAndBack, sdk::sequencer::TimeBendShape::Backwards,
+          sdk::sequencer::TimeBendShape::HoldThenCatchUp}) {
+        auto shaped = sdk::sequencer::makeTimeBend(shape);
+        shaped.on = true;
+        shaped.cycles = 2;
+        cm.setTimeBend(clipId, shaped);
+        for (const double beat : {0.0, 0.3, 1.0, 2.0, 2.7, 3.9, 5.0}) {
+            auto probe = *cm.getClip(clipId);
+            probe.midiNotes[0].startBeat = beat;
+            const auto expected = playedNotes(probe, 4.0);
+            const auto actual = strikesAt(probe, beat, 4.0);
+            CAPTURE(beat);
+            REQUIRE(actual.size() == expected.size());
+            for (size_t i = 0; i < actual.size(); ++i)
+                CHECK(actual[i] == Catch::Approx(expected[i].startBeat).margin(1e-6));
+        }
+    }
+
+    // A curve that starts halfway up never reaches the note.
+    bend.setCurve(std::vector<sdk::CurvePointData>{{.phase = 0.0f, .value = 0.5f},
+                                                   {.phase = 1.0f, .value = 1.0f}});
+    cm.setTimeBend(clipId, bend);
+    CHECK_FALSE(noteStrikes(*cm.getClip(clipId), 4.0).first[0].has_value());
+}
+
 TEST_CASE("Baking writes what the bend plays, turns it off, and undoes exactly",
           "[midi][commands][timebend]") {
     using namespace magda;

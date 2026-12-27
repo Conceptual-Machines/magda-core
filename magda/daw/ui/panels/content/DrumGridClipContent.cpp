@@ -33,6 +33,7 @@
 #include "project/ProjectManager.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
 #include "ui/components/common/SvgButton.hpp"
+#include "ui/components/pianoroll/BentNoteMarks.hpp"
 #include "ui/components/pianoroll/MidiDrawerComponent.hpp"
 #include "ui/components/pianoroll/MidiEditTool.hpp"
 #include "ui/components/pianoroll/NoteComponent.hpp"
@@ -163,6 +164,7 @@ class DrumGridClipGrid : public juce::Component,
         if (timeSigNumerator_ != numerator || timeSigDenominator_ != denominator) {
             timeSigNumerator_ = numerator;
             timeSigDenominator_ = denominator;
+            updateNoteComponentBounds();  // a bend's cycle is counted in bars
             repaint();
         }
     }
@@ -332,12 +334,20 @@ class DrumGridClipGrid : public juce::Component,
         if (rowIndex < 0)
             return;
 
-        int x = beatToPixel(clipBeatToDisplayBeat(beat));
-        int y = rowIndex * rowHeight_;
-        int w = juce::jmax(4, static_cast<int>(length * pixelsPerBeat_));
-        int h = rowHeight_ - 2;
+        const auto strikes = strikesFor(beat);
+        const double first = strikes.empty() ? beat : strikes.front();
+        note->setPlayedOffset(first - beat);
 
-        note->setBounds(x, y + 1, w, h);
+        // A moved hit keeps its pad; a resized one shows its length.
+        auto bounds = hitBounds(first, rowIndex);
+        if (std::abs(length - note->getLengthBeats()) > 1.0e-9)
+            bounds.setWidth(juce::jmax(4, static_cast<int>(length * pixelsPerBeat_)));
+        note->setBounds(bounds);
+        std::vector<juce::Rectangle<int>> further;
+        for (size_t i = 1; i < strikes.size(); ++i)
+            further.push_back(hitBounds(strikes[i], rowIndex));
+        bentMarks_.place(*note, hitBounds(beat, rowIndex), further);
+        repaint();
     }
 
     void setCopyDragPreview(double beat, int noteNumber, double length, juce::Colour colour,
@@ -366,8 +376,9 @@ class DrumGridClipGrid : public juce::Component,
             previewNote.noteNumber = ghostNote;
             previewNote.lengthBeats = ghostLength;
             magda::ClipOperations::normaliseMidiNote(previewNote);
-            copyDragGhosts_.push_back(
-                {previewNote.startBeat, previewNote.noteNumber, previewNote.lengthBeats, colour});
+            for (const double strike : strikesFor(previewNote.startBeat))
+                copyDragGhosts_.push_back(
+                    {strike, previewNote.noteNumber, previewNote.lengthBeats, colour});
         };
 
         // Ghost for the dragged note
@@ -603,6 +614,8 @@ class DrumGridClipGrid : public juce::Component,
             }
         }
 
+        bentMarks_.paint(g);
+
         // Draw copy drag ghost previews
         for (const auto& ghost : copyDragGhosts_) {
             int rowIndex = findRowForNote(ghost.noteNumber);
@@ -762,9 +775,17 @@ class DrumGridClipGrid : public juce::Component,
 
     void mouseDown(const juce::MouseEvent& e) override {
         isEditCursorClick_ = false;
+        pressedMark_ = nullptr;
 
         if (!padRows_ || padRows_->empty() || clipId_ == magda::INVALID_CLIP_ID)
             return;
+
+        if (e.mods.isPopupMenu() ||
+            magda::EditToolState::midiEditor().getTool() != magda::EditTool::Erase) {
+            pressedMark_ = bentMarks_.press(e);
+            if (pressedMark_ != nullptr)
+                return;
+        }
 
         // Right-click context menu
         if (e.mods.isPopupMenu()) {
@@ -923,6 +944,11 @@ class DrumGridClipGrid : public juce::Component,
     }
 
     void mouseDrag(const juce::MouseEvent& e) override {
+        if (pressedMark_ != nullptr) {
+            pressedMark_->mouseDrag(e);
+            return;
+        }
+
         if (isEditCursorClick_)
             return;
 
@@ -967,6 +993,11 @@ class DrumGridClipGrid : public juce::Component,
             return;
         }
 
+        if (auto pressed = std::exchange(pressedMark_, nullptr); pressed != nullptr) {
+            pressed->mouseUp(e);
+            return;
+        }
+
         // Grid line click -> set edit cursor position
         if (isEditCursorClick_) {
             isEditCursorClick_ = false;
@@ -999,6 +1030,7 @@ class DrumGridClipGrid : public juce::Component,
                 if (nc->getBounds().intersects(selectionRect))
                     nc->setSelected(true);
             }
+            bentMarks_.selectIn(selectionRect);
 
             isDragSelecting_ = false;
             emptyClickRow_ = -1;
@@ -1032,11 +1064,23 @@ class DrumGridClipGrid : public juce::Component,
         emptyClickRow_ = -1;
     }
 
+    void mouseDoubleClick(const juce::MouseEvent& e) override {
+        if (const auto* mark = bentMarks_.markAt(e.getPosition()))
+            mark->note->mouseDoubleClick(e);
+    }
+
     void eraseNotesAt(juce::Point<int> position) {
+        if (const auto* mark = bentMarks_.markAt(position)) {
+            auto* note = mark->note;
+            note->setVisible(false);
+            erasedNotes_.push_back(note->getNoteIndex());
+            repaint();
+        }
         for (auto& nc : noteComponents_) {
             if (nc->isVisible() && nc->getBounds().contains(position)) {
                 nc->setVisible(false);
                 erasedNotes_.push_back(nc->getNoteIndex());
+                repaint();  // its bend marks go with it
             }
         }
     }
@@ -1212,6 +1256,8 @@ class DrumGridClipGrid : public juce::Component,
     }
 
     // Rubber band selection state
+    magda::BentNoteMarks bentMarks_;
+    juce::Component::SafePointer<magda::NoteComponent> pressedMark_;  // pressed through a mark
     bool isDragSelecting_ = false;
     bool isErasing_ = false;
     std::vector<size_t> erasedNotes_;
@@ -1728,39 +1774,27 @@ class DrumGridClipGrid : public juce::Component,
     }
 
     void clearNoteComponents() {
+        bentMarks_.clear();
         for (auto& noteComp : noteComponents_)
             removeChildComponent(noteComp.get());
         noteComponents_.clear();
     }
 
-    /// Where the clip's time bend plays its hits, over the written ones it dims (#3044).
-    void paintOverChildren(juce::Graphics& g) override {
+    /// Where the clip's time bend plays a hit written at @p beat.
+    std::vector<double> strikesFor(double beat) const {
         const auto* clip = magda::ClipManager::getInstance().getClip(clipId_);
-        if (clip == nullptr || !padRows_ || !clip->timeBend.isActive())
-            return;
+        if (clip == nullptr)
+            return {beat};
+        return magda::strikesAt(
+            *clip, beat,
+            magda::ProjectManager::getInstance().getCurrentProjectInfo().beatsPerBar());
+    }
 
-        const auto colour = deriveClipInk(clip->colour);
-        const auto beatsPerBar =
-            magda::ProjectManager::getInstance().getCurrentProjectInfo().beatsPerBar();
+    /// A hit's square pad at content beat @p beat, centred in its row.
+    juce::Rectangle<int> hitBounds(double beat, int rowIndex) const {
         const int cell = juce::jmax(4, rowHeight_ - 8);
-        for (const auto& played : magda::playedNotes(*clip, beatsPerBar)) {
-            auto note = clip->midiNotes[played.noteIndex];
-            note.startBeat = played.startBeat;
-            const int rowIndex = findRowForNote(note.noteNumber);
-            if (rowIndex < 0)
-                continue;
-
-            const int x = beatToPixel(clipBeatToDisplayBeat(note.startBeat));
-            const auto rect = juce::Rectangle<float>(
-                static_cast<float>(x + 1),
-                static_cast<float>(rowIndex * rowHeight_ + (rowHeight_ - cell) / 2),
-                static_cast<float>(cell), static_cast<float>(cell));
-            const float alpha = (*padRows_)[static_cast<size_t>(rowIndex)].muted ? 0.35f : 1.0f;
-            g.setColour(colour.withAlpha(0.85f * alpha));
-            g.fillRoundedRectangle(rect, 2.0f);
-            g.setColour(colour.brighter(0.6f).withAlpha(alpha));
-            g.drawRoundedRectangle(rect, 2.0f, 1.0f);
-        }
+        return {beatToPixel(clipBeatToDisplayBeat(beat)) + 1,
+                rowIndex * rowHeight_ + (rowHeight_ - cell) / 2, cell, cell};
     }
 
     void updateNoteComponentBounds() {
@@ -1770,6 +1804,9 @@ class DrumGridClipGrid : public juce::Component,
             return;
 
         const auto noteColour = deriveClipInk(clip->colour);
+        const auto strikes = magda::noteStrikes(
+            *clip, magda::ProjectManager::getInstance().getCurrentProjectInfo().beatsPerBar());
+        bentMarks_.clear();
 
         for (auto& noteComp : noteComponents_) {
             size_t noteIndex = noteComp->getNoteIndex();
@@ -1783,18 +1820,19 @@ class DrumGridClipGrid : public juce::Component,
                 continue;
             }
 
-            // Hits are square pads in their cell; a muted row, or a hit the clip does not play,
-            // dims them.
-            int x = beatToPixel(clipBeatToDisplayBeat(note.startBeat));
-            int y = rowIndex * rowHeight_;
-            const int cell = juce::jmax(4, rowHeight_ - 8);
-            int w = juce::jmax(cell, static_cast<int>(note.lengthBeats * pixelsPerBeat_) - 4);
-            w = juce::jmin(w, cell);
-
-            noteComp->setBounds(x + 1, y + (rowHeight_ - cell) / 2, w, cell);
+            // Hits are square pads in their cell, where the clip's time bend strikes them; a muted
+            // row, or a hit the clip does not play, dims them.
+            const auto played = strikes.first[noteIndex];
+            noteComp->setPlayedOffset(played.value_or(note.startBeat) - note.startBeat);
+            const auto writtenBounds = hitBounds(note.startBeat, rowIndex);
+            noteComp->setBounds(hitBounds(played.value_or(note.startBeat), rowIndex));
+            std::vector<juce::Rectangle<int>> further;
+            for (const auto& repeat : strikes.repeats)
+                if (repeat.noteIndex == noteIndex)
+                    further.push_back(hitBounds(repeat.startBeat, rowIndex));
+            bentMarks_.place(*noteComp, writtenBounds, further);
             noteComp->updateFromNote(note, noteColour);
-            const bool dimmed = (*padRows_)[static_cast<size_t>(rowIndex)].muted ||
-                                clip->timeBend.isActive() ||
+            const bool dimmed = (*padRows_)[static_cast<size_t>(rowIndex)].muted || !played ||
                                 !magda::ClipOperations::midiNotePlays(*clip, note);
             noteComp->setAlpha(dimmed ? 0.35f : 1.0f);
             noteComp->setVisible(true);

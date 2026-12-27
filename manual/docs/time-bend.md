@@ -132,7 +132,7 @@ Above the editor sit **GROOVE** (see [Grooves](#grooves)) and **BAKE**. **BAKE**
 </span>
 </div>
 
-In the [Piano Roll](panels/piano-roll.md), the written notes are dimmed while a bend is in force, and each note is also drawn where it plays. The drawing follows the curve as you drag it.
+In the [Piano Roll](panels/piano-roll.md) and the drum grid, each note is drawn where it plays while a bend is in force, and you click, select and drag it there. A dimmed mark shows where the note is written, and you can click and drag it too. Dragging either one moves the written note, and the bend applies on top. A note the head crosses twice is drawn twice, and both copies work the same way. A note the head never reaches stays dimmed where it is written. The drawing follows the curve as you drag it.
 
 ### Drum Grid Editor
 

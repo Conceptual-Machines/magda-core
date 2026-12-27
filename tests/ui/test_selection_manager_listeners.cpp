@@ -239,3 +239,22 @@ TEST_CASE("SelectionManager - add+remove during notify cancels the deferred add"
 
     sm.removeListener(&outer);
 }
+
+TEST_CASE("Delete in a MIDI editor reaches notes, not the clip around them",
+          "[selection][clips][midi]") {
+    auto& cm = ClipManager::getInstance();
+    auto& sm = SelectionManager::getInstance();
+    cm.clearAllClips();
+    const ClipId clipId = cm.createMidiClipBeats(TrackId{1}, 0.0, 4.0);
+
+    sm.selectNotes(clipId, {0});
+    CHECK_FALSE(sm.deleteWouldLeaveMidiEditor());
+
+    // Deselecting the notes falls back to selecting their clip (#3814).
+    sm.clearNoteSelection();
+    REQUIRE(sm.getSelectedClips().contains(clipId));
+    CHECK(sm.deleteWouldLeaveMidiEditor());
+
+    sm.clearSelection();
+    cm.clearAllClips();
+}
