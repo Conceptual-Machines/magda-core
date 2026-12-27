@@ -773,12 +773,12 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
                 continue;
             }
 
-            // A reading only an envelope has binds nothing on any other kind.
+            // A reading its kind does not have binds nothing.
             const bool named = key.kind == ParamKey::Kind::ModParam && key.index < 0;
             const auto modifier = named ? paramSides_[0].mods.indexOf(modifierOf(key)) : -1;
             if (modifier >= 0 &&
-                (key.index == kModifierOutput ||
-                 params->modifiers[static_cast<std::size_t>(modifier)].kind == ModKind::Adsr)) {
+                ModRuntime::hasReading(params->modifiers[static_cast<std::size_t>(modifier)],
+                                       key.index)) {
                 modTaps_.push_back(BoundValueTap{modifier, tap, key.index});
                 continue;
             }
@@ -1862,20 +1862,6 @@ void PlanExecutor::clearUnboundValueTaps() {
         tap->clear();
 }
 
-float PlanExecutor::modifierReading(const ModRuntime& mods, const ParamTable& table,
-                                    const BoundValueTap& bound) {
-    if (bound.reading == kModifierOutput)
-        return mods.value(bound.index);
-
-    // A switched-off envelope stops advancing, so its state holds the stage it was left in.
-    const auto* state = mods.state(bound.index);
-    if (state == nullptr || !table.modifiers[static_cast<std::size_t>(bound.index)].enabled)
-        return 0.0f;
-
-    return bound.reading == kEnvelopeStage ? static_cast<float>(state->adsr.stage)
-                                           : state->adsr.value;
-}
-
 void PlanExecutor::publishValueTaps(const ParamTable& table, int only) {
     // The position the parameter opens the block at, clamped, which is the same
     // answer a link reading it as a source gets. A knob draws where the value
@@ -1894,7 +1880,7 @@ void PlanExecutor::publishValueTaps(const ParamTable& table, int only) {
     for (const auto& bound : modTaps_) {
         const auto side = sideIn(table.modifierSide, static_cast<std::size_t>(bound.index));
         if (only < 0 || side == only)
-            bound.tap->write(modifierReading(paramSides_[side].mods, table, bound));
+            bound.tap->write(paramSides_[side].mods.reading(bound.index, table, bound.reading));
     }
 }
 

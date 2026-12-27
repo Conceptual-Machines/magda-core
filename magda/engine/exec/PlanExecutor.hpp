@@ -1229,8 +1229,6 @@ class PlanExecutor {
      * invisible one.
      */
     void publishValueTaps(const ParamTable& table, int only);
-    static float modifierReading(const ModRuntime& mods, const ParamTable& table,
-                                 const BoundValueTap& bound);
 
     /// Spend the notes in @p midi on the modifiers listening to @p op's track.
     void feedNoteTriggers(std::size_t op, const juce::MidiBuffer& midi, const BlockInfo& block);

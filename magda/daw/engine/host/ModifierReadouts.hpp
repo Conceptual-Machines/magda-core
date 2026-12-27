@@ -20,10 +20,10 @@ class EngineSession;
 namespace magda::daw::engine_host {
 
 /**
- * @brief The envelopes and followers whose displays follow the engine (#2122).
+ * @brief The modifiers whose displays follow the engine (#2122).
  *
- * An envelope's gate and a follower's source are only known on the audio thread, so the model
- * cannot animate them as it does an LFO. The engine writes each to a ValueTap and the host's
+ * An envelope's gate, a follower's source and an audio trigger are only known on the audio
+ * thread, so the model cannot animate them. The engine writes each to a ValueTap and the host's
  * metering tick copies them into ModInfo, which is what the displays draw. Publishing thread only.
  */
 class ModifierReadouts {
@@ -46,9 +46,8 @@ class ModifierReadouts {
         ChainNodePath path;
         ModId modId = INVALID_MOD_ID;
         ModType type = ModType::Envelope;
-        engine::ParamKey value;
-        /// Read for an envelope only.
-        engine::ParamKey stage;
+        /// The modifier itself; each reading is this at its own index.
+        engine::ParamKey key;
     };
 
     std::vector<Readout> readouts_;

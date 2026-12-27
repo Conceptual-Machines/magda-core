@@ -35,11 +35,14 @@ using ParamId = int;
 constexpr ParamId INVALID_PARAM_ID = -1;
 
 /// What a ModParam key reads when it names the modifier rather than one of its
-/// parameters. Its output is what its links see; the other two are where an envelope is on the
-/// shape as drawn: its level before velocity scales it, and its AdsrStage ordinal.
+/// parameters. Its output is what its links see; the others are what its display draws: an
+/// envelope's or LFO's level on the shape as drawn, before velocity or inversion, an envelope's
+/// AdsrStage ordinal, where an LFO is in its cycle, and how many triggers an LFO has taken.
 constexpr int kModifierOutput = -1;
-constexpr int kEnvelopeLevel = -2;
+constexpr int kModifierLevel = -2;
 constexpr int kEnvelopeStage = -3;
+constexpr int kLfoPhase = -4;
+constexpr int kLfoTriggers = -5;
 
 /** @brief What a parameter is, and whose it is. */
 struct ParamKey {
@@ -85,8 +88,8 @@ struct ParamKey {
     /// The modifier, for Kind::ModParam. A modifier addressed as a source
     /// rather than as a set of parameters leaves @ref index at -1: it names the
     /// modifier itself, which is a thing that produces a value rather than a
-    /// value something can write. The other negative indices read an envelope
-    /// (kEnvelopeLevel, kEnvelopeStage).
+    /// value something can write. The other negative indices are its display's
+    /// readings (kModifierLevel onwards).
     ModId modId = INVALID_MOD_ID;
 
     /// The device's parameter index, the macro's index, or the modifier
