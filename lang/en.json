@@ -934,6 +934,7 @@
     "ahead": "Render ahead",
     "other": "Other",
     "last_30s": "Last 30 s",
+    "deadline": "Deadline",
     "where_callback": "Realtime",
     "where_ahead": "Ahead",
     "where_both": "Both",

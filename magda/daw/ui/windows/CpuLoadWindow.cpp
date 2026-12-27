@@ -17,6 +17,7 @@
 #include "../../engine/ProcessCpuMeter.hpp"
 #include "../../engine/host/RenderLoadShares.hpp"
 #include "../../engine/host/TracksBeingPlayed.hpp"
+#include "ui/panels/CpuDeadlineMark.hpp"
 #include "ui/themes/FontManager.hpp"
 
 namespace magda::daw::ui {
@@ -27,6 +28,11 @@ constexpr int kHistoryWindows = 60;  // 30 s of CallbackLoad's half-second windo
 constexpr int kRowHeight = 22;
 constexpr int kGraphHeight = 140;
 constexpr int kSummaryHeight = 44;
+constexpr int kDeadlineHeadingHeight = 26;
+constexpr int kDeadlineGraphHeight = 96;
+constexpr float kDeadlineGraphTop = 1.5f;  // the share of the deadline at the graph's top edge
+
+using transport::CpuDeadlineMark;
 
 juce::String percent(double share) {
     return juce::String(juce::roundToInt(share * 100.0)) + "%";
@@ -59,6 +65,18 @@ juce::Colour callbackColour() {
 
 juce::Colour aheadColour() {
     return ActiveTheme::getColour(ActiveTheme::ACCENT_INFO);
+}
+
+juce::Colour deadlineColour(float worstBlock, ColourRole inTime) {
+    switch (CpuDeadlineMark::levelOf(worstBlock)) {
+        case CpuDeadlineMark::Level::Missed:
+            return ActiveTheme::getColour(ActiveTheme::STATUS_ERROR);
+        case CpuDeadlineMark::Level::Close:
+            return ActiveTheme::getColour(ActiveTheme::STATUS_WARNING);
+        case CpuDeadlineMark::Level::InTime:
+            break;
+    }
+    return ActiveTheme::getColour(inTime);
 }
 
 /** @brief The tracks and, under each expanded one, its devices. */
@@ -195,7 +213,7 @@ class TrackLoadList : public juce::Component {
     std::set<TrackId> expanded_;
 };
 
-/** @brief The graph, the summary and the list, refreshed from the engine. */
+/** @brief The summary, the two graphs and the list, refreshed from the engine. */
 class CpuLoadView : public juce::Component, private juce::Timer {
   public:
     explicit CpuLoadView(AudioEngine& engine) : engine_(engine) {
@@ -203,7 +221,7 @@ class CpuLoadView : public juce::Component, private juce::Timer {
         viewport_.setViewedComponent(&list_, false);
         viewport_.setScrollBarsShown(true, false);
         addAndMakeVisible(viewport_);
-        setSize(640, 520);
+        setSize(640, 660);
         startTimerHz(10);
     }
 
@@ -211,12 +229,17 @@ class CpuLoadView : public juce::Component, private juce::Timer {
         g.fillAll(ActiveTheme::getColour(ActiveTheme::BACKGROUND));
         paintSummary(g);
         paintGraph(g);
+        paintDeadlineHeading(g);
+        paintDeadlineGraph(g);
     }
 
     void resized() override {
         auto area = getLocalBounds().reduced(10);
         summary_ = area.removeFromTop(kSummaryHeight);
         graph_ = area.removeFromTop(kGraphHeight);
+        area.removeFromTop(10);
+        deadlineHeading_ = area.removeFromTop(kDeadlineHeadingHeight);
+        deadlineGraph_ = area.removeFromTop(kDeadlineGraphHeight);
         area.removeFromTop(10);
         viewport_.setBounds(area);
         list_.setSize(viewport_.getMaximumVisibleWidth(), list_.getHeight());
@@ -229,20 +252,29 @@ class CpuLoadView : public juce::Component, private juce::Timer {
             return;
         if (io == nullptr)
             return;
-        const auto window = io->status().cpuWindow;
+        const auto status = io->status();
+        const auto& window = status.cpuWindow;
         if (window.index == lastWindow_)
             return;
+        // Nothing is read while the window is hidden, so the held figure can be from before that.
+        if (window.index >= lastWindow_ + CpuDeadlineMark::kHoldReadings)
+            deadline_ = {};
         lastWindow_ = window.index;
 
-        Sample sample{.cpu = cpu_.sample()};
+        Sample sample{.window = window.index,
+                      .cpu = cpu_.sample(),
+                      .slowestBlock =
+                          static_cast<float>(std::max(window.worstCallback, window.worstAhead))};
+        deadline_.update(sample.slowestBlock);
+        xruns_ = status.xruns;
         if (const auto* load = engine_.renderLoad(); load != nullptr && shares_.update(*load)) {
             sample.render = ofMachine(shares_.all());
             refreshList();
         }
         history_.push_back(sample);
-        while (history_.size() > kHistoryWindows)
+        while (history_.front().window + kHistoryWindows <= window.index)
             history_.pop_front();
-        repaint(summary_.getUnion(graph_));
+        repaint(summary_.getUnion(deadlineGraph_));
     }
 
     void refreshList() {
@@ -290,8 +322,7 @@ class CpuLoadView : public juce::Component, private juce::Timer {
                    area.getHeight() * static_cast<float>(std::clamp(share, 0.0, 1.0));
         };
         const auto x = [&](std::size_t index) {
-            const auto offset = static_cast<std::size_t>(kHistoryWindows) - history_.size();
-            return area.getX() + area.getWidth() * static_cast<float>(index + offset) /
+            return area.getX() + area.getWidth() * static_cast<float>(slotOf(history_[index])) /
                                      static_cast<float>(kHistoryWindows - 1);
         };
 
@@ -321,10 +352,79 @@ class CpuLoadView : public juce::Component, private juce::Timer {
         g.drawText(tr("cpu_load.last_30s"), graph_.reduced(4, 2), juce::Justification::bottomRight);
     }
 
-    /** @brief One half-second window, every figure a share of the machine's CPU. */
+    void paintDeadlineHeading(juce::Graphics& g) const {
+        auto& fonts = FontManager::getInstance();
+        auto area = deadlineHeading_;
+        const auto primary = ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY);
+        const auto secondary = ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY);
+        const auto error = ActiveTheme::getColour(ActiveTheme::STATUS_ERROR);
+
+        const auto small = fonts.getUIFont(12.0f);
+        const auto xruns = tr("transport.cpu.xruns") + " " + juce::String(xruns_);
+        g.setFont(small);
+        g.setColour(xruns_ > 0 ? error : secondary);
+        g.drawText(
+            xruns,
+            area.removeFromRight(juce::GlyphArrangement::getStringWidthInt(small, xruns) + 2),
+            juce::Justification::centredRight);
+
+        const auto text = [&](const juce::Font& font, juce::Colour colour,
+                              const juce::String& words) {
+            g.setFont(font);
+            g.setColour(colour);
+            g.drawText(
+                words,
+                area.removeFromLeft(juce::GlyphArrangement::getStringWidthInt(font, words) + 6),
+                juce::Justification::centredLeft);
+        };
+        const auto heading = fonts.getUIFontBold(16.0f);
+        text(heading, primary, tr("transport.cpu.slowest_block"));
+        text(heading, deadlineColour(deadline_.value(), ActiveTheme::TEXT_PRIMARY),
+             percent(deadline_.value()));
+        // The graph's line is labelled too, so a narrow window can do without this.
+        const auto ofDeadline = tr("transport.cpu.of_deadline");
+        if (juce::GlyphArrangement::getStringWidthInt(small, ofDeadline) + 6 <= area.getWidth())
+            text(small, secondary, ofDeadline);
+    }
+
+    void paintDeadlineGraph(juce::Graphics& g) const {
+        const auto area = deadlineGraph_.toFloat();
+        g.setColour(ActiveTheme::getColour(ActiveTheme::SURFACE));
+        g.fillRect(area);
+
+        const auto heightOf = [&](float share) {
+            return area.getHeight() * std::clamp(share / kDeadlineGraphTop, 0.0f, 1.0f);
+        };
+        const auto slot = area.getWidth() / static_cast<float>(kHistoryWindows);
+        for (const auto& sample : history_) {
+            const auto share = sample.slowestBlock;
+            const auto x = area.getX() + slot * static_cast<float>(slotOf(sample));
+            g.setColour(deadlineColour(share, ActiveTheme::TEXT_DIM));
+            g.fillRect(juce::Rectangle<float>(x, area.getY(), slot, area.getHeight())
+                           .removeFromBottom(heightOf(share))
+                           .reduced(1.0f, 0.0f));
+        }
+
+        const auto y = area.getBottom() - heightOf(CpuDeadlineMark::kMissed);
+        const float dashes[] = {4.0f, 3.0f};
+        g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
+        g.drawDashedLine({area.getX(), y, area.getRight(), y}, dashes, 2);
+
+        g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
+        g.setFont(FontManager::getInstance().getUIFont(10.0f));
+        const auto above = deadlineGraph_.withBottom(juce::roundToInt(y) - 2).reduced(4, 0);
+        g.drawText(tr("cpu_load.deadline"), above, juce::Justification::bottomLeft);
+        g.drawText(tr("cpu_load.last_30s"), above.withTrimmedTop(2), juce::Justification::topRight);
+    }
+
+    /** @brief One half-second window. The CPU figures are shares of the machine's CPU. */
     struct Sample {
+        /// CallbackLoad::Window::index.
+        std::uint64_t window = 0;
         double cpu = 0.0;
         LoadShare render;
+        /// The slowest block's render time over its own length.
+        float slowestBlock = 0.0f;
 
         /// What MAGDA spent outside the render: the UI, and waiting between blocks.
         double other() const {
@@ -332,12 +432,19 @@ class CpuLoadView : public juce::Component, private juce::Timer {
         }
     };
 
+    /** @brief Where @p sample sits in the graphs: 0 is the oldest place, the newest is last. */
+    int slotOf(const Sample& sample) const {
+        return kHistoryWindows - 1 - static_cast<int>(history_.back().window - sample.window);
+    }
+
     AudioEngine& engine_;
     std::deque<Sample> history_;
     std::uint64_t lastWindow_ = 0;
     RenderLoadShares shares_;
     ProcessCpuMeter cpu_;
-    juce::Rectangle<int> summary_, graph_;
+    CpuDeadlineMark deadline_;
+    int xruns_ = 0;
+    juce::Rectangle<int> summary_, graph_, deadlineHeading_, deadlineGraph_;
     juce::Viewport viewport_;
     TrackLoadList list_;
 };
@@ -347,7 +454,7 @@ class CpuLoadView : public juce::Component, private juce::Timer {
 CpuLoadWindow::CpuLoadWindow(AudioEngine& engine) : FloatingHostWindow(tr("cpu_load.title")) {
     setContentOwned(new CpuLoadView(engine), true);
     setResizable(true, true);
-    setResizeLimits(440, 320, 2000, 2000);
+    setResizeLimits(440, 460, 2000, 2000);
     centreWithSize(getWidth(), getHeight());
     setVisible(true);
     floatOverMainWindow(*this);

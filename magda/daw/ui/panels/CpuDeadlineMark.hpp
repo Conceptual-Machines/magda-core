@@ -15,6 +15,14 @@ class CpuDeadlineMark {
     static constexpr float kWarning = 0.7f;
     static constexpr float kMissed = 1.0f;
 
+    enum class Level { InTime, Close, Missed };
+
+    static constexpr Level levelOf(float worstBlock) {
+        return worstBlock >= kMissed    ? Level::Missed
+               : worstBlock >= kWarning ? Level::Close
+                                        : Level::InTime;
+    }
+
     void update(float worstBlock) {
         if (worstBlock >= held_ || ++readingsHeld_ >= kHoldReadings) {
             held_ = worstBlock;
