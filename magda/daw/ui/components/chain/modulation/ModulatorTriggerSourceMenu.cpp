@@ -5,12 +5,77 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
+#include <array>
 #include <memory>
 #include <vector>
 
 #include "core/TrackManager.hpp"
+#include "custom_ui/SequencerFaceplate.hpp"
 
 namespace magda::daw::ui {
+
+namespace {
+
+const magda::SidechainConfig* sidechainAt(const magda::ChainNodePath& ownerPath) {
+    auto& tm = magda::TrackManager::getInstance();
+    if (const auto* device = tm.getDeviceInChainByPath(ownerPath))
+        return &device->sidechain;
+    if (const auto* rack = tm.getRackByPath(ownerPath))
+        return &rack->sidechain;
+    return nullptr;
+}
+
+juce::String noteName(double note) {
+    return juce::MidiMessage::getMidiNoteName(juce::roundToInt(note), true, true, 3);
+}
+
+/// A typed note, as a name or a number.
+double parseNote(const juce::String& text) {
+    const auto typed = text.trim();
+    for (int note = 0; note < 128; ++note)
+        if (noteName(note).equalsIgnoreCase(typed))
+            return note;
+    return typed.getDoubleValue();
+}
+
+/// The lowest and highest note the source passes. Moving one past the other drags it along.
+void addNoteRangeItems(juce::PopupMenu& menu, const magda::ChainNodePath& ownerPath,
+                       const magda::SidechainConfig& sidechain) {
+    using Box = juce::Component::SafePointer<LinkableTextSlider>;
+    const auto boxes = std::make_shared<std::array<Box, 2>>();
+
+    const auto item = [&](const juce::String& caption, std::size_t end, int value) {
+        return std::make_unique<sequencer_faceplate::ValueMenuItem>(
+            caption, [=](LinkableTextSlider& box) {
+                (*boxes)[end] = &box;
+                box.setRange(0.0, 127.0, 1.0);
+                box.setValueFormatter(noteName);
+                box.setValueParser(parseNote);
+                box.setValue(value, juce::dontSendNotification);
+                box.onValueChanged = [ownerPath, boxes, end](double moved) {
+                    const auto* current = sidechainAt(ownerPath);
+                    if (current == nullptr)
+                        return;
+                    auto edited = *current;
+                    const int note = juce::jlimit(0, 127, juce::roundToInt(moved));
+                    edited.noteLow = end == 0 ? note : std::min(edited.noteLow, note);
+                    edited.noteHigh = end == 1 ? note : std::max(edited.noteHigh, note);
+                    magda::TrackManager::getInstance().setSidechainConfigByPath(ownerPath, edited);
+                    if (auto* low = (*boxes)[0].getComponent())
+                        low->setValue(edited.noteLow, juce::dontSendNotification);
+                    if (auto* high = (*boxes)[1].getComponent())
+                        high->setValue(edited.noteHigh, juce::dontSendNotification);
+                };
+            });
+    };
+
+    menu.addSeparator();
+    menu.addCustomItem(2, item("Lowest note", 0, sidechain.noteLow));
+    menu.addCustomItem(3, item("Highest note", 1, sidechain.noteHigh));
+}
+
+}  // namespace
 
 void showModulatorTriggerSourceMenu(const magda::ChainNodePath& ownerPath, int modIndex) {
     auto& tm = magda::TrackManager::getInstance();
@@ -54,6 +119,9 @@ void showModulatorTriggerSourceMenu(const magda::ChainNodePath& ownerPath, int m
         trackEntries->push_back({track.id, track.name});
         itemId++;
     }
+
+    if (hasSidechain && !isAudioMode)
+        addNoteRangeItems(menu, ownerPath, sidechain);
 
     auto isDeviceTarget = device != nullptr;
     auto deviceId = device ? device->id : magda::INVALID_DEVICE_ID;

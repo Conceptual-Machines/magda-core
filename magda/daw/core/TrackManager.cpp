@@ -1024,10 +1024,7 @@ void TrackManager::restoreExternalRouting(const ExternalTrackRouting& routing) {
     }
 
     for (const auto& entry : routing.sidechains) {
-        if (entry.nodePath.getType() == ChainNodeType::Rack)
-            setRackSidechainSource(entry.nodePath, entry.config.sourceTrackId, entry.config.type);
-        else if (const auto deviceId = entry.nodePath.getDeviceId(); deviceId != INVALID_DEVICE_ID)
-            setSidechainSource(deviceId, entry.config.sourceTrackId, entry.config.type);
+        setSidechainConfigByPath(entry.nodePath, entry.config);
     }
 }
 
@@ -1832,6 +1829,7 @@ void TrackManager::setTrackMidiInput(TrackId trackId, const juce::String& device
         std::scoped_lock lock(midiTriggerMutex_);
         midiHeldNotes_.erase(trackId);
         pendingMidiNoteOns_.erase(trackId);
+        pendingMidiNotes_.erase(trackId);
         pendingMidiNoteOffs_.erase(trackId);
     }
 
@@ -2029,6 +2027,7 @@ bool TrackManager::applyTrackRoutingStates(const std::vector<TrackRoutingState>&
                 std::scoped_lock lock(midiTriggerMutex_);
                 midiHeldNotes_.erase(change.trackId);
                 pendingMidiNoteOns_.erase(change.trackId);
+                pendingMidiNotes_.erase(change.trackId);
                 pendingMidiNoteOffs_.erase(change.trackId);
             }
             auto& midiBridge = MidiBridge::getInstance();
@@ -3657,6 +3656,7 @@ void TrackManager::clearAllTracks() {
     {
         std::scoped_lock lock(midiTriggerMutex_);
         pendingMidiNoteOns_.clear();
+        pendingMidiNotes_.clear();
         pendingMidiNoteOffs_.clear();
         pendingMidiNotesEnded_.clear();
     }

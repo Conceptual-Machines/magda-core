@@ -5,6 +5,7 @@
 
 #include <array>
 #include <atomic>
+#include <bitset>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -1293,8 +1294,10 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
      * Called from MidiBridge when MIDI arrives. The next updateAllMods() tick
      * will reset phase on any mods with LFOTriggerMode::MIDI on this track.
      */
-    void triggerMidiNoteOn(TrackId trackId);
+    void triggerMidiNoteOn(TrackId trackId, int noteNumber);
     void triggerMidiNoteOff(TrackId trackId);
+    /** @brief The notes the engine started on a track, for sources that pass a range (#3757). */
+    void triggerMidiNotesStarted(TrackId trackId, const std::bitset<128>& notes);
     /** @brief Signal that every note the engine played on a track has ended (#3305). */
     void triggerMidiNotesEnded(TrackId trackId);
 
@@ -1571,7 +1574,8 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     // Written from MIDI thread, read from timer thread
     std::map<TrackId, int> pendingMidiNoteOns_;   // per-track note-on count (consumed each tick)
     std::map<TrackId, int> pendingMidiNoteOffs_;  // per-track note-off count (consumed each tick)
-    std::set<TrackId> pendingMidiNotesEnded_;     // tracks whose engine notes all ended
+    std::map<TrackId, std::bitset<128>> pendingMidiNotes_;  // which notes started
+    std::set<TrackId> pendingMidiNotesEnded_;               // tracks whose engine notes all ended
     std::mutex midiTriggerMutex_;
 
     // Per-track held note count (persists across ticks, updated in updateAllMods)

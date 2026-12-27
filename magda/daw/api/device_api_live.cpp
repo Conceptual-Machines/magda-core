@@ -85,6 +85,7 @@ SidechainCapabilities rackSidechainCapabilities() {
     SidechainCapabilities result;
     result.audio = true;
     result.midi = true;
+    result.noteRange = true;
     return result;
 }
 

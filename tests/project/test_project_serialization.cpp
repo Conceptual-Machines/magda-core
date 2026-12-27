@@ -4552,6 +4552,22 @@ TEST_CASE("A MIDI take keeps its program changes through a save",
     CHECK(loaded.midi().takes[1].programChanges.empty());
 }
 
+TEST_CASE("A rack's MIDI source keeps its note range through a roundtrip",
+          "[project][serialization][rack][3757]") {
+    RackInfo rack;
+    rack.id = 4;
+    rack.name = "Rack";
+    rack.sidechain.type = SidechainConfig::Type::MIDI;
+    rack.sidechain.sourceTrackId = 7;
+    rack.sidechain.noteLow = 36;
+    rack.sidechain.noteHigh = 40;
+
+    RackInfo loaded;
+    REQUIRE(
+        ProjectSerializer::deserializeRackInfo(ProjectSerializer::serializeRackInfo(rack), loaded));
+    CHECK(loaded.sidechain == rack.sidechain);
+}
+
 TEST_CASE("RackInfo panel UI state roundtrip", "[project][serialization][rack][ui_state]") {
     RackInfo rack;
     rack.id = 7;

@@ -210,6 +210,10 @@ struct SidechainConfig {
         return type == Type::MIDI && (noteLow > 0 || noteHigh < 127);
     }
 
+    bool passesNote(int note) const {
+        return !filtersNotes() || (note >= noteLow && note <= noteHigh);
+    }
+
     bool operator==(const SidechainConfig&) const = default;
 };
 

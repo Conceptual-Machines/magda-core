@@ -536,6 +536,73 @@ TEST_CASE("A cross-track modifier is triggered by the notes it listens to",
     CHECK(session.render() == approx(1.0f));
 }
 
+TEST_CASE("A cross-track modifier hears only the notes its source passes",
+          "[engine][mod][feeds][3757]") {
+    const auto onRack = GENERATE(true, false);
+    CAPTURE(onRack);
+
+    SidechainConfig c1Only;
+    c1Only.type = SidechainConfig::Type::MIDI;
+    c1Only.sourceTrackId = 2;
+    c1Only.noteLow = 36;
+    c1Only.noteHigh = 36;
+
+    auto mods = createDefaultMods(1);
+    mods[0].type = ModType::Envelope;
+    mods[0].triggerMode = LFOTriggerMode::MIDI;
+    mods[0].envAttackMs = 0.0f;
+    mods[0].envDecayMs = 0.0f;
+    mods[0].envSustain = 1.0f;
+    mods[0].envReleaseMs = 0.0f;
+
+    auto destination = makeTrack(1);
+    destination.volume = 1.0f;
+    destination.pan = 0.0f;
+    auto device = makeDevice(7);
+    if (onRack) {
+        mods[0].links.push_back(
+            ModLink{ControlTarget::pluginParam(ChainNodePath::chainDevice(1, 4, 10, 7), 0), 1.0f,
+                    false, true});
+        RackInfo rack;
+        rack.id = 4;
+        rack.sidechain = c1Only;
+        rack.mods = mods;
+        ChainInfo chain;
+        chain.id = 10;
+        chain.elements.push_back(makeDeviceElement(device));
+        rack.chains.push_back(std::move(chain));
+        destination.chain.fxChainElements.push_back(makeRackElement(std::move(rack)));
+    } else {
+        mods[0].links.push_back(ModLink{
+            ControlTarget::pluginParam(ChainNodePath::topLevelDevice(1, 7), 0), 1.0f, false, true});
+        device.sidechain = c1Only;
+        device.mods = mods;
+        destination.chain.fxChainElements.push_back(makeDeviceElement(device));
+    }
+
+    auto source = makeTrack(2);
+    source.recordArmed = true;
+    source.inputMonitor = InputMonitorMode::In;
+    source.midiInputDevice = "test";
+
+    ScriptedMidi midi;
+    Session session({destination, source}, &midi);
+    REQUIRE(session.published);
+
+    // A snare either side of the range starts nothing.
+    midi.pending.addEvent(juce::MidiMessage::noteOn(1, 35, 1.0f), 0);
+    midi.pending.addEvent(juce::MidiMessage::noteOn(1, 38, 1.0f), 10);
+    for (int block = 0; block < 3; ++block)
+        CHECK(session.render() == approx(0.0f));
+
+    // The kick does, though another note comes before it in the block.
+    midi.pending.addEvent(juce::MidiMessage::noteOn(1, 38, 1.0f), 0);
+    midi.pending.addEvent(juce::MidiMessage::noteOn(1, 36, 1.0f), 10);
+    session.render();
+    session.render();
+    CHECK(session.render() == approx(1.0f));
+}
+
 TEST_CASE("A track's two taps never share a detector", "[engine][mod][feeds]") {
     // A track read at both its points has two taps and two detectors. One
     // between them would let a level at the far end work the gate at the near

@@ -2783,7 +2783,7 @@ void TrackManager::setRackSidechainSource(const ChainNodePath& rackPath, TrackId
 }
 
 void TrackManager::clearRackSidechain(const ChainNodePath& rackPath) {
-    setRackSidechainSource(rackPath, INVALID_TRACK_ID, SidechainConfig::Type::None);
+    setSidechainConfigByPath(rackPath, {});
 }
 
 bool TrackManager::setSidechainConfigByPath(const ChainNodePath& ownerPath,
