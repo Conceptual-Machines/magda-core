@@ -57,6 +57,7 @@ namespace magda::daw::ui {
  * Routes user messages to the per-view agents on a background thread.
  */
 class AIChatConsoleContent : public PanelContent,
+                             public juce::TooltipClient,
                              private juce::Timer,
                              private juce::KeyListener,
                              private juce::CodeDocument::Listener,
@@ -222,6 +223,7 @@ class AIChatConsoleContent : public PanelContent,
     void setActiveAgent(const juce::String& alias);
 
     void mouseUp(const juce::MouseEvent& event) override;
+    juce::String getTooltip() override;
 
     // KeyListener — intercept arrow keys for autocomplete navigation
     using juce::Component::keyPressed;  // unhide 1-param overload

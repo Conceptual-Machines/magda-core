@@ -62,6 +62,7 @@
 #include "ui/components/chain/slot/DeviceSlotContentLayout.hpp"
 #include "ui/components/chain/slot/DeviceSlotSelectionHandling.hpp"
 #include "ui/components/chain/slot/ExternalInsertLayout.hpp"
+#include "ui/components/chord/ChordBlockComponent.hpp"
 #include "ui/components/common/BarsBeatsTicksLabel.hpp"
 #include "ui/components/common/MidiActivityLed.hpp"
 #include "ui/components/common/SegmentedChoice.hpp"
@@ -70,11 +71,15 @@
 #include "ui/components/pianoroll/NoteComponent.hpp"
 #include "ui/components/tracks/TrackHeadersPanel.hpp"
 #include "ui/panels/BottomPanel.hpp"
+#include "ui/panels/content/AIChatConsoleContent.hpp"
 #include "ui/panels/content/AutomationClipEditorContent.hpp"
+#include "ui/panels/content/ChordPanelContent.hpp"
 #include "ui/panels/content/DrumGridClipContent.hpp"
 #include "ui/panels/content/MediaExplorerContent.hpp"
 #include "ui/panels/content/PianoRollContent.hpp"
+#include "ui/panels/content/PluginBrowserContent.hpp"
 #include "ui/panels/content/TrackChainContent.hpp"
+#include "ui/panels/content/VersionsContent.hpp"
 #include "ui/panels/content/WaveformEditorContent.hpp"
 #include "ui/panels/content/inspector/AutomationClipInspector.hpp"
 #include "ui/panels/content/inspector/AutomationPointInspector.hpp"
@@ -214,6 +219,19 @@ template <typename View> void checkViewHelp(juce::StringArray& missing) {
     view.setSize(300, 900);
     checkControlsHaveHelp(view, missing);
 }
+// A chord in the scale popup plays while it is pressed.
+void checkScalePopupPlaysChords() {
+    const auto& scale = music::getAllScalesWithChordsCached().front();
+    ScaleChordsPopup popup(scale);
+    size_t notes = 0;
+    int released = 0;
+    popup.onChordPressed = [&](const music::Chord& chord) { notes = chord.notes.size(); };
+    popup.onChordReleased = [&] { ++released; };
+    click(*popup.getChildComponent(0));
+    check(notes == scale.chords.front().notes.size() && notes > 0,
+          "a click in the scale popup didn't play the chord");
+    check(released == 1, "the chord didn't stop when the click ended");
+}
 // Presses the panel's Save Preset and answers its dialog; the preset lands in the test's folder.
 void checkCurvePresetSaves() {
     check(paths::presetsDirOverriddenByEnv() && paths::dataDirOverriddenByEnv(),
@@ -310,6 +328,12 @@ int runCheck() {
             checkControlsHaveHelp(mixer, missing);
         }
         checkViewHelp<MainView>(missing);
+        checkViewHelp<SessionView>(missing);
+        checkViewHelp<AIChatConsoleContent>(missing);
+        checkViewHelp<ChordPanelContent>(missing);
+        checkViewHelp<MediaExplorerContent>(missing);
+        checkViewHelp<PluginBrowserContent>(missing);
+        checkViewHelp<VersionsContent>(missing);
         checkViewHelp<BottomPanel>(missing);
         checkViewHelp<PianoRollContent>(missing);
         checkViewHelp<DrumGridClipContent>(missing);
@@ -331,6 +355,7 @@ int runCheck() {
         for (const auto& control : missing)
             std::cerr << "no help text: " << control << "\n";
         check(missing.isEmpty(), "a control has no help text");
+        checkScalePopupPlaysChords();
         checkCurvePresetSaves();
         DeviceInfo model;
         model.name = "Test plugin";

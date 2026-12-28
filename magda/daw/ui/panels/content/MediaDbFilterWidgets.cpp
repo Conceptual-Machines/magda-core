@@ -3,6 +3,8 @@
 
 #include "MediaDbFilterWidgets.hpp"
 
+#include <algorithm>
+
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/FontManager.hpp"
 
@@ -333,6 +335,13 @@ void TagChipInput::resized() {
         r.removeFromLeft(4);
     }
     input_->setBounds(r);
+}
+
+juce::String TagChipInput::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (std::ranges::any_of(closeBounds_, [at](const auto& close) { return close.contains(at); }))
+        return "Remove this tag.";
+    return "Show only files that have all these tags. Type a tag, then press Return.";
 }
 
 void TagChipInput::mouseUp(const juce::MouseEvent& e) {

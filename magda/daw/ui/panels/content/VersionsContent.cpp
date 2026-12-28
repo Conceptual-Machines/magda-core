@@ -97,6 +97,7 @@ class VersionsContent::VersionList : public juce::Component {
     explicit VersionList(VersionsContent& owner) : owner_(owner) {
         restoreButton_.setButtonText(tr("versions.restore.button"));
         restoreButton_.setLookAndFeel(&owner_.buttonLook_);
+        restoreButton_.setTooltip(tr("versions.restore.tooltip"));
         restoreButton_.addMouseListener(this, false);
         restoreButton_.onClick = [this] {
             if (hovered_ >= 0 && hovered_ < static_cast<int>(owner_.shown_.size()))
@@ -219,11 +220,13 @@ VersionsContent::VersionsContent() : list_(std::make_unique<VersionList>(*this))
                                           ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
     messageEditor_.setFont(FontManager::getInstance().getUIFont(12.0f));
     messageEditor_.setIndents(8, 6);
+    messageEditor_.setTooltip(tr("versions.message.tooltip"));
     messageEditor_.onReturnKey = [this] { commit(); };
     addAndMakeVisible(messageEditor_);
 
     commitButton_.setButtonText(tr("versions.commit.button"));
     commitButton_.setLookAndFeel(&buttonLook_);
+    commitButton_.setTooltip(tr("versions.commit.tooltip"));
     commitButton_.onClick = [this] { commit(); };
     addAndMakeVisible(commitButton_);
 
@@ -235,6 +238,7 @@ VersionsContent::VersionsContent() : list_(std::make_unique<VersionList>(*this))
                             : juce::String();
         setFilter(filter);
     };
+    authorBox_.setTooltip(tr("versions.author.tooltip"));
     addChildComponent(authorBox_);
     for (auto* button : {&allButton_, &namedButton_}) {
         button->setLookAndFeel(&filterButtonLook_);
@@ -249,9 +253,11 @@ VersionsContent::VersionsContent() : list_(std::make_unique<VersionList>(*this))
         addChildComponent(*button);
     }
     allButton_.setButtonText(tr("versions.filter.all"));
+    allButton_.setTooltip(tr("versions.filter.all.tooltip"));
     allButton_.setConnectedEdges(juce::Button::ConnectedOnRight);
     allButton_.setToggleState(true, juce::dontSendNotification);
     namedButton_.setButtonText(tr("versions.filter.named"));
+    namedButton_.setTooltip(tr("versions.filter.named.tooltip"));
     namedButton_.setConnectedEdges(juce::Button::ConnectedOnLeft);
 
     viewport_.setViewedComponent(list_.get(), false);

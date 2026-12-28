@@ -18,7 +18,7 @@ namespace magda::daw::ui {
  * Dragging a tile writes the chord as a temp MIDI file, which the piano roll and the chord
  * lane accept as a drop.
  */
-class ChordBlockComponent : public juce::Component {
+class ChordBlockComponent : public juce::Component, public juce::SettableTooltipClient {
   public:
     explicit ChordBlockComponent(magda::music::Chord chord);
 

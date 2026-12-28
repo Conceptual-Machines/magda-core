@@ -21,7 +21,7 @@ namespace magda::daw::ui {
  * top. Clicking a segment plays it; dragging one out reports where it is let go, and Return picks
  * the top one.
  */
-class ChordWheel : public juce::Component, private juce::Timer {
+class ChordWheel : public juce::Component, public juce::SettableTooltipClient, private juce::Timer {
   public:
     using ChordHandler = std::function<void(magda::music::ChordRoot, magda::music::ChordQuality)>;
     /// The chord being dragged and the pointer, in this component's coordinates.
