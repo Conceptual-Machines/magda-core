@@ -8,6 +8,7 @@
 #include <functional>
 
 #include "core/ModInfo.hpp"
+#include "modulation/CurvePresetCombo.hpp"
 #include "modulation/LFOCurveEditor.hpp"
 #include "ui/components/common/SvgButton.hpp"
 #include "ui/components/common/TextSlider.hpp"
@@ -33,6 +34,9 @@ class LFOCurveEditorContent : public juce::Component {
     magda::LFOCurveEditor& getCurveEditor() {
         return curveEditor_;
     }
+    CurvePresetCombo& getPresetCombo() {
+        return presetCombo_;
+    }
 
     // Callbacks for rate/sync changes (passed through to parent)
     std::function<void(float)> onRateChanged;
@@ -53,11 +57,9 @@ class LFOCurveEditorContent : public juce::Component {
     juce::TextButton msegToggle_;
 
     // Preset selector, save button, and reset button
-    juce::ComboBox presetCombo_;
+    CurvePresetCombo presetCombo_{curveEditor_};
     std::unique_ptr<magda::SvgButton> savePresetButton_;
     std::unique_ptr<magda::SvgButton> resetButton_;
-    juce::StringArray userCurvePresets_;
-    juce::String currentUserCurvePreset_;
 
     // Grid controls
     juce::Label gridLabel_;
@@ -69,14 +71,9 @@ class LFOCurveEditorContent : public juce::Component {
 
     void setupControls();
     void updateControlsFromModInfo();
-    void rebuildPresetCombo(const juce::String& selectedUserPreset = {});
-    void showSaveCurvePresetDialog();
-    void saveCurvePreset(const juce::String& presetName);
-    static void showPresetError(const juce::String& title, const juce::String& message);
 
     static constexpr int HEADER_HEIGHT = 24;
     static constexpr int FOOTER_HEIGHT = 28;
-    static constexpr int USER_PRESET_ID_BASE = 1000;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LFOCurveEditorContent)
 };
@@ -107,6 +104,9 @@ class LFOCurveEditorWindow : public juce::DocumentWindow {
     // Get the curve editor for syncing
     magda::LFOCurveEditor& getCurveEditor() {
         return content_.getCurveEditor();
+    }
+    CurvePresetCombo& getPresetCombo() {
+        return content_.getPresetCombo();
     }
 
     void setModInfo(magda::ModInfo* modInfo) {

@@ -34,6 +34,7 @@ FollowerEditorPanel::FollowerEditorPanel() {
         if (onSourceClicked)
             onSourceClicked();
     };
+    sourceButton_.setTooltip("The audio that the follower listens to. Click to choose it.");
     addAndMakeVisible(sourceButton_);
 
     // Time sliders fold their label into the value text (e.g. "A 100 ms").
@@ -58,6 +59,13 @@ FollowerEditorPanel::FollowerEditorPanel() {
     setupTimeSlider(releaseSlider_, "R", 500.0,
                     [this]() -> float& { return currentMod_.followerReleaseMs; });
 
+    attackSlider_.setTooltip("Attack: how fast the follower rises with the audio. Drag up or down, "
+                             "or Alt-click to type.");
+    holdSlider_.setTooltip("Hold: how long the follower keeps its level before it falls. Drag up "
+                           "or down, or Alt-click to type.");
+    releaseSlider_.setTooltip("Release: how fast the follower falls after the audio. Drag up or "
+                              "down, or Alt-click to type.");
+
     gainSlider_.setRange(-20.0, 20.0, 0.1);
     gainSlider_.setValue(0.0, juce::dontSendNotification);
     device_controls::styleValue(gainSlider_);
@@ -66,6 +74,8 @@ FollowerEditorPanel::FollowerEditorPanel() {
         currentMod_.followerGainDb = static_cast<float>(value);
         fireFollowerChanged();
     };
+    gainSlider_.setTooltip("Gain of the audio before the follower measures it. Drag up or down, or "
+                           "Alt-click to type.");
     addAndMakeVisible(gainSlider_);
 
     // Band-limit detection: a toggle + cutoff slider per band. Filtering the raw
@@ -98,6 +108,12 @@ FollowerEditorPanel::FollowerEditorPanel() {
         };
         addAndMakeVisible(s);
     };
+    hpEnableButton_.setTooltip("High-pass: the follower ignores the audio below this frequency.");
+    hpFreqSlider_.setTooltip(
+        "Frequency of the high-pass filter. Drag up or down, or Alt-click to type.");
+    lpEnableButton_.setTooltip("Low-pass: the follower ignores the audio above this frequency.");
+    lpFreqSlider_.setTooltip(
+        "Frequency of the low-pass filter. Drag up or down, or Alt-click to type.");
     setupBandToggle(
         hpEnableButton_, [this]() -> bool& { return currentMod_.followerHpEnabled; },
         hpFreqSlider_);

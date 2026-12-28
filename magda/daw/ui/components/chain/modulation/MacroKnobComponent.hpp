@@ -34,6 +34,7 @@ namespace magda::daw::ui {
  * Clicking the link button enters link mode for this macro.
  */
 class MacroKnobComponent : public juce::Component,
+                           public juce::TooltipClient,
                            public magda::LinkModeManagerListener,
                            public magda::BindingRegistryListener,
                            public magda::ControllerRegistryListener,
@@ -93,6 +94,7 @@ class MacroKnobComponent : public juce::Component,
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
 

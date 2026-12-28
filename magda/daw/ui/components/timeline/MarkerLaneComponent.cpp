@@ -151,6 +151,12 @@ void MarkerLaneComponent::mouseDoubleClick(const juce::MouseEvent& event) {
         showRenameMarkerDialog(markerId, *marker);
 }
 
+juce::String MarkerLaneComponent::getTooltip() {
+    if (markerAt(getMouseXYRelative()) != 0)
+        return "Click to go to the marker. Double-click to rename it. Right-click for its menu.";
+    return "Markers: right-click for the menu.";
+}
+
 void MarkerLaneComponent::mouseMove(const juce::MouseEvent& event) {
     const int markerId = markerAt(event.getPosition());
     if (markerId != hoveredMarkerId_) {

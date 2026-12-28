@@ -17,9 +17,12 @@
 #include "audio/plugins/FaustPlugin.hpp"
 #include "audio/plugins/compiled/MagdaFilterCompiledPlugin.hpp"
 #include "audio/plugins/compiled/MagdaPianoforteCompiledPlugin.hpp"
+#include "core/AppPaths.hpp"
 #include "core/ClipManager.hpp"
 #include "core/Config.hpp"
 #include "core/ModulatorEngine.hpp"
+#include "core/PresetManager.hpp"
+#include "core/ProcessExit.hpp"
 #include "core/TrackCommands.hpp"
 #include "core/TrackManager.hpp"
 #include "core/UndoManager.hpp"
@@ -48,6 +51,11 @@
 #include "ui/components/chain/layout/FaceplateBelowGeometry.hpp"
 #include "ui/components/chain/layout/FaustDeviceLayout.hpp"
 #include "ui/components/chain/layout/StandardDeviceLayout.hpp"
+#include "ui/components/chain/modulation/LFOCurveEditorWindow.hpp"
+#include "ui/components/chain/modulation/MacroEditorPanel.hpp"
+#include "ui/components/chain/modulation/MacroPanelComponent.hpp"
+#include "ui/components/chain/modulation/ModsPanelComponent.hpp"
+#include "ui/components/chain/modulation/ModulatorEditorPanel.hpp"
 #include "ui/components/chain/params/ParamControlStyle.hpp"
 #include "ui/components/chain/params/ParamHostComponent.hpp"
 #include "ui/components/chain/slot/DevicePresetMenu.hpp"
@@ -60,6 +68,7 @@
 #include "ui/components/mixer/LevelMeter.hpp"
 #include "ui/components/mixer/RoutingSelector.hpp"
 #include "ui/components/pianoroll/NoteComponent.hpp"
+#include "ui/components/tracks/TrackHeadersPanel.hpp"
 #include "ui/panels/content/DrumGridClipContent.hpp"
 #include "ui/panels/content/MediaExplorerContent.hpp"
 #include "ui/panels/content/TrackChainContent.hpp"
@@ -68,12 +77,12 @@
 #include "ui/panels/content/inspector/ClipInspector.hpp"
 #include "ui/panels/content/inspector/InspectorContainer.hpp"
 #include "ui/panels/content/inspector/MasterInspectorView.hpp"
-#include "ui/panels/content/inspector/ModulationSection.hpp"
 #include "ui/panels/content/inspector/NoteInspector.hpp"
 #include "ui/panels/content/inspector/TrackInspector.hpp"
 #include "ui/state/ExpandedFaceplate.hpp"
 #include "ui/themes/FontManager.hpp"
 #include "ui/views/ExpandedFaceplateHost.hpp"
+#include "ui/views/MainView.hpp"
 #include "ui/views/MixerView.hpp"
 #include "ui/views/SessionView.hpp"
 
@@ -162,8 +171,7 @@ template <typename Faceplate, typename... Args> void checkHelpText(Args&&... arg
 int controlsWithHelp(juce::Component& parent, juce::StringArray& missing) {
     int found = 0;
     for (auto* child : parent.getChildren()) {
-        // The modulation panels are an area of their own.
-        if (dynamic_cast<ModulationSection*>(child) || dynamic_cast<juce::ScrollBar*>(child))
+        if (dynamic_cast<juce::ScrollBar*>(child))
             continue;
         const auto* beats = dynamic_cast<BarsBeatsTicksLabel*>(child);
         const bool control =
@@ -202,6 +210,48 @@ template <typename View> void checkViewHelp(juce::StringArray& missing) {
     view.setSize(300, 900);
     checkControlsHaveHelp(view, missing);
 }
+// Presses the panel's Save Preset and answers its dialog; the preset lands in the test's folder.
+void checkCurvePresetSaves() {
+    check(paths::presetsDirOverriddenByEnv() && paths::dataDirOverriddenByEnv(),
+          "the check would write to the user's presets");
+    ModInfo mod;
+    mod.waveform = LFOWaveform::Custom;
+    mod.curvePoints = {{0.0f, 0.25f}, {0.4f, 0.75f}, {1.0f, 0.25f}};
+    ModulatorEditorPanel panel;
+    panel.setSize(300, 900);
+    panel.setSelectedModIndex(0);
+    panel.setModInfo(mod, &mod, [&mod] { return &mod; });
+
+    auto* combo = findUI<CurvePresetCombo>(panel);
+    check(combo != nullptr && combo->getSelectedId() == 0, "an edited curve shows a preset");
+    juce::Button* save = nullptr;
+    for (auto* child : combo->getParentComponent()->getChildren())
+        if (child->getName() == "Save Preset")
+            save = dynamic_cast<juce::Button*>(child);
+    check(save != nullptr && save->isVisible(), "the curve panel has no Save Preset button");
+    save->onClick();
+
+    auto* dialog = dynamic_cast<juce::AlertWindow*>(juce::Component::getCurrentlyModalComponent());
+    check(dialog != nullptr, "Save Preset opens no dialog");
+    dialog->getTextEditor("name")->setText("Bump");
+    dialog->getTextEditor("category")->setText(" Check / ");
+    dialog->exitModalState(1);
+    // The dialog's answer arrives as a message.
+    for (int i = 0; i < 500 && combo->getText() != "Check/Bump"; ++i)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+
+    std::vector<CurvePointData> saved;
+    check(PresetManager::getInstance().loadCurvePreset("Check/Bump", saved) && saved.size() == 3 &&
+              saved[1].phase == 0.4f,
+          "Save Preset didn't save the curve");
+    check(combo->getText() == "Check/Bump", "the panel doesn't show the saved preset");
+
+    combo->loadFactoryPreset(CurvePreset::Sine);
+    check(combo->getText() == "Sine", "the panel doesn't show the loaded factory preset");
+    combo->setText("Check/Bump", juce::sendNotificationSync);
+    check(mod.curvePoints.size() == 3 && combo->getText() == "Check/Bump",
+          "the panel doesn't load a saved preset");
+}
 void unchanged(NodeComponent& node) {
     check(!node.isCollapsed(), "selection collapsed the node");
     check(!node.isParamPanelVisible(), "selection opened the controller panel");
@@ -209,7 +259,7 @@ void unchanged(NodeComponent& node) {
 }
 }  // namespace
 
-int main() {
+int runCheck() {
     juce::ScopedJuceInitialiser_GUI gui;
     // Singleton timers must stop before JUCE tears down its message manager.
     struct Shutdown {
@@ -255,9 +305,25 @@ int main() {
             mixer.setSize(800, 600);
             checkControlsHaveHelp(mixer, missing);
         }
+        checkViewHelp<MainView>(missing);
+        checkViewHelp<ModulatorEditorPanel>(missing);
+        checkViewHelp<MacroEditorPanel>(missing);
+        {
+            MacroPanelComponent macros;
+            macros.setMacros(createDefaultMacros());
+            checkControlsHaveHelp(macros, missing);
+            ModsPanelComponent mods;
+            mods.setMods(createDefaultMods());
+            checkControlsHaveHelp(mods, missing);
+            ModInfo mod;
+            LFOCurveEditorContent curve(
+                &mod, [] {}, [] {});
+            checkControlsHaveHelp(curve, missing);
+        }
         for (const auto& control : missing)
             std::cerr << "no help text: " << control << "\n";
         check(missing.isEmpty(), "a control has no help text");
+        checkCurvePresetSaves();
         DeviceInfo model;
         model.name = "Test plugin";
         model.format = PluginFormat::VST3;
@@ -1546,4 +1612,12 @@ int main() {
         std::cerr << "FAIL: " << e.what() << '\n';
         return 1;
     }
+    return 0;
+}
+
+int main() {
+    const int result = runCheck();
+    std::cout.flush();
+    // As the app does: static destructors run in no safe order once a media model is loaded.
+    exitWithoutTeardown(result);
 }

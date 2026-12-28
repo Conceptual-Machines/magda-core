@@ -218,7 +218,9 @@ class MiniWaveformDisplay : public juce::Component, private juce::Timer {
  * Clicking the main area opens the modulator editor side panel.
  * Clicking the link button enters link mode for this mod.
  */
-class ModKnobComponent : public juce::Component, public magda::LinkModeManagerListener {
+class ModKnobComponent : public juce::Component,
+                         public juce::SettableTooltipClient,
+                         public magda::LinkModeManagerListener {
   public:
     explicit ModKnobComponent(int modIndex);
     ~ModKnobComponent() override;

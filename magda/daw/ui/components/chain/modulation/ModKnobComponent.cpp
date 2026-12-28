@@ -78,6 +78,7 @@ magda::ChainNodePath resolveTargetDevicePath(const magda::ChainNodePath& parentP
 ModKnobComponent::ModKnobComponent(int modIndex) : modIndex_(modIndex) {
     // Initialize mod with default values
     currentMod_ = magda::ModInfo(modIndex);
+    setTooltip("Click to edit the modulator. Right-click to link, rename, bypass or remove it.");
 
     // Name label - editable on double-click
     nameLabel_.setText(currentMod_.name, juce::dontSendNotification);
@@ -107,6 +108,8 @@ ModKnobComponent::ModKnobComponent(int modIndex) : modIndex_(modIndex) {
     linkButton_->setActiveBackgroundColor(
         ActiveTheme::getColour(ActiveTheme::ACCENT_ATTENTION).withAlpha(0.2f));
     linkButton_->onClick = [this]() { onLinkButtonClicked(); };
+    linkButton_->setTooltip("Link: click, then drag a parameter up or down to set how much this "
+                            "modulator changes it. Click again to stop.");
     addAndMakeVisible(*linkButton_);
 
     // Register for link mode notifications
