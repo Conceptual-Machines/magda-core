@@ -110,6 +110,22 @@ HaloUI::HaloUI() {
     add(kFine, "Fine");
     add(kLevel, "Level");
     // kModel / kPolyphony are discrete, drawn as clickable segments below.
+
+    const auto help = [this](int index, const juce::String& text) {
+        auto& control = controls_[static_cast<size_t>(index)];
+        control.label->setTooltip(text);
+        control.slider->setTooltip(text);
+    };
+    help(kStructure,
+         "Structure: how the overtones are spaced. In the string models, it sets the tuning or "
+         "stiffness of the strings");
+    help(kBrightness, "Brightness: the level of the high overtones");
+    help(kDamping, "Damping: how long the sound rings. Higher values ring longer");
+    help(kPosition, "Position: where the resonator is struck, which changes the overtones");
+    help(kChord, "Chord: the chord the strings are tuned to. Used by the Sym Quant model only");
+    help(kPitch, "Coarse: shifts every note, in semitones");
+    help(kFine, "Fine: shifts every note, in cents. 100 cents is one semitone");
+    help(kLevel, "Level: the output level of the device");
 }
 
 HaloUI::~HaloUI() = default;
@@ -264,6 +280,28 @@ void HaloUI::mouseDown(const juce::MouseEvent& e) {
             return;
         }
     }
+}
+
+juce::String HaloUI::getTooltip() {
+    static constexpr const char* kModelHelp[kNumModels] = {
+        "Modal: rings like a bar, plate or bell",
+        "Sympathetic: strings that ring along with the note",
+        "String: a single plucked string",
+        "FM: a synthesized voice with two operators",
+        "Sym Quant: strings that ring along, tuned to the chord that Chord selects",
+        "String+Verb: a single plucked string with reverb"};
+    const auto mouse = getMouseXYRelative();
+    for (size_t i = 0; i < modelBtn_.size(); ++i)
+        if (modelBtn_[i].contains(mouse))
+            return kModelHelp[i];
+    if (polyLabelRect_.contains(mouse))
+        return "Polyphony: how many notes can ring at the same time";
+    for (size_t i = 0; i < polyBtn_.size(); ++i)
+        if (polyBtn_[i].contains(mouse))
+            return "Polyphony: how many notes can ring at the same time";
+    if (spectrumShown_ && resonatorArea_.contains(mouse))
+        return "Modal response: a sketch of the overtones that the controls produce";
+    return {};
 }
 
 void HaloUI::layoutRow(juce::Rectangle<int> row, const std::vector<int>& indices) {

@@ -124,7 +124,7 @@ std::vector<std::pair<juce::String, juce::StringArray>> grooveFamilies() {
 }  // namespace
 
 /** @brief The curve field: the SDK editor core, and what the bend draws over it. */
-class TimeBendEditor::Canvas : public juce::Component {
+class TimeBendEditor::Canvas : public juce::Component, public juce::SettableTooltipClient {
   public:
     explicit Canvas(TimeBendEditor& owner) : owner_(owner) {
         setWantsKeyboardFocus(true);
@@ -332,7 +332,7 @@ class TimeBendEditor::Canvas : public juce::Component {
 };
 
 /** @brief The dynamics: a bar per step of the figure, drawn by dragging across them. */
-class TimeBendEditor::DynamicsView : public juce::Component {
+class TimeBendEditor::DynamicsView : public juce::Component, public juce::SettableTooltipClient {
   public:
     explicit DynamicsView(TimeBendEditor& owner) : owner_(owner) {}
 
@@ -588,6 +588,21 @@ TimeBendEditor::TimeBendEditor()
         commit(after);
     };
     addChildComponent(dynamicsAmount_);
+
+    const auto setHelp = [](juce::Label& caption, LinkableTextSlider& value, const char* text) {
+        caption.setTooltip(text);
+        value.setTooltip(text);
+    };
+    setHelp(amountLabel_, amount_,
+            "Amount: how much the curve moves the steps. At 0%, they play evenly");
+    setHelp(cyclesLabel_, cycles_, "Cycles: how many times the curve repeats in its span");
+    setHelp(dynamicsAmountLabel_, dynamicsAmount_,
+            "Amount: how much the dynamics change the velocity of the steps");
+    canvas_->setTooltip("Curve: double-click to add or remove a point. Drag a point to move it. "
+                        "Drag the handle between two points to bend the line");
+    dynamicsView_->setTooltip(
+        "Dynamics: drag to draw the level of each step. Alt-drag sets steps to full level. "
+        "Right-click to remove the dynamics");
 
     addAndMakeVisible(*canvas_);
     addChildComponent(*dynamicsView_);

@@ -98,6 +98,13 @@ ImpulseResponseUI::ImpulseResponseUI() {
     setupSlider(mix_, "Mix");
     setupSlider(filterQ_, "Q");
 
+    loadButton_->setTooltip("Load an impulse response");
+    lowCut_.slider.setTooltip("Low cut: removes the reverb's frequencies below this one");
+    highCut_.slider.setTooltip("High cut: removes the reverb's frequencies above this one");
+    filterQ_.slider.setTooltip("Q: boosts the frequencies around both cuts");
+    gain_.slider.setTooltip("Gain: the level of the device");
+    mix_.slider.setTooltip("Mix: the balance of the original sound and the reverb");
+
     gain_.slider.setRange(-12.0, 6.0, 0.1);
     gain_.slider.onValueChanged = [this](double value) {
         if (onParameterChanged)
@@ -406,6 +413,21 @@ void ImpulseResponseUI::resized() {
 void ImpulseResponseUI::mouseDown(const juce::MouseEvent& e) {
     if (waveArea_.contains(e.getPosition()) && onLoadIRRequested)
         onLoadIRRequested();
+}
+
+juce::String ImpulseResponseUI::getTooltip() {
+    const auto mouse = getMouseXYRelative();
+    if (waveArea_.contains(mouse))
+        return peaks_.empty()
+                   ? "Click to load an impulse response, or drop an audio file here"
+                   : "Impulse response: click to load another one, or drop an audio file here";
+    if (curveArea_.contains(mouse))
+        return "Filter curve: the level of each frequency of the reverb";
+    // A tile's caption lets the mouse through, so the tile answers for its value.
+    for (auto* control : {&lowCut_, &highCut_, &filterQ_, &gain_, &mix_})
+        if (control->tile.contains(mouse))
+            return control->slider.getTooltip();
+    return {};
 }
 
 void ImpulseResponseUI::mouseMove(const juce::MouseEvent& e) {

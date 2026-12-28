@@ -16,6 +16,7 @@
 #include "../common/SvgButton.hpp"
 #include "../common/TextSlider.hpp"
 #include "core/ChainNodePath.hpp"
+#include "core/StringTable.hpp"
 #include "core/TrackManager.hpp"
 #include "core/UndoManager.hpp"
 
@@ -64,6 +65,7 @@ void MiniChainRow::setDevice(const ChainNodePath& devicePath, AudioEngine* engin
                                                 BinaryData::open_in_new_svgSize);
         daw::ui::node_header::applyHeaderIconStyle(
             *uiButton_, ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY));
+        uiButton_->setTooltip(tr("mixer.device_window.tooltip"));
         uiButton_->onClick = [this]() {
             if (engine_ == nullptr)
                 return;
@@ -174,6 +176,7 @@ void MiniChainRow::resolveParams() {
         // the parameter's real value and formats/parses it from ParameterInfo.
         auto slider = std::make_unique<daw::ui::TextSlider>(daw::ui::TextSlider::Format::Decimal);
         slider->setParameterInfo(paramInfo);
+        slider->setTooltip(paramInfo.tooltip.isNotEmpty() ? paramInfo.tooltip : paramInfo.name);
         slider->setValue(ParameterUtils::modelToRealValue({paramInfo.currentValue}, paramInfo),
                          juce::dontSendNotification);
         slider->setFont(FontManager::getInstance().getUIFont(10.0f));
@@ -408,6 +411,14 @@ void MiniChainRow::lookAndFeelChanged() {
         if (label)
             label->setColour(juce::Label::textColourId,
                              ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
+}
+
+juce::String MiniChainRow::getTooltip() {
+    const auto pos = getMouseXYRelative();
+    if (!devicePath_.isValid() || pos.getY() >= kCollapsedHeight)
+        return {};
+    return tr(bypassRect_.contains(pos) ? "mixer.device_power.tooltip"
+                                        : "mixer.device_row.tooltip");
 }
 
 void MiniChainRow::mouseDown(const juce::MouseEvent& event) {

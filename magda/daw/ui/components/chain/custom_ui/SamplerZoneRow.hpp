@@ -21,7 +21,7 @@ namespace magda::daw::ui {
  * Mix shows the zone's gain and remove; Key and Velocity its range as a bar dragged at either
  * end, its fades at the shoulders, and in Velocity its round-robin switch.
  */
-class SamplerZoneRow : public juce::Component {
+class SamplerZoneRow : public juce::Component, public juce::TooltipClient {
   public:
     enum class View { Mix, Key, Velocity };
     using Zone = daw::audio::SamplerZoneSettings;
@@ -45,6 +45,9 @@ class SamplerZoneRow : public juce::Component {
     void mouseExit(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
     void lookAndFeelChanged() override;
+    juce::String getTooltip() override {
+        return "Zone: click to select it. Drop a sample on it to replace its sample";
+    }
 
   private:
     void styleControls();

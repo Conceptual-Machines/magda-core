@@ -321,6 +321,18 @@ void AutomationLaneComponent::mouseUp(const juce::MouseEvent& e) {
     }
 }
 
+juce::String AutomationLaneComponent::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (isInResizeArea(at.y))
+        return "Drag to change the height of the automation lane.";
+    if (isInTimeSelectionStrip(at.x, at.y))
+        return "Drag to select a time range on this automation lane. Right-click for the lane "
+               "menu.";
+    if (canDrawClipAt(at.x, at.y))
+        return "Double-click to add an automation clip. Alt-drag to draw one.";
+    return {};
+}
+
 void AutomationLaneComponent::mouseMove(const juce::MouseEvent& e) {
     if (isInResizeArea(e.y)) {
         setMouseCursor(juce::MouseCursor::UpDownResizeCursor);

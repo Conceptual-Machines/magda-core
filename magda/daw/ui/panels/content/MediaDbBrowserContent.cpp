@@ -443,8 +443,14 @@ juce::String joinTags(const std::vector<std::string>& tags) {
     return out;
 }
 
-class MediaDbTableHeader : public juce::TableHeaderComponent {
+class MediaDbTableHeader : public juce::TableHeaderComponent, public juce::SettableTooltipClient {
   public:
+    MediaDbTableHeader() {
+        setTooltip(
+            "Click a column to sort by it. Drag a column to move it, or its edge to change its "
+            "width. Right-click to choose the columns.");
+    }
+
     std::function<void()> onRemoveDuplicateRows;
     /// Whether the column menu lists a column; the other kind's columns stay out of it.
     std::function<bool(int columnId)> offersColumn;
@@ -859,6 +865,19 @@ class MediaDbBrowserContent::ResultsTableModel : public juce::TableListBoxModel 
         }
     }
 
+    juce::String getCellTooltip(int row, int columnId) override {
+        if (row < 0 || row >= static_cast<int>(owner_.results_.size()))
+            return {};
+        if (columnId == kColStatus)
+            return "Click to play the file.";
+        if (columnId == kColFamily)
+            return "Click to choose the family of the sound.";
+        if (columnId == kColShape)
+            return "Click to choose the shape of the sound.";
+        return "Click to select the file. Double-click to edit its details. Drag it to a track to "
+               "add it. Right-click for the menu.";
+    }
+
     void cellDoubleClicked(int row, int columnId, const juce::MouseEvent& e) override {
         if (row < 0 || row >= static_cast<int>(owner_.results_.size())) {
             return;
@@ -1055,13 +1074,21 @@ MediaDbBrowserContent::MediaDbBrowserContent(bool isPopOutInstance, std::string 
         addAndMakeVisible(*pill);
     }
 
+    familyFilter_.setTooltip("Show only sounds of one family. Click to choose it.");
+    shapeFilter_.setTooltip("Show only sounds of one shape. Click to choose it.");
+    keyFilter_.setTooltip("Show only sounds in one key. Click to choose it.");
+    presetTypeFilter_.setTooltip("Show only presets of one type. Click to choose it.");
+    deviceFilter_.setTooltip("Show only presets of one device. Click to choose it.");
+    roleFilter_.setTooltip("Show only presets with one role. Click to choose it.");
+    bpmRange_.setTooltip(
+        "Show only sounds with a tempo in this range. Type the lowest and the highest BPM.");
     bpmRange_.onChange = [this]() { restartSearch(); };
     addAndMakeVisible(bpmRange_);
 
     categoryTree_.onSelectionChanged = [this]() { restartSearch(); };
     addChildComponent(categoryTree_);
 
-    tonalSwitch_.setTooltip("Only pitched material");
+    tonalSwitch_.setTooltip("Show only sounds that have a pitch.");
     tonalSwitch_.onClick = [this]() {
         tonalSwitch_.setOn(!tonalSwitch_.isOn());
         restartSearch();
@@ -1200,6 +1227,7 @@ MediaDbBrowserContent::MediaDbBrowserContent(bool isPopOutInstance, std::string 
 
     // Footer: "1–100 of 312" on the left, "‹ 1 / 4 ›" on the right.
     prevPageBtn_ = makeNavArrowButton("prev", 0.5F);
+    prevPageBtn_->setTooltip("Previous page.");
     prevPageBtn_->onClick = [this]() {
         if (currentPage_ > 0) {
             --currentPage_;
@@ -1207,6 +1235,7 @@ MediaDbBrowserContent::MediaDbBrowserContent(bool isPopOutInstance, std::string 
         }
     };
     nextPageBtn_ = makeNavArrowButton("next", 0.0F);
+    nextPageBtn_->setTooltip("Next page.");
     nextPageBtn_->onClick = [this]() {
         ++currentPage_;
         runSearch();

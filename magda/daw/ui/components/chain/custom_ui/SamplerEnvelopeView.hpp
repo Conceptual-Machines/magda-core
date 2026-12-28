@@ -17,7 +17,7 @@ namespace magda::daw::ui {
  * The amp, pitch and filter envelopes' plot on the Sampler faceplate. A drag edits the stages'
  * sliders, which carry the parameters and their mod links, so the shape is whatever they hold.
  */
-class SamplerEnvelopeView : public juce::Component {
+class SamplerEnvelopeView : public juce::Component, public juce::TooltipClient {
   public:
     SamplerEnvelopeView() = default;
 
@@ -37,6 +37,7 @@ class SamplerEnvelopeView : public juce::Component {
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
     void mouseMove(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
   private:
     enum class Handle { None, Attack, Decay, Release };

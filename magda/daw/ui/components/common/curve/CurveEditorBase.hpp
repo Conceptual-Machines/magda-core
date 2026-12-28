@@ -37,7 +37,7 @@ struct ClippedPen;
  * - Coordinate conversion (x/y to pixel and back)
  * - Edge behavior (loop for LFO, extend for automation)
  */
-class CurveEditorBase : public juce::Component {
+class CurveEditorBase : public juce::Component, public juce::TooltipClient {
   public:
     CurveEditorBase();
     ~CurveEditorBase() override;
@@ -52,10 +52,14 @@ class CurveEditorBase : public juce::Component {
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
     void mouseDoubleClick(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& e) override;
     void mouseEnter(const juce::MouseEvent& e) override;
     bool keyPressed(const juce::KeyPress& key) override;
     void modifierKeysChanged(const juce::ModifierKeys& modifiers) override;
+
+    /** @brief Help text of the points, which the point under the mouse shows. */
+    virtual juce::String pointTooltip() const;
 
     // Configuration
     void setDrawMode(CurveDrawMode mode) {

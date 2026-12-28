@@ -69,6 +69,27 @@ StruckInstrumentUI::StruckInstrumentUI(const juce::String& pluginId)
         gainSlot_ = 4;
     }
     ensureControls(gainSlot_ + 1);
+
+    const auto help = [this](int index, const juce::String& text) {
+        auto& control = controls_[static_cast<size_t>(index)];
+        control.label->setTooltip(text);
+        control.slider->setTooltip(text);
+    };
+    help(kPositionSlot, kind_ == Kind::Djembe
+                            ? "Position: where the hit lands. 0 is the centre, 1 is the edge"
+                            : "Position: where the hit lands, which changes the overtones");
+    if (kind_ == Kind::Djembe) {
+        help(1, "Sharpness: how hard the hit is. Higher values make a sharper attack");
+        help(2, "Decay: how long the drum rings");
+        help(3, "Spacing: the distance between the overtones. Higher values sound more metallic");
+        help(4, "Inharmonicity: spreads the high overtones further apart");
+    } else {
+        help(1, "Tone: the brightness of the hit");
+        help(2, "Sharpness: how hard the hit is. Higher values make a sharper attack");
+        help(3, kind_ == Kind::Bell ? "Decay: how long the bell rings"
+                                    : "Decay: how long the bar rings");
+    }
+    help(gainSlot_, "Gain: the output level of the device");
 }
 
 StruckInstrumentUI::~StruckInstrumentUI() {
@@ -430,6 +451,12 @@ void StruckInstrumentUI::resized() {
     };
     layoutColumn(column(exciterArea_), exciterSlots_, kRowH, kGap);
     layoutColumn(column(resonatorArea_), resonatorSlots_, kRowH, kGap);
+}
+
+juce::String StruckInstrumentUI::getTooltip() {
+    if (bodyArea_.contains(getMouseXYRelative()))
+        return "Drag to set where the hit lands (Position)";
+    return {};
 }
 
 void StruckInstrumentUI::mouseDown(const juce::MouseEvent& e) {

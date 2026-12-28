@@ -109,6 +109,17 @@ SamplerZoneEditor::SamplerZoneEditor() {
     fields_[kGain].setRange(-48.0, 12.0, 0.1);
     fields_[kGain].setValueFormatter([](double v) { return juce::String(v, 1) + " dB"; });
 
+    static constexpr const char* kHelp[] = {
+        "Root: the note that plays the zone's sample at its original pitch",
+        "Low key: the lowest note that plays the zone",
+        "High key: the highest note that plays the zone",
+        "Low vel: the lowest velocity that plays the zone",
+        "High vel: the highest velocity that plays the zone",
+        "Tune: shifts the pitch of the zone, in cents. 100 cents is one semitone",
+        "Gain: the level of the zone"};
+    for (size_t i = 0; i < fields_.size(); ++i)
+        fields_[i].setTooltip(kHelp[i]);
+
     fileLabel_.setFont(FontManager::getInstance().getUIFont(11.0f));
     fileLabel_.setColour(juce::Label::textColourId,
                          ActiveTheme::getColour(ActiveTheme::DEVICE_DIM2));
@@ -341,6 +352,32 @@ bool SamplerZoneEditor::keyPressed(const juce::KeyPress& key) {
         return true;
     }
     return false;
+}
+
+juce::String SamplerZoneEditor::getTooltip() {
+    const auto mouse = getMouseXYRelative();
+    for (size_t i = 0; i < tiles_.size(); ++i)
+        if (tiles_[i].contains(mouse))
+            return fields_[i].getTooltip();
+    if (!grid_.contains(mouse) && !keyboard_.contains(mouse))
+        return {};
+    switch (hit(mouse.toFloat()).second) {
+        case Grab::LowKey:
+            return "Drag to set the lowest note that plays the zone";
+        case Grab::HighKey:
+            return "Drag to set the highest note that plays the zone";
+        case Grab::LowVelocity:
+            return "Drag to set the lowest velocity that plays the zone";
+        case Grab::HighVelocity:
+            return "Drag to set the highest velocity that plays the zone";
+        case Grab::Body:
+            return "Zone: drag to move its keys and velocities, or drag an edge to resize it. "
+                   "Right-click to remove it";
+        case Grab::None:
+            break;
+    }
+    return "Zone map: keys from left to right, velocity from bottom to top. "
+           "Drop a sample to add a zone";
 }
 
 void SamplerZoneEditor::showZoneMenu(int index) {

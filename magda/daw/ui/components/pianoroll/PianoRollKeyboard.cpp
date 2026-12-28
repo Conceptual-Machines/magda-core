@@ -194,6 +194,10 @@ void PianoRollKeyboard::stopNote() {
     currentPlayingNote_ = -1;
 }
 
+juce::String PianoRollKeyboard::getTooltip() {
+    return "Click a key to hear its note. Drag to play several keys.";
+}
+
 void PianoRollKeyboard::mouseDown(const juce::MouseEvent& event) {
     startNote(yToNoteNumber(event.y));
 }

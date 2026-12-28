@@ -4,6 +4,7 @@
 #include "custom_ui/AdsrGraph.hpp"
 
 #include "core/ParameterUtils.hpp"
+#include "custom_ui/EnvelopeHelp.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 
 namespace magda::daw::ui {
@@ -118,22 +119,38 @@ void AdsrGraph::paint(juce::Graphics& gfx) {
         gfx.fillEllipse(p.x - kHandleR, p.y - kHandleR, kHandleR * 2.0f, kHandleR * 2.0f);
 }
 
-void AdsrGraph::mouseDown(const juce::MouseEvent& e) {
+int AdsrGraph::stageAt(juce::Point<float> position) const {
     const auto g = computeGeometry();
-    const juce::Point<float> pos = e.position;
     const std::array<juce::Point<float>, 3> handles{g.peak, g.sustainCorner, g.releaseEnd};
-    const std::array<int, 3> handleStage{Attack, Decay,
-                                         Release};  // Decay corner also drags Sustain
+    const std::array<int, 3> handleStage{Attack, Decay, Release};
 
     float best = 1.0e9f;
-    dragStage_ = -1;
+    int stage = -1;
     for (int i = 0; i < 3; ++i) {
-        const float d = pos.getDistanceFrom(handles[static_cast<size_t>(i)]);
+        const float d = position.getDistanceFrom(handles[static_cast<size_t>(i)]);
         if (d < best && d <= 14.0f) {
             best = d;
-            dragStage_ = handleStage[static_cast<size_t>(i)];
+            stage = handleStage[static_cast<size_t>(i)];
         }
     }
+    return stage;
+}
+
+juce::String AdsrGraph::getTooltip() {
+    switch (stageAt(getMouseXYRelative().toFloat())) {
+        case Attack:
+            return envelope_help::kAttackHandle;
+        case Decay:
+            return envelope_help::kDecayHandle;
+        case Release:
+            return envelope_help::kReleaseHandle;
+        default:
+            return envelope_help::kGraph;
+    }
+}
+
+void AdsrGraph::mouseDown(const juce::MouseEvent& e) {
+    dragStage_ = stageAt(e.position);
 }
 
 void AdsrGraph::mouseDrag(const juce::MouseEvent& e) {

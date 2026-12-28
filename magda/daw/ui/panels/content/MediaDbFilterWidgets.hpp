@@ -44,7 +44,7 @@ class FilterPill : public juce::Component, public juce::SettableTooltipClient {
 };
 
 /** @brief "bpm min – max" in one bordered field; tinted while either end is set. */
-class BpmRangeField : public juce::Component {
+class BpmRangeField : public juce::Component, public juce::SettableTooltipClient {
   public:
     BpmRangeField();
 
@@ -69,7 +69,9 @@ class BpmRangeField : public juce::Component {
  * Return, comma or space commits the typed tag; Backspace in an empty field removes the
  * last chip. Up/Down/Tab pick from the suggestion list.
  */
-class TagChipInput : public juce::Component, private juce::TextEditor::Listener {
+class TagChipInput : public juce::Component,
+                     public juce::TooltipClient,
+                     private juce::TextEditor::Listener {
   public:
     TagChipInput();
     ~TagChipInput() override;
@@ -86,6 +88,7 @@ class TagChipInput : public juce::Component, private juce::TextEditor::Listener 
     void applyThemeColours();
     void paint(juce::Graphics& g) override;
     void resized() override;
+    juce::String getTooltip() override;
     void mouseUp(const juce::MouseEvent& e) override;
 
   private:

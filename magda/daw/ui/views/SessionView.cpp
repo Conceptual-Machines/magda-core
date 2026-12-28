@@ -177,23 +177,28 @@ std::vector<TrackId> getMultiEditTargets(TrackId clickedId) {
 }
 }  // namespace
 
+namespace {
+constexpr const char* kRowsMenuHelp = "Right-click to choose which mixer rows to show.";
+}  // namespace
+
 class SessionView::SessionToggleRail : public juce::Component {
   public:
     SessionToggleRail() {
         auto& cfg = Config::getInstance();
 
         setupButton(sendsButton_, "SessionShowSends", BinaryData::iconsendsboldm_svg,
-                    BinaryData::iconsendsboldm_svgSize, "Show sends", cfg.getSessionShowSends(),
+                    BinaryData::iconsendsboldm_svgSize, "Show or hide the sends.",
+                    cfg.getSessionShowSends(),
                     [](bool v) { Config::getInstance().setSessionShowSends(v); });
 
         setupButton(routingButton_, "SessionShowRouting", BinaryData::inputoutput_svg,
-                    BinaryData::inputoutput_svgSize, "Show I/O routing",
+                    BinaryData::inputoutput_svgSize, "Show or hide the inputs and outputs.",
                     cfg.getSessionShowRouting(),
                     [](bool v) { Config::getInstance().setSessionShowRouting(v); });
 
         setupButton(monitorButton_, "SessionShowMonitor", BinaryData::recordmonitor_svg,
-                    BinaryData::recordmonitor_svgSize, "Show record/monitor row",
-                    cfg.getSessionShowMonitor(),
+                    BinaryData::recordmonitor_svgSize,
+                    "Show or hide the record and monitor buttons.", cfg.getSessionShowMonitor(),
                     [](bool v) { Config::getInstance().setSessionShowMonitor(v); });
     }
 
@@ -280,11 +285,12 @@ class SessionView::SessionToggleRail : public juce::Component {
 };
 
 // Custom grid content that draws track separators and empty cells
-class SessionView::GridContent : public juce::Component {
+class SessionView::GridContent : public juce::Component, public juce::SettableTooltipClient {
   public:
     GridContent(int /*clipHeight*/, int separatorWidth, int /*clipMargin*/, int numScenes)
         : separatorWidth_(separatorWidth), numScenes_(numScenes) {
         setInterceptsMouseClicks(true, true);
+        setTooltip("Right-click to add or remove a scene.");
     }
 
     void mouseDown(const juce::MouseEvent& e) override {
@@ -321,10 +327,12 @@ class SessionView::GridContent : public juce::Component {
 };
 
 // Custom viewport that draws track separators in the background area
-class SessionView::GridViewport : public WheelForwardingViewport {
+class SessionView::GridViewport : public WheelForwardingViewport,
+                                  public juce::SettableTooltipClient {
   public:
     GridViewport() {
         setInterceptsMouseClicks(true, true);
+        setTooltip("Right-click to add or remove a scene.");
     }
 
     void mouseDown(const juce::MouseEvent& e) override {
@@ -393,7 +401,7 @@ class SessionView::SceneContainer : public juce::Component {
 };
 
 // ResizeHandle for dragging to resize areas
-class SessionView::ResizeHandle : public juce::Component {
+class SessionView::ResizeHandle : public juce::Component, public juce::SettableTooltipClient {
   public:
     enum Direction { Horizontal, Vertical };
 
@@ -529,10 +537,11 @@ class SessionView::ScenesLabel : public juce::Component {
 };
 
 // Container for I/O routing row (between stop buttons and fader row)
-class SessionView::IOContainer : public juce::Component {
+class SessionView::IOContainer : public juce::Component, public juce::SettableTooltipClient {
   public:
     IOContainer() {
         setInterceptsMouseClicks(true, true);
+        setTooltip(kRowsMenuHelp);
     }
 
     void mouseDown(const juce::MouseEvent& e) override {
@@ -556,10 +565,12 @@ class SessionView::IOContainer : public juce::Component {
 };
 
 // Container for send section (between stop buttons and IO row)
-class SessionView::SendSectionContainer : public juce::Component {
+class SessionView::SendSectionContainer : public juce::Component,
+                                          public juce::SettableTooltipClient {
   public:
     SendSectionContainer() {
         setInterceptsMouseClicks(true, true);
+        setTooltip(kRowsMenuHelp);
     }
 
     void mouseDown(const juce::MouseEvent& e) override {
@@ -583,10 +594,11 @@ class SessionView::SendSectionContainer : public juce::Component {
 };
 
 // Per-track send strip (shows send rows inside a viewport)
-class SessionView::MiniSendStrip : public juce::Component {
+class SessionView::MiniSendStrip : public juce::Component, public juce::SettableTooltipClient {
   public:
     MiniSendStrip(TrackId trackId) : trackId_(trackId) {
         setInterceptsMouseClicks(true, true);
+        setTooltip("Right-click to add a send.");
     }
 
     void mouseDown(const juce::MouseEvent& e) override {
@@ -664,6 +676,7 @@ class SessionView::MiniSendStrip : public juce::Component {
             slot.nameLabel->setColour(juce::Label::textColourId,
                                       ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
             slot.nameLabel->setJustificationType(juce::Justification::centredLeft);
+            slot.nameLabel->setTooltip(tr("tracks.send_target.tooltip"));
             addAndMakeVisible(*slot.nameLabel);
 
             slot.levelLabel = makeSendLevelLabel(trackId_, send.busIndex, send.level);
@@ -1015,13 +1028,15 @@ std::unique_ptr<LevelMeter> makeStripMeter(juce::Component& strip) {
 }
 
 // Track mixer strip under the stop row: the meter, gain and pan, then speaker, arm and monitor.
-class SessionView::MiniChannelStrip : public juce::Component {
+class SessionView::MiniChannelStrip : public juce::Component, public juce::SettableTooltipClient {
   public:
     MiniChannelStrip(TrackId trackId, const TrackInfo& track) : trackId_(trackId) {
         trackColour_ = track.colour;
         policy_ = TrackControlsPolicy::forTrack(track);
+        setTooltip(kRowsMenuHelp);
 
         gainLabel_ = makeGainLabel();
+        gainLabel_->setTooltip(tr("tracks.volume.tooltip"));
         gainLabel_->setValue(gainToDb(track.volume), juce::dontSendNotification);
         gainLabel_->onDragStart = [this]() { captureMultiTrackBase(); };
         gainLabel_->onValueChange = [this]() { applyGain(); };
@@ -1036,6 +1051,7 @@ class SessionView::MiniChannelStrip : public juce::Component {
 
         panLabel_ = std::make_unique<DraggableValueLabel>(DraggableValueLabel::Format::Pan);
         panLabel_->setRange(-1.0, 1.0, 0.0);
+        panLabel_->setTooltip(tr("tracks.pan.tooltip"));
         panLabel_->setShowFillIndicator(false);
         panLabel_->setDrawBackground(false);
         panLabel_->setDrawBorder(false);
@@ -1320,10 +1336,12 @@ class SessionView::MiniChannelStrip : public juce::Component {
 };
 
 // Master gain in the scenes column, level with the track strips.
-class SessionView::MiniMasterStrip : public juce::Component {
+class SessionView::MiniMasterStrip : public juce::Component, public juce::SettableTooltipClient {
   public:
     MiniMasterStrip() {
+        setTooltip("Click to select the master. Right-click to choose which mixer rows to show.");
         gainLabel_ = makeGainLabel();
+        gainLabel_->setTooltip(tr("tracks.master_volume.tooltip"));
         gainLabel_->setValue(gainToDb(TrackManager::getInstance().getMasterChannel().volume),
                              juce::dontSendNotification);
         gainLabel_->onValueChange = [this]() {
@@ -1472,6 +1490,8 @@ SessionView::SessionView() {
 
     // Create send resize handle (top edge of send section)
     sendResizeHandle_ = std::make_unique<ResizeHandle>(ResizeHandle::Vertical);
+    sendResizeHandle_->setTooltip(
+        "Drag to change the height of the sends. Right-click to choose which mixer rows to show.");
     sendResizeHandle_->onResizeStart = [this]() { dragStartSendHeight_ = sendSectionHeight_; };
     sendResizeHandle_->onResize = [this](int delta) {
         sendSectionHeight_ = juce::jlimit(MIN_SEND_SECTION_HEIGHT, MAX_SEND_SECTION_HEIGHT,
@@ -1837,6 +1857,9 @@ void SessionView::rebuildTracks() {
     for (int i = 0; i < numTracks; ++i) {
         auto handle = std::make_unique<ResizeHandle>(ResizeHandle::Horizontal);
         int trackIdx = i;
+        handle->setTooltip(isSeparatorColumn(i) ? "Drag to change the width of the separator."
+                                                : "Drag to change the width of the track. Alt-drag "
+                                                  "gives all tracks the same width.");
         handle->onResizeStart = [this, trackIdx]() {
             dragStartTrackWidth_ = trackColumnWidths_[trackIdx];
         };
@@ -1884,6 +1907,11 @@ void SessionView::rebuildTracks() {
         }
         header->setTrackColour(track->colour);
         header->setButtonText(headerText);
+        header->setTooltip(
+            track->isGroup()
+                ? "Click to select the group, and to show or hide its tracks. Drag to move it. "
+                  "Right-click for its menu."
+                : "Click to select the track. Drag to move it. Right-click for its menu.");
 
         // Click handler - select track and toggle collapse for groups.
         // Modifier-aware: Cmd toggles in/out of the multi-selection,

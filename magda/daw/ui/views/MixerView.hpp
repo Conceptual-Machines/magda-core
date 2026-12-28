@@ -132,7 +132,7 @@ class MixerView : public juce::Component,
 
   private:
     // Channel strip component
-    class ChannelStrip : public juce::Component {
+    class ChannelStrip : public juce::Component, public juce::TooltipClient {
       public:
         ChannelStrip(const TrackInfo& track, AudioEngine* audioEngine, bool isMaster = false);
         ~ChannelStrip() override;
@@ -143,6 +143,9 @@ class MixerView : public juce::Component,
         void mouseDown(const juce::MouseEvent& event) override;
         void mouseDrag(const juce::MouseEvent& event) override;
         void mouseUp(const juce::MouseEvent& event) override;
+
+        /// Help for the head; the controls below have their own.
+        juce::String getTooltip() override;
         void lookAndFeelChanged() override;
 
         void setMeterLevel(float level);
@@ -357,7 +360,7 @@ class MixerView : public juce::Component,
     int laidOutAuxWidth_ = 0;  // The configured width at the last layout
 
     // Resize handle for channel width
-    class ChannelResizeHandle : public juce::Component {
+    class ChannelResizeHandle : public juce::Component, public juce::SettableTooltipClient {
       public:
         ChannelResizeHandle();
         void setTargetTrackId(TrackId trackId) {

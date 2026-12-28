@@ -30,7 +30,7 @@ inline bool isVelocityWheelGesture(const juce::ModifierKeys& mods) {
  * - Resize handles (left/right edges)
  * - Selection
  */
-class NoteComponent : public juce::Component, private juce::Timer {
+class NoteComponent : public juce::Component, public juce::TooltipClient, private juce::Timer {
   public:
     /**
      * @brief Construct a note component
@@ -57,6 +57,7 @@ class NoteComponent : public juce::Component, private juce::Timer {
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& e) override;
     void mouseExit(const juce::MouseEvent& e) override;
     void mouseDoubleClick(const juce::MouseEvent& e) override;

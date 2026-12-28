@@ -29,7 +29,7 @@ namespace magda::daw::ui {
  * and an animated grain cloud driven by Density/Texture. Continuous controls
  * are LinkableTextSliders; Mode and Freeze are drawn as clickable segments.
  */
-class NimbusUI : public juce::Component, private juce::Timer {
+class NimbusUI : public juce::Component, public juce::TooltipClient, private juce::Timer {
   public:
     NimbusUI();
     ~NimbusUI() override;
@@ -49,6 +49,7 @@ class NimbusUI : public juce::Component, private juce::Timer {
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void lookAndFeelChanged() override;
 
   private:

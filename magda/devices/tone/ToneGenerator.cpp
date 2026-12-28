@@ -56,6 +56,7 @@ sdk::ParameterDescriptor slotInfo(int index) {
         case ToneGenerator::kFrequencyParamIndex:
             info.stableId = "frequency";
             info.name = "Frequency";
+            info.tooltip = "Frequency: the pitch of the tone. Noise does not use it";
             info.unit = "Hz";
             info.scale = sdk::ParameterScale::Logarithmic;
             info.minValue = 20.0f;
@@ -67,6 +68,7 @@ sdk::ParameterDescriptor slotInfo(int index) {
         case ToneGenerator::kLevelParamIndex:
             info.stableId = "level";
             info.name = "Level";
+            info.tooltip = "Level: how loud the tone is";
             info.unit = "dB";
             info.scale = sdk::ParameterScale::Linear;
             info.minValue = -60.0f;

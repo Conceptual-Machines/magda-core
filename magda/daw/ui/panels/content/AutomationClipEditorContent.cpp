@@ -104,7 +104,9 @@ void AutomationClipEditorContent::buildHeaderControls() {
         return button;
     };
     snapXButton_ = makeSnapButton("SNAP X");
+    snapXButton_->setTooltip("Snap points to the grid in time.");
     snapYButton_ = makeSnapButton("SNAP Y");
+    snapYButton_->setTooltip("Snap points to steps of value.");
 
     const auto makeDivisionButton = [this]() {
         auto button = std::make_unique<GridDivisionButton>();

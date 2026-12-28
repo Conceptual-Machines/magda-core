@@ -110,6 +110,8 @@ class GainEnvelopeEditor : public magda::CurveEditorBase, private juce::ChangeLi
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
+    juce::String pointTooltip() const override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
 

@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// SPDX-FileCopyrightText: Conceptual Machines
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // The Settings window's pending-change count and Restore defaults (#3162),
 // both built on a section writing its edits to a scratch Config.
 
@@ -16,27 +19,27 @@ using magda::SettingsSectionId;
 namespace {
 
 /// One edited value, standing in for a page's controls.
-class ZoomSection : public SettingsSection {
+class ViewSection : public SettingsSection {
   public:
-    ZoomSection() : SettingsSection(SettingsSectionId::General) {}
+    ViewSection() : SettingsSection(SettingsSectionId::General) {}
 
     juce::String getTitle() const override {
-        return "Zoom";
+        return "View";
     }
     std::vector<Tab> getTabs() override {
         return {};
     }
     void load(Config& config) override {
-        zoomIn = config.getZoomInSensitivity();
+        viewBars = config.getDefaultZoomViewBars();
     }
     void writeTo(Config& config) override {
-        config.setZoomInSensitivity(zoomIn);
+        config.setDefaultZoomViewBars(viewBars);
     }
 
-    double zoomIn = 0.0;
+    int viewBars = 0;
 };
 
-class LiveSection : public ZoomSection {
+class LiveSection : public ViewSection {
   public:
     bool appliesImmediately() const override {
         return true;
@@ -47,14 +50,14 @@ class LiveSection : public ZoomSection {
 
 TEST_CASE("Config clone is independent and round-trips", "[settings]") {
     auto original = Config::createDetached();
-    original->setZoomInSensitivity(42.0);
+    original->setDefaultZoomViewBars(42);
 
     auto copy = original->clone();
-    CHECK(copy->getZoomInSensitivity() == 42.0);
+    CHECK(copy->getDefaultZoomViewBars() == 42);
     CHECK(SettingsSection::countDifferences(original->toVar(), copy->toVar()) == 0);
 
-    copy->setZoomInSensitivity(7.0);
-    CHECK(original->getZoomInSensitivity() == 42.0);
+    copy->setDefaultZoomViewBars(7);
+    CHECK(original->getDefaultZoomViewBars() == 42);
     CHECK(SettingsSection::countDifferences(original->toVar(), copy->toVar()) == 1);
 }
 
@@ -73,44 +76,44 @@ TEST_CASE("countDifferences compares nested values, not object identity", "[sett
 
 TEST_CASE("A buffered section counts edits against what it loaded", "[settings]") {
     auto& config = Config::getInstance();
-    const double saved = config.getZoomInSensitivity();
-    config.setZoomInSensitivity(31.0);
+    const int saved = config.getDefaultZoomViewBars();
+    config.setDefaultZoomViewBars(31);
 
-    ZoomSection section;
+    ViewSection section;
     section.load(config);
     section.captureBaseline();
     CHECK(section.countChanges() == 0);
 
-    section.zoomIn = 12.0;
+    section.viewBars = 12;
     CHECK(section.countChanges() == 1);
 
-    section.zoomIn = 31.0;
+    section.viewBars = 31;
     CHECK(section.countChanges() == 0);
 
-    config.setZoomInSensitivity(saved);
+    config.setDefaultZoomViewBars(saved);
 }
 
 TEST_CASE("Restore defaults shows the defaults as pending edits", "[settings]") {
     auto& config = Config::getInstance();
-    const double saved = config.getZoomInSensitivity();
-    const double fallback = Config::createDetached()->getZoomInSensitivity();
-    config.setZoomInSensitivity(fallback + 5.0);
+    const int saved = config.getDefaultZoomViewBars();
+    const int fallback = Config::createDetached()->getDefaultZoomViewBars();
+    config.setDefaultZoomViewBars(fallback + 5);
 
-    ZoomSection section;
+    ViewSection section;
     section.load(config);
     section.captureBaseline();
     section.restoreDefaults();
-    CHECK(section.zoomIn == fallback);
+    CHECK(section.viewBars == fallback);
     CHECK(section.countChanges() == 1);
-    CHECK(config.getZoomInSensitivity() == fallback + 5.0);
+    CHECK(config.getDefaultZoomViewBars() == fallback + 5);
 
-    config.setZoomInSensitivity(saved);
+    config.setDefaultZoomViewBars(saved);
 }
 
 TEST_CASE("A live section never has pending edits", "[settings]") {
     LiveSection section;
     section.load(Config::getInstance());
     section.captureBaseline();
-    section.zoomIn = -1.0;
+    section.viewBars = -1;
     CHECK(section.countChanges() == 0);
 }

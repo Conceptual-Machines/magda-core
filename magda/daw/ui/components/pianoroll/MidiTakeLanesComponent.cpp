@@ -288,6 +288,13 @@ void MidiTakeLanesComponent::mouseUp(const juce::MouseEvent& e) {
     repaint();
 }
 
+juce::String MidiTakeLanesComponent::getTooltip() {
+    if (laneAtY(getMouseXYRelative().y) < 0)
+        return {};
+    return "Click a take to use it. Drag across a take to use only that part. Right-click for the "
+           "take menu.";
+}
+
 void MidiTakeLanesComponent::mouseMove(const juce::MouseEvent& e) {
     const int lane = laneAtY(e.y);
     if (lane != hoverLane_) {

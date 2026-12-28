@@ -86,6 +86,28 @@ class ClipSlotButton : public juce::TextButton {
     TrackId trackId = INVALID_TRACK_ID;
     int sceneIndex = -1;
 
+    juce::String getTooltip() override {
+        if (isClosedSlot)
+            return "This track does not take clips. Right-click to add or remove a scene.";
+        if (isGroupSlot)
+            return hasChildClips ? "Click to launch or stop the clips of this group in the scene. "
+                                   "Right-click to add or remove a scene."
+                                 : "Right-click to add or remove a scene.";
+        const bool onGlyph = getMouseXYRelative().x < PLAY_BUTTON_WIDTH;
+        if (hasClip)
+            return onGlyph ? "Click to launch the clip."
+                           : "Click to select the clip. Double-click to open its editor. Drag to "
+                             "move it to another slot, or Alt-drag to copy it. Right-click for the "
+                             "clip menu.";
+        if (slotIsRecording)
+            return "Click to stop the recording.";
+        if (onGlyph)
+            return trackIsRecordArmed ? "Click to record a clip in this slot."
+                                      : "Click to stop the clip of this track.";
+        return "Click to select the track. Double-click to add a MIDI clip. Right-click for the "
+               "menu.";
+    }
+
     void mouseDrag(const juce::MouseEvent& event) override {
         if (isGroupSlot || !hasClip || clipId == INVALID_CLIP_ID)
             return;
@@ -364,6 +386,13 @@ class SceneButton : public juce::TextButton {
 
     void clicked() override {}
 
+    juce::String getTooltip() override {
+        if (getMouseXYRelative().x >= LAUNCH_ZONE_WIDTH)
+            return "Click to select the scene.";
+        return hasAnyClip ? "Click to launch the scene."
+                          : "The scene is empty. Click to stop the clips of all tracks.";
+    }
+
     void mouseUp(const juce::MouseEvent& event) override {
         juce::TextButton::mouseUp(event);
         if (!event.mouseWasClicked() || event.mods.isPopupMenu())
@@ -606,7 +635,7 @@ class SessionStopButton : public juce::Button {
   public:
     explicit SessionStopButton(juce::String label = {})
         : juce::Button("Stop"), label_(std::move(label)) {
-        setTooltip(label_.isEmpty() ? "Stop the track's clip" : "Stop all clips");
+        setTooltip(label_.isEmpty() ? "Stop the clip of this track." : "Stop all clips.");
     }
 
     bool live = false;          // the track has a clip playing or queued
@@ -656,7 +685,7 @@ class SessionStopButton : public juce::Button {
 class AddSceneCell : public juce::Button {
   public:
     AddSceneCell() : juce::Button("Add Scene") {
-        setTooltip("Add scene");
+        setTooltip("Add a scene.");
     }
 
     void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted,

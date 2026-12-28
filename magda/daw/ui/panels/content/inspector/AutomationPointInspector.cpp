@@ -57,6 +57,7 @@ AutomationPointInspector::AutomationPointInspector() {
         undo.endCompoundOperation();
         valueDragStart_ = curReal;
     };
+    valueValue_->setTooltip("Value of the selected points. Drag up or down, or Alt-click to type.");
     addChildComponent(*valueValue_);
 
     clip_style::caption(posLabel_, "Position");
@@ -78,6 +79,7 @@ AutomationPointInspector::AutomationPointInspector() {
                 selection_.laneId, selection_.clipId, selection_.pointIds.front(), newBeat,
                 p->value));
     };
+    posValue_->setTooltip("Position of the point. Drag up or down, or Alt-click to type.");
     addChildComponent(*posValue_);
 }
 

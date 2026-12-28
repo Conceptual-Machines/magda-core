@@ -1987,6 +1987,18 @@ bool MainView::PlayheadComponent::hitTest([[maybe_unused]] int x, [[maybe_unused
     return false;
 }
 
+juce::String MainView::getTooltip() {
+    const auto at = getMouseXYRelative();
+    const auto layout = computeArrangementLayout();
+    if (getResizeHandleArea().contains(at))
+        return "Drag to change the width of the track headers.";
+    if (layout.masterResizeHandleArea.contains(at))
+        return "Drag to change the height of the master track.";
+    if (layout.auxResizable && layout.auxResizeHandleArea.contains(at))
+        return "Drag to change the height of the aux section. Double-click for automatic height.";
+    return {};
+}
+
 void MainView::mouseDown(const juce::MouseEvent& event) {
     // Always grab keyboard focus so shortcuts work
     grabKeyboardFocus();
@@ -2602,6 +2614,8 @@ MainView::MasterHeaderPanel::~MasterHeaderPanel() {
 }
 
 void MainView::MasterHeaderPanel::setupControls() {
+    setTooltip(tr("tracks.master_header.tooltip"));
+
     // Speaker on/off button (toggles master mute) — one shared recipe with the
     // inspector / mixer master strip.
     speakerButton = makeMasterSpeakerButton();
@@ -2618,7 +2632,7 @@ void MainView::MasterHeaderPanel::setupControls() {
     automationButton =
         std::make_unique<SvgButton>("Automation", BinaryData::automation_master_header_svg,
                                     BinaryData::automation_master_header_svgSize);
-    automationButton->setTooltip(tr("tracks.automation"));
+    automationButton->setTooltip(tr("tracks.automation.tooltip"));
     automationButton->setColour(juce::TextButton::buttonColourId,
                                 ActiveTheme::getColour(ActiveTheme::SURFACE));
     automationButton->setColour(juce::TextButton::buttonOnColourId,
@@ -2664,6 +2678,7 @@ void MainView::MasterHeaderPanel::setupControls() {
         UndoManager::getInstance().executeCommand(
             std::make_unique<SetMasterVolumeCommand>(dbToGain(db)));
     };
+    volumeLabel->setTooltip(tr("tracks.master_volume.tooltip"));
     addAndMakeVisible(*volumeLabel);
 
     peakMeter = std::make_unique<LevelMeter>();
@@ -2813,6 +2828,7 @@ MainView::MasterOutputPanel::MasterOutputPanel(AudioEngine* audioEngine)
     : hardware_(audioEngine != nullptr ? audioEngine->getAudioIO() : nullptr) {
     selector_ = std::make_unique<RoutingSelector>(RoutingSelector::Type::AudioOut);
     selector_->setFieldStyle(true);
+    selector_->setTooltip(tr("tracks.master_output.tooltip"));
     selector_->onSelectionChanged = [this](int selectedId) {
         // Copied: the change notification repopulates the map.
         const auto it = outputChannelMapping_.find(selectedId);
@@ -2996,6 +3012,7 @@ void MainView::updateGridDivisionDisplay() {
 // ===== AuxHeadersPanel Implementation =====
 
 MainView::AuxHeadersPanel::AuxHeadersPanel() {
+    setTooltip(tr("tracks.aux_header.tooltip"));
     // The row is composed almost entirely of child controls. Listen to their
     // mouse-downs as well so clicking the name, fader, buttons, or meter selects
     // the aux return just like clicking an ordinary track header.
@@ -3077,6 +3094,7 @@ void MainView::AuxHeadersPanel::rebuildAuxRows() {
             UndoManager::getInstance().executeCommand(
                 std::make_unique<SetTrackVolumeCommand>(tid, gain));
         };
+        row->volumeLabel->setTooltip(tr("tracks.volume.tooltip"));
         addAndMakeVisible(*row->volumeLabel);
 
         // Pan label
@@ -3088,6 +3106,7 @@ void MainView::AuxHeadersPanel::rebuildAuxRows() {
             UndoManager::getInstance().executeCommand(std::make_unique<SetTrackPanCommand>(
                 tid, static_cast<float>(panLabelPtr->getValue())));
         };
+        row->panLabel->setTooltip(tr("tracks.pan.tooltip"));
         addAndMakeVisible(*row->panLabel);
 
         // Mute button
@@ -3100,6 +3119,7 @@ void MainView::AuxHeadersPanel::rebuildAuxRows() {
             UndoManager::getInstance().executeCommand(
                 std::make_unique<SetTrackMuteCommand>(tid, muteBtnPtr->getToggleState()));
         };
+        row->muteButton->setTooltip(tr("tracks.mute.tooltip"));
         addAndMakeVisible(*row->muteButton);
 
         // Solo button
@@ -3113,6 +3133,7 @@ void MainView::AuxHeadersPanel::rebuildAuxRows() {
             UndoManager::getInstance().executeCommand(
                 std::make_unique<SetTrackSoloCommand>(tid, soloBtnPtr->getToggleState()));
         };
+        row->soloButton->setTooltip(tr("tracks.solo.tooltip"));
         addAndMakeVisible(*row->soloButton);
 
         // Aux returns are excluded from the scrolling track headers, so their

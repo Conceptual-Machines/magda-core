@@ -54,6 +54,7 @@ void ClipTakesSection::initControls() {
             clipManager.setMidiClipCurrentTake(primaryClipId(), idx);
         }
     };
+    takesCombo_.setTooltip("The take that the clip plays.");
     addChildComponent(takesCombo_);
 
     expandButton_ = std::make_unique<magda::SvgButton>(
@@ -66,6 +67,7 @@ void ClipTakesSection::initControls() {
         clip->takesExpanded = !clip->takesExpanded;
         magda::ClipManager::getInstance().forceNotifyClipPropertyChanged(primaryClipId());
     };
+    expandButton_->setTooltip("Expand take lanes");
     addChildComponent(expandButton_.get());
 
     clearCompButton_.setButtonText("Clear Comp");
@@ -84,6 +86,7 @@ void ClipTakesSection::initControls() {
         else
             magda::CompService::getInstance().clearComp(primaryClipId());
     };
+    clearCompButton_.setTooltip("Remove the comp and play the chosen take from start to end.");
     addChildComponent(clearCompButton_);
 }
 

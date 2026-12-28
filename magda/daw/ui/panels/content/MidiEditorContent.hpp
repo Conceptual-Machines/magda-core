@@ -28,7 +28,7 @@ struct MidiNoteEvent;
 
 namespace magda::daw::ui {
 
-class VerticalZoomStrip : public juce::Component {
+class VerticalZoomStrip : public juce::Component, public juce::SettableTooltipClient {
   public:
     VerticalZoomStrip(int minValue, int maxValue);
 

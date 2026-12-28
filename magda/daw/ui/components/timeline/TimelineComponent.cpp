@@ -287,6 +287,23 @@ void TimelineComponent::setTimeSignature(int numerator, int denominator) {
     repaint();
 }
 
+juce::String TimelineComponent::getTooltip() {
+    const auto& layout = LayoutConfig::getInstance();
+    const auto at = getMouseXYRelative();
+    if (at.y <= layout.chordRowHeight + layout.arrangementBarHeight)
+        return {};
+
+    const auto rows = rulerRows();
+    if (at.y >= rows.playheadTop)
+        return "Click to move the playhead. Drag to select a time range on all tracks. Right-click "
+               "to add a marker or set the punch range.";
+    if (at.y >= rows.loopTop && at.y < rows.loopBottom &&
+        loopInteraction_.getCursor(at.x, at.y) != juce::MouseCursor::NormalCursor)
+        return "Loop: drag an end to change its length, or drag the bar to move it.";
+    return "Click to move the playhead. Drag up or down to zoom. Double-click to zoom to the loop. "
+           "Right-click to add a marker or set the punch range.";
+}
+
 void TimelineComponent::mouseDown(const juce::MouseEvent& event) {
     // Give keyboard focus to viewport so shortcuts work after clicking timeline
     // Timeline is inside a viewport, so we need to go up to find a focusable parent

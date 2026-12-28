@@ -80,6 +80,8 @@ void ClipInspector::initHeader() {
     clipNameValue_.setColour(juce::Label::textColourId, ActiveTheme::getTextColour());
     clipNameValue_.setBorderSize({});
     clipNameValue_.setEditable(false, true);
+    clipNameValue_.setTooltip(
+        "Name of the clip. Double-click to rename it, or right-click to choose a colour.");
     clipNameValue_.onTextChange = [this]() {
         if (primaryClipId() != magda::INVALID_CLIP_ID) {
             magda::UndoManager::getInstance().executeCommand(
@@ -99,6 +101,7 @@ void ClipInspector::initHeader() {
     // The colour spine. Clicking it, or right-clicking the name, picks the colour.
     colourSwatch_ = std::make_unique<magda::ColourSwatch>();
     auto* swatch = static_cast<magda::ColourSwatch*>(colourSwatch_.get());
+    swatch->setTooltip("Colour of the clip. Click to choose another colour.");
     swatch->onColourClicked = [this, swatch]() {
         auto pid = primaryClipId();
         if (pid == magda::INVALID_CLIP_ID)
@@ -188,6 +191,7 @@ void ClipInspector::initHeader() {
     clipGhostIcon_->setIconPadding(5.0f);
     clipGhostIcon_->setTooltip("Ghost clip");
     addChildComponent(*clipGhostIcon_);
+    araChip_.setTooltip("Played by an ARA plug-in");
     addChildComponent(araChip_);
 
     saveLibraryButton_.setTooltip(
@@ -330,6 +334,9 @@ void ClipInspector::initClipSection() {
         }
         multiStartDragStart_ = currentValue;
     };
+    clipStartValue_->tooltip = [] {
+        return juce::String("Where the clip starts. Drag up or down, or Alt-click to type.");
+    };
     clipPropsContainer_.addChildComponent(*clipStartValue_);
 
     clipEndValue_ = std::make_unique<magda::BarsBeatsTicksLabel>();
@@ -353,6 +360,9 @@ void ClipInspector::initClipSection() {
             }
         }
         multiEndDragStart_ = currentValue;
+    };
+    clipEndValue_->tooltip = [] {
+        return juce::String("Where the clip ends. Drag up or down, or Alt-click to type.");
     };
     clipPropsContainer_.addChildComponent(*clipEndValue_);
 
@@ -379,10 +389,13 @@ void ClipInspector::initClipSection() {
         }
         multiLengthDragStart_ = currentValue;
     };
+    clipLengthValue_->tooltip = [] {
+        return juce::String("Length of the clip. Drag up or down, or Alt-click to type.");
+    };
     clipPropsContainer_.addChildComponent(*clipLengthValue_);
 
     // Drives the same loop as the clip-editor toolbar's loop chip.
-    clipLoopSwitch_.setTooltip("Loop");
+    clipLoopSwitch_.setTooltip("Loop: repeat a part of the clip.");
     clipLoopSwitch_.onClick = [this]() {
         if (selectedClipIds_.empty())
             return;
@@ -434,6 +447,9 @@ void ClipInspector::initClipSection() {
         magda::UndoManager::getInstance().executeCommand(
             std::make_unique<magda::SetClipOffsetCommand>(primaryClipId(), newOffset));
         magda::UndoManager::getInstance().endCompoundOperation();
+    };
+    clipLoopStartValue_->tooltip = [] {
+        return juce::String("Where the loop starts. Drag up or down, or Alt-click to type.");
     };
     clipPropsContainer_.addChildComponent(*clipLoopStartValue_);
 
@@ -517,6 +533,9 @@ void ClipInspector::initClipSection() {
                 primaryClipId(), sourceSecondsOf(newLoopLengthBeats)));
         }
     };
+    clipLoopEndValue_->tooltip = [] {
+        return juce::String("Where the loop ends. Drag up or down, or Alt-click to type.");
+    };
     clipPropsContainer_.addChildComponent(*clipLoopEndValue_);
 
     // Source read offset / loop phase (same model field, mode-specific label)
@@ -563,6 +582,13 @@ void ClipInspector::initClipSection() {
             }
         }
     };
+    clipLoopPhaseValue_->tooltip = [this] {
+        return clipLoopPhaseLabel_.getText() == "OFFSET"
+                   ? juce::String("Offset: the point of the content where the clip starts to play. "
+                                  "Drag up or down, or Alt-click to type.")
+                   : juce::String("Phase: the point of the loop where the clip starts to play. "
+                                  "Drag up or down, or Alt-click to type.");
+    };
     clipPropsContainer_.addChildComponent(*clipLoopPhaseValue_);
 
     takesSection_ = std::make_unique<ClipTakesSection>();
@@ -581,7 +607,7 @@ void ClipInspector::initWarpSection() {
     warpHeader_.onCollapsedChanged = [this]() { updateFromSelectedClip(); };
     clipPropsContainer_.addChildComponent(warpHeader_);
 
-    clipWarpSwitch_.setTooltip("Warp markers");
+    clipWarpSwitch_.setTooltip("Warp: use the warp markers to move points of the audio in time.");
     clipWarpSwitch_.onClick = [this]() {
         if (selectedClipIds_.empty())
             return;
@@ -682,7 +708,8 @@ void ClipInspector::initWarpSection() {
     stretchModeCombo_.addItem("SoundTouch", time_stretch_mode::kSoundTouchNormal + 1);
     stretchModeCombo_.addItem("SoundTouch HQ", time_stretch_mode::kSoundTouchBetter + 1);
     stretchModeCombo_.setSelectedId(1, juce::dontSendNotification);
-    stretchModeCombo_.setTooltip("Stretch engine");
+    stretchModeCombo_.setTooltip(
+        "The method that changes the length of the audio without a change of pitch.");
     stretchModeCombo_.onChange = [this]() {
         if (selectedClipIds_.empty())
             return;
@@ -715,6 +742,9 @@ void ClipInspector::initWarpSection() {
         magda::WarpMarkerManager::getInstance().setTransientSensitivity(
             primaryClipId(), static_cast<float>(transientSensitivityValue_->getValue()));
     };
+    transientSensitivityValue_->setTooltip(
+        "How easily MAGDA finds transients. A higher value finds more of them. Drag up or down, or "
+        "Alt-click to type.");
     clipPropsContainer_.addChildComponent(*transientSensitivityValue_);
 
     // Source tempo. A Label, not a drag field: typing is the edit, and the refresh paths
@@ -743,6 +773,7 @@ void ClipInspector::initWarpSection() {
             std::make_unique<magda::SetSourceTempoCommand>(primaryClipId(), newBPM));
         updateFromSelectedClip();
     };
+    clipBpmValue_.setTooltip("Tempo of the audio file. Click to type a value from 20 to 999 BPM.");
     clipPropsContainer_.addChildComponent(clipBpmValue_);
 
     clipBpmUnitLabel_.setText("BPM", juce::dontSendNotification);
@@ -791,6 +822,8 @@ void ClipInspector::initWarpSection() {
                     primaryClipId(), clipBeatsLengthValue_->getValue()));
         }
     };
+    clipBeatsLengthValue_->setTooltip("Length of the audio file in beats. A change here also "
+                                      "changes Tempo. Drag up or down, or Alt-click to type.");
     clipPropsContainer_.addChildComponent(*clipBeatsLengthValue_);
 
     // Speed ratio, for free clips (beat mode plays at 1.0).
@@ -819,6 +852,8 @@ void ClipInspector::initWarpSection() {
         computeClipRange();
         refreshClipRangeDisplay();
     };
+    clipStretchValue_->setTooltip(
+        "Playback speed, from 0.25x to 4x. Drag up or down, or Alt-click to type.");
     clipPropsContainer_.addChildComponent(*clipStretchValue_);
 
     analogPitchToggle_.setButtonText("Analog");
@@ -857,6 +892,8 @@ void ClipInspector::initWarpSection() {
         applyPitchDelta(current - multiSemitonesDragStart_);
         multiSemitonesDragStart_ = current;
     };
+    pitchSemitonesValue_->setTooltip(
+        "Pitch of the clip in semitones. Drag up or down, or Alt-click to type.");
     clipPropsContainer_.addChildComponent(*pitchSemitonesValue_);
 
     pitchCentsValue_ = std::make_unique<DraggableValueLabel>(DraggableValueLabel::Format::Raw);
@@ -869,6 +906,8 @@ void ClipInspector::initWarpSection() {
         applyPitchDelta((current - multiCentsDragStart_) / 100.0);
         multiCentsDragStart_ = current;
     };
+    pitchCentsValue_->setTooltip("Fine pitch of the clip in cents. 100 cents are one semitone. "
+                                 "Drag up or down, or Alt-click to type.");
     clipPropsContainer_.addChildComponent(*pitchCentsValue_);
 
     // Source key root. ID 1 is "not set"; IDs 2-13 map onto kKeyRoots. Scale (major/minor)
@@ -901,6 +940,7 @@ void ClipInspector::initWarpSection() {
             magda::ClipManager::getInstance().forceNotifyClipPropertyChanged(cid);
         }
     };
+    clipKeyRootCombo_.setTooltip("Key of the audio file.");
     clipPropsContainer_.addChildComponent(clipKeyRootCombo_);
 }
 
@@ -955,6 +995,8 @@ void ClipInspector::initSessionLaunchSection() {
                 }));
         }
     };
+    launchQuantizeCombo_.setTooltip(
+        "The clip waits for the next point on this grid before it starts.");
     clipPropsContainer_.addChildComponent(launchQuantizeCombo_);
 
     clip_style::caption(followActionLabel_, "Follow action");
@@ -979,6 +1021,7 @@ void ClipInspector::initSessionLaunchSection() {
                 }));
         }
     };
+    followActionCombo_.setTooltip("What the track does when the clip finishes.");
     clipPropsContainer_.addChildComponent(followActionCombo_);
 
     clip_style::caption(followActionDelayLabel_, "Delay (beats)");
@@ -998,6 +1041,8 @@ void ClipInspector::initSessionLaunchSection() {
                 }));
         }
     };
+    followActionDelaySlider_.setTooltip(
+        "Extra beats before the follow action starts. Drag to change it, or Alt-click to type.");
     clipPropsContainer_.addChildComponent(followActionDelaySlider_);
 
     clip_style::caption(followActionLoopCountLabel_, "Loops");
@@ -1023,6 +1068,9 @@ void ClipInspector::initSessionLaunchSection() {
                 }));
         }
     };
+    followActionLoopCountSlider_.setTooltip(
+        "How many times a looped clip plays before the follow action starts. Drag to change it, or "
+        "Alt-click to type.");
     clipPropsContainer_.addChildComponent(followActionLoopCountSlider_);
 }
 
@@ -1119,6 +1167,8 @@ void ClipInspector::initMixSection() {
         computeClipRange();
         refreshClipRangeDisplay();
     };
+    clipVolumeValue_->setTooltip(
+        "Volume of the clip, up to 0 dB. Drag up or down, or Alt-click to type.");
     clipPropsContainer_.addChildComponent(*clipVolumeValue_);
 
     clipPanValue_ = std::make_unique<DraggableValueLabel>(DraggableValueLabel::Format::Pan);
@@ -1142,6 +1192,8 @@ void ClipInspector::initMixSection() {
         computeClipRange();
         refreshClipRangeDisplay();
     };
+    clipPanValue_->setTooltip("Pan: the position of the clip between left and right. Drag up or "
+                              "down, or Alt-click to type.");
     clipPropsContainer_.addChildComponent(*clipPanValue_);
 
     clipGainValue_ = std::make_unique<DraggableValueLabel>(DraggableValueLabel::Format::Raw);
@@ -1167,6 +1219,8 @@ void ClipInspector::initMixSection() {
         computeClipRange();
         refreshClipRangeDisplay();
     };
+    clipGainValue_->setTooltip(
+        "Gain: makes the clip louder by up to 24 dB. Drag up or down, or Alt-click to type.");
     clipPropsContainer_.addChildComponent(*clipGainValue_);
 
     reverseToggle_.setButtonText("Reverse");
@@ -1183,6 +1237,7 @@ void ClipInspector::initMixSection() {
             batch.execute(std::make_unique<magda::SetClipReversedCommand>(cid, newState));
         }
     };
+    reverseToggle_.setTooltip("Play the audio backwards.");
     clipPropsContainer_.addChildComponent(reverseToggle_);
 
     // A view flag, so not an undo step; the primary clip decides, as for reverse.
@@ -1197,6 +1252,8 @@ void ClipInspector::initMixSection() {
         for (auto cid : selectedClipIds_)
             clipManager.setGainEnvelopeShown(cid, shown);
     };
+    gainEnvelopeToggle_.setTooltip(
+        "Show the gain envelope of the clip in the editors, where you can change it.");
     clipPropsContainer_.addChildComponent(gainEnvelopeToggle_);
 }
 

@@ -105,6 +105,7 @@ MacroKnobComponent::MacroKnobComponent(int macroIndex) : macroIndex_(macroIndex)
             onValueChanged(currentMacro_.value);
         }
     };
+    valueSlider_.setTooltip("Value of the macro. Drag up or down, or Alt-click to type.");
     addAndMakeVisible(valueSlider_);
 
     // Link button - toggles link mode for this macro (using link_flat icon)
@@ -116,6 +117,8 @@ MacroKnobComponent::MacroKnobComponent(int macroIndex) : macroIndex_(macroIndex)
     linkButton_->setActiveBackgroundColor(
         ActiveTheme::getColour(ActiveTheme::ACCENT_MODULATION).withAlpha(0.2f));
     linkButton_->onClick = [this]() { onLinkButtonClicked(); };
+    linkButton_->setTooltip("Link: click, then drag a parameter up or down to set how much this "
+                            "macro changes it. Click again to stop.");
     addAndMakeVisible(*linkButton_);
 
     // Register for link mode notifications
@@ -347,6 +350,13 @@ juce::Rectangle<int> MacroKnobComponent::valueArea() const {
         .reduced(6)
         .removeFromBottom(VALUE_SLIDER_HEIGHT)
         .reduced(linkWidth - 2, 0);
+}
+
+juce::String MacroKnobComponent::getTooltip() {
+    if (getKnobBounds().contains(getMouseXYRelative()))
+        return "Drag up or down to change the macro. Shift-drag for fine steps. Right-click for "
+               "its links.";
+    return "Click to select the macro. Right-click to link or rename it.";
 }
 
 void MacroKnobComponent::mouseDown(const juce::MouseEvent& e) {

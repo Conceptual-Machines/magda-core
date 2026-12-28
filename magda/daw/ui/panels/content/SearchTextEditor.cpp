@@ -5,12 +5,14 @@
 
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/FontManager.hpp"
+#include "ui/components/common/HelpText.hpp"
 
 namespace magda::daw::ui {
 
 SearchTextEditor::SearchTextEditor(juce::String placeholder)
     : placeholder_(std::move(placeholder)) {
     setSelectAllWhenFocused(true);
+    setTooltip(helpText("Type to search. Press Cmd-F to go to this box."));
     setIndents(28, 0);
     setJustification(juce::Justification::centredLeft);
     setFont(FontManager::getInstance().getUIFont(13.0f));

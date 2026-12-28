@@ -30,7 +30,7 @@ class AnalyzerWindow;
  * zoomed in, a min/max envelope when zoomed out. A Time slider sets the visible
  * window (timebase, 1-5000 ms), persisted on the plugin.
  */
-class OscilloscopeUI : public juce::Component, private juce::Timer {
+class OscilloscopeUI : public juce::Component, public juce::TooltipClient, private juce::Timer {
   public:
     OscilloscopeUI();
     ~OscilloscopeUI() override;
@@ -76,6 +76,7 @@ class OscilloscopeUI : public juce::Component, private juce::Timer {
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void visibilityChanged() override;
     void parentHierarchyChanged() override;
 

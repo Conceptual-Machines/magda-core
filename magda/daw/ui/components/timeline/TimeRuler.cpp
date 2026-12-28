@@ -276,6 +276,25 @@ int TimeRuler::getPreferredHeight() {
     return LayoutConfig::getInstance().timeRulerHeight;
 }
 
+juce::String TimeRuler::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (const auto edge = clipEdgeAt(at.x, at.y); edge != ClipEdge::None)
+        return edge == ClipEdge::Start ? "Drag to change where the clip starts."
+                                       : "Drag to change where the clip ends.";
+    if (loopInteraction_.getCursor(at.x, at.y) != juce::MouseCursor::NormalCursor)
+        return "Loop: drag an end to change its length, or drag the bar to move it.";
+
+    juce::String text = "Drag up or down to zoom. Drag left or right to scroll.";
+    if (onTicks(at.y)) {
+        if (onEditCursorRequested)
+            text << " Double-click to place the edit cursor.";
+    } else if (onZoomToLoopRequested) {
+        text << (loopEnabled ? " Double-click to zoom to the loop."
+                             : " Double-click to zoom to the clip.");
+    }
+    return text;
+}
+
 void TimeRuler::mouseDown(const juce::MouseEvent& event) {
     pressOnTicks_ = onTicks(event.y);
 

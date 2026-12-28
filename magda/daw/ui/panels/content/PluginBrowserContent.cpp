@@ -340,6 +340,14 @@ class PluginBrowserContent::PluginTreeItem : public juce::TreeViewItem {
         return 24;
     }
 
+    juce::String getTooltip() override {
+        if (owner_.picker_)
+            return "Click to choose " + plugin_.name + ".";
+        const juce::String open = getNumSubItems() > 0 ? "Click to show or hide its presets. " : "";
+        return open + "Double-click to add it to the selected track. Drag it to a track to add it "
+                      "there. Right-click for its menu.";
+    }
+
     juce::String getUniqueName() const override {
         return plugin_.name + "_" + plugin_.format;
     }
@@ -432,6 +440,10 @@ class PluginBrowserContent::CategoryTreeItem : public juce::TreeViewItem {
         return 26;
     }
 
+    juce::String getTooltip() override {
+        return "Click to open or close this group.";
+    }
+
     juce::String getUniqueName() const override {
         return name_;
     }
@@ -466,6 +478,14 @@ class PluginBrowserContent::FolderTreeItem : public CategoryTreeItem {
         if (key.isEmpty())
             key = obj->getProperty("name").toString();
         owner_.assignPluginToFolder(key, isUserFolder_ ? getUniqueName() : juce::String());
+    }
+
+    juce::String getTooltip() override {
+        if (owner_.picker_)
+            return CategoryTreeItem::getTooltip();
+        return "Click to open or close the folder. Drag plug-ins here to file them. Right-click "
+               "for "
+               "the folder menu.";
     }
 
     void itemClicked(const juce::MouseEvent& e) override {
@@ -541,6 +561,7 @@ PluginBrowserContent::PluginBrowserContent(std::optional<Picker> picker)
     viewModeSelector_.setSelectedId(static_cast<int>(currentViewMode_) + 1,
                                     juce::dontSendNotification);
     viewModeSelector_.setLookAndFeel(&SmallComboBoxLookAndFeel::getInstance());
+    viewModeSelector_.setTooltip("How the list groups the plug-ins.");
     viewModeSelector_.onChange = [this]() {
         currentViewMode_ = static_cast<ViewMode>(viewModeSelector_.getSelectedId() - 1);
         saveViewMode();

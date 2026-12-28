@@ -34,7 +34,9 @@ class MagdaDevice;
  * Can be added to any view to display and control the master channel.
  * Syncs with TrackManager's master channel state.
  */
-class MasterChannelStrip : public juce::Component, public TrackManagerListener {
+class MasterChannelStrip : public juce::Component,
+                           public juce::SettableTooltipClient,
+                           public TrackManagerListener {
   public:
     // Orientation options
     enum class Orientation { Vertical, Horizontal };

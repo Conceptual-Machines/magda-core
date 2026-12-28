@@ -249,6 +249,37 @@ void SamplerWaveformPane::mouseWheelMove(const juce::MouseEvent& e,
     apply(view_.zoomBy(1.0 + static_cast<double>(gesture.magnitude), pointer(e).x));
 }
 
+juce::String SamplerWaveformPane::getTooltip() {
+    if (!hasAudio())
+        return "Click to load a sample, or drop one here";
+    pullMarkers();
+    const auto mouse = getMouseXYRelative().toFloat();
+    const sdk::WaveformPointer at{.x = mouse.x, .y = mouse.y};
+    if (view_.overRuler(at))
+        return "Ruler: drag up or down to zoom. Right-click for seconds or samples";
+    if (mouse.y >= static_cast<float>(getHeight() - sdk::WaveformView::kScrollBarHeight))
+        return "Drag the bar to scroll, or drag one of its ends to zoom";
+
+    const auto& shown = view_.markers();
+    const auto cursor = view_.cursor(at);
+    if (cursor == sdk::WaveformCursor::DraggingHand)
+        return "Loop: drag the bar to move the loop";
+    if (cursor == sdk::WaveformCursor::ResizeLeftRight) {
+        const double first = shown.loop ? shown.loopStart : shown.start;
+        const double last = shown.loop ? shown.loopEnd : shown.end;
+        const bool nearFirst = std::abs(mouse.x - view_.secondsToPixel(first)) <=
+                               std::abs(mouse.x - view_.secondsToPixel(last));
+        if (shown.loop)
+            return nearFirst ? "Loop in: drag to set where the loop starts"
+                             : "Loop out: drag to set where the loop ends";
+        return nearFirst ? "Start: drag to set where the sample starts to play"
+                         : "End: drag to set where the sample stops";
+    }
+    return shown.loop ? "Waveform: scroll to zoom, Alt-drag to move along it. "
+                        "Shift-click to set where the loop starts"
+                      : "Waveform: scroll to zoom, Alt-drag to move along it";
+}
+
 void SamplerWaveformPane::paint(juce::Graphics& g) {
     const auto bounds = getLocalBounds();
     g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_GRAPH_BG));

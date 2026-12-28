@@ -26,6 +26,7 @@ namespace magda {
  * Handles coordinate conversion: beat <-> pixel, value <-> Y.
  */
 class AutomationLaneComponent : public juce::Component,
+                                public juce::TooltipClient,
                                 public AutomationManagerListener,
                                 public SelectionManagerListener {
   public:
@@ -42,6 +43,7 @@ class AutomationLaneComponent : public juce::Component,
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& e) override;
     void mouseDoubleClick(const juce::MouseEvent& e) override;
     bool hitTest(int x, int y) override;

@@ -47,6 +47,7 @@ std::vector<sdk::ParameterDescriptor> build() {
     auto model = real("model", "Model", "", 0.0f, 1.0f, 0.0f, ParameterScale::Discrete);
     model.step = 1.0f;
     model.radioChoices = true;
+    model.tooltip = "Tine: a struck metal rod, bell-like. Reed: a struck metal strip, more nasal";
     model.choices = {{.id = "0", .label = "Tine", .value = 0.0f},
                      {.id = "1", .label = "Reed", .value = 1.0f}};
     set(Model, model);
@@ -61,13 +62,22 @@ std::vector<sdk::ParameterDescriptor> build() {
     set(Voicing, percent("voicing", "Voicing", 50.0f,
                          "The tine's offset from the pickup's centre: centred is hollow and "
                          "bell-like, off it is full"));
-    set(Decay, real("decay", "Decay", "s", 0.5f, 20.0f, 6.0f, ParameterScale::Logarithmic, 4.0f));
-    set(Release, real("release", "Release", "ms", 20.0f, 1000.0f, 120.0f,
-                      ParameterScale::Logarithmic, 150.0f));
+    const auto described = [](sdk::ParameterDescriptor p, const char* tip) {
+        p.tooltip = tip;
+        return p;
+    };
+    set(Decay,
+        described(real("decay", "Decay", "s", 0.5f, 20.0f, 6.0f, ParameterScale::Logarithmic, 4.0f),
+                  "How long a held note rings. Higher notes ring for less time"));
+    set(Release, described(real("release", "Release", "ms", 20.0f, 1000.0f, 120.0f,
+                                ParameterScale::Logarithmic, 150.0f),
+                           "How long a note rings after you release the key"));
     set(Variation, percent("variation", "Variation", 30.0f,
                            "How much each key differs in tuning, voicing and decay"));
-    set(Tune, real("tune", "Tune", "ct", -50.0f, 50.0f, 0.0f));
-    set(OutputDb, real("output", "Output", "dB", -24.0f, 12.0f, -6.0f));
+    set(Tune, described(real("tune", "Tune", "ct", -50.0f, 50.0f, 0.0f),
+                        "Shifts every note, in cents. 100 cents is one semitone"));
+    set(OutputDb, described(real("output", "Output", "dB", -24.0f, 12.0f, -6.0f),
+                            "The output level of the device"));
     return d;
 }
 

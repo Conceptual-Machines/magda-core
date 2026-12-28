@@ -50,6 +50,7 @@
 #include "stem_separation/DemucsSeparator.hpp"
 #include "stem_separation/StemSeparationService.hpp"
 #include "transcription/TranscriptionService.hpp"
+#include "ui/components/common/HelpText.hpp"
 
 namespace magda {
 
@@ -3022,6 +3023,56 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
     // Gesture over: the pre-drag cursor may be stale for wherever the mouse
     // ended up (#1720). mouseIsOver_ still gates this inside the helper.
     refreshHoverFromMouse();
+}
+
+juce::String ClipComponent::getTooltip() {
+    using Zone = interaction::ClipZone;
+    const auto* clip = getClipInfo();
+    if (clip == nullptr)
+        return {};
+    const auto* track = TrackManager::getInstance().getTrack(clip->trackId);
+    if (track != nullptr && track->frozen)
+        return helpText("Click to select the clip. The track is frozen, so you cannot edit it. "
+                        "Right-click for its menu.");
+
+    const auto at = getMouseXYRelative();
+    const bool araPlayed = clip->isAudio() && magda::araPluginForClip(clipId_).has_value();
+    switch (interaction::clipHit(at.x, at.y, makeHitSnapshot()).zone) {
+        case Zone::FadeIn:
+            return computeEffectiveFades(*clip).xfIn
+                       ? "Crossfade: drag to change how much the clip overlaps the previous clip. "
+                         "Shift-click to change the shape."
+                       : "Fade in: drag to change its length. Shift-click to change its shape.";
+        case Zone::FadeOut:
+            return computeEffectiveFades(*clip).xfOut
+                       ? "Crossfade: drag to change how much the clip overlaps the next clip. "
+                         "Shift-click to change the shape."
+                       : "Fade out: drag to change its length. Shift-click to change its shape.";
+        case Zone::Volume:
+            return "Volume of the clip: drag up or down. Shift-drag to change the gain.";
+        case Zone::EdgeLeft:
+            return araPlayed ? "Drag to change where the clip starts."
+                             : "Drag to change where the clip starts. Shift-drag to stretch the "
+                               "clip.";
+        case Zone::EdgeRight:
+            return araPlayed
+                       ? "Drag to change where the clip ends."
+                       : "Drag to change where the clip ends. Shift-drag to stretch the clip.";
+        case Zone::LowerHalf:
+            return "Drag to select a time range. Double-click to open or close the clip editor. "
+                   "Right-click for the clip menu.";
+        case Zone::Body:
+            break;
+    }
+    // The copy modifier can be changed in Preferences.
+    const bool altCopies = GestureRouter::getInstance().isDuplicateOnDrag(
+        GestureContext::Arrangement, juce::ModifierKeys(juce::ModifierKeys::altModifier));
+    return helpText(altCopies ? "Drag to move the clip. Alt-drag to copy it. Cmd-click to select "
+                                "several clips. Double-click to open or close the clip editor. "
+                                "Right-click for the clip menu."
+                              : "Drag to move the clip. Cmd-click to select several clips. "
+                                "Double-click to open or close the clip editor. Right-click for "
+                                "the clip menu.");
 }
 
 void ClipComponent::mouseMove(const juce::MouseEvent& e) {

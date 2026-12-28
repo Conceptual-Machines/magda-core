@@ -32,7 +32,7 @@ class TextSlider;
  * toggle expansion (onExpandChanged fires so the strip can relayout to
  * the new preferred height).
  */
-class MiniChainRow : public juce::Component, private juce::Timer {
+class MiniChainRow : public juce::Component, public juce::TooltipClient, private juce::Timer {
   public:
     static constexpr int kCollapsedHeight = 18;
     static constexpr int kParamRowHeight = 20;
@@ -73,6 +73,7 @@ class MiniChainRow : public juce::Component, private juce::Timer {
     void resized() override;
     void mouseDown(const juce::MouseEvent& event) override;
     void lookAndFeelChanged() override;
+    juce::String getTooltip() override;
 
     // Fires after expansion state changes so the parent strip can relayout.
     std::function<void()> onExpandChanged;

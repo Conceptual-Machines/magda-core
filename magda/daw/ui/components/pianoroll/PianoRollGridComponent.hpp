@@ -37,6 +37,7 @@ class VelocityReadout;
  * - Coordinate conversion (beat <-> pixel, noteNumber <-> y)
  */
 class PianoRollGridComponent : public juce::Component,
+                               public juce::TooltipClient,
                                public juce::DragAndDropTarget,
                                public juce::FileDragAndDropTarget,
                                public juce::Timer,
@@ -59,6 +60,7 @@ class PianoRollGridComponent : public juce::Component,
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& e) override;
     void mouseExit(const juce::MouseEvent& e) override;
     void mouseDoubleClick(const juce::MouseEvent& e) override;

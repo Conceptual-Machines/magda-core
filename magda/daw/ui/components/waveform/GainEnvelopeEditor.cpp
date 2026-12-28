@@ -122,6 +122,21 @@ bool GainEnvelopeEditor::drawsLine(const juce::MouseEvent& e) const {
            !e.mods.isAnyModifierKeyDown();
 }
 
+juce::String GainEnvelopeEditor::getTooltip() {
+    switch (tool()) {
+        case magda::EditTool::Pencil:
+            return "Gain envelope: drag to draw freehand.";
+        case magda::EditTool::Flat:
+            return "Gain envelope: click to set the gain of one grid step.";
+        default:
+            return "Gain envelope: click to add a point. Drag to draw a straight line.";
+    }
+}
+
+juce::String GainEnvelopeEditor::pointTooltip() const {
+    return "Drag to move the point. Double-click to delete it.";
+}
+
 void GainEnvelopeEditor::mouseDown(const juce::MouseEvent& e) {
     host_.envelopePressed();
     if (e.mods.isPopupMenu() && host_.showContextMenu())

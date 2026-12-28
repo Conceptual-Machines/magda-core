@@ -585,6 +585,8 @@ class AIChatConsoleContent::MidiContextPopup : public juce::Component, private j
         };
 
         listBox_.setModel(this);
+        listBox_.setTooltip("Click a clip or a track to include it, or to leave it out.");
+        clearButton_.setTooltip("Leave out all clips.");
         listBox_.setRowHeight(kRowHeight);
         listBox_.setOutlineThickness(0);
         listBox_.setColour(juce::ListBox::backgroundColourId,
@@ -1262,6 +1264,7 @@ AIChatConsoleContent::AIChatConsoleContent() {
     // Model load/unload button (shown only for local_embedded preset)
     serverToggleButton_ = std::make_unique<magda::SvgButton>(
         "ModelToggle", BinaryData::server_play_svg, BinaryData::server_play_svgSize);
+    serverToggleButton_->setTooltip("Load or unload the local AI model.");
     serverToggleButton_->onClick = [this]() {
         auto& mgr = magda::LlamaModelManager::getInstance();
         if (mgr.isLoaded()) {
@@ -2450,6 +2453,14 @@ bool AIChatConsoleContent::isLocalPreset() {
     auto commandCfg = config.getAgentLLMConfig(magda::role::COMMAND);
     return commandCfg.provider == magda::provider::LLAMA_LOCAL ||
            preset == magda::preset::LOCAL_EMBEDDED || preset == "local";
+}
+
+juce::String AIChatConsoleContent::getTooltip() {
+    if (contextIconBounds_.contains(getMouseXYRelative()))
+        return "Click to send the selected track or clip with your message, or to leave it out.";
+    if (inputBox_ != nullptr && inputBox_->getBounds().contains(getMouseXYRelative()))
+        return "Type a message, then press Return. Type / for commands or @ for plug-ins.";
+    return {};
 }
 
 void AIChatConsoleContent::mouseUp(const juce::MouseEvent& event) {

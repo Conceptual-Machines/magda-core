@@ -71,6 +71,8 @@ OscilloscopeUI::OscilloscopeUI() {
         Config::getInstance().setOscilloscopeDefaults(d);
         Config::getInstance().save();
     };
+    timeSlider_.setTooltip(
+        "Time: how many milliseconds the display shows. Drag to change it, or Alt-click to type.");
     addAndMakeVisible(timeSlider_);
 
     colourLabel_.setText("Color", juce::dontSendNotification);
@@ -100,6 +102,7 @@ OscilloscopeUI::OscilloscopeUI() {
                                                        BinaryData::open_in_new_svgSize);
     daw::ui::node_header::applyHeaderIconStyle(*popoutButton_,
                                                ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY));
+    popoutButton_->setTooltip("Show this display in its own window");
     popoutButton_->onClick = [this] { openPopout(); };
     addChildComponent(*popoutButton_);  // shown only in compact mode
 
@@ -344,6 +347,12 @@ void OscilloscopeUI::resized() {
 
 juce::Rectangle<int> OscilloscopeUI::controlsRow() const {
     return getLocalBounds().reduced(8).removeFromBottom(kControlRowH);
+}
+
+juce::String OscilloscopeUI::getTooltip() {
+    return compact_ && chevronRect_.contains(getMouseXYRelative())
+               ? "Show or hide the settings of this display"
+               : juce::String();
 }
 
 void OscilloscopeUI::mouseDown(const juce::MouseEvent& e) {

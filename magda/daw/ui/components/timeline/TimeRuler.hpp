@@ -21,7 +21,7 @@ namespace magda {
  * Supports both time-based (seconds) and musical (bars/beats) display modes.
  * Every position it takes and reports is in its Unit: display seconds, or beats.
  */
-class TimeRuler : public juce::Component, private juce::Timer {
+class TimeRuler : public juce::Component, public juce::TooltipClient, private juce::Timer {
   public:
     enum class DisplayMode { Seconds, BarsBeats };
     /// Seconds rulers place positions through their one tempo; beats rulers place them directly.
@@ -161,6 +161,7 @@ class TimeRuler : public juce::Component, private juce::Timer {
     static int getPreferredHeight();
 
     // Mouse interaction - click to set playhead, drag to zoom, wheel to scroll
+    juce::String getTooltip() override;
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;

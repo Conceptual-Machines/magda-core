@@ -211,6 +211,7 @@ class SettingsWindow::Panel : public juce::Component, private juce::Timer {
 
         restoreButton_.setButtonText(tr("settings.restore_defaults"));
         daw::ui::SettingsLookAndFeel::markLinkButton(restoreButton_);
+        restoreButton_.setTooltip(tr("settings.restore_defaults.tooltip"));
         restoreButton_.onClick = [this] {
             if (auto* section = currentSection())
                 section->restoreDefaults();
@@ -224,6 +225,7 @@ class SettingsWindow::Panel : public juce::Component, private juce::Timer {
         addAndMakeVisible(cancelButton_);
 
         applyButton_.setButtonText(tr("dialogs.apply"));
+        applyButton_.setTooltip(tr("settings.apply.tooltip"));
         applyButton_.onClick = [this] { applyAll(); };
         addAndMakeVisible(applyButton_);
 

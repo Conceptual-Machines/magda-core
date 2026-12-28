@@ -15,6 +15,7 @@
 #include "core/ModulatorEngine.hpp"
 #include "core/controllers/BindingRegistry.hpp"
 #include "core/controllers/MidiLearnCoordinator.hpp"
+#include "ui/components/chain/modulation/CurvePresetCombo.hpp"
 #include "ui/components/chain/modulation/LFOCurveEditor.hpp"
 #include "ui/components/chain/modulation/LFOCurveEditorWindow.hpp"
 #include "ui/components/common/DeviceControls.hpp"
@@ -369,7 +370,7 @@ class RandomDisplay : public juce::Component, private juce::Timer {
  * Displays all parameter links for the selected mod.
  * Each row: param_name | bipolar toggle | amount | delete button
  */
-class ModMatrixContent : public juce::Component {
+class ModMatrixContent : public juce::Component, public juce::TooltipClient {
   public:
     static constexpr int ROW_HEIGHT = 18;
 
@@ -398,6 +399,7 @@ class ModMatrixContent : public juce::Component {
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
   private:
     std::vector<LinkRow> links_;
@@ -414,6 +416,7 @@ class ModMatrixContent : public juce::Component {
  * display.
  */
 class ModulatorEditorPanel : public juce::Component,
+                             public juce::TooltipClient,
                              public magda::LinkModeManagerListener,
                              public magda::BindingRegistryListener,
                              public magda::MidiLearnCoordinatorListener,
@@ -478,6 +481,7 @@ class ModulatorEditorPanel : public juce::Component,
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
     void mouseDoubleClick(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
     // LinkModeManagerListener — drives the link-mode click-to-link flow on
     // the rate slider, mirroring how ParamSlotComponent participates in
@@ -550,7 +554,7 @@ class ModulatorEditorPanel : public juce::Component,
     std::unique_ptr<magda::SvgButton> curveEditorButton_;      // Button to open external editor
     std::unique_ptr<LFOCurveEditorWindow> curveEditorWindow_;  // External editor window
     bool isCurveMode_ = false;                                 // True when waveform is Custom
-    juce::ComboBox curvePresetCombo_;                          // Preset selector for curve mode
+    CurvePresetCombo curvePresetCombo_{curveEditor_};          // Preset selector for curve mode
     std::unique_ptr<magda::SvgButton> savePresetButton_;       // Save preset button
     juce::TextButton syncToggle_;
     TextSlider syncDivisionSlider_{TextSlider::Format::Decimal};

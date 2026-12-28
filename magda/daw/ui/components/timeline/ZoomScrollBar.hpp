@@ -15,7 +15,7 @@ namespace magda {
  * - Drag the start/end edges to zoom (shrink = zoom in, expand = zoom out)
  * - Supports both horizontal (timeline) and vertical (tracks) orientations
  */
-class ZoomScrollBar : public juce::Component, private juce::Timer {
+class ZoomScrollBar : public juce::Component, public juce::TooltipClient, private juce::Timer {
   public:
     enum class Orientation { Horizontal, Vertical };
     enum class InteractionMode { ScrollAndZoom, ScrollOnly };
@@ -31,6 +31,7 @@ class ZoomScrollBar : public juce::Component, private juce::Timer {
 
     // Mouse handling
     void mouseDown(const juce::MouseEvent& event) override;
+    juce::String getTooltip() override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
     void mouseEnter(const juce::MouseEvent& event) override;

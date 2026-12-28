@@ -133,6 +133,7 @@ double rulerHandleBeat(double timelineBeat, const magda::ClipInfo* clip, double 
 VerticalZoomStrip::VerticalZoomStrip(int minValue, int maxValue)
     : minValue_(minValue), maxValue_(maxValue) {
     setName("VerticalZoomStrip");
+    setTooltip("Drag up or down to change the height of the rows.");
     setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
 }
 

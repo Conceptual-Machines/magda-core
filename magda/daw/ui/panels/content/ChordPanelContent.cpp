@@ -33,6 +33,8 @@ namespace magda::daw::ui {
 ScaleBlockComponent::ScaleBlockComponent(magda::music::ScaleWithChords scale)
     : scale_(std::move(scale)) {
     setName("ScaleBlock");
+    setTooltip("Click to see the chords of the scale. Shift-click to limit the suggestions to the "
+               "scales that you choose.");
     setRepaintsOnMouseActivity(true);
 }
 
@@ -95,6 +97,14 @@ ScaleChordsPopup::ScaleChordsPopup(magda::music::ScaleWithChords scale) : scale_
     // Build chord blocks for each diatonic triad
     for (size_t i = 0; i < scale_.chords.size(); ++i) {
         auto block = std::make_unique<ChordBlockComponent>(scale_.chords[i]);
+        block->onClicked = [this](const magda::music::Chord& chord) {
+            if (onChordPressed)
+                onChordPressed(chord);
+        };
+        block->onReleased = [this] {
+            if (onChordReleased)
+                onChordReleased();
+        };
 
         // Roman numeral degree label
         static const char* romanNumerals[] = {"I", "II", "III", "IV", "V", "VI", "VII"};
@@ -213,6 +223,7 @@ void ScaleChordsPopup::showAt(juce::Component* parent, juce::Rectangle<int> targ
 BrowseScaleRowComponent::BrowseScaleRowComponent(magda::music::ScaleWithChords scale)
     : scale_(std::move(scale)) {
     setName("BrowseScaleRow");
+    setTooltip("Click to see the chords of the scale.");
     setRepaintsOnMouseActivity(true);
 }
 
@@ -807,6 +818,8 @@ void ChordPanelContent::showScalePopup(const magda::music::ScaleWithChords& scal
     activePopup_.reset();
 
     auto popup = std::make_unique<ScaleChordsPopup>(scale);
+    popup->onChordPressed = [this](const magda::music::Chord& chord) { previewChord(chord); };
+    popup->onChordReleased = [this] { stopPreview(); };
     auto* popupPtr = popup.get();
     activePopup_ = std::move(popup);
     popupPtr->showAt(this, source->getBounds());
@@ -1894,6 +1907,7 @@ void ChordPanelContent::setupFooterControls() {
 
     aiInputBox_ = std::make_unique<juce::TextEditor>();
     aiInputBox_->setMultiLine(false);
+    aiInputBox_->setTooltip("Describe the chords that you want, then press Return.");
     aiInputBox_->setReturnKeyStartsNewLine(false);
     aiInputBox_->setFont(FontManager::getInstance().getUIFont(12.0f));
     aiInputBox_->setIndents(10, 7);
@@ -1914,6 +1928,7 @@ void ChordPanelContent::setupFooterControls() {
     aiSendBtn_ = std::make_unique<magda::SvgButton>("AISend", BinaryData::send_svg,
                                                     BinaryData::send_svgSize);
     applyDeviceIconStyle(*aiSendBtn_, DeviceIcon::Action, glyphKey);
+    aiSendBtn_->setTooltip("Ask the AI for chord progressions.");
     aiSendBtn_->onClick = [this]() { requestAISuggestions(); };
     aiSendBtn_->setVisible(false);
     addAndMakeVisible(aiSendBtn_.get());

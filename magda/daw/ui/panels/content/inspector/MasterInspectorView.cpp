@@ -79,6 +79,7 @@ MasterInspectorView::MasterInspectorView() {
     deviceOutput_ =
         std::make_unique<magda::RoutingSelector>(magda::RoutingSelector::Type::AudioOut);
     deviceOutput_->setFieldStyle(true);
+    deviceOutput_->setTooltip(tr("tracks.master_output.tooltip"));
     deviceOutput_->onSelectionChanged = [this](int selectedId) {
         // Copied: the change notification repopulates the map.
         const auto it = outputChannelMapping_.find(selectedId);
@@ -100,6 +101,7 @@ MasterInspectorView::MasterInspectorView() {
         magda::UndoManager::getInstance().executeCommand(
             std::make_unique<magda::SetMasterVolumeCommand>(gain));
     };
+    volume_->setTooltip(tr("tracks.master_volume.tooltip"));
     addAndMakeVisible(*volume_);
 
     meter_.setOrientation(magda::LevelMeter::Orientation::Horizontal);
