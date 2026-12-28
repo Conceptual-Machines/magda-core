@@ -36,6 +36,7 @@
 #include "core/TechnicalText.hpp"
 #include "core/UIScale.hpp"
 #include "engine/AudioEngine.hpp"
+#include "ui/components/common/HelpText.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
 #include "ui/utils/OverwritePrompt.hpp"
 
@@ -167,21 +168,11 @@ void setupPathTextEditor(juce::Component& owner, juce::TextEditor& editor) {
 // ---------------------------------------------------------------------------
 namespace magda {
 
-// ---- General tab: Zoom, Timeline, UI behaviour -----------------------------
+// ---- General tab: Timeline, UI behaviour -----------------------------
 
 class GeneralPage : public juce::Component {
   public:
     GeneralPage() {
-        setupSectionHeader(*this, zoomHeader, tr("preferences.section.zoom"));
-        setupTextSlider(*this, zoomInSensitivitySlider, zoomInLabel,
-                        tr("preferences.slider.zoom_in_sensitivity"), 5.0, 100.0, 1.0);
-        setupTextSlider(*this, zoomOutSensitivitySlider, zoomOutLabel,
-                        tr("preferences.slider.zoom_out_sensitivity"), 5.0, 100.0, 1.0);
-        setupTextSlider(*this, zoomShiftSensitivitySlider, zoomShiftLabel,
-                        tr("preferences.slider.zoom_shift_sensitivity")
-                            .replace("{0}", magda::technicalText(magda::TechnicalTextToken::Shift)),
-                        1.0, 50.0, 0.5, 1);
-
         setupSectionHeader(*this, timelineHeader, tr("preferences.section.timeline"));
         // How much of the timeline is on screen, not how long it is. The default
         // length a new project gets sits with the other new-project defaults on
@@ -318,6 +309,47 @@ class GeneralPage : public juce::Component {
         setupTextSlider(*this, localizedFontScaleSlider, localizedFontScaleLabel,
                         tr("preferences.localized_font_scale.label"), 100.0, 300.0, 5.0,
                         magda::TechnicalTextToken::Percent);
+        setHelp({&viewDurationSlider, &viewDurationLabel},
+                tr("preferences.slider.default_view.tooltip"));
+        setHelp({&stopUpdatesPlayheadToggle},
+                tr("preferences.toggle.stop_updates_playhead.tooltip"));
+        setHelp({&followPlayheadToggle}, tr("preferences.toggle.follow_playhead.tooltip"));
+        setHelp({&autoSaveIntervalSlider, &autoSaveIntervalLabel},
+                tr("preferences.slider.interval.tooltip"));
+        setHelp({&captureToggle}, tr("preferences.toggle.capture.tooltip"));
+        setHelp({&captureSecondsSlider, &captureSecondsLabel},
+                tr("preferences.slider.capture_buffer.tooltip"));
+        setHelp({&captureBarsSlider, &captureBarsLabel},
+                tr("preferences.slider.capture_length.tooltip"));
+        setHelp({&unloadOnFreezeToggle}, tr("preferences.toggle.unload_plugins_on_freeze.tooltip"));
+        setHelp({&renderAheadSlider, &renderAheadLabel},
+                tr("preferences.slider.render_ahead.tooltip"));
+        setHelp({&headersOnRightToggle}, tr("preferences.toggle.headers_on_right.tooltip"));
+        setHelp({&autoHideScrollbarsToggle},
+                tr("preferences.toggle.autohide_arrangement_scrollbars.tooltip"));
+        setHelp({&compactTrackHeightSlider, &compactTrackHeightLabel, &mediumTrackHeightSlider,
+                 &mediumTrackHeightLabel, &largeTrackHeightSlider, &largeTrackHeightLabel},
+                tr("preferences.track_height.tooltip"));
+        setHelp({&narrowTrackWidthSlider, &narrowTrackWidthLabel, &mediumTrackWidthSlider,
+                 &mediumTrackWidthLabel, &wideTrackWidthSlider, &wideTrackWidthLabel},
+                tr("preferences.track_width.tooltip"));
+        setHelp({&autoMonitorToggle}, tr("preferences.toggle.auto_monitor.tooltip"));
+        setHelp({&duplicateLoopGrowsToggle}, tr("preferences.toggle.duplicate_loop_grows.tooltip"));
+        setHelp({&showTooltipsToggle}, tr("preferences.toggle.show_tooltips.tooltip"));
+        setHelp({&showInfoLineToggle}, tr("preferences.toggle.show_info_line.tooltip"));
+        setHelp({&openPluginWindowOnDropToggle},
+                tr("preferences.toggle.open_plugin_window_on_drop.tooltip"));
+        setHelp({&chordPreviewDefaultToggle},
+                tr("preferences.toggle.chord_preview_default.tooltip"));
+        setHelp({&autoCrossfadeDefaultToggle},
+                tr("preferences.toggle.auto_crossfade_default.tooltip"));
+        setHelp({&assumeProjectTempoToggle}, tr("preferences.toggle.assume_project_tempo.tooltip"));
+        setHelp({&clipOverlapPlaysBothToggle},
+                tr("preferences.toggle.clip_overlap_plays_both.tooltip"));
+        setHelp({&postFxPostFaderDefaultToggle},
+                tr("preferences.toggle.post_fx_post_fader_default.tooltip"));
+        setHelp({&localizedFontScaleSlider, &localizedFontScaleLabel},
+                tr("preferences.localized_font_scale.tooltip"));
         localizedFontScaleSlider.onValueChanged = [this](double) {
             localizedFontScaleExplicit_ = true;
         };
@@ -348,11 +380,6 @@ class GeneralPage : public juce::Component {
     }
 
     void loadSettings(Config& config) {
-        zoomInSensitivitySlider.setValue(config.getZoomInSensitivity(), juce::dontSendNotification);
-        zoomOutSensitivitySlider.setValue(config.getZoomOutSensitivity(),
-                                          juce::dontSendNotification);
-        zoomShiftSensitivitySlider.setValue(config.getZoomInSensitivityShift(),
-                                            juce::dontSendNotification);
         viewDurationSlider.setValue(config.getDefaultZoomViewBars(), juce::dontSendNotification);
         followPlayheadToggle.setToggleState(config.getFollowPlayhead(), juce::dontSendNotification);
         stopUpdatesPlayheadToggle.setToggleState(config.getStopUpdatesPlayhead(),
@@ -429,10 +456,6 @@ class GeneralPage : public juce::Component {
     }
 
     void applySettings(Config& config) {
-        config.setZoomInSensitivity(zoomInSensitivitySlider.getValue());
-        config.setZoomOutSensitivity(zoomOutSensitivitySlider.getValue());
-        config.setZoomInSensitivityShift(zoomShiftSensitivitySlider.getValue());
-        config.setZoomOutSensitivityShift(zoomShiftSensitivitySlider.getValue());
         config.setDefaultZoomViewBars(static_cast<int>(viewDurationSlider.getValue()));
         config.setStopUpdatesPlayhead(stopUpdatesPlayheadToggle.getToggleState());
         config.setFollowPlayhead(followPlayheadToggle.getToggleState());
@@ -495,11 +518,10 @@ class GeneralPage : public juce::Component {
         constexpr int secGap = 12;
 
         // The Behaviour block is 11 toggles with a 4px gap between them.
-        return padding + headerH + 4 + (rowH * 3) + 8 + secGap + headerH + 4 + (rowH * 2) + 4 +
-               secGap + headerH + 4 + rowH + secGap + headerH + 4 + rowH + 4 + rowH + secGap +
-               headerH + secGap + headerH + 4 + rowH + secGap + headerH + 4 + (rowH * 12) + 44 +
-               secGap + headerH + 4 + rowH + 18 + 4 + rowH + padding +
-               6 * (4 + rowH)     // Layout's track-height and track-width rows
+        return padding + headerH + 4 + (rowH * 2) + 4 + secGap + headerH + 4 + rowH + secGap +
+               headerH + 4 + rowH + 4 + rowH + secGap + headerH + secGap + headerH + 4 + rowH +
+               secGap + headerH + 4 + (rowH * 12) + 44 + secGap + headerH + 4 + rowH + 18 + 4 +
+               rowH + padding + 6 * (4 + rowH)  // Layout's track-height and track-width rows
                + 5 * (4 + rowH);  // Engine's capture, unload-on-freeze and render-ahead rows
     }
 
@@ -509,8 +531,7 @@ class GeneralPage : public juce::Component {
         constexpr int headerH = 28;
         constexpr int secGap = 12;
 
-        return padding + headerH + 4 + (rowH * 3) + 8    // Zoom
-               + secGap + headerH + 4 + rowH             // Timeline
+        return padding + headerH + 4 + rowH              // Timeline
                + secGap + headerH + 4 + rowH + 4 + rowH  // Transport
                + secGap + headerH + 4 + rowH + 4 + rowH  // Auto-Save
                + secGap + headerH                        // Engine
@@ -533,16 +554,6 @@ class GeneralPage : public juce::Component {
 
     void layoutSingleColumn(juce::Rectangle<int> bounds, int rowH, int sliderH, int headerH,
                             int secGap) {
-        // Zoom
-        zoomHeader.setBounds(bounds.removeFromTop(headerH));
-        bounds.removeFromTop(4);
-        layoutTextSliderRow(bounds, zoomInLabel, zoomInSensitivitySlider, rowH, sliderH);
-        bounds.removeFromTop(4);
-        layoutTextSliderRow(bounds, zoomOutLabel, zoomOutSensitivitySlider, rowH, sliderH);
-        bounds.removeFromTop(4);
-        layoutTextSliderRow(bounds, zoomShiftLabel, zoomShiftSensitivitySlider, rowH, sliderH);
-        bounds.removeFromTop(secGap);
-
         // Timeline
         timelineHeader.setBounds(bounds.removeFromTop(headerH));
         bounds.removeFromTop(4);
@@ -647,16 +658,6 @@ class GeneralPage : public juce::Component {
         bounds.removeFromLeft(colGap);
         auto right = bounds;
 
-        // Zoom
-        zoomHeader.setBounds(left.removeFromTop(headerH));
-        left.removeFromTop(4);
-        layoutTextSliderRow(left, zoomInLabel, zoomInSensitivitySlider, rowH, sliderH);
-        left.removeFromTop(4);
-        layoutTextSliderRow(left, zoomOutLabel, zoomOutSensitivitySlider, rowH, sliderH);
-        left.removeFromTop(4);
-        layoutTextSliderRow(left, zoomShiftLabel, zoomShiftSensitivitySlider, rowH, sliderH);
-        left.removeFromTop(secGap);
-
         // Timeline
         timelineHeader.setBounds(left.removeFromTop(headerH));
         left.removeFromTop(4);
@@ -750,10 +751,7 @@ class GeneralPage : public juce::Component {
         postFxPostFaderDefaultToggle.setBounds(right.removeFromTop(rowH).reduced(0, 4));
     }
 
-    juce::Label zoomHeader, timelineHeader, transportHeader, autoSaveHeader;
-    magda::daw::ui::TextSlider zoomInSensitivitySlider, zoomOutSensitivitySlider,
-        zoomShiftSensitivitySlider;
-    juce::Label zoomInLabel, zoomOutLabel, zoomShiftLabel;
+    juce::Label timelineHeader, transportHeader, autoSaveHeader;
     magda::daw::ui::TextSlider viewDurationSlider;
     juce::Label viewDurationLabel;
     juce::ToggleButton stopUpdatesPlayheadToggle;
@@ -903,6 +901,18 @@ class AppearancePage : public juce::Component {
         clipColourModeCombo.addItem(tr("preferences.option.inherit_from_track"), 1);
         clipColourModeCombo.addItem(tr("preferences.option.cycle_palette"), 2);
         addAndMakeVisible(clipColourModeCombo);
+        setHelp({&loadThemeButton}, tr("preferences.button.load_theme.tooltip"));
+        setHelp({&getTemplateButton}, tr("preferences.button.get_template.tooltip"));
+        setHelp({&openThemesFolderButton}, tr("preferences.button.open_themes_folder.tooltip"));
+        setHelp({&scaleCombo, &scaleLabel}, tr("preferences.scale.tooltip"));
+        setHelp({&densitySlider, &densityLabel}, tr("preferences.density.tooltip"));
+        setHelp({&trackColourStyle, &trackColourStyleLabel},
+                tr("preferences.track_colour_style.tooltip"));
+        setHelp({&hexEditor_}, tr("preferences.colours.colour.tooltip"));
+        setHelp({&applyPaletteToProjectToggle},
+                tr("preferences.toggle.apply_palette_to_project.tooltip"));
+        setHelp({&clipColourModeCombo, &clipColourModeLabel},
+                tr("preferences.label.new_clip_colour.tooltip"));
     }
 
     int getPreferredHeight(int width) const {
@@ -1522,6 +1532,13 @@ class DefaultsPage : public juce::Component {
         setupComboLabel(renderBitLabel, tr("preferences.label.default_render_bit_depth"));
         setupComboLabel(bounceBitLabel, tr("preferences.label.default_bounce_bit_depth"));
 
+        setHelp({&lengthSlider, &lengthLabel},
+                tr("preferences.slider.default_total_length.tooltip"));
+        setHelp({&renderBitCombo, &renderBitLabel},
+                tr("preferences.label.default_render_bit_depth.tooltip"));
+        setHelp({&bounceBitCombo, &bounceBitLabel},
+                tr("preferences.label.default_bounce_bit_depth.tooltip"));
+
         magda::daw::ui::fillSampleRateCombo(sampleRateCombo);
         magda::daw::ui::fillBitDepthCombo(renderBitCombo);
         magda::daw::ui::fillBitDepthCombo(bounceBitCombo);
@@ -1689,7 +1706,7 @@ const juce::StringArray kPatternTokens{"clip-name", "track-name", "project-name"
  * Tokens are whole chips, so a typo cannot break one: typing adds literal text,
  * Backspace removes the last character or chip, and clicking a chip removes it.
  */
-class PatternField : public juce::Component {
+class PatternField : public juce::Component, public juce::SettableTooltipClient {
   public:
     std::function<void()> onChange;
     std::function<void()> onFocus;
@@ -1839,7 +1856,7 @@ class PatternField : public juce::Component {
 };
 
 /** @brief A dashed "+ token" chip that inserts its token into the focused pattern. */
-class InsertChip : public juce::Component {
+class InsertChip : public juce::Component, public juce::SettableTooltipClient {
   public:
     std::function<void()> onClick;
 
@@ -1946,6 +1963,9 @@ class RenderingPage : public juce::Component {
             addAndMakeVisible(*preview);
         }
 
+        setHelp({&patternField, &patternLabel}, tr("preferences.label.export_pattern.tooltip"));
+        setHelp({&bouncePatternField, &bouncePatternLabel},
+                tr("preferences.label.bounce_pattern.tooltip"));
         insertLabel.setText(tr("preferences.label.insert"), juce::dontSendNotification);
         insertLabel.setFont(FontManager::getInstance().getUIFont(12.5f));
         insertLabel.setColour(juce::Label::textColourId,
@@ -1953,6 +1973,7 @@ class RenderingPage : public juce::Component {
         addAndMakeVisible(insertLabel);
         for (const auto& token : kPatternTokens) {
             auto chip = std::make_unique<InsertChip>(token);
+            chip->setTooltip(tr("preferences.label.insert.tooltip"));
             chip->onClick = [this, token] { focusedField_->insertToken(token); };
             addAndMakeVisible(*chip);
             insertChips_.push_back(std::move(chip));
@@ -2934,6 +2955,15 @@ class PathsPage : public juce::Component {
         MagdaAlertWindow::setRole(wipeButton_, MagdaAlertWindow::ButtonRole::Destructive);
         indexPresetsButton_.setButtonText(tr("preferences.button.index_presets"));
 
+        setHelp({&dataReveal_, &presetsReveal_, &captureReveal_, &agentsReveal_, &dbReveal_},
+                tr("preferences.button.reveal.tooltip"));
+        setHelp({&dataBrowse_, &presetsBrowse_, &captureBrowse_, &agentsBrowse_, &dbBrowse_},
+                tr("preferences.button.change.tooltip"));
+        setHelp({&dataReset_, &presetsReset_, &captureReset_, &agentsReset_, &dbReset_},
+                tr("preferences.button.use_default.tooltip"));
+        setHelp({&editorBrowse_}, tr("preferences.button.choose_app.tooltip"));
+        setHelp({&wipeButton_}, tr("preferences.button.wipe_database.tooltip"));
+        setHelp({&indexPresetsButton_}, tr("preferences.button.index_presets.tooltip"));
         captureReveal_.onClick = [this] {
             revealConfigured(captureDir_,
                              juce::File::getSpecialLocation(juce::File::tempDirectory));
@@ -3005,7 +3035,9 @@ class ShortcutsPage {
      * Click a cap to re-record it, "Not set" to add one, right-click a cap to clear
      * it. A key two commands share is shown on both in amber.
      */
-    class KeyList : public juce::Component, private juce::ChangeListener {
+    class KeyList : public juce::Component,
+                    public juce::TooltipClient,
+                    private juce::ChangeListener {
       public:
         KeyList(juce::ApplicationCommandManager& commands, juce::KeyPressMappingSet& mappings)
             : commands_(commands), mappings_(mappings) {
@@ -3123,6 +3155,14 @@ class ShortcutsPage {
                                right.removeFromRight(260), juce::Justification::centredRight, true);
                 }
             }
+        }
+
+        juce::String getTooltip() override {
+            for (const auto& cap : caps_)
+                if (cap.bounds.contains(getMouseXYRelative()))
+                    return cap.index >= 0 ? tr("preferences.shortcuts.key.tooltip")
+                                          : tr("preferences.shortcuts.not_set.tooltip");
+            return {};
         }
 
         void mouseUp(const juce::MouseEvent& e) override {
@@ -3943,6 +3983,9 @@ class ShortcutsPage {
             row->learnButton.setButtonText(learnButtonText());
             row->learnButton.onClick = [this, rowPtr] { setCapturingRow(rowPtr); };
 
+            row->learnButton.setTooltip(tr("preferences.gestures.learn.tooltip"));
+            row->sensitivity.setTooltip(tr("preferences.gestures.sensitivity.tooltip"));
+            row->invert.setTooltip(tr("preferences.gestures.invert.tooltip"));
             row->sensitivity.setRange(0.0, 1200.0, 0.01);
             row->sensitivity.setOrientation(magda::daw::ui::TextSlider::Orientation::Horizontal);
             row->sensitivity.setShowFillIndicator(false);

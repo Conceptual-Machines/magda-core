@@ -7,6 +7,7 @@
 #include "../themes/DialogLookAndFeel.hpp"
 #include "../themes/FontManager.hpp"
 #include "core/StringTable.hpp"
+#include "ui/components/common/HelpText.hpp"
 
 namespace magda {
 
@@ -30,6 +31,7 @@ GainStagingDialog::GainStagingDialog(float initialTargetDb, bool initialUseAi) {
     targetSlider_.setTextValueSuffix(" dB");
     addAndMakeVisible(targetSlider_);
 
+    setHelp({&targetSlider_, &targetLabel_}, tr("gain_staging.label.target.tooltip"));
     useAiButton_.setButtonText(tr("gain_staging.toggle.use_ai"));
     useAiButton_.setToggleState(initialUseAi, juce::dontSendNotification);
     addAndMakeVisible(useAiButton_);

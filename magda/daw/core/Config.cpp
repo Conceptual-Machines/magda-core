@@ -152,12 +152,6 @@ juce::var Config::toVar() const {
     root->setProperty("defaultTimelineLengthBars", defaultTimelineLengthBars);
     root->setProperty("defaultZoomViewBars", defaultZoomViewBars);
 
-    // Zoom sensitivity
-    root->setProperty("zoomInSensitivity", zoomInSensitivity);
-    root->setProperty("zoomOutSensitivity", zoomOutSensitivity);
-    root->setProperty("zoomInSensitivityShift", zoomInSensitivityShift);
-    root->setProperty("zoomOutSensitivityShift", zoomOutSensitivityShift);
-
     // Transport
     root->setProperty("openPluginWindowOnDrop", openPluginWindowOnDrop);
     root->setProperty("unloadPluginsOnFreeze", unloadPluginsOnFreeze);
@@ -629,11 +623,6 @@ void Config::fromVar(const juce::var& parsed) {
 
     defaultTimelineLengthBars = getInt("defaultTimelineLengthBars", defaultTimelineLengthBars);
     defaultZoomViewBars = getInt("defaultZoomViewBars", defaultZoomViewBars);
-
-    zoomInSensitivity = getDouble("zoomInSensitivity", zoomInSensitivity);
-    zoomOutSensitivity = getDouble("zoomOutSensitivity", zoomOutSensitivity);
-    zoomInSensitivityShift = getDouble("zoomInSensitivityShift", zoomInSensitivityShift);
-    zoomOutSensitivityShift = getDouble("zoomOutSensitivityShift", zoomOutSensitivityShift);
 
     openPluginWindowOnDrop = getBool("openPluginWindowOnDrop", openPluginWindowOnDrop);
     unloadPluginsOnFreeze = getBool("unloadPluginsOnFreeze", unloadPluginsOnFreeze);

@@ -109,35 +109,6 @@ class Config {
         return maxZoomLevel;
     }
 
-    // Zoom Sensitivity Configuration
-    double getZoomInSensitivity() const {
-        return zoomInSensitivity;
-    }
-    void setZoomInSensitivity(double sensitivity) {
-        zoomInSensitivity = sensitivity;
-    }
-
-    double getZoomOutSensitivity() const {
-        return zoomOutSensitivity;
-    }
-    void setZoomOutSensitivity(double sensitivity) {
-        zoomOutSensitivity = sensitivity;
-    }
-
-    double getZoomInSensitivityShift() const {
-        return zoomInSensitivityShift;
-    }
-    void setZoomInSensitivityShift(double sensitivity) {
-        zoomInSensitivityShift = sensitivity;
-    }
-
-    double getZoomOutSensitivityShift() const {
-        return zoomOutSensitivityShift;
-    }
-    void setZoomOutSensitivityShift(double sensitivity) {
-        zoomOutSensitivityShift = sensitivity;
-    }
-
     // Transport Display Configuration
     bool getTransportShowBothFormats() const {
         return transportShowBothFormats;
@@ -1686,12 +1657,6 @@ class Config {
     // Zoom limits in pixels per beat, not persisted: they are the code's, not the user's (#3569).
     double minZoomLevel = 0.01;
     double maxZoomLevel = 1.0e6;  ///< Tens of pixels per sample at any tempo.
-
-    // Zoom sensitivity settings
-    double zoomInSensitivity = 25.0;       // Normal zoom-in sensitivity
-    double zoomOutSensitivity = 40.0;      // Normal zoom-out sensitivity
-    double zoomInSensitivityShift = 8.0;   // Shift+zoom-in sensitivity (more aggressive)
-    double zoomOutSensitivityShift = 8.0;  // Shift+zoom-out sensitivity (more aggressive)
 
     // Transport display settings
     bool transportShowBothFormats = false;  // Show both bars/beats and seconds

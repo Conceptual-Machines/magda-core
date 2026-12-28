@@ -13,6 +13,7 @@
 #include "../themes/FontManager.hpp"
 #include "ExportFormats.hpp"
 #include "core/StringTable.hpp"
+#include "ui/components/common/HelpText.hpp"
 
 namespace magda {
 
@@ -164,6 +165,13 @@ ExportAudioDialog::ExportAudioDialog() {
     selectedTracksOnlyCheckbox_.setToggleState(true, juce::dontSendNotification);
     addChildComponent(selectedTracksOnlyCheckbox_);
     updateStemRows();
+
+    setHelp({&ditherComboBox_, &ditherLabel_}, tr("export_audio.label.dither.tooltip"));
+    setHelp({&normalizeCheckbox_}, tr("export_audio.toggle.normalize.tooltip"));
+    setHelp({&realTimeRenderCheckbox_}, tr("export_audio.toggle.realtime_render.tooltip"));
+    setHelp({&leadInSilenceSlider_, &leadInSilenceLabel_},
+            tr("export_audio.label.lead_in_silence.tooltip"));
+    setHelp({&stemTrackEffectsCheckbox_}, tr("export_audio.toggle.track_fx.tooltip"));
 
     // Export button
     exportButton_.setButtonText(tr("export_audio.button.export"));

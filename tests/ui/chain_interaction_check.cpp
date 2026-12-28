@@ -23,6 +23,7 @@
 #include "core/ModulatorEngine.hpp"
 #include "core/PresetManager.hpp"
 #include "core/ProcessExit.hpp"
+#include "core/StringTable.hpp"
 #include "core/TrackCommands.hpp"
 #include "core/TrackManager.hpp"
 #include "core/UndoManager.hpp"
@@ -70,6 +71,11 @@
 #include "ui/components/mixer/RoutingSelector.hpp"
 #include "ui/components/pianoroll/NoteComponent.hpp"
 #include "ui/components/tracks/TrackHeadersPanel.hpp"
+#include "ui/dialogs/ExportAudioDialog.hpp"
+#include "ui/dialogs/ExportMidiDialog.hpp"
+#include "ui/dialogs/GainStagingDialog.hpp"
+#include "ui/dialogs/ParameterConfigDialog.hpp"
+#include "ui/dialogs/settings/SettingsSections.hpp"
 #include "ui/panels/BottomPanel.hpp"
 #include "ui/panels/content/AIChatConsoleContent.hpp"
 #include "ui/panels/content/AutomationClipEditorContent.hpp"
@@ -219,6 +225,53 @@ template <typename View> void checkViewHelp(juce::StringArray& missing) {
     view.setSize(300, 900);
     checkControlsHaveHelp(view, missing);
 }
+/// How many components under @p parent have help. Fails on a text key that en.json doesn't have.
+int helpTexts(juce::Component& parent) {
+    int found = 0;
+    for (auto* child : parent.getChildren()) {
+        if (auto* client = dynamic_cast<juce::TooltipClient*>(child)) {
+            const auto help = client->getTooltip();
+            check(!help.endsWith(".tooltip"), "a help text key is missing from en.json");
+            found += help.isNotEmpty() ? 1 : 0;
+        }
+        found += helpTexts(*child);
+    }
+    return found;
+}
+/// Settings and dialogs give help only where the label isn't enough, so not every control has it.
+void checkDialogsHaveHelp() {
+    // The check runs from a temporary folder, so it loads the texts from the source tree.
+    const auto tests = juce::File(__FILE__).getParentDirectory().getParentDirectory();
+    check(StringTable::getInstance().load(tests.getSiblingFile("lang").getChildFile("en.json")),
+          "the English texts are not loaded");
+    std::vector<std::unique_ptr<SettingsSection>> sections;
+    // The rest need more of the app: an audio engine, the command manager, or for Controllers and
+    // Connections the functions in magda_daw_main.cpp, which this check replaces.
+    for (auto& section : createPreferencesSections(nullptr, nullptr))
+        if (section->getId() != SettingsSectionId::Shortcuts)
+            sections.push_back(std::move(section));
+    sections.push_back(createPluginsSection());
+    sections.push_back(createAISection());
+    for (auto& section : sections) {
+        int found = 0;
+        for (const auto& tab : section->getTabs()) {
+            found += helpTexts(*tab.component);
+            if (tab.toolbar != nullptr)
+                found += helpTexts(*tab.toolbar);
+        }
+        if (found == 0)
+            std::cerr << "no help text: settings " << section->getTitle() << "\n";
+        check(found > 0, "a settings section has no help text");
+    }
+    ExportAudioDialog audio;
+    ExportMidiDialog midi;
+    GainStagingDialog gainStaging(-6.0f, false);
+    ParameterConfigDialog parameters("Test plugin");
+    for (juce::Component* dialog :
+         {static_cast<juce::Component*>(&audio), static_cast<juce::Component*>(&midi),
+          static_cast<juce::Component*>(&gainStaging), static_cast<juce::Component*>(&parameters)})
+        check(helpTexts(*dialog) > 0, "a dialog has no help text");
+}
 // A chord in the scale popup plays while it is pressed.
 void checkScalePopupPlaysChords() {
     const auto& scale = music::getAllScalesWithChordsCached().front();
@@ -355,6 +408,7 @@ int runCheck() {
         for (const auto& control : missing)
             std::cerr << "no help text: " << control << "\n";
         check(missing.isEmpty(), "a control has no help text");
+        checkDialogsHaveHelp();
         checkScalePopupPlaysChords();
         checkCurvePresetSaves();
         DeviceInfo model;

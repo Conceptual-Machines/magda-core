@@ -21,6 +21,7 @@
 #include "engine/AudioEngine.hpp"
 #include "engine/PluginService.hpp"
 #include "ui/components/chain/params/ParamControlStyle.hpp"
+#include "ui/components/common/HelpText.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
 
 namespace magda::daw::ui {
@@ -186,6 +187,10 @@ class ParameterConfigDialog::ToggleCell : public juce::Component {
     void update(int row, int column) {
         row_ = row;
         column_ = column;
+        toggle_.setTooltip(column == ColumnIds::Visible ? "Show this parameter on the device."
+                           : column == ColumnIds::Mini
+                               ? "Show this parameter in the mini FX view of the mixer."
+                               : "Let the AI sound designer change this parameter.");
         int paramIndex = owner_.getParamIndexForRow(row_);
         if (paramIndex >= 0 && paramIndex < static_cast<int>(owner_.parameters_.size())) {
             const auto& param = owner_.parameters_[static_cast<size_t>(paramIndex)];
@@ -583,6 +588,16 @@ ParameterConfigDialog::ParameterConfigDialog(juce::String pluginName)
         "Edit persistent instructions added to every AI sound-design request for this plug-in.");
     aiPromptButton_.onClick = [this]() { showAiPromptEditor(); };
     addAndMakeVisible(aiPromptButton_);
+
+    selectAllButton_.setTooltip(
+        "Turn on the selected column for all parameters in the list. Click a "
+        "column title to select it.");
+    deselectAllButton_.setTooltip(
+        "Turn off the selected column for all parameters in the list. Click a "
+        "column title to select it.");
+    detectButton_.setTooltip("Find the units and ranges of the Visible and AI Agent parameters.");
+    aiDetectButton_.setTooltip("Let the AI find the units and ranges that Detect cannot find.");
+    resetButton_.setTooltip("Set all parameters back to 0-100 %, and clear the AI prompt.");
 
     // Build mock data
     buildMockParameters();

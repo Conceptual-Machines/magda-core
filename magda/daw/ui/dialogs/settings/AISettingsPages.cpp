@@ -32,6 +32,7 @@
 #include "SettingsSections.hpp"
 #include "SettingsToolbar.hpp"
 #include "magda/agents/command_model_downloader.hpp"
+#include "ui/components/common/HelpText.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
 #include "ui/components/common/PillSegments.hpp"
 #include "ui/themes/SettingsLookAndFeel.hpp"
@@ -756,6 +757,14 @@ class AISettingsPages::LocalPage : public juce::Component, private juce::Timer {
         ctxEditor_.setJustification(juce::Justification::centredRight);
         ctxEditor_.setIndents(8, 6);
         ctxEditor_.setInputRestrictions(6, "0123456789");
+        setHelp(
+            {&gpuCombo_, &gpuLabel_, &gpuCustomEditor_},
+            "How much of the model runs on the graphics processor. More layers are faster, but use "
+            "more graphics memory.");
+        setHelp({&ctxEditor_, &ctxLabel_, &tokensLabel_},
+                "How much text the model can use at one time. A larger value uses more memory.");
+        loadOnStartupToggle_.setTooltip(
+            "Load the model when MAGDA starts. MAGDA then uses more memory.");
         addAndMakeVisible(ctxEditor_);
 
         // Load/Unload button
@@ -1182,6 +1191,19 @@ class AISettingsPages::ConfigPage : public juce::Component {
         for (auto* segments :
              {&setupSegments_, &modeSegments_, &optimizeSegments_, &sourceSegments_})
             addAndMakeVisible(*segments);
+
+        setHelp(
+            {&setupSegments_, &setupLabel_},
+            "Simple uses one choice for all agents. Advanced sets a provider and a model for each "
+            "agent.");
+        setHelp(
+            {&modeSegments_, &modeLabel_},
+            "Local uses a model on this computer. Cloud sends your requests to a provider. Hybrid "
+            "uses both.");
+        setHelp({&sourceSegments_, &localSourceLabel_},
+                "Embedded runs the model file in MAGDA. Local server uses a model server that you "
+                "run.");
+        serverRefreshBtn_.setTooltip("Ask the server for its list of models again.");
 
         mcpSectionLabel_.setText("Tools", juce::dontSendNotification);
         daw::ui::SettingsLookAndFeel::markSectionHeader(mcpSectionLabel_);
