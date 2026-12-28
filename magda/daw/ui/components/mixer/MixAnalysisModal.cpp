@@ -160,7 +160,7 @@ MixAnalysisModal::MixAnalysisModal(MixAnalysisService::Mode mode) : mode_(mode) 
 }
 
 MixAnalysisModal::~MixAnalysisModal() {
-    if (isCurrentlyModal())
+    if (isCurrentlyModal(false))
         exitModalState(0);
     setLookAndFeel(nullptr);  // detach before lookAndFeel_ is destroyed
     MixAnalysisService::getInstance().removeListener(this);
@@ -172,9 +172,10 @@ void MixAnalysisModal::updateBlocking() {
     // pressing play -- corrupts the node graph (NodeRenderContext asserts). Only
     // the modal's own Stop button stays live.
     const bool block = isShowing() && state_ == State::Loading;
-    if (block && !isCurrentlyModal())
+    // The CallOutBox is modal above us, so ask about any modal, not the front one.
+    if (block && !isCurrentlyModal(false))
         enterModalState(false);
-    else if (!block && isCurrentlyModal())
+    else if (!block && isCurrentlyModal(false))
         exitModalState(0);
 }
 
