@@ -33,8 +33,16 @@ class InstanceInbox {
         return thread_.joinable();
     }
 
-    /** @brief Sends @p commandLine to the instance at @p socket; false when none listens. */
+    /** @brief Sends without blocking; false when no instance at @p socket takes it. */
     static bool send(const juce::File& socket, const juce::String& commandLine);
+
+    /**
+     * @brief Sends @p commandLine if another process holds the @p lockName instance lock.
+     *
+     * Waits a few seconds for an instance still starting to listen, or one quitting to let go.
+     */
+    static void handOver(const juce::File& socket, const juce::String& lockName,
+                         const juce::String& commandLine);
 
     /** @brief This user's socket, in the session's runtime directory when it has one. */
     static juce::File defaultSocket();

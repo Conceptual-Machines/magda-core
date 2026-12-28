@@ -5,6 +5,7 @@
 
 #if !JUCE_WINDOWS
 
+    #include <fcntl.h>
     #include <poll.h>
     #include <sys/socket.h>
     #include <sys/un.h>
@@ -22,6 +23,8 @@ namespace magda {
 namespace {
 
 constexpr size_t kMaxCommandLineBytes = 65536;
+constexpr int kHandOverAttempts = 100;
+constexpr int kHandOverIntervalMs = 50;
 
 /** @brief @p socket as an address, or nothing when its path is too long for one. */
 std::optional<sockaddr_un> addressOf(const juce::File& socket) {
@@ -32,6 +35,11 @@ std::optional<sockaddr_un> addressOf(const juce::File& socket) {
         return std::nullopt;
     std::memcpy(address.sun_path, path.c_str(), path.size() + 1);
     return address;
+}
+
+/** @brief Keeps @p fd out of the programs the app launches, which would hold it open. */
+void closeOnExec(int fd) {
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
 }
 
 }  // namespace
@@ -45,6 +53,9 @@ InstanceInbox::InstanceInbox(juce::File socket,
     fd_ = ::socket(AF_UNIX, SOCK_DGRAM, 0);
     if (fd_ < 0)
         return;
+    for (const int fd : {fd_, stopPipe_[0], stopPipe_[1]})
+        closeOnExec(fd);
+    socket_.getParentDirectory().createDirectory();
     // A crashed instance leaves its socket file, which would refuse the bind.
     unlink(address->sun_path);
     if (bind(fd_, reinterpret_cast<const sockaddr*>(&*address), sizeof(*address)) != 0) {
@@ -57,9 +68,10 @@ InstanceInbox::InstanceInbox(juce::File socket,
 
 InstanceInbox::~InstanceInbox() {
     if (thread_.joinable()) {
-        // Closing the write end wakes poll().
-        close(stopPipe_[1]);
-        stopPipe_[1] = -1;
+        // A byte, not a close: a child forked before close-on-exec was set could hold the pipe.
+        const char stop = 0;
+        while (write(stopPipe_[1], &stop, 1) < 0 && errno == EINTR) {
+        }
         thread_.join();
         unlink(socket_.getFullPathName().toRawUTF8());
     }
@@ -93,10 +105,25 @@ bool InstanceInbox::send(const juce::File& socket, const juce::String& commandLi
     if (fd < 0)
         return false;
     const auto bytes = commandLine.getNumBytesAsUTF8();
-    const auto sent = sendto(fd, commandLine.toRawUTF8(), bytes, 0,
+    const auto sent = sendto(fd, commandLine.toRawUTF8(), bytes, MSG_DONTWAIT,
                              reinterpret_cast<const sockaddr*>(&*address), sizeof(*address));
     close(fd);
     return sent == static_cast<ssize_t>(bytes);
+}
+
+void InstanceInbox::handOver(const juce::File& socket, const juce::String& lockName,
+                             const juce::String& commandLine) {
+    juce::InterProcessLock lock(lockName);
+    for (int attempt = 0; attempt < kHandOverAttempts; ++attempt) {
+        // Free: this launch is the instance, and JUCE takes the lock next.
+        if (lock.enter(0)) {
+            lock.exit();
+            return;
+        }
+        if (send(socket, commandLine))
+            return;
+        juce::Thread::sleep(kHandOverIntervalMs);
+    }
 }
 
 juce::File InstanceInbox::defaultSocket() {

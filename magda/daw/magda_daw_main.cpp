@@ -219,8 +219,10 @@ class MagdaDAWApplication : public JUCEApplication {
         // JUCE asks this just before it hands the command line to the running instance.
         magda::allowRunningInstanceToTakeFocus();
     #if JUCE_LINUX || JUCE_BSD
-        magda::InstanceInbox::send(magda::InstanceInbox::defaultSocket(),
-                                   getCommandLineParameters());
+        // The name JUCE gives its single-instance lock.
+        magda::InstanceInbox::handOver(magda::InstanceInbox::defaultSocket(),
+                                       "juceAppLock_" + getApplicationName(),
+                                       getCommandLineParameters());
     #endif
         return false;
 #endif

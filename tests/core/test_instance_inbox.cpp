@@ -46,6 +46,15 @@ TEST_CASE("A bare relaunch reaches the running instance too", "[launch]") {
     CHECK(result.get().isEmpty());
 }
 
+TEST_CASE("The inbox creates the directory its socket goes in", "[launch]") {
+    const auto dir = testSocket().withFileExtension("");
+    {
+        InstanceInbox inbox(dir.getChildFile("instance.sock"), [](const juce::String&) {});
+        CHECK(inbox.isListening());
+    }
+    CHECK(dir.deleteRecursively());
+}
+
 TEST_CASE("Sending fails when no instance listens", "[launch]") {
     const auto socket = testSocket();
     CHECK_FALSE(InstanceInbox::send(socket, "magda://share/1"));
