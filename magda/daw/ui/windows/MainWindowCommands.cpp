@@ -39,7 +39,6 @@
 #include "engine/AudioEngine.hpp"
 #include "engine/OfflineRenderRefusal.hpp"
 #include "project/ProjectManager.hpp"
-#include "unreleased_features.hpp"
 
 namespace magda {
 
@@ -157,8 +156,8 @@ void MainWindow::MainComponent::getAllCommands(juce::Array<juce::CommandID>& com
         cutLoopRange, deleteLoopRange, pasteRipple, nudgeClipsEarlier, nudgeClipsLater,
         nudgeClipsUp, nudgeClipsDown, toggleClipGainEnvelope, quantizeSelection,
         // File menu
-        newProject, openProject, saveProject, saveProjectAs, exportAudio, closeProject,
-        projectSettings, collectFiles, exportMidi, importDawProject, exportDawProject,
+        newProject, openProject, saveProject, saveProjectAs, commitVersion, exportAudio,
+        closeProject, projectSettings, collectFiles, exportMidi, importDawProject, exportDawProject,
         // Transport
         play, stop, record, goToStart, goToEnd, addMarker, goToPreviousMarker, goToNextMarker,
         goToLoopStart, goToLoopEnd, goToSelectionStart, goToSelectionEnd, captureRecentAudio,
@@ -176,8 +175,6 @@ void MainWindow::MainComponent::getAllCommands(juce::Array<juce::CommandID>& com
         openPreferences, openAudioSettings};
 
     commands.addArray(allCommands, juce::numElementsInArray(allCommands));
-    if (kUnreleasedFeatures)
-        commands.add(commitVersion);
 }
 
 void MainWindow::MainComponent::getCommandInfo(juce::CommandID commandID,

@@ -330,7 +330,14 @@ bool ProjectSerializer::loadAndStage(const juce::File& file, StagedProjectData& 
         if (!readCompressedJson(file, json, lastError_))
             return false;
         if (ProjectStore::isManifest(json)) {
-            auto document = ProjectStore(file).resolve(json, lastError_);
+            const ProjectStore store(file);
+            if (!store.exists()) {
+                lastLoadFailure_ = ProjectLoadFailure::MissingVersionsFolder;
+                lastError_ =
+                    "The versions folder is missing: " + store.directory().getFullPathName();
+                return false;
+            }
+            auto document = store.resolve(json, lastError_);
             if (!document)
                 return false;
             json = std::move(*document);
