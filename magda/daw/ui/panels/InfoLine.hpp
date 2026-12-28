@@ -45,7 +45,6 @@ class InfoLine : public juce::Component, private ConfigListener, private juce::T
     juce::ApplicationCommandManager* commands_;
     HoverWatcher watcher_{*this};
     bool enabled_ = false;
-    juce::Component::SafePointer<juce::Component> hovered_;
     juce::String name_, description_, shortcut_;
     float scrollOffset_ = 0.0f;
     int holdTicks_ = 0;

@@ -1735,7 +1735,7 @@ class Config {
     bool duplicateLoopGrows = true;
 
     // Tooltip settings
-    bool showTooltips = true;  // Enabled by default — disable via config
+    bool showTooltips = false;  // Off by default: the info line shows the same text
     bool showInfoLine = true;
 
     // Auto-monitor settings
