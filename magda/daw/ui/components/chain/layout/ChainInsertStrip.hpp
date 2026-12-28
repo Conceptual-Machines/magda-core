@@ -51,6 +51,9 @@ class ChainInsertStrip : public juce::Component, private juce::Timer {
     /** @brief Moves @p component to @p bounds, sliding at the strip's pace when @p slide is set. */
     static void place(juce::Component& component, juce::Rectangle<int> bounds, bool slide);
 
+    /** @brief Whether the pointer is on a button when it is over @p component. */
+    static bool isOverButton(juce::Component& component);
+
     /** @brief Where @p component is, or where its slide ends. */
     static juce::Rectangle<int> restingBounds(juce::Component& component);
 
@@ -59,6 +62,8 @@ class ChainInsertStrip : public juce::Component, private juce::Timer {
 
     void pointerMoved(juce::Point<int> containerPoint, bool buttonDown, bool overStrip);
     void pointerLeft();
+    /// A gap opening or closing now would slide the button out from under the click (#3827).
+    void pointerOnButton();
     bool inReach(juce::Point<int> containerPoint) const;
     std::optional<ChainInsertSlot> slotAt(juce::Point<int> containerPoint) const;
     void show(const ChainInsertSlot& slot);

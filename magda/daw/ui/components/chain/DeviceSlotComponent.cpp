@@ -346,10 +346,11 @@ DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
     const auto headerButton = DeviceSlotComponent::getHeaderButtonSize();
     presetSelector_ = std::make_unique<PresetSelector>(headerButton.y, headerButton.x);
     presetSelector_->onOpenMenu = [this]() { showPresetMenu(); };
-    presetSelector_->onStep = [this](int step) {
-        magda::daw::ui::stepDevicePreset(device_, nodePath_, isInternalDevice(), step,
-                                         presetMenuCallbacks());
-    };
+    // A plug-in's narrow header has no room for the arrows (#3827).
+    if (isInternalDevice())
+        presetSelector_->onStep = [this](int step) {
+            magda::daw::ui::stepDevicePreset(device_, nodePath_, true, step, presetMenuCallbacks());
+        };
     presetSelector_->onSave = [this]() { showSavePresetDialog(); };
     presetSelector_->setPresetName(device_.presetName);
     addAndMakeVisible(*presetSelector_);
@@ -556,13 +557,29 @@ DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
     oscPanelToggle_ = std::make_unique<magda::SvgButton>("Operators", BinaryData::iconoscboldm_svg,
                                                          BinaryData::iconoscboldm_svgSize);
     oscPanelToggle_->setTooltip("Show the operators");
-    oscPanelToggle_->onClick = [this]() { toggleSynthPanel(true); };
+    oscPanelToggle_->onClick = [this]() {
+        toggleFaceplatePanel(&magda::DeviceInfo::oscPanelShown);
+    };
     addChildComponent(*oscPanelToggle_);
     matrixToggle_ = std::make_unique<magda::SvgButton>("Matrix", BinaryData::drum_grid_svg,
                                                        BinaryData::drum_grid_svgSize);
     matrixToggle_->setTooltip("Show the matrix");
-    matrixToggle_->onClick = [this]() { toggleSynthPanel(false); };
+    matrixToggle_->onClick = [this]() { toggleFaceplatePanel(&magda::DeviceInfo::matrixShown); };
     addChildComponent(*matrixToggle_);
+    filterPanelToggle_ = std::make_unique<magda::SvgButton>(
+        "FilterPanel", BinaryData::fadfilterlowpass_svg, BinaryData::fadfilterlowpass_svgSize);
+    filterPanelToggle_->setTooltip("Show the filter");
+    filterPanelToggle_->onClick = [this]() {
+        toggleFaceplatePanel(&magda::DeviceInfo::filterPanelShown);
+    };
+    addChildComponent(*filterPanelToggle_);
+    envelopePanelToggle_ = std::make_unique<magda::SvgButton>(
+        "EnvelopePanel", BinaryData::envelope_svg, BinaryData::envelope_svgSize);
+    envelopePanelToggle_->setTooltip("Show the envelopes");
+    envelopePanelToggle_->onClick = [this]() {
+        toggleFaceplatePanel(&magda::DeviceInfo::envelopePanelShown);
+    };
+    addChildComponent(*envelopePanelToggle_);
     vizToggle_ = std::make_unique<magda::SvgButton>("Spectrum", BinaryData::iconspectrumboldm_svg,
                                                     BinaryData::iconspectrumboldm_svgSize);
     vizToggle_->setTooltip("Show the resonator spectrum");
@@ -571,7 +588,7 @@ DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
     outputToggle_ = std::make_unique<magda::SvgButton>("Output", BinaryData::Output_svg,
                                                        BinaryData::Output_svgSize);
     outputToggle_->setTooltip("Show the output");
-    outputToggle_->onClick = [this]() { toggleOutput(); };
+    outputToggle_->onClick = [this]() { toggleFaceplatePanel(&magda::DeviceInfo::outputShown); };
     addChildComponent(*outputToggle_);
     padPanelToggle_ = std::make_unique<magda::SvgButton>(
         "PadPanel", BinaryData::iconpadpanelboldm_svg, BinaryData::iconpadpanelboldm_svgSize);
@@ -611,13 +628,11 @@ DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
     auto gridExcluded = faceplateStripSlots_;
     if (const int mix = nativeMixSlot(); mix >= 0)
         gridExcluded.push_back(mix);
-    paramGrid_ =
-        std::make_unique<ParamHostComponent>(createDeviceSlotParamLayout(traits_, gridExcluded));
+    paramGrid_ = std::make_unique<ParamHostComponent>(
+        createDeviceSlotParamLayout(traits_, isInternalDevice(), gridExcluded));
     paramGrid_->setFooterPagination(true);
 
-    // The page label's dim colour, so the sidebar's arrows read as quietly as it does.
-    const auto arrowColour = ActiveTheme::getColour(ActiveTheme::DEVICE_DIM2);
-    pagePrevButton_ = std::make_unique<juce::ArrowButton>("Previous page", 0.5f, arrowColour);
+    pagePrevButton_ = std::make_unique<PageArrowButton>("Previous page", true);
     pagePrevButton_->onClick = [this]() {
         if (auto* drumGrid = customUI_.getDrumGridUI())
             drumGrid->goToPrevPage();
@@ -625,7 +640,7 @@ DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
             goToPrevPage();
     };
     addChildComponent(*pagePrevButton_);
-    pageNextButton_ = std::make_unique<juce::ArrowButton>("Next page", 0.0f, arrowColour);
+    pageNextButton_ = std::make_unique<PageArrowButton>("Next page", false);
     pageNextButton_->onClick = [this]() {
         if (auto* drumGrid = customUI_.getDrumGridUI())
             drumGrid->goToNextPage();
@@ -754,6 +769,10 @@ void DeviceSlotComponent::paintNodeFrame(juce::Graphics& g, juce::Rectangle<int>
                               .midiLed = midiLedArea_,
                               .headerWidth = drumGridHeaderWidth_},
                              {}, midiLed_.isLit());
+    if (!sidebarRule_.isEmpty()) {
+        g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_LINE));
+        g.fillRect(sidebarRule_);
+    }
 }
 
 bool DeviceSlotComponent::hasMeterStrip() const {
@@ -870,8 +889,29 @@ juce::Rectangle<int> DeviceSlotComponent::layoutHeaderControls(juce::Rectangle<i
     return area;
 }
 
+DeviceSlotHeaderControls DeviceSlotComponent::headerControls() const {
+    return {.macroButton = exposesDeviceModulation() ? macroButton_.get() : nullptr,
+            .modButton = exposesDeviceModulation() ? modButton_.get() : nullptr,
+            .aiButton = aiButton_.get(),
+            .learnButton = learnButton_.get(),
+            .sidechainButton = scButton_.get(),
+            .multiOutButton = multiOutButton_.get(),
+            .uiButton = uiButton_.get(),
+            .expandButton = expandToggle_.get(),
+            .deltaButton = deltaButton_.get(),
+            .powerButton = stripsAnalysisChrome() ? nullptr : onButton_.get(),
+            .presetButton = stripsAnalysisChrome() ? nullptr : presetSelector_.get(),
+            .exportClipButton = exportClipButton_.get(),
+            .randomButton = randomButton_.get(),
+            .stepRecordButton = stepRecordButton_.get(),
+            .midiThruButton = midiThruButton_.get()};
+}
+
 std::vector<juce::Component*> DeviceSlotComponent::sidebarButtons() const {
-    std::vector<juce::Component*> buttons;
+    auto buttons = sidebarHeaderButtons(traits_, device_, isInternalDevice(), headerControls());
+    if (!isInternalDevice())
+        return buttons;
+
     const auto add = [this, &buttons](juce::Component* button, bool shown) {
         if (button != nullptr && (shown || traits_.showsAllControls))
             buttons.push_back(button);
@@ -884,6 +924,9 @@ std::vector<juce::Component*> DeviceSlotComponent::sidebarButtons() const {
     add(oscPanelToggle_.get(),
         customUI_.hasFMUI() || customUI_.hasPolySynthUI() || customUI_.hasMateriaUI());
     add(matrixToggle_.get(), customUI_.hasFMUI());
+    add(filterPanelToggle_.get(),
+        customUI_.hasPolySynthUI() || customUI_.hasFMUI() || customUI_.hasImpulseResponseUI());
+    add(envelopePanelToggle_.get(), customUI_.hasPolySynthUI());
     add(vizToggle_.get(), customUI_.hasHaloUI() || customUI_.hasNimbusUI() ||
                               customUI_.hasMateriaUI() || customUI_.hasStruckUI() ||
                               faustCustomView_ != nullptr ||
@@ -909,15 +952,20 @@ bool DeviceSlotComponent::sidebarPaged() const {
 }
 
 int DeviceSlotComponent::sidebarWidth() const {
-    return !collapsed_ && (sidebarPaged() || !sidebarButtons().empty()) ? SIDEBAR_WIDTH : 0;
+    if (collapsed_)
+        return 0;
+    // A plug-in's strip always shows, so its width never moves (#3827).
+    return !isInternalDevice() || sidebarPaged() || !sidebarButtons().empty() ? SIDEBAR_WIDTH : 0;
 }
 
 void DeviceSlotComponent::layoutSidebar(juce::Rectangle<int> bar) {
     const bool shown = !bar.isEmpty();
-    for (auto* toggle : {paramsToggle_.get(), faceplateToggle_.get(), timeBendToggle_.get(),
-                         zonesToggle_.get(), oscPanelToggle_.get(), matrixToggle_.get(),
-                         vizToggle_.get(), outputToggle_.get(), padPanelToggle_.get(),
-                         padChainToggle_.get(), leftPanelToggle_.get(), rightPanelToggle_.get()})
+    sidebarRule_ = {};
+    for (auto* toggle :
+         {paramsToggle_.get(), faceplateToggle_.get(), timeBendToggle_.get(), zonesToggle_.get(),
+          oscPanelToggle_.get(), matrixToggle_.get(), filterPanelToggle_.get(),
+          envelopePanelToggle_.get(), vizToggle_.get(), outputToggle_.get(), padPanelToggle_.get(),
+          padChainToggle_.get(), leftPanelToggle_.get(), rightPanelToggle_.get()})
         toggle->setVisible(false);
     const bool paged = shown && sidebarPaged();
     for (auto* arrow : {pagePrevButton_.get(), pageNextButton_.get()})
@@ -937,6 +985,8 @@ void DeviceSlotComponent::layoutSidebar(juce::Rectangle<int> bar) {
                                 : customUI_.hasMateriaUI() ? "Show the voice"
                                                            : "Show the oscillators");
     matrixToggle_->setToggleState(device_.matrixShown, juce::dontSendNotification);
+    filterPanelToggle_->setToggleState(device_.filterPanelShown, juce::dontSendNotification);
+    envelopePanelToggle_->setToggleState(device_.envelopePanelShown, juce::dontSendNotification);
     vizToggle_->setToggleState(device_.vizShown, juce::dontSendNotification);
     outputToggle_->setToggleState(device_.outputShown, juce::dontSendNotification);
     const auto* spec = traits_.compiledPresentation;
@@ -954,22 +1004,36 @@ void DeviceSlotComponent::layoutSidebar(juce::Rectangle<int> bar) {
     rightPanelToggle_->setToggleState(device_.outputShown, juce::dontSendNotification);
 
     auto area = bar.reduced(0, 6);
-    const auto size = getHeaderButtonSize();
-    for (auto* button : sidebarButtons()) {
-        button->setBounds(area.removeFromTop(size.y).withSizeKeepingCentre(size.x, size.y));
-        button->setVisible(true);
-        area.removeFromTop(getHeaderButtonGap());
-    }
     if (paged) {
-        auto arrows = area.removeFromBottom(16);
-        pagePrevButton_->setBounds(arrows.removeFromLeft(bar.getWidth() / 2)
-                                       .withSizeKeepingCentre(kNavArrowSize, kNavArrowSize));
-        pageNextButton_->setBounds(arrows.withSizeKeepingCentre(kNavArrowSize, kNavArrowSize));
-        pageLabel_.setBounds(area.removeFromBottom(16));
-        if (drumGrid != nullptr) {
-            pagePrevButton_->setEnabled(drumGrid->getCurrentPage() > 0);
-            pageNextButton_->setEnabled(drumGrid->getCurrentPage() < DrumGridUI::kNumPages - 1);
-        }
+        // The page before over the page after, each arrow as wide as the strip.
+        constexpr int kArrowHeight = 12, kLabelHeight = 14;
+        pageNextButton_->setBounds(area.removeFromBottom(kArrowHeight));
+        if (drumGrid == nullptr)
+            pageLabel_.setBounds(area.removeFromBottom(kLabelHeight));
+        pagePrevButton_->setBounds(area.removeFromBottom(kArrowHeight));
+    }
+    const auto modulation =
+        sidebarHeaderButtons(traits_, device_, isInternalDevice(), headerControls()).size();
+    const auto buttons = sidebarButtons();
+    constexpr int kRuleHeight = 9;
+    const bool ruled = modulation > 0 && buttons.size() > modulation;
+    // A full strip tightens its buttons rather than running into the page arrows.
+    const int room = area.getHeight() - (ruled ? kRuleHeight : 0);
+    const int pitch =
+        juce::jmin(getHeaderButtonSize().y + getHeaderButtonGap(),
+                   juce::jmax(1, room / juce::jmax(1, static_cast<int>(buttons.size()))));
+    const auto size = getHeaderButtonSize().withY(juce::jmin(getHeaderButtonSize().y, pitch));
+    for (std::size_t placed = 0; auto* button : buttons) {
+        if (ruled && placed++ == modulation)
+            sidebarRule_ =
+                area.removeFromTop(kRuleHeight).withSizeKeepingCentre(bar.getWidth() - 12, 1);
+        button->setBounds(
+            area.removeFromTop(pitch).withHeight(size.y).withSizeKeepingCentre(size.x, size.y));
+        button->setVisible(true);
+    }
+    if (paged && drumGrid != nullptr) {
+        pagePrevButton_->setEnabled(drumGrid->getCurrentPage() > 0);
+        pageNextButton_->setEnabled(drumGrid->getCurrentPage() < DrumGridUI::kNumPages - 1);
     }
 }
 
@@ -1229,23 +1293,10 @@ void DeviceSlotComponent::toggleZones() {
         onDeviceLayoutChanged();
 }
 
-void DeviceSlotComponent::toggleSynthPanel(bool oscPanel) {
-    auto& shown = oscPanel ? device_.oscPanelShown : device_.matrixShown;
-    shown = !shown;
-    if (auto* live = magda::TrackManager::getInstance().getDeviceInChainByPath(nodePath_)) {
-        live->oscPanelShown = device_.oscPanelShown;
-        live->matrixShown = device_.matrixShown;
-    }
-    customUI_.setFaceplatePanelsShown(device_);
-    resized();
-    if (onDeviceLayoutChanged)
-        onDeviceLayoutChanged();
-}
-
-void DeviceSlotComponent::toggleOutput() {
-    device_.outputShown = !device_.outputShown;
+void DeviceSlotComponent::toggleFaceplatePanel(bool magda::DeviceInfo::*shown) {
+    device_.*shown = !(device_.*shown);
     if (auto* live = magda::TrackManager::getInstance().getDeviceInChainByPath(nodePath_))
-        live->outputShown = device_.outputShown;
+        live->*shown = device_.*shown;
     customUI_.setFaceplatePanelsShown(device_);
     resized();
     if (onDeviceLayoutChanged)
@@ -1436,6 +1487,10 @@ void DeviceSlotComponent::styleDeviceHeaderButtons() {
     style(zonesToggle_.get(), DeviceIcon::Toggle, ActiveTheme::DEVICE_BLUE);
     style(oscPanelToggle_.get(), DeviceIcon::Toggle, ActiveTheme::DEVICE_BLUE);
     style(matrixToggle_.get(), DeviceIcon::Toggle, ActiveTheme::DEVICE_BLUE);
+    style(envelopePanelToggle_.get(), DeviceIcon::Toggle, ActiveTheme::DEVICE_BLUE);
+    if (filterPanelToggle_)
+        applyDeviceIconStyle(*filterPanelToggle_, DeviceIcon::Toggle, juce::Colour(0xFF000000),
+                             ActiveTheme::DEVICE_BLUE, height);
     style(vizToggle_.get(), DeviceIcon::Toggle, ActiveTheme::DEVICE_BLUE);
     style(outputToggle_.get(), DeviceIcon::Toggle, ActiveTheme::DEVICE_BLUE);
     style(padPanelToggle_.get(), DeviceIcon::Toggle, ActiveTheme::DEVICE_BLUE);
@@ -1788,7 +1843,7 @@ int DeviceSlotComponent::getPreferredWidth() const {
             kHeaderMinWidth, (paramsShown() ? contentWidth : 0) +
                                  (device_.vizShown ? faustCustomView_->getPreferredWidth() : 0));
     else if (!isInternalDevice())
-        contentWidth = juce::jmax(kHeaderMinWidth, contentWidth);
+        contentWidth = PLUGIN_SLOT_WIDTH - meterExtra;
     return getTotalWidth(contentWidth) + meterExtra;
 }
 
@@ -2179,7 +2234,8 @@ void DeviceSlotComponent::resizedContent(juce::Rectangle<int> contentArea) {
     // The base hands the strip over before this pass, but not when there is none.
     if (getShellStripWidth() == 0)
         sideStripArea_ = {};
-    sidebarArea_ = contentArea.removeFromLeft(sidebarWidth());
+    if (getShellLeadingWidth() == 0)
+        sidebarArea_ = contentArea.removeFromLeft(sidebarWidth());
     if (collapsed_) {
         layoutHeaderControls({});
         voiceModeChoice_.setVisible(false);
@@ -2266,30 +2322,29 @@ void DeviceSlotComponent::layoutDrumGridChainColumn() {
 }
 
 void DeviceSlotComponent::resizedHeaderExtra(juce::Rectangle<int>& headerArea) {
+    auto controls = headerControls();
+    controls.gainLabel = &gainLabel_;
     headerSeparators_ = layoutExpandedDeviceSlotHeader(
-        headerArea, traits_, device_, isInternalDevice(),
-        {.gainLabel = &gainLabel_,
-         .macroButton = exposesDeviceModulation() ? macroButton_.get() : nullptr,
-         .modButton = exposesDeviceModulation() ? modButton_.get() : nullptr,
-         .aiButton = aiButton_.get(),
-         .learnButton = learnButton_.get(),
-         .sidechainButton = scButton_.get(),
-         .multiOutButton = multiOutButton_.get(),
-         .uiButton = uiButton_.get(),
-         .expandButton = expandToggle_.get(),
-         .deltaButton = deltaButton_.get(),
-         .powerButton = stripsAnalysisChrome() ? nullptr : onButton_.get(),
-         .presetButton = stripsAnalysisChrome() ? nullptr : presetSelector_.get(),
-         .exportClipButton = exportClipButton_.get(),
-         .randomButton = randomButton_.get(),
-         .stepRecordButton = stepRecordButton_.get(),
-         .midiThruButton = midiThruButton_.get()},
-        DeviceSlotHeaderMetrics{});
+        headerArea, traits_, device_, isInternalDevice(), controls, DeviceSlotHeaderMetrics{});
     headerArea = layoutHeaderControls(headerArea);
+    constexpr int kPluginNameRoom = 60;
     if (presetSelector_->isVisible())
         headerSeparators_.preset = layoutDeviceSlotHeaderPreset(
             headerArea, *presetSelector_, presetSelector_->getPreferredWidth(),
+            isInternalDevice() ? headerArea.getWidth() / 2
+                               : headerArea.getWidth() - kPluginNameRoom,
             DeviceSlotHeaderMetrics{});
+}
+
+juce::String DeviceSlotComponent::getTooltip() {
+    // The name label lets the mouse through, so the slot answers for it.
+    const auto& label = getNameLabel();
+    if (!label.isVisible() || !label.getBounds().contains(getMouseXYRelative()))
+        return {};
+    const auto textWidth =
+        juce::GlyphArrangement::getStringWidth(label.getFont(), label.getText()) +
+        static_cast<float>(label.getBorderSize().getLeftAndRight());
+    return textWidth > static_cast<float>(label.getWidth()) ? label.getText() : juce::String();
 }
 
 void DeviceSlotComponent::mouseDrag(const juce::MouseEvent& e) {

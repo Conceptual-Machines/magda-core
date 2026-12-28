@@ -58,6 +58,7 @@ class FaustUI;
  *   [Params: 4 or 8 columns × 4 rows (dynamic based on param count)]
  */
 class DeviceSlotComponent : public NodeComponent,
+                            public juce::TooltipClient,
                             public juce::FileDragAndDropTarget,
                             public juce::DragAndDropTarget,
                             public juce::Timer,
@@ -76,6 +77,8 @@ class DeviceSlotComponent : public NodeComponent,
     static constexpr int SIDE_STRIP_WIDTH = 40;
     static constexpr int POWER_STRIP_WIDTH = 32;  // a strip with no meter, power alone
     static constexpr int SIDEBAR_WIDTH = 32;
+    static constexpr int SHELL_INSET = 2;  // the frame's margin, which the sidebar paints over
+    static constexpr int PLUGIN_SLOT_WIDTH = 292;  // both strips included (#3827)
     /// A faceplate stands beside the parameters at the multiband rack's width.
     static constexpr int FACEPLATE_WIDTH = 380;
     DeviceSlotComponent(const magda::DeviceInfo& device);
@@ -85,6 +88,8 @@ class DeviceSlotComponent : public NodeComponent,
         return device_.id;
     }
     int getPreferredWidth() const override;
+    /// The device's full name, over a name the header cuts short.
+    juce::String getTooltip() override;
     int getIdealHeight() const override;
     void setAvailableWidth(int width) override;
     int getMinimumWidth() const override;
@@ -169,6 +174,13 @@ class DeviceSlotComponent : public NodeComponent,
     }
     void resizedShellStrip(juce::Rectangle<int> strip) override {
         sideStripArea_ = strip;
+    }
+    int getShellLeadingWidth() const override {
+        return sidebarWidth() > 0 ? SIDEBAR_WIDTH + SHELL_INSET : 0;
+    }
+    void resizedShellLeading(juce::Rectangle<int> strip) override {
+        if (!strip.isEmpty())
+            sidebarArea_ = strip.withTrimmedLeft(SHELL_INSET).reduced(0, 1);
     }
     int getCollapsedMeterWidth() const override {
         return METER_STRIP_WIDTH;
@@ -298,11 +310,12 @@ class DeviceSlotComponent : public NodeComponent,
     // v1 shell rows: sidebar, side strip and header MIDI LED, in this component's coordinates;
     // empty when not shown.
     juce::Rectangle<int> sidebarArea_, sideStripArea_, midiLedArea_;
+    juce::Rectangle<int> sidebarRule_;  // under the macro and modulator buttons
     /// The header's width over a Drum Grid's pads and mix, whose pad chain stands beside it at
     /// full height; 0 spans the slot.
     int drumGridHeaderWidth_ = 0;
     void layoutDrumGridChainColumn();
-    std::unique_ptr<juce::ArrowButton> pagePrevButton_, pageNextButton_;
+    std::unique_ptr<juce::Button> pagePrevButton_, pageNextButton_;
     juce::Label pageLabel_;
     magda::SegmentedChoice voiceModeChoice_;
     int voiceModeParam_ = -1;  ///< The parameter the footer's voice switch writes, or -1.
@@ -317,6 +330,7 @@ class DeviceSlotComponent : public NodeComponent,
     juce::Rectangle<int> layoutHeaderControls(juce::Rectangle<int> area);
     /// The sidebar's buttons, top to bottom; its page nav sits under them.
     std::vector<juce::Component*> sidebarButtons() const;
+    DeviceSlotHeaderControls headerControls() const;
     bool sidebarPaged() const;
     int sidebarWidth() const;
     /** @brief Stacks the device's toggles down the body's left edge, or hides them for an
@@ -337,6 +351,7 @@ class DeviceSlotComponent : public NodeComponent,
     /// lent to the arrangement's track area (ExpandedFaceplate) with a note left in its place.
     std::unique_ptr<magda::SvgButton> timeBendToggle_, zonesToggle_, expandToggle_;
     std::unique_ptr<magda::SvgButton> oscPanelToggle_, matrixToggle_, vizToggle_, outputToggle_;
+    std::unique_ptr<magda::SvgButton> filterPanelToggle_, envelopePanelToggle_;
     std::unique_ptr<magda::SvgButton> padPanelToggle_, padChainToggle_;
     /// The side panels of a spec with leftPanelWidth / rightPanelWidth, kept in paramsShown and
     /// outputShown.
@@ -345,14 +360,13 @@ class DeviceSlotComponent : public NodeComponent,
     juce::Label lentNote_;
     void toggleTimeBend();
     void toggleZones();
-    /// A synth's first panel (@p oscPanel) or FM's matrix, on or off (#3201).
-    void toggleSynthPanel(bool oscPanel);
+    /// One of a faceplate's panels on or off, by its flag (#3201).
+    void toggleFaceplatePanel(bool magda::DeviceInfo::*shown);
     void toggleViz();
     /// A device whose controls the sidebar can hide behind its visualisation (#3201): a compiled
     /// one that asks for it, or a struck instrument.
     bool hidesControls() const;
     void toggleControls();
-    void toggleOutput();
     /// The Drum Grid's pad mix panel (@p panel) or its pad chain, on or off (#3144).
     void togglePadView(bool panel);
     /// Lends @p part, or the faceplate's default expandable, or takes it back if it is out.

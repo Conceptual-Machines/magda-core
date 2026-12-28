@@ -317,7 +317,8 @@ void FMUI::refreshFilterPanel() {
     polesChoice_.setSelectedIndex(filter_.poles);
 
     // Type and poles are the SVF's, the +/- the comb's; the ladder has neither.
-    const bool filterTab = !showFilterEnvelope_;
+    const bool filterTab = filterShown_ && !showFilterEnvelope_;
+    const bool envelopeTab = filterShown_ && showFilterEnvelope_;
     positionChoice_.setVisible(filterTab);
     engineChoice_.setVisible(filterTab);
     filterCurve_->setVisible(filterTab);
@@ -327,9 +328,9 @@ void FMUI::refreshFilterPanel() {
     for (int slot : {kFilterCutoffSlot, kFilterResonanceSlot, kFilterDriveSlot, kFilterKeyTrackSlot,
                      kFilterEnvSlot, kFilterVelSlot})
         showSlot(slot, filterTab, true);
-    filterGraph_->setVisible(!filterTab);
+    filterGraph_->setVisible(envelopeTab);
     for (int stage = 0; stage < AdsrGraph::kNumStages; ++stage)
-        showSlot(kFilterAdsrBase + stage, !filterTab, true);
+        showSlot(kFilterAdsrBase + stage, envelopeTab, true);
 
     const float alpha = filter_.on ? 1.0f : 0.4f;
     for (juce::Component* c :
@@ -556,17 +557,21 @@ void FMUI::layoutVoice(juce::Rectangle<int> a) {
                {kGlideSlot, kBendRangeSlot, kGainSlot, kVelAmtSlot}, 2);
 }
 
-void FMUI::setPanelsShown(bool opsShown, bool matrixShown) {
-    if (opsShown == opsShown_ && matrixShown == matrixShown_)
+void FMUI::setPanelsShown(bool opsShown, bool matrixShown, bool filterShown) {
+    if (opsShown == opsShown_ && matrixShown == matrixShown_ && filterShown == filterShown_)
         return;
+    filterShown_ = filterShown;
     opsShown_ = opsShown;
     matrixShown_ = matrixShown;
     resized();
 }
 
 int FMUI::preferredWidth() const {
-    return 2 * kPanelGap + kFilterPanelW + (opsShown_ ? kOpsPanelW + kPanelGap : 0) +
-           (matrixShown_ ? kMatrixPanelW + kPanelGap : 0);
+    const int panels = (opsShown_ ? kOpsPanelW + kPanelGap : 0) +
+                       (matrixShown_ ? kMatrixPanelW + kPanelGap : 0) +
+                       (filterShown_ ? kFilterPanelW + kPanelGap : 0);
+    return juce::jmax(sampler_tiles::kMinFaceplateWidth,
+                      sampler_tiles::kSlotFrame + kPanelGap + panels);
 }
 
 void FMUI::resized() {
@@ -583,13 +588,16 @@ void FMUI::resized() {
         matrixPanel_ = b.removeFromLeft(kMatrixPanelW);
         b.removeFromLeft(kPanelGap);
     }
-    filterPanel_ = b;
+    filterPanel_ = filterShown_ ? b : juce::Rectangle<int>();
+    filterTabs_ = {};
+    filterDot_ = {};
 
     if (opsShown_)
         layoutFirstPanel();
     if (matrixShown_)
         layoutMatrix();
-    layoutFilterPanel();
+    if (filterShown_)
+        layoutFilterPanel();
     // Placing tiles shows every one; the tabs then hide the others.
     refreshFirstPanel();
     refreshMatrix();
@@ -730,11 +738,12 @@ void FMUI::paint(juce::Graphics& g) {
     tab(firstTabs_[2], "VOICE", shows(FirstTab::Voice), false);
     tab(filterTabs_[0], "FILTER", !showFilterEnvelope_, true);
     tab(filterTabs_[1], "FILTER ENV", showFilterEnvelope_, false);
-    dot(filterDot_, filter_.on);
+    if (filterShown_)
+        dot(filterDot_, filter_.on);
 
     const float filterAlpha = filter_.on ? 1.0f : 0.4f;
     g.setColour(colour(ActiveTheme::DEVICE_DIM).withMultipliedAlpha(filterAlpha));
-    if (filter_.inMatrix && !showFilterEnvelope_) {
+    if (filterShown_ && filter_.inMatrix && !showFilterEnvelope_) {
         juce::StringArray sends;
         for (int op = 0; op < kNumOps; ++op)
             if (controls_[static_cast<size_t>(kFilterSendBase + op)].slider->getValue() > 0.0)

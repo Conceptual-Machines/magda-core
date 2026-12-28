@@ -8,7 +8,7 @@
 namespace magda::daw::ui {
 
 /**
- * @brief The default 8x4 grid layout: device.parameters laid out
+ * @brief The default grid layout: device.parameters laid out
  *        contiguously in encounter order, with `[gate:N]` resolving
  *        against the same array index.
  *
@@ -17,10 +17,13 @@ namespace magda::daw::ui {
  */
 class StandardDeviceLayout final : public DeviceParamLayout {
   public:
-    /// A plug-in's 16 cells, at half the width 32 took (#3218).
     static constexpr int kCellsPerRow = 4;
+    /// A hosted plug-in starts with no knobs, so its grid is half as wide (#3827).
+    static constexpr int kPluginCellsPerRow = 2;
     static constexpr int kRows = 4;
-    static constexpr int kCellCount = kCellsPerRow * kRows;
+
+    explicit StandardDeviceLayout(int columns = kCellsPerRow)
+        : columns_(columns), cellsPerRow_(columns) {}
 
     int cellCount() const override {
         return cellsPerRow_ * rows_;
@@ -29,13 +32,13 @@ class StandardDeviceLayout final : public DeviceParamLayout {
         return cellsPerRow_;
     }
     int maxCellCount() const override {
-        return kCellCount;
+        return columns_ * kRows;
     }
     int slotColumns() const override {
-        return kCellsPerRow;
+        return columns_;
     }
     bool setShape(int cellsPerRow, int rows) override {
-        cellsPerRow_ = juce::jlimit(1, kCellsPerRow, cellsPerRow);
+        cellsPerRow_ = juce::jlimit(1, columns_, cellsPerRow);
         rows_ = juce::jlimit(1, kRows, rows);
         return true;
     }
@@ -48,7 +51,8 @@ class StandardDeviceLayout final : public DeviceParamLayout {
                       int currentPage) const override;
 
   private:
-    int cellsPerRow_ = kCellsPerRow;
+    int columns_;
+    int cellsPerRow_;
     int rows_ = kRows;
 };
 

@@ -215,6 +215,12 @@ class NodeComponent : public juce::Component,
         return 0;
     }
     virtual void resizedShellStrip(juce::Rectangle<int> /*strip*/) {}
+    /// A strip down the shell's left edge, under the header. The side panels open to its right,
+    /// so buttons in it stay put when they toggle a panel (#3827).
+    virtual int getShellLeadingWidth() const {
+        return 0;
+    }
+    virtual void resizedShellLeading(juce::Rectangle<int> /*strip*/) {}
 
     // Override to add extra header buttons (left of the name, or at the header's right)
     virtual void resizedHeaderExtra(juce::Rectangle<int>& headerArea);

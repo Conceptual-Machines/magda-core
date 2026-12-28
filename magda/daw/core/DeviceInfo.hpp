@@ -398,6 +398,10 @@ struct DeviceInfo {
     /// modulation matrix (#3201).
     bool oscPanelShown = true;
     bool matrixShown = true;
+    /// Whether a faceplate shows its filter panel (Poly Synth, FM, Convolution) and Poly Synth its
+    /// envelopes (#3827).
+    bool filterPanelShown = true;
+    bool envelopePanelShown = true;
     /// Whether a faceplate shows its visualisation panel: Halo's spectrum, Nimbus's grain cloud
     /// (#3201).
     bool vizShown = true;

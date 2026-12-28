@@ -28,7 +28,7 @@ namespace magda::daw::ui {
  *
  * Three panels: OSC (a row per oscillator) and VOICE (unison, the performance controls and the
  * output) as tabs (#3201), the two filters as tabs with their routing, and the amp and filter
- * envelopes as tabs. The sidebar can hide the first panel. Values
+ * envelopes as tabs. The sidebar can hide each panel. Values
  * sit in text tiles; every slot keeps a LinkableTextSlider, hidden where a segmented
  * choice, combo or toggle shows it, so linking reaches all of them.
  */
@@ -50,8 +50,8 @@ class PolySynthUI : public juce::Component, private juce::Timer {
 
     std::function<void(int paramIndex, float value)> onParameterChanged;
 
-    /// Show or hide the OSC panel; the device's width follows preferredWidth() (#3201).
-    void setOscPanelShown(bool shown);
+    /// Show or hide each panel; the device's width follows preferredWidth() (#3201).
+    void setPanelsShown(bool oscShown, bool filterShown, bool envelopeShown);
     int preferredWidth() const;
 
     void lookAndFeelChanged() override;
@@ -162,6 +162,8 @@ class PolySynthUI : public juce::Component, private juce::Timer {
     bool showFilterEnvelope_ = false;
     bool showVoiceTab_ = false;
     bool oscShown_ = true;
+    bool filterShown_ = true;
+    bool envelopeShown_ = true;
     bool showsOsc() const {
         return oscShown_ && !showVoiceTab_;
     }

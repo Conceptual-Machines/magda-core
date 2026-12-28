@@ -116,7 +116,7 @@ TEST_CASE("A slot hosting a registered device builds its layout from the present
     traits.compiledPresentation = find("test.slot-presented-device");
     REQUIRE(traits.compiledPresentation != nullptr);
 
-    const auto layout = ui::createDeviceSlotParamLayout(traits);
+    const auto layout = ui::createDeviceSlotParamLayout(traits, true);
     REQUIRE(layout != nullptr);
     CHECK(layout->cellsPerRow() == 3);
     CHECK(layout->totalPages(magda::DeviceInfo{}) == 2);

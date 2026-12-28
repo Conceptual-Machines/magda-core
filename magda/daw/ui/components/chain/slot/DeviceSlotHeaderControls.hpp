@@ -5,6 +5,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <vector>
+
 #include "core/DeviceInfo.hpp"
 #include "slot/DeviceSlotTraits.hpp"
 
@@ -51,7 +53,7 @@ struct DeviceSlotHeaderSeparators {
 };
 
 /// Delta keeps its visibility here but is placed by the slot's side strip, not the
-/// expanded header.
+/// expanded header; so are the buttons sidebarHeaderButtons() lists, by its sidebar (#3827).
 DeviceSlotHeaderSeparators layoutExpandedDeviceSlotHeader(juce::Rectangle<int>& headerArea,
                                                           const DeviceSlotTraits& traits,
                                                           const magda::DeviceInfo& device,
@@ -59,10 +61,18 @@ DeviceSlotHeaderSeparators layoutExpandedDeviceSlotHeader(juce::Rectangle<int>& 
                                                           DeviceSlotHeaderControls controls,
                                                           const DeviceSlotHeaderMetrics& metrics);
 
-/** @brief Place the preset control just before the name, taking at most half of what is left of
- *  @p headerArea, and return the separator after it (#3234). */
+/** @brief The buttons at the top of the sidebar, in order: macros and modulators, and on a hosted
+ *  plug-in every other left-hand button too. */
+std::vector<juce::Component*> sidebarHeaderButtons(const DeviceSlotTraits& traits,
+                                                   const magda::DeviceInfo& device,
+                                                   bool isInternalDevice,
+                                                   DeviceSlotHeaderControls controls);
+
+/** @brief Place the preset control just before the name, at most @p maxWidth wide, and return the
+ *  separator after it (#3234). */
 juce::Rectangle<int> layoutDeviceSlotHeaderPreset(juce::Rectangle<int>& headerArea,
                                                   juce::Component& preset, int preferredWidth,
+                                                  int maxWidth,
                                                   const DeviceSlotHeaderMetrics& metrics);
 
 void layoutCollapsedDeviceSlotControls(juce::Rectangle<int>& area,

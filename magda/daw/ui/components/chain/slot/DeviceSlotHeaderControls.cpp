@@ -37,8 +37,13 @@ void placeRight(juce::Rectangle<int>& area, juce::Component* component,
     area.removeFromRight(m.gap);
 }
 
-bool livesOutsideExpandedHeader(HeaderControlId id) {
-    return id == HeaderControlId::Delta;
+bool livesInSidebar(const HeaderControlSpec& spec, bool isInternalDevice) {
+    return spec.id == HeaderControlId::Macro || spec.id == HeaderControlId::Mod ||
+           (!isInternalDevice && spec.side == HeaderControlSide::Left);
+}
+
+bool livesOutsideExpandedHeader(const HeaderControlSpec& spec, bool isInternalDevice) {
+    return spec.id == HeaderControlId::Delta || livesInSidebar(spec, isInternalDevice);
 }
 
 bool isRoutingControl(HeaderControlId id) {
@@ -111,7 +116,7 @@ DeviceSlotHeaderSeparators layoutExpandedDeviceSlotHeader(juce::Rectangle<int>& 
         setVisibleIfPresent(spec.component, spec.expandedVisible);
 
         if (spec.side == HeaderControlSide::Left && spec.expandedVisible &&
-            !livesOutsideExpandedHeader(spec.id)) {
+            !livesOutsideExpandedHeader(spec, isInternalDevice)) {
             if (isRoutingControl(spec.id) && !placedRouting && placedAnyLeft) {
                 headerArea.setLeft(headerArea.getX() - metrics.gap);
                 separators.routing = takeSeparator(headerArea, true, metrics);
@@ -127,9 +132,9 @@ DeviceSlotHeaderSeparators layoutExpandedDeviceSlotHeader(juce::Rectangle<int>& 
         separators.left = takeSeparator(headerArea, true, metrics);
     }
 
-    const auto placedRight = [](const auto& spec) {
+    const auto placedRight = [isInternalDevice](const auto& spec) {
         return spec.side == HeaderControlSide::Right && spec.expandedVisible &&
-               !livesOutsideExpandedHeader(spec.id);
+               !livesOutsideExpandedHeader(spec, isInternalDevice);
     };
     // No separator on the right: power and delete, which it set apart, left the header (#3201).
     for (auto& spec : specs | std::views::reverse | std::views::filter(placedRight))
@@ -137,10 +142,27 @@ DeviceSlotHeaderSeparators layoutExpandedDeviceSlotHeader(juce::Rectangle<int>& 
     return separators;
 }
 
+std::vector<juce::Component*> sidebarHeaderButtons(const DeviceSlotTraits& traits,
+                                                   const magda::DeviceInfo& device,
+                                                   bool isInternalDevice,
+                                                   DeviceSlotHeaderControls controls) {
+    auto specs = buildHeaderControlSpecs(traits, device, isInternalDevice,
+                                         getHeaderControlComponents(controls));
+    std::ranges::sort(specs, {}, &HeaderControlSpec::expandedOrder);
+
+    std::vector<juce::Component*> buttons;
+    for (const auto& spec : specs)
+        if (livesInSidebar(spec, isInternalDevice) && spec.expandedVisible &&
+            spec.component != nullptr)
+            buttons.push_back(spec.component);
+    return buttons;
+}
+
 juce::Rectangle<int> layoutDeviceSlotHeaderPreset(juce::Rectangle<int>& headerArea,
                                                   juce::Component& preset, int preferredWidth,
+                                                  int maxWidth,
                                                   const DeviceSlotHeaderMetrics& metrics) {
-    const int width = juce::jmin(preferredWidth, headerArea.getWidth() / 2);
+    const int width = juce::jmin(preferredWidth, juce::jmax(0, maxWidth));
     preset.setBounds(
         headerArea.removeFromLeft(width).withSizeKeepingCentre(width, metrics.buttonHeight));
     return takeSeparator(headerArea, true, metrics);

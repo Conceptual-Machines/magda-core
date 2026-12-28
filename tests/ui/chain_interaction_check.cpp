@@ -39,6 +39,7 @@
 #include "ui/components/chain/layout/FaustDeviceLayout.hpp"
 #include "ui/components/chain/layout/StandardDeviceLayout.hpp"
 #include "ui/components/chain/params/ParamControlStyle.hpp"
+#include "ui/components/chain/params/ParamHostComponent.hpp"
 #include "ui/components/chain/slot/DevicePresetMenu.hpp"
 #include "ui/components/chain/slot/DeviceSlotContentLayout.hpp"
 #include "ui/components/chain/slot/DeviceSlotSelectionHandling.hpp"
@@ -713,6 +714,123 @@ int main() {
             keyboard->bindDevice(piano);
             slot.setSize(slot.getPreferredWidth(), 180);
             snapshot(slot, "pianoforte-short");
+            // Macros and Mods top the strip on MAGDA's own devices too (#3827).
+            slot.setSize(slot.getPreferredWidth(), 200);
+            check(button(slot, "Macro").getBounds() == juce::Rectangle<int>(6, 35, 24, 20) &&
+                      button(slot, "Mod").getBounds() == juce::Rectangle<int>(6, 59, 24, 20),
+                  "a device's modulation buttons aren't at the top of its strip");
+        }
+        for (const auto& [pluginId, panels] :
+             std::initializer_list<std::pair<const char*, std::vector<const char*>>>{
+                 {"magda_polysynth", {"FilterPanel", "EnvelopePanel", "Operators"}},
+                 {"magda_fm", {"FilterPanel", "Matrix", "Operators"}},
+                 {"magda_convolution", {"FilterPanel", "Output"}}}) {
+            // Every panel hides from the strip, and the header keeps its room (#3827).
+            DeviceInfo model;
+            model.name = pluginId;
+            model.pluginId = pluginId;
+            model.format = PluginFormat::Internal;
+            model.loadState = DeviceLoadState::Loaded;
+            const auto path =
+                ChainNodePath::topLevelDevice(track, tracks.addDeviceToTrack(track, model));
+            DeviceSlotComponent slot(model);
+            slot.setVisible(true);
+            slot.setNodePath(path);
+            slot.updateFromDevice(model);
+            slot.setSize(slot.getPreferredWidth(), 230);
+            snapshot(slot, juce::String(pluginId) + "-");
+            for (const auto* name : panels) {
+                const int before = slot.getPreferredWidth();
+                press(button(slot, name));
+                // The least width is the header's: 300 beside the two strips.
+                check(slot.getPreferredWidth() < before || before == 372,
+                      "hiding a panel didn't narrow the device");
+                check(slot.getPreferredWidth() >= 300, "a device's header lost its room");
+                slot.setSize(slot.getPreferredWidth(), 230);
+                snapshot(slot, juce::String(pluginId) + "-");
+            }
+            check(!tracks.getDeviceInChainByPath(path)->filterPanelShown,
+                  "a hidden panel isn't kept with the device");
+        }
+        {
+            // A hosted plug-in is one width, its left-hand buttons in the sidebar (#3827).
+            DeviceInfo plugin;
+            plugin.name = "Rhythmia";
+            plugin.format = PluginFormat::VST3;
+            plugin.deviceType = DeviceType::Instrument;
+            plugin.loadState = DeviceLoadState::Loaded;
+            plugin.sidechainPort = {.kind = SidechainPort::Kind::Audio, .channels = 2};
+            plugin.multiOut.isMultiOut = true;
+            const std::array names{"Cutoff", "Resonance", "Drive",   "Env amount", "Attack",
+                                   "Decay",  "Sustain",   "Release", "LFO 1 rate"};
+            for (const auto* name : names) {
+                ParameterInfo parameter;
+                parameter.paramIndex = static_cast<int>(plugin.parameters.size());
+                parameter.name = name;
+                parameter.currentValue = 0.4f;
+                plugin.parameters.push_back(parameter);
+            }
+            // A MIDI plug-in has no meter, so its right strip is narrower.
+            auto midiPlugin = plugin;
+            midiPlugin.deviceType = DeviceType::MIDI;
+            check(DeviceSlotComponent(midiPlugin).getPreferredWidth() == 292,
+                  "a MIDI plug-in is another width");
+            const auto path =
+                ChainNodePath::topLevelDevice(track, tracks.addDeviceToTrack(track, plugin));
+            for (const int shownCount : {0, 5, 9}) {
+                auto shown = plugin;
+                for (int i = 0; i < shownCount; ++i)
+                    shown.visibleParameters.push_back(i);
+                DeviceSlotComponent slot(shown);
+                slot.setVisible(true);
+                slot.setNodePath(path);
+                slot.updateFromDevice(shown);
+                for (const int height : {200, 250}) {
+                    check(slot.getPreferredWidth() == 292, "a plug-in's width moved");
+                    slot.setSize(slot.getPreferredWidth(), height);
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+                    int bottom = 0;
+                    for (const auto* name : {"Macro", "Mod", "Sidechain", "MultiOut"}) {
+                        const auto& control = button(slot, name);
+                        const auto bounds = control.getBounds();
+                        check(control.isVisible() && bounds.getHeight() == 20,
+                              "a sidebar button is hidden or squashed");
+                        check(bounds.getRight() <= 34 && bounds.getY() >= bottom,
+                              "a sidebar button is out of place");
+                        bottom = bounds.getBottom();
+                    }
+                    snapshot(slot, "plugin-" + juce::String(shownCount) + "-");
+                }
+                if (shownCount == 9) {
+                    auto* grid = findUI<ParamHostComponent>(slot);
+                    check(grid != nullptr && grid->getTotalPages() == 2,
+                          "nine knobs aren't two pages");
+                    const auto arrow = button(slot, "Next page").getBounds();
+                    check(arrow.getWidth() == 32 &&
+                              arrow.getY() > button(slot, "Previous page").getBottom(),
+                          "the page arrows aren't stacked");
+                    check(ChainInsertStrip::isOverButton(button(slot, "Previous page")) &&
+                              ChainInsertStrip::isOverButton(button(slot, "Macro")) &&
+                              !ChainInsertStrip::isOverButton(slot),
+                          "the + strip can open under a sidebar button");
+                    press(button(slot, "Next page"));
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+                    check(grid->getCurrentPage() == 1, "the next arrow didn't turn the page");
+                    snapshot(slot, "plugin-page-2-");
+                    press(button(slot, "Previous page"));
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+                    check(grid->getCurrentPage() == 0, "the previous arrow didn't turn the page");
+                }
+                // The strip stays at the left edge, so a panel never moves its own button.
+                auto& macro = button(slot, "Macro");
+                const auto closed = macro.getBounds();
+                press(macro);
+                slot.setSize(slot.getPreferredWidth(), slot.getHeight());
+                check(macro.getBounds() == closed, "the Macros panel moved its button");
+                juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+                snapshot(slot, "plugin-macros-" + juce::String(shownCount) + "-");
+                press(macro);
+            }
         }
         {
             // A failed load shows in the strip, and the next good one clears it.

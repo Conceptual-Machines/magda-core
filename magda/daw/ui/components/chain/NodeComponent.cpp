@@ -427,6 +427,7 @@ void NodeComponent::paint(juce::Graphics& g) {
         const int headerHeight = getHeaderHeight();
         paintNodeFrame(g, bounds, headerHeight);
         auto band = bounds.withTrimmedTop(headerHeight).withTrimmedBottom(getShellFooterHeight());
+        band.removeFromLeft(getShellLeadingWidth());
         paintSidePanelsInShell(g, band);
         paintContent(g, band);
         return;
@@ -668,9 +669,12 @@ void NodeComponent::resized() {
         }
         layoutHeader(bounds.removeFromTop(getHeaderHeight()));
         const auto footer = bounds.removeFromBottom(getShellFooterHeight());
+        resizedShellLeading(bounds.removeFromLeft(getShellLeadingWidth()));
         layoutSidePanels(bounds);
         resizedShellFooter(footer);
-        resizedContent(bounds.reduced(2, 1));
+        // A leading strip already takes the inset on the left.
+        resizedContent(bounds.reduced(0, 1).withTrimmedRight(2).withTrimmedLeft(
+            getShellLeadingWidth() > 0 ? 0 : 2));
         return;
     }
 
