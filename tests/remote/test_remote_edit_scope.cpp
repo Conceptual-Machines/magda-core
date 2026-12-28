@@ -175,6 +175,62 @@ TEST_CASE("A tempo change is project-wide with no tracks (#3561)", "[remote][edi
     CHECK(step.scope.projectWide);
 }
 
+TEST_CASE("A tempo drag is one step that undo reverts (#3845)", "[remote][edits]") {
+    ScopeFixture fixture;
+    test::MockMagdaApi api;
+    auto& project = api.project();
+    auto& undo = UndoManager::getInstance();
+    const auto start = remote::SetProjectMeterCommand::read(project);
+    const auto setMeter = [&](auto change) {
+        auto meter = remote::SetProjectMeterCommand::read(project);
+        change(meter);
+        undo.executeCommand(std::make_unique<remote::SetProjectMeterCommand>(project, meter));
+    };
+
+    setMeter([&](auto& meter) { meter.tempo = start.tempo + 5.0; });
+    setMeter([&](auto& meter) { meter.tempo = start.tempo + 20.0; });
+    const auto& drag = fixture.settled();
+    REQUIRE(drag.operations.size() == 1);
+    CHECK(drag.operations[0].method == "project.setTempo");
+    CHECK(static_cast<double>(drag.operations[0].params["tempo"]) == start.tempo + 20.0);
+    CHECK(static_cast<double>(drag.inverse[0].params["tempo"]) == start.tempo);
+
+    setMeter([&](auto& meter) { meter.numerator = start.numerator + 1; });
+    const auto& signature = fixture.settled();
+    REQUIRE(signature.operations.size() == 1);
+    CHECK(signature.operations[0].method == "project.setTimeSignature");
+
+    REQUIRE(undo.undo());
+    CHECK(remote::SetProjectMeterCommand::read(project).numerator == start.numerator);
+    CHECK(remote::SetProjectMeterCommand::read(project).tempo == start.tempo + 20.0);
+    REQUIRE(undo.undo());
+    CHECK(remote::SetProjectMeterCommand::read(project) == start);
+}
+
+TEST_CASE("Undoing a time signature keeps a tempo followed since (#3845)", "[remote][edits]") {
+    ScopeFixture fixture;
+    test::MockMagdaApi api;
+    auto& project = api.project();
+    auto& undo = UndoManager::getInstance();
+    const auto start = remote::SetProjectMeterCommand::read(project);
+    auto meter = start;
+    meter.numerator = start.numerator + 1;
+    undo.executeCommand(std::make_unique<remote::SetProjectMeterCommand>(project, meter));
+
+    const double followed = start.tempo + 7.0;
+    project.setTempo(followed);
+    const auto checkMeter = [&](int numerator) {
+        CHECK(remote::SetProjectMeterCommand::read(project).numerator == numerator);
+        CHECK(remote::SetProjectMeterCommand::read(project).tempo == followed);
+    };
+    REQUIRE(undo.undo());
+    checkMeter(start.numerator);
+    REQUIRE(undo.redo());
+    checkMeter(start.numerator + 1);
+    REQUIRE(undo.undo());
+    checkMeter(start.numerator);
+}
+
 TEST_CASE("Master, routing and unattributable operations are project-wide (#3561)",
           "[remote][edits]") {
     const auto master = scopeOf("devices.setParameter", object({{"devicePath", pathOn(-2)}}));

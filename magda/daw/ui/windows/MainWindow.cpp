@@ -11,6 +11,7 @@
 #include "../../api/magda_api_live.hpp"
 #include "../../api/remote_api_host.hpp"
 #include "../../api/remote_clients.hpp"
+#include "../../api/remote_project_commands.hpp"
 #include "../../core/ClipCommands.hpp"
 #include "../../core/ClipManager.hpp"
 #include "../../core/SelectionManager.hpp"
@@ -1322,6 +1323,13 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
             mainView->getTimelineController().dispatch(
                 SetLoopRegionBeatsEvent{startBeats, endBeats, false});
         });
+        // The controller holds the tempo and meter the views read, and updates the engine.
+        live->setProjectMeterDispatchers(
+            [this](double bpm) { mainView->getTimelineController().dispatch(SetTempoEvent{bpm}); },
+            [this](int numerator, int denominator) {
+                mainView->getTimelineController().dispatch(
+                    SetTimeSignatureEvent{numerator, denominator});
+            });
         live->setViewHooks(
             [this](const TimelineImageRequest& request) {
                 return std::optional(
@@ -1399,8 +1407,13 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
     // DocumentWindow, not on MainComponent.
     qwertyKeyboard_ = std::make_unique<QwertyMidiKeyboard>();
 
-    transportPanel->onTempoChange = [this](double bpm) {
-        mainView->getTimelineController().dispatch(SetTempoEvent{bpm});
+    // The user's tempo and meter edits are undo steps (#3845); a sync source's are not.
+    transportPanel->onTempoChange = [engine](double bpm) {
+        auto& project = engine->getMagdaApi().project();
+        auto meter = remote::SetProjectMeterCommand::read(project);
+        meter.tempo = bpm;
+        UndoManager::getInstance().executeCommand(
+            std::make_unique<remote::SetProjectMeterCommand>(project, meter));
     };
 
     // Both sync sources ask rather than tell, so switching from one to the other leaves the
@@ -1447,8 +1460,13 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
     clockFollower_->onStateChanged = [this] { applySyncSource(); };
     applySyncSource();
 
-    transportPanel->onTimeSignatureChange = [this](int numerator, int denominator) {
-        mainView->getTimelineController().dispatch(SetTimeSignatureEvent{numerator, denominator});
+    transportPanel->onTimeSignatureChange = [engine](int numerator, int denominator) {
+        auto& project = engine->getMagdaApi().project();
+        auto meter = remote::SetProjectMeterCommand::read(project);
+        meter.numerator = numerator;
+        meter.denominator = denominator;
+        UndoManager::getInstance().executeCommand(
+            std::make_unique<remote::SetProjectMeterCommand>(project, meter));
     };
 
     transportPanel->onMetronomeToggle = [engine](bool enabled) {
