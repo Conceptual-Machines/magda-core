@@ -33,7 +33,7 @@ namespace magda::daw::ui {
  * onPatternEdited as one undoable command. The device pointer stays for what
  * only the running device knows - the play step and the step recorder.
  */
-class StepSequencerUI : public juce::Component, private juce::Timer {
+class StepSequencerUI : public juce::Component, public juce::TooltipClient, private juce::Timer {
   public:
     StepSequencerUI();
     ~StepSequencerUI() override;
@@ -92,6 +92,7 @@ class StepSequencerUI : public juce::Component, private juce::Timer {
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
   private:
     daw::audio::StepSequencerPlugin* device_ = nullptr;
@@ -135,7 +136,7 @@ class StepSequencerUI : public juce::Component, private juce::Timer {
 
     /** The keys that set the selected step's note, with their octave buttons in the gutter. Lent
      *  to the arrangement, a piano roll of the whole pattern instead, one note per step (#3205). */
-    class NoteEditor : public juce::Component {
+    class NoteEditor : public juce::Component, public juce::TooltipClient {
       public:
         explicit NoteEditor(StepSequencerUI& owner) : owner_(owner) {}
 
@@ -144,6 +145,7 @@ class StepSequencerUI : public juce::Component, private juce::Timer {
         void mouseDown(const juce::MouseEvent& e) override;
         void mouseWheelMove(const juce::MouseEvent& e,
                             const juce::MouseWheelDetails& wheel) override;
+        juce::String getTooltip() override;
 
       private:
         static constexpr int OCTAVE_BUTTON_HEIGHT = 22;

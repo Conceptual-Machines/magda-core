@@ -23,6 +23,7 @@ namespace magda::daw::ui {
  * Handles shift-drag, global link mode, and visual feedback.
  */
 class LinkableTextSlider : public juce::Component,
+                           public juce::TooltipClient,
                            public magda::LinkModeManagerListener,
                            public magda::MidiLearnCoordinatorListener,
                            public magda::BindingRegistryListener,
@@ -47,6 +48,13 @@ class LinkableTextSlider : public juce::Component,
     void setTextColour(const juce::Colour& colour);
     void setBackgroundColour(const juce::Colour& colour);
     void setOrientation(TextSlider::Orientation orientation);
+    /// Help text for the value; it sits on the inner slider, which is what the mouse is over.
+    void setTooltip(const juce::String& text) {
+        getSlider().setTooltip(text);
+    }
+    juce::String getTooltip() override {
+        return getSlider().getTooltip();
+    }
     TextSlider& getSlider();
     const TextSlider& getSlider() const;
     bool isBeingDragged() const;

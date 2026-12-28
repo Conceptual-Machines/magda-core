@@ -622,6 +622,31 @@ void StepSequencerUI::NoteEditor::mouseWheelMove(const juce::MouseEvent& e,
         juce::Component::mouseWheelMove(e, wheel);
 }
 
+juce::String StepSequencerUI::NoteEditor::getTooltip() {
+    const auto mouse = getMouseXYRelative();
+    if (showsRoll()) {
+        if (rollUpArea_.contains(mouse))
+            return "Show higher notes";
+        if (rollDownArea_.contains(mouse))
+            return "Show lower notes";
+        if (zoomInArea_.contains(mouse))
+            return "Zoom in: show fewer notes";
+        if (zoomOutArea_.contains(mouse))
+            return "Zoom out: show more notes";
+        if (cellArea_.contains(mouse))
+            return "Click to set the note of a step. Click the note again to make the step silent. "
+                   "Right-click for the step menu";
+        return {};
+    }
+    if (downArea_.contains(mouse))
+        return "Show the octave below";
+    if (upArea_.contains(mouse))
+        return "Show the octave above";
+    if (keysArea_.contains(mouse))
+        return "Keyboard: click a key to set the note of the selected step";
+    return {};
+}
+
 void StepSequencerUI::NoteEditor::shiftWindow(int semitones) {
     const int next = juce::jlimit(0, 128 - visibleNotes_, lowNote_ + semitones);
     if (next != lowNote_) {
@@ -673,6 +698,29 @@ void StepSequencerUI::mouseDown(const juce::MouseEvent& e) {
     }
 
     toggleStepFlag(e);
+}
+
+juce::String StepSequencerUI::getTooltip() {
+    const auto mouse = getMouseXYRelative();
+    if (strip_.getBounds().contains(mouse))
+        return strip_.captionHelpAt(mouse - strip_.getPosition());
+    if (rulerArea_.contains(mouse))
+        return "Step numbers: right-click for quantize and velocity settings";
+    if (noteArea_.contains(mouse))
+        return keyboard_.isVisible() || keyboardLent()
+                   ? "Notes: click to select a step. Shift-drag to copy it to another step. "
+                     "Right-click for the step menu"
+                   : "Notes: click a step to choose its note. Shift-drag to copy it to another "
+                     "step. Right-click for the step menu";
+    if (gateArea_.contains(mouse))
+        return "Gate: click to turn a step on or off. A step that is off is silent";
+    if (tieArea_.contains(mouse))
+        return "Tie: click to hold the note of the previous step through this one";
+    if (glideArea_.contains(mouse))
+        return "Glide: click to hold the note of a step until the next step starts";
+    if (accentArea_.contains(mouse))
+        return "Accent: click to play a step at the accent velocity";
+    return {};
 }
 
 void StepSequencerUI::toggleStepFlag(const juce::MouseEvent& e) {

@@ -26,7 +26,9 @@ namespace magda::daw::ui {
  * A sample that is a whole audio file draws as audio clips do, every channel from the file; the
  * view's own wave is the fallback for anything else, such as a zone cut from an SF2.
  */
-class SamplerWaveformPane : public juce::Component, private juce::ChangeListener {
+class SamplerWaveformPane : public juce::Component,
+                            public juce::TooltipClient,
+                            private juce::ChangeListener {
   public:
     SamplerWaveformPane();
     ~SamplerWaveformPane() override;
@@ -56,6 +58,7 @@ class SamplerWaveformPane : public juce::Component, private juce::ChangeListener
     void mouseUp(const juce::MouseEvent& e) override;
     void mouseMove(const juce::MouseEvent& e) override;
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
+    juce::String getTooltip() override;
 
   private:
     void pullMarkers();

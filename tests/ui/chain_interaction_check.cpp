@@ -32,6 +32,8 @@
 #include "ui/components/chain/custom_ui/FaustMeterPanel.hpp"
 #include "ui/components/chain/custom_ui/FaustUI.hpp"
 #include "ui/components/chain/custom_ui/PianoKeyboardPanel.hpp"
+#include "ui/components/chain/custom_ui/PolyStepSequencerUI.hpp"
+#include "ui/components/chain/custom_ui/PolySynthUI.hpp"
 #include "ui/components/chain/custom_ui/SamplerUI.hpp"
 #include "ui/components/chain/custom_ui/StepSequencerUI.hpp"
 #include "ui/components/chain/layout/CompiledFaustDeviceLayout.hpp"
@@ -108,6 +110,35 @@ void snapshot(juce::Component& component, const juce::String& name) {
     juce::PNGImageFormat().writeImageToStream(
         component.createComponentSnapshot(component.getLocalBounds(), true, 2.0f), out);
 }
+int visibleValuesWithHelp(juce::Component& parent) {
+    int values = 0;
+    for (auto* child : parent.getChildren()) {
+        if (auto* value = dynamic_cast<LinkableTextSlider*>(child)) {
+            // A hidden slider backs a choice, which has its own help.
+            if (value->isVisible()) {
+                check(value->getTooltip().isNotEmpty(), "a faceplate value has no help text");
+                ++values;
+            }
+        } else {
+            values += visibleValuesWithHelp(*child);
+        }
+    }
+    return values;
+}
+/// Every value a device faceplate shows has help for the info line (#3650).
+template <typename Faceplate> void checkHelpText() {
+    Faceplate faceplate;
+    faceplate.setSize(960, 320);
+    int values = visibleValuesWithHelp(faceplate);
+    // A choice can be the faceplate's tabs, each with values of its own.
+    for (auto* child : faceplate.getChildren())
+        if (auto* choice = dynamic_cast<SegmentedChoice*>(child); choice && choice->onChange)
+            for (int option = 0; option < 4; ++option) {
+                choice->onChange(option);
+                values += visibleValuesWithHelp(faceplate);
+            }
+    check(values > 0, "a faceplate shows no values");
+}
 void unchanged(NodeComponent& node) {
     check(!node.isCollapsed(), "selection collapsed the node");
     check(!node.isParamPanelVisible(), "selection opened the controller panel");
@@ -131,6 +162,11 @@ int main() {
         }
     } shutdown;
     try {
+        checkHelpText<SamplerUI>();
+        checkHelpText<PolySynthUI>();
+        checkHelpText<StepSequencerUI>();
+        checkHelpText<PolyStepSequencerUI>();
+
         auto& tracks = TrackManager::getInstance();
         auto& selection = SelectionManager::getInstance();
         const auto track = tracks.createTrack("Chain interaction regression");

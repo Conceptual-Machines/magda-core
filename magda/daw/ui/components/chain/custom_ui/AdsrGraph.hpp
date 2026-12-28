@@ -27,7 +27,7 @@ namespace magda::daw::ui {
  * Purely a view+gesture widget: it holds no plugin reference and does not link
  * itself. The value boxes remain the linkable/automatable controls.
  */
-class AdsrGraph : public juce::Component {
+class AdsrGraph : public juce::Component, public juce::TooltipClient {
   public:
     enum Stage { Attack = 0, Decay = 1, Sustain = 2, Release = 3, kNumStages = 4 };
 
@@ -54,6 +54,7 @@ class AdsrGraph : public juce::Component {
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
   private:
     std::optional<std::pair<juce::Colour, juce::Colour>> colours_;
@@ -72,6 +73,8 @@ class AdsrGraph : public juce::Component {
         float segMax = 0, sustainW = 0;
     };
     Geometry computeGeometry() const;
+    /// The stage whose handle is under @p position (Decay's also drags Sustain), or -1.
+    int stageAt(juce::Point<float> position) const;
 
     // 0..1 normalized position of a stage's value within its range.
     float frac(Stage stage) const;

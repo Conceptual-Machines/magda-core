@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "custom_ui/EnvelopeHelp.hpp"
 #include "custom_ui/SamplerTiles.hpp"
 #include "custom_ui/SequencerFaceplate.hpp"
 #include "devices/faust/effects/FilterEngines.hpp"
@@ -91,6 +92,12 @@ SamplerUI::FrameBox::FrameBox()
 void SamplerUI::FrameBox::setFrames(juce::int64 frames) {
     frames_ = frames;
     box_.setText(juce::String(frames), false);
+}
+
+void SamplerUI::FrameBox::setTooltip(const juce::String& text) {
+    box_.setTooltip(text);
+    up_.setTooltip("One frame later. Hold to repeat");
+    down_.setTooltip("One frame earlier. Hold to repeat");
 }
 
 void SamplerUI::FrameBox::commit() {
@@ -568,6 +575,80 @@ SamplerUI::SamplerUI() {
             onEmptyZoneAdded();
     };
     addAndMakeVisible(zoneListPanel_);
+    setHelpTexts();
+}
+
+void SamplerUI::setHelpTexts() {
+    const auto setStages = [](const char* envelope,
+                              std::initializer_list<LinkableTextSlider*> stages) {
+        int index = 0;
+        for (auto* slider : stages)
+            slider->setTooltip(envelope_help::stage(index++, envelope));
+    };
+    setStages("amp envelope", {&attackSlider_, &decaySlider_, &sustainSlider_, &releaseSlider_});
+    setStages("pitch envelope", {&pitchAttackSlider_, &pitchDecaySlider_, &pitchSustainSlider_,
+                                 &pitchReleaseSlider_});
+    setStages("filter envelope", {&filterAttackSlider_, &filterDecaySlider_, &filterSustainSlider_,
+                                  &filterReleaseSlider_});
+
+    sampleNameLabel_.setTooltip("The sample that plays. Drop another one here to replace it");
+    rootNoteSlider_.setTooltip("Root: the note that plays the sample at its original pitch");
+    pitchSlider_.setTooltip("Pitch: shifts every note, in semitones");
+    fineSlider_.setTooltip("Fine: shifts every note, in cents. 100 cents is one semitone");
+    pitchEnvAmountSlider_.setTooltip(
+        "Env: how far the pitch envelope moves the pitch, in semitones. "
+        "Negative values move it down");
+    levelSlider_.setTooltip("Level: the output level of the sampler");
+    velAmountSlider_.setTooltip(
+        "Velocity: how much the note velocity changes the level. At 0%, velocity has no effect");
+    glideSlider_.setTooltip("Glide: the time the pitch takes to slide to a new note");
+
+    filterTypeBox_.setTooltip("Filter type: the filter model, or Off");
+    filterModeChoice_.setHelp("Mode: which frequencies the filter keeps");
+    filterPolesChoice_.setHelp(
+        "Poles: how steeply the SVF filter cuts. More poles make a steeper cut");
+    filterCutoffSlider_.setTooltip("Cutoff: the frequency where the filter acts");
+    filterResonanceSlider_.setTooltip("Resonance: boosts the frequencies around the cutoff");
+    filterKeyTrackSlider_.setTooltip("Key tracking: how much the cutoff follows the note. "
+                                     "At 100%, one octave up moves the cutoff one octave up");
+    filterVelocitySlider_.setTooltip("Velocity: how much softer notes lower the cutoff");
+    filterEnvAmountSlider_.setTooltip(
+        "Env: how far the filter envelope moves the cutoff, in semitones. "
+        "Negative values move it down");
+
+    voiceModeChoice_.setHelp(
+        "Voice mode: how notes that overlap play",
+        {"Poly: plays several notes at the same time",
+         "Mono: plays one note at a time. Each note restarts the envelopes",
+         "Legato: plays one note at a time. Notes that overlap do not restart the envelopes"});
+    viewChoice_.setHelp({}, {"Show the waveform, with its start, end and loop",
+                             "Show the pitch and its envelope", "Show the filter and its envelope",
+                             "Show the level and its envelope"});
+
+    static constexpr const char* kFrameHelp[] = {
+        "Start: the frame where the sample starts to play", "End: the frame where the sample stops",
+        "Loop in: the frame where the loop starts", "Loop out: the frame where the loop ends"};
+    for (size_t i = 0; i < frameBoxes_.size(); ++i) {
+        frameBoxes_[i].setTooltip(kFrameHelp[i]);
+        frameCaptions_[i].setTooltip(kFrameHelp[i]);
+    }
+}
+
+juce::String SamplerUI::getTooltip() {
+    const auto mouse = getMouseXYRelative();
+    if (panelTabs_[0].contains(mouse))
+        return "Zones: show the samples and the keys that play them";
+    if (panelTabs_[1].contains(mouse))
+        return "Voice: show the voice mode and the glide";
+    if (rootNoteLabel_.isVisible() &&
+        rootNoteLabel_.getBounds().getUnion(rootChip_).contains(mouse))
+        return rootNoteSlider_.getTooltip();
+    // A tile's caption lets the mouse through, so the tile answers for its control.
+    for (size_t i = 0; i < tiles_.size(); ++i)
+        if (tiles_[i].contains(mouse))
+            if (auto* client = dynamic_cast<juce::TooltipClient*>(tileControls_[i]))
+                return client->getTooltip();
+    return {};
 }
 
 void SamplerUI::selectZone(int index) {
@@ -1211,6 +1292,7 @@ void SamplerUI::setExpanded(bool expanded) {
         zoneEditor_.setVisible(true);
         waveformPane_.setVisible(true);
         tiles_.clear();
+        tileControls_.clear();
         sectionTitles_ = {};
         rootChip_ = {};
     } else {
@@ -1280,6 +1362,7 @@ void SamplerUI::resized() {
 
     const int tileH = std::min(kMaxTileH, (columns.getHeight() - kTitleH - 2 * kTileGap) / 3);
     tiles_.clear();
+    tileControls_.clear();
     const auto tile = [&](juce::Rectangle<int> column, int col, int row) {
         return juce::Rectangle<int>(column.getX() + col * (kTileW + kTileGap),
                                     column.getY() + row * (tileH + kTileGap), kTileW, tileH);
@@ -1287,6 +1370,7 @@ void SamplerUI::resized() {
     const auto place = [&](juce::Rectangle<int> bounds, juce::Label& label,
                            juce::Component& slider) {
         tiles_.push_back(bounds);
+        tileControls_.push_back(&slider);
         auto inner = bounds.reduced(10, 6);
         label.setBounds(inner.removeFromTop(14));
         slider.setBounds(inner);
