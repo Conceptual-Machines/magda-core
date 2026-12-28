@@ -71,6 +71,11 @@ juce::String reportLoadFailure(const juce::File& file) {
                              ProjectSerializer::getLastError());
     if (ProjectSerializer::getLastLoadFailure() == ProjectLoadFailure::NewerSchema)
         return "This project was saved with a newer version of MAGDA. Update MAGDA to open it.";
+    if (ProjectSerializer::getLastLoadFailure() == ProjectLoadFailure::MissingVersionsFolder)
+        return "The versions folder of this project is missing. MAGDA looked for \"" +
+               ProjectStore(file).directory().getFileName() +
+               "\" next to the project file. If you renamed or moved the project file, change it "
+               "back, or rename or move the folder too.";
     return "The project file could not be opened. It may be corrupted or from an "
            "incompatible version.";
 }

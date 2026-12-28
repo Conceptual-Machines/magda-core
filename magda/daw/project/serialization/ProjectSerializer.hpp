@@ -67,6 +67,8 @@ enum class ProjectLoadFailure {
     Malformed,
     /// Saved by a build with a newer schema than kProjectSchemaVersion.
     NewerSchema,
+    /// A versioned project whose `_Versions` folder is not beside it.
+    MissingVersionsFolder,
 };
 
 /**
