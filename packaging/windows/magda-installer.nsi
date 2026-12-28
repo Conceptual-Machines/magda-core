@@ -11,6 +11,11 @@ InstallDirRegKey HKLM "Software\MAGDA" "Install_Dir"
 RequestExecutionLevel admin
 Unicode True
 
+; Set by sign-release.ps1; a build without them leaves the uninstaller unsigned.
+!ifdef SIGNTOOL
+  !uninstfinalize '"${SIGNTOOL}" sign /sha1 ${SIGN_THUMBPRINT} /fd sha256 /tr ${SIGN_TIMESTAMP_URL} /td sha256 "%1"' = 0
+!endif
+
 ; %ProgramData%\MAGDA\bin — where the MCP bridge is installed. See the Install
 ; section for why it is not under $INSTDIR.
 Var McpBinDir
