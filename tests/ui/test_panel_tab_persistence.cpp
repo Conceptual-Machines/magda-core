@@ -45,16 +45,6 @@ PanelState bottomPanelDefaults() {
     return panel;
 }
 
-// The side panels with Versions in the right one, as dev builds have it; a release build
-// leaves it out (MAGDA_UNRELEASED_FEATURES), and the moves below need a third tab.
-magda::daw::ui::AllPanelStates sidePanels() {
-    auto states = getDefaultPanelStates();
-    if (std::ranges::find(states.rightPanel.tabs, PanelContentType::Versions) ==
-        states.rightPanel.tabs.end())
-        states.rightPanel.tabs.push_back(PanelContentType::Versions);
-    return states;
-}
-
 std::vector<std::string> idsOf(const PanelState& panel) {
     std::vector<std::string> ids;
     for (auto type : panel.tabs)
@@ -193,7 +183,7 @@ TEST_CASE("A front tab the panel does not offer leaves the default in front", "[
 // Plugins and Samples, rightPanel Inspector, AI Chat and Versions; on screen they swap.
 
 TEST_CASE("A moved tab leaves its panel and is in front in the other", "[panels]") {
-    auto states = sidePanels();
+    auto states = getDefaultPanelStates();
 
     REQUIRE(moveTab(states.rightPanel, states.leftPanel, PanelContentType::AIChatConsole));
 
@@ -205,7 +195,7 @@ TEST_CASE("A moved tab leaves its panel and is in front in the other", "[panels]
 }
 
 TEST_CASE("A move lands at the index it was dropped on", "[panels]") {
-    auto states = sidePanels();
+    auto states = getDefaultPanelStates();
 
     REQUIRE(moveTab(states.rightPanel, states.leftPanel, PanelContentType::Versions, 1));
 
@@ -215,7 +205,7 @@ TEST_CASE("A move lands at the index it was dropped on", "[panels]") {
 }
 
 TEST_CASE("Moving the front tab away puts a neighbour in front", "[panels]") {
-    auto states = sidePanels();
+    auto states = getDefaultPanelStates();
     states.rightPanel.activeTabIndex = 2;  // Versions in front
 
     REQUIRE(moveTab(states.rightPanel, states.leftPanel, PanelContentType::Versions));
@@ -224,7 +214,7 @@ TEST_CASE("Moving the front tab away puts a neighbour in front", "[panels]") {
 }
 
 TEST_CASE("The source keeps its front tab when another tab moves out", "[panels]") {
-    auto states = sidePanels();
+    auto states = getDefaultPanelStates();
     states.rightPanel.activeTabIndex = 2;  // Versions in front
 
     REQUIRE(moveTab(states.rightPanel, states.leftPanel, PanelContentType::Inspector));
@@ -246,7 +236,7 @@ TEST_CASE("A move into a full panel is refused", "[panels]") {
 }
 
 TEST_CASE("A move that would empty a panel is refused", "[panels]") {
-    auto states = sidePanels();
+    auto states = getDefaultPanelStates();
     REQUIRE(moveTab(states.leftPanel, states.rightPanel, PanelContentType::PluginBrowser));
 
     CHECK_FALSE(moveTab(states.leftPanel, states.rightPanel, PanelContentType::MediaExplorer));
@@ -254,7 +244,7 @@ TEST_CASE("A move that would empty a panel is refused", "[panels]") {
 }
 
 TEST_CASE("A tab the source panel does not have is not moved", "[panels]") {
-    auto states = sidePanels();
+    auto states = getDefaultPanelStates();
 
     CHECK_FALSE(moveTab(states.leftPanel, states.rightPanel, PanelContentType::Inspector));
     CHECK(idsOf(states.rightPanel) ==
@@ -262,7 +252,7 @@ TEST_CASE("A tab the source panel does not have is not moved", "[panels]") {
 }
 
 TEST_CASE("A saved side layout restores a moved tab in the other panel", "[panels]") {
-    auto states = sidePanels();
+    auto states = getDefaultPanelStates();
 
     applyPersistedSideLayout(states.leftPanel, states.rightPanel,
                              {"aiChatConsole", "pluginBrowser", "mediaExplorer"},
@@ -274,7 +264,7 @@ TEST_CASE("A saved side layout restores a moved tab in the other panel", "[panel
 }
 
 TEST_CASE("A tab saved in both side panels stays in the first one only", "[panels]") {
-    auto states = sidePanels();
+    auto states = getDefaultPanelStates();
 
     applyPersistedSideLayout(states.leftPanel, states.rightPanel, {"pluginBrowser", "inspector"},
                              {"inspector", "aiChatConsole", "mediaExplorer", "versions"});
@@ -285,7 +275,7 @@ TEST_CASE("A tab saved in both side panels stays in the first one only", "[panel
 }
 
 TEST_CASE("A side tab neither saved list names goes back to its default panel", "[panels]") {
-    auto states = sidePanels();
+    auto states = getDefaultPanelStates();
 
     // Written before Versions existed, with Inspector moved left.
     applyPersistedSideLayout(states.leftPanel, states.rightPanel,
@@ -297,7 +287,7 @@ TEST_CASE("A side tab neither saved list names goes back to its default panel", 
 }
 
 TEST_CASE("Unknown and bottom-panel ids in a side layout are dropped", "[panels]") {
-    auto states = sidePanels();
+    auto states = getDefaultPanelStates();
 
     applyPersistedSideLayout(states.leftPanel, states.rightPanel,
                              {"somethingFromAnotherBuild", "pianoRoll", "mediaExplorer"},
@@ -309,7 +299,7 @@ TEST_CASE("Unknown and bottom-panel ids in a side layout are dropped", "[panels]
 }
 
 TEST_CASE("A side layout never puts more than four tabs in a panel", "[panels]") {
-    auto states = sidePanels();
+    auto states = getDefaultPanelStates();
 
     applyPersistedSideLayout(
         states.leftPanel, states.rightPanel,
@@ -321,7 +311,7 @@ TEST_CASE("A side layout never puts more than four tabs in a panel", "[panels]")
 }
 
 TEST_CASE("A side layout keeps each panel's front tab by type", "[panels]") {
-    auto states = sidePanels();
+    auto states = getDefaultPanelStates();
     states.rightPanel.activeTabIndex = 1;  // AI Chat in front
 
     applyPersistedSideLayout(states.leftPanel, states.rightPanel, {},
