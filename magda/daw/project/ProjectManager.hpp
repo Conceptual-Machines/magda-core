@@ -162,8 +162,8 @@ class ProjectManager {
 
     /// What a Save As does with the media the project is carrying.
     enum class MediaTransfer {
-        /// The project is moving, so its recordings, renders and imports go
-        /// with it and the old media folder is left empty.
+        /// The project is moving: its media goes with it, and the project it was
+        /// saved from no longer has any.
         Move,
         /// Both projects stay playable: the new one gets copies and the one
         /// being saved from keeps the files its .mgd still names (#2437).
@@ -173,10 +173,11 @@ class ProjectManager {
     /**
      * @brief Save project to a new file
      * @param file Target file path
-     * @param transfer What happens to the media folder
+     * @param transfer What happens to the media folder. An untitled project's temp media
+     *        always moves.
      * @return true on success
      */
-    bool saveProjectAs(const juce::File& file, MediaTransfer transfer = MediaTransfer::Move);
+    bool saveProjectAs(const juce::File& file, MediaTransfer transfer = MediaTransfer::Copy);
 
     /**
      * @brief Save As whose compression and disk write run off the message thread (#3738).
@@ -185,7 +186,7 @@ class ProjectManager {
      * while the file is written leaves the project dirty.
      */
     void saveProjectInBackground(const juce::File& file, std::function<void(bool)> onDone,
-                                 MediaTransfer transfer = MediaTransfer::Move);
+                                 MediaTransfer transfer = MediaTransfer::Copy);
 
     /** Resolve the on-disk .mgd written by Save As, including its wrapper folder. */
     static juce::File saveTargetFor(const juce::File& file);
