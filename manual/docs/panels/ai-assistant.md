@@ -21,7 +21,7 @@ MAGDA includes a built-in AI chat assistant that lets you control the DAW using 
 
 ## Overview
 
-The AI Assistant is the **AI Chat** tab of the left panel. From top to bottom it has:
+The AI Assistant is the **AI Chat** tab of the right panel. From top to bottom it has:
 
 - **Header** — the MAGDA mark, a **model chip**, and the **Clear chat** and **Copy chat to clipboard** buttons. The chip names the current AI setup and model, with a dot that turns green while a model is ready; click it to open [Settings > AI](../interface/ai-settings.md). With the embedded local model, a button beside the chip loads or unloads it.
 - **Conversation** — your messages appear as bubbles labelled `YOU → <target>`, with MAGDA's replies under a **MAGDA** label. Copy takes the whole conversation; Clear empties it and resets the assistant's memory of every view.

@@ -68,6 +68,7 @@ Everything below is the **default** mapping, with ++cmd++ on macOS and ++ctrl++ 
 |----------|--------|
 | ++cmd+s++ | Save |
 | ++cmd+shift+s++ | Save as |
+| ++cmd+alt+s++ | [Commit a version](../project-versions.md) |
 | ++cmd+comma++ | Open [Settings](../interface/preferences.md) |
 
 ## Arrangement keys

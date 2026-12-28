@@ -13,7 +13,7 @@ MAGDA's window is divided into fixed regions that stay consistent across all thr
 </div>
 <div class="mw-region mw-left" markdown="span">
 [Left Panel](#left-panel){ .mw-label }
-<span class="mw-sub">Inspector / AI Chat</span>
+<span class="mw-sub">Plugins / Samples</span>
 </div>
 <div class="mw-region mw-center" markdown="span">
 [Central View](#central-view){ .mw-label }
@@ -21,7 +21,7 @@ MAGDA's window is divided into fixed regions that stay consistent across all thr
 </div>
 <div class="mw-region mw-right" markdown="span">
 [Right Panel](#right-panel){ .mw-label }
-<span class="mw-sub">Plugins / Samples</span>
+<span class="mw-sub">Inspector / AI Chat / Versions</span>
 </div>
 <div class="mw-region mw-bottom" markdown="span">
 [Bottom Panel](#bottom-panel){ .mw-label }
@@ -44,8 +44,10 @@ The transport bar is the single row at the top of the window, and is always visi
 
 The left panel has two tabs:
 
-- **Inspector** — Context-sensitive properties for the selected track, clip, note, or device. See [Inspector](../panels/inspector.md).
-- **AI Chat** — Chat-based assistant for natural-language control. See [AI Assistant](../panels/ai-assistant.md).
+- **Plugins** — Browse, search, and drag plugins onto tracks
+- **Samples** — Browse the file system and the media library, preview audio files, and drag them into the project
+
+See [Plugin & Media Browser](../panels/browsers.md) for details.
 
 ## Central View
 
@@ -61,12 +63,11 @@ In the Arrangement, the corner above the track headers holds the edit-tool butto
 
 ## Right Panel
 
-The right panel has two tabs:
+The right panel has three tabs:
 
-- **Plugins** — Browse, search, and drag plugins onto tracks
-- **Samples** — Browse the file system and the media library, preview audio files, and drag them into the project
-
-See [Plugin & Media Browser](../panels/browsers.md) for details.
+- **Inspector** — Context-sensitive properties for the selected track, clip, note, or device. See [Inspector](../panels/inspector.md).
+- **AI Chat** — Chat-based assistant for natural-language control. See [AI Assistant](../panels/ai-assistant.md).
+- **Versions** — The saved versions of the project, with the controls to commit and restore them. See [Project Versions](../project-versions.md).
 
 ## Bottom Panel
 

@@ -11,6 +11,8 @@ MAGDA ships with its own native MIDI devices, instruments, and effects. All buil
 | **Step Sequencer** | Monophonic step sequencer, up to 32 steps, with time bend and AI pattern generation. See [Step Sequencer](step-sequencer.md). |
 | **Poly Sequencer** | Polyphonic step sequencer with up to eight notes per step and a keys or drum-lane grid. See [Poly Sequencer](poly-sequencer.md). |
 | **Strum** | Turns a held chord into a strum, roll or arpeggio shaped by a curve, for any instrument. See [Strum](strum.md). |
+| **Key** | Keeps notes in a scale and transposes them by scale steps, semitones and octaves. See [Key](midi-key.md). |
+| **MIDI Filter** | Passes or blocks MIDI by note, velocity, channel and message type, and lists the messages it receives. See [MIDI Filter](midi-filter.md). |
 
 ## Instruments
 
@@ -21,6 +23,7 @@ MAGDA ships with its own native MIDI devices, instruments, and effects. All buil
 | **Drum Kit** | Five synthetic drum voices: Kick, Snare, Hat, Tom, Clap. See [Drum Kit](drum-kit.md). |
 | **Physical Models** | Struck Marimba, Djembe, and Bell physical models. See [Physical Models](physical-models.md). |
 | **Pianoforte** | Modeled grand piano with sympathetic resonance and sustain pedal. No samples. See [Pianoforte](pianoforte.md). |
+| **Keys** | Modeled electric piano, tine or reed. No samples. See [Keys](keys.md). |
 | **Materia / Halo / Nimbus** | Ports of Mutable Instruments Elements, Rings, and Clouds. See [Mutable Ports](mutable.md). |
 | **Drum Grid** | Pad-based drum instrument: each pad has its own device chain and its own mixer channel. See [Drum Grid](drum-grid.md). |
 | **Sampler** | 8-voice sample player with zones, a pitch envelope and a filter per voice; imports SFZ, DecentSampler and SoundFont instruments. See [Sampler](sampler.md). |

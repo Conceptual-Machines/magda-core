@@ -19,6 +19,7 @@ Items with a shortcut show it beside their name. Shortcuts follow your own mappi
 | Close Project | Close the current project |
 | Save Project | Save the current project |
 | Save Project As… | Save the current project to a new file |
+| Commit Version… | Save the project and add its state to the list of versions (++cmd+alt+s++, see [Project Versions](../project-versions.md)) |
 | Project Settings… | Open the [Project Settings](../arrangement-view.md#project-settings) dialog (title and credits, song length, sample rate, render/bounce bit depth) |
 | Collect Files… | Copy every externally-referenced audio file (clips, sampler and drum-pad samples) into the project's media folder and repoint the project at the copies, so it travels self-contained. Shows progress and can be cancelled. |
 | Export Audio… | Render the song to a WAV, FLAC, Opus or MP3 file: the entire song, the time selection or the loop region (see [Export Audio](../exporting.md#export-audio)) |
