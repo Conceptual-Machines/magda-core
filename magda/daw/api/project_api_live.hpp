@@ -38,6 +38,9 @@ class ProjectApiLive : public ProjectApi {
     void setEngineLoopEnabledWriter(std::function<void(bool)> writer);
     /** Route loop-range writes through the timeline controller, which updates the engine too. */
     void setLoopRangeDispatcher(std::function<void(double, double)> dispatch);
+    /** Route tempo and time-signature writes through the timeline controller the same way. */
+    void setMeterDispatchers(std::function<void(double)> tempo,
+                             std::function<void(int, int)> timeSignature);
     void setEngineTempoMap(std::function<const TempoMap*()> getter);
     /// Read and write markers in the timeline controller, which holds them while a project is open.
     void setMarkersAccess(std::function<std::vector<ProjectTimelineMarker>()> read,
@@ -56,6 +59,8 @@ class ProjectApiLive : public ProjectApi {
     std::function<void(double, double)> engineLoopRangeWriter_;
     std::function<void(bool)> engineLoopEnabledWriter_;
     std::function<void(double, double)> loopRangeDispatch_;
+    std::function<void(double)> tempoDispatch_;
+    std::function<void(int, int)> timeSignatureDispatch_;
     std::function<void(const ProjectInfo&)> projectRestorer_;
     std::function<const TempoMap*()> engineTempoMap_;
     std::function<std::vector<ProjectTimelineMarker>()> markersReader_;

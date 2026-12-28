@@ -251,12 +251,20 @@ void ProjectApiLive::saveProjectAsAsync(const juce::File& destination, ProjectSa
 }
 
 void ProjectApiLive::setTempo(double bpm) {
+    if (tempoDispatch_) {
+        tempoDispatch_(bpm);
+        return;
+    }
     if (engineTempoWriter_)
         engineTempoWriter_(bpm);
     ProjectManager::getInstance().setTempo(bpm);
 }
 
 void ProjectApiLive::setTimeSignature(int numerator, int denominator) {
+    if (timeSignatureDispatch_) {
+        timeSignatureDispatch_(numerator, denominator);
+        return;
+    }
     if (engineTimeSignatureWriter_)
         engineTimeSignatureWriter_(numerator, denominator);
     ProjectManager::getInstance().setTimeSignature(numerator, denominator);
@@ -317,6 +325,12 @@ void ProjectApiLive::setProjectRestorer(std::function<void(const ProjectInfo&)> 
 
 void ProjectApiLive::setLoopRangeDispatcher(std::function<void(double, double)> dispatch) {
     loopRangeDispatch_ = std::move(dispatch);
+}
+
+void ProjectApiLive::setMeterDispatchers(std::function<void(double)> tempo,
+                                         std::function<void(int, int)> timeSignature) {
+    tempoDispatch_ = std::move(tempo);
+    timeSignatureDispatch_ = std::move(timeSignature);
 }
 
 void ProjectApiLive::setEngineTempoMap(std::function<const TempoMap*()> getter) {

@@ -8,7 +8,7 @@
 
 namespace magda::remote {
 
-/** @brief The project tempo or time signature, set as one undo step (#3526). */
+/** @brief The project tempo or time signature, set as one undo step (#3526). Tempo steps merge. */
 class SetProjectMeterCommand final : public UndoableCommand {
   public:
     struct Meter {
@@ -23,8 +23,16 @@ class SetProjectMeterCommand final : public UndoableCommand {
         : project_(project), before_(read(project)), after_(after) {}
 
     void execute() override {
+        const bool tempo = changesTempo();
+        const bool timeSignature = changesTimeSignature();
         write(after_);
-        after_ = read(project_);
+        const auto applied = read(project_);
+        if (tempo)
+            after_.tempo = applied.tempo;
+        if (timeSignature) {
+            after_.numerator = applied.numerator;
+            after_.denominator = applied.denominator;
+        }
     }
     void undo() override {
         write(before_);
@@ -37,10 +45,10 @@ class SetProjectMeterCommand final : public UndoableCommand {
     }
     std::optional<EditForm> editForm() const override {
         EditForm form;
-        if (after_.tempo != before_.tempo)
+        if (changesTempo())
             form.append(setterForm("project.setTempo", editParams({{"tempo", after_.tempo}}),
                                    editParams({{"tempo", before_.tempo}})));
-        if (after_.numerator != before_.numerator || after_.denominator != before_.denominator)
+        if (changesTimeSignature())
             form.append(setterForm(
                 "project.setTimeSignature",
                 editParams({{"numerator", after_.numerator}, {"denominator", after_.denominator}}),
@@ -49,15 +57,32 @@ class SetProjectMeterCommand final : public UndoableCommand {
         return form;
     }
 
+    bool canMergeWith(const UndoableCommand* other) const override {
+        const auto* next = dynamic_cast<const SetProjectMeterCommand*>(other);
+        return next != nullptr && !changesTimeSignature() && !next->changesTimeSignature();
+    }
+    void mergeWith(const UndoableCommand* other) override {
+        after_.tempo = static_cast<const SetProjectMeterCommand*>(other)->after_.tempo;
+    }
+
     static Meter read(const ProjectApi& project) {
         const auto& info = project.getCurrentProjectInfo();
         return {info.tempo, info.timeSignatureNumerator, info.timeSignatureDenominator};
     }
 
   private:
+    bool changesTempo() const {
+        return after_.tempo != before_.tempo;
+    }
+    bool changesTimeSignature() const {
+        return after_.numerator != before_.numerator || after_.denominator != before_.denominator;
+    }
+    /// Only what this step changes: a sync source may have moved the tempo since (#3845).
     void write(const Meter& meter) {
-        project_.setTempo(meter.tempo);
-        project_.setTimeSignature(meter.numerator, meter.denominator);
+        if (changesTempo())
+            project_.setTempo(meter.tempo);
+        if (changesTimeSignature())
+            project_.setTimeSignature(meter.numerator, meter.denominator);
     }
 
     ProjectApi& project_;
