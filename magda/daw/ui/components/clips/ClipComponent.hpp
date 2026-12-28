@@ -34,6 +34,7 @@ class TrackContentPanel;
  * - Selection
  */
 class ClipComponent : public juce::Component,
+                      public juce::TooltipClient,
                       public ClipManagerListener,
                       public juce::ChangeListener,
                       private juce::Timer {
@@ -72,6 +73,7 @@ class ClipComponent : public juce::Component,
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& e) override;
     void mouseEnter(const juce::MouseEvent& e) override;
     void mouseExit(const juce::MouseEvent& e) override;

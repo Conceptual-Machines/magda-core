@@ -8,6 +8,7 @@
 #include "../themes/FontManager.hpp"
 #include "core/StringTable.hpp"
 #include "core/TechnicalText.hpp"
+#include "ui/components/common/HelpText.hpp"
 
 namespace magda {
 
@@ -47,6 +48,7 @@ ExportMidiDialog::ExportMidiDialog() {
     addAndMakeVisible(exportLoopRegionButton_);
 
     // Export button
+    setHelp({&formatComboBox_, &formatLabel_}, tr("export_midi.label.midi_format.tooltip"));
     exportButton_.setButtonText(tr("export_midi.button.export"));
     exportButton_.onClick = [this]() {
         if (onExport)

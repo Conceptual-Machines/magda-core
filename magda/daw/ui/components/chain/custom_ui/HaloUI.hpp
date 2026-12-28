@@ -31,7 +31,7 @@ namespace magda::daw::ui {
  *
  * Built through the faceplate registry (#3535), as an extension's faceplate is.
  */
-class HaloUI : public DeviceFaceplate {
+class HaloUI : public DeviceFaceplate, public juce::TooltipClient {
   public:
     static constexpr const char* kPluginId = "magda_rings";
 
@@ -49,6 +49,7 @@ class HaloUI : public DeviceFaceplate {
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void lookAndFeelChanged() override;
 
   private:

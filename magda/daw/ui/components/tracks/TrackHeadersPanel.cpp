@@ -201,7 +201,7 @@ class MidiActivityIndicator : public juce::Component {
 };
 
 // Session mode indicator button — shows resume icon, orange when track is in session mode
-class SessionModeButton : public juce::Component {
+class SessionModeButton : public juce::Component, public juce::TooltipClient {
   public:
     SessionModeButton() {
         resumeDrawable_ =
@@ -237,6 +237,11 @@ class SessionModeButton : public juce::Component {
             ActiveTheme::applyToSvgIcon(*themedIcon);
             themedIcon->drawWithin(g, iconArea, juce::RectanglePlacement::centred, 1.0f);
         }
+    }
+
+    /// The button is blank while the track plays the arrangement.
+    juce::String getTooltip() override {
+        return inSession_ ? tr("tracks.back_to_arrangement.tooltip") : juce::String();
     }
 
     std::function<void()> onClick;
@@ -367,7 +372,7 @@ TrackHeadersPanel::TrackHeader::TrackHeader(const juce::String& trackName) : nam
     // Automation button
     automationButton = std::make_unique<SvgButton>("Automation", BinaryData::automation_svg,
                                                    BinaryData::automation_svgSize);
-    automationButton->setTooltip(tr("tracks.automation"));
+    automationButton->setTooltip(tr("tracks.automation.tooltip"));
     automationButton->setEnabled(true);
     automationButton->setColour(juce::TextButton::buttonColourId,
                                 ActiveTheme::getColour(ActiveTheme::SURFACE));
@@ -385,6 +390,7 @@ TrackHeadersPanel::TrackHeader::TrackHeader(const juce::String& trackName) : nam
     volumeLabel->setRange(MIN_DB, MAX_DB, 0.0);  // -60 to +6 dB, default 0 dB
     volumeLabel->setFillProportionMapper(level_meter_scale::dbFillProportion);
     volumeLabel->setValue(gainToDb(volume), juce::dontSendNotification);
+    volumeLabel->setTooltip(tr("tracks.volume.tooltip"));
 
     masterPeakLabel = std::make_unique<juce::Label>("masterPeak", "-inf");
     masterPeakLabel->setColour(juce::Label::textColourId,
@@ -397,6 +403,7 @@ TrackHeadersPanel::TrackHeader::TrackHeader(const juce::String& trackName) : nam
     panLabel = std::make_unique<DraggableValueLabel>(DraggableValueLabel::Format::Pan);
     panLabel->setRange(-1.0, 1.0, 0.0);  // -1 (L) to +1 (R), default center
     panLabel->setValue(pan, juce::dontSendNotification);
+    panLabel->setTooltip(tr("tracks.pan.tooltip"));
 
     // Collapse button for groups (chevron indicator)
     collapseButton =
@@ -406,6 +413,7 @@ TrackHeadersPanel::TrackHeader::TrackHeader(const juce::String& trackName) : nam
     collapseButton->setColour(juce::DrawableButton::backgroundOnColourId,
                               juce::Colours::transparentBlack);
     collapseButton->setEdgeIndent(1);
+    collapseButton->setTooltip(tr("tracks.show_children.tooltip"));
 
     // Input type selector (hidden, kept for internal state)
     inputTypeSelector = std::make_unique<InputTypeSelector>();
@@ -2298,6 +2306,7 @@ void TrackHeadersPanel::rebuildSendLabels(TrackHeader& header, TrackId trackId) 
             });
         };
 
+        label->setTooltip(tr("tracks.header_send.tooltip"));
         addChildComponent(*label);  // Hidden by default, layout will show if space allows
         header.sendLabels.push_back(std::move(label));
     }
@@ -2980,6 +2989,19 @@ AutomationLaneId TrackHeadersPanel::findLaneResizeHandleAt(juce::Point<int> pos)
         }
     }
     return INVALID_AUTOMATION_LANE_ID;
+}
+
+juce::String TrackHeadersPanel::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (findLaneResizeHandleAt(at) != INVALID_AUTOMATION_LANE_ID)
+        return tr("tracks.lane_height.tooltip");
+    int index = 0;
+    if (isResizeHandleArea(at, index))
+        return tr("tracks.height.tooltip");
+    for (int i = 0; i < static_cast<int>(trackHeaders.size()); ++i)
+        if (getTrackHeaderArea(i).contains(at))
+            return tr("tracks.header.tooltip");
+    return tr("tracks.empty.tooltip");
 }
 
 void TrackHeadersPanel::mouseDown(const juce::MouseEvent& event) {

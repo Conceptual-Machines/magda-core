@@ -37,6 +37,7 @@ struct CompiledHostSlotInfo {
     // when Sync is on). -1 = no gate, always enabled.
     int gateSlotIndex = -1;
     bool gateNegated = false;
+    juce::String tooltip = {};  // hover help
 };
 
 /**
@@ -106,6 +107,7 @@ inline ParameterInfo hostSlotParameterInfo(const ICompiledFaustPlugin& host, int
     info.choices = s.choices;
     info.gateSlotIndex = s.gateSlotIndex;
     info.gateNegated = s.gateNegated;
+    info.tooltip = s.tooltip;
     if (s.name.equalsIgnoreCase("Mix") && std::abs(s.minValue) < 1.0e-6f &&
         std::abs(s.maxValue - 1.0f) < 1.0e-6f)
         info.displayFormat = DisplayFormat::Percent;
@@ -204,6 +206,7 @@ class CompiledFaustDevice : public MagdaDevice, public ICompiledFaustPlugin {
         descriptor.choices = sdk::choicesFromLabels(labels);
         descriptor.gateSlotIndex = slot.gateSlotIndex;
         descriptor.gateNegated = slot.gateNegated;
+        descriptor.tooltip = slot.tooltip.toStdString();
         return descriptor;
     }
 

@@ -32,7 +32,7 @@ namespace magda::daw::ui {
  * sit in text tiles; every slot keeps a LinkableTextSlider, hidden where a segmented
  * choice, combo or toggle shows it, so linking reaches all of them.
  */
-class PolySynthUI : public juce::Component, private juce::Timer {
+class PolySynthUI : public juce::Component, public juce::TooltipClient, private juce::Timer {
   public:
     PolySynthUI();
     ~PolySynthUI() override;
@@ -58,6 +58,7 @@ class PolySynthUI : public juce::Component, private juce::Timer {
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
   private:
     // Host slot layout — must match magda_polysynth.dsp / the C++ wrapper.
@@ -133,6 +134,7 @@ class PolySynthUI : public juce::Component, private juce::Timer {
     void pushFilterCurve(const CurveState& state);
     void timerCallback() override;
     void styleControls();
+    void setHelpTexts();
 
     void layoutOscPanel();
     void layoutFilterPanel();

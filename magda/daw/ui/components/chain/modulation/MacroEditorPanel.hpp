@@ -19,7 +19,7 @@ namespace magda::daw::ui {
  * Displays all parameter links for the selected macro.
  * Each row: param_name | amount | delete button
  */
-class MacroLinkMatrixContent : public juce::Component {
+class MacroLinkMatrixContent : public juce::Component, public juce::TooltipClient {
   public:
     static constexpr int ROW_HEIGHT = 18;
 
@@ -40,6 +40,7 @@ class MacroLinkMatrixContent : public juce::Component {
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
   private:
     std::vector<LinkRow> links_;

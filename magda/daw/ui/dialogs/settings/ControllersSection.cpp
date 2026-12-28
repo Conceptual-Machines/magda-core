@@ -22,6 +22,7 @@
 #include "core/controllers/ControllerProfileRegistry.hpp"
 #include "core/controllers/ControllerRegistry.hpp"
 #include "scripting_app.hpp"
+#include "ui/components/common/HelpText.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
 
 namespace magda {
@@ -132,6 +133,10 @@ class ControllerProfilesPage : public juce::Component,
         openFolderButton_.setButtonText(tr("controllers.open_profiles_folder"));
         openFolderButton_.onClick = [this]() { onOpenFolderClicked(); };
         toolbar_.addButton(openFolderButton_);
+
+        setHelp({&addButton_}, tr("controllers.add_profile.tooltip"));
+        setHelp({&uploadButton_}, tr("controllers.upload_profile.tooltip"));
+        setHelp({&openFolderButton_}, tr("controllers.open_profiles_folder.tooltip"));
 
         listModel_.controllers = &controllers_;
         listModel_.liveInputs = &liveInputs_;
@@ -627,6 +632,11 @@ class LuaScriptsPage : public juce::Component {
         reloadLuaButton_.setButtonText(tr("controllers.scripts.reload"));
         reloadLuaButton_.onClick = [this]() { onReloadLuaClicked(); };
         toolbar_.addButton(reloadLuaButton_);
+
+        setHelp({&addScriptButton_}, tr("controllers.scripts.add.tooltip"));
+        setHelp({&importButton_}, tr("controllers.scripts.import.tooltip"));
+        setHelp({&openScriptsFolderButton_}, tr("controllers.scripts.open_folder.tooltip"));
+        setHelp({&reloadLuaButton_}, tr("controllers.scripts.reload.tooltip"));
 
         listModel_.scripts = &scripts_;
         listModel_.activeScriptName = []() { return scripting_app::activeLuaScriptName(); };

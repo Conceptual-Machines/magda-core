@@ -37,6 +37,8 @@ class AutomationCurveEditor : public CurveEditorBase,
 
     // Component
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
+    juce::String pointTooltip() const override;
     void mouseUp(const juce::MouseEvent& e) override;
     void paintOverChildren(juce::Graphics& g) override;
 

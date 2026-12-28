@@ -14,6 +14,7 @@
 #include "core/TechnicalText.hpp"
 #include "engine/PluginScanCoordinator.hpp"
 #include "engine/PluginService.hpp"
+#include "ui/components/common/HelpText.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
 
 namespace magda {
@@ -301,6 +302,12 @@ PluginSettingsPage::PluginSettingsPage() : scanProgressBar_(scanProgress_) {
     excludedEmpty_.setBorderSize({});
     addChildComponent(excludedEmpty_);
 
+    setHelp({&scanButton_}, tr("plugin_settings.button.scan.tooltip"));
+    setHelp({&scanNewButton_}, tr("plugin_settings.button.scan_new.tooltip"));
+    setHelp({&viewReportButton_}, tr("plugin_settings.button.view_report.tooltip"));
+    setHelp({&resetAllButton_}, tr("plugin_settings.button.reset_all.tooltip"));
+    setHelp({&formatPreferenceSelector_, &formatPreferenceLabel_},
+            tr("plugin_settings.label.external_format_preference.tooltip"));
     rebuildFolderRows();
     rebuildExclusionRows();
     setSize(550, getPreferredHeight(550));

@@ -23,7 +23,7 @@ namespace magda::daw::ui {
  * The spectrogram is the device's own STFT, read from its telemetry ring, so it shows exactly
  * what the effects did. A level strip on the right marks the gate threshold.
  */
-class SpectralFxUI : public juce::Component, private juce::Timer {
+class SpectralFxUI : public juce::Component, public juce::TooltipClient, private juce::Timer {
   public:
     SpectralFxUI();
     ~SpectralFxUI() override;
@@ -37,6 +37,7 @@ class SpectralFxUI : public juce::Component, private juce::Timer {
     void paint(juce::Graphics& g) override;
     void resized() override;
     void lookAndFeelChanged() override;
+    juce::String getTooltip() override;
 
   private:
     // Mix sits on the slot's side strip, not here.

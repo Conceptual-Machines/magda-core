@@ -32,7 +32,7 @@ namespace magda::daw::ui {
  * Binding the live plugin (setLivePlugin) lets the body flash on each note-on,
  * polled from the plugin's strikePulse() counter on a timer.
  */
-class StruckInstrumentUI : public juce::Component, private juce::Timer {
+class StruckInstrumentUI : public juce::Component, public juce::TooltipClient, private juce::Timer {
   public:
     explicit StruckInstrumentUI(const juce::String& pluginId);
     ~StruckInstrumentUI() override;
@@ -54,6 +54,7 @@ class StruckInstrumentUI : public juce::Component, private juce::Timer {
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void lookAndFeelChanged() override;
 

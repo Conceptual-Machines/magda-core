@@ -30,6 +30,7 @@ SamplerZoneRow::SamplerZoneRow() {
             edit(zone_);
         repaint();
     };
+    gainLabel_.setTooltip("Gain: the level of the zone");
     addAndMakeVisible(gainLabel_);
 
     removeButton_.setTooltip("Remove zone");

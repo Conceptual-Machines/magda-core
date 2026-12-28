@@ -413,6 +413,7 @@ void PanelTabBar::setupButton(size_t index, PanelContentType type) {
 
     auto* btn = tabButtons_[index].get();
     btn->setClickingTogglesState(false);
+    btn->setTooltip(name);
 
     // Set colors
     btn->setNormalColor(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));

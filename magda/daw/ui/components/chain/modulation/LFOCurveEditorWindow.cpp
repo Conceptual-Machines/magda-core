@@ -3,9 +3,7 @@
 
 #include "modulation/LFOCurveEditorWindow.hpp"
 
-#include "core/PresetManager.hpp"
 #include "ui/components/common/DeviceControls.hpp"
-#include "ui/components/common/MagdaAlertWindow.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 #include "ui/windows/FloatingWindows.hpp"
@@ -25,7 +23,11 @@ LFOCurveEditorContent::LFOCurveEditorContent(magda::ModInfo* modInfo,
     curveEditor_.setModInfo(modInfo);
     curveEditor_.setCurveColour(ActiveTheme::ACCENT_ATTENTION);
     curveEditor_.setDeviceStyle(true);
-    curveEditor_.onWaveformChanged = std::move(onWaveformChanged);
+    curveEditor_.onWaveformChanged = [this, changed = std::move(onWaveformChanged)]() {
+        presetCombo_.syncSelection();
+        if (changed)
+            changed();
+    };
     curveEditor_.onDragPreview = std::move(onDragPreview);
     addAndMakeVisible(curveEditor_);
 
@@ -50,6 +52,7 @@ void LFOCurveEditorContent::setupControls() {
             onTempoSyncChanged(synced);
         }
     };
+    syncToggle_.setTooltip("Sync: the rate follows the tempo. Free: the rate is in Hz.");
     addAndMakeVisible(syncToggle_);
 
     // Rate slider (Hz)
@@ -64,6 +67,7 @@ void LFOCurveEditorContent::setupControls() {
             onRateChanged(static_cast<float>(value));
         }
     };
+    rateSlider_.setTooltip("Rate: cycles per second. Drag up or down, or Alt-click to type.");
     addAndMakeVisible(rateSlider_);
 
     // Sync division combo
@@ -88,6 +92,7 @@ void LFOCurveEditorContent::setupControls() {
             }
         }
     };
+    syncDivisionCombo_.setTooltip("Rate: the length of one cycle in bars or beats.");
     addChildComponent(syncDivisionCombo_);
 
     // Loop/One-shot toggle
@@ -104,6 +109,8 @@ void LFOCurveEditorContent::setupControls() {
             onOneShotChanged(oneShot);
         }
     };
+    loopOneShotToggle_.setTooltip(
+        "Loop: the curve repeats. 1-Shot: the curve plays once and holds its last value.");
     addAndMakeVisible(loopOneShotToggle_);
 
     // MSEG toggle (loop region)
@@ -120,33 +127,10 @@ void LFOCurveEditorContent::setupControls() {
             onLoopRegionChanged(useLoop);
         }
     };
+    msegToggle_.setTooltip("MSEG: repeat only the part of the curve between the two loop markers. "
+                           "Drag a marker to move it.");
     addAndMakeVisible(msegToggle_);
 
-    // Preset selector
-    presetCombo_.setTextWhenNothingSelected("Preset");
-    presetCombo_.setLookAndFeel(&DeviceControlLookAndFeel::getInstance());
-    presetCombo_.onChange = [this]() {
-        int id = presetCombo_.getSelectedId();
-        if (id >= USER_PRESET_ID_BASE) {
-            const int index = id - USER_PRESET_ID_BASE;
-            if (index >= 0 && index < userCurvePresets_.size()) {
-                std::vector<magda::CurvePointData> points;
-                auto& presetManager = magda::PresetManager::getInstance();
-                if (!presetManager.loadCurvePreset(userCurvePresets_[index], points)) {
-                    showPresetError("Load Curve Preset Failed", presetManager.getLastError());
-                    return;
-                }
-
-                currentUserCurvePreset_ = userCurvePresets_[index];
-                curveEditor_.loadCurvePoints(points);
-            }
-        } else if (id > 0) {
-            currentUserCurvePreset_.clear();
-            auto preset = static_cast<magda::CurvePreset>(id - 1);
-            curveEditor_.loadPreset(preset);
-        }
-    };
-    rebuildPresetCombo();
     addAndMakeVisible(presetCombo_);
 
     // Save preset button
@@ -154,8 +138,8 @@ void LFOCurveEditorContent::setupControls() {
                                                            BinaryData::save_svgSize);
     savePresetButton_->setNormalColor(ActiveTheme::DEVICE_DIM);
     savePresetButton_->setHoverColor(ActiveTheme::DEVICE_TEXT);
-    savePresetButton_->setTooltip("Save curve preset");
-    savePresetButton_->onClick = [this]() { showSaveCurvePresetDialog(); };
+    savePresetButton_->setTooltip("Save the curve as a preset.");
+    savePresetButton_->onClick = [this]() { presetCombo_.showSaveDialog(); };
     addAndMakeVisible(savePresetButton_.get());
 
     // Reset button
@@ -165,10 +149,7 @@ void LFOCurveEditorContent::setupControls() {
     resetButton_->setHoverColor(ActiveTheme::DEVICE_TEXT);
     resetButton_->setTooltip("Reset curve");
     resetButton_->onClick = [this]() {
-        currentUserCurvePreset_.clear();
-        curveEditor_.loadPreset(magda::CurvePreset::Triangle);
-        presetCombo_.setSelectedId(static_cast<int>(magda::CurvePreset::Triangle) + 1,
-                                   juce::dontSendNotification);
+        presetCombo_.loadFactoryPreset(magda::CurvePreset::Triangle);
     };
     addAndMakeVisible(resetButton_.get());
 
@@ -190,6 +171,7 @@ void LFOCurveEditorContent::setupControls() {
     gridXCombo_.onChange = [this]() {
         curveEditor_.setGridDivisionsX(gridXCombo_.getSelectedId());
     };
+    gridXCombo_.setTooltip("Number of grid columns.");
     addAndMakeVisible(gridXCombo_);
 
     // Grid Y divisions
@@ -202,6 +184,7 @@ void LFOCurveEditorContent::setupControls() {
     gridYCombo_.onChange = [this]() {
         curveEditor_.setGridDivisionsY(gridYCombo_.getSelectedId());
     };
+    gridYCombo_.setTooltip("Number of grid rows.");
     addAndMakeVisible(gridYCombo_);
 
     // Snap X toggle
@@ -209,6 +192,7 @@ void LFOCurveEditorContent::setupControls() {
     snapXToggle_.setClickingTogglesState(true);
     snapXToggle_.setLookAndFeel(&DeviceControlLookAndFeel::getInstance());
     snapXToggle_.onClick = [this]() { curveEditor_.setSnapX(snapXToggle_.getToggleState()); };
+    snapXToggle_.setTooltip("Snap points to the grid columns.");
     addAndMakeVisible(snapXToggle_);
 
     // Snap Y toggle
@@ -216,6 +200,7 @@ void LFOCurveEditorContent::setupControls() {
     snapYToggle_.setClickingTogglesState(true);
     snapYToggle_.setLookAndFeel(&DeviceControlLookAndFeel::getInstance());
     snapYToggle_.onClick = [this]() { curveEditor_.setSnapY(snapYToggle_.getToggleState()); };
+    snapYToggle_.setTooltip("Snap points to the grid rows.");
     addAndMakeVisible(snapYToggle_);
 
     // Loop-marker snap toggle (snaps loop points to the X grid)
@@ -226,6 +211,7 @@ void LFOCurveEditorContent::setupControls() {
     loopSnapToggle_.onClick = [this]() {
         curveEditor_.setSnapLoop(loopSnapToggle_.getToggleState());
     };
+    loopSnapToggle_.setTooltip("Snap the loop markers to the grid columns.");
     addAndMakeVisible(loopSnapToggle_);
 }
 
@@ -255,137 +241,8 @@ void LFOCurveEditorContent::updateControlsFromModInfo() {
     // MSEG
     msegToggle_.setToggleState(modInfo_->useLoopRegion, juce::dontSendNotification);
     curveEditor_.setShowLoopRegion(modInfo_->useLoopRegion);
-}
 
-void LFOCurveEditorContent::rebuildPresetCombo(const juce::String& selectedUserPreset) {
-    presetCombo_.clear(juce::dontSendNotification);
-
-    presetCombo_.addSectionHeading("Factory");
-    presetCombo_.addItem("Triangle", static_cast<int>(magda::CurvePreset::Triangle) + 1);
-    presetCombo_.addItem("Sine", static_cast<int>(magda::CurvePreset::Sine) + 1);
-    presetCombo_.addItem("Ramp Up", static_cast<int>(magda::CurvePreset::RampUp) + 1);
-    presetCombo_.addItem("Ramp Down", static_cast<int>(magda::CurvePreset::RampDown) + 1);
-    presetCombo_.addItem("S-Curve", static_cast<int>(magda::CurvePreset::SCurve) + 1);
-    presetCombo_.addItem("Exp", static_cast<int>(magda::CurvePreset::Exponential) + 1);
-    presetCombo_.addItem("Log", static_cast<int>(magda::CurvePreset::Logarithmic) + 1);
-
-    userCurvePresets_ = magda::PresetManager::getInstance().getCurvePresets();
-    if (!userCurvePresets_.isEmpty()) {
-        presetCombo_.addSectionHeading("User");
-        for (int i = 0; i < userCurvePresets_.size(); ++i)
-            presetCombo_.addItem(userCurvePresets_[i], USER_PRESET_ID_BASE + i);
-    }
-
-    if (selectedUserPreset.isNotEmpty()) {
-        const int index = userCurvePresets_.indexOf(selectedUserPreset);
-        if (index >= 0) {
-            presetCombo_.setSelectedId(USER_PRESET_ID_BASE + index, juce::dontSendNotification);
-            return;
-        }
-    }
-
-    if (modInfo_ && modInfo_->curvePreset != magda::CurvePreset::Custom) {
-        presetCombo_.setSelectedId(static_cast<int>(modInfo_->curvePreset) + 1,
-                                   juce::dontSendNotification);
-    }
-}
-
-void LFOCurveEditorContent::showPresetError(const juce::String& title,
-                                            const juce::String& message) {
-    juce::AlertWindow::showAsync(juce::MessageBoxOptions()
-                                     .withIconType(juce::MessageBoxIconType::WarningIcon)
-                                     .withTitle(title)
-                                     .withMessage(message)
-                                     .withButton("OK", 0),
-                                 nullptr);
-}
-
-void LFOCurveEditorContent::showSaveCurvePresetDialog() {
-    auto* alert = new magda::MagdaAlertWindow(
-        "Save Curve Preset",
-        "Enter a name for this curve preset:", juce::MessageBoxIconType::NoIcon);
-
-    juce::String defaultName = currentUserCurvePreset_;
-    juce::String defaultCategory;
-    const auto slash = defaultName.lastIndexOfChar('/');
-    if (slash > 0) {
-        defaultCategory = defaultName.substring(0, slash);
-        defaultName = defaultName.substring(slash + 1);
-    }
-    if (defaultName.isEmpty())
-        defaultName = "Custom Curve";
-
-    alert->addTextEditor("name", defaultName, "Name:");
-    alert->addTextEditor("category", defaultCategory, "Category (optional):");
-    alert->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
-    alert->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
-
-    juce::Component::SafePointer<LFOCurveEditorContent> safeThis(this);
-    alert->enterModalState(
-        true, juce::ModalCallbackFunction::create([safeThis, alert](int result) {
-            if (result != 1) {
-                delete alert;
-                return;
-            }
-
-            auto category = alert->getTextEditorContents("category").trim();
-            auto name = alert->getTextEditorContents("name").trim();
-            delete alert;
-
-            if (safeThis == nullptr || name.isEmpty())
-                return;
-
-            juce::StringArray categoryParts;
-            categoryParts.addTokens(category, "/", "");
-            juce::StringArray cleanedCategoryParts;
-            for (const auto& part : categoryParts) {
-                auto trimmed = part.trim();
-                if (trimmed.isNotEmpty())
-                    cleanedCategoryParts.add(trimmed);
-            }
-
-            const auto cleanCategory = cleanedCategoryParts.joinIntoString("/");
-            const auto fullName = cleanCategory.isEmpty() ? name : (cleanCategory + "/" + name);
-
-            auto doSave = [safeThis, fullName]() {
-                if (safeThis != nullptr)
-                    safeThis->saveCurvePreset(fullName);
-            };
-
-            if (magda::PresetManager::getInstance().getCurvePresets().contains(fullName)) {
-                juce::AlertWindow::showAsync(
-                    juce::MessageBoxOptions()
-                        .withIconType(juce::MessageBoxIconType::QuestionIcon)
-                        .withTitle("Overwrite Preset?")
-                        .withMessage("\"" + fullName + "\" already exists. Overwrite?")
-                        .withButton("Overwrite", 1)
-                        .withButton("Cancel", 0),
-                    [doSave](int choice) {
-                        if (choice == 1)
-                            doSave();
-                    });
-            } else {
-                doSave();
-            }
-        }));
-}
-
-void LFOCurveEditorContent::saveCurvePreset(const juce::String& presetName) {
-    const auto points = curveEditor_.getCurvePoints();
-
-    if (points.size() < 2) {
-        showPresetError("Save Curve Preset Failed", "Curve needs at least two points.");
-        return;
-    }
-
-    auto& presetManager = magda::PresetManager::getInstance();
-    if (!presetManager.saveCurvePreset(points, presetName)) {
-        showPresetError("Save Curve Preset Failed", presetManager.getLastError());
-        return;
-    }
-
-    currentUserCurvePreset_ = presetName;
-    rebuildPresetCombo(currentUserCurvePreset_);
+    presetCombo_.syncSelection();
 }
 
 void LFOCurveEditorContent::lookAndFeelChanged() {

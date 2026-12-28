@@ -29,6 +29,7 @@
 #include "core/StringTable.hpp"
 #include "core/TechnicalText.hpp"
 #include "osc_app.hpp"
+#include "ui/components/common/HelpText.hpp"
 #include "ui/themes/SettingsLookAndFeel.hpp"
 
 namespace magda {
@@ -196,6 +197,7 @@ class TransportPage : public juce::Component, private juce::Timer {
         // its own, but a user who pressed this by accident would otherwise
         // watch their session silently disconnect with no explanation.
         rotateButton_.setButtonText(tr("connections.rotate"));
+        rotateButton_.setTooltip(tr("connections.rotate.tooltip"));
         rotateButton_.onClick = [this]() { confirmRotate(); };
         addAndMakeVisible(rotateButton_);
 
@@ -1358,6 +1360,10 @@ class OscSurfacesPage : public juce::Component, private juce::Timer {
         setUpPortField(feedbackPort_, config.getOscFeedbackPort(),
                        [](int port) { Config::getInstance().setOscFeedbackPort(port); });
         addLabel(feedbackPortLabel_, tr("connections.osc.feedback_port"));
+
+        setHelp({&bindAddress_, &bindLabel_}, tr("connections.osc.bind_address.tooltip"));
+        setHelp({&receivePort_, &receiveLabel_}, tr("connections.osc.receive_port.tooltip"));
+        setHelp({&feedbackPort_, &feedbackPortLabel_}, tr("connections.osc.feedback_port.tooltip"));
 
         surfacesHeader_.setText(tr("connections.osc.surfaces"), juce::dontSendNotification);
         daw::ui::SettingsLookAndFeel::markSectionHeader(surfacesHeader_);

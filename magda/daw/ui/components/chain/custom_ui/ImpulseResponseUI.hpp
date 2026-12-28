@@ -21,6 +21,7 @@ namespace magda::daw::ui {
  * can hide the last two.
  */
 class ImpulseResponseUI : public juce::Component,
+                          public juce::TooltipClient,
                           public juce::FileDragAndDropTarget,
                           public juce::DragAndDropTarget {
   public:
@@ -46,6 +47,7 @@ class ImpulseResponseUI : public juce::Component,
     void resized() override;
     void lookAndFeelChanged() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& e) override;
 
     // FileDragAndDropTarget — IRs dropped from the OS file manager.

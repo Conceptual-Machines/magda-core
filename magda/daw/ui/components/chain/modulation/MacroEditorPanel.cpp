@@ -69,6 +69,20 @@ void MacroLinkMatrixContent::paint(juce::Graphics& g) {
     }
 }
 
+juce::String MacroLinkMatrixContent::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (at.y < 0 || at.y / ROW_HEIGHT >= static_cast<int>(links_.size()))
+        return {};
+    // The same zones as mouseDown.
+    const int fromRight = getWidth() - at.x;
+    if (fromRight <= 16)
+        return "Remove this link.";
+    if (fromRight > 18 && fromRight <= 34)
+        return "Bi: the macro moves the parameter up and down from its value. Uni: in one "
+               "direction only. Click to change.";
+    return "Drag left or right to change how much the macro changes this parameter.";
+}
+
 void MacroLinkMatrixContent::mouseDown(const juce::MouseEvent& e) {
     int rowIndex = e.getPosition().y / ROW_HEIGHT;
     if (rowIndex < 0 || rowIndex >= static_cast<int>(links_.size()))
@@ -135,6 +149,7 @@ MacroEditorPanel::MacroEditorPanel() {
             onNameChanged(nameLabel_.getText());
         }
     };
+    nameLabel_.setTooltip("Name of the macro. Double-click to rename it.");
     addAndMakeVisible(nameLabel_);
 
     // Value slider
@@ -148,6 +163,7 @@ MacroEditorPanel::MacroEditorPanel() {
             onValueChanged(currentMacro_.value);
         }
     };
+    valueSlider_.setTooltip("Value of the macro. Drag up or down, or Alt-click to type.");
     addAndMakeVisible(valueSlider_);
 
     // Link matrix viewport + content

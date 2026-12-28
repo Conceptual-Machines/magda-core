@@ -15,7 +15,7 @@ namespace magda::daw::ui {
  * A v1 side panel: a header with the title and `‹ 1/2 › +` over a grid of cards, four across
  * and two down (#3201). Right-clicking the header offers to remove the last page.
  */
-class PagedControlPanel : public juce::Component {
+class PagedControlPanel : public juce::Component, public juce::TooltipClient {
   public:
     explicit PagedControlPanel(int itemsPerPage = 8);
     ~PagedControlPanel() override = default;
@@ -65,6 +65,7 @@ class PagedControlPanel : public juce::Component {
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
     static constexpr int HEADER_HEIGHT = 28;
 

@@ -9,6 +9,7 @@
 
 #include "audio/plugins/compiled/MagdaPolySynthCompiledPlugin.hpp"
 #include "core/RangesHelpers.hpp"
+#include "custom_ui/EnvelopeHelp.hpp"
 #include "custom_ui/OscWaveIcons.hpp"
 #include "custom_ui/SamplerTiles.hpp"
 #include "ui/themes/ActiveTheme.hpp"
@@ -176,6 +177,7 @@ PolySynthUI::PolySynthUI() {
          {&routingChoice_, &typeChoice_, &polesChoice_, &voicesChoice_, &voiceModeChoice_})
         addAndMakeVisible(*choice);
 
+    setHelpTexts();
     styleControls();
     refreshOscRows();
     refreshOscPanel();
@@ -185,6 +187,96 @@ PolySynthUI::PolySynthUI() {
 
 PolySynthUI::~PolySynthUI() {
     stopTimer();
+}
+
+void PolySynthUI::setHelpTexts() {
+    const auto help = [this](int slot, const juce::String& text) {
+        controls_[static_cast<size_t>(slot)].slider->setTooltip(text);
+    };
+    for (int osc = 0; osc < kNumOscillators; ++osc) {
+        const int base = osc * kOscSlotCount;
+        help(base + 1, "Level: how loud the oscillator is");
+        help(base + 2, "Coarse: shifts the oscillator's pitch, in semitones");
+        help(base + 3, "Fine: shifts the oscillator's pitch, in cents. 100 cents is one semitone");
+    }
+    for (const auto& slots : kFilterSlots) {
+        help(slots.cutoff, "Cutoff: the frequency where the filter acts");
+        help(slots.resonance, "Resonance: boosts the frequencies around the cutoff");
+        help(slots.envAmt,
+             "Envelope amount: how far the filter envelope moves the cutoff, in octaves. "
+             "Negative values move it down");
+        help(slots.drive, "Drive: adds distortion before the filter");
+    }
+    help(kFilterBlendSlot, "Blend: the mix of the two filters when the routing is Parallel. "
+                           "0 is Filter 1 only, 1 is Filter 2 only");
+    for (int stage = 0; stage < AdsrGraph::kNumStages; ++stage) {
+        help(kAmpAttackSlot + stage, envelope_help::stage(stage, "amp envelope"));
+        help(kFilterAttackSlot + stage, envelope_help::stage(stage, "filter envelope"));
+    }
+    help(kUnisonDetuneSlot,
+         "Detune: how far apart the voices are in pitch. Needs more than one voice");
+    help(kUnisonSpreadSlot,
+         "Spread: how far apart the voices are in stereo. Needs more than one voice");
+    help(kGlideSlot,
+         "Glide: the time the pitch takes to slide to a new note, in Mono and Legato modes");
+    help(kBendRangeSlot, "Bend: how far the pitch wheel moves the pitch, in semitones");
+    help(kVelAmpSlot, "Velocity to amp: how much the note velocity changes the level");
+    help(kVelFilterSlot, "Velocity to cutoff: how much harder notes raise the cutoff");
+    help(kOutputGainSlot, "Output: the output level of the synth");
+
+    routingChoice_.setHelp({},
+                           {"Serial: Filter 1 feeds Filter 2",
+                            "Parallel: both filters receive the oscillators. Blend mixes them"});
+    typeChoice_.setHelp({}, {"Low-pass: keeps the frequencies below the cutoff",
+                             "High-pass: keeps the frequencies above the cutoff",
+                             "Band-pass: keeps the frequencies around the cutoff",
+                             "Notch: removes the frequencies around the cutoff"});
+    polesChoice_.setHelp("Poles: how steeply the filter cuts. More poles make a steeper cut");
+    voicesChoice_.setHelp("Voices: how many copies of each note play together");
+    voiceModeChoice_.setHelp(
+        {}, {"Poly: plays several notes at the same time",
+             "Mono: plays one note at a time. Each note restarts the envelopes",
+             "Legato: plays one note at a time. Notes that overlap do not restart the envelopes"});
+}
+
+juce::String PolySynthUI::getTooltip() {
+    const auto mouse = getMouseXYRelative();
+    for (size_t i = 0; i < waveTiles_.size() && showsOsc(); ++i) {
+        const auto name = "oscillator " + juce::String(static_cast<int>(i) + 1);
+        if (enableDots_[i].contains(mouse))
+            return "Click to turn " + name + " on or off";
+        if (waveTiles_[i].contains(mouse))
+            return "Wave: click to choose the waveform of " + name;
+        if (resetTiles_[i].contains(mouse))
+            return "Reset: click to restart the waveform of " + name +
+                   " on each note. Every note then starts the same way";
+    }
+    for (size_t i = 0; i < filterTabs_.size(); ++i) {
+        const auto name = "Filter " + juce::String(static_cast<int>(i) + 1);
+        if (filterDots_[i].contains(mouse))
+            return "Click to turn " + name + " on or off. When it is off, the sound passes through";
+        if (filterTabs_[i].contains(mouse))
+            return "Show the controls of " + name;
+    }
+    if (oscTabs_[0].contains(mouse))
+        return "Osc: show the four oscillators";
+    if (oscTabs_[1].contains(mouse))
+        return "Voice: show the voice mode, the voices and the output";
+    if (envelopeTabs_[0].contains(mouse))
+        return "Amp envelope: show how the level changes during a note";
+    if (envelopeTabs_[1].contains(mouse))
+        return "Filter envelope: show how the cutoff of both filters changes during a note";
+    if (polesChoice_.isVisible() && polesCaption_.contains(mouse))
+        return polesChoice_.getTooltip();
+    if (voicesChoice_.isVisible() && voicesTile_.contains(mouse))
+        return voicesChoice_.getTooltip();
+    if (filterCurve_->isVisible() && filterCurve_->getBounds().contains(mouse))
+        return "Filter curve: the level of each frequency after the selected filter";
+    // A tile's caption lets the mouse through, so the tile answers for its value.
+    for (const auto& control : controls_)
+        if (control.slider->isVisible() && control.tile.contains(mouse))
+            return control.slider->getTooltip();
+    return {};
 }
 
 void PolySynthUI::styleControls() {

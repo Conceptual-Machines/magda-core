@@ -43,6 +43,10 @@ void CurveBezierHandle::resized() {
     // Component is centered on the handle position
 }
 
+juce::String CurveBezierHandle::getTooltip() {
+    return "Drag to shape the curve near its point.";
+}
+
 void CurveBezierHandle::mouseDown(const juce::MouseEvent& e) {
     if (e.mods.isLeftButtonDown()) {
         isDragging_ = true;

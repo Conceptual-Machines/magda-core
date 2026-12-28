@@ -17,44 +17,88 @@
 #include "audio/plugins/FaustPlugin.hpp"
 #include "audio/plugins/compiled/MagdaFilterCompiledPlugin.hpp"
 #include "audio/plugins/compiled/MagdaPianoforteCompiledPlugin.hpp"
+#include "core/AppPaths.hpp"
 #include "core/ClipManager.hpp"
 #include "core/Config.hpp"
 #include "core/ModulatorEngine.hpp"
+#include "core/PresetManager.hpp"
+#include "core/ProcessExit.hpp"
+#include "core/StringTable.hpp"
 #include "core/TrackCommands.hpp"
 #include "core/TrackManager.hpp"
 #include "core/UndoManager.hpp"
+#include "devices/keys/KeysModel.hpp"
 #include "ui/components/chain/ChainPanel.hpp"
 #include "ui/components/chain/DeviceSlotComponent.hpp"
 #include "ui/components/chain/RackComponent.hpp"
 #include "ui/components/chain/compiled/CompiledEqBandLayout.hpp"
 #include "ui/components/chain/compiled/CompiledFilterCurveView.hpp"
 #include "ui/components/chain/compiled/CompiledMultibandBandLayout.hpp"
+#include "ui/components/chain/custom_ui/FMUI.hpp"
 #include "ui/components/chain/custom_ui/FaustMeterPanel.hpp"
 #include "ui/components/chain/custom_ui/FaustUI.hpp"
+#include "ui/components/chain/custom_ui/HaloUI.hpp"
+#include "ui/components/chain/custom_ui/ImpulseResponseUI.hpp"
+#include "ui/components/chain/custom_ui/MateriaUI.hpp"
+#include "ui/components/chain/custom_ui/NimbusUI.hpp"
 #include "ui/components/chain/custom_ui/PianoKeyboardPanel.hpp"
+#include "ui/components/chain/custom_ui/PolyStepSequencerUI.hpp"
+#include "ui/components/chain/custom_ui/PolySynthUI.hpp"
 #include "ui/components/chain/custom_ui/SamplerUI.hpp"
+#include "ui/components/chain/custom_ui/SpectralFxUI.hpp"
 #include "ui/components/chain/custom_ui/StepSequencerUI.hpp"
+#include "ui/components/chain/custom_ui/StruckInstrumentUI.hpp"
 #include "ui/components/chain/layout/CompiledFaustDeviceLayout.hpp"
 #include "ui/components/chain/layout/FaceplateBelowGeometry.hpp"
 #include "ui/components/chain/layout/FaustDeviceLayout.hpp"
 #include "ui/components/chain/layout/StandardDeviceLayout.hpp"
+#include "ui/components/chain/modulation/LFOCurveEditorWindow.hpp"
+#include "ui/components/chain/modulation/MacroEditorPanel.hpp"
+#include "ui/components/chain/modulation/MacroPanelComponent.hpp"
+#include "ui/components/chain/modulation/ModsPanelComponent.hpp"
+#include "ui/components/chain/modulation/ModulatorEditorPanel.hpp"
 #include "ui/components/chain/params/ParamControlStyle.hpp"
 #include "ui/components/chain/params/ParamHostComponent.hpp"
 #include "ui/components/chain/slot/DevicePresetMenu.hpp"
 #include "ui/components/chain/slot/DeviceSlotContentLayout.hpp"
 #include "ui/components/chain/slot/DeviceSlotSelectionHandling.hpp"
 #include "ui/components/chain/slot/ExternalInsertLayout.hpp"
+#include "ui/components/chord/ChordBlockComponent.hpp"
+#include "ui/components/common/BarsBeatsTicksLabel.hpp"
 #include "ui/components/common/MidiActivityLed.hpp"
 #include "ui/components/common/SegmentedChoice.hpp"
 #include "ui/components/mixer/LevelMeter.hpp"
+#include "ui/components/mixer/RoutingSelector.hpp"
 #include "ui/components/pianoroll/NoteComponent.hpp"
+#include "ui/components/tracks/TrackHeadersPanel.hpp"
+#include "ui/dialogs/ExportAudioDialog.hpp"
+#include "ui/dialogs/ExportMidiDialog.hpp"
+#include "ui/dialogs/GainStagingDialog.hpp"
+#include "ui/dialogs/ParameterConfigDialog.hpp"
+#include "ui/dialogs/settings/SettingsSections.hpp"
+#include "ui/panels/BottomPanel.hpp"
+#include "ui/panels/content/AIChatConsoleContent.hpp"
+#include "ui/panels/content/AutomationClipEditorContent.hpp"
+#include "ui/panels/content/ChordPanelContent.hpp"
 #include "ui/panels/content/DrumGridClipContent.hpp"
 #include "ui/panels/content/MediaExplorerContent.hpp"
+#include "ui/panels/content/PianoRollContent.hpp"
+#include "ui/panels/content/PluginBrowserContent.hpp"
 #include "ui/panels/content/TrackChainContent.hpp"
+#include "ui/panels/content/VersionsContent.hpp"
+#include "ui/panels/content/WaveformEditorContent.hpp"
+#include "ui/panels/content/inspector/AutomationClipInspector.hpp"
+#include "ui/panels/content/inspector/AutomationPointInspector.hpp"
+#include "ui/panels/content/inspector/ClipInspector.hpp"
 #include "ui/panels/content/inspector/InspectorContainer.hpp"
+#include "ui/panels/content/inspector/MasterInspectorView.hpp"
+#include "ui/panels/content/inspector/NoteInspector.hpp"
+#include "ui/panels/content/inspector/TrackInspector.hpp"
 #include "ui/state/ExpandedFaceplate.hpp"
 #include "ui/themes/FontManager.hpp"
 #include "ui/views/ExpandedFaceplateHost.hpp"
+#include "ui/views/MainView.hpp"
+#include "ui/views/MixerView.hpp"
 #include "ui/views/SessionView.hpp"
 
 using namespace magda;
@@ -108,6 +152,181 @@ void snapshot(juce::Component& component, const juce::String& name) {
     juce::PNGImageFormat().writeImageToStream(
         component.createComponentSnapshot(component.getLocalBounds(), true, 2.0f), out);
 }
+int visibleValuesWithHelp(juce::Component& parent) {
+    int values = 0;
+    for (auto* child : parent.getChildren()) {
+        if (auto* value = dynamic_cast<LinkableTextSlider*>(child)) {
+            // A hidden slider backs a choice, which has its own help.
+            if (value->isVisible()) {
+                check(value->getTooltip().isNotEmpty(), "a faceplate value has no help text");
+                ++values;
+            }
+        } else {
+            values += visibleValuesWithHelp(*child);
+        }
+    }
+    return values;
+}
+/// Every value a device faceplate shows has help for the info line (#3650).
+template <typename Faceplate, typename... Args> void checkHelpText(Args&&... args) {
+    Faceplate faceplate(std::forward<Args>(args)...);
+    faceplate.setSize(960, 320);
+    int values = visibleValuesWithHelp(faceplate);
+    // A choice can be the faceplate's tabs, each with values of its own.
+    for (auto* child : faceplate.getChildren())
+        if (auto* choice = dynamic_cast<SegmentedChoice*>(child); choice && choice->onChange)
+            for (int option = 0; option < 4; ++option) {
+                choice->onChange(option);
+                values += visibleValuesWithHelp(faceplate);
+            }
+    check(values > 0, "a faceplate shows no values");
+}
+/// Lists the controls under @p parent, hidden ones too, that have no help. Returns how many have
+/// it.
+int controlsWithHelp(juce::Component& parent, juce::StringArray& missing) {
+    int found = 0;
+    for (auto* child : parent.getChildren()) {
+        if (dynamic_cast<juce::ScrollBar*>(child))
+            continue;
+        const auto* beats = dynamic_cast<BarsBeatsTicksLabel*>(child);
+        const bool control =
+            beats || dynamic_cast<DraggableValueLabel*>(child) ||
+            dynamic_cast<TextSlider*>(child) || dynamic_cast<RoutingSelector*>(child) ||
+            dynamic_cast<SegmentedChoice*>(child) || dynamic_cast<juce::Button*>(child) ||
+            dynamic_cast<juce::ComboBox*>(child);
+        if (!control) {
+            found += controlsWithHelp(*child, missing);
+            continue;
+        }
+        // A button that takes no clicks is an icon.
+        bool clicks = false, childClicks = false;
+        child->getInterceptsMouseClicks(clicks, childClicks);
+        if (!clicks && !childClicks)
+            continue;
+        auto* client = dynamic_cast<juce::TooltipClient*>(child);
+        const auto help = beats               ? (beats->tooltip ? beats->tooltip() : juce::String())
+                          : client != nullptr ? client->getTooltip()
+                                              : juce::String();
+        if (help.isNotEmpty())
+            ++found;
+        else
+            missing.add(juce::String(typeid(*child).name()) + " '" + child->getName() + "' in " +
+                        typeid(parent).name());
+    }
+    return found;
+}
+/// Every control of @p root has help for the info line (#3650). Adds those without to @p missing.
+void checkControlsHaveHelp(juce::Component& root, juce::StringArray& missing) {
+    const int found = controlsWithHelp(root, missing);
+    check(found > 0, "a view shows no controls");
+}
+template <typename View> void checkViewHelp(juce::StringArray& missing) {
+    View view;
+    view.setSize(300, 900);
+    checkControlsHaveHelp(view, missing);
+}
+/// How many components under @p parent have help. Fails on a text key that en.json doesn't have.
+int helpTexts(juce::Component& parent) {
+    int found = 0;
+    for (auto* child : parent.getChildren()) {
+        if (auto* client = dynamic_cast<juce::TooltipClient*>(child)) {
+            const auto help = client->getTooltip();
+            check(!help.endsWith(".tooltip"), "a help text key is missing from en.json");
+            found += help.isNotEmpty() ? 1 : 0;
+        }
+        found += helpTexts(*child);
+    }
+    return found;
+}
+/// Settings and dialogs give help only where the label isn't enough, so not every control has it.
+void checkDialogsHaveHelp() {
+    // The check runs from a temporary folder, so it loads the texts from the source tree.
+    const auto tests = juce::File(__FILE__).getParentDirectory().getParentDirectory();
+    check(StringTable::getInstance().load(tests.getSiblingFile("lang").getChildFile("en.json")),
+          "the English texts are not loaded");
+    std::vector<std::unique_ptr<SettingsSection>> sections;
+    // The rest need more of the app: an audio engine, the command manager, or for Controllers and
+    // Connections the functions in magda_daw_main.cpp, which this check replaces.
+    for (auto& section : createPreferencesSections(nullptr, nullptr))
+        if (section->getId() != SettingsSectionId::Shortcuts)
+            sections.push_back(std::move(section));
+    sections.push_back(createPluginsSection());
+    sections.push_back(createAISection());
+    for (auto& section : sections) {
+        int found = 0;
+        for (const auto& tab : section->getTabs()) {
+            found += helpTexts(*tab.component);
+            if (tab.toolbar != nullptr)
+                found += helpTexts(*tab.toolbar);
+        }
+        if (found == 0)
+            std::cerr << "no help text: settings " << section->getTitle() << "\n";
+        check(found > 0, "a settings section has no help text");
+    }
+    ExportAudioDialog audio;
+    ExportMidiDialog midi;
+    GainStagingDialog gainStaging(-6.0f, false);
+    ParameterConfigDialog parameters("Test plugin");
+    for (juce::Component* dialog :
+         {static_cast<juce::Component*>(&audio), static_cast<juce::Component*>(&midi),
+          static_cast<juce::Component*>(&gainStaging), static_cast<juce::Component*>(&parameters)})
+        check(helpTexts(*dialog) > 0, "a dialog has no help text");
+}
+// A chord in the scale popup plays while it is pressed.
+void checkScalePopupPlaysChords() {
+    const auto& scale = music::getAllScalesWithChordsCached().front();
+    ScaleChordsPopup popup(scale);
+    size_t notes = 0;
+    int released = 0;
+    popup.onChordPressed = [&](const music::Chord& chord) { notes = chord.notes.size(); };
+    popup.onChordReleased = [&] { ++released; };
+    click(*popup.getChildComponent(0));
+    check(notes == scale.chords.front().notes.size() && notes > 0,
+          "a click in the scale popup didn't play the chord");
+    check(released == 1, "the chord didn't stop when the click ended");
+}
+// Presses the panel's Save Preset and answers its dialog; the preset lands in the test's folder.
+void checkCurvePresetSaves() {
+    check(paths::presetsDirOverriddenByEnv() && paths::dataDirOverriddenByEnv(),
+          "the check would write to the user's presets");
+    ModInfo mod;
+    mod.waveform = LFOWaveform::Custom;
+    mod.curvePoints = {{0.0f, 0.25f}, {0.4f, 0.75f}, {1.0f, 0.25f}};
+    ModulatorEditorPanel panel;
+    panel.setSize(300, 900);
+    panel.setSelectedModIndex(0);
+    panel.setModInfo(mod, &mod, [&mod] { return &mod; });
+
+    auto* combo = findUI<CurvePresetCombo>(panel);
+    check(combo != nullptr && combo->getSelectedId() == 0, "an edited curve shows a preset");
+    juce::Button* save = nullptr;
+    for (auto* child : combo->getParentComponent()->getChildren())
+        if (child->getName() == "Save Preset")
+            save = dynamic_cast<juce::Button*>(child);
+    check(save != nullptr && save->isVisible(), "the curve panel has no Save Preset button");
+    save->onClick();
+
+    auto* dialog = dynamic_cast<juce::AlertWindow*>(juce::Component::getCurrentlyModalComponent());
+    check(dialog != nullptr, "Save Preset opens no dialog");
+    dialog->getTextEditor("name")->setText("Bump");
+    dialog->getTextEditor("category")->setText(" Check / ");
+    dialog->exitModalState(1);
+    // The dialog's answer arrives as a message.
+    for (int i = 0; i < 500 && combo->getText() != "Check/Bump"; ++i)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+
+    std::vector<CurvePointData> saved;
+    check(PresetManager::getInstance().loadCurvePreset("Check/Bump", saved) && saved.size() == 3 &&
+              saved[1].phase == 0.4f,
+          "Save Preset didn't save the curve");
+    check(combo->getText() == "Check/Bump", "the panel doesn't show the saved preset");
+
+    combo->loadFactoryPreset(CurvePreset::Sine);
+    check(combo->getText() == "Sine", "the panel doesn't show the loaded factory preset");
+    combo->setText("Check/Bump", juce::sendNotificationSync);
+    check(mod.curvePoints.size() == 3 && combo->getText() == "Check/Bump",
+          "the panel doesn't load a saved preset");
+}
 void unchanged(NodeComponent& node) {
     check(!node.isCollapsed(), "selection collapsed the node");
     check(!node.isParamPanelVisible(), "selection opened the controller panel");
@@ -115,7 +334,7 @@ void unchanged(NodeComponent& node) {
 }
 }  // namespace
 
-int main() {
+int runCheck() {
     juce::ScopedJuceInitialiser_GUI gui;
     // Singleton timers must stop before JUCE tears down its message manager.
     struct Shutdown {
@@ -131,9 +350,67 @@ int main() {
         }
     } shutdown;
     try {
+        checkHelpText<SamplerUI>();
+        checkHelpText<PolySynthUI>();
+        checkHelpText<StepSequencerUI>();
+        checkHelpText<PolyStepSequencerUI>();
+        checkHelpText<FMUI>();
+        checkHelpText<HaloUI>();
+        checkHelpText<MateriaUI>();
+        checkHelpText<NimbusUI>();
+        checkHelpText<SpectralFxUI>();
+        checkHelpText<ImpulseResponseUI>();
+        for (const auto* id : {"magda_marimba", "magda_djembe", "magda_bell"})
+            checkHelpText<StruckInstrumentUI>(juce::String(id));
+        for (const auto& descriptor : devices::keys::descriptors())
+            check(!descriptor.tooltip.empty(), "a Keys parameter has no help text");
+
         auto& tracks = TrackManager::getInstance();
         auto& selection = SelectionManager::getInstance();
         const auto track = tracks.createTrack("Chain interaction regression");
+        juce::StringArray missing;
+        checkViewHelp<TrackInspector>(missing);
+        checkViewHelp<MasterInspectorView>(missing);
+        checkViewHelp<ClipInspector>(missing);
+        checkViewHelp<NoteInspector>(missing);
+        checkViewHelp<AutomationClipInspector>(missing);
+        checkViewHelp<AutomationPointInspector>(missing);
+        {
+            MixerView mixer;
+            mixer.setSize(800, 600);
+            checkControlsHaveHelp(mixer, missing);
+        }
+        checkViewHelp<MainView>(missing);
+        checkViewHelp<SessionView>(missing);
+        checkViewHelp<AIChatConsoleContent>(missing);
+        checkViewHelp<ChordPanelContent>(missing);
+        checkViewHelp<MediaExplorerContent>(missing);
+        checkViewHelp<PluginBrowserContent>(missing);
+        checkViewHelp<VersionsContent>(missing);
+        checkViewHelp<BottomPanel>(missing);
+        checkViewHelp<PianoRollContent>(missing);
+        checkViewHelp<DrumGridClipContent>(missing);
+        checkViewHelp<WaveformEditorContent>(missing);
+        checkViewHelp<ModulatorEditorPanel>(missing);
+        checkViewHelp<MacroEditorPanel>(missing);
+        {
+            MacroPanelComponent macros;
+            macros.setMacros(createDefaultMacros());
+            checkControlsHaveHelp(macros, missing);
+            ModsPanelComponent mods;
+            mods.setMods(createDefaultMods());
+            checkControlsHaveHelp(mods, missing);
+            ModInfo mod;
+            LFOCurveEditorContent curve(
+                &mod, [] {}, [] {});
+            checkControlsHaveHelp(curve, missing);
+        }
+        for (const auto& control : missing)
+            std::cerr << "no help text: " << control << "\n";
+        check(missing.isEmpty(), "a control has no help text");
+        checkDialogsHaveHelp();
+        checkScalePopupPlaysChords();
+        checkCurvePresetSaves();
         DeviceInfo model;
         model.name = "Test plugin";
         model.format = PluginFormat::VST3;
@@ -629,6 +906,8 @@ int main() {
             model.isInstrument = true;
             for (int i = 0; i < piano->hostSlotCount(); ++i) {
                 const auto& slot = piano->hostSlotInfo(i);
+                check(piano->parameterInfo(i).tooltip.isNotEmpty(),
+                      "a Pianoforte control has no help text");
                 ParameterInfo info;
                 info.paramIndex = i;
                 info.name = slot.name;
@@ -1420,4 +1699,12 @@ int main() {
         std::cerr << "FAIL: " << e.what() << '\n';
         return 1;
     }
+    return 0;
+}
+
+int main() {
+    const int result = runCheck();
+    std::cout.flush();
+    // As the app does: static destructors run in no safe order once a media model is loaded.
+    exitWithoutTeardown(result);
 }

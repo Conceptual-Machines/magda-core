@@ -16,13 +16,14 @@ namespace magda {
  * Appears on a curve segment. Dragging moves the actual Retrospect-style
  * shaper point in X/Y; right-click toggles the segment shape.
  */
-class CurveTensionHandle : public juce::Component {
+class CurveTensionHandle : public juce::Component, public juce::TooltipClient {
   public:
     explicit CurveTensionHandle(uint32_t pointId);
     ~CurveTensionHandle() override = default;
 
     void paint(juce::Graphics& g) override;
 
+    juce::String getTooltip() override;
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;

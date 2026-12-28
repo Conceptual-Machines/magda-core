@@ -26,13 +26,14 @@ namespace magda::daw::ui {
  * right-click to clear the comp. Hovering a lane reports the take index so the
  * host can ghost that take's notes into the main roll.
  */
-class MidiTakeLanesComponent : public juce::Component {
+class MidiTakeLanesComponent : public juce::Component, public juce::TooltipClient {
   public:
     MidiTakeLanesComponent();
     ~MidiTakeLanesComponent() override = default;
 
     void paint(juce::Graphics& g) override;
 
+    juce::String getTooltip() override;
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;

@@ -48,7 +48,9 @@ class InputLevelBars {
  * - Right-click anywhere opens the selection menu
  * - Color-coded based on routing type and enabled state
  */
-class RoutingSelector : public juce::Component, private juce::Timer {
+class RoutingSelector : public juce::Component,
+                        public juce::SettableTooltipClient,
+                        private juce::Timer {
   public:
     enum class Type { AudioIn, AudioOut, MidiIn, MidiOut };
 
@@ -69,6 +71,9 @@ class RoutingSelector : public juce::Component, private juce::Timer {
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseEnter(const juce::MouseEvent& e) override;
     void mouseExit(const juce::MouseEvent& e) override;
+
+    /// While read-only, names the device that owns the route.
+    juce::String getTooltip() override;
 
     // Enable/disable state ("enabled" = routing active; still interactive)
     void setEnabled(bool shouldBeEnabled);

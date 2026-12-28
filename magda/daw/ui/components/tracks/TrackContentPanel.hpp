@@ -35,6 +35,7 @@ class ClipComponent;
 class AutomationLaneComponent;
 
 class TrackContentPanel : public juce::Component,
+                          public juce::TooltipClient,
                           public juce::FileDragAndDropTarget,
                           public juce::DragAndDropTarget,
                           public TimelineStateListener,
@@ -54,6 +55,7 @@ class TrackContentPanel : public juce::Component,
     TrackContentPanel();
     ~TrackContentPanel() override;
 
+    juce::String getTooltip() override;
     void paint(juce::Graphics& g) override;
     void paintOverChildren(juce::Graphics& g) override;
 

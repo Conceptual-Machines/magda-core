@@ -10,7 +10,9 @@
 
 namespace magda {
 
-class MarkerLaneComponent : public juce::Component, public TimelineStateListener {
+class MarkerLaneComponent : public juce::Component,
+                            public juce::TooltipClient,
+                            public TimelineStateListener {
   public:
     MarkerLaneComponent();
     ~MarkerLaneComponent() override;
@@ -21,6 +23,7 @@ class MarkerLaneComponent : public juce::Component, public TimelineStateListener
     void mouseUp(const juce::MouseEvent& event) override;
     void mouseDoubleClick(const juce::MouseEvent& event) override;
     void mouseMove(const juce::MouseEvent& event) override;
+    juce::String getTooltip() override;
     void mouseExit(const juce::MouseEvent& event) override;
 
     void timelineStateChanged(const TimelineState& state, ChangeFlags changes) override;

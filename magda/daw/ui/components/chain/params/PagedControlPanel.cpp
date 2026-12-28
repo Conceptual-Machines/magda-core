@@ -188,6 +188,19 @@ void PagedControlPanel::resized() {
     }
 }
 
+juce::String PagedControlPanel::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (prevBounds().expanded(2).contains(at))
+        return "Previous page";
+    if (nextBounds().expanded(2).contains(at))
+        return "Next page";
+    if (canAddPage_ && addBounds().expanded(2).contains(at))
+        return "Add a page";
+    if (canRemovePage_ && headerArea().contains(at))
+        return "Right-click to remove the last page.";
+    return {};
+}
+
 void PagedControlPanel::mouseDown(const juce::MouseEvent& e) {
     const auto at = e.getPosition();
     if (headerArea().contains(at)) {

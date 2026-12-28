@@ -28,12 +28,17 @@ constexpr int kBands = SpectrogramTelemetry::kColumnBands;
 struct ControlSpec {
     int param;
     const char* name;
+    const char* help;
 };
-constexpr std::array<ControlSpec, 5> kControls{{{SpectralFx::kGateParamIndex, "Gate"},
-                                                {SpectralFx::kContrastParamIndex, "Contrast"},
-                                                {SpectralFx::kShiftParamIndex, "Shift"},
-                                                {SpectralFx::kScrambleParamIndex, "Scramble"},
-                                                {SpectralFx::kOutputParamIndex, "Output"}}};
+constexpr std::array<ControlSpec, 5> kControls{
+    {{SpectralFx::kGateParamIndex, "Gate", "Gate: removes the frequencies quieter than this level"},
+     {SpectralFx::kContrastParamIndex, "Contrast",
+      "Contrast: above 0, makes the loud frequencies stand out. Below 0, evens them out"},
+     {SpectralFx::kShiftParamIndex, "Shift",
+      "Shift: moves every frequency up or down by the same number of hertz"},
+     {SpectralFx::kScrambleParamIndex, "Scramble",
+      "Scramble: smears the sound into a washed-out texture"},
+     {SpectralFx::kOutputParamIndex, "Output", "Output: the output level of the device"}}};
 
 // paint() reads these two by position.
 static_assert(kControls[SpectralFx::kGateParamIndex].param == SpectralFx::kGateParamIndex);
@@ -86,6 +91,8 @@ SpectralFxUI::SpectralFxUI()
 
         c.slider = std::make_unique<LinkableTextSlider>(TextSlider::Format::Decimal);
         c.slider->setParamIndex(index);
+        c.label->setTooltip(kControls[i].help);
+        c.slider->setTooltip(kControls[i].help);
         // The shared dB format reads -60 and below as -inf, which suits a fader, not a threshold.
         if (index == SpectralFx::kGateParamIndex)
             c.slider->setValueFormatter([](double v) {
@@ -234,6 +241,15 @@ void SpectralFxUI::paintLevelStrip(juce::Graphics& g) {
     }
     g.setColour(kBorder);
     g.drawRect(stripArea_, 1);
+}
+
+juce::String SpectralFxUI::getTooltip() {
+    const auto mouse = getMouseXYRelative();
+    if (plotArea_.contains(mouse))
+        return "Spectrogram: the output over time, with low frequencies at the bottom";
+    if (stripArea_.contains(mouse))
+        return "Level scale: the colour of each level. The line marks the gate level";
+    return {};
 }
 
 void SpectralFxUI::resized() {

@@ -42,7 +42,9 @@ namespace magda::daw::ui {
  * only the running device knows - the play step and the step recorder - and the
  * device path for the drum-lane discovery, which walks the live chain.
  */
-class PolyStepSequencerUI : public juce::Component, private juce::Timer {
+class PolyStepSequencerUI : public juce::Component,
+                            public juce::TooltipClient,
+                            private juce::Timer {
   public:
     PolyStepSequencerUI();
     ~PolyStepSequencerUI() override;
@@ -102,6 +104,7 @@ class PolyStepSequencerUI : public juce::Component, private juce::Timer {
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
   private:
     /** What a pattern view draws from and edits through. */
@@ -117,7 +120,7 @@ class PolyStepSequencerUI : public juce::Component, private juce::Timer {
     };
 
     /** Base for pattern-view modes (keys / drum), swapped via the mode toggle. */
-    class PatternView : public juce::Component {
+    class PatternView : public juce::Component, public juce::TooltipClient {
       public:
         ~PatternView() override = default;
 

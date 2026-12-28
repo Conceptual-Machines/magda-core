@@ -15,6 +15,7 @@
 #include "core/ClipManager.hpp"
 #include "core/MidiNoteCommands.hpp"
 #include "core/TrackManager.hpp"
+#include "ui/components/common/HelpText.hpp"
 
 namespace {
 
@@ -432,6 +433,27 @@ void NoteComponent::mouseUp(const juce::MouseEvent& /*e*/) {
     dragMode_ = DragMode::None;
     isDragging_ = false;
     isCopyDrag_ = false;
+}
+
+juce::String NoteComponent::getTooltip() {
+    switch (EditToolState::midiEditor().getTool()) {
+        case EditTool::Slice:
+            return "Slice: click the note to split it there.";
+        case EditTool::Glue:
+            return "Glue: click the note to join it with the next note of the same pitch.";
+        case EditTool::Erase:
+            return "Erase: click the note to delete it.";
+        default:
+            break;
+    }
+    const int x = getMouseXYRelative().x;
+    if (isOnLeftEdge(x))
+        return "Drag to change where the note starts.";
+    if (isOnRightEdge(x))
+        return "Drag to change where the note ends.";
+    return helpText(
+        "Drag to move the note. Alt-drag to copy it. Cmd-click to select several notes. "
+        "Double-click to delete it. Right-click for the menu.");
 }
 
 void NoteComponent::mouseMove(const juce::MouseEvent& e) {

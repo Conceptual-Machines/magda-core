@@ -103,6 +103,23 @@ NimbusUI::NimbusUI() {
     add(kReverb, "Reverb");
     // kMode / kFreeze are discrete, drawn as clickable segments.
 
+    const auto help = [this](int index, const juce::String& text) {
+        auto& control = controls_[static_cast<size_t>(index)];
+        control.label->setTooltip(text);
+        control.slider->setTooltip(text);
+    };
+    help(kPosition, "Position: how far back in the recorded sound to play from");
+    help(kSize, "Size: the length of the grains. In Delay mode with Freeze on, the loop length");
+    help(kPitch, "Pitch: shifts the pitch of the processed sound, in semitones");
+    help(kDensity, "Density: how many grains play. In Granular mode, 50% plays none. "
+                   "Lower values space them evenly, higher values at random");
+    help(kTexture, "Texture: the shape of the grains, from hard to smooth edges. "
+                   "In Stretch and Delay modes, it filters the sound");
+    help(kDryWet, "Dry/Wet: the mix of the original and the processed sound");
+    help(kSpread, "Spread: how widely the grains spread in stereo, in Granular mode");
+    help(kFeedback, "Feedback: how much of the output goes back into the input");
+    help(kReverb, "Reverb: the amount of reverb");
+
     // Colour-group the grain controls (matches Materia's accents): Position and
     // Density in pink, Size and Texture in teal.
     auto colour = [this](int idx, juce::Colour c) {
@@ -338,6 +355,23 @@ void NimbusUI::mouseDown(const juce::MouseEvent& e) {
             return;
         }
     }
+}
+
+juce::String NimbusUI::getTooltip() {
+    static constexpr const char* kModeHelp[kNumModes] = {
+        "Granular: plays the sound as many short grains",
+        "Stretch: changes pitch and time with fewer artifacts",
+        "Delay: repeats the sound. With Freeze on, it loops a part of it",
+        "Spectral: splits the sound into frequencies and blurs them"};
+    const auto mouse = getMouseXYRelative();
+    if (freezeBtn_.contains(mouse))
+        return "Freeze: click to stop recording and keep playing the sound already recorded";
+    for (size_t i = 0; i < modeBtn_.size(); ++i)
+        if (modeBtn_[i].contains(mouse))
+            return kModeHelp[i];
+    if (cloudShown_ && grainArea_.contains(mouse))
+        return "Grain cloud: a sketch of the grains. It gets brighter with the input level";
+    return {};
 }
 
 void NimbusUI::layoutRow(juce::Rectangle<int> row, const std::vector<int>& indices) {

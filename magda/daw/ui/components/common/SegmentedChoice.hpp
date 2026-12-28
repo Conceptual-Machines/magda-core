@@ -20,6 +20,8 @@ class SegmentedChoice : public juce::Component, public juce::TooltipClient {
     }
     /// A single lit-or-not segment named @p label, for an Off / On choice.
     void setToggle(const juce::String& label);
+    /// Help for the whole choice, and optionally for each option, shown over that option.
+    void setHelp(const juce::String& help, const juce::StringArray& optionHelp = {});
     /// Width that fits every option.
     int getPreferredWidth() const;
     static int preferredWidthFor(const juce::StringArray& options);
@@ -34,6 +36,8 @@ class SegmentedChoice : public juce::Component, public juce::TooltipClient {
 
   private:
     juce::StringArray options_;
+    juce::String help_;
+    juce::StringArray optionHelp_;
     int selected_ = -1;
     bool toggle_ = false;
     juce::Rectangle<float> segmentBounds(int index) const;

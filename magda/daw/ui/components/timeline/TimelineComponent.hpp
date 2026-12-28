@@ -22,7 +22,9 @@ class TimelineController;
 
 // TimeDisplayMode and ArrangementSection are now defined in TimelineState.hpp
 
-class TimelineComponent : public juce::Component, public TimelineStateListener {
+class TimelineComponent : public juce::Component,
+                          public juce::TooltipClient,
+                          public TimelineStateListener {
   public:
     TimelineComponent();
     ~TimelineComponent() override;
@@ -94,6 +96,7 @@ class TimelineComponent : public juce::Component, public TimelineStateListener {
 
     // Mouse interaction
     void mouseDown(const juce::MouseEvent& event) override;
+    juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseDoubleClick(const juce::MouseEvent& event) override;

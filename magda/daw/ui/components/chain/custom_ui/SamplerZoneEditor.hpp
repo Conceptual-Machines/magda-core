@@ -21,7 +21,7 @@ namespace magda::daw::ui {
  * A zone's edges drag its key and velocity ranges and its body moves it; an edit is handed out
  * when the drag ends. The fields edit the selected zone as they change.
  */
-class SamplerZoneEditor : public juce::Component {
+class SamplerZoneEditor : public juce::Component, public juce::TooltipClient {
   public:
     using Zone = daw::audio::SamplerZoneSettings;
 
@@ -50,6 +50,7 @@ class SamplerZoneEditor : public juce::Component {
     void mouseUp(const juce::MouseEvent& e) override;
     void mouseMove(const juce::MouseEvent& e) override;
     bool keyPressed(const juce::KeyPress& key) override;
+    juce::String getTooltip() override;
 
   private:
     enum class Grab { None, Body, LowKey, HighKey, LowVelocity, HighVelocity };

@@ -402,6 +402,16 @@ void AutomationClipComponent::mouseEnter(const juce::MouseEvent& e) {
     repaint();
 }
 
+juce::String AutomationClipComponent::getTooltip() {
+    const int x = getMouseXYRelative().x;
+    if (isOnLeftEdge(x))
+        return "Drag to change where the automation clip starts.";
+    if (isOnRightEdge(x))
+        return "Drag to change where the automation clip ends.";
+    return "Drag to move the automation clip. Double-click to open its editor. Right-click for its "
+           "menu.";
+}
+
 void AutomationClipComponent::mouseMove(const juce::MouseEvent& e) {
     updateCursor(e.x);
 }

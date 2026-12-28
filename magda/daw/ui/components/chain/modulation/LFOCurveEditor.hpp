@@ -24,7 +24,9 @@ namespace magda {
  * feeds it mouse and key events, writes its results to the ModInfo, records one undo step per
  * gesture and draws its display list with the active theme.
  */
-class LFOCurveEditor : public juce::Component, private juce::Timer {
+class LFOCurveEditor : public juce::Component,
+                       public juce::SettableTooltipClient,
+                       private juce::Timer {
   public:
     LFOCurveEditor();
     ~LFOCurveEditor() override;
@@ -34,6 +36,12 @@ class LFOCurveEditor : public juce::Component, private juce::Timer {
         return modInfo_;
     }
     void setUndoTarget(const ChainNodePath& ownerPath, int modIndex);
+    const ChainNodePath& getUndoOwnerPath() const {
+        return undoOwnerPath_;
+    }
+    int getUndoModIndex() const {
+        return undoModIndex_;
+    }
 
     /// Follows another editor's drag: values only, no reload.
     void syncFromModInfo();
@@ -121,6 +129,9 @@ class LFOCurveEditor : public juce::Component, private juce::Timer {
     std::vector<CurvePointData> getCurvePoints() const {
         return core_.points();
     }
+    /// Whether the committed curve is this one, or this factory preset's.
+    bool showsCurve(const std::vector<CurvePointData>& points) const;
+    bool showsPreset(CurvePreset preset) const;
 
     void paint(juce::Graphics& g) override;
     void resized() override;
