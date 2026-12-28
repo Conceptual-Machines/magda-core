@@ -88,6 +88,10 @@ float CurvePointComponent::pointScale() const {
     return juce::jlimit(1.0f, 1.7f, static_cast<float>(parentEditor_->getHeight()) / 170.0f);
 }
 
+juce::String CurvePointComponent::getTooltip() {
+    return parentEditor_ != nullptr ? parentEditor_->pointTooltip() : juce::String();
+}
+
 void CurvePointComponent::mouseDown(const juce::MouseEvent& e) {
     if (parentEditor_)
         parentEditor_->grabKeyboardFocus();

@@ -91,6 +91,7 @@ const magda::KitRow* findKitRow(const std::vector<magda::KitRow>& rows, int note
 // DrumGridClipGrid - the actual grid that renders drum hits
 //==============================================================================
 class DrumGridClipGrid : public juce::Component,
+                         public juce::TooltipClient,
                          public magda::NoteGridHost,
                          public magda::ClipManagerListener {
   public:
@@ -771,6 +772,17 @@ class DrumGridClipGrid : public juce::Component,
         }
 
         juce::Component::mouseWheelMove(e, wheel);
+    }
+
+    juce::String getTooltip() override {
+        const int row = getMouseXYRelative().y / juce::jmax(1, rowHeight_);
+        if (!padRows_ || row < 0 || row >= static_cast<int>(padRows_->size()) ||
+            (*padRows_)[static_cast<size_t>(row)].isHeader)
+            return {};
+        if (magda::EditToolState::midiEditor().getTool() == magda::EditTool::Erase)
+            return "Erase: drag across notes to delete them.";
+        return "Click to add a note. Shift-drag to repeat it on each grid step. Drag to select "
+               "notes. Right-click for the menu.";
     }
 
     void mouseDown(const juce::MouseEvent& e) override {
@@ -1843,10 +1855,25 @@ class DrumGridClipGrid : public juce::Component,
 //==============================================================================
 // DrumGridRowLabels - left sidebar showing pad names
 //==============================================================================
-class DrumGridRowLabels : public juce::Component {
+class DrumGridRowLabels : public juce::Component, public juce::TooltipClient {
   public:
     DrumGridRowLabels() {
         setName("DrumGridRowLabels");
+    }
+
+    juce::String getTooltip() override {
+        const auto at = getMouseXYRelative();
+        const int row = getRowAtY(at.y);
+        if (row < 0 || !padRows_)
+            return {};
+        const auto& padRow = (*padRows_)[static_cast<size_t>(row)];
+        if (padRow.isHeader)
+            return "Click to show or hide the pads of this group.";
+        if (padRow.hasChain && getMuteButtonBounds(row).expanded(2).contains(at))
+            return "Mute the pad.";
+        if (getPlayButtonBounds(row).contains(at))
+            return "Click to hear the pad.";
+        return "Click to select the pad. Double-click to rename it. Right-click for the pad menu.";
     }
 
     void setPadRows(const std::vector<DrumGridClipContent::PadRow>* rows) {
@@ -2208,9 +2235,10 @@ class DrumGridRowLabels : public juce::Component {
 // DrumGridLabelDivider - thin vertical strip between row labels and the grid
 // that drags to resize the labels column.
 //==============================================================================
-class DrumGridLabelDivider : public juce::Component {
+class DrumGridLabelDivider : public juce::Component, public juce::SettableTooltipClient {
   public:
     DrumGridLabelDivider() {
+        setTooltip("Drag to change the width of the pad names.");
         setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
     }
 

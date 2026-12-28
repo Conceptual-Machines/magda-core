@@ -69,9 +69,13 @@
 #include "ui/components/mixer/RoutingSelector.hpp"
 #include "ui/components/pianoroll/NoteComponent.hpp"
 #include "ui/components/tracks/TrackHeadersPanel.hpp"
+#include "ui/panels/BottomPanel.hpp"
+#include "ui/panels/content/AutomationClipEditorContent.hpp"
 #include "ui/panels/content/DrumGridClipContent.hpp"
 #include "ui/panels/content/MediaExplorerContent.hpp"
+#include "ui/panels/content/PianoRollContent.hpp"
 #include "ui/panels/content/TrackChainContent.hpp"
+#include "ui/panels/content/WaveformEditorContent.hpp"
 #include "ui/panels/content/inspector/AutomationClipInspector.hpp"
 #include "ui/panels/content/inspector/AutomationPointInspector.hpp"
 #include "ui/panels/content/inspector/ClipInspector.hpp"
@@ -306,6 +310,10 @@ int runCheck() {
             checkControlsHaveHelp(mixer, missing);
         }
         checkViewHelp<MainView>(missing);
+        checkViewHelp<BottomPanel>(missing);
+        checkViewHelp<PianoRollContent>(missing);
+        checkViewHelp<DrumGridClipContent>(missing);
+        checkViewHelp<WaveformEditorContent>(missing);
         checkViewHelp<ModulatorEditorPanel>(missing);
         checkViewHelp<MacroEditorPanel>(missing);
         {

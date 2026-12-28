@@ -256,6 +256,17 @@ void ProgramChangeLaneComponent::paint(juce::Graphics& g) {
 // Mouse and keys
 // ============================================================================
 
+juce::String ProgramChangeLaneComponent::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (boundaryAt(at.x))
+        return "Drag to move the program change that starts here.";
+    if (handleAt(at))
+        return "Drag to move the program change. Double-click to edit it.";
+    if (insideClip(at.x))
+        return "Click to add a program change.";
+    return {};
+}
+
 void ProgramChangeLaneComponent::mouseMove(const juce::MouseEvent& e) {
     const bool onEdge = boundaryAt(e.x).has_value();
     const bool onHandle = !onEdge && handleAt(e.getPosition()).has_value();

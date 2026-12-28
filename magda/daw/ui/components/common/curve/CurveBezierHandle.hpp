@@ -19,7 +19,7 @@ class CurvePointComponent;
  * Connected to a parent point by a line. Dragging adjusts the curve shape.
  * When the parent handle is "linked", moving this handle mirrors the opposite handle.
  */
-class CurveBezierHandle : public juce::Component {
+class CurveBezierHandle : public juce::Component, public juce::TooltipClient {
   public:
     enum class HandleType { In, Out };
 
@@ -31,6 +31,7 @@ class CurveBezierHandle : public juce::Component {
     void resized() override;
 
     // Mouse interaction
+    juce::String getTooltip() override;
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;

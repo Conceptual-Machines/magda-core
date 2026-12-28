@@ -243,6 +243,8 @@
     "piano_roll": "Piano Roll",
     "waveform": "Waveform",
     "drum_grid": "Drum Grid",
+    "chord_clip": "Chord Clip",
+    "automation_clip": "Automation Clip",
     "properties": "Properties",
     "versions": "Versions",
     "add_tab": "Show a tab in this panel",

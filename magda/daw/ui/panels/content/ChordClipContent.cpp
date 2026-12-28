@@ -435,6 +435,22 @@ void ChordClipContent::commitBlockDrag() {
     repaint();
 }
 
+juce::String ChordClipContent::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (isOnLaneDivider(at))
+        return "Drag to change the height of the chord lane.";
+    if (at.y < chordRowTop() || at.y >= chordRowTop() + chordRowHeight() || at.x < chordLaneLeftX())
+        return {};
+    const int index = annotationIndexAtBeat(chordRowBeatForX(at.x));
+    if (index < 0)
+        return "Click to add a chord.";
+    if (dragModeForBlock(index, at.x) != BlockDrag::Move)
+        return "Drag to change the length of the chord.";
+    return "Click to hear the chord. Drag to move it. Alt-drag to copy it. Double-click to edit "
+           "it. "
+           "Right-click for the chord menu.";
+}
+
 void ChordClipContent::mouseMove(const juce::MouseEvent& e) {
     if (isOnLaneDivider(e.getPosition())) {
         setMouseCursor(juce::MouseCursor::UpDownResizeCursor);

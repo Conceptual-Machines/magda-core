@@ -895,6 +895,32 @@ void PianoRollGridComponent::mouseUp(const juce::MouseEvent& e) {
     }
 }
 
+juce::String PianoRollGridComponent::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (pendingChord_.active)
+        return "Click to set where the chord ends. Right-click to cancel.";
+    if (pitchExpressionMode_) {
+        if (hitTestExpressionPoint(at))
+            return "Drag to move the glide point. Shift-drag to stop between semitones. "
+                   "Double-click to delete it. Right-click to clear the glide.";
+        if (hitTestExpressionNote(at) || hitTestExpressionSegment(at))
+            return "Click to add a glide point. Alt-drag a line to bend it. Right-click to clear "
+                   "the glide.";
+    }
+    switch (EditToolState::midiEditor().getTool()) {
+        case EditTool::Pencil:
+            return "Pencil: drag to draw a note.";
+        case EditTool::Erase:
+            return "Erase: drag across notes to delete them.";
+        default:
+            break;
+    }
+    if (pitchExpressionMode_)
+        return "Pitch glide: click a note to add a glide point. Drag to select notes.";
+    return "Double-click to add a note. Alt-drag to draw a note. Drag to select notes. Right-click "
+           "for the menu.";
+}
+
 void PianoRollGridComponent::mouseMove(const juce::MouseEvent& e) {
     // Track the glide point under the mouse for the pitch value label
     if (pitchExpressionMode_) {

@@ -172,6 +172,7 @@ void AudioClipPropertiesContent::createControls() {
     clipSectionLabel_ = makeSectionLabel("Clip");
 
     warpToggle_ = makeToggle("WARP");
+    warpToggle_->setTooltip("Warp: use the warp markers to move points of the audio in time.");
     warpToggle_->onClick = [this]() {
         if (clipId_ == magda::INVALID_CLIP_ID)
             return;
@@ -240,7 +241,7 @@ void AudioClipPropertiesContent::createControls() {
     };
 
     reverseToggle_ = makeToggle("REV");
-    reverseToggle_->setTooltip("Reverse playback");
+    reverseToggle_->setTooltip("Play the audio backwards.");
     reverseToggle_->onClick = [this]() {
         if (clipId_ == magda::INVALID_CLIP_ID)
             return;
@@ -267,6 +268,8 @@ void AudioClipPropertiesContent::createControls() {
         magda::UndoManager::getInstance().executeCommand(
             std::make_unique<magda::SetClipSpeedRatioCommand>(clipId_, stretchValue_->getValue()));
     };
+    stretchValue_->setTooltip(
+        "Playback speed, from 0.25x to 4x. Drag up or down, or Alt-click to type.");
     addAndMakeVisible(*stretchValue_);
 
     modeLabel_ = makeLabel("Mode");
@@ -290,6 +293,8 @@ void AudioClipPropertiesContent::createControls() {
         magda::UndoManager::getInstance().executeCommand(
             std::make_unique<magda::SetClipStretchModeCommand>(clipId_, mode));
     };
+    stretchModeCombo_->setTooltip(
+        "The method that changes the length of the audio without a change of pitch.");
     addAndMakeVisible(*stretchModeCombo_);
 
     bpmLabel_ = makeLabel("BPM");
@@ -309,6 +314,7 @@ void AudioClipPropertiesContent::createControls() {
         magda::UndoManager::getInstance().executeCommand(
             std::make_unique<magda::SetSourceTempoCommand>(clipId_, newBPM));
     };
+    bpmValue_->setTooltip("Tempo of the audio file. Drag up or down, or Alt-click to type.");
     addAndMakeVisible(*bpmValue_);
 
     beatsLabel_ = makeLabel("Beats");
@@ -329,6 +335,8 @@ void AudioClipPropertiesContent::createControls() {
         magda::UndoManager::getInstance().executeCommand(
             std::make_unique<magda::SetSourceBeatCountCommand>(clipId_, newSourceBeats));
     };
+    beatsValue_->setTooltip("Length of the audio file in beats. A change here also changes BPM. "
+                            "Drag up or down, or Alt-click to type.");
     addAndMakeVisible(*beatsValue_);
 
     // ----- Source key root (mirrors clip inspector) -----
@@ -364,6 +372,7 @@ void AudioClipPropertiesContent::createControls() {
             event->keyRoot = root;
         magda::ClipManager::getInstance().forceNotifyClipPropertyChanged(clipId_);
     };
+    keyRootCombo_->setTooltip("Key of the audio file.");
     addAndMakeVisible(*keyRootCombo_);
 
     saveLibraryButton_ = std::make_unique<GlyphChip>("Save to library", GlyphChip::Glyph::Bookmark);
@@ -412,6 +421,8 @@ void AudioClipPropertiesContent::createControls() {
             std::make_unique<magda::SetClipPitchCommand>(
                 clipId_, static_cast<float>(pitchValue_->getValue())));
     };
+    pitchValue_->setTooltip(
+        "Pitch of the clip in semitones. Drag up or down, or Alt-click to type.");
     addAndMakeVisible(*pitchValue_);
 
     analogPitchToggle_ = makeToggle("ANALOG");
@@ -450,6 +461,8 @@ void AudioClipPropertiesContent::createControls() {
         magda::WarpMarkerManager::getInstance().setTransientSensitivity(
             clipId_, static_cast<float>(transientSensValue_->getValue()));
     };
+    transientSensValue_->setTooltip("How easily MAGDA finds transients. A higher value finds more "
+                                    "of them. Drag up or down, or Alt-click to type.");
     addAndMakeVisible(*transientSensValue_);
 
     // ===================== MIX SECTION =====================
@@ -467,6 +480,8 @@ void AudioClipPropertiesContent::createControls() {
             std::make_unique<magda::SetClipVolumeDBCommand>(
                 clipId_, static_cast<float>(volumeValue_->getValue())));
     };
+    volumeValue_->setTooltip(
+        "Volume of the clip, up to 0 dB. Drag up or down, or Alt-click to type.");
     addAndMakeVisible(*volumeValue_);
 
     gainLabel_ = makeLabel("Gain");
@@ -482,6 +497,8 @@ void AudioClipPropertiesContent::createControls() {
             std::make_unique<magda::SetClipGainDBCommand>(
                 clipId_, static_cast<float>(gainValue_->getValue())));
     };
+    gainValue_->setTooltip(
+        "Gain: makes the clip louder by up to 24 dB. Drag up or down, or Alt-click to type.");
     addAndMakeVisible(*gainValue_);
 
     panLabel_ = makeLabel("Pan");
@@ -495,6 +512,8 @@ void AudioClipPropertiesContent::createControls() {
         magda::UndoManager::getInstance().executeCommand(std::make_unique<magda::SetClipPanCommand>(
             clipId_, static_cast<float>(panValue_->getValue())));
     };
+    panValue_->setTooltip("Pan: the position of the clip between left and right. Drag up or down, "
+                          "or Alt-click to type.");
     addAndMakeVisible(*panValue_);
 }
 

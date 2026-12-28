@@ -30,7 +30,9 @@ class SvgButton;
  * adds one, an extension's lane included (#3639). MPE mode stacks the selected note's slide and
  * pressure. Forwards clip/zoom/scroll to all lanes.
  */
-class MidiDrawerComponent : public juce::Component, private juce::ChangeListener {
+class MidiDrawerComponent : public juce::Component,
+                            public juce::TooltipClient,
+                            private juce::ChangeListener {
   public:
     MidiDrawerComponent();
     ~MidiDrawerComponent() override;
@@ -100,6 +102,7 @@ class MidiDrawerComponent : public juce::Component, private juce::ChangeListener
 
     void resized() override;
     void paint(juce::Graphics& g) override;
+    juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
@@ -174,6 +177,8 @@ class MidiDrawerComponent : public juce::Component, private juce::ChangeListener
         return laneMode_ == LaneMode::MPE ? static_cast<int>(expressionLanes_.size()) : 1;
     }
     juce::Rectangle<int> getLaneRowBounds(int laneIndex) const;
+    /// The close button beside a lane's name.
+    juce::Rectangle<int> laneCloseBounds(int laneIndex) const;
 
     // Lane management
     void addCCTab(int ccNumber);
