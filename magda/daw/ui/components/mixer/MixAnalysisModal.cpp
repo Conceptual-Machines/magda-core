@@ -130,6 +130,7 @@ MixAnalysisModal::MixAnalysisModal(MixAnalysisService::Mode mode) : mode_(mode) 
                 svc.stopLiveCapture();
                 break;
             case State::Idle:
+            case State::Empty:
             case State::Results:
             case State::Error:
                 // (Re-)run this mode.
@@ -189,6 +190,9 @@ MixAnalysisModal::State MixAnalysisModal::deriveState() const {
         return State::Listening;
     if (svc.isBusy())
         return State::Loading;
+    // Before the cache too: its findings are of clips that are gone.
+    if (mode_ == MixAnalysisService::Mode::Offline && !MixAnalysisService::hasClipsToAnalyze())
+        return State::Empty;
     // Before the cache: a refused re-run says why instead of showing the old findings.
     if (svc.lastError().isNotEmpty())
         return State::Error;
@@ -220,6 +224,11 @@ void MixAnalysisModal::refresh() {
             statusLabel_.setText("Analysis stopped.", juce::dontSendNotification);
             primaryButton_.setButtonText(mode_ == MixAnalysisService::Mode::Live ? "Capture"
                                                                                  : "Analyze");
+            break;
+        case State::Empty:
+            statusLabel_.setText("Nothing to analyze yet. Add a clip to the arrangement first.",
+                                 juce::dontSendNotification);
+            primaryButton_.setButtonText("Analyze");
             break;
         case State::Loading:
             statusLabel_.setText(svc.progressText().isNotEmpty() ? svc.progressText()

@@ -7,6 +7,7 @@
 #include "../audio/analysis/OfflineMixAnalysis.hpp"
 #include "../engine/AudioEngine.hpp"
 #include "../project/ProjectManager.hpp"
+#include "ClipManager.hpp"
 #include "SelectionManager.hpp"
 #include "TrackManager.hpp"
 #include "TrackMeasurementManager.hpp"
@@ -77,6 +78,12 @@ void MixAnalysisService::setBusy(bool busy, Mode mode) {
 void MixAnalysisService::runOffline() {
     if (busy_ || capturing_)
         return;
+
+    if (!hasClipsToAnalyze()) {
+        lastError_.clear();
+        listeners_.call(&Listener::mixAnalysisChanged);
+        return;
+    }
 
     auto* engine = TrackManager::getInstance().getAudioEngine();
     if (engine == nullptr || !engine->hasActiveEdit()) {
@@ -229,6 +236,10 @@ void MixAnalysisService::stopLiveCapture() {
     lastError_.clear();
     store(Mode::Live, std::move(input));
     listeners_.call(&Listener::mixAnalysisChanged);
+}
+
+bool MixAnalysisService::hasClipsToAnalyze() {
+    return ClipManager::getInstance().countArrangementClips() > 0;
 }
 
 juce::String MixAnalysisService::scopeDescription() {

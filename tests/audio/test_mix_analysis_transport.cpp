@@ -11,6 +11,9 @@
 
 #include "../TestAudioEngine.hpp"
 #include "magda/daw/audio/analysis/OfflineMixAnalysis.hpp"
+#include "magda/daw/core/ClipManager.hpp"
+#include "magda/daw/core/MixAnalysisService.hpp"
+#include "magda/daw/core/TrackManager.hpp"
 
 using magda::daw::audio::OfflineMixAnalysis;
 
@@ -79,4 +82,29 @@ TEST_CASE("Analysing the mix resumes playback only if it was playing", "[mix-ana
         analyse(engine);
         CHECK(engine.resumes == std::vector<bool>{playing});
     }
+}
+
+TEST_CASE("Analysing a project with no clips is not an error", "[mix-analysis]") {
+    juce::ScopedJuceInitialiser_GUI gui;
+    auto& tracks = magda::TrackManager::getInstance();
+    auto& clips = magda::ClipManager::getInstance();
+    auto& service = magda::MixAnalysisService::getInstance();
+    clips.clearAllClips();
+    tracks.clearAllTracks();
+    const auto track = tracks.createTrack("A", magda::TrackType::Media);
+
+    service.runOffline();
+    CHECK_FALSE(magda::MixAnalysisService::hasClipsToAnalyze());
+    CHECK_FALSE(service.isBusy());
+    CHECK(service.lastError().isEmpty());
+
+    // With a clip it goes on to the engine, and here there is none.
+    clips.createMidiClipBeats(track, 0.0, 4.0);
+    service.runOffline();
+    CHECK(magda::MixAnalysisService::hasClipsToAnalyze());
+    CHECK(service.lastError().isNotEmpty());
+
+    service.clearLastError();
+    clips.clearAllClips();
+    tracks.clearAllTracks();
 }
