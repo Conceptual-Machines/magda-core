@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "magda/daw/engine/host/OfflineRenderModel.hpp"
 #include "plan/TrackRouting.hpp"
@@ -200,6 +201,29 @@ TEST_CASE("Rendering without plugins empties the chains and the faders with them
     CHECK(source->volume == 1.0f);
     CHECK(narrowed.master.chain.fxChainElements.empty());
     CHECK(narrowed.automation.empty());
+}
+
+TEST_CASE("A mix render leaves out the master's post-FX and keeps its inserts and fader",
+          "[engine][offline][3833]") {
+    // The master's stage is before its fader whatever the switch says.
+    const bool postFader = GENERATE(true, false);
+
+    auto model = project();
+    model.master.chain.fxChainElements.emplace_back(device(20, false));
+    model.master.chain.postFxChainElements.push_back({.device = device(21, false)});
+    model.master.chain.postFxPostFader = postFader;
+
+    const auto narrowed = narrowForRender(std::move(model), {});
+
+    CHECK(narrowed.master.chain.postFxChainElements.empty());
+    REQUIRE(narrowed.master.chain.fxChainElements.size() == 1);
+    CHECK(magda::getDevice(narrowed.master.chain.fxChainElements[0]).id == 20);
+    CHECK(narrowed.master.volume == 0.5f);
+    CHECK(narrowed.master.pan == -0.25f);
+
+    const auto* source = find(narrowed, 1);
+    REQUIRE(source != nullptr);
+    CHECK(source->chain.postFxChainElements.size() == 1);
 }
 
 TEST_CASE("Rendering without the master's plugins ignores the master's mute",

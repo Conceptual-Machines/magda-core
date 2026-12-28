@@ -168,6 +168,9 @@ OfflineRenderModel narrowForRender(OfflineRenderModel model, const OfflineRender
     if (hasHardwareOutput(model.master.audioOutputDevice))
         model.master.audioOutputDevice.clear();
 
+    // The master's post-FX is for the listener only: a reference track, an analyser (#3833).
+    model.master.chain.postFxChainElements.clear();
+
     // The mix as it reaches the master: the master's mute is what is heard, not what is rendered.
     if (!request.useMasterPlugins) {
         removePlugins(model.master.chain);

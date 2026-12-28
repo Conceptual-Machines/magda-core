@@ -33,7 +33,7 @@ struct OfflineRenderModel {
  * arrangement, with no session slots. A chain the request renders without
  * plugins loses its fader too, except in a stem. A freeze cuts its track at the
  * fader, unmuted, and clears every solo. A stem sends its track alone to the
- * master, and clears every solo.
+ * master, and clears every solo. The master's post-FX never renders.
  */
 OfflineRenderModel narrowForRender(OfflineRenderModel model, const OfflineRenderRequest& request);
 
