@@ -498,6 +498,19 @@ juce_add_gui_app(magda_daw_app
                 <string>mgd_doc_icon</string>
             </dict>
         </array>
+        <key>CFBundleURLTypes</key>
+        <array>
+            <dict>
+                <key>CFBundleURLName</key>
+                <string>MAGDA Link</string>
+                <key>CFBundleTypeRole</key>
+                <string>Viewer</string>
+                <key>CFBundleURLSchemes</key>
+                <array>
+                    <string>magda</string>
+                </array>
+            </dict>
+        </array>
     </dict></plist>"
 )
 

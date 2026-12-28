@@ -34,6 +34,8 @@
 #include "core/AppPaths.hpp"
 #include "core/ClipManager.hpp"
 #include "core/Config.hpp"
+#include "core/InstanceInbox.hpp"
+#include "core/LaunchCommand.hpp"
 #include "core/ModulatorEngine.hpp"
 #include "core/PluginPreferences.hpp"
 #include "core/PresetManager.hpp"
@@ -47,6 +49,7 @@
 #include "engine/AudioEngine.hpp"
 #include "engine/PluginService.hpp"
 #include "extensions/Extension.hpp"
+#include "extensions/LinkRouter.hpp"
 #include "magda/scripting/LuaController.hpp"
 #include "magda/scripting/LuaScriptStore.hpp"
 #include "media_db/MediaDbContext.hpp"
@@ -140,6 +143,12 @@ class MagdaDAWApplication : public JUCEApplication {
     // initialise() runs; JUCE still calls shutdown() on it. Latched early so a
     // failed engine init still gets the full teardown.
     bool runningAsApp_ = false;
+    // Set once the startup project is in place; a file opened earlier waits in pendingProject_.
+    bool startupFinished_ = false;
+    juce::File pendingProject_;
+#if JUCE_LINUX || JUCE_BSD
+    std::unique_ptr<magda::InstanceInbox> instanceInbox_;
+#endif
 
   public:
     /** Convenience accessor used by the free functions in scripting_app.hpp. */
@@ -207,12 +216,31 @@ class MagdaDAWApplication : public JUCEApplication {
 #if MAGDA_ALLOW_MULTIPLE_INSTANCES
         return true;
 #else
+        // JUCE asks this just before it hands the command line to the running instance.
+        magda::allowRunningInstanceToTakeFocus();
+    #if JUCE_LINUX || JUCE_BSD
+        magda::InstanceInbox::send(magda::InstanceInbox::defaultSocket(),
+                                   getCommandLineParameters());
+    #endif
         return false;
 #endif
     }
 
     void initialise(const String& commandLine) override {
         runningAsApp_ = true;
+
+#if (JUCE_LINUX || JUCE_BSD) && !MAGDA_ALLOW_MULTIPLE_INSTANCES
+        instanceInbox_ = std::make_unique<magda::InstanceInbox>(
+            magda::InstanceInbox::defaultSocket(), [](const juce::String& line) {
+                juce::MessageManager::callAsync([line] {
+                    if (auto* app = getMagdaInstance())
+                        app->anotherInstanceStarted(line);
+                });
+            });
+#endif
+        // Queued before any link a later launch sends.
+        if (const auto link = magda::linkFromCommandLine(commandLine); link.isNotEmpty())
+            magda::extensions::LinkRouter::getInstance().open(link);
 
         // 0. Configurable user-data paths. Two-phase resolution (issue:
         //    custom data dir).
@@ -262,7 +290,7 @@ class MagdaDAWApplication : public JUCEApplication {
         for (const auto& id : magda::extensions::loadedExtensionIds())
             juce::Logger::writeToLog("[extensions] Loaded " + id);
         juce::Logger::writeToLog("OS: " + juce::SystemStats::getOperatingSystemName());
-        juce::Logger::writeToLog("Command line: " + commandLine);
+        juce::Logger::writeToLog("Command line: " + magda::commandLineForLog(commandLine));
         juce::Logger::writeToLog(
             "Data dir: " + magda::paths::dataDir().getFullPathName() +
             (magda::paths::dataDirOverriddenByEnv() ? " (MAGDA_DATA_DIR override)" : ""));
@@ -564,15 +592,21 @@ class MagdaDAWApplication : public JUCEApplication {
             magda::ProjectManager::cleanupStaleTempDirectories();
         }
 
-        // Open project file if passed on command line (e.g. double-click .mgd in file manager)
-        auto cmdLine = getCommandLineParameters();
-        if (!untitledRecoverySucceeded && cmdLine.isNotEmpty()) {
-            auto filePath = cmdLine.unquoted().trim();
-            juce::File projectFile(filePath);
-            if (projectFile.existsAsFile() && projectFile.hasFileExtension("mgd")) {
-                juce::Logger::writeToLog("Opening project from command line: " + filePath);
-                mainWindow_->openProjectFile(projectFile);
-            }
+        // Open the project the launch asked for (e.g. double-click .mgd in file manager). macOS
+        // sends it to anotherInstanceStarted(), not on the command line.
+        startupFinished_ = true;
+        const auto projectFile =
+            pendingProject_ != juce::File()
+                ? pendingProject_
+                : magda::projectFileFromCommandLine(getCommandLineParameters());
+        // A handler may edit the project, which would make a load in progress fail.
+        const auto startLinks = [] { magda::extensions::LinkRouter::getInstance().start(); };
+        if (!untitledRecoverySucceeded && projectFile != juce::File()) {
+            juce::Logger::writeToLog("Opening project from command line: " +
+                                     projectFile.getFullPathName());
+            mainWindow_->openProjectFile(projectFile, startLinks);
+        } else {
+            startLinks();
         }
 
         juce::Logger::writeToLog("=== MAGDA is ready! ===");
@@ -612,6 +646,10 @@ class MagdaDAWApplication : public JUCEApplication {
         }
 
         initTimer_.reset();
+#if JUCE_LINUX || JUCE_BSD
+        instanceInbox_.reset();
+#endif
+        startupFinished_ = false;  // Nothing more can open; the window is going.
         DBG("=== SHUTDOWN START ===");
 
         if (modelLoadThread_.joinable())
@@ -701,23 +739,32 @@ class MagdaDAWApplication : public JUCEApplication {
     }
 
     void anotherInstanceStarted(const String& commandLine) override {
-        // Another instance was launched with a file path (e.g. double-click .mgd while app is
-        // running). It has already quit, having handed us its command line, so this is the
-        // only chance to act on the file. openProjectFile() goes through
-        // ProjectManager::loadProjectAsync, which prompts on unsaved changes.
-        juce::Logger::writeToLog("Another instance started, command line: " + commandLine);
-        if (mainWindow_ == nullptr)
-            return;
+        // A second launch that has already quit, or on macOS any file or link the system opens,
+        // including the one that started this process. This is the only chance to act on it.
+        juce::Logger::writeToLog("Asked to open: " + magda::commandLineForLog(commandLine));
 
         // The process that would have put a window on screen has just exited, so raise
         // ours instead. Unconditional: a bare relaunch carries no file and would
         // otherwise look like the launch did nothing at all.
-        mainWindow_->toFront(true);
+        if (mainWindow_ != nullptr) {
+            if (mainWindow_->isMinimised())
+                mainWindow_->setMinimised(false);
+            mainWindow_->toFront(true);
+        }
 
-        auto filePath = commandLine.unquoted().trim();
-        juce::File projectFile(filePath);
-        if (projectFile.existsAsFile() && projectFile.hasFileExtension("mgd"))
+        if (const auto link = magda::linkFromCommandLine(commandLine); link.isNotEmpty()) {
+            magda::extensions::LinkRouter::getInstance().open(link);
+            return;
+        }
+
+        const auto projectFile = magda::projectFileFromCommandLine(commandLine);
+        if (projectFile == juce::File())
+            return;
+        // openProjectFile() prompts on unsaved changes.
+        if (startupFinished_)
             mainWindow_->openProjectFile(projectFile);
+        else
+            pendingProject_ = projectFile;
     }
 
     void systemRequestedQuit() override {

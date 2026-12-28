@@ -61,7 +61,8 @@ struct AppContext {
  * @brief A part of the app built outside this repository.
  *
  * Created before the splash, so edition() is read for it. onStartup() runs once the
- * main window and Remote API exist and onShutdown() before either is destroyed.
+ * main window and Remote API exist and onShutdown() before either is destroyed. A handler for
+ * magda:// links goes in LinkRouter from onStartup().
  */
 class Extension {
   public:

@@ -3,7 +3,9 @@
 
 #include <memory>
 
+#include "core/LaunchCommand.hpp"
 #include "extensions/Extension.hpp"
+#include "extensions/LinkRouter.hpp"
 #include "ui/windows/CommandIDs.hpp"
 #include "ui/windows/MenuManager.hpp"
 
@@ -16,7 +18,7 @@ constexpr juce::CommandID kStubCommand = CommandIDs::firstExtensionCommand;
 
 /**
  * @brief Proves the extension hooks link and run. It is built only in CI, where it adds a menu,
- *        a Help item and a command (#3076).
+ *        a Help item, a command (#3076) and a magda://stub link handler (#3849).
  */
 class StubExtension final : public Extension, private juce::ApplicationCommandTarget {
   public:
@@ -32,9 +34,13 @@ class StubExtension final : public Extension, private juce::ApplicationCommandTa
         });
         helpItems_ = menus.addItems(Menu::Help, MenuSection::End,
                                     [](MenuItems& items) { items.addCommandItem(kStubCommand); });
+        LinkRouter::getInstance().addHandler("stub", [](const juce::URL& link) {
+            juce::Logger::writeToLog("[stub] link " + linkForLog(link.toString(false)));
+        });
     }
 
     void onShutdown() override {
+        LinkRouter::getInstance().removeHandler("stub");
         auto& menus = MenuManager::getInstance();
         menus.removeContribution(helpItems_);
         menus.removeContribution(menu_);

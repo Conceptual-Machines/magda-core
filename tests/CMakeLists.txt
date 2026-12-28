@@ -45,6 +45,7 @@ set(TEST_SOURCES
     extensions/test_mode_inspector_section.cpp
     extensions/test_mode_corner.cpp
     extensions/test_extensions.cpp
+    extensions/test_link_router.cpp
     extensions/test_track_row_extensions.cpp
     extensions/test_rack_view_extensions.cpp
     extensions/test_transport_extensions.cpp
@@ -514,6 +515,8 @@ set(TEST_SOURCES
     audio/test_demucs_separator.cpp
     audio/test_spleeter_separator.cpp
     core/test_addressed_parameters.cpp
+    core/test_instance_inbox.cpp
+    core/test_launch_command.cpp
     core/test_midi_clock_config.cpp
     core/test_device_parameter_list.cpp
     core/test_device_info_predicates.cpp
