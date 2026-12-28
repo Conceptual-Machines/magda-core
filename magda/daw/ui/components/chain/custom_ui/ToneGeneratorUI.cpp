@@ -14,6 +14,7 @@ ToneGeneratorUI::ToneGeneratorUI() {
         writeParameter(Tone::kWaveformParamIndex, static_cast<float>(index));
         refreshNoiseColor();
     };
+    waveform_.setHelp("Waveform: the shape of the tone, or noise");
     addAndMakeVisible(waveform_);
 
     noiseColor_.setOptions({"White", "Pink", "Brown"});
@@ -21,6 +22,9 @@ ToneGeneratorUI::ToneGeneratorUI() {
     noiseColor_.onChange = [this](int index) {
         writeParameter(Tone::kNoiseColorParamIndex, static_cast<float>(index));
     };
+    noiseColor_.setHelp({}, {"White: noise with equal level at every frequency",
+                             "Pink: noise that gets softer toward the high frequencies",
+                             "Brown: noise with even softer high frequencies than pink"});
     addAndMakeVisible(noiseColor_);
 
     transportOnly_.setToggle("Transport only");
@@ -28,6 +32,7 @@ ToneGeneratorUI::ToneGeneratorUI() {
     transportOnly_.onChange = [this](int index) {
         writeParameter(Tone::kTransportOnlyParamIndex, static_cast<float>(index));
     };
+    transportOnly_.setHelp("Transport only: plays the tone only while the transport runs");
     addAndMakeVisible(transportOnly_);
     style_ = resolveControlStyle();
     magda::Config::getInstance().addListener(this);

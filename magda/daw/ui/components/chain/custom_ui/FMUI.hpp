@@ -26,7 +26,7 @@ namespace magda::daw::ui {
  * tabs (#3201). The sidebar can hide each one. Every slot keeps a LinkableTextSlider, hidden
  * where a segmented choice, combo or toggle shows it, so linking reaches all of them.
  */
-class FMUI : public juce::Component {
+class FMUI : public juce::Component, public juce::TooltipClient {
   public:
     FMUI();
     ~FMUI() override;
@@ -40,6 +40,7 @@ class FMUI : public juce::Component {
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
     /// Show or hide each panel; the device's width follows preferredWidth().
     void setPanelsShown(bool opsShown, bool matrixShown, bool filterShown);
@@ -111,6 +112,7 @@ class FMUI : public juce::Component {
     void layoutFilterPanel();
     void layoutEnvelope(juce::Rectangle<int> area, AdsrGraph& graph, int adsrBase);
     void styleControls();
+    void setHelpTexts();
 
     // Write a choice slot from its segment, combo or toggle.
     void setChoiceSlot(int slot, int value);

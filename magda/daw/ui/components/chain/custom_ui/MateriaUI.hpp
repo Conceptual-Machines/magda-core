@@ -33,7 +33,7 @@ namespace magda::daw::ui {
  * drawn as placeholders in this pass; the live viz + meter need an audio tap
  * (tracked separately).
  */
-class MateriaUI : public juce::Component {
+class MateriaUI : public juce::Component, public juce::TooltipClient {
   public:
     MateriaUI();
     ~MateriaUI() override;
@@ -50,6 +50,7 @@ class MateriaUI : public juce::Component {
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void lookAndFeelChanged() override;
 

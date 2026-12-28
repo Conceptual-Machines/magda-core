@@ -23,19 +23,27 @@
 #include "core/TrackCommands.hpp"
 #include "core/TrackManager.hpp"
 #include "core/UndoManager.hpp"
+#include "devices/keys/KeysModel.hpp"
 #include "ui/components/chain/ChainPanel.hpp"
 #include "ui/components/chain/DeviceSlotComponent.hpp"
 #include "ui/components/chain/RackComponent.hpp"
 #include "ui/components/chain/compiled/CompiledEqBandLayout.hpp"
 #include "ui/components/chain/compiled/CompiledFilterCurveView.hpp"
 #include "ui/components/chain/compiled/CompiledMultibandBandLayout.hpp"
+#include "ui/components/chain/custom_ui/FMUI.hpp"
 #include "ui/components/chain/custom_ui/FaustMeterPanel.hpp"
 #include "ui/components/chain/custom_ui/FaustUI.hpp"
+#include "ui/components/chain/custom_ui/HaloUI.hpp"
+#include "ui/components/chain/custom_ui/ImpulseResponseUI.hpp"
+#include "ui/components/chain/custom_ui/MateriaUI.hpp"
+#include "ui/components/chain/custom_ui/NimbusUI.hpp"
 #include "ui/components/chain/custom_ui/PianoKeyboardPanel.hpp"
 #include "ui/components/chain/custom_ui/PolyStepSequencerUI.hpp"
 #include "ui/components/chain/custom_ui/PolySynthUI.hpp"
 #include "ui/components/chain/custom_ui/SamplerUI.hpp"
+#include "ui/components/chain/custom_ui/SpectralFxUI.hpp"
 #include "ui/components/chain/custom_ui/StepSequencerUI.hpp"
+#include "ui/components/chain/custom_ui/StruckInstrumentUI.hpp"
 #include "ui/components/chain/layout/CompiledFaustDeviceLayout.hpp"
 #include "ui/components/chain/layout/FaceplateBelowGeometry.hpp"
 #include "ui/components/chain/layout/FaustDeviceLayout.hpp"
@@ -126,8 +134,8 @@ int visibleValuesWithHelp(juce::Component& parent) {
     return values;
 }
 /// Every value a device faceplate shows has help for the info line (#3650).
-template <typename Faceplate> void checkHelpText() {
-    Faceplate faceplate;
+template <typename Faceplate, typename... Args> void checkHelpText(Args&&... args) {
+    Faceplate faceplate(std::forward<Args>(args)...);
     faceplate.setSize(960, 320);
     int values = visibleValuesWithHelp(faceplate);
     // A choice can be the faceplate's tabs, each with values of its own.
@@ -166,6 +174,16 @@ int main() {
         checkHelpText<PolySynthUI>();
         checkHelpText<StepSequencerUI>();
         checkHelpText<PolyStepSequencerUI>();
+        checkHelpText<FMUI>();
+        checkHelpText<HaloUI>();
+        checkHelpText<MateriaUI>();
+        checkHelpText<NimbusUI>();
+        checkHelpText<SpectralFxUI>();
+        checkHelpText<ImpulseResponseUI>();
+        for (const auto* id : {"magda_marimba", "magda_djembe", "magda_bell"})
+            checkHelpText<StruckInstrumentUI>(juce::String(id));
+        for (const auto& descriptor : devices::keys::descriptors())
+            check(!descriptor.tooltip.empty(), "a Keys parameter has no help text");
 
         auto& tracks = TrackManager::getInstance();
         auto& selection = SelectionManager::getInstance();
@@ -665,6 +683,8 @@ int main() {
             model.isInstrument = true;
             for (int i = 0; i < piano->hostSlotCount(); ++i) {
                 const auto& slot = piano->hostSlotInfo(i);
+                check(piano->parameterInfo(i).tooltip.isNotEmpty(),
+                      "a Pianoforte control has no help text");
                 ParameterInfo info;
                 info.paramIndex = i;
                 info.name = slot.name;
