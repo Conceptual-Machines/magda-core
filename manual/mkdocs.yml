@@ -64,6 +64,7 @@ nav:
   - Mixer View: mixer-view.md
   - Recording & Comping: recording-comping.md
   - Exporting: exporting.md
+  - Project Versions: project-versions.md
   - Chord Track: chord-track.md
   - Working with AI: working-with-ai.md
   - Panels:
@@ -86,12 +87,15 @@ nav:
           - Chord Engine: devices/chord-engine.md
           - Step Sequencer: devices/step-sequencer.md
           - Poly Sequencer: devices/poly-sequencer.md
+          - Key: devices/midi-key.md
+          - MIDI Filter: devices/midi-filter.md
       - Instruments:
           - Poly Synth: devices/poly-synth.md
           - FM0: devices/fm0.md
           - Drum Kit: devices/drum-kit.md
           - Physical Models: devices/physical-models.md
           - Pianoforte: devices/pianoforte.md
+          - Keys: devices/keys.md
           - Mutable Ports: devices/mutable.md
           - Drum Grid: devices/drum-grid.md
           - Sampler: devices/sampler.md

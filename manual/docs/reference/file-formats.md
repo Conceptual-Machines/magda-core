@@ -22,6 +22,10 @@ Beside each `.mgd` file sits its media folder, `<Project>_Media/`. It holds:
 
 Audio you import stays where it is on disk until you collect it, so move or archive the media folder together with the `.mgd` file.
 
+### Versions folder
+
+A project with [versions](../project-versions.md) also has a `<Project>_Versions/` folder beside its `.mgd` file. The project does not open without it, so keep the two together when you move, copy or back up the project.
+
 ### Older projects
 
 A project saved with a 0.x version of MAGDA opens with a prompt to save it as a new v1 project, beside the original. A project saved with v1 may not open correctly in v0. See [Project Migrations](project-migrations.md) for the prompt and for what changes when an older project opens.
