@@ -492,7 +492,7 @@ void WaveformGridComponent::paintTakeLanes(juce::Graphics& g, const magda::ClipI
 
         // Lane label + separator.
         g.setColour(active ? juce::Colours::white : juce::Colours::white.withAlpha(0.55f));
-        g.setFont(juce::Font(juce::FontOptions(11.0f)));
+        g.setFont(FontManager::getInstance().getUIFont(11.0f));
         g.drawText("Take " + juce::String(i + 1),
                    juce::Rectangle<int>(clipStartX + 6, laneY + 2, 80, 14),
                    juce::Justification::centredLeft, true);

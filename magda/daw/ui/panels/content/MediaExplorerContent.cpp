@@ -2377,7 +2377,7 @@ void MediaExplorerContent::mouseDrag(const juce::MouseEvent& e) {
             g.fillRoundedRectangle(0.0f, 0.0f, static_cast<float>(width),
                                    static_cast<float>(height), 4.0f);
             g.setColour(juce::Colours::white);
-            g.setFont(13.0f);
+            g.setFont(FontManager::getInstance().getUIFont(13.0f));
             for (int i = 0; i < maxRows; ++i) {
                 g.drawText(juce::File(paths[i]).getFileName(), 8, 3 + i * rowH, width - 16, rowH,
                            juce::Justification::centredLeft, true);

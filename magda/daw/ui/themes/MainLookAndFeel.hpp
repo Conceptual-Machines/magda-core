@@ -5,10 +5,12 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cmath>
 #include <utility>
 
 #include "ActiveTheme.hpp"
 #include "FontManager.hpp"
+#include "LocalizedText.hpp"
 #include "ThemedComboBox.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
 
@@ -20,6 +22,37 @@ class MainLookAndFeel : public juce::LookAndFeel_V4 {
 
     MainLookAndFeel() = default;
     ~MainLookAndFeel() override = default;
+
+    /// JUCE asks the default look for every typeface, so text that names no font gets the UI one.
+    juce::Typeface::Ptr getTypefaceForFont(const juce::Font& font) override {
+        if (font.getTypefaceName() == juce::Font::getDefaultSansSerifFontName())
+            if (auto typeface = FontManager::getInstance().getDefaultTypeface(font.isBold()))
+                return typeface;
+        return juce::LookAndFeel_V4::getTypefaceForFont(font);
+    }
+
+    // JUCE lays tooltips out in a font of its own, so both the size and the drawing are replaced.
+    juce::Rectangle<int> getTooltipBounds(const juce::String& text, juce::Point<int> screenPos,
+                                          juce::Rectangle<int> parentArea) override {
+        const auto layout = layoutTooltip(text, juce::Colours::black);
+        const int w = static_cast<int>(std::ceil(layout.getWidth())) + 14;
+        const int h = static_cast<int>(std::ceil(layout.getHeight())) + 6;
+        const bool leftOf = screenPos.x > parentArea.getCentreX();
+        const bool above = screenPos.y > parentArea.getCentreY();
+        return juce::Rectangle<int>(leftOf ? screenPos.x - (w + 12) : screenPos.x + 24,
+                                    above ? screenPos.y - (h + 6) : screenPos.y + 6, w, h)
+            .constrainedWithin(parentArea);
+    }
+
+    void drawTooltip(juce::Graphics& g, const juce::String& text, int width, int height) override {
+        constexpr float kCornerSize = 5.0f;
+        const auto bounds = juce::Rectangle<int>(width, height).toFloat();
+        g.setColour(findColour(juce::TooltipWindow::backgroundColourId));
+        g.fillRoundedRectangle(bounds, kCornerSize);
+        g.setColour(findColour(juce::TooltipWindow::outlineColourId));
+        g.drawRoundedRectangle(bounds.reduced(0.5f), kCornerSize, 1.0f);
+        layoutTooltip(text, findColour(juce::TooltipWindow::textColourId)).draw(g, bounds);
+    }
 
     juce::Font getPopupMenuFont() override {
         return FontManager::getInstance().getUIFont(13.0f);
@@ -145,6 +178,17 @@ class MainLookAndFeel : public juce::LookAndFeel_V4 {
     }
 
   private:
+    static juce::TextLayout layoutTooltip(const juce::String& text, juce::Colour colour) {
+        constexpr float kMaxWidth = 400.0f;
+        juce::TextLayout layout;
+        layout.createLayoutWithBalancedLineLengths(
+            daw::ui::makeLocalizedTextRuns(text, FontManager::getInstance().getUIFontMedium(13.0f),
+                                           colour, juce::Justification::centred,
+                                           juce::AttributedString::WordWrap::byChar),
+            kMaxWidth);
+        return layout;
+    }
+
     class GlyphButton : public juce::Button {
       public:
         GlyphButton(const juce::String& name, juce::Colour c, juce::Path normal, juce::Path toggled)

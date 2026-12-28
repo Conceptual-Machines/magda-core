@@ -39,6 +39,7 @@
 #include "../themes/ActiveTheme.hpp"
 #include "../themes/DialogLookAndFeel.hpp"
 #include "../themes/FileBrowserLookAndFeel.hpp"
+#include "../themes/FontManager.hpp"
 #include "../themes/MixerMetrics.hpp"
 #include "../themes/SettingsLookAndFeel.hpp"
 #include "../themes/SmallButtonLookAndFeel.hpp"
@@ -141,7 +142,7 @@ class MainWindow::MainComponent::LoadingOverlay : public juce::Component, privat
 
         // Message text
         g.setColour(juce::Colours::white.withAlpha(alpha_));
-        g.setFont(12.0f);
+        g.setFont(FontManager::getInstance().getUIFont(12.0f));
         g.drawFittedText(message_, notificationBounds.reduced(8, 4),
                          juce::Justification::centredLeft, 2);
     }
@@ -461,6 +462,9 @@ void MainWindow::applyFontFromConfig() {
         return;
     appliedFontFamily_ = family;
     appliedFontScale_ = scale;
+
+    // JUCE keeps the typeface it resolved for text that names no font.
+    juce::Typeface::clearTypefaceCache();
 
     // FontManager resolves the family and scale live; broadcast a look-and-feel
     // change so every component re-fetches its fonts and repaints. Components

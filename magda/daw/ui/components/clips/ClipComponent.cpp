@@ -1356,7 +1356,7 @@ void ClipComponent::paintVolumeLine(juce::Graphics& g, const ClipInfo& clip,
             dbText = juce::String(clip.volumeDB, 1) + " dB";
         // At the right, above the line or else below it, clear of the header and the handle;
         // not drawn where it fits neither way.
-        const juce::Font font(juce::FontOptions(10.0f));
+        const auto font = FontManager::getInstance().getUIFont(10.0f);
         const int textWidth = juce::GlyphArrangement::getStringWidthInt(font, dbText) + 2;
         constexpr int textHeight = 14;
         const auto handle =

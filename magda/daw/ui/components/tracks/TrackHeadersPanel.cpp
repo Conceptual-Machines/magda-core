@@ -1505,13 +1505,13 @@ void TrackHeadersPanel::paint(juce::Graphics& g) {
                 g.fillRoundedRectangle(badge.toFloat(), 4.0f);
                 g.setColour(juce::Colours::deepskyblue.withAlpha(0.95f));
                 g.drawRoundedRectangle(badge.toFloat(), 4.0f, 1.5f);
-                g.setFont(juce::Font(juce::FontOptions(17.0f).withStyle("Bold")));
+                g.setFont(FontManager::getInstance().getUIFontBold(17.0f));
                 g.drawFittedText("+", badge, juce::Justification::centred, 1);
                 textArea.removeFromLeft(6);
             }
 
             g.setColour(isNewTrackDropTarget ? juce::Colours::white : tint.brighter(0.4f));
-            g.setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
+            g.setFont(FontManager::getInstance().getUIFontBold(13.0f));
             const auto detail =
                 i < ghostHeaderDetailLabels_.size() ? ghostHeaderDetailLabels_[i] : juce::String();
             if (detail.isNotEmpty()) {
@@ -1519,7 +1519,7 @@ void TrackHeadersPanel::paint(juce::Graphics& g) {
                 g.drawFittedText(ghostHeaderLabels_[i], titleArea, juce::Justification::centredLeft,
                                  1);
                 g.setColour(juce::Colours::white.withAlpha(0.7f));
-                g.setFont(juce::Font(juce::FontOptions(11.0f)));
+                g.setFont(FontManager::getInstance().getUIFont(11.0f));
                 g.drawFittedText(detail, textArea, juce::Justification::centredLeft, 1);
             } else {
                 g.drawFittedText(ghostHeaderLabels_[i], textArea, juce::Justification::centredLeft,
@@ -1566,7 +1566,7 @@ void TrackHeadersPanel::paint(juce::Graphics& g) {
             g.fillRoundedRectangle(pill.toFloat(), 4.0f);
             g.setColour(juce::Colours::yellow.withAlpha(0.85f));
             g.drawRoundedRectangle(pill.toFloat(), 4.0f, 1.0f);
-            g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+            g.setFont(FontManager::getInstance().getUIFontBold(10.0f));
             g.drawFittedText(juce::ModifierKeys::getCurrentModifiersRealtime().isAltDown()
                                  ? "COPY HERE"
                                  : "MOVE HERE",

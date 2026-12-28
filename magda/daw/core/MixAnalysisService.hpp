@@ -52,7 +52,7 @@ class MixAnalysisService {
 
     // --- Offline (render the selected stems + master) -----------------------
     /// Render + measure off the message thread, no agent. Caches + broadcasts on
-    /// completion. No-op if a run/capture is already in flight.
+    /// completion. No-op if a run/capture is already in flight, or with nothing to analyze.
     void runOffline();
 
     // --- Live capture (instant, no render) ----------------------------------
@@ -65,6 +65,9 @@ class MixAnalysisService {
     /// Abandon an in-flight offline run / live capture and reset. The render
     /// can't be interrupted, so a late result is dropped by the run-id guard.
     void cancel();
+
+    /// False when the arrangement has no clips, so an offline run would render nothing.
+    static bool hasClipsToAnalyze();
 
     /// Human-readable scope from the current mixer selection: "the full mix"
     /// (nothing or the master selected) or "N selected channels". For menus.
