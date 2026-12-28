@@ -1034,7 +1034,7 @@ jobs:
           Write-Output "Staged $dir/ for installer"
         }
 
-        # Sign the two exes, build the installer from them, sign the installer,
+        # Sign the exes and unsigned DLLs, build the installer, sign the installer,
         # verify the chain, then write the renamed signed installer + .sha256
         # into $stage. Parks up to 30 min waiting for SimplySign login (email +
         # phone OTP) - log in any time before then. This is why the Windows

@@ -13,8 +13,8 @@
   Point this at a staging directory containing the unsigned MAGDA.exe,
   magda_plugin_scanner.exe, magda-installer.nsi, and Microsoft's signed
   vc_redist.x64.exe from a local build's installer staging directory. It then:
-    1. signs MAGDA.exe and magda_plugin_scanner.exe in place,
-    2. runs makensis to build the installer,
+    1. signs the MAGDA executables and every DLL without a valid signature,
+    2. runs makensis to build the installer, which signs the uninstaller,
     3. signs the installer,
     4. verifies every signature against the trust chain.
 
@@ -166,9 +166,7 @@ function Invoke-Sign([string]$Path) {
     Write-Host ""
 }
 
-# 1. Sign the two MAGDA executables in place. The ONNX Runtime and libxml2 DLLs,
-#    plus vc_redist.x64.exe, are already signed by their vendors and must not be
-#    re-signed.
+# 1. Sign the MAGDA executables in place.
 Invoke-Sign (Join-Path $StageDir "MAGDA.exe")
 $scanner = Join-Path $StageDir "magda_plugin_scanner.exe"
 if (Test-Path $scanner) {
@@ -185,14 +183,26 @@ if (Test-Path $mcpBridge) {
     Write-Warning "magda-mcp.exe not present in stage - skipping (MCP integration will be unavailable)"
 }
 
-# 2. Build the installer from the now-signed exes. The .nsi's OutFile is a
+# Smart App Control blocks any unsigned DLL MAGDA.exe loads (#3829). Vendor
+# signatures (ONNX Runtime) are kept.
+foreach ($dll in Get-ChildItem $StageDir -Filter *.dll -File) {
+    if ((Get-AuthenticodeSignature $dll.FullName).Status -eq "Valid") {
+        Write-Host "Keeping existing signature on $($dll.Name)"
+    } else {
+        Invoke-Sign $dll.FullName
+    }
+}
+
+# 2. Build the installer from the now-signed binaries. The .nsi's OutFile is a
 #    relative path, so run makensis with the working directory set to StageDir
 #    to guarantee the installer is written there (the .nsi resolves its File
-#    inputs via ${__FILEDIR__}, so they are found regardless).
+#    inputs via ${__FILEDIR__}, so they are found regardless). The .nsi signs
+#    Uninstall.exe itself, as makensis generates it.
 Write-Host "Building installer ..."
 Push-Location $StageDir
 try {
-    & $Makensis "/DVERSION=$Version" $nsi
+    & $Makensis "/DVERSION=$Version" "/DSIGNTOOL=$SignTool" "/DSIGN_THUMBPRINT=$Thumbprint" `
+        "/DSIGN_TIMESTAMP_URL=$TimestampUrl" $nsi
     if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)" }
 } finally {
     Pop-Location
