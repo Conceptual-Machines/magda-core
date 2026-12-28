@@ -15,6 +15,7 @@
 #include "../../state/TimelineEvents.hpp"
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/CursorManager.hpp"
+#include "../../themes/FontManager.hpp"
 #include "../../utils/SelectionPolicy.hpp"
 #include "../../utils/TimelineUtils.hpp"
 #include "../../views/ArrangementViewportPolicy.hpp"
@@ -563,7 +564,7 @@ void TrackContentPanel::paintOverChildren(juce::Graphics& g) {
 
                 const auto name = fileDropGhosts_[static_cast<size_t>(i)].name;
                 g.setColour(tint.brighter(0.3f));
-                g.setFont(juce::Font(juce::FontOptions(12.0f).withStyle("Bold")));
+                g.setFont(FontManager::getInstance().getUIFontBold(12.0f));
                 g.drawFittedText(name, clipRect.reduced(6, 4), juce::Justification::centredLeft, 1);
 
                 // Insertion marker (left edge of the clip).
@@ -964,7 +965,7 @@ void TrackContentPanel::paintRecordingPreviews(juce::Graphics& g) {
 
         if (bounds.getWidth() > 40) {
             g.setColour((fullBar ? trackHeadNameColour() : juce::Colours::white).withAlpha(0.92f));
-            g.setFont(10.0f);
+            g.setFont(FontManager::getInstance().getUIFont(10.0f));
             g.drawText("Recording...", headerArea.reduced(4, 0), juce::Justification::centredLeft,
                        true);
         }

@@ -6,6 +6,7 @@
 #include "../../../core/ClipInfo.hpp"
 #include "../../layout/LayoutConfig.hpp"
 #include "../../themes/ActiveTheme.hpp"
+#include "../../themes/FontManager.hpp"
 
 namespace magda {
 
@@ -139,7 +140,7 @@ void SongNavigatorPanel::paint(juce::Graphics& g) {
 
         g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER).withAlpha(0.5f));
         g.fillRect(0, 0, getWidth(), kRulerHeight);
-        g.setFont(8.0f);
+        g.setFont(FontManager::getInstance().getUIFont(8.0f));
 
         auto drawTick = [&](int barNumber, double beatPos) {
             const int x = beatToX(beatPos);

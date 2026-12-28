@@ -187,6 +187,17 @@ juce::Font FontManager::getInterFont(float size, Weight weight) const {
     return withScriptFallbacks(juce::Font(FALLBACK_FONT, size, style));
 }
 
+juce::Typeface::Ptr FontManager::getDefaultTypeface(bool bold) const {
+    const auto& family = Config::getInstance().getUIFontFamily();
+    if (!family.empty()) {
+        const juce::Font font(juce::FontOptions(juce::String(family), 14.0f,
+                                                bold ? juce::Font::bold : juce::Font::plain));
+        if (auto typeface = juce::Typeface::createSystemTypefaceFor(font))
+            return typeface;
+    }
+    return bold ? interBold : interRegular;
+}
+
 juce::Font FontManager::getUIFont(float size) const {
     return getInterFont(size, Weight::Regular);
 }

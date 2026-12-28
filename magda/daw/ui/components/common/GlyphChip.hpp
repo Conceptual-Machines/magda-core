@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "../../themes/ActiveTheme.hpp"
+#include "../../themes/FontManager.hpp"
 
 namespace magda::daw::ui {
 
@@ -46,7 +47,7 @@ class GlyphChip : public juce::Button {
             p.closeSubPath();
             g.strokePath(p, juce::PathStrokeType(1.3f, juce::PathStrokeType::curved));
         } else {
-            g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+            g.setFont(FontManager::getInstance().getUIFontBold(11.0f));
             g.drawText(letter_, bounds, juce::Justification::centred, false);
         }
     }

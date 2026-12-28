@@ -236,7 +236,7 @@ void SvgButton::paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighte
     if (!svgIcon) {
         // Fallback: draw button name as text
         g.setColour(normal);
-        g.setFont(12.0f);
+        g.setFont(FontManager::getInstance().getUIFont(12.0f));
         g.drawText(getButtonText(), getLocalBounds(), juce::Justification::centred);
         return;
     }

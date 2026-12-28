@@ -1177,7 +1177,7 @@ AIChatConsoleContent::AIChatConsoleContent() {
     // panel observes MixAnalysisService so it can show a "mix analysis ready" chip
     // in mixer view and use the latest measurement as agent context.
     analysisChip_.setJustificationType(juce::Justification::centredLeft);
-    analysisChip_.setFont(juce::Font(11.0f));
+    analysisChip_.setFont(FontManager::getInstance().getUIFont(11.0f));
     analysisChip_.setColour(juce::Label::textColourId,
                             ActiveTheme::getColour(ActiveTheme::ACCENT_INFO));
     analysisChip_.setInterceptsMouseClicks(false, false);
@@ -1185,7 +1185,7 @@ AIChatConsoleContent::AIChatConsoleContent() {
     magda::MixAnalysisService::getInstance().addListener(this);
 
     agentChip_.setJustificationType(juce::Justification::centredLeft);
-    agentChip_.setFont(juce::Font(juce::FontOptions(11.0f)));
+    agentChip_.setFont(FontManager::getInstance().getUIFont(11.0f));
     agentChip_.setColour(juce::Label::textColourId,
                          ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY));
     agentChip_.setMouseCursor(juce::MouseCursor::PointingHandCursor);

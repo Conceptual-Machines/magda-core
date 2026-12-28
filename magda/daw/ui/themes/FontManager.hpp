@@ -63,6 +63,12 @@ class FontManager {
     /** @brief Geist, for track names; Inter when it failed to load. */
     juce::Font getTrackNameFont(float size = 12.0f, Weight weight = Weight::Medium) const;
 
+    /**
+     * @brief The UI typeface for text that names no font, in the user's family or Inter.
+     * Null when neither is loaded.
+     */
+    juce::Typeface::Ptr getDefaultTypeface(bool bold) const;
+
     // Check if Inter fonts are loaded
     bool isInitialized() const {
         return initialized;

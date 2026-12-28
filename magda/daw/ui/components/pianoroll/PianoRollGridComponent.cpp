@@ -15,6 +15,7 @@
 #include "../../state/TimelineState.hpp"
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/CursorManager.hpp"
+#include "../../themes/FontManager.hpp"
 #include "../../utils/SelectionPolicy.hpp"
 #include "../../windows/CommandIDs.hpp"
 #include "MidiEditTool.hpp"
@@ -3509,7 +3510,7 @@ void PianoRollGridComponent::paintExpressionPointLabel(juce::Graphics& g, const 
     if (cents != 0)
         text << (cents > 0 ? " +" : " ") << cents << "c";
 
-    const juce::Font font(juce::FontOptions(11.0f));
+    const auto font = FontManager::getInstance().getUIFont(11.0f);
     const float textWidth = juce::GlyphArrangement::getStringWidth(font, text);
     const float w = textWidth + 10.0f;
     const float h = 16.0f;

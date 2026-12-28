@@ -623,7 +623,7 @@ void TimeRuler::drawSecondsMode(juce::Graphics& g) {
     const double endTime = toBeats(timelineLength) * secondsPerBeat;
 
     // Draw markers
-    g.setFont(11.0f);
+    g.setFont(FontManager::getInstance().getUIFont(11.0f));
 
     for (double time = startTime; time <= endTime; time += interval) {
         int x = beatsToPixel(time / secondsPerBeat);
