@@ -1544,6 +1544,28 @@
   
   
     <li class="md-nav__item">
+      <a href="../devices/pianoforte/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Pianoforte
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../devices/mutable/" class="md-nav__link">
         
   
@@ -2679,6 +2701,15 @@
   <a href="#devices-physical-models" class="md-nav__link">
     <span class="md-ellipsis">
       Physical Models
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#devices-pianoforte" class="md-nav__link">
+    <span class="md-ellipsis">
+      Pianoforte
     </span>
   </a>
   
@@ -4595,11 +4626,15 @@ AppImage changes.</p>
 <td><code>hardware-midi</code></td>
 <td>Send channel messages and SysEx to physical MIDI outputs.</td>
 </tr>
+<tr>
+<td><code>all-params</code></td>
+<td>Write and link every parameter of a plug-in, not only the ones selected for agents in <strong>Configure Parameters</strong>. Needs <code>edit</code> too</td>
+</tr>
 </tbody>
 </table>
 <p>Changes apply to the client's next request. There is nothing to restart and no need to reconnect.</p>
-<p>Each row also has <strong>Disconnect</strong>, which drops the client's current connections, and <strong>Forget</strong>, which discards its permissions. Forget does not disconnect: the client reverts to read-only and stays connected. <strong>Forget all disconnected</strong>, in the tab row, clears every client that isn't connected right now.</p>
-<p>Grants are remembered between launches, keyed by the reported name. Two clients reporting the same name are one entry. A client that reports nothing is listed as <code>unknown</code> and shares one read-only entry with every other anonymous caller.</p>
+<p>Each row also has <strong>Disconnect</strong>, which drops the client's current connections, and <strong>Forget</strong>, which discards its permissions. Under a connected client, each open connection has its own line, with the time it opened and a <strong>Disconnect</strong> for that connection only. An MCP client that keeps no session, such as Claude Code, counts as connected for 5 minutes after its last request, the same as in the footer, and has nothing to disconnect. Forget does not disconnect: the client reverts to read-only and stays connected. <strong>Forget all disconnected</strong>, in the tab row, clears every client that isn't connected right now.</p>
+<p>Grants are remembered between launches, keyed by the reported name (<code>clientInfo.name</code> for an MCP host). A client that starts reporting a new name gets a new row, with read access only. Two clients reporting the same name are one entry. A client that reports nothing is listed as <code>unknown</code> and shares one read-only entry with every other anonymous caller.</p>
 <h3 id="interface-connections-recent-activity">Recent activity<a class="headerlink" href="#interface-connections-recent-activity" title="Permanent link">&para;</a></h3>
 <p>Underneath the client list is a tail of what has actually been asked for, and how it was answered — so <code>tracks.create denied (edit)</code> appears next to the checkbox that would allow it.</p>
 <h2 id="interface-connections-osc">OSC<a class="headerlink" href="#interface-connections-osc" title="Permanent link">&para;</a></h2>
@@ -4677,7 +4712,12 @@ AppImage changes.</p>
 </ul>
 <p><strong>+ Add folder…</strong> adds a folder of your own, and <strong>Remove</strong> beside it takes it off the list.</p>
 <h2 id="interface-plugin-settings-preferred-plugin-format">Preferred plugin format<a class="headerlink" href="#interface-plugin-settings-preferred-plugin-format" title="Permanent link">&para;</a></h2>
-<p><strong>When a plugin exists in several formats</strong> offers <strong>Prefer VST3</strong>, <strong>Prefer LV2</strong>, and on macOS <strong>Prefer AU</strong>. When the same plugin is installed in more than one format, the browser shows it once, in the format you prefer; a plugin that doesn't come in that format keeps the formats it has.</p>
+<p><strong>When a plugin exists in several formats</strong> sets the format that the browser shows. The choices are <strong>Prefer VST3</strong>, <strong>Prefer LV2</strong>, <strong>No preference</strong> and, on macOS, <strong>Prefer AU</strong>.</p>
+<ul>
+<li><strong>Prefer VST3</strong>, <strong>Prefer LV2</strong> or <strong>Prefer AU</strong>: if a plugin is installed in that format, the browser shows only that format of it. A plugin that is not installed in that format shows all the formats that it has.</li>
+<li><strong>No preference</strong>: the browser shows every installed format of each plugin. The format name is on the right of each entry.</li>
+</ul>
+<p>This setting only changes the browser list. You can add a format that the browser does not show: right-click the plugin in the browser and choose <strong>Add as</strong> and the format, for example <strong>Add as AU</strong>.</p>
 <p>Projects you have already saved still load whichever exact plugin they referenced, regardless of this setting.</p>
 <h2 id="interface-plugin-settings-excluded">Excluded<a class="headerlink" href="#interface-plugin-settings-excluded" title="Permanent link">&para;</a></h2>
 <p>Plugins that crashed or failed to load during a scan are listed here with the reason and date, and later scans skip them. <strong>Remove</strong> on a row lets the next scan try that plugin again; <strong>Reset All</strong> clears the whole list.</p>
@@ -4985,6 +5025,7 @@ AppImage changes.</p>
 </div>
 <h2 id="tracks-track-to-track-routing">Track-to-Track Routing<a class="headerlink" href="#tracks-track-to-track-routing" title="Permanent link">&para;</a></h2>
 <p>A track can take another track's output as its own input. Every other track appears in the audio-input and MIDI-input selectors, listed after a separator alongside the hardware inputs, in the <a href="#panels-inspector">Inspector</a>, the track headers, the <a href="#mixer-view">Mixer</a>, and <a href="#session-view">Session View</a>.</p>
+<p>To record what the other track plays, arm the receiving track and press Record. Audio and MIDI both record this way, whatever the track's input monitor is set to. If Record cannot start, a message at the top right of the window says why.</p>
 <p>From the source side, <strong>MIDI Out</strong> can name another track instead of a hardware port. Each track has one MIDI Out, but any number of tracks can send to the same track, which still takes its own MIDI input as well.</p>
 <h3 id="tracks-midi-channels">MIDI channels<a class="headerlink" href="#tracks-midi-channels" title="Permanent link">&para;</a></h3>
 <p>In the Inspector's routing section, the input and output icons beside the selectors open each track's MIDI channel menu. Once a channel is set, the icon lights up and shows its number.</p>
@@ -5486,7 +5527,13 @@ groove.set(template="Basic 8th Swing", strength=0.5)
 <li><strong>Bounce In Place</strong> — On a MIDI clip on a track with an instrument, right-click and choose <strong>Bounce In Place</strong> to render it through the instrument only, with no effects, and replace it with an audio clip on the same track.</li>
 <li><strong>Bounce To New Track</strong> — Right-click any clip and choose <strong>Bounce To New Track</strong> to render it through the track's full chain, instrument and effects, onto a new audio track below. The original is left unchanged. With several clips selected, each gets its own track.</li>
 </ul>
-<p>Bounces cover the time selection when there is one, and otherwise the selected clips.</p></section><section class="print-page" id="stem-separation" heading-number="7"><h1 id="stem-separation-stem-separation">Stem Separation<a class="headerlink" href="#stem-separation-stem-separation" title="Permanent link">&para;</a></h1>
+<p>Without a time selection, a bounce covers the selected clips.</p>
+<p>If there is a time selection, the bounce covers each track in the time selection over its range. It renders what the track plays, with or without clips. Use this for an instrument that plays by itself, for example an arpeggiator or a generative instrument. Right-click a clip or an empty part of a track and choose <strong>Bounce In Place</strong> or <strong>Bounce To New Track</strong>.</p>
+<ul>
+<li><strong>Bounce In Place</strong> renders the instrument of each track, with no effects. The audio clip replaces the clips of the track in the range. A track with no instrument is skipped.</li>
+<li><strong>Bounce To New Track</strong> renders the output of each track, with its effects. For a group track, the output includes its child tracks. Each track gets a new audio track below it.</li>
+</ul>
+<p>A track that plays nothing in the range is skipped. One undo removes the bounce of all the tracks.</p></section><section class="print-page" id="stem-separation" heading-number="7"><h1 id="stem-separation-stem-separation">Stem Separation<a class="headerlink" href="#stem-separation-stem-separation" title="Permanent link">&para;</a></h1>
 <p>Stem separation splits one audio clip into several, each carrying a different part of the sound: vocals on one track, drums on another, and so on. MAGDA does this offline on your own machine, writing real audio files into the project.</p>
 <p>Right-click an audio clip and choose <strong>Split into Stems</strong>, then pick an engine.</p>
 <h2 id="stem-separation-engines">Engines<a class="headerlink" href="#stem-separation-engines" title="Permanent link">&para;</a></h2>
@@ -5661,7 +5708,7 @@ groove.set(template="Basic 8th Swing", strength=0.5)
 <h3 id="fx-chain-device-layout">Device Layout<a class="headerlink" href="#fx-chain-device-layout" title="Permanent link">&para;</a></h3>
 <p>Every device in the chain has the same height. Its parts:</p>
 <ul>
-<li><strong>Header</strong> — on the left, the <strong>Macros</strong> and <strong>Mods</strong> buttons that open the device's <a href="#modulation-macros">macro</a> and <a href="#modulation-modulators">modulator</a> panels. A third button follows on some devices: the <strong>AI</strong> icon on a device with an AI agent, such as Poly Synth (see <a href="#panels-ai-assistant-per-device-ai-panel">Per-Device AI Panel</a>), or the <strong>Sidechain source</strong> button on a device that takes a sidechain, such as the Compressor. The Step Sequencer and Poly Sequencer also show <strong>Randomize pattern</strong> and <strong>Step record</strong>. Other routing buttons follow when the device has them (MIDI thru, multi-output routing). Then the <a href="#fx-chain-presets">preset box</a> and the device name. On the right, plugin devices carry <strong>Locate</strong> and a button that opens the plugin's own window. The Step Sequencer and Poly Sequencer carry a copy button: click it to copy the pattern, or drag it to the timeline. A small MIDI light flashes green when a note arrives on the track's MIDI input, but only while the track <a href="#tracks-input-monitoring">monitors its input</a>. With monitoring off, incoming notes leave it dark.</li>
+<li><strong>Header</strong> — on the left, the <strong>Macros</strong> and <strong>Mods</strong> buttons that open the device's <a href="#modulation-macros">macro</a> and <a href="#modulation-modulators">modulator</a> panels. A third button follows on some devices: the <strong>AI</strong> icon on a device with an AI agent, such as Poly Synth (see <a href="#panels-ai-assistant-per-device-ai-panel">Per-Device AI Panel</a>), or the <strong>Sidechain source</strong> button on a device that takes a sidechain, such as the Compressor. The Step Sequencer and Poly Sequencer also show <strong>Randomize pattern</strong> and <strong>Step record</strong>. Other routing buttons follow when the device has them (MIDI thru, multi-output routing). Then the <a href="#fx-chain-presets">preset box</a> and the device name. On the right, plugin devices carry <strong>Locate</strong> and a button that opens the plugin's own window. The Step Sequencer and Poly Sequencer carry a copy button: click it to copy the pattern, or drag it to the timeline. A small MIDI light flashes green when MIDI leaves the device, from a clip or from live input, including MIDI the device passes through. To find where a signal stops, follow the lights along the chain: the first dark one is the device that does not send it on. A rack's light works the same way.</li>
 <li><strong>Sidebar</strong> — down the left edge of the body, the toggles for the device's panels (for example its parameters or its faceplate) and the arrows that page through its parameters.</li>
 <li><strong>Side strip</strong> — down the right edge, the device's power button at the top, then its peak meter with the gain fader over it. Effects with a dry/wet mix also show a <strong>Dry / Wet Mix</strong> knob. Effects and the Arpeggiator, Strum, Step Sequencer and Poly Sequencer carry the <strong>Δ</strong> <a href="#fx-chain-delta-solo">delta-solo</a> button at the bottom. Instruments, the Chord Engine and the Utility do not. MIDI devices show a strip of incoming notes in place of the meter.</li>
 </ul>
@@ -5679,7 +5726,8 @@ groove.set(template="Basic 8th Swing", strength=0.5)
 <ul>
 <li><strong>Load</strong> — click the preset box. The menu lists the device's MAGDA presets, with categories as submenus and the current preset ticked. Loading replaces the device's state in place, keeping its slot in the chain.</li>
 <li><strong>Save</strong> — click the floppy disk. It always asks for a name, pre-filled with the current preset's, and an optional category, which becomes a folder under the preset directory. Keep the name and press <span class="keys"><kbd class="key-enter">Enter</kbd></span> to overwrite the preset (MAGDA asks first); type a new name to save a copy.</li>
-<li><strong>Reveal in Finder</strong> at the bottom of the menu opens the device's preset folder.</li>
+<li><strong>Load Preset File...</strong> — load a preset for this device from anywhere on your computer, for example one that another user sent you. The file is not copied to your presets folder. To keep it there, click the floppy disk.</li>
+<li><strong>Reveal in Finder</strong> — open the device's preset folder.</li>
 </ul>
 <p><code>.mps</code> is portable across MAGDA installations. The format is plugin-aware — loading a preset onto a slot whose plugin id doesn't match is rejected with a one-line error rather than silently overwriting state.</p>
 <h3 id="fx-chain-plugin-presets">Plugin Presets<a class="headerlink" href="#fx-chain-plugin-presets" title="Permanent link">&para;</a></h3>
@@ -5694,9 +5742,21 @@ groove.set(template="Basic 8th Swing", strength=0.5)
 <h3 id="fx-chain-track-chain-presets">Track Chain Presets<a class="headerlink" href="#fx-chain-track-chain-presets" title="Permanent link">&para;</a></h3>
 <p>The preset box on the track chain header holds track presets. A track preset captures the <strong>entire chain</strong> — every device, every nested rack, every modulator binding — for a single track. Useful for stashing a finished mix-bus chain, a vocal chain, or a synth-and-FX combo and dropping it onto a fresh track later.</p>
 <p>The box lists your track presets; loading one replaces the track's chain. The floppy disk asks for a name, pre-filled with the current one; use <code>/</code> to file it in a folder (for example <code>Bass/808 Stack</code>). Saving over an existing name asks first.</p>
-<p>You can also drag a preset from the media browser onto the chain: a track preset replaces the chain, and a device preset is inserted where you drop it.</p>
+<p>You can also drag a <code>.mps</code> preset onto the chain, from the media browser or from any folder on your computer:</p>
+<ul>
+<li>A track preset replaces the chain.</li>
+<li>A rack or device preset is inserted where you drop it.</li>
+<li>A device preset dropped on the same kind of device loads into that device.</li>
+</ul>
+<p>Drop a preset on a track header to load it into that track, or on the arrangement to make a new track. MAGDA does not copy the file to your presets folder. To keep it there, click the floppy disk.</p>
 <h3 id="fx-chain-rack-presets">Rack Presets<a class="headerlink" href="#fx-chain-rack-presets" title="Permanent link">&para;</a></h3>
-<p>Racks keep a small chevron beside their name. Its menu lists your rack presets, followed by <strong>Save "<em>name</em>"</strong> (once a preset is loaded), <strong>Save as MAGDA Rack Preset...</strong> and <strong>Reveal in Finder</strong>.</p>
+<p>The rack header has the same preset box and floppy disk as a device. The menu lists your rack presets, followed by:</p>
+<ul>
+<li><strong>Load Preset File...</strong> — load a rack preset from anywhere on your computer, for example one that another user sent you. The file is not copied to your presets folder. To keep it there, click the floppy disk.</li>
+<li><strong>Save "<em>name</em>"</strong> — overwrite the current preset. Shown once a preset from your presets folder is loaded.</li>
+<li><strong>Save as MAGDA Rack Preset...</strong> — save under a new name.</li>
+<li><strong>Reveal in Finder</strong> — open the rack presets folder.</li>
+</ul>
 <h2 id="fx-chain-racks">Racks<a class="headerlink" href="#fx-chain-racks" title="Permanent link">&para;</a></h2>
 <div class="magda-ui mc">
 <span class="mc-rack">
@@ -7216,6 +7276,7 @@ groove.set(template="Basic 8th Swing", strength=0.5)
 <ul>
 <li><strong>Drag and drop</strong> — Drag a plugin from the browser onto a track header or into the FX chain to add it</li>
 <li><strong>Right-click</strong> — Choose <strong>Add to Selected Track</strong> or <strong>Add to Selected Chain</strong></li>
+<li><strong>Other formats</strong> — Each entry shows its format on the right. If a plugin is installed in a format that the <a href="#interface-plugin-settings-preferred-plugin-format">preferred plugin format</a> setting does not show, right-click the plugin and choose <strong>Add as</strong> and the format, for example <strong>Add as AU</strong>. MAGDA adds that format to the selected track</li>
 </ul>
 <p>The right-click menu also offers <strong>Configure Parameters...</strong> (see <a href="#plugin-parameters">Plugin Parameters</a>), <strong>Edit Alias...</strong>, <strong>Prefer Drum Grid</strong>, <strong>Treat as MIDI FX</strong> and <strong>Show in Finder</strong>.</p>
 <p>ARA plugins such as Melodyne are added the same way; see <a href="#ara">ARA Plugins</a>.</p>
@@ -7636,7 +7697,7 @@ groove.set(template="Basic 8th Swing", strength=0.5)
 </thead>
 <tbody>
 <tr>
-<td><strong>MAGDA sound generators</strong> — <a href="#devices-poly-synth">Poly Synth</a>, <a href="#devices-fm0">FM0</a>, the <a href="#devices-drum-kit">Drum Kit</a> voices (Kick, Snare, Hat, Tom, Clap), the <a href="#devices-physical-models">Physical Models</a> (Marimba, Djembe, Bell), and the <a href="#devices-mutable">Mutable Instruments ports</a> Materia and Halo</td>
+<td><strong>MAGDA sound generators</strong> — <a href="#devices-poly-synth">Poly Synth</a>, <a href="#devices-fm0">FM0</a>, the <a href="#devices-drum-kit">Drum Kit</a> voices (Kick, Snare, Hat, Tom, Clap), the <a href="#devices-physical-models">Physical Models</a> (Marimba, Djembe, Bell), <a href="#devices-pianoforte">Pianoforte</a>, and the <a href="#devices-mutable">Mutable Instruments ports</a> Materia and Halo</td>
 <td>Any of the device's own parameters</td>
 </tr>
 <tr>
@@ -8556,6 +8617,10 @@ groove.set(template="Basic 8th Swing", strength=0.5)
 <tr>
 <td><strong>Physical Models</strong></td>
 <td>Struck Marimba, Djembe, and Bell physical models. See <a href="#devices-physical-models">Physical Models</a>.</td>
+</tr>
+<tr>
+<td><strong>Pianoforte</strong></td>
+<td>Modeled grand piano with sympathetic resonance and sustain pedal. No samples. See <a href="#devices-pianoforte">Pianoforte</a>.</td>
 </tr>
 <tr>
 <td><strong>Materia / Halo / Nimbus</strong></td>
@@ -10340,7 +10405,128 @@ groove.set(template="Basic 8th Swing", strength=0.5)
 <h2 id="devices-physical-models-macros-modulation-and-presets">Macros, modulation, and presets<a class="headerlink" href="#devices-physical-models-macros-modulation-and-presets" title="Permanent link">&para;</a></h2>
 <p>Each model is a standard MAGDA device, so its parameters accept <a href="#modulation-macros">macros</a> and <a href="#modulation-overview">modulators</a>, and patches save and recall through the <a href="#panels-browsers">preset system</a>.</p>
 <h2 id="devices-physical-models-ai-sound-design">AI sound design<a class="headerlink" href="#devices-physical-models-ai-sound-design" title="Permanent link">&para;</a></h2>
-<p>Click the <strong>AI</strong> icon in the device header and describe the sound you want. The agent reads this device's own parameters and their real-world ranges, then writes values into them. See <a href="#panels-ai-assistant-per-device-ai-panel">Per-Device AI Panel</a>.</p></section><section class="print-page" id="devices-mutable" heading-number="19.3.5"><h1 id="devices-mutable-mutable-instruments-ports">Mutable Instruments Ports<a class="headerlink" href="#devices-mutable-mutable-instruments-ports" title="Permanent link">&para;</a></h1>
+<p>Click the <strong>AI</strong> icon in the device header and describe the sound you want. The agent reads this device's own parameters and their real-world ranges, then writes values into them. See <a href="#panels-ai-assistant-per-device-ai-panel">Per-Device AI Panel</a>.</p></section><section class="print-page" id="devices-pianoforte" heading-number="19.3.5"><h1 id="devices-pianoforte-pianoforte">Pianoforte<a class="headerlink" href="#devices-pianoforte-pianoforte" title="Permanent link">&para;</a></h1>
+<p>Pianoforte is a modeled grand piano. It calculates the strings, hammers, dampers and soundboard while you play. It contains no samples.</p>
+<p>The device plays up to 24 notes at the same time. Notes held by the pedal count toward that limit.</p>
+<h2 id="devices-pianoforte-faceplate">Faceplate<a class="headerlink" href="#devices-pianoforte-faceplate" title="Permanent link">&para;</a></h2>
+<p>The keyboard shows all 88 keys, each with its string and damper above it. A key and its string light up while you hold the note, and fade as the note rings. The damper lifts while you hold the key. The pedal lifts all the dampers. A partial pedal position lifts them partway. The highest strings have no dampers, as on a real piano.</p>
+<p>Click a key to play it, or drag across the keys to play each one. Click <strong>PEDAL</strong> to hold the sustain pedal, and click it again to lift it.</p>
+<p>The tabs group the controls by the part of the piano they change: <strong>Strike</strong>, <strong>Strings</strong>, <strong>Ring</strong>, <strong>Body</strong> and <strong>Out</strong>. <strong>Octave</strong> is above the keyboard.</p>
+<h2 id="devices-pianoforte-sustain-pedal">Sustain pedal<a class="headerlink" href="#devices-pianoforte-sustain-pedal" title="Permanent link">&para;</a></h2>
+<p>A sustain pedal (CC 64) controls <strong>Sustain</strong> directly. The device uses the higher of the pedal position and the <strong>Sustain</strong> value. Partial pedal positions give partial damping.</p>
+<p>While the pedal is down, the strings you do not play also resonate. <strong>Sympathetic</strong> sets the level of that resonance.</p>
+<h2 id="devices-pianoforte-parameters">Parameters<a class="headerlink" href="#devices-pianoforte-parameters" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Range</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Sustain</strong></td>
+<td>0 to 100%</td>
+<td>0%</td>
+<td>Lifts the dampers, as the pedal does</td>
+</tr>
+<tr>
+<td><strong>Hammer</strong></td>
+<td>0 to 100%</td>
+<td>50%</td>
+<td>Hammer hardness</td>
+</tr>
+<tr>
+<td><strong>Brightness</strong></td>
+<td>0 to 100%</td>
+<td>50%</td>
+<td>Level of the upper partials</td>
+</tr>
+<tr>
+<td><strong>Dynamics</strong></td>
+<td>0 to 100%</td>
+<td>50%</td>
+<td>Velocity response</td>
+</tr>
+<tr>
+<td><strong>Key Noise</strong></td>
+<td>0 to 100%</td>
+<td>28%</td>
+<td>Level of the felt and key sounds</td>
+</tr>
+<tr>
+<td><strong>Unison</strong></td>
+<td>0 to 100%</td>
+<td>45%</td>
+<td>Detuning between the strings of one note</td>
+</tr>
+<tr>
+<td><strong>Stiffness</strong></td>
+<td>0.45 to 1.75</td>
+<td>1</td>
+<td>String stiffness. Higher values make the partials less harmonic</td>
+</tr>
+<tr>
+<td><strong>Stretch</strong></td>
+<td>0 to 100%</td>
+<td>65%</td>
+<td>Amount of stretch tuning</td>
+</tr>
+<tr>
+<td><strong>Decay</strong></td>
+<td>0.65 to 1.55</td>
+<td>1</td>
+<td>Ring time of the strings</td>
+</tr>
+<tr>
+<td><strong>Damper</strong></td>
+<td>0 to 100%</td>
+<td>48%</td>
+<td>Time the dampers take to stop a string</td>
+</tr>
+<tr>
+<td><strong>Duplex</strong></td>
+<td>0 to 100%</td>
+<td>24%</td>
+<td>Level of the short, undamped string segments</td>
+</tr>
+<tr>
+<td><strong>Soundboard</strong></td>
+<td>0 to 100%</td>
+<td>40%</td>
+<td>Level of the soundboard</td>
+</tr>
+<tr>
+<td><strong>Width</strong></td>
+<td>0 to 100%</td>
+<td>62%</td>
+<td>Stereo width of the keyboard</td>
+</tr>
+<tr>
+<td><strong>Octave</strong></td>
+<td>-2 to +2</td>
+<td>0</td>
+<td>Octave shift. Notes shifted outside the piano's range do not sound</td>
+</tr>
+<tr>
+<td><strong>Sympathetic</strong></td>
+<td>0 to 100%</td>
+<td>45%</td>
+<td>Level of the resonance from the other strings</td>
+</tr>
+<tr>
+<td><strong>Gain</strong></td>
+<td>-36 to 0 dB</td>
+<td>0</td>
+<td>Output level</td>
+</tr>
+</tbody>
+</table>
+<h2 id="devices-pianoforte-credits">Credits<a class="headerlink" href="#devices-pianoforte-credits" title="Permanent link">&para;</a></h2>
+<p>Pianoforte was created by <a href="https://github.com/viceverser">viceverser</a>.</p>
+<p>The voicing is derived from measurements of the <a href="https://github.com/sfzinstruments/SalamanderGrandPiano">Salamander Grand Piano</a> recordings by Alexander Holm, licensed under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. The measurements were interpolated and modified.</p></section><section class="print-page" id="devices-mutable" heading-number="19.3.6"><h1 id="devices-mutable-mutable-instruments-ports">Mutable Instruments Ports<a class="headerlink" href="#devices-mutable-mutable-instruments-ports" title="Permanent link">&para;</a></h1>
 <p>MAGDA ships native ports of three Mutable Instruments modules, faithful to Emilie Gillet's open-source designs:</p>
 <ul>
 <li><strong>Materia</strong> is a port of <strong>Elements</strong></li>
@@ -10638,7 +10824,7 @@ groove.set(template="Basic 8th Swing", strength=0.5)
 <p>All three ports are standard MAGDA devices, so their parameters accept <a href="#modulation-macros">macros</a> and <a href="#modulation-overview">modulators</a>, and patches save and recall through the <a href="#panels-browsers">preset system</a>.</p>
 <h2 id="devices-mutable-ai-sound-design">AI sound design<a class="headerlink" href="#devices-mutable-ai-sound-design" title="Permanent link">&para;</a></h2>
 <p>Click the <strong>AI</strong> icon in the device header and describe the sound you want. The agent reads this device's own parameters and their real-world ranges, then writes values into them. See <a href="#panels-ai-assistant-per-device-ai-panel">Per-Device AI Panel</a>.</p>
-<p>Materia and Halo support this. Nimbus does not — it processes incoming audio rather than generating notes, so there is no preset for an agent to design.</p></section><section class="print-page" id="devices-drum-grid" heading-number="19.3.6"><h1 id="devices-drum-grid-drum-grid">Drum Grid<a class="headerlink" href="#devices-drum-grid-drum-grid" title="Permanent link">&para;</a></h1>
+<p>Materia and Halo support this. Nimbus does not — it processes incoming audio rather than generating notes, so there is no preset for an agent to design.</p></section><section class="print-page" id="devices-drum-grid" heading-number="19.3.7"><h1 id="devices-drum-grid-drum-grid">Drum Grid<a class="headerlink" href="#devices-drum-grid-drum-grid" title="Permanent link">&para;</a></h1>
 <p>The Drum Grid is MAGDA's pad-based drum instrument. Each pad holds its own chain of devices, and each pad that holds a sound is its own mixer channel, giving you independent processing and mixing per drum voice.</p>
 <div class="magda-ui me-device">
 <span>
@@ -10765,7 +10951,7 @@ Pan
 <p>Each pad's Sampler has an amplitude envelope you can shape per pad: <strong>Attack</strong>, <strong>Decay</strong>, <strong>Sustain</strong> and <strong>Release</strong>.</p>
 <p>These envelope controls are full modulation targets. You can link them to the Drum Grid's <a href="#modulation-macros">macros</a> and modulate them with LFOs or envelopes the same way as any other parameter (see <a href="#modulation-linking">Linking Parameters</a>). Slicing a sample across several pads gives each slice its own envelope, so a single macro can, for example, tighten every slice's release at once.</p>
 <h2 id="devices-drum-grid-midi-mapping">MIDI Mapping<a class="headerlink" href="#devices-drum-grid-midi-mapping" title="Permanent link">&para;</a></h2>
-<p>The 84 pads run chromatically from C0 to B6, so the General MIDI drum notes land where drum maps expect them: kick on C1, snare on D1, and so on. MAGDA names middle C (MIDI note 60) C3. Some other apps name the same note C4 or C5, so the same pad can have a different name there.</p></section><section class="print-page" id="devices-sampler" heading-number="19.3.7"><h1 id="devices-sampler-sampler">Sampler<a class="headerlink" href="#devices-sampler-sampler" title="Permanent link">&para;</a></h1>
+<p>The 84 pads run chromatically from C0 to B6, so the General MIDI drum notes land where drum maps expect them: kick on C1, snare on D1, and so on. MAGDA names middle C (MIDI note 60) C3. Some other apps name the same note C4 or C5, so the same pad can have a different name there.</p></section><section class="print-page" id="devices-sampler" heading-number="19.3.8"><h1 id="devices-sampler-sampler">Sampler<a class="headerlink" href="#devices-sampler-sampler" title="Permanent link">&para;</a></h1>
 <p>The Sampler is MAGDA's built-in sample player. It plays one sample chromatically across the keyboard, or a map of zones spread over keys and velocities. Every voice has its own pitch envelope, filter, and amplitude envelope. It also imports SFZ, DecentSampler, and SoundFont (SF2/SF3) instruments.</p>
 <h2 id="devices-sampler-overview">Overview<a class="headerlink" href="#devices-sampler-overview" title="Permanent link">&para;</a></h2>
 <p>The Sampler has 8 voices. Every zone a note falls into plays on its own voice, so a note that answers two layered zones takes two. When all voices are busy, a playing voice is stolen for the new note.</p>
@@ -11035,7 +11221,7 @@ Pan
 <p>A SoundFont holds many presets, so a menu asks which one to import, grouped by bank when there is more than one bank. The chosen preset's samples are written as WAV files to a <code>SoundFonts</code> folder in MAGDA's data folder (set in <strong>Settings &gt; Paths</strong>), and the zones play those files. SF3 samples are decoded, and linked stereo pairs become one stereo file.</p>
 <p>Attenuation is scaled by 0.4, as FluidSynth and E-mu hardware do, which is how General MIDI banks are voiced. The envelopes and filter come from the zone that plays note 60.</p>
 <h2 id="devices-sampler-macros-modulation-and-presets">Macros, modulation, and presets<a class="headerlink" href="#devices-sampler-macros-modulation-and-presets" title="Permanent link">&para;</a></h2>
-<p>The Sampler sits in the standard device slot, so its parameters accept <a href="#modulation-macros">macros</a> and <a href="#modulation-overview">modulators</a>, and its settings save and recall through the <a href="#panels-browsers">preset system</a>.</p></section><section class="print-page" id="devices-faust-instrument" heading-number="19.3.8"><h1 id="devices-faust-instrument-faust-instrument">Faust Instrument<a class="headerlink" href="#devices-faust-instrument-faust-instrument" title="Permanent link">&para;</a></h1>
+<p>The Sampler sits in the standard device slot, so its parameters accept <a href="#modulation-macros">macros</a> and <a href="#modulation-overview">modulators</a>, and its settings save and recall through the <a href="#panels-browsers">preset system</a>.</p></section><section class="print-page" id="devices-faust-instrument" heading-number="19.3.9"><h1 id="devices-faust-instrument-faust-instrument">Faust Instrument<a class="headerlink" href="#devices-faust-instrument-faust-instrument" title="Permanent link">&para;</a></h1>
 <p>The <strong>Faust Instrument</strong> is the instrument counterpart to the <a href="#devices-effects-faust-custom-dsp">Faust effect</a>. Where that device runs a <a href="https://faust.grame.fr">Faust</a> program as an insert on an audio signal, this one reports as a synth: it takes MIDI in, allocates voices, and plays your DSP once per held note.</p>
 <p>Authoring is shared with the effect. The device's title is the patch's name; hover it to see the credits the patch declares (<code>declare author</code>, <code>version</code>, <code>license</code>, <code>description</code>). Load a <code>.dsp</code> from the <strong>Patches</strong> submenu of the preset box (see <a href="#devices-faust-instrument-patches-and-presets">Patches and presets</a>). The code icon beside the floppy-disk button (<em>Edit the patch's source</em>) opens the in-app code editor: click <strong>Compile</strong> to recompile and hot-swap the running DSP. If a patch fails to compile, the error shows in a strip along the foot of the device.</p>
 <p>Your code is compiled to WebAssembly and JIT-compiled to native machine code by wasmtime, sandboxed the same way, as described under <a href="#devices-effects-how-your-code-is-run">How your code is run</a>.</p>
@@ -12630,7 +12816,7 @@ process = os.sawtooth(freq) * gain
 <a class="me-curve" href="#time-bend-drawing-the-curve"><svg viewBox="0 0 160 110"><rect x="5" y="5" width="150" height="100" fill="#14171c"/><g stroke="#ffffff1f" stroke-width="0.6"><path d="M42.5 5V105"/><path d="M80 5V105"/><path d="M117.5 5V105"/><path d="M5 55H155"/></g><path d="M5 105L155 5" stroke="#ffffff55" stroke-width="0.6" stroke-dasharray="2 2" fill="none"/><path d="M5 105Q80 5 155 5V105Z" fill="#5588aa22"/><path d="M5 105Q80 5 155 5" stroke="#5f93ba" stroke-width="2.2" fill="none"/><circle cx="80" cy="30" r="2.6" fill="#14171c" stroke="#e8edf1" stroke-width="0.9"/><circle cx="5" cy="105" r="3.2" fill="#ff8822"/><circle cx="155" cy="5" r="3.2" fill="#ff8822"/></svg></a>
 </span>
 </div>
-<p>In the <a href="#panels-piano-roll">Piano Roll</a>, the written notes are dimmed while a bend is in force, and each note is also drawn where it plays. The drawing follows the curve as you drag it.</p>
+<p>In the <a href="#panels-piano-roll">Piano Roll</a> and the drum grid, each note is drawn where it plays while a bend is in force, and you click, select and drag it there. A dimmed mark shows where the note is written, and you can click and drag it too. Dragging either one moves the written note, and the bend applies on top. A note the head crosses twice is drawn twice, and both copies work the same way. A note the head never reaches stays dimmed where it is written. The drawing follows the curve as you drag it.</p>
 <h3 id="time-bend-drum-grid-editor">Drum Grid Editor<a class="headerlink" href="#time-bend-drum-grid-editor" title="Permanent link">&para;</a></h3>
 <p>The <a href="#panels-drum-grid-editor">Drum Grid Editor</a> works the same way: open the panel with its <strong>Time Bend</strong> button, and the hits show where they play.</p>
 <h2 id="time-bend-arpeggiator">Arpeggiator<a class="headerlink" href="#time-bend-arpeggiator" title="Permanent link">&para;</a></h2>
@@ -12875,10 +13061,12 @@ process = os.sawtooth(freq) * gain
 <p>Colours are for the default theme. To find the cause of a dropout, look at the mark, not at the bar. One block must be ready within one buffer, so one slow plugin can make a block late. The bar can show 10% on a computer with 8 cores at the same time.</p>
 <p>Hover the readout to see the audio device, the sample rate, the buffer size, the CPU load with its peak, the slowest block, and the <strong>Xruns</strong>. An xrun is a dropout: a block that was late, or a dropout that the audio driver reported. The count starts again when the audio device opens. A dropout inside the audio driver is in the count only if the driver reports it.</p>
 <h3 id="transport-cpu-load-window">CPU Load window<a class="headerlink" href="#transport-cpu-load-window" title="Permanent link">&para;</a></h3>
-<p>The <strong>CPU Load</strong> window shows where the CPU goes, for each track. To open it, click the <strong>CPU</strong> readout.</p>
+<p>The <strong>CPU Load</strong> window shows where the CPU goes, for each track, and if the audio is ready in time. To open it, click the <strong>CPU</strong> readout.</p>
 <ul>
 <li><strong>The summary</strong> - The CPU load, divided into <strong>Realtime thread</strong>, <strong>Render ahead</strong> and <strong>Other</strong>. <strong>Other</strong> is the rest of MAGDA's work, for example the interface. Each figure is a share of the whole computer, as in the transport.</li>
 <li><strong>The graph</strong> - The same figures for the last 30 seconds.</li>
+<li><strong>Slowest block</strong> - The slowest block of audio as a percentage of its deadline, and the number of <strong>Xruns</strong>. These are the same figures as in the transport. The figure can be more than 100% when the CPU load is low, because one busy thread is sufficient to make a block late.</li>
+<li><strong>The deadline graph</strong> - The slowest block in each half second, for the last 30 seconds. A bar that touches the <strong>Deadline</strong> line is a block that took all of its time or more. The bar colours have the same meaning as the mark colours in the transport.</li>
 <li><strong>The track list</strong> - One row for each track: its share of the CPU, where it renders (<strong>Realtime</strong>, <strong>Ahead</strong> or <strong>Both</strong>) and its number of devices. A row also shows <strong>Armed</strong>, <strong>Monitoring</strong> or <strong>In the editor</strong> when that keeps the track on the realtime thread. See <a href="#transport-rendering-ahead">Rendering ahead</a>.</li>
 </ul>
 <p>To see the devices of a track, click its row. Each device shows its share of the CPU and its latency. Click the row again to hide them.</p>
@@ -13445,9 +13633,11 @@ does not expose internal filesystem or engine objects through job results.</p>
 <li><code>tracks.move</code> uses a one-based destination position; most collection indices
   and Session scene indices are zero-based. Follow each operation's schema.</li>
 <li>Colours are unsigned 32-bit ARGB values.</li>
-<li>Device parameter writes use real units, such as Hz or dB. Read
-  <code>devices.listParameters</code> first. <code>devices.setParameters</code> writes several at
-  once, all or none. Automation points carry a normalized <code>0..1</code> <code>value</code> and a
+<li>Device parameter writes use real units, such as Hz or dB, or the text the
+  device shows, such as <code>"-6.0 dB"</code> or <code>"Saw"</code>. Read <code>devices.listParameters</code>
+  first: each parameter has a <code>text</code>. A write answers with the value it applied,
+  with <code>pending: true</code> until a plug-in reports it back. <code>devices.setParameters</code>
+  writes several at once, all or none. Automation points carry a normalized <code>0..1</code> <code>value</code> and a
   <code>realValue</code> in the lane target's units, and writes take either.</li>
 <li>External plugin parameter writes and modulation links are restricted to
   parameters the user enabled for AI/agent control.</li>
@@ -13538,6 +13728,10 @@ bare.</p>
 </tr>
 </tbody>
 </table>
+<p>MCP prompts are the agents MAGDA ships and the agent folders in your agents folder (<code>Documents/MAGDA/Agents</code> by default):
+each agent that loads is a prompt with its alias as the name. Getting a prompt gives the agent's <code>prompt.md</code> and the
+operations it lists. An MCP host shows these where it shows other prompts, and it is told when
+you add, change or remove an agent.</p>
 <h2 id="reference-remote-api-operation-catalogue">Operation catalogue<a class="headerlink" href="#reference-remote-api-operation-catalogue" title="Permanent link">&para;</a></h2>
 <p><a href="#reference-remote-api-operations">Remote API Operations</a> lists every operation with its
 scope and parameters. It is generated from the same registry as
@@ -15172,12 +15366,12 @@ the ordinary setters:</p>
 <tr>
 <td><code>magda.clips.add_midi_note(id, start_beats, note, length_beats [, velocity [, expression]])</code></td>
 <td>boolean</td>
-<td>Add a note; <code>velocity</code> defaults to 100. <code>expression</code> is an optional MPE table, see below</td>
+<td>Add a note; <code>velocity</code> defaults to 100. <code>expression</code> is an optional MPE table, see below; <code>muted = true</code> in it adds a muted note</td>
 </tr>
 <tr>
 <td><code>magda.clips.notes(id)</code></td>
 <td>array of tables or nil</td>
-<td>Each table: <code>{ note, velocity, start_beats, length_beats, keyswitch }</code>, plus the MPE lanes the note has. nil when the clip isn't a MIDI clip</td>
+<td>Each table: <code>{ note, velocity, start_beats, length_beats, keyswitch, muted }</code>, plus the MPE lanes the note has. nil when the clip isn't a MIDI clip</td>
 </tr>
 <tr>
 <td><code>magda.clips.quantize_notes(id, grid_beats, mode, {index, ...})</code></td>
@@ -16298,13 +16492,15 @@ the ordinary setters:</p>
 
 .print-site-enumerate-headings #devices-physical-models > h1:before { content: '19.3.4 ' }
 
-.print-site-enumerate-headings #devices-mutable > h1:before { content: '19.3.5 ' }
+.print-site-enumerate-headings #devices-pianoforte > h1:before { content: '19.3.5 ' }
 
-.print-site-enumerate-headings #devices-drum-grid > h1:before { content: '19.3.6 ' }
+.print-site-enumerate-headings #devices-mutable > h1:before { content: '19.3.6 ' }
 
-.print-site-enumerate-headings #devices-sampler > h1:before { content: '19.3.7 ' }
+.print-site-enumerate-headings #devices-drum-grid > h1:before { content: '19.3.7 ' }
 
-.print-site-enumerate-headings #devices-faust-instrument > h1:before { content: '19.3.8 ' }
+.print-site-enumerate-headings #devices-sampler > h1:before { content: '19.3.8 ' }
+
+.print-site-enumerate-headings #devices-faust-instrument > h1:before { content: '19.3.9 ' }
 
 .print-site-enumerate-headings #devices-effects > h1:before { content: '19.4 ' }
 

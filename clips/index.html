@@ -1868,6 +1868,28 @@
   
   
     <li class="md-nav__item">
+      <a href="../devices/pianoforte/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Pianoforte
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../devices/mutable/" class="md-nav__link">
         
   
@@ -3208,7 +3230,13 @@ groove.set(template="Basic 8th Swing", strength=0.5)
 <li><strong>Bounce In Place</strong> — On a MIDI clip on a track with an instrument, right-click and choose <strong>Bounce In Place</strong> to render it through the instrument only, with no effects, and replace it with an audio clip on the same track.</li>
 <li><strong>Bounce To New Track</strong> — Right-click any clip and choose <strong>Bounce To New Track</strong> to render it through the track's full chain, instrument and effects, onto a new audio track below. The original is left unchanged. With several clips selected, each gets its own track.</li>
 </ul>
-<p>Bounces cover the time selection when there is one, and otherwise the selected clips.</p>
+<p>Without a time selection, a bounce covers the selected clips.</p>
+<p>If there is a time selection, the bounce covers each track in the time selection over its range. It renders what the track plays, with or without clips. Use this for an instrument that plays by itself, for example an arpeggiator or a generative instrument. Right-click a clip or an empty part of a track and choose <strong>Bounce In Place</strong> or <strong>Bounce To New Track</strong>.</p>
+<ul>
+<li><strong>Bounce In Place</strong> renders the instrument of each track, with no effects. The audio clip replaces the clips of the track in the range. A track with no instrument is skipped.</li>
+<li><strong>Bounce To New Track</strong> renders the output of each track, with its effects. For a group track, the output includes its child tracks. Each track gets a new audio track below it.</li>
+</ul>
+<p>A track that plays nothing in the range is skipped. One undo removes the bounce of all the tracks.</p>
 
 
 

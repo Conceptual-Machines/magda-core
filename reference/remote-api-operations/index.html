@@ -1542,6 +1542,28 @@
   
   
     <li class="md-nav__item">
+      <a href="../../devices/pianoforte/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Pianoforte
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../devices/mutable/" class="md-nav__link">
         
   
@@ -2073,6 +2095,33 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#timeline" class="md-nav__link">
+    <span class="md-ellipsis">
+      timeline
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ui" class="md-nav__link">
+    <span class="md-ellipsis">
+      ui
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#clips" class="md-nav__link">
+    <span class="md-ellipsis">
+      clips
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#markers" class="md-nav__link">
     <span class="md-ellipsis">
       markers
@@ -2121,15 +2170,6 @@
   <a href="#sidechains" class="md-nav__link">
     <span class="md-ellipsis">
       sidechains
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#clips" class="md-nav__link">
-    <span class="md-ellipsis">
-      clips
     </span>
   </a>
   
@@ -2615,6 +2655,33 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#timeline" class="md-nav__link">
+    <span class="md-ellipsis">
+      timeline
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ui" class="md-nav__link">
+    <span class="md-ellipsis">
+      ui
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#clips" class="md-nav__link">
+    <span class="md-ellipsis">
+      clips
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#markers" class="md-nav__link">
     <span class="md-ellipsis">
       markers
@@ -2663,15 +2730,6 @@
   <a href="#sidechains" class="md-nav__link">
     <span class="md-ellipsis">
       sidechains
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#clips" class="md-nav__link">
-    <span class="md-ellipsis">
-      clips
     </span>
   </a>
   
@@ -3048,6 +3106,13 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td>—</td>
 </tr>
 <tr>
+<td><code>tracks.bounce</code></td>
+<td>Render what a track plays over a beat range, clips or none, in place or to a new track</td>
+<td><code>edit</code></td>
+<td><code>trackId</code> integer<br><code>startBeat</code> number<br><code>endBeat</code> number<br><code>target</code> "inPlace" | "newTrack"</td>
+<td>—</td>
+</tr>
+<tr>
 <td><code>tracks.list</code></td>
 <td>List tracks</td>
 <td><code>read</code></td>
@@ -3087,7 +3152,7 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td>Update track mixer, display, role, or input state</td>
 <td><code>edit</code></td>
 <td><code>trackId</code> integer</td>
-<td><code>name</code> string<br><code>volume</code> number<br><code>volumeDb</code> number | null<br><code>pan</code> number<br><code>muted</code> boolean<br><code>soloed</code> boolean<br><code>colourArgb</code> integer<br><code>role</code> string<br><code>recordArmed</code> boolean<br><code>inputMonitor</code> "off" | "in" | "auto"</td>
+<td><code>name</code> string<br><code>volume</code> number<br><code>volumeDb</code> number | null<br><code>pan</code> number<br><code>muted</code> boolean<br><code>soloed</code> boolean<br><code>colourArgb</code> integer<br><code>role</code> enum<br><code>recordArmed</code> boolean<br><code>inputMonitor</code> "off" | "in" | "auto"</td>
 </tr>
 <tr>
 <td><code>tracks.delete</code></td>
@@ -3182,7 +3247,7 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <tbody>
 <tr>
 <td><code>analysis.measure</code></td>
-<td>Render a range of the mix offline and measure it: per track and for the master, loudness (LUFS, LRA), peaks, dynamics, stereo image, tonal balance and 1/3-octave bands; masking between tracks; a loudness timeline in beats; optional reference files. Stops playback while it renders; runs as a job</td>
+<td>Render a range of the mix offline and measure it: per track and for the master, loudness (LUFS, LRA), peaks, dynamics, stereo image, tonal balance and 1/3-octave bands; masking between tracks; a loudness timeline in beats; optional reference files. Pauses playback while it renders and is refused while recording; runs as a job</td>
 <td><code>edit</code></td>
 <td><code>range</code> object</td>
 <td><code>depth</code> "tracks" | "master"<br><code>trackIds</code> array of integer<br><code>segments</code> integer<br><code>fullBandwidth</code> boolean<br><code>references</code> array of string</td>
@@ -3269,6 +3334,279 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td>Set the project loop range in beats</td>
 <td><code>edit</code></td>
 <td><code>startBeat</code> number<br><code>endBeat</code> number</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h2 id="timeline"><code>timeline</code><a class="headerlink" href="#timeline" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Summary</th>
+<th>Scope</th>
+<th>Required params</th>
+<th>Optional params</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>timeline.image</code></td>
+<td>An image (PNG) of the arrangement drawn as the arrange view draws it: tracks, clips with their waveforms or notes, bar ruler, markers and loop, for a beat range (default: the whole song). Clips listed in clipsWithoutWaveform had not loaded yet; ask again</td>
+<td><code>read</code></td>
+<td>—</td>
+<td><code>startBeat</code> number<br><code>endBeat</code> number<br><code>width</code> integer<br><code>trackHeight</code> integer</td>
+</tr>
+</tbody>
+</table>
+<h2 id="ui"><code>ui</code><a class="headerlink" href="#ui" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Summary</th>
+<th>Scope</th>
+<th>Required params</th>
+<th>Optional params</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ui.screenshot</code></td>
+<td>A screenshot (JPEG) of MAGDA's main window, or with windows all of every open MAGDA window, plugin editors included (at most 8)</td>
+<td><code>read</code></td>
+<td>—</td>
+<td><code>windows</code> "main" | "all"<br><code>maxWidth</code> integer</td>
+</tr>
+</tbody>
+</table>
+<h2 id="clips"><code>clips</code><a class="headerlink" href="#clips" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Summary</th>
+<th>Scope</th>
+<th>Required params</th>
+<th>Optional params</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>clips.waveformImage</code></td>
+<td>An image (PNG) of an arrangement audio clip's waveform, drawn as the arrange view draws it (warp, loops, clip gain), under a bar ruler, for a beat range of the clip (default: all of it). pending means its peaks had not loaded yet; ask again</td>
+<td><code>read</code></td>
+<td><code>clipId</code> integer</td>
+<td><code>startBeat</code> number<br><code>endBeat</code> number<br><code>width</code> integer<br><code>height</code> integer</td>
+</tr>
+<tr>
+<td><code>clips.spectrogramImage</code></td>
+<td>An image (PNG) of an arrangement audio clip's spectrogram, time by log frequency (30 Hz to 20 kHz, lines at 100 Hz, 1 kHz and 10 kHz), under a bar ruler, for a beat range of the clip (default: all of it); looped and reversed clips are refused. pending means it was still being computed; ask again</td>
+<td><code>read</code></td>
+<td><code>clipId</code> integer</td>
+<td><code>startBeat</code> number<br><code>endBeat</code> number<br><code>width</code> integer<br><code>height</code> integer</td>
+</tr>
+<tr>
+<td><code>clips.list</code></td>
+<td>List clips with optional track and view filters</td>
+<td><code>read</code></td>
+<td>—</td>
+<td><code>trackId</code> integer<br><code>view</code> "arrangement" | "session"</td>
+</tr>
+<tr>
+<td><code>clips.get</code></td>
+<td>Get one clip</td>
+<td><code>read</code></td>
+<td><code>clipId</code> integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.createMidi</code></td>
+<td>Create a MIDI clip</td>
+<td><code>edit</code></td>
+<td><code>lengthBeats</code> number<br><code>placement</code> object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.loadSample</code></td>
+<td>Load an audio file as a clip, as a drop onto a track does</td>
+<td><code>edit</code></td>
+<td><code>samplePath</code> string<br><code>placement</code> object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.addMidiNote</code></td>
+<td>Add a note to a MIDI clip</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>note</code> integer<br><code>velocity</code> integer<br><code>startBeat</code> number<br><code>lengthBeats</code> number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.listMidiEvents</code></td>
+<td>List every expressive MIDI event in a clip</td>
+<td><code>read</code></td>
+<td><code>clipId</code> integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.addMidiEvents</code></td>
+<td>Atomically add MIDI events</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>events</code> array of one of several shapes</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.updateMidiEvents</code></td>
+<td>Atomically update MIDI events by id</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>events</code> array of one of several shapes</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.replaceMidiEvents</code></td>
+<td>Atomically replace every MIDI event in a clip</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>events</code> array of one of several shapes</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.deleteMidiEvents</code></td>
+<td>Atomically delete MIDI events by id</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>eventIds</code> array of integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.delete</code></td>
+<td>Delete a clip</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.move</code></td>
+<td>Move a clip to an arrangement position or session slot</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>destination</code> object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.resize</code></td>
+<td>Resize a clip from its start or end edge</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>lengthBeats</code> number<br><code>edge</code> "start" | "end"</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.split</code></td>
+<td>Split an arrangement clip at one or more beats inside it; returns the pieces in timeline order</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>beats</code> array of number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.join</code></td>
+<td>Join arrangement clips on one track, each starting where the one before ends, into the first</td>
+<td><code>edit</code></td>
+<td><code>clipIds</code> array of integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.analyzeSpeech</code></td>
+<td>Find the phrases, breaths and silences of a vocal audio clip, in timeline beats, with each phrase's loudness and, with transcribe, its words; with mode activity, the regions where any instrument plays and the silences between them; runs as a job</td>
+<td><code>read</code></td>
+<td><code>clipId</code> integer</td>
+<td><code>mode</code> "speech" | "activity"<br><code>startBeat</code> number<br><code>endBeat</code> number<br><code>targetLoudness</code> number<br><code>minSilenceSeconds</code> number<br><code>breathMinSeconds</code> number<br><code>breathMaxSeconds</code> number<br><code>paddingSeconds</code> number<br><code>thresholdDb</code> number<br><code>transcribe</code> boolean</td>
+</tr>
+<tr>
+<td><code>clips.analyzePhase</code></td>
+<td>Find the time offset and polarity of an audio clip against a reference clip that records the same source, over the range both play; runs as a job</td>
+<td><code>read</code></td>
+<td><code>clipId</code> integer<br><code>referenceClipId</code> integer</td>
+<td><code>startBeat</code> number<br><code>endBeat</code> number<br><code>maxOffsetMs</code> number</td>
+</tr>
+<tr>
+<td><code>clips.analyzeHealth</code></td>
+<td>Report what audio clips hold that the mix cannot fix: clipping and where, DC offset, the noise floor, peak level, and a file rate other than the engine's; runs as a job</td>
+<td><code>read</code></td>
+<td><code>clipIds</code> array of integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.analyzeTransients</code></td>
+<td>Find the hits of an audio clip with the detector warp markers use, each in timeline beats with its offset in ticks from the nearest grid line, and a timing summary; runs as a job</td>
+<td><code>read</code></td>
+<td><code>clipId</code> integer</td>
+<td><code>startBeat</code> number<br><code>endBeat</code> number<br><code>gridBeats</code> number<br><code>toleranceTicks</code> number<br><code>sensitivity</code> number<br><code>limit</code> integer</td>
+</tr>
+<tr>
+<td><code>clips.analyzePitch</code></td>
+<td>Find the notes of a monophonic audio clip (vocal, bass, lead), each in timeline beats with its name and how many cents sharp or flat it is, and a tuning summary; runs as a job</td>
+<td><code>read</code></td>
+<td><code>clipId</code> integer</td>
+<td><code>startBeat</code> number<br><code>endBeat</code> number<br><code>instrument</code> "auto" | "voice" | "bass" | "guitar"<br><code>referenceHz</code> number<br><code>limit</code> integer</td>
+</tr>
+<tr>
+<td><code>clips.duplicate</code></td>
+<td>Duplicate a clip to an arrangement position or session slot</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>destination</code> object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.update</code></td>
+<td>Update clip name, enabled state, or groove (played as a time bend)</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer</td>
+<td><code>name</code> string<br><code>enabled</code> boolean<br><code>grooveTemplate</code> string</td>
+</tr>
+<tr>
+<td><code>clips.updateAudio</code></td>
+<td>Update an audio clip's playback mode, looping, source tempo, stretch, reverse, fades, volume, gain, auto crossfade, and gain envelope</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer</td>
+<td><code>playback</code> "free" | "beat"<br><code>looping</code> boolean<br><code>sourceBpm</code> number<br><code>stretch</code> "off" | "signalsmith" | "soundtouch" | "soundtouch_hq"<br><code>reversed</code> boolean<br><code>fadeInSeconds</code> number<br><code>fadeOutSeconds</code> number<br><code>fadeInCurve</code> "linear" | "convex" | "concave" | "s_curve"<br><code>fadeOutCurve</code> "linear" | "convex" | "concave" | "s_curve"<br><code>volumeDb</code> number<br><code>gainDb</code> number<br><code>autoCrossfade</code> boolean<br><code>gainEnvelope</code> array of object</td>
+</tr>
+<tr>
+<td><code>clips.setCrossfade</code></td>
+<td>Set the crossfade between two audio clips that meet on a track, as the overlap from startBeat to endBeat; equal beats remove it</td>
+<td><code>edit</code></td>
+<td><code>leftClipId</code> integer<br><code>rightClipId</code> integer<br><code>startBeat</code> number<br><code>endBeat</code> number</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.transpose</code></td>
+<td>Transpose every note in a MIDI clip by semitones</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>semitones</code> integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.quantize</code></td>
+<td>Quantize a MIDI clip's notes to a beat grid; all notes when noteIndices is absent</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>gridResolution</code> number</td>
+<td><code>noteIndices</code> array of integer<br><code>mode</code> "start" | "length" | "start_and_length"</td>
+</tr>
+<tr>
+<td><code>clips.sliceNotes</code></td>
+<td>Slice a MIDI clip's notes into equal subdivisions; all notes when noteIndices is absent</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>subdivisions</code> integer</td>
+<td><code>noteIndices</code> array of integer</td>
+</tr>
+<tr>
+<td><code>clips.applyStates</code></td>
+<td>Set clips to the states history.edits gives, creating missing ones, and remove others</td>
+<td><code>edit</code></td>
+<td><code>states</code> array of object<br><code>remove</code> array of integer</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clips.setMidiEvents</code></td>
+<td>Set a MIDI clip's events with the ids history.edits gives them</td>
+<td><code>edit</code></td>
+<td><code>clipId</code> integer<br><code>events</code> object</td>
 <td>—</td>
 </tr>
 </tbody>
@@ -3532,209 +3870,6 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 </tr>
 </tbody>
 </table>
-<h2 id="clips"><code>clips</code><a class="headerlink" href="#clips" title="Permanent link">&para;</a></h2>
-<table>
-<thead>
-<tr>
-<th>Method</th>
-<th>Summary</th>
-<th>Scope</th>
-<th>Required params</th>
-<th>Optional params</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>clips.list</code></td>
-<td>List clips with optional track and view filters</td>
-<td><code>read</code></td>
-<td>—</td>
-<td><code>trackId</code> integer<br><code>view</code> "arrangement" | "session"</td>
-</tr>
-<tr>
-<td><code>clips.get</code></td>
-<td>Get one clip</td>
-<td><code>read</code></td>
-<td><code>clipId</code> integer</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.createMidi</code></td>
-<td>Create a MIDI clip</td>
-<td><code>edit</code></td>
-<td><code>lengthBeats</code> number<br><code>placement</code> object</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.loadSample</code></td>
-<td>Load an audio file as a clip, as a drop onto a track does</td>
-<td><code>edit</code></td>
-<td><code>samplePath</code> string<br><code>placement</code> object</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.addMidiNote</code></td>
-<td>Add a note to a MIDI clip</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>note</code> integer<br><code>velocity</code> integer<br><code>startBeat</code> number<br><code>lengthBeats</code> number</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.listMidiEvents</code></td>
-<td>List every expressive MIDI event in a clip</td>
-<td><code>read</code></td>
-<td><code>clipId</code> integer</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.addMidiEvents</code></td>
-<td>Atomically add MIDI events</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>events</code> array of one of several shapes</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.updateMidiEvents</code></td>
-<td>Atomically update MIDI events by id</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>events</code> array of one of several shapes</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.replaceMidiEvents</code></td>
-<td>Atomically replace every MIDI event in a clip</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>events</code> array of one of several shapes</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.deleteMidiEvents</code></td>
-<td>Atomically delete MIDI events by id</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>eventIds</code> array of integer</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.delete</code></td>
-<td>Delete a clip</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.move</code></td>
-<td>Move a clip to an arrangement position or session slot</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>destination</code> object</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.resize</code></td>
-<td>Resize a clip from its start or end edge</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>lengthBeats</code> number<br><code>edge</code> "start" | "end"</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.split</code></td>
-<td>Split an arrangement clip at one or more beats inside it; returns the pieces in timeline order</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>beats</code> array of number</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.join</code></td>
-<td>Join arrangement clips on one track, each starting where the one before ends, into the first</td>
-<td><code>edit</code></td>
-<td><code>clipIds</code> array of integer</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.analyzeSpeech</code></td>
-<td>Find the phrases, breaths and silences of a vocal audio clip, in timeline beats, with each phrase's loudness and, with transcribe, its words; with mode activity, the regions where any instrument plays and the silences between them; runs as a job</td>
-<td><code>read</code></td>
-<td><code>clipId</code> integer</td>
-<td><code>mode</code> "speech" | "activity"<br><code>startBeat</code> number<br><code>endBeat</code> number<br><code>targetLoudness</code> number<br><code>minSilenceSeconds</code> number<br><code>breathMinSeconds</code> number<br><code>breathMaxSeconds</code> number<br><code>paddingSeconds</code> number<br><code>thresholdDb</code> number<br><code>transcribe</code> boolean</td>
-</tr>
-<tr>
-<td><code>clips.analyzePhase</code></td>
-<td>Find the time offset and polarity of an audio clip against a reference clip that records the same source, over the range both play; runs as a job</td>
-<td><code>read</code></td>
-<td><code>clipId</code> integer<br><code>referenceClipId</code> integer</td>
-<td><code>startBeat</code> number<br><code>endBeat</code> number<br><code>maxOffsetMs</code> number</td>
-</tr>
-<tr>
-<td><code>clips.analyzeHealth</code></td>
-<td>Report what audio clips hold that the mix cannot fix: clipping and where, DC offset, the noise floor, peak level, and a file rate other than the engine's; runs as a job</td>
-<td><code>read</code></td>
-<td><code>clipIds</code> array of integer</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.duplicate</code></td>
-<td>Duplicate a clip to an arrangement position or session slot</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>destination</code> object</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.update</code></td>
-<td>Update clip name, enabled state, or groove (played as a time bend)</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer</td>
-<td><code>name</code> string<br><code>enabled</code> boolean<br><code>grooveTemplate</code> string</td>
-</tr>
-<tr>
-<td><code>clips.updateAudio</code></td>
-<td>Update an audio clip's playback mode, looping, source tempo, stretch, reverse, fades, volume, gain, auto crossfade, and gain envelope</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer</td>
-<td><code>playback</code> "free" | "beat"<br><code>looping</code> boolean<br><code>sourceBpm</code> number<br><code>stretch</code> "off" | "signalsmith" | "soundtouch" | "soundtouch_hq"<br><code>reversed</code> boolean<br><code>fadeInSeconds</code> number<br><code>fadeOutSeconds</code> number<br><code>fadeInCurve</code> "linear" | "convex" | "concave" | "s_curve"<br><code>fadeOutCurve</code> "linear" | "convex" | "concave" | "s_curve"<br><code>volumeDb</code> number<br><code>gainDb</code> number<br><code>autoCrossfade</code> boolean<br><code>gainEnvelope</code> array of object</td>
-</tr>
-<tr>
-<td><code>clips.setCrossfade</code></td>
-<td>Set the crossfade between two audio clips that meet on a track, as the overlap from startBeat to endBeat; equal beats remove it</td>
-<td><code>edit</code></td>
-<td><code>leftClipId</code> integer<br><code>rightClipId</code> integer<br><code>startBeat</code> number<br><code>endBeat</code> number</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.transpose</code></td>
-<td>Transpose every note in a MIDI clip by semitones</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>semitones</code> integer</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.quantize</code></td>
-<td>Quantize a MIDI clip's notes to a beat grid; all notes when noteIndices is absent</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>gridResolution</code> number</td>
-<td><code>noteIndices</code> array of integer<br><code>mode</code> "start" | "length" | "start_and_length"</td>
-</tr>
-<tr>
-<td><code>clips.sliceNotes</code></td>
-<td>Slice a MIDI clip's notes into equal subdivisions; all notes when noteIndices is absent</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>subdivisions</code> integer</td>
-<td><code>noteIndices</code> array of integer</td>
-</tr>
-<tr>
-<td><code>clips.applyStates</code></td>
-<td>Set clips to the states history.edits gives, creating missing ones, and remove others</td>
-<td><code>edit</code></td>
-<td><code>states</code> array of object<br><code>remove</code> array of integer</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>clips.setMidiEvents</code></td>
-<td>Set a MIDI clip's events with the ids history.edits gives them</td>
-<td><code>edit</code></td>
-<td><code>clipId</code> integer<br><code>events</code> object</td>
-<td>—</td>
-</tr>
-</tbody>
-</table>
 <h2 id="devices"><code>devices</code><a class="headerlink" href="#devices" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -3756,7 +3891,7 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 </tr>
 <tr>
 <td><code>devices.catalog</code></td>
-<td>List devices that can be added, by catalogue id; filter by name, first letter, manufacturer, category, format, type, and instrument, and page with offset and limit</td>
+<td>List devices that can be added, by catalogue id; filter by name, first letter, manufacturer, category, format, type, and instrument, and page with offset and limit. A plug-in scanned in several formats is listed in the Prefer format setting's format; a format filter lists that format whatever the setting</td>
 <td><code>read</code></td>
 <td>—</td>
 <td><code>query</code> string<br><code>startsWith</code> string<br><code>manufacturer</code> string<br><code>category</code> string<br><code>format</code> "vst3" | "au" | "lv2" | "internal"<br><code>type</code> "instrument" | "effect" | "midi" | "analysis"<br><code>instrument</code> boolean<br><code>offset</code> integer<br><code>limit</code> integer</td>
@@ -3766,6 +3901,20 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td>Apply an opaque preset to an existing device</td>
 <td><code>edit</code></td>
 <td><code>devicePath</code> object<br><code>presetId</code> string</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>devices.saveState</code></td>
+<td>Write a device's whole state to an absolute path as a MAGDA preset (.mps), outside the preset library</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>path</code> string</td>
+<td><code>overwrite</code> boolean</td>
+</tr>
+<tr>
+<td><code>devices.loadState</code></td>
+<td>Load a device's state from an absolute path: an .mps, a .vstpreset into a VST3, or an .aupreset into an AU</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object<br><code>path</code> string</td>
 <td>—</td>
 </tr>
 <tr>
@@ -3826,10 +3975,10 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 </tr>
 <tr>
 <td><code>devices.setParameter</code></td>
-<td>Set one device parameter, in real units</td>
+<td>Set one device parameter, in real units or by the text the device shows; the reply gives the value applied</td>
 <td><code>edit</code></td>
-<td><code>devicePath</code> object<br><code>parameterIndex</code> integer<br><code>value</code> number</td>
-<td>—</td>
+<td><code>devicePath</code> object<br><code>parameterIndex</code> integer</td>
+<td><code>value</code> number<br><code>text</code> string<br><em>Exactly one of:</em> <code>value</code>, <code>text</code></td>
 </tr>
 <tr>
 <td><code>devices.setParameters</code></td>
@@ -3849,6 +3998,20 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>devices.openEditor</code></td>
 <td>Open a device's plugin editor window</td>
 <td><code>edit</code></td>
+<td><code>devicePath</code> object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>devices.closeEditor</code></td>
+<td>Close a device's plugin editor window</td>
+<td><code>edit</code></td>
+<td><code>devicePath</code> object</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>devices.getEditorState</code></td>
+<td>Whether a device's plugin editor window is open</td>
+<td><code>read</code></td>
 <td><code>devicePath</code> object</td>
 <td>—</td>
 </tr>
@@ -3999,6 +4162,13 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>devicePath</code> object</td>
 <td>—</td>
 </tr>
+<tr>
+<td><code>devicePresets.save</code></td>
+<td>Save a device's current state as a MAGDA preset, under a category of slash-separated folders</td>
+<td><code>read</code></td>
+<td><code>devicePath</code> object<br><code>name</code> string</td>
+<td><code>category</code> string<br><code>overwrite</code> boolean</td>
+</tr>
 </tbody>
 </table>
 <h2 id="mods"><code>mods</code><a class="headerlink" href="#mods" title="Permanent link">&para;</a></h2>
@@ -4024,15 +4194,15 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td><code>mods.create</code></td>
 <td>Create a device modulator</td>
 <td><code>edit</code></td>
-<td><code>devicePath</code> object<br><code>type</code> "lfo" | "envelope" | "random" | "follower"</td>
-<td><code>waveform</code> "sine" | "triangle" | "square" | "saw" | "reverse_saw" | "custom"<br><code>name</code> string<br><code>rate</code> number<br><code>enabled</code> boolean<br><code>tempoSync</code> boolean<br><code>syncDivision</code> enum<br><code>oneShot</code> boolean<br><code>attackMs</code> number<br><code>decayMs</code> number<br><code>sustain</code> number<br><code>releaseMs</code> number<br><code>parameterIndex</code> integer<br><code>amount</code> number<br><code>bipolar</code> boolean</td>
+<td><code>devicePath</code> object<br><code>type</code> "lfo" | "envelope" | "random" | "follower" | "extension"</td>
+<td><code>extensionType</code> string<br><code>waveform</code> "sine" | "triangle" | "square" | "saw" | "reverse_saw" | "custom"<br><code>name</code> string<br><code>rate</code> number<br><code>enabled</code> boolean<br><code>tempoSync</code> boolean<br><code>syncDivision</code> enum<br><code>oneShot</code> boolean<br><code>attackMs</code> number<br><code>decayMs</code> number<br><code>sustain</code> number<br><code>releaseMs</code> number<br><code>parameterIndex</code> integer<br><code>amount</code> number<br><code>bipolar</code> boolean</td>
 </tr>
 <tr>
 <td><code>mods.update</code></td>
 <td>Update a device modulator</td>
 <td><code>edit</code></td>
 <td><code>devicePath</code> object<br><code>modId</code> integer</td>
-<td><code>name</code> string<br><code>type</code> "lfo" | "envelope" | "random" | "follower"<br><code>waveform</code> "sine" | "triangle" | "square" | "saw" | "reverse_saw" | "custom"<br><code>rate</code> number<br><code>enabled</code> boolean<br><code>tempoSync</code> boolean<br><code>syncDivision</code> enum<br><code>oneShot</code> boolean<br><code>attackMs</code> number<br><code>decayMs</code> number<br><code>sustain</code> number<br><code>releaseMs</code> number</td>
+<td><code>name</code> string<br><code>type</code> "lfo" | "envelope" | "random" | "follower"<br><code>waveform</code> "sine" | "triangle" | "square" | "saw" | "reverse_saw" | "custom"<br><code>rate</code> number<br><code>enabled</code> boolean<br><code>tempoSync</code> boolean<br><code>syncDivision</code> enum<br><code>oneShot</code> boolean<br><code>attackMs</code> number<br><code>decayMs</code> number<br><code>sustain</code> number<br><code>releaseMs</code> number<br><code>startDelay</code> object<br><code>velocityDepth</code> number<br><code>velocityCurve</code> number<br><code>extensionState</code> any</td>
 </tr>
 <tr>
 <td><code>mods.remove</code></td>
@@ -4221,7 +4391,7 @@ WebSocket connection itself rather than the project, and has no MCP tool.</p>
 <td>Update a chain at any nesting depth</td>
 <td><code>edit</code></td>
 <td><code>chainPath</code> object</td>
-<td><code>name</code> string<br><code>outputIndex</code> integer<br><code>muted</code> boolean<br><code>solo</code> boolean<br><code>bypassed</code> boolean<br><code>volumeDb</code> number<br><code>pan</code> number<br><code>zones</code> object</td>
+<td><code>name</code> string<br><code>outputIndex</code> integer<br><code>muted</code> boolean<br><code>solo</code> boolean<br><code>bypassed</code> boolean<br><code>volumeDb</code> number<br><code>pan</code> number<br><code>zones</code> object<br><code>noteDelay</code> object</td>
 </tr>
 <tr>
 <td><code>chains.restore</code></td>

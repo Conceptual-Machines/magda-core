@@ -1663,6 +1663,28 @@
   
   
     <li class="md-nav__item">
+      <a href="../../devices/pianoforte/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Pianoforte
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../devices/mutable/" class="md-nav__link">
         
   
@@ -2490,11 +2512,15 @@ AppImage changes.</p>
 <td><code>hardware-midi</code></td>
 <td>Send channel messages and SysEx to physical MIDI outputs.</td>
 </tr>
+<tr>
+<td><code>all-params</code></td>
+<td>Write and link every parameter of a plug-in, not only the ones selected for agents in <strong>Configure Parameters</strong>. Needs <code>edit</code> too</td>
+</tr>
 </tbody>
 </table>
 <p>Changes apply to the client's next request. There is nothing to restart and no need to reconnect.</p>
-<p>Each row also has <strong>Disconnect</strong>, which drops the client's current connections, and <strong>Forget</strong>, which discards its permissions. Forget does not disconnect: the client reverts to read-only and stays connected. <strong>Forget all disconnected</strong>, in the tab row, clears every client that isn't connected right now.</p>
-<p>Grants are remembered between launches, keyed by the reported name. Two clients reporting the same name are one entry. A client that reports nothing is listed as <code>unknown</code> and shares one read-only entry with every other anonymous caller.</p>
+<p>Each row also has <strong>Disconnect</strong>, which drops the client's current connections, and <strong>Forget</strong>, which discards its permissions. Under a connected client, each open connection has its own line, with the time it opened and a <strong>Disconnect</strong> for that connection only. An MCP client that keeps no session, such as Claude Code, counts as connected for 5 minutes after its last request, the same as in the footer, and has nothing to disconnect. Forget does not disconnect: the client reverts to read-only and stays connected. <strong>Forget all disconnected</strong>, in the tab row, clears every client that isn't connected right now.</p>
+<p>Grants are remembered between launches, keyed by the reported name (<code>clientInfo.name</code> for an MCP host). A client that starts reporting a new name gets a new row, with read access only. Two clients reporting the same name are one entry. A client that reports nothing is listed as <code>unknown</code> and shares one read-only entry with every other anonymous caller.</p>
 <h3 id="recent-activity">Recent activity<a class="headerlink" href="#recent-activity" title="Permanent link">&para;</a></h3>
 <p>Underneath the client list is a tail of what has actually been asked for, and how it was answered — so <code>tracks.create denied (edit)</code> appears next to the checkbox that would allow it.</p>
 <h2 id="osc">OSC<a class="headerlink" href="#osc" title="Permanent link">&para;</a></h2>

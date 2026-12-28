@@ -1784,6 +1784,28 @@
   
   
     <li class="md-nav__item">
+      <a href="../devices/pianoforte/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Pianoforte
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../devices/mutable/" class="md-nav__link">
         
   
@@ -2763,6 +2785,7 @@
 </div>
 <h2 id="track-to-track-routing">Track-to-Track Routing<a class="headerlink" href="#track-to-track-routing" title="Permanent link">&para;</a></h2>
 <p>A track can take another track's output as its own input. Every other track appears in the audio-input and MIDI-input selectors, listed after a separator alongside the hardware inputs, in the <a href="../panels/inspector/">Inspector</a>, the track headers, the <a href="../mixer-view/">Mixer</a>, and <a href="../session-view/">Session View</a>.</p>
+<p>To record what the other track plays, arm the receiving track and press Record. Audio and MIDI both record this way, whatever the track's input monitor is set to. If Record cannot start, a message at the top right of the window says why.</p>
 <p>From the source side, <strong>MIDI Out</strong> can name another track instead of a hardware port. Each track has one MIDI Out, but any number of tracks can send to the same track, which still takes its own MIDI input as well.</p>
 <h3 id="midi-channels">MIDI channels<a class="headerlink" href="#midi-channels" title="Permanent link">&para;</a></h3>
 <p>In the Inspector's routing section, the input and output icons beside the selectors open each track's MIDI channel menu. Once a channel is set, the icon lights up and shows its number.</p>

@@ -1542,6 +1542,28 @@
   
   
     <li class="md-nav__item">
+      <a href="../../devices/pianoforte/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Pianoforte
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../devices/mutable/" class="md-nav__link">
         
   
@@ -2823,9 +2845,11 @@ does not expose internal filesystem or engine objects through job results.</p>
 <li><code>tracks.move</code> uses a one-based destination position; most collection indices
   and Session scene indices are zero-based. Follow each operation's schema.</li>
 <li>Colours are unsigned 32-bit ARGB values.</li>
-<li>Device parameter writes use real units, such as Hz or dB. Read
-  <code>devices.listParameters</code> first. <code>devices.setParameters</code> writes several at
-  once, all or none. Automation points carry a normalized <code>0..1</code> <code>value</code> and a
+<li>Device parameter writes use real units, such as Hz or dB, or the text the
+  device shows, such as <code>"-6.0 dB"</code> or <code>"Saw"</code>. Read <code>devices.listParameters</code>
+  first: each parameter has a <code>text</code>. A write answers with the value it applied,
+  with <code>pending: true</code> until a plug-in reports it back. <code>devices.setParameters</code>
+  writes several at once, all or none. Automation points carry a normalized <code>0..1</code> <code>value</code> and a
   <code>realValue</code> in the lane target's units, and writes take either.</li>
 <li>External plugin parameter writes and modulation links are restricted to
   parameters the user enabled for AI/agent control.</li>
@@ -2916,6 +2940,10 @@ bare.</p>
 </tr>
 </tbody>
 </table>
+<p>MCP prompts are the agents MAGDA ships and the agent folders in your agents folder (<code>Documents/MAGDA/Agents</code> by default):
+each agent that loads is a prompt with its alias as the name. Getting a prompt gives the agent's <code>prompt.md</code> and the
+operations it lists. An MCP host shows these where it shows other prompts, and it is told when
+you add, change or remove an agent.</p>
 <h2 id="operation-catalogue">Operation catalogue<a class="headerlink" href="#operation-catalogue" title="Permanent link">&para;</a></h2>
 <p><a href="../remote-api-operations/">Remote API Operations</a> lists every operation with its
 scope and parameters. It is generated from the same registry as

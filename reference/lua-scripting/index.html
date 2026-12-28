@@ -1542,6 +1542,28 @@
   
   
     <li class="md-nav__item">
+      <a href="../../devices/pianoforte/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Pianoforte
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../devices/mutable/" class="md-nav__link">
         
   
@@ -3113,12 +3135,12 @@ the ordinary setters:</p>
 <tr>
 <td><code>magda.clips.add_midi_note(id, start_beats, note, length_beats [, velocity [, expression]])</code></td>
 <td>boolean</td>
-<td>Add a note; <code>velocity</code> defaults to 100. <code>expression</code> is an optional MPE table, see below</td>
+<td>Add a note; <code>velocity</code> defaults to 100. <code>expression</code> is an optional MPE table, see below; <code>muted = true</code> in it adds a muted note</td>
 </tr>
 <tr>
 <td><code>magda.clips.notes(id)</code></td>
 <td>array of tables or nil</td>
-<td>Each table: <code>{ note, velocity, start_beats, length_beats, keyswitch }</code>, plus the MPE lanes the note has. nil when the clip isn't a MIDI clip</td>
+<td>Each table: <code>{ note, velocity, start_beats, length_beats, keyswitch, muted }</code>, plus the MPE lanes the note has. nil when the clip isn't a MIDI clip</td>
 </tr>
 <tr>
 <td><code>magda.clips.quantize_notes(id, grid_beats, mode, {index, ...})</code></td>

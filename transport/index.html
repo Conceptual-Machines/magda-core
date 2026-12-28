@@ -1542,6 +1542,28 @@
   
   
     <li class="md-nav__item">
+      <a href="../devices/pianoforte/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Pianoforte
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../devices/mutable/" class="md-nav__link">
         
   
@@ -2822,10 +2844,12 @@
 <p>Colours are for the default theme. To find the cause of a dropout, look at the mark, not at the bar. One block must be ready within one buffer, so one slow plugin can make a block late. The bar can show 10% on a computer with 8 cores at the same time.</p>
 <p>Hover the readout to see the audio device, the sample rate, the buffer size, the CPU load with its peak, the slowest block, and the <strong>Xruns</strong>. An xrun is a dropout: a block that was late, or a dropout that the audio driver reported. The count starts again when the audio device opens. A dropout inside the audio driver is in the count only if the driver reports it.</p>
 <h3 id="cpu-load-window">CPU Load window<a class="headerlink" href="#cpu-load-window" title="Permanent link">&para;</a></h3>
-<p>The <strong>CPU Load</strong> window shows where the CPU goes, for each track. To open it, click the <strong>CPU</strong> readout.</p>
+<p>The <strong>CPU Load</strong> window shows where the CPU goes, for each track, and if the audio is ready in time. To open it, click the <strong>CPU</strong> readout.</p>
 <ul>
 <li><strong>The summary</strong> - The CPU load, divided into <strong>Realtime thread</strong>, <strong>Render ahead</strong> and <strong>Other</strong>. <strong>Other</strong> is the rest of MAGDA's work, for example the interface. Each figure is a share of the whole computer, as in the transport.</li>
 <li><strong>The graph</strong> - The same figures for the last 30 seconds.</li>
+<li><strong>Slowest block</strong> - The slowest block of audio as a percentage of its deadline, and the number of <strong>Xruns</strong>. These are the same figures as in the transport. The figure can be more than 100% when the CPU load is low, because one busy thread is sufficient to make a block late.</li>
+<li><strong>The deadline graph</strong> - The slowest block in each half second, for the last 30 seconds. A bar that touches the <strong>Deadline</strong> line is a block that took all of its time or more. The bar colours have the same meaning as the mark colours in the transport.</li>
 <li><strong>The track list</strong> - One row for each track: its share of the CPU, where it renders (<strong>Realtime</strong>, <strong>Ahead</strong> or <strong>Both</strong>) and its number of devices. A row also shows <strong>Armed</strong>, <strong>Monitoring</strong> or <strong>In the editor</strong> when that keeps the track on the realtime thread. See <a href="#rendering-ahead">Rendering ahead</a>.</li>
 </ul>
 <p>To see the devices of a track, click its row. Each device shows its share of the CPU and its latency. Click the row again to hide them.</p>

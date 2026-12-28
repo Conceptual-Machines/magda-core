@@ -1811,6 +1811,28 @@
   
   
     <li class="md-nav__item">
+      <a href="../devices/pianoforte/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Pianoforte
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../devices/mutable/" class="md-nav__link">
         
   
@@ -2799,7 +2821,7 @@
 <h3 id="device-layout">Device Layout<a class="headerlink" href="#device-layout" title="Permanent link">&para;</a></h3>
 <p>Every device in the chain has the same height. Its parts:</p>
 <ul>
-<li><strong>Header</strong> — on the left, the <strong>Macros</strong> and <strong>Mods</strong> buttons that open the device's <a href="../modulation/macros/">macro</a> and <a href="../modulation/modulators/">modulator</a> panels. A third button follows on some devices: the <strong>AI</strong> icon on a device with an AI agent, such as Poly Synth (see <a href="../panels/ai-assistant/#per-device-ai-panel">Per-Device AI Panel</a>), or the <strong>Sidechain source</strong> button on a device that takes a sidechain, such as the Compressor. The Step Sequencer and Poly Sequencer also show <strong>Randomize pattern</strong> and <strong>Step record</strong>. Other routing buttons follow when the device has them (MIDI thru, multi-output routing). Then the <a href="#presets">preset box</a> and the device name. On the right, plugin devices carry <strong>Locate</strong> and a button that opens the plugin's own window. The Step Sequencer and Poly Sequencer carry a copy button: click it to copy the pattern, or drag it to the timeline. A small MIDI light flashes green when a note arrives on the track's MIDI input, but only while the track <a href="../tracks/#input-monitoring">monitors its input</a>. With monitoring off, incoming notes leave it dark.</li>
+<li><strong>Header</strong> — on the left, the <strong>Macros</strong> and <strong>Mods</strong> buttons that open the device's <a href="../modulation/macros/">macro</a> and <a href="../modulation/modulators/">modulator</a> panels. A third button follows on some devices: the <strong>AI</strong> icon on a device with an AI agent, such as Poly Synth (see <a href="../panels/ai-assistant/#per-device-ai-panel">Per-Device AI Panel</a>), or the <strong>Sidechain source</strong> button on a device that takes a sidechain, such as the Compressor. The Step Sequencer and Poly Sequencer also show <strong>Randomize pattern</strong> and <strong>Step record</strong>. Other routing buttons follow when the device has them (MIDI thru, multi-output routing). Then the <a href="#presets">preset box</a> and the device name. On the right, plugin devices carry <strong>Locate</strong> and a button that opens the plugin's own window. The Step Sequencer and Poly Sequencer carry a copy button: click it to copy the pattern, or drag it to the timeline. A small MIDI light flashes green when MIDI leaves the device, from a clip or from live input, including MIDI the device passes through. To find where a signal stops, follow the lights along the chain: the first dark one is the device that does not send it on. A rack's light works the same way.</li>
 <li><strong>Sidebar</strong> — down the left edge of the body, the toggles for the device's panels (for example its parameters or its faceplate) and the arrows that page through its parameters.</li>
 <li><strong>Side strip</strong> — down the right edge, the device's power button at the top, then its peak meter with the gain fader over it. Effects with a dry/wet mix also show a <strong>Dry / Wet Mix</strong> knob. Effects and the Arpeggiator, Strum, Step Sequencer and Poly Sequencer carry the <strong>Δ</strong> <a href="#delta-solo">delta-solo</a> button at the bottom. Instruments, the Chord Engine and the Utility do not. MIDI devices show a strip of incoming notes in place of the meter.</li>
 </ul>
@@ -2817,7 +2839,8 @@
 <ul>
 <li><strong>Load</strong> — click the preset box. The menu lists the device's MAGDA presets, with categories as submenus and the current preset ticked. Loading replaces the device's state in place, keeping its slot in the chain.</li>
 <li><strong>Save</strong> — click the floppy disk. It always asks for a name, pre-filled with the current preset's, and an optional category, which becomes a folder under the preset directory. Keep the name and press <span class="keys"><kbd class="key-enter">Enter</kbd></span> to overwrite the preset (MAGDA asks first); type a new name to save a copy.</li>
-<li><strong>Reveal in Finder</strong> at the bottom of the menu opens the device's preset folder.</li>
+<li><strong>Load Preset File...</strong> — load a preset for this device from anywhere on your computer, for example one that another user sent you. The file is not copied to your presets folder. To keep it there, click the floppy disk.</li>
+<li><strong>Reveal in Finder</strong> — open the device's preset folder.</li>
 </ul>
 <p><code>.mps</code> is portable across MAGDA installations. The format is plugin-aware — loading a preset onto a slot whose plugin id doesn't match is rejected with a one-line error rather than silently overwriting state.</p>
 <h3 id="plugin-presets">Plugin Presets<a class="headerlink" href="#plugin-presets" title="Permanent link">&para;</a></h3>
@@ -2832,9 +2855,21 @@
 <h3 id="track-chain-presets">Track Chain Presets<a class="headerlink" href="#track-chain-presets" title="Permanent link">&para;</a></h3>
 <p>The preset box on the track chain header holds track presets. A track preset captures the <strong>entire chain</strong> — every device, every nested rack, every modulator binding — for a single track. Useful for stashing a finished mix-bus chain, a vocal chain, or a synth-and-FX combo and dropping it onto a fresh track later.</p>
 <p>The box lists your track presets; loading one replaces the track's chain. The floppy disk asks for a name, pre-filled with the current one; use <code>/</code> to file it in a folder (for example <code>Bass/808 Stack</code>). Saving over an existing name asks first.</p>
-<p>You can also drag a preset from the media browser onto the chain: a track preset replaces the chain, and a device preset is inserted where you drop it.</p>
+<p>You can also drag a <code>.mps</code> preset onto the chain, from the media browser or from any folder on your computer:</p>
+<ul>
+<li>A track preset replaces the chain.</li>
+<li>A rack or device preset is inserted where you drop it.</li>
+<li>A device preset dropped on the same kind of device loads into that device.</li>
+</ul>
+<p>Drop a preset on a track header to load it into that track, or on the arrangement to make a new track. MAGDA does not copy the file to your presets folder. To keep it there, click the floppy disk.</p>
 <h3 id="rack-presets">Rack Presets<a class="headerlink" href="#rack-presets" title="Permanent link">&para;</a></h3>
-<p>Racks keep a small chevron beside their name. Its menu lists your rack presets, followed by <strong>Save "<em>name</em>"</strong> (once a preset is loaded), <strong>Save as MAGDA Rack Preset...</strong> and <strong>Reveal in Finder</strong>.</p>
+<p>The rack header has the same preset box and floppy disk as a device. The menu lists your rack presets, followed by:</p>
+<ul>
+<li><strong>Load Preset File...</strong> — load a rack preset from anywhere on your computer, for example one that another user sent you. The file is not copied to your presets folder. To keep it there, click the floppy disk.</li>
+<li><strong>Save "<em>name</em>"</strong> — overwrite the current preset. Shown once a preset from your presets folder is loaded.</li>
+<li><strong>Save as MAGDA Rack Preset...</strong> — save under a new name.</li>
+<li><strong>Reveal in Finder</strong> — open the rack presets folder.</li>
+</ul>
 <h2 id="racks">Racks<a class="headerlink" href="#racks" title="Permanent link">&para;</a></h2>
 <div class="magda-ui mc">
 <span class="mc-rack">
