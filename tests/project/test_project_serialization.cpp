@@ -547,6 +547,44 @@ TEST_CASE("Never-saved projects autosave and recover with their temp media",
     REQUIRE(saved.info.autosaveMediaDirectory.isEmpty());
 }
 
+TEST_CASE("Save As leaves the project it was saved from with its audio", "[project][save][media]") {
+    ScopedTestDataDir dataDir("magda-save-as-media-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+
+    const auto untitledMedia = projects.getMediaDirectory();
+    const auto recorded = projects.getRecordingsDirectory().getChildFile("take.wav");
+    REQUIRE(recorded.replaceWithText("recorded audio"));
+    const auto trackId = TrackManager::getInstance().createTrack("Takes", TrackType::Media);
+    const auto clipId = ClipManager::getInstance().createAudioClipBeats(trackId, 0.0, 4.0,
+                                                                        recorded.getFullPathName());
+    REQUIRE(clipId != INVALID_CLIP_ID);
+    const auto clipFile = [clipId] {
+        return juce::File(
+            magda::audioEventRef(*ClipManager::getInstance().getClip(clipId)).sourceFilePath());
+    };
+
+    // An untitled project takes its temp media with it.
+    REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
+    const auto original = projects.getCurrentProjectFile();
+    const auto originalTake = projects.getRecordingsDirectory().getChildFile("take.wav");
+    CHECK_FALSE(untitledMedia.exists());
+    CHECK(clipFile() == originalTake);
+
+    REQUIRE(projects.saveProjectAs(dataDir.dir.getChildFile("Copy.mgd")));
+    const auto copiedTake = projects.getRecordingsDirectory().getChildFile("take.wav");
+    REQUIRE(copiedTake != originalTake);
+    CHECK(clipFile() == copiedTake);
+    CHECK(copiedTake.loadFileAsString() == "recorded audio");
+    CHECK(originalTake.loadFileAsString() == "recorded audio");
+
+    REQUIRE(projects.loadProject(original));
+    const auto& clips = ClipManager::getInstance().getClips();
+    REQUIRE(clips.size() == 1);
+    CHECK(juce::File(magda::audioEventRef(clips.front()).sourceFilePath()) == originalTake);
+}
+
 TEST_CASE("Save As reports the project it would replace inside the wrapper folder",
           "[project][save][3775]") {
     ScopedTestDataDir dataDir("magda-save-as-replace-test");

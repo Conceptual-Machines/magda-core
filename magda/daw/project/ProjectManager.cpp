@@ -686,6 +686,9 @@ std::optional<ProjectManager::PendingSave> ProjectManager::prepareSave(const juc
     ensureMediaSubdirectories(targetMediaDir);
 
     if (oldMediaDir != juce::File() && oldMediaDir != targetMediaDir && oldMediaDir.isDirectory()) {
+        // No saved project names temp media, so a copy would only leave it behind.
+        if (isManagedTempMediaDirectory(oldMediaDir))
+            transfer = MediaTransfer::Move;
         migrateMediaFiles(oldMediaDir, targetMediaDir, transfer);
     }
     // Switched now, not at the commit: media recorded while the file is written lands with the
