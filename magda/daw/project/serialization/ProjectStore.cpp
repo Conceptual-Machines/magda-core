@@ -129,6 +129,34 @@ bool isVersionFile(const juce::File& file) {
            name.substring(1).containsOnly("0123456789");
 }
 
+/// Passes writes on to @p target and remembers whether one failed.
+class CheckedStream : public juce::OutputStream {
+  public:
+    explicit CheckedStream(juce::OutputStream& target) : target_(target) {}
+
+    bool failed() const {
+        return failed_;
+    }
+    bool write(const void* data, size_t bytes) override {
+        const bool written = target_.write(data, bytes);
+        failed_ = failed_ || !written;
+        return written;
+    }
+    void flush() override {
+        target_.flush();
+    }
+    juce::int64 getPosition() override {
+        return target_.getPosition();
+    }
+    bool setPosition(juce::int64 position) override {
+        return target_.setPosition(position);
+    }
+
+  private:
+    juce::OutputStream& target_;
+    bool failed_ = false;
+};
+
 bool isAutomation(const juce::var& value) {
     const auto* object = value.getDynamicObject();
     return object != nullptr && object->getProperties().size() == 2 && value["lanes"].isArray() &&
@@ -349,6 +377,8 @@ bool ProjectStore::save(const juce::var& document, juce::String& error) {
 
 std::optional<juce::var> ProjectStore::resolve(const juce::var& manifest,
                                                juce::String& error) const {
+    // The caller's string can still hold an earlier failure, which would stop every slice here.
+    error.clear();
     if (static_cast<int>(manifest[kStoreKey]) > kStoreVersion) {
         error = "The project was saved by a newer version of MAGDA";
         return std::nullopt;
@@ -509,9 +539,13 @@ std::optional<ProjectVersion> ProjectStore::commit(const juce::String& message, 
         error = "The project file is not versioned";
         return std::nullopt;
     }
-    const auto existing = versions();
-    ProjectVersion version{existing.empty() ? 1 : existing.back().number + 1, message,
-                           juce::Time::getCurrentTime(), restoredFrom(), beforeRestoring};
+    // From the file names: a version that cannot be read right now keeps its number and its file.
+    int latest = 0;
+    for (const auto& file : manifestsDirectory().findChildFiles(juce::File::findFiles, false))
+        if (isVersionFile(file))
+            latest = std::max(latest, file.getFileName().substring(1).getIntValue());
+    ProjectVersion version{latest + 1, message, juce::Time::getCurrentTime(), restoredFrom(),
+                           beforeRestoring};
     auto* fields = new juce::DynamicObject();
     fields->setProperty("number", version.number);
     fields->setProperty("message", version.message);
@@ -597,10 +631,17 @@ bool writeCompressedText(const juce::File& file,
             return false;
         }
         // zlib's default level: 9 spends far longer for a file only slightly smaller (#3738).
-        juce::GZIPCompressorOutputStream gzip(output, 6);
+        CheckedStream checked(output);
+        juce::GZIPCompressorOutputStream gzip(checked, 6);
         write(gzip);
         gzip.flush();
-        output.flush();
+        // A full disk shows only here: the text is written without a check on each part.
+        if (checked.failed() || output.getStatus().failed() ||
+            temp.getFile().getSize() != output.getPosition()) {
+            error = "Failed to write " + temp.getFile().getFullPathName() + ": " +
+                    output.getStatus().getErrorMessage();
+            return false;
+        }
     }
     if (!temp.overwriteTargetFileWithTemporary()) {
         error = "Failed to replace " + file.getFullPathName() + " with its temporary file";

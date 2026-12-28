@@ -14,6 +14,12 @@
 #include "magda/daw/project/serialization/ProjectSerializer.hpp"
 #include "magda/daw/project/serialization/ProjectStore.hpp"
 
+#if !JUCE_WINDOWS
+    #include <sys/resource.h>
+
+    #include <csignal>
+#endif
+
 // The content-addressed project store (#3130) and its versions (#3131).
 
 using namespace magda;
@@ -376,3 +382,121 @@ TEST_CASE("Versions commit, restore exactly and survive a reopen", "[project][st
 
     REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
 }
+
+TEST_CASE("A new version keeps the number of one that cannot be read", "[project][store]") {
+    ScratchProject project;
+    ProjectStore store(project.file);
+    juce::String error;
+    REQUIRE(store.save(document(), error));
+    REQUIRE(store.commit("first", 0, error).has_value());
+    REQUIRE(store.commit("second", 0, error).has_value());
+    const auto second = store.manifestsDirectory().getChildFile("v2");
+    REQUIRE(second.replaceWithText("not readable"));
+
+    const auto next = store.commit("third", 0, error);
+    REQUIRE(next.has_value());
+    CHECK(next->number == 3);
+    CHECK(second.loadFileAsString() == "not readable");
+}
+
+TEST_CASE("A versioned project without its versions folder says what is missing",
+          "[project][store]") {
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    ScratchProject project;
+    TrackManager::getInstance().createTrack("Synth", TrackType::Media);
+    REQUIRE(projects.saveProjectAs(project.file));
+    REQUIRE(projects.commitVersion("first"));
+    const auto file = projects.getCurrentProjectFile();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+
+    const auto renamed = file.getSiblingFile("Renamed.mgd");
+    REQUIRE(file.moveFileTo(renamed));
+    CHECK_FALSE(projects.loadProject(renamed));
+    CHECK(ProjectSerializer::getLastLoadFailure() == ProjectLoadFailure::MissingVersionsFolder);
+    CHECK(projects.getLastError().contains("Renamed_Versions"));
+
+    REQUIRE(renamed.moveFileTo(file));
+    CHECK(projects.loadProject(file));
+    CHECK(projects.getVersions().size() == 1);
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+}
+
+#if !JUCE_WINDOWS
+namespace {
+
+/// Fails writes past @p bytes in a file, as a full disk does. Output is held back meanwhile.
+class FileSizeLimit {
+  public:
+    explicit FileSizeLimit(rlim_t bytes) : handler_(std::signal(SIGXFSZ, SIG_IGN)) {
+        getrlimit(RLIMIT_FSIZE, &saved_);
+        auto limited = saved_;
+        limited.rlim_cur = bytes;
+        setrlimit(RLIMIT_FSIZE, &limited);
+    }
+    ~FileSizeLimit() {
+        setrlimit(RLIMIT_FSIZE, &saved_);
+        std::signal(SIGXFSZ, handler_);
+    }
+    FileSizeLimit(const FileSizeLimit&) = delete;
+    FileSizeLimit& operator=(const FileSizeLimit&) = delete;
+
+  private:
+    void (*handler_)(int);
+    rlimit saved_{};
+};
+
+/// Text that stays about as long when compressed.
+juce::String incompressible(int bytes) {
+    juce::Random random(42);
+    juce::MemoryBlock block(static_cast<size_t>(bytes));
+    random.fillBitsRandomly(block.getData(), block.getSize());
+    return block.toBase64Encoding();
+}
+
+}  // namespace
+
+TEST_CASE("A write that runs out of space fails and keeps the old file", "[project][store]") {
+    ScratchProject project;
+    juce::String error;
+    REQUIRE(writeCompressedText(project.file, "\"before\"", error));
+    const auto before = project.file.loadFileAsString();
+
+    // Smaller and larger than the stream's buffer, so both ways a write can fail are covered.
+    for (const int size : {8 * 1024, 256 * 1024}) {
+        const auto text = incompressible(size);
+        bool written = true;
+        {
+            const FileSizeLimit limit(4 * 1024);
+            written = writeCompressedText(project.file, text, error);
+        }
+        CHECK_FALSE(written);
+        CHECK(error.isNotEmpty());
+        CHECK(project.file.loadFileAsString() == before);
+    }
+}
+
+TEST_CASE("A slice that runs out of space is written again by the next save", "[project][store]") {
+    ScratchProject project;
+    ProjectStore store(project.file);
+    juce::String error;
+    REQUIRE(store.save(document(), error));
+    const auto before = resolved(project, project.onDisk());
+
+    auto next = document();
+    next["masterTrack"].getDynamicObject()->setProperty("notes", incompressible(64 * 1024));
+    bool saved = true;
+    {
+        const FileSizeLimit limit(4 * 1024);
+        saved = store.save(next, error);
+    }
+    CHECK_FALSE(saved);
+    CHECK(ProjectStore::canonical(resolved(project, project.onDisk())) ==
+          ProjectStore::canonical(before));
+
+    error.clear();
+    REQUIRE(store.save(next, error));
+    CHECK(ProjectStore::canonical(resolved(project, project.onDisk())) ==
+          ProjectStore::canonical(next));
+}
+#endif
