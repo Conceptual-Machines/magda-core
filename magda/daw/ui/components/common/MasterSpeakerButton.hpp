@@ -60,6 +60,7 @@ inline std::unique_ptr<SvgButton> makeMasterSpeakerButton() {
         "Speaker", BinaryData::master_on_svg, BinaryData::master_on_svgSize,
         BinaryData::master_off_svg, BinaryData::master_off_svgSize);
     configureMasterSpeakerButton(*button);
+    button->setTooltip("Mute master");
     return button;
 }
 

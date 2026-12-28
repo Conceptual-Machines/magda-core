@@ -83,6 +83,7 @@ class AddSendButton : public juce::Button {
   public:
     AddSendButton() : juce::Button("AddSend") {
         setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        setTooltip(tr("tracks.add_send.tooltip"));
     }
 
     void paintButton(juce::Graphics& g, bool isHighlighted, bool isDown) override {
@@ -257,10 +258,12 @@ class MixerView::ChannelStrip::LevelMeter : public magda::LevelMeter {
 };
 
 // Send area resize handle (horizontal, between sends viewport and fader)
-class MixerView::ChannelStrip::SendResizeHandle : public juce::Component {
+class MixerView::ChannelStrip::SendResizeHandle : public juce::Component,
+                                                  public juce::SettableTooltipClient {
   public:
     SendResizeHandle() {
         setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+        setTooltip(tr("mixer.fader_height.tooltip"));
     }
 
     void paint(juce::Graphics& g) override {
@@ -571,6 +574,7 @@ void MixerView::ChannelStrip::setupControls() {
     panSlider->setOrientation(daw::ui::TextSlider::Orientation::Horizontal);
     panSlider->setRange(-1.0, 1.0, 0.01);
     panSlider->setValue(0.0, juce::dontSendNotification);
+    panSlider->setTooltip(tr("tracks.pan.tooltip"));
     panSlider->setFont(FontManager::getInstance().getUIFont(10.0f));
     panSlider->onValueChanged = [this](double val) {
         auto& sel = SelectionManager::getInstance();
@@ -685,6 +689,7 @@ void MixerView::ChannelStrip::setupControls() {
     // peakLabel, and the slider itself only paints the thumb on top of the
     // LevelMeter that shares its bounds.
     volumeSlider->setShowText(false);
+    volumeSlider->setTooltip(tr("tracks.volume.tooltip"));
     if (!isMaster_) {
         AutomationTarget volTarget;
         volTarget.kind = ControlTarget::Kind::TrackVolume;
@@ -1198,6 +1203,7 @@ void MixerView::ChannelStrip::rebuildSendSlots(const std::vector<SendInfo>& send
         slot->nameLabel->setColour(juce::Label::textColourId,
                                    ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
         slot->nameLabel->setJustificationType(juce::Justification::centredLeft);
+        slot->nameLabel->setTooltip(tr("tracks.send_target.tooltip"));
         sendContainer_->addAndMakeVisible(*slot->nameLabel);
 
         slot->levelLabel = makeSendLevelLabel(trackId_, send.busIndex, send.level);
@@ -1215,6 +1221,14 @@ void MixerView::ChannelStrip::rebuildSendSlots(const std::vector<SendInfo>& send
 bool MixerView::ChannelStrip::isNestedInGroup() const {
     const auto* parent = dynamic_cast<ChannelStrip*>(getParentComponent());
     return parent != nullptr && !parent->groupChildren_.empty();
+}
+
+juce::String MixerView::ChannelStrip::getTooltip() {
+    if (isMaster_ || getMouseXYRelative().y >= headHeight())
+        return {};
+    // The name label takes no clicks, so the strip shows its text about missing devices.
+    const auto status = trackLabel != nullptr ? trackLabel->getTooltip() : juce::String();
+    return status.isNotEmpty() ? status : tr("mixer.strip.tooltip");
 }
 
 int MixerView::ChannelStrip::headHeight() const {
@@ -2211,6 +2225,7 @@ void MixerView::rebuildChannelStrips() {
             strip->expandToggle_ = std::make_unique<FoldChevronButton>(
                 isCollapsed ? FoldChevronButton::Direction::Right
                             : FoldChevronButton::Direction::Down);
+            strip->expandToggle_->setTooltip(tr("tracks.show_children.tooltip"));
             strip->expandToggle_->onClick = [this, trackId]() {
                 auto* t = TrackManager::getInstance().getTrack(trackId);
                 if (t) {
@@ -3196,7 +3211,9 @@ void MixerView::mouseUp(const juce::MouseEvent& /*event*/) {
 }
 
 // ChannelResizeHandle implementation
-MixerView::ChannelResizeHandle::ChannelResizeHandle() = default;
+MixerView::ChannelResizeHandle::ChannelResizeHandle() {
+    setTooltip(tr("mixer.strip_width.tooltip"));
+}
 
 void MixerView::ChannelResizeHandle::paint(juce::Graphics& /*g*/) {
     // Invisible — cursor change on hover is the only affordance

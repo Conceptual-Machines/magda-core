@@ -10,6 +10,7 @@
 #include "../chain/layout/NodeHeaderStyles.hpp"
 #include "LevelMeterScale.hpp"
 #include "core/AutomationManager.hpp"
+#include "core/StringTable.hpp"
 #include "core/TrackPropertyCommands.hpp"
 #include "core/UndoManager.hpp"
 
@@ -58,6 +59,7 @@ std::unique_ptr<DraggableValueLabel> makeSendLevelLabel(TrackId trackId, int bus
     label->setFillProportionMapper(level_meter_scale::dbFillProportion);
     label->setFillColour(ActiveTheme::DEVICE_BLUE, 0.28f);
     label->setShowFillMarker(true);
+    label->setTooltip(tr("tracks.send_level.tooltip"));
     setSendLevelLabelValue(*label, level);
 
     auto* labelPtr = label.get();
@@ -81,6 +83,7 @@ void setSendLevelLabelValue(DraggableValueLabel& label, float level) {
 std::unique_ptr<juce::TextButton> makeSendRemoveButton(TrackId trackId, int busIndex) {
     auto button =
         std::make_unique<juce::TextButton>(juce::String(juce::CharPointer_UTF8("\xc3\x97")));
+    button->setTooltip(tr("tracks.remove_send.tooltip"));
     button->setLookAndFeel(&daw::ui::node_header::GlyphToggleLookAndFeel::getInstance());
     button->onClick = [trackId, busIndex]() {
         UndoManager::getInstance().executeCommand(

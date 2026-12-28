@@ -28,7 +28,7 @@ MonitorControl::MonitorControl()
     setStateColourReplacement(juce::Colour(0xFF1E1E1E), ActiveTheme::ICON_NEUTRAL,
                               ActiveTheme::ICON_ON_ACCENT);
     setIconPadding(5.0f);
-    setTooltip(tr("tracks.input_monitoring"));
+    setTooltip(tr("tracks.input_monitoring.tooltip"));
 
     // Left-click cycles Off -> In -> Auto -> Off.
     onClick = [this]() {

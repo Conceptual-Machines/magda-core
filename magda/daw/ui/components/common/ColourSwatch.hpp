@@ -14,7 +14,7 @@ namespace magda {
 /**
  * @brief Clickable rectangle showing a colour, used for track/clip colour selection
  */
-class ColourSwatch : public juce::Component {
+class ColourSwatch : public juce::Component, public juce::SettableTooltipClient {
   public:
     ColourSwatch() {
         setInterceptsMouseClicks(true, false);

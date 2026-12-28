@@ -2813,6 +2813,7 @@ MainView::MasterOutputPanel::MasterOutputPanel(AudioEngine* audioEngine)
     : hardware_(audioEngine != nullptr ? audioEngine->getAudioIO() : nullptr) {
     selector_ = std::make_unique<RoutingSelector>(RoutingSelector::Type::AudioOut);
     selector_->setFieldStyle(true);
+    selector_->setTooltip(tr("tracks.master_output.tooltip"));
     selector_->onSelectionChanged = [this](int selectedId) {
         // Copied: the change notification repopulates the map.
         const auto it = outputChannelMapping_.find(selectedId);

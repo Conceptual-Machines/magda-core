@@ -10,17 +10,19 @@
 
 #include "../components/common/ResizeSeam.hpp"
 #include "core/Config.hpp"
+#include "core/StringTable.hpp"
 
 namespace magda {
 
 /** @brief Drag handle in the gap beside the aux section, drawn only while in use.
  *
  * The Mixer and the Session View share the width it sets; a double-click makes it automatic. */
-class PinnedSectionDivider : public juce::Component {
+class PinnedSectionDivider : public juce::Component, public juce::SettableTooltipClient {
   public:
     PinnedSectionDivider() {
         setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
         setRepaintsOnMouseActivity(true);
+        setTooltip(tr("mixer.aux_width.tooltip"));
     }
 
     std::function<int()> currentWidth;

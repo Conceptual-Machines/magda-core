@@ -41,7 +41,7 @@ void TrackWidthPresetButtons::setupButton(size_t index, const juce::String& name
     button->setBorderThickness(1.0f);
     button->setIconPadding(5.0f);
     button->setWantsKeyboardFocus(false);
-    button->setTooltip(tooltip);
+    button->setTooltip(tooltip + ". Right-click to change the three widths.");
     button->onClick = [this, preset]() {
         if (!std::exchange(rightClicked_, false) && onWidthChosen)
             onWidthChosen((Config::getInstance().*preset)());

@@ -12,6 +12,7 @@
 #include "HardwareInputLevels.hpp"
 #include "LevelMeterClock.hpp"
 #include "LevelMeterScale.hpp"
+#include "core/StringTable.hpp"
 
 namespace magda {
 
@@ -104,6 +105,25 @@ void InputLevelBars::paint(juce::Graphics& g, juce::Rectangle<int> area, int bar
 
 RoutingSelector::RoutingSelector(Type type) : type_(type) {
     setRepaintsOnMouseActivity(true);
+    switch (type_) {
+        case Type::AudioIn:
+            setTooltip(tr("tracks.audio_input.tooltip"));
+            break;
+        case Type::AudioOut:
+            setTooltip(tr("tracks.audio_output.tooltip"));
+            break;
+        case Type::MidiIn:
+            setTooltip(tr("tracks.midi_input.tooltip"));
+            break;
+        case Type::MidiOut:
+            setTooltip(tr("tracks.midi_output.tooltip"));
+            break;
+    }
+}
+
+juce::String RoutingSelector::getTooltip() {
+    return readOnly_ ? tr("tracks.routing_owned.tooltip")
+                     : juce::SettableTooltipClient::getTooltip();
 }
 
 void RoutingSelector::paint(juce::Graphics& g) {

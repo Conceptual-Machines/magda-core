@@ -93,10 +93,12 @@ float meterPosToDb(float pos) {
 }  // namespace
 
 // Resize handle for the send area boundary (matches channel strip's SendResizeHandle)
-class MasterChannelStrip::ResizeHandle : public juce::Component {
+class MasterChannelStrip::ResizeHandle : public juce::Component,
+                                         public juce::SettableTooltipClient {
   public:
     ResizeHandle() {
         setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+        setTooltip(tr("mixer.fader_height.tooltip"));
     }
 
     void paint(juce::Graphics& g) override {
@@ -285,6 +287,8 @@ void MasterChannelStrip::refreshAnalyserSettings() {
 }
 
 void MasterChannelStrip::setupControls() {
+    setTooltip(tr("mixer.master_strip.tooltip"));
+
     // Title label
     titleLabel = std::make_unique<juce::Label>(
         "Master", magda::technicalText(magda::TechnicalTextToken::Master));
@@ -340,6 +344,7 @@ void MasterChannelStrip::setupControls() {
     });
 
     volumeSlider->setShowText(false);
+    volumeSlider->setTooltip(tr("tracks.master_volume.tooltip"));
 
     volumeSlider->onValueChanged = [](double pos) {
         float db = meterPosToDb(static_cast<float>(pos));
@@ -483,6 +488,7 @@ void MasterChannelStrip::setupControls() {
 
     outputSelector_ = std::make_unique<RoutingSelector>(RoutingSelector::Type::AudioOut);
     outputSelector_->setFieldStyle(true);
+    outputSelector_->setTooltip(tr("tracks.master_output.tooltip"));
     outputSelector_->onSelectionChanged = [this](int selectedId) {
         // Copied: the change notification repopulates the map.
         const auto it = outputChannelMapping_.find(selectedId);

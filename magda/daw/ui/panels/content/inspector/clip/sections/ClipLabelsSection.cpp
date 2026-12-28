@@ -31,7 +31,7 @@ juce::String rangeText(const magda::LabelRegion& label) {
 }  // namespace
 
 /// One label: colour chip (click for the palette), editable name, range, delete.
-class ClipLabelsSection::Row : public juce::Component {
+class ClipLabelsSection::Row : public juce::Component, public juce::TooltipClient {
   public:
     Row(ClipLabelsSection& owner, int index, const magda::LabelRegion& label)
         : owner_(owner), index_(index), colour_(label.colour) {
@@ -47,6 +47,7 @@ class ClipLabelsSection::Row : public juce::Component {
                 index_, [text](magda::LabelRegion& l) { l.name = text.toStdString(); },
                 "Rename Label");
         };
+        name_.setTooltip("Name of the label. Double-click to rename it.");
         addAndMakeVisible(name_);
 
         range_.setText(rangeText(label), juce::dontSendNotification);
@@ -83,6 +84,12 @@ class ClipLabelsSection::Row : public juce::Component {
         area.removeFromRight(4);
         range_.setBounds(area.removeFromRight(RANGE_W));
         name_.setBounds(area);
+    }
+
+    juce::String getTooltip() override {
+        return chipBounds().expanded(3).contains(getMouseXYRelative())
+                   ? "Colour of the label. Click to choose another colour."
+                   : juce::String();
     }
 
     void mouseUp(const juce::MouseEvent& event) override {

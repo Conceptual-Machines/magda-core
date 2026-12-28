@@ -54,17 +54,27 @@
 #include "ui/components/chain/slot/DeviceSlotContentLayout.hpp"
 #include "ui/components/chain/slot/DeviceSlotSelectionHandling.hpp"
 #include "ui/components/chain/slot/ExternalInsertLayout.hpp"
+#include "ui/components/common/BarsBeatsTicksLabel.hpp"
 #include "ui/components/common/MidiActivityLed.hpp"
 #include "ui/components/common/SegmentedChoice.hpp"
 #include "ui/components/mixer/LevelMeter.hpp"
+#include "ui/components/mixer/RoutingSelector.hpp"
 #include "ui/components/pianoroll/NoteComponent.hpp"
 #include "ui/panels/content/DrumGridClipContent.hpp"
 #include "ui/panels/content/MediaExplorerContent.hpp"
 #include "ui/panels/content/TrackChainContent.hpp"
+#include "ui/panels/content/inspector/AutomationClipInspector.hpp"
+#include "ui/panels/content/inspector/AutomationPointInspector.hpp"
+#include "ui/panels/content/inspector/ClipInspector.hpp"
 #include "ui/panels/content/inspector/InspectorContainer.hpp"
+#include "ui/panels/content/inspector/MasterInspectorView.hpp"
+#include "ui/panels/content/inspector/ModulationSection.hpp"
+#include "ui/panels/content/inspector/NoteInspector.hpp"
+#include "ui/panels/content/inspector/TrackInspector.hpp"
 #include "ui/state/ExpandedFaceplate.hpp"
 #include "ui/themes/FontManager.hpp"
 #include "ui/views/ExpandedFaceplateHost.hpp"
+#include "ui/views/MixerView.hpp"
 #include "ui/views/SessionView.hpp"
 
 using namespace magda;
@@ -147,6 +157,51 @@ template <typename Faceplate, typename... Args> void checkHelpText(Args&&... arg
             }
     check(values > 0, "a faceplate shows no values");
 }
+/// Lists the controls under @p parent, hidden ones too, that have no help. Returns how many have
+/// it.
+int controlsWithHelp(juce::Component& parent, juce::StringArray& missing) {
+    int found = 0;
+    for (auto* child : parent.getChildren()) {
+        // The modulation panels are an area of their own.
+        if (dynamic_cast<ModulationSection*>(child) || dynamic_cast<juce::ScrollBar*>(child))
+            continue;
+        const auto* beats = dynamic_cast<BarsBeatsTicksLabel*>(child);
+        const bool control =
+            beats || dynamic_cast<DraggableValueLabel*>(child) ||
+            dynamic_cast<TextSlider*>(child) || dynamic_cast<RoutingSelector*>(child) ||
+            dynamic_cast<SegmentedChoice*>(child) || dynamic_cast<juce::Button*>(child) ||
+            dynamic_cast<juce::ComboBox*>(child);
+        if (!control) {
+            found += controlsWithHelp(*child, missing);
+            continue;
+        }
+        // A button that takes no clicks is an icon.
+        bool clicks = false, childClicks = false;
+        child->getInterceptsMouseClicks(clicks, childClicks);
+        if (!clicks && !childClicks)
+            continue;
+        auto* client = dynamic_cast<juce::TooltipClient*>(child);
+        const auto help = beats               ? (beats->tooltip ? beats->tooltip() : juce::String())
+                          : client != nullptr ? client->getTooltip()
+                                              : juce::String();
+        if (help.isNotEmpty())
+            ++found;
+        else
+            missing.add(juce::String(typeid(*child).name()) + " '" + child->getName() + "' in " +
+                        typeid(parent).name());
+    }
+    return found;
+}
+/// Every control of @p root has help for the info line (#3650). Adds those without to @p missing.
+void checkControlsHaveHelp(juce::Component& root, juce::StringArray& missing) {
+    const int found = controlsWithHelp(root, missing);
+    check(found > 0, "a view shows no controls");
+}
+template <typename View> void checkViewHelp(juce::StringArray& missing) {
+    View view;
+    view.setSize(300, 900);
+    checkControlsHaveHelp(view, missing);
+}
 void unchanged(NodeComponent& node) {
     check(!node.isCollapsed(), "selection collapsed the node");
     check(!node.isParamPanelVisible(), "selection opened the controller panel");
@@ -188,6 +243,21 @@ int main() {
         auto& tracks = TrackManager::getInstance();
         auto& selection = SelectionManager::getInstance();
         const auto track = tracks.createTrack("Chain interaction regression");
+        juce::StringArray missing;
+        checkViewHelp<TrackInspector>(missing);
+        checkViewHelp<MasterInspectorView>(missing);
+        checkViewHelp<ClipInspector>(missing);
+        checkViewHelp<NoteInspector>(missing);
+        checkViewHelp<AutomationClipInspector>(missing);
+        checkViewHelp<AutomationPointInspector>(missing);
+        {
+            MixerView mixer;
+            mixer.setSize(800, 600);
+            checkControlsHaveHelp(mixer, missing);
+        }
+        for (const auto& control : missing)
+            std::cerr << "no help text: " << control << "\n";
+        check(missing.isEmpty(), "a control has no help text");
         DeviceInfo model;
         model.name = "Test plugin";
         model.format = PluginFormat::VST3;

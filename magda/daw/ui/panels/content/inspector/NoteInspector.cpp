@@ -69,6 +69,8 @@ NoteInspector::NoteInspector() {
         computeMultiRange();
         refreshMultiRangeDisplay();
     };
+    notePitchValue_->setTooltip(
+        "Pitch of the selected notes. Drag up or down, or Alt-click to type.");
     addChildComponent(*notePitchValue_);
 
     noteVelocityValue_ =
@@ -106,6 +108,8 @@ NoteInspector::NoteInspector() {
         computeMultiRange();
         refreshMultiRangeDisplay();
     };
+    noteVelocityValue_->setTooltip(
+        "Velocity of the selected notes, from 1 to 127. Drag up or down, or Alt-click to type.");
     addChildComponent(*noteVelocityValue_);
 
     noteStartValue_ =
@@ -145,6 +149,8 @@ NoteInspector::NoteInspector() {
         computeMultiRange();
         refreshMultiRangeDisplay();
     };
+    noteStartValue_->setTooltip(
+        "Where the selected notes start. Drag up or down, or Alt-click to type.");
     addChildComponent(*noteStartValue_);
 
     noteLengthValue_ =
@@ -184,6 +190,8 @@ NoteInspector::NoteInspector() {
         computeMultiRange();
         refreshMultiRangeDisplay();
     };
+    noteLengthValue_->setTooltip(
+        "Length of the selected notes. Drag up or down, or Alt-click to type.");
     addChildComponent(*noteLengthValue_);
 }
 
