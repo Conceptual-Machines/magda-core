@@ -309,6 +309,8 @@ MidiEventDto midiEventInput(const juce::var& value, bool hasId) {
         event.beat = readDouble(value, "beat");
         event.lengthBeats = readDouble(value, "lengthBeats");
         event.keyswitch = readBool(value, "keyswitch");
+        if (has(value, "muted"))
+            event.muted = readBool(value, "muted");
         event.pitchExpression = midiExpressionLaneFromJson(value["pitchExpression"], "semitones");
         event.timbreExpression = midiExpressionLaneFromJson(value["timbreExpression"], "value");
         event.pressureExpression = midiExpressionLaneFromJson(value["pressureExpression"], "value");
@@ -401,6 +403,7 @@ void appendMidiEvent(MidiEventState& state, const MidiEventDto& dto, EventId id)
         note.startBeat = dto.beat;
         note.lengthBeats = dto.lengthBeats;
         note.keyswitch = dto.keyswitch;
+        note.muted = dto.muted.value_or(false);
         assignNoteExpression(note, dto);
         state.notes.push_back(std::move(note));
     } else if (dto.type == "controlChange") {
@@ -444,6 +447,7 @@ void updateMidiEvent(MidiEventState& state, const MidiEventDto& dto) {
             note.startBeat = dto.beat;
             note.lengthBeats = dto.lengthBeats;
             note.keyswitch = dto.keyswitch;
+            note.muted = dto.muted.value_or(note.muted);
             assignNoteExpression(note, dto);
             return note;
         });
@@ -879,6 +883,14 @@ juce::var currentJob(RemoteJobManager& jobs, const juce::String& jobId,
     return job ? toJson(*job) : juce::var();
 }
 
+/// An offline render ends a take, so none starts during one (#3781).
+std::optional<HandlerResult> refuseWhileRecording(MagdaApi& api) {
+    if (!api.transport().isRecording())
+        return std::nullopt;
+    return HandlerResult::fail(ErrorCode::Conflict,
+                               "the transport is recording; stop recording first");
+}
+
 /// The schema lists every lossy bitrate; which ones a format offers, and that a
 /// VBR level is MP3's alone, is checked here.
 std::optional<HandlerResult> refuseLossyQuality(const juce::var& input,
@@ -904,6 +916,8 @@ HandlerResult engineRenderRange(MagdaApi& api, const juce::var& input,
     if (context.jobs == nullptr || context.engineJobs == nullptr)
         return HandlerResult::fail(ErrorCode::InternalError,
                                    "engine file services are unavailable");
+    if (auto refusal = refuseWhileRecording(api))
+        return std::move(*refusal);
     if (!api.project().hasOpenProject())
         return HandlerResult::fail(ErrorCode::Conflict, "no project is open");
 
@@ -1032,6 +1046,8 @@ HandlerResult tracksFreeze(MagdaApi& api, const juce::var& input, const RequestC
     if (context.jobs == nullptr || context.engineJobs == nullptr)
         return HandlerResult::fail(ErrorCode::InternalError,
                                    "engine file services are unavailable");
+    if (auto refusal = refuseWhileRecording(api))
+        return std::move(*refusal);
     const auto trackId = static_cast<TrackId>(static_cast<int>(input["trackId"]));
     const auto* track = api.tracks().getTrack(trackId);
     if (track == nullptr)
@@ -5273,6 +5289,8 @@ HandlerResult joinByRender(MagdaApi& api, const std::vector<ClipId>& ids,
     if (context.jobs == nullptr || context.engineJobs == nullptr)
         return HandlerResult::fail(ErrorCode::InternalError,
                                    "engine file services are unavailable");
+    if (auto refusal = refuseWhileRecording(api))
+        return std::move(*refusal);
     if (!ReplaceWithRenderedClipCommand::spanHoldsOnly(ids))
         return HandlerResult::fail(ErrorCode::Conflict,
                                    "another clip plays under these clips; move it first");
@@ -5413,6 +5431,8 @@ HandlerResult tracksBounce(MagdaApi& api, const juce::var& input, const RequestC
     if (context.jobs == nullptr || context.engineJobs == nullptr)
         return HandlerResult::fail(ErrorCode::InternalError,
                                    "engine file services are unavailable");
+    if (auto refusal = refuseWhileRecording(api))
+        return std::move(*refusal);
     const auto trackId = static_cast<TrackId>(static_cast<int>(input["trackId"]));
     if (api.tracks().getTrack(trackId) == nullptr)
         return notFound("track", trackId);

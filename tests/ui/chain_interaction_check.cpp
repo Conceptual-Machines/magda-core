@@ -2,49 +2,103 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Full component regression check. Run with run_chain_interaction_check.py.
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <iostream>
 #include <map>
+#include <numeric>
 #include <stdexcept>
 #include <typeinfo>
 
+#include "../DeviceTestBlock.hpp"
+#include "../TestDeviceMidiBuffer.hpp"
 #include "audio/AudioThumbnailManager.hpp"
 #include "audio/plugins/FaustPlugin.hpp"
 #include "audio/plugins/compiled/MagdaFilterCompiledPlugin.hpp"
+#include "audio/plugins/compiled/MagdaPianoforteCompiledPlugin.hpp"
+#include "core/AppPaths.hpp"
 #include "core/ClipManager.hpp"
 #include "core/Config.hpp"
 #include "core/ModulatorEngine.hpp"
+#include "core/PresetManager.hpp"
+#include "core/ProcessExit.hpp"
+#include "core/StringTable.hpp"
 #include "core/TrackCommands.hpp"
 #include "core/TrackManager.hpp"
 #include "core/UndoManager.hpp"
+#include "devices/keys/KeysModel.hpp"
 #include "ui/components/chain/ChainPanel.hpp"
 #include "ui/components/chain/DeviceSlotComponent.hpp"
 #include "ui/components/chain/RackComponent.hpp"
 #include "ui/components/chain/compiled/CompiledEqBandLayout.hpp"
 #include "ui/components/chain/compiled/CompiledFilterCurveView.hpp"
 #include "ui/components/chain/compiled/CompiledMultibandBandLayout.hpp"
+#include "ui/components/chain/custom_ui/FMUI.hpp"
 #include "ui/components/chain/custom_ui/FaustMeterPanel.hpp"
 #include "ui/components/chain/custom_ui/FaustUI.hpp"
+#include "ui/components/chain/custom_ui/HaloUI.hpp"
+#include "ui/components/chain/custom_ui/ImpulseResponseUI.hpp"
+#include "ui/components/chain/custom_ui/MateriaUI.hpp"
+#include "ui/components/chain/custom_ui/NimbusUI.hpp"
+#include "ui/components/chain/custom_ui/PianoKeyboardPanel.hpp"
+#include "ui/components/chain/custom_ui/PolyStepSequencerUI.hpp"
+#include "ui/components/chain/custom_ui/PolySynthUI.hpp"
 #include "ui/components/chain/custom_ui/SamplerUI.hpp"
+#include "ui/components/chain/custom_ui/SpectralFxUI.hpp"
 #include "ui/components/chain/custom_ui/StepSequencerUI.hpp"
+#include "ui/components/chain/custom_ui/StruckInstrumentUI.hpp"
 #include "ui/components/chain/layout/CompiledFaustDeviceLayout.hpp"
 #include "ui/components/chain/layout/FaceplateBelowGeometry.hpp"
 #include "ui/components/chain/layout/FaustDeviceLayout.hpp"
 #include "ui/components/chain/layout/StandardDeviceLayout.hpp"
+#include "ui/components/chain/modulation/LFOCurveEditorWindow.hpp"
+#include "ui/components/chain/modulation/MacroEditorPanel.hpp"
+#include "ui/components/chain/modulation/MacroPanelComponent.hpp"
+#include "ui/components/chain/modulation/ModsPanelComponent.hpp"
+#include "ui/components/chain/modulation/ModulatorEditorPanel.hpp"
 #include "ui/components/chain/params/ParamControlStyle.hpp"
+#include "ui/components/chain/params/ParamHostComponent.hpp"
 #include "ui/components/chain/slot/DevicePresetMenu.hpp"
 #include "ui/components/chain/slot/DeviceSlotContentLayout.hpp"
 #include "ui/components/chain/slot/DeviceSlotSelectionHandling.hpp"
 #include "ui/components/chain/slot/ExternalInsertLayout.hpp"
+#include "ui/components/chord/ChordBlockComponent.hpp"
+#include "ui/components/common/BarsBeatsTicksLabel.hpp"
 #include "ui/components/common/MidiActivityLed.hpp"
 #include "ui/components/common/SegmentedChoice.hpp"
 #include "ui/components/mixer/LevelMeter.hpp"
+#include "ui/components/mixer/RoutingSelector.hpp"
+#include "ui/components/pianoroll/NoteComponent.hpp"
+#include "ui/components/tracks/TrackHeadersPanel.hpp"
+#include "ui/dialogs/ExportAudioDialog.hpp"
+#include "ui/dialogs/ExportMidiDialog.hpp"
+#include "ui/dialogs/GainStagingDialog.hpp"
+#include "ui/dialogs/ParameterConfigDialog.hpp"
+#include "ui/dialogs/settings/SettingsSections.hpp"
+#include "ui/panels/BottomPanel.hpp"
+#include "ui/panels/content/AIChatConsoleContent.hpp"
+#include "ui/panels/content/AutomationClipEditorContent.hpp"
+#include "ui/panels/content/ChordPanelContent.hpp"
+#include "ui/panels/content/DrumGridClipContent.hpp"
+#include "ui/panels/content/MediaExplorerContent.hpp"
+#include "ui/panels/content/PianoRollContent.hpp"
+#include "ui/panels/content/PluginBrowserContent.hpp"
 #include "ui/panels/content/TrackChainContent.hpp"
+#include "ui/panels/content/VersionsContent.hpp"
+#include "ui/panels/content/WaveformEditorContent.hpp"
+#include "ui/panels/content/inspector/AutomationClipInspector.hpp"
+#include "ui/panels/content/inspector/AutomationPointInspector.hpp"
+#include "ui/panels/content/inspector/ClipInspector.hpp"
 #include "ui/panels/content/inspector/InspectorContainer.hpp"
+#include "ui/panels/content/inspector/MasterInspectorView.hpp"
+#include "ui/panels/content/inspector/NoteInspector.hpp"
+#include "ui/panels/content/inspector/TrackInspector.hpp"
 #include "ui/state/ExpandedFaceplate.hpp"
 #include "ui/themes/FontManager.hpp"
 #include "ui/views/ExpandedFaceplateHost.hpp"
+#include "ui/views/MainView.hpp"
+#include "ui/views/MixerView.hpp"
 #include "ui/views/SessionView.hpp"
 
 using namespace magda;
@@ -87,6 +141,192 @@ template <typename UI> UI* findUI(juce::Component& root) {
     }
     return nullptr;
 }
+// Writes what the component paints to MAGDA_UI_SNAPSHOTS, when set, for a look by eye.
+void snapshot(juce::Component& component, const juce::String& name) {
+    const auto folder = juce::SystemStats::getEnvironmentVariable("MAGDA_UI_SNAPSHOTS", {});
+    if (folder.isEmpty())
+        return;
+    static int count = 0;
+    juce::FileOutputStream out(
+        juce::File(folder).getChildFile(name + juce::String(++count).paddedLeft('0', 2) + ".png"));
+    juce::PNGImageFormat().writeImageToStream(
+        component.createComponentSnapshot(component.getLocalBounds(), true, 2.0f), out);
+}
+int visibleValuesWithHelp(juce::Component& parent) {
+    int values = 0;
+    for (auto* child : parent.getChildren()) {
+        if (auto* value = dynamic_cast<LinkableTextSlider*>(child)) {
+            // A hidden slider backs a choice, which has its own help.
+            if (value->isVisible()) {
+                check(value->getTooltip().isNotEmpty(), "a faceplate value has no help text");
+                ++values;
+            }
+        } else {
+            values += visibleValuesWithHelp(*child);
+        }
+    }
+    return values;
+}
+/// Every value a device faceplate shows has help for the info line (#3650).
+template <typename Faceplate, typename... Args> void checkHelpText(Args&&... args) {
+    Faceplate faceplate(std::forward<Args>(args)...);
+    faceplate.setSize(960, 320);
+    int values = visibleValuesWithHelp(faceplate);
+    // A choice can be the faceplate's tabs, each with values of its own.
+    for (auto* child : faceplate.getChildren())
+        if (auto* choice = dynamic_cast<SegmentedChoice*>(child); choice && choice->onChange)
+            for (int option = 0; option < 4; ++option) {
+                choice->onChange(option);
+                values += visibleValuesWithHelp(faceplate);
+            }
+    check(values > 0, "a faceplate shows no values");
+}
+/// Lists the controls under @p parent, hidden ones too, that have no help. Returns how many have
+/// it.
+int controlsWithHelp(juce::Component& parent, juce::StringArray& missing) {
+    int found = 0;
+    for (auto* child : parent.getChildren()) {
+        if (dynamic_cast<juce::ScrollBar*>(child))
+            continue;
+        const auto* beats = dynamic_cast<BarsBeatsTicksLabel*>(child);
+        const bool control =
+            beats || dynamic_cast<DraggableValueLabel*>(child) ||
+            dynamic_cast<TextSlider*>(child) || dynamic_cast<RoutingSelector*>(child) ||
+            dynamic_cast<SegmentedChoice*>(child) || dynamic_cast<juce::Button*>(child) ||
+            dynamic_cast<juce::ComboBox*>(child);
+        if (!control) {
+            found += controlsWithHelp(*child, missing);
+            continue;
+        }
+        // A button that takes no clicks is an icon.
+        bool clicks = false, childClicks = false;
+        child->getInterceptsMouseClicks(clicks, childClicks);
+        if (!clicks && !childClicks)
+            continue;
+        auto* client = dynamic_cast<juce::TooltipClient*>(child);
+        const auto help = beats               ? (beats->tooltip ? beats->tooltip() : juce::String())
+                          : client != nullptr ? client->getTooltip()
+                                              : juce::String();
+        if (help.isNotEmpty())
+            ++found;
+        else
+            missing.add(juce::String(typeid(*child).name()) + " '" + child->getName() + "' in " +
+                        typeid(parent).name());
+    }
+    return found;
+}
+/// Every control of @p root has help for the info line (#3650). Adds those without to @p missing.
+void checkControlsHaveHelp(juce::Component& root, juce::StringArray& missing) {
+    const int found = controlsWithHelp(root, missing);
+    check(found > 0, "a view shows no controls");
+}
+template <typename View> void checkViewHelp(juce::StringArray& missing) {
+    View view;
+    view.setSize(300, 900);
+    checkControlsHaveHelp(view, missing);
+}
+/// How many components under @p parent have help. Fails on a text key that en.json doesn't have.
+int helpTexts(juce::Component& parent) {
+    int found = 0;
+    for (auto* child : parent.getChildren()) {
+        if (auto* client = dynamic_cast<juce::TooltipClient*>(child)) {
+            const auto help = client->getTooltip();
+            check(!help.endsWith(".tooltip"), "a help text key is missing from en.json");
+            found += help.isNotEmpty() ? 1 : 0;
+        }
+        found += helpTexts(*child);
+    }
+    return found;
+}
+/// Settings and dialogs give help only where the label isn't enough, so not every control has it.
+void checkDialogsHaveHelp() {
+    // The check runs from a temporary folder, so it loads the texts from the source tree.
+    const auto tests = juce::File(__FILE__).getParentDirectory().getParentDirectory();
+    check(StringTable::getInstance().load(tests.getSiblingFile("lang").getChildFile("en.json")),
+          "the English texts are not loaded");
+    std::vector<std::unique_ptr<SettingsSection>> sections;
+    // The rest need more of the app: an audio engine, the command manager, or for Controllers and
+    // Connections the functions in magda_daw_main.cpp, which this check replaces.
+    for (auto& section : createPreferencesSections(nullptr, nullptr))
+        if (section->getId() != SettingsSectionId::Shortcuts)
+            sections.push_back(std::move(section));
+    sections.push_back(createPluginsSection());
+    sections.push_back(createAISection());
+    for (auto& section : sections) {
+        int found = 0;
+        for (const auto& tab : section->getTabs()) {
+            found += helpTexts(*tab.component);
+            if (tab.toolbar != nullptr)
+                found += helpTexts(*tab.toolbar);
+        }
+        if (found == 0)
+            std::cerr << "no help text: settings " << section->getTitle() << "\n";
+        check(found > 0, "a settings section has no help text");
+    }
+    ExportAudioDialog audio;
+    ExportMidiDialog midi;
+    GainStagingDialog gainStaging(-6.0f, false);
+    ParameterConfigDialog parameters("Test plugin");
+    for (juce::Component* dialog :
+         {static_cast<juce::Component*>(&audio), static_cast<juce::Component*>(&midi),
+          static_cast<juce::Component*>(&gainStaging), static_cast<juce::Component*>(&parameters)})
+        check(helpTexts(*dialog) > 0, "a dialog has no help text");
+}
+// A chord in the scale popup plays while it is pressed.
+void checkScalePopupPlaysChords() {
+    const auto& scale = music::getAllScalesWithChordsCached().front();
+    ScaleChordsPopup popup(scale);
+    size_t notes = 0;
+    int released = 0;
+    popup.onChordPressed = [&](const music::Chord& chord) { notes = chord.notes.size(); };
+    popup.onChordReleased = [&] { ++released; };
+    click(*popup.getChildComponent(0));
+    check(notes == scale.chords.front().notes.size() && notes > 0,
+          "a click in the scale popup didn't play the chord");
+    check(released == 1, "the chord didn't stop when the click ended");
+}
+// Presses the panel's Save Preset and answers its dialog; the preset lands in the test's folder.
+void checkCurvePresetSaves() {
+    check(paths::presetsDirOverriddenByEnv() && paths::dataDirOverriddenByEnv(),
+          "the check would write to the user's presets");
+    ModInfo mod;
+    mod.waveform = LFOWaveform::Custom;
+    mod.curvePoints = {{0.0f, 0.25f}, {0.4f, 0.75f}, {1.0f, 0.25f}};
+    ModulatorEditorPanel panel;
+    panel.setSize(300, 900);
+    panel.setSelectedModIndex(0);
+    panel.setModInfo(mod, &mod, [&mod] { return &mod; });
+
+    auto* combo = findUI<CurvePresetCombo>(panel);
+    check(combo != nullptr && combo->getSelectedId() == 0, "an edited curve shows a preset");
+    juce::Button* save = nullptr;
+    for (auto* child : combo->getParentComponent()->getChildren())
+        if (child->getName() == "Save Preset")
+            save = dynamic_cast<juce::Button*>(child);
+    check(save != nullptr && save->isVisible(), "the curve panel has no Save Preset button");
+    save->onClick();
+
+    auto* dialog = dynamic_cast<juce::AlertWindow*>(juce::Component::getCurrentlyModalComponent());
+    check(dialog != nullptr, "Save Preset opens no dialog");
+    dialog->getTextEditor("name")->setText("Bump");
+    dialog->getTextEditor("category")->setText(" Check / ");
+    dialog->exitModalState(1);
+    // The dialog's answer arrives as a message.
+    for (int i = 0; i < 500 && combo->getText() != "Check/Bump"; ++i)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+
+    std::vector<CurvePointData> saved;
+    check(PresetManager::getInstance().loadCurvePreset("Check/Bump", saved) && saved.size() == 3 &&
+              saved[1].phase == 0.4f,
+          "Save Preset didn't save the curve");
+    check(combo->getText() == "Check/Bump", "the panel doesn't show the saved preset");
+
+    combo->loadFactoryPreset(CurvePreset::Sine);
+    check(combo->getText() == "Sine", "the panel doesn't show the loaded factory preset");
+    combo->setText("Check/Bump", juce::sendNotificationSync);
+    check(mod.curvePoints.size() == 3 && combo->getText() == "Check/Bump",
+          "the panel doesn't load a saved preset");
+}
 void unchanged(NodeComponent& node) {
     check(!node.isCollapsed(), "selection collapsed the node");
     check(!node.isParamPanelVisible(), "selection opened the controller panel");
@@ -94,7 +334,7 @@ void unchanged(NodeComponent& node) {
 }
 }  // namespace
 
-int main() {
+int runCheck() {
     juce::ScopedJuceInitialiser_GUI gui;
     // Singleton timers must stop before JUCE tears down its message manager.
     struct Shutdown {
@@ -110,9 +350,67 @@ int main() {
         }
     } shutdown;
     try {
+        checkHelpText<SamplerUI>();
+        checkHelpText<PolySynthUI>();
+        checkHelpText<StepSequencerUI>();
+        checkHelpText<PolyStepSequencerUI>();
+        checkHelpText<FMUI>();
+        checkHelpText<HaloUI>();
+        checkHelpText<MateriaUI>();
+        checkHelpText<NimbusUI>();
+        checkHelpText<SpectralFxUI>();
+        checkHelpText<ImpulseResponseUI>();
+        for (const auto* id : {"magda_marimba", "magda_djembe", "magda_bell"})
+            checkHelpText<StruckInstrumentUI>(juce::String(id));
+        for (const auto& descriptor : devices::keys::descriptors())
+            check(!descriptor.tooltip.empty(), "a Keys parameter has no help text");
+
         auto& tracks = TrackManager::getInstance();
         auto& selection = SelectionManager::getInstance();
         const auto track = tracks.createTrack("Chain interaction regression");
+        juce::StringArray missing;
+        checkViewHelp<TrackInspector>(missing);
+        checkViewHelp<MasterInspectorView>(missing);
+        checkViewHelp<ClipInspector>(missing);
+        checkViewHelp<NoteInspector>(missing);
+        checkViewHelp<AutomationClipInspector>(missing);
+        checkViewHelp<AutomationPointInspector>(missing);
+        {
+            MixerView mixer;
+            mixer.setSize(800, 600);
+            checkControlsHaveHelp(mixer, missing);
+        }
+        checkViewHelp<MainView>(missing);
+        checkViewHelp<SessionView>(missing);
+        checkViewHelp<AIChatConsoleContent>(missing);
+        checkViewHelp<ChordPanelContent>(missing);
+        checkViewHelp<MediaExplorerContent>(missing);
+        checkViewHelp<PluginBrowserContent>(missing);
+        checkViewHelp<VersionsContent>(missing);
+        checkViewHelp<BottomPanel>(missing);
+        checkViewHelp<PianoRollContent>(missing);
+        checkViewHelp<DrumGridClipContent>(missing);
+        checkViewHelp<WaveformEditorContent>(missing);
+        checkViewHelp<ModulatorEditorPanel>(missing);
+        checkViewHelp<MacroEditorPanel>(missing);
+        {
+            MacroPanelComponent macros;
+            macros.setMacros(createDefaultMacros());
+            checkControlsHaveHelp(macros, missing);
+            ModsPanelComponent mods;
+            mods.setMods(createDefaultMods());
+            checkControlsHaveHelp(mods, missing);
+            ModInfo mod;
+            LFOCurveEditorContent curve(
+                &mod, [] {}, [] {});
+            checkControlsHaveHelp(curve, missing);
+        }
+        for (const auto& control : missing)
+            std::cerr << "no help text: " << control << "\n";
+        check(missing.isEmpty(), "a control has no help text");
+        checkDialogsHaveHelp();
+        checkScalePopupPlaysChords();
+        checkCurvePresetSaves();
         DeviceInfo model;
         model.name = "Test plugin";
         model.format = PluginFormat::VST3;
@@ -202,6 +500,59 @@ int main() {
                 check(!node->isParamPanelVisible(), "collapsed selection opened panel");
                 click(*node, 8, 0, 2);
                 unchanged(*node);
+            }
+            {
+                // With the chain list hidden, the header is too narrow for its toggles (#3792).
+                // A fresh rack: a closed panel holds its width until its fade ends.
+                RackComponent narrow(track, *tracks.getRack(track, rackId));
+                narrow.setVisible(true);
+                const std::array names{"Macro", "Mod", "ChainList", "Chain"};
+                const auto checkFitted = [&] {
+                    narrow.setSize(narrow.getPreferredWidth(), 350);
+                    snapshot(narrow, "rack");
+                    for (std::size_t i = 0; i < names.size(); ++i)
+                        for (std::size_t j = i + 1; j < names.size(); ++j)
+                            check(!button(narrow, names[i])
+                                       .getBounds()
+                                       .intersects(button(narrow, names[j]).getBounds()),
+                                  "rack toggles overlap with the chain list hidden");
+                };
+                checkFitted();
+                press(button(narrow, "ChainList"));
+                checkFitted();
+                check(narrow.getWidth() < 150, "the rack did not narrow with its chain list");
+                press(button(narrow, "Chain"));
+                checkFitted();
+                press(button(narrow, "Macro"));
+                checkFitted();
+                press(button(narrow, "Mod"));
+                checkFitted();
+                press(button(narrow, "Chain"));
+                press(button(narrow, "ChainList"));
+                checkFitted();
+                press(button(narrow, "Macro"));
+                press(button(narrow, "Mod"));
+            }
+            {
+                // At the side panel's narrowest the filters still share one row evenly (#3799).
+                MediaExplorerContent browser;
+                browser.setVisible(true);
+                for (const int width : {200, 240, 420, 700}) {
+                    browser.setSize(width, 500);
+                    snapshot(browser, "media");
+                    const std::array filters{button(browser, "Audio").getBounds(),
+                                             button(browser, "MIDI").getBounds(),
+                                             button(browser, "Progressions").getBounds(),
+                                             button(browser, "Presets").getBounds()};
+                    const int pitch = filters[1].getCentreX() - filters[0].getCentreX();
+                    for (std::size_t i = 0; i < filters.size(); ++i) {
+                        check(filters[i].getWidth() == 22 && filters[i].getHeight() >= 20,
+                              "a media filter is squashed");
+                        check(i == 0 ||
+                                  filters[i].getCentreX() - filters[i - 1].getCentreX() == pitch,
+                              "media filters are not evenly spaced");
+                    }
+                }
             }
             // Parameter identity must survive offset indices, custom ordering and pages.
             ParamHostComponent grid(std::make_unique<StandardDeviceLayout>());
@@ -543,6 +894,224 @@ int main() {
                   "the grid didn't go back to its full width");
         }
         {
+            // Pianoforte's faceplate carries each of its controls once: a tab's tiles, or the
+            // strip.
+            using Piano = daw::audio::compiled::MagdaPianoforteCompiledPlugin;
+            const auto piano = std::make_shared<Piano>();
+            DeviceInfo model;
+            model.name = "Pianoforte";
+            model.pluginId = Piano::xmlTypeName;
+            model.format = PluginFormat::Internal;
+            model.loadState = DeviceLoadState::Loaded;
+            model.isInstrument = true;
+            for (int i = 0; i < piano->hostSlotCount(); ++i) {
+                const auto& slot = piano->hostSlotInfo(i);
+                check(piano->parameterInfo(i).tooltip.isNotEmpty(),
+                      "a Pianoforte control has no help text");
+                ParameterInfo info;
+                info.paramIndex = i;
+                info.name = slot.name;
+                info.unit = slot.unit;
+                info.minValue = slot.minValue;
+                info.maxValue = slot.maxValue;
+                info.defaultValue = info.currentValue = slot.defaultValue;
+                info.scale = slot.scale;
+                info.choices = slot.choices;
+                model.parameters.push_back(info);
+            }
+            const auto* spec = findCompiledPresentation(model.pluginId);
+            check(spec != nullptr, "Pianoforte has no faceplate");
+            std::vector<int> shown(spec->knobSlots.begin(), spec->knobSlots.end());
+            shown.insert(shown.end(), spec->faceplateSlots.begin(), spec->faceplateSlots.end());
+            std::ranges::sort(shown);
+            std::vector<int> all(static_cast<size_t>(piano->hostSlotCount()));
+            std::iota(all.begin(), all.end(), 0);
+            check(shown == all, "a Pianoforte control is missing or shown twice");
+            check(piano->hostSlotInfo(spec->faceplateSlots[0]).name == "Octave",
+                  "the strip over Pianoforte's keyboard isn't Octave");
+            check(piano->hostSlotInfo(spec->knobSlots[0]).name == "Hammer" &&
+                      piano->hostSlotInfo(spec->knobSlots[14]).name == "Gain",
+                  "Pianoforte's tabs don't follow its slots");
+
+            DeviceSlotComponent slot(model);
+            slot.setSize(slot.getPreferredWidth(), 260);
+            auto* keyboard = findUI<PianoKeyboardPanel>(slot);
+            check(keyboard != nullptr && keyboard->isVisible() && !keyboard->getBounds().isEmpty(),
+                  "Pianoforte's keyboard is not shown");
+
+            piano->prepare({.sampleRate = 48000.0, .maximumBlockSize = 512});
+            test::DeviceMidiBuffer midi;
+            midi.events.push_back({juce::MidiMessage::controllerEvent(1, 64, 64), 0});
+            for (const int note : {36, 48, 60, 64, 67, 100})
+                midi.events.push_back({juce::MidiMessage::noteOn(1, note, 0.9f), 0});
+            juce::AudioBuffer<float> audio(2, 512);
+            audio.clear();
+            test::DeviceTestBlock block(audio, 512);
+            block.context.midiIn = &midi;
+            piano->process(block.context);
+            keyboard->bindDevice(piano);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+            snapshot(slot, "pianoforte");
+
+            // The mouse plays the keys, one at a time, and works the pedal.
+            std::vector<juce::MidiMessage> sent;
+            keyboard->setOnAudition([&sent](const auto& message) { sent.push_back(message); });
+            const auto mouseAt = [keyboard](juce::Point<float> at) {
+                const auto now = juce::Time::getCurrentTime();
+                return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), at,
+                                        juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+                                        1, 0, 0, 0, 0, keyboard, keyboard, now, at, now, 1, false);
+            };
+            const float whiteKey = (static_cast<float>(keyboard->getWidth()) - 16.0f) / 52.0f;
+            const float keysFoot = static_cast<float>(keyboard->getHeight()) - 40.0f;
+            const juce::Point<float> middleC{8.0f + 23.5f * whiteKey, keysFoot};
+            const juce::Point<float> cSharp{8.0f + 24.0f * whiteKey, keysFoot - 45.0f};
+            keyboard->mouseDown(mouseAt(middleC));
+            keyboard->mouseDrag(mouseAt(middleC));
+            keyboard->mouseDrag(mouseAt(cSharp));
+            keyboard->mouseUp(mouseAt(cSharp));
+            check(sent.size() == 4 && sent[0].isNoteOn() && sent[0].getNoteNumber() == 60 &&
+                      sent[1].isNoteOff() && sent[1].getNoteNumber() == 60 && sent[2].isNoteOn() &&
+                      sent[2].getNoteNumber() == 61 && sent[3].isNoteOff() &&
+                      sent[3].getNoteNumber() == 61,
+                  "a drag over the keys didn't play C then C sharp");
+
+            sent.clear();
+            const juce::Point<float> pedal{20.0f,
+                                           static_cast<float>(keyboard->getHeight()) - 14.0f};
+            keyboard->mouseDown(mouseAt(pedal));
+            keyboard->mouseUp(mouseAt(pedal));
+            check(sent.size() == 1 && sent[0].isControllerOfType(64) &&
+                      sent[0].getControllerValue() == 0,
+                  "a click didn't lift the pedal");
+
+            sent.clear();
+            keyboard->mouseDown(mouseAt(middleC));
+            keyboard->bindDevice(nullptr);
+            check(sent.size() == 2 && sent[1].isNoteOff(), "an unbound keyboard left a note on");
+            keyboard->mouseUp(mouseAt(middleC));
+            keyboard->bindDevice(piano);
+            slot.setSize(slot.getPreferredWidth(), 180);
+            snapshot(slot, "pianoforte-short");
+            // Macros and Mods top the strip on MAGDA's own devices too (#3827).
+            slot.setSize(slot.getPreferredWidth(), 200);
+            check(button(slot, "Macro").getBounds() == juce::Rectangle<int>(6, 35, 24, 20) &&
+                      button(slot, "Mod").getBounds() == juce::Rectangle<int>(6, 59, 24, 20),
+                  "a device's modulation buttons aren't at the top of its strip");
+        }
+        for (const auto& [pluginId, panels] :
+             std::initializer_list<std::pair<const char*, std::vector<const char*>>>{
+                 {"magda_polysynth", {"FilterPanel", "EnvelopePanel", "Operators"}},
+                 {"magda_fm", {"FilterPanel", "Matrix", "Operators"}},
+                 {"magda_convolution", {"FilterPanel", "Output"}}}) {
+            // Every panel hides from the strip, and the header keeps its room (#3827).
+            DeviceInfo model;
+            model.name = pluginId;
+            model.pluginId = pluginId;
+            model.format = PluginFormat::Internal;
+            model.loadState = DeviceLoadState::Loaded;
+            const auto path =
+                ChainNodePath::topLevelDevice(track, tracks.addDeviceToTrack(track, model));
+            DeviceSlotComponent slot(model);
+            slot.setVisible(true);
+            slot.setNodePath(path);
+            slot.updateFromDevice(model);
+            slot.setSize(slot.getPreferredWidth(), 230);
+            snapshot(slot, juce::String(pluginId) + "-");
+            for (const auto* name : panels) {
+                const int before = slot.getPreferredWidth();
+                press(button(slot, name));
+                // The least width is the header's: 300 beside the two strips.
+                check(slot.getPreferredWidth() < before || before == 372,
+                      "hiding a panel didn't narrow the device");
+                check(slot.getPreferredWidth() >= 300, "a device's header lost its room");
+                slot.setSize(slot.getPreferredWidth(), 230);
+                snapshot(slot, juce::String(pluginId) + "-");
+            }
+            check(!tracks.getDeviceInChainByPath(path)->filterPanelShown,
+                  "a hidden panel isn't kept with the device");
+        }
+        {
+            // A hosted plug-in is one width, its left-hand buttons in the sidebar (#3827).
+            DeviceInfo plugin;
+            plugin.name = "Rhythmia";
+            plugin.format = PluginFormat::VST3;
+            plugin.deviceType = DeviceType::Instrument;
+            plugin.loadState = DeviceLoadState::Loaded;
+            plugin.sidechainPort = {.kind = SidechainPort::Kind::Audio, .channels = 2};
+            plugin.multiOut.isMultiOut = true;
+            const std::array names{"Cutoff", "Resonance", "Drive",   "Env amount", "Attack",
+                                   "Decay",  "Sustain",   "Release", "LFO 1 rate"};
+            for (const auto* name : names) {
+                ParameterInfo parameter;
+                parameter.paramIndex = static_cast<int>(plugin.parameters.size());
+                parameter.name = name;
+                parameter.currentValue = 0.4f;
+                plugin.parameters.push_back(parameter);
+            }
+            // A MIDI plug-in has no meter, so its right strip is narrower.
+            auto midiPlugin = plugin;
+            midiPlugin.deviceType = DeviceType::MIDI;
+            check(DeviceSlotComponent(midiPlugin).getPreferredWidth() == 292,
+                  "a MIDI plug-in is another width");
+            const auto path =
+                ChainNodePath::topLevelDevice(track, tracks.addDeviceToTrack(track, plugin));
+            for (const int shownCount : {0, 5, 9}) {
+                auto shown = plugin;
+                for (int i = 0; i < shownCount; ++i)
+                    shown.visibleParameters.push_back(i);
+                DeviceSlotComponent slot(shown);
+                slot.setVisible(true);
+                slot.setNodePath(path);
+                slot.updateFromDevice(shown);
+                for (const int height : {200, 250}) {
+                    check(slot.getPreferredWidth() == 292, "a plug-in's width moved");
+                    slot.setSize(slot.getPreferredWidth(), height);
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+                    int bottom = 0;
+                    for (const auto* name : {"Macro", "Mod", "Sidechain", "MultiOut"}) {
+                        const auto& control = button(slot, name);
+                        const auto bounds = control.getBounds();
+                        check(control.isVisible() && bounds.getHeight() == 20,
+                              "a sidebar button is hidden or squashed");
+                        check(bounds.getRight() <= 34 && bounds.getY() >= bottom,
+                              "a sidebar button is out of place");
+                        bottom = bounds.getBottom();
+                    }
+                    snapshot(slot, "plugin-" + juce::String(shownCount) + "-");
+                }
+                if (shownCount == 9) {
+                    auto* grid = findUI<ParamHostComponent>(slot);
+                    check(grid != nullptr && grid->getTotalPages() == 2,
+                          "nine knobs aren't two pages");
+                    const auto arrow = button(slot, "Next page").getBounds();
+                    check(arrow.getWidth() == 32 &&
+                              arrow.getY() > button(slot, "Previous page").getBottom(),
+                          "the page arrows aren't stacked");
+                    check(ChainInsertStrip::isOverButton(button(slot, "Previous page")) &&
+                              ChainInsertStrip::isOverButton(button(slot, "Macro")) &&
+                              !ChainInsertStrip::isOverButton(slot),
+                          "the + strip can open under a sidebar button");
+                    press(button(slot, "Next page"));
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+                    check(grid->getCurrentPage() == 1, "the next arrow didn't turn the page");
+                    snapshot(slot, "plugin-page-2-");
+                    press(button(slot, "Previous page"));
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+                    check(grid->getCurrentPage() == 0, "the previous arrow didn't turn the page");
+                }
+                // The strip stays at the left edge, so a panel never moves its own button.
+                auto& macro = button(slot, "Macro");
+                const auto closed = macro.getBounds();
+                press(macro);
+                slot.setSize(slot.getPreferredWidth(), slot.getHeight());
+                check(macro.getBounds() == closed, "the Macros panel moved its button");
+                juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+                snapshot(slot, "plugin-macros-" + juce::String(shownCount) + "-");
+                press(macro);
+            }
+        }
+        {
             // A failed load shows in the strip, and the next good one clears it.
             FaustUI faust;
             check(faust.errorHeight() == 0, "the error strip shows with no error");
@@ -630,6 +1199,9 @@ int main() {
                   "a device with no presets lost its menu");
             check(bare.contains("Save as Default Preset") && bare.contains("Load Default Preset"),
                   "the preset menu lost its default preset items (#3311)");
+            check(bare.contains("Load Preset File...") &&
+                      hostedItems.contains("Load Preset File..."),
+                  "the preset menu can't load a preset file (#3794)");
             for (const auto* absent : {"Built-in Programs", "Rescan"})
                 check(!bare.contains(absent), "a device without plugin presets shows their items");
 
@@ -1055,6 +1627,69 @@ int main() {
                 check(belowIt, "a Session meter is not above its strip's controls");
             }
         }
+        {
+            // A swung drum hit sits where it plays, and Delete with no note selected keeps the
+            // clip (#3814).
+            auto& clips = ClipManager::getInstance();
+            const auto clipId = clips.createMidiClipBeats(track, 0.0, 4.0);
+            clips.addMidiNote(clipId, MidiNote{36, 100, 1.0, 0.25});
+            daw::ui::DrumGridClipContent editor;
+            editor.setSize(1200, 600);
+            editor.setClip(clipId);
+            auto* hit = findUI<NoteComponent>(editor);
+            check(hit != nullptr, "the drum grid shows no hit");
+            const int writtenX = hit->getX();
+
+            auto bend = sdk::sequencer::makeTimeBend(sdk::sequencer::TimeBendShape::ThereAndBack);
+            bend.on = true;
+            clips.setTimeBend(clipId, bend);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+            hit = findUI<NoteComponent>(editor);
+            check(hit != nullptr && hit->getX() < writtenX, "a bent hit is not where it plays");
+            check(hit->getAlpha() == 1.0f, "a bent hit that plays is dimmed");
+            auto* grid = hit->getParentComponent();
+            check(grid->getComponentAt(hit->getBounds().getCentre()) == hit,
+                  "a bent hit cannot be clicked where it plays");
+            // The dim mark where it is written is a handle on the hit too.
+            const auto mark = hit->getBounds().withX(writtenX).getCentre().toFloat();
+            const auto now = juce::Time::getCurrentTime();
+            const juce::MouseEvent press(juce::Desktop::getInstance().getMainMouseSource(), mark,
+                                         juce::ModifierKeys::leftButtonModifier, 1, 0, 0, 0, 0,
+                                         grid, grid, now, mark, now, 1, false);
+            grid->mouseDown(press);
+            grid->mouseUp(press);
+            check(hit->isSelected(), "the dim mark of a bent hit does not select it");
+            check(clips.getClip(clipId)->midiNotes.size() == 1, "the dim mark added a hit");
+            snapshot(editor, "drum-grid-bent");
+
+            // Dragged a beat right by its mark, the hit keeps its pad and lands a beat later.
+            const auto pad = hit->getBounds();
+            const int beatWidth = 2 * (writtenX - pad.getX());
+            const auto dragged = [&](int x) {
+                const auto to = mark.translated(static_cast<float>(x), 0.0f);
+                return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), to,
+                                        juce::ModifierKeys::leftButtonModifier, 1, 0, 0, 0, 0, grid,
+                                        grid, now, mark, now, 1, x != 0);
+            };
+            grid->mouseDown(dragged(0));
+            for (int x = 1; x <= beatWidth; ++x) {
+                grid->mouseDrag(dragged(x));
+                check(hit->getY() == pad.getY() && hit->getWidth() == pad.getWidth() &&
+                          hit->getX() >= pad.getX() - 1 && hit->getX() <= pad.getX() + beatWidth,
+                      "a hit dragged by its dim mark is thrown or resized");
+            }
+            grid->mouseUp(dragged(beatWidth));
+            check(clips.getClip(clipId)->midiNotes.size() == 1 &&
+                      std::abs(clips.getClip(clipId)->midiNotes[0].startBeat - 2.0) < 0.1,
+                  "a hit dragged by its dim mark is not moved with the mouse");
+
+            selection.selectNotes(clipId, {0});
+            check(!editor.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)),
+                  "Delete does not reach the selected hit");
+            selection.clearNoteSelection();
+            check(editor.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)),
+                  "Delete with no hit selected reaches the clip");
+        }
         selection.clearSelection();
         tracks.clearAllTracks();
         tracks.shutdown();
@@ -1064,4 +1699,12 @@ int main() {
         std::cerr << "FAIL: " << e.what() << '\n';
         return 1;
     }
+    return 0;
+}
+
+int main() {
+    const int result = runCheck();
+    std::cout.flush();
+    // As the app does: static destructors run in no safe order once a media model is loaded.
+    exitWithoutTeardown(result);
 }

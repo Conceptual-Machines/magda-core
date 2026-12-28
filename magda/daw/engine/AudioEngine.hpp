@@ -536,6 +536,7 @@ class AudioEngine : public AudioEngineListener {
     virtual InsertRenderCapture* getInsertRenderCapture() = 0;
 
     // ===== Offline Rendering =====
+    /// Null while recording, since a session ends a take (#3781).
     virtual std::unique_ptr<OfflineRenderSession> createOfflineRenderSession(
         bool resumePlaybackWhenFinished) = 0;
 
@@ -655,6 +656,8 @@ class AudioEngine : public AudioEngineListener {
      */
     virtual void previewNoteOnTrack(const std::string& track_id, int noteNumber, int velocity,
                                     bool isNoteOn) = 0;
+    /** @brief Send @p message to a track's instruments, as an on-screen keyboard does. */
+    virtual void audition(TrackId /*trackId*/, const juce::MidiMessage& /*message*/) {}
 
     // ===== Recording Preview =====
     /**

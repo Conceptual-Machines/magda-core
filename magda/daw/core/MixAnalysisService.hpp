@@ -86,6 +86,10 @@ class MixAnalysisService {
         return lastError_;
     }
 
+    void clearLastError() {
+        lastError_.clear();
+    }
+
     /// The cached measured data for a mode (nullopt if never run / cleared).
     std::optional<MixAnalysisData> cached(Mode mode) const;
     /// The most recently produced measurement of any mode.

@@ -20,7 +20,7 @@ namespace magda {
  * Displays vertical bars representing note velocities.
  * Users can click and drag to adjust velocity values.
  */
-class VelocityLaneComponent : public juce::Component {
+class VelocityLaneComponent : public juce::Component, public juce::TooltipClient {
   public:
     VelocityLaneComponent();
     ~VelocityLaneComponent() override = default;
@@ -73,6 +73,7 @@ class VelocityLaneComponent : public juce::Component {
 
     // Component overrides
     void paint(juce::Graphics& g) override;
+    juce::String getTooltip() override;
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;

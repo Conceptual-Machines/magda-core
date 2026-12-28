@@ -22,7 +22,7 @@ class CurveEditorBase;
  * anchors are squares. Shows bezier handles when selected.
  * Drag to move position.
  */
-class CurvePointComponent : public juce::Component {
+class CurvePointComponent : public juce::Component, public juce::TooltipClient {
   public:
     CurvePointComponent(uint32_t pointId, CurveEditorBase* parent);
     ~CurvePointComponent() override;
@@ -33,6 +33,7 @@ class CurvePointComponent : public juce::Component {
     bool hitTest(int x, int y) override;
 
     // Mouse interaction
+    juce::String getTooltip() override;
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;

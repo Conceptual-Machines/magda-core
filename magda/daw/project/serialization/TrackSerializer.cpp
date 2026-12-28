@@ -373,6 +373,8 @@ juce::var ProjectSerializer::serializeDeviceInfo(const DeviceInfo& device) {
     obj->setProperty("zonesShown", device.zonesShown);
     obj->setProperty("oscPanelShown", device.oscPanelShown);
     obj->setProperty("matrixShown", device.matrixShown);
+    obj->setProperty("filterPanelShown", device.filterPanelShown);
+    obj->setProperty("envelopePanelShown", device.envelopePanelShown);
     obj->setProperty("vizShown", device.vizShown);
     obj->setProperty("outputShown", device.outputShown);
     obj->setProperty("padPanelShown", device.padPanelShown);
@@ -569,6 +571,8 @@ void ProjectSerializer::read(const ser::ObjectReader& raw, DeviceInfo& outDevice
     in.optional("zonesShown", outDevice.zonesShown);
     in.optional("oscPanelShown", outDevice.oscPanelShown);
     in.optional("matrixShown", outDevice.matrixShown);
+    in.optional("filterPanelShown", outDevice.filterPanelShown);
+    in.optional("envelopePanelShown", outDevice.envelopePanelShown);
     in.optional("vizShown", outDevice.vizShown);
     in.optional("outputShown", outDevice.outputShown);
     in.optional("padPanelShown", outDevice.padPanelShown);
@@ -731,14 +735,8 @@ juce::var ProjectSerializer::serializeRackInfo(const RackInfo& rack) {
     obj->setProperty("mods", juce::var(modsArray));
 
     // Sidechain
-    if (rack.sidechain.isConfigured()) {
-        auto* scObj = new juce::DynamicObject();
-        scObj->setProperty("type", static_cast<int>(rack.sidechain.type));
-        scObj->setProperty("sourceTrackId", rack.sidechain.sourceTrackId);
-        if (!rack.sidechain.enabled)
-            scObj->setProperty("enabled", false);
-        obj->setProperty("sidechain", juce::var(scObj));
-    }
+    if (rack.sidechain.isConfigured())
+        obj->setProperty("sidechain", serializeSidechainConfig(rack.sidechain));
 
     return {obj};
 }
@@ -805,11 +803,8 @@ void ProjectSerializer::read(const ser::ObjectReader& in, RackInfo& outRack) {
         outRack.chainTabs &= chain_tabs::All;
     normaliseMultiband(outRack);
 
-    if (const auto sidechain = in.optionalObject("sidechain")) {
-        sidechain->required("type", outRack.sidechain.type);
-        sidechain->required("sourceTrackId", outRack.sidechain.sourceTrackId);
-        sidechain->optional("enabled", outRack.sidechain.enabled);
-    }
+    if (const auto sidechain = in.optionalObject("sidechain"))
+        read(*sidechain, outRack.sidechain);
 }
 
 juce::var ProjectSerializer::serializeChainInfo(const ChainInfo& chain) {

@@ -40,6 +40,7 @@
 #include "core/TrackManager.hpp"
 #include "engine/PluginMetadataStore.hpp"
 #include "engine/PluginService.hpp"
+#include "ui/components/chain/PluginDrop.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
 
 namespace magda::daw::ui {
@@ -179,6 +180,8 @@ std::vector<PluginBrowserInfo> externalEntries() {
     return entries;
 }
 
+}  // namespace
+
 magda::DeviceInfo deviceForPlugin(const PluginBrowserInfo& plugin) {
     magda::DeviceInfo device;
     applyRawPluginFieldsToDevice(plugin, device);
@@ -196,8 +199,6 @@ magda::DeviceInfo deviceForPlugin(const PluginBrowserInfo& plugin) {
     }
     return device;
 }
-
-}  // namespace
 
 // =============================================================================
 // PluginBrowserInfo
@@ -339,6 +340,14 @@ class PluginBrowserContent::PluginTreeItem : public juce::TreeViewItem {
         return 24;
     }
 
+    juce::String getTooltip() override {
+        if (owner_.picker_)
+            return "Click to choose " + plugin_.name + ".";
+        const juce::String open = getNumSubItems() > 0 ? "Click to show or hide its presets. " : "";
+        return open + "Double-click to add it to the selected track. Drag it to a track to add it "
+                      "there. Right-click for its menu.";
+    }
+
     juce::String getUniqueName() const override {
         return plugin_.name + "_" + plugin_.format;
     }
@@ -431,6 +440,10 @@ class PluginBrowserContent::CategoryTreeItem : public juce::TreeViewItem {
         return 26;
     }
 
+    juce::String getTooltip() override {
+        return "Click to open or close this group.";
+    }
+
     juce::String getUniqueName() const override {
         return name_;
     }
@@ -465,6 +478,14 @@ class PluginBrowserContent::FolderTreeItem : public CategoryTreeItem {
         if (key.isEmpty())
             key = obj->getProperty("name").toString();
         owner_.assignPluginToFolder(key, isUserFolder_ ? getUniqueName() : juce::String());
+    }
+
+    juce::String getTooltip() override {
+        if (owner_.picker_)
+            return CategoryTreeItem::getTooltip();
+        return "Click to open or close the folder. Drag plug-ins here to file them. Right-click "
+               "for "
+               "the folder menu.";
     }
 
     void itemClicked(const juce::MouseEvent& e) override {
@@ -540,6 +561,7 @@ PluginBrowserContent::PluginBrowserContent(std::optional<Picker> picker)
     viewModeSelector_.setSelectedId(static_cast<int>(currentViewMode_) + 1,
                                     juce::dontSendNotification);
     viewModeSelector_.setLookAndFeel(&SmallComboBoxLookAndFeel::getInstance());
+    viewModeSelector_.setTooltip("How the list groups the plug-ins.");
     viewModeSelector_.onChange = [this]() {
         currentViewMode_ = static_cast<ViewMode>(viewModeSelector_.getSelectedId() - 1);
         saveViewMode();
@@ -899,8 +921,10 @@ void PluginBrowserContent::addToSelectedTrack(const PluginBrowserInfo& plugin) {
     auto& tm = magda::TrackManager::getInstance();
     const auto selectedTrack = tm.getSelectedTrack();
     // TODO: make the insertion point configurable; track devices display before racks.
-    if (selectedTrack != magda::INVALID_TRACK_ID)
-        tm.addDeviceToTrack(selectedTrack, deviceForPlugin(plugin));
+    const auto device = deviceForPlugin(plugin);
+    if (selectedTrack != magda::INVALID_TRACK_ID &&
+        !warnIfDeviceRefused(magda::ChainNodePath::trackLevel(selectedTrack), device))
+        tm.addDeviceToTrack(selectedTrack, device);
 }
 
 void PluginBrowserContent::showPluginContextMenu(const PluginBrowserInfo& plugin,
@@ -1003,10 +1027,13 @@ void PluginBrowserContent::showPluginContextMenu(const PluginBrowserInfo& plugin
                     break;
                 case 2: {
                     // Add to selected chain
-                    if (tm.hasSelectedChain()) {
-                        tm.addDeviceToChain(tm.getSelectedChainTrackId(),
-                                            tm.getSelectedChainRackId(), tm.getSelectedChainId(),
-                                            deviceForPlugin(plugin));
+                    const auto device = deviceForPlugin(plugin);
+                    const auto chainPath = magda::ChainNodePath::chain(tm.getSelectedChainTrackId(),
+                                                                       tm.getSelectedChainRackId(),
+                                                                       tm.getSelectedChainId());
+                    if (tm.hasSelectedChain() && !warnIfDeviceRefused(chainPath, device)) {
+                        tm.addDeviceToChain(chainPath.trackId, tm.getSelectedChainRackId(),
+                                            tm.getSelectedChainId(), device);
                         DBG("Added device: " + plugin.name + " to selected chain");
                     }
                     break;

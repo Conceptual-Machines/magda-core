@@ -159,21 +159,19 @@ TrackInspector::TrackInspector() {
         }
     };
     addAndMakeVisible(trackNameValue_);
+    trackNameValue_.setTooltip(tr("inspector.track_name.tooltip"));
     addChildComponent(roleIcon_);
     nameBorder_ = trackNameValue_.getBorderSize();
-    nameHoverListener_.onChange = [safe = juce::Component::SafePointer(this)] {
-        juce::MessageManager::callAsync([safe] {
-            if (safe != nullptr)
-                safe->refreshNameHover();
-        });
-    };
+    nameHoverListener_.onCheck = [this] { return refreshNameHover(); };
     trackNameValue_.addMouseListener(&nameHoverListener_, true);
+    roleIcon_.setShowsEmptySlot(false);
     roleIcon_.addMouseListener(&nameHoverListener_, false);
     trackNameValue_.onEditorShow = [this] { applyNameIndent(); };
 
     // Colour swatch
     colourSwatch_ = std::make_unique<magda::ColourSwatch>();
     auto* swatch = static_cast<magda::ColourSwatch*>(colourSwatch_.get());
+    swatch->setTooltip(tr("tracks.colour.tooltip"));
     swatch->onColourClicked = [this, swatch]() { showColourMenu(swatch); };
     // Right-clicking the name also picks the colour.
     namePopupListener_.onPopup = [this]() { showColourMenu(&trackNameValue_); };
@@ -204,6 +202,7 @@ TrackInspector::TrackInspector() {
     // v1: mute, solo, record, monitor and automation keep the neutral chip and carry their
     // state in the glyph. Paddings land the track headers' glyph sizes on 26x22 buttons.
     muteButton_->setIconPadding(7.0f);
+    muteButton_->setTooltip(tr("tracks.mute.tooltip"));
     muteButton_->onClick = [this]() {
         if (selectedTrackId_ != magda::INVALID_TRACK_ID) {
             if (selectedTrackId_ == magda::MASTER_TRACK_ID)
@@ -237,6 +236,7 @@ TrackInspector::TrackInspector() {
         std::make_unique<SvgButton>("solo", BinaryData::solo_svg, BinaryData::solo_svgSize);
     configureSoloButton(*soloButton_);
     soloButton_->setIconPadding(6.5f);
+    soloButton_->setTooltip(tr("tracks.solo.tooltip"));
     soloButton_->onClick = [this]() {
         if (selectedTrackId_ != magda::INVALID_TRACK_ID) {
             magda::UndoManager::getInstance().executeCommand(
@@ -251,6 +251,7 @@ TrackInspector::TrackInspector() {
                                                 BinaryData::track_record_svgSize);
     configureRecordArmButton(*recordButton_);
     recordButton_->setIconPadding(6.5f);
+    recordButton_->setTooltip(tr("tracks.record.tooltip"));
     recordButton_->onClick = [this]() {
         DBG("TrackInspector::recordButton clicked - trackId="
             << selectedTrackId_ << " toggleState=" << (int)recordButton_->getToggleState());
@@ -309,6 +310,7 @@ TrackInspector::TrackInspector() {
     automationIndicator_->setStateColourReplacement(
         juce::Colour(0xFFB3B3B3), ActiveTheme::ICON_NEUTRAL, ActiveTheme::ACCENT_MODULATION);
     automationIndicator_->setIconPadding(7.0f);
+    automationIndicator_->setTooltip(tr("inspector.automated.tooltip"));
     automationIndicator_->onClick = [this]() {
         automatedSectionExpanded_ = !automatedSectionExpanded_;
         updateAutomatedParametersSummary();
@@ -334,6 +336,7 @@ TrackInspector::TrackInspector() {
                     std::make_unique<magda::SetTrackVolumeCommand>(selectedTrackId_, gain));
         }
     };
+    gainLabel_->setTooltip(tr("tracks.volume.tooltip"));
     addAndMakeVisible(*gainLabel_);
 
     // Pan label (TCP style - draggable L/C/R display)
@@ -372,6 +375,7 @@ TrackInspector::TrackInspector() {
             magda::UndoManager::getInstance().executeCommand(
                 std::make_unique<magda::SetTrackPanCommand>(selectedTrackId_, oldPan, newPan));
     };
+    panLabel_->setTooltip(tr("tracks.pan.tooltip"));
     addAndMakeVisible(*panLabel_);
 
     automatedSectionLabel_.setText(tr("inspector.automated"), juce::dontSendNotification);
@@ -452,7 +456,7 @@ TrackInspector::TrackInspector() {
     // Send/Receive section
     addSendButton_ =
         std::make_unique<SvgButton>("AddSend", BinaryData::add_svg, BinaryData::add_svgSize);
-    addSendButton_->setTooltip(tr("inspector.add_send"));
+    addSendButton_->setTooltip(tr("tracks.add_send.tooltip"));
     addSendButton_->setIconPadding(5.0f);
     addSendButton_->setNormalBackgroundColor(ActiveTheme::SURFACE);
     addSendButton_->setBorderColor(ActiveTheme::BORDER);
@@ -745,13 +749,15 @@ void TrackInspector::onDeactivated() {
     magda::TrackManager::getInstance().removeListener(this);
 }
 
-void TrackInspector::refreshNameHover() {
-    const bool hovered = trackNameValue_.isMouseOver(true) || roleIcon_.isMouseOver(true);
+bool TrackInspector::refreshNameHover() {
+    const bool overName = trackNameValue_.isMouseOver(true) || roleIcon_.isMouseOver(true);
+    const bool hovered = roleIcon_.pointerRestsAtSlot(overName, kRoleIconSize);
     if (hovered == nameHovered_)
-        return;
+        return overName;
     nameHovered_ = hovered;
-    roleIcon_.setAlwaysShowsEmptySlot(hovered);
+    roleIcon_.setShowsEmptySlot(hovered);
     applyNameIndent();
+    return overName;
 }
 
 void TrackInspector::applyNameIndent() {
@@ -1801,6 +1807,7 @@ void TrackInspector::rebuildSendsUI() {
         destLabel->setFont(FontManager::getInstance().getUIFont(11.0f));
         destLabel->setColour(juce::Label::textColourId, ActiveTheme::getTextColour());
         useLocalizedLabelPainter(*destLabel);
+        destLabel->setTooltip(tr("tracks.send_target.tooltip"));
         addAndMakeVisible(*destLabel);
         sendDestLabels_.push_back(std::move(destLabel));
 

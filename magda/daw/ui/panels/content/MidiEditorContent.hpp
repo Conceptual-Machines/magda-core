@@ -28,7 +28,7 @@ struct MidiNoteEvent;
 
 namespace magda::daw::ui {
 
-class VerticalZoomStrip : public juce::Component {
+class VerticalZoomStrip : public juce::Component, public juce::SettableTooltipClient {
   public:
     VerticalZoomStrip(int minValue, int maxValue);
 
@@ -122,6 +122,9 @@ class MidiEditorContent : public PanelContent,
   public:
     MidiEditorContent();
     ~MidiEditorContent() override;
+
+    /// Keeps a Delete no note took from reaching the edited clip (#3814).
+    bool keyPressed(const juce::KeyPress& key) override;
 
     magda::ClipId getEditingClipId() const {
         return editingClipId_;

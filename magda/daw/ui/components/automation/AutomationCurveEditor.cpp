@@ -12,6 +12,7 @@
 #include "core/ParameterUtils.hpp"
 #include "core/RangesHelpers.hpp"
 #include "core/UndoManager.hpp"
+#include "ui/components/common/HelpText.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -333,6 +334,15 @@ juce::String AutomationCurveEditor::formatValueLabel(double y) const {
     auto paramInfo = getParameterInfoForTarget(lane->target);
     float realValue = ParameterUtils::normalizedToReal(static_cast<float>(y), paramInfo);
     return ParameterUtils::formatValue(realValue, paramInfo);
+}
+
+juce::String AutomationCurveEditor::getTooltip() {
+    return helpText("Click to add a point. Drag to select points. Cmd-drag to draw freehand. "
+                    "Shift-click to set one grid step. Right-click for the curve menu.");
+}
+
+juce::String AutomationCurveEditor::pointTooltip() const {
+    return "Drag to move the point. Double-click to delete it. Right-click to type its value.";
 }
 
 void AutomationCurveEditor::mouseDown(const juce::MouseEvent& e) {

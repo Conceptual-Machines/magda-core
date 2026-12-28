@@ -25,8 +25,16 @@ namespace magda {
  */
 bool insertRackPreset(const ChainNodePath& chainPath, RackInfo rack, int insertIndex);
 
-/** @brief The preset in @p file when it is one a chain takes: a chain, rack or device preset. */
+/**
+ * @brief The preset in @p file when it is one a chain takes: a chain, rack or device preset.
+ *
+ * A file outside the presets folder is known by its content (#3795). Message thread.
+ */
 std::optional<PresetManager::PresetRef> chainDropPreset(const juce::File& file);
+
+/** @brief Whether @p file is a MAGDA preset of @p device's own kind, so it loads into it (#3795).
+ */
+bool magdaPresetFitsDevice(const juce::File& file, const DeviceInfo& device);
 
 /** @brief What a preset dropped on a chain did. */
 struct PresetDropResult {

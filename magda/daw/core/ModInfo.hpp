@@ -255,6 +255,14 @@ struct ModLink {
     }
 };
 
+/** @brief Where the engine has a modulator, for its display (TrackManager::setModLiveValue). */
+struct ModLiveValue {
+    float value = 0.0f;              ///< On the shape as drawn, 0 to 1.
+    int envStage = 0;                ///< An envelope's AdsrStage ordinal.
+    float phase = 0.0f;              ///< An LFO's place in its cycle, 0 to 1.
+    std::uint32_t triggerCount = 0;  ///< Triggers an LFO has taken.
+};
+
 /**
  * @brief A modulator that can be linked to device parameters
  *
@@ -328,7 +336,8 @@ struct ModInfo {
     float envReleaseCurve = 0.0f;
 
     // ADSR runtime state (not serialized)
-    int envStage = 0;  // Current ADSR stage ordinal, for the UI display
+    // The engine's AdsrStage ordinal, for the UI (TrackManager::setModLiveValue)
+    int envStage = 0;
 
     // Random modulator settings (type == Random; serialized).
     // Timing reuses
@@ -341,9 +350,7 @@ struct ModInfo {
     float randomStepDepth = 1.0f;  // 0..1, range of variation per step
 
     // Random modulator runtime state (not serialized). Drives the MAGDA-side
-    // visual simulation in TrackManager::updateAllMods so the editor preview
-    // keeps animating between audio-thread updates (the audio Random modifier only
-    // advances while the playback graph is processing).
+    // visual simulation in TrackManager::updateAllMods.
     float randomCurrent = 0.5f;
     float randomPrev = 0.5f;
     float randomDiff = 0.0f;
@@ -370,10 +377,6 @@ struct ModInfo {
     float followerHpFreq = 200.0f;   // High-pass cutoff (Hz)
     bool followerLpEnabled = false;  // Low-pass the source before detection
     float followerLpFreq = 2000.0f;  // Low-pass cutoff (Hz)
-
-    // Audio trigger runtime state (not serialized)
-    float audioEnvLevel = 0.0f;  // Current smoothed envelope level
-    bool audioGateOpen = false;  // Gate state for this mod
 
     // Custom curve settings (when waveform == Custom)
     CurvePreset curvePreset = CurvePreset::Triangle;
@@ -404,10 +407,26 @@ struct ModInfo {
         tapPoint = defaultModTapPoint(t);
     }
 
+    /// Whether the engine sets what the display draws (TrackManager::setModLiveValue) rather
+    /// than TrackManager::updateAllMods.
+    bool followsEngine() const {
+        switch (type) {
+            case ModType::Envelope:
+            case ModType::Follower:
+                return true;
+            case ModType::LFO:
+            case ModType::Random:
+                return triggerMode == LFOTriggerMode::Audio;
+            case ModType::Extension:
+                break;
+        }
+        return false;
+    }
+
     /// Where `value` sits in the cycle. A one-shot that is not advancing holds its end value,
     /// so it sits at the cycle's end whatever `phase` was left at (#3758).
     float indicatorPhase() const {
-        const bool advancing = triggerMode == LFOTriggerMode::Free || running;
+        const bool advancing = triggerMode == LFOTriggerMode::Free || running || followsEngine();
         const bool holdsEnd = type == ModType::LFO && oneShot && (phase >= 1.0f || !advancing);
         return holdsEnd ? 1.0f : phase;
     }

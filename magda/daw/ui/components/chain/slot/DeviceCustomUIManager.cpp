@@ -23,6 +23,7 @@
 #include "audio/plugins/MagdaConvolutionPlugin.hpp"
 #include "audio/plugins/MagdaSamplerPlugin.hpp"
 #include "audio/plugins/MidiChordEnginePlugin.hpp"
+#include "audio/plugins/MidiNoteDisplay.hpp"
 #include "audio/plugins/MidiStrumPlugin.hpp"
 #include "audio/plugins/OscilloscopePlugin.hpp"
 #include "audio/plugins/PolyStepSequencerPlugin.hpp"
@@ -740,6 +741,20 @@ void DeviceCustomUIManager::refreshChordEngineMidiActivity(magda::MidiNoteStrip&
     lastChordCount = count;
 }
 
+void DeviceCustomUIManager::refreshSentNotes(magda::MidiNoteStrip& strip,
+                                             std::bitset<128>& lastNotes) const {
+    const auto device = liveDevice();
+    auto* midiDevice = dynamic_cast<daw::audio::MidiMagdaDevice*>(device.get());
+    auto* display = midiDevice != nullptr ? midiDevice->noteDisplay() : nullptr;
+    const auto velocities = display != nullptr ? display->poll() : std::array<std::uint8_t, 128>{};
+    for (std::size_t note = 0; note < velocities.size(); ++note) {
+        const bool lit = velocities[note] > 0;
+        if (lit || lastNotes[note])
+            strip.setNote(static_cast<int>(note), velocities[note]);
+        lastNotes[note] = lit;
+    }
+}
+
 namespace {
 /// What an import made of @p file, for a toast: its zones, or why none, and what it left out.
 juce::String instrumentImportSummary(const juce::File& file,
@@ -892,15 +907,16 @@ void DeviceCustomUIManager::setFaceplatePanelsShown(const magda::DeviceInfo& dev
     if (faceplate_)
         faceplate_->setPanelsShown(device);
     if (fmUI_)
-        fmUI_->setPanelsShown(device.oscPanelShown, device.matrixShown);
+        fmUI_->setPanelsShown(device.oscPanelShown, device.matrixShown, device.filterPanelShown);
     if (polySynthUI_)
-        polySynthUI_->setOscPanelShown(device.oscPanelShown);
+        polySynthUI_->setPanelsShown(device.oscPanelShown, device.filterPanelShown,
+                                     device.envelopePanelShown);
     if (materiaUI_)
         materiaUI_->setPanelsShown(device.oscPanelShown, device.vizShown);
     if (nimbusUI_)
         nimbusUI_->setCloudShown(device.vizShown);
     if (impulseResponseUI_)
-        impulseResponseUI_->setOutputShown(device.outputShown);
+        impulseResponseUI_->setPanelsShown(device.filterPanelShown, device.outputShown);
     if (struckUI_)
         struckUI_->setPanelsShown(device.paramsShown || !device.vizShown, device.vizShown);
 }

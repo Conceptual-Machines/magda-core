@@ -510,6 +510,16 @@ void VelocityLaneComponent::paint(juce::Graphics& g) {
     g.drawHorizontalLine(0, 0.0f, static_cast<float>(bounds.getWidth()));
 }
 
+juce::String VelocityLaneComponent::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (isCurveHandleVisible_ && hitTestCurveHandle(at.x, at.y))
+        return "Drag up or down to bend the velocity ramp.";
+    if (selectedNoteIndices_.size() >= 2)
+        return "Velocity: drag up or down to change the selected notes together. Alt-drag to draw "
+               "a ramp across them.";
+    return "Velocity: drag a note's bar up or down.";
+}
+
 void VelocityLaneComponent::mouseDown(const juce::MouseEvent& e) {
     // Check for curve handle click first
     if (isCurveHandleVisible_ && hitTestCurveHandle(e.x, e.y)) {

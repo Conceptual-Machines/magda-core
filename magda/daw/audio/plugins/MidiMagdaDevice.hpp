@@ -9,6 +9,8 @@
 
 namespace magda::daw::audio {
 
+class MidiNoteDisplay;
+
 /**
  * @brief Base class for MIDI-FX MagdaDevices (arpeggiator, strum, step
  *        sequencers).
@@ -28,6 +30,11 @@ class MidiMagdaDevice : public MagdaDevice {
     // Written on audio thread, read on UI thread
     std::atomic<int> midiOutNote_{-1};
     std::atomic<int> midiOutVelocity_{0};
+
+    /// The sent notes of a device that can sound several at once, or nullptr.
+    virtual MidiNoteDisplay* noteDisplay() {
+        return nullptr;
+    }
 
   protected:
     double sampleRate_ = 44100.0;

@@ -2862,6 +2862,24 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
                  {"references", juce::var(juce::Array<juce::var>{"/no/such/reference.wav"})}}));
             expect(!noReference.ok && noReference.error.code == ErrorCode::NotFound);
 
+            // Refused before a job starts, so the take goes on (#3781).
+            bool recording = true;
+            fixture.api.setTransportEngineState({.recording = [&recording] { return recording; }});
+            const auto whileRecording = run(object({{"range", range}}));
+            expect(!whileRecording.ok && whileRecording.error.code == ErrorCode::Conflict);
+            for (const auto& [operation, input] : std::vector<std::pair<juce::String, juce::var>>{
+                     {"tracks.freeze", object({{"trackId", kick}})},
+                     {"tracks.bounce", object({{"trackId", kick},
+                                               {"startBeat", 0.0},
+                                               {"endBeat", 4.0},
+                                               {"target", "newTrack"}})}}) {
+                const auto refused = fixture.run(operation, input, owner);
+                expect(!refused.ok && refused.error.code == ErrorCode::Conflict &&
+                           refused.error.message.contains("recording"),
+                       operation + ": " + refused.error.message);
+            }
+            recording = false;
+
             engine->measureStatus = EngineJobStartStatus::Busy;
             const auto busy = run(object({{"range", range}}));
             expect(busy.ok);

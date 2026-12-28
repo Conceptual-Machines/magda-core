@@ -72,6 +72,12 @@ void ZoomScrollBar::resized() {
     // Nothing specific needed
 }
 
+juce::String ZoomScrollBar::getTooltip() {
+    return interactionMode == InteractionMode::ScrollAndZoom
+               ? "Drag to scroll. Drag an end of the bar to zoom."
+               : "Drag to scroll.";
+}
+
 void ZoomScrollBar::mouseDown(const juce::MouseEvent& event) {
     reveal();
     int pos = getPrimaryCoord(event);

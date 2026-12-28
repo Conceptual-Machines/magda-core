@@ -17,10 +17,11 @@ namespace magda::daw::ui {
  * @brief Custom UI for the native convolution device (Convolution)
  *
  * Three full-height panels (#3201): the loaded IR's waveform, which takes a click or a drop to
- * load one; the filter's response over Low Cut, High Cut and Q; and Gain over Mix, which the
- * sidebar can hide.
+ * load one; the filter's response over Low Cut, High Cut and Q; and Gain over Mix. The sidebar
+ * can hide the last two.
  */
 class ImpulseResponseUI : public juce::Component,
+                          public juce::TooltipClient,
                           public juce::FileDragAndDropTarget,
                           public juce::DragAndDropTarget {
   public:
@@ -38,14 +39,15 @@ class ImpulseResponseUI : public juce::Component,
 
     std::vector<LinkableTextSlider*> getLinkableSliders();
 
-    /// Show or hide OUTPUT; the device's width follows preferredWidth().
-    void setOutputShown(bool shown);
+    /// Show or hide FILTER and OUTPUT; the device's width follows preferredWidth().
+    void setPanelsShown(bool filterShown, bool outputShown);
     int preferredWidth() const;
 
     void paint(juce::Graphics& g) override;
     void resized() override;
     void lookAndFeelChanged() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& e) override;
 
     // FileDragAndDropTarget — IRs dropped from the OS file manager.
@@ -82,6 +84,7 @@ class ImpulseResponseUI : public juce::Component,
     bool dragOver_ = false;
 
     juce::Rectangle<int> irPanel_, filterPanel_, outputPanel_;
+    bool filterShown_ = true;
     bool outputShown_ = true;
     juce::Rectangle<int> irTitle_, waveArea_, filterTitle_, curveArea_, outputTitle_;
 

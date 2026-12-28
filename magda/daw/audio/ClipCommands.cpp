@@ -15,6 +15,7 @@
 
 #include "../core/RangesHelpers.hpp"
 #include "../engine/AudioEngine.hpp"
+#include "../engine/OfflineRenderRefusal.hpp"
 #include "../engine/RenderProgressWindow.hpp"
 #include "../engine/host/StemRender.hpp"
 #include "../project/ProjectManager.hpp"
@@ -1423,6 +1424,8 @@ JoinResult joinClipsInApp(std::vector<ClipId> clipIds, AudioEngine* engine, doub
     // Rendered, so an overlap joins as it sounds and a gap joins as silence.
     if (engine == nullptr || !engine->hasActiveEdit())
         return refuse("Joining these clips needs the audio engine.");
+    if (const auto why = offlineRenderRefusal(*engine); why.isNotEmpty())
+        return refuse(why);
     if (!ReplaceWithRenderedClipCommand::spanHoldsOnly(clipIds))
         return refuse("Another clip lies in the range to join. Select it too, or move it.");
     OfflineRenderRequest request;
@@ -3099,6 +3102,8 @@ juce::String bounceTracksInApp(const std::vector<TrackId>& trackIds, const Bounc
                                TrackBounceTarget target, AudioEngine* engine) {
     if (engine == nullptr || !engine->hasActiveEdit())
         return "Bouncing needs the audio engine.";
+    if (const auto why = offlineRenderRefusal(*engine); why.isNotEmpty())
+        return why;
 
     struct Rendered {
         TrackId trackId;

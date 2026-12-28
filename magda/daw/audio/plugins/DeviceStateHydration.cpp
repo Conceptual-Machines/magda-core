@@ -13,6 +13,7 @@
 #include "core/ParameterUtils.hpp"
 #include "core/TrackInfo.hpp"
 #include "plugins/DeviceCatalogParameters.hpp"
+#include "plugins/DevicePatchCompiler.hpp"
 #include "plugins/DevicePluginHandle.hpp"
 #include "plugins/DeviceStateDocument.hpp"
 #include "plugins/InternalPluginRegistry.hpp"
@@ -69,7 +70,7 @@ ParamDomain resolveDomain(const DeviceInfo& device, const ds::Doc& doc,
 /// document's root for devices whose parameter set depends on it. Null for a
 /// device that is not a MagdaDevice.
 std::unique_ptr<MagdaDevice> metadataDevice(const juce::String& pluginId, const ds::Doc& doc) {
-    auto device = createDetachedDevice(pluginId);
+    auto device = createDeviceToRestore(pluginId);
     if (device != nullptr)
         device->restoreState(toSdkNode(doc.root));
     return device;
@@ -280,7 +281,31 @@ bool hydrateParametersFromDeviceState(DeviceInfo& device, const Provenance& prov
     return fromRecord || fromProperties;
 }
 
+namespace {
+
+/// Writes down that the state's record is in the display domain where only @p provenance says so,
+/// for a device completed after its container is forgotten.
+void recordDomain(DeviceInfo& device, const Provenance& provenance) {
+    auto doc = ds::decode(device.pluginState);
+    if (!doc || doc->params.empty() || doc->paramsAreDisplayDomain ||
+        resolveDomain(device, *doc, provenance) != ParamDomain::Display)
+        return;
+
+    doc->paramsAreDisplayDomain = true;
+    device.pluginState = ds::encode(*doc);
+}
+
+}  // namespace
+
 void completeDeviceParameters(DeviceInfo& device, const Provenance& provenance) {
+    if (waitsForPatch(device, DevicePatchCompiler::Failed::Retry)) {
+        recordDomain(device, provenance);
+        return;
+    }
+    completeReadyDevice(device, provenance);
+}
+
+void completeReadyDevice(DeviceInfo& device, const Provenance& provenance) {
     hydrateParametersFromDeviceState(device, provenance);
     applyDeviceDeclaration(device);
 }

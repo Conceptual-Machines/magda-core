@@ -7,6 +7,7 @@
 #include <ranges>
 
 #include "core/RangesHelpers.hpp"
+#include "custom_ui/EnvelopeHelp.hpp"
 #include "custom_ui/OscWaveIcons.hpp"
 #include "custom_ui/SamplerTiles.hpp"
 #include "ui/themes/ActiveTheme.hpp"
@@ -161,6 +162,7 @@ FMUI::FMUI() {
                          &polesChoice_, &voiceModeChoice_})
         addAndMakeVisible(*choice);
 
+    setHelpTexts();
     styleControls();
     refreshOperatorRows();
     refreshFirstPanel();
@@ -169,6 +171,110 @@ FMUI::FMUI() {
 }
 
 FMUI::~FMUI() = default;
+
+void FMUI::setHelpTexts() {
+    const auto help = [this](int slot, const juce::String& text) {
+        controls_[static_cast<size_t>(slot)].slider->setTooltip(text);
+    };
+    for (int op = 0; op < kNumOps; ++op) {
+        const auto name = "operator " + nodeName(op);
+        help(kRatioBase + op,
+             "Ratio: the pitch of " + name + ", as a multiple of the note's pitch");
+        help(kLevelBase + op, "Level: how loud " + name + " is at the output");
+        for (int dst = 0; dst < kNumOps; ++dst)
+            help(matrixSlot(op, dst),
+                 op == dst ? "How much " + name + " modulates itself (feedback)"
+                           : "How much " + name + " modulates operator " + nodeName(dst));
+        help(kFilterSendBase + op,
+             "How much of " + name + " goes into the filter. Needs the filter in the matrix");
+        help(kFilterReturnBase + op,
+             "How much the filter modulates " + name + ". Needs the filter in the matrix");
+    }
+    help(kFilterLevelSlot,
+         "Filter level: how loud the filter is at the output. Needs the filter in the matrix");
+    for (int stage = 0; stage < AdsrGraph::kNumStages; ++stage) {
+        help(kAmpAdsrBase + stage, envelope_help::stage(stage, "amp envelope"));
+        help(kFilterAdsrBase + stage, envelope_help::stage(stage, "filter envelope"));
+    }
+    help(kGlideSlot,
+         "Glide: the time the pitch takes to slide to a new note, in Mono and Legato modes");
+    help(kBendRangeSlot, "Bend: how far the pitch wheel moves the pitch, in semitones");
+    help(kVelAmtSlot, "Velocity to amp: how much the note velocity changes the level");
+    help(kGainSlot, "Gain: the output level of the synth");
+    help(kFilterCutoffSlot, "Cutoff: the frequency where the filter acts");
+    help(kFilterResonanceSlot, "Resonance: boosts the frequencies around the cutoff");
+    help(kFilterDriveSlot, "Drive: adds distortion before the filter");
+    help(kFilterKeyTrackSlot, "Key tracking: how much the cutoff follows the note");
+    help(kFilterEnvSlot,
+         "Envelope amount: how far the filter envelope moves the cutoff, in octaves. "
+         "Negative values move it down");
+    help(kFilterVelSlot, "Velocity to cutoff: how much harder notes raise the cutoff");
+
+    positionChoice_.setHelp({}, {"Output: the filter acts on the mix of the operators",
+                                 "Matrix: the filter acts on what the matrix sends to it, and "
+                                 "can modulate the operators"});
+    engineChoice_.setHelp({}, {"SVF: a clean filter with a choice of type and poles",
+                               "Ladder: a low-pass filter with four poles",
+                               "Comb: adds short echoes that ring at the cutoff"});
+    typeChoice_.setHelp({}, {"Low-pass: keeps the frequencies below the cutoff",
+                             "High-pass: keeps the frequencies above the cutoff",
+                             "Band-pass: keeps the frequencies around the cutoff",
+                             "Notch: removes the frequencies around the cutoff"});
+    combChoice_.setHelp("Comb mode: whether the echoes are added (+) or inverted (-)");
+    polesChoice_.setHelp("Poles: how steeply the filter cuts. More poles make a steeper cut");
+    voiceModeChoice_.setHelp(
+        {}, {"Poly: plays several notes at the same time",
+             "Mono: plays one note at a time. Each note restarts the envelopes",
+             "Legato: plays one note at a time. Notes that overlap do not restart the envelopes"});
+}
+
+juce::String FMUI::getTooltip() {
+    const auto mouse = getMouseXYRelative();
+    for (int op = 0; op < kNumOps && shows(FirstTab::Ops); ++op) {
+        const auto i = static_cast<size_t>(op);
+        const auto name = "operator " + nodeName(op);
+        if (enableDots_[i].contains(mouse))
+            return "Click to turn " + name + " on or off";
+        if (waveTiles_[i].contains(mouse))
+            return "Wave: click to choose the waveform of " + name;
+        if (resetTiles_[i].contains(mouse))
+            return "Reset: click to restart the waveform of " + name +
+                   " on each note. Every note then starts the same way";
+    }
+    if (filterDot_.contains(mouse))
+        return "Click to turn the filter on or off. When it is off, the sound passes through";
+
+    static constexpr const char* kFirstTabHelp[] = {
+        "Operators: show the waveform, ratio and level of each operator",
+        "Amp envelope: show how the level changes during a note",
+        "Voice: show the voice mode, glide, pitch bend and gain"};
+    for (size_t tab = 0; tab < firstTabs_.size(); ++tab)
+        if (firstTabs_[tab].contains(mouse))
+            return kFirstTabHelp[tab];
+    if (filterTabs_[0].contains(mouse))
+        return "Show the controls of the filter";
+    if (filterTabs_[1].contains(mouse))
+        return "Filter envelope: show how the cutoff changes during a note";
+    if (filterCurve_->isVisible() && filterCurve_->getBounds().contains(mouse))
+        return "Filter curve: the level of each frequency after the filter";
+    if (matrixShown_)
+        for (int node = 0; node < kNodes; ++node) {
+            const auto i = static_cast<size_t>(node);
+            const auto name =
+                node < kNumOps ? "operator " + nodeName(node) : juce::String("filter");
+            if (matrixColLabels_[i].contains(mouse))
+                return "This column sets what modulates or feeds the " + name;
+            if (matrixRowLabels_[i].contains(mouse))
+                return "This row sets where the " + name + " goes";
+        }
+    // A tile's caption lets the mouse through, so the tile answers for its value.
+    for (const auto& control : controls_)
+        if (control.slider->isVisible() && control.tile.contains(mouse))
+            return control.slider->getTooltip();
+    if (shows(FirstTab::Ops) && filterRowTile_.contains(mouse))
+        return controls_[kFilterLevelSlot].slider->getTooltip();
+    return {};
+}
 
 void FMUI::styleControls() {
     for (auto& c : controls_) {
@@ -317,7 +423,8 @@ void FMUI::refreshFilterPanel() {
     polesChoice_.setSelectedIndex(filter_.poles);
 
     // Type and poles are the SVF's, the +/- the comb's; the ladder has neither.
-    const bool filterTab = !showFilterEnvelope_;
+    const bool filterTab = filterShown_ && !showFilterEnvelope_;
+    const bool envelopeTab = filterShown_ && showFilterEnvelope_;
     positionChoice_.setVisible(filterTab);
     engineChoice_.setVisible(filterTab);
     filterCurve_->setVisible(filterTab);
@@ -327,9 +434,9 @@ void FMUI::refreshFilterPanel() {
     for (int slot : {kFilterCutoffSlot, kFilterResonanceSlot, kFilterDriveSlot, kFilterKeyTrackSlot,
                      kFilterEnvSlot, kFilterVelSlot})
         showSlot(slot, filterTab, true);
-    filterGraph_->setVisible(!filterTab);
+    filterGraph_->setVisible(envelopeTab);
     for (int stage = 0; stage < AdsrGraph::kNumStages; ++stage)
-        showSlot(kFilterAdsrBase + stage, !filterTab, true);
+        showSlot(kFilterAdsrBase + stage, envelopeTab, true);
 
     const float alpha = filter_.on ? 1.0f : 0.4f;
     for (juce::Component* c :
@@ -556,17 +663,21 @@ void FMUI::layoutVoice(juce::Rectangle<int> a) {
                {kGlideSlot, kBendRangeSlot, kGainSlot, kVelAmtSlot}, 2);
 }
 
-void FMUI::setPanelsShown(bool opsShown, bool matrixShown) {
-    if (opsShown == opsShown_ && matrixShown == matrixShown_)
+void FMUI::setPanelsShown(bool opsShown, bool matrixShown, bool filterShown) {
+    if (opsShown == opsShown_ && matrixShown == matrixShown_ && filterShown == filterShown_)
         return;
+    filterShown_ = filterShown;
     opsShown_ = opsShown;
     matrixShown_ = matrixShown;
     resized();
 }
 
 int FMUI::preferredWidth() const {
-    return 2 * kPanelGap + kFilterPanelW + (opsShown_ ? kOpsPanelW + kPanelGap : 0) +
-           (matrixShown_ ? kMatrixPanelW + kPanelGap : 0);
+    const int panels = (opsShown_ ? kOpsPanelW + kPanelGap : 0) +
+                       (matrixShown_ ? kMatrixPanelW + kPanelGap : 0) +
+                       (filterShown_ ? kFilterPanelW + kPanelGap : 0);
+    return juce::jmax(sampler_tiles::kMinFaceplateWidth,
+                      sampler_tiles::kSlotFrame + kPanelGap + panels);
 }
 
 void FMUI::resized() {
@@ -583,13 +694,16 @@ void FMUI::resized() {
         matrixPanel_ = b.removeFromLeft(kMatrixPanelW);
         b.removeFromLeft(kPanelGap);
     }
-    filterPanel_ = b;
+    filterPanel_ = filterShown_ ? b : juce::Rectangle<int>();
+    filterTabs_ = {};
+    filterDot_ = {};
 
     if (opsShown_)
         layoutFirstPanel();
     if (matrixShown_)
         layoutMatrix();
-    layoutFilterPanel();
+    if (filterShown_)
+        layoutFilterPanel();
     // Placing tiles shows every one; the tabs then hide the others.
     refreshFirstPanel();
     refreshMatrix();
@@ -730,11 +844,12 @@ void FMUI::paint(juce::Graphics& g) {
     tab(firstTabs_[2], "VOICE", shows(FirstTab::Voice), false);
     tab(filterTabs_[0], "FILTER", !showFilterEnvelope_, true);
     tab(filterTabs_[1], "FILTER ENV", showFilterEnvelope_, false);
-    dot(filterDot_, filter_.on);
+    if (filterShown_)
+        dot(filterDot_, filter_.on);
 
     const float filterAlpha = filter_.on ? 1.0f : 0.4f;
     g.setColour(colour(ActiveTheme::DEVICE_DIM).withMultipliedAlpha(filterAlpha));
-    if (filter_.inMatrix && !showFilterEnvelope_) {
+    if (filterShown_ && filter_.inMatrix && !showFilterEnvelope_) {
         juce::StringArray sends;
         for (int op = 0; op < kNumOps; ++op)
             if (controls_[static_cast<size_t>(kFilterSendBase + op)].slider->getValue() > 0.0)

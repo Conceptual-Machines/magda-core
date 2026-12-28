@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
 #include <cmath>
 #include <magda/sdk/lockfree/SidechainTriggerBus.hpp>
 #include <set>
@@ -8,7 +9,6 @@
 #include "ModulatorEngine.hpp"
 #include "ModulatorType.hpp"
 #include "RackInfo.hpp"
-#include "SidechainTraversal.hpp"
 #include "TrackManager.hpp"
 
 namespace magda {
@@ -33,8 +33,6 @@ bool pickedFromMenu(ControlTarget::Kind kind) {
 struct ModTickInputs {
     bool midiTriggered = false;
     bool midiNoteOff = false;
-    float audioPeakLevel = 0.0f;
-    double deltaTime = 0.0;
     double bpm = 120.0;
     bool transportPlaying = false;
     bool transportJustStarted = false;
@@ -42,38 +40,15 @@ struct ModTickInputs {
     bool transportJustStopped = false;
 };
 
-bool computeTriggerRequest(ModInfo& mod, const ModTickInputs& in) {
+bool computeTriggerRequest(const ModInfo& mod, const ModTickInputs& in) {
     switch (mod.triggerMode) {
         case LFOTriggerMode::Free:
+        case LFOTriggerMode::Audio:
             return false;
         case LFOTriggerMode::Transport:
             return in.transportJustStarted || in.transportJustLooped;
         case LFOTriggerMode::MIDI:
             return in.midiTriggered;
-        case LFOTriggerMode::Audio: {
-            float attackCoeff = 1.0f;
-            float releaseCoeff = 1.0f;
-            if (mod.audioAttackMs > 0.0f)
-                attackCoeff = 1.0f - std::exp(-static_cast<float>(in.deltaTime) /
-                                              (mod.audioAttackMs * 0.001f));
-            if (mod.audioReleaseMs > 0.0f)
-                releaseCoeff = 1.0f - std::exp(-static_cast<float>(in.deltaTime) /
-                                               (mod.audioReleaseMs * 0.001f));
-
-            if (in.audioPeakLevel > mod.audioEnvLevel)
-                mod.audioEnvLevel += attackCoeff * (in.audioPeakLevel - mod.audioEnvLevel);
-            else
-                mod.audioEnvLevel += releaseCoeff * (in.audioPeakLevel - mod.audioEnvLevel);
-
-            constexpr float threshold = 0.1f;
-            if (!mod.audioGateOpen && in.audioPeakLevel > threshold) {
-                mod.audioGateOpen = true;
-                return true;
-            }
-            if (mod.audioGateOpen && in.audioPeakLevel < threshold)
-                mod.audioGateOpen = false;
-            return false;
-        }
     }
     return false;
 }
@@ -83,8 +58,6 @@ void rearmOneShotIfNeeded(ModInfo& mod, bool triggerRequested) {
         return;
 
     if (mod.triggerMode == LFOTriggerMode::MIDI && triggerRequested)
-        mod.oneShotComplete = false;
-    else if (mod.triggerMode == LFOTriggerMode::Audio && !mod.audioGateOpen)
         mod.oneShotComplete = false;
 }
 
@@ -97,11 +70,6 @@ bool canRetrigger(const ModInfo& mod) {
         case LFOTriggerMode::Transport:
             return true;
         case LFOTriggerMode::Audio:
-            // Audio one-shot: gate bounces mid-cycle should not retrigger.
-            // Re-arm happens in rearmOneShotIfNeeded once the cycle completes
-            // and the gate closes; a fresh trigger then fires via the !running
-            // path in shouldApplyTrigger.
-            return false;
         case LFOTriggerMode::Free:
             return false;
     }
@@ -123,9 +91,7 @@ bool shouldStopRunning(const ModInfo& mod, const ModTickInputs& in) {
         return true;
     if (mod.oneShot)
         return false;
-    if (mod.triggerMode == LFOTriggerMode::MIDI && in.midiNoteOff)
-        return true;
-    return mod.triggerMode == LFOTriggerMode::Audio && !mod.audioGateOpen;
+    return mod.triggerMode == LFOTriggerMode::MIDI && in.midiNoteOff;
 }
 
 }  // namespace
@@ -430,10 +396,8 @@ void TrackManager::setModTarget(const ChainNodePath& path, int modIndex,
         return;
     auto& mod = (*node.mods)[modIndex];
 
-    if (target.isValid()) {
-        const float defaultAmount = pickedFromMenu(target.kind) ? 1.0f : 0.0f;
-        mod.addLink(target, defaultAmount);
-    }
+    if (target.isValid() && mod.getLink(target) == nullptr)
+        mod.addLink(target, 1.0f);
     notifyDeviceModifiersChanged(path.trackId);
 }
 
@@ -728,6 +692,22 @@ void TrackManager::setModEnabled(const ChainNodePath& path, int modIndex, bool e
     notifyTrackDevicesChanged(path.trackId);
 }
 
+void TrackManager::setModLiveValue(const ChainNodePath& path, ModId modId, ModType type,
+                                   const ModLiveValue& live) {
+    auto node = resolveChainNode(path);
+    if (node.mods == nullptr)
+        return;
+    const auto mod = std::ranges::find(*node.mods, modId, &ModInfo::id);
+    if (mod == node.mods->end() || mod->type != type || !mod->followsEngine())
+        return;
+    mod->value = live.value;
+    mod->envStage = live.envStage;
+    if (type == ModType::LFO) {
+        mod->phase = live.phase;
+        mod->triggerCount = live.triggerCount;
+    }
+}
+
 void TrackManager::addModPage(const ChainNodePath& path) {
     auto node = resolveChainNode(path);
     if (!node.valid())
@@ -744,9 +724,15 @@ void TrackManager::removeModPage(const ChainNodePath& path) {
         notifyTrackDevicesChanged(path.trackId);
 }
 
-void TrackManager::triggerMidiNoteOn(TrackId trackId) {
+void TrackManager::triggerMidiNoteOn(TrackId trackId, int noteNumber) {
     std::scoped_lock lock(midiTriggerMutex_);
     pendingMidiNoteOns_[trackId]++;
+    pendingMidiNotes_[trackId].set(static_cast<std::size_t>(std::clamp(noteNumber, 0, 127)));
+}
+
+void TrackManager::triggerMidiNotesStarted(TrackId trackId, const std::bitset<128>& notes) {
+    std::scoped_lock lock(midiTriggerMutex_);
+    pendingMidiNotes_[trackId] |= notes;
 }
 
 const ModInfo* TrackManager::getModById(TrackId trackId, ModId modId) const {
@@ -817,11 +803,13 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
     // Snapshot MIDI trigger counts (thread-safe)
     std::map<TrackId, int> noteOnsThisTick;
     std::map<TrackId, int> noteOffsThisTick;
+    std::map<TrackId, std::bitset<128>> notesThisTick;
     std::set<TrackId> notesEndedThisTick;
     {
         std::scoped_lock lock(midiTriggerMutex_);
         noteOnsThisTick.swap(pendingMidiNoteOns_);
         noteOffsThisTick.swap(pendingMidiNoteOffs_);
+        notesThisTick.swap(pendingMidiNotes_);
         notesEndedThisTick.swap(pendingMidiNotesEnded_);
     }
 
@@ -829,7 +817,6 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
     // These are kept separate from external MIDI — they only feed into
     // sidechain-sourced devices, not into the track's own MIDI trigger signal.
     auto& bus = SidechainTriggerBus::getInstance();
-    std::array<float, kMaxBusTracks> audioPeakLevels{};
     std::map<TrackId, int> busNoteOnsThisTick;
     std::map<TrackId, int> busNoteOffsThisTick;
     for (const auto& track : tracks_) {
@@ -845,7 +832,6 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
             busNoteOnsThisTick[track.id] = busNewNoteOns;
         if (busNewNoteOffs > 0)
             busNoteOffsThisTick[track.id] = busNewNoteOffs;
-        audioPeakLevels[track.id] = bus.getAudioPeakLevel(track.id);
     }
 
     // Compute per-track MIDI trigger signals for LFOs.
@@ -896,20 +882,33 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
         midiAllNotesOffTracks.insert(notesEndedThisTick.begin(), notesEndedThisTick.end());
     }
 
+    // Whether a source's track started a note the source passes.
+    const auto sourceTriggered = [&](const SidechainConfig& source) {
+        if (!source.filtersNotes())
+            return midiNoteOnTracks.contains(source.sourceTrackId);
+        const auto notes = notesThisTick.find(source.sourceTrackId);
+        if (notes == notesThisTick.end())
+            return false;
+        for (int note = 0; note < 128; ++note)
+            if (notes->second.test(static_cast<std::size_t>(note)) && source.passesNote(note))
+                return true;
+        return false;
+    };
+
     // Lambda to update a single mod's phase and value.
     // Returns true if 'running' state changed (needs assignment sync).
     // scopeMacros / scopeMods are the SAME-scope macros / mods that may
     // target this mod's rate via a ModParam-kind link — used to compute the
     // effective rate so the UI animation matches what the audio LFO does.
-    auto updateMod =
-        [deltaTime, bpm, transportJustStarted, transportJustLooped, transportJustStopped,
-         transportPlaying](ModInfo& mod, bool midiTriggered, bool midiNoteOff, float audioPeakLevel,
-                           const std::vector<MacroInfo>& scopeMacros,
-                           const std::vector<ModInfo>& scopeMods) -> bool {
+    auto updateMod = [deltaTime, bpm, transportJustStarted, transportJustLooped,
+                      transportJustStopped,
+                      transportPlaying](ModInfo& mod, bool midiTriggered, bool midiNoteOff,
+                                        const std::vector<MacroInfo>& scopeMacros,
+                                        const std::vector<ModInfo>& scopeMods) -> bool {
         bool wasRunning = mod.running;
-        ModTickInputs inputs{
-            midiTriggered,    midiNoteOff,          audioPeakLevel,      deltaTime,           bpm,
-            transportPlaying, transportJustStarted, transportJustLooped, transportJustStopped};
+        ModTickInputs inputs{midiTriggered,       midiNoteOff,          bpm,
+                             transportPlaying,    transportJustStarted, transportJustLooped,
+                             transportJustStopped};
         // Skip disabled mods - set value to 0 so they don't affect modulation
         if (!mod.enabled) {
             mod.value = 0.0f;
@@ -917,13 +916,16 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
             return false;
         }
 
+        // Only the engine hears an audio trigger (setModLiveValue).
+        if (mod.triggerMode == LFOTriggerMode::Audio) {
+            mod.triggered = false;
+            mod.running = false;
+            return wasRunning;
+        }
+
         if (mod.type == ModType::Envelope) {
-            // The ADSR is generated on the audio thread; here we only maintain
-            // `running` so applyADSRProperties can open/close the gate (note-on
-            // opens it, all-notes-off starts the release). Free mode keeps the
-            // gate open so the engine free-cycles A-D-R. The value/stage shown
-            // in the UI are overlaid from the live modifier, not simulated
-            // here, so there is no phase advance.
+            // Only `running` is kept here. The value and stage are the engine's
+            // (setModLiveValue).
             if (mod.triggerMode == LFOTriggerMode::Free) {
                 mod.running = true;
             } else {
@@ -1052,12 +1054,9 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
         }
 
         if (mod.type == ModType::Random) {
-            // The audio Random modifier only advances while the playback graph is
-            // processing, so its value freezes when the transport is stopped.
-            // Simulate it here for the editor preview: a phase ramp at `rate`, a fresh
-            // random target each time the phase wraps, and a shape-driven
-            // hold->ramp between targets. The live audio value is overlaid on
-            // top (syncLFOValuesToVisuals) when the graph is running.
+            // A preview of the engine's walk rather than a reading of it: a phase ramp at
+            // `rate`, a fresh random target each time the phase wraps, and a shape-driven
+            // hold->ramp between targets.
             bool triggerRequested = computeTriggerRequest(mod, inputs);
             if (shouldApplyTrigger(mod, triggerRequested)) {
                 mod.phase = 0.0f;
@@ -1118,57 +1117,56 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
 
     // Recursive lambda to update mods in chain elements
     // Returns true if any mod's running state changed
-    std::function<bool(ChainElement&, bool, bool, float, TrackId)> updateElementMods =
-        [&](ChainElement& element, bool midiTriggered, bool midiNoteOff, float audioPeak,
+    std::function<bool(ChainElement&, bool, bool, TrackId)> updateElementMods =
+        [&](ChainElement& element, bool midiTriggered, bool midiNoteOff,
             TrackId ownerTrackId) -> bool {
         bool changed = false;
         if (isDevice(element)) {
             DeviceInfo& device = magda::getDevice(element);
             bool deviceMidiTriggered = midiTriggered;
             bool deviceMidiNoteOff = midiNoteOff;
-            float deviceAudioPeak = audioPeak;
 
             // Cross-track sidechain: replace self triggers with source track's
             if (device.sidechain.isActive()) {
-                auto srcId = device.sidechain.sourceTrackId;
                 // Replace self triggers with source track's MIDI triggers
-                deviceMidiTriggered = midiNoteOnTracks.count(srcId) > 0;
-                deviceMidiNoteOff = midiAllNotesOffTracks.count(srcId) > 0;
-
-                // Audio peak from source track (for UI envelope tracking)
-                if (srcId >= 0 && srcId < kMaxBusTracks)
-                    deviceAudioPeak = audioPeakLevels[srcId];
+                deviceMidiTriggered = sourceTriggered(device.sidechain);
+                // Another track's releases stop nothing (PlanExecutor::feedNoteTriggers).
+                deviceMidiNoteOff = false;
             }
 
             for (auto& mod : device.mods) {
-                changed |= updateMod(mod, deviceMidiTriggered, deviceMidiNoteOff, deviceAudioPeak,
-                                     device.macros, device.mods);
+                changed |= updateMod(mod, deviceMidiTriggered, deviceMidiNoteOff, device.macros,
+                                     device.mods);
+            }
+            if (device.pads) {
+                for (auto& pad : device.pads->chains) {
+                    for (auto& padElement : pad.elements) {
+                        // The grid's own sidechain is not its pads'.
+                        changed |=
+                            updateElementMods(padElement, midiTriggered, midiNoteOff, ownerTrackId);
+                    }
+                }
             }
         } else if (isRack(element)) {
             RackInfo& rack = magda::getRack(element);
             bool rackMidiTriggered = midiTriggered;
             bool rackMidiNoteOff = midiNoteOff;
-            float rackAudioPeak = audioPeak;
 
-            // A rack-level mod can inherit the first explicit sidechain source
-            // from nested rack/device contents when the rack itself has no
-            // source. Keep this recursive so nested racks behave like flat racks.
-            if (auto sourceTrackId = sidechain::findFirstSource(rack)) {
-                auto srcId = *sourceTrackId;
-                rackMidiTriggered = midiNoteOnTracks.count(srcId) > 0;
-                rackMidiNoteOff = midiAllNotesOffTracks.count(srcId) > 0;
-                if (srcId >= 0 && srcId < kMaxBusTracks)
-                    rackAudioPeak = audioPeakLevels[srcId];
+            // A source belongs to its own scope: the rack takes none from its
+            // contents, and its contents take none from it (ModSources.cpp).
+            if (rack.sidechain.isActive()) {
+                rackMidiTriggered = sourceTriggered(rack.sidechain);
+                rackMidiNoteOff = false;
             }
 
             for (auto& mod : rack.mods) {
-                changed |= updateMod(mod, rackMidiTriggered, rackMidiNoteOff, rackAudioPeak,
-                                     rack.macros, rack.mods);
+                changed |=
+                    updateMod(mod, rackMidiTriggered, rackMidiNoteOff, rack.macros, rack.mods);
             }
             for (auto& chain : rack.chains) {
                 for (auto& chainElement : chain.elements) {
-                    changed |= updateElementMods(chainElement, rackMidiTriggered, rackMidiNoteOff,
-                                                 rackAudioPeak, ownerTrackId);
+                    changed |=
+                        updateElementMods(chainElement, midiTriggered, midiNoteOff, ownerTrackId);
                 }
             }
         }
@@ -1184,19 +1182,18 @@ void TrackManager::updateAllMods(double deltaTime, double bpm, bool transportJus
             hasBusEntry = false;
         bool trackMidiTriggered = hasBusEntry && midiNoteOnTracks.count(track.id) > 0;
         bool trackMidiNoteOff = hasBusEntry && midiAllNotesOffTracks.count(track.id) > 0;
-        float trackAudioPeak = hasBusEntry ? audioPeakLevels[track.id] : 0.0f;
         bool trackChanged = false;
 
         // Track-level mods (global scope)
         for (auto& mod : track.mods) {
-            trackChanged |= updateMod(mod, trackMidiTriggered, trackMidiNoteOff, trackAudioPeak,
-                                      track.macros, track.mods);
+            trackChanged |=
+                updateMod(mod, trackMidiTriggered, trackMidiNoteOff, track.macros, track.mods);
         }
 
         // Device/rack-level mods
         for (auto& element : track.chain.fxChainElements) {
-            trackChanged |= updateElementMods(element, trackMidiTriggered, trackMidiNoteOff,
-                                              trackAudioPeak, track.id);
+            trackChanged |=
+                updateElementMods(element, trackMidiTriggered, trackMidiNoteOff, track.id);
         }
         if (trackChanged)
             tracksNeedingSync.push_back(track.id);

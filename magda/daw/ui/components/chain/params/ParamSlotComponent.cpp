@@ -380,8 +380,7 @@ void ParamSlotComponent::handleLinkModeClick() {
         return;
     }
 
-    const auto* modPtr = resolveModPtr(activeMod_, linkOwnerPath_, availableMods_,
-                                       availableRackMods_, availableTrackMods_);
+    const auto* modPtr = resolveModPtr(activeMod_);
 
     if (modPtr) {
         magda::ControlTarget thisTarget =
@@ -400,8 +399,7 @@ void ParamSlotComponent::handleLinkModeClick() {
 
         showLinkModeSlider(!isLinked, initialAmount);
     } else {
-        const auto* macroPtr = resolveMacroPtr(activeMacro_, linkOwnerPath_, availableMacros_,
-                                               availableRackMacros_, availableTrackMacros_);
+        const auto* macroPtr = resolveMacroPtr(activeMacro_);
 
         if (macroPtr) {
             magda::ControlTarget thisTarget =
@@ -1349,8 +1347,7 @@ void ParamSlotComponent::mouseDown(const juce::MouseEvent& e) {
     if (isInLinkMode_ && e.mods.isLeftButtonDown()) {
         // Mod link mode
         if (activeMod_.isValid()) {
-            const auto* modPtr = resolveModPtr(activeMod_, linkOwnerPath_, availableMods_,
-                                               availableRackMods_, availableTrackMods_);
+            const auto* modPtr = resolveModPtr(activeMod_);
 
             float initialAmount = 0.0f;
 
@@ -1389,8 +1386,7 @@ void ParamSlotComponent::mouseDown(const juce::MouseEvent& e) {
 
         // Macro link mode
         if (activeMacro_.isValid()) {
-            const auto* macroPtr = resolveMacroPtr(activeMacro_, linkOwnerPath_, availableMacros_,
-                                                   availableRackMacros_, availableTrackMacros_);
+            const auto* macroPtr = resolveMacroPtr(activeMacro_);
 
             float initialAmount = 0.0f;
             bool isLinked = false;
@@ -1453,8 +1449,7 @@ void ParamSlotComponent::mouseDrag(const juce::MouseEvent& e) {
         amountLabel_.setText(juce::String(percent) + "%", juce::dontSendNotification);
 
         // Resolve mod/macro and dispatch amount change
-        const auto* modPtr = resolveModPtr(activeMod_, linkOwnerPath_, availableMods_,
-                                           availableRackMods_, availableTrackMods_);
+        const auto* modPtr = resolveModPtr(activeMod_);
 
         if (modPtr) {
             magda::ControlTarget thisTarget =
@@ -1474,8 +1469,7 @@ void ParamSlotComponent::mouseDrag(const juce::MouseEvent& e) {
             }
             repaint();
         } else if (activeMacro_.isValid()) {
-            const auto* macroPtr = resolveMacroPtr(activeMacro_, linkOwnerPath_, availableMacros_,
-                                                   availableRackMacros_, availableTrackMacros_);
+            const auto* macroPtr = resolveMacroPtr(activeMacro_);
             if (macroPtr) {
                 magda::ControlTarget thisTarget =
                     magda::ControlTarget::pluginParam(devicePath_, paramIndex_);
@@ -1514,14 +1508,11 @@ void ParamSlotComponent::mouseUp(const juce::MouseEvent& /*e*/) {
             magda::ControlTarget macroTarget =
                 magda::ControlTarget::pluginParam(devicePath_, paramIndex_);
             if (activeMod_.isValid()) {
-                const auto* modPtr = resolveModPtr(activeMod_, linkOwnerPath_, availableMods_,
-                                                   availableRackMods_, availableTrackMods_);
+                const auto* modPtr = resolveModPtr(activeMod_);
                 if (modPtr && !modPtr->getLink(modTarget) && onModLinkedWithAmount)
                     onModLinkedWithAmount(activeMod_.modIndex, modTarget, kDefaultLinkAmount);
             } else if (activeMacro_.isValid()) {
-                const auto* macroPtr =
-                    resolveMacroPtr(activeMacro_, linkOwnerPath_, availableMacros_,
-                                    availableRackMacros_, availableTrackMacros_);
+                const auto* macroPtr = resolveMacroPtr(activeMacro_);
                 if (macroPtr && !macroPtr->getLink(macroTarget) && onMacroLinkedWithAmount)
                     onMacroLinkedWithAmount(activeMacro_.macroIndex, macroTarget,
                                             kDefaultLinkAmount);

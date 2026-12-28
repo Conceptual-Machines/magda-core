@@ -50,9 +50,10 @@ void paintClipMidiNotes(juce::Graphics& g, const ClipInfo& clip, juce::Rectangle
         if (x.isEmpty())
             continue;
 
-        // Brightness follows velocity.
+        // Brightness follows velocity; a muted note is a faint trace.
         const float v = static_cast<float>(juce::jlimit(1, 127, note->velocity)) / 127.0f;
-        g.setColour(noteColour.withMultipliedAlpha(0.35f + 0.65f * v));
+        g.setColour(note->muted ? noteColour.withMultipliedAlpha(0.15f)
+                                : noteColour.withMultipliedAlpha(0.35f + 0.65f * v));
         const float y = noteArea.getY() + static_cast<float>(maxNote - note->noteNumber) /
                                               (span + 1) * noteArea.getHeight();
         g.fillRoundedRectangle(x.getStart(), y, x.getLength(), noteHeight, 1.0f);

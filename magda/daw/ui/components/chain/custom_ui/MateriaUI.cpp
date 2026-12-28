@@ -113,6 +113,32 @@ MateriaUI::MateriaUI() {
     add(kDamping, "Damping", kReso);
     add(kPosition, "Position", kReso);
     add(kSpace, "Space", kReso);
+
+    const auto help = [this](int index, const juce::String& text) {
+        auto& control = controls_[static_cast<size_t>(index)];
+        control.label->setTooltip(text);
+        control.slider->setTooltip(text);
+    };
+    help(kContour,
+         "Contour: the envelope of the note, from short and percussive to slow and sustained");
+    help(kSignature, "Signature: adds irregularities to the blow and strike sounds");
+    help(kPitch, "Coarse: shifts every note, in semitones");
+    help(kFine, "Fine: shifts every note, in cents. 100 cents is one semitone");
+    help(kLevel, "Level: the output level of the device");
+    help(kVelAmp, "Velocity to amp: how much the note velocity changes the level");
+    help(kBow, "Bow level: how much a bow drives the sound");
+    help(kBowTimbre, "Bow timbre: the brightness of the bow");
+    help(kBlow, "Blow level: how much breath drives the sound");
+    help(kBlowFlow, "Flow: the character of the breath noise");
+    help(kBlowTimbre, "Blow timbre: the brightness of the breath");
+    help(kStrike, "Strike level: how hard a hit drives the sound");
+    help(kStrikeMallet, "Mallet: the type of hit, from a single hit to many small scattered hits");
+    help(kStrikeTimbre, "Strike timbre: the brightness of the hit");
+    help(kGeometry, "Geometry: the shape of the object that rings, which spaces its overtones");
+    help(kBrightness, "Brightness: the level of the high overtones");
+    help(kDamping, "Damping: how long the sound rings. Higher values ring longer");
+    help(kPosition, "Position: where the object is struck, which changes the overtones");
+    help(kSpace, "Space: widens the stereo image. Above 60%, it also adds reverb");
 }
 
 MateriaUI::~MateriaUI() = default;
@@ -315,6 +341,15 @@ void MateriaUI::mouseDown(const juce::MouseEvent& e) {
 void MateriaUI::mouseDrag(const juce::MouseEvent& e) {
     if (blendArea_.contains(e.getMouseDownPosition()))
         applyBlendDrag(e.getPosition());
+}
+
+juce::String MateriaUI::getTooltip() {
+    const auto mouse = getMouseXYRelative();
+    if (blendArea_.contains(mouse))
+        return "Excitation blend: drag to set the levels of Bow, Blow and Strike together";
+    if (responseShown_ && responseArea_.contains(mouse))
+        return "Modal response: a sketch of the overtones that the controls produce";
+    return {};
 }
 
 void MateriaUI::layoutRows(juce::Rectangle<int> area, const std::vector<int>& indices, int rowH,

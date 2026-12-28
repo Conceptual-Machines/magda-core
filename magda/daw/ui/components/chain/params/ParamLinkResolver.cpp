@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <functional>
 #include <ranges>
+#include <utility>
 
 #include "core/ParameterUtils.hpp"
 #include "core/RangesHelpers.hpp"
+#include "core/TrackManager.hpp"
 
 namespace magda::daw::ui {
 
@@ -223,61 +225,24 @@ float totalLinkOffset(const magda::ControlTarget& target,
     return offset;
 }
 
-const magda::ModInfo* resolveModPtr(const magda::ModSelection& sel,
-                                    const magda::ChainNodePath& devicePath,
-                                    const magda::ModArray* deviceMods,
-                                    const magda::ModArray* rackMods,
-                                    const magda::ModArray* trackMods) {
-    if (!sel.isValid() || sel.modIndex < 0) {
+const magda::ModInfo* resolveModPtr(const magda::ModSelection& sel) {
+    if (!sel.isValid() || sel.modIndex < 0)
         return nullptr;
-    }
-
-    if (sel.parentPath == devicePath && deviceMods &&
-        sel.modIndex < static_cast<int>(deviceMods->size())) {
-        return &(*deviceMods)[static_cast<size_t>(sel.modIndex)];
-    }
-
-    if (rackMods && sel.modIndex < static_cast<int>(rackMods->size())) {
-        // Check if parentPath is a rack path (not track-level)
-        if (!sel.parentPath.isTrackLevel) {
-            return &(*rackMods)[static_cast<size_t>(sel.modIndex)];
-        }
-    }
-
-    if (trackMods && sel.parentPath.isTrackLevel &&
-        sel.modIndex < static_cast<int>(trackMods->size())) {
-        return &(*trackMods)[static_cast<size_t>(sel.modIndex)];
-    }
-
-    return nullptr;
+    const auto& tracks = std::as_const(magda::TrackManager::getInstance());
+    const auto* mods = tracks.resolveChainNode(sel.parentPath).mods;
+    if (mods == nullptr || sel.modIndex >= static_cast<int>(mods->size()))
+        return nullptr;
+    return &(*mods)[static_cast<size_t>(sel.modIndex)];
 }
 
-const magda::MacroInfo* resolveMacroPtr(const magda::MacroSelection& sel,
-                                        const magda::ChainNodePath& devicePath,
-                                        const magda::MacroArray* deviceMacros,
-                                        const magda::MacroArray* rackMacros,
-                                        const magda::MacroArray* trackMacros) {
-    if (!sel.isValid() || sel.macroIndex < 0) {
+const magda::MacroInfo* resolveMacroPtr(const magda::MacroSelection& sel) {
+    if (!sel.isValid() || sel.macroIndex < 0)
         return nullptr;
-    }
-
-    if (sel.parentPath == devicePath && deviceMacros &&
-        sel.macroIndex < static_cast<int>(deviceMacros->size())) {
-        return &(*deviceMacros)[static_cast<size_t>(sel.macroIndex)];
-    }
-
-    if (rackMacros && sel.macroIndex < static_cast<int>(rackMacros->size())) {
-        if (!sel.parentPath.isTrackLevel) {
-            return &(*rackMacros)[static_cast<size_t>(sel.macroIndex)];
-        }
-    }
-
-    if (trackMacros && sel.parentPath.isTrackLevel &&
-        sel.macroIndex < static_cast<int>(trackMacros->size())) {
-        return &(*trackMacros)[static_cast<size_t>(sel.macroIndex)];
-    }
-
-    return nullptr;
+    const auto& tracks = std::as_const(magda::TrackManager::getInstance());
+    const auto* macros = tracks.resolveChainNode(sel.parentPath).macros;
+    if (macros == nullptr || sel.macroIndex >= static_cast<int>(macros->size()))
+        return nullptr;
+    return &(*macros)[static_cast<size_t>(sel.macroIndex)];
 }
 
 bool isInScopeOf(const magda::ChainNodePath& devicePath, const magda::ChainNodePath& parentPath) {
@@ -286,6 +251,12 @@ bool isInScopeOf(const magda::ChainNodePath& devicePath, const magda::ChainNodeP
 
     // Track-level parent: every device on the track is in scope.
     if (parentPath.isTrackLevel)
+        return true;
+
+    // A Drum Grid reaches its pads, whose paths name it by device id instead of descending
+    // through its own path.
+    if (devicePath.isPadOwned() && !parentPath.isPostFx() && !parentPath.isMixerAnalysis() &&
+        parentPath.getDeviceId() == devicePath.getPadOwnerDeviceId())
         return true;
 
     // Top-level device parent: only that exact device is in scope.

@@ -547,6 +547,69 @@ TEST_CASE("Never-saved projects autosave and recover with their temp media",
     REQUIRE(saved.info.autosaveMediaDirectory.isEmpty());
 }
 
+TEST_CASE("Save As leaves the project it was saved from with its audio", "[project][save][media]") {
+    ScopedTestDataDir dataDir("magda-save-as-media-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+
+    const auto untitledMedia = projects.getMediaDirectory();
+    const auto recorded = projects.getRecordingsDirectory().getChildFile("take.wav");
+    REQUIRE(recorded.replaceWithText("recorded audio"));
+    const auto trackId = TrackManager::getInstance().createTrack("Takes", TrackType::Media);
+    const auto clipId = ClipManager::getInstance().createAudioClipBeats(trackId, 0.0, 4.0,
+                                                                        recorded.getFullPathName());
+    REQUIRE(clipId != INVALID_CLIP_ID);
+    const auto clipFile = [clipId] {
+        return juce::File(
+            magda::audioEventRef(*ClipManager::getInstance().getClip(clipId)).sourceFilePath());
+    };
+
+    // An untitled project takes its temp media with it.
+    REQUIRE(projects.saveProjectAs(fixture.createTempProjectFile(".mgd")));
+    const auto original = projects.getCurrentProjectFile();
+    const auto originalTake = projects.getRecordingsDirectory().getChildFile("take.wav");
+    CHECK_FALSE(untitledMedia.exists());
+    CHECK(clipFile() == originalTake);
+
+    REQUIRE(projects.saveProjectAs(dataDir.dir.getChildFile("Copy.mgd")));
+    const auto copiedTake = projects.getRecordingsDirectory().getChildFile("take.wav");
+    REQUIRE(copiedTake != originalTake);
+    CHECK(clipFile() == copiedTake);
+    CHECK(copiedTake.loadFileAsString() == "recorded audio");
+    CHECK(originalTake.loadFileAsString() == "recorded audio");
+
+    REQUIRE(projects.loadProject(original));
+    const auto& clips = ClipManager::getInstance().getClips();
+    REQUIRE(clips.size() == 1);
+    CHECK(juce::File(magda::audioEventRef(clips.front()).sourceFilePath()) == originalTake);
+}
+
+TEST_CASE("Save As reports the project it would replace inside the wrapper folder",
+          "[project][save][3775]") {
+    ScopedTestDataDir dataDir("magda-save-as-replace-test");
+    ProjectTestFixture fixture;
+    auto& projects = ProjectManager::getInstance();
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+
+    const auto typed = fixture.createTempProjectFile(".mgd");
+    const auto existing = ProjectTestFixture::wrappedPath(typed);
+    REQUIRE(projects.projectReplacedUnasked(typed, typed) == juce::File());
+
+    REQUIRE(projects.saveProjectAs(typed));
+    REQUIRE(existing.existsAsFile());
+    // Its own file is not another project.
+    REQUIRE(projects.projectReplacedUnasked(typed, typed) == juce::File());
+
+    REQUIRE(projects.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    REQUIRE(projects.projectReplacedUnasked(typed, typed) == existing);
+    REQUIRE(projects.projectReplacedUnasked(typed, typed.withFileExtension(".wav")) == existing);
+    // Picked inside its folder, where the dialog asked itself.
+    REQUIRE(projects.projectReplacedUnasked(existing, existing) == juce::File());
+    // There, but typed without the extension: the dialog checked another name.
+    REQUIRE(projects.projectReplacedUnasked(existing, existing.withFileExtension("")) == existing);
+}
+
 TEST_CASE("An autosave written off the message thread is the session's once committed",
           "[project][autosave][3675]") {
     ScopedTestDataDir dataDir("magda-background-autosave-test");
@@ -3848,6 +3911,8 @@ TEST_CASE("A sequencer's hidden time bend survives a project roundtrip",
     device.pluginId = "internal.sequencer";
     device.format = PluginFormat::Internal;
     device.timeBendShown = false;
+    device.filterPanelShown = false;
+    device.envelopePanelShown = false;
     REQUIRE(trackManager.addDeviceToTrack(trackId, device) != INVALID_DEVICE_ID);
 
     ProjectInfo info;
@@ -3857,7 +3922,10 @@ TEST_CASE("A sequencer's hidden time bend survives a project roundtrip",
     const auto* track = trackManager.getTrack(trackId);
     REQUIRE(track != nullptr);
     REQUIRE(track->chain.fxChainElements.size() == 1);
-    CHECK_FALSE(getDevice(track->chain.fxChainElements[0]).timeBendShown);
+    const auto& loaded = getDevice(track->chain.fxChainElements[0]);
+    CHECK_FALSE(loaded.timeBendShown);
+    CHECK_FALSE(loaded.filterPanelShown);
+    CHECK_FALSE(loaded.envelopePanelShown);
 }
 
 TEST_CASE("Device channel counts survive a project roundtrip", "[project][serialization][device]") {
@@ -4430,6 +4498,7 @@ TEST_CASE("Expressive MIDI events and stable ids roundtrip", "[project][serializ
     keyswitch.startBeat = 0.0;
     keyswitch.lengthBeats = 0.25;
     keyswitch.keyswitch = true;
+    keyswitch.muted = true;
     clip.midiNotes.push_back(keyswitch);
 
     MidiCCData cc;
@@ -4472,6 +4541,7 @@ TEST_CASE("Expressive MIDI events and stable ids roundtrip", "[project][serializ
     REQUIRE(loaded->midiNotes.size() == 1);
     REQUIRE(loaded->midiNotes[0].id == 1);
     REQUIRE(loaded->midiNotes[0].keyswitch);
+    REQUIRE(loaded->midiNotes[0].muted);
     REQUIRE(loaded->midiCCData.size() == 1);
     REQUIRE(loaded->midiCCData[0].id == 2);
     REQUIRE(loaded->midiCCData[0].curveType == MidiCurveType::Bezier);
@@ -4523,6 +4593,22 @@ TEST_CASE("A MIDI take keeps its program changes through a save",
     REQUIRE(loaded.midi().takes.size() == 2);
     CHECK(loaded.midi().takes[0].programChanges == first.programChanges);
     CHECK(loaded.midi().takes[1].programChanges.empty());
+}
+
+TEST_CASE("A rack's MIDI source keeps its note range through a roundtrip",
+          "[project][serialization][rack][3757]") {
+    RackInfo rack;
+    rack.id = 4;
+    rack.name = "Rack";
+    rack.sidechain.type = SidechainConfig::Type::MIDI;
+    rack.sidechain.sourceTrackId = 7;
+    rack.sidechain.noteLow = 36;
+    rack.sidechain.noteHigh = 40;
+
+    RackInfo loaded;
+    REQUIRE(
+        ProjectSerializer::deserializeRackInfo(ProjectSerializer::serializeRackInfo(rack), loaded));
+    CHECK(loaded.sidechain == rack.sidechain);
 }
 
 TEST_CASE("RackInfo panel UI state roundtrip", "[project][serialization][rack][ui_state]") {

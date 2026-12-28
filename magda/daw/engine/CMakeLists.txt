@@ -36,6 +36,8 @@ target_sources(magda_daw_app PRIVATE
         host/AraTrackEditing.cpp
         host/AraTrackEditing.hpp
         host/ClickSounds.cpp
+        host/DevicePatchLoads.cpp
+        host/DevicePatchLoads.hpp
         host/EngineHost.cpp
         host/HostMeasurementTaps.cpp
         host/HostMeasurementTaps.hpp
@@ -53,6 +55,7 @@ target_sources(magda_daw_app PRIVATE
         host/LiveMidiSources.cpp
         host/AuditionSources.cpp
         host/MasterInputSource.cpp
+        host/ModifierReadouts.cpp
         host/OfflineRenderModel.cpp
         host/SlotLauncher.cpp
         host/SessionArrangementCapture.cpp
@@ -69,6 +72,7 @@ target_sources(magda_daw_app PRIVATE
         host/EngineTrace.hpp
         host/AuditionSources.hpp
         host/MasterInputSource.hpp
+        host/ModifierReadouts.hpp
         host/ExternalPluginLoader.hpp
         host/HardwareInputMap.hpp
         host/HardwareMidiOutput.hpp

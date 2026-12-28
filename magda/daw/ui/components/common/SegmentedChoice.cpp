@@ -279,6 +279,11 @@ void SegmentedChoice::mouseDown(const juce::MouseEvent& e) {
     }
 }
 
+void SegmentedChoice::setHelp(const juce::String& help, const juce::StringArray& optionHelp) {
+    help_ = help;
+    optionHelp_ = optionHelp;
+}
+
 juce::String SegmentedChoice::getTooltip() {
     static const std::map<juce::String, juce::String> kNames{{"lp", "Low Pass"},
                                                              {"hp", "High Pass"},
@@ -296,12 +301,16 @@ juce::String SegmentedChoice::getTooltip() {
                                                              {"matrix", "Filter in the matrix"}};
     const auto mouse = getMouseXYRelative().toFloat();
     for (int i = 0; i < options_.size(); ++i) {
-        if (!segmentBounds(i).contains(mouse) || !allHaveIcons(options_))
+        if (!segmentBounds(i).contains(mouse))
             continue;
+        if (optionHelp_[i].isNotEmpty())
+            return optionHelp_[i];
+        if (!allHaveIcons(options_))
+            break;
         const auto found = kNames.find(options_[i].toLowerCase());
         return found != kNames.end() ? found->second : options_[i];
     }
-    return {};
+    return help_;
 }
 
 }  // namespace magda

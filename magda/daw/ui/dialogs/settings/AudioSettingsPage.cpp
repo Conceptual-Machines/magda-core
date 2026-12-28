@@ -16,6 +16,7 @@
 #include "../../themes/SettingsLookAndFeel.hpp"
 #include "../../utils/ChannelLabels.hpp"
 #include "SettingsSections.hpp"
+#include "ui/components/common/HelpText.hpp"
 
 namespace magda {
 
@@ -643,6 +644,13 @@ AudioSettingsPage::AudioSettingsPage(AudioEngine* audioEngine)
     previewLabel_.setText(tr("audio_settings.label.preview_output"), juce::dontSendNotification);
     previewLabel_.setFont(FontManager::getInstance().getUIFont(13.0f));
     addAndMakeVisible(previewLabel_);
+    setHelp({&bufferSizeComboBox_, &bufferSizeLabel_},
+            tr("audio_settings.label.buffer_size.tooltip"));
+    setHelp({&sampleRateComboBox_, &sampleRateLabel_},
+            tr("audio_settings.label.sample_rate.tooltip"));
+    setHelp({&midiOutputComboBox_, &midiOutputLabel_},
+            tr("audio_settings.label.midi_output.tooltip"));
+    setHelp({&previewComboBox_, &previewLabel_}, tr("audio_settings.label.preview_output.tooltip"));
     previewComboBox_.onChange = [this] {
         if (const auto id = previewComboBox_.getSelectedId(); id > 0) {
             Config::getInstance().setPreviewOutputChannel(id - 1);

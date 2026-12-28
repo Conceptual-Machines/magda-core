@@ -44,6 +44,7 @@
 #include "../themes/SmallComboBoxLookAndFeel.hpp"
 #include "../themes/ThemeFileWatcher.hpp"
 #include "../themes/UserTheme.hpp"
+#include "../utils/RecordToggle.hpp"
 #include "../views/MainView.hpp"
 #include "../views/MixerView.hpp"
 #include "../views/SessionView.hpp"
@@ -67,6 +68,7 @@
 #include "core/UndoManager.hpp"
 #include "core/UserAlert.hpp"
 #include "engine/AudioEngine.hpp"
+#include "engine/OfflineRenderRefusal.hpp"
 #include "engine/PlaybackPositionTimer.hpp"
 #include "extensions/Extension.hpp"
 #include "project/ProjectManager.hpp"
@@ -911,6 +913,10 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
             DBG("RenderClip: no audio engine available");
             return;
         }
+        if (const auto why = offlineRenderRefusal(*engine); why.isNotEmpty()) {
+            daw::ui::Toast::showGlobal(why, 5000);
+            return;
+        }
 
         auto& selectionManager = SelectionManager::getInstance();
         auto& clipManager = ClipManager::getInstance();
@@ -1028,6 +1034,10 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
             DBG("BounceInPlace: no audio engine available");
             return;
         }
+        if (const auto why = offlineRenderRefusal(*engine); why.isNotEmpty()) {
+            daw::ui::Toast::showGlobal(why, 5000);
+            return;
+        }
         auto cmd = std::make_unique<BounceInPlaceCommand>(clipId, engine, getBounceRange());
         // executeCommand always retains the command (undo stack), so reading
         // its error message back afterwards is safe.
@@ -1043,6 +1053,10 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
         auto* engine = getAudioEngine();
         if (!engine) {
             DBG("BounceToNewTrack: no audio engine available");
+            return;
+        }
+        if (const auto why = offlineRenderRefusal(*engine); why.isNotEmpty()) {
+            daw::ui::Toast::showGlobal(why, 5000);
             return;
         }
 
@@ -1366,7 +1380,7 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
     };
 
     transportPanel->onRecord = [this]() {
-        mainView->getTimelineController().dispatch(StartRecordEvent{});
+        toggleRecord(mainView->getTimelineController(), getAudioEngine());
     };
 
     transportPanel->onLoop = [this](bool enabled) {

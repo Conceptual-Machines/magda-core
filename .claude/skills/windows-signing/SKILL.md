@@ -88,7 +88,7 @@ that holds `MAGDA.exe`, `magda_plugin_scanner.exe`, `magda-installer.nsi`,
 packaging\windows\sign-release.ps1 -StageDir <dir> -Version <x.y.z> -Makensis <path-to-makensis.exe>
 ```
 
-It signs both exes, rebuilds the installer (makensis runs with the working
+It signs the exes and unsigned DLLs, rebuilds the installer (makensis runs with the working
 directory set to the stage so `OutFile` lands there), signs it, verifies the
 chain, and writes `MAGDA-<version>-Windows-x86_64-Setup.exe` + `.sha256`.
 
@@ -99,8 +99,10 @@ signtool sign /sha1 715B3557D43AF8FC23297999C0541C07E1B61319 /fd sha256 /tr http
 signtool verify /pa /v <file>
 ```
 
-The ONNX Runtime and libxml2 DLLs plus `vc_redist.x64.exe` are vendor-signed
-already — only sign the two MAGDA exes and the installer.
+Everything shipped must be signed, or Smart App Control blocks it (#3829). The
+script signs the MAGDA exes, every DLL without a valid signature, the uninstaller
+and the installer. The ONNX Runtime DLLs and `vc_redist.x64.exe` keep their vendor
+signatures.
 
 ## Troubleshooting
 

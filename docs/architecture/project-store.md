@@ -52,6 +52,12 @@ names, nested plugin states included, so garbage collection reads only manifests
   swapped in: a rename on POSIX, `ReplaceFile` on Windows (`juce::TemporaryFile`). The
   manifest is swapped only after all its blobs exist. A crash before the swap leaves the
   previous tip whole. The orphan blobs go at the next collection.
+- **A write that fails**, on a full disk for example, never replaces a file: the save fails
+  and the previous tip stays.
+- **A project file without its folder** does not open: the `.mgd` holds only the manifest. The
+  error names the folder that MAGDA looked for.
+- **Version numbers** come from the file names in `manifests/`, so a version that cannot be read
+  is never overwritten.
 - **Garbage collection** runs after each save: a blob named by neither the tip nor a frozen
   manifest is deleted. A frozen manifest that cannot be read stops the collection, so that
   no blob is deleted.

@@ -15,6 +15,7 @@
 #include <span>
 #include <vector>
 
+#include "core/ClipTypes.hpp"
 #include "core/DeviceInfo.hpp"
 #include "core/HostedParameterEdit.hpp"
 #include "core/ParameterInfo.hpp"
@@ -126,6 +127,9 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
 
         /// The plugin's window just opened.
         virtual void editorOpened() {}
+
+        /// See EngineExternalDevice::playOnly().
+        virtual void playOnly(const std::vector<magda::ClipId>& /*clips*/) {}
     };
 
     /// Replaces any earlier attachment.
@@ -143,6 +147,20 @@ class EngineExternalDevice final : public magda::engine::EngineDevice {
      * only: releasing shuts a VST3's MIDI input down for good (prepare()).
      */
     void whileUnprepared(const std::function<void()>& change);
+
+    /**
+     * @brief The same, but left unprepared for the prepare() that must follow.
+     *
+     * Preparing can take an ARA plugin over a minute, and a render does it anyway.
+     */
+    void unprepareFor(const std::function<void()>& change);
+
+    /**
+     * @brief Have an ARA plugin play only @p clips of its track, or all of them with none.
+     *
+     * For a render, whose own choice of clips does not reach it. prepare() must follow.
+     */
+    void playOnly(const std::vector<magda::ClipId>& clips);
 
     // ===== The plugin's own window (#2580). Call on the control executor. =====
 

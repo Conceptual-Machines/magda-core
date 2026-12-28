@@ -83,6 +83,7 @@ AutomationClipInspector::AutomationClipInspector() {
     // Right-clicking the name also picks the colour.
     namePopupListener_.onPopup = [this]() { colourSwatch_->onColourClicked(); };
     titleLabel_.addMouseListener(&namePopupListener_, false);
+    colourSwatch_->setTooltip("Colour of the clip. Click to choose another colour.");
     addChildComponent(*colourSwatch_);
 
     // Clip name (double-click to rename) over the lane target and length, as on the clip inspector.
@@ -90,6 +91,8 @@ AutomationClipInspector::AutomationClipInspector() {
     titleLabel_.setColour(juce::Label::textColourId, ActiveTheme::getTextColour());
     titleLabel_.setBorderSize({});
     titleLabel_.setEditable(false, true);
+    titleLabel_.setTooltip(
+        "Name of the clip. Double-click to rename it, or right-click to choose a colour.");
     titleLabel_.onTextChange = [this]() {
         const auto* clip = getClip();
         const auto newName = titleLabel_.getText().trim();
@@ -126,6 +129,7 @@ AutomationClipInspector::AutomationClipInspector() {
                     std::make_unique<magda::MoveAutomationClipCommand>(clip->id, newStart));
         }
     };
+    startValue_->setTooltip("Where the clip starts. Drag up or down, or Alt-click to type.");
     addChildComponent(*startValue_);
 
     endValue_ = std::make_unique<magda::DraggableValueLabel>(F::BarsBeats);
@@ -142,6 +146,7 @@ AutomationClipInspector::AutomationClipInspector() {
                                                                          false));
         }
     };
+    endValue_->setTooltip("Where the clip ends. Drag up or down, or Alt-click to type.");
     addChildComponent(*endValue_);
 
     lengthValue_ = std::make_unique<magda::DraggableValueLabel>(F::BarsBeats);
@@ -158,9 +163,10 @@ AutomationClipInspector::AutomationClipInspector() {
                                                                          false));
         }
     };
+    lengthValue_->setTooltip("Length of the clip. Drag up or down, or Alt-click to type.");
     addChildComponent(*lengthValue_);
 
-    loopSwitch_.setTooltip("Loop");
+    loopSwitch_.setTooltip("Loop: repeat the first part of the clip.");
     loopSwitch_.onClick = [this]() {
         if (const auto* clip = getClip())
             magda::AutomationManager::getInstance().setClipLooping(clip->id, !clip->looping);
@@ -170,7 +176,8 @@ AutomationClipInspector::AutomationClipInspector() {
     // Loop length sits under the LENGTH heading, in the Loop row.
     loopLengthValue_ = std::make_unique<magda::DraggableValueLabel>(F::BarsBeats);
     clip_style::field(*loopLengthValue_);
-    loopLengthValue_->setTooltip("Loop length");
+    loopLengthValue_->setTooltip(
+        "Length of the part that repeats. Drag up or down, or Alt-click to type.");
     // Duration, not position (see Length above).
     loopLengthValue_->setBarsBeatsIsPosition(false);
     loopLengthValue_->setRange(kMinClipLength, 100000.0, 4.0);

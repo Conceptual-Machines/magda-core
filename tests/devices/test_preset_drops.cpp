@@ -319,6 +319,257 @@ TEST_CASE("A rack preset dropped on a rack's chain lands in that chain", "[prese
     CHECK(tm.getChainByPath(chainPath)->elements.empty());
 }
 
+TEST_CASE("A rack preset file outside the library loads into a rack", "[presets][rack_file]") {
+    PresetDirectoryScope scope;
+    resetState();
+    auto& tm = TrackManager::getInstance();
+    auto& presets = PresetManager::getInstance();
+    const auto trackId = tm.createTrack("Track");
+    const auto rackPath = ChainNodePath::rack(trackId, tm.addRackToTrack(trackId));
+
+    savedRackPreset("Group/Shared");
+    const auto inLibrary = presets.getRacksDirectory().getChildFile("Group/Shared.mps");
+    // Outside Racks/, as a file downloaded from another user is.
+    const auto outside = scope.directory.getChildFile("Downloads/Shared.mps");
+    REQUIRE(outside.getParentDirectory().createDirectory());
+
+    SECTION("with no preset name, so a save can't overwrite a library namesake") {
+        // Its payload carries the sender's own preset name.
+        RackInfo sent;
+        REQUIRE(presets.loadRackPreset("Group/Shared", sent));
+        REQUIRE(sent.presetName == "Group/Shared");
+        REQUIRE(presets.saveRackPreset(sent, "Sent"));
+        REQUIRE(presets.getRacksDirectory().getChildFile("Sent.mps").moveFileTo(outside));
+
+        RackInfo loaded;
+        REQUIRE(presets.loadRackPresetFile(outside, loaded));
+        CHECK(loaded.presetName.isEmpty());
+
+        REQUIRE(tm.applyRackPreset(rackPath, loaded));
+        const auto* live = tm.getRackByPath(rackPath);
+        REQUIRE(live != nullptr);
+        CHECK(live->name == "Group/Shared");
+        CHECK(live->presetName.isEmpty());
+        REQUIRE(live->chains.size() == 1);
+        REQUIRE(live->chains.front().elements.size() == 1);
+        CHECK(getDevice(live->chains.front().elements.front()).name == "Inside");
+    }
+
+    SECTION("a library file picked by hand keeps its library name") {
+        RackInfo loaded;
+        REQUIRE(presets.loadRackPresetFile(inLibrary, loaded));
+        CHECK(loaded.presetName == "Group/Shared");
+    }
+
+    SECTION("another kind of preset is refused") {
+        REQUIRE(presets.writeDevicePresetFile(effect("Not a rack"), outside));
+        RackInfo loaded;
+        CHECK_FALSE(presets.loadRackPresetFile(outside, loaded));
+        CHECK(presets.getLastError().isNotEmpty());
+    }
+}
+
+TEST_CASE("A device preset file outside the library loads into its device",
+          "[presets][device_file]") {
+    PresetDirectoryScope scope;
+    resetState();
+    auto& tm = TrackManager::getInstance();
+    auto& presets = PresetManager::getInstance();
+    const auto trackId = tm.createTrack("Track");
+    auto echo = effect("Echo");
+    echo.pluginId = "preset-file-echo";  // an id no migration rewrites on load
+    const auto path = ChainNodePath::topLevelDevice(trackId, tm.addDeviceToTrack(trackId, echo));
+
+    // The payload carries the sender's own preset name.
+    auto sent = echo;
+    sent.presetName = "Group/Shared";
+    sent.gainDb = -6.0f;
+    const auto outside = scope.directory.getChildFile("Downloads/Shared.mps");
+    REQUIRE(outside.getParentDirectory().createDirectory());
+
+    DeviceInfo loaded;
+
+    SECTION("with no preset name") {
+        REQUIRE(presets.writeDevicePresetFile(sent, outside));
+        REQUIRE(presets.loadDevicePresetFile("Echo", outside, loaded));
+        CHECK(loaded.presetName.isEmpty());
+
+        tm.getDeviceInChainByPath(path)->presetName = "Earlier";
+        REQUIRE(tm.applyDevicePreset(path, loaded));
+        const auto* live = tm.getDeviceInChainByPath(path);
+        CHECK(live->gainDb == -6.0f);
+        CHECK(live->presetName.isEmpty());
+    }
+
+    SECTION("a file from the device's own library folder keeps its library name") {
+        REQUIRE(presets.saveDevicePreset(sent, "Group/Shared"));
+        const auto inLibrary =
+            presets.getDevicePluginDirectory("Echo").getChildFile("Group/Shared.mps");
+        REQUIRE(presets.loadDevicePresetFile("Echo", inLibrary, loaded));
+        CHECK(loaded.presetName == "Group/Shared");
+
+        // The name would address a file in the other device's folder.
+        REQUIRE(presets.loadDevicePresetFile("Other", inLibrary, loaded));
+        CHECK(loaded.presetName.isEmpty());
+    }
+
+    SECTION("another device's preset leaves the device alone") {
+        auto other = sent;
+        other.pluginId = "reverb";
+        REQUIRE(presets.writeDevicePresetFile(other, outside));
+        REQUIRE(presets.loadDevicePresetFile("Echo", outside, loaded));
+        CHECK_FALSE(tm.applyDevicePreset(path, loaded));
+        CHECK(tm.getDeviceInChainByPath(path)->gainDb == 0.0f);
+    }
+
+    SECTION("another kind of preset is refused") {
+        savedRackPreset("Rack");
+        CHECK_FALSE(presets.loadDevicePresetFile(
+            "Echo", presets.getRacksDirectory().getChildFile("Rack.mps"), loaded));
+        CHECK(presets.getLastError().isNotEmpty());
+    }
+}
+
+TEST_CASE("Presets dropped from outside the library load by their content (#3795)",
+          "[presets][drop][outside]") {
+    PresetDirectoryScope scope;
+    resetState();
+    auto& tm = TrackManager::getInstance();
+    auto& presets = PresetManager::getInstance();
+    const auto trackId = tm.createTrack("Track");
+    const auto trackPath = ChainNodePath::trackLevel(trackId);
+    tm.addDeviceToTrack(trackId, effect("Resident"));
+
+    const auto downloads = scope.directory.getChildFile("Downloads");
+    REQUIRE(downloads.createDirectory());
+    using Kind = PresetManager::PresetRef::Kind;
+
+    // Saves a rack, then moves the file out as if another user had sent it.
+    const auto sentRack = [&] {
+        savedRackPreset("Sent");
+        const auto file = downloads.getChildFile("Sent.mps");
+        REQUIRE(presets.getRacksDirectory().getChildFile("Sent.mps").moveFileTo(file));
+        return file;
+    };
+    const auto sentTrack = [&] {
+        TrackInfo source;
+        source.name = "Sender";
+        source.chainPresetName = "Sender's own";
+        source.chain.fxChainElements.push_back(makeDeviceElement(effect("First")));
+        source.chain.fxChainElements.push_back(makeDeviceElement(effect("Second")));
+        REQUIRE(presets.saveChainPreset(source, "Pair"));
+        const auto file = downloads.getChildFile("Pair.mps");
+        REQUIRE(presets.getChainsDirectory().getChildFile("Pair.mps").moveFileTo(file));
+        return file;
+    };
+
+    SECTION("a rack goes in where it lands") {
+        const auto ref = chainDropPreset(sentRack());
+        REQUIRE(ref.has_value());
+        CHECK(ref->kind == Kind::Rack);
+        REQUIRE(dropPresetIntoChain(*ref, trackPath, 0).applied);
+        const auto* rack = rackAt(trackId, 0);
+        REQUIRE(rack != nullptr);
+        CHECK(rack->name == "Sent");
+        CHECK(rack->presetName.isEmpty());
+        CHECK(tm.getChainElements(trackId).size() == 2);
+    }
+
+    SECTION("a track preset replaces the chain and clears the preset name") {
+        tm.getTrack(trackId)->chainPresetName = "Earlier";
+        const auto ref = chainDropPreset(sentTrack());
+        REQUIRE(ref.has_value());
+        CHECK(ref->kind == Kind::Chain);
+        REQUIRE(dropPresetIntoChain(*ref, trackPath, 0).applied);
+        REQUIRE(tm.getChainElements(trackId).size() == 2);
+        CHECK(getDevice(tm.getChainElements(trackId)[0]).name == "First");
+        CHECK(tm.getTrack(trackId)->chainPresetName.isEmpty());
+    }
+
+    SECTION("a device preset goes in where it lands, and fits only its own device") {
+        const auto file = downloads.getChildFile("Echo.mps");
+        auto echo = effect("Echo");
+        echo.presetName = "Sender's own";
+        REQUIRE(presets.writeDevicePresetFile(echo, file));
+        CHECK(magdaPresetFitsDevice(file, effect("Resident")));
+        auto other = effect("Other");
+        other.pluginId = "reverb";
+        CHECK_FALSE(magdaPresetFitsDevice(file, other));
+
+        const auto ref = chainDropPreset(file);
+        REQUIRE(ref.has_value());
+        CHECK(ref->kind == Kind::Device);
+        REQUIRE(dropPresetIntoChain(*ref, trackPath, 0).applied);
+        REQUIRE(tm.getChainElements(trackId).size() == 2);
+        const auto& added = getDevice(tm.getChainElements(trackId)[0]);
+        CHECK(added.name == "Echo");
+        CHECK(added.presetName.isEmpty());
+    }
+
+    SECTION("each makes a track of its own, and a broken one makes none") {
+        const auto broken = downloads.getChildFile("Broken.mps");
+        REQUIRE(broken.replaceWithText(R"({"kind": "rack", "payload": 3})"));
+        const auto refs =
+            chainDropPresets({sentRack().getFullPathName(), sentTrack().getFullPathName(),
+                              broken.getFullPathName()});
+        REQUIRE(refs.size() == 3);
+        const auto before = tm.getTracks().size();
+        const auto failures = createTracksFromPresets(refs);
+        REQUIRE(failures.size() == 1);
+        CHECK(failures.front().error.isNotEmpty());
+
+        const auto& tracks = tm.getTracks();
+        REQUIRE(tracks.size() == before + 2);
+        CHECK(tracks[before].name == "Sent");
+        CHECK(rackAt(tracks[before].id, 0) != nullptr);
+        CHECK(tracks[before + 1].name == "Pair");
+        CHECK(tracks[before + 1].chain.fxChainElements.size() == 2);
+        CHECK(tracks[before + 1].chainPresetName.isEmpty());
+
+        REQUIRE(UndoManager::getInstance().undo());
+        CHECK(tm.getTracks().size() == before);
+    }
+
+    SECTION("a chain-only preset's track gets the colour a new track would") {
+        std::vector<ChainElement> elements;
+        elements.push_back(makeDeviceElement(effect("Only")));
+        REQUIRE(presets.saveChainPreset(elements, "Bare"));
+        const auto file = downloads.getChildFile("Bare.mps");
+        REQUIRE(presets.getChainsDirectory().getChildFile("Bare.mps").moveFileTo(file));
+
+        const auto plain = tm.createTrack("Plain");
+        const auto expected = tm.getTrack(plain)->colour;
+        tm.deleteTrack(plain);
+
+        REQUIRE(createTracksFromPresets(chainDropPresets({file.getFullPathName()})).empty());
+        CHECK(tm.getTracks().back().name == "Bare");
+        CHECK(tm.getTracks().back().colour == expected);
+        CHECK(tm.getTracks().back().colour.isOpaque());
+    }
+
+    SECTION("a file that holds no chain preset is left alone") {
+        const auto text = downloads.getChildFile("Notes.mps");
+        REQUIRE(text.replaceWithText("not a preset"));
+        CHECK_FALSE(chainDropPreset(text).has_value());
+
+        REQUIRE(presets.saveCurvePreset({}, "Curve"));
+        const auto curve = downloads.getChildFile("Curve.mps");
+        REQUIRE(presets.getCurvesDirectory().getChildFile("Curve.mps").moveFileTo(curve));
+        CHECK_FALSE(chainDropPreset(curve).has_value());
+
+        const auto renamed = downloads.getChildFile("Sent.json");
+        REQUIRE(sentRack().moveFileTo(renamed));
+        CHECK_FALSE(chainDropPreset(renamed).has_value());
+    }
+
+    SECTION("a file replaced between drags is read again") {
+        const auto file = sentRack();
+        REQUIRE(chainDropPreset(file)->kind == Kind::Rack);
+        REQUIRE(presets.writeDevicePresetFile(effect("Echo"), file));
+        CHECK(chainDropPreset(file)->kind == Kind::Device);
+    }
+}
+
 TEST_CASE("Preset folders merge into one tree, the first folder's file winning", "[presets]") {
     const auto base = juce::File::getSpecialLocation(juce::File::tempDirectory)
                           .getNonexistentChildFile("magda-preset-roots", {});

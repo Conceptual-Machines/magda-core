@@ -525,13 +525,16 @@ class TrackChainContent::ChainContainer : public juce::Component,
             // Create DeviceInfo from dropped plugin
             const auto device = deviceInfoFromPluginDrag(*obj);
 
-            owner_.scrollToEndAfterNextDeviceChange_ = shouldScrollToEnd;
-            owner_.suppressNextImplicitScrollToEnd_ = !shouldScrollToEnd;
-            magda::TrackManager::getInstance().addDeviceToTrack(owner_.selectedTrackId_, device,
-                                                                insertIndex);
+            if (!warnIfDeviceRefused(magda::ChainNodePath::trackLevel(owner_.selectedTrackId_),
+                                     device)) {
+                owner_.scrollToEndAfterNextDeviceChange_ = shouldScrollToEnd;
+                owner_.suppressNextImplicitScrollToEnd_ = !shouldScrollToEnd;
+                magda::TrackManager::getInstance().addDeviceToTrack(owner_.selectedTrackId_, device,
+                                                                    insertIndex);
 
-            DBG("Dropped plugin: " + juce::String(device.name) + " at index " +
-                juce::String(insertIndex));
+                DBG("Dropped plugin: " + juce::String(device.name) + " at index " +
+                    juce::String(insertIndex));
+            }
         }
         owner_.dropInsertIndex_ = -1;
         owner_.stopTimer();
@@ -647,7 +650,7 @@ class TrackChainContent::ChainContainer : public juce::Component,
                 continue;
             }
             if (!insertsElements)
-                owner_.setTrackPresetName(trackId, ref->name);
+                owner_.refreshPresetLabel();
             insertIndex += result.elementsInserted;
         }
     }
@@ -751,10 +754,10 @@ TrackChainContent::TrackChainContent()
     addDeviceButton_.setLookAndFeel(&SmallButtonLookAndFeel::getInstance());
     chainContainer_->addAndMakeVisible(addDeviceButton_);
 
-    insertStrip_ = std::make_unique<ChainInsertStrip>(*chainContainer_, [this]() {
+    insertStrip_ = std::make_unique<ChainInsertStrip>(*this, *chainContainer_, [this]() {
         std::vector<juce::Rectangle<int>> bounds;
         for (const auto& node : nodeComponents_)
-            bounds.push_back(node->getBounds());
+            bounds.push_back(ChainInsertStrip::restingBounds(*node));
         return bounds;
     });
     insertStrip_->isSuppressed = [this]() {
@@ -1303,43 +1306,6 @@ void TrackChainContent::initGlobalModsPanel() {
             magda::TrackManager::getInstance().setModLinkAmount(
                 ChainNodePath::trackLevel(selectedTrackId_), modIndex, std::move(target), amount);
     };
-    globalModEditorPanel_->setParamNameResolver(
-        [this](magda::DeviceId deviceId, int paramIndex) -> juce::String {
-            if (selectedTrackId_ == magda::INVALID_TRACK_ID)
-                return "P" + juce::String(paramIndex);
-            const auto* track = magda::TrackManager::getInstance().getTrack(selectedTrackId_);
-            if (!track)
-                return "P" + juce::String(paramIndex);
-            std::function<juce::String(const std::vector<magda::ChainElement>&)> findParam;
-            findParam = [&](const std::vector<magda::ChainElement>& elements) -> juce::String {
-                for (const auto& element : elements) {
-                    if (magda::isDevice(element)) {
-                        const auto& device = magda::getDevice(element);
-                        if (device.id == deviceId && paramIndex >= 0) {
-                            // Search both buckets by ParameterInfo::paramIndex, not
-                            // array position: the wrapper dry/wet pair lives in
-                            // wrapperParameters.
-                            for (const auto& p : device.parameters)
-                                if (p.paramIndex == paramIndex)
-                                    return p.name;
-                            for (const auto& p : device.wrapperParameters)
-                                if (p.paramIndex == paramIndex)
-                                    return p.name;
-                        }
-                    } else {
-                        const auto& rack = magda::getRack(element);
-                        for (const auto& chain : rack.chains) {
-                            auto result = findParam(chain.elements);
-                            if (result.isNotEmpty())
-                                return result;
-                        }
-                    }
-                }
-                return {};
-            };
-            auto name = findParam(track->chain.fxChainElements);
-            return name.isNotEmpty() ? name : ("P" + juce::String(paramIndex));
-        });
     addChildComponent(*globalModEditorPanel_);
 }
 
@@ -1435,43 +1401,6 @@ void TrackChainContent::initGlobalMacrosPanel() {
             updateGlobalMacrosPanel();
         }
     };
-    globalMacroEditorPanel_->setParamNameResolver(
-        [this](magda::DeviceId deviceId, int paramIndex) -> juce::String {
-            if (selectedTrackId_ == magda::INVALID_TRACK_ID)
-                return "P" + juce::String(paramIndex);
-            const auto* track = magda::TrackManager::getInstance().getTrack(selectedTrackId_);
-            if (!track)
-                return "P" + juce::String(paramIndex);
-            std::function<juce::String(const std::vector<magda::ChainElement>& elements)> findParam;
-            findParam = [&](const std::vector<magda::ChainElement>& elements) -> juce::String {
-                for (const auto& element : elements) {
-                    if (magda::isDevice(element)) {
-                        const auto& device = magda::getDevice(element);
-                        if (device.id == deviceId && paramIndex >= 0) {
-                            // Search both buckets by ParameterInfo::paramIndex, not
-                            // array position: the wrapper dry/wet pair lives in
-                            // wrapperParameters.
-                            for (const auto& p : device.parameters)
-                                if (p.paramIndex == paramIndex)
-                                    return p.name;
-                            for (const auto& p : device.wrapperParameters)
-                                if (p.paramIndex == paramIndex)
-                                    return p.name;
-                        }
-                    } else {
-                        const auto& rack = magda::getRack(element);
-                        for (const auto& chain : rack.chains) {
-                            auto result = findParam(chain.elements);
-                            if (result.isNotEmpty())
-                                return result;
-                        }
-                    }
-                }
-                return {};
-            };
-            auto name = findParam(track->chain.fxChainElements);
-            return name.isNotEmpty() ? name : ("P" + juce::String(paramIndex));
-        });
     globalMacroEditorPanel_->setModNameResolver(
         [this](magda::ModId modId, int modParamIndex) -> juce::String {
             // Same scope as the macro itself — track-level mods. Look up the
@@ -2911,7 +2840,7 @@ void TrackChainContent::showAddDeviceMenu(std::optional<int> insertIndex, juce::
             safeThis->insertStrip_->release();
     };
     showDeviceAddPopup(
-        {}, anchor,
+        magda::ChainNodePath::trackLevel(selectedTrackId_), anchor,
         [safeThis, trackId = selectedTrackId_, insertIndex](const magda::DeviceInfo& device) {
             if (safeThis != nullptr) {
                 safeThis->scrollToEndAfterNextDeviceChange_ = !insertIndex;

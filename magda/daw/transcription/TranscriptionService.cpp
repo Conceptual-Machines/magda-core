@@ -150,7 +150,8 @@ bool TranscriptionService::isAvailable() {
     return backend() != nullptr;
 }
 
-void TranscriptionService::transcribeAudioClip(ClipId sourceClipId, Completion onComplete) {
+void TranscriptionService::transcribeAudioClip(ClipId sourceClipId, bool pitchGlides,
+                                               Completion onComplete) {
     // Shared so the failure path and the pool job draw on the same callback:
     // moving it into `fail` left the success path below with an empty one.
     auto completion = std::make_shared<Completion>(std::move(onComplete));
@@ -190,7 +191,7 @@ void TranscriptionService::transcribeAudioClip(ClipId sourceClipId, Completion o
     const double bpm = projectBpm();
 
     pool_->addJob([this, filePath, sourceName, sourceTrackId, view, sceneIndex, startBeat,
-                   lengthBeats, offsetSec, bpm, completion]() {
+                   lengthBeats, offsetSec, bpm, pitchGlides, completion]() {
         int sampleRate = 0;
         std::vector<float> mono = decodeMono(filePath, sampleRate);
 
@@ -203,7 +204,7 @@ void TranscriptionService::transcribeAudioClip(ClipId sourceClipId, Completion o
 
         juce::MessageManager::callAsync([notes = std::move(notes), sourceName, sourceTrackId, view,
                                          sceneIndex, startBeat, lengthBeats, offsetSec, bpm,
-                                         completion]() mutable {
+                                         pitchGlides, completion]() mutable {
             auto report = [&](ClipId id, const juce::String& err) {
                 if (completion && *completion)
                     (*completion)(id, err);
@@ -234,7 +235,7 @@ void TranscriptionService::transcribeAudioClip(ClipId sourceClipId, Completion o
                 // clip boundary.
                 for (const BendPoint& b : n.bend) {
                     const double beat = b.offsetSec * beatsPerSec;
-                    if (beat < 0.0 || beat > mn.lengthBeats)
+                    if (!pitchGlides || beat < 0.0 || beat > mn.lengthBeats)
                         continue;
                     MidiPitchExpressionPoint p;
                     p.beat = beat;

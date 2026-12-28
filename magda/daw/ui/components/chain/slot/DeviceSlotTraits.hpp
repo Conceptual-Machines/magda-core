@@ -17,6 +17,7 @@ struct DeviceSlotTraits {
     bool isStrum = false;
     bool isStepSequencer = false;
     bool isPolyStepSequencer = false;
+    bool showsSentNotes = false;     // Key and MIDI Filter: a note meter of what they send
     bool expandsFaceplate = false;   // can lend its faceplate to the arrangement's area
     bool isFaust = false;            // runtime Faust effect
     bool isFaustInstrument = false;  // runtime Faust instrument

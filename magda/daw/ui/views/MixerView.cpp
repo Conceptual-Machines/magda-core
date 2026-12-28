@@ -23,6 +23,9 @@
 #include "../themes/ActiveTheme.hpp"
 #include "../themes/FontManager.hpp"
 #include "../utils/SelectionPolicy.hpp"
+#include "PinnedSectionDivider.hpp"
+#include "PinnedSectionPolicy.hpp"
+#include "components/chain/PluginDrop.hpp"
 #include "components/chain/custom_ui/DeviceTelemetrySources.hpp"
 #include "core/ChainNodePath.hpp"
 #include "core/Config.hpp"
@@ -80,6 +83,7 @@ class AddSendButton : public juce::Button {
   public:
     AddSendButton() : juce::Button("AddSend") {
         setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        setTooltip(tr("tracks.add_send.tooltip"));
     }
 
     void paintButton(juce::Graphics& g, bool isHighlighted, bool isDown) override {
@@ -254,10 +258,12 @@ class MixerView::ChannelStrip::LevelMeter : public magda::LevelMeter {
 };
 
 // Send area resize handle (horizontal, between sends viewport and fader)
-class MixerView::ChannelStrip::SendResizeHandle : public juce::Component {
+class MixerView::ChannelStrip::SendResizeHandle : public juce::Component,
+                                                  public juce::SettableTooltipClient {
   public:
     SendResizeHandle() {
         setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+        setTooltip(tr("mixer.fader_height.tooltip"));
     }
 
     void paint(juce::Graphics& g) override {
@@ -568,6 +574,7 @@ void MixerView::ChannelStrip::setupControls() {
     panSlider->setOrientation(daw::ui::TextSlider::Orientation::Horizontal);
     panSlider->setRange(-1.0, 1.0, 0.01);
     panSlider->setValue(0.0, juce::dontSendNotification);
+    panSlider->setTooltip(tr("tracks.pan.tooltip"));
     panSlider->setFont(FontManager::getInstance().getUIFont(10.0f));
     panSlider->onValueChanged = [this](double val) {
         auto& sel = SelectionManager::getInstance();
@@ -682,6 +689,7 @@ void MixerView::ChannelStrip::setupControls() {
     // peakLabel, and the slider itself only paints the thumb on top of the
     // LevelMeter that shares its bounds.
     volumeSlider->setShowText(false);
+    volumeSlider->setTooltip(tr("tracks.volume.tooltip"));
     if (!isMaster_) {
         AutomationTarget volTarget;
         volTarget.kind = ControlTarget::Kind::TrackVolume;
@@ -1195,6 +1203,7 @@ void MixerView::ChannelStrip::rebuildSendSlots(const std::vector<SendInfo>& send
         slot->nameLabel->setColour(juce::Label::textColourId,
                                    ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
         slot->nameLabel->setJustificationType(juce::Justification::centredLeft);
+        slot->nameLabel->setTooltip(tr("tracks.send_target.tooltip"));
         sendContainer_->addAndMakeVisible(*slot->nameLabel);
 
         slot->levelLabel = makeSendLevelLabel(trackId_, send.busIndex, send.level);
@@ -1212,6 +1221,14 @@ void MixerView::ChannelStrip::rebuildSendSlots(const std::vector<SendInfo>& send
 bool MixerView::ChannelStrip::isNestedInGroup() const {
     const auto* parent = dynamic_cast<ChannelStrip*>(getParentComponent());
     return parent != nullptr && !parent->groupChildren_.empty();
+}
+
+juce::String MixerView::ChannelStrip::getTooltip() {
+    if (isMaster_ || getMouseXYRelative().y >= headHeight())
+        return {};
+    // The name label takes no clicks, so the strip shows its text about missing devices.
+    const auto status = trackLabel != nullptr ? trackLabel->getTooltip() : juce::String();
+    return status.isNotEmpty() ? status : tr("mixer.strip.tooltip");
 }
 
 int MixerView::ChannelStrip::headHeight() const {
@@ -1841,6 +1858,9 @@ void MixerView::configChanged() {
     for (auto* strips : {&channelStrips, &pinnedStrips})
         for (auto& strip : *strips)
             strip->applyLabelColour();
+    // The Session View drags the same width.
+    if (Config::getInstance().getAuxSectionWidth() != laidOutAuxWidth_)
+        resized();
     repaint();
 }
 
@@ -2026,9 +2046,22 @@ MixerView::MixerView(AudioEngine* audioEngine) : audioEngine_(audioEngine) {
     scrollContainer_->bindViewport(*channelViewport, true, false);
     addAndMakeVisible(*scrollContainer_);
 
-    // Create aux container (fixed, between channels and master)
+    // Aux strips keep their own section beside the master and scroll on their own.
     pinnedContainer = std::make_unique<juce::Component>();
-    addAndMakeVisible(*pinnedContainer);
+    pinnedViewport_ = std::make_unique<WheelForwardingViewport>();
+    pinnedViewport_->setViewedComponent(pinnedContainer.get(), false);
+    pinnedViewport_->setScrollBarsShown(false, false, false, true);
+    addAndMakeVisible(*pinnedViewport_);
+
+    pinnedScroll_ = std::make_unique<MainViewScrollContainer>(
+        ZoomScrollBar::InteractionMode::ScrollOnly, ZoomScrollBar::InteractionMode::ScrollOnly);
+    pinnedScroll_->bindViewport(*pinnedViewport_, true, false);
+    addAndMakeVisible(*pinnedScroll_);
+
+    pinnedDivider_ = std::make_unique<PinnedSectionDivider>();
+    pinnedDivider_->currentWidth = [this] { return pinnedViewport_->getWidth(); };
+    pinnedDivider_->relayout = [this] { resized(); };
+    addChildComponent(*pinnedDivider_);
 
     // Create master strip (uses shared MasterChannelStrip component)
     masterStrip = std::make_unique<MasterChannelStrip>(MasterChannelStrip::Orientation::Vertical);
@@ -2111,7 +2144,10 @@ MixerView::~MixerView() {
     pinnedStrips.clear();
     masterStrip.reset();
     debugPanel_.reset();
+    pinnedDivider_.reset();
+    pinnedScroll_.reset();
     pinnedContainer.reset();
+    pinnedViewport_.reset();
     scrollContainer_.reset();
     channelContainer.reset();
     channelViewport.reset();
@@ -2189,6 +2225,7 @@ void MixerView::rebuildChannelStrips() {
             strip->expandToggle_ = std::make_unique<FoldChevronButton>(
                 isCollapsed ? FoldChevronButton::Direction::Right
                             : FoldChevronButton::Direction::Down);
+            strip->expandToggle_->setTooltip(tr("tracks.show_children.tooltip"));
             strip->expandToggle_->onClick = [this, trackId]() {
                 auto* t = TrackManager::getInstance().getTrack(trackId);
                 if (t) {
@@ -2499,14 +2536,16 @@ void MixerView::paint(juce::Graphics& g) {
                 .reduced(0.5f, 1.5f),
             3.0f, 1.0f);
     }
+}
 
+void MixerView::paintOverChildren(juce::Graphics& g) {
     // Plugin drag overlay
     if (showPluginDropOverlay_) {
-        if (dropTargetStripIndex_ >= 0 &&
-            dropTargetStripIndex_ < static_cast<int>(orderedStrips_.size())) {
-            // Highlight the specific strip being hovered
-            auto* strip = orderedStrips_[dropTargetStripIndex_];
+        if (const auto* strip = dropTargetStrip_.getComponent()) {
+            // Highlight what shows of the strip being hovered
             auto stripBounds = getLocalArea(strip, strip->getLocalBounds());
+            if (const auto* viewport = strip->findParentComponentOfClass<juce::Viewport>())
+                stripBounds = stripBounds.getIntersection(viewport->getBounds());
             g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY).withAlpha(0.25f));
             g.fillRect(stripBounds);
             g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY).withAlpha(0.6f));
@@ -2623,7 +2662,7 @@ void MixerView::applyChannelWidthDelta(TrackId clickedId, int deltaX,
             if (auto* self = safeThis.getComponent()) {
                 if (self->pendingResizeUpdate_) {
                     self->pendingResizeUpdate_ = false;
-                    self->updateStripWidths();
+                    self->resized();
                 }
             }
         });
@@ -2634,7 +2673,7 @@ void MixerView::finishChannelWidthResize(const juce::ModifierKeys& /*mods*/) {
     isResizeDragging_ = false;
     pendingResizeUpdate_ = false;
     commitChannelWidthResize();
-    updateStripWidths();
+    resized();
 }
 
 void MixerView::resetChannelWidths(TrackId clickedId, const juce::ModifierKeys& mods) {
@@ -2646,7 +2685,7 @@ void MixerView::resetChannelWidths(TrackId clickedId, const juce::ModifierKeys& 
                 std::make_unique<SetTrackMixerChannelWidthCommand>(tid, oldWidth, 0));
     }
     executeMixerLayoutCommands("Reset Mixer Channel Width", std::move(commands));
-    updateStripWidths();
+    resized();
 }
 
 void MixerView::commitChannelWidthResize() {
@@ -2696,6 +2735,8 @@ void MixerView::resized() {
     auto bounds = getLocalBounds();
     scrollContainer_->setBounds(getLocalBounds());
     scrollContainer_->setAutoHideEnabled(Config::getInstance().getMainViewScrollbarsAutoHide());
+    pinnedScroll_->setBounds(getLocalBounds());
+    pinnedScroll_->setAutoHideEnabled(Config::getInstance().getMainViewScrollbarsAutoHide());
 
     // Left-edge toggle rail (always visible)
     if (toggleRail_) {
@@ -2709,25 +2750,6 @@ void MixerView::resized() {
         // Ends level with the channel strips, above their feet.
         masterStrip->setBounds(bounds.removeFromRight(effectiveMixerChannelWidth(MASTER_TRACK_ID))
                                    .withTrimmedBottom(MainViewScrollContainer::SLIM_BAR_HEIGHT));
-    }
-
-    // Aux strips between regular channels and master
-    int numPinned = static_cast<int>(pinnedStrips.size());
-    int pinnedWidth = 0;
-    for (const auto& strip : pinnedStrips)
-        pinnedWidth += strip->preferredChannelWidth();
-    if (pinnedWidth > 0) {
-        auto pinnedArea = bounds.removeFromRight(pinnedWidth);
-        pinnedContainer->setBounds(pinnedArea);
-        int pinnedX = 0;
-        for (int i = 0; i < numPinned; ++i) {
-            const int stripWidth = pinnedStrips[i]->preferredChannelWidth();
-            pinnedStrips[i]->setBounds(pinnedX, 0, stripWidth, pinnedArea.getHeight());
-            pinnedX += stripWidth;
-        }
-        bounds.removeFromRight(PINNED_SPACER_WIDTH);
-    } else {
-        pinnedContainer->setBounds(0, 0, 0, 0);
     }
 
     // 1px left border padding (visible when side panel is collapsed)
@@ -2745,6 +2767,8 @@ void MixerView::resized() {
         int stripWidth = orderedStripWidth(*strip);
         containerWidth += stripWidth;
     }
+
+    layoutPinnedStrips(bounds);
 
     const bool needsHorizontalScrollBar = containerWidth > bounds.getWidth();
     scrollContainer_->setAxisLayout(
@@ -2770,6 +2794,43 @@ void MixerView::resized() {
     layoutChannelResizeHandles(containerHeight);
     scrollContainer_->syncFromViewport();
     scrollContainer_->toFront(false);
+}
+
+void MixerView::layoutPinnedStrips(juce::Rectangle<int>& bounds) {
+    laidOutAuxWidth_ = Config::getInstance().getAuxSectionWidth();
+    int pinnedWidth = 0;
+    for (const auto& strip : pinnedStrips)
+        pinnedWidth += strip->preferredChannelWidth();
+
+    juce::Rectangle<int> area;
+    if (pinnedWidth > 0) {
+        const int available = bounds.getWidth() - PINNED_SPACER_WIDTH;
+        const auto limits = pinned_section::sizeLimits(
+            pinnedWidth, available, DEFAULT_CHANNEL_WIDTH, DEFAULT_CHANNEL_WIDTH);
+        area = bounds.removeFromRight(
+            pinned_section::visibleSize(limits, available / 4, laidOutAuxWidth_));
+        pinnedDivider_->setBounds(bounds.removeFromRight(PINNED_SPACER_WIDTH));
+        pinnedDivider_->setVisible(limits.min < limits.max);
+    } else {
+        pinnedDivider_->setVisible(false);
+    }
+
+    pinnedViewport_->setBounds(area);
+    pinnedContainer->setSize(pinnedWidth, area.getHeight());
+    int xPos = 0;
+    for (auto& strip : pinnedStrips) {
+        const int stripWidth = strip->preferredChannelWidth();
+        strip->setBounds(xPos, 0, stripWidth, area.getHeight());
+        xPos += stripWidth;
+    }
+
+    pinnedScroll_->setAxisLayout(
+        MainViewScrollContainer::Axis::Horizontal,
+        area.withTop(area.getBottom() - MainViewScrollContainer::SLIM_BAR_HEIGHT),
+        pinnedWidth > area.getWidth());
+    pinnedScroll_->setAxisLayout(MainViewScrollContainer::Axis::Vertical, {}, false);
+    pinnedScroll_->syncFromViewport();
+    pinnedScroll_->toFront(false);
 }
 
 void MixerView::wireChannelResizeHandle(ChannelResizeHandle& handle) {
@@ -2813,42 +2874,6 @@ void MixerView::layoutChannelResizeHandles(int containerHeight) {
         channelResizeHandles_[i]->setBounds(xPos - handleWidth / 2, 0, handleWidth,
                                             containerHeight);
         channelResizeHandles_[i]->toFront(false);
-    }
-}
-
-void MixerView::updateStripWidths() {
-    int containerHeight = channelContainer->getHeight();
-
-    // Compute total container width with variable-width group strips
-    int containerWidth = 0;
-    for (auto* strip : orderedStrips_) {
-        int stripWidth = orderedStripWidth(*strip);
-        containerWidth += stripWidth;
-    }
-    channelContainer->setSize(containerWidth, containerHeight);
-
-    // Position strips with cumulative x
-    int xPos = 0;
-    for (auto* strip : orderedStrips_) {
-        int stripWidth = orderedStripWidth(*strip);
-        strip->setBounds(xPos, 0, stripWidth, containerHeight);
-        xPos += stripWidth;
-    }
-
-    layoutChannelResizeHandles(containerHeight);
-
-    // Update aux strips
-    int numPinned = static_cast<int>(pinnedStrips.size());
-    int pinnedWidth = 0;
-    for (const auto& strip : pinnedStrips)
-        pinnedWidth += strip->preferredChannelWidth();
-    if (pinnedWidth > 0) {
-        int pinnedX = 0;
-        for (int i = 0; i < numPinned; ++i) {
-            const int stripWidth = pinnedStrips[i]->preferredChannelWidth();
-            pinnedStrips[i]->setBounds(pinnedX, 0, stripWidth, pinnedContainer->getHeight());
-            pinnedX += stripWidth;
-        }
     }
 }
 
@@ -3186,7 +3211,9 @@ void MixerView::mouseUp(const juce::MouseEvent& /*event*/) {
 }
 
 // ChannelResizeHandle implementation
-MixerView::ChannelResizeHandle::ChannelResizeHandle() = default;
+MixerView::ChannelResizeHandle::ChannelResizeHandle() {
+    setTooltip(tr("mixer.strip_width.tooltip"));
+}
 
 void MixerView::ChannelResizeHandle::paint(juce::Graphics& /*g*/) {
     // Invisible — cursor change on hover is the only affordance
@@ -3324,74 +3351,46 @@ bool MixerView::isInterestedInDragSource(const SourceDetails& details) {
     return false;
 }
 
+juce::Component* MixerView::stripUnder(juce::Point<int> position) const {
+    const auto find = [&](const juce::Viewport& viewport, const auto& strips) -> juce::Component* {
+        std::vector<int> widths;
+        for (const auto& strip : strips)
+            widths.push_back(strip->getWidth());
+        const int column =
+            pinned_section::columnAt(widths, 0, viewport.getWidth(), viewport.getViewPositionX(),
+                                     viewport.getLocalPoint(this, position).getX());
+        return column < 0 ? nullptr : &*strips[static_cast<size_t>(column)];
+    };
+
+    if (auto* strip = find(*channelViewport, orderedStrips_))
+        return strip;
+    return find(*pinnedViewport_, pinnedStrips);
+}
+
 void MixerView::itemDragEnter(const SourceDetails& details) {
     showPluginDropOverlay_ = true;
-    // Determine which strip is being hovered
-    auto localPos = details.localPosition;
-    dropTargetStripIndex_ = -1;
-
-    // Hit-test against channel strips in the viewport
-    auto viewportPos = channelViewport->getLocalPoint(this, localPos);
-    int scrollX = channelViewport->getViewPositionX();
-    int hitX = viewportPos.getX() + scrollX;
-
-    int cumX = 0;
-    for (int i = 0; i < static_cast<int>(orderedStrips_.size()); ++i) {
-        int stripWidth = orderedStrips_[i]->getWidth();
-        if (stripWidth <= 0)
-            if (auto* strip = dynamic_cast<ChannelStrip*>(orderedStrips_[i]))
-                stripWidth = getTopLevelStripWidth(*strip);
-        if (stripWidth <= 0)
-            stripWidth = DEFAULT_CHANNEL_WIDTH;
-        if (hitX >= cumX && hitX < cumX + stripWidth) {
-            dropTargetStripIndex_ = i;
-            break;
-        }
-        cumX += stripWidth;
-    }
-
+    dropTargetStrip_ = stripUnder(details.localPosition);
     repaint();
 }
 
 void MixerView::itemDragMove(const SourceDetails& details) {
-    auto localPos = details.localPosition;
-    int oldIndex = dropTargetStripIndex_;
-    dropTargetStripIndex_ = -1;
-
-    // Hit-test against channel strips in the viewport
-    auto viewportPos = channelViewport->getLocalPoint(this, localPos);
-    int scrollX = channelViewport->getViewPositionX();
-    int hitX = viewportPos.getX() + scrollX;
-
-    int cumX = 0;
-    for (int i = 0; i < static_cast<int>(orderedStrips_.size()); ++i) {
-        int stripWidth = orderedStrips_[i]->getWidth();
-        if (stripWidth <= 0)
-            if (auto* strip = dynamic_cast<ChannelStrip*>(orderedStrips_[i]))
-                stripWidth = getTopLevelStripWidth(*strip);
-        if (stripWidth <= 0)
-            stripWidth = DEFAULT_CHANNEL_WIDTH;
-        if (hitX >= cumX && hitX < cumX + stripWidth) {
-            dropTargetStripIndex_ = i;
-            break;
-        }
-        cumX += stripWidth;
-    }
-
-    if (dropTargetStripIndex_ != oldIndex)
-        repaint();
+    auto* strip = stripUnder(details.localPosition);
+    if (strip == dropTargetStrip_.getComponent())
+        return;
+    dropTargetStrip_ = strip;
+    repaint();
 }
 
 void MixerView::itemDragExit(const SourceDetails& /*details*/) {
     showPluginDropOverlay_ = false;
-    dropTargetStripIndex_ = -1;
+    dropTargetStrip_ = nullptr;
     repaint();
 }
 
 void MixerView::itemDropped(const SourceDetails& details) {
     showPluginDropOverlay_ = false;
-    int targetStrip = dropTargetStripIndex_;
-    dropTargetStripIndex_ = -1;
+    auto* targetStrip = stripUnder(details.localPosition);
+    dropTargetStrip_ = nullptr;
     repaint();
 
     auto* obj = details.description.getDynamicObject();
@@ -3400,11 +3399,12 @@ void MixerView::itemDropped(const SourceDetails& details) {
 
     auto device = TrackManager::deviceInfoFromPluginObject(*obj);
 
-    if (targetStrip >= 0 && targetStrip < static_cast<int>(orderedStrips_.size())) {
+    if (targetStrip != nullptr) {
         // Drop on existing strip — add plugin to that track's chain
-        if (auto* cs = dynamic_cast<ChannelStrip*>(orderedStrips_[targetStrip])) {
+        if (auto* cs = dynamic_cast<ChannelStrip*>(targetStrip)) {
             TrackId trackId = cs->getTrackId();
-            TrackManager::getInstance().addDeviceToTrack(trackId, device);
+            if (!daw::ui::warnIfDeviceRefused(ChainNodePath::trackLevel(trackId), device))
+                TrackManager::getInstance().addDeviceToTrack(trackId, device);
         }
     } else {
         // Drop on empty area — create new track with plugin

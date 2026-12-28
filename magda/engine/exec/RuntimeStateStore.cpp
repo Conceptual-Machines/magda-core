@@ -92,8 +92,12 @@ bool carries(const ParamTable& table, const ParamKey& key) {
     if (table.find(key) != INVALID_PARAM_ID)
         return true;
 
+    if (key.kind != ParamKey::Kind::ModParam || key.index >= 0)
+        return false;
+
+    const auto source = modifierOf(key);
     for (const auto& modifier : table.modifiers)
-        if (modifier.key == key)
+        if (modifier.key == source)
             return true;
 
     return false;
@@ -247,6 +251,13 @@ PlanBindings RuntimeStateStore::realise(const RenderPlan& plan, const RenderCont
             case OpKind::MergeMidi:
             case OpKind::MidiNoteGate:
             case OpKind::ModSource:
+                if (op.key == midiInputRouteKey(op.key.trackId) ||
+                    op.key == midiOutRouteKey(op.key.trackId)) {
+                    auto& routed = trackMidiTaps_[op.key];
+                    if (routed == nullptr)
+                        routed = std::make_unique<TrackMidiTap>();
+                    bindings.trackMidiTaps[op.key] = routed.get();
+                }
                 if (auto* tap = realiseNoteOnTap(op.key))
                     bindings.midiTaps[op.key] = tap;
                 break;
@@ -255,6 +266,14 @@ PlanBindings RuntimeStateStore::realise(const RenderPlan& plan, const RenderCont
                 break;
         }
     }
+
+    if (factory_.watchesMidiOut())
+        for (const auto& point : plan.midiOutPoints) {
+            auto& tap = midiOutTaps_[point.key];
+            if (tap == nullptr)
+                tap = std::make_unique<MidiActivityTap>();
+            bindings.midiTaps[point.key] = tap.get();
+        }
 
     // The values the host wants read back (#2122). Off the host's list rather
     // than off the table, because the list is the few dozen a window is drawing
@@ -373,8 +392,17 @@ std::size_t RuntimeStateStore::releaseDeleted(const RenderPlan& livePlan,
     removed += std::erase_if(trackInputTaps_, [&liveMeters](const auto& entry) {
         return !liveMeters.contains(entry.first) && !entry.second->held();
     });
+    removed += std::erase_if(trackMidiTaps_, [&liveMidiOps](const auto& entry) {
+        return !liveMidiOps.contains(entry.first) && !entry.second->held();
+    });
     removed += std::erase_if(noteOnTaps_, [&liveMidiOps](const auto& entry) {
         return !liveMidiOps.contains(entry.first);
+    });
+    std::set<OpKey> liveMidiOutPoints;
+    for (const auto& point : livePlan.midiOutPoints)
+        liveMidiOutPoints.insert(point.key);
+    removed += std::erase_if(midiOutTaps_, [&liveMidiOutPoints](const auto& entry) {
+        return !liveMidiOutPoints.contains(entry.first);
     });
 
     // The live table first and unconditionally, on the same reading the plan
@@ -419,7 +447,14 @@ RuntimeStateIds collectRuntimeStateIds(const std::vector<TrackInfo>& tracks,
                                        const TrackInfo& master) {
     RuntimeStateIds ids;
 
-    const auto collectTrack = [&ids](const TrackInfo& track) {
+    // A track another's MIDI Out names has MIDI to record without an input of its own (#3797).
+    const auto isSentMidi = [&tracks](TrackId trackId) {
+        const auto destination = "track:" + juce::String(trackId);
+        return std::ranges::any_of(
+            tracks, [&](const auto& sender) { return sender.midiOutputDevice == destination; });
+    };
+
+    const auto collectTrack = [&](const TrackInfo& track) {
         ids.tracks.insert(track.id);
 
         // A take may run while the track is armed and has an input of that
@@ -429,7 +464,7 @@ RuntimeStateIds collectRuntimeStateIds(const std::vector<TrackInfo>& tracks,
         if (track.takesExternalInput() && track.recordArmed) {
             if (!track.audioInputDevice.isEmpty())
                 ids.takes.insert(TakeKey{track.id, RecordMaterial::audio});
-            if (!track.midiInputDevice.isEmpty())
+            if (!track.midiInputDevice.isEmpty() || isSentMidi(track.id))
                 ids.takes.insert(TakeKey{track.id, RecordMaterial::midi});
         }
 
@@ -616,6 +651,11 @@ TrackInputTap* RuntimeStateStore::trackInputTap(const OpKey& key) const {
     return found == trackInputTaps_.end() ? nullptr : found->second.get();
 }
 
+TrackMidiTap* RuntimeStateStore::trackMidiTap(const OpKey& key) const {
+    const auto found = trackMidiTaps_.find(key);
+    return found == trackMidiTaps_.end() ? nullptr : found->second.get();
+}
+
 LevelTap* RuntimeStateStore::meterTap(const OpKey& key) const {
     const auto found = meters_.find(key);
     return found == meters_.end() ? nullptr : found->second.get();
@@ -629,9 +669,9 @@ std::shared_ptr<EngineDevice> RuntimeStateStore::device(DeviceKey key) const {
 std::size_t RuntimeStateStore::size() const {
     return devices_.size() + retired_.size() + clipAudio_.size() + clipMidi_.size() +
            sessionAudio_.size() + sessionMidi_.size() + handles_.size() + audioInputs_.size() +
-           midiInputs_.size() + meters_.size() + noteOnTaps_.size() + valueTaps_.size() +
-           takes_.size() + takeTaps_.size() + inserts_.size() + retiredInserts_.size() +
-           trackMidiOuts_.size();
+           midiInputs_.size() + meters_.size() + noteOnTaps_.size() + midiOutTaps_.size() +
+           valueTaps_.size() + takes_.size() + takeTaps_.size() + inserts_.size() +
+           retiredInserts_.size() + trackMidiOuts_.size();
 }
 
 }  // namespace magda::engine

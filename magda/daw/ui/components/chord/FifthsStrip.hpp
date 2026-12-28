@@ -20,7 +20,9 @@ namespace magda::daw::ui {
  *
  * Plays and drags like ChordWheel: click to hear, drag out to add, ←/→ or the scroll wheel move.
  */
-class FifthsStrip : public juce::Component, private juce::Timer {
+class FifthsStrip : public juce::Component,
+                    public juce::SettableTooltipClient,
+                    private juce::Timer {
   public:
     using ChordHandler = std::function<void(magda::music::ChordRoot, magda::music::ChordQuality)>;
 

@@ -989,7 +989,12 @@ TEST_CASE("Device mod target fires deviceModifiersChanged", "[mod][notification]
 
         auto* dev = fixture.tm().getDeviceInChainByPath(devicePath);
         REQUIRE(dev->mods[0].getLink(target) != nullptr);
-        REQUIRE(dev->mods[0].getLink(target)->amount == Catch::Approx(0.0f));
+        REQUIRE(dev->mods[0].getLink(target)->amount == Catch::Approx(1.0f));
+
+        // Picking it again keeps the amount it was given since.
+        fixture.tm().setModLinkAmount(devicePath, 0, target, 0.4f);
+        fixture.tm().setModTarget(devicePath, 0, target);
+        REQUIRE(dev->mods[0].getLink(target)->amount == Catch::Approx(0.4f));
     }
 
     SECTION("removeModLink fires deviceModifiersChanged") {

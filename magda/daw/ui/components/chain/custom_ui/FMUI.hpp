@@ -23,10 +23,10 @@ namespace magda::daw::ui {
  *
  * Three panels: OPS (wave, ratio, level and reset per operator, and the filter's level), AMP ENV
  * and VOICE as tabs; the MATRIX; and the FILTER and the FILTER ENV as
- * tabs (#3201). The sidebar can hide the first two. Every slot keeps a LinkableTextSlider, hidden
+ * tabs (#3201). The sidebar can hide each one. Every slot keeps a LinkableTextSlider, hidden
  * where a segmented choice, combo or toggle shows it, so linking reaches all of them.
  */
-class FMUI : public juce::Component {
+class FMUI : public juce::Component, public juce::TooltipClient {
   public:
     FMUI();
     ~FMUI() override;
@@ -40,9 +40,10 @@ class FMUI : public juce::Component {
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
-    /// Show or hide the OPS and MATRIX panels; the device's width follows preferredWidth().
-    void setPanelsShown(bool opsShown, bool matrixShown);
+    /// Show or hide each panel; the device's width follows preferredWidth().
+    void setPanelsShown(bool opsShown, bool matrixShown, bool filterShown);
     int preferredWidth() const;
 
   private:
@@ -111,6 +112,7 @@ class FMUI : public juce::Component {
     void layoutFilterPanel();
     void layoutEnvelope(juce::Rectangle<int> area, AdsrGraph& graph, int adsrBase);
     void styleControls();
+    void setHelpTexts();
 
     // Write a choice slot from its segment, combo or toggle.
     void setChoiceSlot(int slot, int value);
@@ -146,6 +148,7 @@ class FMUI : public juce::Component {
     bool showFilterEnvelope_ = false;
     bool opsShown_ = true;
     bool matrixShown_ = true;
+    bool filterShown_ = true;
 
     FilterState filter_;
     std::unique_ptr<CompiledFilterCurveView> filterCurve_;

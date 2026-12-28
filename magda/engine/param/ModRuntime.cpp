@@ -707,6 +707,73 @@ const ModState* ModRuntime::state(int index) const {
     return states_[static_cast<std::size_t>(index)].get();
 }
 
+bool ModRuntime::hasReading(const ParamModifier& modifier, int reading) {
+    if (reading == kModifierOutput)
+        return true;
+
+    // An extension runs its own voice; its kind says nothing.
+    const bool envelope = modifier.kind == ModKind::Adsr;
+    const bool lfo = modifier.kind == ModKind::Lfo && modifier.program == nullptr;
+    switch (reading) {
+        case kModifierLevel:
+            return envelope || lfo;
+        case kEnvelopeStage:
+            return envelope;
+        case kLfoPhase:
+        case kLfoTriggers:
+            return lfo;
+        default:
+            return false;
+    }
+}
+
+namespace {
+
+/// Where @p state is in its cycle before the phase offset, which the display adds itself. A shut
+/// gate parks it where the next trigger, or a one-shot's hold, has it.
+float cyclePhaseOf(const LfoState& state, const LfoSettings& settings) {
+    if (state.completed || (state.gated && settings.oneShot))
+        return 1.0f;
+    if (state.gated)
+        return 0.0f;
+
+    // advanceLfo reads a loop region without the offset.
+    const bool loops = settings.wave == magda::LFOWaveform::Custom && settings.useLoopRegion;
+    const float phase = state.phase - (loops ? 0.0f : settings.phaseOffset);
+    return phase < 0.0f ? phase + 1.0f : phase;
+}
+
+}  // namespace
+
+float ModRuntime::reading(int index, const ParamTable& table, int reading) const {
+    if (reading == kModifierOutput)
+        return value(index);
+
+    // A switched-off modifier stops advancing, so its state holds where it was left.
+    const auto* at = state(index);
+    if (at == nullptr || index >= static_cast<int>(table.modifiers.size()))
+        return 0.0f;
+    const auto& modifier = table.modifiers[static_cast<std::size_t>(index)];
+    if (!modifier.enabled)
+        return 0.0f;
+
+    switch (reading) {
+        case kModifierLevel:
+            if (modifier.kind == ModKind::Adsr)
+                return at->adsr.value;
+            return modifier.lfo.invertOutput ? 1.0f - at->lfo.value : at->lfo.value;
+        case kEnvelopeStage:
+            return static_cast<float>(at->adsr.stage);
+        case kLfoPhase:
+            return cyclePhaseOf(at->lfo, modifier.lfo);
+        case kLfoTriggers:
+            // A float counts exactly to 2^24.
+            return static_cast<float>(at->triggers & 0xFFFFFFU);
+        default:
+            return 0.0f;
+    }
+}
+
 ModState* ModRuntime::mutableState(int index) {
     if (index < 0 || index >= static_cast<int>(states_.size()))
         return nullptr;
@@ -720,6 +787,7 @@ int ModRuntime::indexOf(const ParamKey& key) const {
 }
 
 void ModRuntime::restart(ModState& state, const ParamModifier& modifier, bool fromZero) {
+    ++state.triggers;
     switch (modifier.kind) {
         case ModKind::Lfo:
             restartLfo(state.lfo, modifier.lfo);

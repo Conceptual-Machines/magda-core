@@ -101,6 +101,7 @@ SpectrumAnalyzerUI::SpectrumAnalyzerUI() {
         commitSettings();
         persistSpectrumDefaults(telemetry_, persistGlobalDefaults_);
     };
+    fftChoice_.setHelp("FFT size. A larger size shows more detail in the low frequencies.");
     addAndMakeVisible(fftChoice_);
 
     styleLabel(slopeLabel_, "Slope");
@@ -112,6 +113,8 @@ SpectrumAnalyzerUI::SpectrumAnalyzerUI() {
         commitSettings();
         persistSpectrumDefaults(telemetry_, persistGlobalDefaults_);
     };
+    slopeChoice_.setHelp(
+        "Slope in dB per octave. A higher slope raises the high frequencies on the display.");
     addAndMakeVisible(slopeChoice_);
 
     styleLabel(speedLabel_, "Time");
@@ -123,6 +126,7 @@ SpectrumAnalyzerUI::SpectrumAnalyzerUI() {
         commitSettings();
         persistSpectrumDefaults(telemetry_, persistGlobalDefaults_);
     };
+    speedChoice_.setHelp("Time: how fast the curve follows the sound.");
     addAndMakeVisible(speedChoice_);
 
     styleLabel(colourLabel_, "Color");
@@ -159,6 +163,7 @@ SpectrumAnalyzerUI::SpectrumAnalyzerUI() {
                                                        BinaryData::open_in_new_svgSize);
     daw::ui::node_header::applyHeaderIconStyle(*popoutButton_,
                                                ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY));
+    popoutButton_->setTooltip("Show this display in its own window");
     popoutButton_->onClick = [this] { openPopout(); };
     addChildComponent(*popoutButton_);  // shown only in compact mode
 
@@ -605,6 +610,12 @@ void SpectrumAnalyzerUI::syncDocked() {
     }
     updateControlVisibility();
     repaint();
+}
+
+juce::String SpectrumAnalyzerUI::getTooltip() {
+    return compact_ && chevronRect_.contains(getMouseXYRelative())
+               ? "Show or hide the settings of this display"
+               : juce::String();
 }
 
 void SpectrumAnalyzerUI::mouseDown(const juce::MouseEvent& e) {

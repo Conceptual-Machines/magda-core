@@ -33,6 +33,8 @@ int columnsIn(float width) {
 }  // namespace
 
 FifthsStrip::FifthsStrip() {
+    setTooltip(
+        "Click a chord to hear it. Drag it to a track to add it. Scroll to see more chords.");
     setWantsKeyboardFocus(true);
 }
 

@@ -427,6 +427,7 @@ void NodeComponent::paint(juce::Graphics& g) {
         const int headerHeight = getHeaderHeight();
         paintNodeFrame(g, bounds, headerHeight);
         auto band = bounds.withTrimmedTop(headerHeight).withTrimmedBottom(getShellFooterHeight());
+        band.removeFromLeft(getShellLeadingWidth());
         paintSidePanelsInShell(g, band);
         paintContent(g, band);
         return;
@@ -668,9 +669,12 @@ void NodeComponent::resized() {
         }
         layoutHeader(bounds.removeFromTop(getHeaderHeight()));
         const auto footer = bounds.removeFromBottom(getShellFooterHeight());
+        resizedShellLeading(bounds.removeFromLeft(getShellLeadingWidth()));
         layoutSidePanels(bounds);
         resizedShellFooter(footer);
-        resizedContent(bounds.reduced(2, 1));
+        // A leading strip already takes the inset on the left.
+        resizedContent(bounds.reduced(0, 1).withTrimmedRight(2).withTrimmedLeft(
+            getShellLeadingWidth() > 0 ? 0 : 2));
         return;
     }
 
@@ -1700,32 +1704,6 @@ void NodeComponent::initializeModsMacrosPanels() {
     modulatorEditorPanel_->onAdvancedClicked = [this]() {
         showModulatorTriggerSourceMenu(nodePath_, selectedModIndex_);
     };
-    // Mod matrix: param name resolver
-    modulatorEditorPanel_->setParamNameResolver([this](magda::DeviceId deviceId,
-                                                       int paramIndex) -> juce::String {
-        auto* device = magda::TrackManager::getInstance().getDeviceInChainByPath(nodePath_);
-        if (!device) {
-            // Try rack: look up device by ID across all chains
-            auto* rack = magda::TrackManager::getInstance().getRackByPath(nodePath_);
-            if (rack) {
-                for (auto& chain : rack->chains) {
-                    for (auto& element : chain.elements) {
-                        if (magda::isDevice(element) && magda::getDevice(element).id == deviceId) {
-                            device = &magda::getDevice(element);
-                            break;
-                        }
-                    }
-                    if (device)
-                        break;
-                }
-            }
-        }
-        if (device && device->id == deviceId) {
-            if (const auto* info = device->findParameterByIndex(paramIndex))
-                return info->name;
-        }
-        return "P" + juce::String(paramIndex);
-    });
 
     // Mod matrix: delete link
     modulatorEditorPanel_->onModLinkDeleted = [this](int modIndex, magda::ControlTarget target) {
@@ -1787,16 +1765,6 @@ void NodeComponent::initializeModsMacrosPanels() {
             updateMacroEditor();
         }
     };
-    macroEditorPanel_->setParamNameResolver(
-        [this](magda::DeviceId deviceId, int paramIndex) -> juce::String {
-            auto paramNamesMap = getDeviceParamNames();
-            auto it = paramNamesMap.find(deviceId);
-            if (it != paramNamesMap.end() && paramIndex >= 0 &&
-                paramIndex < static_cast<int>(it->second.size())) {
-                return it->second[static_cast<size_t>(paramIndex)];
-            }
-            return "P" + juce::String(paramIndex);
-        });
     macroEditorPanel_->setModNameResolver(
         [this](magda::ModId modId, int modParamIndex) -> juce::String {
             // Same scope as the macro — pull the mod list from this node and

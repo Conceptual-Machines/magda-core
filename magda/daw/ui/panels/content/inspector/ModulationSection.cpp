@@ -136,35 +136,6 @@ void collectLinkTargets(const magda::ChainNodePath& owner, DeviceList& devices,
     }
 }
 
-const magda::DeviceInfo* findDevice(const std::vector<magda::ChainElement>& elements,
-                                    magda::DeviceId deviceId) {
-    for (const auto& element : elements) {
-        if (magda::isDevice(element)) {
-            const auto& device = magda::getDevice(element);
-            if (device.id == deviceId)
-                return &device;
-            if (device.pads) {
-                for (const auto& pad : device.pads->chains)
-                    if (const auto* found = findDevice(pad.elements, deviceId))
-                        return found;
-            }
-        } else {
-            for (const auto& chain : magda::getRack(element).chains)
-                if (const auto* found = findDevice(chain.elements, deviceId))
-                    return found;
-        }
-    }
-    return nullptr;
-}
-
-juce::String paramName(magda::TrackId trackId, magda::DeviceId deviceId, int paramIndex) {
-    if (const auto* track = tracks().getTrack(trackId))
-        if (const auto* device = findDevice(track->chain.fxChainElements, deviceId))
-            if (const auto* param = device->findParameterByIndex(paramIndex))
-                return param->name;
-    return "P" + juce::String(paramIndex);
-}
-
 std::vector<std::pair<magda::ModId, juce::String>> enabledModifiers(const magda::ModArray* mods) {
     std::vector<std::pair<magda::ModId, juce::String>> result;
     if (mods != nullptr)
@@ -311,9 +282,6 @@ void ModulationSection::wireModEditor() {
                                                 float amount) {
         tracks().setModLinkAmount(owner_, modIndex, target, amount);
     };
-    modEditor_->setParamNameResolver([this](magda::DeviceId deviceId, int paramIndex) {
-        return paramName(owner_.trackId, deviceId, paramIndex);
-    });
 }
 
 void ModulationSection::wireMacroPanel() {
@@ -365,9 +333,6 @@ void ModulationSection::wireMacroEditor() {
         if (openMacroIndex_ >= 0)
             tracks().setMacroLinkBipolar(owner_, openMacroIndex_, target, bipolar);
     };
-    macroEditor_->setParamNameResolver([this](magda::DeviceId deviceId, int paramIndex) {
-        return paramName(owner_.trackId, deviceId, paramIndex);
-    });
     macroEditor_->setModNameResolver([this](magda::ModId modId, int modParamIndex) {
         if (const auto* mods = rawMods(owner_))
             for (const auto& mod : *mods)

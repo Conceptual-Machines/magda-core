@@ -33,6 +33,8 @@ juce::Point<float> polar(juce::Point<float> centre, float radius, float clockwis
 }  // namespace
 
 ChordWheel::ChordWheel() {
+    setTooltip(
+        "Click a chord to hear it. Drag it to a track to add it. Scroll to turn the circle.");
     setWantsKeyboardFocus(true);
     setMouseClickGrabsKeyboardFocus(true);
 }

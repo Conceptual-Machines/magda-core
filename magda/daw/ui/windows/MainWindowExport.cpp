@@ -11,6 +11,7 @@
 #include "../dialogs/ExportAudioDialog.hpp"
 #include "../dialogs/ExportFormats.hpp"
 #include "../dialogs/ExportMidiDialog.hpp"
+#include "../utils/OverwritePrompt.hpp"
 #include "MainWindow.hpp"
 #include "audio/insert_capture/InsertRenderCapture.hpp"
 #include "core/ClipManager.hpp"
@@ -22,6 +23,7 @@
 #include "core/TechnicalText.hpp"
 #include "core/TrackManager.hpp"
 #include "engine/AudioEngine.hpp"
+#include "engine/OfflineRenderRefusal.hpp"
 #include "engine/host/StemRender.hpp"
 #include "project/ProjectManager.hpp"
 
@@ -288,10 +290,24 @@ std::vector<OfflineRenderRequest> stemRequests(const OfflineRenderRequest& base,
     return requests;
 }
 
+/** @brief Tells the user why @p engine cannot export now; false when it can. */
+bool refuseExport(const AudioEngine& engine) {
+    const auto why = offlineRenderRefusal(engine);
+    if (why.isEmpty())
+        return false;
+    juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,
+                                           tr("dialogs.export_audio"), why);
+    return true;
+}
+
 /** @brief Render @p requests, after the capture pass when hardware inserts need one (#1623). */
 void startAudioExport(AudioEngine* engine, std::vector<OfflineRenderRequest> requests,
                       const juce::String& title, const juce::String& successMessage,
                       double startSeconds, double endSeconds, bool resumePlayback) {
+    // Recording may have started while the file was being chosen.
+    if (refuseExport(*engine))
+        return;
+
     auto* captureService = engine->getInsertRenderCapture();
 
     auto launchRender = [engine, requests, title, successMessage, resumePlayback,
@@ -377,6 +393,9 @@ void MainWindow::performExport(const ExportAudioDialog::Settings& settings, Audi
         return;
     }
 
+    if (refuseExport(*engine))
+        return;
+
     launchAudioExport(settings, engine, selection);
 }
 
@@ -429,7 +448,7 @@ void MainWindow::launchAudioExport(const ExportAudioDialog::Settings& settings, 
 
     fileChooser_->launchAsync(flags, [this, settings, engine, extension,
                                       selection](const juce::FileChooser& chooser) {
-        auto chosen = chooser.getResult();
+        const auto chosen = chooser.getResult();
         fileChooser_.reset();
         if (chosen == juce::File())
             return;
@@ -469,20 +488,23 @@ void MainWindow::launchAudioExport(const ExportAudioDialog::Settings& settings, 
         auto base = exportRequest(settings, requestedRange);
 
         if (!settings.stems) {
-            if (!chosen.hasFileExtension(extension))
-                chosen = chosen.withFileExtension(extension);
-
-            base.destination = chosen;
             // The chord track is monitor-only: exclude it from the bounce so its
             // notes never reach the master render.
             if (auto chordId = magda::TrackManager::getInstance().getChordTrackId();
                 chordId != magda::INVALID_TRACK_ID)
                 base.excludedTrackIds = {chordId};
 
-            startAudioExport(engine, {base}, trEllipsis("export.progress.exporting_audio"),
-                             tr("export.alert.audio_success_prefix") + "\n" +
-                                 chosen.getFullPathName(),
-                             requestedStart, requestedEnd, resumePlaybackAfterRender);
+            daw::ui::writeChosenFile(
+                chosen, extension,
+                [engine, base, requestedStart, requestedEnd,
+                 resumePlaybackAfterRender](const juce::File& file) {
+                    auto request = base;
+                    request.destination = file;
+                    startAudioExport(
+                        engine, {request}, trEllipsis("export.progress.exporting_audio"),
+                        tr("export.alert.audio_success_prefix") + "\n" + file.getFullPathName(),
+                        requestedStart, requestedEnd, resumePlaybackAfterRender);
+                });
             return;
         }
 
@@ -667,18 +689,9 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
     auto capturedRangeStartBeats = rangeStartBeats;
     auto capturedRangeEndBeats = rangeEndBeats;
 
-    fileChooser_->launchAsync(flags, [this, trackData = std::move(trackData), projectTempo,
-                                      timeSigNum, timeSigDen, midiFormat, capturedRangeStartBeats,
-                                      capturedRangeEndBeats](const juce::FileChooser& chooser) {
-        auto file = chooser.getResult();
-        fileChooser_.reset();
-
-        if (file == juce::File())
-            return;
-
-        if (!file.hasFileExtension(".mid"))
-            file = file.withFileExtension(".mid");
-
+    auto write = [trackData = std::move(trackData), projectTempo, timeSigNum, timeSigDen,
+                  midiFormat, capturedRangeStartBeats,
+                  capturedRangeEndBeats](const juce::File& file) {
         juce::MidiFile midiFile;
         midiFile.setTicksPerQuarterNote(daw::MidiFileWriter::ticksPerQuarter);
 
@@ -784,7 +797,14 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
                 juce::AlertWindow::WarningIcon, tr("export.alert.failed_title"),
                 tr("export.error.cannot_create_file") + "\n" + file.getFullPathName());
         }
-    });
+    };
+
+    fileChooser_->launchAsync(flags,
+                              [this, write = std::move(write)](const juce::FileChooser& chooser) {
+                                  const auto chosen = chooser.getResult();
+                                  fileChooser_.reset();
+                                  daw::ui::writeChosenFile(chosen, ".mid", write);
+                              });
 }
 
 }  // namespace magda

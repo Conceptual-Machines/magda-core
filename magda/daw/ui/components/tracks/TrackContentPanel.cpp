@@ -37,6 +37,7 @@
 #include "core/TrackCommands.hpp"
 #include "core/UndoManager.hpp"
 #include "project/ProjectManager.hpp"
+#include "ui/components/common/HelpText.hpp"
 #include "ui/utils/AudioFileTypes.hpp"
 
 namespace magda {
@@ -2358,6 +2359,38 @@ void TrackContentPanel::timerCallback() {
             repaint(juce::Rectangle<int>(cursorX - 3, trackArea.getY(), 6, trackArea.getHeight()));
         }
     }
+}
+
+juce::String TrackContentPanel::getTooltip() {
+    const auto at = getMouseXYRelative();
+    const int track = getTrackIndexAtY(at.y);
+    if (track < 0 || track >= static_cast<int>(visibleTrackIds_.size()))
+        return {};
+
+    switch (EditToolState::arrangement().getTool()) {
+        case EditTool::Slice:
+            return "Slice: click a clip to split it there.";
+        case EditTool::Glue:
+            return "Glue: click a clip to join it with the next clip on the track.";
+        case EditTool::Erase:
+            return "Erase: click a clip to delete it. Drag across clips to delete them.";
+        default:
+            break;
+    }
+
+    if (bool isLeftEdge = false; isOnSelectionEdge(at.x, at.y, isLeftEdge))
+        return isLeftEdge ? "Drag to change where the time selection starts. Clips in the "
+                            "selection are trimmed."
+                          : "Drag to change where the time selection ends. Clips in the "
+                            "selection are trimmed.";
+    if (isOnExistingSelection(at.x, at.y))
+        return "Drag to move the time selection and the clips in it. Double-click an empty part to "
+               "make a clip. Right-click for the menu.";
+    if (isInUpperTrackZone(at.y))
+        return "Drag to select clips. Double-click to add a MIDI clip. Alt-drag to draw a clip. "
+               "Right-click for the menu.";
+    return "Drag to select a time range. Double-click to add a MIDI clip. Alt-drag to draw a clip. "
+           "Right-click for the menu.";
 }
 
 void TrackContentPanel::mouseMove(const juce::MouseEvent& event) {

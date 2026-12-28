@@ -5,6 +5,7 @@
 
 #include <cmath>
 
+#include "custom_ui/EnvelopeHelp.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -140,6 +141,20 @@ void SamplerEnvelopeView::mouseUp(const juce::MouseEvent&) {
 void SamplerEnvelopeView::mouseMove(const juce::MouseEvent& e) {
     setMouseCursor(handleAt(e.position) != Handle::None ? juce::MouseCursor::DraggingHandCursor
                                                         : juce::MouseCursor::NormalCursor);
+}
+
+juce::String SamplerEnvelopeView::getTooltip() {
+    switch (handleAt(getMouseXYRelative().toFloat())) {
+        case Handle::Attack:
+            return envelope_help::kAttackHandle;
+        case Handle::Decay:
+            return envelope_help::kDecayHandle;
+        case Handle::Release:
+            return envelope_help::kReleaseHandle;
+        case Handle::None:
+            break;
+    }
+    return envelope_help::kGraph;
 }
 
 void SamplerEnvelopeView::paint(juce::Graphics& g) {

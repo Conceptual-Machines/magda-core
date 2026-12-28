@@ -571,8 +571,7 @@ void LinkableTextSlider::mouseDown(const juce::MouseEvent& e) {
 
     // Mod link mode
     if (activeMod_.isValid()) {
-        const auto* modPtr = resolveModPtr(activeMod_, linkOwnerPath_, availableMods_,
-                                           availableRackMods_, availableTrackMods_);
+        const auto* modPtr = resolveModPtr(activeMod_);
         DBG("[LinkableSlider] mod click param=" << paramIndex_
                                                 << " modIndex=" << activeMod_.modIndex
                                                 << " resolved=" << yesNo(modPtr != nullptr)
@@ -615,8 +614,7 @@ void LinkableTextSlider::mouseDown(const juce::MouseEvent& e) {
 
     // Macro link mode
     if (activeMacro_.isValid()) {
-        const auto* macroPtr = resolveMacroPtr(activeMacro_, linkOwnerPath_, availableMacros_,
-                                               availableRackMacros_, availableTrackMacros_);
+        const auto* macroPtr = resolveMacroPtr(activeMacro_);
         DBG("[LinkableSlider] macro click param=" << paramIndex_
                                                   << " macroIndex=" << activeMacro_.macroIndex
                                                   << " resolved=" << yesNo(macroPtr != nullptr)
@@ -679,8 +677,7 @@ void LinkableTextSlider::mouseDrag(const juce::MouseEvent& e) {
     amountLabel_.setText(juce::String(percent) + "%", juce::dontSendNotification);
 
     // Resolve mod/macro and dispatch amount change
-    const auto* modPtr = resolveModPtr(activeMod_, linkOwnerPath_, availableMods_,
-                                       availableRackMods_, availableTrackMods_);
+    const auto* modPtr = resolveModPtr(activeMod_);
 
     if (modPtr) {
         magda::ControlTarget thisTarget =
@@ -700,8 +697,7 @@ void LinkableTextSlider::mouseDrag(const juce::MouseEvent& e) {
         }
         repaint();
     } else if (activeMacro_.isValid()) {
-        const auto* macroPtr = resolveMacroPtr(activeMacro_, linkOwnerPath_, availableMacros_,
-                                               availableRackMacros_, availableTrackMacros_);
+        const auto* macroPtr = resolveMacroPtr(activeMacro_);
         if (macroPtr) {
             magda::ControlTarget thisTarget =
                 magda::ControlTarget::pluginParam(devicePath_, paramIndex_);
@@ -731,14 +727,11 @@ void LinkableTextSlider::mouseUp(const juce::MouseEvent& /*e*/) {
             magda::ControlTarget target =
                 magda::ControlTarget::pluginParam(devicePath_, paramIndex_);
             if (activeMod_.isValid()) {
-                const auto* modPtr = resolveModPtr(activeMod_, linkOwnerPath_, availableMods_,
-                                                   availableRackMods_, availableTrackMods_);
+                const auto* modPtr = resolveModPtr(activeMod_);
                 if (modPtr && !modPtr->getLink(target) && onModLinkedWithAmount)
                     onModLinkedWithAmount(activeMod_.modIndex, target, kDefaultLinkAmount);
             } else if (activeMacro_.isValid()) {
-                const auto* macroPtr =
-                    resolveMacroPtr(activeMacro_, linkOwnerPath_, availableMacros_,
-                                    availableRackMacros_, availableTrackMacros_);
+                const auto* macroPtr = resolveMacroPtr(activeMacro_);
                 if (macroPtr && !macroPtr->getLink(target) && onMacroLinkedWithAmount)
                     onMacroLinkedWithAmount(activeMacro_.macroIndex, target, kDefaultLinkAmount);
             }

@@ -91,7 +91,7 @@ void TrackRoleIcon::paint(juce::Graphics& g) {
         drawable_->drawWithin(g, box, juce::RectanglePlacement::centred, 1.0f);
         return;
     }
-    if (!alwaysShowsEmptySlot_ && !isMouseOver())
+    if (!showsEmptySlot_.value_or(isMouseOver()))
         return;
     // An empty slot shows where to click.
     juce::Path ring;

@@ -428,9 +428,10 @@ void TransportPanel::paintCpuDeadline(juce::Graphics& g, juce::Rectangle<float> 
     if (worst <= 0.0f)
         return;
     using daw::ui::transport::CpuDeadlineMark;
-    const auto role = worst >= CpuDeadlineMark::kMissed    ? ActiveTheme::STATUS_ERROR
-                      : worst >= CpuDeadlineMark::kWarning ? ActiveTheme::STATUS_WARNING
-                                                           : ActiveTheme::TEXT_DIM;
+    const auto level = CpuDeadlineMark::levelOf(worst);
+    const auto role = level == CpuDeadlineMark::Level::Missed  ? ActiveTheme::STATUS_ERROR
+                      : level == CpuDeadlineMark::Level::Close ? ActiveTheme::STATUS_WARNING
+                                                               : ActiveTheme::TEXT_DIM;
     constexpr float kTickHeight = 2.0f;
     const auto y = valueArea.getBottom() -
                    (valueArea.getHeight() - kTickHeight) * juce::jmin(worst, 1.0f) - kTickHeight;

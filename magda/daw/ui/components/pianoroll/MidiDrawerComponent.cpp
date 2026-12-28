@@ -413,6 +413,20 @@ void MidiDrawerComponent::paintLaneHeaders(juce::Graphics& g) {
 // Mouse handling
 // ============================================================================
 
+juce::String MidiDrawerComponent::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (at.y < RESIZE_HANDLE_HEIGHT)
+        return "Drag to change the height of the lanes.";
+    if (at.x >= leftMargin_ || !showsCcLanes())
+        return {};
+    if (at.y >= getHeight() - ADD_BUTTON_HEIGHT)
+        return "Add a lane.";
+    for (size_t i = 0; i < ccTabs_.size(); ++i)
+        if (laneCloseBounds(static_cast<int>(i)).contains(at))
+            return "Remove this lane.";
+    return {};
+}
+
 void MidiDrawerComponent::mouseMove(const juce::MouseEvent& e) {
     if (e.y < RESIZE_HANDLE_HEIGHT)
         setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
@@ -429,6 +443,12 @@ void MidiDrawerComponent::mouseDrag(const juce::MouseEvent& e) {
 
 void MidiDrawerComponent::mouseUp(const juce::MouseEvent&) {
     isResizing_ = false;
+}
+
+juce::Rectangle<int> MidiDrawerComponent::laneCloseBounds(int laneIndex) const {
+    const auto row = getLaneRowBounds(laneIndex);
+    const int top = juce::jmax(row.getY() + 4, RESIZE_HANDLE_HEIGHT + PICKER_HEIGHT);
+    return juce::Rectangle<int>(leftMargin_ - 18, top, 18, 15).getIntersection(row);
 }
 
 void MidiDrawerComponent::mouseDown(const juce::MouseEvent& e) {
@@ -454,10 +474,8 @@ void MidiDrawerComponent::mouseDown(const juce::MouseEvent& e) {
 
     // Close button beside a lane's name
     for (size_t i = 0; i < ccTabs_.size(); ++i) {
-        auto row = getLaneRowBounds(static_cast<int>(i));
-        const int top = juce::jmax(row.getY() + 4, RESIZE_HANDLE_HEIGHT + PICKER_HEIGHT);
-        if (row.contains(e.getPosition())) {
-            if (e.x >= leftMargin_ - 18 && e.y >= top && e.y <= top + 14)
+        if (getLaneRowBounds(static_cast<int>(i)).contains(e.getPosition())) {
+            if (laneCloseBounds(static_cast<int>(i)).contains(e.getPosition()))
                 removeTab(static_cast<int>(i));
             return;
         }

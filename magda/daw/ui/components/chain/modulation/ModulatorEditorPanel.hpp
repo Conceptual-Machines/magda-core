@@ -15,6 +15,7 @@
 #include "core/ModulatorEngine.hpp"
 #include "core/controllers/BindingRegistry.hpp"
 #include "core/controllers/MidiLearnCoordinator.hpp"
+#include "ui/components/chain/modulation/CurvePresetCombo.hpp"
 #include "ui/components/chain/modulation/LFOCurveEditor.hpp"
 #include "ui/components/chain/modulation/LFOCurveEditorWindow.hpp"
 #include "ui/components/common/DeviceControls.hpp"
@@ -157,7 +158,7 @@ class WaveformDisplay : public juce::Component, private juce::Timer {
  * Draws the attack/decay/sustain/release shape from the mod's envelope fields
  * and a moving dot at the current value, with the active stage shown as a
  * label. Read-only (the A/D/S/R/curve sliders edit the values); the stage and
- * value are overlaid from the live modifier by the audio bridge.
+ * value are the engine's (TrackManager::setModLiveValue).
  */
 class EnvelopeDisplay : public juce::Component, private juce::Timer {
   public:
@@ -289,12 +290,11 @@ class EnvelopeDisplay : public juce::Component, private juce::Timer {
 };
 
 /**
- * @brief Scrolling history display for the Random modulator's live output.
+ * @brief Scrolling history display for a Random's or a Follower's output.
  *
- * The random output has no deterministic waveform to draw, so we scroll a
- * short ring buffer of recent output values left-to-right (oldest -> newest),
- * fed from ModInfo::value (overlaid from the live modifier on the audio
- * thread) on each 30fps tick.
+ * Neither has a deterministic waveform to draw, so we scroll a short ring
+ * buffer of recent output values left-to-right (oldest -> newest), fed from
+ * ModInfo::value on each 30fps tick.
  */
 class RandomDisplay : public juce::Component, private juce::Timer {
   public:
@@ -370,7 +370,7 @@ class RandomDisplay : public juce::Component, private juce::Timer {
  * Displays all parameter links for the selected mod.
  * Each row: param_name | bipolar toggle | amount | delete button
  */
-class ModMatrixContent : public juce::Component {
+class ModMatrixContent : public juce::Component, public juce::TooltipClient {
   public:
     static constexpr int ROW_HEIGHT = 18;
 
@@ -399,6 +399,7 @@ class ModMatrixContent : public juce::Component {
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
   private:
     std::vector<LinkRow> links_;
@@ -415,6 +416,7 @@ class ModMatrixContent : public juce::Component {
  * display.
  */
 class ModulatorEditorPanel : public juce::Component,
+                             public juce::TooltipClient,
                              public magda::LinkModeManagerListener,
                              public magda::BindingRegistryListener,
                              public magda::MidiLearnCoordinatorListener,
@@ -432,11 +434,6 @@ class ModulatorEditorPanel : public juce::Component,
     // AutomationTarget with AutomationManager — drives the standard purple
     // highlight + touch-suppression that plugin-param sliders already use.
     void setOwnerPath(magda::TrackId trackId, const magda::ChainNodePath& devicePath);
-
-    // Set a resolver for getting parameter names from device/param IDs
-    void setParamNameResolver(std::function<juce::String(magda::DeviceId, int)> resolver) {
-        paramNameResolver_ = std::move(resolver);
-    }
 
     // Set the selected mod index (-1 for none)
     void setSelectedModIndex(int index);
@@ -484,6 +481,7 @@ class ModulatorEditorPanel : public juce::Component,
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
     void mouseDoubleClick(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
     // LinkModeManagerListener — drives the link-mode click-to-link flow on
     // the rate slider, mirroring how ParamSlotComponent participates in
@@ -556,7 +554,7 @@ class ModulatorEditorPanel : public juce::Component,
     std::unique_ptr<magda::SvgButton> curveEditorButton_;      // Button to open external editor
     std::unique_ptr<LFOCurveEditorWindow> curveEditorWindow_;  // External editor window
     bool isCurveMode_ = false;                                 // True when waveform is Custom
-    juce::ComboBox curvePresetCombo_;                          // Preset selector for curve mode
+    CurvePresetCombo curvePresetCombo_{curveEditor_};          // Preset selector for curve mode
     std::unique_ptr<magda::SvgButton> savePresetButton_;       // Save preset button
     juce::TextButton syncToggle_;
     TextSlider syncDivisionSlider_{TextSlider::Format::Decimal};
@@ -632,7 +630,6 @@ class ModulatorEditorPanel : public juce::Component,
     bool controlsPageReplaced() const {
         return isFollowerMode_ || isExtensionMode_;
     }
-    std::function<juce::String(magda::DeviceId, int)> paramNameResolver_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ModulatorEditorPanel)
 };

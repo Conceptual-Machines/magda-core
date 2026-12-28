@@ -111,6 +111,33 @@ arrives — which is why the store re-asks rather than remembering a null
 compiled from it: the corpus's two-pass compile, spread over as many message
 loop turns as the plugins take.
 
+### Patches that compile in the background
+
+A runtime Faust device compiles its source before it can be built, which takes
+seconds. `DevicePatchCompiler` (`magda/daw/audio/plugins/`) does that on one
+worker thread, since libfaust runs one compile at a time. Compiled factories
+are kept in `FaustFactoryCache`, so building the device afterwards compiles
+nothing, and devices with the same source share one factory.
+
+It is active only while an app with a window runs
+(`EngineHost::compilePatchesInBackground`). A headless run or a test without it
+compiles where the device is built, and so does a build on the interpreter
+backend, whose instances share a factory table with the compile.
+
+- Loading a device whose patch is not ready sets `DeviceLoadState::Loading` and
+  leaves its saved parameters and links alone
+  (`device_state_hydration::completeDeviceParameters`).
+- `EngineRuntimeFactory::createDevice` answers null for it, as it does for an
+  external plugin still opening.
+- A finished compile names a source, never a device. `DevicePatchLoads` then
+  looks at every loading device in the model and completes those whose current
+  source is ready, so a device removed, replaced or given another source
+  meanwhile cannot receive the wrong result.
+- A failed compile completes the device too. It runs its default patch, and the
+  saved source stays editable.
+- An offline render compiles whatever is still missing before it reads the
+  model (`finishPatchLoads`).
+
 ### When a slot's instance is replaced
 
 The store keeps what it holds for a key it is asked for again, so nothing

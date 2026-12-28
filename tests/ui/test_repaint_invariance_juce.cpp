@@ -157,6 +157,49 @@ class RepaintInvarianceTests : public juce::UnitTest {
                    "waveform-area content must not depend on the damaged region");
         }
 
+        beginTest("A chord clip painted in strips matches a whole paint (#3768)");
+        {
+            // The playhead repaints a few pixels at a time; a chord block cut to that strip
+            // drew its spine and edges inside it, leaving a line behind on every tick.
+            PaintFixture fixture;
+            const auto chordTrack = TrackManager::getInstance().ensureChordTrack();
+            auto& cm = ClipManager::getInstance();
+            const auto clipId = cm.createMidiClipBeats(chordTrack, 0.0, 8.0, ClipView::Arrangement);
+            auto* clip = cm.getClip(clipId);
+            clip->chordAnnotations = {{0.0, 4.0, "Cmaj7", 1}, {4.0, 4.0, "Am", 2}};
+
+            ClipComponent component(clipId, &fixture.panel);
+            component.setBounds(0, 0, 400, 80);
+
+            const auto whole = renderWhole(component);
+            expect(worstChannelDifference(whole, renderInStrips(component, stripWidth)) <=
+                       seamTolerance,
+                   "chord blocks must be drawn on the chord, not on the damage");
+            expect(worstChannelDifference(whole, renderInStrips(component, 5)) <= seamTolerance,
+                   "a playhead-wide strip must not leave a line in a chord block");
+        }
+
+        beginTest("Chord labels, long and cut short, paint the same in strips (#3768)");
+        {
+            PaintFixture fixture;
+            const auto chordTrack = TrackManager::getInstance().ensureChordTrack();
+            auto& cm = ClipManager::getInstance();
+            const auto clipId = cm.createMidiClipBeats(chordTrack, 0.0, 8.0, ClipView::Arrangement);
+            const juce::String longName = juce::String::repeatedString("Cmaj7#11/G ", 30);
+            cm.getClip(clipId)->chordAnnotations = {{0.0, 7.5, longName, 1},
+                                                    {7.5, 0.5, "Am7b5", 2}};
+
+            ClipComponent component(clipId, &fixture.panel);
+            component.setBounds(0, 0, 1800, 80);
+
+            const auto whole = renderWhole(component);
+            expect(worstChannelDifference(whole, renderInStrips(component, stripWidth)) <=
+                       seamTolerance,
+                   "a label longer than any strip must paint the same through partial repaints");
+            expect(worstChannelDifference(whole, renderInStrips(component, 5)) <= seamTolerance,
+                   "an ellipsised label must not depend on the damage");
+        }
+
         beginTest("A track lane painted in strips matches a whole paint");
         {
             // The ghost outlines in the report were the lane border: drawn

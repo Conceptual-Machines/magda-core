@@ -31,9 +31,14 @@ juce::String rackPresetDeviceId(const juce::String& presetName) {
     return kRackPresetDevicePrefix + presetName;
 }
 
+juce::String rackPresetFileDeviceId(const juce::File& file) {
+    return kRackPresetFileDevicePrefix + file.getFullPathName();
+}
+
 bool isRackDevice(const DeviceInfo& device) {
     return device.pluginId == kRackDeviceId || device.pluginId == kMultibandRackDeviceId ||
-           device.pluginId.startsWith(kRackPresetDevicePrefix);
+           device.pluginId.startsWith(kRackPresetDevicePrefix) ||
+           device.pluginId.startsWith(kRackPresetFileDevicePrefix);
 }
 
 std::optional<RackInfo> rackForDevice(const DeviceInfo& device) {
@@ -41,10 +46,18 @@ std::optional<RackInfo> rackForDevice(const DeviceInfo& device) {
         return newRack("Rack", false);
     if (device.pluginId == kMultibandRackDeviceId)
         return newRack("Multiband Rack", true);
+
+    RackInfo rack;
+    if (device.pluginId.startsWith(kRackPresetFileDevicePrefix)) {
+        const juce::File file(
+            device.pluginId.fromFirstOccurrenceOf(kRackPresetFileDevicePrefix, false, false));
+        if (!PresetManager::getInstance().loadRackPresetFile(file, rack))
+            return std::nullopt;
+        return rack;
+    }
     if (!device.pluginId.startsWith(kRackPresetDevicePrefix))
         return std::nullopt;
 
-    RackInfo rack;
     const auto presetName =
         device.pluginId.fromFirstOccurrenceOf(kRackPresetDevicePrefix, false, false);
     if (!PresetManager::getInstance().loadRackPreset(presetName, rack))

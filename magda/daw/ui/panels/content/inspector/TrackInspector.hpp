@@ -199,7 +199,7 @@ class TrackInspector : public BaseInspector,
     magda::RoleSlotHoverListener nameHoverListener_;
     bool nameHovered_ = false;
     juce::BorderSize<int> nameBorder_;  // the label's own, before the icon's room is added
-    void refreshNameHover();
+    bool refreshNameHover();
     /// Indents the name past the icon while one shows on the field.
     void applyNameIndent();
     bool nameFilled_ = false;              // Full bar: the name field carries the track colour

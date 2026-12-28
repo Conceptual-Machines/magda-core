@@ -127,6 +127,7 @@ std::vector<PresetCategoryTree::Row> PresetCategoryTree::rowsFor(
 
 PresetCategoryTree::PresetCategoryTree() : root_(std::make_unique<Item>(*this, std::nullopt)) {
     tree_.setRootItemVisible(false);
+    tree_.setTooltip("Click a category to show its presets. Click the arrow to open or close it.");
     tree_.setDefaultOpenness(false);
     tree_.setIndentSize(14);
     tree_.setRootItem(root_.get());

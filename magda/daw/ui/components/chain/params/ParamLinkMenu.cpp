@@ -9,6 +9,7 @@
 #include "core/AutomationManager.hpp"
 #include "core/TechnicalText.hpp"
 #include "core/controllers/MidiLearnCoordinator.hpp"
+#include "modulation/ModulationOwnerPath.hpp"
 #include "params/ModulationBakeAction.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
 
@@ -25,6 +26,13 @@ constexpr std::array kUnits{TechnicalTextToken::Hertz,        TechnicalTextToken
                             TechnicalTextToken::Decibels,     TechnicalTextToken::Percent,
                             TechnicalTextToken::Milliseconds, TechnicalTextToken::Seconds,
                             TechnicalTextToken::Semitones,    TechnicalTextToken::Cents};
+
+/// What the menu calls the scope ctx.rackMacros belongs to.
+juce::String enclosingOwnerLabel(const magda::ChainNodePath& devicePath) {
+    return enclosingModulationOwner(devicePath).getType() == magda::ChainNodeType::Rack
+               ? "Rack"
+               : "Drum Grid";
+}
 
 juce::PopupMenu unitMenu(const juce::String& current) {
     juce::PopupMenu units;
@@ -115,7 +123,7 @@ void showParamLinkMenu(juce::Component* anchor, const ParamLinkContext& ctx,
                     macroName = magda::getMacroDisplayName(
                         resolved.macroIndex,
                         (*ctx.rackMacros)[static_cast<size_t>(resolved.macroIndex)].name);
-                scopeSuffix = " - Rack";
+                scopeSuffix = " - " + enclosingOwnerLabel(ctx.devicePath);
             } else {
                 if (ctx.deviceMacros &&
                     resolved.macroIndex < static_cast<int>(ctx.deviceMacros->size()))
@@ -172,7 +180,7 @@ void showParamLinkMenu(juce::Component* anchor, const ParamLinkContext& ctx,
         }
 
         if (ctx.rackMacros && !ctx.rackMacros->empty()) {
-            macrosMenu.addSectionHeader("Rack");
+            macrosMenu.addSectionHeader(enclosingOwnerLabel(ctx.devicePath));
             for (size_t i = 0; i < ctx.rackMacros->size(); ++i) {
                 const auto& macro = (*ctx.rackMacros)[i];
                 bool alreadyLinked = macro.getLink(thisTarget) != nullptr;
@@ -293,7 +301,7 @@ void showParamLinkMenu(juce::Component* anchor, const ParamLinkContext& ctx,
         } else if (result >= 3000 && result < 4000) {
             int modIndex = result - 3000;
             if (cbs.onModLinkedWithAmount) {
-                cbs.onModLinkedWithAmount(modIndex, target, 0.0f);
+                cbs.onModLinkedWithAmount(modIndex, target, 1.0f);
             }
         } else if (result >= 4200 && result < 4300) {
             int macroIndex = result - 4200;

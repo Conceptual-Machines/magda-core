@@ -116,6 +116,22 @@ void ModMatrixContent::paint(juce::Graphics& g) {
     }
 }
 
+juce::String ModMatrixContent::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (at.y < 0 || at.y / ROW_HEIGHT >= static_cast<int>(links_.size()))
+        return {};
+    // The same zones as mouseDown.
+    const int fromRight = getWidth() - at.x;
+    if (fromRight <= 16)
+        return "Remove this link.";
+    if (fromRight > 18 && fromRight <= 36)
+        return "Turn this link on or off.";
+    if (fromRight > 38 && fromRight <= 54)
+        return "Bi: the modulator moves the parameter up and down from its value. Uni: in one "
+               "direction only. Click to change.";
+    return "Drag left or right to change how much the modulator changes this parameter.";
+}
+
 void ModMatrixContent::mouseDown(const juce::MouseEvent& e) {
     int rowIndex = e.getPosition().y / ROW_HEIGHT;
     if (rowIndex < 0 || rowIndex >= static_cast<int>(links_.size()))
@@ -215,6 +231,7 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
         if (index >= 0 && index < static_cast<int>(kLfoShapes.size()) && onWaveformChanged)
             onWaveformChanged(kLfoShapes[static_cast<size_t>(index)]);
     };
+    waveformChoice_.setHelp("Waveform of the LFO.");
     controlsPage_.addAndMakeVisible(waveformChoice_);
 
     // Waveform display (for standard LFO shapes)
@@ -229,6 +246,7 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
     curveEditor_.onWaveformChanged = [this]() {
         DBG("[HardCorner] ModulatorEditorPanel embedded curve onWaveformChanged");
         // Curve points are stored directly in ModInfo by LFOCurveEditor
+        curvePresetCombo_.syncSelection();
         // Sync external editor window if open
         if (curveEditorWindow_ && curveEditorWindow_->isVisible()) {
             curveEditorWindow_->getCurveEditor().setModInfo(curveEditor_.getModInfo());
@@ -268,6 +286,7 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
                     DBG("[HardCorner] ModulatorEditorPanel external curve onWaveformChanged");
                     // Sync embedded editor when external editor changes
                     curveEditor_.setModInfo(curveEditor_.getModInfo());
+                    curvePresetCombo_.syncSelection();
                     if (onCurveChanged) {
                         onCurveChanged();
                     }
@@ -284,6 +303,10 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
                 });
 
             curveEditorWindow_->getCurveEditor().setUndoTarget(ownerDevicePath_, selectedModIndex_);
+            curveEditorWindow_->getPresetCombo().followUserPreset(curvePresetCombo_);
+            curveEditorWindow_->getPresetCombo().onPresetChanged = [this]() {
+                curvePresetCombo_.followUserPreset(curveEditorWindow_->getPresetCombo());
+            };
 
             // Wire up rate/sync callbacks from external editor
             curveEditorWindow_->onRateChanged = [this](float rate) {
@@ -343,32 +366,14 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
             curveEditorButton_->setActive(true);
         }
     };
+    curveEditorButton_->setTooltip("Open the curve in a larger window.");
     controlsPage_.addChildComponent(curveEditorButton_.get());
 
     // Curve preset selector (shown in curve mode below the name)
-    curvePresetCombo_.addItem("Triangle", static_cast<int>(magda::CurvePreset::Triangle) + 1);
-    curvePresetCombo_.addItem("Sine", static_cast<int>(magda::CurvePreset::Sine) + 1);
-    curvePresetCombo_.addItem("Ramp Up", static_cast<int>(magda::CurvePreset::RampUp) + 1);
-    curvePresetCombo_.addItem("Ramp Down", static_cast<int>(magda::CurvePreset::RampDown) + 1);
-    curvePresetCombo_.addItem("S-Curve", static_cast<int>(magda::CurvePreset::SCurve) + 1);
-    curvePresetCombo_.addItem("Exp", static_cast<int>(magda::CurvePreset::Exponential) + 1);
-    curvePresetCombo_.addItem("Log", static_cast<int>(magda::CurvePreset::Logarithmic) + 1);
-    curvePresetCombo_.setTextWhenNothingSelected("Preset");
     curvePresetCombo_.setJustificationType(juce::Justification::centredLeft);
-    curvePresetCombo_.setLookAndFeel(&DeviceControlLookAndFeel::getInstance());
-    curvePresetCombo_.onChange = [this]() {
-        int id = curvePresetCombo_.getSelectedId();
-        if (id > 0) {
-            auto preset = static_cast<magda::CurvePreset>(id - 1);
-            curveEditor_.loadPreset(preset);
-            // Sync external editor if open
-            if (curveEditorWindow_ && curveEditorWindow_->isVisible()) {
-                curveEditorWindow_->getCurveEditor().setModInfo(curveEditor_.getModInfo());
-            }
-            if (onCurveChanged) {
-                onCurveChanged();
-            }
-        }
+    curvePresetCombo_.onPresetChanged = [this]() {
+        if (curveEditorWindow_)
+            curveEditorWindow_->getPresetCombo().followUserPreset(curvePresetCombo_);
     };
     controlsPage_.addChildComponent(curvePresetCombo_);
 
@@ -377,9 +382,8 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
                                                            BinaryData::save_svgSize);
     savePresetButton_->setNormalColor(ActiveTheme::DEVICE_DIM);
     savePresetButton_->setHoverColor(ActiveTheme::DEVICE_TEXT);
-    savePresetButton_->onClick = []() {
-        // TODO: Show save preset dialog
-    };
+    savePresetButton_->setTooltip("Save the curve as a preset.");
+    savePresetButton_->onClick = [this]() { curvePresetCombo_.showSaveDialog(); };
     controlsPage_.addChildComponent(savePresetButton_.get());
 
     // Sync toggle: lit while the rate follows the tempo.
@@ -402,6 +406,7 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
         if (safeThis)
             safeThis->resized();  // Re-layout
     };
+    syncToggle_.setTooltip("Sync: the rate follows the tempo. Free: the rate is in Hz.");
     controlsPage_.addAndMakeVisible(syncToggle_);
 
     // Sync division stepped slider — N musical divisions, indexed 0..N-1.
@@ -426,6 +431,8 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
     };
     syncDivisionSlider_.setRightClickEditsText(false);
     syncDivisionSlider_.onRightClicked = [this]() { showRateSliderContextMenu(); };
+    syncDivisionSlider_.setTooltip("Rate: the length of one cycle in bars or beats. Drag up or "
+                                   "down. Right-click for its automation lane.");
     controlsPage_.addChildComponent(syncDivisionSlider_);  // Shown when sync is on
 
     // Rate slider
@@ -440,6 +447,8 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
     };
     rateSlider_.setRightClickEditsText(false);
     rateSlider_.onRightClicked = [this]() { showRateSliderContextMenu(); };
+    rateSlider_.setTooltip("Rate: cycles per second. Drag up or down, or Alt-click to type. "
+                           "Right-click for its automation lane.");
     controlsPage_.addAndMakeVisible(rateSlider_);
     updateRateAutomationTarget();
 
@@ -472,6 +481,8 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
             }
         }
     };
+    triggerModeCombo_.setTooltip("Trigger: what starts the modulator again. Free: nothing. "
+                                 "Transport: playback. MIDI: a note. Audio: a sudden sound.");
     controlsPage_.addAndMakeVisible(triggerModeCombo_);
 
     // Audio attack slider (shown only when trigger mode = Audio)
@@ -486,6 +497,8 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
             onAudioAttackChanged(currentMod_.audioAttackMs);
         }
     };
+    audioAttackSlider_.setTooltip("Attack: how fast the audio trigger follows a rising level. Drag "
+                                  "up or down, or Alt-click to type.");
     controlsPage_.addChildComponent(audioAttackSlider_);
 
     // Audio release slider (shown only when trigger mode = Audio)
@@ -500,6 +513,8 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
             onAudioReleaseChanged(currentMod_.audioReleaseMs);
         }
     };
+    audioReleaseSlider_.setTooltip("Release: how fast the audio trigger follows a falling level. "
+                                   "Drag up or down, or Alt-click to type.");
     controlsPage_.addChildComponent(audioReleaseSlider_);
 
     delaySyncToggle_.setClickingTogglesState(true);
@@ -584,6 +599,13 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
     setupEnvTimeSlider(envReleaseSlider_, "R", 300.0,
                        [this]() -> float& { return currentMod_.envReleaseMs; });
 
+    envAttackSlider_.setTooltip(
+        "Attack: the time to reach the full level. Drag up or down, or Alt-click to type.");
+    envDecaySlider_.setTooltip(
+        "Decay: the time to fall to the sustain level. Drag up or down, or Alt-click to type.");
+    envReleaseSlider_.setTooltip("Release: the time to fall to zero after the note ends. Drag up "
+                                 "or down, or Alt-click to type.");
+
     envSustainSlider_.setRange(0.0, 1.0, 0.01);
     envSustainSlider_.setValue(0.7, juce::dontSendNotification);
     device_controls::styleValue(envSustainSlider_);
@@ -592,6 +614,8 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
         currentMod_.envSustain = static_cast<float>(value);
         fireEnvelopeChanged();
     };
+    envSustainSlider_.setTooltip(
+        "Sustain: the level while the note is held. Drag up or down, or Alt-click to type.");
     controlsPage_.addChildComponent(envSustainSlider_);
 
     auto setupCurveSlider = [this](TextSlider& s, const juce::String& tag,
@@ -614,6 +638,10 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
     setupCurveSlider(envReleaseCurveSlider_, "R crv",
                      [this]() -> float& { return currentMod_.envReleaseCurve; });
 
+    envAttackCurveSlider_.setTooltip("Bends the attack. Drag up or down, or Alt-click to type.");
+    envDecayCurveSlider_.setTooltip("Bends the decay. Drag up or down, or Alt-click to type.");
+    envReleaseCurveSlider_.setTooltip("Bends the release. Drag up or down, or Alt-click to type.");
+
     // Random modulator controls (shown only when type == Random)
     controlsPage_.addChildComponent(randomDisplay_);
 
@@ -623,6 +651,8 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
         currentMod_.randomType = index;
         fireRandomChanged();
     };
+    randomTypeChoice_.setHelp(
+        "Random: a new value at each step. Noise: a value that always moves.");
     controlsPage_.addChildComponent(randomTypeChoice_);
 
     // Random 0..1 sliders fold their label into the value text (e.g. "Shp 0.50").
@@ -644,6 +674,12 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
                       [this]() -> float& { return currentMod_.randomSmooth; });
     setupRandomSlider(randomStepDepthSlider_, "Stp",
                       [this]() -> float& { return currentMod_.randomStepDepth; });
+    randomShapeSlider_.setTooltip("Shape: 0 holds each value until the next one. 1 slides to it. "
+                                  "Drag up or down, or Alt-click to type.");
+    randomSmoothSlider_.setTooltip(
+        "Smooth: rounds the movement between values. Drag up or down, or Alt-click to type.");
+    randomStepDepthSlider_.setTooltip(
+        "Step: how far each new value can move. Drag up or down, or Alt-click to type.");
 
     // Advanced settings button
     advancedButton_ = std::make_unique<magda::SvgButton>("Advanced", BinaryData::settings_nobg_svg,
@@ -654,6 +690,7 @@ ModulatorEditorPanel::ModulatorEditorPanel() {
         if (onAdvancedClicked)
             onAdvancedClicked();
     };
+    advancedButton_->setTooltip("Choose the source of the MIDI or audio trigger.");
     controlsPage_.addAndMakeVisible(advancedButton_.get());
 
     // The Links tab: the link list scrolls when it outgrows the panel.
@@ -1108,6 +1145,7 @@ void ModulatorEditorPanel::updateFromMod() {
         auto* modInfo = liveModForEditing();
         curveEditor_.setModInfo(modInfo);
         curveEditor_.setUndoTarget(ownerDevicePath_, selectedModIndex_);
+        curvePresetCombo_.syncSelection();
         // Mirror the loop region in the inline preview so it's visible without
         // opening the external editor.
         curveEditor_.setShowLoopRegion(currentMod_.useLoopRegion);
@@ -1657,6 +1695,17 @@ bool ModulatorEditorPanel::keyPressed(const juce::KeyPress& key) {
     return key == juce::KeyPress::returnKey;
 }
 
+juce::String ModulatorEditorPanel::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (tabBounds(kNameTab).contains(at))
+        return "The controls of the modulator. Double-click to rename it.";
+    if (tabBounds(kNoteTab).contains(at))
+        return "Note: how the note that starts the modulator changes it.";
+    if (tabBounds(kLinksTab).contains(at))
+        return "Links: the parameters that the modulator changes.";
+    return {};
+}
+
 void ModulatorEditorPanel::mouseDown(const juce::MouseEvent& e) {
     for (int i = kNameTab; i <= kLinksTab; ++i) {
         if (tabBounds(i).contains(e.getPosition())) {
@@ -1929,13 +1978,7 @@ void ModulatorEditorPanel::updateModMatrix() {
         row.bipolar = link.bipolar;
         row.enabled = link.enabled;
 
-        if (link.target.kind == magda::ControlTarget::Kind::ModParam) {
-            row.paramName = magda::getDisplayNameForTarget(link.target);
-        } else if (paramNameResolver_) {
-            row.paramName = paramNameResolver_(link.target.deviceId(), link.target.paramIndex);
-        } else {
-            row.paramName = "Unresolved parameter";
-        }
+        row.paramName = magda::getDisplayNameForTarget(link.target);
 
         rows.push_back(row);
     }

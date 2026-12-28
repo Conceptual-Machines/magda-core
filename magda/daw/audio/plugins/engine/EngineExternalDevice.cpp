@@ -690,7 +690,7 @@ void EngineExternalDevice::prepare(const magda::engine::RenderContext& context) 
 
     // What the plugin writes. Channels past this still hold what was copied
     // in, so the chain is filled from this count and not the processed width.
-    outputChannels_ = std::max(1, totalOutputs);
+    outputChannels_ = totalOutputs;
 
     // Wide enough for either path.
     channels_.assign(static_cast<std::size_t>(std::max(processChannels_, context.numChannels)),
@@ -973,6 +973,10 @@ void EngineExternalDevice::processThroughScratch(magda::engine::DeviceBlock& blo
     processPluginBlock(audio);
     writeExtraOutputs(block, audio, numSamples);
 
+    // A MIDI effect with no audio outputs leaves the chain's audio as it came.
+    if (outputChannels_ == 0)
+        return;
+
     for (int channel = 0; channel < destChannels; ++channel) {
         auto* destination = block.audio.getChannelPointer(static_cast<std::size_t>(channel));
 
@@ -1135,6 +1139,19 @@ void EngineExternalDevice::whileUnprepared(const std::function<void()>& change) 
     change();
     if (prepared_)
         instance_->prepareToPlay(sampleRate_, preparedBlockSize_);
+}
+
+void EngineExternalDevice::unprepareFor(const std::function<void()>& change) {
+    const juce::ScopedLock lock(instance_->getCallbackLock());
+    if (prepared_)
+        instance_->releaseResources();
+    prepared_ = false;
+    change();
+}
+
+void EngineExternalDevice::playOnly(const std::vector<magda::ClipId>& clips) {
+    if (attachment_ != nullptr)
+        attachment_->playOnly(clips);
 }
 
 void EngineExternalDevice::hideEditor() {

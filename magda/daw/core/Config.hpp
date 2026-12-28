@@ -109,35 +109,6 @@ class Config {
         return maxZoomLevel;
     }
 
-    // Zoom Sensitivity Configuration
-    double getZoomInSensitivity() const {
-        return zoomInSensitivity;
-    }
-    void setZoomInSensitivity(double sensitivity) {
-        zoomInSensitivity = sensitivity;
-    }
-
-    double getZoomOutSensitivity() const {
-        return zoomOutSensitivity;
-    }
-    void setZoomOutSensitivity(double sensitivity) {
-        zoomOutSensitivity = sensitivity;
-    }
-
-    double getZoomInSensitivityShift() const {
-        return zoomInSensitivityShift;
-    }
-    void setZoomInSensitivityShift(double sensitivity) {
-        zoomInSensitivityShift = sensitivity;
-    }
-
-    double getZoomOutSensitivityShift() const {
-        return zoomOutSensitivityShift;
-    }
-    void setZoomOutSensitivityShift(double sensitivity) {
-        zoomOutSensitivityShift = sensitivity;
-    }
-
     // Transport Display Configuration
     bool getTransportShowBothFormats() const {
         return transportShowBothFormats;
@@ -254,6 +225,22 @@ class Config {
     }
     void setBottomPanelHeight(int height) {
         bottomPanelHeight = height;
+    }
+
+    /** @brief Width dragged for the aux section beside the master (0 = automatic). */
+    int getAuxSectionWidth() const {
+        return auxSectionWidth;
+    }
+    void setAuxSectionWidth(int width) {
+        auxSectionWidth = width;
+    }
+
+    /** @brief Height dragged for the Arrangement's aux section (0 = automatic). */
+    int getAuxSectionHeight() const {
+        return auxSectionHeight;
+    }
+    void setAuxSectionHeight(int height) {
+        auxSectionHeight = height;
     }
 
     // Panel tab layout, restored by PanelController on startup. Content types
@@ -1671,12 +1658,6 @@ class Config {
     double minZoomLevel = 0.01;
     double maxZoomLevel = 1.0e6;  ///< Tens of pixels per sample at any tempo.
 
-    // Zoom sensitivity settings
-    double zoomInSensitivity = 25.0;       // Normal zoom-in sensitivity
-    double zoomOutSensitivity = 40.0;      // Normal zoom-out sensitivity
-    double zoomInSensitivityShift = 8.0;   // Shift+zoom-in sensitivity (more aggressive)
-    double zoomOutSensitivityShift = 8.0;  // Shift+zoom-out sensitivity (more aggressive)
-
     // Transport display settings
     bool transportShowBothFormats = false;  // Show both bars/beats and seconds
 
@@ -1704,6 +1685,8 @@ class Config {
     int leftPanelWidth = 0;
     int rightPanelWidth = 0;
     int bottomPanelHeight = 0;
+    int auxSectionWidth = 0;   // 0 = automatic
+    int auxSectionHeight = 0;  // 0 = automatic
 
     // Panel tab layout (empty = use getDefaultPanelStates())
     PanelTabsConfig leftPanelTabs;
@@ -1717,7 +1700,7 @@ class Config {
     bool duplicateLoopGrows = true;
 
     // Tooltip settings
-    bool showTooltips = true;  // Enabled by default — disable via config
+    bool showTooltips = false;  // Off by default: the info line shows the same text
     bool showInfoLine = true;
 
     // Auto-monitor settings

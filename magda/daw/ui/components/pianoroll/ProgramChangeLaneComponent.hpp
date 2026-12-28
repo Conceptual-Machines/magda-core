@@ -24,7 +24,7 @@ juce::String programChangeLabel(const MidiProgramChangeData& change);
  * Delete removes the selected one. Dragging the line between two blocks sets where the first
  * ends. A click anywhere else adds a change there.
  */
-class ProgramChangeLaneComponent : public juce::Component {
+class ProgramChangeLaneComponent : public juce::Component, public juce::TooltipClient {
   public:
     ProgramChangeLaneComponent();
 
@@ -43,6 +43,7 @@ class ProgramChangeLaneComponent : public juce::Component {
     }
 
     void paint(juce::Graphics& g) override;
+    juce::String getTooltip() override;
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;

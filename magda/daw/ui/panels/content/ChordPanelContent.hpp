@@ -34,7 +34,7 @@ class ChordBlockComponent;
 /**
  * @brief Toggleable scale block — click to select/deselect for suggestion filtering
  */
-class ScaleBlockComponent : public juce::Component {
+class ScaleBlockComponent : public juce::Component, public juce::SettableTooltipClient {
   public:
     explicit ScaleBlockComponent(magda::music::ScaleWithChords scale);
 
@@ -67,6 +67,9 @@ class ScaleBlockComponent : public juce::Component {
 class ScaleChordsPopup : public juce::Component {
   public:
     ScaleChordsPopup(magda::music::ScaleWithChords scale);
+
+    std::function<void(const magda::music::Chord&)> onChordPressed;
+    std::function<void()> onChordReleased;
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -113,7 +116,7 @@ using AIProgression = magda::daw::audio::MidiChordEnginePlugin::AIProgression;
 /**
  * @brief Expandable scale row for the browse view — shows scale name, expands to chord blocks
  */
-class BrowseScaleRowComponent : public juce::Component {
+class BrowseScaleRowComponent : public juce::Component, public juce::SettableTooltipClient {
   public:
     explicit BrowseScaleRowComponent(magda::music::ScaleWithChords scale);
 

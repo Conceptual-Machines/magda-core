@@ -1720,6 +1720,50 @@ void WaveformGridComponent::mouseUp(const juce::MouseEvent& event) {
     }
 }
 
+juce::String WaveformGridComponent::getTooltip() {
+    const auto* clip = getClip();
+    if (clip == nullptr || !clip->isAudio() ||
+        magda::audioEventRef(*clip).sourceFilePath().isEmpty())
+        return {};
+
+    const auto at = getMouseXYRelative();
+    if (const auto label = findLabelAt(at); label.index >= 0) {
+        if (label.part == LabelPart::Body)
+            return "Drag to move the label. Double-click to delete it. Right-click for its menu.";
+        return "Drag to change the length of the label.";
+    }
+    const int takes = static_cast<int>(clip->audio().takes.size());
+    if (takes > 1 && clip->takesExpanded &&
+        takeLaneAtY(at.y, computeWaveformLayout(*clip), takes) >= 0)
+        return "Click a take to use it. Drag across a take to use only that part. Right-click for "
+               "the menu.";
+
+    const bool inside = isInsideWaveform(at.x, *clip);
+    if (placesLabels() && inside)
+        return "Label: click to add a label. Drag to give it a length.";
+    if (warpMode_ && findMarkerAtPixel(at.x) >= 0)
+        return "Drag to stretch the audio at the warp marker. Alt-drag to move the marker without "
+               "stretching. Double-click to delete it.";
+    if (placesMarkers() && inside)
+        return "Marker: click to add a warp marker. Shift-drag up or down to zoom.";
+
+    const bool araPlayed = magda::araPluginForClip(editingClipId_).has_value();
+    if (isNearPhaseMarker(at.x, *clip) && !araPlayed)
+        return "Phase: drag to change where in the loop the clip starts.";
+    // Inside the waveform, Shift zooms even at an edge.
+    const bool stretches = !araPlayed && !inside;
+    if (isNearLeftEdge(at.x, *clip))
+        return stretches ? "Drag to change where the clip starts. Shift-drag to stretch the clip."
+                         : "Drag to change where the clip starts.";
+    if (isNearRightEdge(at.x, *clip) && !clip->loopEnabled)
+        return "Drag to change where the clip ends.";
+    if (isNearRightEdge(at.x, *clip) && stretches)
+        return "Shift-drag to stretch the clip.";
+    if (inside)
+        return "Drag up or down to zoom. Right-click for the menu.";
+    return {};
+}
+
 void WaveformGridComponent::mouseMove(const juce::MouseEvent& event) {
     if (editingClipId_ == magda::INVALID_CLIP_ID) {
         setMouseCursor(juce::MouseCursor::NormalCursor);

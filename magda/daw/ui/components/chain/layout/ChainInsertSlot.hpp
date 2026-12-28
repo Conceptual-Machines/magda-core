@@ -32,8 +32,9 @@ inline constexpr int kStripWidth = 12;
 inline constexpr int kOpenWidth = 16;
 /// How far past a gap into each device the gap's hover zone reaches.
 inline constexpr int kEdgeReach = 6;
-/// The hover zone along the first device's left edge, where there is no gap.
-inline constexpr int kFirstEdgeReach = 8;
+/// The first device has no gap before it: its zone is the margin left of the chain and its edge.
+inline constexpr int kFirstLeadIn = 8;
+inline constexpr int kFirstEdgeReach = 12;
 inline constexpr int kStripInset = 10;
 }  // namespace chain_insert
 
@@ -50,7 +51,7 @@ inline ChainInsertSlot chainInsertSlotAt(std::span<const juce::Rectangle<int>> n
     const int top = juce::jmax(left.getY(), right.getY());
     const int bottom = juce::jmin(left.getBottom(), right.getBottom());
     const int stripX = i == 0 ? right.getX() : (left.getRight() + right.getX()) / 2;
-    const int openStart = i == 0 ? right.getX() : left.getRight() - kEdgeReach;
+    const int openStart = i == 0 ? right.getX() - kFirstLeadIn : left.getRight() - kEdgeReach;
     const int openEnd = right.getX() + kOpenWidth + (i == 0 ? kFirstEdgeReach : kEdgeReach);
     return {
         static_cast<int>(i),
@@ -62,7 +63,8 @@ inline ChainInsertSlot chainInsertSlotAt(std::span<const juce::Rectangle<int>> n
  * @brief The slot under @p point among @p nodes, its gap closed.
  *
  * A gap's zone is the gap and the edges of the devices beside it; before the first device it is
- * that device's left edge. The zone starts below the device headers, where a drag starts.
+ * the margin beside it and that device's left edge. The zone starts below the device headers, where
+ * a drag starts.
  */
 inline std::optional<ChainInsertSlot> findChainInsertSlot(
     std::span<const juce::Rectangle<int>> nodes, juce::Point<int> point, int headerHeight) {
@@ -74,6 +76,19 @@ inline std::optional<ChainInsertSlot> findChainInsertSlot(
             return slot;
     }
     return std::nullopt;
+}
+
+/**
+ * @brief Whether @p point, in the container's coordinates, is on the part of it in view.
+ *
+ * Scrolled, the container runs on under whatever sits beside its view. The margin left of the view
+ * counts only while the container's left end is in view.
+ */
+inline bool isChainPointInView(juce::Rectangle<int> view, juce::Point<int> containerPosition,
+                               juce::Point<int> point) {
+    const bool atStart = containerPosition.x >= view.getX();
+    return view.withTrimmedLeft(atStart ? -chain_insert::kFirstLeadIn : 0)
+        .contains(point + containerPosition);
 }
 
 /** @brief Slot @p index again, from @p nodes laid out with its gap open; none past the end. */

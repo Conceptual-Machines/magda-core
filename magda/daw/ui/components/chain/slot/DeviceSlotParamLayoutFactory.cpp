@@ -13,6 +13,7 @@
 namespace magda::daw::ui {
 
 std::unique_ptr<DeviceParamLayout> createDeviceSlotParamLayout(const DeviceSlotTraits& traits,
+                                                               bool internalDevice,
                                                                std::span<const int> excludedSlots) {
     if (traits.isFaust || traits.isFaustInstrument) {
         return std::make_unique<FaustDeviceLayout>();
@@ -32,7 +33,9 @@ std::unique_ptr<DeviceParamLayout> createDeviceSlotParamLayout(const DeviceSlotT
             spec->knobLabels, spec->knobPageNames);
     }
 
-    return std::make_unique<StandardDeviceLayout>();
+    return std::make_unique<StandardDeviceLayout>(internalDevice
+                                                      ? StandardDeviceLayout::kCellsPerRow
+                                                      : StandardDeviceLayout::kPluginCellsPerRow);
 }
 
 }  // namespace magda::daw::ui

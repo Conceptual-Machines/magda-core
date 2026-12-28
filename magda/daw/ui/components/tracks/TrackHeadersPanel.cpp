@@ -38,6 +38,7 @@
 #include "../automation/AutomationLaneComponent.hpp"
 #include "../automation/AutomationMenu.hpp"
 #include "../chain/ChainNodePathDrag.hpp"
+#include "../chain/PluginDrop.hpp"
 #include "../common/InternalFileDrag.hpp"
 #include "../common/MasterSpeakerButton.hpp"
 #include "../common/MidiActivityLed.hpp"
@@ -200,7 +201,7 @@ class MidiActivityIndicator : public juce::Component {
 };
 
 // Session mode indicator button — shows resume icon, orange when track is in session mode
-class SessionModeButton : public juce::Component {
+class SessionModeButton : public juce::Component, public juce::TooltipClient {
   public:
     SessionModeButton() {
         resumeDrawable_ =
@@ -236,6 +237,11 @@ class SessionModeButton : public juce::Component {
             ActiveTheme::applyToSvgIcon(*themedIcon);
             themedIcon->drawWithin(g, iconArea, juce::RectanglePlacement::centred, 1.0f);
         }
+    }
+
+    /// The button is blank while the track plays the arrangement.
+    juce::String getTooltip() override {
+        return inSession_ ? tr("tracks.back_to_arrangement.tooltip") : juce::String();
     }
 
     std::function<void()> onClick;
@@ -366,7 +372,7 @@ TrackHeadersPanel::TrackHeader::TrackHeader(const juce::String& trackName) : nam
     // Automation button
     automationButton = std::make_unique<SvgButton>("Automation", BinaryData::automation_svg,
                                                    BinaryData::automation_svgSize);
-    automationButton->setTooltip(tr("tracks.automation"));
+    automationButton->setTooltip(tr("tracks.automation.tooltip"));
     automationButton->setEnabled(true);
     automationButton->setColour(juce::TextButton::buttonColourId,
                                 ActiveTheme::getColour(ActiveTheme::SURFACE));
@@ -384,6 +390,7 @@ TrackHeadersPanel::TrackHeader::TrackHeader(const juce::String& trackName) : nam
     volumeLabel->setRange(MIN_DB, MAX_DB, 0.0);  // -60 to +6 dB, default 0 dB
     volumeLabel->setFillProportionMapper(level_meter_scale::dbFillProportion);
     volumeLabel->setValue(gainToDb(volume), juce::dontSendNotification);
+    volumeLabel->setTooltip(tr("tracks.volume.tooltip"));
 
     masterPeakLabel = std::make_unique<juce::Label>("masterPeak", "-inf");
     masterPeakLabel->setColour(juce::Label::textColourId,
@@ -396,6 +403,7 @@ TrackHeadersPanel::TrackHeader::TrackHeader(const juce::String& trackName) : nam
     panLabel = std::make_unique<DraggableValueLabel>(DraggableValueLabel::Format::Pan);
     panLabel->setRange(-1.0, 1.0, 0.0);  // -1 (L) to +1 (R), default center
     panLabel->setValue(pan, juce::dontSendNotification);
+    panLabel->setTooltip(tr("tracks.pan.tooltip"));
 
     // Collapse button for groups (chevron indicator)
     collapseButton =
@@ -405,6 +413,7 @@ TrackHeadersPanel::TrackHeader::TrackHeader(const juce::String& trackName) : nam
     collapseButton->setColour(juce::DrawableButton::backgroundOnColourId,
                               juce::Colours::transparentBlack);
     collapseButton->setEdgeIndent(1);
+    collapseButton->setTooltip(tr("tracks.show_children.tooltip"));
 
     // Input type selector (hidden, kept for internal state)
     inputTypeSelector = std::make_unique<InputTypeSelector>();
@@ -480,12 +489,7 @@ TrackHeadersPanel::TrackHeadersPanel(AudioEngine* audioEngine) : audioEngine_(au
     setSize(TRACK_HEADER_WIDTH, 400);
     setWantsKeyboardFocus(true);
     addMouseListener(this, true);  // Receive child clicks for track selection
-    roleHoverListener_.onChange = [safe = juce::Component::SafePointer(this)] {
-        juce::MessageManager::callAsync([safe] {
-            if (safe != nullptr)
-                safe->refreshRoleHover();
-        });
-    };
+    roleHoverListener_.onCheck = [this] { return refreshRoleHover(); };
 
     // Register as TrackManager listener
     TrackManager::getInstance().addListener(this);
@@ -968,6 +972,7 @@ void TrackHeadersPanel::tracksChanged() {
         header->roleIcon->setTrack(trackId, track->role);
         addChildComponent(*header->roleIcon);
         header->nameLabel->addMouseListener(&roleHoverListener_, true);
+        header->roleIcon->setShowsEmptySlot(false);
         header->roleIcon->addMouseListener(&roleHoverListener_, false);
         if (header->isMaster) {
             addChildComponent(*header->muteButton);
@@ -2301,6 +2306,7 @@ void TrackHeadersPanel::rebuildSendLabels(TrackHeader& header, TrackId trackId) 
             });
         };
 
+        label->setTooltip(tr("tracks.header_send.tooltip"));
         addChildComponent(*label);  // Hidden by default, layout will show if space allows
         header.sendLabels.push_back(std::move(label));
     }
@@ -2796,20 +2802,24 @@ void TrackHeadersPanel::layoutControlArea(TrackHeader& header, juce::Rectangle<i
     header.midiOutputSelector->setReadOnly(extRouting.present, extRouting.midiOut);
 }
 
-void TrackHeadersPanel::refreshRoleHover() {
+bool TrackHeadersPanel::refreshRoleHover() {
     bool moved = false;
+    bool over = false;
     for (auto& header : trackHeaders) {
-        const bool hovered =
+        const bool overName =
             !header->isChordTrack && !header->isSeparator &&
             (header->nameLabel->isMouseOver(true) || header->roleIcon->isMouseOver(true));
+        over = over || overName;
+        const bool hovered = header->roleIcon->pointerRestsAtSlot(overName, kRoleIconSize);
         if (hovered == header->roleHovered)
             continue;
         header->roleHovered = hovered;
-        header->roleIcon->setAlwaysShowsEmptySlot(hovered);
+        header->roleIcon->setShowsEmptySlot(hovered);
         moved = true;
     }
     if (moved)
         updateTrackHeaderLayout();
+    return over;
 }
 
 void TrackHeadersPanel::updateTrackHeaderLayout() {
@@ -2917,9 +2927,10 @@ void TrackHeadersPanel::updateTrackHeaderLayout() {
                 auto slot = nameRow.removeFromLeft(
                     roleShows ? kRoleIconSize
                               : juce::jmax(2, kNameIndent - (header.isGroup ? 3 : edge)));
+                // Shown, it fills the row: a gap above or below it would be over neither.
                 if (roleSlot)
-                    header.roleIcon->setBounds(
-                        slot.withSizeKeepingCentre(slot.getWidth(), kRoleIconSize));
+                    header.roleIcon->setBounds(slot.withSizeKeepingCentre(
+                        slot.getWidth(), roleShows ? slot.getHeight() : kRoleIconSize));
                 header.roleIcon->setVisible(roleSlot);
                 // The label covers the gap after the icon, so a still pointer stays over one of
                 // them.
@@ -2978,6 +2989,19 @@ AutomationLaneId TrackHeadersPanel::findLaneResizeHandleAt(juce::Point<int> pos)
         }
     }
     return INVALID_AUTOMATION_LANE_ID;
+}
+
+juce::String TrackHeadersPanel::getTooltip() {
+    const auto at = getMouseXYRelative();
+    if (findLaneResizeHandleAt(at) != INVALID_AUTOMATION_LANE_ID)
+        return tr("tracks.lane_height.tooltip");
+    int index = 0;
+    if (isResizeHandleArea(at, index))
+        return tr("tracks.height.tooltip");
+    for (int i = 0; i < static_cast<int>(trackHeaders.size()); ++i)
+        if (getTrackHeaderArea(i).contains(at))
+            return tr("tracks.header.tooltip");
+    return tr("tracks.empty.tooltip");
 }
 
 void TrackHeadersPanel::mouseDown(const juce::MouseEvent& event) {
@@ -4395,9 +4419,11 @@ void TrackHeadersPanel::itemDropped(const SourceDetails& details) {
     if (targetIndex >= 0 && targetIndex < static_cast<int>(visibleTrackIds_.size())) {
         // Dropped on existing track header → add plugin to that track
         TrackId trackId = visibleTrackIds_[targetIndex];
-        auto cmd = std::make_unique<AddDeviceToTrackCommand>(trackId, device);
-        UndoManager::getInstance().executeCommand(std::move(cmd));
-        TrackManager::getInstance().setSelectedTrack(trackId);
+        if (!daw::ui::warnIfDeviceRefused(ChainNodePath::trackLevel(trackId), device)) {
+            auto cmd = std::make_unique<AddDeviceToTrackCommand>(trackId, device);
+            UndoManager::getInstance().executeCommand(std::move(cmd));
+            TrackManager::getInstance().setSelectedTrack(trackId);
+        }
 
         DBG("Dropped plugin on track header: " << juce::String(device.name) << " -> track "
                                                << trackId);

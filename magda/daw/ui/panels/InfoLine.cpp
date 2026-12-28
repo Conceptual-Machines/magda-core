@@ -81,9 +81,6 @@ void InfoLine::showHelpFor(juce::Component* component) {
     // The floating tooltip lands under the mouse when it pops up; it is not a new hover.
     if (dynamic_cast<juce::TooltipWindow*>(component) != nullptr)
         return;
-    if (component == hovered_.getComponent())
-        return;
-    hovered_ = component;
 
     // The first component carrying a tooltip or a command speaks for everything inside it.
     juce::String tooltip;
@@ -111,10 +108,13 @@ void InfoLine::showHelpFor(juce::Component* component) {
         description = tooltip;
     }
 
+    description = description.replaceCharacters("\r\n", "  ");
+
+    // Runs on every mouse move, since one component can paint regions with their own help.
     if (name == name_ && description == description_ && shortcut == shortcut_)
         return;
     name_ = name;
-    description_ = description.replaceCharacters("\r\n", "  ");
+    description_ = description;
     shortcut_ = shortcut;
     restartScroll();
     repaint();

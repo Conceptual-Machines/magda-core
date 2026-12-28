@@ -48,6 +48,8 @@ double MidiFileWriter::appendClipInRange(juce::MidiMessageSequence& seq,
     }
 
     for (const auto& note : notes) {
+        if (note.muted)
+            continue;
         const double startTick = toTick(note.startBeat);
         const double endTick = toTick(note.startBeat + note.lengthBeats);
         if (startTick >= rangeEndTick || endTick <= 0.0)
@@ -135,6 +137,8 @@ bool MidiFileWriter::writeToFile(const juce::File& outFile, const std::vector<Mi
 
     // Notes
     for (const auto& note : notes) {
+        if (note.muted)
+            continue;
         double startTick = beatsToTicks(note.startBeat);
         double endTick = beatsToTicks(note.startBeat + note.lengthBeats);
 

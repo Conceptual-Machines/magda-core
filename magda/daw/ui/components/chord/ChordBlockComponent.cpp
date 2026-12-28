@@ -15,6 +15,7 @@
 namespace magda::daw::ui {
 
 ChordBlockComponent::ChordBlockComponent(magda::music::Chord chord) : chord_(std::move(chord)) {
+    setTooltip("Click to hear the chord. Drag it to a track to add it.");
     setName("ChordBlock");
     setRepaintsOnMouseActivity(true);
 }

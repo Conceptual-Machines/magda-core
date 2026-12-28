@@ -52,7 +52,6 @@ void wireDeviceModMacroLinkCallbacks(LinkTarget& target, const DeviceLinkCallbac
         auto nodePath = currentDeviceLinkNodePath(context);
         auto activeModSelection = magda::LinkModeManager::getInstance().getModInLinkMode();
         if (activeModSelection.isValid() && activeModSelection.parentPath == nodePath) {
-            magda::TrackManager::getInstance().setModTarget(nodePath, modIndex, target);
             magda::TrackManager::getInstance().setModLinkAmount(nodePath, modIndex, target, amount);
             updateDeviceLinkModsPanel(context);
             if (context.expandModPanelForDirectLink)
@@ -62,14 +61,15 @@ void wireDeviceModMacroLinkCallbacks(LinkTarget& target, const DeviceLinkCallbac
         } else if (activeModSelection.isValid() &&
                    activeModSelection.parentPath.getType() == magda::ChainNodeType::Track) {
             const auto ownerPath = modulationOwnerPathForSelection(activeModSelection.parentPath);
-            magda::TrackManager::getInstance().setModTarget(ownerPath, modIndex, target);
             magda::TrackManager::getInstance().setModLinkAmount(ownerPath, modIndex, target,
                                                                 amount);
         } else if (activeModSelection.isValid()) {
-            magda::TrackManager::getInstance().setModTarget(activeModSelection.parentPath, modIndex,
-                                                            target);
             magda::TrackManager::getInstance().setModLinkAmount(activeModSelection.parentPath,
                                                                 modIndex, target, amount);
+        } else {
+            // The parameter's own menu, outside link mode: it offers this device's modifiers.
+            magda::TrackManager::getInstance().setModLinkAmount(nodePath, modIndex, target, amount);
+            updateDeviceLinkModsPanel(context);
         }
 
         updateDeviceLinkParamModulation(context);
@@ -83,9 +83,10 @@ void wireDeviceModMacroLinkCallbacks(LinkTarget& target, const DeviceLinkCallbac
     };
 
     target.onRackModUnlinked = [context](int modIndex, magda::ControlTarget target) {
-        auto rackPath = nearestRackPathForDevicePath(currentDeviceLinkNodePath(context));
-        if (rackPath.isValid())
-            magda::TrackManager::getInstance().removeModLink(rackPath, modIndex, std::move(target));
+        auto ownerPath = enclosingModulationOwner(currentDeviceLinkNodePath(context));
+        if (ownerPath.isValid())
+            magda::TrackManager::getInstance().removeModLink(ownerPath, modIndex,
+                                                             std::move(target));
         updateDeviceLinkParamModulation(context);
         updateDeviceLinkModsPanel(context);
     };
@@ -181,9 +182,9 @@ void wireDeviceModMacroLinkCallbacks(LinkTarget& target, const DeviceLinkCallbac
     };
 
     target.onRackMacroLinked = [context](int macroIndex, magda::ControlTarget target) {
-        auto rackPath = nearestRackPathForDevicePath(currentDeviceLinkNodePath(context));
-        if (rackPath.isValid())
-            magda::TrackManager::getInstance().setMacroTarget(rackPath, macroIndex,
+        auto ownerPath = enclosingModulationOwner(currentDeviceLinkNodePath(context));
+        if (ownerPath.isValid())
+            magda::TrackManager::getInstance().setMacroTarget(ownerPath, macroIndex,
                                                               std::move(target));
         updateDeviceLinkParamModulation(context);
     };
@@ -198,9 +199,9 @@ void wireDeviceModMacroLinkCallbacks(LinkTarget& target, const DeviceLinkCallbac
     };
 
     target.onRackMacroUnlinked = [context](int macroIndex, magda::ControlTarget target) {
-        auto rackPath = nearestRackPathForDevicePath(currentDeviceLinkNodePath(context));
-        if (rackPath.isValid())
-            magda::TrackManager::getInstance().removeMacroLink(rackPath, macroIndex,
+        auto ownerPath = enclosingModulationOwner(currentDeviceLinkNodePath(context));
+        if (ownerPath.isValid())
+            magda::TrackManager::getInstance().removeMacroLink(ownerPath, macroIndex,
                                                                std::move(target));
         updateDeviceLinkParamModulation(context);
         updateDeviceLinkMacroPanel(context);

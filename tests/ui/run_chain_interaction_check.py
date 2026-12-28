@@ -8,6 +8,7 @@ is a base class, so testing new derived components against stale objects is unsa
 """
 import argparse
 import json
+import os
 import shlex
 import subprocess
 import tempfile
@@ -64,7 +65,13 @@ def main():
         # App-only functions depend on its entry point; the check doesn't use them.
         link.append("-Wl,-dead_strip")
         subprocess.run(link, cwd=build, check=True)
-        subprocess.run([str(executable)], check=True)
+        # The check saves presets; keep them and the media database out of the user's folders.
+        folders = {"MAGDA_DATA_DIR": temporary / "data", "MAGDA_PRESETS_DIR": temporary / "presets"}
+        for folder in folders.values():
+            folder.mkdir()
+        folders["MAGDA_CONFIG_FILE"] = temporary / "config.json"
+        environment = {**os.environ, **{name: str(path) for name, path in folders.items()}}
+        subprocess.run([str(executable)], check=True, env=environment)
 
 
 if __name__ == "__main__":

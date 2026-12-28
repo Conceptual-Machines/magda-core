@@ -182,6 +182,10 @@ class SettingsStrip : public juce::Component {
     /// A control only one sequencer has, after the shared ones, @p width wide.
     void addExtra(const juce::String& caption, juce::Component& control, int width);
 
+    /// Help for the control whose caption is at @p position, in this strip's coordinates: the
+    /// captions let the mouse through to the faceplate.
+    juce::String captionHelpAt(juce::Point<int> position) const;
+
     void paint(juce::Graphics& g) override;
     void resized() override;
     void lookAndFeelChanged() override;

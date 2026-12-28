@@ -12,8 +12,11 @@
 #include <vector>
 
 #include "JuceTestStateGuard.hpp"
+#include "magda/daw/audio/plugins/DeviceStateHydration.hpp"
+#include "magda/daw/audio/plugins/FaustPlugin.hpp"
 #include "magda/daw/audio/plugins/compiled/MagdaChorusCompiledPlugin.hpp"
 #include "magda/daw/core/ClipManager.hpp"
+#include "magda/daw/core/DeviceState.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/engine/AudioEngine.hpp"
 #include "magda/daw/engine/host/EngineHost.hpp"
@@ -256,6 +259,7 @@ class EngineOfflineRenderTest final : public juce::UnitTest {
         magda::test::runWithCleanJuceState([this] { testDeclaredTail(); });
         magda::test::runWithCleanJuceState([this] { testFreezeRendersUpToTheFader(); });
         magda::test::runWithCleanJuceState([this] { testStemsRenderEachTrackAlone(); });
+        magda::test::runWithCleanJuceState([this] { testRenderWaitsForACompilingPatch(); });
     }
 
   private:
@@ -466,6 +470,52 @@ class EngineOfflineRenderTest final : public juce::UnitTest {
         expectWithinAbsoluteError(stored.getMagnitude(0, 0, stored.getNumSamples()),
                                   juce::Decibels::decibelsToGain(-1.0f), 0.05f,
                                   "The render peaks near -1 dB");
+    }
+
+    void testRenderWaitsForACompilingPatch() {
+        beginTest("A render plays a device whose patch was still compiling");
+
+        magda::device_state::Doc doc;
+        doc.deviceType = magda::daw::audio::FaustPlugin::xmlTypeName;
+        // "stdfaust.lib" is named so the compile does not import the library.
+        doc.root.props.set(magda::daw::audio::kFaustDspSourceProperty,
+                           "// stdfaust.lib, offline render\nprocess = *(0.25), *(0.25);");
+        magda::DeviceInfo faust;
+        faust.id = 1;
+        faust.name = "Faust";
+        faust.pluginId = magda::daw::audio::FaustPlugin::xmlTypeName;
+        faust.format = magda::PluginFormat::Internal;
+        faust.pluginState = magda::device_state::encode(doc);
+
+        // A worker that never gets to the compile.
+        host::EngineHost engineHost;
+        auto jobs = 0;
+        engineHost.compilePatchesInBackground([&jobs](std::function<void()>) { ++jobs; });
+
+        magda::daw::audio::device_state_hydration::completeDeviceParameters(faust);
+        expect(faust.loadState == magda::DeviceLoadState::Loading && jobs == 1,
+               "The device waits for its patch");
+        // Clearing the project keeps the master fader another test moved.
+        magda::TrackManager::getInstance().setMasterVolume(1.0f);
+        auto* track = magda::TrackManager::getInstance().getTrack(
+            trackPlaying(writeSource("compiling", sine(0.8f, 441.0))));
+        expect(track != nullptr, "The track exists");
+        if (track == nullptr)
+            return;
+        track->chain.fxChainElements.emplace_back(faust);
+
+        const auto file = scratchDirectory().getChildFile("compiling_out.wav");
+        auto session = engineHost.createOfflineRenderSession(false);
+        auto task = session->createTask(requestFor(file, 32, magda::OfflineRenderDither::None));
+        expect(task != nullptr, "The render has a task");
+        if (task == nullptr)
+            return;
+        const auto result = task->run();
+        expect(result.success, "The render succeeds: " + result.error);
+
+        const auto stored = readBack(file);
+        expectWithinAbsoluteError(stored.getMagnitude(0, 0, stored.getNumSamples()), 0.2f, 1.0e-3f,
+                                  "The patch's gain is in the file");
     }
 
     void testBorrowedDeviceStartsClean() {

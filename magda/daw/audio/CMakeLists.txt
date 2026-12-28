@@ -100,6 +100,16 @@ magda_compile_faust_dsp(
     MAGDA_MARIMBA_GENERATED_CPP
 )
 magda_compile_faust_dsp(
+    "${CMAKE_CURRENT_SOURCE_DIR}/faust_dsp/compiled/synth/magda_pianoforte.dsp"
+    MagdaPianoforteDsp
+    MAGDA_PIANOFORTE_GENERATED_CPP
+)
+magda_compile_faust_dsp(
+    "${CMAKE_CURRENT_SOURCE_DIR}/faust_dsp/compiled/synth/magda_pianoforte_resonance.dsp"
+    MagdaPianoforteResonanceDsp
+    MAGDA_PIANOFORTE_RESONANCE_GENERATED_CPP
+)
+magda_compile_faust_dsp(
     "${CMAKE_CURRENT_SOURCE_DIR}/faust_dsp/compiled/drums/magda_djembe.dsp"
     MagdaDjembeDsp
     MAGDA_DJEMBE_GENERATED_CPP
@@ -249,6 +259,8 @@ add_custom_target(magda_compiled_dsps
         "${MAGDA_HAT_GENERATED_CPP}"
         "${MAGDA_TOM_GENERATED_CPP}"
         "${MAGDA_MARIMBA_GENERATED_CPP}"
+        "${MAGDA_PIANOFORTE_GENERATED_CPP}"
+        "${MAGDA_PIANOFORTE_RESONANCE_GENERATED_CPP}"
         "${MAGDA_DJEMBE_GENERATED_CPP}"
         "${MAGDA_BELL_GENERATED_CPP}"
         "${MAGDA_DELAY_GENERATED_CPP}"
@@ -277,8 +289,6 @@ add_custom_target(magda_compiled_dsps
 )
 add_dependencies(magda_base_devices magda_compiled_dsps)
 target_include_directories(magda_base_devices PRIVATE "${CMAKE_BINARY_DIR}/compiled_dsps")
-# unreleased_features.hpp (magda/daw/CMakeLists.txt)
-target_include_directories(magda_base_devices PRIVATE "${CMAKE_BINARY_DIR}/magda/daw/generated")
 
 set(_magda_device_sdk_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/DeviceParameterHandle.hpp"
@@ -293,6 +303,8 @@ set(_magda_device_sdk_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/DeviceManifests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/DeviceManifests.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/DeviceJuceInterop.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/DevicePatchCompiler.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/DevicePatchCompiler.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/DeviceStateDocument.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/DeviceStateDocument.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/SavedDeviceState.cpp"
@@ -367,6 +379,7 @@ set(_magda_neutral_base_device_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiFilterPlugin.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiKeyPlugin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiKeyPlugin.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiNoteDisplay.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiNoteRules.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiStrumPlugin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiStrumPlugin.hpp"
@@ -375,6 +388,8 @@ set(_magda_neutral_base_device_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/OscilloscopePlugin.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/PolyStepSequencerPlugin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/PolyStepSequencerPlugin.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/FaustFactoryCache.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/FaustFactoryCache.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/FaustParamInfo.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/FaustParamInfo.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/FaustParamPool.cpp"
@@ -406,7 +421,7 @@ set(_magda_neutral_base_device_sources
 # Compiled devices (#2192). Instruments share MagdaCompiledPolyInstrument; the effects are
 # magda/devices/faust/effects through CompiledEffectPlugin, so their files here are specs.
 foreach(_magda_neutral_device IN ITEMS
-        Bell Clap Djembe FM Hat Kick Marimba PolySynth Snare Tom
+        Bell Clap Djembe FM Hat Kick Marimba Pianoforte PolySynth Snare Tom
         Bitcrusher Chorus Clipper Compressor Delay Dimension Filter Flanger
         FreqShift GateExpander GrainDelay Grit Mod Phaser Pitch Reverb RingMod
         Eq Limiter Multiband Saturator Utility)

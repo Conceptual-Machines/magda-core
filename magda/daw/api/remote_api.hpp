@@ -147,6 +147,8 @@ struct MidiEventDto {
     MidiExpressionLaneDto pitchExpression;
     MidiExpressionLaneDto timbreExpression;
     MidiExpressionLaneDto pressureExpression;
+    // Absent on create means unmuted; absent on update keeps the note's (#3771).
+    std::optional<bool> muted;
 
     bool operator==(const MidiEventDto&) const = default;
 };

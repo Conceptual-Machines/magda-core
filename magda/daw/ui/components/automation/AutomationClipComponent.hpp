@@ -20,6 +20,7 @@ namespace magda {
  * Contains a mini curve preview. Double-click opens in detail editor.
  */
 class AutomationClipComponent : public juce::Component,
+                                public juce::TooltipClient,
                                 public AutomationManagerListener,
                                 public SelectionManagerListener {
   public:
@@ -36,6 +37,7 @@ class AutomationClipComponent : public juce::Component,
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
     void mouseEnter(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& e) override;
     void mouseExit(const juce::MouseEvent& e) override;
     void mouseDoubleClick(const juce::MouseEvent& e) override;

@@ -1024,10 +1024,7 @@ void TrackManager::restoreExternalRouting(const ExternalTrackRouting& routing) {
     }
 
     for (const auto& entry : routing.sidechains) {
-        if (entry.nodePath.getType() == ChainNodeType::Rack)
-            setRackSidechainSource(entry.nodePath, entry.config.sourceTrackId, entry.config.type);
-        else if (const auto deviceId = entry.nodePath.getDeviceId(); deviceId != INVALID_DEVICE_ID)
-            setSidechainSource(deviceId, entry.config.sourceTrackId, entry.config.type);
+        setSidechainConfigByPath(entry.nodePath, entry.config);
     }
 }
 
@@ -1832,6 +1829,7 @@ void TrackManager::setTrackMidiInput(TrackId trackId, const juce::String& device
         std::scoped_lock lock(midiTriggerMutex_);
         midiHeldNotes_.erase(trackId);
         pendingMidiNoteOns_.erase(trackId);
+        pendingMidiNotes_.erase(trackId);
         pendingMidiNoteOffs_.erase(trackId);
     }
 
@@ -2029,6 +2027,7 @@ bool TrackManager::applyTrackRoutingStates(const std::vector<TrackRoutingState>&
                 std::scoped_lock lock(midiTriggerMutex_);
                 midiHeldNotes_.erase(change.trackId);
                 pendingMidiNoteOns_.erase(change.trackId);
+                pendingMidiNotes_.erase(change.trackId);
                 pendingMidiNoteOffs_.erase(change.trackId);
             }
             auto& midiBridge = MidiBridge::getInstance();
@@ -2314,16 +2313,10 @@ DeviceId TrackManager::addDeviceToTrack(TrackId trackId, const DeviceInfo& devic
     if (auto* track = getTrack(trackId)) {
         if (!track->carriesSignal())
             return INVALID_DEVICE_ID;
-        if (!track->canHostInstrument() && device.isInstrument) {
-            DBG("Cannot add instrument '" << device.name << "' to track " << trackId
-                                          << " (type=" << static_cast<int>(track->type)
-                                          << " cannot host an instrument)");
-            return INVALID_DEVICE_ID;
-        }
-        if (track->type == TrackType::Master &&
-            (device.deviceType == DeviceType::MIDI ||
-             daw::audio::isInternalMidiGeneratorPlugin(device.pluginId))) {
-            DBG("Cannot add MIDI generator to master track");
+        const auto refusal = checkNewDevice(ChainNodePath::trackLevel(trackId), device);
+        if (refusal != PlacementRefusal::Allowed) {
+            DBG("Cannot add '" << device.name << "' to track " << trackId << ": "
+                               << describe(refusal));
             return INVALID_DEVICE_ID;
         }
         const auto savedIds = ids_;
@@ -2352,16 +2345,10 @@ DeviceId TrackManager::addDeviceToTrack(TrackId trackId, const DeviceInfo& devic
     if (auto* track = getTrack(trackId)) {
         if (!track->carriesSignal())
             return INVALID_DEVICE_ID;
-        if (!track->canHostInstrument() && device.isInstrument) {
-            DBG("Cannot add instrument '" << device.name << "' to track " << trackId
-                                          << " (type=" << static_cast<int>(track->type)
-                                          << " cannot host an instrument)");
-            return INVALID_DEVICE_ID;
-        }
-        if (track->type == TrackType::Master &&
-            (device.deviceType == DeviceType::MIDI ||
-             daw::audio::isInternalMidiGeneratorPlugin(device.pluginId))) {
-            DBG("Cannot add MIDI generator to master track");
+        const auto refusal = checkNewDevice(ChainNodePath::trackLevel(trackId), device);
+        if (refusal != PlacementRefusal::Allowed) {
+            DBG("Cannot add '" << device.name << "' to track " << trackId << ": "
+                               << describe(refusal));
             return INVALID_DEVICE_ID;
         }
         const auto savedIds = ids_;
@@ -3669,6 +3656,7 @@ void TrackManager::clearAllTracks() {
     {
         std::scoped_lock lock(midiTriggerMutex_);
         pendingMidiNoteOns_.clear();
+        pendingMidiNotes_.clear();
         pendingMidiNoteOffs_.clear();
         pendingMidiNotesEnded_.clear();
     }

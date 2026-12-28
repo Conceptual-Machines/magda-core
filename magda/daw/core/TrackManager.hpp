@@ -5,6 +5,7 @@
 
 #include <array>
 #include <atomic>
+#include <bitset>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -435,6 +436,13 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     /// Asked before anything is mutated. A refused operation leaves the model
     /// as it was and notifies nothing.
     PlacementRefusal checkPlacement(const PlacementRequest& request) const;
+
+    /**
+     * @brief Whether @p device, picked or dropped from the browser, may be added at @p chainPath.
+     *
+     * A rack device is judged by the rack it stands for, which loads its preset.
+     */
+    PlacementRefusal checkNewDevice(const ChainNodePath& chainPath, const DeviceInfo& device) const;
 
     /// Give every device, rack and chain in @p elements a fresh id, recording
     /// what moved where in @p remap.
@@ -1215,6 +1223,8 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void addMod(const ChainNodePath& path, int slotIndex, ModType type,
                 LFOWaveform waveform = LFOWaveform::Sine, const juce::String& extensionType = {});
     void removeMod(const ChainNodePath& path, int modIndex);
+    /// Links at 100%, so a target picked from a menu is heard at once. An existing link keeps
+    /// its amount.
     void setModTarget(const ChainNodePath& path, int modIndex, const ControlTarget& target);
     void setModLinkAmount(const ChainNodePath& path, int modIndex, const ControlTarget& target,
                           float amount);
@@ -1269,13 +1279,24 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
                        bool transportPlaying = false);
 
     /**
+     * @brief Show where the engine has a modulator that follows it (ModInfo::followsEngine).
+     *
+     * Silent, like updateAllMods, which leaves these to it. Does nothing if @p path no longer
+     * holds such a modulator @p modId of type @p type.
+     */
+    void setModLiveValue(const ChainNodePath& path, ModId modId, ModType type,
+                         const ModLiveValue& live);
+
+    /**
      * @brief Signal that a MIDI note-on was received on a track
      *
      * Called from MidiBridge when MIDI arrives. The next updateAllMods() tick
      * will reset phase on any mods with LFOTriggerMode::MIDI on this track.
      */
-    void triggerMidiNoteOn(TrackId trackId);
+    void triggerMidiNoteOn(TrackId trackId, int noteNumber);
     void triggerMidiNoteOff(TrackId trackId);
+    /** @brief The notes the engine started on a track, for sources that pass a range (#3757). */
+    void triggerMidiNotesStarted(TrackId trackId, const std::bitset<128>& notes);
     /** @brief Signal that every note the engine played on a track has ended (#3305). */
     void triggerMidiNotesEnded(TrackId trackId);
 
@@ -1552,7 +1573,8 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     // Written from MIDI thread, read from timer thread
     std::map<TrackId, int> pendingMidiNoteOns_;   // per-track note-on count (consumed each tick)
     std::map<TrackId, int> pendingMidiNoteOffs_;  // per-track note-off count (consumed each tick)
-    std::set<TrackId> pendingMidiNotesEnded_;     // tracks whose engine notes all ended
+    std::map<TrackId, std::bitset<128>> pendingMidiNotes_;  // which notes started
+    std::set<TrackId> pendingMidiNotesEnded_;               // tracks whose engine notes all ended
     std::mutex midiTriggerMutex_;
 
     // Per-track held note count (persists across ticks, updated in updateAllMods)

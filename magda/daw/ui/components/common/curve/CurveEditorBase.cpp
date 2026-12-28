@@ -16,6 +16,7 @@
 #include "core/UndoManager.hpp"
 #include "magda/daw/ui/themes/CursorManager.hpp"
 #include "magda/daw/ui/themes/FontManager.hpp"
+#include "ui/components/common/HelpText.hpp"
 
 namespace magda {
 
@@ -573,6 +574,17 @@ void CurveEditorBase::mouseDoubleClick(const juce::MouseEvent& e) {
 
 void CurveEditorBase::modifierKeysChanged(const juce::ModifierKeys& modifiers) {
     updateCursorForModifiers(modifiers);
+}
+
+juce::String CurveEditorBase::getTooltip() {
+    return helpText("Click to add a point. Drag to select points. Cmd-drag to draw freehand. "
+                    "Shift-click to set one grid step. Right-click a line to make its corners "
+                    "hard or smooth.");
+}
+
+juce::String CurveEditorBase::pointTooltip() const {
+    return "Drag to move the point. Double-click to delete it. Right-click to make the corners of "
+           "the line hard or smooth.";
 }
 
 void CurveEditorBase::mouseMove(const juce::MouseEvent& e) {

@@ -47,6 +47,7 @@ namespace magda::daw::ui {
  * and does not have a parameter index.
  */
 class SamplerUI : public juce::Component,
+                  public juce::TooltipClient,
                   public juce::FileDragAndDropTarget,
                   public juce::DragAndDropTarget,
                   private juce::Timer {
@@ -159,6 +160,7 @@ class SamplerUI : public juce::Component,
 
     void lookAndFeelChanged() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void paint(juce::Graphics& g) override;
     void paintOverChildren(juce::Graphics& g) override;
     void resized() override;
@@ -184,6 +186,7 @@ class SamplerUI : public juce::Component,
       public:
         FrameBox();
         void setFrames(juce::int64 frames);
+        void setTooltip(const juce::String& text);
         std::function<void(juce::int64 frames)> onCommit;
         void resized() override;
 
@@ -347,8 +350,10 @@ class SamplerUI : public juce::Component,
     void layoutSampleStrip();
     std::array<juce::Rectangle<int>, 2> sectionTitles_;
     std::vector<juce::Rectangle<int>> tiles_;
+    std::vector<juce::Component*> tileControls_;  ///< What each tile holds, for its help text.
     juce::Rectangle<int> rootChip_;
 
+    void setHelpTexts();
     void setupLabel(juce::Label& label, const juce::String& text);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SamplerUI)

@@ -20,6 +20,7 @@
 #include "audio/plugins/compiled/MagdaHatCompiledPlugin.hpp"
 #include "audio/plugins/compiled/MagdaKickCompiledPlugin.hpp"
 #include "audio/plugins/compiled/MagdaMarimbaCompiledPlugin.hpp"
+#include "audio/plugins/compiled/MagdaPianoforteCompiledPlugin.hpp"
 #include "audio/plugins/compiled/MagdaSnareCompiledPlugin.hpp"
 #include "audio/plugins/compiled/MagdaTomCompiledPlugin.hpp"
 
@@ -33,6 +34,7 @@ static_assert(std::is_base_of_v<audio::MagdaDevice, compiled::MagdaFMCompiledPlu
 static_assert(std::is_base_of_v<audio::MagdaDevice, compiled::MagdaHatCompiledPlugin>);
 static_assert(std::is_base_of_v<audio::MagdaDevice, compiled::MagdaKickCompiledPlugin>);
 static_assert(std::is_base_of_v<audio::MagdaDevice, compiled::MagdaMarimbaCompiledPlugin>);
+static_assert(std::is_base_of_v<audio::MagdaDevice, compiled::MagdaPianoforteCompiledPlugin>);
 static_assert(std::is_base_of_v<audio::MagdaDevice, compiled::MagdaSnareCompiledPlugin>);
 static_assert(std::is_base_of_v<audio::MagdaDevice, compiled::MagdaTomCompiledPlugin>);
 

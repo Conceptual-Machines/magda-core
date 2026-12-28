@@ -91,6 +91,17 @@ void SamplerZoneList::mouseDown(const juce::MouseEvent& e) {
         }
 }
 
+juce::String SamplerZoneList::getTooltip() {
+    const auto mouse = getMouseXYRelative();
+    if (tabBounds(SamplerZoneRow::View::Mix).contains(mouse))
+        return "Mix: show the level of each zone";
+    if (tabBounds(SamplerZoneRow::View::Key).contains(mouse))
+        return "Key: show the range of notes that plays each zone";
+    if (tabBounds(SamplerZoneRow::View::Velocity).contains(mouse))
+        return "Velocity: show the range of velocities that plays each zone";
+    return "Zones: drop samples here to add them";
+}
+
 void SamplerZoneList::paint(juce::Graphics& g) {
     // The views, tabbed as a rack's chain list is.
     g.setFont(FontManager::getInstance().getMonoFont(10.0f).withExtraKerningFactor(0.08f));

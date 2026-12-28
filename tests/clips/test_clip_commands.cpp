@@ -8,6 +8,7 @@
 #include <unordered_set>
 
 #include "../MidiClipTestAccess.hpp"
+#include "../TestAudioEngine.hpp"
 #include "AudioClipTestHelpers.hpp"
 #include "magda/daw/core/ClipCommands.hpp"
 #include "magda/daw/core/ClipDisplayInfo.hpp"
@@ -2817,6 +2818,28 @@ TEST_CASE("A track bounce refuses a track with nothing to bounce",
     CHECK(BounceTrackRangeCommand::refusal(MASTER_TRACK_ID, range, Target::NewTrack).isNotEmpty());
     TrackManager::getInstance().getTrack(synth)->frozen = true;
     CHECK(BounceTrackRangeCommand::refusal(synth, range, Target::InPlace).isNotEmpty());
+}
+
+TEST_CASE("Bouncing and joining by render leave a recording running",
+          "[clip][command][bounce][join][3781]") {
+    resetState();
+    const auto audio = createTrack("Audio");
+    // A gap between them, so the join needs a render.
+    const auto left = createAudio(audio, 0.0, 4.0);
+    const auto right = createAudio(audio, 8.0, 4.0);
+    test::TestAudioEngine engine;
+    engine.playing = true;
+    engine.recording = true;
+
+    CHECK(
+        bounceTracksInApp({audio}, {0.0, 12.0}, TrackBounceTarget::NewTrack, &engine).isNotEmpty());
+    const auto join = joinClipsInApp({left, right}, &engine, 120.0);
+    CHECK(join.joined == INVALID_CLIP_ID);
+    CHECK(join.refusal.isNotEmpty());
+
+    CHECK(engine.stopCalls == 0);
+    CHECK(ClipManager::getInstance().getClip(left) != nullptr);
+    CHECK(ClipManager::getInstance().getClip(right) != nullptr);
 }
 
 TEST_CASE("A track bounce renders the whole track over its range",

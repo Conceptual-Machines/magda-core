@@ -15,6 +15,7 @@
 #include "core/ClipManager.hpp"
 #include "core/MidiNoteCommands.hpp"
 #include "core/TrackManager.hpp"
+#include "ui/components/common/HelpText.hpp"
 
 namespace {
 
@@ -46,6 +47,17 @@ void NoteComponent::paint(juce::Graphics& g) {
         g.fillRoundedRectangle(bounds, CORNER_RADIUS);
         g.setColour(colour_.withAlpha(0.5f));
         g.drawRoundedRectangle(bounds.reduced(0.5f), CORNER_RADIUS, 1.0f);
+        return;
+    }
+
+    // A muted note keeps its outline only, so it reads as there but silent.
+    if (muted_) {
+        const auto grey = colour_.withSaturation(0.0f);
+        g.setColour(grey.withAlpha(0.25f));
+        g.fillRoundedRectangle(bounds, CORNER_RADIUS);
+        g.setColour(isSelected_ ? ActiveTheme::getColour(ActiveTheme::TEXT_BRIGHT)
+                                : grey.withAlpha(0.7f));
+        g.drawRoundedRectangle(bounds.reduced(0.5f), CORNER_RADIUS, isSelected_ ? 2.0f : 1.0f);
         return;
     }
 
@@ -131,6 +143,10 @@ void NoteComponent::resized() {
 }
 
 void NoteComponent::mouseDown(const juce::MouseEvent& e) {
+    press(e, e.position, true);
+}
+
+void NoteComponent::press(const juce::MouseEvent& e, juce::Point<float> local, bool canResize) {
     // Block all interaction on frozen tracks
     if (sourceClipId_ != INVALID_CLIP_ID) {
         auto* clip = ClipManager::getInstance().getClip(sourceClipId_);
@@ -153,7 +169,7 @@ void NoteComponent::mouseDown(const juce::MouseEvent& e) {
         return;
     }
 
-    if (!e.mods.isPopupMenu() && handleToolClick(e)) {
+    if (!e.mods.isPopupMenu() && handleToolClick(local)) {
         dragMode_ = DragMode::None;
         return;
     }
@@ -209,7 +225,7 @@ void NoteComponent::mouseDown(const juce::MouseEvent& e) {
         auto screenPos = e.getScreenPosition();
         dragStartPos_ = screenPos - parentGrid_->getGridScreenPosition();
     } else {
-        dragStartPos_ = e.getPosition();
+        dragStartPos_ = local.toInt();
     }
     dragStartBeat_ = startBeat_;
     dragStartLength_ = lengthBeats_;
@@ -222,9 +238,9 @@ void NoteComponent::mouseDown(const juce::MouseEvent& e) {
     isDragging_ = false;
 
     // Determine drag mode based on click position
-    if (isOnLeftEdge(e.x)) {
+    if (canResize && isOnLeftEdge(juce::roundToInt(local.x))) {
         dragMode_ = DragMode::ResizeLeft;
-    } else if (isOnRightEdge(e.x)) {
+    } else if (canResize && isOnRightEdge(juce::roundToInt(local.x))) {
         dragMode_ = DragMode::ResizeRight;
     } else {
         dragMode_ = DragMode::Move;
@@ -235,7 +251,7 @@ void NoteComponent::mouseDown(const juce::MouseEvent& e) {
     repaint();
 }
 
-void NoteComponent::mouseDrag(const juce::MouseEvent& /*e*/) {
+void NoteComponent::mouseDrag(const juce::MouseEvent& e) {
     if (dragMode_ == DragMode::None || !parentGrid_) {
         return;
     }
@@ -251,11 +267,7 @@ void NoteComponent::mouseDrag(const juce::MouseEvent& /*e*/) {
     }
 
     // Calculate delta in parent coordinates
-    // Use Desktop mouse position to avoid component-relative constraints
-    auto& desktop = juce::Desktop::getInstance();
-    auto absoluteMousePos = desktop.getMainMouseSource().getScreenPosition();
-    auto gridScreenPos = parentGrid_->getGridScreenPosition();
-    auto parentPos = absoluteMousePos.toInt() - gridScreenPos;
+    auto parentPos = e.getScreenPosition() - parentGrid_->getGridScreenPosition();
 
     int deltaX = parentPos.x - dragStartPos_.x;
     int deltaY = parentPos.y - dragStartPos_.y;
@@ -423,6 +435,27 @@ void NoteComponent::mouseUp(const juce::MouseEvent& /*e*/) {
     isCopyDrag_ = false;
 }
 
+juce::String NoteComponent::getTooltip() {
+    switch (EditToolState::midiEditor().getTool()) {
+        case EditTool::Slice:
+            return "Slice: click the note to split it there.";
+        case EditTool::Glue:
+            return "Glue: click the note to join it with the next note of the same pitch.";
+        case EditTool::Erase:
+            return "Erase: click the note to delete it.";
+        default:
+            break;
+    }
+    const int x = getMouseXYRelative().x;
+    if (isOnLeftEdge(x))
+        return "Drag to change where the note starts.";
+    if (isOnRightEdge(x))
+        return "Drag to change where the note ends.";
+    return helpText(
+        "Drag to move the note. Alt-drag to copy it. Cmd-click to select several notes. "
+        "Double-click to delete it. Right-click for the menu.");
+}
+
 void NoteComponent::mouseMove(const juce::MouseEvent& e) {
     bool wasHoverLeft = hoverLeftEdge_;
     bool wasHoverRight = hoverRightEdge_;
@@ -479,6 +512,7 @@ void NoteComponent::updateFromNote(const MidiNote& note, juce::Colour colour) {
     startBeat_ = note.startBeat;
     lengthBeats_ = note.lengthBeats;
     velocity_ = note.velocity;
+    muted_ = note.muted;
     colour_ = colour;
     repaint();
 }
@@ -524,12 +558,12 @@ bool NoteComponent::isOnRightEdge(int x) const {
     return x > getWidth() - RESIZE_HANDLE_WIDTH;
 }
 
-bool NoteComponent::handleToolClick(const juce::MouseEvent& e) {
+bool NoteComponent::handleToolClick(juce::Point<float> local) {
     if (sourceClipId_ == INVALID_CLIP_ID || parentGrid_ == nullptr)
         return false;
     switch (EditToolState::midiEditor().getTool()) {
         case EditTool::Slice: {
-            double beat = startBeat_ + e.position.x / parentGrid_->getPixelsPerBeat();
+            double beat = startBeat_ + local.x / parentGrid_->getPixelsPerBeat();
             if (snapBeatToGrid)
                 beat = snapBeatToGrid(beat);
             splitMidiNoteWithUndo(sourceClipId_, noteIndex_, beat);

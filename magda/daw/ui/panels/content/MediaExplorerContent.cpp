@@ -283,6 +283,7 @@ class MediaExplorerContent::SidebarComponent : public juce::Component {
         projectButton_->setActiveBackgroundColor(
             ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY).withAlpha(0.15f));
         projectButton_->setCornerRadius(6.0f);
+        projectButton_->setTooltip("Show the media files of the project.");
         projectButton_->onClick = [this]() {
             auto& pm = magda::ProjectManager::getInstance();
             // Prefer the media directory (works for both saved and unsaved projects)
@@ -310,6 +311,7 @@ class MediaExplorerContent::SidebarComponent : public juce::Component {
         diskButton_->setActiveBackgroundColor(
             ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY).withAlpha(0.15f));
         diskButton_->setCornerRadius(6.0f);
+        diskButton_->setTooltip("Show the folders on this computer.");
         diskButton_->onClick = [this]() {
             if (!onLocationSelected) {
                 return;
@@ -336,7 +338,7 @@ class MediaExplorerContent::SidebarComponent : public juce::Component {
         libraryButton_->setActiveBackgroundColor(
             ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY).withAlpha(0.15f));
         libraryButton_->setCornerRadius(6.0f);
-        libraryButton_->setTooltip("Media database");
+        libraryButton_->setTooltip("Show the media library: the files that MAGDA indexed.");
         libraryButton_->onClick = [this]() {
             if (onLibrarySelected) {
                 onLibrarySelected();
@@ -437,7 +439,7 @@ class MediaExplorerContent::SidebarComponent : public juce::Component {
             btn->setNormalColor(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
             btn->setHoverColor(ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
             btn->setActiveColor(ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY));
-            btn->setTooltip(dir.getFileName() + "\n" + path);
+            btn->setTooltip(dir.getFileName() + ": " + path + ". Right-click for its menu.");
 
             auto pathCopy = path;
             btn->onClick = [this, pathCopy]() {
@@ -575,6 +577,8 @@ class MediaExplorerContent::SearchResultsComponent : public juce::Component,
     explicit SearchResultsComponent(MediaExplorerContent& owner)
         : juce::Thread("MediaSearch"), owner_(owner) {
         list_.setModel(this);
+        list_.setTooltip("Click to select a file. Double-click an audio file to play it. Drag a "
+                         "file to a track to add it.");
         list_.setRowHeight(FileBrowserLookAndFeel::kRowHeight);
         list_.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
         addAndMakeVisible(list_);
@@ -887,24 +891,28 @@ MediaExplorerContent::MediaExplorerContent() {
 
     // Setup navigation buttons
     homeButton_.setButtonText("Home");
+    homeButton_.setTooltip("Go to your home folder.");
     homeButton_.onClick = [this]() {
         navigateToDirectory(juce::File::getSpecialLocation(juce::File::userHomeDirectory));
     };
     addAndMakeVisible(homeButton_);
 
     musicButton_.setButtonText("Music");
+    musicButton_.setTooltip("Go to your music folder.");
     musicButton_.onClick = [this]() {
         navigateToDirectory(juce::File::getSpecialLocation(juce::File::userMusicDirectory));
     };
     addAndMakeVisible(musicButton_);
 
     desktopButton_.setButtonText("Desktop");
+    desktopButton_.setTooltip("Go to your desktop folder.");
     desktopButton_.onClick = [this]() {
         navigateToDirectory(juce::File::getSpecialLocation(juce::File::userDesktopDirectory));
     };
     addAndMakeVisible(desktopButton_);
 
     browseButton_.setButtonText("Browse...");
+    browseButton_.setTooltip("Choose a folder to show.");
     browseButton_.onClick = [this]() {
         fileChooser_ = std::make_unique<juce::FileChooser>(
             "Choose a folder to browse",
@@ -934,6 +942,7 @@ MediaExplorerContent::MediaExplorerContent() {
     playButton_ =
         std::make_unique<magda::SvgButton>("Play", BinaryData::play_svg, BinaryData::play_svgSize);
     stylePreviewTransportButton(*playButton_);
+    playButton_->setTooltip("Play the selected file.");
     playButton_->onClick = [this]() { playPreview(); };
     playButton_->setEnabled(false);
     addAndMakeVisible(*playButton_);
@@ -941,6 +950,7 @@ MediaExplorerContent::MediaExplorerContent() {
     stopButton_ =
         std::make_unique<magda::SvgButton>("Stop", BinaryData::stop_svg, BinaryData::stop_svgSize);
     stylePreviewTransportButton(*stopButton_);
+    stopButton_->setTooltip("Stop the preview.");
     stopButton_->onClick = [this]() { stopPreview(); };
     stopButton_->setEnabled(false);
     addAndMakeVisible(*stopButton_);
@@ -951,6 +961,8 @@ MediaExplorerContent::MediaExplorerContent() {
     volumeSlider_.setDoubleClickReturnValue(true, kPreviewDefaultDb);
     volumeSlider_.setValue(kPreviewDefaultDb, juce::dontSendNotification);
     volumeSlider_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    volumeSlider_.setTooltip(
+        "Volume of the preview. Drag left or right. Double-click to reset it.");
     volumeSlider_.onValueChange = [this]() {
         if (transportSource_) {
             transportSource_->setGain(previewGain(volumeSlider_.getValue()));
@@ -1155,11 +1167,18 @@ void MediaExplorerContent::setupFileBrowser(const juce::File& initialRoot) {
         treeComp->addKeyListener(this);
     }
 
+    if (auto* display =
+            dynamic_cast<juce::SettableTooltipClient*>(fileBrowser_->getDisplayComponent()))
+        display->setTooltip("Click to select a file. Double-click an audio file to play it. Drag a "
+                            "file to a track to add it. Right-click a folder for its menu.");
+
     // Apply LookAndFeel to ComboBox child and hide the filename editor
     for (int i = 0; i < fileBrowser_->getNumChildComponents(); ++i) {
         auto* child = fileBrowser_->getChildComponent(i);
         if (auto* comboBox = dynamic_cast<juce::ComboBox*>(child)) {
             comboBox->setLookAndFeel(&FileBrowserLookAndFeel::getInstance());
+            comboBox->setTooltip("The folder that the list shows. Type a path, or click the arrow "
+                                 "to choose a folder.");
         }
         if (auto* editor = dynamic_cast<juce::TextEditor*>(child)) {
             editor->setVisible(false);
@@ -1849,11 +1868,14 @@ void MediaExplorerContent::resized() {
         controlsRow.removeFromRight(8);
     }
 
-    filterGroupBounds_ = controlsRow.removeFromRight(kSegmentWidth * kFilterSegments);
+    // At the panel's narrowest the segments shrink evenly to share the row (#3799).
+    const int segmentWidth = juce::jmin(kSegmentWidth, controlsRow.getWidth() / kFilterSegments);
+    filterGroupBounds_ = controlsRow.removeFromRight(segmentWidth * kFilterSegments);
     auto group = filterGroupBounds_;
     for (auto* btn : {audioFilterButton_.get(), midiFilterButton_.get(),
                       progressionFilterButton_.get(), presetFilterButton_.get()})
-        btn->setBounds(group.removeFromLeft(kSegmentWidth).reduced(6));
+        btn->setBounds(group.removeFromLeft(segmentWidth)
+                           .withSizeKeepingCentre(juce::jmin(22, segmentWidth), 22));
     controlsRow.removeFromRight(8);
     if (controlsRow.getY() == topBar.getY())
         searchBox_.setBounds(controlsRow);

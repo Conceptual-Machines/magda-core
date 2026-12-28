@@ -26,6 +26,7 @@
 #include "../themes/FontManager.hpp"
 #include "ArrangementViewportPolicy.hpp"
 #include "Config.hpp"
+#include "PinnedSectionPolicy.hpp"
 #include "TrackHeightPresetsPanel.hpp"
 #include "audio/TrackMeters.hpp"
 #include "audio/controllers/ControllerParamWriter.hpp"
@@ -242,13 +243,25 @@ void MainView::setupComponents() {
     addAndMakeVisible(*playheadComponent);
     playheadComponent->toFront(false);
 
-    // Create fixed aux track section (above master)
+    // Aux section above the master
     auxHeadersPanel = std::make_unique<AuxHeadersPanel>();
-    addAndMakeVisible(*auxHeadersPanel);
-    auxHeadersPanel->setVisible(false);
+    auxHeadersViewport_ = std::make_unique<WheelForwardingViewport>();
+    auxHeadersViewport_->setViewedComponent(auxHeadersPanel.get(), false);
+    auxHeadersViewport_->setScrollBarsShown(false, false, true, false);
+    addChildComponent(*auxHeadersViewport_);
     auxContentPanel = std::make_unique<AuxContentPanel>();
-    addAndMakeVisible(*auxContentPanel);
-    auxContentPanel->setVisible(false);
+    auxContentPanel->onWheel = [this](const juce::MouseEvent& event,
+                                      const juce::MouseWheelDetails& wheel) {
+        auxHeadersViewport_->mouseWheelMove(event, wheel);
+    };
+    addChildComponent(*auxContentPanel);
+    auxScroll_ = std::make_unique<MainViewScrollContainer>(
+        ZoomScrollBar::InteractionMode::ScrollOnly, ZoomScrollBar::InteractionMode::ScrollOnly);
+    auxScroll_->bindViewport(
+        *auxHeadersViewport_, false, true, [this](MainViewScrollContainer::Axis, double) {
+            auxContentPanel->setScrollY(auxHeadersViewport_->getViewPositionY());
+        });
+    addAndMakeVisible(*auxScroll_);
 
     // Create fixed master track row at bottom (matching track panel style)
     masterHeaderPanel = std::make_unique<MasterHeaderPanel>();
@@ -341,15 +354,9 @@ void MainView::setupComponents() {
                 // which would call updateVerticalZoomScrollBar and fight the user's drag
                 isUpdatingFromVerticalZoomScrollBar = true;
 
-                // Calculate vertical zoom: bigger range = higher zoom (taller tracks)
-                // rangeHeight 0->1 maps to zoom 0.5->3.0
-                double newVerticalZoom = juce::jlimit(0.5, 3.0, 0.5 + rangeHeight * 2.5);
-                verticalZoom = newVerticalZoom;
-
-                // Update track heights FIRST so getTotalTracksHeight reflects the
-                // new zoom. Then compute scroll position from the scaled total.
-                trackContentPanel->setVerticalZoom(verticalZoom);
-                trackHeadersPanel->setVerticalZoom(verticalZoom);
+                // rangeHeight 0->1 maps to zoom 0.5->3.0. Set before the scroll position,
+                // which comes from the scaled total height.
+                storeVerticalZoom(0.5 + rangeHeight * 2.5);
 
                 // getTotalTracksHeight already incorporates verticalZoom per track.
                 // Both viewed components must still cover the viewport when the
@@ -660,11 +667,16 @@ void MainView::dispatchArrangementGesture(const ResolvedGesture& gesture) {
     }
 }
 
-void MainView::applyVerticalZoom(double newVerticalZoom) {
-    verticalZoom = juce::jlimit(0.5, 3.0, newVerticalZoom);
-
+void MainView::storeVerticalZoom(double newVerticalZoom) {
+    verticalZoom =
+        juce::jlimit(ZoomState::kMinVerticalZoom, ZoomState::kMaxVerticalZoom, newVerticalZoom);
     trackContentPanel->setVerticalZoom(verticalZoom);
     trackHeadersPanel->setVerticalZoom(verticalZoom);
+    timelineController->dispatch(SetVerticalZoomEvent{verticalZoom});
+}
+
+void MainView::applyVerticalZoom(double newVerticalZoom) {
+    storeVerticalZoom(newVerticalZoom);
 
     // Re-apply the viewport-height floor as well as the matching content size.
     // Vertical zoom can make the rows shorter than the viewport, but the empty
@@ -732,6 +744,10 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
         timeline->setTimelineLengthBeats(state.timelineLengthBeats);
         trackContentPanel->setTimelineLengthBeats(state.timelineLengthBeats);
     }
+
+    // From a project load; a zoom made in this view is already applied.
+    if (hasFlag(changes, ChangeFlags::VerticalZoom) && state.zoom.verticalZoom != verticalZoom)
+        applyVerticalZoom(state.zoom.verticalZoom);
 
     // Zoom/scroll changes
     if (hasFlag(changes, ChangeFlags::Zoom) || hasFlag(changes, ChangeFlags::Scroll)) {
@@ -983,7 +999,7 @@ void MainView::updateModeContent() {
     masterOutputPanel->setVisible(!replaced && masterVisible_);
     masterContentPanel->setVisible(!replaced && masterVisible_);
     if (replaced) {
-        auxHeadersPanel->setVisible(false);
+        auxHeadersViewport_->setVisible(false);
         auxContentPanel->setVisible(false);
         masterAutomationHeaderPanel->setVisible(false);
         masterAutomationViewport->setVisible(false);
@@ -1057,7 +1073,9 @@ void MainView::paint(juce::Graphics& g) {
 
     // Draw resize handles
     paintResizeHandle(g);
-    paintMasterResizeHandle(g);
+    paintRowResizeHandle(g, arrangementLayout.masterResizeHandleArea, isResizingMasterStrip, true);
+    paintRowResizeHandle(g, arrangementLayout.auxResizeHandleArea, isResizingAuxSection_,
+                         arrangementLayout.auxResizable);
 }
 
 int MainView::headerColumnWidth() const {
@@ -1100,9 +1118,6 @@ MainView::ArrangementLayout MainView::computeArrangementLayout() const {
     headerColumn.removeSpacing(result.horizontalScrollBarArea,
                                headerColumnWidth() + layout.componentSpacing);
 
-    int effectiveMasterHeight = masterVisible_ ? masterStripHeight : 0;
-    int effectiveResizeHandleHeight = masterVisible_ ? MASTER_RESIZE_HANDLE_HEIGHT : 0;
-
     if (masterVisible_) {
         auto masterRowArea = bounds.removeFromBottom(masterStripHeight);
         auto masterColumn = headerColumn.removeFrom(masterRowArea, headerColumnWidth());
@@ -1127,22 +1142,31 @@ MainView::ArrangementLayout MainView::computeArrangementLayout() const {
         result.masterAutomationContentArea = bandRow;
     }
 
+    const auto rowHandle = [this, &bounds] {
+        return bounds.removeFromBottom(ROW_RESIZE_HANDLE_HEIGHT).withX(0).withWidth(getWidth());
+    };
+    if (masterVisible_)
+        result.masterResizeHandleArea = rowHandle();
+
     if (auxVisible_) {
-        auto auxRowArea = bounds.removeFromBottom(auxSectionHeight);
+        const int available = bounds.getHeight() - getTimelineHeight() - ROW_RESIZE_HANDLE_HEIGHT;
+        const int tallest = juce::jmin(auxRowsHeight_, MAX_VISIBLE_AUX_ROWS * AUX_ROW_HEIGHT);
+        const auto limits = pinned_section::sizeLimits(tallest, available, AUX_ROW_HEIGHT,
+                                                       layout.defaultTrackHeight);
+        auto auxRowArea = bounds.removeFromBottom(pinned_section::visibleSize(
+            limits, tallest, Config::getInstance().getAuxSectionHeight()));
+        result.auxResizable = limits.min < limits.max;
+        result.auxScrollBarArea = result.verticalScrollBarArea.withTop(auxRowArea.getY())
+                                      .withBottom(auxRowArea.getBottom())
+                                      .reduced(1, 0);
         result.auxHeadersArea =
             mainHeaderPart(headerColumn.removeFrom(auxRowArea, headerColumnWidth()));
         headerColumn.removeSpacing(auxRowArea, layout.componentSpacing);
         result.auxContentArea = auxRowArea;
+        result.auxResizeHandleArea = rowHandle();
     }
 
-    if (masterVisible_) {
-        bounds.removeFromBottom(MASTER_RESIZE_HANDLE_HEIGHT);
-    }
-
-    int effectiveAuxHeight = auxVisible_ ? auxSectionHeight : 0;
-    result.verticalScrollBarArea.removeFromBottom(
-        horizontalScrollbarHeight + effectiveMasterHeight + effectiveResizeHandleHeight +
-        effectiveAuxHeight + effectiveMasterAutomationHeight);
+    result.verticalScrollBarArea.setBottom(bounds.getBottom());
     result.trackHeightButtonsArea = result.verticalScrollBarArea.removeFromTop(getTimelineHeight())
                                         .withTrimmedTop(getMarkerLaneHeight());
     if (result.verticalScrollBarArea.getWidth() > 2)
@@ -1256,9 +1280,20 @@ void MainView::resized() {
     }
 
     if (auxVisible_) {
-        auxHeadersPanel->setBounds(arrangementLayout.auxHeadersArea);
+        const auto headersArea = arrangementLayout.auxHeadersArea;
+        auxHeadersViewport_->setBounds(headersArea);
+        auxHeadersPanel->setSize(headersArea.getWidth(), auxRowsHeight_);
         auxContentPanel->setBounds(arrangementLayout.auxContentArea);
+        auxContentPanel->setScrollY(auxHeadersViewport_->getViewPositionY());
     }
+    auxScroll_->setBounds(getLocalBounds());
+    auxScroll_->setAutoHideEnabled(Config::getInstance().getMainViewScrollbarsAutoHide());
+    auxScroll_->setAxisLayout(MainViewScrollContainer::Axis::Vertical,
+                              arrangementLayout.auxScrollBarArea,
+                              auxVisible_ && !trackAreaReplaced() &&
+                                  auxRowsHeight_ > arrangementLayout.auxHeadersArea.getHeight());
+    auxScroll_->syncFromViewport();
+    auxScroll_->toFront(false);
 
     {
         const auto cornerArea = arrangementLayout.cornerArea;
@@ -1434,6 +1469,8 @@ void MainView::applyInitialZoomForProject(const ProjectInfo& info) {
     if (!timeline || !timelineController)
         return;
 
+    timelineController->dispatch(SetVerticalZoomEvent{info.verticalZoom});
+
     const int availableWidth = timeline->getWidth() - LayoutConfig::TIMELINE_LEFT_PADDING;
     if (availableWidth <= 0)
         return;
@@ -1449,13 +1486,6 @@ void MainView::applyInitialZoomForProject(const ProjectInfo& info) {
 void MainView::setHorizontalZoom(double zoomFactor) {
     // Dispatch to controller
     timelineController->dispatch(SetZoomEvent{zoomFactor});
-}
-
-void MainView::setVerticalZoom(double zoomFactor) {
-    // Vertical zoom is still managed locally for now
-    // TODO: Move to TimelineController when vertical zoom events are added
-    verticalZoom = juce::jmax(0.5, juce::jmin(3.0, zoomFactor));
-    updateContentSizes();
 }
 
 void MainView::scrollToTrack(int trackIndex) {
@@ -1515,6 +1545,16 @@ void MainView::setMasterStripHeight(int height) {
         return;
     masterStripHeight = height;
     resized();
+    repaint();
+}
+
+void MainView::setAuxSectionHeight(int height) {
+    auto& config = Config::getInstance();
+    config.setAuxSectionHeight(height);
+    resized();
+    // What fits is what a later drag starts from; 0 stays automatic.
+    if (height > 0)
+        config.setAuxSectionHeight(juce::jmax(1, auxHeadersViewport_->getHeight()));
     repaint();
 }
 
@@ -1726,10 +1766,15 @@ void MainView::setupTrackSynchronization() {
         updateContentSizes();
     };
 
-    trackHeadersPanel->onTrackHeaderDoubleClicked = [this](TrackId) {
+    const auto requestTrackChain = [this]() {
         if (onTrackChainRequested)
             onTrackChainRequested();
     };
+    trackHeadersPanel->onTrackHeaderDoubleClicked = [requestTrackChain](TrackId) {
+        requestTrackChain();
+    };
+    auxHeadersPanel->onDoubleClicked = requestTrackChain;
+    masterHeaderPanel->onDoubleClicked = requestTrackChain;
 
     trackContentPanel->onTrackSelected = [this](int trackIndex) {
         if (!isUpdatingTrackSelection) {
@@ -1942,6 +1987,18 @@ bool MainView::PlayheadComponent::hitTest([[maybe_unused]] int x, [[maybe_unused
     return false;
 }
 
+juce::String MainView::getTooltip() {
+    const auto at = getMouseXYRelative();
+    const auto layout = computeArrangementLayout();
+    if (getResizeHandleArea().contains(at))
+        return "Drag to change the width of the track headers.";
+    if (layout.masterResizeHandleArea.contains(at))
+        return "Drag to change the height of the master track.";
+    if (layout.auxResizable && layout.auxResizeHandleArea.contains(at))
+        return "Drag to change the height of the aux section. Double-click for automatic height.";
+    return {};
+}
+
 void MainView::mouseDown(const juce::MouseEvent& event) {
     // Always grab keyboard focus so shortcuts work
     grabKeyboardFocus();
@@ -1953,10 +2010,19 @@ void MainView::mouseDown(const juce::MouseEvent& event) {
         return;
     }
 
-    if (getMasterResizeHandleArea().contains(event.getPosition())) {
+    const auto layout = computeArrangementLayout();
+    if (layout.masterResizeHandleArea.contains(event.getPosition())) {
         isResizingMasterStrip = true;
         resizeStartY = event.y;
         resizeStartHeight = masterStripHeight;
+        setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+        return;
+    }
+
+    if (layout.auxResizable && layout.auxResizeHandleArea.contains(event.getPosition())) {
+        isResizingAuxSection_ = true;
+        resizeStartY = event.y;
+        resizeStartHeight = auxHeadersViewport_->getHeight();
         setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
         return;
     }
@@ -1992,9 +2058,12 @@ void MainView::mouseDrag(const juce::MouseEvent& event) {
                                  ? COMPACT_MASTER_STRIP_HEIGHT
                                  : juce::jmin(MAX_MASTER_STRIP_HEIGHT, dragged));
     }
+
+    if (isResizingAuxSection_ && event.mouseWasDraggedSinceMouseDown())
+        setAuxSectionHeight(juce::jmax(1, resizeStartHeight + resizeStartY - event.y));
 }
 
-void MainView::mouseUp(const juce::MouseEvent& /*event*/) {
+void MainView::mouseUp(const juce::MouseEvent& event) {
     if (isResizingHeaders) {
         isResizingHeaders = false;
         setMouseCursor(juce::MouseCursor::NormalCursor);
@@ -2007,30 +2076,50 @@ void MainView::mouseUp(const juce::MouseEvent& /*event*/) {
         return;
     }
 
+    if (isResizingAuxSection_) {
+        isResizingAuxSection_ = false;
+        setMouseCursor(juce::MouseCursor::NormalCursor);
+        if (event.mouseWasDraggedSinceMouseDown())
+            Config::getInstance().save();
+        return;
+    }
+
     // Removed zoom handling - timeline component handles its own zoom
 }
 
-void MainView::mouseMove(const juce::MouseEvent& event) {
-    auto handleArea = getResizeHandleArea();
-    auto masterHandleArea = getMasterResizeHandleArea();
+void MainView::mouseDoubleClick(const juce::MouseEvent& event) {
+    const auto layout = computeArrangementLayout();
+    if (!layout.auxResizeHandleArea.contains(event.getPosition()))
+        return;
+    setAuxSectionHeight(0);
+    Config::getInstance().save();
+}
 
-    if (handleArea.contains(event.getPosition())) {
+void MainView::mouseMove(const juce::MouseEvent& event) {
+    const auto layout = computeArrangementLayout();
+    const auto position = event.getPosition();
+
+    if (getResizeHandleArea().contains(position))
         setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
-        repaint(handleArea);  // Repaint to show hover effect
-    } else if (masterHandleArea.contains(event.getPosition())) {
+    else if (layout.masterResizeHandleArea.contains(position) ||
+             (layout.auxResizable && layout.auxResizeHandleArea.contains(position)))
         setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
-        repaint(masterHandleArea);  // Repaint to show hover effect
-    } else {
+    else
         setMouseCursor(juce::MouseCursor::NormalCursor);
-        repaint(handleArea);        // Repaint to remove hover effect
-        repaint(masterHandleArea);  // Repaint to remove hover effect
-    }
+
+    repaintResizeHandles();
 }
 
 void MainView::mouseExit(const juce::MouseEvent& /*event*/) {
     setMouseCursor(juce::MouseCursor::NormalCursor);
-    repaint(getResizeHandleArea());        // Remove hover effect
-    repaint(getMasterResizeHandleArea());  // Remove hover effect
+    repaintResizeHandles();
+}
+
+void MainView::repaintResizeHandles() {
+    const auto layout = computeArrangementLayout();
+    repaint(getResizeHandleArea());
+    repaint(layout.masterResizeHandleArea);
+    repaint(layout.auxResizeHandleArea);
 }
 
 // Resize handle helper methods
@@ -2071,44 +2160,20 @@ void MainView::paintResizeHandle(juce::Graphics& g) {
     }
 }
 
-juce::Rectangle<int> MainView::getMasterResizeHandleArea() const {
-    // Return empty area if master is not visible
-    if (!masterVisible_) {
-        return {};
-    }
+void MainView::paintRowResizeHandle(juce::Graphics& g, juce::Rectangle<int> area, bool active,
+                                    bool enabled) {
+    if (area.isEmpty())
+        return;
 
-    // Position the resize handle in the gap between track content and master strip.
-    // The horizontal scrollbar row is a fixed-height reservation, so the handle
-    // stays put while the bar fades in/out within that slot.
-    int effectiveAuxHeight = auxVisible_ ? auxSectionHeight : 0;
-    int horizontalScrollbarHeight = MainViewScrollContainer::HORIZONTAL_BAR_HEIGHT;
-    int resizeHandleY = getHeight() - horizontalScrollbarHeight - masterStripHeight -
-                        MASTER_RESIZE_HANDLE_HEIGHT - effectiveAuxHeight;
-    return {0, resizeHandleY, getWidth(), MASTER_RESIZE_HANDLE_HEIGHT};
-}
+    const bool hot = active || (enabled && area.contains(getMouseXYRelative()));
+    const auto line = ActiveTheme::getColour(ActiveTheme::BORDER);
+    const int centerY = area.getCentreY();
+    g.setColour(hot ? line.brighter(0.3f) : line);
+    g.fillRect(area.getX(), centerY - 1, area.getWidth(), 2);
 
-void MainView::paintMasterResizeHandle(juce::Graphics& g) {
-    auto handleArea = getMasterResizeHandleArea();
-
-    // Check if mouse is over the handle for hover effect
-    auto mousePos = getMouseXYRelative();
-    bool isHovered = handleArea.contains(mousePos);
-
-    // Draw subtle resize handle with hover effect
-    if (isHovered || isResizingMasterStrip) {
-        g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER).brighter(0.3f));
-    } else {
-        g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER));
-    }
-
-    // Draw a horizontal line
-    int centerY = handleArea.getCentreY();
-    g.fillRect(handleArea.getX(), centerY - 1, handleArea.getWidth(), 2);
-
-    // Draw a subtle highlight line when hovered or resizing
-    if (isHovered || isResizingMasterStrip) {
+    if (hot) {
         g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY).withAlpha(0.4f));
-        g.fillRect(handleArea.getX() + 4, centerY, handleArea.getWidth() - 8, 1);
+        g.fillRect(area.getX() + 4, centerY, area.getWidth() - 8, 1);
     }
 }
 
@@ -2129,9 +2194,7 @@ void MainView::zoomToSelection() {
 }
 
 void MainView::setAllTrackHeights(int height) {
-    verticalZoom = 1.0;
-    trackHeadersPanel->setVerticalZoom(verticalZoom);
-    trackContentPanel->setVerticalZoom(verticalZoom);
+    storeVerticalZoom(1.0);
 
     int numTracks = trackHeadersPanel->getNumTracks();
     for (int i = 0; i < numTracks; ++i) {
@@ -2551,6 +2614,8 @@ MainView::MasterHeaderPanel::~MasterHeaderPanel() {
 }
 
 void MainView::MasterHeaderPanel::setupControls() {
+    setTooltip(tr("tracks.master_header.tooltip"));
+
     // Speaker on/off button (toggles master mute) — one shared recipe with the
     // inspector / mixer master strip.
     speakerButton = makeMasterSpeakerButton();
@@ -2567,7 +2632,7 @@ void MainView::MasterHeaderPanel::setupControls() {
     automationButton =
         std::make_unique<SvgButton>("Automation", BinaryData::automation_master_header_svg,
                                     BinaryData::automation_master_header_svgSize);
-    automationButton->setTooltip(tr("tracks.automation"));
+    automationButton->setTooltip(tr("tracks.automation.tooltip"));
     automationButton->setColour(juce::TextButton::buttonColourId,
                                 ActiveTheme::getColour(ActiveTheme::SURFACE));
     automationButton->setColour(juce::TextButton::buttonOnColourId,
@@ -2613,6 +2678,7 @@ void MainView::MasterHeaderPanel::setupControls() {
         UndoManager::getInstance().executeCommand(
             std::make_unique<SetMasterVolumeCommand>(dbToGain(db)));
     };
+    volumeLabel->setTooltip(tr("tracks.master_volume.tooltip"));
     addAndMakeVisible(*volumeLabel);
 
     peakMeter = std::make_unique<LevelMeter>();
@@ -2645,6 +2711,11 @@ void MainView::MasterHeaderPanel::mouseDown(const juce::MouseEvent& event) {
 
     if (event.mods.isPopupMenu())
         showMasterAutomationMenu(this);
+}
+
+void MainView::MasterHeaderPanel::mouseDoubleClick(const juce::MouseEvent& event) {
+    if (!event.mods.isPopupMenu() && onDoubleClicked)
+        onDoubleClicked();
 }
 
 void MainView::MasterHeaderPanel::showMasterAutomationMenu(juce::Component* anchor) {
@@ -2757,6 +2828,7 @@ MainView::MasterOutputPanel::MasterOutputPanel(AudioEngine* audioEngine)
     : hardware_(audioEngine != nullptr ? audioEngine->getAudioIO() : nullptr) {
     selector_ = std::make_unique<RoutingSelector>(RoutingSelector::Type::AudioOut);
     selector_->setFieldStyle(true);
+    selector_->setTooltip(tr("tracks.master_output.tooltip"));
     selector_->onSelectionChanged = [this](int selectedId) {
         // Copied: the change notification repopulates the map.
         const auto it = outputChannelMapping_.find(selectedId);
@@ -2861,11 +2933,11 @@ void MainView::tracksChanged() {
             ++auxCount;
     }
 
-    auxSectionHeight = auxCount * AUX_ROW_HEIGHT;
+    auxRowsHeight_ = auxCount * AUX_ROW_HEIGHT;
     bool newAuxVisible = auxCount > 0;
 
     auxVisible_ = newAuxVisible;
-    auxHeadersPanel->setVisible(auxVisible_ && !trackAreaReplaced());
+    auxHeadersViewport_->setVisible(auxVisible_ && !trackAreaReplaced());
     auxContentPanel->setVisible(auxVisible_ && !trackAreaReplaced());
     auxContentPanel->setAuxTrackCount(auxCount);
     resized();
@@ -2940,6 +3012,7 @@ void MainView::updateGridDivisionDisplay() {
 // ===== AuxHeadersPanel Implementation =====
 
 MainView::AuxHeadersPanel::AuxHeadersPanel() {
+    setTooltip(tr("tracks.aux_header.tooltip"));
     // The row is composed almost entirely of child controls. Listen to their
     // mouse-downs as well so clicking the name, fader, buttons, or meter selects
     // the aux return just like clicking an ordinary track header.
@@ -3021,6 +3094,7 @@ void MainView::AuxHeadersPanel::rebuildAuxRows() {
             UndoManager::getInstance().executeCommand(
                 std::make_unique<SetTrackVolumeCommand>(tid, gain));
         };
+        row->volumeLabel->setTooltip(tr("tracks.volume.tooltip"));
         addAndMakeVisible(*row->volumeLabel);
 
         // Pan label
@@ -3032,6 +3106,7 @@ void MainView::AuxHeadersPanel::rebuildAuxRows() {
             UndoManager::getInstance().executeCommand(std::make_unique<SetTrackPanCommand>(
                 tid, static_cast<float>(panLabelPtr->getValue())));
         };
+        row->panLabel->setTooltip(tr("tracks.pan.tooltip"));
         addAndMakeVisible(*row->panLabel);
 
         // Mute button
@@ -3044,6 +3119,7 @@ void MainView::AuxHeadersPanel::rebuildAuxRows() {
             UndoManager::getInstance().executeCommand(
                 std::make_unique<SetTrackMuteCommand>(tid, muteBtnPtr->getToggleState()));
         };
+        row->muteButton->setTooltip(tr("tracks.mute.tooltip"));
         addAndMakeVisible(*row->muteButton);
 
         // Solo button
@@ -3057,6 +3133,7 @@ void MainView::AuxHeadersPanel::rebuildAuxRows() {
             UndoManager::getInstance().executeCommand(
                 std::make_unique<SetTrackSoloCommand>(tid, soloBtnPtr->getToggleState()));
         };
+        row->soloButton->setTooltip(tr("tracks.solo.tooltip"));
         addAndMakeVisible(*row->soloButton);
 
         // Aux returns are excluded from the scrolling track headers, so their
@@ -3131,6 +3208,20 @@ void MainView::AuxHeadersPanel::mouseDown(const juce::MouseEvent& event) {
     }
 }
 
+void MainView::AuxHeadersPanel::mouseDoubleClick(const juce::MouseEvent& event) {
+    if (event.eventTime == lastDoubleClickEventTime_ || event.mods.isPopupMenu())
+        return;
+    lastDoubleClickEventTime_ = event.eventTime;
+
+    // The buttons and value labels keep their own double-click.
+    const auto* from = event.originalComponent;
+    const bool passive = from == this || std::ranges::any_of(auxRows_, [from](const auto& row) {
+                             return from == row->nameLabel.get() || from == row->peakMeter.get();
+                         });
+    if (passive && !auxRows_.empty() && onDoubleClicked)
+        onDoubleClicked();
+}
+
 void MainView::AuxHeadersPanel::resized() {
     if (auxRows_.empty())
         return;
@@ -3186,9 +3277,8 @@ void MainView::AuxContentPanel::paint(juce::Graphics& g) {
 
     if (auxTrackCount_ > 0) {
         // Draw row separators
-        int rowHeight = getHeight() / auxTrackCount_;
         for (int i = 1; i < auxTrackCount_; ++i) {
-            int y = i * rowHeight;
+            const int y = i * AUX_ROW_HEIGHT - scrollY_;
             g.drawHorizontalLine(y, 0.0f, static_cast<float>(getWidth()));
         }
     }

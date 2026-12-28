@@ -207,7 +207,6 @@ void setDeviceSlotModLinkEnabled(const magda::ChainNodePath& nodePath, int modIn
 void createDeviceSlotModLink(const magda::ChainNodePath& nodePath, int modIndex,
                              const magda::ControlTarget& target, float amount,
                              const DeviceSlotModMacroCommandCallbacks& callbacks) {
-    magda::TrackManager::getInstance().setModTarget(nodePath, modIndex, target);
     magda::TrackManager::getInstance().setModLinkAmount(nodePath, modIndex, target, amount);
     updateParamModulation(callbacks);
 

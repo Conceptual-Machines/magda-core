@@ -9,6 +9,7 @@
 
 #include "core/ParameterUtils.hpp"
 #include "plugins/MidiMagdaDevice.hpp"
+#include "plugins/MidiNoteDisplay.hpp"
 #include "plugins/MidiNoteRules.hpp"
 
 namespace magda::daw::audio {
@@ -46,6 +47,10 @@ class MidiKeyPlugin : public MidiMagdaDevice {
     void reset() override;
     void process(DeviceProcessContext& context) override;
 
+    MidiNoteDisplay* noteDisplay() override {
+        return &noteDisplay_;
+    }
+
     int parameterCount() const override {
         return kNumParams;
     }
@@ -64,6 +69,7 @@ class MidiKeyPlugin : public MidiMagdaDevice {
     std::array<float, kNumParams> values_{};
     std::array<ParameterUtils::ParameterDomain, kNumParams> domains_{};
     midi_rules::HeldNotes held_;
+    MidiNoteDisplay noteDisplay_;
     midi_rules::KeySettings appliedKey_;  ///< What the held notes are keyed by.
     int appliedScale_ = 0;
     std::atomic<std::uint16_t> sounding_{0};

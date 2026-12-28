@@ -20,6 +20,7 @@ MAGDA ships with its own native MIDI devices, instruments, and effects. All buil
 | **FM0** | Four-operator FM synth with a modulation matrix and a filter that can sit inside it. See [FM0](fm0.md). |
 | **Drum Kit** | Five synthetic drum voices: Kick, Snare, Hat, Tom, Clap. See [Drum Kit](drum-kit.md). |
 | **Physical Models** | Struck Marimba, Djembe, and Bell physical models. See [Physical Models](physical-models.md). |
+| **Pianoforte** | Modeled grand piano with sympathetic resonance and sustain pedal. No samples. See [Pianoforte](pianoforte.md). |
 | **Materia / Halo / Nimbus** | Ports of Mutable Instruments Elements, Rings, and Clouds. See [Mutable Ports](mutable.md). |
 | **Drum Grid** | Pad-based drum instrument: each pad has its own device chain and its own mixer channel. See [Drum Grid](drum-grid.md). |
 | **Sampler** | 8-voice sample player with zones, a pitch envelope and a filter per voice; imports SFZ, DecentSampler and SoundFont instruments. See [Sampler](sampler.md). |

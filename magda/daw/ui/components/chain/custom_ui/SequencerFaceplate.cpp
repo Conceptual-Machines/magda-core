@@ -507,6 +507,16 @@ SettingsStrip::SettingsStrip() {
     direction.setOptions({"Fwd", "Rev", "P-P", "Rnd"});
     direction.setSelectedIndex(0);
 
+    rate.setTooltip(
+        "Rate: the length of one step, as a note value. T is a triplet, a dot is dotted");
+    steps.setTooltip("Steps: how many steps play before the pattern repeats");
+    gate.setTooltip("Gate: how much of its step each note lasts");
+    direction.setHelp("Direction: the order in which the steps play",
+                      {"Forward: plays the steps from first to last",
+                       "Reverse: plays the steps from last to first",
+                       "Ping-pong: plays the steps forward, then backward",
+                       "Random: plays the steps in a random order"});
+
     for (auto [caption, control, width] :
          {std::tuple<const char*, juce::Component*, int>{"Rate", &rate, 46},
           {"Steps", &steps, 32},
@@ -522,6 +532,14 @@ void SettingsStrip::addExtra(const juce::String& caption, juce::Component& contr
     items_.push_back({caption, &control, width, {}});
     addAndMakeVisible(control);
     resized();
+}
+
+juce::String SettingsStrip::captionHelpAt(juce::Point<int> position) const {
+    for (const auto& item : items_)
+        if (item.captionBounds.contains(position))
+            if (auto* client = dynamic_cast<juce::TooltipClient*>(item.control))
+                return client->getTooltip();
+    return {};
 }
 
 void SettingsStrip::lookAndFeelChanged() {

@@ -818,6 +818,8 @@ juce::var ProjectSerializer::serializeMidiNote(const MidiNote& data) {
     writeNoteExpression(*obj, "pressureExpression", data.pressureExpression);
     if (data.keyswitch)
         obj->setProperty("keyswitch", true);
+    if (data.muted)
+        obj->setProperty("muted", true);
     if (data.id != INVALID_EVENT_ID)
         obj->setProperty("id", data.id);
     if (!data.extensionData.empty()) {
@@ -836,6 +838,7 @@ void ProjectSerializer::read(const ser::ObjectReader& in, MidiNote& data) {
     DESER(lengthBeats);
     DESER_OPT(chordGroup);
     DESER_OPT(keyswitch);
+    DESER_OPT(muted);
     DESER_OPT(id);
     if (const auto* extension = in.get("extensionData").getDynamicObject())
         for (const auto& entry : extension->getProperties())

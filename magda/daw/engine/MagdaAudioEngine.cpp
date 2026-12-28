@@ -13,6 +13,7 @@
 #include "../audio/DeviceParameterDisplayTextProvider.hpp"
 #include "../audio/controllers/ControllerRouter.hpp"
 #include "../audio/io/LegacyAudioSettings.hpp"
+#include "../audio/plugins/FaustFactoryCache.hpp"
 #include "../audio/sampling/SamplerMedia.hpp"
 #include "../core/AppPaths.hpp"
 #include "../core/Config.hpp"
@@ -20,9 +21,11 @@
 #include "../core/GrooveStore.hpp"
 #include "../core/TrackManager.hpp"
 #include "../core/UndoManager.hpp"  // complete type for the unique_ptr this forwards
+#include "../core/UserAlert.hpp"
 #include "../core/controllers/MidiLearnCoordinator.hpp"
 #include "../music/GrooveLibrary.hpp"
 #include "AppServices.hpp"
+#include "OfflineRenderRefusal.hpp"
 #include "PluginService.hpp"
 #include "RenderProgressWindow.hpp"
 #include "host/EngineHost.hpp"
@@ -178,6 +181,10 @@ bool MagdaAudioEngine::initialize() {
     // Before the device, so the first publish can already load the plugins a
     // project names rather than going without them until the second (#2566).
     host_->setPluginServices(*plugins.formats(), *plugins.knownList());
+
+    // A window has something to freeze; a headless run would only wait elsewhere.
+    if (!app_services::isHeadless(headless_) && faust::canCompileInBackground())
+        host_->compilePatchesInBackground();
 
     setDeviceParameterFormatter(
         [this](const ChainNodePath& devicePath, int paramIndex, float normalised) {
@@ -674,6 +681,11 @@ void MagdaAudioEngine::setTrackFrozen(TrackId trackId, bool frozen) {
 
     if (!frozen) {
         tracks.setTrackFrozen(trackId, false);
+        return;
+    }
+
+    if (const auto why = offlineRenderRefusal(*this); why.isNotEmpty()) {
+        notifyUserAlert(why);
         return;
     }
 

@@ -33,6 +33,7 @@ enum class GridResolution { Off, Bar, Beat, Eighth, Sixteenth, ThirtySecond };
  * Similar to PianoRollGridComponent architecture.
  */
 class WaveformGridComponent : public juce::Component,
+                              public juce::TooltipClient,
                               public juce::ChangeListener,
                               private magda::SpectrogramListener,
                               private GainEnvelopeHost {
@@ -52,6 +53,7 @@ class WaveformGridComponent : public juce::Component,
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
+    juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& event) override;
     void mouseDoubleClick(const juce::MouseEvent& event) override;
     void mouseExit(const juce::MouseEvent& event) override;

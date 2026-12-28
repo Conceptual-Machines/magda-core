@@ -284,6 +284,21 @@ class PolyStepSequencerUI::KeysView : public PolyStepSequencerUI::PatternView {
         repaint();
     }
 
+    juce::String getTooltip() override {
+        const auto mouse = getMouseXYRelative();
+        if (octaveUpArea_.contains(mouse))
+            return "Show higher notes";
+        if (octaveDownArea_.contains(mouse))
+            return "Show lower notes";
+        if (zoomInArea_.contains(mouse))
+            return "Zoom in: show fewer notes";
+        if (zoomOutArea_.contains(mouse))
+            return "Zoom out: show more notes";
+        if (cellArea_.contains(mouse))
+            return "Click to add or remove a note. Right-click for the step menu";
+        return {};
+    }
+
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override {
         const auto gesture = magda::GestureRouter::getInstance().resolve(
             magda::GestureContext::StepSequencer, wheel, e.mods, e.getPosition());
@@ -524,6 +539,19 @@ class PolyStepSequencerUI::DrumLanesView : public PolyStepSequencerUI::PatternVi
         repaint();
     }
 
+    juce::String getTooltip() override {
+        const auto mouse = getMouseXYRelative();
+        if (scrollUpArea_.contains(mouse))
+            return "Scroll up through the drums";
+        if (scrollDownArea_.contains(mouse))
+            return "Scroll down through the drums";
+        if (labelArea_.contains(mouse))
+            return "Drums: the pads of the Drum Grid after this device, when there is one";
+        if (cellArea_.contains(mouse))
+            return "Click to add or remove a hit. Right-click for the step menu";
+        return {};
+    }
+
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override {
         const auto gesture = magda::GestureRouter::getInstance().resolve(
             magda::GestureContext::StepSequencer, wheel, e.mods, e.getPosition());
@@ -755,6 +783,8 @@ PolyStepSequencerUI::PolyStepSequencerUI() {
         settingsEdited();
         applyPatternViewMode();
     };
+    viewChoice_.setHelp(
+        {}, {"Keys: show the notes on a keyboard", "Drums: show one row for each drum"});
     strip_.addExtra("View", viewChoice_, viewChoice_.getPreferredWidth());
     strip_.setInterceptsMouseClicks(false, true);
     addAndMakeVisible(strip_);
@@ -1146,6 +1176,28 @@ void PolyStepSequencerUI::applyLaneDrag(const juce::MouseEvent& e) {
             magda::StepPatternGesture::Continuous);
     }
     repaint();
+}
+
+juce::String PolyStepSequencerUI::getTooltip() {
+    const auto mouse = getMouseXYRelative();
+    if (strip_.getBounds().contains(mouse))
+        return strip_.captionHelpAt(mouse - strip_.getPosition());
+    if (rulerArea_.contains(mouse))
+        return "Step numbers: right-click for quantize settings";
+    if (noteArea_.contains(mouse))
+        return drumViewActive_ ? "Drums: click a step to choose its drums"
+                               : "Notes: click a step to choose its notes";
+    if (gateArea_.contains(mouse))
+        return "Gate: click to turn a step on or off. A step that is off is silent";
+    if (tieArea_.contains(mouse))
+        return "Tie: click to hold the notes of the previous step through this one";
+    if (velocityArea_.contains(mouse))
+        return "Velocity: drag up or down to set how hard a step plays. "
+               "Drag across to set several steps";
+    if (probabilityArea_.contains(mouse))
+        return "Probability: drag up or down to set the chance that a step plays. "
+               "Drag across to set several steps";
+    return {};
 }
 
 void PolyStepSequencerUI::mouseDown(const juce::MouseEvent& e) {

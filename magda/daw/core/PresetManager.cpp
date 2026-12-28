@@ -337,8 +337,13 @@ bool PresetManager::saveChainPreset(const TrackInfo& track, const juce::String& 
 
 bool PresetManager::loadChainPreset(const juce::String& presetName,
                                     std::vector<ChainElement>& outChainElements) {
-    auto source = resolvePresetFile(
-        getChainsDirectory().getChildFile(sanitizeRelativePath(presetName) + kPresetExtension));
+    return loadChainPresetFile(resolvePresetFile(getChainsDirectory().getChildFile(
+                                   sanitizeRelativePath(presetName) + kPresetExtension)),
+                               outChainElements);
+}
+
+bool PresetManager::loadChainPresetFile(const juce::File& source,
+                                        std::vector<ChainElement>& outChainElements) {
     juce::var payload;
     juce::String savedVersion;
     if (!readPresetFile(source, kKindChain, payload, lastError_, &savedVersion))
@@ -411,63 +416,72 @@ bool PresetManager::loadTrackPresetById(const juce::String& presetId, TrackPrese
         if ("track-preset:" + idFromPresetFile(file) != presetId)
             continue;
 
-        juce::var payload;
-        juce::String savedVersion;
-        if (!readPresetFile(file, kKindChain, payload, lastError_, &savedVersion))
+        if (!loadTrackPresetFile(file, outPreset))
             return false;
-        if (!payload.isObject()) {
-            lastError_ = "Track preset payload is not an object";
-            return false;
-        }
-
-        auto* object = payload.getDynamicObject();
-        const auto trackValue = object->getProperty("track");
-        if (trackValue.isObject()) {
-            TrackInfo track;
-            if (!ProjectSerializer::deserializeTrackInfo(trackValue, track)) {
-                lastError_ =
-                    "Failed to deserialize track preset: " + ProjectSerializer::getLastError();
-                return false;
-            }
-
-            // Run the same whole-track migrations as project loading. The
-            // empty automation collections are intentional: a track preset
-            // carries links and devices, never project automation lanes.
-            std::vector<TrackInfo> tracks;
-            tracks.push_back(std::move(track));
-            std::vector<AutomationLaneInfo> lanes;
-            std::vector<AutomationClipInfo> clips;
-            legacy_devices::migrateRetiredDevicesInProject(tracks, nullptr, lanes, clips);
-            legacy_devices::normalizeChordEngineRoleInProject(tracks, nullptr);
-            device_param_migrations::applyParamIndexMigrations(tracks, nullptr, lanes, clips);
-            device_param_migrations::applyChoiceGrowths(tracks, nullptr, lanes, clips);
-            daw::audio::device_state_hydration::hydrateStagedProject(tracks, nullptr, savedVersion);
-            outPreset.track = std::move(tracks.front());
-            outPreset.track.chainPresetName = relativeName;
-            outPreset.hasTrackSettings = true;
-            return true;
-        }
-
-        std::vector<ChainElement> elements;
-        if (!loadChainPreset(relativeName, elements))
-            return false;
-        outPreset.track = TrackInfo{};
-        outPreset.track.type = TrackType::Media;
-        const auto slash = relativeName.lastIndexOfChar('/');
-        outPreset.track.name = slash >= 0 ? relativeName.substring(slash + 1) : relativeName;
-        // A legacy preset contains no track settings. Seed the same portable
-        // routing defaults as a newly-created media track rather than leaving
-        // the promoted track disconnected.
-        outPreset.track.audioOutputDevice = "master";
-        outPreset.track.midiInputDevice = "all";
-        outPreset.track.chain.fxChainElements = std::move(elements);
         outPreset.track.chainPresetName = relativeName;
-        outPreset.hasTrackSettings = false;
         return true;
     }
 
     lastError_ = "Track preset not found";
     return false;
+}
+
+bool PresetManager::loadTrackPresetFile(const juce::File& source, TrackPreset& outPreset) {
+    juce::var payload;
+    juce::String savedVersion;
+    if (!readPresetFile(source, kKindChain, payload, lastError_, &savedVersion))
+        return false;
+    if (!payload.isObject()) {
+        lastError_ = "Track preset payload is not an object";
+        return false;
+    }
+
+    const auto ref = classifyPresetFile(source);
+    const auto libraryName =
+        ref && ref->kind == PresetRef::Kind::Chain ? ref->name : juce::String();
+
+    auto* object = payload.getDynamicObject();
+    const auto trackValue = object->getProperty("track");
+    if (trackValue.isObject()) {
+        TrackInfo track;
+        if (!ProjectSerializer::deserializeTrackInfo(trackValue, track)) {
+            lastError_ = "Failed to deserialize track preset: " + ProjectSerializer::getLastError();
+            return false;
+        }
+
+        // Run the same whole-track migrations as project loading. The
+        // empty automation collections are intentional: a track preset
+        // carries links and devices, never project automation lanes.
+        std::vector<TrackInfo> tracks;
+        tracks.push_back(std::move(track));
+        std::vector<AutomationLaneInfo> lanes;
+        std::vector<AutomationClipInfo> clips;
+        legacy_devices::migrateRetiredDevicesInProject(tracks, nullptr, lanes, clips);
+        legacy_devices::normalizeChordEngineRoleInProject(tracks, nullptr);
+        device_param_migrations::applyParamIndexMigrations(tracks, nullptr, lanes, clips);
+        device_param_migrations::applyChoiceGrowths(tracks, nullptr, lanes, clips);
+        daw::audio::device_state_hydration::hydrateStagedProject(tracks, nullptr, savedVersion);
+        outPreset.track = std::move(tracks.front());
+        outPreset.track.chainPresetName = libraryName;
+        outPreset.hasTrackSettings = true;
+        return true;
+    }
+
+    std::vector<ChainElement> elements;
+    if (!loadChainPresetFile(source, elements))
+        return false;
+    outPreset.track = TrackInfo{};
+    outPreset.track.type = TrackType::Media;
+    outPreset.track.name = source.getFileNameWithoutExtension();
+    // A legacy preset contains no track settings. Seed the same portable
+    // routing defaults as a newly-created media track rather than leaving
+    // the promoted track disconnected.
+    outPreset.track.audioOutputDevice = "master";
+    outPreset.track.midiInputDevice = "all";
+    outPreset.track.chain.fxChainElements = std::move(elements);
+    outPreset.track.chainPresetName = libraryName;
+    outPreset.hasTrackSettings = false;
+    return true;
 }
 
 bool PresetManager::deleteChainPreset(const juce::String& presetName) {
@@ -526,6 +540,31 @@ std::optional<PresetManager::PresetRef> PresetManager::classifyPresetFile(
     return std::nullopt;
 }
 
+std::optional<PresetManager::PresetFileContent> PresetManager::readPresetFileContent(
+    const juce::File& file) {
+    if (!file.hasFileExtension(kPresetExtension) || !file.existsAsFile())
+        return std::nullopt;
+
+    using Kind = PresetRef::Kind;
+    const auto root = juce::JSON::parse(file.loadFileAsString());
+    if (root["format"].toString() == "magda.preset") {
+        const auto saved = root["host"]["magda"]["device"];
+        return PresetFileContent{Kind::Device, saved.isObject() ? saved["pluginId"].toString()
+                                                                : root["deviceType"].toString()};
+    }
+
+    const auto kind = root["kind"].toString();
+    if (kind == kKindDevice)
+        return PresetFileContent{Kind::Device, root["payload"]["pluginId"].toString()};
+    if (kind == kKindChain)
+        return PresetFileContent{Kind::Chain, {}};
+    if (kind == kKindRack)
+        return PresetFileContent{Kind::Rack, {}};
+    if (kind == kKindCurve)
+        return PresetFileContent{Kind::Curve, {}};
+    return std::nullopt;
+}
+
 // ============================================================================
 // Rack Presets
 // ============================================================================
@@ -545,8 +584,15 @@ bool PresetManager::saveRackPreset(const RackInfo& rack, const juce::String& pre
 }
 
 bool PresetManager::loadRackPreset(const juce::String& presetName, RackInfo& outRack) {
-    auto source = resolvePresetFile(
+    const auto source = resolvePresetFile(
         getRacksDirectory().getChildFile(sanitizeRelativePath(presetName) + kPresetExtension));
+    if (!loadRackPresetFile(source, outRack))
+        return false;
+    outRack.presetName = presetName;
+    return true;
+}
+
+bool PresetManager::loadRackPresetFile(const juce::File& source, RackInfo& outRack) {
     juce::var payload;
     juce::String savedVersion;
     if (!readPresetFile(source, kKindRack, payload, lastError_, &savedVersion))
@@ -561,7 +607,9 @@ bool PresetManager::loadRackPreset(const juce::String& presetName, RackInfo& out
     device_param_migrations::migrateRackPreset(outRack);
     namespace hydration = daw::audio::device_state_hydration;
     hydration::hydrateRack(outRack, hydration::provenanceFromMagdaVersion(savedVersion));
-    outRack.presetName = presetName;
+
+    const auto ref = classifyPresetFile(source);
+    outRack.presetName = ref && ref->kind == PresetRef::Kind::Rack ? ref->name : juce::String();
     return true;
 }
 
@@ -653,6 +701,17 @@ bool PresetManager::loadDevicePreset(const juce::String& pluginFolder,
     if (!readDevicePresetFile(source, outDevice))
         return false;
     outDevice.presetName = presetRelativePath;
+    return true;
+}
+
+bool PresetManager::loadDevicePresetFile(const juce::String& pluginFolder, const juce::File& source,
+                                         DeviceInfo& outDevice) {
+    if (!readDevicePresetFile(source, outDevice))
+        return false;
+    const auto ref = classifyPresetFile(source);
+    const bool inLibrary = ref && ref->kind == PresetRef::Kind::Device &&
+                           ref->pluginFolder == sanitizeName(pluginFolder);
+    outDevice.presetName = inLibrary ? ref->name : juce::String();
     return true;
 }
 

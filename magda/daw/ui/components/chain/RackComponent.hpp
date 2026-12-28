@@ -93,6 +93,12 @@ class RackComponent : public NodeComponent, public juce::Timer {
         return collapsed_ ? 0 : SIDE_STRIP_WIDTH;
     }
     void resizedShellStrip(juce::Rectangle<int> strip) override;
+    int getShellLeadingWidth() const override {
+        return collapsed_ ? 0 : SIDEBAR_WIDTH + 2;  // the frame's margin, painted over
+    }
+    void resizedShellLeading(juce::Rectangle<int> strip) override {
+        shellRows_.sidebar = strip.withTrimmedLeft(2).reduced(0, 1);
+    }
     bool sidePanelsInsideShell() const override {
         return true;
     }
@@ -125,6 +131,9 @@ class RackComponent : public NodeComponent, public juce::Timer {
     /// The header band's width: the rack's own panel when its chain's devices stand beside it,
     /// else 0 for the full width.
     int headerWidth() const;
+    /// True when nothing but the sidebar stands under the header: no room for the preset box or
+    /// the name (#3792).
+    bool headerTooNarrow() const;
     void layoutChainList(juce::Rectangle<int> list);
 
     /// The ticked views: no KEY inside a pad, which plays one note (#3144).
@@ -165,6 +174,8 @@ class RackComponent : public NodeComponent, public juce::Timer {
     void showSaveRackPresetDialog();
     void saveCurrentRackPreset();
     void loadRackPresetByName(const juce::String& presetName);
+    void chooseRackPresetFile();
+    void applyLoadedRackPreset(const magda::RackInfo& preset);
 
     // Side strip fader: the gain slider overlays the meter, as on a device.
     magda::LevelMeter levelMeter_;
@@ -199,6 +210,7 @@ class RackComponent : public NodeComponent, public juce::Timer {
     std::unique_ptr<magda::RackViewHost> viewHost_;
     std::vector<std::unique_ptr<magda::SvgButton>> viewToggles_;
     juce::Rectangle<int> viewRule_;
+    juce::Rectangle<int> modulationRule_;  // under the macro and modulator toggles
     void syncExtensionViews();
     void toggleListView(bool faceplate);
     void toggleChainView();

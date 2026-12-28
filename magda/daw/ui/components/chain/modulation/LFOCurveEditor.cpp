@@ -87,6 +87,8 @@ sdk::CurveEditorPointer pointerOf(const juce::MouseEvent& e) {
 
 LFOCurveEditor::LFOCurveEditor() {
     setName("LFOCurveEditor");
+    setTooltip("Double-click to add a point, or on a point to remove it. Drag a point to move it. "
+               "Drag the handle between two points to bend the line.");
     setWantsKeyboardFocus(true);
     core_.setTextMeasure([](std::string_view text, float fontSize) {
         const auto font = FontManager::getInstance().getUIFont(fontSize);
@@ -193,6 +195,14 @@ void LFOCurveEditor::loadCurvePoints(const std::vector<CurvePointData>& points) 
     repaint();
     notifyWaveformChanged();
     commitUndoableCurveEdit(beforePoints, beforePreset, "Load LFO Curve Preset");
+}
+
+bool LFOCurveEditor::showsCurve(const std::vector<CurvePointData>& points) const {
+    return sameCurvePoints(core_.points(), points);
+}
+
+bool LFOCurveEditor::showsPreset(CurvePreset preset) const {
+    return showsCurve(presetPoints(preset));
 }
 
 void LFOCurveEditor::notifyWaveformChanged() {

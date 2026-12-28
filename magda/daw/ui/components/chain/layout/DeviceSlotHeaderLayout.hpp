@@ -22,6 +22,30 @@ inline std::unique_ptr<juce::ArrowButton> makeNavArrowButton(const juce::String&
                                                ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
 }
 
+/** @brief A sidebar page arrow: a small triangle in a button that takes clicks on all its bounds.
+ */
+class PageArrowButton final : public juce::Button {
+  public:
+    PageArrowButton(const juce::String& name, bool pointsUp)
+        : juce::Button(name), pointsUp_(pointsUp) {}
+
+    void paintButton(juce::Graphics& g, bool highlighted, bool /*down*/) override {
+        const auto area =
+            getLocalBounds().withSizeKeepingCentre(kNavArrowSize - 3, kNavArrowSize - 3).toFloat();
+        const float tip = pointsUp_ ? area.getY() : area.getBottom();
+        const float base = pointsUp_ ? area.getBottom() : area.getY();
+        juce::Path arrow;
+        arrow.addTriangle(area.getX(), base, area.getRight(), base, area.getCentreX(), tip);
+        const auto colour = ActiveTheme::getColour(highlighted ? ActiveTheme::TEXT_PRIMARY
+                                                               : ActiveTheme::DEVICE_DIM2);
+        g.setColour(isEnabled() ? colour : colour.withMultipliedAlpha(0.35f));
+        g.fillPath(arrow);
+    }
+
+  private:
+    bool pointsUp_;
+};
+
 /**
  * Places a nav arrow button centred within a slice removed from the given area.
  * Takes 16 px from the specified side and centres the arrow within it.

@@ -39,6 +39,7 @@ namespace magda {
 class AudioEngine;
 
 class TrackHeadersPanel : public juce::Component,
+                          public juce::TooltipClient,
                           public juce::DragAndDropTarget,
                           public juce::FileDragAndDropTarget,
                           public juce::Timer,
@@ -279,7 +280,7 @@ class TrackHeadersPanel : public juce::Component,
 
     // Before trackHeaders: their labels hold it until they go.
     RoleSlotHoverListener roleHoverListener_;
-    void refreshRoleHover();
+    bool refreshRoleHover();
     void applyDecorations(TrackHeader& header);
     void paintDecorations(juce::Graphics& g);
     bool highlighting_ = false;
@@ -460,6 +461,7 @@ class TrackHeadersPanel : public juce::Component,
 
     // Mouse handling
     void mouseDown(const juce::MouseEvent& event) override;
+    juce::String getTooltip() override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseMove(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;

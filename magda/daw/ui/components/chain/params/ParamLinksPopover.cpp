@@ -4,6 +4,7 @@
 #include "params/ParamLinksPopover.hpp"
 
 #include "core/TrackManager.hpp"
+#include "modulation/ModulationOwnerPath.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -11,19 +12,11 @@ namespace magda::daw::ui {
 
 namespace {
 
-/// The rack whose macros and modifiers a device inside it sees: the last rack on its path.
-magda::ChainNodePath enclosingRack(const magda::ChainNodePath& devicePath) {
-    auto path = devicePath;
-    while (!path.steps.empty() && path.steps.back().type != magda::ChainStepType::Rack)
-        path.steps.pop_back();
-    return path;
-}
-
 template <typename Scope> magda::ChainNodePath ownerPath(Scope scope, const ParamLinkContext& ctx) {
     if (scope == Scope::Track)
         return magda::ChainNodePath::trackLevel(ctx.devicePath.trackId);
     if (scope == Scope::Rack)
-        return enclosingRack(ctx.devicePath);
+        return enclosingModulationOwner(ctx.devicePath);
     return ctx.devicePath;
 }
 

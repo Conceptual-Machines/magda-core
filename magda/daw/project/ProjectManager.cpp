@@ -20,6 +20,7 @@
 #include "../core/AutomationManager.hpp"
 #include "../core/ClipManager.hpp"
 #include "../core/Config.hpp"
+#include "../core/StringTable.hpp"
 #include "../core/TempoUtils.hpp"
 #include "../core/TrackManager.hpp"
 #include "../core/UndoManager.hpp"
@@ -70,6 +71,11 @@ juce::String reportLoadFailure(const juce::File& file) {
                              ProjectSerializer::getLastError());
     if (ProjectSerializer::getLastLoadFailure() == ProjectLoadFailure::NewerSchema)
         return "This project was saved with a newer version of MAGDA. Update MAGDA to open it.";
+    if (ProjectSerializer::getLastLoadFailure() == ProjectLoadFailure::MissingVersionsFolder)
+        return "The versions folder of this project is missing. MAGDA looked for \"" +
+               ProjectStore(file).directory().getFileName() +
+               "\" next to the project file. If you renamed or moved the project file, change it "
+               "back, or rename or move the folder too.";
     return "The project file could not be opened. It may be corrupted or from an "
            "incompatible version.";
 }
@@ -680,6 +686,9 @@ std::optional<ProjectManager::PendingSave> ProjectManager::prepareSave(const juc
     ensureMediaSubdirectories(targetMediaDir);
 
     if (oldMediaDir != juce::File() && oldMediaDir != targetMediaDir && oldMediaDir.isDirectory()) {
+        // No saved project names temp media, so a copy would only leave it behind.
+        if (isManagedTempMediaDirectory(oldMediaDir))
+            transfer = MediaTransfer::Move;
         migrateMediaFiles(oldMediaDir, targetMediaDir, transfer);
     }
     // Switched now, not at the commit: media recorded while the file is written lands with the
@@ -778,6 +787,14 @@ juce::File ProjectManager::saveTargetFor(const juce::File& file) {
     if (parent.getFileName() == projectName)
         return file;
     return parent.getChildFile(projectName).getChildFile(file.getFileName());
+}
+
+juce::File ProjectManager::projectReplacedUnasked(const juce::File& file,
+                                                  const juce::File& confirmed) const {
+    const auto target = saveTargetFor(file);
+    if (target == confirmed || target == currentFile_ || !target.existsAsFile())
+        return {};
+    return target;
 }
 
 bool ProjectManager::loadProject(const juce::File& file,
@@ -2151,6 +2168,15 @@ bool ProjectManager::showUnsavedChangesDialog() {
             auto file = chooser.getResult();
             if (!file.getFileExtension().equalsIgnoreCase(".mgd"))
                 file = file.withFileExtension("mgd");
+            const auto replaced = projectReplacedUnasked(file, chooser.getResult());
+            if (replaced != juce::File{} &&
+                !juce::AlertWindow::showOkCancelBox(
+                    juce::AlertWindow::WarningIcon, tr("dialogs.overwrite_project.title"),
+                    tr("dialogs.overwrite_project.body").replace("{0}", replaced.getFullPathName()),
+                    tr("dialogs.overwrite"), tr("dialogs.cancel"))) {
+                lastError_.clear();
+                return false;
+            }
             if (!saveProjectAs(file)) {
                 juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,
                                                        "Save Failed",

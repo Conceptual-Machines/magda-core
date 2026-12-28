@@ -37,6 +37,11 @@ void CurveTensionHandle::paint(juce::Graphics& g) {
     }
 }
 
+juce::String CurveTensionHandle::getTooltip() {
+    return "Drag to bend the line. Double-click to reset it. Right-click to make its corners hard "
+           "or smooth.";
+}
+
 void CurveTensionHandle::mouseDown(const juce::MouseEvent& e) {
     if (e.mods.isPopupMenu()) {
         if (onRightClick)

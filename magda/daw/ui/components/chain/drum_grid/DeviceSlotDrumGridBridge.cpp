@@ -74,7 +74,8 @@ void appendAvailableDevices(const magda::DeviceInfo* grid,
 
     for (const auto& pad : grid->pads->chains)
         for (const auto* device : pad.getDevices())
-            devices.emplace_back(device->id, pad.name + ": " + device->name);
+            devices.emplace_back(device->id, pad.name.isEmpty() ? device->name
+                                                                : pad.name + ": " + device->name);
 }
 
 void appendDeviceParamNames(const magda::DeviceInfo* grid,

@@ -583,6 +583,9 @@ int lua_clips_add_midi_note(lua_State* L) {
                            &MidiNoteExpressionPoint::value);
         readExpressionLane(L, 6, "pressure_expression", "value", note.pressureExpression,
                            &MidiNoteExpressionPoint::value);
+        lua_getfield(L, 6, "muted");
+        note.muted = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
     }
     lua_pushboolean(L, api->clips().addMidiNote(id, note));
     return 1;
@@ -598,7 +601,7 @@ int lua_clips_notes(lua_State* L) {
     lua_createtable(L, static_cast<int>(clip->midiNotes.size()), 0);
     for (size_t i = 0; i < clip->midiNotes.size(); ++i) {
         const auto& note = clip->midiNotes[i];
-        lua_createtable(L, 0, 8);
+        lua_createtable(L, 0, 9);
         lua_pushinteger(L, note.noteNumber);
         lua_setfield(L, -2, "note");
         lua_pushinteger(L, note.velocity);
@@ -609,6 +612,8 @@ int lua_clips_notes(lua_State* L) {
         lua_setfield(L, -2, "length_beats");
         lua_pushboolean(L, note.keyswitch);
         lua_setfield(L, -2, "keyswitch");
+        lua_pushboolean(L, note.muted);
+        lua_setfield(L, -2, "muted");
         pushExpressionLane(L, "pitch_expression", "semitones", note.pitchExpression,
                            &MidiPitchExpressionPoint::semitones);
         pushExpressionLane(L, "timbre_expression", "value", note.timbreExpression,

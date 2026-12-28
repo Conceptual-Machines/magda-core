@@ -17,11 +17,11 @@ DeviceSlotModulationContext resolveDeviceSlotModulationContext(
     context.deviceMods = deviceMods;
     context.deviceMacros = deviceMacros;
 
-    if (auto rackPath = nearestRackPathForDevicePath(devicePath); rackPath.isValid()) {
-        if (auto* rack = magda::TrackManager::getInstance().getRackByPath(rackPath)) {
-            context.rackMods = &rack->mods;
-            context.rackMacros = &rack->macros;
-        }
+    if (const auto ownerPath = enclosingModulationOwner(devicePath); ownerPath.isValid()) {
+        const auto& tracks = magda::TrackManager::getInstance();
+        const auto owner = tracks.resolveChainNode(ownerPath);
+        context.rackMods = owner.mods;
+        context.rackMacros = owner.macros;
     }
 
     if (devicePath.trackId != magda::INVALID_TRACK_ID) {

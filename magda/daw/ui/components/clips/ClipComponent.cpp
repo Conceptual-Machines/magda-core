@@ -50,6 +50,7 @@
 #include "stem_separation/DemucsSeparator.hpp"
 #include "stem_separation/StemSeparationService.hpp"
 #include "transcription/TranscriptionService.hpp"
+#include "ui/components/common/HelpText.hpp"
 
 namespace magda {
 
@@ -865,17 +866,24 @@ void ClipComponent::paintChordClip(juce::Graphics& g, const ClipInfo& clip,
                 magda::TrackManager::getInstance().getChordTrackId()))
             blockColour = chordTrack->colour;
 
+        // A block cut to the damage keeps its spine, corners and outline outside it (#3768).
+        constexpr double kEdgeMargin = 16.0;
+        const auto damage = g.getClipBounds();
+        const double pixelsPerBeat = blockArea.getWidth() / beatRange;
+
         auto drawBlock = [&](const juce::String& name, double startBeat, double lengthBeats) {
             const double visibleStart = juce::jmax(0.0, startBeat);
             const double visibleEnd = juce::jmin(beatRange, startBeat + lengthBeats);
             if (visibleEnd - visibleStart <= 0.0)
                 return;
             const auto span = daw::ui::visibleSpan(blockArea, visibleStart, visibleEnd, beatRange,
-                                                   g.getClipBounds(), 2.0);
+                                                   damage, 2.0, kEdgeMargin);
             if (span.isEmpty())
                 return;
-            const float w = span.getLength();
-            juce::Rectangle<float> block(span.getStart(), static_cast<float>(blockArea.getY()), w,
+            const double blockX = blockArea.getX() + visibleStart * pixelsPerBeat;
+            const double blockWidth = (visibleEnd - visibleStart) * pixelsPerBeat;
+            juce::Rectangle<float> block(span.getStart(), static_cast<float>(blockArea.getY()),
+                                         span.getLength(),
                                          static_cast<float>(blockArea.getHeight()));
             auto inner = block.reduced(1.0f, 0.0f);
             // Glassy translucent block: a soft vertical gradient instead of a
@@ -888,9 +896,17 @@ void ClipComponent::paintChordClip(juce::Graphics& g, const ClipInfo& clip,
             g.fillRect(inner.getX(), inner.getY(), 2.0f, inner.getHeight());  // accent spine
             g.setColour(juce::Colours::white.withAlpha(0.12f));
             g.drawRoundedRectangle(inner, 2.0f, 1.0f);  // subtle glass edge
-            if (w > MIN_WIDTH_FOR_NAME) {
+            // The label box is the text's own width from the block's true start, so it neither
+            // depends on the damage nor grows with the zoom.
+            const double textWidth =
+                juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), name) + 8.0;
+            const double labelWidth = std::min(blockWidth, textWidth);
+            if (blockWidth > MIN_WIDTH_FOR_NAME && blockX + labelWidth > damage.getX() &&
+                blockX < damage.getRight()) {
+                const auto label =
+                    juce::Rectangle<double>(blockX, block.getY(), labelWidth, block.getHeight());
                 g.setColour(juce::Colours::white);
-                g.drawText(name, block.toNearestInt().reduced(4, 0),
+                g.drawText(name, label.toNearestInt().reduced(4, 0),
                            juce::Justification::centredLeft, true);
             }
         };
@@ -1074,7 +1090,8 @@ void ClipComponent::paintClipHeader(juce::Graphics& g, const ClipInfo& clip,
     // group members share their name, the #index tells them apart)
     if (bounds.getWidth() > MIN_WIDTH_FOR_NAME) {
         auto nameArea = headerArea.withWidth(juce::jmin(headerArea.getWidth(), 300)).reduced(4, 0);
-        if (nameArea.intersects(g.getClipBounds())) {
+        // expanded: the full-bar socket reaches 3 px past the name on each side.
+        if (nameArea.expanded(3, 0).intersects(g.getClipBounds())) {
             auto nameFont = FontManager::getInstance().getUIFont(10.5f);
             g.setFont(ghosted ? nameFont.italicised() : nameFont);
             auto displayName = clip.name;
@@ -3008,6 +3025,56 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
     refreshHoverFromMouse();
 }
 
+juce::String ClipComponent::getTooltip() {
+    using Zone = interaction::ClipZone;
+    const auto* clip = getClipInfo();
+    if (clip == nullptr)
+        return {};
+    const auto* track = TrackManager::getInstance().getTrack(clip->trackId);
+    if (track != nullptr && track->frozen)
+        return helpText("Click to select the clip. The track is frozen, so you cannot edit it. "
+                        "Right-click for its menu.");
+
+    const auto at = getMouseXYRelative();
+    const bool araPlayed = clip->isAudio() && magda::araPluginForClip(clipId_).has_value();
+    switch (interaction::clipHit(at.x, at.y, makeHitSnapshot()).zone) {
+        case Zone::FadeIn:
+            return computeEffectiveFades(*clip).xfIn
+                       ? "Crossfade: drag to change how much the clip overlaps the previous clip. "
+                         "Shift-click to change the shape."
+                       : "Fade in: drag to change its length. Shift-click to change its shape.";
+        case Zone::FadeOut:
+            return computeEffectiveFades(*clip).xfOut
+                       ? "Crossfade: drag to change how much the clip overlaps the next clip. "
+                         "Shift-click to change the shape."
+                       : "Fade out: drag to change its length. Shift-click to change its shape.";
+        case Zone::Volume:
+            return "Volume of the clip: drag up or down. Shift-drag to change the gain.";
+        case Zone::EdgeLeft:
+            return araPlayed ? "Drag to change where the clip starts."
+                             : "Drag to change where the clip starts. Shift-drag to stretch the "
+                               "clip.";
+        case Zone::EdgeRight:
+            return araPlayed
+                       ? "Drag to change where the clip ends."
+                       : "Drag to change where the clip ends. Shift-drag to stretch the clip.";
+        case Zone::LowerHalf:
+            return "Drag to select a time range. Double-click to open or close the clip editor. "
+                   "Right-click for the clip menu.";
+        case Zone::Body:
+            break;
+    }
+    // The copy modifier can be changed in Preferences.
+    const bool altCopies = GestureRouter::getInstance().isDuplicateOnDrag(
+        GestureContext::Arrangement, juce::ModifierKeys(juce::ModifierKeys::altModifier));
+    return helpText(altCopies ? "Drag to move the clip. Alt-drag to copy it. Cmd-click to select "
+                                "several clips. Double-click to open or close the clip editor. "
+                                "Right-click for the clip menu."
+                              : "Drag to move the clip. Cmd-click to select several clips. "
+                                "Double-click to open or close the clip editor. Right-click for "
+                                "the clip menu.");
+}
+
 void ClipComponent::mouseMove(const juce::MouseEvent& e) {
     bool wasHoverLeft = hoverLeftEdge_;
     bool wasHoverRight = hoverRightEdge_;
@@ -3505,7 +3572,13 @@ void ClipComponent::showContextMenu() {
                 juce::File(magda::audioEventRef(*singleClip).sourceFilePath()).existsAsFile() &&
                 magda::transcription::TranscriptionService::getInstance().isAvailable();
         }
-        menu.addItem(22, "Transcribe to MIDI", canTranscribe);
+        // Plain MIDI stays on one channel; pitch glides make the clip MPE (#3771).
+        {
+            juce::PopupMenu transcribeMenu;
+            transcribeMenu.addItem(29, "Plain MIDI");
+            transcribeMenu.addItem(22, "With Pitch Glides (MPE)");
+            menu.addSubMenu("Transcribe to MIDI", transcribeMenu, canTranscribe);
+        }
 
         // Split into stems (#1288): audio clips only, one item per engine.
         {
@@ -4021,10 +4094,11 @@ void ClipComponent::showContextMenu() {
                 break;
             }
 
-            case 22: {  // Transcribe to MIDI
+            case 22:    // Transcribe to MIDI, with pitch glides
+            case 29: {  // Transcribe to MIDI, plain
                 magda::daw::ui::Toast::showGlobal("Transcribing audio to MIDI...");
                 magda::transcription::TranscriptionService::getInstance().transcribeAudioClip(
-                    clipId_, [](magda::ClipId newClipId, juce::String err) {
+                    clipId_, result == 22, [](magda::ClipId newClipId, juce::String err) {
                         if (newClipId == magda::INVALID_CLIP_ID)
                             magda::daw::ui::Toast::showGlobal(
                                 err.isNotEmpty() ? err : juce::String("Transcription failed"));

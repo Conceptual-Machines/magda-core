@@ -24,6 +24,7 @@ class ChordWheel;
  * extension points and reports its own content type.
  */
 class ChordClipContent : public PianoRollContent,
+                         public juce::TooltipClient,
                          public juce::FileDragAndDropTarget,
                          public juce::DragAndDropTarget {
   public:
@@ -77,6 +78,7 @@ class ChordClipContent : public PianoRollContent,
     // The chord lane / note-grid divider is draggable: drag it down to give the
     // chord lane more room (all the way down hides the grid), up to reveal more
     // of the grid for editing voicings.
+    juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& e) override;
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;

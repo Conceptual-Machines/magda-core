@@ -551,6 +551,16 @@ class EngineSession {
         return store_.trackInputTap(liveInputMeterKey(trackId));
     }
 
+    /// The MIDI another track hands @p trackId, through its MIDI input (#3797).
+    TrackMidiTap* midiInputTap(TrackId trackId) const {
+        return store_.trackMidiTap(midiInputRouteKey(trackId));
+    }
+
+    /// The MIDI @p senderId's MIDI Out hands another track (#3797).
+    TrackMidiTap* midiOutTap(TrackId senderId) const {
+        return store_.trackMidiTap(midiOutRouteKey(senderId));
+    }
+
     /// Every device slot's meter, by the device it measures (#2570).
     template <typename Visit> void forEachDeviceMeter(Visit&& visit) const {
         store_.forEachDeviceMeter(std::forward<Visit>(visit));
@@ -564,6 +574,11 @@ class EngineSession {
     /// Every note tap, by the key of the MIDI op it watches (#2669).
     template <typename Visit> void forEachNoteOnTap(Visit&& visit) const {
         store_.forEachNoteOnTap(std::forward<Visit>(visit));
+    }
+
+    /// Every device's and rack's MIDI output, by where it is (#3798).
+    template <typename Visit> void forEachMidiOut(Visit&& visit) const {
+        store_.forEachMidiOut(std::forward<Visit>(visit));
     }
 
     /**

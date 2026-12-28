@@ -12,6 +12,7 @@
 #include <set>
 #include <vector>
 
+#include "BentNoteMarks.hpp"
 #include "NoteComponent.hpp"
 #include "NoteGridHost.hpp"
 #include "core/ClipInfo.hpp"
@@ -36,6 +37,7 @@ class VelocityReadout;
  * - Coordinate conversion (beat <-> pixel, noteNumber <-> y)
  */
 class PianoRollGridComponent : public juce::Component,
+                               public juce::TooltipClient,
                                public juce::DragAndDropTarget,
                                public juce::FileDragAndDropTarget,
                                public juce::Timer,
@@ -58,6 +60,7 @@ class PianoRollGridComponent : public juce::Component,
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& e) override;
     void mouseExit(const juce::MouseEvent& e) override;
     void mouseDoubleClick(const juce::MouseEvent& e) override;
@@ -381,6 +384,8 @@ class PianoRollGridComponent : public juce::Component,
 
     // Note components
     std::vector<std::unique_ptr<NoteComponent>> noteComponents_;
+    BentNoteMarks bentMarks_;
+    juce::Component::SafePointer<NoteComponent> pressedMark_;  // pressed through a mark
     // Transient velocity value badge shown during wheel velocity edits (#1706).
     std::unique_ptr<VelocityReadout> velocityReadout_;
 
@@ -490,8 +495,6 @@ class PianoRollGridComponent : public juce::Component,
     static constexpr double MAX_PITCH_EXPRESSION_SEMITONES = 48.0;
 
     void paintPitchExpression(juce::Graphics& g);
-    /// Where a clip's time bend plays its notes, over the written ones it dims (#3044).
-    void paintBentNotes(juce::Graphics& g);
     bool handleExpressionMouseDown(const juce::MouseEvent& e);
     void handleExpressionMouseDrag(const juce::MouseEvent& e);
     void handleExpressionMouseUp(const juce::MouseEvent& e);
@@ -565,6 +568,11 @@ class PianoRollGridComponent : public juce::Component,
     void clearNoteComponents();
     void updateNoteComponentBounds();
     void rebuildSelectedPitchRows();
+    /// Selected notes by the clip they belong to; the grid may show several clips.
+    std::map<ClipId, std::vector<size_t>> selectedNotesByClip() const;
+    bool selectedNotesAllMuted() const;
+    /// Mutes the selection, or unmutes it when every selected note is muted (#3771).
+    void toggleSelectedNotesMuted();
 
     // Velocity wheel editing (#1706). For a note under the cursor: adjusts the
     // whole selection when the note is part of it, else just that note. The
@@ -583,6 +591,10 @@ class PianoRollGridComponent : public juce::Component,
     };
     std::optional<NoteInsertPosition> getNoteInsertPosition(juce::Point<int> localPos) const;
     double displayBeatForClipBeat(ClipId clipId, double clipBeat) const;
+    /// Where @p clip's time bend plays a note written at @p beat; there itself with no clip.
+    static std::vector<double> strikesFor(const ClipInfo* clip, double beat);
+    /// Where @p note, one of @p clipId's own, is drawn: where its time bend first strikes it.
+    double noteDisplayBeat(ClipId clipId, const MidiNote& note) const;
     double clipBeatForDisplayBeat(ClipId clipId, double displayBeat) const;
     double clipBeatForDisplayX(ClipId clipId, int mouseX, bool floorToCell = false) const;
     double absolutePlayheadBeatForDisplayX(int mouseX) const;

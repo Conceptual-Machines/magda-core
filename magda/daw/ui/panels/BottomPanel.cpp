@@ -507,6 +507,8 @@ void BottomPanel::setupHeaderControls() {
         if (!isAutoGrid_)
             sendGridToActiveEditor();
     };
+    gridNumeratorLabel_->setTooltip(
+        "Grid division: the number of parts. Drag up or down, or Alt-click to type.");
     headerBar_->addChildComponent(gridNumeratorLabel_.get());
 
     // Slash separator
@@ -551,6 +553,8 @@ void BottomPanel::setupHeaderControls() {
         if (!isAutoGrid_)
             sendGridToActiveEditor();
     };
+    gridDenominatorLabel_->setTooltip(
+        "Grid division: the size of a part. Drag up or down, or Alt-click to type.");
     headerBar_->addChildComponent(gridDenominatorLabel_.get());
 
     // A musical-notation view over the stored numerator/denominator pair.
@@ -587,6 +591,7 @@ void BottomPanel::setupHeaderControls() {
         updateGridDivisionFace();
         sendGridToActiveEditor();
     };
+    autoGridButton_->setTooltip("Auto: the grid division follows the zoom.");
     headerBar_->addChildComponent(autoGridButton_.get());
 
     // SNAP toggle
@@ -609,6 +614,7 @@ void BottomPanel::setupHeaderControls() {
             controller->dispatch(SetSnapEnabledEvent{isSnapEnabled_});
         }
     };
+    snapButton_->setTooltip("Snap edits to the grid.");
     headerBar_->addChildComponent(snapButton_.get());
 
     // Loop toggle (dual icon: off/on). Toggles the clip's source loop, the same

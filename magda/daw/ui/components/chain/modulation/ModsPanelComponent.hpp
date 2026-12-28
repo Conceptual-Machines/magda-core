@@ -21,7 +21,7 @@ namespace magda::daw::ui {
  * @brief An empty mod slot. The first one reads "Add mod" with LFO ENV RND FOL shortcuts;
  * any click elsewhere opens the full type menu, Curve included.
  */
-class AddModButton : public juce::Component {
+class AddModButton : public juce::Component, public juce::SettableTooltipClient {
   public:
     AddModButton();
 

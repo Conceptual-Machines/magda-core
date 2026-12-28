@@ -252,6 +252,18 @@ struct Node {
     /// living here listen to instead of their own track (ModSources.hpp).
     magda::TrackId sidechainSource = magda::INVALID_TRACK_ID;
 
+    /// The notes that source passes, inclusive.
+    int triggerNoteLow = 0;
+    int triggerNoteHigh = 127;
+
+    void listenTo(const magda::SidechainConfig& sidechain) {
+        sidechainSource = sidechainSourceOf(sidechain);
+        if (sidechain.filtersNotes()) {
+            triggerNoteLow = sidechain.noteLow;
+            triggerNoteHigh = sidechain.noteHigh;
+        }
+    }
+
     /// The innermost chain around this scope whose notes the plan delays.
     magda::RackId noteDelayRack = magda::INVALID_RACK_ID;
     magda::ChainId noteDelayChain = magda::INVALID_CHAIN_ID;
@@ -442,6 +454,9 @@ void Builder::allocateMods(const Node& node) {
             if (*source == node.scope.trackId) {
                 modifier.noteDelayRack = node.noteDelayRack;
                 modifier.noteDelayChain = node.noteDelayChain;
+            } else {
+                modifier.triggerNoteLow = node.triggerNoteLow;
+                modifier.triggerNoteHigh = node.triggerNoteHigh;
             }
         }
 
@@ -562,7 +577,7 @@ void Builder::walkFlat(const std::vector<magda::PostFxChainElement>& elements,
         node.macros = &element.device.macros;
         node.mods = &element.device.mods;
         node.device = &element.device;
-        node.sidechainSource = sidechainSourceOf(element.device.sidechain);
+        node.listenTo(element.device.sidechain);
         nodes_.push_back(node);
     }
 }
@@ -709,7 +724,7 @@ void Builder::walkTrack(const magda::TrackInfo& track) {
             deviceNode.macros = &device.macros;
             deviceNode.mods = &device.mods;
             deviceNode.device = &device;
-            deviceNode.sidechainSource = sidechainSourceOf(device.sidechain);
+            deviceNode.listenTo(device.sidechain);
             enclosingNoteDelay(path, deviceNode);
             nodes_.push_back(deviceNode);
         },
@@ -731,7 +746,7 @@ void Builder::walkTrack(const magda::TrackInfo& track) {
             rackNode.macros = &rack.macros;
             rackNode.mods = &rack.mods;
             rackNode.rack = &rack;
-            rackNode.sidechainSource = sidechainSourceOf(rack.sidechain);
+            rackNode.listenTo(rack.sidechain);
             enclosingNoteDelay(path, rackNode);
             nodes_.push_back(rackNode);
             return chain_walk::Descend::Into;

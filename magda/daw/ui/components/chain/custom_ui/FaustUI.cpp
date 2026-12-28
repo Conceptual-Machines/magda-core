@@ -16,6 +16,7 @@
 #include "custom_ui/FaustCodeEditorWindow.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
+#include "ui/utils/OverwritePrompt.hpp"
 
 namespace magda::daw::ui {
 
@@ -255,17 +256,13 @@ void FaustUI::saveDspToFile() {
     dir.createDirectory();
     fileChooser_ = std::make_unique<juce::FileChooser>("Save Faust DSP",
                                                        dir.getChildFile(name + ".dsp"), "*.dsp");
-    fileChooser_->launchAsync(juce::FileBrowserComponent::saveMode |
-                                  juce::FileBrowserComponent::canSelectFiles |
-                                  juce::FileBrowserComponent::warnAboutOverwriting,
-                              [source](const juce::FileChooser& fc) {
-                                  auto file = fc.getResult();
-                                  if (file == juce::File())
-                                      return;
-                                  if (!file.hasFileExtension("dsp"))
-                                      file = file.withFileExtension("dsp");
-                                  file.replaceWithText(source);
-                              });
+    fileChooser_->launchAsync(
+        juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles |
+            juce::FileBrowserComponent::warnAboutOverwriting,
+        [source](const juce::FileChooser& fc) {
+            writeChosenFile(fc.getResult(), ".dsp",
+                            [source](const juce::File& file) { file.replaceWithText(source); });
+        });
 }
 
 magda::daw::audio::FaustPatchKind FaustUI::patchKind() const {

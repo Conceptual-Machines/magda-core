@@ -91,6 +91,7 @@ nav:
           - FM0: devices/fm0.md
           - Drum Kit: devices/drum-kit.md
           - Physical Models: devices/physical-models.md
+          - Pianoforte: devices/pianoforte.md
           - Mutable Ports: devices/mutable.md
           - Drum Grid: devices/drum-grid.md
           - Sampler: devices/sampler.md

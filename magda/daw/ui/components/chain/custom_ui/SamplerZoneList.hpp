@@ -19,7 +19,7 @@ namespace magda::daw::ui {
  * @brief A sampler's zones as a rack lists its chains (#3098, #3100): MIX / KEY / VEL tabs over a
  *        row per zone, then Add zone.
  */
-class SamplerZoneList : public juce::Component {
+class SamplerZoneList : public juce::Component, public juce::TooltipClient {
   public:
     using Zone = daw::audio::SamplerZoneSettings;
 
@@ -40,6 +40,7 @@ class SamplerZoneList : public juce::Component {
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    juce::String getTooltip() override;
 
   private:
     juce::Rectangle<int> tabBounds(SamplerZoneRow::View view) const;

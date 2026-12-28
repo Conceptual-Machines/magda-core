@@ -32,7 +32,6 @@
 #include "plugins/mutable/MutableCloudsPlugin.hpp"
 #include "plugins/mutable/MutableElementsPlugin.hpp"
 #include "plugins/mutable/MutableRingsPlugin.hpp"
-#include "unreleased_features.hpp"
 
 namespace magda::daw::audio {
 
@@ -41,6 +40,12 @@ namespace {
 template <typename DeviceType>
 std::unique_ptr<MagdaDevice> createDevice(const DevicePluginCreationContext&) {
     return std::make_unique<DeviceType>();
+}
+
+template <typename FaustDevice>
+std::unique_ptr<MagdaDevice> createFaustDevice(const DevicePluginCreationContext& context) {
+    return std::make_unique<FaustDevice>(context.restoresState ? FaustInitialPatch::FromState
+                                                               : FaustInitialPatch::Default);
 }
 
 /// What a device is created from: the host's own preferences when it supplied
@@ -316,7 +321,8 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
                    .tags = kFaustTags,
                    .tagCount = static_cast<int>(std::size(kFaustTags)),
                    .stateDefinesParameters = true,
-                   .createDevice = createDevice<FaustPlugin>});
+                   .patch = &FaustPlugin::kPatchHooks,
+                   .createDevice = createFaustDevice<FaustPlugin>});
     add(registry, {.pluginId = FaustInstrumentPlugin::xmlTypeName,
                    .displayName = "Faust Instrument",
                    .browserCategory = "Custom DSP",
@@ -329,7 +335,8 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
                    .tags = kFaustInstrumentTags,
                    .tagCount = static_cast<int>(std::size(kFaustInstrumentTags)),
                    .stateDefinesParameters = true,
-                   .createDevice = createDevice<FaustInstrumentPlugin>});
+                   .patch = &FaustInstrumentPlugin::kPatchHooks,
+                   .createDevice = createFaustDevice<FaustInstrumentPlugin>});
     add(registry,
         {.pluginId = OscilloscopePlugin::xmlTypeName,
          .displayName = "Oscilloscope",
@@ -371,9 +378,7 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
                    .browserCategory = "Synth",
                    .description = "An electric piano, tine or reed, by modal synthesis.",
                    .createMode = InternalPluginCreateMode::FreshValueTree,
-                   // Off in release builds: not in the browser, nor the agents' catalog.
-                   .canCreateOnTrack = kUnreleasedFeatures,
-                   .showInBrowser = kUnreleasedFeatures,
+                   .showInBrowser = true,
                    .isInstrument = true,
                    .createDevice = createDevice<KeysPlugin>});
     add(registry,

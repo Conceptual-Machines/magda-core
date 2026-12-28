@@ -95,6 +95,37 @@ std::optional<MidiEventState> splitMidiNoteAt(const MidiEventState& state, size_
     return after;
 }
 
+bool allMidiNotesMuted(const MidiEventState& state, const std::vector<size_t>& noteIndices) {
+    return !noteIndices.empty() && std::ranges::all_of(noteIndices, [&](size_t i) {
+        return i < state.notes.size() && state.notes[i].muted;
+    });
+}
+
+std::optional<MidiEventState> setMidiNotesMuted(const MidiEventState& state,
+                                                const std::vector<size_t>& noteIndices,
+                                                bool muted) {
+    auto after = state;
+    bool changed = false;
+    for (const auto index : noteIndices)
+        if (index < after.notes.size() && after.notes[index].muted != muted) {
+            after.notes[index].muted = muted;
+            changed = true;
+        }
+    if (!changed)
+        return std::nullopt;
+    return after;
+}
+
+void setMidiNotesMutedWithUndo(ClipId clipId, const std::vector<size_t>& noteIndices, bool muted) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    if (clip == nullptr || !clip->isMidi())
+        return;
+    auto before = clip->midiEventState();
+    if (auto after = setMidiNotesMuted(before, noteIndices, muted))
+        UndoManager::getInstance().executeCommand(std::make_unique<SetMidiEventStateCommand>(
+            clipId, std::move(before), std::move(*after), muted ? "Mute Notes" : "Unmute Notes"));
+}
+
 std::optional<MidiEventState> glueMidiNoteToNext(const MidiEventState& state, size_t noteIndex) {
     if (noteIndex >= state.notes.size())
         return std::nullopt;

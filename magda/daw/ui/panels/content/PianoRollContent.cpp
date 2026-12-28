@@ -557,8 +557,13 @@ void PianoRollContent::setupGridCallbacks() {
             return;
 
         const auto& sourceNote = clip->midiNotes[noteIndex];
-        auto cmd = std::make_unique<magda::AddMidiNoteCommand>(
-            clipId, destBeat, destNoteNumber, sourceNote.lengthBeats, sourceNote.velocity);
+        magda::MidiNote copy;
+        copy.startBeat = destBeat;
+        copy.noteNumber = destNoteNumber;
+        copy.lengthBeats = sourceNote.lengthBeats;
+        copy.velocity = sourceNote.velocity;
+        copy.muted = sourceNote.muted;
+        auto cmd = std::make_unique<magda::AddMidiNoteCommand>(clipId, std::move(copy));
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
 
         // Select the newly copied note (appended at end) after the async refresh
