@@ -87,19 +87,23 @@ TEST_CASE("default reads the menu's first channel option", "[engine-host][hardwa
                  "default") == std::vector<int>{3});
 }
 
-TEST_CASE("A mono input ahead of a pair does not shift it", "[engine-host][hardware-inputs]") {
-    const std::map<int, juce::String> names{
-        {0, "In 1 (M4)"}, {4, "Loopback 1 (M4)"}, {5, "Loopback 2 (M4)"}};
-    const auto open = channels({0, 4, 5});
-    const auto map = host::resolveHardwareInputs(open, names, open, channels({0}));
+TEST_CASE("Mono inputs ahead of a pair do not shift it", "[engine-host][hardware-inputs]") {
+    // An M4 in an aggregate: In 1, 3 and 4 ticked mono, In 2 off, the Loopback pair on.
+    const std::map<int, juce::String> names{{0, "In 1 (M4)"},
+                                            {2, "In 3 (M4)"},
+                                            {3, "In 4 (M4)"},
+                                            {4, "Loopback 1 (M4)"},
+                                            {5, "Loopback 2 (M4)"}};
+    const auto open = channels({0, 2, 3, 4, 5});
+    const auto map = host::resolveHardwareInputs(open, names, open, channels({0, 2, 3}));
 
-    CHECK(lookup(map, "stereo:Loopback 1 (M4)") == std::vector<int>{1, 2});
-    CHECK(lookup(map, "stereo:In 5") == std::vector<int>{1, 2});
+    CHECK(lookup(map, "stereo:Loopback 1 (M4)") == std::vector<int>{3, 4});
+    CHECK(lookup(map, "stereo:In 5") == std::vector<int>{3, 4});
     CHECK(lookup(map, "In 1 (M4)") == std::vector<int>{0});
     CHECK_FALSE(map.contains("stereo:In 1 (M4)"));
 
-    // The menu's first channel option is the pair, not In 1 with Loopback 1.
-    CHECK(lookup(map, "default") == std::vector<int>{1, 2});
+    // The menu's first channel option is the pair, not In 1 with In 3.
+    CHECK(lookup(map, "default") == std::vector<int>{3, 4});
 }
 
 TEST_CASE("Inputs all ticked mono make no pair", "[engine-host][hardware-inputs]") {
