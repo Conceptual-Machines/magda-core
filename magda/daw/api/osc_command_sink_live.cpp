@@ -38,7 +38,7 @@ constexpr float kMaxSeekBars = static_cast<float>(TransportApi::kMaxBarOffset);
 
 OscCommandSinkLive::OscCommandSinkLive(MagdaApi& api, remote::RemoteApiService& service,
                                        std::unique_ptr<ControllerParamWriter> writer)
-    : api_(api), service_(service), writer_(std::move(writer)), gestures_(api, service.changes()) {
+    : api_(api), service_(service), writer_(std::move(writer)), gestures_(api, service) {
     jassert(writer_ != nullptr);
 }
 

@@ -5,14 +5,18 @@
 
 #include <juce_events/juce_events.h>
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <vector>
 
 #include "../core/ControlTarget.hpp"
-#include "remote_changes.hpp"
 
 namespace magda {
+
+namespace remote {
+class RemoteApiService;
+}
 
 class MagdaApi;
 class UndoableCommand;
@@ -29,7 +33,7 @@ class UndoableCommand;
  */
 class OscFaderGestures {
   public:
-    OscFaderGestures(MagdaApi& api, remote::ChangeSource& changes);
+    OscFaderGestures(MagdaApi& api, const remote::RemoteApiService& service);
     ~OscFaderGestures();
 
     OscFaderGestures(const OscFaderGestures&) = delete;
@@ -54,13 +58,15 @@ class OscFaderGestures {
         juce::uint32 lastWriteMs = 0;
     };
 
+    /// Drop gestures begun in an earlier project, whose track ids this one can reuse.
+    void dropStale();
     std::optional<float> currentValue(const ControlTarget& target) const;
     std::unique_ptr<UndoableCommand> commandTo(const ControlTarget& target, float value) const;
     void record(Gesture& gesture);
 
     MagdaApi& api_;
-    remote::ChangeSource& changes_;
-    int changeToken_ = 0;
+    const remote::RemoteApiService& service_;
+    std::uint64_t projectGeneration_ = 0;
     std::vector<Gesture> gestures_;
     std::unique_ptr<Ticker> ticker_;
 };

@@ -481,16 +481,64 @@ TEST_CASE("Undo in the live model takes each surface control back", "[osc][sink]
     history.clearHistory();
 }
 
+TEST_CASE("Two moves of one fader are two undo steps", "[osc][sink]") {
+    const remote::ScopedMessageThreadAssertionDisabler noMessageThread;
+    auto& tracks = TrackManager::getInstance();
+    auto& history = UndoManager::getInstance();
+    tracks.clearAllTracks();
+    history.clearHistory();
+
+    MagdaApiLive api;
+    remote::RemoteApiService service{api};
+    OscCommandSinkLive sink{api, service, std::make_unique<DefaultControllerParamWriter>()};
+    const auto id = tracks.createTrack("Drums", TrackType::Media);
+    const float start = tracks.getTrack(id)->volume;
+    const auto move = [&](float value) {
+        sink.apply({OscCommandKind::TrackVolume, 1, 0}, value);
+        sink.gestures().finishQuiet(juce::Time::getMillisecondCounter() +
+                                    OscFaderGestures::kQuietMs);
+        return tracks.getTrack(id)->volume;
+    };
+
+    const float first = move(0.6f);
+    const float second = move(0.2f);
+    REQUIRE(first != Approx(second));
+
+    REQUIRE(history.undo());
+    REQUIRE(tracks.getTrack(id)->volume == Approx(first));
+    REQUIRE(history.undo());
+    REQUIRE(tracks.getTrack(id)->volume == Approx(start));
+    REQUIRE(history.redo());
+    REQUIRE(tracks.getTrack(id)->volume == Approx(first));
+
+    tracks.clearAllTracks();
+    history.clearHistory();
+}
+
 TEST_CASE("A gesture does not outlive its project", "[osc][sink]") {
     Fixture f;
     const auto id = f.addTrack("Drums");
     f.apply(OscCommandKind::TrackVolume, 1, 0.2f);
     f.track(id)->volume = 0.1f;
 
+    // The new project has a track with the same id, and nothing has flushed the change yet.
     f.service.projectReplaced();
-    f.service.changes().flush();
     f.liftFingers();
     REQUIRE(f.api.undo_.commands.empty());
+
+    // A value that lands while a project is loading belongs to neither.
+    f.service.projectReplacementStarted();
+    f.apply(OscCommandKind::TrackVolume, 1, 0.5f);
+    f.track(id)->volume = 0.3f;
+    f.service.projectReplaced();
+    f.liftFingers();
+    REQUIRE(f.api.undo_.commands.empty());
+
+    // The same fader in the new project starts from the new project's value.
+    f.apply(OscCommandKind::TrackVolume, 1, 0.6f);
+    f.track(id)->volume = 0.4f;
+    f.liftFingers();
+    REQUIRE(f.api.undo_.commands.size() == 1);
 }
 
 TEST_CASE("A control the user is holding refuses the surface", "[osc][sink]") {

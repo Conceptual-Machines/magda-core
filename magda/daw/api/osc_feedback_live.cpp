@@ -712,6 +712,11 @@ void OscFeedbackProjector::projectBindings() {
         if (!binding.source.isOsc() || binding.source.oscAddress.isEmpty())
             continue;
 
+        // The router never delivers a fixed address to a binding, so the binding must not answer
+        // it.
+        if (osc::parseOscAddress(binding.source.oscAddress).has_value())
+            continue;
+
         if (std::ranges::contains(boundValues_, binding.source.oscAddress, &BoundValue::address))
             continue;
 

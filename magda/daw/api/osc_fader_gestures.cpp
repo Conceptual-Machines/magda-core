@@ -4,12 +4,14 @@
 #include "osc_fader_gestures.hpp"
 
 #include <algorithm>
+#include <utility>
 
 #include "../core/TrackInfo.hpp"
 #include "../core/TrackPropertyCommands.hpp"
 #include "magda_api.hpp"
 #include "project_api.hpp"
 #include "remote_project_commands.hpp"
+#include "remote_service.hpp"
 #include "track_api.hpp"
 #include "undo_api.hpp"
 
@@ -36,20 +38,19 @@ class OscFaderGestures::Ticker : public juce::Timer {
     OscFaderGestures& owner_;
 };
 
-OscFaderGestures::OscFaderGestures(MagdaApi& api, remote::ChangeSource& changes)
-    : api_(api), changes_(changes) {
-    // Another project's tracks can carry the same ids.
-    changeToken_ = changes_.addListener([this](const auto& changed) {
-        if (std::ranges::any_of(changed, &remote::ChangeSource::Change::reset))
-            gestures_.clear();
-    });
-}
+OscFaderGestures::OscFaderGestures(MagdaApi& api, const remote::RemoteApiService& service)
+    : api_(api), service_(service), projectGeneration_(service.projectGeneration()) {}
 
-OscFaderGestures::~OscFaderGestures() {
-    changes_.removeListener(changeToken_);
+OscFaderGestures::~OscFaderGestures() = default;
+
+void OscFaderGestures::dropStale() {
+    const auto generation = service_.projectGeneration();
+    if (std::exchange(projectGeneration_, generation) != generation)
+        gestures_.clear();
 }
 
 void OscFaderGestures::aboutToWrite(const ControlTarget& target) {
+    dropStale();
     const auto now = juce::Time::getMillisecondCounter();
     const auto open = std::ranges::find(gestures_, target, &Gesture::target);
     if (open != gestures_.end()) {
@@ -71,6 +72,7 @@ void OscFaderGestures::aboutToWrite(const ControlTarget& target) {
 }
 
 void OscFaderGestures::finishQuiet(juce::uint32 nowMs) {
+    dropStale();
     // Moved out first: recording a step notifies listeners, which may write again.
     std::vector<Gesture> finished;
     std::erase_if(gestures_, [&](Gesture& gesture) {
@@ -88,7 +90,11 @@ void OscFaderGestures::record(Gesture& gesture) {
     if (!value || *value == gesture.startValue)
         return;
     gesture.step->mergeWith(commandTo(gesture.target, *value).get());
+
+    // In a compound, which never merges, so the next gesture stays a step of its own.
+    api_.undo().beginCompound(gesture.step->getDescription(), {});
     api_.undo().executeCommand(std::move(gesture.step));
+    api_.undo().endCompound();
 }
 
 std::optional<float> OscFaderGestures::currentValue(const ControlTarget& target) const {

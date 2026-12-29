@@ -1057,6 +1057,38 @@ struct ScopedGlobalBinding {
 
 }  // namespace
 
+TEST_CASE("A binding on a fixed address sends nothing over it", "[osc][feedback]") {
+    // The router gives the address to record arm, so the binding's target must not light it.
+    auto owned = std::make_unique<StubParamReader>();
+    auto* reader = owned.get();
+    SinkFleet fleet;
+    magda::test::MockMagdaApi api;
+    magda::TrackInfo track;
+    track.id = 1;
+    api.tracks_.tracks.push_back(track);
+    magda::remote::ChangeSource changes;
+    OscRouter router{std::make_unique<DiscardingCommandSink>()};
+    router.peers().admit(kSurfaceHost, 1000);
+    magda::OscFeedbackProjector projector{api, changes, router, std::move(owned), fleet.factory()};
+    const ScopedGlobalBinding reserved{"/magda/track/1/arm"};
+    const ScopedGlobalBinding free{"/x/fader"};
+
+    reader->value = 0.4f;
+    projector.tick();
+    auto* sink = fleet[kSurfaceHost];
+    REQUIRE(sink != nullptr);
+    REQUIRE(sink->countFor("/magda/track/1/arm") == 1);
+    REQUIRE(sink->find("/magda/track/1/arm")->value == Approx(0.0f));
+
+    sink->clear();
+    reader->value = 0.9f;
+    changes.markChanged(magda::remote::Topic::Automation, 2);
+    changes.flush();
+    projector.tick();
+    REQUIRE(sink->countFor("/x/fader") == 1);
+    REQUIRE(sink->countFor("/magda/track/1/arm") == 0);
+}
+
 TEST_CASE("A binding added after the last tick is projected on the next one", "[osc][feedback]") {
     // The gap this closes: OscService listens to the registry so the input goes
     // live, and without the same listener here the address it comes from stays
