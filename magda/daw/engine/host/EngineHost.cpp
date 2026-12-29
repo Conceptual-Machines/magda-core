@@ -161,8 +161,8 @@ class MasterCaptureWriter {
     }
 
     void write(const juce::AudioBuffer<float>& buffer, int startSample, int numSamples) {
-        writers_.fetch_add(1, std::memory_order_acq_rel);
-        if (closing_.load(std::memory_order_acquire)) {
+        writers_.fetch_add(1, std::memory_order_seq_cst);
+        if (closing_.load(std::memory_order_seq_cst)) {
             writers_.fetch_sub(1, std::memory_order_acq_rel);
             return;
         }
@@ -200,10 +200,11 @@ class MasterCaptureWriter {
             writer.release(), thread_, bufferedSamples);
     }
 
+    /// seq_cst here and in write(): each stores, then loads what the other stored (#3851).
     void close() {
-        if (closing_.exchange(true, std::memory_order_acq_rel))
+        if (closing_.exchange(true, std::memory_order_seq_cst))
             return;
-        while (writers_.load(std::memory_order_acquire) > 0)
+        while (writers_.load(std::memory_order_seq_cst) > 0)
             juce::Thread::yield();
         writer_.reset();
         thread_.stopThread(5000);

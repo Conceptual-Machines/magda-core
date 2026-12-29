@@ -21,16 +21,17 @@ class ExternalPluginLoader::Wake final {
     explicit Wake(juce::AsyncUpdater& drain) : drain_(&drain) {}
 
     void trigger() {
-        inFlight_.fetch_add(1, std::memory_order_acq_rel);
-        if (auto* drain = drain_.load(std::memory_order_acquire))
+        inFlight_.fetch_add(1, std::memory_order_seq_cst);
+        if (auto* drain = drain_.load(std::memory_order_seq_cst))
             drain->triggerAsyncUpdate();
         inFlight_.fetch_sub(1, std::memory_order_acq_rel);
     }
 
     /// Waits out a trigger already running, so the updater can go straight after.
+    /// seq_cst on both sides: each stores, then loads what the other stored (#3851).
     void detach() {
-        drain_.store(nullptr, std::memory_order_release);
-        while (inFlight_.load(std::memory_order_acquire) != 0)
+        drain_.store(nullptr, std::memory_order_seq_cst);
+        while (inFlight_.load(std::memory_order_seq_cst) != 0)
             std::this_thread::yield();
     }
 
