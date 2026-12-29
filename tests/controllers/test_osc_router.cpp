@@ -454,6 +454,7 @@ TEST_CASE("Every fixed-namespace address survives a round trip", "[osc][router]"
         send("/magda/track/" + juce::String(track) + "/pan", 0.5f);
         send("/magda/track/" + juce::String(track) + "/mute", 0.0f);
         send("/magda/track/" + juce::String(track) + "/solo", 0.0f);
+        send("/magda/track/" + juce::String(track) + "/arm", 0.0f);
         for (int bus = 1; bus <= kMaxSendNumber; ++bus)
             send("/magda/track/" + juce::String(track) + "/send/" + juce::String(bus), 0.3f);
     }
@@ -524,4 +525,25 @@ TEST_CASE("A non-finite seek is declined at the router", "[osc][router]") {
     r.drain();
 
     REQUIRE(r.applied().empty());
+}
+
+TEST_CASE("An address MAGDA only sends is refused, and never reaches a binding", "[osc][router]") {
+    HeldRouter r;
+    REQUIRE_FALSE(r.router->handleMessage(juce::OSCMessage("/magda/track/1/meter", 0.5f)));
+    REQUIRE_FALSE(
+        r.router->handleMessage(juce::OSCMessage("/magda/track/1/name", juce::String("Bass"))));
+    REQUIRE_FALSE(r.router->handleMessage(juce::OSCMessage("/magda/track/1/clip/1/state", 1.0f)));
+    r.drain();
+    REQUIRE(r.applied().empty());
+}
+
+TEST_CASE("A launch fires on press and not on release", "[osc][router]") {
+    HeldRouter r;
+    int reported = 0;
+    r.router->setFeedbackTap([&](OscPeerId, int, float) { ++reported; });
+    REQUIRE(r.router->handleMessage(juce::OSCMessage("/magda/track/1/clip/2/launch", 1.0f)));
+    REQUIRE_FALSE(r.router->handleMessage(juce::OSCMessage("/magda/track/1/clip/2/launch", 0.0f)));
+    r.drain();
+    REQUIRE(r.applied().size() == 1);
+    REQUIRE(reported == 0);
 }

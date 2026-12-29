@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include "osc/OscAddress.hpp"
@@ -33,6 +34,7 @@ class OscMessageSink {
   public:
     virtual ~OscMessageSink() = default;
     virtual bool send(const juce::String& address, float value) = 0;
+    virtual bool sendText(const juce::String& address, const juce::String& text) = 0;
 };
 
 // ============================================================================
@@ -82,8 +84,12 @@ class OscSenderSink : public OscMessageSink {
     }
 
     bool send(const juce::String& address, float value) override;
+    bool sendText(const juce::String& address, const juce::String& text) override;
 
   private:
+    template <typename Argument>
+    bool sendArgument(const juce::String& address, const Argument& argument);
+
     juce::OSCSender sender_;
     juce::String host_;
     int port_ = 0;
@@ -187,6 +193,9 @@ class OscFeedback {
         publish(oscSlotIndex(command), value);
     }
 
+    /// The same for a `Text` address, which holds a string in place of a number.
+    void publishText(const OscCommand& command, const juce::String& text);
+
     /// Say that `slot` addresses nothing now — a mixer position past the last
     /// track. Nothing is sent, and the slot is forgotten, so a snapshot does not
     /// resurrect the value a deleted track had.
@@ -196,8 +205,9 @@ class OscFeedback {
         retire(oscSlotIndex(command));
     }
 
-    /// Record a value that arrived from the surface on `slot`. Called by the
-    /// router's drain, on the message thread.
+    /// Record a value that arrived from the surface on `slot`. The surface now shows it, so if
+    /// MAGDA refused it, the next publish sends back what MAGDA kept. Called by the router's
+    /// drain, on the message thread.
     void noteReceived(int slot, float value);
 
     /// Send everything with a value on the next flush, diff and echo rule
@@ -247,15 +257,20 @@ class OscFeedback {
         bits[static_cast<std::size_t>(slot / 64)] &= ~(1ULL << (slot % 64));
     }
 
-    /// True for the two seek addresses, which carry a distance rather than a
-    /// position. There is no state behind them to echo, on the way in or out.
-    static bool isSendable(const OscCommand& command);
+    bool sendSlot(const OscCommand& command, int slot);
 
     std::unique_ptr<OscMessageSink> sink_;
 
     std::array<float, kOscSlotCount> current_{};
     std::array<float, kOscSlotCount> lastSent_{};
     std::array<float, kOscSlotCount> lastReceived_{};
+
+    struct TextValue {
+        juce::String current;
+        juce::String lastSent;
+    };
+    /// `Text` slots only, by slot.
+    std::unordered_map<int, TextValue> texts_;
 
     /// A value has been published and not retired.
     std::array<std::uint64_t, kWords> valid_{};

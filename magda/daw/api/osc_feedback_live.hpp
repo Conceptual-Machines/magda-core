@@ -24,12 +24,19 @@ namespace magda {
 
 class MagdaApi;
 
+namespace remote {
+class MeterSource;
+}
+
 namespace osc {
 class OscRouter;
 }
 
 /**
  * @brief Projects MAGDA's state onto the OSC fixed namespace (#2091, #2096).
+ *
+ * The values come from the Remote API's projection, the `make*Dto` functions
+ * (#3826); this adds what a surface needs on top: mixer positions and 0-1 scaling.
  *
  * The answering half of #1757. Everything below is a projection: it reads the
  * model, hands the values to `OscFeedback`, and lets the diff there decide what
@@ -58,15 +65,15 @@ class OscRouter;
  *
  * The split is `SubscriptionHub`'s, for the same reason it has one.
  *
- * **Published.** Track and master volume, pan, mute, solo and sends, and the
- * focused device's macros. Every one of those notifies a model listener however
+ * **Published.** Track and master strips, the session grid, and the focused
+ * device's macros. Every one of those notifies a model listener however
  * it moved — `TrackManager::setTrackVolume` calls `notifyTrackPropertyChanged`
  * whether a fader, an OSC message or automation moved it — so `ChangeSource`
  * says when to re-read them, and a project in which nothing moves costs nothing
  * per tick. That is what the shared coalescing layer buys here, and it is why
  * this is built on it rather than beside it.
  *
- * **Sampled.** Play, record, loop, tempo and the playhead. None of these reach
+ * **Sampled.** Meters, play, record, loop, tempo and the playhead. None of these reach
  * `ChangeSource`: `ModelChangeBridge` listens to the model singletons, and
  * `Topic::Transport` is marked only when a *remote API request* named
  * `transport.*` ran, so pressing Play in MAGDA is invisible to it. The playhead
@@ -137,6 +144,9 @@ class OscFeedbackProjector : private ConfigListener, private BindingRegistryList
     /// Matches `ChangeSource`'s own flush cadence, which is the rate at which
     /// the published half can produce anything new.
     static constexpr int kTickIntervalMs = 33;
+
+    /// Where track and master meters come from. Without one, none are sent.
+    void setMeterSource(std::shared_ptr<remote::MeterSource> source);
 
     /**
      * @brief Start or stop the tick, and re-aim the surfaces if the port moved.
@@ -239,10 +249,14 @@ class OscFeedbackProjector : private ConfigListener, private BindingRegistryList
 
     Surface* surfaceFor(osc::OscPeerId peer);
 
-    /// Track and master strips: volume, pan, mute, solo, sends.
+    /// Track and master strips: name, volume, pan, mute, solo, arm, sends.
     void projectMixer();
-    /// The focused device's sixteen macros, or nothing when nothing is focused.
+    /// The focused device's name and sixteen macros; blank names when nothing is focused.
     void projectMacros();
+    /// Scene names, and the state and clip name of each slot.
+    void projectSession();
+    /// Track and master peaks, on the fader's scale.
+    void projectMeters();
     /// Play, record, loop, tempo, position.
     void projectTransport();
     /// Every OSC binding's address, at the position its target implies.
@@ -250,6 +264,9 @@ class OscFeedbackProjector : private ConfigListener, private BindingRegistryList
 
     /// Publish one strip's block at a 1-based mixer position.
     void projectStrip(int position, TrackId trackId);
+
+    /// Forget one position's values, and blank its name and meter.
+    void retireStrip(int position);
 
     /// Forget the positions between `firstUnused` and the highest position this
     /// projector has ever published, so a deleted track stops being part of a
@@ -259,7 +276,11 @@ class OscFeedbackProjector : private ConfigListener, private BindingRegistryList
     /// One address across every surface. The projection reads the model once and
     /// the diff is what is per-surface.
     void publishAll(const osc::OscCommand& command, float value);
+    void publishTextAll(const osc::OscCommand& command, const juce::String& text);
     void retireAll(const osc::OscCommand& command);
+
+    /// Project the session grid within `ticks`, or sooner if it is already due sooner.
+    void scheduleSession(int ticks);
 
     /// Feed one surface's copy of a bound address, given the position its target
     /// currently implies.
@@ -295,9 +316,27 @@ class OscFeedbackProjector : private ConfigListener, private BindingRegistryList
     bool macrosDirty_ = true;
     bool bindingsDirty_ = true;
 
+    /// Every track edit marks the session too, a fader drag included, and the grid is the
+    /// largest projection here, so one that came with a track edit waits this long.
+    static constexpr int kSessionDelayTicks = 8;
+    static constexpr int kSessionIdle = -1;
+    int sessionDueIn_ = 0;
+
+    /// Meters go out on every second tick, about 15 Hz.
+    static constexpr int kTicksPerMeter = 2;
+    int meterTick_ = 0;
+    std::shared_ptr<remote::MeterSource> meters_;
+
+    /// The mixer's strips as last projected, so a meter lands on the strip showing its name.
+    std::vector<TrackId> strips_;
+
     /// The highest 1-based mixer position ever published, so shrinking the
     /// project retires what it left behind.
     int highestPosition_ = 0;
+
+    /// The grid last projected, so what a smaller one leaves behind is blanked.
+    int gridPositions_ = 0;
+    int gridScenes_ = 0;
 
     /// One pass's worth of resolved binding positions, reused so the pass does
     /// not allocate per tick.

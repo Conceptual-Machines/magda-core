@@ -44,10 +44,19 @@ void OscSenderSink::disconnect() {
 }
 
 bool OscSenderSink::send(const juce::String& address, float value) {
+    return sendArgument(address, value);
+}
+
+bool OscSenderSink::sendText(const juce::String& address, const juce::String& text) {
+    return sendArgument(address, text);
+}
+
+template <typename Argument>
+bool OscSenderSink::sendArgument(const juce::String& address, const Argument& argument) {
     if (!connected_)
         return false;
     try {
-        return sender_.send(juce::OSCMessage(juce::OSCAddressPattern(address), value));
+        return sender_.send(juce::OSCMessage(juce::OSCAddressPattern(address), argument));
     } catch (const juce::OSCFormatError&) {
         return false;
     }
@@ -63,8 +72,21 @@ OscFeedback::OscFeedback(std::unique_ptr<OscMessageSink> sink) : sink_(std::move
 
 OscFeedback::~OscFeedback() = default;
 
-bool OscFeedback::isSendable(const OscCommand& command) {
-    return argKindFor(command.kind) != OscArgKind::Delta;
+bool OscFeedback::sendSlot(const OscCommand& command, int slot) {
+    const auto address = formatOscAddress(command);
+    if (argKindFor(command.kind) != OscArgKind::Text) {
+        const auto index = static_cast<std::size_t>(slot);
+        if (!sink_->send(address, current_[index]))
+            return false;
+        lastSent_[index] = current_[index];
+        return true;
+    }
+
+    auto& text = texts_[slot];
+    if (!sink_->sendText(address, text.current))
+        return false;
+    text.lastSent = text.current;
+    return true;
 }
 
 void OscFeedback::publish(int slot, float value) {
@@ -86,6 +108,19 @@ void OscFeedback::publish(int slot, float value) {
         clear(dirty_, slot);
 }
 
+void OscFeedback::publishText(const OscCommand& command, const juce::String& text) {
+    jassert(argKindFor(command.kind) == OscArgKind::Text);
+    const int slot = oscSlotIndex(command);
+    auto& entry = texts_[slot];
+    entry.current = text;
+    set(valid_, slot);
+
+    if (!test(hasSent_, slot) || entry.lastSent != text)
+        set(dirty_, slot);
+    else
+        clear(dirty_, slot);
+}
+
 void OscFeedback::retire(int slot) {
     jassert(slot >= 0 && slot < kOscSlotCount);
     if (slot < 0 || slot >= kOscSlotCount)
@@ -101,8 +136,11 @@ void OscFeedback::noteReceived(int slot, float value) {
     if (slot < 0 || slot >= kOscSlotCount)
         return;
 
-    lastReceived_[static_cast<std::size_t>(slot)] = value;
+    const auto index = static_cast<std::size_t>(slot);
+    lastReceived_[index] = value;
     set(echoed_, slot);
+    if (test(hasSent_, slot))
+        lastSent_[index] = value;
 }
 
 void OscFeedback::requestSnapshot() {
@@ -114,6 +152,7 @@ void OscFeedback::reset() {
     hasSent_ = {};
     dirty_ = {};
     echoed_ = {};
+    texts_.clear();
     snapshotPending_ = false;
 }
 
@@ -140,10 +179,10 @@ int OscFeedback::flush() {
             const auto index = static_cast<std::size_t>(slot);
             const auto command = oscCommandForSlot(slot);
 
-            // A delta address has no state behind it. Nothing should ever
-            // publish into one; if something does, it is dropped here rather
-            // than sent, so a rewind button cannot be pressed by feedback.
-            if (!isSendable(command)) {
+            // A delta or launch address has no state behind it. Nothing should
+            // ever publish into one; if something does, it is dropped here
+            // rather than sent, so feedback cannot press a button.
+            if (!isOscFeedbackAddress(command.kind)) {
                 clear(dirty_, slot);
                 continue;
             }
@@ -167,14 +206,13 @@ int OscFeedback::flush() {
                 continue;
             }
 
-            if (!sink_->send(formatOscAddress(command), current_[index])) {
+            if (!sendSlot(command, slot)) {
                 // No destination. Drop the send but keep the slot dirty, so
                 // configuring one later starts from what is true rather than
                 // from what happened to change after it was configured.
                 continue;
             }
 
-            lastSent_[index] = current_[index];
             set(hasSent_, slot);
             clear(dirty_, slot);
             ++sent;

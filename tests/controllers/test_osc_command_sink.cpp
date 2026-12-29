@@ -8,10 +8,15 @@
 #include <vector>
 
 #include "MockMagdaApi.hpp"
+#include "magda/daw/api/magda_api_live.hpp"
 #include "magda/daw/api/osc_command_sink_live.hpp"
+#include "magda/daw/api/remote_service.hpp"
 #include "magda/daw/audio/controllers/ControllerParamWriter.hpp"
 #include "magda/daw/core/ControlTarget.hpp"
 #include "magda/daw/core/MixerStripOrder.hpp"
+#include "magda/daw/core/TrackManager.hpp"
+#include "magda/daw/core/TrackPropertyCommands.hpp"
+#include "magda/daw/core/UndoManager.hpp"
 
 using namespace magda;
 using namespace magda::osc;
@@ -40,7 +45,7 @@ struct Fixture {
     Fixture() {
         auto owned = std::make_unique<RecordingParamWriter>();
         writer = owned.get();
-        sink = std::make_unique<OscCommandSinkLive>(api, std::move(owned));
+        sink = std::make_unique<OscCommandSinkLive>(api, service, std::move(owned));
     }
 
     /// Adds a track at the end of the mixer, visible by default.
@@ -64,7 +69,25 @@ struct Fixture {
         sink->apply(OscCommand{kind, index, subIndex}, value);
     }
 
+    /// What the latest undo step asks the Remote API for. The mock records commands without
+    /// running them.
+    juce::var lastStep(const char* field) const {
+        REQUIRE_FALSE(api.undo_.commands.empty());
+        const auto form = api.undo_.commands.back()->editForm();
+        REQUIRE(form.has_value());
+        REQUIRE(form->forward.size() == 1);
+        return form->forward.front().params[field];
+    }
+
+    /// Long enough after the last write that every gesture has ended.
+    void liftFingers() {
+        sink->gestures().finishQuiet(juce::Time::getMillisecondCounter() +
+                                     OscFaderGestures::kQuietMs);
+    }
+
+    const remote::ScopedMessageThreadAssertionDisabler noMessageThread;
     test::MockMagdaApi api;
+    remote::RemoteApiService service{api};
     RecordingParamWriter* writer = nullptr;
     std::unique_ptr<OscCommandSinkLive> sink;
     TrackId nextId = 1;
@@ -291,19 +314,198 @@ TEST_CASE("Mute and solo set from a value and flip without one", "[osc][sink]") 
     const auto id = f.addTrack("Drums");
 
     f.apply(OscCommandKind::TrackMute, 1, 1.0f);
-    REQUIRE(f.api.tracks_.muteWrites.size() == 1);
-    REQUIRE(f.api.tracks_.muteWrites[0].id == id);
-    REQUIRE(f.api.tracks_.muteWrites[0].value);
+    REQUIRE(f.api.undo_.commands.size() == 1);
+    REQUIRE(static_cast<int>(f.lastStep("trackId")) == id);
+    REQUIRE(static_cast<bool>(f.lastStep("muted")));
 
     // The flip reads the state off the track it is addressing, so seed it.
     f.track(id)->muted = true;
     f.apply(OscCommandKind::TrackMute, 1, kOscToggleRequest);
-    REQUIRE(f.api.tracks_.muteWrites.size() == 2);
-    REQUIRE_FALSE(f.api.tracks_.muteWrites[1].value);
+    REQUIRE(f.api.undo_.commands.size() == 2);
+    REQUIRE_FALSE(static_cast<bool>(f.lastStep("muted")));
 
     f.apply(OscCommandKind::TrackSolo, 1, kOscToggleRequest);
-    REQUIRE(f.api.tracks_.soloWrites.size() == 1);
-    REQUIRE(f.api.tracks_.soloWrites[0].value);
+    REQUIRE(f.api.undo_.commands.size() == 3);
+    REQUIRE(static_cast<bool>(f.lastStep("soloed")));
+
+    // Nobody's name is on the step: the surface is under the user's own hand.
+    REQUIRE(f.api.undo_.compoundAuthors.back().isEmpty());
+}
+
+TEST_CASE("Record arm goes through the Remote API's own check", "[osc][sink]") {
+    Fixture f;
+    const auto audio = f.addTrack("Vocal");
+    const auto group = f.addTrack("Drums");
+    f.track(group)->type = TrackType::Group;
+
+    f.apply(OscCommandKind::TrackArm, 1, 1.0f);
+    REQUIRE(f.api.undo_.commands.size() == 1);
+    REQUIRE(static_cast<int>(f.lastStep("trackId")) == audio);
+    REQUIRE(static_cast<bool>(f.lastStep("recordArmed")));
+
+    f.apply(OscCommandKind::TrackArm, 2, 1.0f);
+    REQUIRE(f.api.undo_.commands.size() == 1);
+}
+
+// ============================================================================
+// Session
+// ============================================================================
+
+TEST_CASE("Clips launch by mixer position and scene number", "[osc][sink]") {
+    Fixture f;
+    f.addTrack("Drums");
+    const auto bass = f.addTrack("Bass");
+    ClipInfo clip;
+    clip.id = 42;
+    clip.trackId = bass;
+    f.api.clips_.clips[clip.id] = clip;
+    f.api.session_.slots[{bass, 2}] = clip.id;
+
+    f.apply(OscCommandKind::ClipLaunch, 2, 1.0f, /*scene*/ 3);
+    REQUIRE(f.api.session_.launchedClips == std::vector<ClipId>{42});
+
+    f.apply(OscCommandKind::ClipLaunch, 2, 1.0f, /*scene*/ 1);  // an empty slot
+    f.apply(OscCommandKind::ClipLaunch, 9, 1.0f, /*scene*/ 3);  // no such strip
+    REQUIRE(f.api.session_.launchedClips.size() == 1);
+
+    f.apply(OscCommandKind::TrackClipStop, 2, 1.0f);
+    REQUIRE(f.api.session_.stoppedTracks == std::vector<TrackId>{bass});
+}
+
+TEST_CASE("Scenes launch by number, and only the ones the project has", "[osc][sink]") {
+    Fixture f;
+    f.api.project_.info.scenes = {{1, "Intro", 0}, {2, "Verse", 0}};
+
+    f.apply(OscCommandKind::SceneLaunch, 2, 1.0f);
+    f.apply(OscCommandKind::SceneLaunch, 3, 1.0f);
+    REQUIRE(f.api.session_.launchedScenes == std::vector<int>{1});
+
+    f.apply(OscCommandKind::SessionStop, 0, 1.0f);
+    REQUIRE(f.api.session_.stopAllCalls == 1);
+}
+
+// ============================================================================
+// Fader gestures
+// ============================================================================
+
+TEST_CASE("Two faders moved together are one undo step each", "[osc][sink]") {
+    Fixture f;
+    const auto first = f.addTrack("Drums");
+    const auto second = f.addTrack("Bass");
+
+    for (int step = 1; step <= 10; ++step) {
+        f.apply(OscCommandKind::TrackVolume, 1, 0.05f * static_cast<float>(step));
+        f.track(first)->volume = 0.05f * static_cast<float>(step);
+        f.apply(OscCommandKind::TrackPan, 2, 0.05f * static_cast<float>(step));
+        f.track(second)->pan = 0.05f * static_cast<float>(step);
+    }
+    REQUIRE(f.writer->writes.size() == 20);
+    REQUIRE(f.api.undo_.commands.empty());
+
+    // Still under the finger.
+    f.sink->gestures().finishQuiet(juce::Time::getMillisecondCounter());
+    REQUIRE(f.api.undo_.commands.empty());
+
+    f.liftFingers();
+    REQUIRE(f.api.undo_.commands.size() == 2);
+    REQUIRE(static_cast<int>(f.lastStep("trackId")) == second);
+    REQUIRE(static_cast<double>(f.lastStep("pan")) == Approx(0.5));
+
+    f.liftFingers();
+    REQUIRE(f.api.undo_.commands.size() == 2);
+}
+
+TEST_CASE("A fader put back where it started leaves no undo step", "[osc][sink]") {
+    Fixture f;
+    const auto id = f.addTrack("Drums");
+    const float start = f.track(id)->volume;
+
+    f.apply(OscCommandKind::TrackVolume, 1, 0.2f);
+    f.track(id)->volume = 0.1f;
+    f.apply(OscCommandKind::TrackVolume, 1, 0.7f);
+    f.track(id)->volume = start;
+
+    f.liftFingers();
+    REQUIRE(f.api.undo_.commands.empty());
+}
+
+TEST_CASE("A tempo gesture undoes to where it started", "[osc][sink]") {
+    Fixture f;
+    f.api.project_.info.tempo = 120.0;
+    f.apply(OscCommandKind::TransportTempo, 0, 130.0f);
+    f.apply(OscCommandKind::TransportTempo, 0, 140.0f);
+    f.liftFingers();
+
+    REQUIRE(f.api.undo_.commands.size() == 1);
+    REQUIRE(f.api.project_.info.tempo == Approx(140.0));
+    f.api.undo_.commands.back()->undo();
+    REQUIRE(f.api.project_.info.tempo == Approx(120.0));
+}
+
+TEST_CASE("Undo in the live model takes each surface control back", "[osc][sink]") {
+    const remote::ScopedMessageThreadAssertionDisabler noMessageThread;
+    auto& tracks = TrackManager::getInstance();
+    auto& history = UndoManager::getInstance();
+    tracks.clearAllTracks();
+    history.clearHistory();
+
+    MagdaApiLive api;
+    remote::RemoteApiService service{api};
+    OscCommandSinkLive sink{api, service, std::make_unique<DefaultControllerParamWriter>()};
+    const auto id = tracks.createTrack("Drums", TrackType::Media);
+    const float volume = tracks.getTrack(id)->volume;
+
+    for (const float value : {0.6f, 0.4f, 0.2f}) {
+        sink.apply({OscCommandKind::TrackVolume, 1, 0}, value);
+        sink.apply({OscCommandKind::TrackPan, 1, 0}, value);
+    }
+    const float movedVolume = tracks.getTrack(id)->volume;
+    const float movedPan = tracks.getTrack(id)->pan;
+    REQUIRE(movedVolume != Approx(volume));
+    REQUIRE(movedPan == Approx(-0.6f));
+    sink.gestures().finishQuiet(juce::Time::getMillisecondCounter() + OscFaderGestures::kQuietMs);
+    sink.apply({OscCommandKind::TrackMute, 1, 0}, 1.0f);
+    REQUIRE(tracks.getTrack(id)->muted);
+
+    REQUIRE(history.undo());
+    REQUIRE_FALSE(tracks.getTrack(id)->muted);
+    REQUIRE(tracks.getTrack(id)->pan == Approx(movedPan));
+    REQUIRE(history.undo());
+    REQUIRE(tracks.getTrack(id)->pan == Approx(0.0f));
+    REQUIRE(tracks.getTrack(id)->volume == Approx(movedVolume));
+    REQUIRE(history.undo());
+    REQUIRE(tracks.getTrack(id)->volume == Approx(volume));
+    REQUIRE_FALSE(history.canUndo());
+
+    tracks.clearAllTracks();
+    history.clearHistory();
+}
+
+TEST_CASE("A gesture does not outlive its project", "[osc][sink]") {
+    Fixture f;
+    const auto id = f.addTrack("Drums");
+    f.apply(OscCommandKind::TrackVolume, 1, 0.2f);
+    f.track(id)->volume = 0.1f;
+
+    f.service.projectReplaced();
+    f.service.changes().flush();
+    f.liftFingers();
+    REQUIRE(f.api.undo_.commands.empty());
+}
+
+TEST_CASE("A control the user is holding refuses the surface", "[osc][sink]") {
+    Fixture f;
+    const auto id = f.addTrack("Drums");
+    f.api.project_.info.tempo = 120.0;
+    f.api.automation_.held = {ControlTarget::trackVolume(id), ControlTarget::tempo()};
+
+    f.apply(OscCommandKind::TrackVolume, 1, 0.2f);
+    f.apply(OscCommandKind::TransportTempo, 0, 90.0f);
+    REQUIRE(f.writer->writes.empty());
+    REQUIRE(f.api.project_.info.tempo == Approx(120.0));
+
+    f.apply(OscCommandKind::TrackPan, 1, 0.2f);
+    REQUIRE(f.writer->writes.size() == 1);
 }
 
 TEST_CASE("Sends are addressed by position and written by bus", "[osc][sink]") {
@@ -365,8 +567,8 @@ TEST_CASE("Focused macros are numbered from 1 on the wire", "[osc][sink]") {
 
 TEST_CASE("A seek argument no bar count can hold is bounded, not wrapped", "[osc][sink]") {
     // OSC is unauthenticated UDP, so the argument is whatever a packet says.
-    // A float reaches 3.4e38 and llround is a domain error past about 9.2e18 -
-    // unspecified, and LLONG_MIN for either sign on x86 and ARM, which would
+    // A float reaches 3.4e38 and lround is a domain error past the range of a long -
+    // unspecified, and LONG_MIN for either sign on x86 and ARM, which would
     // send a huge *forward* seek to the start of the project.
     Fixture f;
     f.api.transport_.positionBeats = 64.0;

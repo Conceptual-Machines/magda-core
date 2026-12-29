@@ -165,6 +165,10 @@ std::optional<float> oscValueFor(const OscCommand& command, const OscMessageView
                 return std::nullopt;
             return argument.value;
 
+        case OscArgKind::Readout:
+        case OscArgKind::Text:
+            return std::nullopt;
+
         case OscArgKind::Bpm:
         case OscArgKind::Beats:
             // Ranges belong to the model, which clamps against the project's
@@ -376,7 +380,7 @@ void OscRouter::submit(const OscCommand& command, float value, OscPeerId peer) {
     }
 
     const int slot = oscSlotIndex(command);
-    jassert(slot >= 0 && slot < kOscSlotCount);
+    jassert(slot >= 0 && slot < kOscCoalescedSlotCount);
 
     // Value and peer first, then the bit that advertises them: a drain that
     // observes the bit is guaranteed to observe at least this value, and a
@@ -496,11 +500,11 @@ void OscRouter::drainOrdered() {
         sink_->apply(entry.command, entry.value);
 
         // A flip request names no state, so the surface that sent it does not
-        // know what it produced and has to hear the answer. A delta has no
-        // state at all. Everything else here is a button that sent the value it
-        // is now showing.
+        // know what it produced and has to hear the answer. A delta or a launch
+        // has no state at all. Everything else here is a button that sent the
+        // value it is now showing.
         if (feedbackTap_ && entry.value != kOscToggleRequest &&
-            argKindFor(entry.command.kind) != OscArgKind::Delta)
+            isOscFeedbackAddress(entry.command.kind))
             feedbackTap_(entry.peer, oscSlotIndex(entry.command), entry.value);
     }
 
