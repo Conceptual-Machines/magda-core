@@ -91,25 +91,22 @@ inline void populateAudioInputOptions(RoutingSelector* selector,
             const auto& channelNames = inputs->channelNames;
 
             // Stereo pairs (ID 10+), from the channels not ticked as mono
-            juce::Array<int> pairable;
-            for (const int channel : activeIndices)
-                if (!inputs->mono[channel])
-                    pairable.add(channel);
+            const auto pairs = stereoPairs(activeInputChannels, inputs->mono);
 
             int id = 10;
-            for (int i = 0; i + 1 < pairable.size(); i += 2) {
-                options.push_back({id,
-                                   ChannelLabels::pair(channelNames, pairable[i], pairable[i + 1],
-                                                       inputs->userNames),
-                                   false,
-                                   {pairable[i], pairable[i + 1]}});
+            for (const auto& [left, right] : pairs) {
+                options.push_back(
+                    {id,
+                     ChannelLabels::pair(channelNames, left, right, inputs->userNames),
+                     false,
+                     {left, right}});
                 // The name a saved route stores
                 if (outChannelMapping)
-                    (*outChannelMapping)[id] = "stereo:" + getDeviceName(pairable[i]);
+                    (*outChannelMapping)[id] = "stereo:" + getDeviceName(left);
                 ++id;
             }
 
-            if (pairable.size() > 1)
+            if (!pairs.empty())
                 options.push_back({0, "", true});  // separator
 
             // Mono channels (ID 100+)
