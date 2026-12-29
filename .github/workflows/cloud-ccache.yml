@@ -9,9 +9,10 @@ on:
     paths-ignore: [ 'lang/**', 'manual/**', 'docs/**', '**/*.md' ]
   workflow_dispatch:
 
+# A newer push waits: cancelling a fill would leave the cache empty for as long as pushes keep coming.
 concurrency:
   group: cloud-ccache
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -42,12 +43,17 @@ jobs:
           libxinerama-dev libxi-dev libxrandr-dev libxrender-dev libwebkit2gtk-4.1-dev \
           libglu1-mesa-dev mesa-common-dev libxml2-dev
 
-    # Where a cloud session checks the repository out.
-    - name: Move to the cloud session path
+    # Where a cloud session checks the repository out. The debug build of the app and every test
+    # needs more than the runner has free, so the toolchains it does not use go.
+    - name: Free disk space and move to the cloud session path
       run: |
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+          /opt/hostedtoolcache/CodeQL /usr/share/swift
         sudo mkdir -p /home/user
         sudo chown "$USER" /home/user
         cp -a "$GITHUB_WORKSPACE" /home/user/magda-core
+        find "$GITHUB_WORKSPACE" -mindepth 1 -delete
+        df -h /
 
     # The first run has nothing to pull.
     - name: Pull the previous cache
@@ -58,6 +64,7 @@ jobs:
     # The compiler by its version, not its file time, which differs between machines. The
     # setting sits in the cache directory, so it reaches the sessions with the cache.
     - name: Build
+      timeout-minutes: 100
       working-directory: /home/user/magda-core
       run: |
         mkdir -p .cache/ccache
@@ -65,10 +72,13 @@ jobs:
         CCACHE_DIR=$PWD/.cache/ccache ccache --zero-stats
         make debug
 
+    # A build that failed or ran out of time still saves what it compiled for the next one.
     - name: Push the cache
+      if: ${{ !cancelled() }}
       working-directory: /home/user/magda-core
       run: |
         export CCACHE_DIR=$PWD/.cache/ccache
+        df -h /
         ccache --show-stats
         ccache --evict-older-than 3d
         ./scripts/ccache_r2.sh push
