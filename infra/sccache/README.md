@@ -65,6 +65,15 @@ binary cache under the `vcpkg/` prefix for its libxml2 archives. No Terraform
 change is needed for either; it is the same bucket and token, just more
 prefixes in it. The 14-day object expiry applies there too.
 
+## Also used by cloud sessions
+
+`.github/workflows/cloud-ccache.yml` builds `dev/**` and `main` at the path Claude Code cloud
+sessions use, and stores its ccache as one object, `ccache/linux-debug.tar` (about 2 GB). A
+session fetches it with `make ccache-pull`. It needs `MAGDA_R2_ACCOUNT_ID`, `MAGDA_R2_BUCKET`,
+`MAGDA_R2_ACCESS_KEY_ID` and `MAGDA_R2_SECRET_ACCESS_KEY` as environment variables, from an R2
+token with *Object Read only* on this bucket. The 14-day expiry applies, so after two weeks with
+no push the next build starts cold.
+
 ## Wiring into CI
 
 Set these repository secrets:

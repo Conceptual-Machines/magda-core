@@ -54,6 +54,7 @@ Always use Makefile targets. Never use `cmake` or `ninja` directly.
 
 ## Key Notes
 
+- In a cloud session, run `make ccache-pull` before the first build. It fetches the ccache CI fills, when the `MAGDA_R2_*` variables are set
 - Debug build directory is `cmake-build-debug`, NOT `build/`
 - The Catch2 tests are one executable per area, `cmake-build-debug/tests/magda_<area>_tests`; `scripts/run-tests.sh` runs them all
 - App bundle is at `cmake-build-debug/magda/daw/magda_daw_app_artefacts/Debug/MAGDA.app`
