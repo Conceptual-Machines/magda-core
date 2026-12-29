@@ -342,6 +342,9 @@ class ProjectManager {
      */
     void setTimeSignature(int numerator, int denominator);
 
+    /** Replace the time signature changes along the arrangement (#3858). */
+    void setTimeSignatureChanges(std::vector<ProjectTimeSignatureChange> changes);
+
     /**
      * @brief Set the project key; root -1 clears it
      */

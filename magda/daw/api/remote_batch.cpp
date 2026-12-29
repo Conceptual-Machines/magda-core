@@ -70,6 +70,7 @@ const std::vector<juce::String>& batchStepOperations() {
         "master.update",
         "project.setTempo",
         "project.setTimeSignature",
+        "project.setTimeSignatureChanges",
         "racks.remove",
         "chains.remove",
         "chains.update",

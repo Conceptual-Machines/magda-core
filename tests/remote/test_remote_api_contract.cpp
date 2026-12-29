@@ -1253,7 +1253,7 @@ TEST_CASE("Remote API DTOs round-trip through JSON", "[remote-api][contract][dto
                              9,       "minor",
                              true,    4.0,
                              12.0,    true,
-                             true};
+                             true,    {{5, 6, 8}, {9, 4, 4}}};
     requireRoundTrip(project, projectFromJson);
 
     TrackDto track{3,    "audio", "Bass", 0xff102030, std::nullopt, {4, 5},

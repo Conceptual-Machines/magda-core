@@ -27,6 +27,7 @@ class ProjectApiLive : public ProjectApi {
                             ProjectFileOperationCallback onComplete) override;
     void setTempo(double bpm) override;
     void setTimeSignature(int numerator, int denominator) override;
+    void setTimeSignatureChanges(std::vector<ProjectTimeSignatureChange> changes) override;
     void setLoopRange(double startBeats, double endBeats) override;
     std::vector<ProjectTimelineMarker> getMarkers() const override;
     void setMarkers(std::vector<ProjectTimelineMarker> markers) override;

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../core/UndoManager.hpp"
+#include "../project/TimeSignatureEditForm.hpp"
 #include "project_api.hpp"
 
 namespace magda::remote {
@@ -88,6 +89,37 @@ class SetProjectMeterCommand final : public UndoableCommand {
     ProjectApi& project_;
     Meter before_;
     Meter after_;
+};
+
+/** @brief The time signature changes along the arrangement, set as one undo step (#3858). */
+class SetTimeSignatureChangesCommand final : public UndoableCommand {
+  public:
+    using Changes = std::vector<ProjectTimeSignatureChange>;
+
+    SetTimeSignatureChangesCommand(ProjectApi& project, Changes after)
+        : project_(project),
+          before_(project.getCurrentProjectInfo().timeSignatureChanges),
+          after_(normalizedTimeSignatureChanges(std::move(after))) {}
+
+    void execute() override {
+        project_.setTimeSignatureChanges(after_);
+    }
+    void undo() override {
+        project_.setTimeSignatureChanges(before_);
+    }
+    bool didMutate() const override {
+        return after_ != before_;
+    }
+    juce::String getDescription() const override {
+        return "Set Time Signature Changes";
+    }
+    std::optional<EditForm> editForm() const override {
+        return timeSignatureChangesForm(before_, after_);
+    }
+
+  private:
+    ProjectApi& project_;
+    Changes before_, after_;
 };
 
 }  // namespace magda::remote

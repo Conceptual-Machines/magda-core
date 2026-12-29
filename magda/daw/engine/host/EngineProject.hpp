@@ -7,6 +7,7 @@
 
 #include "clip/ClipSnapshotCompiler.hpp"
 #include "core/TrackInfo.hpp"
+#include "project/ProjectInfo.hpp"
 #include "transport/TempoMap.hpp"
 
 /**
@@ -40,9 +41,13 @@ engine::TempoMap tempoMapAt(double bpm, int numerator, int denominator);
 /// the lane has fewer than two points, which leaves the project tempo in charge.
 std::vector<engine::TempoChange> tempoLaneChanges();
 
+/// The project's signature and the changes after it, each at the beat its bar starts on.
+std::vector<engine::TimeSignatureChange> timeSignaturesFor(
+    int numerator, int denominator, const std::vector<ProjectTimeSignatureChange>& changes);
+
 /// A map through @p changes, or flat at @p bpm when there are none.
 engine::TempoMap tempoMapFor(const std::vector<engine::TempoChange>& changes, double bpm,
-                             int numerator, int denominator);
+                             std::vector<engine::TimeSignatureChange> signatures);
 
 /// Where the last arrangement clip ends, in beats, or zero when there are none.
 /// What the length of a project is with no Edit to ask (#2579).

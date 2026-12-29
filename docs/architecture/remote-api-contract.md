@@ -294,8 +294,12 @@ A marker edit comes as `markers.setAll`, the whole marker list with each
 marker's `id`, `name`, `beat` and `colourArgb`. A repeated id fails with
 `validation_failed` and two markers at one beat with `conflict`.
 `project.setTempo` and `project.setTimeSignature` are undo steps and publish
-themselves. Creating an automation lane through `automation.createLane` is an
-undo step too.
+themselves. So does `project.setTimeSignatureChanges` (#3858), which takes
+`changes`, every time signature change after bar 1 with its `bar`, `numerator`
+and `denominator`, and replaces them all. `project.get` lists them as
+`timeSignatureChanges`. Bars are numbered from 1, and a bar listed twice fails
+with `validation_failed`. Creating an automation lane through
+`automation.createLane` is an undo step too.
 
 A track-tree edit comes as `tracks.setLayout` (#3540). It takes `tracks`, every
 track in project order with its `parentId`, its `childIds` in order and its

@@ -9,6 +9,7 @@
 
 #include "../core/PluginParameterConfigStore.hpp"
 #include "../core/TrackRole.hpp"
+#include "../project/TimeSignatureEditForm.hpp"
 #include "remote_api_scope_policy.hpp"
 #include "remote_diagnostics_schemas.hpp"
 #include "remote_edit_operations.hpp"
@@ -263,11 +264,19 @@ const juce::var& projectSchema() {
             "loopStartBeats":{"type":"number","minimum":0},
             "loopEndBeats":{"type":"number","minimum":0},
             "dirty":{"type":"boolean"},
-            "hasSaveTarget":{"type":"boolean"}
+            "hasSaveTarget":{"type":"boolean"},
+            "timeSignatureChanges":{"type":"array","items":{"type":"object",
+                "properties":{
+                    "bar":{"type":"integer","minimum":2},
+                    "numerator":{"type":"integer","minimum":1,"maximum":32},
+                    "denominator":{"type":"integer","enum":[1,2,4,8,16,32]}
+                },
+                "required":["bar","numerator","denominator"],"additionalProperties":false}}
         },
         "required":["open","path","name","tempo","timeSignatureNumerator","timeSignatureDenominator",
                     "sampleRate","timelineLengthBars","keyRoot","keyQuality","loopEnabled",
-                    "loopStartBeats","loopEndBeats","dirty","hasSaveTarget"],
+                    "loopStartBeats","loopEndBeats","dirty","hasSaveTarget",
+                    "timeSignatureChanges"],
         "additionalProperties":false
     })json");
     return value;
@@ -1987,6 +1996,7 @@ juce::var toJson(const ProjectDto& dto) {
     object->setProperty("loopEndBeats", dto.loopEndBeats);
     object->setProperty("dirty", dto.dirty);
     object->setProperty("hasSaveTarget", dto.hasSaveTarget);
+    object->setProperty("timeSignatureChanges", timeSignatureChangesJson(dto.timeSignatureChanges));
     return object;
 }
 
@@ -2594,6 +2604,9 @@ std::optional<ProjectDto> projectFromJson(const juce::var& json, Error& error) {
     dto.loopEndBeats = static_cast<double>(json["loopEndBeats"]);
     dto.dirty = static_cast<bool>(json["dirty"]);
     dto.hasSaveTarget = static_cast<bool>(json["hasSaveTarget"]);
+    for (const auto& item : *json["timeSignatureChanges"].getArray())
+        dto.timeSignatureChanges.push_back(
+            {readInt(item, "bar"), readInt(item, "numerator"), readInt(item, "denominator")});
     return dto;
 }
 

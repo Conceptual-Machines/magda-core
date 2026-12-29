@@ -16,6 +16,7 @@ constexpr ScopePolicy kWriteScopes[] = {
     // acts on, which is not something a read-only client should reach.
     {"project.setTempo", Scope::Edit},
     {"project.setTimeSignature", Scope::Edit},
+    {"project.setTimeSignatureChanges", Scope::Edit},
     {"project.setLoopRange", Scope::Edit},
     {"markers.create", Scope::Edit},
     {"markers.update", Scope::Edit},

@@ -459,7 +459,7 @@ void AraTrackEditing::projectSaved(const ProjectInfo&) {
     saveArchives(ProjectManager::getInstance().getMediaDirectory());
 }
 
-void AraTrackEditing::projectPropertiesChanged() {
+void AraTrackEditing::tempoMapChanged() {
     // Tempo moves every region's playback time, and the plugin's bar grid with it.
     for (auto& [id, document] : documents_) {
         document->ara->setMusicalContext(tempo_());

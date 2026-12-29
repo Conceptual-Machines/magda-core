@@ -1260,6 +1260,16 @@ void ProjectManager::setTimeSignature(int numerator, int denominator) {
     }
 }
 
+void ProjectManager::setTimeSignatureChanges(std::vector<ProjectTimeSignatureChange> changes) {
+    changes = normalizedTimeSignatureChanges(std::move(changes));
+    if (currentProject_.timeSignatureChanges == changes)
+        return;
+    currentProject_.timeSignatureChanges = std::move(changes);
+    markDirty();
+    for (auto* listener : listeners_)
+        listener->projectPropertiesChanged();
+}
+
 void ProjectManager::setKey(int root, int quality) {
     root = juce::jlimit(-1, 11, root);
     quality = juce::jlimit(0, 1, quality);

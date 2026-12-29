@@ -1738,6 +1738,25 @@ TEST_CASE("Project Serialization Basics", "[project][serialization]") {
         REQUIRE(loaded.loopStartBeats == info.loopStartBeats);
         REQUIRE(loaded.loopEndBeats == info.loopEndBeats);
     }
+
+    SECTION("Time signature changes are saved, and a file's bad ones are left out (#3858)") {
+        ProjectInfo info;
+        auto json = ProjectSerializer::serializeProject(info);
+        CHECK_FALSE(json["project"].hasProperty("timeSignatureChanges"));
+
+        info.timeSignatureChanges = {{5, 6, 8}, {9, 4, 4}};
+        json = ProjectSerializer::serializeProject(info);
+        ProjectInfo loaded;
+        REQUIRE(ProjectSerializer::deserializeProject(json, loaded));
+        CHECK(loaded.timeSignatureChanges == info.timeSignatureChanges);
+
+        // Out of order, before bar 2 and twice on one bar.
+        info.timeSignatureChanges = {{9, 4, 4}, {1, 3, 4}, {5, 6, 8}, {5, 7, 8}};
+        json = ProjectSerializer::serializeProject(info);
+        REQUIRE(ProjectSerializer::deserializeProject(json, loaded));
+        CHECK(loaded.timeSignatureChanges ==
+              std::vector<ProjectTimeSignatureChange>{{5, 6, 8}, {9, 4, 4}});
+    }
 }
 
 TEST_CASE("Project creation defaults roundtrip and support legacy files",

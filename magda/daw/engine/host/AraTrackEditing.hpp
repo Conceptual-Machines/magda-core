@@ -57,6 +57,9 @@ class AraTrackEditing final : private ClipManagerListener,
     /** @brief The archive a plugin's document is saved to, beside the project's media. */
     static juce::File archiveFile(const juce::File& mediaDirectory, const juce::String& pluginId);
 
+    /** @brief Give every open plugin the tempo and bar grid again, after the map moved. */
+    void tempoMapChanged();
+
     /// Shown to the user when a plugin cannot be bound or its saved edits cannot be read.
     std::function<void(const juce::String&)> notify;
 
@@ -67,7 +70,9 @@ class AraTrackEditing final : private ClipManagerListener,
     void clipsChanged() override;
     void clipPropertyChanged(ClipId clipId) override;
     void projectSaved(const ProjectInfo& info) override;
-    void projectPropertiesChanged() override;
+    void projectPropertiesChanged() override {
+        tempoMapChanged();
+    }
     void timerCallback() override;
 
     std::shared_ptr<Document> documentFor(juce::AudioPluginInstance& plugin);
