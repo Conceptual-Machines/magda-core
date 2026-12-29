@@ -133,8 +133,14 @@ juce::String AudioIOService::openAndSave(const AudioIOSettings& settings, bool s
     }
 
     auto& config = Config::getInstance();
+    const auto saved = config.getAudioIO().value_or(AudioIOSettings{});
     config.setAudioIO(settings);
     config.save();
+
+    // JUCE stays quiet when the same channels reopen, but the pairs the menus offer moved.
+    if (saved.inputMonoChannels != settings.inputMonoChannels ||
+        saved.outputMonoChannels != settings.outputMonoChannels)
+        manager_.sendChangeMessage();
     return {};
 }
 

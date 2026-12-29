@@ -49,7 +49,8 @@ magda::daw::engine_host::EngineHost::HardwareChannelCatalog hardwareCatalog(
     const magda::AudioIOService& audioIO, bool inputs) {
     auto direction = inputs ? audioIO.inputs() : audioIO.outputs();
     return {.enabledChannels = std::move(direction.open),
-            .namesByChannel = std::move(direction.routeNames)};
+            .namesByChannel = std::move(direction.routeNames),
+            .monoChannels = std::move(direction.mono)};
 }
 }  // namespace
 
