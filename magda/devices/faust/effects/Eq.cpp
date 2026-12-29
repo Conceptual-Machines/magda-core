@@ -101,6 +101,21 @@ constexpr float kButterworth4Q1 = 0.5412f;
 constexpr float kButterworth4Q2 = 1.3066f;
 constexpr float kButterworth2Q = 0.70711f;
 
+/// A band-pass at unity gain on its centre.
+RbjCoeffs makeBandpass(float f0, float q, float sampleRate) {
+    const float w0 = kTwoPi * std::clamp(f0, 1.0f, sampleRate * 0.45f) / sampleRate;
+    const float alpha = std::sin(w0) / (2.0f * std::max(0.05f, q));
+    const float inv = 1.0f / (1.0f + alpha);
+    return {.b0 = alpha * inv,
+            .b1 = 0.0f,
+            .b2 = -alpha * inv,
+            .a1 = -2.0f * std::cos(w0) * inv,
+            .a2 = (1.0f - alpha) * inv};
+}
+
+/// Long enough that switching solo does not click.
+constexpr float kSoloFadeSeconds = 0.01f;
+
 float processRbj(float x, const RbjCoeffs& c, Eq::BiquadState& s) {
     const float y = c.b0 * x + c.b1 * s.x1 + c.b2 * s.x2 - c.a1 * s.y1 - c.a2 * s.y2;
     s.x2 = s.x1;
@@ -132,6 +147,34 @@ Eq::Stages Eq::designBand(BandType type, float freq, float gainDb, float q, floa
     }
     stages.coeffs[0] = makeRbj(type, freq, gainDb, q, sampleRate);
     return stages;
+}
+
+Eq::Stages Eq::designSolo(BandType type, float freq, float q, float sampleRate) {
+    const auto pass = [&](BandType shape) {
+        return designBand(shape, freq, 0.0f, kButterworth2Q, sampleRate);
+    };
+    switch (type) {
+        case BandType::Highpass:
+        case BandType::LowShelf:
+            return pass(BandType::Lowpass);
+        case BandType::Highpass24:
+            return pass(BandType::Lowpass24);
+        case BandType::Lowpass:
+        case BandType::HighShelf:
+            return pass(BandType::Highpass);
+        case BandType::Lowpass24:
+            return pass(BandType::Highpass24);
+        case BandType::Bell:
+        case BandType::Notch:
+            break;
+    }
+    Stages stages;
+    stages.coeffs[0] = makeBandpass(freq, q, sampleRate);
+    return stages;
+}
+
+void Eq::setSoloBand(int band) {
+    soloBand_.store(band >= 0 && band < kBandCount ? band : kNoSolo, std::memory_order_relaxed);
 }
 
 Eq::Eq() {
@@ -256,6 +299,7 @@ void Eq::onReset() {
     for (auto& bandStates : biquadStates_)
         for (auto& state : bandStates)
             state = {};
+    soloMix_ = 0.0f;
 }
 
 void Eq::processAudio(sdk::ProcessContext& context) {
@@ -289,6 +333,25 @@ void Eq::processAudio(sdk::ProcessContext& context) {
                 states[i] = {};
         }
     }
+
+    const int solo = context.isRendering ? kNoSolo : soloBand();
+    if (solo != kNoSolo)
+        heardSolo_ = solo;
+    if (context.isRendering)
+        soloMix_ = 0.0f;
+    const float soloTarget = solo != kNoSolo ? 1.0f : 0.0f;
+    const float soloStep = 1.0f / std::max(1.0f, kSoloFadeSeconds * sampleRate);
+    const bool soloRuns = soloMix_ > 0.0f || soloTarget > 0.0f;
+    auto& soloStates = biquadStates_[kBandCount];
+    Stages soloStages;
+    if (soloRuns) {
+        const auto band = getBandSnapshot(heardSolo_);
+        soloStages = designSolo(band.type, band.freq, band.q, sampleRate);
+    }
+    for (size_t i = 0; i < soloStates.size(); ++i)
+        if (!soloRuns || static_cast<int>(i % 2) >= soloStages.count)
+            soloStates[i] = {};
+
     const float outputGain = std::pow(10.0f, slotDisplayValue(kOutputSlot) / 20.0f);
 
     preSpectrumTap_.writeDownmix(context.audio);
@@ -301,10 +364,13 @@ void Eq::processAudio(sdk::ProcessContext& context) {
         if (bandEnabled[static_cast<size_t>(band)])
             activeBands[static_cast<size_t>(activeBandCount++)] = band;
 
+    const float mixAtStart = soloMix_;
     for (int channel = 0; channel < hostChannels; ++channel) {
         float* out = context.audio.channel(channel);
+        float mix = mixAtStart;
         for (int i = 0; i < numSamples; ++i) {
-            float sample = out[i];
+            const float input = out[i];
+            float sample = input;
             for (int active = 0; active < activeBandCount; ++active) {
                 const auto band = static_cast<size_t>(activeBands[static_cast<size_t>(active)]);
                 const auto& cascade = stages[band];
@@ -313,8 +379,18 @@ void Eq::processAudio(sdk::ProcessContext& context) {
                         processRbj(sample, cascade.coeffs[static_cast<size_t>(stage)],
                                    biquadStates_[band][static_cast<size_t>(channel * 2 + stage)]);
             }
+            // The bands keep running under a solo, so leaving it returns to a settled EQ.
+            if (soloRuns) {
+                float heard = input;
+                for (int stage = 0; stage < soloStages.count; ++stage)
+                    heard = processRbj(heard, soloStages.coeffs[static_cast<size_t>(stage)],
+                                       soloStates[static_cast<size_t>(channel * 2 + stage)]);
+                mix = std::clamp(mix + (soloTarget > 0.0f ? soloStep : -soloStep), 0.0f, 1.0f);
+                sample += (heard - sample) * mix;
+            }
             out[i] = sanitise(sample * outputGain);
         }
+        soloMix_ = mix;
     }
     postSpectrumTap_.writeDownmix(context.audio);
 }

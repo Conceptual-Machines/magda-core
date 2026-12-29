@@ -92,6 +92,22 @@ struct EqBandEditorGeometry {
         return g;
     }
 
+    /** @brief Chip @p band of @p count, along the row @p chips. */
+    static juce::Rectangle<float> chip(juce::Rectangle<int> chips, int band, int count) {
+        constexpr auto kGap = static_cast<float>(kSpace);
+        const auto row = chips.toFloat();
+        const float width =
+            (row.getWidth() - kGap * static_cast<float>(count - 1)) / static_cast<float>(count);
+        return {row.getX() + static_cast<float>(band) * (width + kGap), row.getY(), width,
+                row.getHeight()};
+    }
+
+    /** @brief The solo button at the right end of @p chip. */
+    static juce::Rectangle<float> chipSolo(juce::Rectangle<float> chip) {
+        return chip.withTrimmedRight(4.0f).removeFromRight(16.0f).withSizeKeepingCentre(16.0f,
+                                                                                        16.0f);
+    }
+
     /** @brief Knob @p index: Freq, Gain and Q, then Output. */
     juce::Rectangle<int> knob(int index) const {
         if (editor.isEmpty())

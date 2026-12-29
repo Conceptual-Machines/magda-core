@@ -23,6 +23,8 @@ The MAGDA FX bank is a set of native effects compiled from Faust DSP and shipped
 
 Each band has a chip under the curve. The chip's dot turns the band on or off; click the rest of the chip to edit that band. At the device chain's standard height the band editor opens over the curve, and ++esc++ closes it. Given more height, it sits under the chips.
 
+The **S** on a chip solos the band: you hear only the part of the sound that band works on, which helps to find a resonance. Drag the band's dot to sweep it. A bell or notch plays the frequencies around it, a shelf plays its side of the corner, and a cut plays what it removes. It works on a band that is off too. Click **S** again to hear the whole EQ. **Solo Band** is also in the menu when you right-click a band's dot on the curve. One band is soloed at a time, and solo is not saved with the project or heard in an export.
+
 The editor holds the band's type (**LC**, **LS**, **Bell**, **Notch**, **HS**, **HC**), a **12 | 24** slope switch for LC and HC, and **Note**, **Freq**, **Gain** and **Q**, with the device's **Output** beside them. The **Note** tile shows the band's frequency as a note and cents. Click it and type a note (`C3`, `F#1`, `Bb0`) to set the frequency exactly.
 
 The expand button in the device header moves the curve and chips into the arrangement, where there is room to work; the band editor stays in the device.
