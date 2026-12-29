@@ -169,8 +169,8 @@ int RenderAhead::renderOnce() {
     auto core = clock.core;
     auto sequence = clock.nextSequence;
     while (sequence < limit) {
-        const auto segments =
-            core.advance(transport->at(sequence), clock.sampleRate, clock.numSamples);
+        const auto segments = core.advance(transport->at(sequence), clock.sampleRate,
+                                           clock.numSamples, nullptr, reference.inputDelays());
         if (segments.empty())
             break;
         for (const auto& segment : segments) {

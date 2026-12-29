@@ -175,4 +175,21 @@ void resolveParamSteps(const ParamTable& table, ResolvedParams& out,
                        const BlockInfo& block, ModRuntime* mods, std::span<const ParamStep> order,
                        std::span<const ParamStep> movingOrder);
 
+/// Timeline-locked generators need a distinct phase at each destination
+/// latency. Triggered voices and free-running modulators advance only once.
+struct InputModulation {
+    LfoState lfo;
+    float value = 0;
+    bool active = false;
+};
+
+/// Re-evaluate moving lanes (including their macro and rate dependencies)
+/// for one delayed input. Copy only destinations at this latency.
+void resolveInputParams(const ParamTable& table, ResolvedParams& out, ResolvedParams& scratch,
+                        std::span<ModContribution> links, std::span<ParamSegment> segments,
+                        const BlockInfo& block, const ModRuntime& mods,
+                        std::span<const ParamStep> order, std::span<const ParamStep> moving,
+                        std::span<InputModulation> modulation, std::span<const int> delays,
+                        int delay, double sampleRate);
+
 }  // namespace magda::engine

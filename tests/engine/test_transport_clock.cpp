@@ -1129,3 +1129,64 @@ TEST_CASE("A start that joins jumps into a session just past it",
         CHECK(rendered.segments[1].block.beats.start == approx(0.0));
     }
 }
+
+TEST_CASE("A loop wrap cuts the callback again at each delayed input",
+          "[engine][clock][pdc][input-time]") {
+    TransportClock clock;
+    auto snapshot = playing(1.0 - 8.0 / kSamplesPerBeat);
+    snapshot.loop = {true, 0.0, 1.0};
+    const int delays[] = {5, 17, 80};
+    const auto segments = clock.advance(snapshot, kSampleRate, 40, nullptr, delays);
+    REQUIRE(segments.size() == 4);
+    CHECK(segments[0].block.numSamples == 8);
+    CHECK(segments[1].block.wrapped);
+    CHECK(segments[1].block.numSamples == 5);
+    CHECK(segments[2].block.continuous);
+    CHECK(segments[2].block.numSamples == 12);
+    CHECK(segments[3].block.continuous);
+    CHECK(segments[3].block.numSamples == 15);
+
+    const auto next = clock.advance(snapshot, kSampleRate, 64, nullptr, delays);
+    REQUIRE(next.size() == 2);
+    CHECK(next[0].block.numSamples == 48);
+    CHECK(next[1].block.numSamples == 16);
+}
+
+TEST_CASE("Delayed cuts leave the transport's own boundaries intact", "[engine][clock][pdc]") {
+    TransportClock clock, reference;
+    auto snapshot = playing(1.0 - 8.0 / 24000);
+    snapshot.loop = {true, 0.0, 1.0};
+    std::vector<int> delays;
+    for (int i = 1; i <= 31; ++i)
+        delays.push_back(24 * i);
+
+    SECTION("a long loop") {}
+    SECTION("another real wrap inside the callback") {
+        snapshot.loop.startBeat = 1.0 - 800.0 / 24000;
+    }
+    const auto expected = reference.advance(snapshot, 48000, 1024);
+    const auto actual = clock.advance(snapshot, 48000, 1024, nullptr, delays);
+    CHECK(clock.loopWrapOverflows() == 0);
+    CHECK(clock.positionBeats() == approx(reference.positionBeats()));
+    CHECK(clock.monotonicSamples() == reference.monotonicSamples());
+    CHECK(actual.size() > expected.size());
+    for (const auto& segment : expected)
+        if (segment.block.wrapped)
+            CHECK(std::ranges::any_of(actual, [&](const auto& part) {
+                return part.block.wrapped && part.startSample == segment.startSample;
+            }));
+}
+
+TEST_CASE("Turning looping off keeps a wrap already in flight", "[engine][clock][pdc]") {
+    TransportClock clock;
+    auto snapshot = playing(1.0 - 8.0 / kSamplesPerBeat);
+    snapshot.loop = {true, 0.0, 1.0};
+    const int delays[] = {80};
+    clock.advance(snapshot, kSampleRate, 40, nullptr, delays);
+    snapshot.loop = {};
+    const auto next = clock.advance(snapshot, kSampleRate, 64, nullptr, delays);
+    REQUIRE(next.size() == 2);
+    CHECK(next[0].block.numSamples == 48);
+    CHECK(next[1].block.continuous);
+    CHECK(clock.advance(snapshot, kSampleRate, 64, nullptr, delays).size() == 1);
+}

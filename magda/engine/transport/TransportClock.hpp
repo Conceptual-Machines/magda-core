@@ -72,7 +72,8 @@ class ClockCore {
 
     /// @copydoc TransportClock::advance
     std::span<const Segment> advance(const TransportSnapshot& snapshot, double sampleRate,
-                                     int numSamples, const PhaseReference* phase = nullptr);
+                                     int numSamples, const PhaseReference* phase = nullptr,
+                                     std::span<const int> inputDelays = {});
 
     /// Where the cursor is, in beats.
     double positionBeat() const {
@@ -156,6 +157,9 @@ class ClockCore {
     std::uint64_t generation_ = 0;
     std::uint64_t appliedLocateId_ = 0;
 
+    // Samples since the last actual wrap. Negative before the first pass.
+    std::int64_t sinceWrap_ = -1;
+    std::int64_t wrapPeriod_ = 0;
     bool playing_ = false;
     double anchorSeconds_ = 0.0;
     std::int64_t samplesSinceAnchor_ = 0;
@@ -237,7 +241,8 @@ class TransportClock {
      * (#3188); the small drift left is the tempo map's to nudge, read off @ref phaseError.
      */
     std::span<const Segment> advance(const TransportSnapshot& snapshot, double sampleRate,
-                                     int numSamples, const PhaseReference* phase = nullptr);
+                                     int numSamples, const PhaseReference* phase = nullptr,
+                                     std::span<const int> inputDelays = {});
 
     /// Where the cursor is, in beats. Written on the audio thread, readable
     /// from anywhere: this is what a playhead is drawn from.
