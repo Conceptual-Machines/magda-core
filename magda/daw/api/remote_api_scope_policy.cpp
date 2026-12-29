@@ -42,6 +42,7 @@ constexpr ScopePolicy kWriteScopes[] = {
     {"tracks.applyPreset", Scope::Edit},
     {"tracks.update", Scope::Edit},
     {"tracks.delete", Scope::Edit},
+    {"tracks.duplicate", Scope::Edit},
     {"tracks.group", Scope::Edit},
     {"tracks.move", Scope::Edit},
     {"routing.set", Scope::Edit},

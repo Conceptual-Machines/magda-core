@@ -13564,6 +13564,82 @@
       "x-transport-scoped": false
     },
     {
+      "name": "tracks.duplicate",
+      "summary": "Duplicate a track next to it, with its clips and devices unless told to leave them out",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "trackId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        {
+          "name": "content",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "devices",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "trackId": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          "required": [
+            "trackId"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "write",
+      "x-required-scope": "edit",
+      "x-transport-scoped": false
+    },
+    {
       "name": "tracks.group",
       "summary": "Group tracks under a new group track",
       "paramStructure": "by-name",
@@ -71025,6 +71101,7 @@
                     "tracks.create",
                     "tracks.update",
                     "tracks.delete",
+                    "tracks.duplicate",
                     "tracks.restore",
                     "clips.createMidi",
                     "clips.addMidiEvents",

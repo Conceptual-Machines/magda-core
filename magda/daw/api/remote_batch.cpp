@@ -19,6 +19,7 @@ const std::vector<juce::String>& batchStepOperations() {
         "tracks.create",
         "tracks.update",
         "tracks.delete",
+        "tracks.duplicate",
         "tracks.restore",
         "clips.createMidi",
         "clips.addMidiEvents",
