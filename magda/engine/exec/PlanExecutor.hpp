@@ -24,6 +24,7 @@
 #include "exec/BandSplitter.hpp"
 #include "exec/ChokeGate.hpp"
 #include "exec/HandoffRing.hpp"
+#include "exec/InputTimeline.hpp"
 #include "exec/KeyFilter.hpp"
 #include "exec/NoteDelayLine.hpp"
 #include "exec/PlanBindings.hpp"
@@ -621,6 +622,11 @@ class PlanExecutor {
         return static_cast<int>(seen.size());
     }
 
+    /// Offsets at which a loop wrap reaches downstream devices and controls.
+    std::span<const int> inputDelays() const {
+        return inputDelays_;
+    }
+
     /// Samples the prepared plan's output is delayed by: what the devices
     /// along its longest path to the output report between them.
     int latencySamples() const {
@@ -1040,6 +1046,16 @@ class PlanExecutor {
     /// the only thing anything does with them.
     std::vector<ValueTap*> unboundTaps_;
 
+    // One clock per distinct input delay, shared by the consumers at that delay.
+    // Ahead and callback sides can be rendering different blocks concurrently.
+    struct InputTime {
+        int delay = 0;
+        BlockInfo block;
+        std::vector<InputModulation> modulation;
+    };
+    std::vector<std::size_t> timeForOp_;
+    std::vector<int> paramDelays_, inputDelays_;
+
     /**
      * @brief One side's parameters and modifiers (#1898): index 0 for what may be rendered
      *        ahead, 1 for the callback.
@@ -1051,6 +1067,10 @@ class PlanExecutor {
      * only ever advances the ones on its side.
      */
     struct ParamSide {
+        InputTimeline timeline;
+        std::vector<InputTime> times;
+        ResolvedParams delayed;
+
         /// This block's values, and the room the resolver gathers one parameter's links and
         /// bakes one curve in. Sized at prepare, so filling them allocates nothing.
         ResolvedParams values;

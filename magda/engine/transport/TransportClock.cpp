@@ -276,7 +276,8 @@ void ClockCore::followTempo(const TempoMap& tempo) {
 
 std::span<const ClockCore::Segment> ClockCore::advance(const TransportSnapshot& snapshot,
                                                        double sampleRate, int numSamples,
-                                                       const PhaseReference* phase) {
+                                                       const PhaseReference* phase,
+                                                       std::span<const int> inputDelays) {
     segmentCount_ = 0;
     overflowedLoop_ = false;
 
@@ -403,8 +404,23 @@ std::span<const ClockCore::Segment> ClockCore::advance(const TransportSnapshot& 
         // a sample away from its start even after wrapping. That zero is what
         // routes such a loop into the fallback below rather than letting it
         // render straight through uncounted.
-        if (insideLoop)
+        if (!continuous_)
+            sinceWrap_ = wrapped_ ? 0 : -1;
+        if (insideLoop) {
             samples = std::min(samples, untilLoopEnd);
+            // One playhead per process call. Cut again when the wrap reaches
+            // each delayed input. These extra cuts are continuous for sources.
+            if (sinceWrap_ >= 0 && untilLoopEnd > 0) {
+                const auto period = sinceWrap_ + untilLoopEnd;
+                for (const int delay : inputDelays) {
+                    const auto until = delay % period - sinceWrap_;
+                    if (until > 0)
+                        samples = std::min(samples, until);
+                }
+            }
+        } else {
+            sinceWrap_ = -1;
+        }
 
         const auto punchValid = snapshot.punch.valid();
         const auto untilPunchIn = punchValid && snapshot.punch.punchInEnabled
@@ -474,6 +490,8 @@ std::span<const ClockCore::Segment> ClockCore::advance(const TransportSnapshot& 
         rolledLast_ = true;
         segment.insidePunch = !beforePunch && !afterPunch;
 
+        if (sinceWrap_ >= 0)
+            sinceWrap_ += samples;
         samplesSinceAnchor_ += samples;
         offset += static_cast<int>(samples);
         remaining -= static_cast<int>(samples);
@@ -499,8 +517,9 @@ std::span<const ClockCore::Segment> ClockCore::advance(const TransportSnapshot& 
 
 std::span<const TransportClock::Segment> TransportClock::advance(const TransportSnapshot& snapshot,
                                                                  double sampleRate, int numSamples,
-                                                                 const PhaseReference* phase) {
-    const auto segments = core_.advance(snapshot, sampleRate, numSamples, phase);
+                                                                 const PhaseReference* phase,
+                                                                 std::span<const int> inputDelays) {
+    const auto segments = core_.advance(snapshot, sampleRate, numSamples, phase, inputDelays);
 
     positionBeats_.store(core_.positionBeat(), std::memory_order_relaxed);
     playingPublic_.store(core_.playing(), std::memory_order_relaxed);

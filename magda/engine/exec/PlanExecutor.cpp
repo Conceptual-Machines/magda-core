@@ -430,6 +430,14 @@ void PlanExecutor::reset() {
     plan_ = nullptr;
     planFingerprint_ = 0;
     reportedUnboundInputs_.clear();
+    timeForOp_.clear();
+    paramDelays_.clear();
+    inputDelays_.clear();
+    for (auto& side : paramSides_) {
+        side.times.clear();
+        side.timeline.prepare(0);
+        side.delayed.prepare(0);
+    }
     latencySamples_ = 0;
     carriedDelayLines_ = 0;
     carriedCrossfades_ = 0;
@@ -1028,6 +1036,43 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
 
     portOffsets_ = prepared.portOffsets;
     latencySamples_ = latency.outputLatency;
+
+    timeForOp_.resize(numOps);
+    if (params != nullptr)
+        paramDelays_.resize(params->size());
+    std::map<int, std::size_t> clocks;
+    for (std::size_t i = 0; i < numOps; ++i) {
+        const int delay = latency.inputLatency[i];
+        if (delay == 0)
+            continue;
+        const auto& mixer = mixerParamForOp_[i];
+        const auto window = paramWindowForOp_[i];
+        for (int j = 0; j < window.count; ++j)
+            paramDelays_[window.first + j] = delay;
+        for (auto param : {mixer.gain, mixer.pan, mixer.selector, mixer.noteDelay})
+            if (param != INVALID_PARAM_ID)
+                paramDelays_[param] = delay;
+        timeForOp_[i] = clocks.try_emplace(delay, clocks.size() + 1).first->second;
+    }
+    for (const auto& entry : clocks)
+        inputDelays_.push_back(entry.first);
+    for (auto& side : paramSides_) {
+        side.times.resize(clocks.size() + 1);
+        if (clocks.empty())
+            continue;
+        side.timeline.prepare(clocks.rbegin()->first);
+        if (params != nullptr)
+            side.delayed.prepare(params->size());
+        for (const auto& [delay, index] : clocks) {
+            auto& time = side.times[index];
+            time.delay = delay;
+            if (params == nullptr)
+                continue;
+            time.modulation.resize(params->modifiers.size());
+            for (std::size_t m = 0; m < time.modulation.size(); ++m)
+                seedRandom(time.modulation[m].random, ParamKeyHash{}(params->modifiers[m].key));
+        }
+    }
     portSlots_ = layout.portSlots;
     writesInPlace_ = layout.writesInPlace;
 
@@ -1644,6 +1689,16 @@ void PlanExecutor::renderMidiPrefix(const PlanValues& values, const BlockInfo& b
     if (plan_ == nullptr)
         return;
 
+    for (std::size_t s = 0; s < paramSides_.size(); ++s) {
+        if (only >= 0 && static_cast<int>(s) != only)
+            continue;
+        auto& side = paramSides_[s];
+        side.timeline.begin(block);
+        for (auto& time : side.times)
+            time.block = side.timeline.at(block, time.delay);
+        side.timeline.end(block);
+    }
+
     // The ops themselves. Nothing here reads a parameter, so a block whose
     // values do not apply renders exactly the same MIDI: what an op of this set
     // reads is a clip, an input queue, or another op of this set.
@@ -1839,19 +1894,24 @@ void PlanExecutor::resolveParameters(const PlanValues& values, const BlockInfo& 
         return;
     }
 
-    // A table resolved without a plan has no sides, and resolves whole on the first.
-    if (table->opSide.empty()) {
-        if (mine(0)) {
-            auto& side = paramSides_[0];
-            resolveParams(*table, side.values, side.scratch, side.segments, block, &side.mods);
-        }
-    } else {
-        for (std::size_t s = 0; s < paramSides_.size(); ++s) {
-            if (!mine(s))
+    // A table without a plan resolves whole on the first side.
+    const bool whole = table->opSide.empty();
+    for (std::size_t s = 0; s < paramSides_.size(); ++s) {
+        if (!mine(s) || (whole && s != 0))
+            continue;
+        auto& side = paramSides_[s];
+        const auto& order = whole ? table->order : table->sideOrder[s];
+        const auto& moving = whole ? table->movingOrder : table->sideMovingOrder[s];
+        resolveParamSteps(*table, side.values, side.scratch, side.segments, block, &side.mods,
+                          order, moving);
+        if (block.numSamples <= 0)
+            continue;
+        for (auto& time : side.times) {
+            if (time.delay == 0)
                 continue;
-            auto& side = paramSides_[s];
-            resolveParamSteps(*table, side.values, side.scratch, side.segments, block, &side.mods,
-                              table->sideOrder[s], table->sideMovingOrder[s]);
+            resolveInputParams(*table, side.values, side.delayed, side.scratch, side.segments,
+                               time.block, side.mods, order, moving, time.modulation, paramDelays_,
+                               time.delay, context_.sampleRate);
         }
     }
     publishValueTaps(*table, only);
@@ -2307,6 +2367,8 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
     const auto& op = plan_->ops[i];
     const auto numSamples = block.numSamples;
 
+    const auto& inputTime = paramSides_[runSide_[i]].times[timeForOp_[i]].block;
+
     // Ahead, a handoff's output slot belongs to the callback; its signal goes to the ring.
     if (op.kind == OpKind::Handoff && aheadBlock_.has_value()) {
         writeHandoff(i, numSamples, published.required);
@@ -2634,7 +2696,7 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
             setMidiOutPanic(id, 0, panic);
             noteDelayForOp_[i]->process(
                 midiIn(op.inputs[0]), fractionsIn(op.inputs[0]), panic || block.owesPanic(),
-                noteDelaySamplesFor(i, value, block), out, fractions, numSamples);
+                noteDelaySamplesFor(i, value, inputTime), out, fractions, numSamples);
             break;
         }
 
@@ -2851,7 +2913,9 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
                 .midiOutFractions = producesMidi ? &fractionsOut(id, 1) : nullptr,
                 .sidechain = {},
                 .params = deviceParams(i, window),
-                .block = block};
+                .block = inputTime};
+            if (discontinuousAhead_ && runSide_[i] == 0)
+                deviceBlock.block.continuous = false;
             if (op.inputs[2].valid())
                 deviceBlock.sidechain = audioIn(op.inputs[2], numSamples);
 
@@ -3018,7 +3082,7 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
                 break;
 
             if (const auto& window = paramWindowForOp_[i]; window.count > 0)
-                insert->sendControls(block, deviceParams(i, window));
+                insert->sendControls(inputTime, deviceParams(i, window));
 
             static const juce::MidiBuffer kNoMidi;
 

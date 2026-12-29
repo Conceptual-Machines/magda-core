@@ -1129,3 +1129,25 @@ TEST_CASE("A start that joins jumps into a session just past it",
         CHECK(rendered.segments[1].block.beats.start == approx(0.0));
     }
 }
+
+TEST_CASE("A loop wrap cuts the callback again at each delayed input",
+          "[engine][clock][pdc][input-time]") {
+    TransportClock clock;
+    auto snapshot = playing(1.0 - 8.0 / kSamplesPerBeat);
+    snapshot.loop = {true, 0.0, 1.0};
+    const int delays[] = {5, 17, 80};
+    const auto segments = clock.advance(snapshot, kSampleRate, 40, nullptr, delays);
+    REQUIRE(segments.size() == 4);
+    CHECK(segments[0].block.numSamples == 8);
+    CHECK(segments[1].block.wrapped);
+    CHECK(segments[1].block.numSamples == 5);
+    CHECK(segments[2].block.continuous);
+    CHECK(segments[2].block.numSamples == 12);
+    CHECK(segments[3].block.continuous);
+    CHECK(segments[3].block.numSamples == 15);
+
+    const auto next = clock.advance(snapshot, kSampleRate, 64, nullptr, delays);
+    REQUIRE(next.size() == 2);
+    CHECK(next[0].block.numSamples == 48);
+    CHECK(next[1].block.numSamples == 16);
+}
