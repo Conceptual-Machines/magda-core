@@ -86,6 +86,8 @@ class EngineHost {
     struct HardwareChannelCatalog {
         juce::BigInteger enabledChannels;
         std::map<int, juce::String> namesByChannel;
+        /// Channels ticked singly, which no input pair takes. Outputs ignore it.
+        juce::BigInteger monoChannels = {};
     };
     using HardwareChannelProvider = std::function<HardwareChannelCatalog()>;
 

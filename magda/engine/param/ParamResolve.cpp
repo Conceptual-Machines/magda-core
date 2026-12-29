@@ -412,9 +412,13 @@ namespace {
 /// What a link reading modifier @p index gets. The runtime's, where there is
 /// one; otherwise the model's own reading, which is what every modifier
 /// published before it had an engine.
-float modifierValue(const ParamTable& table, const ModRuntime* mods, int index, int output) {
+float modifierValue(const ParamTable& table, const ModRuntime* mods, int index, int output,
+                    std::span<const InputModulation> input) {
     if (index < 0 || index >= static_cast<int>(table.modifiers.size()))
         return 0.0f;
+
+    if (!input.empty() && input[index].active)
+        return input[index].value;
 
     return mods != nullptr ? mods->value(index, output)
                            : table.modifiers[static_cast<std::size_t>(index)].value;
@@ -468,7 +472,8 @@ LfoRate rateFor(const ResolvedParams& out, const ParamModifier& modifier) {
 
 void resolveOneParam(const ParamTable& table, ResolvedParams& out, const ModRuntime* mods,
                      std::span<ModContribution> links, std::span<ParamSegment> segments,
-                     const BlockInfo& block, ParamId param) {
+                     const BlockInfo& block, ParamId param,
+                     std::span<const InputModulation> input = {}) {
     const auto index = static_cast<std::size_t>(param);
     const auto reaching = table.linksFor(param);
 
@@ -482,7 +487,7 @@ void resolveOneParam(const ParamTable& table, ResolvedParams& out, const ModRunt
         // runtime to have been played at all.
         if (link.hold) {
             if (mods != nullptr && link.source.kind == ParamSourceRef::Kind::Modifier)
-                held = modifierValue(table, mods, link.source.index, link.output);
+                held = modifierValue(table, mods, link.source.index, link.output, input);
             continue;
         }
 
@@ -496,7 +501,7 @@ void resolveOneParam(const ParamTable& table, ResolvedParams& out, const ModRunt
 
             case ParamSourceRef::Kind::Modifier:
                 // Already advanced, for the same reason.
-                value = modifierValue(table, mods, link.source.index, link.output);
+                value = modifierValue(table, mods, link.source.index, link.output, input);
                 if (mods != nullptr)
                     shape = mods->shape(link.source.index);
                 break;
@@ -577,6 +582,55 @@ void resolveParamSteps(const ParamTable& table, ResolvedParams& out,
     }
 
     out.markResolved(table.serial);
+}
+
+void resolveInputParams(const ParamTable& table, ResolvedParams& out, ResolvedParams& scratch,
+                        std::span<ModContribution> links, std::span<ParamSegment> segments,
+                        const BlockInfo& block, const ModRuntime& mods,
+                        std::span<const ParamStep> order, std::span<const ParamStep> moving,
+                        std::span<InputModulation> modulation, std::span<const int> delays,
+                        int delay, double sampleRate) {
+    // Most latency groups have no moving controls. In particular a long
+    // chain of static plugins should add no extra curve or generator work.
+    if (std::none_of(moving.begin(), moving.end(), [&](const ParamStep& step) {
+            return step.kind == ParamStep::Kind::Parameter && delays[step.index] == delay;
+        }))
+        return;
+    const auto timing = modTimingFor(block, sampleRate);
+    const auto clock = modBlockFor(block, timing);
+    const bool kept = scratch.beginBlockKeeping(block.numSamples, table.serial);
+    for (const auto& step : kept ? moving : order) {
+        const auto i = step.index;
+        if (step.kind == ParamStep::Kind::Modifier) {
+            const auto& mod = table.modifiers[i];
+            auto& local = modulation[i];
+            local.active = false;
+            if (!mod.enabled || mod.program != nullptr)
+                continue;
+            if (mod.kind == ModKind::Lfo && mod.lfo.sync == ModSync::Transport) {
+                auto settings = mod.lfo;
+                settings.rate = rateFor(scratch, mod);
+                local.value = advanceLfo(local.lfo, settings, table.modCurveFor(i), clock, timing);
+                local.active = true;
+            } else if (mod.kind == ModKind::Random && mod.random.sync == ModSync::Transport) {
+                // The executor sampled this walk's history before the resolve.
+                local.active = true;
+            }
+            continue;
+        }
+        // Only macros and modifier rates can feed later steps. Other
+        // destinations are independent and only need their own clock.
+        const auto kind = table.keys[i].kind;
+        if (delays[i] != delay && kind != ParamKey::Kind::Macro && kind != ParamKey::Kind::ModParam)
+            continue;
+        resolveOneParam(table, scratch, &mods, links, segments, block, i, modulation);
+        if (delays[i] == delay) {
+            const int count = scratch.segmentCount(i);
+            std::copy_n(scratch.slotFor(i), count, out.slotFor(i));
+            out.setSegmentCount(i, count);
+        }
+    }
+    scratch.markResolved(table.serial);
 }
 
 }  // namespace magda::engine

@@ -26,6 +26,23 @@ Turning the socket on, choosing which interfaces answer, and setting the receive
 | `/magda/track/{n}/mute` | `0`/`1`, or none | Mute on or off; no argument flips it |
 | `/magda/track/{n}/solo` | `0`/`1`, or none | Solo on or off; no argument flips it |
 | `/magda/track/{n}/send/{m}` | float 0-1 | Send level |
+| `/magda/track/{n}/arm` | `0`/`1`, or none | Record arm on or off; no argument flips it. Tracks that take no input ignore it |
+| `/magda/track/{n}/name` | MAGDA sends a string | Track name |
+| `/magda/track/{n}/meter` | MAGDA sends 0-1 | Peak level, on the same scale as the fader |
+
+## Session
+
+| Address | Argument | Meaning |
+|---|---|---|
+| `/magda/track/{n}/clip/{s}/launch` | none, or non-zero | Launch the clip in scene `s`; an empty slot ignores it |
+| `/magda/track/{n}/clip/{s}/state` | MAGDA sends 0-1 | `0` empty, `0.25` stopped, `0.5` queued, `0.75` recording, `1` playing |
+| `/magda/track/{n}/clip/{s}/name` | MAGDA sends a string | Clip name |
+| `/magda/track/{n}/clip/stop` | none, or non-zero | Stop the track's clip |
+| `/magda/session/scene/{s}/launch` | none, or non-zero | Launch a scene |
+| `/magda/session/scene/{s}/name` | MAGDA sends a string | Scene name |
+| `/magda/session/stop` | none, or non-zero | Stop every session clip |
+
+The state rises as a clip gets closer to sounding, so a pad can use it directly as its brightness.
 
 ## Master and focused device
 
@@ -33,15 +50,20 @@ Turning the socket on, choosing which interfaces answer, and setting the receive
 |---|---|---|
 | `/magda/master/volume` | float 0-1 | Master fader |
 | `/magda/master/pan` | float 0-1 | Master pan |
+| `/magda/master/meter` | MAGDA sends 0-1 | Peak level, on the same scale as the fader |
 | `/magda/focused/macro/{k}` | float 0-1 | Macro of the [focused device](../modulation/macros.md) |
+| `/magda/focused/macro/{k}/name` | MAGDA sends a string | Macro name |
+| `/magda/focused/name` | MAGDA sends a string | Name of the focused device |
+
+An address MAGDA only sends is ignored when a surface sends it.
 
 ## How the numbers work
 
-`n`, `m` and `k` are all 1-based, the way surface templates and mixer strips are numbered.
+`n`, `m`, `k` and `s` are all 1-based, the way surface templates and mixer strips are numbered.
 
 **`n` is a mixer position, not a track ID.** Track IDs survive a reload but go sparse: delete tracks 2 and 3 and the remaining ones are 1, 4 and 5. A template addressing eight strips needs eight dense numbers, so `n` counts positions in the mixer's visible track order instead. Only the channel strips count, with the chord track first when there is one: aux tracks, separators, tracks hidden in the mixer, and the tracks inside a collapsed group take no position. The numbering is always the mixer's, whichever view you are looking at. A position with no track behind it is ignored, which means a sixteen-strip template on an eight-track project drives the eight that exist rather than failing.
 
-The ceilings are 128 tracks, 8 sends per track, and 16 macros. A number past its ceiling is ignored rather than clamped, so a misconfigured template cannot land a fader on the wrong track.
+The ceilings are 128 tracks, 8 sends per track, 16 macros, and 64 scenes. A number past its ceiling is ignored rather than clamped, so a misconfigured template cannot land a fader on the wrong track.
 
 ## Strict parsing
 
@@ -57,10 +79,14 @@ Nothing here is an error: an address this list does not cover is simply passed t
 
 Surfaces send both a press and a release down the same address, so the two are told apart by argument:
 
-- **Triggers** (`play`, `stop`) act on a press. No argument or a non-zero one fires; a zero argument is the release half and does nothing. Without that rule, letting go of Play would stop the transport.
-- **Toggles** (`record`, `loop`, `mute`, `solo`) take `0` or `1` as a state. Sent with no argument at all they flip whatever the state currently is, so a momentary button works as well as a latching one.
+- **Triggers** (`play`, `stop`, `launch`) act on a press. No argument or a non-zero one fires; a zero argument is the release half and does nothing. Without that rule, letting go of Play would stop the transport.
+- **Toggles** (`record`, `loop`, `mute`, `solo`, `arm`) take `0` or `1` as a state. Sent with no argument at all they flip whatever the state currently is, so a momentary button works as well as a latching one.
 
 `seek` and `seek/bars` are distances rather than positions, and they accumulate: two rewind presses move two bars.
+
+## Undo
+
+Mute, solo and record arm are undo steps, the same as clicking them. A fader, pan, send or tempo move is one step however many values the surface sent, recorded once the control has been still for a moment. While you hold a control in MAGDA with the mouse, a surface cannot move that control.
 
 ## Feedback
 
@@ -68,8 +94,11 @@ MAGDA echoes its own state back so a surface shows the right values instead of w
 
 What gets sent:
 
-- **On change** - track and master volume, pan, mute, solo and sends, and the focused device's macros.
+- **On change** - track and master volume and pan, mute, solo, arm, sends and track names, the session grid, and the focused device's name and macros.
 - **Sampled at 30 Hz** - play, record, loop, tempo and the playhead.
+- **Sampled at about 15 Hz** - track and master meters.
+
+A name is sent blank when the track, clip or scene it belonged to goes away.
 
 A value only goes out when it differs from what was last sent, and an address is sent at most once per flush however often it changed in between, so a moving fader does not flood the surface.
 

@@ -48,6 +48,9 @@ struct PlanLatency {
     /// a delay whose edge turned out to be the longest one.
     std::vector<int> delaySamples;
 
+    /// Longest path arriving at each op, before its own processing.
+    std::vector<int> inputLatency;
+
     /// Latency reaching each flat output port.
     std::vector<int> portLatency;
 

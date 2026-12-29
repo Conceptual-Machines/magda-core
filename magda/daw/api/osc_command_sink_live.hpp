@@ -3,18 +3,26 @@
 
 #pragma once
 
+#include <juce_core/juce_core.h>
+
+#include <initializer_list>
 #include <memory>
 #include <unordered_map>
 
 #include "../audio/osc/OscRouter.hpp"
 #include "../core/TypeIds.hpp"
 #include "../core/controllers/BindingTransform.hpp"
+#include "osc_fader_gestures.hpp"
 
 namespace magda {
 
 class ControllerParamWriter;
 class MagdaApi;
 struct ControlTarget;
+
+namespace remote {
+class RemoteApiService;
+}
 
 /**
  * @brief Applies the OSC fixed namespace to the running DAW (#1757).
@@ -25,19 +33,18 @@ struct ControlTarget;
  *
  * ## Two paths, deliberately
  *
+ * Buttons run the Remote API operation they stand for (#3826), with its
+ * validation, undo and refusals: a surface's mute is `tracks.update`.
+ *
  * Levels — track and master volume and pan, sends — go through
  * `ControllerParamWriter`, the same writer the MIDI control surfaces use. That
  * is not reuse for its own sake: the writer maps a normalized value through the
  * parameter's real range, so an OSC fader, a MIDI fader and an automation curve
  * at the same position produce the same gain, and its host-write path keeps
- * working when an LFO or macro is already driving the target.
- *
- * Everything else — transport, tempo, mute, solo, focused macros — goes through
- * `MagdaApi`, because these are states rather than parameter values and the
- * facade already routes them the way the on-screen controls do. Play in
- * particular dispatches through the same playhead-aware path as the Play
- * button, so a tablet and the transport bar cannot disagree about what Play
- * means.
+ * working when an LFO or macro is already driving the target. They, tempo,
+ * position and focused macros arrive too often for a request each, so they are
+ * written directly; `OscFaderGestures` gives the undoable ones their undo step,
+ * and a control the user is holding refuses them as it refuses the API.
  *
  * ## Addressing
  *
@@ -53,11 +60,13 @@ class OscCommandSinkLive : public osc::OscCommandSink {
   public:
     /**
      * @param api     The facade. Must outlive this sink.
+     * @param service The Remote API over the same facade. Must outlive this sink.
      * @param writer  Where level writes go. Owned, because the sink is
      *                constructed once alongside the OSC service and a borrowed
      *                writer would tie its lifetime to the MIDI router's.
      */
-    OscCommandSinkLive(MagdaApi& api, std::unique_ptr<ControllerParamWriter> writer);
+    OscCommandSinkLive(MagdaApi& api, remote::RemoteApiService& service,
+                       std::unique_ptr<ControllerParamWriter> writer);
     ~OscCommandSinkLive() override;
 
     OscCommandSinkLive(const OscCommandSinkLive&) = delete;
@@ -65,7 +74,17 @@ class OscCommandSinkLive : public osc::OscCommandSink {
 
     void apply(const osc::OscCommand& command, float value) override;
 
+    OscFaderGestures& gestures() {
+        return gestures_;
+    }
+
   private:
+    void applyToTrack(const osc::OscCommand& command, float value);
+
+    /// Run a Remote API operation as the user. A refusal needs no handling here: feedback sends
+    /// the surface the state MAGDA kept.
+    void run(const char* operation, std::initializer_list<juce::NamedValueSet::NamedValue> input);
+
     /// The TrackId at a 1-based mixer position, or INVALID_TRACK_ID when the
     /// project has no strip there.
     TrackId trackAtPosition(int position) const;
@@ -82,7 +101,9 @@ class OscCommandSinkLive : public osc::OscCommandSink {
     void writeLevel(const ControlTarget& target, float value);
 
     MagdaApi& api_;
+    remote::RemoteApiService& service_;
     std::unique_ptr<ControllerParamWriter> writer_;
+    OscFaderGestures gestures_;
 };
 
 /**

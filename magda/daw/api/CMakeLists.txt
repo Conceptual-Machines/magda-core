@@ -16,6 +16,7 @@ target_sources(magda_daw PRIVATE
     device_api_live.cpp
     groove_api_live.cpp
     osc_command_sink_live.cpp
+    osc_fader_gestures.cpp
     osc_feedback_live.cpp
     remote_api.cpp
     remote_api_chain_json.cpp

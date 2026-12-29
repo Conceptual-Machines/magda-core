@@ -10,6 +10,7 @@
 
 #include "MockMagdaApi.hpp"
 #include "magda/daw/api/osc_feedback_live.hpp"
+#include "magda/daw/api/remote_subscriptions.hpp"
 #include "magda/daw/audio/osc/OscAddress.hpp"
 #include "magda/daw/audio/osc/OscFeedback.hpp"
 #include "magda/daw/audio/osc/OscRouter.hpp"
@@ -26,6 +27,7 @@ namespace {
 struct Message {
     juce::String address;
     float value = 0.0f;
+    juce::String text;
 };
 
 /// The seam the whole of `OscFeedback` is testable through: no socket, no
@@ -35,6 +37,19 @@ class CapturingSink : public OscMessageSink {
     bool send(const juce::String& address, float value) override {
         messages.push_back(Message{address, value});
         return connected;
+    }
+
+    bool sendText(const juce::String& address, const juce::String& text) override {
+        messages.push_back(Message{address, 0.0f, text});
+        return connected;
+    }
+
+    /// The last string sent to `address`, or "(none)".
+    juce::String textFor(const char* address) const {
+        for (auto message = messages.rbegin(); message != messages.rend(); ++message)
+            if (message->address == address)
+                return message->text;
+        return "(none)";
     }
 
     std::vector<Message> messages;
@@ -324,6 +339,39 @@ TEST_CASE("A send that fails leaves the value owed", "[osc][feedback]") {
     REQUIRE(rig.sink->messages[0].value == Approx(0.5f));
 }
 
+TEST_CASE("A value MAGDA refused is corrected on the surface", "[osc][feedback]") {
+    Rig rig;
+    const int slot = slotOf(OscCommandKind::TrackArm, 1);
+    rig->publish(slot, 0.0f);
+    rig->flush();
+    rig.sink->clear();
+
+    // The button lights itself on press. The track cannot be armed, so nothing in MAGDA moved.
+    rig->noteReceived(slot, 1.0f);
+    rig->publish(slot, 0.0f);
+    REQUIRE(rig->flush() == 1);
+    REQUIRE(rig.sink->messages.back().value == Approx(0.0f));
+}
+
+TEST_CASE("A string sends when it changed, and with a snapshot", "[osc][feedback]") {
+    Rig rig;
+    const OscCommand name{OscCommandKind::TrackName, 2, 0};
+
+    rig->publishText(name, "Bass");
+    REQUIRE(rig->flush() == 1);
+    REQUIRE(rig.sink->textFor("/magda/track/2/name") == "Bass");
+
+    rig->publishText(name, "Bass");
+    REQUIRE(rig->flush() == 0);
+
+    rig->requestSnapshot();
+    REQUIRE(rig->flush() == 1);
+
+    rig->publishText(name, {});
+    REQUIRE(rig->flush() == 1);
+    REQUIRE(rig.sink->textFor("/magda/track/2/name").isEmpty());
+}
+
 TEST_CASE("Reset forgets what the surface was told", "[osc][feedback]") {
     Rig rig;
     const int slot = slotOf(OscCommandKind::TrackVolume, 1);
@@ -419,6 +467,9 @@ struct SinkFleet {
         bool send(const juce::String& address, float value) override {
             return target_.send(address, value);
         }
+        bool sendText(const juce::String& address, const juce::String& text) override {
+            return target_.sendText(address, text);
+        }
 
       private:
         CapturingSink& target_;
@@ -477,6 +528,7 @@ struct ProjectorRig {
         changes.flush();
     }
 
+    const magda::remote::ScopedMessageThreadAssertionDisabler noMessageThread;
     magda::test::MockMagdaApi api;
     magda::remote::ChangeSource changes;
     SinkFleet fleet;
@@ -603,6 +655,137 @@ TEST_CASE("The focused device's macros go out, and stop when focus goes", "[osc]
     rig.projector->requestSnapshot();
     rig.projector->tick();
     REQUIRE(rig.sink().find("/magda/focused/macro/1") == nullptr);
+}
+
+TEST_CASE("Names follow the mixer, and a deleted track's is blanked", "[osc][feedback]") {
+    ProjectorRig rig;
+    rig.addTrack("Drums");
+    const auto bass = rig.addTrack("Bass");
+    rig.api.focused_.focused = true;
+    rig.api.focused_.focusedName = "Poly Synth";
+    rig.api.focused_.macroNames = {"Cutoff"};
+    rig.markTracksChanged();
+    rig.projector->tick();
+    REQUIRE(rig.sink().textFor("/magda/track/2/name") == "Bass");
+    REQUIRE(rig.sink().textFor("/magda/focused/name") == "Poly Synth");
+    REQUIRE(rig.sink().textFor("/magda/focused/macro/1/name") == "Cutoff");
+
+    rig.track(bass)->name = "Sub";
+    rig.track(bass)->recordArmed = true;
+    rig.sink().clear();
+    rig.markTracksChanged();
+    rig.projector->tick();
+    REQUIRE(rig.sink().messages.size() == 2);
+    REQUIRE(rig.sink().textFor("/magda/track/2/name") == "Sub");
+    REQUIRE(rig.sink().find("/magda/track/2/arm")->value == Approx(1.0f));
+
+    rig.api.tracks_.tracks.pop_back();
+    rig.markTracksChanged();
+    rig.projector->tick();
+    REQUIRE(rig.sink().textFor("/magda/track/2/name").isEmpty());
+}
+
+TEST_CASE("Session slots go out by mixer position", "[osc][feedback]") {
+    using magda::remote::Topic;
+    ProjectorRig rig;
+    const auto drums = rig.addTrack("Drums");
+    const auto bass = rig.addTrack("Bass");
+    rig.api.project_.info.scenes = {{1, "Intro", 0}, {2, "Verse", 0}};
+    magda::ClipInfo clip;
+    clip.id = 42;
+    clip.trackId = bass;
+    clip.name = "Riff";
+    rig.api.clips_.clips[clip.id] = clip;
+    rig.api.session_.slots[{bass, 1}] = clip.id;
+
+    const auto sessionChanged = [&] {
+        rig.changes.markChanged(Topic::Session, ++rig.revision);
+        rig.changes.flush();
+        rig.projector->tick();
+    };
+
+    rig.projector->tick();
+    REQUIRE(rig.sink().textFor("/magda/session/scene/2/name") == "Verse");
+    REQUIRE(rig.sink().textFor("/magda/track/2/clip/2/name") == "Riff");
+    REQUIRE(rig.sink().find("/magda/track/2/clip/2/state")->value ==
+            Approx(OscClipState::kStopped));
+    REQUIRE(rig.sink().find("/magda/track/1/clip/1/state")->value == Approx(OscClipState::kEmpty));
+
+    rig.sink().clear();
+    rig.api.session_.clipStates[42] = magda::SessionClipPlayState::Queued;
+    rig.api.session_.recordingSlots.insert({drums, 0});
+    sessionChanged();
+    REQUIRE(rig.sink().messages.size() == 2);
+    REQUIRE(rig.sink().find("/magda/track/2/clip/2/state")->value == Approx(OscClipState::kQueued));
+    REQUIRE(rig.sink().find("/magda/track/1/clip/1/state")->value ==
+            Approx(OscClipState::kRecording));
+
+    rig.sink().clear();
+    rig.api.session_.clipStates[42] = magda::SessionClipPlayState::Playing;
+    sessionChanged();
+    REQUIRE(rig.sink().find("/magda/track/2/clip/2/state")->value ==
+            Approx(OscClipState::kPlaying));
+
+    // A shorter project clears the scene it no longer has.
+    rig.sink().clear();
+    rig.api.project_.info.scenes.pop_back();
+    sessionChanged();
+    REQUIRE(rig.sink().textFor("/magda/session/scene/2/name").isEmpty());
+    REQUIRE(rig.sink().textFor("/magda/track/2/clip/2/name").isEmpty());
+    REQUIRE(rig.sink().find("/magda/track/2/clip/2/state")->value == Approx(OscClipState::kEmpty));
+}
+
+TEST_CASE("A track edit holds the session grid back, and nothing else does", "[osc][feedback]") {
+    using magda::remote::Topic;
+    ProjectorRig rig;
+    rig.addTrack("Drums");
+    rig.api.project_.info.scenes = {{1, "Intro", 0}};
+    rig.projector->tick();
+    rig.sink().clear();
+
+    // What one step of a fader drag marks.
+    rig.api.project_.info.scenes[0].name = "Outro";
+    const auto dragStep = [&] {
+        rig.changes.markChanged(Topic::Session, ++rig.revision);
+        rig.markTracksChanged();
+        rig.projector->tick();
+    };
+    dragStep();
+    REQUIRE(rig.sink().messages.empty());
+
+    // A drag that keeps going does not keep pushing it away.
+    for (int step = 0; step < 10; ++step)
+        dragStep();
+    REQUIRE(rig.sink().countFor("/magda/session/scene/1/name") == 1);
+}
+
+TEST_CASE("Meters read on the fader's scale, by mixer position", "[osc][feedback]") {
+    struct FakeMeters final : magda::remote::MeterSource {
+        std::vector<TrackLevels> levels;
+        std::vector<TrackLevels> sample() override {
+            return levels;
+        }
+    };
+    ProjectorRig rig;
+    rig.addTrack("Drums");
+    const auto bass = rig.addTrack("Bass");
+    auto meters = std::make_shared<FakeMeters>();
+    meters->levels = {{bass, 0.25f, 0.5f, false}, {magda::MASTER_TRACK_ID, 0.5f, 0.1f, false}};
+    rig.projector->setMeterSource(meters);
+
+    rig.projector->tick();
+    const float half = expectedFaderPosition(0.5f);
+    REQUIRE(rig.sink().find("/magda/track/1/meter")->value == Approx(0.0f));
+    REQUIRE(rig.sink().find("/magda/track/2/meter")->value == Approx(half).margin(0.005));
+    REQUIRE(rig.sink().find("/magda/master/meter")->value == Approx(half).margin(0.005));
+
+    // A track that stopped reporting has gone quiet, and a steady one says nothing.
+    rig.sink().clear();
+    meters->levels.erase(meters->levels.begin());
+    rig.projector->tick();
+    rig.projector->tick();
+    REQUIRE(rig.sink().messages.size() == 1);
+    REQUIRE(rig.sink().find("/magda/track/2/meter")->value == Approx(0.0f));
 }
 
 // ============================================================================
@@ -873,6 +1056,38 @@ struct ScopedGlobalBinding {
 };
 
 }  // namespace
+
+TEST_CASE("A binding on a fixed address sends nothing over it", "[osc][feedback]") {
+    // The router gives the address to record arm, so the binding's target must not light it.
+    auto owned = std::make_unique<StubParamReader>();
+    auto* reader = owned.get();
+    SinkFleet fleet;
+    magda::test::MockMagdaApi api;
+    magda::TrackInfo track;
+    track.id = 1;
+    api.tracks_.tracks.push_back(track);
+    magda::remote::ChangeSource changes;
+    OscRouter router{std::make_unique<DiscardingCommandSink>()};
+    router.peers().admit(kSurfaceHost, 1000);
+    magda::OscFeedbackProjector projector{api, changes, router, std::move(owned), fleet.factory()};
+    const ScopedGlobalBinding reserved{"/magda/track/1/arm"};
+    const ScopedGlobalBinding free{"/x/fader"};
+
+    reader->value = 0.4f;
+    projector.tick();
+    auto* sink = fleet[kSurfaceHost];
+    REQUIRE(sink != nullptr);
+    REQUIRE(sink->countFor("/magda/track/1/arm") == 1);
+    REQUIRE(sink->find("/magda/track/1/arm")->value == Approx(0.0f));
+
+    sink->clear();
+    reader->value = 0.9f;
+    changes.markChanged(magda::remote::Topic::Automation, 2);
+    changes.flush();
+    projector.tick();
+    REQUIRE(sink->countFor("/x/fader") == 1);
+    REQUIRE(sink->countFor("/magda/track/1/arm") == 0);
+}
 
 TEST_CASE("A binding added after the last tick is projected on the next one", "[osc][feedback]") {
     // The gap this closes: OscService listens to the registry so the input goes

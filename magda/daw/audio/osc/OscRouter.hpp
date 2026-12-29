@@ -331,8 +331,8 @@ class OscRouter {
      *
      * A toggle sent with no argument is not reported (it asks for a flip,
      * not a state, so the surface has to be told what it produced). Delta
-     * addresses are not reported for the same reason they are never echoed:
-     * there is no state behind them.
+     * and launch addresses are not reported for the same reason they are never
+     * echoed: there is no state behind them.
      *
      * Set before any message is handled, cleared by passing `{}`. The peer
      * reported is whichever surface's value the drain actually applied --
@@ -387,20 +387,20 @@ class OscRouter {
      *
      * Public because it's a characteristic of the class, not an
      * implementation detail: it bounds how much a burst can carry and how
-     * long the message thread stays inside a drain. Sized above the whole
-     * discrete address space (every track's mute and solo, plus the
+     * long the message thread stays inside a drain. Sized above every
+     * discrete state there is (every track's mute, solo and arm, plus the
      * transport's four) so a surface can state-dump every button it owns in
      * one bundle and lose none of it -- past that, a sender is outrunning
      * the message thread with buttons, which fingers cannot do. Bounded so
      * the cost is fixed memory and some dropped presses, not unbounded growth.
      */
     static constexpr std::uint32_t kOrderedCapacity = 512;
-    static_assert(kOrderedCapacity > (kMaxTrackNumber * 2) + 4,
-                  "the ring must hold one press of every discrete address at once");
+    static_assert(kOrderedCapacity > (kMaxTrackNumber * 3) + 4,
+                  "the ring must hold every discrete state a surface can dump at once");
 
   private:
     /// 64 slots per word, rounded up.
-    static constexpr int kDirtyWords = (kOscSlotCount + 63) / 64;
+    static constexpr int kDirtyWords = (kOscCoalescedSlotCount + 63) / 64;
 
     /// Applied in arrival order, ahead of nothing and behind the value table.
     struct OrderedCommand {
@@ -450,14 +450,14 @@ class OscRouter {
     /// Latest unapplied value per address. Written by the receive thread,
     /// read by the drain; a torn read is impossible and a stale one is
     /// corrected by the next store, which re-dirties the slot.
-    std::array<std::atomic<float>, kOscSlotCount> values_{};
+    std::array<std::atomic<float>, kOscCoalescedSlotCount> values_{};
 
     /// Who wrote the value in the slot beside it. Never read without the
     /// dirty bit, which is only set after both stores, so there is no
     /// "unset" state to initialise this to. A full id rather than a byte,
     /// since ids are unique for the session so one left here after its peer
     /// goes away resolves to nobody rather than to whoever took its place.
-    std::array<std::atomic<OscPeerId>, kOscSlotCount> valuePeers_{};
+    std::array<std::atomic<OscPeerId>, kOscCoalescedSlotCount> valuePeers_{};
 
     /// Which slots have something to apply. A bitmap rather than a queue so
     /// the receive thread's publish is one `fetch_or` and repeated writes to

@@ -61,26 +61,8 @@ HandlerResult groovesUpsert(MagdaApi& api, const juce::var& input, const Request
 
 namespace {
 
-constexpr int FOCUSED_MACRO_COUNT = 16;
-
 juce::var focusedResult(MagdaApi& api) {
-    auto& focused = api.focused();
-    auto* result = new juce::DynamicObject();
-    const bool hasFocus = focused.hasFocus();
-    result->setProperty("hasFocus", hasFocus);
-    result->setProperty("name", focused.getFocusedName());
-    juce::Array<juce::var> macros;
-    if (hasFocus) {
-        for (int i = 0; i < FOCUSED_MACRO_COUNT; ++i) {
-            auto* macro = new juce::DynamicObject();
-            macro->setProperty("index", i);
-            macro->setProperty("name", focused.getMacroName(i));
-            macro->setProperty("value", focused.getMacroValue(i));
-            macros.add(macro);
-        }
-    }
-    result->setProperty("macros", macros);
-    return result;
+    return toJson(makeFocusedDto(api));
 }
 
 }  // namespace

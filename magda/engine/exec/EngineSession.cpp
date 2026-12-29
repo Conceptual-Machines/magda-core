@@ -544,8 +544,8 @@ void EngineSession::process(int numSamples, juce::AudioBuffer<float>& output,
     // separate blocks so that nothing downstream has to know a wrap can happen
     // in the middle of a buffer. Everything below the plan is block-size
     // independent already, which is what makes cutting a callback free.
-    const auto segments =
-        clock_.advance(*transport, (*render)->context.sampleRate, numSamples, phase);
+    const auto segments = clock_.advance(*transport, (*render)->context.sampleRate, numSamples,
+                                         phase, (*render)->executor.reference().inputDelays());
     const auto callbackEnd = clock_.syncPoint();
     const std::span<const TrackId> renderedAhead =
         renderAhead_ != nullptr

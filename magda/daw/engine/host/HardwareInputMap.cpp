@@ -3,17 +3,22 @@
 
 #include "HardwareInputMap.hpp"
 
+#include "../../audio/io/HardwareChannels.hpp"
+
 namespace magda::daw::engine_host {
 
 HardwareInputMap resolveHardwareInputs(const std::optional<juce::BigInteger>& enabled,
                                        const std::map<int, juce::String>& namesByChannel,
-                                       const juce::BigInteger& active) {
+                                       const juce::BigInteger& active,
+                                       const juce::BigInteger& mono) {
     const auto usable = enabled.value_or(active);
 
+    const auto open = active & usable;
     std::vector<int> physical;
-    for (auto channel = 0; channel <= active.getHighestBit(); ++channel)
-        if (active[channel] && usable[channel])
-            physical.push_back(channel);
+    for (auto channel = open.findNextSetBit(0); channel >= 0;
+         channel = open.findNextSetBit(channel + 1))
+        physical.push_back(channel);
+    const auto pairs = stereoPairs(open, mono);
 
     const auto packed = [&active](int channel) {
         auto index = 0;
@@ -50,18 +55,18 @@ HardwareInputMap resolveHardwareInputs(const std::optional<juce::BigInteger>& en
         i += pair ? 2 : 1;
     }
 
-    for (std::size_t i = 0; i + 1 < physical.size(); i += 2) {
-        const auto channels = indices({physical[i], physical[i + 1]});
-        resolved.emplace("stereo:" + nameOf(physical[i]), channels);
-        resolved.emplace("stereo:" + fallbackName(physical[i]), channels);
+    for (const auto& [left, right] : pairs) {
+        const auto channels = indices({left, right});
+        resolved.emplace("stereo:" + nameOf(left), channels);
+        resolved.emplace("stereo:" + fallbackName(left), channels);
     }
 
     for (const auto channel : physical)
         resolved.emplace(fallbackName(channel), indices({channel}));
 
-    if (physical.size() >= 2)
-        resolved.emplace("default", indices({physical[0], physical[1]}));
-    else if (physical.size() == 1)
+    if (!pairs.empty())
+        resolved.emplace("default", indices({pairs.front().first, pairs.front().second}));
+    else if (!physical.empty())
         resolved.emplace("default", indices({physical[0]}));
 
     return resolved;

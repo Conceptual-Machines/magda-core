@@ -144,6 +144,7 @@ PlanLatency resolvePlanLatency(const RenderPlan& plan, const std::vector<int>& p
                                const std::vector<int>& deviceLatency) {
     PlanLatency resolved;
     resolved.delaySamples.assign(plan.ops.size(), 0);
+    resolved.inputLatency.assign(plan.ops.size(), 0);
     resolved.portLatency.assign(static_cast<std::size_t>(portOffsets.back()), 0);
 
     const auto flat = [&portOffsets](const PortRef& ref) {
@@ -190,6 +191,7 @@ PlanLatency resolvePlanLatency(const RenderPlan& plan, const std::vector<int>& p
             if (input.valid())
                 target = std::max(target, arriving(input));
 
+        resolved.inputLatency[i] = target;
         for (const auto& fed : op.inputs) {
             if (!fed.valid())
                 continue;

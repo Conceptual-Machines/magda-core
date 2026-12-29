@@ -11,10 +11,35 @@
 #include <juce_core/juce_core.h>
 
 #include <map>
+#include <utility>
+#include <vector>
 
 #include "../../core/ChannelNames.hpp"
 
 namespace magda {
+
+/**
+ * @brief The stereo pairs @p open offers: neighbours in order, skipping channels in @p mono.
+ *
+ * The menus and the engine both pair through this, so an input offered is one that records.
+ */
+inline std::vector<std::pair<int, int>> stereoPairs(const juce::BigInteger& open,
+                                                    const juce::BigInteger& mono) {
+    std::vector<std::pair<int, int>> pairs;
+    auto left = -1;
+    for (auto channel = open.findNextSetBit(0); channel >= 0;
+         channel = open.findNextSetBit(channel + 1)) {
+        if (mono[channel])
+            continue;
+        if (left < 0) {
+            left = channel;
+        } else {
+            pairs.emplace_back(left, channel);
+            left = -1;
+        }
+    }
+    return pairs;
+}
 
 /**
  * @brief What is open on the audio interface, and word when that changes.

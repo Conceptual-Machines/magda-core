@@ -180,9 +180,53 @@ TEST_CASE("Every address owns a distinct slot", "[osc][address]") {
             claim(OscCommand{OscCommandKind::TrackSend, track, send});
     }
 
+    // Everything a value can be coalesced on is below the line the router's tables stop at.
+    REQUIRE(static_cast<int>(used.size()) == kOscCoalescedSlotCount);
+    REQUIRE(*used.rbegin() == kOscCoalescedSlotCount - 1);
+
+    for (const auto kind :
+         {OscCommandKind::SessionStop, OscCommandKind::FocusedName, OscCommandKind::MasterMeter})
+        claim(OscCommand{kind, 0, 0});
+    for (int macro = 1; macro <= kMaxMacroNumber; ++macro)
+        claim(OscCommand{OscCommandKind::FocusedMacroName, macro, 0});
+    for (int scene = 1; scene <= kMaxSceneNumber; ++scene) {
+        claim(OscCommand{OscCommandKind::SceneLaunch, scene, 0});
+        claim(OscCommand{OscCommandKind::SceneName, scene, 0});
+    }
+    for (int track = 1; track <= kMaxTrackNumber; ++track) {
+        for (const auto kind : {OscCommandKind::TrackArm, OscCommandKind::TrackName,
+                                OscCommandKind::TrackClipStop, OscCommandKind::TrackMeter})
+            claim(OscCommand{kind, track, 0});
+        for (int scene = 1; scene <= kMaxSceneNumber; ++scene)
+            for (const auto kind :
+                 {OscCommandKind::ClipLaunch, OscCommandKind::ClipState, OscCommandKind::ClipName})
+                claim(OscCommand{kind, track, scene});
+    }
+
     // Exactly as many slots as the table is sized for - no dead space, and
     // nothing addressable left outside it.
     REQUIRE(static_cast<int>(used.size()) == kOscSlotCount);
+}
+
+TEST_CASE("The session, name and meter addresses parse", "[osc][address]") {
+    REQUIRE(parsed("/magda/track/3/arm") == OscCommand{OscCommandKind::TrackArm, 3, 0});
+    REQUIRE(parsed("/magda/track/3/name") == OscCommand{OscCommandKind::TrackName, 3, 0});
+    REQUIRE(parsed("/magda/track/3/meter") == OscCommand{OscCommandKind::TrackMeter, 3, 0});
+    REQUIRE(parsed("/magda/track/3/clip/stop") == OscCommand{OscCommandKind::TrackClipStop, 3, 0});
+    REQUIRE(parsed("/magda/track/3/clip/5/launch") == OscCommand{OscCommandKind::ClipLaunch, 3, 5});
+    REQUIRE(parsed("/magda/track/3/clip/5/state") == OscCommand{OscCommandKind::ClipState, 3, 5});
+    REQUIRE(parsed("/magda/session/scene/5/launch") ==
+            OscCommand{OscCommandKind::SceneLaunch, 5, 0});
+    REQUIRE(parsed("/magda/focused/macro/2/name") ==
+            OscCommand{OscCommandKind::FocusedMacroName, 2, 0});
+
+    for (const auto* address :
+         {"/magda/track/3/clip", "/magda/track/3/clip/5", "/magda/track/3/clip/0/launch",
+          "/magda/track/3/clip/65/launch", "/magda/track/3/clip/05/launch",
+          "/magda/track/3/clip/*/launch", "/magda/track/3/clip/5/launch/now",
+          "/magda/track/3/clip/stop/now", "/magda/session/scene/65/launch",
+          "/magda/session/scene/5", "/magda/focused/macro/2/value", "/magda/master/name"})
+        REQUIRE_FALSE(parseOscAddress(address).has_value());
 }
 
 TEST_CASE("The relative seek addresses parse", "[osc][address]") {
