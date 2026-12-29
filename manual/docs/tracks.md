@@ -120,12 +120,12 @@ A common use case is keeping the Arrangement View clean while having full contro
 
 - Press ++ctrl+t++ (++cmd+t++ on macOS) to add an audio track after the selected one, or ++ctrl+shift+t++ (++cmd+shift+t++) to add a group track
 - Click the **+** button in the Arrangement View's corner, or right-click the empty area below the tracks, for the add-track menu: **Add Audio Track**, **Add Group Track**, **Add Aux Track**, **Add Chord Track** and **Add Separator**. **Add Chord Track** is greyed out once the project has one. The **Track** menu offers the same items
-- Right-click a track header for options: add a track, grouping, sends, freeze, enable or disable, duplicate, delete
+- Right-click a track header for options: add a track, grouping, sends, freeze, [bounce to a new track](clips.md#freeze-bounce-and-render), enable or disable, duplicate, delete
 - Double-click the track name to rename it
 
 ### Multi-Track Selection
 
-Click a track header to select it. Hold ++shift++ and click another header to extend the selection to a contiguous range; ++cmd++-click (++ctrl++-click on Windows/Linux) to toggle individual tracks in or out of the selection. Most track-level actions — mute, solo, delete, group — apply to every selected track in one operation. Freeze applies to the track you right-clicked.
+Click a track header to select it. Hold ++shift++ and click another header to extend the selection to a contiguous range; ++cmd++-click (++ctrl++-click on Windows/Linux) to toggle individual tracks in or out of the selection. Most track-level actions — mute, solo, delete, group — apply to every selected track in one operation. Freeze and bounce apply to the track you right-clicked.
 
 ### Disabling a Track
 

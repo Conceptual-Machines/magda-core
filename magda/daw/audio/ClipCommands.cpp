@@ -2930,6 +2930,23 @@ const TempoMap* currentTempoMap() {
 
 }  // namespace
 
+TrackBounceRange resolveTrackBounceRange(TrackId trackId, const BounceRange& timeSelection,
+                                         const BounceRange& loop) {
+    if (timeSelection.isValid())
+        return {timeSelection, TrackBounceExtent::TimeSelection};
+    if (loop.isValid())
+        return {loop, TrackBounceExtent::Loop};
+
+    // Not the sidechain keys: they shape the output but are not heard in it.
+    const auto heard =
+        daw::engine_host::stemSources(TrackManager::getInstance().getTracks(), trackId);
+    auto clips = ClipManager::getInstance().getArrangementClips();
+    std::erase_if(clips, [&heard](const ClipInfo& clip) {
+        return std::ranges::find(heard, clip.trackId) == heard.end();
+    });
+    return {resolveBounceSelectionRange({}, false, clips), TrackBounceExtent::Content};
+}
+
 OfflineRenderRequest trackBounceRenderRequest(TrackId trackId, const BounceRange& range,
                                               TrackBounceTarget target,
                                               const juce::File& destination, int bitDepth,

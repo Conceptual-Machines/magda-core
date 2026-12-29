@@ -315,3 +315,7 @@ If there is a time selection, the bounce covers each track in the time selection
 - **Bounce To New Track** renders the output of each track, with its effects. For a group track, the output includes its child tracks. Each track gets a new audio track below it.
 
 A track that plays nothing in the range is skipped. One undo removes the bounce of all the tracks.
+
+To bounce a whole track, right-click its header and choose **Bounce To New Track**. It renders the output of the track, with its effects, from the start of the first clip to the end of the last one, into one audio clip on a new track below. Reverb and delay tails between the clips are kept. For a group track, the range covers the clips of its child tracks.
+
+If a time selection covers the track, or the loop is on, the bounce covers that range instead, and the menu item says so. To keep the tail after the last clip, make a time selection that runs past it.

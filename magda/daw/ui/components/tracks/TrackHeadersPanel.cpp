@@ -12,6 +12,7 @@
 #include "../../../audio/MidiBridge.hpp"
 #include "../../../audio/TrackMeters.hpp"
 #include "../../../core/AutomationCommands.hpp"
+#include "../../../core/ClipCommands.hpp"
 #include "../../../core/Config.hpp"
 #include "../../../core/DeviceInfo.hpp"
 #include "../../../core/GestureRouter.hpp"
@@ -3362,6 +3363,22 @@ void TrackHeadersPanel::handleCollapseToggle(TrackId trackId) {
     }
 }
 
+/// A time selection counts only when it covers the track's row, and a loop only when it is on.
+static TrackBounceRange trackBounceRangeAtRow(TrackId trackId, int row) {
+    const auto* controller = TimelineController::getCurrent();
+    if (controller == nullptr)
+        return resolveTrackBounceRange(trackId, {}, {});
+    const auto& selection = controller->getState().selection;
+    const auto& loop = controller->getState().loop;
+    BounceRange selected;
+    if (selection.isVisuallyActive() && !selection.automationOnly && selection.includesTrack(row))
+        selected = {selection.startBeats, selection.endBeats};
+    BounceRange looped;
+    if (loop.enabled && loop.isValid())
+        looped = {loop.startBeats, loop.endBeats};
+    return resolveTrackBounceRange(trackId, selected, looped);
+}
+
 void TrackHeadersPanel::showContextMenu(int trackIndex, juce::Point<int> position) {
     if (trackIndex < 0 || trackIndex >= static_cast<int>(trackHeaders.size()))
         return;
@@ -3391,6 +3408,7 @@ void TrackHeadersPanel::showContextMenu(int trackIndex, juce::Point<int> positio
         ToggleFreeze = 8,
         PreferDrumGrid = 9,
         ToggleEnabled = 16,
+        BounceToNewTrack = 17,
         GroupSelectedTracks = 10,
         UngroupTracks = 11,
         AddAudioTrack = 12,
@@ -3532,9 +3550,22 @@ void TrackHeadersPanel::showContextMenu(int trackIndex, juce::Point<int> positio
         menu.addItem(ToggleFreeze, track->frozen ? tr("tracks.unfreeze") : tr("tracks.freeze"));
     }
 
-    if (track->carriesSignal() && !header.isMaster)
+    // The item names the range, and the bounce renders the one it named.
+    const auto bounce = trackBounceRangeAtRow(header.trackId, trackIndex);
+    if (track->carriesSignal() && !header.isMaster) {
+        const auto* label = bounce.extent == TrackBounceExtent::TimeSelection
+                                ? "tracks.bounce_time_selection_to_new_track"
+                            : bounce.extent == TrackBounceExtent::Loop
+                                ? "tracks.bounce_loop_to_new_track"
+                                : "tracks.bounce_to_new_track";
+        const bool canBounce =
+            trackManager.isTrackEnabled(track->id) &&
+            BounceTrackRangeCommand::refusal(track->id, bounce.range, TrackBounceTarget::NewTrack)
+                .isEmpty();
+        menu.addItem(BounceToNewTrack, tr(label), canBounce);
         menu.addItem(ToggleEnabled, trackManager.isTrackEnabled(track->id) ? tr("tracks.disable")
                                                                            : tr("tracks.enable"));
+    }
 
     menu.addSeparator();
 
@@ -3575,7 +3606,7 @@ void TrackHeadersPanel::showContextMenu(int trackIndex, juce::Point<int> positio
     menu.showMenuAsync(
         juce::PopupMenu::Options().withTargetScreenArea(
             localAreaToGlobal(juce::Rectangle<int>(position.x, position.y, 1, 1))),
-        [this, trackId = header.trackId](int result) {
+        [this, trackId = header.trackId, bounceRange = bounce.range](int result) {
             // Force-dismiss the menu synchronously. JUCE's item-click path only
             // exits modal state and relies on async component destruction, which
             // leaves the popup visually lingering until the next input event.
@@ -3640,6 +3671,11 @@ void TrackHeadersPanel::showContextMenu(int trackIndex, juce::Point<int> positio
                 auto* t = TrackManager::getInstance().getTrack(trackId);
                 if (t && audioEngine_ != nullptr)
                     audioEngine_->setTrackFrozen(trackId, !t->frozen);
+            } else if (result == BounceToNewTrack) {
+                const auto error = bounceTracksInApp({trackId}, bounceRange,
+                                                     TrackBounceTarget::NewTrack, audioEngine_);
+                if (error.isNotEmpty())
+                    daw::ui::Toast::showGlobal(error, 5000);
             } else if (result == ToggleEnabled) {
                 const bool enable = !TrackManager::getInstance().isTrackEnabled(trackId);
                 if (const auto refusal = switchTrackEnabled(trackId, enable); refusal.isNotEmpty())
