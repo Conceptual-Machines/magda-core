@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 #include "../audio/osc/OscRouter.hpp"
 #include "../core/AutomationInfo.hpp"
@@ -19,11 +20,12 @@
 #include "../core/aliases/TargetResolver.hpp"
 #include "../core/controllers/BindingRegistry.hpp"
 #include "../core/controllers/BindingTransform.hpp"
-#include "focused_api.hpp"
+#include "clip_api.hpp"
 #include "magda_api.hpp"
 #include "project_api.hpp"
+#include "remote_api.hpp"
+#include "remote_subscriptions.hpp"
 #include "track_api.hpp"
-#include "transport_api.hpp"
 
 namespace magda {
 
@@ -39,8 +41,33 @@ namespace {
 /// bit pattern it started from.
 constexpr float kBoundEpsilon = 1.0e-4f;
 
+/// Coarse enough that a steady signal's jitter sends nothing.
+constexpr float kMeterSteps = 256.0f;
+
 OscCommand unindexed(OscCommandKind kind) {
     return OscCommand{kind, 0, 0};
+}
+
+float clipStateValue(const remote::SessionSlotDto& slot) {
+    if (slot.recording)
+        return osc::OscClipState::kRecording;
+    if (slot.state == "playing")
+        return osc::OscClipState::kPlaying;
+    if (slot.state == "queued")
+        return osc::OscClipState::kQueued;
+    return slot.clipId ? osc::OscClipState::kStopped : osc::OscClipState::kEmpty;
+}
+
+/// The louder channel, on the scale of the fader beside it.
+float meterPosition(const std::vector<remote::MeterSource::TrackLevels>& levels, TrackId trackId,
+                    const ParameterInfo& fader) {
+    const auto found =
+        std::ranges::find(levels, trackId, &remote::MeterSource::TrackLevels::trackId);
+    if (found == levels.end())
+        return 0.0f;
+    const float position =
+        ParameterUtils::normalizedFromGain(std::max(found->peakL, found->peakR), fader);
+    return std::round(juce::jlimit(0.0f, 1.0f, position) * kMeterSteps) / kMeterSteps;
 }
 
 }  // namespace
@@ -222,6 +249,7 @@ void OscFeedbackProjector::requestSnapshot() {
             entry.hasSent = false;
     }
     mixerDirty_ = macrosDirty_ = bindingsDirty_ = true;
+    scheduleSession(0);
 }
 
 // ============================================================================
@@ -272,6 +300,7 @@ void OscFeedbackProjector::syncSurfaces() {
                 for (auto& entry : known->bound)
                     entry.hasSent = false;
                 mixerDirty_ = macrosDirty_ = bindingsDirty_ = true;
+                scheduleSession(0);
             }
             known->resumptions = peer.resumptions;
             continue;
@@ -302,6 +331,7 @@ void OscFeedbackProjector::syncSurfaces() {
         // half is only re-read when something moved. For a surface that just
         // arrived nothing has, so this tick has to read it all again.
         mixerDirty_ = macrosDirty_ = bindingsDirty_ = true;
+        scheduleSession(0);
     }
 }
 
@@ -327,6 +357,20 @@ void OscFeedbackProjector::publishAll(const OscCommand& command, float value) {
         surface.feedback->publish(slot, value);
 }
 
+void OscFeedbackProjector::publishTextAll(const OscCommand& command, const juce::String& text) {
+    for (auto& surface : surfaces_)
+        surface.feedback->publishText(command, text);
+}
+
+void OscFeedbackProjector::scheduleSession(int ticks) {
+    if (sessionDueIn_ == kSessionIdle || ticks < sessionDueIn_)
+        sessionDueIn_ = ticks;
+}
+
+void OscFeedbackProjector::setMeterSource(std::shared_ptr<remote::MeterSource> source) {
+    meters_ = std::move(source);
+}
+
 void OscFeedbackProjector::retireAll(const OscCommand& command) {
     const int slot = oscSlotIndex(command);
     for (auto& surface : surfaces_)
@@ -338,6 +382,9 @@ void OscFeedbackProjector::retireAll(const OscCommand& command) {
 // ============================================================================
 
 void OscFeedbackProjector::onChanges(const std::vector<remote::ChangeSource::Change>& changed) {
+    const bool withTracks =
+        std::ranges::contains(changed, remote::Topic::Tracks, &remote::ChangeSource::Change::topic);
+
     for (const auto& change : changed) {
         switch (change.topic) {
             case remote::Topic::Tracks:
@@ -364,6 +411,7 @@ void OscFeedbackProjector::onChanges(const std::vector<remote::ChangeSource::Cha
                 // here instead would resend the whole namespace every time the
                 // user pressed save.
                 mixerDirty_ = macrosDirty_ = bindingsDirty_ = true;
+                scheduleSession(0);
                 break;
             case remote::Topic::Automation:
                 // A curve moving a plain plugin parameter reaches nothing else.
@@ -383,8 +431,13 @@ void OscFeedbackProjector::onChanges(const std::vector<remote::ChangeSource::Cha
                 // API request named `transport.*` does. Acting on it would be a
                 // second path to the same five reads the tick has already done
                 // by the time this arrives.
+                break;
             case remote::Topic::Clips:
+                scheduleSession(0);
+                break;
             case remote::Topic::Session:
+                scheduleSession(withTracks ? kSessionDelayTicks : 0);
+                break;
             case remote::Topic::Jobs:
             case remote::Topic::Meters:
             case remote::Topic::Playhead:
@@ -413,6 +466,15 @@ void OscFeedbackProjector::tick() {
         projectBindings();
     }
 
+    if (sessionDueIn_ == 0)
+        projectSession();
+    if (sessionDueIn_ != kSessionIdle)
+        --sessionDueIn_;
+
+    if (meterTick_ == 0)
+        projectMeters();
+    meterTick_ = (meterTick_ + 1) % kTicksPerMeter;
+
     // Always. Nothing marks the transport, and the playhead moves without
     // telling anyone.
     projectTransport();
@@ -431,25 +493,28 @@ void OscFeedbackProjector::projectMixer() {
     // The mixer's own rule for what a strip is and where it sits, which is the
     // rule the input path addresses by. Always ViewMode::Mix: a surface's fader
     // 3 must not become another track because someone switched view.
-    const auto order = mixerStripOrder(tracks.getTracks(), ViewMode::Mix);
+    strips_ = mixerStripOrder(tracks.getTracks(), ViewMode::Mix);
+    strips_.resize(std::min(strips_.size(), static_cast<size_t>(osc::kMaxTrackNumber)));
 
-    const int count = std::min(static_cast<int>(order.size()), osc::kMaxTrackNumber);
+    const int count = static_cast<int>(strips_.size());
     for (int position = 1; position <= count; ++position)
-        projectStrip(position, order[static_cast<size_t>(position - 1)]);
+        projectStrip(position, strips_[static_cast<size_t>(position - 1)]);
 
     retirePositionsFrom(count + 1);
     highestPosition_ = count;
 
     // The master is not in the strip order — it has its own place in the mixer
     // and its own addresses for the same reason.
-    if (const auto* master = tracks.getTrack(MASTER_TRACK_ID)) {
+    if (const auto* track = tracks.getTrack(MASTER_TRACK_ID)) {
+        const auto master = remote::makeTrackDto(*track);
         const auto volumeInfo =
             getParameterInfoForTarget(ControlTarget::trackVolume(MASTER_TRACK_ID));
         const auto panInfo = getParameterInfoForTarget(ControlTarget::trackPan(MASTER_TRACK_ID));
-        publishAll(unindexed(OscCommandKind::MasterVolume),
-                   ParameterUtils::normalizedFromGain(master->volume, volumeInfo));
+        publishAll(
+            unindexed(OscCommandKind::MasterVolume),
+            ParameterUtils::normalizedFromGain(static_cast<float>(master.volume), volumeInfo));
         publishAll(unindexed(OscCommandKind::MasterPan),
-                   ParameterUtils::realToNormalized(master->pan, panInfo));
+                   ParameterUtils::realToNormalized(static_cast<float>(master.pan), panInfo));
     }
 }
 
@@ -458,81 +523,159 @@ void OscFeedbackProjector::projectStrip(int position, TrackId trackId) {
     if (track == nullptr) {
         // A position in the order with nothing behind it should not exist, but
         // if it does the surface is better told nothing than told zero.
-        retireAll(OscCommand{OscCommandKind::TrackVolume, position, 0});
-        retireAll(OscCommand{OscCommandKind::TrackPan, position, 0});
-        retireAll(OscCommand{OscCommandKind::TrackMute, position, 0});
-        retireAll(OscCommand{OscCommandKind::TrackSolo, position, 0});
-        for (int send = 1; send <= osc::kMaxSendNumber; ++send)
-            retireAll(OscCommand{OscCommandKind::TrackSend, position, send});
+        retireStrip(position);
         return;
     }
 
+    const auto strip = remote::makeTrackDto(*track);
     const auto volumeInfo = getParameterInfoForTarget(ControlTarget::trackVolume(trackId));
     const auto panInfo = getParameterInfoForTarget(ControlTarget::trackPan(trackId));
 
+    publishTextAll(OscCommand{OscCommandKind::TrackName, position, 0}, strip.name);
     publishAll(OscCommand{OscCommandKind::TrackVolume, position, 0},
-               ParameterUtils::normalizedFromGain(track->volume, volumeInfo));
+               ParameterUtils::normalizedFromGain(static_cast<float>(strip.volume), volumeInfo));
     publishAll(OscCommand{OscCommandKind::TrackPan, position, 0},
-               ParameterUtils::realToNormalized(track->pan, panInfo));
-    publishAll(OscCommand{OscCommandKind::TrackMute, position, 0}, track->muted ? 1.0f : 0.0f);
-    publishAll(OscCommand{OscCommandKind::TrackSolo, position, 0}, track->soloed ? 1.0f : 0.0f);
+               ParameterUtils::realToNormalized(static_cast<float>(strip.pan), panInfo));
+    publishAll(OscCommand{OscCommandKind::TrackMute, position, 0}, strip.muted ? 1.0f : 0.0f);
+    publishAll(OscCommand{OscCommandKind::TrackSolo, position, 0}, strip.soloed ? 1.0f : 0.0f);
+    publishAll(OscCommand{OscCommandKind::TrackArm, position, 0}, strip.recordArmed ? 1.0f : 0.0f);
 
     // Sends are addressed by position on the track, the way the input path
     // resolves them, so send 1 is the first one the track has whatever bus it
     // uses.
-    const int sendCount = std::min(static_cast<int>(track->sends.size()), osc::kMaxSendNumber);
+    const auto sends = api_.tracks().getSends(trackId);
+    const int sendCount = std::min({static_cast<int>(sends.size()),
+                                    static_cast<int>(track->sends.size()), osc::kMaxSendNumber});
     for (int send = 1; send <= osc::kMaxSendNumber; ++send) {
         const OscCommand command{OscCommandKind::TrackSend, position, send};
         if (send > sendCount) {
             retireAll(command);
             continue;
         }
-        const auto& info = track->sends[static_cast<size_t>(send - 1)];
+        const auto index = static_cast<size_t>(send - 1);
+        const auto level = static_cast<float>(remote::makeTrackSendDto(sends[index]).level);
         publishAll(command, ParameterUtils::normalizedFromGain(
-                                info.level, getParameterInfoForTarget(
-                                                ControlTarget::sendLevel(trackId, info.busIndex))));
+                                level, getParameterInfoForTarget(ControlTarget::sendLevel(
+                                           trackId, track->sends[index].busIndex))));
     }
+}
+
+void OscFeedbackProjector::retireStrip(int position) {
+    retireAll(OscCommand{OscCommandKind::TrackVolume, position, 0});
+    retireAll(OscCommand{OscCommandKind::TrackPan, position, 0});
+    retireAll(OscCommand{OscCommandKind::TrackMute, position, 0});
+    retireAll(OscCommand{OscCommandKind::TrackSolo, position, 0});
+    retireAll(OscCommand{OscCommandKind::TrackArm, position, 0});
+    for (int send = 1; send <= osc::kMaxSendNumber; ++send)
+        retireAll(OscCommand{OscCommandKind::TrackSend, position, send});
+
+    // Blanked rather than retired: a label left alone would go on naming a track that is gone.
+    publishTextAll(OscCommand{OscCommandKind::TrackName, position, 0}, {});
+    if (meters_ != nullptr)
+        publishAll(OscCommand{OscCommandKind::TrackMeter, position, 0}, 0.0f);
 }
 
 void OscFeedbackProjector::retirePositionsFrom(int firstUnused) {
-    for (int position = firstUnused; position <= highestPosition_; ++position) {
-        retireAll(OscCommand{OscCommandKind::TrackVolume, position, 0});
-        retireAll(OscCommand{OscCommandKind::TrackPan, position, 0});
-        retireAll(OscCommand{OscCommandKind::TrackMute, position, 0});
-        retireAll(OscCommand{OscCommandKind::TrackSolo, position, 0});
-        for (int send = 1; send <= osc::kMaxSendNumber; ++send)
-            retireAll(OscCommand{OscCommandKind::TrackSend, position, send});
-    }
+    for (int position = firstUnused; position <= highestPosition_; ++position)
+        retireStrip(position);
 }
 
 void OscFeedbackProjector::projectMacros() {
-    auto& focused = api_.focused();
-    const bool hasFocus = focused.hasFocus();
+    const auto focused = remote::makeFocusedDto(api_);
+    publishTextAll(unindexed(OscCommandKind::FocusedName),
+                   focused.hasFocus ? focused.name : juce::String());
 
-    for (int macro = 1; macro <= osc::kMaxMacroNumber; ++macro) {
-        const OscCommand command{OscCommandKind::FocusedMacro, macro, 0};
-        if (hasFocus)
-            publishAll(command, focused.getMacroValue(macro - 1));
-        else
-            retireAll(command);
+    for (int number = 1; number <= osc::kMaxMacroNumber; ++number) {
+        const OscCommand value{OscCommandKind::FocusedMacro, number, 0};
+        const OscCommand name{OscCommandKind::FocusedMacroName, number, 0};
+        if (static_cast<size_t>(number) > focused.macros.size()) {
+            retireAll(value);
+            publishTextAll(name, {});
+            continue;
+        }
+        const auto& macro = focused.macros[static_cast<size_t>(number - 1)];
+        publishAll(value, static_cast<float>(macro.value));
+        publishTextAll(name, macro.name);
     }
 }
 
+void OscFeedbackProjector::projectSession() {
+    const auto session = remote::makeSessionDto(api_);
+    const auto order = mixerStripOrder(api_.tracks().getTracks(), ViewMode::Mix);
+
+    const int positions = std::min(static_cast<int>(order.size()), osc::kMaxTrackNumber);
+    const int scenes = std::min(static_cast<int>(session.scenes.size()), osc::kMaxSceneNumber);
+    const int shownPositions = std::max(positions, gridPositions_);
+    const int shownScenes = std::max(scenes, gridScenes_);
+    gridPositions_ = positions;
+    gridScenes_ = scenes;
+
+    for (int scene = 1; scene <= shownScenes; ++scene)
+        publishTextAll(OscCommand{OscCommandKind::SceneName, scene, 0},
+                       scene <= scenes ? session.scenes[static_cast<size_t>(scene - 1)].name
+                                       : juce::String());
+
+    std::unordered_map<TrackId, int> positionOf;
+    for (int position = 1; position <= positions; ++position)
+        positionOf[order[static_cast<size_t>(position - 1)]] = position;
+
+    // A cell nothing fills below is sent blank, which clears what a larger grid left there.
+    struct Cell {
+        float state = osc::OscClipState::kEmpty;
+        juce::String name;
+    };
+    std::vector<Cell> cells(static_cast<size_t>(shownPositions) * static_cast<size_t>(shownScenes));
+    const auto cellAt = [&](int position, int scene) -> Cell& {
+        return cells[(static_cast<size_t>(position - 1) * static_cast<size_t>(shownScenes)) +
+                     static_cast<size_t>(scene - 1)];
+    };
+
+    for (const auto& slot : session.slots) {
+        const auto position = positionOf.find(slot.trackId);
+        if (position == positionOf.end() || slot.sceneIndex >= scenes)
+            continue;
+        auto& cell = cellAt(position->second, slot.sceneIndex + 1);
+        cell.state = clipStateValue(slot);
+        if (const auto* clip = slot.clipId ? api_.clips().getClip(*slot.clipId) : nullptr)
+            cell.name = clip->name;
+    }
+
+    for (int position = 1; position <= shownPositions; ++position)
+        for (int scene = 1; scene <= shownScenes; ++scene) {
+            const auto& cell = cellAt(position, scene);
+            publishAll(OscCommand{OscCommandKind::ClipState, position, scene}, cell.state);
+            publishTextAll(OscCommand{OscCommandKind::ClipName, position, scene}, cell.name);
+        }
+}
+
+void OscFeedbackProjector::projectMeters() {
+    if (meters_ == nullptr)
+        return;
+
+    const auto levels = meters_->sample();
+    const auto fader = getParameterInfoForTarget(ControlTarget::trackVolume(MASTER_TRACK_ID));
+    publishAll(unindexed(OscCommandKind::MasterMeter),
+               meterPosition(levels, MASTER_TRACK_ID, fader));
+    for (size_t index = 0; index < strips_.size(); ++index)
+        publishAll(OscCommand{OscCommandKind::TrackMeter, static_cast<int>(index) + 1, 0},
+                   meterPosition(levels, strips_[index], fader));
+}
+
 void OscFeedbackProjector::projectTransport() {
-    auto& transport = api_.transport();
-    const bool playing = transport.isPlaying();
+    const auto transport = remote::makeTransportDto(api_);
+    const auto project =
+        remote::makeProjectDto(api_.project().getCurrentProjectInfo(), true, false, false);
 
     // Play and stop are two addresses over one state. A surface with a lit Play
     // button and a lit Stop button expects exactly one of them on, so stop is
     // the complement rather than a second thing to track.
-    publishAll(unindexed(OscCommandKind::TransportPlay), playing ? 1.0f : 0.0f);
-    publishAll(unindexed(OscCommandKind::TransportStop), playing ? 0.0f : 1.0f);
-    publishAll(unindexed(OscCommandKind::TransportRecord), transport.isRecording() ? 1.0f : 0.0f);
-    publishAll(unindexed(OscCommandKind::TransportLoop), transport.isLoopEnabled() ? 1.0f : 0.0f);
-    publishAll(unindexed(OscCommandKind::TransportTempo),
-               static_cast<float>(api_.project().getCurrentProjectInfo().tempo));
+    publishAll(unindexed(OscCommandKind::TransportPlay), transport.playing ? 1.0f : 0.0f);
+    publishAll(unindexed(OscCommandKind::TransportStop), transport.playing ? 0.0f : 1.0f);
+    publishAll(unindexed(OscCommandKind::TransportRecord), transport.recording ? 1.0f : 0.0f);
+    publishAll(unindexed(OscCommandKind::TransportLoop), transport.loopEnabled ? 1.0f : 0.0f);
+    publishAll(unindexed(OscCommandKind::TransportTempo), static_cast<float>(project.tempo));
     publishAll(unindexed(OscCommandKind::TransportPosition),
-               static_cast<float>(transport.getPositionBeats()));
+               static_cast<float>(transport.positionBeats));
 
     // The two seek addresses are deltas. There is no state behind them to send,
     // which is why nothing publishes into their slots.
@@ -567,6 +710,11 @@ void OscFeedbackProjector::projectBindings() {
 
     for (const auto& binding : bindings) {
         if (!binding.source.isOsc() || binding.source.oscAddress.isEmpty())
+            continue;
+
+        // The router never delivers a fixed address to a binding, so the binding must not answer
+        // it.
+        if (osc::parseOscAddress(binding.source.oscAddress).has_value())
             continue;
 
         if (std::ranges::contains(boundValues_, binding.source.oscAddress, &BoundValue::address))

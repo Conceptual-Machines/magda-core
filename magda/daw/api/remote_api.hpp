@@ -613,6 +613,23 @@ struct TransportDto {
     bool operator==(const TransportDto&) const = default;
 };
 
+struct FocusedMacroDto {
+    int index = 0;
+    juce::String name;
+    double value = 0.0;
+
+    bool operator==(const FocusedMacroDto&) const = default;
+};
+
+/** The focused device or rack and its macro page; no macros when nothing is focused. */
+struct FocusedDto {
+    bool hasFocus = false;
+    juce::String name;
+    std::vector<FocusedMacroDto> macros;
+
+    bool operator==(const FocusedDto&) const = default;
+};
+
 struct SessionSceneDto {
     SceneId id = INVALID_SCENE_ID;
     int sceneIndex = -1;   // zero-based model/API position
@@ -978,6 +995,7 @@ juce::var toJson(const DevicePresetDto& dto);
 juce::var toJson(const DeviceParameterDto& dto);
 juce::var toJson(const SelectionDto& dto);
 juce::var toJson(const TransportDto& dto);
+juce::var toJson(const FocusedDto& dto);
 juce::var toJson(const SessionSceneDto& dto);
 juce::var toJson(const SessionTrackDto& dto);
 juce::var toJson(const SessionClipLaunchSettingsDto& dto);
@@ -1081,6 +1099,7 @@ SelectionDto makeSelectionDto(MagdaApi& api);
 AutomationClipDto makeAutomationClipDto(const AutomationClipInfo& clip,
                                         const ParameterInfo& target);
 TransportDto makeTransportDto(MagdaApi& api);
+FocusedDto makeFocusedDto(MagdaApi& api);
 SessionDto makeSessionDto(MagdaApi& api);
 AutomationLaneDto makeAutomationLaneDto(const AutomationLaneInfo& lane);
 

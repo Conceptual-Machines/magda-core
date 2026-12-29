@@ -41,8 +41,26 @@ namespace magda::osc {
  * | `/magda/master/volume`     | float 0–1        | master fader               |
  * | `/magda/master/pan`        | float 0–1        | master pan                 |
  * | `/magda/focused/macro/{k}` | float 0–1        | macro of the focused device|
+ * | `/magda/track/{n}/arm`     | 0/1, or none     | record arm on/off, or flip |
+ * | `/magda/track/{n}/clip/{s}/launch` | none or non-zero | launch the slot's clip |
+ * | `/magda/track/{n}/clip/stop` | none or non-zero | stop the track's clip    |
+ * | `/magda/session/scene/{s}/launch` | none or non-zero | launch a scene      |
+ * | `/magda/session/stop`      | none or non-zero | stop every session clip    |
  *
- * `n`, `m` and `k` are 1-based, because that is how surface templates and
+ * MAGDA only sends these, and ignores one that arrives (#3826):
+ *
+ * | Address                          | Value                                    |
+ * |----------------------------------|------------------------------------------|
+ * | `/magda/track/{n}/name`          | string                                   |
+ * | `/magda/track/{n}/meter`         | float 0–1, on the fader's scale          |
+ * | `/magda/track/{n}/clip/{s}/state`| float 0–1, see `OscClipState`            |
+ * | `/magda/track/{n}/clip/{s}/name` | string                                   |
+ * | `/magda/session/scene/{s}/name`  | string                                   |
+ * | `/magda/master/meter`            | float 0–1, on the fader's scale          |
+ * | `/magda/focused/name`            | string                                   |
+ * | `/magda/focused/macro/{k}/name`  | string                                   |
+ *
+ * `n`, `m`, `k` and `s` are 1-based, because that is how surface templates and
  * mixer strips are numbered. `n` is a position in the mixer's visible track
  * order rather than a `TrackId`: IDs survive a reload but are sparse — delete
  * tracks 2 and 3 and the remaining ones are 1, 4, 5 — and a template that
@@ -69,6 +87,19 @@ inline constexpr int kMaxSendNumber = 8;
 /// Matches `NUM_MACROS`, the macro count on a device's macro array.
 inline constexpr int kMaxMacroNumber = 16;
 
+/// Highest 1-based scene number the fixed namespace addresses.
+inline constexpr int kMaxSceneNumber = 64;
+
+/// What `/clip/{s}/state` carries: brighter means closer to sounding, so a pad can use it as
+/// its light level directly.
+namespace OscClipState {
+inline constexpr float kEmpty = 0.0f;
+inline constexpr float kStopped = 0.25f;
+inline constexpr float kQueued = 0.5f;
+inline constexpr float kRecording = 0.75f;
+inline constexpr float kPlaying = 1.0f;
+}  // namespace OscClipState
+
 enum class OscCommandKind : std::uint8_t {
     TransportPlay,
     TransportStop,
@@ -86,6 +117,19 @@ enum class OscCommandKind : std::uint8_t {
     TrackMute,
     TrackSolo,
     TrackSend,
+    SessionStop,
+    FocusedName,
+    FocusedMacroName,
+    SceneLaunch,
+    SceneName,
+    TrackArm,
+    TrackName,
+    TrackClipStop,
+    ClipLaunch,
+    ClipState,
+    ClipName,
+    MasterMeter,
+    TrackMeter,
 };
 
 /**
@@ -116,13 +160,18 @@ enum class OscArgKind : std::uint8_t {
     /// make them one. It rides the ordered ring with the triggers and toggles
     /// for that reason — an edge that happens to carry a magnitude.
     Delta,
+    /// A number MAGDA sends and never takes.
+    Readout,
+    /// A string MAGDA sends and never takes.
+    Text,
 };
 
 /**
  * @brief One parsed address from the fixed namespace.
  *
- * `index` is the 1-based track or macro number, `subIndex` the 1-based send
- * number. Both are 0 for kinds that address nothing — transport and master.
+ * `index` is the 1-based track, macro or scene number, `subIndex` the 1-based send
+ * number, or the scene number of a track's clip slot. Both are 0 for kinds that address nothing —
+ * transport and master.
  */
 struct OscCommand {
     OscCommandKind kind{};
@@ -134,6 +183,9 @@ struct OscCommand {
 
 /** The argument convention for a kind. Total: every kind has one. */
 OscArgKind argKindFor(OscCommandKind kind);
+
+/** Whether feedback sends this address: it names a state, not only an action. */
+bool isOscFeedbackAddress(OscCommandKind kind);
 
 /**
  * @brief Parse a fixed-namespace address, or reject it.
@@ -201,7 +253,24 @@ inline constexpr int kOscUnindexedSlots = 10;
 /// volume, pan, mute, solo, and one slot per send.
 inline constexpr int kOscTrackSlotBase = kOscUnindexedSlots + kMaxMacroNumber;
 inline constexpr int kOscPerTrackSlots = 4 + kMaxSendNumber;
-inline constexpr int kOscSlotCount = kOscTrackSlotBase + (kMaxTrackNumber * kOscPerTrackSlots);
+/// Everything a continuous value can arrive on lies below this, so the router's tables stop here.
+inline constexpr int kOscCoalescedSlotCount =
+    kOscTrackSlotBase + (kMaxTrackNumber * kOscPerTrackSlots);
+
+/// The rest exist for feedback. A flush sends in slot order, so meters are last: a full budget
+/// delays them before anything else.
+inline constexpr int kOscMacroNameSlotBase = kOscCoalescedSlotCount + 2;
+inline constexpr int kOscSceneSlotBase = kOscMacroNameSlotBase + kMaxMacroNumber;
+inline constexpr int kOscPerSceneSlots = 2;
+inline constexpr int kOscTrackExtraSlotBase =
+    kOscSceneSlotBase + (kMaxSceneNumber * kOscPerSceneSlots);
+inline constexpr int kOscPerTrackExtraSlots = 3;
+inline constexpr int kOscClipSlotBase =
+    kOscTrackExtraSlotBase + (kMaxTrackNumber * kOscPerTrackExtraSlots);
+inline constexpr int kOscPerClipSlots = 3;
+inline constexpr int kOscMeterSlotBase =
+    kOscClipSlotBase + (kMaxTrackNumber * kMaxSceneNumber * kOscPerClipSlots);
+inline constexpr int kOscSlotCount = kOscMeterSlotBase + 1 + kMaxTrackNumber;
 
 /**
  * @brief The value a slot holds when a `Toggle` arrived with no argument.

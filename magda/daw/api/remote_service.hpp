@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -140,6 +141,11 @@ class RemoteApiService {
 
     /** Coalesce manager callbacks emitted while one project is being replaced. */
     void projectReplacementStarted();
+
+    /** Moves the moment a project starts or finishes being replaced, ahead of any change flush. */
+    std::uint64_t projectGeneration() const {
+        return projectGeneration_.load(std::memory_order_acquire);
+    }
 
     /**
      * @brief Record a committed change that did not originate from this service.
@@ -305,6 +311,7 @@ class RemoteApiService {
     bool handlerChangedContent_ = false;
     std::atomic<bool> shutdown_{false};
     std::atomic<bool> projectReplacementInProgress_{false};
+    std::atomic<std::uint64_t> projectGeneration_{0};
 
     /// Retired on shutdown and replaced on project swap, so work queued against
     /// the outgoing project cannot run against the incoming one.

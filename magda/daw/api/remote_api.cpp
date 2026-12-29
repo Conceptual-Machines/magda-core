@@ -2333,6 +2333,22 @@ juce::var toJson(const TransportDto& dto) {
     return object;
 }
 
+juce::var toJson(const FocusedDto& dto) {
+    juce::Array<juce::var> macros;
+    for (const auto& entry : dto.macros) {
+        auto* macro = new juce::DynamicObject();
+        macro->setProperty("index", entry.index);
+        macro->setProperty("name", entry.name);
+        macro->setProperty("value", entry.value);
+        macros.add(macro);
+    }
+    auto* object = new juce::DynamicObject();
+    object->setProperty("hasFocus", dto.hasFocus);
+    object->setProperty("name", dto.name);
+    object->setProperty("macros", macros);
+    return object;
+}
+
 juce::var toJson(const SessionSceneDto& dto) {
     auto* object = new juce::DynamicObject();
     object->setProperty("id", dto.id);

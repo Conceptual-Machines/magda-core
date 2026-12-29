@@ -7,8 +7,8 @@ namespace magda::osc {
 
 namespace {
 
-/// The deepest address in the namespace is `/magda/track/{n}/send/{m}`.
-constexpr int kMaxSegments = 5;
+/// The deepest address in the namespace is `/magda/track/{n}/clip/{s}/launch`.
+constexpr int kMaxSegments = 6;
 
 /**
  * @brief One '/'-delimited component, pointing into the caller's address.
@@ -101,11 +101,16 @@ OscArgKind argKindFor(OscCommandKind kind) {
     switch (kind) {
         case OscCommandKind::TransportPlay:
         case OscCommandKind::TransportStop:
+        case OscCommandKind::SessionStop:
+        case OscCommandKind::SceneLaunch:
+        case OscCommandKind::TrackClipStop:
+        case OscCommandKind::ClipLaunch:
             return OscArgKind::Trigger;
         case OscCommandKind::TransportRecord:
         case OscCommandKind::TransportLoop:
         case OscCommandKind::TrackMute:
         case OscCommandKind::TrackSolo:
+        case OscCommandKind::TrackArm:
             return OscArgKind::Toggle;
         case OscCommandKind::TransportTempo:
             return OscArgKind::Bpm;
@@ -121,8 +126,32 @@ OscArgKind argKindFor(OscCommandKind kind) {
         case OscCommandKind::TrackPan:
         case OscCommandKind::TrackSend:
             return OscArgKind::Normalized;
+        case OscCommandKind::ClipState:
+        case OscCommandKind::MasterMeter:
+        case OscCommandKind::TrackMeter:
+            return OscArgKind::Readout;
+        case OscCommandKind::FocusedName:
+        case OscCommandKind::FocusedMacroName:
+        case OscCommandKind::SceneName:
+        case OscCommandKind::TrackName:
+        case OscCommandKind::ClipName:
+            return OscArgKind::Text;
     }
     return OscArgKind::Normalized;
+}
+
+bool isOscFeedbackAddress(OscCommandKind kind) {
+    switch (kind) {
+        case OscCommandKind::TransportSeekBeats:
+        case OscCommandKind::TransportSeekBars:
+        case OscCommandKind::SessionStop:
+        case OscCommandKind::SceneLaunch:
+        case OscCommandKind::TrackClipStop:
+        case OscCommandKind::ClipLaunch:
+            return false;
+        default:
+            return true;
+    }
 }
 
 // ============================================================================
@@ -176,16 +205,39 @@ std::optional<OscCommand> parseOscAddress(juce::StringRef address) {
             return unindexed(OscCommandKind::MasterVolume);
         if (parts[2].equals("pan"))
             return unindexed(OscCommandKind::MasterPan);
+        if (parts[2].equals("meter"))
+            return unindexed(OscCommandKind::MasterMeter);
         return std::nullopt;
     }
 
     if (section.equals("focused")) {
-        // Only macros today. A second focused address would branch here.
-        if (count != 4 || !parts[2].equals("macro"))
+        if (count == 3 && parts[2].equals("name"))
+            return unindexed(OscCommandKind::FocusedName);
+        if (count < 4 || !parts[2].equals("macro"))
             return std::nullopt;
         const int macro = parseIndex(parts[3], kMaxMacroNumber);
-        return macro > 0 ? std::optional(OscCommand{OscCommandKind::FocusedMacro, macro, 0})
-                         : std::nullopt;
+        if (macro == 0)
+            return std::nullopt;
+        if (count == 4)
+            return OscCommand{OscCommandKind::FocusedMacro, macro, 0};
+        if (count == 5 && parts[4].equals("name"))
+            return OscCommand{OscCommandKind::FocusedMacroName, macro, 0};
+        return std::nullopt;
+    }
+
+    if (section.equals("session")) {
+        if (count == 3 && parts[2].equals("stop"))
+            return unindexed(OscCommandKind::SessionStop);
+        if (count != 5 || !parts[2].equals("scene"))
+            return std::nullopt;
+        const int scene = parseIndex(parts[3], kMaxSceneNumber);
+        if (scene == 0)
+            return std::nullopt;
+        if (parts[4].equals("launch"))
+            return OscCommand{OscCommandKind::SceneLaunch, scene, 0};
+        if (parts[4].equals("name"))
+            return OscCommand{OscCommandKind::SceneName, scene, 0};
+        return std::nullopt;
     }
 
     if (section.equals("track")) {
@@ -205,6 +257,27 @@ std::optional<OscCommand> parseOscAddress(juce::StringRef address) {
                 return OscCommand{OscCommandKind::TrackMute, track, 0};
             if (leaf.equals("solo"))
                 return OscCommand{OscCommandKind::TrackSolo, track, 0};
+            if (leaf.equals("arm"))
+                return OscCommand{OscCommandKind::TrackArm, track, 0};
+            if (leaf.equals("name"))
+                return OscCommand{OscCommandKind::TrackName, track, 0};
+            if (leaf.equals("meter"))
+                return OscCommand{OscCommandKind::TrackMeter, track, 0};
+            return std::nullopt;
+        }
+
+        if (leaf.equals("clip")) {
+            if (count == 5 && parts[4].equals("stop"))
+                return OscCommand{OscCommandKind::TrackClipStop, track, 0};
+            const int scene = count == 6 ? parseIndex(parts[4], kMaxSceneNumber) : 0;
+            if (scene == 0)
+                return std::nullopt;
+            if (parts[5].equals("launch"))
+                return OscCommand{OscCommandKind::ClipLaunch, track, scene};
+            if (parts[5].equals("state"))
+                return OscCommand{OscCommandKind::ClipState, track, scene};
+            if (parts[5].equals("name"))
+                return OscCommand{OscCommandKind::ClipName, track, scene};
             return std::nullopt;
         }
 
@@ -222,6 +295,22 @@ std::optional<OscCommand> parseOscAddress(juce::StringRef address) {
 // ============================================================================
 // Formatting
 // ============================================================================
+
+namespace {
+
+juce::String trackAddress(const OscCommand& command, const char* leaf) {
+    return "/magda/track/" + juce::String(command.index) + leaf;
+}
+
+juce::String clipAddress(const OscCommand& command, const char* leaf) {
+    return trackAddress(command, "/clip/") + juce::String(command.subIndex) + leaf;
+}
+
+juce::String sceneAddress(const OscCommand& command, const char* leaf) {
+    return "/magda/session/scene/" + juce::String(command.index) + leaf;
+}
+
+}  // namespace
 
 juce::String formatOscAddress(const OscCommand& command) {
     switch (command.kind) {
@@ -258,6 +347,32 @@ juce::String formatOscAddress(const OscCommand& command) {
         case OscCommandKind::TrackSend:
             return "/magda/track/" + juce::String(command.index) + "/send/" +
                    juce::String(command.subIndex);
+        case OscCommandKind::SessionStop:
+            return "/magda/session/stop";
+        case OscCommandKind::FocusedName:
+            return "/magda/focused/name";
+        case OscCommandKind::FocusedMacroName:
+            return "/magda/focused/macro/" + juce::String(command.index) + "/name";
+        case OscCommandKind::SceneLaunch:
+            return sceneAddress(command, "/launch");
+        case OscCommandKind::SceneName:
+            return sceneAddress(command, "/name");
+        case OscCommandKind::TrackArm:
+            return trackAddress(command, "/arm");
+        case OscCommandKind::TrackName:
+            return trackAddress(command, "/name");
+        case OscCommandKind::TrackClipStop:
+            return trackAddress(command, "/clip/stop");
+        case OscCommandKind::ClipLaunch:
+            return clipAddress(command, "/launch");
+        case OscCommandKind::ClipState:
+            return clipAddress(command, "/state");
+        case OscCommandKind::ClipName:
+            return clipAddress(command, "/name");
+        case OscCommandKind::MasterMeter:
+            return "/magda/master/meter";
+        case OscCommandKind::TrackMeter:
+            return trackAddress(command, "/meter");
     }
     jassertfalse;  // every kind is covered above
     return {};
@@ -280,6 +395,11 @@ int oscSlotIndex(const OscCommand& command) {
         return kOscUnindexedSlots + command.index - 1;
 
     const int trackBase = kOscTrackSlotBase + ((command.index - 1) * kOscPerTrackSlots);
+    const int sceneBase = kOscSceneSlotBase + ((command.index - 1) * kOscPerSceneSlots);
+    const int extraBase = kOscTrackExtraSlotBase + ((command.index - 1) * kOscPerTrackExtraSlots);
+    const int clipBase =
+        kOscClipSlotBase +
+        ((((command.index - 1) * kMaxSceneNumber) + command.subIndex - 1) * kOscPerClipSlots);
     switch (command.kind) {
         case OscCommandKind::TrackVolume:
             return trackBase;
@@ -291,6 +411,32 @@ int oscSlotIndex(const OscCommand& command) {
             return trackBase + 3;
         case OscCommandKind::TrackSend:
             return trackBase + 4 + command.subIndex - 1;
+        case OscCommandKind::SessionStop:
+            return kOscCoalescedSlotCount;
+        case OscCommandKind::FocusedName:
+            return kOscCoalescedSlotCount + 1;
+        case OscCommandKind::FocusedMacroName:
+            return kOscMacroNameSlotBase + command.index - 1;
+        case OscCommandKind::SceneLaunch:
+            return sceneBase;
+        case OscCommandKind::SceneName:
+            return sceneBase + 1;
+        case OscCommandKind::TrackArm:
+            return extraBase;
+        case OscCommandKind::TrackName:
+            return extraBase + 1;
+        case OscCommandKind::TrackClipStop:
+            return extraBase + 2;
+        case OscCommandKind::ClipLaunch:
+            return clipBase;
+        case OscCommandKind::ClipState:
+            return clipBase + 1;
+        case OscCommandKind::ClipName:
+            return clipBase + 2;
+        case OscCommandKind::MasterMeter:
+            return kOscMeterSlotBase;
+        case OscCommandKind::TrackMeter:
+            return kOscMeterSlotBase + command.index;
         default:
             break;
     }
@@ -298,8 +444,52 @@ int oscSlotIndex(const OscCommand& command) {
     return 0;
 }
 
+namespace {
+
+/// The slots past the coalesced ones, block by block in the order the header lays them out.
+OscCommand feedbackCommandForSlot(int slot) {
+    if (slot == kOscCoalescedSlotCount)
+        return unindexed(OscCommandKind::SessionStop);
+    if (slot < kOscMacroNameSlotBase)
+        return unindexed(OscCommandKind::FocusedName);
+    if (slot < kOscSceneSlotBase)
+        return {OscCommandKind::FocusedMacroName, slot - kOscMacroNameSlotBase + 1, 0};
+
+    if (slot < kOscTrackExtraSlotBase) {
+        const int offset = slot - kOscSceneSlotBase;
+        const auto kind = offset % kOscPerSceneSlots == 0 ? OscCommandKind::SceneLaunch
+                                                          : OscCommandKind::SceneName;
+        return {kind, (offset / kOscPerSceneSlots) + 1, 0};
+    }
+
+    if (slot < kOscClipSlotBase) {
+        constexpr OscCommandKind kinds[kOscPerTrackExtraSlots] = {
+            OscCommandKind::TrackArm, OscCommandKind::TrackName, OscCommandKind::TrackClipStop};
+        const int offset = slot - kOscTrackExtraSlotBase;
+        return {kinds[offset % kOscPerTrackExtraSlots], (offset / kOscPerTrackExtraSlots) + 1, 0};
+    }
+
+    if (slot < kOscMeterSlotBase) {
+        constexpr OscCommandKind kinds[kOscPerClipSlots] = {
+            OscCommandKind::ClipLaunch, OscCommandKind::ClipState, OscCommandKind::ClipName};
+        const int offset = slot - kOscClipSlotBase;
+        const int cell = offset / kOscPerClipSlots;
+        return {kinds[offset % kOscPerClipSlots], (cell / kMaxSceneNumber) + 1,
+                (cell % kMaxSceneNumber) + 1};
+    }
+
+    if (slot == kOscMeterSlotBase)
+        return unindexed(OscCommandKind::MasterMeter);
+    return {OscCommandKind::TrackMeter, slot - kOscMeterSlotBase, 0};
+}
+
+}  // namespace
+
 OscCommand oscCommandForSlot(int slot) {
     jassert(slot >= 0 && slot < kOscSlotCount);
+
+    if (slot >= kOscCoalescedSlotCount)
+        return feedbackCommandForSlot(slot);
 
     if (slot < kOscUnindexedSlots)
         return unindexed(static_cast<OscCommandKind>(slot));

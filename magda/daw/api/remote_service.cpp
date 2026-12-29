@@ -585,6 +585,7 @@ void RemoteApiService::projectReplaced() {
     if (shutdown_.load(std::memory_order_acquire))
         return;
     projectReplacementInProgress_.store(false, std::memory_order_release);
+    projectGeneration_.fetch_add(1, std::memory_order_acq_rel);
     const bool fromHandler = isExecutingOnThisThread();
     if (diagnostics_)
         diagnostics_->projectReplaced();
@@ -646,8 +647,10 @@ void RemoteApiService::projectReplaced() {
 }
 
 void RemoteApiService::projectReplacementStarted() {
-    if (!shutdown_.load(std::memory_order_acquire))
-        projectReplacementInProgress_.store(true, std::memory_order_release);
+    if (shutdown_.load(std::memory_order_acquire))
+        return;
+    projectReplacementInProgress_.store(true, std::memory_order_release);
+    projectGeneration_.fetch_add(1, std::memory_order_acq_rel);
 }
 
 void RemoteApiService::noteModelChanged(Topic topic) {

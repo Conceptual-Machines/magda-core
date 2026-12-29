@@ -24,6 +24,7 @@
 #include "api/remote_audit.hpp"
 #include "api/remote_service.hpp"
 #include "api/remote_speech_to_text.hpp"
+#include "api/remote_subscriptions.hpp"
 #include "audio/AudioThumbnailManager.hpp"
 #include "audio/MidiBridge.hpp"
 #include "audio/controllers/ControllerParamReader.hpp"
@@ -470,7 +471,7 @@ class MagdaDAWApplication : public JUCEApplication {
         // seam, so OSC is available under both audio engines.
         {
             auto sink = std::make_unique<magda::OscCommandSinkLive>(
-                daw_engine_->getMagdaApi(),
+                daw_engine_->getMagdaApi(), remoteApi_->service(),
                 std::make_unique<magda::DefaultControllerParamWriter>());
             auto router = std::make_unique<magda::osc::OscRouter>(std::move(sink));
             // Bound addresses go through the same writer, so a parameter driven
@@ -490,6 +491,7 @@ class MagdaDAWApplication : public JUCEApplication {
             oscFeedback_ = std::make_unique<magda::OscFeedbackProjector>(
                 daw_engine_->getMagdaApi(), remoteApi_->service().changes(), oscService_->router(),
                 std::make_unique<magda::DefaultControllerParamReader>());
+            oscFeedback_->setMeterSource(magda::remote::makeLiveMeterSource(*daw_engine_));
             if (oscFeedback_->applyConfig())
                 juce::Logger::writeToLog(
                     "OSC feedback will answer surfaces on port " +
@@ -672,17 +674,16 @@ class MagdaDAWApplication : public JUCEApplication {
         magda::ControllerRouter::getInstance().setFeedbackSink(std::make_unique<magda::NullSink>());
         oscFeedback_.reset();
 
+        // OSC next: its receive thread is posting work at whatever rate a
+        // surface is sending, and what that runs is the remote API's.
+        DBG("[0] OSC shutdown...");
+        oscService_.reset();
+
         // Close the remote API before anything else goes away: it holds live
         // sockets whose threads are calling into the dispatcher, and its model
         // bridge is attached to managers that are about to shut down.
-        DBG("[0] Remote API shutdown...");
+        DBG("[0b] Remote API shutdown...");
         remoteApi_.reset();
-
-        // Same argument for OSC: its receive thread is posting parameter
-        // writes at whatever rate a surface is sending, and everything those
-        // land on is about to be torn down.
-        DBG("[0b] OSC shutdown...");
-        oscService_.reset();
 
         // Stop timers first to prevent callbacks during destruction
         DBG("[1] ModulatorEngine shutdown...");
