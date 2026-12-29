@@ -5,12 +5,11 @@ name: Cloud ccache
 # objects are keyed on the runner's paths.
 on:
   push:
-    # The claude/ branch only tries this fix; it goes before the merge.
-    branches: [ 'main', 'dev/**', 'claude/cloud-ccache-r2' ]
+    branches: [ 'main', 'dev/**' ]
     paths-ignore: [ 'lang/**', 'manual/**', 'docs/**', '**/*.md' ]
   workflow_dispatch:
 
-# A newer push waits: cancelling a fill would leave the cache empty for as long as pushes keep coming.
+# A newer push waits. The first fill takes about 85 minutes, and a cancelled one saves nothing.
 concurrency:
   group: cloud-ccache
   cancel-in-progress: false
@@ -44,17 +43,12 @@ jobs:
           libxinerama-dev libxi-dev libxrandr-dev libxrender-dev libwebkit2gtk-4.1-dev \
           libglu1-mesa-dev mesa-common-dev libxml2-dev
 
-    # Where a cloud session checks the repository out. The debug build of the app and every test
-    # needs more than the runner has free, so the toolchains it does not use go.
-    - name: Free disk space and move to the cloud session path
+    # Where a cloud session checks the repository out.
+    - name: Move to the cloud session path
       run: |
-        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-          /opt/hostedtoolcache/CodeQL /usr/share/swift
         sudo mkdir -p /home/user
         sudo chown "$USER" /home/user
         cp -a "$GITHUB_WORKSPACE" /home/user/magda-core
-        find "$GITHUB_WORKSPACE" -mindepth 1 -delete
-        df -h /
 
     # The first run has nothing to pull.
     - name: Pull the previous cache
@@ -79,7 +73,6 @@ jobs:
       working-directory: /home/user/magda-core
       run: |
         export CCACHE_DIR=$PWD/.cache/ccache
-        df -h /
         ccache --show-stats
         ccache --evict-older-than 3d
         ./scripts/ccache_r2.sh push
