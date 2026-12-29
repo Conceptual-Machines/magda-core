@@ -65,6 +65,22 @@ BounceRange resolveBounceSelectionRange(const BounceRange& timeSelection,
                                         bool hasActiveTimeSelection,
                                         const std::vector<ClipInfo>& selectedClips);
 
+/** @brief What decided the range of a whole-track bounce (#2068). */
+enum class TrackBounceExtent { Content, TimeSelection, Loop };
+
+/** @brief The range a whole-track bounce renders, and what decided it. */
+struct TrackBounceRange {
+    BounceRange range;
+    TrackBounceExtent extent = TrackBounceExtent::Content;
+};
+
+/**
+ * @brief The range a bounce of the whole of @p trackId covers (#2068): @p timeSelection, else
+ *        @p loop, else every arrangement clip its output plays. Pass an unset range as invalid.
+ */
+TrackBounceRange resolveTrackBounceRange(TrackId trackId, const BounceRange& timeSelection,
+                                         const BounceRange& loop);
+
 /** Resolve a requested bounce range against a source clip and tempo map. */
 BounceRenderRange resolveBounceRenderRange(const ClipInfo& clip, const BounceRange& requestedRange,
                                            const TempoMap* tempoMap, bool constrainToClip);

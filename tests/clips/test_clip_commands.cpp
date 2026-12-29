@@ -2820,6 +2820,58 @@ TEST_CASE("A track bounce refuses a track with nothing to bounce",
     CHECK(BounceTrackRangeCommand::refusal(synth, range, Target::InPlace).isNotEmpty());
 }
 
+TEST_CASE("A whole-track bounce covers the selection, the loop or the track's clips",
+          "[clip][command][bounce][2068]") {
+    resetState();
+    auto& tracks = TrackManager::getInstance();
+    const auto audio = createTrack("Audio");
+    createAudio(audio, 12.0, 6.0);
+    createAudio(audio, 4.0, 2.0);
+    const auto other = createTrack("Other");
+    createAudio(other, 0.0, 40.0);
+
+    const auto check = [](const TrackBounceRange& bounce, TrackBounceExtent extent, double start,
+                          double end) {
+        CHECK(bounce.extent == extent);
+        CHECK(bounce.range.startBeats == Catch::Approx(start));
+        CHECK(bounce.range.endBeats == Catch::Approx(end));
+    };
+
+    SECTION("the clips on the track, gaps included, and no other track's") {
+        check(resolveTrackBounceRange(audio, {}, {}), TrackBounceExtent::Content, 4.0, 18.0);
+    }
+
+    SECTION("a time selection wins over the loop, and the loop over the clips") {
+        check(resolveTrackBounceRange(audio, {5.0, 9.0}, {0.0, 8.0}),
+              TrackBounceExtent::TimeSelection, 5.0, 9.0);
+        check(resolveTrackBounceRange(audio, {}, {0.0, 8.0}), TrackBounceExtent::Loop, 0.0, 8.0);
+    }
+
+    SECTION("a group covers its children's clips") {
+        const auto group = createTrack("Group", TrackType::Group);
+        tracks.addTrackToGroup(audio, group);
+        check(resolveTrackBounceRange(group, {}, {}), TrackBounceExtent::Content, 4.0, 18.0);
+    }
+
+    SECTION("a track keying a sidechain adds nothing to the range") {
+        DeviceInfo compressor;
+        compressor.name = "Compressor";
+        compressor.pluginId = "compressor";
+        compressor.sidechain.type = SidechainConfig::Type::Audio;
+        compressor.sidechain.sourceTrackId = other;
+        REQUIRE(tracks.addDeviceToTrack(audio, compressor) != INVALID_DEVICE_ID);
+        check(resolveTrackBounceRange(audio, {}, {}), TrackBounceExtent::Content, 4.0, 18.0);
+    }
+
+    SECTION("a track with no clips has no range, so its bounce is refused") {
+        const auto synth = createInstrumentTrack();
+        const auto bounce = resolveTrackBounceRange(synth, {}, {});
+        CHECK_FALSE(bounce.range.isValid());
+        CHECK(BounceTrackRangeCommand::refusal(synth, bounce.range, TrackBounceTarget::NewTrack)
+                  .isNotEmpty());
+    }
+}
+
 TEST_CASE("Bouncing and joining by render leave a recording running",
           "[clip][command][bounce][join][3781]") {
     resetState();
