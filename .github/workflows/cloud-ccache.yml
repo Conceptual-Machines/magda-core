@@ -1,0 +1,74 @@
+name: Cloud ccache
+
+# Fills the ccache that Claude Code cloud sessions pull with `make ccache-pull`
+# (scripts/ccache_r2.sh). Apart from CI's sccache: a session cannot use that one, since its
+# objects are keyed on the runner's paths.
+on:
+  push:
+    branches: [ 'main', 'dev/**' ]
+    paths-ignore: [ 'lang/**', 'manual/**', 'docs/**', '**/*.md' ]
+  workflow_dispatch:
+
+concurrency:
+  group: cloud-ccache
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      MAGDA_R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      MAGDA_R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      MAGDA_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      MAGDA_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+        lfs: true
+        # The build needs no git credentials, and the checkout is about to move.
+        persist-credentials: false
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential cmake ninja-build pkg-config ccache \
+          libgtk-3-dev libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev \
+          libfreetype6-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+          libxinerama-dev libxi-dev libxrandr-dev libxrender-dev libwebkit2gtk-4.1-dev \
+          libglu1-mesa-dev mesa-common-dev libxml2-dev
+
+    # Where a cloud session checks the repository out.
+    - name: Move to the cloud session path
+      run: |
+        sudo mkdir -p /home/user
+        sudo chown "$USER" /home/user
+        cp -a "$GITHUB_WORKSPACE" /home/user/magda-core
+
+    # The first run has nothing to pull.
+    - name: Pull the previous cache
+      continue-on-error: true
+      working-directory: /home/user/magda-core
+      run: make ccache-pull
+
+    # The compiler by its version, not its file time, which differs between machines. The
+    # setting sits in the cache directory, so it reaches the sessions with the cache.
+    - name: Build
+      working-directory: /home/user/magda-core
+      run: |
+        mkdir -p .cache/ccache
+        CCACHE_DIR=$PWD/.cache/ccache ccache --set-config='compiler_check=%compiler% --version'
+        CCACHE_DIR=$PWD/.cache/ccache ccache --zero-stats
+        make debug
+
+    - name: Push the cache
+      working-directory: /home/user/magda-core
+      run: |
+        export CCACHE_DIR=$PWD/.cache/ccache
+        ccache --show-stats
+        ccache --evict-older-than 3d
+        ./scripts/ccache_r2.sh push

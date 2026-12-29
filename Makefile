@@ -123,6 +123,11 @@ probe-off:
 submodules:
 	@scripts/sync_submodules.sh
 
+# The ccache CI fills for cloud sessions; needs the MAGDA_R2_* variables the script lists.
+.PHONY: ccache-pull
+ccache-pull:
+	@scripts/ccache_r2.sh pull
+
 # Debug build
 .PHONY: debug
 debug: submodules
