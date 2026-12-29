@@ -65,6 +65,7 @@ TEST_CASE("Remote API registry is versioned, discoverable, and unique", "[remote
     REQUIRE(registry.find("trackPresets.list") != nullptr);
     REQUIRE(registry.find("tracks.createFromPreset") != nullptr);
     REQUIRE(registry.find("tracks.applyPreset") != nullptr);
+    REQUIRE(registry.find("tracks.duplicate") != nullptr);
     REQUIRE(registry.find("devices.list") != nullptr);
     REQUIRE(registry.find("devices.listParameters") != nullptr);
     REQUIRE(registry.find("devices.setParameter") != nullptr);

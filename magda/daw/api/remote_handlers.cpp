@@ -2104,6 +2104,22 @@ HandlerResult tracksDelete(MagdaApi& api, const juce::var& input, const RequestC
     return HandlerResult::ok(acceptedResult());
 }
 
+HandlerResult tracksDuplicate(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto trackId = static_cast<TrackId>(static_cast<int>(input["trackId"]));
+    if (api.tracks().getTrack(trackId) == nullptr)
+        return notFound("track", trackId);
+    const bool content = input.getProperty("content", true);
+    const bool devices = input.getProperty("devices", true);
+    const auto id = runCommandAndRead<DuplicateTrackCommand>(
+        api, [](const DuplicateTrackCommand& command) { return command.getDuplicatedTrackId(); },
+        trackId, content, devices);
+    if (id == INVALID_TRACK_ID)
+        return HandlerResult::fail(ErrorCode::InternalError, "track duplication failed");
+    auto* result = new juce::DynamicObject();
+    result->setProperty("trackId", id);
+    return HandlerResult::ok(juce::var(result));
+}
+
 HandlerResult routingListEndpoints(MagdaApi& api, const juce::var&, const RequestContext&) {
     std::vector<juce::var> endpoints;
     for (const auto& endpoint : api.tracks().getRoutingEndpoints())

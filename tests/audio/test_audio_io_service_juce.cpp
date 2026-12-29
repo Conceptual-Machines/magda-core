@@ -614,6 +614,30 @@ class AudioIOServiceTest final : public juce::UnitTest {
             rig.service->removeListener(&heard);
         }
 
+        beginTest("listeners hear mono ticks change on channels already open");
+        {
+            struct Heard final : magda::HardwareChannels::Listener {
+                void hardwareChannelsChanged() override {
+                    ++changes;
+                }
+                int changes = 0;
+            } heard;
+
+            Rig rig(std::nullopt);
+            auto settings = savedOn("Virtual", {0, 1}, {0, 1});
+            expect(rig.service->apply(settings).isEmpty());
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+
+            rig.service->addListener(&heard);
+            settings.inputMonoChannels = {0, 1};
+            expect(rig.service->apply(settings).isEmpty());
+            dispatchUntil([&heard] { return heard.changes > 0; });
+
+            expect(heard.changes > 0);
+            expect(rig.service->inputs().mono == channels({0, 1}));
+            rig.service->removeListener(&heard);
+        }
+
         beginTest("chosen inputs and an undecided microphone open nothing until it is answered");
         {
             FakePrompt prompt;

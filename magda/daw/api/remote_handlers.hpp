@@ -96,6 +96,7 @@ HandlerResult tracksCreateFromPreset(MagdaApi&, const juce::var&, const RequestC
 HandlerResult tracksApplyPreset(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult tracksUpdate(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult tracksDelete(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult tracksDuplicate(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult tracksGroup(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult tracksMove(MagdaApi&, const juce::var&, const RequestContext&);
 

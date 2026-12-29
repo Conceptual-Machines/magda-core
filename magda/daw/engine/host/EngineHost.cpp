@@ -3824,7 +3824,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         const auto enabled = hardwareInputProvider_
                                  ? std::optional<juce::BigInteger>(catalog.enabledChannels)
                                  : std::nullopt;
-        auto resolved = resolveHardwareInputs(enabled, catalog.namesByChannel, active);
+        auto resolved =
+            resolveHardwareInputs(enabled, catalog.namesByChannel, active, catalog.monoChannels);
 
         const auto changed = resolved != hardwareInputs_;
         hardwareInputs_ = std::move(resolved);

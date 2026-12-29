@@ -499,7 +499,7 @@ std::vector<RoutingEndpoint> TrackApiLive::getRoutingEndpoints() const {
             if (!activeInputs.empty())
                 add(RoutingMedia::Audio, RoutingDirection::Input, RoutingEndpointKind::Hardware,
                     "default", "Default Audio Input",
-                    std::min(2, static_cast<int>(activeInputs.size())));
+                    stereoPairs(inputs.open, inputs.mono).empty() ? 1 : 2);
             const auto inputRoute = [&](int channel) {
                 const auto found = inputs.routeNames.find(channel);
                 return found != inputs.routeNames.end() ? found->second
@@ -509,17 +509,15 @@ std::vector<RoutingEndpoint> TrackApiLive::getRoutingEndpoints() const {
                 return channel < inputs.channelNames.size() ? inputs.channelNames[channel]
                                                             : "Input " + juce::String(channel + 1);
             };
-            for (std::size_t index = 0; index < activeInputs.size(); ++index) {
-                const auto channel = activeInputs[index];
+            const auto inputPairs = stereoPairs(inputs.open, inputs.mono);
+            for (const auto channel : activeInputs) {
                 add(RoutingMedia::Audio, RoutingDirection::Input, RoutingEndpointKind::Hardware,
                     inputRoute(channel), inputName(channel), 1);
-                if (index + 1 < activeInputs.size()) {
-                    const auto right = activeInputs[index + 1];
-                    add(RoutingMedia::Audio, RoutingDirection::Input, RoutingEndpointKind::Hardware,
-                        "stereo:" + inputRoute(channel),
-                        inputName(channel) + " + " + inputName(right), 2);
-                    ++index;
-                }
+                for (const auto& [left, right] : inputPairs)
+                    if (left == channel)
+                        add(RoutingMedia::Audio, RoutingDirection::Input,
+                            RoutingEndpointKind::Hardware, "stereo:" + inputRoute(left),
+                            inputName(left) + " + " + inputName(right), 2);
             }
 
             const auto outputs = io->outputs();

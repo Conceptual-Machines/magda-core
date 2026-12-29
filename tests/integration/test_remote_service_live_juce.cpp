@@ -1327,6 +1327,31 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             }
         }
 
+        beginTest("Duplicating a track copies its clips under new ids, and undo removes it");
+        {
+            Fixture fixture;
+            auto& clips = ClipManager::getInstance();
+            const auto created =
+                fixture.run("tracks.create", object({{"name", "Bass"}, {"type", "audio"}}));
+            expect(created.ok);
+            const auto sourceId = static_cast<TrackId>(static_cast<int>(created.result["id"]));
+            const auto clipId = clips.createMidiClipBeats(sourceId, 0.0, 4.0);
+
+            const auto duplicated =
+                fixture.run("tracks.duplicate", object({{"trackId", static_cast<int>(sourceId)}}));
+            expect(duplicated.ok, duplicated.error.message);
+            const auto copyId =
+                static_cast<TrackId>(static_cast<int>(duplicated.result["trackId"]));
+            expect(copyId != sourceId && TrackManager::getInstance().getTrack(copyId) != nullptr);
+            const auto copied = clips.getClipsOnTrack(copyId);
+            expect(copied.size() == 1 && copied.front() != clipId);
+
+            expect(!fixture.run("tracks.duplicate", object({{"trackId", 9999}})).ok);
+            expect(UndoManager::getInstance().undo());
+            expect(TrackManager::getInstance().getTrack(copyId) == nullptr);
+            expect(clips.getClipsOnTrack(sourceId) == std::vector<ClipId>{clipId});
+        }
+
         beginTest("A cascading write notifies every affected topic");
         {
             Fixture fixture;

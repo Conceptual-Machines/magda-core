@@ -3628,6 +3628,21 @@ OperationRegistry::OperationRegistry() {
             "required":["trackId"],"additionalProperties":false
         })json"),
         okResult);
+    add("tracks.duplicate",
+        "Duplicate a track next to it, with its clips and devices unless told to leave them out",
+        OperationAccess::Write, &handlers::tracksDuplicate, operationInputSchema(R"json({
+            "type":"object",
+            "properties":{
+                "trackId":{"type":"integer","minimum":0},
+                "content":{"type":"boolean"},
+                "devices":{"type":"boolean"}
+            },
+            "required":["trackId"],"additionalProperties":false
+        })json"),
+        operationInputSchema(R"json({
+            "type":"object","properties":{"trackId":{"type":"integer","minimum":0}},
+            "required":["trackId"],"additionalProperties":false
+        })json"));
     add("tracks.group", "Group tracks under a new group track", OperationAccess::Write,
         &handlers::tracksGroup, operationInputSchema(R"json({
             "type":"object",
