@@ -1849,6 +1849,42 @@ TEST_CASE("Changing the largest delay preserves the wrapped timeline", "[engine]
     CHECK(arrived.wrapped);
 }
 
+TEST_CASE("A longer input delay retains prior loop passes while history fills",
+          "[engine][exec][pdc]") {
+    magda::engine::InputTimeline original, replacement;
+    original.prepare(80);
+    const auto render = [](auto& timeline, int start, int count, int delay, bool wrap = false) {
+        auto block = blockAt(start, count, !wrap);
+        block.wrapped = wrap;
+        block.sampleRate = 128;
+        block.seconds = {start / 128.0, (start + count) / 128.0};
+        timeline.begin(block);
+        const auto delayed = timeline.at(block, delay);
+        timeline.end(block);
+        return delayed;
+    };
+    for (int pass = 0; pass < 5; ++pass)
+        for (int start = 256; start < 512; start += 64)
+            render(original, start, 64, 80, pass > 0 && start == 256);
+    render(original, 256, 24, 80, true);
+    replacement.prepare(160, &original);
+
+    // The original ring retained 81 samples. After 79 more, only the
+    // preceding sample used for wrap detection still predates the ring.
+    int start = 280;
+    for (const auto count : {64, 15, 1, 56}) {
+        const auto delayed = render(replacement, start, count, 160);
+        CHECK(timelineSampleOf(delayed) == start + 256 - 160);
+        CHECK(delayed.seconds.start == Catch::Approx((start + 256 - 160) / 128.0));
+        CHECK(delayed.continuous);
+        CHECK_FALSE(delayed.wrapped);
+        start += count;
+    }
+    const auto arrived = render(replacement, start, 16, 160);
+    CHECK(timelineSampleOf(arrived) == 256);
+    CHECK(arrived.wrapped);
+}
+
 TEST_CASE("Automation and transport LFOs follow each target's input latency",
           "[engine][exec][pdc][input-time]") {
     struct Probe final : EngineDevice {

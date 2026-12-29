@@ -44,6 +44,11 @@ template <typename T> class SampleHistory {
         return ring_->data[(ring_->cursor + size - samples) % size];
     }
 
+    /// Extend the oldest known value backwards. Empty histories still return T{}.
+    T pastClamped(std::size_t samples) const {
+        return ring_ ? past(std::min(samples, ring_->available)) : T{};
+    }
+
     void push(T value, int numSamples) {
         if (!ring_ || numSamples <= 0)
             return;

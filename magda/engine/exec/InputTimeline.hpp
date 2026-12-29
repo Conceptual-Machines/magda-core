@@ -41,9 +41,12 @@ class InputTimeline {
 
         auto result = block;
         const auto n = static_cast<std::size_t>(delay);
-        const auto then = history_.past(n);
+        // A longer delay can reach before the retained history. Extend the
+        // oldest cumulative offset across both reads so filling the ring
+        // neither adds earlier loop passes nor invents a wrap at its edge.
+        const auto then = history_.pastClamped(n);
         if (block.continuous || block.wrapped) {
-            const auto previous = history_.past(n + 1);
+            const auto previous = history_.pastClamped(n + 1);
             result.wrapped = then.seconds != previous.seconds || then.beats != previous.beats;
             result.continuous = !result.wrapped;
         }
