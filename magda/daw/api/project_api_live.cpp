@@ -270,6 +270,11 @@ void ProjectApiLive::setTimeSignature(int numerator, int denominator) {
     ProjectManager::getInstance().setTimeSignature(numerator, denominator);
 }
 
+void ProjectApiLive::setTimeSignatureChanges(std::vector<ProjectTimeSignatureChange> changes) {
+    // The engine follows the project itself.
+    ProjectManager::getInstance().setTimeSignatureChanges(std::move(changes));
+}
+
 void ProjectApiLive::setLoopRange(double startBeats, double endBeats) {
     if (loopRangeDispatch_) {
         loopRangeDispatch_(startBeats, endBeats);

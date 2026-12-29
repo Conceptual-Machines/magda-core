@@ -15,6 +15,7 @@
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/engine/host/EngineHost.hpp"
+#include "magda/daw/project/ProjectManager.hpp"
 
 namespace {
 
@@ -2010,5 +2011,85 @@ class EngineHostMidiRecordingTest final : public juce::UnitTest {
 };
 
 EngineHostMidiRecordingTest engineHostMidiRecordingTest;
+
+class EngineHostTimeSignatureTest final : public juce::UnitTest {
+  public:
+    EngineHostTimeSignatureTest() : juce::UnitTest("Engine Host Time Signatures", "magda") {}
+
+    void runTest() override {
+        magda::test::runWithCleanJuceState([this] { followsTimeSignatureChanges(); });
+    }
+
+  private:
+    void followsTimeSignatureChanges() {
+        beginTest("The click and the count-in follow the project's signature changes (#3858)");
+        PumpDeviceManager devices;
+        expect(devices.initialise(0, 2, nullptr, true).isEmpty(), "fake device opens");
+        if (devices.device == nullptr)
+            return;
+
+        auto& tracks = magda::TrackManager::getInstance();
+        const auto trackId = tracks.createTrack("Counted in");
+        tracks.setTrackInputMonitor(trackId, magda::InputMonitorMode::Off);
+        tracks.setTrackMidiInput(trackId, "keyboard");
+        tracks.setTrackRecordArmed(trackId, true);
+        magda::daw::engine_host::EngineHost host;
+        host.registerVirtualMidiSource("keyboard");
+        host.start(devices);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+        host.setMetronomeEnabled(true);
+
+        // At 120 bpm a callback is a fiftieth of a beat, so the half beat is the 25th. Only 6/8
+        // clicks there.
+        const auto clicksAtHalfBeat = [&] {
+            host.locateBeat(8.0);
+            host.play();
+            bool clicked = false;
+            for (int i = 0; i < 32; ++i) {
+                devices.device->pump();
+                clicked |= i > 20 && devices.device->lastMagnitude > 0.01f;
+            }
+            host.stopPlaying();
+            devices.device->pump();
+            return clicked;
+        };
+        const auto countInCallbacks = [&](double startBeat) {
+            expect(host.startMidiRecording(startBeat), "recording starts");
+            int callbacks = 0;
+            do {
+                devices.device->pump();
+                ++callbacks;
+            } while (callbacks < 400 && host.positionBeats() <= startBeat);
+            host.stopMidiRecording();
+            host.stopPlaying();
+            devices.device->pump();
+            return callbacks;
+        };
+
+        auto& project = magda::ProjectManager::getInstance();
+        expect(!clicksAtHalfBeat(), "4/4 is silent on the half beat");
+        project.setTimeSignatureChanges({{3, 6, 8}});  // at beat eight
+        expect(clicksAtHalfBeat(), "6/8 clicks on it");
+
+        host.setCountInMode(1);
+        expectWithinAbsoluteError(countInCallbacks(8.0), 200, 3, "a bar of 4/4 leads into bar 3");
+        expectWithinAbsoluteError(countInCallbacks(11.0), 150, 3, "a bar of 6/8 leads into bar 4");
+        host.setCountInMode(2);
+        expectWithinAbsoluteError(countInCallbacks(11.0), 350, 3, "one of each across the change");
+
+        project.setTimeSignatureChanges({});
+        expect(!clicksAtHalfBeat(), "4/4 again without the change");
+
+        project.setTimeSignatureChanges({{3, 6, 8}});
+        project.newProject(magda::ProjectManager::UnsavedChangesPolicy::Discard);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+        expect(!clicksAtHalfBeat(), "a new project does not keep the last one's changes");
+
+        host.stop();
+        devices.closeAudioDevice();
+    }
+};
+
+EngineHostTimeSignatureTest engineHostTimeSignatureTest;
 
 }  // namespace

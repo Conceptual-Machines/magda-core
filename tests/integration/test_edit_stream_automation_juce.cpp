@@ -52,6 +52,9 @@ juce::String snapshot(MagdaApi& api) {
     const auto& info = api.project().getCurrentProjectInfo();
     out.add(juce::String(info.tempo) + " " + juce::String(info.timeSignatureNumerator) + "/" +
             juce::String(info.timeSignatureDenominator));
+    for (const auto& change : info.timeSignatureChanges)
+        out.add(juce::String(change.bar) + " " + juce::String(change.numerator) + "/" +
+                juce::String(change.denominator));
     return out.joinIntoString("\n");
 }
 
@@ -191,6 +194,8 @@ class EditStreamAutomationTest final : public juce::UnitTest {
                    .ok);
         fixture.run("project.setTempo", object({{"tempo", 120.0}}));
         fixture.run("project.setTimeSignature", object({{"numerator", 4}, {"denominator", 4}}));
+        fixture.run("project.setTimeSignatureChanges",
+                    object({{"changes", juce::Array<juce::var>{}}}));
 
         fixture.service.edits().settle();
         mark = static_cast<juce::int64>(fixture.service.currentRevision());
@@ -272,6 +277,9 @@ class EditStreamAutomationTest final : public juce::UnitTest {
         run("markers.delete", object({{"id", fixture.api.project().getMarkers().front().id}}));
         run("project.setTempo", object({{"tempo", 96.0}}));
         run("project.setTimeSignature", object({{"numerator", 3}, {"denominator", 4}}));
+        const auto change = object({{"bar", 5}, {"numerator", 6}, {"denominator", 8}});
+        run("project.setTimeSignatureChanges",
+            object({{"changes", juce::Array<juce::var>{change}}}));
 
         exec(std::make_unique<DeleteAutomationLaneCommand>(clipLane));
         expect(automation.getLane(clipLane) == nullptr);

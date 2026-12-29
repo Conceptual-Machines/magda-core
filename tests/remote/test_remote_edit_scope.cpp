@@ -8,6 +8,7 @@
 #include "MockMagdaApi.hpp"
 #include "magda/daw/api/remote_edit_scope.hpp"
 #include "magda/daw/api/remote_edit_stream.hpp"
+#include "magda/daw/api/remote_handlers.hpp"
 #include "magda/daw/api/remote_project_commands.hpp"
 #include "magda/daw/core/AutomationCommands.hpp"
 #include "magda/daw/core/AutomationManager.hpp"
@@ -229,6 +230,45 @@ TEST_CASE("Undoing a time signature keeps a tempo followed since (#3845)", "[rem
     checkMeter(start.numerator + 1);
     REQUIRE(undo.undo());
     checkMeter(start.numerator);
+}
+
+TEST_CASE("Time signature changes are one step that undo reverts (#3858)", "[remote][edits]") {
+    using Changes = std::vector<ProjectTimeSignatureChange>;
+    ScopeFixture fixture;
+    test::MockMagdaApi api;
+    auto& project = api.project();
+    const auto current = [&] { return project.getCurrentProjectInfo().timeSignatureChanges; };
+    const Changes before{{5, 3, 4}}, after{{5, 6, 8}, {9, 4, 4}};
+    project.setTimeSignatureChanges(before);
+
+    // Given out of order, kept in bar order.
+    const auto& step = fixture.run(std::make_unique<remote::SetTimeSignatureChangesCommand>(
+        project, Changes{after[1], after[0]}));
+    CHECK(current() == after);
+    CHECK(step.scope.projectWide);
+    REQUIRE(step.operations.size() == 1);
+    CHECK(step.operations[0].method == "project.setTimeSignatureChanges");
+
+    // Each published form does on another copy what the step did here.
+    test::MockMagdaApi copy;
+    const auto apply = [&](const juce::var& params) {
+        return remote::handlers::projectSetTimeSignatureChanges(copy, params, {});
+    };
+    REQUIRE_FALSE(apply(step.operations[0].params).failed());
+    CHECK(copy.project().getCurrentProjectInfo().timeSignatureChanges == after);
+    REQUIRE_FALSE(apply(step.inverse[0].params).failed());
+    CHECK(copy.project().getCurrentProjectInfo().timeSignatureChanges == before);
+
+    auto twice = juce::JSON::parse(R"({"changes":[{"bar":3,"numerator":3,"denominator":4},
+                                                  {"bar":3,"numerator":4,"denominator":4}]})");
+    CHECK(apply(twice).failed());
+    CHECK(copy.project().getCurrentProjectInfo().timeSignatureChanges == before);
+
+    auto& undo = UndoManager::getInstance();
+    REQUIRE(undo.undo());
+    CHECK(current() == before);
+    REQUIRE(undo.redo());
+    CHECK(current() == after);
 }
 
 TEST_CASE("Master, routing and unattributable operations are project-wide (#3561)",

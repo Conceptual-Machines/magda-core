@@ -3201,6 +3201,41 @@
             },
             "hasSaveTarget": {
               "type": "boolean"
+            },
+            "timeSignatureChanges": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "bar": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 2147483647
+                  },
+                  "numerator": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 32
+                  },
+                  "denominator": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32
+                    ]
+                  }
+                },
+                "required": [
+                  "bar",
+                  "numerator",
+                  "denominator"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -3218,7 +3253,8 @@
             "loopStartBeats",
             "loopEndBeats",
             "dirty",
-            "hasSaveTarget"
+            "hasSaveTarget",
+            "timeSignatureChanges"
           ],
           "additionalProperties": false
         }
@@ -3341,6 +3377,41 @@
             },
             "hasSaveTarget": {
               "type": "boolean"
+            },
+            "timeSignatureChanges": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "bar": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 2147483647
+                  },
+                  "numerator": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 32
+                  },
+                  "denominator": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32
+                    ]
+                  }
+                },
+                "required": [
+                  "bar",
+                  "numerator",
+                  "denominator"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -3358,7 +3429,8 @@
             "loopStartBeats",
             "loopEndBeats",
             "dirty",
-            "hasSaveTarget"
+            "hasSaveTarget",
+            "timeSignatureChanges"
           ],
           "additionalProperties": false
         }
@@ -3481,6 +3553,41 @@
             },
             "hasSaveTarget": {
               "type": "boolean"
+            },
+            "timeSignatureChanges": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "bar": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 2147483647
+                  },
+                  "numerator": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 32
+                  },
+                  "denominator": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32
+                    ]
+                  }
+                },
+                "required": [
+                  "bar",
+                  "numerator",
+                  "denominator"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -3498,7 +3605,8 @@
             "loopStartBeats",
             "loopEndBeats",
             "dirty",
-            "hasSaveTarget"
+            "hasSaveTarget",
+            "timeSignatureChanges"
           ],
           "additionalProperties": false
         }
@@ -3847,6 +3955,41 @@
             },
             "hasSaveTarget": {
               "type": "boolean"
+            },
+            "timeSignatureChanges": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "bar": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 2147483647
+                  },
+                  "numerator": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 32
+                  },
+                  "denominator": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32
+                    ]
+                  }
+                },
+                "required": [
+                  "bar",
+                  "numerator",
+                  "denominator"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -3864,7 +4007,8 @@
             "loopStartBeats",
             "loopEndBeats",
             "dirty",
-            "hasSaveTarget"
+            "hasSaveTarget",
+            "timeSignatureChanges"
           ],
           "additionalProperties": false
         }
@@ -4198,6 +4342,41 @@
             },
             "hasSaveTarget": {
               "type": "boolean"
+            },
+            "timeSignatureChanges": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "bar": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 2147483647
+                  },
+                  "numerator": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 32
+                  },
+                  "denominator": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32
+                    ]
+                  }
+                },
+                "required": [
+                  "bar",
+                  "numerator",
+                  "denominator"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -4215,7 +4394,8 @@
             "loopStartBeats",
             "loopEndBeats",
             "dirty",
-            "hasSaveTarget"
+            "hasSaveTarget",
+            "timeSignatureChanges"
           ],
           "additionalProperties": false
         }
@@ -4355,6 +4535,41 @@
             },
             "hasSaveTarget": {
               "type": "boolean"
+            },
+            "timeSignatureChanges": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "bar": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 2147483647
+                  },
+                  "numerator": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 32
+                  },
+                  "denominator": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32
+                    ]
+                  }
+                },
+                "required": [
+                  "bar",
+                  "numerator",
+                  "denominator"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -4372,7 +4587,8 @@
             "loopStartBeats",
             "loopEndBeats",
             "dirty",
-            "hasSaveTarget"
+            "hasSaveTarget",
+            "timeSignatureChanges"
           ],
           "additionalProperties": false
         }
@@ -4504,6 +4720,41 @@
             },
             "hasSaveTarget": {
               "type": "boolean"
+            },
+            "timeSignatureChanges": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "bar": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 2147483647
+                  },
+                  "numerator": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 32
+                  },
+                  "denominator": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32
+                    ]
+                  }
+                },
+                "required": [
+                  "bar",
+                  "numerator",
+                  "denominator"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -4521,7 +4772,8 @@
             "loopStartBeats",
             "loopEndBeats",
             "dirty",
-            "hasSaveTarget"
+            "hasSaveTarget",
+            "timeSignatureChanges"
           ],
           "additionalProperties": false
         }
@@ -61157,6 +61409,96 @@
       "x-transport-scoped": false
     },
     {
+      "name": "project.setTimeSignatureChanges",
+      "summary": "Set the time signature changes after bar 1, each on a bar line, replacing all of them",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "changes",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "maxItems": 4096,
+            "items": {
+              "type": "object",
+              "properties": {
+                "bar": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 1000000
+                },
+                "numerator": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16
+                },
+                "denominator": {
+                  "type": "integer",
+                  "enum": [
+                    1,
+                    2,
+                    4,
+                    8,
+                    16
+                  ]
+                }
+              },
+              "required": [
+                "bar",
+                "numerator",
+                "denominator"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "accepted": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "accepted"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "write",
+      "x-required-scope": "edit",
+      "x-transport-scoped": false
+    },
+    {
       "name": "proposals.propose",
       "summary": "Propose batch.apply steps for the user to apply or decline; nothing changes until they apply it, as one undo step under your name. One proposal waits at a time",
       "paramStructure": "by-name",
@@ -71152,6 +71494,7 @@
                     "master.update",
                     "project.setTempo",
                     "project.setTimeSignature",
+                    "project.setTimeSignatureChanges",
                     "racks.remove",
                     "chains.remove",
                     "chains.update",

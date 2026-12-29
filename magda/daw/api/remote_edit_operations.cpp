@@ -338,6 +338,19 @@ constexpr const char* kMarkersSetAllInputSchema = R"json({
     "required":["markers"],"additionalProperties":false
 })json";
 
+constexpr const char* kProjectSetTimeSignatureChangesInputSchema = R"json({
+    "type":"object","properties":{
+        "changes":{"type":"array","maxItems":4096,"items":{"type":"object",
+            "properties":{
+                "bar":{"type":"integer","minimum":2,"maximum":1000000},
+                "numerator":{"type":"integer","minimum":1,"maximum":16},
+                "denominator":{"type":"integer","enum":[1,2,4,8,16]}
+            },
+            "required":["bar","numerator","denominator"],"additionalProperties":false}}
+    },
+    "required":["changes"],"additionalProperties":false
+})json";
+
 constexpr const char* kTracksSetLayoutInputSchema = R"json({
     "type":"object","properties":{
         "tracks":{"type":"array","maxItems":4096,"items":{"type":"object",
@@ -1245,6 +1258,9 @@ void addEditStreamOperations(const EditOperationRegistrar& registrar) {
             kSessionSetScenesInputSchema);
     addEdit("markers.setAll", "Set the timeline markers, with their ids", &handlers::markersSetAll,
             kMarkersSetAllInputSchema);
+    addEdit("project.setTimeSignatureChanges",
+            "Set the time signature changes after bar 1, each on a bar line, replacing all of them",
+            &handlers::projectSetTimeSignatureChanges, kProjectSetTimeSignatureChangesInputSchema);
 }
 
 }  // namespace magda::remote

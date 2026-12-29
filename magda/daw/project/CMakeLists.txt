@@ -19,6 +19,7 @@ target_sources(magda_daw PRIVATE
     serialization/ProjectMigration.cpp
     # Headers (listed for IDE visibility)
     MarkerEditForm.hpp
+    TimeSignatureEditForm.hpp
     ProjectInfo.hpp
     ProjectManager.hpp
     MediaCollector.hpp

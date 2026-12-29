@@ -1494,6 +1494,25 @@ HandlerResult projectSetTimeSignature(MagdaApi& api, const juce::var& input,
     return HandlerResult::ok(projectStatus(api.project()));
 }
 
+HandlerResult projectSetTimeSignatureChanges(MagdaApi& api, const juce::var& input,
+                                             const RequestContext&) {
+    std::vector<ProjectTimeSignatureChange> changes;
+    for (const auto& item : *input["changes"].getArray()) {
+        const int bar = readInt(item, "bar");
+        if (std::ranges::contains(changes, bar, &ProjectTimeSignatureChange::bar))
+            return HandlerResult::fail(ErrorCode::ValidationFailed,
+                                       "bar " + juce::String(bar) + " is listed twice");
+        changes.push_back({bar, readInt(item, "numerator"), readInt(item, "denominator")});
+    }
+    auto* result = new juce::DynamicObject();
+    result->setProperty("accepted", true);
+    changes = normalizedTimeSignatureChanges(std::move(changes));
+    if (changes == api.project().getCurrentProjectInfo().timeSignatureChanges)
+        return HandlerResult::unchanged(result);
+    runCommand<SetTimeSignatureChangesCommand>(api, api.project(), std::move(changes));
+    return HandlerResult::ok(result);
+}
+
 HandlerResult projectSetLoopRange(MagdaApi& api, const juce::var& input, const RequestContext&) {
     const auto startBeats = readDouble(input, "startBeat");
     const auto endBeats = readDouble(input, "endBeat");

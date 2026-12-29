@@ -26,6 +26,7 @@
 #include "../../core/TrackManager.hpp"
 #include "../../core/ViewModeState.hpp"
 #include "../ProjectManager.hpp"
+#include "../TimeSignatureEditForm.hpp"
 #include "DawProjectArchive.hpp"
 #include "JsonReader.hpp"
 #include "JsonWriter.hpp"
@@ -500,6 +501,15 @@ void ProjectSerializer::readProjectSettings(const ser::ObjectReader& in, Project
     } else if (in.has("timeSignature")) {
         in.fail("timeSignature", "expected a numerator and a denominator");
     }
+    info.timeSignatureChanges.clear();
+    in.forEachObject("timeSignatureChanges", [&info](const ser::ObjectReader& item) {
+        ProjectTimeSignatureChange change;
+        if (item.required("bar", change.bar) && item.required("numerator", change.numerator) &&
+            item.required("denominator", change.denominator))
+            info.timeSignatureChanges.push_back(change);
+    });
+    info.timeSignatureChanges =
+        normalizedTimeSignatureChanges(std::move(info.timeSignatureChanges));
     in.required("projectLength", info.projectLength);
     in.optional("sampleRate", info.sampleRate);
     info.timelineLengthBars = creationSettings.timelineLengthBars;
@@ -650,6 +660,9 @@ juce::var ProjectSerializer::serializeProject(const ProjectInfo& info,
     timeSigArray.add(info.timeSignatureNumerator);
     timeSigArray.add(info.timeSignatureDenominator);
     projectObj->setProperty("timeSignature", juce::var(timeSigArray));
+    if (!info.timeSignatureChanges.empty())
+        projectObj->setProperty("timeSignatureChanges",
+                                timeSignatureChangesJson(info.timeSignatureChanges));
 
     projectObj->setProperty("projectLength", info.projectLength);
     projectObj->setProperty("sampleRate", info.sampleRate);

@@ -795,6 +795,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         ClipManager::getInstance().addListener(this);
         MidiEventGenerators::getInstance().addChangeListener(this);
         ProjectManager::getInstance().addListener(this);
+        followTimeSignatureChanges();
         BindingRegistry::getInstance().addListener(this);
         SelectionManager::getInstance().addListener(this);
         devices_->addAudioCallback(this);
@@ -2252,6 +2253,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         std::ranges::sort(devices);
         devices.erase(std::unique(devices.begin(), devices.end()), devices.end());
 
+        const auto startBeat = positionBeat ? *positionBeat : positionBeats();
         std::vector<TrackId> launched;
         {
             std::optional<double> due;
@@ -2259,14 +2261,14 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                 const auto sync = session_->syncPoint();
                 due = wasPlaying.value_or(request_.playing)
                           ? sync.monotonicAt(*dueBeat)
-                          : sync.monotonicBeat + countInBeats() +
+                          : sync.monotonicBeat + countInBeats(startBeat) +
                                 (*dueBeat - positionBeat.value_or(0.0));
             } else if (wasPlaying.value_or(request_.playing)) {
                 const auto sync = session_->syncPoint();
                 const auto period = launchBeatsPerBar();
                 const auto boundary = std::floor(sync.beat / period + 1.0) * period;
                 due = sync.monotonicAt(boundary);
-            } else if (const auto countIn = countInBeats(); countIn > 0.0) {
+            } else if (const auto countIn = countInBeats(startBeat); countIn > 0.0) {
                 // The count-in holds the cursor but not the monotonic count, so
                 // it ends that many beats past where the count stands now.
                 due = session_->syncPoint().monotonicBeat + countIn;
@@ -2319,7 +2321,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
             publishRequest({.playing = true,
                             .locate = positionBeat.has_value(),
                             .positionBeat = positionBeat.value_or(0.0),
-                            .countInBeats = countInBeats()});
+                            .countInBeats = countInBeats(startBeat)});
     }
 
     /// When a take of another track's MIDI is settled: a publish has yet to make or drop its route.
@@ -2550,7 +2552,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
             publishRequest({.playing = true,
                             .locate = true,
                             .positionBeat = positionBeat,
-                            .countInBeats = countInBeats()});
+                            .countInBeats = countInBeats(positionBeat)});
         return true;
     }
 
@@ -2853,6 +2855,13 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     /// Before the first publish reads the loaded model.
     void projectOpened(const ProjectInfo&) override {
         unfreezeTracksWithoutFiles();
+        followTimeSignatureChanges();
+    }
+    void projectClosed() override {
+        followTimeSignatureChanges();
+    }
+    void projectPropertiesChanged() override {
+        followTimeSignatureChanges();
     }
 
     /// What live playback compiles: the model, with each frozen track playing its file, or only
@@ -3034,15 +3043,20 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         return static_cast<double>(numerator_) * 4.0 / static_cast<double>(denominator_);
     }
 
-    /// The count-in in the clock's quarter-note beats. A beat of the count is
-    /// the signature's, so 6/8 counts in eighths.
-    double countInBeats() const {
-        const auto beat = 4.0 / static_cast<double>(denominator_);
+    /// The count-in to @p startBeat in the clock's quarter-note beats. It runs over the bars
+    /// before the start, so it counts in their signature: 6/8 counts in eighths.
+    double countInBeats(double startBeat) const {
+        constexpr double kInside = 1.0e-6;
+        const auto before = map_.barsAndBeatsAt(startBeat - kInside);
+        const auto bar = beatsPerBar(before.numerator, before.denominator);
+        const auto beat = signatureBeatLength(before.denominator);
         switch (countInMode_) {
             case 1:
-                return launchBeatsPerBar();
-            case 2:
-                return 2.0 * launchBeatsPerBar();
+                return bar;
+            case 2: {
+                const auto first = map_.barsAndBeatsAt(startBeat - bar - kInside);
+                return bar + beatsPerBar(first.numerator, first.denominator);
+            }
             case 3:
                 return 2.0 * beat;
             case 4:
@@ -4074,7 +4088,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     /** @brief Bake the map again, after anything it is baked from moves. */
     void refreshTempoMap() {
         map_ = tempoMapFor(laneFollowed_ ? laneChanges_ : std::vector<engine::TempoChange>{},
-                           bpm_ * tempoNudge_, numerator_, denominator_);
+                           bpm_ * tempoNudge_,
+                           timeSignaturesFor(numerator_, denominator_, signatureChanges_));
         phaseQuantum_.store(numerator_ * 4.0 / denominator_, std::memory_order_relaxed);
     }
 
@@ -4093,6 +4108,28 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         refreshTempoMap();
         publishTransport();
         publishClips();
+        if (resume)
+            resumeRecording();
+    }
+
+    /** @brief Follow the project's time signature changes (#3858). */
+    void followTimeSignatureChanges() {
+        const auto& changes =
+            ProjectManager::getInstance().getCurrentProjectInfo().timeSignatureChanges;
+        if (changes == signatureChanges_)
+            return;
+
+        const auto resume = arrangementRecording_;
+        stopRecording();
+        signatureChanges_ = changes;
+        refreshTempoMap();
+        publishTransport();
+        // A clip's time bend cycles by the bar it starts in. Asked for rather than published here:
+        // a project that is opening has no plan for its tracks yet.
+        wantClips();
+        // It hears of a project change before this host does.
+        if (araTracks_ != nullptr)
+            araTracks_->tempoMapChanged();
         if (resume)
             resumeRecording();
     }
@@ -4763,6 +4800,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     double tempoNudge_ = 1.0;
     int numerator_ = 4;
     int denominator_ = 4;
+    /// The project's changes after bar 1.
+    std::vector<ProjectTimeSignatureChange> signatureChanges_;
     int countInMode_ = 0;
 
     /// The three above, baked. Cached rather than rebuilt per read: everything

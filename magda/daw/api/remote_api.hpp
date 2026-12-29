@@ -16,6 +16,7 @@
 #include "../core/ClipTypes.hpp"
 #include "../core/ParameterInfo.hpp"
 #include "../core/TypeIds.hpp"
+#include "../project/ProjectInfo.hpp"
 #include "remote_scopes.hpp"
 
 namespace magda {
@@ -169,6 +170,8 @@ struct ProjectDto {
     double loopEndBeats = 0.0;
     bool dirty = false;
     bool hasSaveTarget = false;
+    /// After bar 1, in bar order (#3858).
+    std::vector<ProjectTimeSignatureChange> timeSignatureChanges;
 
     bool operator==(const ProjectDto&) const = default;
 };

@@ -366,6 +366,7 @@ ProjectDto makeProjectDto(const ProjectInfo& project, bool open, bool dirty, boo
     dto.loopEndBeats = project.loopEndBeats;
     dto.dirty = dirty;
     dto.hasSaveTarget = hasSaveTarget;
+    dto.timeSignatureChanges = project.timeSignatureChanges;
     return dto;
 }
 

@@ -183,8 +183,9 @@ class StubUndoApi : public UndoApi {
 
     void executeCommand(std::unique_ptr<UndoableCommand> command) override {
         ++executeCalls;
-        // The meter command acts on the mock's project facade alone, so it can run.
-        if (dynamic_cast<remote::SetProjectMeterCommand*>(command.get()) != nullptr)
+        // The meter commands act on the mock's project facade alone, so they can run.
+        if (dynamic_cast<remote::SetProjectMeterCommand*>(command.get()) != nullptr ||
+            dynamic_cast<remote::SetTimeSignatureChangesCommand*>(command.get()) != nullptr)
             command->execute();
         commands.push_back(std::move(command));
     }
@@ -1359,6 +1360,9 @@ class MockProjectApi : public ProjectApi {
     void setTimeSignature(int numerator, int denominator) override {
         info.timeSignatureNumerator = numerator;
         info.timeSignatureDenominator = denominator;
+    }
+    void setTimeSignatureChanges(std::vector<ProjectTimeSignatureChange> changes) override {
+        info.timeSignatureChanges = normalizedTimeSignatureChanges(std::move(changes));
     }
     void setLoopRange(double startBeats, double endBeats) override {
         info.loopStartBeats = startBeats;

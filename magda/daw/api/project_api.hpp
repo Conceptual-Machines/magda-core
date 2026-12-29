@@ -81,6 +81,8 @@ class ProjectApi {
                                     ProjectFileOperationCallback onComplete) = 0;
     virtual void setTempo(double bpm) = 0;
     virtual void setTimeSignature(int numerator, int denominator) = 0;
+    /// Replace the time signature changes along the arrangement (#3858).
+    virtual void setTimeSignatureChanges(std::vector<ProjectTimeSignatureChange> changes) = 0;
     virtual void setLoopRange(double startBeats, double endBeats) = 0;
     /// The timeline markers, ordered by position (#3490).
     virtual std::vector<ProjectTimelineMarker> getMarkers() const = 0;
