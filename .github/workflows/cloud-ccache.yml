@@ -5,7 +5,8 @@ name: Cloud ccache
 # objects are keyed on the runner's paths.
 on:
   push:
-    branches: [ 'main', 'dev/**' ]
+    # The claude/ branch only tries this fix; it goes before the merge.
+    branches: [ 'main', 'dev/**', 'claude/cloud-ccache-r2' ]
     paths-ignore: [ 'lang/**', 'manual/**', 'docs/**', '**/*.md' ]
   workflow_dispatch:
 
