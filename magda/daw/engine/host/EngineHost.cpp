@@ -3057,8 +3057,10 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                 const auto first = map_.barsAndBeatsAt(startBeat - bar - kInside);
                 return bar + beatsPerBar(first.numerator, first.denominator);
             }
-            case 3:
-                return 2.0 * beat;
+            case 3: {
+                const auto first = map_.barsAndBeatsAt(startBeat - beat - kInside);
+                return beat + signatureBeatLength(first.denominator);
+            }
             case 4:
                 return beat;
             default:
@@ -4122,6 +4124,13 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         const auto resume = arrangementRecording_;
         stopRecording();
         signatureChanges_ = changes;
+        signaturesMoved();
+        if (resume)
+            resumeRecording();
+    }
+
+    /** @brief Bake and publish the bar grid again, after a signature in it changed. */
+    void signaturesMoved() {
         refreshTempoMap();
         publishTransport();
         // A clip's time bend cycles by the bar it starts in. Asked for rather than published here:
@@ -4130,8 +4139,6 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         // It hears of a project change before this host does.
         if (araTracks_ != nullptr)
             araTracks_->tempoMapChanged();
-        if (resume)
-            resumeRecording();
     }
 
     std::vector<std::string> resolveValues(const engine::RenderPlan& plan,
@@ -5334,8 +5341,7 @@ void EngineHost::setTimeSignature(int numerator, int denominator) {
     impl_->stopRecording();
     impl_->numerator_ = numerator;
     impl_->denominator_ = denominator;
-    impl_->refreshTempoMap();
-    impl_->publishTransport();
+    impl_->signaturesMoved();
     if (resumeRecording) {
         impl_->resumeRecording();
     }
