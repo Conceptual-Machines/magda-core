@@ -431,6 +431,8 @@ class MidiBridge : public juce::MidiInputCallback {
     MidiEventQueue globalEventQueue_;
 
     // Shutdown guard: prevents CoreMIDI callbacks from accessing destroyed state
+    // seq_cst with activeCallbacks_, as liveSink_ is: the callback and the teardown each
+    // store, then load what the other stored (#3851).
     std::atomic<bool> isShuttingDown_{false};
     std::atomic<int> activeCallbacks_{0};
 

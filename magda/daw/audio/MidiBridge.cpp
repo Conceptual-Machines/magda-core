@@ -72,24 +72,24 @@ void MidiBridge::forgetEngine(const void* owner) {
 
 void MidiBridge::clearLiveSink(LiveMidiSink* sink) {
     auto* installed = sink;
-    if (!liveSink_.compare_exchange_strong(installed, nullptr, std::memory_order_acq_rel,
+    if (!liveSink_.compare_exchange_strong(installed, nullptr, std::memory_order_seq_cst,
                                            std::memory_order_acquire))
         return;
 
-    while (activeCallbacks_.load(std::memory_order_acquire) > 0)
+    while (activeCallbacks_.load(std::memory_order_seq_cst) > 0)
         juce::Thread::sleep(1);
 }
 
 void MidiBridge::setLiveSink(LiveMidiSink* sink) {
-    liveSink_.store(sink, std::memory_order_release);
+    liveSink_.store(sink, std::memory_order_seq_cst);
     if (sink == nullptr)
-        while (activeCallbacks_.load(std::memory_order_acquire) > 0)
+        while (activeCallbacks_.load(std::memory_order_seq_cst) > 0)
             juce::Thread::sleep(1);
 }
 
 void MidiBridge::stopAllInputs() {
     // Signal all callbacks to bail out immediately
-    isShuttingDown_.store(true, std::memory_order_release);
+    isShuttingDown_.store(true, std::memory_order_seq_cst);
 
     // Move inputs out from under the lock so we can stop/destroy outside it
     std::unordered_map<juce::String, std::unique_ptr<juce::MidiInput>> inputsToDestroy;
@@ -122,7 +122,7 @@ void MidiBridge::stopAllInputs() {
     inputsToDestroy.clear();
 
     // Wait for any in-flight callbacks that entered before shutdown flag was set
-    while (activeCallbacks_.load(std::memory_order_acquire) > 0)
+    while (activeCallbacks_.load(std::memory_order_seq_cst) > 0)
         juce::Thread::sleep(1);
 }
 
@@ -458,8 +458,8 @@ void MidiBridge::handleIncomingMidiMessage(juce::MidiInput* source,
                                            const juce::MidiMessage& message) {
     if (isShuttingDown_.load(std::memory_order_acquire))
         return;
-    activeCallbacks_.fetch_add(1, std::memory_order_acq_rel);
-    if (isShuttingDown_.load(std::memory_order_acquire)) {
+    activeCallbacks_.fetch_add(1, std::memory_order_seq_cst);
+    if (isShuttingDown_.load(std::memory_order_seq_cst)) {
         activeCallbacks_.fetch_sub(1, std::memory_order_acq_rel);
         return;
     }
@@ -501,7 +501,7 @@ void MidiBridge::handleIncomingMidiMessage(juce::MidiInput* source,
                 listener->onRawMidi(sourceDeviceId, sourceDeviceName, message);
     }
 
-    if (auto* sink = liveSink_.load(std::memory_order_acquire))
+    if (auto* sink = liveSink_.load(std::memory_order_seq_cst))
         sink->pushMidi(sourceDeviceId, message);
 
     // Push event to global queue for MIDI monitor
