@@ -307,6 +307,9 @@ with `validation_failed` when the layout misses or repeats a track, a parent is
 not a group, a parent's `childIds` and its children's `parentId` disagree, or a
 track is its own ancestor. Duplicating a track, creating a track with a device
 and adding the chord track publish the `tracks.restore` of what they made.
+`tracks.duplicate` duplicates `trackId` next to it and returns the new
+`trackId`; `content: false` leaves out its clips and `devices: false` its
+devices.
 
 `tracks.setEnabled` switches a track on or off by `trackId` and `enabled`;
 switching on a track that holds a device this build cannot load fails with
