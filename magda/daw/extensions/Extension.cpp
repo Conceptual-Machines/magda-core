@@ -3,6 +3,7 @@
 
 #include "extensions/Extension.hpp"
 
+#include "extensions/LinkRouter.hpp"
 #include "project/VersionHistory.hpp"
 #include "version.hpp"
 
@@ -72,6 +73,7 @@ void destroyExtensions() {
     if (reg.started)
         for (auto it = reg.instances.rbegin(); it != reg.instances.rend(); ++it)
             (*it)->onShutdown();
+    LinkRouter::getInstance().reset();
     while (!reg.instances.empty())
         reg.instances.pop_back();
     reg.edition.reset();

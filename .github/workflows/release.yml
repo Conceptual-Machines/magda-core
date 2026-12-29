@@ -1285,10 +1285,10 @@ jobs:
           "[Desktop Entry]" \
           "Type=Application" \
           "Name=MAGDA" \
-          "Exec=MAGDA %f" \
+          "Exec=MAGDA %u" \
           "Icon=magda" \
           "Categories=AudioVideo;Audio;" \
-          "MimeType=application/x-magda-project;" \
+          "MimeType=application/x-magda-project;x-scheme-handler/magda;" \
           "Comment=MAGDA Digital Audio Workstation" \
           > "$APPDIR/usr/share/applications/magda.desktop"
 

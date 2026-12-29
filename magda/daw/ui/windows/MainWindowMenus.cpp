@@ -441,9 +441,12 @@ void MainWindow::finishMissingMediaRecovery(const juce::String& message, std::ui
                                  });
 }
 
-void MainWindow::openProjectFile(const juce::File& file) {
-    if (!file.existsAsFile())
+void MainWindow::openProjectFile(const juce::File& file, std::function<void()> onFinished) {
+    if (!file.existsAsFile()) {
+        if (onFinished)
+            onFinished();
         return;
+    }
 
     if (mainComponent)
         mainComponent->showLoadingMessage(trEllipsis("dialogs.loading_project"));
@@ -462,9 +465,14 @@ void MainWindow::openProjectFile(const juce::File& file) {
                                    info.timelineLengthBars);
             safeThis->mainComponent->mainView->applyInitialZoomForProject(info);
         },
-        [safeThis, file](bool success, const juce::String& error) {
+        [safeThis, file, onFinished = std::move(onFinished)](bool success,
+                                                             const juce::String& error) {
             if (!safeThis)
                 return;
+            const juce::ScopeGuard finished{[&] {
+                if (onFinished)
+                    onFinished();
+            }};
             if (safeThis->mainComponent)
                 safeThis->mainComponent->hideLoadingMessage();
 

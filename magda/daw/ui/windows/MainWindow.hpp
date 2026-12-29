@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -72,8 +73,12 @@ class MainWindow : public juce::DocumentWindow,
 
     void timerCallback() override;
 
-    /** Open a .mgd project file (used by menu, command line, and OS file association). */
-    void openProjectFile(const juce::File& file);
+    /**
+     * @brief Open a .mgd project file (used by menu, command line, and OS file association).
+     *
+     * Loads in the background; @p onFinished runs whether or not it opened.
+     */
+    void openProjectFile(const juce::File& file, std::function<void()> onFinished = {});
 
     /** Restore a selected recovery snapshot as the current project. */
     bool recoverProject(const RecoveryEntry& entry);
