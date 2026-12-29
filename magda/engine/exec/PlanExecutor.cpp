@@ -436,6 +436,7 @@ void PlanExecutor::reset() {
     for (auto& side : paramSides_) {
         side.times.clear();
         side.timeline.prepare(0);
+        side.randomHistory.clear();
         side.delayed.prepare(0);
     }
     latencySamples_ = 0;
@@ -1056,21 +1057,40 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
     }
     for (const auto& entry : clocks)
         inputDelays_.push_back(entry.first);
-    for (auto& side : paramSides_) {
+    const bool carryTime =
+        previous && previous != this && previous->context_.sampleRate == context.sampleRate;
+    for (std::size_t s = 0; s < paramSides_.size(); ++s) {
+        auto& side = paramSides_[s];
         side.times.resize(clocks.size() + 1);
         if (clocks.empty())
             continue;
-        side.timeline.prepare(clocks.rbegin()->first);
-        if (params != nullptr)
+        const auto maxDelay = clocks.rbegin()->first;
+        side.timeline.prepare(maxDelay, carryTime ? &previous->paramSides_[s].timeline : nullptr);
+        if (params != nullptr) {
             side.delayed.prepare(params->size());
+            side.randomHistory.resize(params->modifiers.size());
+            // Both sides share each walk, just as ModRuntime does. Only the
+            // side owning the modifier in this epoch writes its history.
+            const auto* source = s != 0      ? &paramSides_[0]
+                                 : carryTime ? &previous->paramSides_[0]
+                                             : nullptr;
+            for (std::size_t m = 0; m < params->modifiers.size(); ++m) {
+                const auto& mod = params->modifiers[m];
+                if (mod.kind != ModKind::Random)
+                    continue;
+                const auto old = source ? source->mods.indexOf(mod.key) : -1;
+                const auto* history =
+                    old >= 0 && static_cast<std::size_t>(old) < source->randomHistory.size()
+                        ? &source->randomHistory[old]
+                        : nullptr;
+                side.randomHistory[m].prepare(maxDelay, history);
+            }
+        }
         for (const auto& [delay, index] : clocks) {
             auto& time = side.times[index];
             time.delay = delay;
-            if (params == nullptr)
-                continue;
-            time.modulation.resize(params->modifiers.size());
-            for (std::size_t m = 0; m < time.modulation.size(); ++m)
-                seedRandom(time.modulation[m].random, ParamKeyHash{}(params->modifiers[m].key));
+            if (params != nullptr)
+                time.modulation.resize(params->modifiers.size());
         }
     }
     portSlots_ = layout.portSlots;
@@ -1906,6 +1926,23 @@ void PlanExecutor::resolveParameters(const PlanValues& values, const BlockInfo& 
                           order, moving);
         if (block.numSamples <= 0)
             continue;
+        // A walk depends on the draws it has already taken. Read its actual
+        // output before writing this block, including for sub-block delays.
+        for (const auto& step : moving) {
+            if (step.kind != ParamStep::Kind::Modifier || side.randomHistory.empty())
+                continue;
+            const auto i = step.index;
+            const auto& mod = table->modifiers[i];
+            if (mod.kind != ModKind::Random)
+                continue;
+            auto& history = side.randomHistory[i];
+            const auto value = side.mods.value(i);
+            if (mod.random.sync == ModSync::Transport)
+                for (auto& time : side.times)
+                    if (time.delay > 0)
+                        time.modulation[i].value = history.past(time.delay, value);
+            history.push(value, block.numSamples);
+        }
         for (auto& time : side.times) {
             if (time.delay == 0)
                 continue;

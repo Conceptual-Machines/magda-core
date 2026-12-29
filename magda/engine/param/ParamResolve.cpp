@@ -613,9 +613,7 @@ void resolveInputParams(const ParamTable& table, ResolvedParams& out, ResolvedPa
                 local.value = advanceLfo(local.lfo, settings, table.modCurveFor(i), clock, timing);
                 local.active = true;
             } else if (mod.kind == ModKind::Random && mod.random.sync == ModSync::Transport) {
-                auto settings = mod.random;
-                settings.rate = rateFor(scratch, mod);
-                local.value = advanceRandom(local.random, settings, clock, timing);
+                // The executor sampled this walk's history before the resolve.
                 local.active = true;
             }
             continue;

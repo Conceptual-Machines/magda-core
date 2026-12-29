@@ -1068,6 +1068,7 @@ class PlanExecutor {
      */
     struct ParamSide {
         InputTimeline timeline;
+        std::vector<SampleHistory<float>> randomHistory;
         std::vector<InputTime> times;
         ResolvedParams delayed;
 

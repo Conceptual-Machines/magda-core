@@ -1810,13 +1810,43 @@ TEST_CASE("Devices read the song position of their input audio",
         CHECK(timelineSampleOf(probe.seen) == 432);
         CHECK(probe.seen.continuous);
         CHECK_FALSE(probe.seen.wrapped);
-        harness.render(48, 288);
-        CHECK(timelineSampleOf(probe.seen) == 464);
-        harness.render(16, 336);
+        // Prepare while the old executor still owns the next 16 samples.
+        PlanExecutor replacement;
+        REQUIRE(
+            replacement
+                .prepare(harness.plan, harness.bindings, {44100, kBlockSize, 2}, &harness.executor)
+                .empty());
+        harness.render(16, 288);
+        replacement.process(harness.values, blockAt(304, 32), harness.output);
+        CHECK(timelineSampleOf(probe.seen) == 480);
+        replacement.process(harness.values, blockAt(336, 16), harness.output);
         CHECK(timelineSampleOf(probe.seen) == 256);
         CHECK(probe.seen.wrapped);
         CHECK_FALSE(probe.seen.owesPanic());
     }
+}
+
+TEST_CASE("Changing the largest delay preserves the wrapped timeline", "[engine][exec][pdc]") {
+    magda::engine::InputTimeline original, replacement;
+    original.prepare(80);
+    const auto render = [](auto& timeline, BlockInfo block) {
+        timeline.begin(block);
+        const auto delayed = timeline.at(block, 48);
+        timeline.end(block);
+        return delayed;
+    };
+    render(original, blockAt(384, 64));
+    render(original, blockAt(448, 64));
+    auto wrap = blockAt(256, 16, false);
+    wrap.wrapped = true;
+    render(original, wrap);
+    replacement.prepare(GENERATE(48, 160), &original);
+    render(original, blockAt(272, 8));
+    CHECK(timelineSampleOf(render(replacement, blockAt(280, 8))) == 488);
+    CHECK(timelineSampleOf(render(replacement, blockAt(288, 16))) == 496);
+    const auto arrived = render(replacement, blockAt(304, 16));
+    CHECK(timelineSampleOf(arrived) == 256);
+    CHECK(arrived.wrapped);
 }
 
 TEST_CASE("Automation and transport LFOs follow each target's input latency",
@@ -1839,6 +1869,19 @@ TEST_CASE("Automation and transport LFOs follow each target's input latency",
     const auto target = [](int id) {
         return ControlTarget::pluginParam(ChainNodePath::topLevelDevice(1, id), 0);
     };
+    bool random = false;
+    SECTION("one shared transport random walk across a plan swap") {
+        random = true;
+        track.mods = createDefaultMods(1);
+        auto& mod = track.mods[0];
+        mod.type = ModType::Random;
+        mod.tempoSync = true;
+        mod.syncDivision = SyncDivision::Quarter;
+        mod.randomShape = 1.0f;
+        mod.randomStepDepth = 0.8f;
+        for (int id : {6, 8})
+            mod.links.push_back(ModLink{target(id), 1.0f, false, true});
+    }
     SECTION("linear automation") {
         for (int id : {6, 8}) {
             AutomationLaneInfo lane;
@@ -1880,6 +1923,25 @@ TEST_CASE("Automation and transport LFOs follow each target's input latency",
     REQUIRE(
         harness.executor.prepare(harness.plan, harness.bindings, context, nullptr, &harness.values)
             .empty());
+    if (random) {
+        PlanExecutor replacement;
+        std::vector<float> original;
+        for (int i = 0; i < 100; ++i) {
+            if (i == 49)
+                REQUIRE(replacement
+                            .prepare(harness.plan, harness.bindings, context, &harness.executor,
+                                     &harness.values)
+                            .empty());
+            auto& executor = i < 50 ? harness.executor : replacement;
+            executor.process(harness.values, blockAt(i * 8, 8), harness.output);
+            original.push_back(before.level);
+            if (i >= 2)
+                CHECK(after.level == approx(original[i - 2]));
+        }
+        CHECK(*std::max_element(original.begin(), original.end()) >
+              *std::min_element(original.begin(), original.end()));
+        return;
+    }
     harness.render(16, 32);
     CHECK(before.level == approx(0.5f));
     CHECK(after.level == approx(0.25f));

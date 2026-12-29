@@ -404,22 +404,12 @@ std::span<const ClockCore::Segment> ClockCore::advance(const TransportSnapshot& 
         // a sample away from its start even after wrapping. That zero is what
         // routes such a loop into the fallback below rather than letting it
         // render straight through uncounted.
-        if (!continuous_)
-            sinceWrap_ = wrapped_ ? 0 : -1;
-        if (insideLoop) {
+        if (insideLoop)
             samples = std::min(samples, untilLoopEnd);
-            // One playhead per process call. Cut again when the wrap reaches
-            // each delayed input. These extra cuts are continuous for sources.
-            if (sinceWrap_ >= 0 && untilLoopEnd > 0) {
-                const auto period = sinceWrap_ + untilLoopEnd;
-                for (const int delay : inputDelays) {
-                    const auto until = delay % period - sinceWrap_;
-                    if (until > 0)
-                        samples = std::min(samples, until);
-                }
-            }
-        } else {
-            sinceWrap_ = -1;
+
+        if (!continuous_) {
+            sinceWrap_ = wrapped_ ? 0 : -1;
+            wrapPeriod_ = wrapped_ ? untilLoopEnd : 0;
         }
 
         const auto punchValid = snapshot.punch.valid();
@@ -435,6 +425,34 @@ std::span<const ClockCore::Segment> ClockCore::advance(const TransportSnapshot& 
             samples = std::min(samples, untilPunchIn);
         else if (!afterPunch && punchValid && snapshot.punch.punchOutEnabled)
             samples = std::min(samples, untilPunchOut);
+
+        // Delayed playheads may use only spare segments. Reserve the current
+        // segment, every remaining real wrap and any punch cuts on each pass.
+        // Without this, an optional cut could trigger the loop overflow recovery
+        // and move the transport even when the loop is longer than the callback.
+        if (sinceWrap_ >= 0 && wrapPeriod_ > 0 && !inputDelays.empty()) {
+            std::int64_t wraps = 0;
+            if (insideLoop && untilLoopEnd < remaining) {
+                // The loop or tempo may have changed since the last wrap.
+                // The two sample distances round separately. Reserve against
+                // the shorter possible pass so a fractional edge cannot cost a wrap.
+                const auto span = untilLoopEnd - samplesUntil(tempo, snapshot.loop.startBeat);
+                const auto period = std::max<std::int64_t>(1, span - 1);
+                wraps = 1 + (remaining - 1 - untilLoopEnd) / period;
+            }
+            const int punchCuts =
+                punchValid ? snapshot.punch.punchInEnabled + snapshot.punch.punchOutEnabled : 0;
+            const auto required = (1 + wraps) * (1 + punchCuts);
+            if (segmentCount_ + required < kMaxSegmentsPerBlock) {
+                for (const int delay : inputDelays) {
+                    // A wrap already in flight still arrives after looping is
+                    // disabled. Never schedule a new pass beyond that arrival.
+                    const auto left = delay - sinceWrap_;
+                    if (left > 0)
+                        samples = std::min(samples, 1 + (left - 1) % wrapPeriod_);
+                }
+            }
+        }
 
         // Both boundaries were just moved past if they were behind, so a whole
         // segment is left. What is not left is room to keep cutting: past the

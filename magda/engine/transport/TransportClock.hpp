@@ -159,6 +159,7 @@ class ClockCore {
 
     // Samples since the last actual wrap. Negative before the first pass.
     std::int64_t sinceWrap_ = -1;
+    std::int64_t wrapPeriod_ = 0;
     bool playing_ = false;
     double anchorSeconds_ = 0.0;
     std::int64_t samplesSinceAnchor_ = 0;

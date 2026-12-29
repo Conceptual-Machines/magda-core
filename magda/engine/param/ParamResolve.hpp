@@ -179,7 +179,6 @@ void resolveParamSteps(const ParamTable& table, ResolvedParams& out,
 /// latency. Triggered voices and free-running modulators advance only once.
 struct InputModulation {
     LfoState lfo;
-    RandomState random;
     float value = 0;
     bool active = false;
 };
