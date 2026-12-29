@@ -202,15 +202,26 @@ enum class OnCollision {
     Skip,
 };
 
+// A file added during cleanup must survive, even if the directory looked empty (#3853).
+void removeEmptyMediaFolders(const juce::File& dir) {
+    if (!dir.isDirectory() || dir.isSymbolicLink())
+        return;
+    for (const auto& child : dir.findChildFiles(juce::File::findDirectories, false))
+        removeEmptyMediaFolders(child);
+    dir.deleteFile();
+}
+
 // Move or copy every file under srcDir into dstDir, nested structure intact,
 // recording where each one landed so the references to it can follow.
-void moveMediaTree(const juce::File& srcDir, const juce::File& dstDir,
+bool moveMediaTree(const juce::File& srcDir, const juce::File& dstDir,
                    std::map<juce::String, juce::String>& moves, OnCollision onCollision,
                    ProjectManager::MediaTransfer transfer) {
     if (!srcDir.isDirectory() || srcDir == dstDir)
-        return;
+        return true;
 
-    dstDir.createDirectory();
+    if (!dstDir.createDirectory())
+        return false;
+    bool complete = true;
 
     // Snapshot the listing before moving anything — iterating a directory while
     // emptying it is not something every platform defines.
@@ -227,15 +238,17 @@ void moveMediaTree(const juce::File& srcDir, const juce::File& dstDir,
                                 : srcFile.moveFileTo(dstFile);
         if (landed)
             moves[srcFile.getFullPathName()] = dstFile.getFullPathName();
+        else
+            complete = false;
     }
 
-    if (transfer == ProjectManager::MediaTransfer::Copy)
-        return;
+    if (transfer == ProjectManager::MediaTransfer::Copy || onCollision == OnCollision::Uniquify)
+        return complete;
 
     // Only the empty skeleton is left once every file has moved out. A skipped
     // collision keeps the directory alive, and the next load tries it again.
-    if (srcDir.findChildFiles(juce::File::findFiles, true).isEmpty())
-        srcDir.deleteRecursively();
+    removeEmptyMediaFolders(srcDir);
+    return complete;
 }
 
 // Re-point everything that can name a media file — pooled clip sources, take
@@ -680,6 +693,7 @@ std::optional<ProjectManager::PendingSave> ProjectManager::prepareSave(const juc
     // Set up the target media directory before serializing so any clips that
     // point at the unsaved project's temp media folder are rewritten to the
     // durable project media folder in the saved .mgd.
+    PendingSave pending;
     auto oldMediaDir = mediaDirectory_;
     juce::String mediaDirName = actualFile.getFileNameWithoutExtension() + "_Media";
     auto targetMediaDir = actualFile.getParentDirectory().getChildFile(mediaDirName);
@@ -689,7 +703,13 @@ std::optional<ProjectManager::PendingSave> ProjectManager::prepareSave(const juc
         // No saved project names temp media, so a copy would only leave it behind.
         if (isManagedTempMediaDirectory(oldMediaDir))
             transfer = MediaTransfer::Move;
-        migrateMediaFiles(oldMediaDir, targetMediaDir, transfer);
+        pending.previousMedia = oldMediaDir;
+        pending.transfer = transfer;
+        if (!migrateMediaFiles(pending, targetMediaDir)) {
+            restoreMedia(pending);
+            lastError_ = "Could not transfer project media to " + targetMediaDir.getFullPathName();
+            return std::nullopt;
+        }
     }
     // Switched now, not at the commit: media recorded while the file is written lands with the
     // rest (#3738).
@@ -710,7 +730,6 @@ std::optional<ProjectManager::PendingSave> ProjectManager::prepareSave(const juc
     if (onBeforeSave)
         onBeforeSave();
 
-    PendingSave pending;
     pending.file = std::move(actualFile);
     pending.name = std::move(projectName);
     pending.generation = projectGeneration_;
@@ -726,7 +745,8 @@ std::optional<ProjectManager::PendingSave> ProjectManager::prepareSave(const juc
     info.version = MAGDA_VERSION;
     // A copy of its own: the writer may read it off this thread while the model moves on.
     pending.document = ProjectSerializer::serializeProject(info, pending.file).clone();
-    pending.revision = mutationRevision_;
+    pending.historyState = UndoManager::getInstance().captureSaveState();
+    pending.externalRevision = externalRevision_;
     return pending;
 }
 
@@ -745,6 +765,9 @@ bool ProjectManager::writeSave(const PendingSave& pending, juce::String& error) 
 
 bool ProjectManager::commitSave(PendingSave pending, bool written, const juce::String& error) {
     if (!written) {
+        if (pending.generation == projectGeneration_ && pending.sequence == saveSequence_ &&
+            pending.previousMedia != juce::File())
+            restoreMedia(pending);
         DBG("Failed to save project: " + error);
         lastError_ =
             "The project could not be saved. Please check disk space and file permissions.";
@@ -755,6 +778,9 @@ bool ProjectManager::commitSave(PendingSave pending, bool written, const juce::S
     if (pending.generation != projectGeneration_ || pending.sequence < committedSaveSequence_)
         return true;
     committedSaveSequence_ = pending.sequence;
+    if (pending.transfer == MediaTransfer::Move &&
+        isManagedTempMediaDirectory(pending.previousMedia))
+        removeEmptyMediaFolders(pending.previousMedia);
 
     const bool wasOpen = isProjectOpen_;
     currentProject_.filePath = pending.file.getFullPathName();
@@ -766,11 +792,11 @@ bool ProjectManager::commitSave(PendingSave pending, bool written, const juce::S
     isProjectOpen_ = true;
     if (!wasOpen)
         interactiveRecoveryAllowedForCurrentOpen_ = true;
-    // An edit made while the file was written is not in it, so the project stays dirty.
-    if (mutationRevision_ == pending.revision) {
-        clearDirty();
+    // Undo may have returned to the previous checkpoint while this write ran (#3854).
+    externalDirty_ = externalRevision_ != pending.externalRevision;
+    UndoManager::getInstance().markStateSaved(pending.historyState);
+    if (!isDirty_)
         deleteAutosaveFile();
-    }
 
     if (!wasOpen) {
         notifyProjectOpened();
@@ -1291,8 +1317,10 @@ void ProjectManager::replaceSessionScenes(std::vector<ProjectScene> scenes, Scen
 void ProjectManager::markDirty() {
     ++mutationRevision_;
     currentProject_.touch();
-    if (undoableMutationDepth_ == 0)
+    if (undoableMutationDepth_ == 0) {
+        ++externalRevision_;
         externalDirty_ = true;
+    }
     refreshDirtyState();
 }
 
@@ -1618,36 +1646,46 @@ void ProjectManager::ensureMediaSubdirectories(const juce::File& mediaRoot) {
     }
 }
 
-void ProjectManager::migrateMediaFiles(const juce::File& oldDir, const juce::File& newDir,
-                                       MediaTransfer transfer) {
-    if (!oldDir.isDirectory() || oldDir == newDir)
-        return;
-
-    // Uniquify rather than skip: the .mgd is written from the relinked model at
-    // the end of this same save, so a file that lands under a new name is
-    // recorded correctly, and nothing may be stranded in the directory being
-    // left behind.
-    std::map<juce::String, juce::String> moves;
+bool ProjectManager::migrateMediaFiles(PendingSave& pending, const juce::File& newDir) {
+    const auto transfer = [&](const char* from, const char* to) {
+        return moveMediaTree(pending.previousMedia.getChildFile(from), newDir.getChildFile(to),
+                             pending.mediaPaths, OnCollision::Uniquify, pending.transfer);
+    };
     for (const auto* subdir : kMediaSubdirs)
-        moveMediaTree(oldDir.getChildFile(subdir), newDir.getChildFile(subdir), moves,
-                      OnCollision::Uniquify, transfer);
-
-    // A Save-As from a project opened before #2170 can still be carrying the
-    // retired roots, so fold them on the way across rather than stranding them.
+        if (!transfer(subdir, subdir))
+            return false;
     for (const auto& legacy : kLegacyMediaSubdirs)
-        moveMediaTree(oldDir.getChildFile(legacy.from), newDir.getChildFile(legacy.to), moves,
-                      OnCollision::Uniquify, transfer);
+        if (!transfer(legacy.from, legacy.to))
+            return false;
 
-    relinkMediaPaths([&moves](const juce::String& path) -> juce::String {
-        const auto it = moves.find(path);
-        return it == moves.end() ? juce::String() : it->second;
+    relinkMediaPaths([&](const juce::String& path) {
+        const auto it = pending.mediaPaths.find(path);
+        return it == pending.mediaPaths.end() ? juce::String() : it->second;
     });
+    return true;
+}
 
-    // Remove old temp directory if it's empty or under the temp root. A copy
-    // leaves everything it read where it was.
-    if (transfer == MediaTransfer::Move && isManagedTempMediaDirectory(oldDir)) {
-        oldDir.deleteRecursively();
+void ProjectManager::restoreMedia(const PendingSave& pending) {
+    // Only undo our own transfers. New takes made during the write keep their paths (#3855).
+    std::map<juce::String, juce::String> restore;
+    for (const auto& [from, to] : pending.mediaPaths) {
+        const juce::File source(from);
+        if (pending.transfer == MediaTransfer::Move &&
+            (source.exists() || !juce::File(to).moveFileTo(source))) {
+            // A failed rollback must still point at the surviving file (#3853).
+            restore[from] = to;
+        } else {
+            restore[to] = from;
+        }
     }
+    const bool switched = mediaDirectory_ != pending.previousMedia;
+    mediaDirectory_ = pending.previousMedia;
+    relinkMediaPaths([&](const juce::String& path) {
+        const auto it = restore.find(path);
+        return it == restore.end() ? juce::String() : it->second;
+    });
+    if (switched)
+        CompService::getInstance().rerenderPending();
 }
 
 void ProjectManager::foldLegacyMediaDirectories(const juce::File& mediaRoot) {

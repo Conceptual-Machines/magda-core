@@ -182,6 +182,12 @@ class UndoManager {
      * Record the current history state as matching the project on disk.
      */
     void markCurrentStateSaved();
+    /// Keep the serialized step reachable while a background save writes it (#3854).
+    std::uint64_t captureSaveState() {
+        mergeBarrier_ = true;
+        return currentStateId_;
+    }
+    void markStateSaved(std::uint64_t stateId);
 
     /**
      * Begin a compound operation (groups multiple commands as one undo step).
