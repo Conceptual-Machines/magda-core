@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -461,8 +462,12 @@ class ProjectManager {
         juce::File file;
         juce::String name;
         std::uint64_t generation = 0;
-        std::uint64_t revision = 0;
         std::uint64_t sequence = 0;
+        std::uint64_t historyState = 0;
+        std::uint64_t externalRevision = 0;
+        juce::File previousMedia;
+        MediaTransfer transfer = MediaTransfer::Copy;
+        std::map<juce::String, juce::String> mediaPaths;
     };
     std::optional<PendingSave> prepareSave(const juce::File& file, MediaTransfer transfer);
     static bool writeSave(const PendingSave& pending, juce::String& error);
@@ -708,8 +713,8 @@ class ProjectManager {
     /**
      * @brief Migrate media files from old directory to new, updating clip paths
      */
-    static void migrateMediaFiles(const juce::File& oldDir, const juce::File& newDir,
-                                  MediaTransfer transfer);
+    static bool migrateMediaFiles(PendingSave& pending, const juce::File& newDir);
+    void restoreMedia(const PendingSave& pending);
 
     /**
      * @brief Fold the media roots retired by #2170 into the surviving three.
@@ -721,6 +726,9 @@ class ProjectManager {
      * went away.
      */
     void foldLegacyMediaDirectories(const juce::File& mediaRoot);
+
+    // Last non-undoable change, tracked separately from the history checkpoint (#3854).
+    std::uint64_t externalRevision_ = 0;
 };
 
 }  // namespace magda

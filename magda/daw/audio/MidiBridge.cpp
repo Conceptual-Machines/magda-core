@@ -81,8 +81,9 @@ void MidiBridge::clearLiveSink(LiveMidiSink* sink) {
 }
 
 void MidiBridge::setLiveSink(LiveMidiSink* sink) {
-    liveSink_.store(sink, std::memory_order_seq_cst);
-    if (sink == nullptr)
+    // Once replaced, the old owner can no longer drain via clearLiveSink (#3856).
+    auto* previous = liveSink_.exchange(sink, std::memory_order_seq_cst);
+    if (sink == nullptr || (previous != nullptr && previous != sink))
         while (activeCallbacks_.load(std::memory_order_seq_cst) > 0)
             juce::Thread::sleep(1);
 }

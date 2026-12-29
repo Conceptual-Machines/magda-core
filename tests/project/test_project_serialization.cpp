@@ -882,6 +882,109 @@ TEST_CASE("A save written off the thread leaves the project dirty after an edit 
     projects.setAutoSaveEnabled(true, 60);
 }
 
+TEST_CASE("First save preserves recordings when the target blocks a move",
+          "[project][save][3853]") {
+    ScopedTestDataDir dataDir("magda-audit-move");
+    ProjectTestFixture fixture;
+    auto& p = ProjectManager::getInstance();
+    REQUIRE(p.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    const auto source = p.getRecordingsDirectory().getChildFile("take.wav");
+    REQUIRE(source.getParentDirectory().createDirectory().wasOk());
+    REQUIRE(source.replaceWithText("audio"));
+    const auto track = TrackManager::getInstance().createTrack("Audio", TrackType::Media);
+    REQUIRE(
+        ClipManager::getInstance().createAudioClipBeats(track, 0.0, 4.0, source.getFullPathName(),
+                                                        ClipView::Arrangement) != INVALID_CLIP_ID);
+    const auto file = dataDir.dir.getChildFile("Audit/Audit.mgd");
+    const auto render = p.getRendersDirectory().getChildFile("mix.wav");
+    REQUIRE(render.replaceWithText("mix"));
+    juce::File blocked;
+    SECTION("The first directory cannot be created") {
+        blocked = file.getSiblingFile("Audit_Media/recordings");
+    }
+    SECTION("The recording moves before the render fails") {
+        blocked = file.getSiblingFile("Audit_Media/renders");
+    }
+    REQUIRE(blocked.getParentDirectory().createDirectory().wasOk());
+    REQUIRE(blocked.replaceWithText("blocker"));
+    CHECK_FALSE(p.saveProjectAs(file));
+    CHECK_FALSE(file.existsAsFile());
+    CHECK(source.loadFileAsString() == "audio");
+    CHECK(render.loadFileAsString() == "mix");
+    CHECK(blocked.loadFileAsString() == "blocker");
+    REQUIRE(blocked.deleteFile());
+    REQUIRE(p.saveProjectAs(file));
+    CHECK(p.getRecordingsDirectory().getChildFile("take.wav").loadFileAsString() == "audio");
+    CHECK(p.getRendersDirectory().getChildFile("mix.wav").loadFileAsString() == "mix");
+    p.prepareForCleanShutdown();
+}
+
+TEST_CASE("Undo during a save leaves the live project dirty", "[project][save][3854]") {
+    ScopedTestDataDir dataDir("magda-audit-undo");
+    ProjectTestFixture fixture;
+    auto& p = ProjectManager::getInstance();
+    REQUIRE(p.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    p.setTempo(120);
+    REQUIRE(p.saveProjectAs(dataDir.dir.getChildFile("Audit/Audit.mgd")));
+    struct Tempo : UndoableCommand {
+        void execute() override {
+            ProjectManager::getInstance().setTempo(142);
+        }
+        void undo() override {
+            ProjectManager::getInstance().setTempo(120);
+        }
+        juce::String getDescription() const override {
+            return "Tempo";
+        }
+    };
+    auto& history = UndoManager::getInstance();
+    REQUIRE(history.executeCommand(std::make_unique<Tempo>()));
+    auto save = p.prepareSave(p.getCurrentProjectFile(), ProjectManager::MediaTransfer::Copy);
+    REQUIRE(save.has_value());
+    REQUIRE(history.undo());
+    juce::String error;
+    REQUIRE(ProjectManager::writeSave(*save, error));
+    REQUIRE(p.commitSave(std::move(*save), true, error));
+    StagedProjectData disk;
+    REQUIRE(ProjectSerializer::loadAndStage(p.getCurrentProjectFile(), disk));
+    CHECK(disk.info.tempo == 142);
+    CHECK(p.getCurrentProjectInfo().tempo == 120);
+    CHECK(p.isDirty());
+    REQUIRE(history.redo());
+    CHECK_FALSE(p.isDirty());
+    p.prepareForCleanShutdown();
+}
+
+TEST_CASE("Failed Save As keeps future recordings beside the active project",
+          "[project][save][3855]") {
+    ScopedTestDataDir dataDir("magda-audit-failed-save");
+    ProjectTestFixture fixture;
+    auto& p = ProjectManager::getInstance();
+    REQUIRE(p.newProject(ProjectManager::UnsavedChangesPolicy::Discard));
+    const auto original = dataDir.dir.getChildFile("First/First.mgd");
+    REQUIRE(p.saveProjectAs(original));
+    const auto recordings = p.getRecordingsDirectory();
+    const auto take = recordings.getChildFile("take.wav");
+    REQUIRE(take.replaceWithText("audio"));
+    auto& clips = ClipManager::getInstance();
+    const auto track = TrackManager::getInstance().createTrack("Audio", TrackType::Media);
+    const auto id =
+        clips.createAudioClipBeats(track, 0.0, 4.0, take.getFullPathName(), ClipView::Arrangement);
+    REQUIRE(id != INVALID_CLIP_ID);
+    const auto other = dataDir.dir.getChildFile("Other/Other.mgd");
+    auto save = p.prepareSave(other, ProjectManager::MediaTransfer::Copy);
+    REQUIRE(save.has_value());
+    const auto during = p.getRecordingsDirectory().getChildFile("during.wav");
+    REQUIRE(during.replaceWithText("new audio"));
+    REQUIRE_FALSE(p.commitSave(std::move(*save), false, "Simulated write failure"));
+    CHECK(p.getCurrentProjectFile() == original);
+    CHECK(p.getRecordingsDirectory() == recordings);
+    CHECK(during.loadFileAsString() == "new audio");
+    REQUIRE(clips.getClip(id) != nullptr);
+    CHECK(audioEventRef(*clips.getClip(id)).sourceFilePath() == take.getFullPathName());
+    p.prepareForCleanShutdown();
+}
+
 TEST_CASE("A save prepared earlier never commits over a later one", "[project][save][3738]") {
     ScopedTestDataDir dataDir("magda-save-order-test");
     ProjectTestFixture fixture;
@@ -908,7 +1011,12 @@ TEST_CASE("A save prepared earlier never commits over a later one", "[project][s
     REQUIRE(ProjectManager::writeSave(*older, error));
     REQUIRE(ProjectManager::writeSave(*newer, error));
     REQUIRE(projects.commitSave(std::move(*newer), true, error));
-    REQUIRE(projects.commitSave(std::move(*older), true, error));
+    SECTION("Earlier write succeeded") {
+        REQUIRE(projects.commitSave(std::move(*older), true, error));
+    }
+    SECTION("Earlier write failed") {
+        REQUIRE_FALSE(projects.commitSave(std::move(*older), false, "Simulated write failure"));
+    }
     CHECK(projects.getCurrentProjectFile() == newerFile);
     CHECK(projects.getMediaDirectory().getParentDirectory() == newerFile.getParentDirectory());
     projects.prepareForCleanShutdown();

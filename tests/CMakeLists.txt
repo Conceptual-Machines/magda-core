@@ -518,6 +518,7 @@ set(TEST_SOURCES
     core/test_instance_inbox.cpp
     core/test_launch_command.cpp
     core/test_midi_clock_config.cpp
+    midi/test_midi_bridge_handoff.cpp
     core/test_device_parameter_list.cpp
     core/test_device_info_predicates.cpp
     core/test_track_availability.cpp
