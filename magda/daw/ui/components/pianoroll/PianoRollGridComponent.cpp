@@ -10,6 +10,7 @@
 #include <limits>
 #include <map>
 
+#include "../../interaction/SnapBypass.hpp"
 #include "../../state/TimelineController.hpp"
 #include "../../state/TimelineEvents.hpp"
 #include "../../state/TimelineState.hpp"
@@ -2235,6 +2236,8 @@ void PianoRollGridComponent::commitErase() {
 
 void PianoRollGridComponent::modifierKeysChanged(const juce::ModifierKeys& modifiers) {
     EditToolState::midiEditor().setAltHeld(modifiers.isAltDown());
+    if (pressedMark_ != nullptr)
+        interaction::replayDrag();
     // Pressing/releasing Alt while hovering must swap the cursor -- pencil
     // normally, bend while editing glides -- without waiting for a mouse move.
     if (isMouseOver() && !juce::Component::isMouseButtonDownAnywhere())
