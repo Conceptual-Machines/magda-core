@@ -230,7 +230,7 @@ juce::Rectangle<float> clipVolumeHandleBounds(const ClipSnapshot& s);
 
 /** Cursor for a clip hit. Modifier tools take priority (Shift+Ctrl erase,
  *  Alt copy-drag, Cmd+Alt blade), then the zone table. `selected` gates the
- *  handle/resize/grab cursors exactly like the historical updateCursor. */
+ *  handle and grab cursors; the resize edges show on any clip (#3869). */
 CursorKind clipCursor(const ClipHit& hit, bool selected, const ModifierSnapshot& mods);
 
 // ============================================================================
