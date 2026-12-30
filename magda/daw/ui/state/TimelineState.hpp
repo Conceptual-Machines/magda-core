@@ -720,7 +720,8 @@ struct TimelineState {
 
     /** @brief The beat grid's cell at @p beat, cut short where a time signature change ends it. */
     juce::Range<double> gridCellAt(double beat) const {
-        constexpr double tolerance = 1.0e-9;  // a snapped beat can sit a rounding error early
+        // A snapped beat can sit a rounding error early.
+        const double tolerance = 1.0e-7 * getSnapBeatFraction(beat);
         return GridConstants::gridCell(tempo.timeSignatures(), display.gridQuantize,
                                        zoom.horizontalZoom, 50, beat + tolerance);
     }

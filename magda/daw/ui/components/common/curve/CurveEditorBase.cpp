@@ -409,10 +409,11 @@ void CurveEditorBase::mouseDown(const juce::MouseEvent& e) {
                 double gridEnd = x;
                 if (snapXToGrid && getGridSpacingX) {
                     // The cell under the cursor: snapping rounds, so past a cell's middle it
-                    // lands on the next line and steps back one.
+                    // lands on the next line and steps back one. A click a rounding error
+                    // before a line is on it.
                     const double spacing = getGridSpacingX(x);
                     gridStart = snapXToGrid(x);
-                    if (spacing > 0.0 && gridStart > x)
+                    if (spacing > 0.0 && gridStart - x > 1.0e-7 * spacing)
                         gridStart -= spacing;
                     gridEnd = gridStart + spacing;
                 }

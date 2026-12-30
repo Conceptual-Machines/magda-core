@@ -150,8 +150,14 @@ class TimeSignatureGridTests final : public juce::UnitTest {
         }
 
         beginTest("A shift-click fills the grid cell that a time signature change cuts short");
-        for (const double clicked : {7.0, 7.1, 7.4}) {
-            magda::test::runWithCleanJuceState([this, clicked] {
+        // Pixel 324 at 43.2 a beat is a rounding error before beat 7.5.
+        struct Click {
+            double beat, zoom, start, end;
+        };
+        for (const auto& [clicked, zoom, start, end] :
+             {Click{7.0, 40.0, 7.0, 7.5}, Click{7.1, 40.0, 7.0, 7.5}, Click{7.4, 40.0, 7.0, 7.5},
+              Click{7.5, 43.2, 7.5, 8.5}}) {
+            magda::test::runWithCleanJuceState([this, clicked, zoom, start, end] {
                 // Quarters: the 7/8 bar has lines at 4, 5, 6 and 7, and the next bar is at 7.5.
                 Arrangement mixed(4, 4, {{2, 7, 8}, {3, 4, 4}});
                 // Leaving auto takes the auto grid's size, so the quarters are a second event.
@@ -163,7 +169,7 @@ class TimeSignatureGridTests final : public juce::UnitTest {
                 const auto laneId =
                     automation.createLane(ControlTarget::tempo(), AutomationLaneType::Absolute);
                 AutomationCurveEditor editor(laneId);
-                editor.setPixelsPerBeat(40.0);
+                editor.setPixelsPerBeat(zoom);
                 editor.snapBeatToGrid = [&state](double beat) {
                     return state.snapBeatsToGrid(beat);
                 };
@@ -186,8 +192,8 @@ class TimeSignatureGridTests final : public juce::UnitTest {
                         return std::abs(point.beatPosition - beat) < 1.0e-6;
                     });
                 };
-                expect(hasPointAt(7.0), "the cell starts on its line");
-                expect(hasPointAt(7.5), "the cell ends at the change");
+                expect(hasPointAt(start), "the cell starts on its line");
+                expect(hasPointAt(end), "the cell ends on the next line");
             });
         }
 

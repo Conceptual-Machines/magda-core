@@ -204,6 +204,14 @@ TEST_CASE("A grid cell ends where a time signature change cuts it short",
     CHECK(state.gridCellAt(7.4) == Cell(7.0, 7.5));
     CHECK(state.gridCellAt(7.5) == Cell(7.5, 8.5));
 
+    CHECK(state.gridCellAt(std::nextafter(7.5, 0.0)) == Cell(7.5, 8.5));
+
+    // Just before a line is the cell before it, however fine the grid.
+    controller.dispatch(SetZoomEvent{51200.0});
+    controller.dispatch(SetGridQuantizeEvent{true, 1, 4});
+    const double step = state.getSnapBeatFraction(1.0);
+    CHECK(state.gridCellAt(1.0 - 1.0e-6 * step).getStart() == 1.0 - step);
+
     // One bar of 2/4 on a whole-bar grid: no line falls in it, so the cell runs past it.
     const TimeSignatureMap map(4, 4, {{2, 2, 4}, {3, 4, 4}});
     CHECK(GridConstants::gridCell(map, {}, 20.0, 50, 5.0) == Cell(0.0, 6.0));
