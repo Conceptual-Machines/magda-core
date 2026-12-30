@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "../../audio/midi/QwertyMidiKeyboard.hpp"
+#include "../components/automation/AutomationMenu.hpp"
 #include "../components/common/GridDivisionMenu.hpp"
 #include "../components/common/QwertyKeyboardPopup.hpp"
 #include "../layout/LayoutConfig.hpp"
@@ -1079,6 +1080,10 @@ void TransportPanel::setupTempoAndQuantize() {
     // Tint the readout purple while a tempo lane is active, matching the volume
     // / pan controls (the label self-subscribes to AutomationManager).
     tempoLabel->setAutomationTarget(ControlTarget::tempo());
+    tempoLabel->onRightClick = [this]() {
+        automationLaneMenu(ControlTarget::tempo())
+            .showMenuAsync(juce::PopupMenu::Options().withTargetComponent(tempoLabel.get()));
+    };
     addAndMakeVisible(*tempoLabel);
 
     // Time signature — numerator / denominator draggable labels

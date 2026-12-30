@@ -7,6 +7,7 @@
 
 #include <functional>
 
+#include "core/ControlTarget.hpp"
 #include "core/TypeIds.hpp"
 
 namespace magda {
@@ -29,5 +30,11 @@ namespace magda {
 void showAutomationMenu(
     TrackId trackId, juce::Component* relativeTo,
     const std::function<void(TrackId, AutomationLaneId)>& onShowAutomationLane = {});
+
+/**
+ * @brief A control's own automation menu: show or hide its lane and, once it has
+ *        one, bypass or delete it.
+ */
+juce::PopupMenu automationLaneMenu(const ControlTarget& target);
 
 }  // namespace magda

@@ -168,7 +168,7 @@ void AutomationLaneComponent::mouseDown(const juce::MouseEvent& e) {
         // drag, so a component-local delta would collapse to zero.
         resizeStartScreenY_ = e.getScreenPosition().y;
         const auto* lane = getLaneInfo();
-        resizeStartHeight_ = lane ? lane->height : DEFAULT_LANE_HEIGHT;
+        resizeStartHeight_ = juce::jmin(heightCap_, lane ? lane->height : DEFAULT_LANE_HEIGHT);
         setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
         return;
     }

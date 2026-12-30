@@ -4,11 +4,11 @@ target_sources(magda_daw_app PRIVATE
     AutomationClipComponent.cpp
     AutomationLaneHeader.cpp
     AutomationMenu.cpp
-    MasterAutomationLanes.cpp
+    PinnedAutomationLanes.cpp
     AutomationCurveEditor.hpp
     AutomationLaneComponent.hpp
     AutomationClipComponent.hpp
     AutomationLaneHeader.hpp
     AutomationMenu.hpp
-    MasterAutomationLanes.hpp
+    PinnedAutomationLanes.hpp
 )

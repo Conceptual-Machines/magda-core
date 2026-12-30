@@ -86,6 +86,11 @@ class AutomationLaneComponent : public juce::Component,
     // instead of the bottom. Used by bottom-anchored hosts such as the master
     // automation band, which grows upward, so the grab edge tracks the growth.
     void setResizeHandleAtTop(bool atTop);
+    /// The tallest the host has room for; a resize starts from it when the lane is set taller.
+    void setHeightCap(int height) {
+        heightCap_ = height;
+    }
+    juce::Rectangle<int> getResizeHandleArea() const;
 
     // Height management
     int getPreferredHeight() const;
@@ -153,6 +158,7 @@ class AutomationLaneComponent : public juce::Component,
     }
     bool isSelected_ = false;
     bool resizeHandleAtTop_ = false;
+    int heightCap_ = MAX_LANE_HEIGHT;
 
     // Resize state
     bool isResizing_ = false;
@@ -206,7 +212,6 @@ class AutomationLaneComponent : public juce::Component,
     // Empty clip-lane area where the Alt pencil can draw a clip.
     bool canDrawClipAt(int x, int y) const;
     double xToBeat(int x) const;
-    juce::Rectangle<int> getResizeHandleArea() const;
 
     // Scale label helpers
     void paintScaleLabels(juce::Graphics& g, juce::Rectangle<int> area);

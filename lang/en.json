@@ -109,6 +109,7 @@
     "volume.tooltip": "Volume of the track. Drag up or down, or Alt-click to type. Double-click for 0 dB.",
     "pan.tooltip": "Pan: the position of the track between left and right. Drag to change it, or Alt-click to type. Double-click for the centre.",
     "master_volume.tooltip": "Volume of the master. Drag up or down, or Alt-click to type. Double-click for 0 dB.",
+    "master_header_volume.tooltip": "Volume of the master. Drag up or down, or Alt-click to type. Double-click for 0 dB. Right-click for its automation.",
     "header.tooltip": "Click to select the track. Double-click to show its devices. Drag to move it. Right-click for the track menu.",
     "aux_header.tooltip": "Click to select the aux track. Double-click to show its devices. Right-click to delete it.",
     "master_header.tooltip": "Click to select the master. Double-click to show its devices. Right-click for its automation.",

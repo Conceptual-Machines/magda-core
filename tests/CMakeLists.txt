@@ -1259,6 +1259,9 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/common/curve/CurveBezierHandle.cpp
     ../magda/daw/ui/components/common/curve/CurveTensionHandle.cpp
     ../magda/daw/ui/components/automation/AutomationClipComponent.cpp
+    ../magda/daw/ui/components/automation/AutomationMenu.cpp
+    ../magda/daw/ui/components/automation/PinnedAutomationLanes.cpp
+    ui/test_pinned_automation_lanes_juce.cpp
     ../magda/daw/ui/components/waveform/ClipWaveformPainter.cpp
     ../magda/daw/ui/components/common/Toast.cpp
     ../magda/daw/ui/components/common/TrackRoleIcon.cpp

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "MasterAutomationLanes.hpp"
+#include "PinnedAutomationLanes.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -9,6 +9,7 @@
 #include <iterator>
 #include <memory>
 #include <ranges>
+#include <utility>
 
 #include "AutomationLaneComponent.hpp"
 #include "core/AutomationInfo.hpp"
@@ -25,6 +26,21 @@ int laneHeightPx(const AutomationLaneInfo& lane, double verticalZoom) {
                          : AutomationLaneComponent::HEADER_HEIGHT;
 }
 
+/** @brief A lane's height at @p y in a band that has @p limit pixels in all. */
+int fittedLaneHeight(const AutomationLaneInfo& lane, double verticalZoom, int y, int limit) {
+    return std::min(laneHeightPx(lane, verticalZoom), std::max(0, limit - y));
+}
+
+/** @brief The master's band grows upward from the master row, so its lanes resize at the top. */
+bool resizesAtTop(PinnedBand band) {
+    return band == PinnedBand::Master;
+}
+
+/** @brief How far a lane's header sits below the lane's top, clear of a top handle. */
+int headerInset(PinnedBand band) {
+    return resizesAtTop(band) ? AutomationLaneComponent::RESIZE_HANDLE_HEIGHT : 0;
+}
+
 /** @brief The lane a header-button row belongs to. */
 AutomationLaneId laneIdOf(const std::unique_ptr<AutoLaneHeaderButtons>& entry) {
     return entry->laneId;
@@ -32,11 +48,11 @@ AutomationLaneId laneIdOf(const std::unique_ptr<AutoLaneHeaderButtons>& entry) {
 
 }  // namespace
 
-std::vector<AutomationLaneId> visibleMasterAutomationLanes() {
+std::vector<AutomationLaneId> visiblePinnedLanes(PinnedBand band) {
     auto& manager = AutomationManager::getInstance();
     std::vector<AutomationLaneId> result;
     // Honour the global "Hide All Automation Lanes" override, same as the
-    // per-track lanes, so the toggle affects the master band too.
+    // per-track lanes, so the toggle affects the pinned bands too.
     if (!manager.isGlobalLaneVisibilityEnabled())
         return result;
 
@@ -45,40 +61,42 @@ std::vector<AutomationLaneId> visibleMasterAutomationLanes() {
         return lane != nullptr && lane->visible;
     };
 
-    // Edit-scoped lanes (Tempo) are project-global concerns and live at the top
-    // of the master band rather than in a separate pinned block.
-    const auto editScoped = manager.getEditScopedLanes();
-    const auto onMaster = manager.getLanesForTrack(MASTER_TRACK_ID);
-    std::ranges::copy(editScoped | std::views::filter(isVisible), std::back_inserter(result));
-    std::ranges::copy(onMaster | std::views::filter(isVisible), std::back_inserter(result));
+    const auto lanes = band == PinnedBand::Project ? manager.getEditScopedLanes()
+                                                   : manager.getLanesForTrack(MASTER_TRACK_ID);
+    std::ranges::copy(lanes | std::views::filter(isVisible), std::back_inserter(result));
     return result;
 }
 
-int masterAutomationBandHeight(double verticalZoom) {
+int pinnedBandHeight(PinnedBand band, double verticalZoom) {
     auto& manager = AutomationManager::getInstance();
     const auto heightOf = [&manager, verticalZoom](AutomationLaneId laneId) {
         const auto* lane = manager.getLane(laneId);
         return lane == nullptr ? 0 : laneHeightPx(*lane, verticalZoom);
     };
 
-    return std::ranges::fold_left(visibleMasterAutomationLanes() | std::views::transform(heightOf),
-                                  0, std::plus{});
+    return std::ranges::fold_left(visiblePinnedLanes(band) | std::views::transform(heightOf), 0,
+                                  std::plus{});
+}
+
+int minPinnedBandHeight() {
+    return AutomationLaneComponent::HEADER_HEIGHT + AutomationLaneComponent::MIN_LANE_HEIGHT +
+           AutomationLaneComponent::RESIZE_HANDLE_HEIGHT;
 }
 
 // ============================================================================
-// MasterAutomationHeaderPanel
+// PinnedAutomationHeaderPanel
 // ============================================================================
 
-MasterAutomationHeaderPanel::MasterAutomationHeaderPanel() {
+PinnedAutomationHeaderPanel::PinnedAutomationHeaderPanel(PinnedBand band) : band_(band) {
     AutomationManager::getInstance().addListener(this);
     rebuildButtons();
 }
 
-MasterAutomationHeaderPanel::~MasterAutomationHeaderPanel() {
+PinnedAutomationHeaderPanel::~PinnedAutomationHeaderPanel() {
     AutomationManager::getInstance().removeListener(this);
 }
 
-void MasterAutomationHeaderPanel::setVerticalZoom(double zoom) {
+void PinnedAutomationHeaderPanel::setVerticalZoom(double zoom) {
     if (std::abs(zoom - verticalZoom_) < 1e-6)
         return;
     verticalZoom_ = zoom;
@@ -86,33 +104,37 @@ void MasterAutomationHeaderPanel::setVerticalZoom(double zoom) {
     repaint();
 }
 
-void MasterAutomationHeaderPanel::paint(juce::Graphics& g) {
+void PinnedAutomationHeaderPanel::setHeightLimit(int height) {
+    if (std::exchange(heightLimit_, height) == height)
+        return;
+    layoutButtons();
+    repaint();
+}
+
+void PinnedAutomationHeaderPanel::paint(juce::Graphics& g) {
     auto& manager = AutomationManager::getInstance();
     int y = 0;
-    for (auto laneId : visibleMasterAutomationLanes()) {
+    for (auto laneId : visiblePinnedLanes(band_)) {
         const auto* lane = manager.getLane(laneId);
         if (!lane)
             continue;
-        int h = laneHeightPx(*lane, verticalZoom_);
-        // Master-band lanes carry the resize handle on the top edge, so inset
-        // the header below it to line up with the lane content.
-        paintAutomationLaneHeader(g, *lane, y, getWidth(), h,
-                                  AutomationLaneComponent::RESIZE_HANDLE_HEIGHT);
+        int h = fittedLaneHeight(*lane, verticalZoom_, y, heightLimit_);
+        paintAutomationLaneHeader(g, *lane, y, getWidth(), h, headerInset(band_));
         y += h;
     }
 }
 
-void MasterAutomationHeaderPanel::resized() {
+void PinnedAutomationHeaderPanel::resized() {
     layoutButtons();
 }
 
-void MasterAutomationHeaderPanel::automationLanesChanged() {
+void PinnedAutomationHeaderPanel::automationLanesChanged() {
     rebuildButtons();
     layoutButtons();
     repaint();
 }
 
-void MasterAutomationHeaderPanel::automationLanePropertyChanged(AutomationLaneId /*laneId*/) {
+void PinnedAutomationHeaderPanel::automationLanePropertyChanged(AutomationLaneId /*laneId*/) {
     // Re-sync toggle visuals (bypass / snap) and reposition; a collapse/expand
     // changes button visibility.
     rebuildButtons();
@@ -120,8 +142,8 @@ void MasterAutomationHeaderPanel::automationLanePropertyChanged(AutomationLaneId
     repaint();
 }
 
-void MasterAutomationHeaderPanel::rebuildButtons() {
-    auto wanted = visibleMasterAutomationLanes();
+void PinnedAutomationHeaderPanel::rebuildButtons() {
+    auto wanted = visiblePinnedLanes(band_);
 
     // Drop orphans.
     std::erase_if(buttons_, [&](const std::unique_ptr<AutoLaneHeaderButtons>& entry) {
@@ -141,63 +163,69 @@ void MasterAutomationHeaderPanel::rebuildButtons() {
     }
 }
 
-void MasterAutomationHeaderPanel::layoutButtons() {
+void PinnedAutomationHeaderPanel::layoutButtons() {
     auto& manager = AutomationManager::getInstance();
     int y = 0;
-    for (auto laneId : visibleMasterAutomationLanes()) {
+    for (auto laneId : visiblePinnedLanes(band_)) {
         const auto* lane = manager.getLane(laneId);
         if (!lane)
             continue;
         const auto it = std::ranges::find(buttons_, laneId, laneIdOf);
         if (it != buttons_.end())
-            layoutAutoLaneHeaderButtons(**it, *lane, y, getWidth(),
-                                        AutomationLaneComponent::RESIZE_HANDLE_HEIGHT);
-        y += laneHeightPx(*lane, verticalZoom_);
+            layoutAutoLaneHeaderButtons(**it, *lane, y, getWidth(), headerInset(band_));
+        y += fittedLaneHeight(*lane, verticalZoom_, y, heightLimit_);
     }
 }
 
 // ============================================================================
-// MasterAutomationContentPanel
+// PinnedAutomationContentPanel
 // ============================================================================
 
-MasterAutomationContentPanel::MasterAutomationContentPanel() {
+PinnedAutomationContentPanel::PinnedAutomationContentPanel(PinnedBand band)
+    : band_(band), reportedHeight_(pinnedBandHeight(band, verticalZoom_)) {
     AutomationManager::getInstance().addListener(this);
     rebuildLanes();
 }
 
-MasterAutomationContentPanel::~MasterAutomationContentPanel() {
+PinnedAutomationContentPanel::~PinnedAutomationContentPanel() {
     AutomationManager::getInstance().removeListener(this);
 }
 
-void MasterAutomationContentPanel::setPixelsPerBeat(double pixelsPerBeat) {
+void PinnedAutomationContentPanel::setPixelsPerBeat(double pixelsPerBeat) {
     pixelsPerBeat_ = pixelsPerBeat;
     for (auto& entry : lanes_)
         if (entry.component)
             entry.component->setPixelsPerBeat(pixelsPerBeat);
 }
 
-void MasterAutomationContentPanel::setTempoBPM(double bpm) {
+void PinnedAutomationContentPanel::setTempoBPM(double bpm) {
     tempoBPM_ = bpm;
     for (auto& entry : lanes_)
         if (entry.component)
             entry.component->setTempoBPM(bpm);
 }
 
-void MasterAutomationContentPanel::setVerticalZoom(double zoom) {
+void PinnedAutomationContentPanel::setVerticalZoom(double zoom) {
     if (std::abs(zoom - verticalZoom_) < 1e-6)
         return;
     verticalZoom_ = zoom;
+    reportedHeight_ = pinnedBandHeight(band_, zoom);
     layoutLanes();
 }
 
-void MasterAutomationContentPanel::setTimelineWidth(int widthPx) {
+void PinnedAutomationContentPanel::setHeightLimit(int height) {
+    if (std::exchange(heightLimit_, height) != height)
+        layoutLanes();
+}
+
+void PinnedAutomationContentPanel::setTimelineWidth(int widthPx) {
     if (widthPx == timelineWidth_)
         return;
     timelineWidth_ = widthPx;
     layoutLanes();
 }
 
-void MasterAutomationContentPanel::setScrollX(double scrollX) {
+void PinnedAutomationContentPanel::setScrollX(double scrollX) {
     if (scrollX == scrollX_)
         return;
     scrollX_ = scrollX;
@@ -206,21 +234,20 @@ void MasterAutomationContentPanel::setScrollX(double scrollX) {
             entry.component->setScrollX(scrollX);
 }
 
-void MasterAutomationContentPanel::resized() {
+void PinnedAutomationContentPanel::resized() {
     layoutLanes();
 }
 
-void MasterAutomationContentPanel::automationLanesChanged() {
+void PinnedAutomationContentPanel::automationLanesChanged() {
     rebuildLanes();
-    if (onBandHeightChanged)
-        onBandHeightChanged();
+    reportHeight();
 }
 
-void MasterAutomationContentPanel::automationLanePropertyChanged(AutomationLaneId /*laneId*/) {
+void PinnedAutomationContentPanel::automationLanePropertyChanged(AutomationLaneId /*laneId*/) {
     // A visibility toggle changes which lanes exist (and the band height) but
     // arrives as a property change, not a lanes-changed notification — rebuild
     // when the visible set differs, otherwise just relayout (height/expand).
-    auto wanted = visibleMasterAutomationLanes();
+    auto wanted = visiblePinnedLanes(band_);
     bool sameSet = wanted.size() == lanes_.size();
     for (size_t i = 0; sameSet && i < wanted.size(); ++i)
         sameSet = (wanted[i] == lanes_[i].laneId);
@@ -230,17 +257,22 @@ void MasterAutomationContentPanel::automationLanePropertyChanged(AutomationLaneI
     else
         rebuildLanes();
 
-    if (onBandHeightChanged)
+    reportHeight();
+}
+
+void PinnedAutomationContentPanel::reportHeight() {
+    const int height = pinnedBandHeight(band_, verticalZoom_);
+    if (std::exchange(reportedHeight_, height) != height && onBandHeightChanged)
         onBandHeightChanged();
 }
 
-void MasterAutomationContentPanel::rebuildLanes() {
+void PinnedAutomationContentPanel::rebuildLanes() {
     for (auto& entry : lanes_)
         if (entry.component)
             removeChildComponent(entry.component.get());
     lanes_.clear();
 
-    for (auto laneId : visibleMasterAutomationLanes()) {
+    for (auto laneId : visiblePinnedLanes(band_)) {
         LaneEntry entry;
         entry.laneId = laneId;
         entry.component = std::make_unique<AutomationLaneComponent>(laneId);
@@ -249,13 +281,10 @@ void MasterAutomationContentPanel::rebuildLanes() {
         entry.component->setTempoBPM(tempoBPM_);
         entry.component->snapBeatToGrid = snapBeatToGrid;
         entry.component->getGridSpacingBeats = getGridSpacingBeats;
-        // The master band is pinned above the master strip and grows upward, so
-        // the resize grab edge sits on top of each lane.
-        entry.component->setResizeHandleAtTop(true);
+        entry.component->setResizeHandleAtTop(resizesAtTop(band_));
         entry.component->onHeightChanged = [this](AutomationLaneId, int) {
             layoutLanes();
-            if (onBandHeightChanged)
-                onBandHeightChanged();
+            reportHeight();
         };
         addAndMakeVisible(*entry.component);
         lanes_.push_back(std::move(entry));
@@ -263,15 +292,22 @@ void MasterAutomationContentPanel::rebuildLanes() {
     layoutLanes();
 }
 
-void MasterAutomationContentPanel::layoutLanes() {
+void PinnedAutomationContentPanel::layoutLanes() {
     auto& manager = AutomationManager::getInstance();
     int y = 0;
     for (auto& entry : lanes_) {
         const auto* lane = manager.getLane(entry.laneId);
         if (!lane || !entry.component)
             continue;
-        int h = laneHeightPx(*lane, verticalZoom_);
+        int h = fittedLaneHeight(*lane, verticalZoom_, y, heightLimit_);
         entry.component->setBounds(0, y, timelineWidth_, h);
+        if (h < laneHeightPx(*lane, verticalZoom_))
+            entry.component->setHeightCap(
+                static_cast<int>((h - AutomationLaneComponent::HEADER_HEIGHT -
+                                  AutomationLaneComponent::RESIZE_HANDLE_HEIGHT) /
+                                 verticalZoom_));
+        else
+            entry.component->setHeightCap(AutomationLaneComponent::MAX_LANE_HEIGHT);
         entry.component->setPixelsPerBeat(pixelsPerBeat_);
         entry.component->setTempoBPM(tempoBPM_);
         y += h;
