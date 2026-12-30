@@ -3139,7 +3139,7 @@ void TrackHeadersPanel::mouseDrag(const juce::MouseEvent& event) {
     // but from the headers panel side. AutomationManager::setLaneHeight
     // notifies both panels so the lane's content component resizes too.
     if (isResizingLane_ && resizingLaneId_ != INVALID_AUTOMATION_LANE_ID) {
-        int deltaY = event.y - laneResizeStartY_;
+        const int deltaY = juce::roundToInt((event.y - laneResizeStartY_) / verticalZoom);
         int newHeight =
             juce::jlimit(AutomationLaneComponent::MIN_LANE_HEIGHT,
                          AutomationLaneComponent::MAX_LANE_HEIGHT, laneResizeStartHeight_ + deltaY);

@@ -23,6 +23,25 @@ ControlTarget masterVolume() {
     return target;
 }
 
+juce::MouseEvent mouseAt(juce::Component& component, float y, float pressedY) {
+    const auto now = juce::Time::getCurrentTime();
+    return {juce::Desktop::getInstance().getMainMouseSource(),
+            {5.0f, y},
+            juce::ModifierKeys::leftButtonModifier,
+            juce::MouseInputSource::defaultPressure,
+            juce::MouseInputSource::defaultOrientation,
+            juce::MouseInputSource::defaultRotation,
+            juce::MouseInputSource::defaultTiltX,
+            juce::MouseInputSource::defaultTiltY,
+            &component,
+            &component,
+            now,
+            {5.0f, pressedY},
+            now,
+            1,
+            y != pressedY};
+}
+
 AutomationLaneId showLane(const ControlTarget& target) {
     auto& manager = AutomationManager::getInstance();
     const auto id = manager.getOrCreateLane(target, AutomationLaneType::Absolute);
@@ -57,6 +76,7 @@ class PinnedAutomationLanesTest final : public juce::UnitTest {
             [this] { testResizeEdge(); });
         run("Only a change of its own height moves the tracks", [this] { testHeightReports(); });
         run("A lane taller than its room keeps its resize handle inside", [this] { testLimit(); });
+        run("A lane resizes from its header", [this] { testHeaderResize(); });
         run("Undoing a delete replaces a lane shown since", [this] { testUndoAfterShow(); });
         run("A control's menu shows, hides, bypasses and deletes its lane",
             [this] { testLaneMenu(); });
@@ -161,6 +181,64 @@ class PinnedAutomationLanesTest final : public juce::UnitTest {
         expectEquals(panel.getChildComponent(0)->getHeight(), 120);
         panel.setHeightLimit(1000);
         expectEquals(panel.getHeight(), pinnedBandHeight(PinnedBand::Project, 1.0));
+    }
+
+    void testHeaderResize() {
+        auto& manager = AutomationManager::getInstance();
+        const auto dragBy = [&](PinnedAutomationHeaderPanel& header, int from, int by) {
+            const auto start = static_cast<float>(from);
+            header.mouseDown(mouseAt(header, start, start));
+            const auto drag = mouseAt(header, start + static_cast<float>(by), start);
+            header.mouseDrag(drag);
+            header.mouseUp(drag);
+        };
+        const auto tempo = showLane(ControlTarget::tempo());
+        const auto volume = showLane(masterVolume());
+        for (const auto id : {tempo, volume})
+            manager.setLaneHeight(id, 100);
+
+        PinnedAutomationHeaderPanel top(PinnedBand::Project);
+        const int height = pinnedBandHeight(PinnedBand::Project, 1.0);
+        top.setSize(200, height);
+        top.setVisible(true);
+        dragBy(top, height - 2, 30);
+        expectEquals(manager.getLane(tempo)->height, 130, "its bottom edge, downwards");
+        dragBy(top, 10, 30);
+        expectEquals(manager.getLane(tempo)->height, 130, "not from its title");
+
+        // The edge follows the pointer, and a short lane's buttons leave it free.
+        manager.setLaneHeight(tempo, 40);
+        top.setVerticalZoom(0.5);
+        const int shortLane = pinnedBandHeight(PinnedBand::Project, 0.5);
+        for (int x = 0; x < 200; ++x)
+            expect(top.getComponentAt(x, shortLane - 4) == &top);
+        dragBy(top, shortLane - 2, 30);
+        expectEquals(manager.getLane(tempo)->height, 100, "twice the pixels at half the zoom");
+        top.setVerticalZoom(1.0);
+        manager.setLaneHeight(tempo, 130);
+
+        // Drawn as if it were 100 tall, a drag starts from what shows.
+        top.setHeightLimit(height);
+        dragBy(top, height - 2, -20);
+        expectEquals(manager.getLane(tempo)->height, 80);
+
+        PinnedAutomationHeaderPanel master(PinnedBand::Master);
+        master.setSize(200, pinnedBandHeight(PinnedBand::Master, 1.0));
+        dragBy(master, 2, -30);
+        expectEquals(manager.getLane(volume)->height, 130, "its top edge, upwards");
+
+        // The lane below starts with its edge, which the short lane above leaves free.
+        auto pan = masterVolume();
+        pan.kind = ControlTarget::Kind::TrackPan;
+        showLane(pan);
+        manager.setLaneHeight(volume, 40);
+        master.setVerticalZoom(0.5);
+        master.setSize(200, pinnedBandHeight(PinnedBand::Master, 0.5));
+        master.setVisible(true);
+        const int second = AutomationLaneComponent::HEADER_HEIGHT + 20 +
+                           AutomationLaneComponent::RESIZE_HANDLE_HEIGHT;
+        for (int x = 0; x < 200; ++x)
+            expect(master.getComponentAt(x, second + 2) == &master);
     }
 
     void testUndoAfterShow() {

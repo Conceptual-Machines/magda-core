@@ -261,7 +261,9 @@ void AutomationLaneComponent::mouseDrag(const juce::MouseEvent& e) {
         // A top-edge handle grows the lane as the pointer moves up.
         if (resizeHandleAtTop_)
             deltaY = -deltaY;
-        int newHeight = juce::jlimit(MIN_LANE_HEIGHT, MAX_LANE_HEIGHT, resizeStartHeight_ + deltaY);
+        const int newHeight =
+            juce::jlimit(MIN_LANE_HEIGHT, MAX_LANE_HEIGHT,
+                         resizeStartHeight_ + juce::roundToInt(deltaY / verticalZoom_));
 
         // Update lane height in AutomationManager
         AutomationManager::getInstance().setLaneHeight(laneId_, newHeight);

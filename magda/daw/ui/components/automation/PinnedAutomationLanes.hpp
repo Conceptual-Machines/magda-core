@@ -53,6 +53,12 @@ class PinnedAutomationHeaderPanel : public juce::Component, public AutomationMan
     void paint(juce::Graphics& g) override;
     void resized() override;
 
+    // A lane's edge resizes it from here as it does over the curve.
+    void mouseMove(const juce::MouseEvent& event) override;
+    void mouseDown(const juce::MouseEvent& event) override;
+    void mouseDrag(const juce::MouseEvent& event) override;
+    void mouseUp(const juce::MouseEvent& event) override;
+
     // AutomationManagerListener
     void automationLanesChanged() override;
     void automationLanePropertyChanged(AutomationLaneId laneId) override;
@@ -60,6 +66,16 @@ class PinnedAutomationHeaderPanel : public juce::Component, public AutomationMan
   private:
     void rebuildButtons();
     void layoutButtons();
+    /// The lane whose resize edge is at y, and how tall it is drawn.
+    struct LaneEdge {
+        AutomationLaneId laneId = INVALID_AUTOMATION_LANE_ID;
+        int height = 0;
+    };
+    LaneEdge laneEdgeAt(int y) const;
+
+    AutomationLaneId resizingLane_ = INVALID_AUTOMATION_LANE_ID;
+    int resizeStartScreenY_ = 0;
+    int resizeStartHeight_ = 0;
 
     PinnedBand band_;
     std::vector<std::unique_ptr<AutoLaneHeaderButtons>> buttons_;

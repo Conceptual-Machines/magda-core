@@ -31,6 +31,15 @@ int fittedLaneHeight(const AutomationLaneInfo& lane, double verticalZoom, int y,
     return std::min(laneHeightPx(lane, verticalZoom), std::max(0, limit - y));
 }
 
+/** @brief The set height a lane drawn @p fitted pixels tall stands for, when it is squeezed. */
+int heightCap(const AutomationLaneInfo& lane, double verticalZoom, int fitted) {
+    if (fitted >= laneHeightPx(lane, verticalZoom))
+        return AutomationLaneComponent::MAX_LANE_HEIGHT;
+    return static_cast<int>((fitted - AutomationLaneComponent::HEADER_HEIGHT -
+                             AutomationLaneComponent::RESIZE_HANDLE_HEIGHT) /
+                            verticalZoom);
+}
+
 /** @brief The master's band grows upward from the master row, so its lanes resize at the top. */
 bool resizesAtTop(PinnedBand band) {
     return band == PinnedBand::Master;
@@ -128,6 +137,58 @@ void PinnedAutomationHeaderPanel::resized() {
     layoutButtons();
 }
 
+PinnedAutomationHeaderPanel::LaneEdge PinnedAutomationHeaderPanel::laneEdgeAt(int y) const {
+    const auto& manager = AutomationManager::getInstance();
+    int top = 0;
+    for (auto laneId : visiblePinnedLanes(band_)) {
+        const auto* lane = manager.getLane(laneId);
+        if (lane == nullptr)
+            continue;
+        const int bottom = top + fittedLaneHeight(*lane, verticalZoom_, top, heightLimit_);
+        const int edge =
+            resizesAtTop(band_) ? top : bottom - AutomationLaneComponent::RESIZE_HANDLE_HEIGHT;
+        if (lane->expanded && y >= edge && y < edge + AutomationLaneComponent::RESIZE_HANDLE_HEIGHT)
+            return {laneId, bottom - top};
+        top = bottom;
+    }
+    return {};
+}
+
+void PinnedAutomationHeaderPanel::mouseMove(const juce::MouseEvent& event) {
+    setMouseCursor(laneEdgeAt(event.y).laneId != INVALID_AUTOMATION_LANE_ID
+                       ? juce::MouseCursor::UpDownResizeCursor
+                       : juce::MouseCursor::NormalCursor);
+}
+
+void PinnedAutomationHeaderPanel::mouseDown(const juce::MouseEvent& event) {
+    if (event.mods.isPopupMenu())
+        return;
+    const auto [laneId, fitted] = laneEdgeAt(event.y);
+    const auto* lane = AutomationManager::getInstance().getLane(laneId);
+    if (lane == nullptr)
+        return;
+    resizingLane_ = laneId;
+    // Screen space: a master lane's drag moves this panel.
+    resizeStartScreenY_ = event.getScreenPosition().y;
+    resizeStartHeight_ = std::min(lane->height, heightCap(*lane, verticalZoom_, fitted));
+}
+
+void PinnedAutomationHeaderPanel::mouseDrag(const juce::MouseEvent& event) {
+    if (resizingLane_ == INVALID_AUTOMATION_LANE_ID)
+        return;
+    const int down =
+        juce::roundToInt((event.getScreenPosition().y - resizeStartScreenY_) / verticalZoom_);
+    AutomationManager::getInstance().setLaneHeight(
+        resizingLane_, juce::jlimit(AutomationLaneComponent::MIN_LANE_HEIGHT,
+                                    AutomationLaneComponent::MAX_LANE_HEIGHT,
+                                    resizeStartHeight_ + (resizesAtTop(band_) ? -down : down)));
+}
+
+void PinnedAutomationHeaderPanel::mouseUp(const juce::MouseEvent& event) {
+    resizingLane_ = INVALID_AUTOMATION_LANE_ID;
+    mouseMove(event);
+}
+
 void PinnedAutomationHeaderPanel::automationLanesChanged() {
     rebuildButtons();
     layoutButtons();
@@ -171,9 +232,20 @@ void PinnedAutomationHeaderPanel::layoutButtons() {
         if (!lane)
             continue;
         const auto it = std::ranges::find(buttons_, laneId, laneIdOf);
-        if (it != buttons_.end())
+        const int bottom = y + fittedLaneHeight(*lane, verticalZoom_, y, heightLimit_);
+        if (it != buttons_.end()) {
             layoutAutoLaneHeaderButtons(**it, *lane, y, getWidth(), headerInset(band_));
-        y += fittedLaneHeight(*lane, verticalZoom_, y, heightLimit_);
+            // A short lane's buttons stop short of the next resize edge: its own at the
+            // bottom, or the top one of the lane below.
+            const int edge = resizesAtTop(band_)
+                                 ? bottom
+                                 : bottom - AutomationLaneComponent::RESIZE_HANDLE_HEIGHT;
+            for (auto* button : {(*it)->snapEditGridBtn.get(), (*it)->snapValueBtn.get(),
+                                 (*it)->bypassBtn.get(), (*it)->deleteBtn.get()})
+                button->setBounds(
+                    button->getBounds().getIntersection({0, y, getWidth(), edge - y}));
+        }
+        y = bottom;
     }
 }
 
@@ -301,13 +373,8 @@ void PinnedAutomationContentPanel::layoutLanes() {
             continue;
         int h = fittedLaneHeight(*lane, verticalZoom_, y, heightLimit_);
         entry.component->setBounds(0, y, timelineWidth_, h);
-        if (h < laneHeightPx(*lane, verticalZoom_))
-            entry.component->setHeightCap(
-                static_cast<int>((h - AutomationLaneComponent::HEADER_HEIGHT -
-                                  AutomationLaneComponent::RESIZE_HANDLE_HEIGHT) /
-                                 verticalZoom_));
-        else
-            entry.component->setHeightCap(AutomationLaneComponent::MAX_LANE_HEIGHT);
+        entry.component->setHeightCap(heightCap(*lane, verticalZoom_, h));
+        entry.component->setVerticalZoom(verticalZoom_);
         entry.component->setPixelsPerBeat(pixelsPerBeat_);
         entry.component->setTempoBPM(tempoBPM_);
         y += h;

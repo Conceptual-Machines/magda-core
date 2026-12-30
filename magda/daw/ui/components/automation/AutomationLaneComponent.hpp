@@ -90,6 +90,10 @@ class AutomationLaneComponent : public juce::Component,
     void setHeightCap(int height) {
         heightCap_ = height;
     }
+    /// How much the host stretches lane heights, so a resized edge stays under the pointer.
+    void setVerticalZoom(double zoom) {
+        verticalZoom_ = zoom;
+    }
     juce::Rectangle<int> getResizeHandleArea() const;
 
     // Height management
@@ -159,6 +163,7 @@ class AutomationLaneComponent : public juce::Component,
     bool isSelected_ = false;
     bool resizeHandleAtTop_ = false;
     int heightCap_ = MAX_LANE_HEIGHT;
+    double verticalZoom_ = 1.0;
 
     // Resize state
     bool isResizing_ = false;
