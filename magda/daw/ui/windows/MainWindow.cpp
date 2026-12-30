@@ -1478,6 +1478,12 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
             std::make_unique<remote::SetProjectMeterCommand>(project, meter));
     };
 
+    mainView->onTimeSignatureChangesEdited = [engine](TimeSignatureChanges changes) {
+        UndoManager::getInstance().executeCommand(
+            std::make_unique<remote::SetTimeSignatureChangesCommand>(
+                engine->getMagdaApi().project(), std::move(changes)));
+    };
+
     transportPanel->onMetronomeToggle = [engine](bool enabled) {
         // Metronome is audio-engine only, not part of timeline state
         engine->setMetronomeEnabled(enabled);

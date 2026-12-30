@@ -1888,6 +1888,11 @@ void MainView::setupTimelineCallbacks() {
         setMouseCursor(juce::MouseCursor::NormalCursor);
     };
 
+    timeline->onTimeSignatureChangesEdited = [this](TimeSignatureChanges changes) {
+        if (onTimeSignatureChangesEdited)
+            onTimeSignatureChangesEdited(std::move(changes));
+    };
+
     // Set up zoom-to-fit callback (e.g., double-click to fit loop region)
     timeline->onZoomToFitBeatsRequested = [this](double startBeats, double endBeats) {
         if (endBeats <= startBeats)

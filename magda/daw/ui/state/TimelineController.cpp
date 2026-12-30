@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <ranges>
+#include <utility>
 
 #include "../../core/ClipManager.hpp"
 #include "../../core/GridDivision.hpp"
@@ -894,11 +895,25 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
     auto changes = normalizedTimeSignatureChanges(e.changes);
     // The engine follows the project itself.
     ProjectManager::getInstance().setTimeSignatureChanges(changes);
+    // An edit from elsewhere ends a drag, even one that leaves what the drag was showing.
+    const bool wasMoving = std::exchange(state.tempo.movingChangeBar, 0) != 0;
     if (changes == state.tempo.timeSignatureChanges)
-        return ChangeFlags::None;
+        return wasMoving ? ChangeFlags::Tempo : ChangeFlags::None;
 
     state.tempo.timeSignatureChanges = std::move(changes);
     return ChangeFlags::Tempo | refitTimelineLength();
+}
+
+TimelineController::ChangeFlags TimelineController::handleEvent(
+    const PreviewTimeSignatureChangesEvent& e) {
+    auto changes = normalizedTimeSignatureChanges(e.changes);
+    const bool moved = changes != state.tempo.timeSignatureChanges;
+    if (!moved && e.movingBar == state.tempo.movingChangeBar)
+        return ChangeFlags::None;
+
+    state.tempo.timeSignatureChanges = std::move(changes);
+    state.tempo.movingChangeBar = e.movingBar;
+    return moved ? ChangeFlags::Tempo | refitTimelineLength() : ChangeFlags::Tempo;
 }
 
 // ===== Display Event Handlers =====
@@ -1284,6 +1299,7 @@ void TimelineController::restoreProjectState(const ProjectInfo& info) {
     state.tempo.timeSignatureNumerator = clampTimeSignatureValue(info.timeSignatureNumerator);
     state.tempo.timeSignatureDenominator = clampTimeSignatureValue(info.timeSignatureDenominator);
     state.tempo.timeSignatureChanges = info.timeSignatureChanges;
+    state.tempo.movingChangeBar = 0;
 
     // A missing legacy field is seeded by deserialization. An explicitly
     // invalid value uses a neutral schema default, never the outgoing project.
@@ -1333,7 +1349,8 @@ void TimelineController::restoreProjectState(const ProjectInfo& info) {
     }
 
     // Notify UI listeners
-    notifyListeners(ChangeFlags::Tempo | ChangeFlags::Loop | ChangeFlags::Markers);
+    notifyListeners(ChangeFlags::Tempo | ChangeFlags::Loop | ChangeFlags::Markers |
+                    ChangeFlags::Project);
 }
 
 // ===== Notification Helpers =====

@@ -303,6 +303,14 @@ struct SetTimeSignatureChangesEvent {
     std::vector<ProjectTimeSignatureChange> changes;
 };
 
+/**
+ * @brief Show changes while one is dragged along the ruler, without touching the project
+ */
+struct PreviewTimeSignatureChangesEvent {
+    std::vector<ProjectTimeSignatureChange> changes;
+    int movingBar = 0;  ///< The dragged change's bar, from 1; 0 ends the drag.
+};
+
 // ===== Display Events =====
 
 /**
@@ -488,6 +496,7 @@ using TimelineEvent = std::variant<
     SetPunchOutEnabledEvent,
     // Tempo events
     SetTempoEvent, SetTimeSignatureEvent, SetTimeSignatureChangesEvent,
+    PreviewTimeSignatureChangesEvent,
     // Display events
     SetTimeDisplayModeEvent, SetSnapEnabledEvent, SetArrangementLockedEvent, SetGridQuantizeEvent,
     SetAutoGridDisplayEvent,

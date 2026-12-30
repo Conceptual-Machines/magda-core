@@ -74,6 +74,7 @@ class GridOverlayComponent : public juce::Component, public TimelineStateListene
     TimeDisplayMode displayMode = TimeDisplayMode::BarsBeats;
     double tempoBPM = DEFAULT_BPM;
     TimeSignatureMap timeSignatures_;
+    int movingChangeBar_ = 0;  // The time signature change being dragged, by bar; 0 for none
     GridQuantize gridQuantize;
     int leftPadding = LayoutConfig::TIMELINE_LEFT_PADDING;  // Default to match timeline
     double scrollX_ = 0.0;  // From the controller: the overlay is viewport-wide
@@ -86,6 +87,7 @@ class GridOverlayComponent : public juce::Component, public TimelineStateListene
     void drawBarsBeatsGrid(juce::Graphics& g, juce::Rectangle<int> area,
                            const TimeSignatureSection& section);
     void drawBeatOverlay(juce::Graphics& g, juce::Rectangle<int> area);
+    void drawMovingChange(juce::Graphics& g) const;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GridOverlayComponent)
 };
