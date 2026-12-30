@@ -5,6 +5,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "../../interaction/SnapBypass.hpp"
 #include "core/ClipInfo.hpp"
 
 namespace magda {
@@ -62,6 +63,7 @@ class NoteComponent : public juce::Component, public juce::TooltipClient, privat
     void mouseExit(const juce::MouseEvent& e) override;
     void mouseDoubleClick(const juce::MouseEvent& e) override;
     void mouseEnter(const juce::MouseEvent& e) override;
+    void modifierKeysChanged(const juce::ModifierKeys& modifiers) override;
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
 
     // Selection state
@@ -166,6 +168,7 @@ class NoteComponent : public juce::Component, public juce::TooltipClient, privat
     int previewNoteNumber_ = 60;
     bool isDragging_ = false;
     bool isCopyDrag_ = false;
+    interaction::SnapBypass snapBypass_;
     bool deferredDeselect_ = false;
 
     // Audition state (#1705): the pitch a note-on was sent for, so the matching

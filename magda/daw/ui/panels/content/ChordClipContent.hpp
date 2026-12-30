@@ -8,6 +8,7 @@
 #include "PianoRollContent.hpp"
 #include "music/ChordEnums.hpp"
 #include "ui/components/chord/FifthsView.hpp"
+#include "ui/interaction/SnapBypass.hpp"
 
 namespace magda::daw::ui {
 
@@ -82,6 +83,7 @@ class ChordClipContent : public PianoRollContent,
     void mouseMove(const juce::MouseEvent& e) override;
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
+    void modifierKeysChanged(const juce::ModifierKeys& modifiers) override;
     void mouseUp(const juce::MouseEvent& e) override;
     // Double-click a chord block to edit its root / quality / octave / inversion.
     void mouseDoubleClick(const juce::MouseEvent& e) override;
@@ -178,7 +180,7 @@ class ChordClipContent : public PianoRollContent,
     int annotationIndexAtBeat(double beat) const;
     BlockDrag dragModeForBlock(int annIndex, int mouseX) const;
     void beginBlockDrag(int annIndex, BlockDrag mode, int mouseX);
-    void updateBlockDrag(int mouseX);
+    void updateBlockDrag(int mouseX, bool ignoresGrid);
     void commitBlockDrag();
 
     static constexpr int MIN_LANE_HEIGHT = 48;
@@ -190,7 +192,9 @@ class ChordClipContent : public PianoRollContent,
 
     int selectedGroup_ = 0;
     bool copyDrag_ = false;  // alt-drag: copy the chord instead of moving it
+    magda::interaction::SnapBypass snapBypass_;
     BlockDrag blockDrag_ = BlockDrag::None;
+    bool blockDragged_ = false;  // the pointer moved since the press
     int dragAnnIndex_ = -1;
     double dragStartMouseBeat_ = 0.0;
     double dragOrigStart_ = 0.0;

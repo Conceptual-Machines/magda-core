@@ -324,7 +324,7 @@ void TrackContentPanel::startMultiClipDrag(ClipId anchorClipId, const juce::Poin
     }
 }
 
-void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) {
+void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos, bool snaps) {
     if (!isMovingMultipleClips_ || multiClipDragInfos_.empty()) {
         return;
     }
@@ -343,7 +343,7 @@ void TrackContentPanel::updateMultiClipDrag(const juce::Point<int>& currentPos) 
 
     // Calculate new anchor beat with snapping
     double newAnchorBeat = juce::jmax(0.0, multiClipDragStartBeat_ + deltaBeats);
-    if (snapBeatsToGrid) {
+    if (snaps && snapBeatsToGrid) {
         const double snappedBeat = snapBeatsToGrid(newAnchorBeat);
         if (std::abs(snappedBeat - newAnchorBeat) * currentZoom <= 15) {  // SNAP_THRESHOLD_PIXELS
             newAnchorBeat = snappedBeat;
