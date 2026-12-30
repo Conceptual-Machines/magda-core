@@ -150,7 +150,7 @@ class TimeSignatureGridTests final : public juce::UnitTest {
         }
 
         beginTest("A shift-click fills the grid cell that a time signature change cuts short");
-        for (const double clicked : {7.1, 7.4}) {
+        for (const double clicked : {7.0, 7.1, 7.4}) {
             magda::test::runWithCleanJuceState([this, clicked] {
                 // Quarters: the 7/8 bar has lines at 4, 5, 6 and 7, and the next bar is at 7.5.
                 Arrangement mixed(4, 4, {{2, 7, 8}, {3, 4, 4}});
@@ -168,7 +168,7 @@ class TimeSignatureGridTests final : public juce::UnitTest {
                     return state.snapBeatsToGrid(beat);
                 };
                 editor.getGridSpacingBeats = [&state](double beat) {
-                    return state.getSnapBeatFraction(beat);
+                    return state.gridCellAt(beat).getLength();
                 };
                 editor.setSize(800, 100);
 

@@ -217,6 +217,14 @@ struct GridConstants {
     static double nearestGridLine(const TimeSignatureMap& signatures,
                                   const GridQuantize& gridQuantize, double zoom,
                                   int minPixelSpacing, double beat) {
+        const auto cell = gridCell(signatures, gridQuantize, zoom, minPixelSpacing, beat);
+        return beat - cell.getStart() < cell.getEnd() - beat ? cell.getStart() : cell.getEnd();
+    }
+
+    /** @brief The drawn grid lines around @p beat; it starts the cell when it is on one. */
+    static juce::Range<double> gridCell(const TimeSignatureMap& signatures,
+                                        const GridQuantize& gridQuantize, double zoom,
+                                        int minPixelSpacing, double beat) {
         const auto& sections = signatures.sections();
         const auto here = static_cast<std::size_t>(&signatures.at(beat) - sections.data());
         const auto intervalOf = [&](const TimeSignatureSection& section) {
@@ -224,7 +232,7 @@ struct GridConstants {
         };
         constexpr double epsilon = 1.0e-9;
         if (intervalOf(sections[here]) <= 0.0)
-            return beat;
+            return {beat, beat};
 
         // A section may be shorter than its grid step, so either neighbour can be further off.
         double before = -std::numeric_limits<double>::infinity();
@@ -253,7 +261,7 @@ struct GridConstants {
                 break;
             }
         }
-        return beat - before < after - beat ? before : after;
+        return {before, after};
     }
 };
 
@@ -708,6 +716,13 @@ struct TimelineState {
     double getSnapBeatFraction(double atBeat = 0.0) const {
         return GridConstants::computeGridInterval(display.gridQuantize, zoom.horizontalZoom,
                                                   tempo.timeSignatures().at(atBeat), 50);
+    }
+
+    /** @brief The beat grid's cell at @p beat, cut short where a time signature change ends it. */
+    juce::Range<double> gridCellAt(double beat) const {
+        constexpr double tolerance = 1.0e-9;  // a snapped beat can sit a rounding error early
+        return GridConstants::gridCell(tempo.timeSignatures(), display.gridQuantize,
+                                       zoom.horizontalZoom, 50, beat + tolerance);
     }
 
     double getSnapInterval() const {

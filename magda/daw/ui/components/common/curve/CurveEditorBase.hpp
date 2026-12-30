@@ -150,7 +150,7 @@ class CurveEditorBase : public juce::Component, public juce::TooltipClient {
     // Snapping
     std::function<double(double)> snapXToGrid;
     std::function<double(double)> snapYToGrid;          // Snap a normalized Y (0-1) to grid
-    std::function<double(double atX)> getGridSpacingX;  // Grid step where atX is, in X units
+    std::function<double(double atX)> getGridSpacingX;  // Length of the grid cell at atX
 
     // Additional horizontal inset so extreme points (x=0 / x=max) are not
     // flush against the content border.  Set to half the HIT_SIZE so the full

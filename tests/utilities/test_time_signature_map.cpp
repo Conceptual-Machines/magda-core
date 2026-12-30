@@ -188,6 +188,27 @@ TEST_CASE("The timeline keeps its length in bars when a time signature changes",
     CHECK(state.timelineLengthBeats == bars * 4.0);
 }
 
+TEST_CASE("A grid cell ends where a time signature change cuts it short",
+          "[time_signature][grid]") {
+    const ProjectSignatureGuard guard;
+    TimelineController controller;
+    ProjectInfo info;
+    info.timeSignatureChanges = {{2, 7, 8}, {3, 4, 4}};
+    controller.restoreProjectState(info);
+    controller.dispatch(SetGridQuantizeEvent{false, 1, 4});
+    controller.dispatch(SetGridQuantizeEvent{false, 1, 4});  // the first keeps the auto grid's size
+    const auto& state = controller.getState();
+    using Cell = juce::Range<double>;
+    CHECK(state.gridCellAt(6.0) == Cell(6.0, 7.0));
+    CHECK(state.gridCellAt(7.0) == Cell(7.0, 7.5));
+    CHECK(state.gridCellAt(7.4) == Cell(7.0, 7.5));
+    CHECK(state.gridCellAt(7.5) == Cell(7.5, 8.5));
+
+    // One bar of 2/4 on a whole-bar grid: no line falls in it, so the cell runs past it.
+    const TimeSignatureMap map(4, 4, {{2, 2, 4}, {3, 4, 4}});
+    CHECK(GridConstants::gridCell(map, {}, 20.0, 50, 5.0) == Cell(0.0, 6.0));
+}
+
 TEST_CASE("The grid step is the one where it is asked for", "[time_signature][grid]") {
     const ProjectSignatureGuard guard;
     TimelineController controller;

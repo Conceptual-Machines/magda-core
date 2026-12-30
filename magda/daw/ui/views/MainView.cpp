@@ -2220,7 +2220,7 @@ void MainView::setupSelectionCallbacks() {
         return timelineController->getState().snapBeatsToGrid(beats);
     };
     trackContentPanel->getGridSpacingBeats = [this](double atBeat) -> double {
-        return timelineController->getState().getSnapBeatFraction(atBeat);
+        return timelineController->getState().gridCellAt(atBeat).getLength();
     };
     // Master automation band (tempo, master volume) snaps to the same grid.
     if (masterAutomationContentPanel) {
@@ -2228,7 +2228,7 @@ void MainView::setupSelectionCallbacks() {
             return timelineController->getState().snapBeatsToGrid(beats);
         };
         masterAutomationContentPanel->getGridSpacingBeats = [this](double atBeat) -> double {
-            return timelineController->getState().getSnapBeatFraction(atBeat);
+            return timelineController->getState().gridCellAt(atBeat).getLength();
         };
     }
 

@@ -408,20 +408,13 @@ void CurveEditorBase::mouseDown(const juce::MouseEvent& e) {
                 double gridStart = x;
                 double gridEnd = x;
                 if (snapXToGrid && getGridSpacingX) {
-                    // The cell under the cursor: snapping rounds to one of its lines, and half
-                    // a step the other way finds the other. A time signature change can cut a
-                    // cell short.
+                    // The cell under the cursor: snapping rounds, so past a cell's middle it
+                    // lands on the next line and steps back one.
                     const double spacing = getGridSpacingX(x);
                     gridStart = snapXToGrid(x);
+                    if (spacing > 0.0 && gridStart > x)
+                        gridStart -= spacing;
                     gridEnd = gridStart + spacing;
-                    if (spacing > 0.0 && gridStart > x) {
-                        gridEnd = gridStart;
-                        gridStart = snapXToGrid(x - spacing / 2.0);
-                    } else if (gridStart < x) {
-                        gridEnd = snapXToGrid(x + spacing / 2.0);
-                    }
-                    if (gridEnd <= gridStart)
-                        gridEnd = gridStart + spacing;
                 }
 
                 // Find the nearest point strictly before gridStart so the

@@ -138,7 +138,7 @@ class AutomationCurveEditor : public CurveEditorBase,
 
     // Snapping (uses base class snapXToGrid)
     std::function<double(double)> snapBeatToGrid;
-    std::function<double(double atBeat)> getGridSpacingBeats;  // Grid step in beats
+    std::function<double(double atBeat)> getGridSpacingBeats;  // Length of the grid cell at atBeat
     // Optional value-snap override (the clip editor's Y grid); when unset,
     // Y snap falls back to the lane's parameter-natural ticks (snapValue).
     std::function<double(double)> snapValueToGrid;

@@ -13,7 +13,7 @@ struct FakeEngine {
     bool recording = false;
     bool looping = false;
     double positionBeats = 0.0;
-    magda::TimeSignatureMap signatures;
+    magda::TimeSignatureMap signatures{};
 
     magda::TransportApiLive::EngineState state() {
         return {.playing = [this] { return playing; },
