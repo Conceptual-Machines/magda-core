@@ -85,8 +85,8 @@ void TransportApiLive::setPositionBeats(double beats) {
 }
 
 double TransportApiLive::beatsAtBarOffset(double beats, int deltaBars) const {
-    if (engineState_.beatsPerBar)
-        return beats + static_cast<double>(deltaBars) * engineState_.beatsPerBar();
+    if (engineState_.timeSignatures)
+        return engineState_.timeSignatures().offsetByBars(beats, deltaBars);
     return beats;
 }
 

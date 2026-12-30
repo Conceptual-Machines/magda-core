@@ -1195,7 +1195,7 @@ double WaveformGridComponent::snapToGrid(double x) const {
     return snapPositionToGrid(x);
 }
 
-double WaveformGridComponent::gridSpacing() const {
+double WaveformGridComponent::gridSpacing(double /*atX*/) const {
     return getGridSpacing();
 }
 

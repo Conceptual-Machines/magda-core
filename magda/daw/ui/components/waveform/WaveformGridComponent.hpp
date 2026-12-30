@@ -278,7 +278,7 @@ class WaveformGridComponent : public juce::Component,
     std::pair<double, double> xRange() const override;
     bool snapsToGrid() const override;
     double snapToGrid(double x) const override;
-    double gridSpacing() const override;
+    double gridSpacing(double atX) const override;
 
     /// The Marker tool is chosen and the clip warps, so a click places a marker.
     bool placesMarkers() const;

@@ -886,7 +886,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(const SetTimeSig
         listener->onTimeSignatureChanged(num, den);
     }
 
-    return ChangeFlags::Tempo;
+    return ChangeFlags::Tempo | refitTimelineLength();
 }
 
 TimelineController::ChangeFlags TimelineController::handleEvent(
@@ -898,7 +898,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
         return ChangeFlags::None;
 
     state.tempo.timeSignatureChanges = std::move(changes);
-    return ChangeFlags::Tempo;
+    return ChangeFlags::Tempo | refitTimelineLength();
 }
 
 // ===== Display Event Handlers =====
@@ -1268,6 +1268,14 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
 void TimelineController::setTimelineLength(double newLengthBeats) {
     state.timelineLengthBeats = newLengthBeats;
     state.timelineLength = state.beatsToSeconds(newLengthBeats);
+}
+
+TimelineController::ChangeFlags TimelineController::refitTimelineLength() {
+    const int lengthBars = ProjectManager::getInstance().getCurrentProjectInfo().timelineLengthBars;
+    setTimelineLength(state.tempo.timeSignatures().barStart(juce::jmax(1, lengthBars)));
+    state.zoom.horizontalZoom = clampZoom(state.zoom.horizontalZoom);
+    clampScrollPosition();
+    return ChangeFlags::Timeline | ChangeFlags::Zoom | ChangeFlags::Scroll;
 }
 
 void TimelineController::restoreProjectState(const ProjectInfo& info) {

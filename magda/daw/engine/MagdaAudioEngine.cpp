@@ -24,6 +24,7 @@
 #include "../core/UserAlert.hpp"
 #include "../core/controllers/MidiLearnCoordinator.hpp"
 #include "../music/GrooveLibrary.hpp"
+#include "../project/ProjectManager.hpp"
 #include "AppServices.hpp"
 #include "OfflineRenderRefusal.hpp"
 #include "PluginService.hpp"
@@ -89,12 +90,8 @@ MagdaAudioEngine::MagdaAudioEngine(AudioEngineOptions options) : headless_(optio
         .looping = [this] { return isLooping(); },
         .metronome = [this] { return isMetronomeEnabled(); },
         .positionBeats = [this] { return host_->positionBeats(); },
-        .beatsPerBar =
-            [this] {
-                int numerator = 4, denominator = 4;
-                getTimeSignature(numerator, denominator);
-                return numerator * 4.0 / denominator;
-            },
+        .timeSignatures =
+            [] { return ProjectManager::getInstance().getCurrentProjectInfo().timeSignatures(); },
     });
 }
 

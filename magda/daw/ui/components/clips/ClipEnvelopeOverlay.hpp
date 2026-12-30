@@ -44,7 +44,7 @@ class ClipEnvelopeOverlay : private daw::ui::GainEnvelopeHost {
     std::pair<double, double> xRange() const override;
     bool snapsToGrid() const override;
     double snapToGrid(double x) const override;
-    double gridSpacing() const override;
+    double gridSpacing(double atX) const override;
     bool keepsPress(int x, int y) const override;
     void envelopePressed() override;
     bool showContextMenu() override;

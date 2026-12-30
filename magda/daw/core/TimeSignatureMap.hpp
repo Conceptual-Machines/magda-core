@@ -118,6 +118,15 @@ class TimeSignatureMap {
         return barStart(bar) < beat - kTolerance ? bar + 1 : bar;
     }
 
+    /// The beat @p bars from @p beat, as far into its bar; the last beat of one too short for that.
+    double offsetByBars(double beat, int bars) const {
+        const int from = barAt(beat);
+        const auto& target = atBar(from + bars);
+        const double into = beat - barStart(from);
+        return barStart(from + bars) +
+               (into < target.barLength() ? into : target.barLength() - target.beatLength());
+    }
+
     BarsBeatsTicks toBarsBeatsTicks(double beat) const {
         const auto& section = at(beat);
         auto position = magda::toBarsBeatsTicks(beat - section.startBeat, section.numerator,

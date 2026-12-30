@@ -34,7 +34,7 @@ class GainEnvelopeHost {
 
     virtual bool snapsToGrid() const = 0;
     virtual double snapToGrid(double x) const = 0;
-    virtual double gridSpacing() const = 0;
+    virtual double gridSpacing(double atX) const = 0;
 
     /// A press the host keeps for itself, such as a trim edge.
     virtual bool keepsPress(int /*x*/, int /*y*/) const {

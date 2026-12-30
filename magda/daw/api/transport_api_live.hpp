@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/TimeSignatureMap.hpp"
 #include "transport_api.hpp"
 
 namespace magda {
@@ -34,7 +35,7 @@ class TransportApiLive : public TransportApi {
         std::function<bool()> looping;
         std::function<bool()> metronome;
         std::function<double()> positionBeats;
-        std::function<double()> beatsPerBar;
+        std::function<TimeSignatureMap()> timeSignatures;
     };
     void setEngineState(EngineState state) {
         engineState_ = std::move(state);

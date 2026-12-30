@@ -5,6 +5,8 @@
 #include <juce_core/juce_core.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <ranges>  // before the private define: libc++'s own headers do not compile under it
+
 #include "JuceTestStateGuard.hpp"
 #include "magda/daw/audio/AudioThumbnailManager.hpp"
 #include "magda/daw/core/ClipInfo.hpp"

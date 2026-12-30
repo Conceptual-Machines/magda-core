@@ -2037,7 +2037,7 @@ void TrackContentPanel::createMidiClipFromBeatRange(TrackId trackId, double star
     if (length <= 0.000001) {
         length = oneBarBeats;
     } else {
-        const double gridBeats = getGridSpacingBeats ? getGridSpacingBeats() : 0.0;
+        const double gridBeats = getGridSpacingBeats ? getGridSpacingBeats(start) : 0.0;
         const double minBeats = gridBeats > 0.0 ? gridBeats : 1.0 / 16.0;
         length = juce::jmax(minBeats, length);
     }

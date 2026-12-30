@@ -93,7 +93,7 @@ class AutomationLaneComponent : public juce::Component,
 
     // Snapping
     std::function<double(double)> snapBeatToGrid;
-    std::function<double()> getGridSpacingBeats;
+    std::function<double(double atBeat)> getGridSpacingBeats;
 
     // Open a clip's curve in the big editor (bottom panel). Fired by
     // double-clicking an automation clip or its "Edit Curve" menu item.

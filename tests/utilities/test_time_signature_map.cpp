@@ -169,6 +169,37 @@ TEST_CASE("The timeline state follows the project's time signature changes",
     CHECK(controller.getState().tempo.timeSignatureChanges.empty());
 }
 
+TEST_CASE("The timeline keeps its length in bars when a time signature changes",
+          "[time_signature][timeline]") {
+    const ProjectSignatureGuard guard;
+    const int bars = ProjectManager::getInstance().getCurrentProjectInfo().timelineLengthBars;
+    TimelineController controller;
+    ProjectInfo info;
+    info.timelineLengthBars = bars;
+    controller.restoreProjectState(info);
+    controller.dispatch(SetLoopRegionBeatsEvent{0.0, bars * 4.0});
+
+    controller.dispatch(SetTimeSignatureChangesEvent{{{3, 2, 4}}});
+    const auto& state = controller.getState();
+    CHECK(state.timelineLengthBeats == 8.0 + (bars - 2) * 2.0);
+    CHECK(state.loop.endBeats == bars * 4.0);
+
+    controller.dispatch(SetTimeSignatureChangesEvent{});
+    CHECK(state.timelineLengthBeats == bars * 4.0);
+}
+
+TEST_CASE("The grid step is the one where it is asked for", "[time_signature][grid]") {
+    const ProjectSignatureGuard guard;
+    TimelineController controller;
+    ProjectInfo info;
+    info.timeSignatureChanges = {{2, 3, 4}};
+    controller.restoreProjectState(info);
+    controller.dispatch(SetZoomEvent{20.0});
+    const auto& state = controller.getState();
+    CHECK(state.getSnapBeatFraction(0.0) == 4.0);
+    CHECK(state.getSnapBeatFraction(4.0) == 3.0);
+}
+
 TEST_CASE("A project write of the changes goes through the timeline",
           "[time_signature][timeline]") {
     const ProjectSignatureGuard guard;

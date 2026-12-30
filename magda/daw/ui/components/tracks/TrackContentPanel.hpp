@@ -242,8 +242,7 @@ class TrackContentPanel : public juce::Component,
     std::function<void()> onClipDragOverlayRepaint;
     std::function<double(double)>
         snapBeatsToGrid;  // Callback to snap beats to grid (provided by MainView)
-    std::function<double()>
-        getGridSpacingBeats;  // Returns current grid spacing in beats (for line stamp tool)
+    std::function<double(double atBeat)> getGridSpacingBeats;  // Grid step where atBeat is
     // Multi-clip drag methods (public for ClipComponent access)
     void startMultiClipDrag(ClipId anchorClipId, const juce::Point<int>& startPos);
     void updateMultiClipDrag(const juce::Point<int>& currentPos, bool snaps = true);

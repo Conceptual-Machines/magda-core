@@ -509,9 +509,9 @@ void AutomationLaneComponent::rebuildContent() {
                 return snapBeatToGrid(x);
             return x;
         };
-        curveEditor_->getGridSpacingBeats = [this]() -> double {
+        curveEditor_->getGridSpacingBeats = [this](double atBeat) -> double {
             if (getGridSpacingBeats)
-                return getGridSpacingBeats();
+                return getGridSpacingBeats(atBeat);
             return 1.0;
         };
         curveEditor_->setDrawMode(AutomationDrawMode::Pencil);  // Default to draw mode

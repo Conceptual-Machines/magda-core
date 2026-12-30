@@ -5,10 +5,14 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 
+#include "JuceTestStateGuard.hpp"
+#include "magda/daw/core/AutomationManager.hpp"
 #include "magda/daw/project/ProjectManager.hpp"
+#include "magda/daw/ui/components/automation/AutomationCurveEditor.hpp"
 #include "magda/daw/ui/components/common/BarsBeatsTicksLabel.hpp"
 #include "magda/daw/ui/components/common/GridOverlayComponent.hpp"
 #include "magda/daw/ui/components/timeline/TimelineComponent.hpp"
@@ -143,6 +147,48 @@ class TimeSignatureGridTests final : public juce::UnitTest {
             expectEquals(label.getDisplayText(), juce::String("3.7.000"));
             label.setValue(11.5, juce::dontSendNotification);
             expectEquals(label.getDisplayText(), juce::String("4.1.000"));
+        }
+
+        beginTest("A shift-click fills the grid cell that a time signature change cuts short");
+        for (const double clicked : {7.1, 7.4}) {
+            magda::test::runWithCleanJuceState([this, clicked] {
+                // Quarters: the 7/8 bar has lines at 4, 5, 6 and 7, and the next bar is at 7.5.
+                Arrangement mixed(4, 4, {{2, 7, 8}, {3, 4, 4}});
+                // Leaving auto takes the auto grid's size, so the quarters are a second event.
+                mixed.controller.dispatch(SetGridQuantizeEvent{false, 1, 4});
+                mixed.controller.dispatch(SetGridQuantizeEvent{false, 1, 4});
+                const auto& state = mixed.controller.getState();
+
+                auto& automation = AutomationManager::getInstance();
+                const auto laneId =
+                    automation.createLane(ControlTarget::tempo(), AutomationLaneType::Absolute);
+                AutomationCurveEditor editor(laneId);
+                editor.setPixelsPerBeat(40.0);
+                editor.snapBeatToGrid = [&state](double beat) {
+                    return state.snapBeatsToGrid(beat);
+                };
+                editor.getGridSpacingBeats = [&state](double beat) {
+                    return state.getSnapBeatFraction(beat);
+                };
+                editor.setSize(800, 100);
+
+                const juce::Point<float> at(static_cast<float>(editor.xToPixel(clicked)), 20.0f);
+                const auto now = juce::Time::getCurrentTime();
+                editor.mouseDown({juce::Desktop::getInstance().getMainMouseSource(), at,
+                                  juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier |
+                                                     juce::ModifierKeys::shiftModifier),
+                                  0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &editor, &editor, now, at, now, 1,
+                                  false});
+
+                const auto* lane = automation.getLane(laneId);
+                const auto hasPointAt = [lane](double beat) {
+                    return std::ranges::any_of(lane->absolutePoints, [beat](const auto& point) {
+                        return std::abs(point.beatPosition - beat) < 1.0e-6;
+                    });
+                };
+                expect(hasPointAt(7.0), "the cell starts on its line");
+                expect(hasPointAt(7.5), "the cell ends at the change");
+            });
         }
 
         ProjectManager::getInstance().setTimeSignatureChanges({});

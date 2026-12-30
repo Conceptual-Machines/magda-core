@@ -194,6 +194,8 @@ class TimelineController {
     std::vector<AudioEngineListener*> audioEngineListeners;
 
     void setTimelineLength(double newLengthBeats);
+    /** @brief Refits the length, kept in bars, to the time signatures; ranges stay for undo. */
+    ChangeFlags refitTimelineLength();
 
     // ===== Event Handlers =====
     // Each handler modifies state and returns flags indicating what changed
