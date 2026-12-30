@@ -563,6 +563,7 @@ void MainView::setupCallbacks() {
     // the code-defined defaults (#22). Safe to call here: Config is loaded from
     // disk before the UI is built.
     GestureRouter::getInstance().loadFromConfig();
+    EditToolKeys::getInstance().loadFromConfig();
 
     // Set up timeline callbacks
     timeline->onPlayheadPositionBeatsChanged = [this](double positionBeats, bool bypassSnap) {

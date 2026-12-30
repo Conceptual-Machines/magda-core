@@ -8,25 +8,25 @@
 namespace magda {
 
 EditToolState& EditToolState::midiEditor() {
-    static EditToolState instance;
+    static EditToolState instance(EditSurface::MidiEditor);
     return instance;
 }
 
 EditToolState& EditToolState::arrangement() {
-    static EditToolState instance;
+    static EditToolState instance(EditSurface::Arrangement);
     return instance;
 }
 
 EditToolState& EditToolState::audioEditor() {
     // The envelope has no pointer tool; the line is where it starts.
-    static EditToolState instance;
+    static EditToolState instance(EditSurface::GainEnvelope);
     static const bool started = (instance.tool_ = EditTool::Line, true);
     juce::ignoreUnused(started);
     return instance;
 }
 
 EditToolState& EditToolState::sampleEditor() {
-    static EditToolState instance;
+    static EditToolState instance(EditSurface::AudioEditor);
     return instance;
 }
 
@@ -49,16 +49,22 @@ void EditToolState::setAltHeld(bool held) {
 }
 
 bool EditToolState::handleKeyPressed(const juce::KeyPress& key) {
-    const int code = key.getKeyCode();
-    if (code < '1' || code > '5' || key.getModifiers().isAnyModifierKeyDown())
+    const auto picked = EditToolKeys::getInstance().get().toolFor(surface_, key);
+    if (!picked)
         return false;
+    const int code = key.getKeyCode();
     if (code == heldKeyCode_)
         return true;  // auto-repeat while held
 
     heldKeyCode_ = code;
     heldSinceMs_ = juce::Time::getMillisecondCounter();
+    // A key with Alt in it: releasing Alt must not undo the pick.
+    if (altSwapped_) {
+        altSwapped_ = false;
+        setTool(toolBeforeAlt_);
+    }
     toolBeforeHold_ = tool_;
-    setTool(static_cast<EditTool>(code - '1'));
+    setTool(*picked);
     return true;
 }
 

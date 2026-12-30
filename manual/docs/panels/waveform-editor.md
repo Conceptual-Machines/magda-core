@@ -54,7 +54,7 @@ The Waveform Editor is the audio clip editor in the bottom panel. It opens when 
 ## Toolbar
 
 - **Clip name** on the left.
-- **Tools** in the centre. While the waveform is showing, they are **Pointer**, **Label** and **Marker** (see [Warp Markers](#warp-markers) and [Labels](#labels)). While the gain envelope is showing, they are **Line**, **Pen** and **Flat** (see [Gain Envelope](#gain-envelope)).
+- **Tools** in the centre. While the waveform is showing, they are **Pointer**, **Label** and **Marker** (see [Warp Markers](#warp-markers) and [Labels](#labels)). While the gain envelope is showing, they are **Line**, **Pen** and **Flat** (see [Gain Envelope](#gain-envelope)). Keys ++1++ to ++3++ pick them in that order, and you can change the keys in [Settings > Shortcuts](../interface/preferences.md#shortcuts).
 - **Maximise** expands the editor to fill the window; click again to restore.
 - **Power** enables or disables the clip.
 - **Grid** - the grid division (click it to pick one), **AUTO** to follow the zoom level, and **SNAP** to snap to the grid.

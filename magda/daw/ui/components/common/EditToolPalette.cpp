@@ -37,9 +37,13 @@ class EditToolPalette final : public juce::Component {
     }
 
     bool keyPressed(const juce::KeyPress& key) override {
-        const auto c = key.getTextCharacter();
-        if (!key.getModifiers().isAnyModifierKeyDown() && c >= '1' && c <= '5') {
-            state_.setTool(static_cast<EditTool>(c - '1'));
+        const auto& keys = EditToolKeys::getInstance().get();
+        auto picked = keys.toolFor(state_.getSurface(), key);
+        if (!picked)  // by character, so the number pad's digits pick too
+            picked = keys.toolFor(state_.getSurface(), {static_cast<int>(key.getTextCharacter()),
+                                                        key.getModifiers(), 0});
+        if (picked) {
+            state_.setTool(*picked);
             dismiss();
             return true;
         }

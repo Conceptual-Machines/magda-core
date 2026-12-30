@@ -404,6 +404,8 @@ set(TEST_SOURCES
     controllers/test_gesture_router.cpp
     # Key mapping persistence tests (epic:command-registry -- #20)
     controllers/test_key_mapping_store.cpp
+    # Edit-tool keys per editor (#3871)
+    controllers/test_edit_tool_keys.cpp
     ui/test_menu_manager.cpp
     # MenuManager builds into magda_daw_app, so the tests need its implementation directly.
     ../magda/daw/ui/windows/MenuManager.cpp
@@ -1264,6 +1266,7 @@ target_sources(magda_juce_tests PRIVATE
     ui/test_view_mode_rebuild_juce.cpp
     ui/test_track_row_extensions_juce.cpp
     ui/test_gain_envelope_editor_juce.cpp
+    ui/test_edit_tool_keys_juce.cpp
     # timeline.image draws the arrangement with the clip painters (#3699).
     ui/test_timeline_image_juce.cpp
     ../magda/daw/ui/components/timeline/TimelineImage.cpp

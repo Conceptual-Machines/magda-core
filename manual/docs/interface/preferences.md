@@ -247,7 +247,7 @@ Title, Album, Original Artist, Year and Comment have no default: they belong to 
 
 Two tabs, each with **Reset all** in the tab row. Edits on both wait for **Apply**, like the rest of the window.
 
-- **Keyboard** — Every command that can take a shortcut, by category, with its keys drawn as key caps. Click a cap to record a new key, **Not set** to add one, and right-click a cap to clear it. A key that two commands share is shown in amber on both, with **Also used by** naming the other. Type in the filter box to find a command by name, or press a shortcut there to find what it does.
+- **Keyboard** — Every command that can take a shortcut, by category, with its keys drawn as key caps. Click a cap to record a new key, **Not set** to add one, and right-click a cap to clear it. A key that two commands share is shown in amber on both, with **Also used by** naming the other. The [edit tools](../reference/keyboard-shortcuts.md#edit-tools) have a section for each editor, and two editors can use the same key for different tools. Type in the filter box to find a command by name, or press a shortcut there to find what it does.
 - **Gestures** — The mouse wheel, trackpad and drag gestures for each part of MAGDA (arrangement, piano roll, drum grid, waveform, and so on). Each row shows its input; click **Learn** and perform a gesture to change it, and set its **Sensitivity** and **Invert** where they apply.
 
 See [Keyboard Shortcuts](../reference/keyboard-shortcuts.md) for the full default list of keys and gestures.

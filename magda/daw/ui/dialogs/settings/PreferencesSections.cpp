@@ -7,7 +7,10 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <iterator>
+#include <optional>
 #include <unordered_set>
+#include <variant>
 #include <vector>
 
 #include "../../../audio/io/AudioIOControl.hpp"
@@ -18,6 +21,7 @@
 #include "../../../project/ProjectManager.hpp"
 #include "../../components/common/PillSegments.hpp"
 #include "../../components/common/TextSlider.hpp"
+#include "../../state/EditToolKeys.hpp"
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/DialogLookAndFeel.hpp"
 #include "../../themes/FontManager.hpp"
@@ -3030,17 +3034,19 @@ class ShortcutsPage {
 
   private:
     /**
-     * @brief Every bindable command by category, its keys drawn as caps (#3162).
+     * @brief Every bindable command by category, then each editor's tools (#3871), the keys drawn
+     * as caps (#3162).
      *
      * Click a cap to re-record it, "Not set" to add one, right-click a cap to clear
-     * it. A key two commands share is shown on both in amber.
+     * it. A key two commands share is shown on both in amber; two editors' tools may share one.
      */
     class KeyList : public juce::Component,
                     public juce::TooltipClient,
                     private juce::ChangeListener {
       public:
-        KeyList(juce::ApplicationCommandManager& commands, juce::KeyPressMappingSet& mappings)
-            : commands_(commands), mappings_(mappings) {
+        KeyList(juce::ApplicationCommandManager& commands, juce::KeyPressMappingSet& mappings,
+                EditToolKeyMap& toolKeys)
+            : commands_(commands), mappings_(mappings), toolKeys_(toolKeys) {
             setWantsKeyboardFocus(true);
             mappings_.addChangeListener(this);
             rebuild();
@@ -3053,6 +3059,11 @@ class ShortcutsPage {
         void setFilter(const juce::String& text, const juce::KeyPress& key) {
             filterText_ = text;
             filterKey_ = key;
+            rebuild();
+        }
+
+        /** @brief Call after changing the tool keys, which don't broadcast as the mappings do. */
+        void toolKeysChanged() {
             rebuild();
         }
 
@@ -3071,7 +3082,7 @@ class ShortcutsPage {
                 g.setColour(ActiveTheme::getBorderColour().withMultipliedAlpha(0.5f));
                 g.fillRect(r.removeFromBottom(1));
 
-                if (row.command == 0) {
+                if (!row.binding) {
                     const bool open = !collapsed_.contains(row.category);
                     g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
                     g.setFont(FontManager::getInstance().getUIFont(10.0f));
@@ -3092,11 +3103,11 @@ class ShortcutsPage {
 
                 g.setFont(font);
                 g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
-                g.drawText(commands_.getNameOfCommand(row.command), r.withTrimmedLeft(18),
+                g.drawText(nameOf(*row.binding), r.withTrimmedLeft(18),
                            juce::Justification::centredLeft, true);
 
                 auto right = r.reduced(0, 6);
-                if (recording_ == row.command) {
+                if (recording_ == row.binding) {
                     cancelArea_ = right.removeFromRight(20);
                     g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
                     g.drawText(juce::String(juce::CharPointer_UTF8("\xc3\x97")), cancelArea_,
@@ -3115,7 +3126,7 @@ class ShortcutsPage {
                     continue;
                 }
 
-                const auto keys = mappings_.getKeyPressesAssignedToCommand(row.command);
+                const auto keys = keysOf(*row.binding);
                 if (keys.isEmpty()) {
                     const auto text = tr("preferences.shortcuts.not_set");
                     const int w = juce::GlyphArrangement::getStringWidthInt(font, text) + 8;
@@ -3123,7 +3134,7 @@ class ShortcutsPage {
                     g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
                     g.setFont(FontManager::getInstance().getUIFont(12.0f));
                     g.drawText(text, area, juce::Justification::centredRight);
-                    caps_.push_back({row.command, -1, area});
+                    caps_.push_back({*row.binding, -1, area});
                     continue;
                 }
                 juce::String conflict;
@@ -3132,21 +3143,24 @@ class ShortcutsPage {
                     const int w = juce::GlyphArrangement::getStringWidthInt(capFont, text) + 16;
                     const auto cap = right.removeFromRight(w);
                     right.removeFromRight(6);
-                    const auto other = otherCommandFor(keys[k], row.command);
-                    if (other != 0)
-                        conflict = commands_.getNameOfCommand(other);
-                    const auto colour = other != 0
+                    const auto other = otherBindingFor(keys[k], *row.binding);
+                    if (other) {
+                        const auto* tool = std::get_if<ToolBinding>(&*other);
+                        conflict = tool == nullptr
+                                       ? nameOf(*other)
+                                       : sectionName(tool->surface) + ": " + nameOf(*other);
+                    }
+                    const auto colour = other
                                             ? ActiveTheme::getColour(ActiveTheme::ACCENT_ATTENTION)
                                             : ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY);
                     g.setColour(ActiveTheme::getBackgroundColour());
                     g.fillRoundedRectangle(cap.toFloat(), 4.0f);
-                    g.setColour(other != 0 ? colour
-                                           : ActiveTheme::getBorderColour().brighter(0.2f));
+                    g.setColour(other ? colour : ActiveTheme::getBorderColour().brighter(0.2f));
                     g.drawRoundedRectangle(cap.toFloat().reduced(0.5f), 4.0f, 1.0f);
                     g.setColour(colour);
                     g.setFont(capFont);
                     g.drawText(text, cap, juce::Justification::centred);
-                    caps_.push_back({row.command, k, cap});
+                    caps_.push_back({*row.binding, k, cap});
                 }
                 if (conflict.isNotEmpty()) {
                     g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_ATTENTION));
@@ -3167,7 +3181,7 @@ class ShortcutsPage {
 
         void mouseUp(const juce::MouseEvent& e) override {
             grabKeyboardFocus();
-            if (recording_ != 0 && cancelArea_.contains(e.getPosition())) {
+            if (recording_ && cancelArea_.contains(e.getPosition())) {
                 stopRecording();
                 return;
             }
@@ -3175,17 +3189,17 @@ class ShortcutsPage {
                 if (!cap.bounds.contains(e.getPosition()))
                     continue;
                 if (e.mods.isPopupMenu() && cap.index >= 0) {
-                    mappings_.removeKeyPress(cap.command, cap.index);
+                    removeKey(cap.binding, cap.index);
                     return;
                 }
-                recording_ = cap.command;
+                recording_ = cap.binding;
                 replacing_ = cap.index;
                 repaint();
                 return;
             }
             const int index = e.getPosition().y / kRowH;
             if (juce::isPositiveAndBelow(index, static_cast<int>(rows_.size())) &&
-                rows_[static_cast<size_t>(index)].command == 0) {
+                !rows_[static_cast<size_t>(index)].binding) {
                 const auto& category = rows_[static_cast<size_t>(index)].category;
                 if (collapsed_.contains(category))
                     collapsed_.removeString(category);
@@ -3196,15 +3210,15 @@ class ShortcutsPage {
         }
 
         bool keyPressed(const juce::KeyPress& key) override {
-            if (recording_ == 0)
+            if (!recording_)
                 return false;
             if (key == juce::KeyPress::escapeKey) {
                 stopRecording();
                 return true;
             }
             if (replacing_ >= 0)
-                mappings_.removeKeyPress(recording_, replacing_);
-            mappings_.addKeyPress(recording_, key);
+                removeKey(*recording_, replacing_);
+            addKey(*recording_, key);
             stopRecording();
             return true;
         }
@@ -3212,13 +3226,21 @@ class ShortcutsPage {
       private:
         static constexpr int kRowH = 32;
 
+        struct ToolBinding {
+            EditSurface surface;
+            EditTool tool;
+            bool operator==(const ToolBinding&) const = default;
+        };
+        /// What a row's keys belong to: an app-wide command, or one editor's tool.
+        using Binding = std::variant<juce::CommandID, ToolBinding>;
+
         struct Row {
-            juce::CommandID command;  // 0 for a category header
+            std::optional<Binding> binding;  // none for a category header
             juce::String category;
             int count = 0;
         };
         struct Cap {
-            juce::CommandID command;
+            Binding binding;
             int index;  // -1 for "Not set"
             juce::Rectangle<int> bounds;
         };
@@ -3228,44 +3250,136 @@ class ShortcutsPage {
         }
 
         void stopRecording() {
-            recording_ = 0;
+            recording_.reset();
             replacing_ = -1;
             repaint();
         }
 
-        juce::CommandID otherCommandFor(const juce::KeyPress& key, juce::CommandID self) const {
-            for (const auto& category : commands_.getCommandCategories())
-                for (const auto id : commands_.getCommandsInCategory(category))
-                    if (id != self && mappings_.getKeyPressesAssignedToCommand(id).contains(key))
-                        return id;
-            return 0;
+        static juce::String sectionName(EditSurface surface) {
+            switch (surface) {
+                case EditSurface::Arrangement:
+                    return tr("preferences.shortcuts.tools.arrangement");
+                case EditSurface::MidiEditor:
+                    return tr("preferences.shortcuts.tools.midi_editor");
+                case EditSurface::AudioEditor:
+                    return tr("preferences.shortcuts.tools.audio_editor");
+                case EditSurface::GainEnvelope:
+                    return tr("preferences.shortcuts.tools.gain_envelope");
+            }
+            return {};
         }
 
-        bool matches(juce::CommandID id) const {
+        static juce::String toolName(const ToolBinding& binding) {
+            switch (binding.tool) {
+                case EditTool::Pointer:
+                    return tr("preferences.shortcuts.tool.pointer");
+                case EditTool::Pencil:
+                    return binding.surface == EditSurface::GainEnvelope
+                               ? tr("preferences.shortcuts.tool.pen")
+                               : tr("preferences.shortcuts.tool.pencil");
+                case EditTool::Slice:
+                    return tr("preferences.shortcuts.tool.slice");
+                case EditTool::Glue:
+                    return tr("preferences.shortcuts.tool.glue");
+                case EditTool::Erase:
+                    return tr("preferences.shortcuts.tool.erase");
+                case EditTool::Line:
+                    return tr("preferences.shortcuts.tool.line");
+                case EditTool::Flat:
+                    return tr("preferences.shortcuts.tool.flat");
+                case EditTool::Marker:
+                    return tr("preferences.shortcuts.tool.marker");
+                case EditTool::Label:
+                    return tr("preferences.shortcuts.tool.label");
+            }
+            return {};
+        }
+
+        juce::String nameOf(const Binding& binding) const {
+            if (const auto* tool = std::get_if<ToolBinding>(&binding))
+                return toolName(*tool);
+            return commands_.getNameOfCommand(std::get<juce::CommandID>(binding));
+        }
+
+        juce::Array<juce::KeyPress> keysOf(const Binding& binding) const {
+            if (const auto* tool = std::get_if<ToolBinding>(&binding)) {
+                const auto& keys = toolKeys_.keysFor(tool->surface, tool->tool);
+                return {keys.data(), static_cast<int>(keys.size())};
+            }
+            return mappings_.getKeyPressesAssignedToCommand(std::get<juce::CommandID>(binding));
+        }
+
+        void addKey(const Binding& binding, const juce::KeyPress& key) {
+            if (const auto* tool = std::get_if<ToolBinding>(&binding)) {
+                toolKeys_.addKey(tool->surface, tool->tool, key);
+                toolKeysChanged();
+            } else {
+                mappings_.addKeyPress(std::get<juce::CommandID>(binding), key);
+            }
+        }
+
+        void removeKey(const Binding& binding, int index) {
+            if (const auto* tool = std::get_if<ToolBinding>(&binding)) {
+                toolKeys_.removeKey(tool->surface, tool->tool, index);
+                toolKeysChanged();
+            } else {
+                mappings_.removeKeyPress(std::get<juce::CommandID>(binding), index);
+            }
+        }
+
+        /** @brief What else @p key does where @p self applies: a command, or the editor's tools. */
+        std::optional<Binding> otherBindingFor(const juce::KeyPress& key,
+                                               const Binding& self) const {
+            for (const auto& category : commands_.getCommandCategories())
+                for (const auto id : commands_.getCommandsInCategory(category))
+                    if (self != Binding(id) && keysOf(id).contains(key))
+                        return id;
+            const auto* selfTool = std::get_if<ToolBinding>(&self);
+            for (const auto surface : kEditSurfaces)
+                if (selfTool == nullptr || selfTool->surface == surface)
+                    for (const auto tool : editToolsOf(surface))
+                        if (const Binding other = ToolBinding{surface, tool};
+                            other != self && keysOf(other).contains(key))
+                            return other;
+            return std::nullopt;
+        }
+
+        bool matches(const Binding& binding) const {
             if (filterKey_.isValid())
-                return mappings_.getKeyPressesAssignedToCommand(id).contains(filterKey_);
-            return filterText_.isEmpty() ||
-                   commands_.getNameOfCommand(id).containsIgnoreCase(filterText_);
+                return keysOf(binding).contains(filterKey_);
+            return filterText_.isEmpty() || nameOf(binding).containsIgnoreCase(filterText_);
+        }
+
+        void addSection(const juce::String& name, const std::vector<Binding>& bindings) {
+            std::vector<Binding> shown;
+            std::ranges::copy_if(bindings, std::back_inserter(shown),
+                                 [this](const Binding& binding) { return matches(binding); });
+            if (shown.empty())
+                return;
+            rows_.push_back({std::nullopt, name, static_cast<int>(shown.size())});
+            if (collapsed_.contains(name) && filterText_.isEmpty() && !filterKey_.isValid())
+                return;
+            for (const auto& binding : shown)
+                rows_.push_back({binding, name});
         }
 
         void rebuild() {
             rows_.clear();
             for (const auto& category : commands_.getCommandCategories()) {
-                std::vector<juce::CommandID> ids;
+                std::vector<Binding> bindings;
                 for (const auto id : commands_.getCommandsInCategory(category)) {
                     const auto* info = commands_.getCommandForID(id);
                     if (info != nullptr &&
-                        (info->flags & juce::ApplicationCommandInfo::hiddenFromKeyEditor) == 0 &&
-                        matches(id))
-                        ids.push_back(id);
+                        (info->flags & juce::ApplicationCommandInfo::hiddenFromKeyEditor) == 0)
+                        bindings.emplace_back(id);
                 }
-                if (ids.empty())
-                    continue;
-                rows_.push_back({0, category, static_cast<int>(ids.size())});
-                if (collapsed_.contains(category) && filterText_.isEmpty() && !filterKey_.isValid())
-                    continue;
-                for (const auto id : ids)
-                    rows_.push_back({id, category});
+                addSection(category, bindings);
+            }
+            for (const auto surface : kEditSurfaces) {
+                std::vector<Binding> bindings;
+                for (const auto tool : editToolsOf(surface))
+                    bindings.emplace_back(ToolBinding{surface, tool});
+                addSection(sectionName(surface), bindings);
             }
             setSize(getWidth(), getContentHeight());
             repaint();
@@ -3273,12 +3387,13 @@ class ShortcutsPage {
 
         juce::ApplicationCommandManager& commands_;
         juce::KeyPressMappingSet& mappings_;
+        EditToolKeyMap& toolKeys_;
         std::vector<Row> rows_;
         std::vector<Cap> caps_;
         juce::StringArray collapsed_;
         juce::String filterText_;
         juce::KeyPress filterKey_;
-        juce::CommandID recording_ = 0;
+        std::optional<Binding> recording_;
         int replacing_ = -1;
         juce::Rectangle<int> cancelArea_;
     };
@@ -3308,7 +3423,7 @@ class ShortcutsPage {
                 // Edits go to a copy, so they wait for Apply like every other setting.
                 live_ = commandManager->getKeyMappings();
                 mappings_ = std::make_unique<juce::KeyPressMappingSet>(*live_);
-                list_ = std::make_unique<KeyList>(*commandManager, *mappings_);
+                list_ = std::make_unique<KeyList>(*commandManager, *mappings_, toolKeys_);
                 viewport_.setViewedComponent(list_.get(), false);
                 viewport_.setScrollBarsShown(true, false);
                 addAndMakeVisible(viewport_);
@@ -3322,7 +3437,11 @@ class ShortcutsPage {
                 toolbar_.addAndMakeVisible(filter_);
 
                 resetButton_.setButtonText(tr("preferences.shortcuts.reset_all"));
-                resetButton_.onClick = [this] { mappings_->resetToDefaultMappings(); };
+                resetButton_.onClick = [this] {
+                    mappings_->resetToDefaultMappings();
+                    toolKeys_.resetToDefaults();
+                    list_->toolKeysChanged();
+                };
                 toolbar_.addAndMakeVisible(resetButton_);
                 toolbar_.onResize = [this] {
                     auto bar = toolbar_.getLocalBounds();
@@ -3365,6 +3484,8 @@ class ShortcutsPage {
             mappings_->resetToDefaultMappings();
             if (auto xml = juce::parseXML(config.getKeyboardBindings().toString()))
                 mappings_->restoreFromXml(*xml);
+            toolKeys_.loadFromVar(config.getEditToolKeys());
+            list_->toolKeysChanged();
         }
 
         void applySettings(Config& config) {
@@ -3375,12 +3496,15 @@ class ShortcutsPage {
                 config.setKeyboardBindings(xml->toString());
             else
                 config.setKeyboardBindings(juce::var());
+            config.setEditToolKeys(toolKeys_.toVar());
         }
 
         void commit() {
-            if (mappings_ != nullptr)
-                if (auto xml = mappings_->createXml(true))
-                    live_->restoreFromXml(*xml);
+            if (mappings_ == nullptr)
+                return;
+            if (auto xml = mappings_->createXml(true))
+                live_->restoreFromXml(*xml);
+            EditToolKeys::getInstance().set(toolKeys_);
         }
 
       private:
@@ -3397,6 +3521,7 @@ class ShortcutsPage {
         juce::Label missingLabel_;
         juce::KeyPressMappingSet* live_ = nullptr;
         std::unique_ptr<juce::KeyPressMappingSet> mappings_;
+        EditToolKeyMap toolKeys_;
         std::unique_ptr<KeyList> list_;
         juce::Viewport viewport_;
         Toolbar toolbar_;
