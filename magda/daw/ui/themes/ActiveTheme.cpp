@@ -102,7 +102,7 @@ constexpr ActiveTheme::Palette darkPalette{
     0xFF7A7A84,  // INSTRUMENT_TEXT_DIM
 
     // Selection and loop regions
-    0x335588AA,  // TIME_SELECTION
+    0x12E8EDF1,  // TIME_SELECTION
     0x08FFFFFF,  // LOOP_REGION
     0xFF44AA66,  // LOOP_MARKER
     0xFFD6D6D6,  // OFFSET_MARKER: neutral, so no clip colour shares its hue
@@ -410,7 +410,7 @@ constexpr ActiveTheme::Palette lightPalette = [] {
     set(ColourRole::INSTRUMENT_TEXT_DIM, 0xFF687681);
 
     // Regions, shared UI, and automation editor
-    set(ColourRole::TIME_SELECTION, 0x4D2E668C);
+    set(ColourRole::TIME_SELECTION, 0x0A202830);
     set(ColourRole::LOOP_REGION, 0x10000000);
     set(ColourRole::LOOP_MARKER, 0xFF287441);
     set(ColourRole::OFFSET_MARKER, 0xFF39434C);
@@ -764,7 +764,7 @@ constexpr ActiveTheme::Palette highContrastPalette = [] {
     palette[colourRoleIndex(ColourRole::LEVEL_METER_GREEN)] = 0xFF54D68B;
     palette[colourRoleIndex(ColourRole::LEVEL_METER_YELLOW)] = 0xFFFFD166;
     palette[colourRoleIndex(ColourRole::LEVEL_METER_RED)] = 0xFFFF6B6B;
-    palette[colourRoleIndex(ColourRole::TIME_SELECTION)] = 0x554DA3FF;
+    palette[colourRoleIndex(ColourRole::TIME_SELECTION)] = 0x24FFFFFF;
     palette[colourRoleIndex(ColourRole::LOOP_REGION)] = 0x14FFFFFF;
     palette[colourRoleIndex(ColourRole::LOOP_MARKER)] = 0xFF54D68B;
     palette[colourRoleIndex(ColourRole::OFFSET_MARKER)] = 0xFFFFFFFF;

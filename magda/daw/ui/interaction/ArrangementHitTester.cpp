@@ -102,7 +102,7 @@ PanelHit panelHit(int x, int y, const PanelSnapshot& s) {
 
     // Selection edges win across the lane. A selection body wins over empty
     // space and the lower time-selection zone, while an upper-zone clip keeps
-    // ownership so it can be dragged normally after trimming the selection.
+    // ownership so it can be dragged normally.
     if (hit.onSelectionEdge)
         hit.zone =
             hit.selectionEdgeIsLeft ? PanelZone::SelectionEdgeLeft : PanelZone::SelectionEdgeRight;

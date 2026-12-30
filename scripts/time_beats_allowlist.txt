@@ -186,11 +186,9 @@ magda/daw/ui/components/tracks/FileDropImport.cpp | ghosts.push_back({file.getFi
 magda/daw/ui/components/tracks/FileDropImport.cpp | nextBeat += secondsToBeats(seconds + 0.5);
 magda/daw/ui/components/tracks/TrackContentPanel.cpp | const double clipLen = juce::jmax(ClipOperations::MIN_CLIP_LENGTH * bpm / 60.0,
 magda/daw/ui/components/tracks/TrackContentPanel.cpp | const double minBeats = 0.1 * tempoBPM / 60.0;
-magda/daw/ui/components/tracks/TrackContentPanel.cpp | const double minBeats = 0.1 * tempoBPM / 60.0;
 magda/daw/ui/components/tracks/TrackContentPanel.cpp | double TrackContentPanel::beatsToSeconds(double beats) const {
 magda/daw/ui/components/tracks/TrackContentPanel.cpp | double TrackContentPanel::secondsToBeats(double timeInSeconds) const {
 magda/daw/ui/components/tracks/TrackContentPanel.cpp | if (end - start > 0.01 * tempoBPM / 60.0) {  // At least 10ms selection
-magda/daw/ui/components/tracks/TrackContentPanel.cpp | if (newLength > 0.01 * tempoBPM / 60.0) {  // At least 10ms
 magda/daw/ui/components/tracks/TrackContentPanel.cpp | return beats * 60.0 / tempoBPM;
 magda/daw/ui/components/tracks/TrackContentPanel.cpp | return timeInSeconds * tempoBPM / 60.0;
 magda/daw/ui/components/tracks/TrackContentPanel.cpp | return timelineController->tempoMap()->beatToTime(beats);

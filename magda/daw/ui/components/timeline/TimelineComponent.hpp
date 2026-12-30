@@ -273,7 +273,7 @@ class TimelineComponent : public juce::Component,
     void drawPlayhead(juce::Graphics& g);
     void drawArrangementSections(juce::Graphics& g);
     void drawSection(juce::Graphics& g, const ArrangementSection& section, bool isSelected) const;
-    void drawLoopMarkerFlags(juce::Graphics& g);  // Draws the loop strip (rail + endpoint caps)
+    void drawLoopMarkerFlags(juce::Graphics& g);  // Draws the loop bar
     void drawTimeSelection(juce::Graphics& g);
     void drawMarkerGuides(juce::Graphics& g);
     // Draws a bar-number label, masking the dashed marker guide behind it with

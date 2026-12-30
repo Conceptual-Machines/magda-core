@@ -274,7 +274,6 @@ void TimelineComponent::paint(juce::Graphics& g) {
     // clean bar in the range row directly beneath the loop.
     drawTimeSelection(g);
 
-    // Draw loop marker flags on top (bright glowing endpoint caps)
     drawLoopMarkerFlags(g);
 
     // Note: Playhead is now drawn by MainView's unified playhead component
@@ -1810,8 +1809,6 @@ void TimelineComponent::setLoopEnabled(bool enabled) {
 }
 
 void TimelineComponent::drawLoopMarkerFlags(juce::Graphics& g) {
-    // Endpoint-weighted loop strip, drawn via the shared LoopStripRenderer so
-    // the arrangement and every clip editor look identical.
     const double loopStartBeats = loopInteraction_.getStartPosition();
     const double loopEndBeats = loopInteraction_.getEndPosition();
     if (loopStartBeats < 0 || loopEndBeats <= loopStartBeats) {
@@ -1900,42 +1897,21 @@ void TimelineComponent::drawTimeSelection(juce::Graphics& g) {
     int startX = beatToX(timeSelectionStartBeats);
     int endX = beatToX(timeSelectionEndBeats);
 
-    // Accent-blue strip in the range row (directly beneath the loop). Blue keeps
-    // the time selection distinct from the near-white playhead and the green loop
-    // above it.
     const auto rows = rulerRows();
-    const int rowH = rows.playheadBottom - rows.playheadTop;
-    const int height = juce::jmax(2, rowH / 2);  // half the row, vertically centered
-    const int top = rows.playheadTop + (rowH - height) / 2;
-    auto selectionArea = getVisibleRect(g, getWidth(), startX, endX, top, height);
-    if (selectionArea.isEmpty())
+    const int height = rows.playheadBottom - rows.playheadTop;
+    const auto strip = getVisibleRect(g, getWidth(), startX, endX, rows.playheadTop, height);
+    if (strip.isEmpty())
         return;
 
-    // Faint tinted bar between the handles.
-    g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY).withAlpha(0.38f));
-    g.fillRoundedRectangle(selectionArea.toFloat(), static_cast<float>(height) / 2.0f);
+    const auto colour = ActiveTheme::getColour(ActiveTheme::TIME_SELECTION);
+    g.setColour(colour.withAlpha(0.14f));
+    g.fillRect(strip);
 
-    // Brighter diamond (rhombus) handles at the range edges. These are the
-    // endpoint markers and double as the drag handles (see hitTimeSelectionEdge).
-    const auto handleColour = ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY_SOFT);
-    const float cy = static_cast<float>(rows.playheadTop + rows.playheadBottom) * 0.5f;
-    const auto dh = static_cast<float>(rows.playheadBottom - rows.playheadTop);
-    constexpr float dw = 8.0f;
-    g.setColour(handleColour);
-    const auto diamond = [&](int x) {
-        if (!isXVisible(g, getWidth(), x))
-            return;
-        const auto fx = static_cast<float>(x);
-        juce::Path d;
-        d.startNewSubPath(fx, cy - dh / 2.0f);
-        d.lineTo(fx + dw / 2.0f, cy);
-        d.lineTo(fx, cy + dh / 2.0f);
-        d.lineTo(fx - dw / 2.0f, cy);
-        d.closeSubPath();
-        g.fillPath(d);
-    };
-    diamond(startX);
-    diamond(endX);
+    // The ends are the drag handles (see hitTimeSelectionEdge).
+    const int handleWidth = juce::jmin(2, endX - startX);
+    g.setColour(colour.withAlpha(0.85f));
+    for (const int x : {startX, endX - handleWidth})
+        g.fillRect(getVisibleRect(g, getWidth(), x, x + handleWidth, rows.playheadTop, height));
 }
 
 }  // namespace magda
