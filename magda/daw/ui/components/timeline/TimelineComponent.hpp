@@ -14,6 +14,7 @@
 #include "LoopMarkerInteraction.hpp"
 #include "core/GestureRouter.hpp"
 #include "core/TempoUtils.hpp"
+#include "core/TimeSignatureEdits.hpp"
 
 namespace magda {
 
@@ -85,6 +86,7 @@ class TimelineComponent : public juce::Component,
     void mouseDown(const juce::MouseEvent& event) override;
     juce::String getTooltip() override;
     void mouseMove(const juce::MouseEvent& event) override;
+    void mouseExit(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseDoubleClick(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
@@ -134,6 +136,8 @@ class TimelineComponent : public juce::Component,
 
     // Callback for playhead position changes
     std::function<void(double, bool)> onPlayheadPositionBeatsChanged;
+    // The time signature changes as the user left them, to apply as one undo step (#3858).
+    std::function<void(TimeSignatureChanges)> onTimeSignatureChangesEdited;
     std::function<void(int, const ArrangementSection&)> onSectionChanged;
     std::function<void(const juce::String&, double, double)> onSectionAddedBeats;
     std::function<void(double, double, int)>
@@ -199,6 +203,38 @@ class TimelineComponent : public juce::Component,
 
     bool markerLaneVisible_ = true;     // Gates marker guide-line drawing
     bool secondsRulerVisible_ = false;  // Splits the ruler into bars + seconds rows
+
+    // Time signature changes: a dot after the bar number that shows its signature under the mouse.
+    // Bars count from 1 as the ruler numbers them, and 0 is none.
+    int hoveredChangeBar_ = 0;
+    int pressedChangeBar_ = 0;       // Where the dragged change is now
+    bool isDraggingChange_ = false;  // The press has moved far enough to be a drag
+    TimeSignatureChanges changesAtPress_;
+    int editedChangeBar_ = 0;
+    juce::TextEditor signatureEditor_;
+
+    bool showsTimeSignatureChanges() const {
+        return displayMode == TimeDisplayMode::BarsBeats;
+    }
+    TimeSignatureChanges timeSignatureChanges() const;
+    int barLabelY() const;
+    /// Too close to a change's bar number for another label at @p x.
+    bool isCrowdedByChange(int x) const;
+    /// The signature that replaces the dot of the change starting @p section.
+    juce::Rectangle<int> signatureTagBounds(const TimeSignatureSection& section) const;
+    int changeBarAt(juce::Point<int> position) const;
+    void setHoveredChange(int bar);
+    void drawTimeSignatureChanges(juce::Graphics& g);
+    void dragTimeSignatureChange(const juce::MouseEvent& event);
+    void dropTimeSignatureChange();
+    void applyTimeSignatureChanges(TimeSignatureChanges changes);
+    void showTimeSignatureChangeMenu(int bar, juce::Point<int> screenPosition);
+    void editTimeSignatureAt(int bar);
+    void placeSignatureEditor();
+    /// False, with the text marked, when it is no signature.
+    bool commitSignatureEditor();
+    void closeSignatureEditor();
+    void focusArrangement();
 
     // Mouse interaction state
     bool isZooming = false;

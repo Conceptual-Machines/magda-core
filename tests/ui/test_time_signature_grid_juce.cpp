@@ -10,7 +10,10 @@
 #include <cstdlib>
 
 #include "JuceTestStateGuard.hpp"
+#include "magda/daw/api/project_api_live.hpp"
+#include "magda/daw/api/remote_project_commands.hpp"
 #include "magda/daw/core/AutomationManager.hpp"
+#include "magda/daw/core/UndoManager.hpp"
 #include "magda/daw/project/ProjectManager.hpp"
 #include "magda/daw/ui/components/automation/AutomationCurveEditor.hpp"
 #include "magda/daw/ui/components/common/BarsBeatsTicksLabel.hpp"
@@ -53,6 +56,62 @@ struct Arrangement {
         controller.dispatch(SetZoomAnchoredBeatsEvent{zoom, 0.0, 0});
         const double beat = controller.getState().tempo.timeSignatures().barStart(bar - 1);
         controller.dispatch(SetScrollPositionEvent{std::round(beat * zoom), 0});
+    }
+};
+
+/// The ruler with its edits going to the project as the window sends them.
+struct EditableRuler {
+    static constexpr double kZoom = 20.0;
+    static constexpr int kLabelY = 38;
+
+    Arrangement view{4, 4, {}};
+    ProjectApiLive project;
+
+    explicit EditableRuler(const TimeSignatureChanges& changes) {
+        project.setMeterDispatchers({}, {}, [this](TimeSignatureChanges after) {
+            view.controller.dispatch(SetTimeSignatureChangesEvent{std::move(after)});
+        });
+        view.ruler.onTimeSignatureChangesEdited = [this](TimeSignatureChanges after) {
+            UndoManager::getInstance().executeCommand(
+                std::make_unique<remote::SetTimeSignatureChangesCommand>(project,
+                                                                         std::move(after)));
+        };
+        view.controller.dispatch(SetTimeSignatureChangesEvent{changes});
+        view.scrollToBar(1, kZoom);
+    }
+
+    static TimeSignatureChanges saved() {
+        return ProjectManager::getInstance().getCurrentProjectInfo().timeSignatureChanges;
+    }
+
+    /// The left mouse button at @p toBeat, pressed at @p fromBeat, on the bar numbers' row.
+    juce::MouseEvent mouse(double fromBeat, double toBeat, int clicks = 1) {
+        const auto at = [](double beat) {
+            return juce::Point<float>(
+                static_cast<float>(LayoutConfig::TIMELINE_LEFT_PADDING + beat * kZoom),
+                static_cast<float>(kLabelY));
+        };
+        const auto now = juce::Time::getCurrentTime();
+        return {juce::Desktop::getInstance().getMainMouseSource(),
+                at(toBeat),
+                juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+                0.0f,
+                0.0f,
+                0.0f,
+                0.0f,
+                0.0f,
+                &view.ruler,
+                &view.ruler,
+                now,
+                at(fromBeat),
+                now,
+                clicks,
+                fromBeat != toBeat};
+    }
+
+    juce::TextEditor& openEditor(double beat) {
+        view.ruler.mouseDoubleClick(mouse(beat, beat, 2));
+        return *dynamic_cast<juce::TextEditor*>(view.ruler.findChildWithID("timeSignatureEditor"));
     }
 };
 
@@ -197,7 +256,74 @@ class TimeSignatureGridTests final : public juce::UnitTest {
             });
         }
 
+        magda::test::runWithCleanJuceState([this] { testEditingInTheRuler(); });
+
         ProjectManager::getInstance().setTimeSignatureChanges({});
+    }
+
+    // 7/8 on bar 3 (beat 8), 4/4 again on bar 5 (beat 15).
+    void testEditingInTheRuler() {
+        const TimeSignatureChanges changes{{3, 7, 8}, {5, 4, 4}};
+        auto& undo = UndoManager::getInstance();
+
+        beginTest("Double-clicking a change edits its signature as one undo step");
+        {
+            EditableRuler ruler(changes);
+            auto& editor = ruler.openEditor(8.0);
+            expect(editor.isVisible(), "the editor opens");
+            expectEquals(editor.getText(), juce::String("7/8"));
+            editor.setText("5/");
+            editor.onReturnKey();
+            expect(editor.isVisible(), "half a signature keeps the editor open");
+            expect(EditableRuler::saved() == changes, "and changes nothing");
+            editor.setText("5/4");
+            editor.onReturnKey();
+            expect(!editor.isVisible(), "the editor closes");
+            expect(EditableRuler::saved() == TimeSignatureChanges{{3, 5, 4}, {5, 4, 4}});
+            expect(undo.undo());
+            expect(EditableRuler::saved() == changes, "one undo brings it back");
+            expect(ruler.view.controller.getState().tempo.timeSignatureChanges == changes);
+
+            auto& again = ruler.openEditor(8.0);
+            again.setText("3/4");
+            again.onEscapeKey();
+            expect(!again.isVisible(), "escape closes it");
+            expect(EditableRuler::saved() == changes, "and keeps the signature");
+        }
+
+        beginTest("Dragging a change moves it to another bar when it is dropped");
+        {
+            EditableRuler ruler(changes);
+            auto& view = ruler.view;
+            view.ruler.mouseDown(ruler.mouse(8.0, 8.0));
+            view.ruler.mouseDrag(ruler.mouse(8.0, 4.4));
+            const auto& tempo = view.controller.getState().tempo;
+            const TimeSignatureChanges moved{{2, 7, 8}, {5, 4, 4}};
+            expect(tempo.timeSignatureChanges == moved, "the ruler and grid follow the drag");
+            expectEquals(tempo.movingChangeBar, 2);
+            expect(EditableRuler::saved() == changes, "the project waits for the drop");
+            view.ruler.mouseUp(ruler.mouse(8.0, 4.4));
+            expect(EditableRuler::saved() == moved);
+            expectEquals(tempo.movingChangeBar, 0);
+            expect(undo.undo());
+            expect(EditableRuler::saved() == changes, "one undo brings it back");
+        }
+
+        beginTest("A click on a change, or a drag back to its bar, is no edit");
+        {
+            EditableRuler ruler(changes);
+            auto& view = ruler.view;
+            undo.clearHistory();
+            view.ruler.mouseDown(ruler.mouse(8.0, 8.0));
+            view.ruler.mouseUp(ruler.mouse(8.0, 8.0));
+            view.ruler.mouseDown(ruler.mouse(8.0, 8.0));
+            view.ruler.mouseDrag(ruler.mouse(8.0, 4.4));
+            view.ruler.mouseDrag(ruler.mouse(8.0, 8.4));
+            view.ruler.mouseUp(ruler.mouse(8.0, 8.4));
+            expect(EditableRuler::saved() == changes);
+            expect(view.controller.getState().tempo.timeSignatureChanges == changes);
+            expect(!undo.canUndo(), "nothing to undo");
+        }
     }
 };
 

@@ -901,6 +901,18 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
     return ChangeFlags::Tempo | refitTimelineLength();
 }
 
+TimelineController::ChangeFlags TimelineController::handleEvent(
+    const PreviewTimeSignatureChangesEvent& e) {
+    auto changes = normalizedTimeSignatureChanges(e.changes);
+    const bool moved = changes != state.tempo.timeSignatureChanges;
+    if (!moved && e.movingBar == state.tempo.movingChangeBar)
+        return ChangeFlags::None;
+
+    state.tempo.timeSignatureChanges = std::move(changes);
+    state.tempo.movingChangeBar = e.movingBar;
+    return moved ? ChangeFlags::Tempo | refitTimelineLength() : ChangeFlags::Tempo;
+}
+
 // ===== Display Event Handlers =====
 
 TimelineController::ChangeFlags TimelineController::handleEvent(const SetTimeDisplayModeEvent& e) {
@@ -1284,6 +1296,7 @@ void TimelineController::restoreProjectState(const ProjectInfo& info) {
     state.tempo.timeSignatureNumerator = clampTimeSignatureValue(info.timeSignatureNumerator);
     state.tempo.timeSignatureDenominator = clampTimeSignatureValue(info.timeSignatureDenominator);
     state.tempo.timeSignatureChanges = info.timeSignatureChanges;
+    state.tempo.movingChangeBar = 0;
 
     // A missing legacy field is seeded by deserialization. An explicitly
     // invalid value uses a neutral schema default, never the outgoing project.

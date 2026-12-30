@@ -521,6 +521,7 @@ struct TempoState {
     /// Changes after bar 1. The numerator and denominator above, and the bar lengths they give,
     /// are bar 1's; a bar further along is timeSignatures()' to say.
     std::vector<ProjectTimeSignatureChange> timeSignatureChanges;
+    int movingChangeBar = 0;  ///< The change being dragged along the ruler, by bar; 0 for none.
 
     // Helper methods
     TimeSignatureMap timeSignatures() const {

@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "magda/daw/api/project_api_live.hpp"
+#include "magda/daw/core/TimeSignatureEdits.hpp"
 #include "magda/daw/core/TimeSignatureMap.hpp"
 #include "magda/daw/project/ProjectManager.hpp"
 #include "magda/daw/ui/state/TimelineController.hpp"
@@ -253,4 +254,53 @@ TEST_CASE("A loop switched on without a range is one bar where it starts",
     controller.dispatch(SetLoopEnabledEvent{true});
     CHECK(controller.getState().loop.startBeats == 8.0);
     CHECK(controller.getState().loop.endBeats == 11.5);
+}
+
+TEST_CASE("A change replaces the one on its bar, and taking it out leaves the rest",
+          "[time_signature][edit]") {
+    CHECK(withChange(kChanges, {4, 5, 4}) == TimeSignatureChanges{{3, 7, 8}, {4, 5, 4}, {6, 3, 4}});
+    CHECK(withChange(kChanges, {3, 5, 4}) == TimeSignatureChanges{{3, 5, 4}, {6, 3, 4}});
+    CHECK(withoutChange(kChanges, 3) == TimeSignatureChanges{{6, 3, 4}});
+    CHECK(withoutChange(kChanges, 4) == kChanges);
+}
+
+TEST_CASE("A dragged change lands on the nearest bar that is free", "[time_signature][edit]") {
+    // 7/8 taken from bar 3: 4/4 bars to beat 20, then 3/4.
+    const auto others = withoutChange(kChanges, 3);
+    const auto landing = [&](double beat) { return nearestFreeBar(4, 4, others, beat, 100.0); };
+    CHECK(landing(8.0) == 3);
+    CHECK(landing(9.9) == 3);
+    CHECK(landing(10.1) == 4);
+    CHECK(landing(0.0) == 2);  // bar 1 is the project's own
+    CHECK(landing(-50.0) == 2);
+    CHECK(landing(19.0) == 5);  // bar 6 is taken; its near side is bar 5
+    CHECK(landing(22.0) == 7);  // and its far side bar 7
+    CHECK(landing(1000.0) == std::nullopt);
+    CHECK(nearestFreeBar(4, 4, others, 14.0, 12.0) == 3);  // the timeline ends at bar 4
+}
+
+TEST_CASE("A typed time signature is read or refused", "[time_signature][edit]") {
+    CHECK(parseTimeSignature("7/8") == TimeSignatureValue{7, 8});
+    CHECK(parseTimeSignature(" 12 / 16 ") == TimeSignatureValue{12, 16});
+    for (const auto* text : {"", "7", "7/", "/8", "0/4", "4/0", "17/4", "4/32", "7/8/9", "a/4"})
+        CHECK(parseTimeSignature(text) == std::nullopt);
+}
+
+TEST_CASE("Previewing a dragged change leaves the project alone", "[time_signature][edit]") {
+    const ProjectSignatureGuard guard;
+    TimelineController controller;
+    ProjectInfo info;
+    info.timeSignatureChanges = kChanges;
+    ProjectManager::getInstance().setTimeSignatureChanges(kChanges);
+    controller.restoreProjectState(info);
+
+    const TimeSignatureChanges moved{{4, 7, 8}, {6, 3, 4}};
+    controller.dispatch(PreviewTimeSignatureChangesEvent{moved, 4});
+    CHECK(controller.getState().tempo.timeSignatureChanges == moved);
+    CHECK(controller.getState().tempo.movingChangeBar == 4);
+    CHECK(ProjectManager::getInstance().getCurrentProjectInfo().timeSignatureChanges == kChanges);
+
+    controller.dispatch(PreviewTimeSignatureChangesEvent{kChanges, 0});
+    CHECK(controller.getState().tempo.timeSignatureChanges == kChanges);
+    CHECK(controller.getState().tempo.movingChangeBar == 0);
 }

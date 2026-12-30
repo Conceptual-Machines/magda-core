@@ -240,6 +240,7 @@ class TimelineController {
     ChangeFlags handleEvent(const SetTempoEvent& e);
     ChangeFlags handleEvent(const SetTimeSignatureEvent& e);
     ChangeFlags handleEvent(const SetTimeSignatureChangesEvent& e);
+    ChangeFlags handleEvent(const PreviewTimeSignatureChangesEvent& e);
 
     ChangeFlags handleEvent(const SetTimeDisplayModeEvent& e);
     ChangeFlags handleEvent(const SetSnapEnabledEvent& e);

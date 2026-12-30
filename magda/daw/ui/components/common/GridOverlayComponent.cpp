@@ -90,6 +90,10 @@ void GridOverlayComponent::timelineStateChanged(const TimelineState& state, Chan
             timeSignatures_ = std::move(signatures);
             needsRepaint = true;
         }
+        if (movingChangeBar_ != state.tempo.movingChangeBar) {
+            movingChangeBar_ = state.tempo.movingChangeBar;
+            needsRepaint = true;
+        }
     }
 
     if (gridQuantize.autoGrid != state.display.gridQuantize.autoGrid ||
@@ -118,6 +122,15 @@ void GridOverlayComponent::paint(juce::Graphics& g) {
             g.excludeClipRegion(occluded);
     drawTimeGrid(g, area);
     drawBeatOverlay(g, area);
+    drawMovingChange(g);
+}
+
+void GridOverlayComponent::drawMovingChange(juce::Graphics& g) const {
+    if (movingChangeBar_ == 0)
+        return;
+    const int x = mapping().beatToPixel(timeSignatures_.barStart(movingChangeBar_ - 1), getWidth());
+    g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY_SOFT));
+    g.fillRect(x, 0, 1, getHeight());
 }
 
 void GridOverlayComponent::drawTimeGrid(juce::Graphics& g, juce::Rectangle<int> area) {
