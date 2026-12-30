@@ -2699,7 +2699,13 @@ void MainView::MasterHeaderPanel::setupControls() {
         UndoManager::getInstance().executeCommand(
             std::make_unique<SetMasterVolumeCommand>(dbToGain(db)));
     };
-    volumeLabel->onRightClick = [this]() { showMasterAutomationMenu(volumeLabel.get()); };
+    volumeLabel->onRightClick = [this]() {
+        ControlTarget target;
+        target.kind = ControlTarget::Kind::TrackVolume;
+        target.devicePath = ChainNodePath::trackLevel(MASTER_TRACK_ID);
+        automationLaneMenu(target).showMenuAsync(
+            juce::PopupMenu::Options().withTargetComponent(volumeLabel.get()));
+    };
     volumeLabel->setTooltip(tr("tracks.master_header_volume.tooltip"));
     addAndMakeVisible(*volumeLabel);
 

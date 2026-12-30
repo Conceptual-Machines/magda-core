@@ -80,6 +80,21 @@ void showAutomationMenu(
             existingLanes.push_back(laneId);
     }
 
+    // The master's own two are always listed, so its menu never opens on an empty heading.
+    if (trackId == MASTER_TRACK_ID) {
+        ControlTarget volume;
+        volume.kind = ControlTarget::Kind::TrackVolume;
+        volume.devicePath = ChainNodePath::trackLevel(MASTER_TRACK_ID);
+        const auto offer = [&](int itemId, const ControlTarget& target) {
+            if (automationManager.getLaneForTarget(target) == INVALID_AUTOMATION_LANE_ID)
+                menu.addItem(itemId, getDisplayNameForTarget(target));
+        };
+        offer(1, volume);
+        offer(3, ControlTarget::tempo());
+        if (existingLanes.empty())
+            menu.addSeparator();
+    }
+
     // Add existing lanes first (with toggle indicator)
     bool anyVisibleOnTrack = false;
     if (!existingLanes.empty()) {
