@@ -201,6 +201,10 @@ class TimelineComponent : public juce::Component,
     // Time selection state (for ruler highlight)
     double timeSelectionStartBeats = -1.0;
     double timeSelectionEndBeats = -1.0;
+    PunchRegion punch_;
+    enum class PunchPart : std::uint8_t { None, In, Out, Line };
+    PunchPart draggedPunch_ = PunchPart::None;
+    PunchRegion punchAtPress_;
     bool isDraggingTimeSelection = false;
     bool timeSelectionResizing_ = false;        // true while dragging an existing edge
     double timeSelectionDragStartBeats = -1.0;  // Initial drag position for time selection
@@ -274,6 +278,9 @@ class TimelineComponent : public juce::Component,
     void drawArrangementSections(juce::Graphics& g);
     void drawSection(juce::Graphics& g, const ArrangementSection& section, bool isSelected) const;
     void drawLoopMarkerFlags(juce::Graphics& g);  // Draws the loop bar
+    void drawPunchLine(juce::Graphics& g);        // A diamond per end that is on
+    PunchPart punchPartAt(juce::Point<int> at) const;
+    void dragPunch(const juce::MouseEvent& event);
     void drawTimeSelection(juce::Graphics& g);
     void drawMarkerGuides(juce::Graphics& g);
     // Draws a bar-number label, masking the dashed marker guide behind it with

@@ -283,6 +283,18 @@ void TransportPanel::paintFrame(juce::Graphics& g, juce::Rectangle<int> area) co
     g.drawRoundedRectangle(bounds.reduced(0.5f), 4.0f, 1.0f);
 }
 
+// The tile the other transport buttons carry in their artwork, a 56-unit square.
+void TransportPanel::paintPunchTile(juce::Graphics& g) const {
+    if (layout_.punchFrame.isEmpty())
+        return;
+    const auto unit = static_cast<float>(layout_.punchFrame.getWidth()) / 56.0f;
+    const auto tile = layout_.punchFrame.toFloat().reduced(0.5f * unit);
+    g.setColour(ActiveTheme::getColour(ActiveTheme::TRANSPORT_TILE));
+    g.fillRoundedRectangle(tile, 11.5f * unit);
+    g.setColour(ActiveTheme::getColour(ActiveTheme::TRANSPORT_WELL_BORDER));
+    g.drawRoundedRectangle(tile, 11.5f * unit, unit);
+}
+
 void TransportPanel::setMemoryMeter(const RecentCaptureMeter& meter) {
     // Recording is the buffer having moved since the last look.
     memoryRecording_ = meter.recordedSeconds > memory_.recordedSeconds;
@@ -447,9 +459,10 @@ void TransportPanel::paintCpuDeadline(juce::Graphics& g, juce::Rectangle<float> 
 void TransportPanel::paint(juce::Graphics& g) {
     g.fillAll(ActiveTheme::getColour(ActiveTheme::TRANSPORT_BACKGROUND));
     const auto& l = layout_;
-    for (const auto& frame : {l.punchFrame, l.tempoFrame, l.cursorFrame, l.selectionFrame,
-                              l.loopFrame, l.gridFrame, l.memoryFrame})
+    for (const auto& frame :
+         {l.tempoFrame, l.cursorFrame, l.selectionFrame, l.loopFrame, l.gridFrame, l.memoryFrame})
         paintFrame(g, frame);
+    paintPunchTile(g);
 
     if (!l.clock.isEmpty()) {
         g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
@@ -939,8 +952,9 @@ void TransportPanel::setupTransportButtons() {
     aiConsoleButton = std::make_unique<SvgButton>("AIConsole", BinaryData::aisounddesigner_svg,
                                                   BinaryData::aisounddesigner_svgSize);
     styleTileButton(*aiConsoleButton);
-    aiConsoleButton->setActiveColor(ActiveTheme::TEXT_BRIGHT);
-    aiConsoleButton->setActiveBackgroundColor(ActiveTheme::ACCENT_PRIMARY);
+    aiConsoleButton->setTintedChip(ActiveTheme::ACCENT_INFO);
+    aiConsoleButton->setStateColourReplacement(juce::Colour(0xFFB3B3B3), ActiveTheme::ICON_NEUTRAL,
+                                               ActiveTheme::ACCENT_INFO);
     aiConsoleButton->setTooltip(tr("transport.ai_console.tooltip"));
     aiConsoleButton->onClick = [this]() {
         if (onAIConsole)
@@ -1384,8 +1398,10 @@ void TransportPanel::styleTransportButton(SvgButton& button, ColourRole accentRo
 
     // Transport SVGs are geometry templates. Their stable source keys are
     // replaced at paint time; no active colour is stored in a second asset.
+    // A glyph that takes the accent itself keeps its tile neutral, or it would vanish into it.
+    const auto activeTileRole = activeGlyphUsesAccent ? ActiveTheme::TRANSPORT_TILE : accentRole;
     button.setStateColourReplacement(juce::Colour(0xFF1A1A1A), ActiveTheme::TRANSPORT_TILE,
-                                     accentRole);
+                                     activeTileRole);
     button.setStateColourReplacement(juce::Colour(0xFF444444), ActiveTheme::TRANSPORT_WELL_BORDER,
                                      accentRole);
     const auto activeGlyphRole = activeGlyphUsesAccent ? accentRole : ActiveTheme::TEXT_BRIGHT;

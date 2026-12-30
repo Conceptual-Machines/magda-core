@@ -80,15 +80,15 @@ struct Layout {
     bool isVisible(Section section) const;
 
     // Group frames, painted behind their children.
-    juce::Rectangle<int> punchFrame, tempoFrame, cursorFrame, selectionFrame, loopFrame, gridFrame,
-        memoryFrame;
+    juce::Rectangle<int> tempoFrame, cursorFrame, selectionFrame, loopFrame, gridFrame, memoryFrame;
 
     juce::Rectangle<int> home, prev, next;
     juce::Rectangle<int> play, stop, record, automationWrite, loop;
-    /// Floats over the bar after punch in/out, or on it when there is no gap to float in; empty
-    /// when there is neither (#3836).
+    /// Floats over the bar after the buttons, or on punch in/out when there is no gap to float
+    /// in; empty when there is neither (#3836).
     juce::Rectangle<int> backToArrangement;
     juce::Rectangle<int> aiConsole;          // empty while the console is off
+    juce::Rectangle<int> punchFrame;         // the tile the two punch buttons share
     juce::Rectangle<int> punchIn, punchOut;  // the range itself is in a popup
     juce::Rectangle<int> link;               // the Ableton Link chip
     juce::Rectangle<int> tempo, countIn, timeSigNumerator, timeSigDenominator, metronome;
