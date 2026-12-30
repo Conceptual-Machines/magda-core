@@ -127,8 +127,13 @@ class TransportPanel : public juce::Component,
     void setPlaybackState(bool playing);
     void setRecordingState(bool recording);
 
-    // Lights back-to-arrangement while any track plays from Session View.
+    // Shows back-to-arrangement while any track plays from Session View.
     void setAnyTrackInSessionMode(bool anyInSession);
+
+    /// The AI console's button (#3836): shown unless the console is off, lit while it is open.
+    std::function<void()> onAIConsole;
+    void setAIConsoleAvailable(bool available);
+    void setAIConsoleOpen(bool open);
 
     /** @brief Light the Ableton Link chip while Link is on. */
     void setAbletonLink(bool enabled);
@@ -177,7 +182,12 @@ class TransportPanel : public juce::Component,
 
     // Loop button
     std::unique_ptr<SvgButton> loopButton;
-    std::unique_ptr<SvgButton> backToArrangementButton;
+    std::unique_ptr<SvgButton> backToArrangementButton;  // floats; see updateBackToArrangement
+    bool anyTrackInSession_ = false;
+    void updateBackToArrangement();
+
+    std::unique_ptr<SvgButton> aiConsoleButton;
+    bool aiConsoleAvailable_ = true;
 
     // QWERTY MIDI keyboard toggle
     std::unique_ptr<SvgButton> qwertyKeyboardButton;
@@ -197,6 +207,9 @@ class TransportPanel : public juce::Component,
     };
     std::vector<ExtensionButton> extensionButtons_;
     void syncExtensionButtons();
+    /// A plain glyph on the tile of the built-in transport icons.
+    static void styleTileButton(SvgButton& button);
+    static void fitTileButton(SvgButton& button, juce::Rectangle<int> bounds);
     void paintExtensionStatus(juce::Graphics& g) const;
     void changeListenerCallback(juce::ChangeBroadcaster* source) override;
 

@@ -19,6 +19,25 @@
 // override is known.
 
 namespace {
+const char* aiConsoleModeId(magda::AIConsoleMode mode) {
+    switch (mode) {
+        case magda::AIConsoleMode::Floating:
+            return "floating";
+        case magda::AIConsoleMode::Docked:
+            return "docked";
+        case magda::AIConsoleMode::Off:
+            return "off";
+    }
+    return "floating";
+}
+
+magda::AIConsoleMode aiConsoleModeFrom(const std::string& id) {
+    for (const auto mode : {magda::AIConsoleMode::Docked, magda::AIConsoleMode::Off})
+        if (id == aiConsoleModeId(mode))
+            return mode;
+    return magda::AIConsoleMode::Floating;
+}
+
 // Use fromUTF8 to avoid juce_String.cpp:327 assertion when std::string contains non-ASCII bytes
 juce::String toJuceString(const std::string& s) {
     return juce::String::fromUTF8(s.c_str(), static_cast<int>(s.size()));
@@ -196,6 +215,10 @@ juce::var Config::toVar() const {
         panelTabsObj->setProperty("bottom", writeTabs(bottomPanelTabs));
         root->setProperty("panelTabs", juce::var(panelTabsObj));
     }
+
+    root->setProperty("aiConsoleMode", aiConsoleModeId(aiConsoleMode));
+    root->setProperty("aiConsoleDock", toJuceString(aiConsoleDock));
+    root->setProperty("aiConsoleBounds", toJuceString(aiConsoleBounds));
 
     // Language
     root->setProperty("language", toJuceString(language));
@@ -666,6 +689,10 @@ void Config::fromVar(const juce::var& parsed) {
         readTabs("right", rightPanelTabs);
         readTabs("bottom", bottomPanelTabs);
     }
+
+    aiConsoleMode = aiConsoleModeFrom(getString("aiConsoleMode", {}));
+    setAIConsoleDock(getString("aiConsoleDock", aiConsoleDock));
+    aiConsoleBounds = getString("aiConsoleBounds", aiConsoleBounds);
 
     language = getString("language", language);
     compactTrackHeight = getInt("compactTrackHeight", compactTrackHeight);

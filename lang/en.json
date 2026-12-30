@@ -89,6 +89,8 @@
     "count_in.2_beats": "2 Beats",
     "count_in.1_bar": "1 Bar",
     "count_in.2_bars": "2 Bars",
+    "back_to_arrangement.tooltip": "Clips from the Live view are playing. Click to return all tracks to the arrangement.",
+    "ai_console.tooltip": "Open or close the AI console.",
     "cpu.device": "Device",
     "cpu.sample_rate": "Sample rate",
     "cpu.buffer": "Buffer",
@@ -255,6 +257,11 @@
     "lock_tabs": "Done",
     "tab_in_left_panel": "{0} (left panel)",
     "tab_in_right_panel": "{0} (right panel)"
+  },
+  "ai_console": {
+    "title": "AI Console",
+    "dock.tooltip": "Move the console to a side panel.",
+    "undock.tooltip": "Move the console to a window of its own."
   },
   "inspector": {
     "routing": "Routing",
@@ -766,6 +773,11 @@
     "toggle.apply_palette_to_project": "Apply palette to current project too",
     "toggle.show_tooltips": "Show tooltips",
     "toggle.show_info_line": "Show info line in the footer",
+    "ai_console.label": "AI Console",
+    "ai_console.floating": "Floating",
+    "ai_console.docked": "Docked",
+    "ai_console.off": "Off",
+    "ai_console.tooltip": "Floating opens the console in a window of its own. Docked makes it a tab in a side panel. Off hides it, its transport button and its shortcut.",
     "button.add_colour": "+ Add Colour",
     "button.browse": "Browse",
     "button.reset": "Reset",

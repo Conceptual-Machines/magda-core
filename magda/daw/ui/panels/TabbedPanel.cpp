@@ -11,14 +11,6 @@
 
 namespace magda::daw::ui {
 
-namespace {
-// Message-thread only. Lets a tab moved to the other side panel keep its content.
-std::vector<TabbedPanel*>& livePanels() {
-    static std::vector<TabbedPanel*> panels;
-    return panels;
-}
-}  // namespace
-
 TabbedPanel::TabbedPanel(PanelLocation location) : location_(location), tabBar_(location) {
     setName("Tabbed Panel");
 
@@ -36,7 +28,6 @@ TabbedPanel::TabbedPanel(PanelLocation location) : location_(location), tabBar_(
 
     // Register as listener
     PanelController::getInstance().addListener(this);
-    livePanels().push_back(this);
 }
 
 void TabbedPanel::completeConstruction() {
@@ -47,7 +38,6 @@ void TabbedPanel::completeConstruction() {
 
 TabbedPanel::~TabbedPanel() {
     PanelController::getInstance().removeListener(this);
-    std::erase(livePanels(), this);
 
     // Remove cached content components from child list before unique_ptrs destroy them,
     // to avoid corrupting the parent's child array during destruction.
@@ -285,8 +275,8 @@ PanelContent* TabbedPanel::getOrCreateContent(PanelContentType type) {
         return it->second.get();
     }
 
-    // A tab moved here from the other side panel brings its content along
-    auto content = takeContentFromOtherPanel(type);
+    // A tab moved here from the other side panel or a window brings its content along
+    auto content = takeContentFromOtherHost(type);
     if (!content)
         content = PanelContentFactory::getInstance().createContent(type);
     if (content) {
@@ -317,23 +307,19 @@ PanelContent* TabbedPanel::getOrCreateContent(PanelContentType type) {
     return nullptr;
 }
 
-std::unique_ptr<PanelContent> TabbedPanel::takeContentFromOtherPanel(PanelContentType type) {
-    const auto& controller = PanelController::getInstance();
-    for (auto* other : livePanels()) {
-        if (other == this || controller.getPanelState(other->location_).hasContentType(type))
-            continue;
+std::unique_ptr<PanelContent> TabbedPanel::releaseContent(PanelContentType type) {
+    if (PanelController::getInstance().getPanelState(location_).hasContentType(type))
+        return nullptr;
 
-        auto it = other->contentCache_.find(type);
-        // Still in front over there only mid-notification (a reset); leave it alone.
-        if (it == other->contentCache_.end() || it->second.get() == other->activeContent_)
-            continue;
+    const auto it = contentCache_.find(type);
+    // Still in front only mid-notification (a reset); leave it alone.
+    if (it == contentCache_.end() || it->second.get() == activeContent_)
+        return nullptr;
 
-        auto content = std::move(it->second);
-        other->contentCache_.erase(it);
-        other->removeChildComponent(content.get());
-        return content;
-    }
-    return nullptr;
+    auto content = std::move(it->second);
+    contentCache_.erase(it);
+    removeChildComponent(content.get());
+    return content;
 }
 
 void TabbedPanel::setAudioEngine(magda::AudioEngine* engine) {

@@ -32,6 +32,7 @@
 #include "../views/MainView.hpp"
 #include "../views/MixerView.hpp"
 #include "../views/SessionView.hpp"
+#include "AIConsoleHost.hpp"
 #include "MainWindow.hpp"
 #include "core/LinkModeManager.hpp"
 #include "core/TempoAutomationCommands.hpp"
@@ -168,7 +169,7 @@ void MainWindow::MainComponent::getAllCommands(juce::Array<juce::CommandID>& com
         // View
         toggleArrangeSession, cycleViewForward, cycleViewBackward, uiScaleUp, uiScaleDown,
         togglePianoRollFullscreen, zoomIn, zoomOut, showLiveView, showArrangeView, showMixView,
-        showToolPalette,
+        showToolPalette, toggleAIConsole,
         // Help
         about,
         // Settings
@@ -627,6 +628,11 @@ void MainWindow::MainComponent::getCommandInfo(juce::CommandID commandID,
             result.setInfo("Show Tools", "Open the arrangement's edit tools at the mouse", "View",
                            0);
             result.addDefaultKeypress('t', 0);
+            break;
+        case toggleAIConsole:
+            result.setInfo("AI Console", "Show or hide the AI console", "View", 0);
+            result.addDefaultKeypress('k', juce::ModifierKeys::commandModifier);
+            result.setActive(Config::getInstance().getAIConsoleMode() != AIConsoleMode::Off);
             break;
 
         // Help
@@ -1962,6 +1968,10 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
 
         case captureRecentAudio:
             toggleCapturePanel();
+            return true;
+
+        case toggleAIConsole:
+            aiConsole_->toggle();
             return true;
 
         case toggleMetronome:
