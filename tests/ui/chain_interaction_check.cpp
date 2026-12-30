@@ -32,6 +32,7 @@
 #include "ui/components/chain/DeviceSlotComponent.hpp"
 #include "ui/components/chain/RackComponent.hpp"
 #include "ui/components/chain/compiled/CompiledEqBandLayout.hpp"
+#include "ui/components/chain/compiled/CompiledEqCurveView.hpp"
 #include "ui/components/chain/compiled/CompiledFilterCurveView.hpp"
 #include "ui/components/chain/compiled/CompiledMultibandBandLayout.hpp"
 #include "ui/components/chain/custom_ui/FMUI.hpp"
@@ -728,6 +729,37 @@ int runCheck() {
                           !knob.intersects(geometry.slope),
                       "an EQ knob left the band editor");
             }
+        }
+        {
+            // The S on a band's chip solos it, one band at a time, and leaves its switch alone
+            // (#3301).
+            using Eq = magda::daw::audio::compiled::MagdaEqCompiledPlugin;
+            const auto eq = std::make_shared<Eq>();
+            CompiledEqCurveView view(Eq::xmlTypeName);
+            view.setSize(724, 200);
+            view.setCompiledPlugin(eq);
+            int written = 0;
+            view.setOnParameterChanged([&](int, float) { ++written; });
+            auto& curve = *view.expandablePart();
+            const auto chips =
+                EqBandEditorGeometry::of(view.getLocalBounds()).chips - curve.getPosition();
+            const auto clickSolo = [&](int band) {
+                const auto at = EqBandEditorGeometry::chipSolo(
+                                    EqBandEditorGeometry::chip(chips, band, Eq::kBandCount))
+                                    .getCentre();
+                const auto now = juce::Time::getCurrentTime();
+                curve.mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),
+                                                 at, juce::ModifierKeys::leftButtonModifier, 0.0f,
+                                                 0.0f, 0.0f, 0.0f, 0.0f, &curve, &curve, now, at,
+                                                 now, 1, false));
+            };
+            clickSolo(3);
+            check(eq->soloBand() == 3, "the S on an EQ chip did not solo its band");
+            clickSolo(6);
+            check(eq->soloBand() == 6, "soloing another EQ band did not move the solo");
+            clickSolo(6);
+            check(eq->soloBand() == Eq::kNoSolo, "a second click did not end the EQ solo");
+            check(written == 0, "soloing an EQ band changed a parameter");
         }
         {
             // External Insert at the chain's 172 px body: its rows stand clear of each other, and

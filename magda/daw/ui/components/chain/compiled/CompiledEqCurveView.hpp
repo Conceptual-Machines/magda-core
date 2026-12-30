@@ -87,7 +87,7 @@ class CompiledEqCurveView final : public juce::Component,
   private:
     /// The plot and the band chips: a child of their own, so the arrangement can take them while
     /// the band editor stays in the device (#3205). Paint and mouse are the view's.
-    class Curve : public juce::Component {
+    class Curve : public juce::Component, public juce::TooltipClient {
       public:
         explicit Curve(CompiledEqCurveView& owner) : owner_(owner) {}
         void paint(juce::Graphics& g) override {
@@ -116,6 +116,9 @@ class CompiledEqCurveView final : public juce::Component,
         }
         void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
             owner_.mouseWheelMove(e, w);
+        }
+        juce::String getTooltip() override {
+            return owner_.curveTooltip(getMouseXYRelative().toFloat());
         }
 
       private:
@@ -153,7 +156,11 @@ class CompiledEqCurveView final : public juce::Component,
     void writeBandParam(int band, int slotOffset, float displayValue);
     void setBandType(int band, BandType type);
     void setBandEnabled(int band, bool enabled);
-    void showBandTypeMenu(int band);
+    /// Hear only what @p band works on; again, and the whole EQ is back.
+    void toggleSolo(int band);
+    int soloBand() const;
+    juce::String curveTooltip(juce::Point<float> p) const;
+    void showBandMenu(int band);
     /// Show @p band in the editor and turn the knobs to it.
     void selectBand(int band);
     void syncTypeChoice();
@@ -172,6 +179,7 @@ class CompiledEqCurveView final : public juce::Component,
     juce::Rectangle<float> chipBounds(int band) const;
     /// The band's on/off dot inside its chip.
     juce::Rectangle<float> chipDotBounds(int band) const;
+    juce::Rectangle<float> chipSoloBounds(int band) const;
 
     // Cached per-band state used by paint(). Updated on the message thread
     // by the poll timer / device-snapshot path.

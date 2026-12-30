@@ -104,6 +104,25 @@ class Eq : public CompiledEffect {
     /// The audio path and the curve view both design from this.
     static Stages designBand(BandType type, float freq, float gainDb, float q, float sampleRate);
 
+    /**
+     * @brief The filter a soloed band is heard through: the part of the spectrum it works on.
+     *
+     * A bell or notch passes its own surroundings, a shelf its side of the corner, and a cut
+     * what it removes.
+     */
+    static Stages designSolo(BandType type, float freq, float q, float sampleRate);
+
+    /**
+     * @brief Control. Hear only @p band's part of the input, or the EQ again with kNoSolo.
+     *
+     * A listening aid: it is not a parameter, is never saved, and an offline render ignores it.
+     */
+    void setSoloBand(int band);
+    int soloBand() const {
+        return soloBand_.load(std::memory_order_relaxed);
+    }
+    static constexpr int kNoSolo = -1;
+
     struct BiquadState {
         float x1 = 0.0f;
         float x2 = 0.0f;
@@ -138,8 +157,14 @@ class Eq : public CompiledEffect {
 
     engine::SampleRing preSpectrumTap_{8192};
     engine::SampleRing postSpectrumTap_{8192};
-    /// Per band, two stages per channel: channel * 2 + stage.
-    std::array<std::vector<BiquadState>, kBandCount> biquadStates_;
+    /// Per band, two stages per channel: channel * 2 + stage. The last entry is the solo filter's.
+    std::array<std::vector<BiquadState>, kBandCount + 1> biquadStates_;
+
+    std::atomic<int> soloBand_{kNoSolo};
+    /// Audio thread: the band the solo filter is on, kept while it fades out.
+    int heardSolo_ = 0;
+    /// Audio thread: 0 is the EQ, 1 the solo filter.
+    float soloMix_ = 0.0f;
 };
 
 }  // namespace magda::devices::faust

@@ -373,11 +373,7 @@ void CompiledEqCurveView::syncTypeChoice() {
 }
 
 juce::Rectangle<float> CompiledEqCurveView::chipBounds(int band) const {
-    constexpr auto kGap = static_cast<float>(EqBandEditorGeometry::kSpace);
-    const auto row = chipsArea_.toFloat();
-    const float width = (row.getWidth() - kGap * (Plugin::kBandCount - 1)) / Plugin::kBandCount;
-    return {row.getX() + static_cast<float>(band) * (width + kGap), row.getY(), width,
-            row.getHeight()};
+    return EqBandEditorGeometry::chip(chipsArea_, band, Plugin::kBandCount);
 }
 
 int CompiledEqCurveView::chipAt(juce::Point<float> p) const {
@@ -388,8 +384,30 @@ int CompiledEqCurveView::chipAt(juce::Point<float> p) const {
 }
 
 juce::Rectangle<float> CompiledEqCurveView::chipDotBounds(int band) const {
-    const auto inner = chipBounds(band).reduced(12.0f, 0.0f);
-    return juce::Rectangle<float>(8.0f, 8.0f).withCentre({inner.getX() + 4.0f, inner.getCentreY()});
+    const auto chip = chipBounds(band);
+    return juce::Rectangle<float>(8.0f, 8.0f).withCentre({chip.getX() + 12.0f, chip.getCentreY()});
+}
+
+juce::Rectangle<float> CompiledEqCurveView::chipSoloBounds(int band) const {
+    return EqBandEditorGeometry::chipSolo(chipBounds(band));
+}
+
+int CompiledEqCurveView::soloBand() const {
+    return compiledPlugin_ != nullptr ? compiledPlugin_->soloBand() : Plugin::kNoSolo;
+}
+
+void CompiledEqCurveView::toggleSolo(int band) {
+    if (compiledPlugin_ == nullptr)
+        return;
+    compiledPlugin_->setSoloBand(soloBand() == band ? Plugin::kNoSolo : band);
+    redraw();
+}
+
+juce::String CompiledEqCurveView::curveTooltip(juce::Point<float> p) const {
+    const int band = chipAt(p);
+    if (band < 0 || !chipSoloBounds(band).contains(p))
+        return {};
+    return "Solo: hear only what this band works on";
 }
 
 void CompiledEqCurveView::paint(juce::Graphics& g) {
@@ -519,7 +537,8 @@ void CompiledEqCurveView::paintChips(juce::Graphics& g) {
             g.setColour(colour);
             g.drawRoundedRectangle(chip.reduced(0.75f), 4.0f, 1.5f);
         }
-        auto inner = chip.reduced(12.0f, 0.0f).withTrimmedRight(4.0f);
+        const auto soloButton = chipSoloBounds(b);
+        auto inner = chip.withTrimmedLeft(21.0f).withRight(soloButton.getX() - 2.0f);
         const auto dot = chipDotBounds(b);
         if (band.enabled) {
             g.setColour(colour);
@@ -528,13 +547,22 @@ void CompiledEqCurveView::paintChips(juce::Graphics& g) {
             g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_DIM));
             g.drawEllipse(dot, 1.2f);
         }
-        inner.removeFromLeft(16.0f);
         g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_TEXT));
         g.setFont(fonts.getMonoFont(11.0f).boldened());
         g.drawText(juce::String(b + 1), inner, juce::Justification::centredLeft, false);
         g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_DIM));
         g.setFont(fonts.getMonoFont(10.0f));
         g.drawText(compactFrequency(band.freq), inner, juce::Justification::centredRight, false);
+
+        const bool soloed = b == soloBand();
+        if (soloed) {
+            g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_AMBER));
+            g.fillRoundedRectangle(soloButton, 3.0f);
+        }
+        g.setColour(ActiveTheme::getColour(soloed ? ActiveTheme::DEVICE_BG
+                                                  : ActiveTheme::DEVICE_ICON_INACTIVE));
+        g.setFont(fonts.getMonoFont(10.0f).boldened());
+        g.drawText("S", soloButton, juce::Justification::centred, false);
     }
 }
 
@@ -737,6 +765,11 @@ void CompiledEqCurveView::mouseDown(const juce::MouseEvent& e) {
             redraw();
             return;
         }
+        if (chipSoloBounds(chip).contains(e.position)) {
+            selectBand(chip);
+            toggleSolo(chip);
+            return;
+        }
         // Too short for the editor under the chips, a chip opens it over the plot (#3205).
         const bool reopen = chip != selectedBand_ || !editorOpen_;
         selectBand(chip);
@@ -752,7 +785,7 @@ void CompiledEqCurveView::mouseDown(const juce::MouseEvent& e) {
         selectBand(picked);
 
     if (e.mods.isRightButtonDown()) {
-        showBandTypeMenu(picked);
+        showBandMenu(picked);
         return;
     }
 
@@ -842,11 +875,14 @@ void CompiledEqCurveView::mouseWheelMove(const juce::MouseEvent& e,
     redraw();
 }
 
-void CompiledEqCurveView::showBandTypeMenu(int band) {
+void CompiledEqCurveView::showBandMenu(int band) {
     if (band < 0 || band >= Plugin::kBandCount)
         return;
 
     juce::PopupMenu menu;
+    constexpr int kSoloItem = 100;
+    menu.addItem(kSoloItem, "Solo Band", compiledPlugin_ != nullptr, soloBand() == band);
+    menu.addSeparator();
     static constexpr int kMenuBandTypeCount = Plugin::kBandTypeCount;
     const std::array<std::pair<BandType, juce::String>, kMenuBandTypeCount> kEntries{{
         {BandType::Highpass, "Highpass"},
@@ -869,6 +905,10 @@ void CompiledEqCurveView::showBandTypeMenu(int band) {
                        [self, band](int chosen) {
                            if (self == nullptr || chosen <= 0)
                                return;
+                           if (chosen == kSoloItem) {
+                               self->toggleSolo(band);
+                               return;
+                           }
                            self->setBandType(band, static_cast<BandType>(chosen - 1));
                            self->redraw();
                        });
