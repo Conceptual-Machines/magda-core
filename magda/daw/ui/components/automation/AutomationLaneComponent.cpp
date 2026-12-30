@@ -187,7 +187,6 @@ void AutomationLaneComponent::mouseDown(const juce::MouseEvent& e) {
         if (snapBeatToGrid)
             timeSelectionStartBeat_ = snapBeatToGrid(timeSelectionStartBeat_);
         SelectionManager::getInstance().selectAutomationLane(laneId_);
-        setMouseCursor(juce::MouseCursor::IBeamCursor);
         return;
     }
 
@@ -253,10 +252,7 @@ void AutomationLaneComponent::mouseDrag(const juce::MouseEvent& e) {
         if (snapBeatToGrid)
             endBeat = snapBeatToGrid(endBeat);
 
-        if (onTimeSelectionChanged) {
-            onTimeSelectionChanged(laneId_, juce::jmin(timeSelectionStartBeat_, endBeat),
-                                   juce::jmax(timeSelectionStartBeat_, endBeat));
-        }
+        selectHeaderRange(endBeat);
         return;
     }
 
@@ -275,6 +271,20 @@ void AutomationLaneComponent::mouseDrag(const juce::MouseEvent& e) {
             onHeightChanged(laneId_, newHeight);
         }
     }
+}
+
+void AutomationLaneComponent::selectHeaderRange(double endBeat) {
+    const double start = juce::jmin(timeSelectionStartBeat_, endBeat);
+    const double end = juce::jmax(timeSelectionStartBeat_, endBeat);
+    if (onTimeSelectionChanged)
+        onTimeSelectionChanged(laneId_, start, end);
+    if (curveEditor_ != nullptr)
+        curveEditor_->showRangeLasso(start, end);
+    // A click, or a drag back to where it began, only selects the lane.
+    if (end <= start)
+        SelectionManager::getInstance().selectAutomationLane(laneId_);
+    else if (curveEditor_ != nullptr)
+        curveEditor_->selectPointsInRange(start, end);
 }
 
 void AutomationLaneComponent::mouseUp(const juce::MouseEvent& e) {
@@ -305,13 +315,11 @@ void AutomationLaneComponent::mouseUp(const juce::MouseEvent& e) {
         if (snapBeatToGrid)
             endBeat = snapBeatToGrid(endBeat);
 
-        if (onTimeSelectionChanged) {
-            onTimeSelectionChanged(laneId_, juce::jmin(timeSelectionStartBeat_, endBeat),
-                                   juce::jmax(timeSelectionStartBeat_, endBeat));
-        }
+        selectHeaderRange(endBeat);
+        if (curveEditor_ != nullptr)
+            curveEditor_->hideRangeLasso();
 
         isCreatingTimeSelection_ = false;
-        setMouseCursor(juce::MouseCursor::IBeamCursor);
         return;
     }
 
@@ -326,8 +334,10 @@ juce::String AutomationLaneComponent::getTooltip() {
     if (isInResizeArea(at.y))
         return "Drag to change the height of the automation lane.";
     if (isInTimeSelectionStrip(at.x, at.y))
-        return "Drag to select a time range on this automation lane. Right-click for the lane "
-               "menu.";
+        return curveEditor_ != nullptr
+                   ? "Drag to select the points in a range. Right-click for the lane menu."
+                   : "Drag to select a time range on this automation lane. Right-click for the "
+                     "lane menu.";
     if (canDrawClipAt(at.x, at.y))
         return "Double-click to add an automation clip. Alt-drag to draw one.";
     return {};
@@ -336,8 +346,6 @@ juce::String AutomationLaneComponent::getTooltip() {
 void AutomationLaneComponent::mouseMove(const juce::MouseEvent& e) {
     if (isInResizeArea(e.y)) {
         setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
-    } else if (isInTimeSelectionStrip(e.x, e.y)) {
-        setMouseCursor(juce::MouseCursor::IBeamCursor);
     } else if (e.mods.isAltDown() && canDrawClipAt(e.x, e.y)) {
         setMouseCursor(CursorManager::getInstance().getNoteDrawCursor());
     } else {
