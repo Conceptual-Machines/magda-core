@@ -163,6 +163,8 @@ class AutomationLaneComponent : public juce::Component,
     bool isCreatingTimeSelection_ = false;
     juce::Point<int> timeSelectionAnchor_;
     double timeSelectionStartBeat_ = 0.0;
+    /// Selects the drag's time range and the points in it, ending at @p endBeat.
+    void selectHeaderRange(double endBeat);
 
     // Alt+drag clip pencil state (clip-based lanes, empty area)
     bool isDrawingClip_ = false;

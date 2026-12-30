@@ -1192,8 +1192,14 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                 selectionManager.clearNoteSelection();
                 return true;
             }
+            // A range on automation lanes covers no clips, and must not fall through to the tracks.
+            const bool automationRange =
+                hasActiveTimeSelection() &&
+                mainView->getTimelineController().getState().selection.automationOnly;
+            if (automationRange && selectedClips.empty())
+                return true;
             // Time selection delete (no ripple — clips after selection stay in place)
-            if (hasActiveTimeSelection()) {
+            if (hasActiveTimeSelection() && !automationRange) {
                 const auto& state = mainView->getTimelineController().getState();
                 const auto& sel = state.selection;
                 auto trackIds = resolveTimeSelectionTrackIds();
