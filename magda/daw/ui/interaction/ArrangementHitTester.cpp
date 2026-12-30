@@ -287,7 +287,7 @@ CursorKind clipCursor(const ClipHit& hit, bool selected, const ModifierSnapshot&
         return mods.shift ? CursorKind::UpDownLeftRightResize : CursorKind::LeftRightResize;
     if (selected)
         return CursorKind::DraggingHand;  // grab-to-move zone (policy: #1718)
-    return CursorKind::Normal;            // unselected: click to select first
+    return CursorKind::Normal;
 }
 
 }  // namespace magda::interaction

@@ -1720,8 +1720,9 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
     isDragging_ = false;
 
     // Determine drag mode based on click position
-    // Fade handles take priority over resize edges (they check y-range, edges don't)
-    if (isSelected_ && isOnFadeInHandle(e.x, e.y)) {
+    // Fade handles take priority over resize edges (they check y-range, edges don't), but only
+    // on a clip selected before this press: an unselected clip shows none (#3869).
+    if (isAlreadySelected && isOnFadeInHandle(e.x, e.y)) {
         if (e.mods.isShiftDown()) {
             // Shift+click: cycle fade-in type (1→2→3→4→1)
             int newType = (magda::audioEventRef(*clip).fadeInType % 4) + 1;
@@ -1762,7 +1763,7 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
         repaint();
         return;
     }
-    if (isSelected_ && isOnFadeOutHandle(e.x, e.y)) {
+    if (isAlreadySelected && isOnFadeOutHandle(e.x, e.y)) {
         if (e.mods.isShiftDown()) {
             // Shift+click: cycle fade-out type (1→2→3→4→1)
             int newType = (magda::audioEventRef(*clip).fadeOutType % 4) + 1;
@@ -3382,12 +3383,19 @@ void ClipComponent::updateCursor(const juce::ModifierKeys& mods) {
     // Cursor policy lives in the shared hit tester's table (#1719); the
     // hover flags were derived from the same hit test in mouseMove, so the
     // cursor always matches what a click here would do.
+    const auto* clip = getClipInfo();
+    const auto* track =
+        clip != nullptr ? TrackManager::getInstance().getTrack(clip->trackId) : nullptr;
+
     interaction::ClipHit hit;
-    hit.onLeftEdge = hoverLeftEdge_;
-    hit.onRightEdge = hoverRightEdge_;
-    hit.onFadeIn = hoverFadeIn_;
-    hit.onFadeOut = hoverFadeOut_;
-    hit.onVolume = hoverVolumeHandle_;
+    // A frozen track's clips can be selected but not edited.
+    if (track == nullptr || !track->frozen) {
+        hit.onLeftEdge = hoverLeftEdge_;
+        hit.onRightEdge = hoverRightEdge_;
+        hit.onFadeIn = hoverFadeIn_;
+        hit.onFadeOut = hoverFadeOut_;
+        hit.onVolume = hoverVolumeHandle_;
+    }
     hit.lowerHalf = hoverLowerZone_;
 
     const bool isClipSelected = SelectionManager::getInstance().isClipSelected(clipId_);
