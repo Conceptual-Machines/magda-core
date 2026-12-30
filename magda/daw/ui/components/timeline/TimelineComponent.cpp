@@ -40,6 +40,10 @@ juce::Rectangle<int> getVisibleRect(const juce::Graphics& g, int componentWidth,
     return {left, y, right - left, height};
 }
 
+/// The punch line in the loop row, below the loop bar.
+constexpr int kPunchCentre = 7;
+constexpr int kDiamondRadius = 3;
+
 /// How near a change's bar number another label may come, and the room its dot takes.
 constexpr int kChangeLabelClearance = 24;
 constexpr int kSignatureDotSpace = 8;
@@ -110,6 +114,8 @@ void TimelineComponent::setController(TimelineController* controller) {
         // Initialize loop interaction helper
         initLoopInteraction();
 
+        punch_ = state.punch;
+
         // Sync time selection (only if visually active)
         if (state.selection.isVisuallyActive()) {
             timeSelectionStartBeats = state.selection.startBeats;
@@ -143,6 +149,12 @@ void TimelineComponent::timelineStateChanged(const TimelineState& state, ChangeF
         } else {
             loopInteraction_.setLoopRange(-1.0, -1.0, false);
         }
+        needsRepaint = true;
+    }
+
+    // Compared, since a new timeline length moves punch without the Punch flag.
+    if (punch_ != state.punch) {
+        punch_ = state.punch;
         needsRepaint = true;
     }
 
@@ -274,8 +286,8 @@ void TimelineComponent::paint(juce::Graphics& g) {
     // clean bar in the range row directly beneath the loop.
     drawTimeSelection(g);
 
-    // Draw loop marker flags on top (bright glowing endpoint caps)
     drawLoopMarkerFlags(g);
+    drawPunchLine(g);
 
     // Note: Playhead is now drawn by MainView's unified playhead component
 }
@@ -336,6 +348,8 @@ juce::String TimelineComponent::getTooltip() {
     const auto rows = rulerRows();
     if (at.y >= rows.playheadTop)
         return "Click to move the playhead. Drag to select a time range on all tracks. " + add;
+    if (punchPartAt(at) != PunchPart::None)
+        return "Punch: drag a diamond to move it, or drag the line to move both ends.";
     if (at.y >= rows.loopTop && at.y < rows.loopBottom &&
         loopInteraction_.getCursor(at.x, at.y) != juce::MouseCursor::NormalCursor)
         return "Loop: drag an end to change its length, or drag the bar to move it.";
@@ -452,6 +466,12 @@ void TimelineComponent::mouseDown(const juce::MouseEvent& event) {
     // across ALL tracks (all clips) via onRulerTimeSelectionChanged.
     bool inAllTracksSelectionStrip = event.y >= rows.playheadTop && event.y <= timeRulerEnd;
 
+    draggedPunch_ = punchPartAt(event.getPosition());
+    if (draggedPunch_ != PunchPart::None) {
+        punchAtPress_ = punch_;
+        return;
+    }
+
     // Check for loop marker dragging — only within the loop row.
     if (event.y >= rows.loopTop && event.y < rows.loopBottom) {
         if (loopInteraction_.mouseDown(event.x, event.y))
@@ -555,6 +575,12 @@ void TimelineComponent::mouseMove(const juce::MouseEvent& event) {
         }
         setMouseCursor(juce::MouseCursor::NormalCursor);
     } else {
+        if (const auto part = punchPartAt(event.getPosition()); part != PunchPart::None) {
+            setMouseCursor(part == PunchPart::Line ? juce::MouseCursor::DraggingHandCursor
+                                                   : juce::MouseCursor::LeftRightResizeCursor);
+            return;
+        }
+
         // In time ruler area — check loop markers only within the loop strip
         if (event.y >= loopStripTop && event.y < tickAreaTop) {
             auto loopCursor = loopInteraction_.getCursor(event.x, event.y);
@@ -582,6 +608,11 @@ void TimelineComponent::mouseMove(const juce::MouseEvent& event) {
 void TimelineComponent::mouseDrag(const juce::MouseEvent& event) {
     if (isChangePress_) {
         dragTimeSignatureChange(event);
+        return;
+    }
+
+    if (draggedPunch_ != PunchPart::None) {
+        dragPunch(event);
         return;
     }
 
@@ -773,6 +804,9 @@ void TimelineComponent::mouseUp(const juce::MouseEvent& event) {
         dropTimeSignatureChange();
         return;
     }
+
+    if (std::exchange(draggedPunch_, PunchPart::None) != PunchPart::None)
+        return;
 
     // Finalize time selection if we were dragging
     if (isDraggingTimeSelection) {
@@ -1810,8 +1844,6 @@ void TimelineComponent::setLoopEnabled(bool enabled) {
 }
 
 void TimelineComponent::drawLoopMarkerFlags(juce::Graphics& g) {
-    // Endpoint-weighted loop strip, drawn via the shared LoopStripRenderer so
-    // the arrangement and every clip editor look identical.
     const double loopStartBeats = loopInteraction_.getStartPosition();
     const double loopEndBeats = loopInteraction_.getEndPosition();
     if (loopStartBeats < 0 || loopEndBeats <= loopStartBeats) {
@@ -1824,6 +1856,97 @@ void TimelineComponent::drawLoopMarkerFlags(juce::Graphics& g) {
 
     LoopStripRenderer::draw(g, startX, endX, stripTop, LayoutConfig::arrangementLoopRowHeight,
                             getWidth(), loopInteraction_.isEnabled());
+}
+
+void TimelineComponent::drawPunchLine(juce::Graphics& g) {
+    if (!punch_.isValid() || !punch_.isEnabled())
+        return;
+
+    const int y = rulerRows().loopTop + kPunchCentre;
+    const int inX = beatToX(punch_.startBeats);
+    const int outX = beatToX(punch_.endBeats);
+
+    g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_MODULATION));
+    // With one end off, the other end's position is only a default.
+    if (punch_.punchInEnabled && punch_.punchOutEnabled)
+        g.fillRect(getVisibleRect(g, getWidth(), inX, outX, y - 1, 2));
+
+    const auto diamond = [&](int x) {
+        if (x < -kDiamondRadius || x > getWidth() + kDiamondRadius)
+            return;
+        juce::Path path;
+        path.addQuadrilateral(static_cast<float>(x - kDiamondRadius), static_cast<float>(y),
+                              static_cast<float>(x), static_cast<float>(y - kDiamondRadius),
+                              static_cast<float>(x + kDiamondRadius), static_cast<float>(y),
+                              static_cast<float>(x), static_cast<float>(y + kDiamondRadius));
+        g.fillPath(path);
+    };
+    if (punch_.punchInEnabled)
+        diamond(inX);
+    if (punch_.punchOutEnabled)
+        diamond(outX);
+}
+
+TimelineComponent::PunchPart TimelineComponent::punchPartAt(juce::Point<int> at) const {
+    const auto rows = rulerRows();
+    // Above the diamonds the row is the loop's.
+    if (!punch_.isValid() || !punch_.isEnabled() ||
+        at.y < rows.loopTop + kPunchCentre - kDiamondRadius || at.y >= rows.loopBottom)
+        return PunchPart::None;
+
+    constexpr int kReach = 6;
+    const int inX = beatToX(punch_.startBeats);
+    const int outX = beatToX(punch_.endBeats);
+    const bool onIn = punch_.punchInEnabled && std::abs(at.x - inX) <= kReach;
+    const bool onOut = punch_.punchOutEnabled && std::abs(at.x - outX) <= kReach;
+    if (onIn && onOut)
+        return at.x - inX < outX - at.x ? PunchPart::In : PunchPart::Out;
+    if (onIn)
+        return PunchPart::In;
+    if (onOut)
+        return PunchPart::Out;
+    const bool onLine =
+        punch_.punchInEnabled && punch_.punchOutEnabled && at.x > inX && at.x < outX;
+    return onLine ? PunchPart::Line : PunchPart::None;
+}
+
+void TimelineComponent::dragPunch(const juce::MouseEvent& event) {
+    auto* controller = getController();
+    if (controller == nullptr)
+        return;
+
+    const int moved = event.x - mouseDownX;
+    const auto movedFrom = [&](double beats) {
+        if (std::abs(moved) <= DRAG_THRESHOLD)
+            return beats;
+        const double to = beats + moved / pixelsPerBeat;
+        return snapEnabled && !event.mods.isAltDown() ? snapBeatsToGrid(to) : to;
+    };
+    const double songEnd = getTimelineLengthBeats();
+    double start = punchAtPress_.startBeats;
+    double end = punchAtPress_.endBeats;
+    const double length = end - start;
+    if (draggedPunch_ == PunchPart::In) {
+        start = juce::jlimit(0.0, songEnd, movedFrom(start));
+        // An end that is off is pushed along, not in the way.
+        if (!punch_.punchOutEnabled && start >= end)
+            end = start + length;
+    } else if (draggedPunch_ == PunchPart::Out) {
+        end = juce::jlimit(0.0, songEnd, movedFrom(end));
+        if (!punch_.punchInEnabled && end <= start)
+            start = juce::jmax(0.0, end - length);
+    } else {
+        start = juce::jlimit(0.0, juce::jmax(0.0, songEnd - length), movedFrom(start));
+        end = start + length;
+    }
+    // With both on, an end stops short of the other one.
+    if (end <= start || (start == punch_.startBeats && end == punch_.endBeats))
+        return;
+    const auto before = punch_;
+    controller->dispatch(SetPunchRegionBeatsEvent{start, end});
+    // Too short a range is lengthened at its end, which moving punch in must not do.
+    if (draggedPunch_ == PunchPart::In && punch_.punchOutEnabled && punch_.endBeats > end)
+        controller->dispatch(SetPunchRegionBeatsEvent{before.startBeats, before.endBeats});
 }
 
 void TimelineComponent::initLoopInteraction() {
@@ -1900,42 +2023,21 @@ void TimelineComponent::drawTimeSelection(juce::Graphics& g) {
     int startX = beatToX(timeSelectionStartBeats);
     int endX = beatToX(timeSelectionEndBeats);
 
-    // Accent-blue strip in the range row (directly beneath the loop). Blue keeps
-    // the time selection distinct from the near-white playhead and the green loop
-    // above it.
     const auto rows = rulerRows();
-    const int rowH = rows.playheadBottom - rows.playheadTop;
-    const int height = juce::jmax(2, rowH / 2);  // half the row, vertically centered
-    const int top = rows.playheadTop + (rowH - height) / 2;
-    auto selectionArea = getVisibleRect(g, getWidth(), startX, endX, top, height);
-    if (selectionArea.isEmpty())
+    const int height = rows.playheadBottom - rows.playheadTop;
+    const auto strip = getVisibleRect(g, getWidth(), startX, endX, rows.playheadTop, height);
+    if (strip.isEmpty())
         return;
 
-    // Faint tinted bar between the handles.
-    g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY).withAlpha(0.38f));
-    g.fillRoundedRectangle(selectionArea.toFloat(), static_cast<float>(height) / 2.0f);
+    const auto colour = ActiveTheme::getColour(ActiveTheme::TIME_SELECTION);
+    g.setColour(colour.withAlpha(0.14f));
+    g.fillRect(strip);
 
-    // Brighter diamond (rhombus) handles at the range edges. These are the
-    // endpoint markers and double as the drag handles (see hitTimeSelectionEdge).
-    const auto handleColour = ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY_SOFT);
-    const float cy = static_cast<float>(rows.playheadTop + rows.playheadBottom) * 0.5f;
-    const auto dh = static_cast<float>(rows.playheadBottom - rows.playheadTop);
-    constexpr float dw = 8.0f;
-    g.setColour(handleColour);
-    const auto diamond = [&](int x) {
-        if (!isXVisible(g, getWidth(), x))
-            return;
-        const auto fx = static_cast<float>(x);
-        juce::Path d;
-        d.startNewSubPath(fx, cy - dh / 2.0f);
-        d.lineTo(fx + dw / 2.0f, cy);
-        d.lineTo(fx, cy + dh / 2.0f);
-        d.lineTo(fx - dw / 2.0f, cy);
-        d.closeSubPath();
-        g.fillPath(d);
-    };
-    diamond(startX);
-    diamond(endX);
+    // The ends are the drag handles (see hitTimeSelectionEdge).
+    const int handleWidth = juce::jmin(2, endX - startX);
+    g.setColour(colour.withAlpha(0.85f));
+    for (const int x : {startX, endX - handleWidth})
+        g.fillRect(getVisibleRect(g, getWidth(), x, x + handleWidth, rows.playheadTop, height));
 }
 
 }  // namespace magda

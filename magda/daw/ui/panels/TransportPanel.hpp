@@ -269,6 +269,7 @@ class TransportPanel : public juce::Component,
                             juce::Colour onFill, juce::Colour onText);
     void applyToggleColours();
     void paintFrame(juce::Graphics& g, juce::Rectangle<int> area) const;
+    void paintPunchTile(juce::Graphics& g) const;
     void paintMemory(juce::Graphics& g) const;
     void paintRanges(juce::Graphics& g) const;
     void paintCpu(juce::Graphics& g) const;

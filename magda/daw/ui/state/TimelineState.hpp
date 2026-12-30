@@ -509,6 +509,8 @@ struct PunchRegion {
         startTime = startBeats * 60.0 / validBpm;
         endTime = endBeats * 60.0 / validBpm;
     }
+
+    bool operator==(const PunchRegion&) const = default;
 };
 
 /**

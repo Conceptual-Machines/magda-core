@@ -2495,11 +2495,12 @@ void MainView::SelectionOverlayComponent::drawTimeSelection(juce::Graphics& g) {
     g.setColour(juce::Colours::black.withAlpha(0.4f));
     g.fillRectList(dimmed);
 
-    // Crisp accent-blue edges at the selection's vertical boundaries, matching
-    // the blue range strip in the ruler and keeping the selection distinct from
-    // the near-white playhead.
-    const auto edgeColour = ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY).withAlpha(0.9f);
-    g.setColour(edgeColour);
+    const auto colour = ActiveTheme::getColour(ActiveTheme::TIME_SELECTION);
+    g.setColour(colour);
+    g.fillRectList(litRects);
+
+    // Softer than the playhead, which is nearly the same colour.
+    g.setColour(colour.withAlpha(0.45f));
     for (const auto& r : litRects) {
         g.fillRect(r.getX(), r.getY(), 1, r.getHeight());
         g.fillRect(r.getRight() - 1, r.getY(), 1, r.getHeight());
@@ -2537,7 +2538,7 @@ void MainView::SelectionOverlayComponent::drawLoopRegion(juce::Graphics& g) {
                                         : juce::Colour(0x15808080);  // Light grey, very transparent
 
     // Draw the semi-transparent loop region fill only. The loop range is marked
-    // by the triangular flags in the ruler strip; no vertical edge lines are
+    // by the bar in the ruler strip; no vertical edge lines are
     // drawn over the tracks (those "side sticks" cut through clips and read as
     // noise).
     g.setColour(regionColour);

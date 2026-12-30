@@ -5,16 +5,20 @@
  * @file test_clip_drop_stack_order_juce.cpp
  * @brief A clip dragged onto another is in front of it, while dragged and once dropped (#3308).
  *
- * Replays the reported gesture on the real panel: trim a clip with a time-selection edge, then
+ * Replays the reported gesture on the real panel: trim a clip to a time selection, then
  * drag it onto a later clip, once as a move and once as an Alt-drag copy, whose preview is
  * checked mid-drag too.
  */
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
 #include <cmath>
+#include <utility>
+#include <vector>
 
 #include "JuceTestStateGuard.hpp"
+#include "magda/daw/core/ClipCommands.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/ClipOcclusion.hpp"
 #include "magda/daw/core/SelectionManager.hpp"
@@ -151,10 +155,10 @@ struct StackFixture {
         return panel.getTrackYPosition(0) + panel.getTrackTotalHeight(0) * 3 / 4;
     }
 
-    /** @brief Trim the earlier clip to 0..4 by dragging a time-selection edge in from 6. */
+    /** @brief Trim the earlier clip to 0..4, with a time selection over what is left. */
     void trimEarlierClip() {
-        controller.dispatch(SetTimeSelectionBeatsEvent{0.0, 6.0, {0}});
-        dragGesture(panel, panel, {x(6.0), lowerY()}, {x(4.0), lowerY()});
+        ResizeClipCommand(earlier, BeatDuration{4.0}, false, testTempoBPM).execute();
+        controller.dispatch(SetTimeSelectionBeatsEvent{0.0, 4.0, {0}});
     }
 
     /** @brief The clip component painted last, so on top, at @p beats. */
@@ -197,6 +201,8 @@ class ClipDropStackOrderJuceTest final : public juce::UnitTest {
     ClipDropStackOrderJuceTest() : juce::UnitTest("Clip Drop Stack Order Tests", "magda") {}
 
     void runTest() override {
+        testSelectionEdgesLeaveClipsWhole();
+        testMovingASelectionCutsBothSides();
         testTrimmedClipMovedOntoAnotherLandsInFront();
         testTrimmedClipCopiedOntoAnotherLandsInFront();
         testOptionDragInSelectionCopiesOnlyTheSlice();
@@ -312,6 +318,57 @@ class ClipDropStackOrderJuceTest final : public juce::UnitTest {
         expect(f.clipDrawnAt(14.0) == dropped, "the dropped clip should be drawn there");
     }
 
+    void testSelectionEdgesLeaveClipsWhole() {
+        beginTest("Clicking or dragging a time-selection edge changes the selection, not the clip");
+
+        magda::test::runWithCleanJuceState([this] {
+            StackFixture f;
+            struct Gesture {
+                int from, to;  // pixels
+                double start, end;
+            };
+            // Two pixels of jitter is still a click.
+            for (const auto& [from, to, start, end] :
+                 {Gesture{f.x(2.0), f.x(2.0), 2.0, 6.0}, Gesture{f.x(6.0), f.x(6.0) + 2, 2.0, 6.0},
+                  Gesture{f.x(2.0), f.x(3.0), 3.0, 6.0}, Gesture{f.x(6.0), f.x(4.0), 2.0, 4.0},
+                  Gesture{f.x(6.0), f.x(7.0), 2.0, 7.0}}) {
+                f.controller.dispatch(SetTimeSelectionBeatsEvent{2.0, 6.0, {0}});
+                dragGesture(f.panel, f.panel, {from, f.lowerY()}, {to, f.lowerY()});
+
+                const auto& selection = f.controller.getState().selection;
+                expectWithinAbsoluteError(selection.startBeats, start, 1.0e-6);
+                expectWithinAbsoluteError(selection.endBeats, end, 1.0e-6);
+                const auto* clip = ClipManager::getInstance().getClip(f.earlier);
+                expectWithinAbsoluteError(clip->placement.startBeat, 0.0, 1.0e-6);
+                expectWithinAbsoluteError(clip->placement.lengthBeats, 8.0, 1.0e-6);
+            }
+        });
+    }
+
+    void testMovingASelectionCutsBothSides() {
+        beginTest("Moving a time selection cuts the clip at both of its edges");
+
+        magda::test::runWithCleanJuceState([this] {
+            StackFixture f;
+            f.controller.dispatch(SetTimeSelectionBeatsEvent{2.0, 6.0, {0}});
+            dragGesture(f.panel, f.panel, {f.x(4.0), f.lowerY()}, {f.x(20.0), f.lowerY()});
+
+            std::vector<std::pair<double, double>> spans;
+            for (auto clipId : ClipManager::getInstance().getClipsOnTrack(f.track)) {
+                const auto& placement = ClipManager::getInstance().getClip(clipId)->placement;
+                spans.emplace_back(placement.startBeat, placement.lengthBeats);
+            }
+            std::ranges::sort(spans);
+            const std::vector<std::pair<double, double>> expected{
+                {0.0, 2.0}, {6.0, 2.0}, {12.0, 4.0}, {18.0, 4.0}};
+            expectEquals(static_cast<int>(spans.size()), static_cast<int>(expected.size()));
+            for (size_t i = 0; i < std::min(spans.size(), expected.size()); ++i) {
+                expectWithinAbsoluteError(spans[i].first, expected[i].first, 1.0e-6);
+                expectWithinAbsoluteError(spans[i].second, expected[i].second, 1.0e-6);
+            }
+        });
+    }
+
     void testTrimmedClipMovedOntoAnotherLandsInFront() {
         beginTest("A trimmed clip dragged onto another is drawn and heard in front");
 
@@ -322,7 +379,7 @@ class ClipDropStackOrderJuceTest final : public juce::UnitTest {
             f.trimEarlierClip();
             const auto* trimmed = ClipManager::getInstance().getClip(f.earlier);
             expect(trimmed != nullptr && std::abs(trimmed->placement.lengthBeats - 4.0) < 1.0e-6,
-                   "the time-selection edge should trim the earlier clip to 4 beats");
+                   "the earlier clip should start out trimmed to 4 beats");
 
             // The selection is now 0..4 over the trimmed clip; drag its interior to beat 12.
             dragGesture(f.panel, f.panel, {f.x(2.0), f.lowerY()}, {f.x(14.0), f.lowerY()});

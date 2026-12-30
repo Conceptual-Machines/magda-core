@@ -477,6 +477,8 @@ class TrackContentPanel : public juce::Component,
     // the move/resize-selection drag and return true. Works in either track zone
     // so the selected portion of a clip can be grabbed and dragged to trim it.
     bool tryBeginTimeSelectionGrab(const juce::MouseEvent& event);
+    /// Drag the grabbed edge of the time selection to the mouse. Clips stay as they are.
+    void resizeTimeSelection(const juce::MouseEvent& event);
 
     // Clip management
     std::vector<std::unique_ptr<ClipComponent>> clipComponents_;

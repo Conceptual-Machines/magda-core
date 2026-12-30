@@ -128,6 +128,9 @@ struct SelectionFixture {
         clipId =
             ClipManager::getInstance().createMidiClipBeats(track, 4.0, 4.0, ClipView::Arrangement);
         controller.dispatch(SetTimeSelectionBeatsEvent{4.0, 8.0, {0}});
+        panel.onTimeSelectionBeatsChanged = [this](double start, double end, std::set<int> tracks) {
+            controller.dispatch(SetTimeSelectionBeatsEvent{start, end, std::move(tracks)});
+        };
     }
 
     const ClipPlacement& drag(double fromBeat, int pixels, juce::ModifierKeys after) {
@@ -297,7 +300,7 @@ class DragSnapBypassJuceTest final : public juce::UnitTest {
                 ClipManager::getInstance().getClip(f.clipId)->placement.startBeat, 6.0, 1e-6);
         });
 
-        beginTest("Clips moved or trimmed by a time selection ignore the grid with Alt");
+        beginTest("Moving or resizing a time selection ignores the grid with Alt");
         for (const auto& [mods, start, end] :
              {std::tuple{kPlain, 6.0, 6.0}, std::tuple{kAlt, 5.75, 6.25}}) {
             magda::test::runWithCleanJuceState([&] {
@@ -306,7 +309,8 @@ class DragSnapBypassJuceTest final : public juce::UnitTest {
             });
             magda::test::runWithCleanJuceState([&] {
                 SelectionFixture f;
-                expectWithinAbsoluteError(f.drag(8.0, -kDrag, mods).endBeat(), end, 1e-6);
+                expectWithinAbsoluteError(f.drag(8.0, -kDrag, mods).endBeat(), 8.0, 1e-6);
+                expectWithinAbsoluteError(f.controller.getState().selection.endBeats, end, 1e-6);
             });
         }
 

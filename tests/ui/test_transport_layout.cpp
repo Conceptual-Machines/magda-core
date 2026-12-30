@@ -69,13 +69,14 @@ bool nothingDropped(const Layout& l) {
 // The horizontal extent of every group on screen, in left-to-right order.
 std::vector<juce::Rectangle<int>> groupsOf(const Layout& l) {
     juce::Rectangle<int> buttons = l.play;
-    for (const auto& r : {l.home, l.prev, l.next, l.stop, l.record, l.automationWrite, l.loop})
+    for (const auto& r :
+         {l.home, l.prev, l.next, l.stop, l.record, l.punchFrame, l.automationWrite, l.loop})
         if (!r.isEmpty())
             buttons = buttons.getUnion(r);
 
     std::vector<juce::Rectangle<int>> groups{buttons};
-    for (const auto& r : {l.punchFrame, l.tempoFrame, l.cursorFrame, l.selectionFrame, l.loopFrame,
-                          l.aiConsole, l.gridFrame, l.memoryFrame, l.qwerty, l.cpu, l.overflow})
+    for (const auto& r : {l.tempoFrame, l.cursorFrame, l.selectionFrame, l.loopFrame, l.aiConsole,
+                          l.gridFrame, l.memoryFrame, l.qwerty, l.cpu, l.overflow})
         if (!r.isEmpty())
             groups.push_back(r);
     std::sort(groups.begin(), groups.end(),
@@ -250,7 +251,7 @@ TEST_CASE("The automation-write banner sits in a gap", "[ui][transport-layout]")
 
 TEST_CASE("The time and tempo groups are centred in the slack", "[ui][transport-layout]") {
     const auto l = at(kWide);
-    const int leftEdge = l.punchFrame.getRight();
+    const int leftEdge = l.loop.getRight();
     const int centreStart = l.tempoFrame.getX();
     const int centreEnd = l.loopFrame.getRight();
     const int rightEdge = l.aiConsole.getX();
@@ -341,9 +342,24 @@ TEST_CASE("Punch in is stacked above punch out", "[ui][transport-layout]") {
     REQUIRE(l.punchIn.getBottom() <= l.punchOut.getY());
     REQUIRE(l.punchFrame.contains(l.punchIn));
     REQUIRE(l.punchFrame.contains(l.punchOut));
+    REQUIRE(l.punchIn.getHeight() == l.punchOut.getHeight());
 }
 
-TEST_CASE("Back to Arrangement floats after punch, and over it when there is no gap",
+TEST_CASE("Punch is a button tile between record and automation write", "[ui][transport-layout]") {
+    for (int width = 400; width <= kWide; ++width) {
+        const auto l = at(width);
+        INFO("width " << width);
+        const int gap = l.record.getX() - l.stop.getRight();
+        if (l.punchVisible) {
+            REQUIRE(l.punchFrame == l.record.withX(l.record.getRight() + gap));
+            REQUIRE(l.automationWrite.getX() == l.punchFrame.getRight() + gap);
+        } else {
+            REQUIRE(l.automationWrite.getX() == l.record.getRight() + gap);
+        }
+    }
+}
+
+TEST_CASE("Back to Arrangement floats after the buttons, and over punch when there is no gap",
           "[ui][transport-layout]") {
     bool floated = false;
     bool covered = false;
@@ -361,7 +377,7 @@ TEST_CASE("Back to Arrangement floats after punch, and over it when there is no 
             REQUIRE(l.backToArrangement.contains(l.punchOut));
         } else if (l.punchVisible) {
             floated = true;
-            REQUIRE(l.backToArrangement.getX() > l.punchFrame.getRight());
+            REQUIRE(l.backToArrangement.getX() > l.loop.getRight());
         }
         REQUIRE_FALSE(l.backToArrangement.intersects(l.automationWriteLabel));
     }

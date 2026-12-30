@@ -58,7 +58,7 @@ constexpr int kMinButtonSize = 20;   //
 constexpr int kMaxButtonSize = 28;   // a taller bar gives the readouts room, not the icons
 constexpr int kButtonPercent = 88;   // icon tiles against the frame height
 constexpr int kTimeSigOverlap = 4;   // the denominator tucks under the numerator's slash
-constexpr int kPunchRowGap = 5;      // between punch in and punch out
+constexpr int kPunchInset = 1;       // the two halves inside the punch tile
 constexpr int kMemoryDot = 8;        //
 constexpr int kMemoryMeterMin = 56;  //
 
@@ -77,7 +77,6 @@ struct Metrics {
     int chipHeight = 0;
     int icon = 0;         // metronome
     int countInIcon = 0;  // the count-in dot, smaller than the icons beside it
-    int punchIcon = 0;
 
     // Density-scaled spacing
     int edgePad = 0;
@@ -134,7 +133,6 @@ Metrics metricsFor(int width, int height, const TextWidths& text, float densityS
     m.chipHeight = m.frameHeight - (2 * kChipInsetY);
     m.icon = juce::jmax(12, m.rowHeight - 8);
     m.countInIcon = juce::jmax(8, (m.icon * 2) / 3);
-    m.punchIcon = juce::jmax(8, (m.rowHeight - kPunchRowGap) / 2);
 
     m.edgePad = scaled(kEdgePad, densityScale);
     m.buttonGap = scaled(kButtonGap, densityScale);
@@ -180,7 +178,6 @@ juce::Rectangle<int> centredSquare(const Metrics& m, int x, int size) {
 // occupies are the same number by construction.
 enum class Group : std::uint8_t {
     Buttons,
-    Punch,
     Tempo,
     Cursor,
     Selection,
@@ -197,6 +194,14 @@ enum class Group : std::uint8_t {
     Overflow,
 };
 
+// Punch in over punch out, sharing one button tile.
+void splitPunchTile(Layout& l) {
+    auto halves = l.punchFrame.reduced(kPunchInset);
+    const int half = halves.getHeight() / 2;
+    l.punchIn = halves.removeFromTop(half);
+    l.punchOut = halves.removeFromTop(half);
+}
+
 int buildButtons(Layout& l, const Metrics& m, int x) {
     const int x0 = x;
     const auto place = [&](juce::Rectangle<int>& r) {
@@ -211,24 +216,15 @@ int buildButtons(Layout& l, const Metrics& m, int x) {
     place(l.play);
     place(l.stop);
     place(l.record);
+    if (l.punchVisible) {
+        place(l.punchFrame);
+        splitPunchTile(l);
+    }
     place(l.automationWrite);
     if (l.loopVisible) {
         place(l.loop);
     }
     return x - x0 - m.buttonGap;
-}
-
-// Punch in over punch out.
-int buildPunch(Layout& l, const Metrics& m, int x) {
-    const int x0 = x;
-    x += m.framePad;
-    const int stack = (2 * m.punchIcon) + kPunchRowGap;
-    const int width = m.buttonSize - (2 * kFrameInsetY);
-    l.punchIn = {x, m.frameY + ((m.frameHeight - stack) / 2), width, m.punchIcon};
-    l.punchOut = l.punchIn.translated(0, m.punchIcon + kPunchRowGap);
-    x += width + m.framePad;
-    l.punchFrame = frameAt(m, x0, x - x0);
-    return x - x0;
 }
 
 // The Link chip, then BPM, count-in, meter and metronome.
@@ -375,8 +371,6 @@ int build(Group group, Layout& l, const Metrics& m, int x) {
     switch (group) {
         case Group::Buttons:
             return buildButtons(l, m, x);
-        case Group::Punch:
-            return buildPunch(l, m, x);
         case Group::Tempo:
             return buildTempo(l, m, x);
         case Group::Cursor:
@@ -441,8 +435,6 @@ struct Runs {
 Runs runsFor(const Layout& l, const Metrics& m) {
     Runs runs;
     runs.left.push_back(Group::Buttons);
-    if (l.punchVisible)
-        runs.left.push_back(Group::Punch);
 
     runs.centre.push_back(Group::Tempo);
     runs.centre.push_back(Group::Cursor);
@@ -551,8 +543,7 @@ void placeBanner(Layout& l, const Metrics& m, const std::vector<juce::Range<int>
         l.automationWriteLabel = {inner.getStart(), 0, inner.getLength(), m.height};
 }
 
-// Takes no room of its own: the gap after the left run, or the punch buttons when that is too
-// small.
+// Takes no room of its own: the gap after the buttons, or the punch tile when that is too small.
 void floatBackToArrangement(Layout& l, const Metrics& m, std::vector<juce::Range<int>>& spans,
                             size_t leftGroups) {
     const int gapStart = spans[leftGroups - 1].getEnd() + m.groupGap;
@@ -562,7 +553,7 @@ void floatBackToArrangement(Layout& l, const Metrics& m, std::vector<juce::Range
         spans.insert(spans.begin() + static_cast<std::ptrdiff_t>(leftGroups),
                      juce::Range<int>(gapStart, gapStart + m.buttonSize));
     } else if (l.punchVisible) {
-        l.backToArrangement = l.punchFrame.withSizeKeepingCentre(m.buttonSize, m.buttonSize);
+        l.backToArrangement = l.punchFrame;
     }
 }
 

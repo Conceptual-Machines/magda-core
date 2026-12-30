@@ -21,6 +21,7 @@
 #include "magda/daw/ui/components/timeline/TimelineComponent.hpp"
 #include "magda/daw/ui/layout/LayoutConfig.hpp"
 #include "magda/daw/ui/state/TimelineController.hpp"
+#include "magda/daw/ui/themes/ActiveTheme.hpp"
 
 namespace magda {
 
@@ -153,6 +154,8 @@ class TimeSignatureGridTests final : public juce::UnitTest {
     TimeSignatureGridTests() : juce::UnitTest("Time signature grid", "magda") {}
 
     void runTest() override {
+        testPunchLine();
+        magda::test::runWithCleanJuceState([this] { testDraggingPunch(); });
         // Zoomed in on sixteenths, then beats, then bars, then lines several bars apart.
         for (const double zoom : {240.0, 60.0, 15.0, 4.0}) {
             beginTest("After a change to 3/4 the ruler and grid are a 3/4 project's, at zoom " +
@@ -263,6 +266,126 @@ class TimeSignatureGridTests final : public juce::UnitTest {
         magda::test::runWithCleanJuceState([this] { testEditingInTheRuler(); });
 
         ProjectManager::getInstance().setTimeSignatureChanges({});
+    }
+
+    void testPunchLine() {
+        beginTest("The ruler marks each punch end that is on, with a line between two");
+        Arrangement view(4, 4, {});
+        constexpr double kZoom = 20.0;
+        view.scrollToBar(1, kZoom);
+        const auto purple = ActiveTheme::getColour(ActiveTheme::ACCENT_MODULATION);
+        const auto& layout = LayoutConfig::getInstance();
+        const int y = view.ruler.getHeight() - layout.playheadRowHeight -
+                      LayoutConfig::arrangementLoopRowHeight + 7;
+        const auto purpleAt = [&](double beat, int dx, int dy) {
+            const auto image = rendered(view.ruler, kStrip);
+            const int x = LayoutConfig::TIMELINE_LEFT_PADDING + juce::roundToInt(beat * kZoom) + dx;
+            return image.getPixelAt(x, y + dy) == purple;
+        };
+
+        expect(!purpleAt(12.0, 0, 0), "drawn with no punch range");
+        view.controller.dispatch(SetPunchRegionBeatsEvent{8.0, 20.0});
+        expect(purpleAt(12.0, 0, 0), "no line between the ends");
+        expect(!purpleAt(7.0, 0, 0) && !purpleAt(21.0, 0, 0), "the line runs past an end");
+        expect(purpleAt(8.0, -2, 0) && purpleAt(20.0, 1, 0), "a diamond is missing");
+
+        view.controller.dispatch(SetPunchOutEnabledEvent{false});
+        expect(purpleAt(8.0, -2, 0), "punch in lost its mark");
+        expect(!purpleAt(12.0, 0, 0), "a line to an end that is off");
+        expect(!purpleAt(20.0, 1, 0), "punch out is off but keeps its diamond");
+
+        view.controller.dispatch(SetPunchInEnabledEvent{false});
+        expect(!purpleAt(8.0, 0, 0) && !purpleAt(12.0, 0, 0), "drawn with punch off");
+    }
+
+    void testDraggingPunch() {
+        beginTest("Punch drags by its diamonds and its line, and the loop above keeps its own");
+        EditableRuler ruler({});
+        auto& controller = ruler.view.controller;
+        const auto punch = [&] { return controller.getState().punch; };
+        const auto& layout = LayoutConfig::getInstance();
+        const int loopTop = ruler.view.ruler.getHeight() - layout.playheadRowHeight -
+                            LayoutConfig::arrangementLoopRowHeight;
+        std::pair<double, double> loop{-1.0, -1.0};
+        ruler.view.ruler.onLoopRegionBeatsChanged = [&](double start, double end) {
+            loop = {start, end};
+        };
+        const auto drag = [&](double from, double to, int dy) {
+            const auto press =
+                ruler.mouse(from, from)
+                    .withNewPosition(juce::Point<float>(ruler.mouse(from, from).position.x,
+                                                        static_cast<float>(loopTop + dy)));
+            const auto move = ruler.mouse(from, to);
+            ruler.view.ruler.mouseDown(press);
+            ruler.view.ruler.mouseDrag(move);
+            ruler.view.ruler.mouseUp(move);
+        };
+        const auto expectPunch = [&](double start, double end, const juce::String& what) {
+            expectWithinAbsoluteError(punch().startBeats, start, 1e-6, what + ": start");
+            expectWithinAbsoluteError(punch().endBeats, end, 1e-6, what + ": end");
+        };
+        constexpr int kOnPunch = 7;
+        constexpr int kOnLoop = 1;
+        // The loop shares both ends, where the handles meet.
+        controller.dispatch(SetLoopRegionBeatsEvent{8.0, 20.0});
+        controller.dispatch(SetPunchRegionBeatsEvent{8.0, 20.0});
+
+        drag(8.0, 8.0, kOnPunch);
+        expectPunch(8.0, 20.0, "a click");
+        drag(8.0, 12.0, kOnPunch);
+        expectPunch(12.0, 20.0, "the in diamond");
+        drag(20.0, 16.0, kOnPunch);
+        expectPunch(12.0, 16.0, "the out diamond");
+        drag(12.0, 28.0, kOnPunch);
+        expectPunch(12.0, 16.0, "in past out");
+        drag(14.0, 18.0, kOnPunch);
+        expectPunch(16.0, 20.0, "the line");
+        expect(loop.first < 0.0, "a punch drag moved the loop");
+
+        drag(20.0, 24.0, kOnLoop);
+        expectPunch(16.0, 20.0, "a loop drag");
+        expectWithinAbsoluteError(loop.second, 24.0, 1e-6, "the loop's end stayed");
+
+        controller.dispatch(SetPunchOutEnabledEvent{false});
+        drag(16.0, 28.0, kOnPunch);
+        expectPunch(28.0, 32.0, "in past an out that is off");
+
+        // 100 px a beat from here, with snap off.
+        controller.dispatch(SetPunchOutEnabledEvent{true});
+        controller.dispatch(SetSnapEnabledEvent{false});
+        controller.dispatch(SetZoomAnchoredBeatsEvent{100.0, 0.0, 0});
+        const auto dragPixels = [&](float from, float to) {
+            const auto y = static_cast<float>(loopTop + kOnPunch);
+            const auto at = [&](float x) {
+                return ruler.mouse(0.0, 0.0).withNewPosition(juce::Point<float>(x, y));
+            };
+            ruler.view.ruler.mouseDown(at(from));
+            ruler.view.ruler.mouseDrag(at(to));
+            ruler.view.ruler.mouseUp(at(to));
+        };
+        constexpr auto kPadding = static_cast<float>(LayoutConfig::TIMELINE_LEFT_PADDING);
+
+        controller.dispatch(SetScrollPositionEvent{0.0, 0});
+        controller.dispatch(SetPunchRegionBeatsEvent{2.0, 2.2});
+        dragPixels(kPadding + 200.0f, kPadding + 219.0f);
+        expectWithinAbsoluteError(punch().endBeats, 2.2, 1e-6, "punch in pushed punch out");
+
+        controller.dispatch(SetPunchRegionBeatsEvent{8.0, 128.0});
+        controller.dispatch(SetScrollPositionEvent{8000.0, 0});
+        dragPixels(300.0f, 400.0f);
+        expectPunch(9.0, 129.0, "the line with punch in far off screen");
+
+        controller.dispatch(SetScrollPositionEvent{0.0, 0});
+        controller.dispatch(SetPunchRegionBeatsEvent{2.0, 6.0});
+        controller.dispatch(SetTimelineLengthBeatsEvent{4.0});
+        controller.dispatch(SetTimelineLengthBeatsEvent{400.0});
+        expectPunch(2.0, 4.0, "a shorter song");
+        // The short song zoomed in.
+        controller.dispatch(SetZoomAnchoredBeatsEvent{100.0, 0.0, 0});
+        controller.dispatch(SetScrollPositionEvent{0.0, 0});
+        const auto kept = punch();
+        dragPixels(kPadding + 600.0f, kPadding + 700.0f);
+        expect(punch() == kept, "punch out can still be grabbed where it was");
     }
 
     // 7/8 on bar 3 (beat 8), 4/4 again on bar 5 (beat 15).
