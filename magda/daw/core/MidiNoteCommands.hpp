@@ -75,6 +75,17 @@ std::optional<MidiEventState> setMidiNotesMuted(const MidiEventState& state,
 void setMidiNotesMutedWithUndo(ClipId clipId, const std::vector<size_t>& noteIndices, bool muted);
 
 /**
+ * @brief @p note with its length changed by @p lengthDelta beats, never below 1/16 beat.
+ *
+ * With @p fromStart the start moves and the end stays, and the start never goes below beat 0.
+ */
+MidiNote resizedMidiNote(MidiNote note, double lengthDelta, bool fromStart);
+
+/** @brief resizedMidiNote on the notes at @p noteIndices of a clip, as one undo step. */
+void resizeMidiNotesWithUndo(ClipId clipId, const std::vector<size_t>& noteIndices,
+                             double lengthDelta, bool fromStart);
+
+/**
  * @brief Command for adding a MIDI note to a clip
  */
 class AddMidiNoteCommand : public MidiEditCommand {

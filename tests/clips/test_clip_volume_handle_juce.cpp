@@ -6,6 +6,7 @@
 #include "JuceTestStateGuard.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/SelectionManager.hpp"
+#include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/core/UndoManager.hpp"
 #include "magda/daw/ui/components/clips/ClipComponent.hpp"
 #include "magda/daw/ui/components/tracks/TrackContentPanel.hpp"
@@ -13,6 +14,8 @@
 /**
  * The volume handle on a selected audio clip, through ClipComponent's real press/drag/release:
  * only the handle takes a volume drag (#3340), and Shift on it drags the clip's gain instead.
+ * Also the corner a fade handle shares with a resize edge: the fade only on a selected clip
+ * (#3869).
  */
 
 using namespace magda;
@@ -79,6 +82,17 @@ struct VolumeHandleFixture {
         component->mouseUp(makeMouseEvent(*component, to, from, mods));
     }
 
+    void deselect() {
+        SelectionManager::getInstance().clearSelection();
+        component->setSelected(false);
+    }
+
+    void dragAcross(juce::Point<int> from, int deltaX) {
+        press(from);
+        component->mouseDrag(
+            makeMouseEvent(*component, from.translated(deltaX, 0), from, juce::ModifierKeys()));
+    }
+
     const ClipInfo& clip() const {
         return *ClipManager::getInstance().getClip(clipId);
     }
@@ -125,6 +139,54 @@ class ClipVolumeHandleJuceTest final : public juce::UnitTest {
             expectWithinAbsoluteError(f.clip().gainDB, 5.0f, 1e-4f);
             UndoManager::getInstance().undo();
             expectWithinAbsoluteError(f.clip().gainDB, 0.0f, 1e-4f);
+        });
+
+        // The fade handles of an unfaded clip sit on its top corners, over the resize edges.
+        const juce::Point<int> topLeft{3, 20}, topRight{157, 20};
+
+        beginTest("Dragging a top corner of an unselected clip trims it");
+        magda::test::runWithCleanJuceState([this, topLeft] {
+            VolumeHandleFixture f;
+            f.deselect();
+            f.dragAcross(topLeft, 40);
+            expectEquals(f.component->getX(), f.panel.beatsToPixel(1.0));
+            expectWithinAbsoluteError(audioEventRef(f.clip()).fadeInSeconds, 0.0, 1e-9);
+        });
+        magda::test::runWithCleanJuceState([this, topRight] {
+            VolumeHandleFixture f;
+            f.deselect();
+            f.dragAcross(topRight, -40);
+            expectEquals(f.component->getWidth(), 120);
+            expectWithinAbsoluteError(audioEventRef(f.clip()).fadeOutSeconds, 0.0, 1e-9);
+        });
+
+        beginTest("Dragging a top corner of a selected clip fades it");
+        magda::test::runWithCleanJuceState([this, topLeft] {
+            VolumeHandleFixture f;
+            f.dragAcross(topLeft, 40);
+            expectEquals(f.component->getX(), 0);
+            expect(audioEventRef(f.clip()).fadeInSeconds > 0.0);
+        });
+        magda::test::runWithCleanJuceState([this, topRight] {
+            VolumeHandleFixture f;
+            f.dragAcross(topRight, -40);
+            expectEquals(f.component->getWidth(), 160);
+            expect(audioEventRef(f.clip()).fadeOutSeconds > 0.0);
+        });
+
+        beginTest("An unselected clip's edge shows the resize cursor unless its track is frozen");
+        magda::test::runWithCleanJuceState([this] {
+            auto& tracks = TrackManager::getInstance();
+            expectEquals(tracks.createTrack("Audio"), testTrackId);
+            VolumeHandleFixture f;
+            f.deselect();
+            const juce::Point<int> edge{3, 50};
+            f.component->mouseMove(makeMouseEvent(*f.component, edge, edge, {}));
+            expect(f.component->getMouseCursor() == juce::MouseCursor::LeftRightResizeCursor);
+
+            tracks.getTrack(testTrackId)->frozen = true;
+            f.component->mouseMove(makeMouseEvent(*f.component, edge, edge, {}));
+            expect(f.component->getMouseCursor() == juce::MouseCursor::NormalCursor);
         });
     }
 };
