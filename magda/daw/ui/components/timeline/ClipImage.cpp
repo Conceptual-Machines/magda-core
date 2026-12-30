@@ -125,15 +125,15 @@ ClipImage drawClipImage(const ClipImageRequest& request, const TimelineState& st
     g.restoreState();
 
     // Ruler, with bar lines through the clip.
-    const double beatsPerBar = state.tempo.beatsPerBar();
+    const auto signatures = state.tempo.timeSignatures();
     g.setColour(ActiveTheme::getColour(ActiveTheme::BACKGROUND_ALT));
     g.fillRect(0, 0, width, kRulerHeight);
-    const int firstBar = static_cast<int>(std::ceil(request.startBeat / beatsPerBar));
-    const int lastBar = static_cast<int>(std::floor(request.endBeat / beatsPerBar));
+    const int firstBar = signatures.firstBarFrom(request.startBeat);
+    const int lastBar = signatures.barAt(request.endBeat);
     const int labelEvery = std::max(1, (lastBar - firstBar + 32) / 32);
     g.setFont(juce::FontOptions(11.0f));
     for (int bar = firstBar; bar <= lastBar; ++bar) {
-        const auto x = static_cast<int>(xOf(bar * beatsPerBar));
+        const auto x = static_cast<int>(xOf(signatures.barStart(bar)));
         g.setColour(ActiveTheme::getColour(ActiveTheme::TRACK_SEPARATOR).withAlpha(0.8f));
         g.drawVerticalLine(x, 4.0f, static_cast<float>(height));
         if (bar % labelEvery == 0) {

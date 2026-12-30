@@ -238,8 +238,9 @@ class ClipInspector : public BaseInspector,
 
     // Update methods
     void updateFromSelectedClip();
-    void updateLoopValueDisplays(const magda::ClipInfo& clip, double projectBPM, int numerator,
-                                 int denominator);
+    void updateLoopValueDisplays(const magda::ClipInfo& clip, double projectBPM);
+    /// The time signature the clip starts in, which its lengths are counted in.
+    magda::TimeSignatureSection signatureOf(const magda::ClipInfo& clip) const;
     /// How far the clip's beat 1 (#3651) sits from where the loop fields count, in beats.
     static double beatOneOffsetBeats(const magda::ClipInfo& clip, double projectBPM);
     void showClipControls(bool show);

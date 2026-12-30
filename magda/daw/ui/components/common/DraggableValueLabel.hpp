@@ -12,7 +12,7 @@
 #include "ValueLabelControl.hpp"
 #include "core/AutomationInfo.hpp"
 #include "core/AutomationManager.hpp"
-#include "core/TempoUtils.hpp"
+#include "core/TimeSignatureMap.hpp"
 
 namespace magda {
 
@@ -71,8 +71,11 @@ class DraggableValueLabel : public juce::Component,
 
     // Time signature for BarsBeats format; beats are the signature's beats
     void setTimeSignature(int numerator, int denominator) {
-        numerator_ = numerator;
-        denominator_ = denominator;
+        setTimeSignatures(TimeSignatureMap(numerator, denominator));
+    }
+    // The same for a position in the arrangement, whose time signature may change
+    void setTimeSignatures(const TimeSignatureMap& signatures) {
+        signatures_ = signatures;
         syncValueControl();
     }
 
@@ -294,8 +297,7 @@ class DraggableValueLabel : public juce::Component,
     std::function<double(double)> toProportion_;
     std::function<double(double)> fromProportion_;
     int decimalPlaces_ = 1;
-    int numerator_ = DEFAULT_TIME_SIGNATURE_NUMERATOR;
-    int denominator_ = DEFAULT_TIME_SIGNATURE_DENOMINATOR;
+    TimeSignatureMap signatures_;
     bool barsBeatsIsPosition_ = true;
     juce::String suffix_;
     juce::String minimumText_;

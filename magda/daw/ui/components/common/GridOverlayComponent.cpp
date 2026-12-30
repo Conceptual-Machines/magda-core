@@ -25,8 +25,7 @@ void GridOverlayComponent::setController(TimelineController* controller) {
         timelineLengthBeats = state.timelineLengthBeats;
         displayMode = state.display.timeDisplayMode;
         tempoBPM = state.tempo.bpm;
-        timeSignatureNumerator = state.tempo.timeSignatureNumerator;
-        timeSignatureDenominator = state.tempo.timeSignatureDenominator;
+        timeSignatures_ = state.tempo.timeSignatures();
         gridQuantize = state.display.gridQuantize;
 
         repaint();
@@ -61,17 +60,6 @@ void GridOverlayComponent::setTempo(double bpm) {
     }
 }
 
-void GridOverlayComponent::setTimeSignature(int numerator, int denominator) {
-    const int clampedNumerator = clampTimeSignatureValue(numerator);
-    const int clampedDenominator = clampTimeSignatureValue(denominator);
-    if (timeSignatureNumerator != clampedNumerator ||
-        timeSignatureDenominator != clampedDenominator) {
-        timeSignatureNumerator = clampedNumerator;
-        timeSignatureDenominator = clampedDenominator;
-        repaint();
-    }
-}
-
 // ===== TimelineStateListener Implementation =====
 
 void GridOverlayComponent::timelineStateChanged(const TimelineState& state, ChangeFlags changes) {
@@ -94,10 +82,15 @@ void GridOverlayComponent::timelineStateChanged(const TimelineState& state, Chan
         needsRepaint = true;
     }
 
-    // Tempo/time-sig don't affect grid pixel positions (ppb zoom) — just store them
+    // Tempo doesn't affect grid pixel positions (ppb zoom) — just store it
     tempoBPM = state.tempo.bpm;
-    timeSignatureNumerator = state.tempo.timeSignatureNumerator;
-    timeSignatureDenominator = state.tempo.timeSignatureDenominator;
+    if (hasFlag(changes, ChangeFlags::Tempo)) {
+        auto signatures = state.tempo.timeSignatures();
+        if (timeSignatures_ != signatures) {
+            timeSignatures_ = std::move(signatures);
+            needsRepaint = true;
+        }
+    }
 
     if (gridQuantize.autoGrid != state.display.gridQuantize.autoGrid ||
         gridQuantize.numerator != state.display.gridQuantize.numerator ||
@@ -131,7 +124,8 @@ void GridOverlayComponent::drawTimeGrid(juce::Graphics& g, juce::Rectangle<int> 
     if (displayMode == TimeDisplayMode::Seconds) {
         drawSecondsGrid(g, area);
     } else {
-        drawBarsBeatsGrid(g, area);
+        for (const auto& section : timeSignatures_.sections())
+            drawBarsBeatsGrid(g, area, section);
     }
 }
 
@@ -196,38 +190,48 @@ void GridOverlayComponent::drawSecondsGrid(juce::Graphics& g, juce::Rectangle<in
     }
 }
 
-void GridOverlayComponent::drawBarsBeatsGrid(juce::Graphics& g, juce::Rectangle<int> area) {
+void GridOverlayComponent::drawBarsBeatsGrid(juce::Graphics& g, juce::Rectangle<int> area,
+                                             const TimeSignatureSection& section) {
     auto& layout = LayoutConfig::getInstance();
     const int minPixelSpacing = layout.minGridPixelSpacing;
 
-    double markerIntervalBeats = 1.0;
+    // Compute visible beat range to avoid iterating the entire timeline
+    const double firstVisibleBeat = juce::jmax(section.startBeat, mapping().xToBeat(area.getX()));
+    const double lastVisibleBeat =
+        juce::jmin(timelineLengthBeats, mapping().xToBeat(area.getRight()));
+    if (firstVisibleBeat >= section.endBeat || lastVisibleBeat < section.startBeat)
+        return;
 
-    const double barLengthBeats = beatsPerBar(timeSignatureNumerator, timeSignatureDenominator);
-    const double sigBeat = signatureBeatLength(timeSignatureDenominator);
-    markerIntervalBeats = GridConstants::computeGridInterval(
-        gridQuantize, currentZoom, barLengthBeats, sigBeat, minPixelSpacing);
-
-    const double totalTimelineBeats = timelineLengthBeats;
+    const double barLengthBeats = section.barLength();
+    const double sigBeat = section.beatLength();
+    const double markerIntervalBeats =
+        GridConstants::computeGridInterval(gridQuantize, currentZoom, section, minPixelSpacing);
 
     // Check if grid interval aligns with bar and beat boundaries
     bool alignsWithBars = GridConstants::gridAlignsWithBars(markerIntervalBeats, barLengthBeats);
     bool alignsWithBeats = GridConstants::gridAlignsWithBeats(markerIntervalBeats, sigBeat);
 
-    // Compute visible beat range to avoid iterating the entire timeline
-    double firstVisibleBeat = mapping().xToBeat(area.getX());
-    double lastVisibleBeat = mapping().xToBeat(area.getRight());
-    double startBeat =
-        juce::jmax(0.0, std::floor(firstVisibleBeat / markerIntervalBeats) * markerIntervalBeats);
-    double endBeat = juce::jmin(lastVisibleBeat + markerIntervalBeats, totalTimelineBeats);
+    // The next section draws the bar line it starts on.
+    const auto inSection = [&section](double beat) {
+        return beat > section.startBeat - 1.0e-6 && beat < section.endBeat - 1.0e-6;
+    };
+    const double origin = section.gridOrigin(markerIntervalBeats);
+    const double startBeat =
+        origin +
+        std::floor((firstVisibleBeat - origin) / markerIntervalBeats) * markerIntervalBeats;
+    const double endBeat = juce::jmin(lastVisibleBeat + markerIntervalBeats, timelineLengthBeats);
 
     // Draw grid lines
     for (double beat = startBeat; beat <= endBeat; beat += markerIntervalBeats) {
+        if (!inSection(beat))
+            continue;
         int x = mapping().beatToPixel(beat, getWidth());
 
         if (alignsWithBars && alignsWithBeats) {
             // Grid aligns with musical structure — classify normally
             auto [isBarLine, isBeatLine] = GridConstants::classifyBeatPosition(
-                beat, barLengthBeats, sigBeat, GridConstants::toleranceFor(markerIntervalBeats));
+                beat - section.startBeat, barLengthBeats, sigBeat,
+                GridConstants::toleranceFor(markerIntervalBeats));
 
             if (isBarLine) {
                 g.setColour(ActiveTheme::getColour(ActiveTheme::GRID_LINE).brighter(0.4f));
@@ -252,13 +256,15 @@ void GridOverlayComponent::drawBarsBeatsGrid(juce::Graphics& g, juce::Rectangle<
 
     // For non-aligned grids, draw bar/beat reference lines on top
     if (!alignsWithBars || !alignsWithBeats) {
-        double refStartBeat = juce::jmax(0.0, std::floor(firstVisibleBeat));
-        double refEndBeat = juce::jmin(std::ceil(lastVisibleBeat) + 1.0, totalTimelineBeats);
-        for (double beat = refStartBeat; beat <= refEndBeat; beat += 1.0) {
+        const double refStartBeat =
+            section.startBeat +
+            std::floor((firstVisibleBeat - section.startBeat) / sigBeat) * sigBeat;
+        const double refEndBeat = juce::jmin(lastVisibleBeat + sigBeat, timelineLengthBeats);
+        for (double beat = refStartBeat; beat <= refEndBeat && inSection(beat); beat += sigBeat) {
             int x = mapping().beatToPixel(beat, getWidth());
 
-            double barRemainder = std::fmod(beat, barLengthBeats);
-            bool isBarLine = barRemainder < 0.001;
+            const bool isBarLine =
+                GridConstants::classifyBeatPosition(beat - section.startBeat, barLengthBeats).isBar;
 
             if (isBarLine) {
                 g.setColour(ActiveTheme::getColour(ActiveTheme::GRID_LINE).brighter(0.4f));

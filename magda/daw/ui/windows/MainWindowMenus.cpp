@@ -459,10 +459,7 @@ void MainWindow::openProjectFile(const juce::File& file, std::function<void()> o
             if (!safeThis || !safeThis->mainComponent || !safeThis->mainComponent->mainView)
                 return;
             auto& tc = safeThis->mainComponent->mainView->getTimelineController();
-            tc.restoreProjectState(info.tempo, info.timeSignatureNumerator,
-                                   info.timeSignatureDenominator, info.loopEnabled,
-                                   info.loopStartBeats, info.loopEndBeats, info.markers,
-                                   info.timelineLengthBars);
+            tc.restoreProjectState(info);
             safeThis->mainComponent->mainView->applyInitialZoomForProject(info);
         },
         [safeThis, file, onFinished = std::move(onFinished)](bool success,
@@ -505,10 +502,7 @@ bool MainWindow::recoverProject(const RecoveryEntry& entry) {
             if (!safeThis || !safeThis->mainComponent || !safeThis->mainComponent->mainView)
                 return;
             auto& tc = safeThis->mainComponent->mainView->getTimelineController();
-            tc.restoreProjectState(info.tempo, info.timeSignatureNumerator,
-                                   info.timeSignatureDenominator, info.loopEnabled,
-                                   info.loopStartBeats, info.loopEndBeats, info.markers,
-                                   info.timelineLengthBars);
+            tc.restoreProjectState(info);
             safeThis->mainComponent->mainView->applyInitialZoomForProject(info);
         });
 
@@ -596,10 +590,7 @@ void MainWindow::importDawProjectFile(const juce::File& file) {
             if (!safeThis || !safeThis->mainComponent || !safeThis->mainComponent->mainView)
                 return;
             auto& tc = safeThis->mainComponent->mainView->getTimelineController();
-            tc.restoreProjectState(info.tempo, info.timeSignatureNumerator,
-                                   info.timeSignatureDenominator, info.loopEnabled,
-                                   info.loopStartBeats, info.loopEndBeats, info.markers,
-                                   info.timelineLengthBars);
+            tc.restoreProjectState(info);
             safeThis->mainComponent->mainView->applyInitialZoomForProject(info);
         },
         [safeThis](bool ok, const juce::String& error) {
@@ -650,10 +641,7 @@ void MainWindow::setupMenuCallbacks() {
             if (mainComponent && mainComponent->mainView) {
                 const auto& info = ProjectManager::getInstance().getCurrentProjectInfo();
                 auto& tc = mainComponent->mainView->getTimelineController();
-                tc.restoreProjectState(info.tempo, info.timeSignatureNumerator,
-                                       info.timeSignatureDenominator, info.loopEnabled,
-                                       info.loopStartBeats, info.loopEndBeats, info.markers,
-                                       info.timelineLengthBars);
+                tc.restoreProjectState(info);
                 mainComponent->mainView->applyInitialZoomForProject(info);
             }
             // Select master channel by default
@@ -717,10 +705,7 @@ void MainWindow::setupMenuCallbacks() {
             if (mainComponent && mainComponent->mainView) {
                 const auto defaults = projectManager.getCurrentProjectInfo();
                 auto& tc = mainComponent->mainView->getTimelineController();
-                tc.restoreProjectState(defaults.tempo, defaults.timeSignatureNumerator,
-                                       defaults.timeSignatureDenominator, defaults.loopEnabled,
-                                       defaults.loopStartBeats, defaults.loopEndBeats,
-                                       defaults.markers, defaults.timelineLengthBars);
+                tc.restoreProjectState(defaults);
                 mainComponent->mainView->applyInitialZoomForProject(defaults);
             }
         }
@@ -832,10 +817,7 @@ void MainWindow::setupMenuCallbacks() {
             if (!safeThis || !safeThis->mainComponent || !safeThis->mainComponent->mainView)
                 return;
             auto& tc = safeThis->mainComponent->mainView->getTimelineController();
-            tc.restoreProjectState(info.tempo, info.timeSignatureNumerator,
-                                   info.timeSignatureDenominator, info.loopEnabled,
-                                   info.loopStartBeats, info.loopEndBeats, info.markers,
-                                   info.timelineLengthBars);
+            tc.restoreProjectState(info);
             safeThis->mainComponent->mainView->applyInitialZoomForProject(info);
         });
         if (restored.failed()) {

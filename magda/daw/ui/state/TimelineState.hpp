@@ -16,6 +16,7 @@
 #include "core/ClipTypes.hpp"
 #include "core/TempoMap.hpp"
 #include "core/TempoUtils.hpp"
+#include "core/TimeSignatureMap.hpp"
 #include "core/TypeIds.hpp"
 
 namespace magda {
@@ -203,6 +204,56 @@ struct GridConstants {
         }
         int mult = findBarMultiple(zoom, barLengthBeats, minPixelSpacing);
         return barLengthBeats * mult;
+    }
+
+    /** @brief The grid interval inside one section of the time signature map. */
+    static double computeGridInterval(const GridQuantize& gridQuantize, double zoom,
+                                      const TimeSignatureSection& section, int minPixelSpacing) {
+        return computeGridInterval(gridQuantize, zoom, section.barLength(), section.beatLength(),
+                                   minPixelSpacing);
+    }
+
+    /** @brief The drawn grid line nearest to @p beat, the later of two as near. */
+    static double nearestGridLine(const TimeSignatureMap& signatures,
+                                  const GridQuantize& gridQuantize, double zoom,
+                                  int minPixelSpacing, double beat) {
+        const auto& sections = signatures.sections();
+        const auto here = static_cast<std::size_t>(&signatures.at(beat) - sections.data());
+        const auto intervalOf = [&](const TimeSignatureSection& section) {
+            return computeGridInterval(gridQuantize, zoom, section, minPixelSpacing);
+        };
+        constexpr double epsilon = 1.0e-9;
+        if (intervalOf(sections[here]) <= 0.0)
+            return beat;
+
+        // A section may be shorter than its grid step, so either neighbour can be further off.
+        double before = -std::numeric_limits<double>::infinity();
+        for (std::size_t i = here + 1; i-- > 0;) {
+            const auto& section = sections[i];
+            const double interval = intervalOf(section);
+            const double origin = section.gridOrigin(interval);
+            const double limit = i == here ? beat : section.endBeat - epsilon * interval;
+            const double line = origin + std::floor((limit - origin) / interval) * interval;
+            if (i == 0 || line >= origin) {
+                before = line;
+                break;
+            }
+        }
+        double after = std::numeric_limits<double>::infinity();
+        for (std::size_t i = here; i < sections.size(); ++i) {
+            const auto& section = sections[i];
+            const double interval = intervalOf(section);
+            const double origin = section.gridOrigin(interval);
+            const double line =
+                i == here && (i == 0 || beat >= origin)
+                    ? origin + (std::floor((beat - origin) / interval) + 1.0) * interval
+                    : origin;
+            if (line < section.endBeat - epsilon * interval) {
+                after = line;
+                break;
+            }
+        }
+        return beat - before < after - beat ? before : after;
     }
 };
 
@@ -459,8 +510,19 @@ struct TempoState {
     double bpm = DEFAULT_BPM;
     int timeSignatureNumerator = DEFAULT_TIME_SIGNATURE_NUMERATOR;
     int timeSignatureDenominator = DEFAULT_TIME_SIGNATURE_DENOMINATOR;
+    /// Changes after bar 1. The numerator and denominator above, and the bar lengths they give,
+    /// are bar 1's; a bar further along is timeSignatures()' to say.
+    std::vector<ProjectTimeSignatureChange> timeSignatureChanges;
 
     // Helper methods
+    TimeSignatureMap timeSignatures() const {
+        return TimeSignatureMap(timeSignatureNumerator, timeSignatureDenominator,
+                                timeSignatureChanges);
+    }
+    /// The length of the bar @p beat falls in.
+    double barLengthAt(double beat) const {
+        return timeSignatures().at(beat).barLength();
+    }
     double getSecondsPerBeat() const {
         return 60.0 / bpm;
     }
@@ -636,29 +698,16 @@ struct TimelineState {
             return beats;
         if (usesSecondsGrid())
             return secondsToBeats(snapToSecondsGrid(beatsToSeconds(beats)));
-        const double beatFraction = getSnapBeatFraction();
-        if (beatFraction > 0)
-            return std::round(beats / beatFraction) * beatFraction;
-        return beats;
+        return GridConstants::nearestGridLine(tempo.timeSignatures(), display.gridQuantize,
+                                              zoom.horizontalZoom, 50, beats);
     }
 
     /**
-     * Get snap interval as a beat fraction (for beat-domain snapping)
+     * Get snap interval as a beat fraction (for beat-domain snapping) in the bar at @p atBeat
      */
-    double getSnapBeatFraction() const {
-        if (!display.gridQuantize.autoGrid) {
-            return display.gridQuantize.toBeatFraction();
-        }
-
-        const int minPixelSpacing = 50;
-        double frac = GridConstants::findBeatSubdivision(
-            zoom.horizontalZoom, tempo.signatureBeatLength(), minPixelSpacing);
-        if (frac > 0) {
-            return frac;
-        }
-        int mult = GridConstants::findBarMultiple(zoom.horizontalZoom, tempo.beatsPerBar(),
-                                                  minPixelSpacing);
-        return tempo.beatsPerBar() * mult;
+    double getSnapBeatFraction(double atBeat = 0.0) const {
+        return GridConstants::computeGridInterval(display.gridQuantize, zoom.horizontalZoom,
+                                                  tempo.timeSignatures().at(atBeat), 50);
     }
 
     double getSnapInterval() const {

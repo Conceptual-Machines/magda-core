@@ -296,6 +296,13 @@ struct SetTimeSignatureEvent {
     int denominator;
 };
 
+/**
+ * @brief Set the time signature changes after bar 1
+ */
+struct SetTimeSignatureChangesEvent {
+    std::vector<ProjectTimeSignatureChange> changes;
+};
+
 // ===== Display Events =====
 
 /**
@@ -480,7 +487,7 @@ using TimelineEvent = std::variant<
     SetPunchRegionBeatsEvent, ClearPunchRegionEvent, SetPunchInEnabledEvent,
     SetPunchOutEnabledEvent,
     // Tempo events
-    SetTempoEvent, SetTimeSignatureEvent,
+    SetTempoEvent, SetTimeSignatureEvent, SetTimeSignatureChangesEvent,
     // Display events
     SetTimeDisplayModeEvent, SetSnapEnabledEvent, SetArrangementLockedEvent, SetGridQuantizeEvent,
     SetAutoGridDisplayEvent,

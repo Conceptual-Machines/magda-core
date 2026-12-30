@@ -248,8 +248,8 @@ void ProjectSettingsDialog::applySettings() {
 
     // Apply the new length to the live timeline immediately.
     if (auto* tc = TimelineController::getCurrent()) {
-        tc->dispatch(SetTimelineLengthBeatsEvent{static_cast<double>(info.timelineLengthBars) *
-                                                 tc->getState().tempo.beatsPerBar()});
+        tc->dispatch(SetTimelineLengthBeatsEvent{
+            tc->getState().tempo.timeSignatures().barStart(info.timelineLengthBars)});
     }
 }
 

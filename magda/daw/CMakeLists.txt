@@ -420,6 +420,7 @@ add_library(magda_types STATIC
     core/MacroInfo.hpp
     core/ModInfo.hpp
     core/TempoUtils.hpp
+    core/TimeSignatureMap.hpp
 )
 target_compile_features(magda_types PUBLIC cxx_std_23)
 # juce_graphics as well as juce_core: ClipInfo names juce::Colour. Headers and

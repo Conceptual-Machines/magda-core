@@ -638,7 +638,7 @@ bool TrackContentPanel::nudgeSelectedClipsHorizontally(int direction) {
         deltaBeats = secondsToBeats(anchorSeconds + deltaSeconds) - anchorStartBeat;
     } else {
         nudge.anchorPosition = anchorStartBeat;
-        nudge.gridStep = state.getSnapBeatFraction();
+        nudge.gridStep = state.getSnapBeatFraction(anchorStartBeat);
         deltaBeats = interaction::horizontalDelta(nudge);
     }
 

@@ -176,10 +176,7 @@ class TimelineController {
      * Unlike dispatch(), this bypasses early-return checks to ensure the engine
      * and UI are always synced, even if values haven't changed in TC state.
      */
-    void restoreProjectState(double tempo, int timeSigNum, int timeSigDen, bool loopEnabled,
-                             double loopStartBeats, double loopEndBeats,
-                             const std::vector<ProjectTimelineMarker>& markers = {},
-                             int timelineLengthBars = -1);
+    void restoreProjectState(const ProjectInfo& info);
 
     // Backward-compatible alias for ChangeFlags (now at namespace scope)
     using ChangeFlags = magda::ChangeFlags;
@@ -195,6 +192,8 @@ class TimelineController {
     // Listeners
     std::vector<TimelineStateListener*> listeners;
     std::vector<AudioEngineListener*> audioEngineListeners;
+
+    void setTimelineLength(double newLengthBeats);
 
     // ===== Event Handlers =====
     // Each handler modifies state and returns flags indicating what changed
@@ -238,6 +237,7 @@ class TimelineController {
 
     ChangeFlags handleEvent(const SetTempoEvent& e);
     ChangeFlags handleEvent(const SetTimeSignatureEvent& e);
+    ChangeFlags handleEvent(const SetTimeSignatureChangesEvent& e);
 
     ChangeFlags handleEvent(const SetTimeDisplayModeEvent& e);
     ChangeFlags handleEvent(const SetSnapEnabledEvent& e);

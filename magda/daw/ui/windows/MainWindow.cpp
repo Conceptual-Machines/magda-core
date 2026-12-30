@@ -907,8 +907,8 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
         transportPanel->setGridQuantize(autoGrid, numerator, denominator, isBars);
     };
     mainView->onTempoChanged = [this](double bpm) { transportPanel->setTempo(bpm); };
-    mainView->onTimeSignatureChanged = [this](int numerator, int denominator) {
-        transportPanel->setTimeSignature(numerator, denominator);
+    mainView->onTimeSignatureChanged = [this](const TimeSignatureMap& signatures) {
+        transportPanel->setTimeSignatures(signatures);
     };
 
     // Wire clip render callback (handles both single and multi-clip render)
@@ -1316,10 +1316,7 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
         // As the menu's Open and New do: a project opened over the API otherwise kept the
         // previous project's tempo, loop and markers in the timeline, and the engine's loop flag.
         live->setProjectRestorer([this](const ProjectInfo& info) {
-            mainView->getTimelineController().restoreProjectState(
-                info.tempo, info.timeSignatureNumerator, info.timeSignatureDenominator,
-                info.loopEnabled, info.loopStartBeats, info.loopEndBeats, info.markers,
-                info.timelineLengthBars);
+            mainView->getTimelineController().restoreProjectState(info);
             mainView->applyInitialZoomForProject(info);
         });
         // A range set behind the controller's back is lost on the next loop toggle.
@@ -1333,6 +1330,10 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
             [this](int numerator, int denominator) {
                 mainView->getTimelineController().dispatch(
                     SetTimeSignatureEvent{numerator, denominator});
+            },
+            [this](std::vector<ProjectTimeSignatureChange> changes) {
+                mainView->getTimelineController().dispatch(
+                    SetTimeSignatureChangesEvent{std::move(changes)});
             });
         live->setViewHooks(
             [this](const TimelineImageRequest& request) {

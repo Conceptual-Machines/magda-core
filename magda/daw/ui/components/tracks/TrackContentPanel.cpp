@@ -315,8 +315,7 @@ void TrackContentPanel::setController(TimelineController* controller) {
         scrollX_ = state.zoom.scrollX;
         displayMode = state.display.timeDisplayMode;
         tempoBPM = state.tempo.bpm;
-        timeSignatureNumerator = state.tempo.timeSignatureNumerator;
-        timeSignatureDenominator = state.tempo.timeSignatureDenominator;
+        timeSignatures_ = state.tempo.timeSignatures();
         markers_ = state.markers;
 
         repaintVisible();
@@ -365,8 +364,8 @@ void TrackContentPanel::timelineStateChanged(const TimelineState& state, ChangeF
     if (hasFlag(changes, ChangeFlags::Selection)) {
         refreshCursorFromMouse();
     }
-    timeSignatureNumerator = state.tempo.timeSignatureNumerator;
-    timeSignatureDenominator = state.tempo.timeSignatureDenominator;
+    if (hasFlag(changes, ChangeFlags::Tempo))
+        timeSignatures_ = state.tempo.timeSignatures();
 
     // Manage edit cursor blink timer (unconditional)
     if (state.editCursorBeats >= 0) {
@@ -723,12 +722,6 @@ void TrackContentPanel::setTimeDisplayMode(TimeDisplayMode mode) {
 
 void TrackContentPanel::setTempo(double bpm) {
     tempoBPM = clampBpm(bpm);
-    repaintVisible();
-}
-
-void TrackContentPanel::setTimeSignature(int numerator, int denominator) {
-    timeSignatureNumerator = clampTimeSignatureValue(numerator);
-    timeSignatureDenominator = clampTimeSignatureValue(denominator);
     repaintVisible();
 }
 
@@ -2003,7 +1996,7 @@ void TrackContentPanel::mouseDoubleClick(const juce::MouseEvent& event) {
 void TrackContentPanel::createMidiClipAtPosition(TrackId trackId, double startBeat) {
     auto cmd = std::make_unique<CreateClipCommand>(
         ClipType::MIDI, trackId, BeatPosition{startBeat},
-        BeatDuration{beatsPerBar(timeSignatureNumerator, timeSignatureDenominator)});
+        BeatDuration{timeSignatures_.at(startBeat).barLength()});
     auto* cmdPtr = cmd.get();
     if (!UndoManager::getInstance().executeCommand(std::move(cmd)))
         return;
@@ -2040,7 +2033,7 @@ void TrackContentPanel::createMidiClipFromBeatRange(TrackId trackId, double star
     double end = juce::jmax(startBeat, endBeat);
     double length = end - start;
 
-    const double oneBarBeats = beatsPerBar(timeSignatureNumerator, timeSignatureDenominator);
+    const double oneBarBeats = timeSignatures_.at(start).barLength();
     if (length <= 0.000001) {
         length = oneBarBeats;
     } else {
@@ -2073,7 +2066,7 @@ void TrackContentPanel::paintClipDrawPreview(juce::Graphics& g) {
     double start = juce::jmin(drawingClipStartBeat_, drawingClipEndBeat_);
     double end = juce::jmax(drawingClipStartBeat_, drawingClipEndBeat_);
     if (end - start <= 0.000001)
-        end = start + beatsPerBar(timeSignatureNumerator, timeSignatureDenominator);
+        end = start + timeSignatures_.at(start).barLength();
 
     const int x = beatsToPixel(start);
     const int right = beatsToPixel(end);

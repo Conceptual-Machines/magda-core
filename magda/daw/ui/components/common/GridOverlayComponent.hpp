@@ -51,7 +51,6 @@ class GridOverlayComponent : public juce::Component, public TimelineStateListene
     void setTimelineLengthBeats(double lengthBeats);
     void setTimeDisplayMode(TimeDisplayMode mode);
     void setTempo(double bpm);
-    void setTimeSignature(int numerator, int denominator);
 
     // Left padding to align with timeline markers
     void setLeftPadding(int padding) {
@@ -74,8 +73,7 @@ class GridOverlayComponent : public juce::Component, public TimelineStateListene
     double timelineLengthBeats = 300.0 * DEFAULT_BPM / 60.0;
     TimeDisplayMode displayMode = TimeDisplayMode::BarsBeats;
     double tempoBPM = DEFAULT_BPM;
-    int timeSignatureNumerator = DEFAULT_TIME_SIGNATURE_NUMERATOR;
-    int timeSignatureDenominator = DEFAULT_TIME_SIGNATURE_DENOMINATOR;
+    TimeSignatureMap timeSignatures_;
     GridQuantize gridQuantize;
     int leftPadding = LayoutConfig::TIMELINE_LEFT_PADDING;  // Default to match timeline
     double scrollX_ = 0.0;  // From the controller: the overlay is viewport-wide
@@ -85,7 +83,8 @@ class GridOverlayComponent : public juce::Component, public TimelineStateListene
     // Grid drawing methods
     void drawTimeGrid(juce::Graphics& g, juce::Rectangle<int> area);
     void drawSecondsGrid(juce::Graphics& g, juce::Rectangle<int> area);
-    void drawBarsBeatsGrid(juce::Graphics& g, juce::Rectangle<int> area);
+    void drawBarsBeatsGrid(juce::Graphics& g, juce::Rectangle<int> area,
+                           const TimeSignatureSection& section);
     void drawBeatOverlay(juce::Graphics& g, juce::Rectangle<int> area);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GridOverlayComponent)

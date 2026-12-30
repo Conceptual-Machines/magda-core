@@ -117,8 +117,11 @@ void BarsBeatsTicksLabel::setValue(double newValue, juce::NotificationType notif
 }
 
 void BarsBeatsTicksLabel::setTimeSignature(int numerator, int denominator) {
-    numerator_ = numerator;
-    denominator_ = denominator;
+    setTimeSignatures(TimeSignatureMap(numerator, denominator));
+}
+
+void BarsBeatsTicksLabel::setTimeSignatures(const TimeSignatureMap& signatures) {
+    signatures_ = signatures;
     // updateSegmentTexts relayouts if the bar or beat number changes width.
     updateSegmentTexts();
     repaint();
@@ -133,23 +136,23 @@ void BarsBeatsTicksLabel::setBarsBeatsIsPosition(bool isPosition) {
 void BarsBeatsTicksLabel::decompose(int& bars, int& beats, int& ticks) const {
     if (signedPosition() && value_ < 0.0) {
         // A position before bar 1 counts back as bars 0, -1, ..., as the rulers do.
-        const double barLength = beatsPerBar(numerator_, denominator_);
-        const double barIndex = std::floor(value_ / barLength);
-        const auto inBar =
-            toBarsBeatsTicks(value_ - barIndex * barLength, numerator_, denominator_);
+        const auto& first = signatures_.sections().front();
+        const double barIndex = std::floor(value_ / first.barLength());
+        const auto inBar = toBarsBeatsTicks(value_ - barIndex * first.barLength(), first.numerator,
+                                            first.denominator);
         bars = static_cast<int>(barIndex) + inBar.bars;
         beats = inBar.beats;
         ticks = inBar.ticks;
         return;
     }
-    const auto position = toBarsBeatsTicks(std::abs(value_), numerator_, denominator_);
+    const auto position = signatures_.toBarsBeatsTicks(std::abs(value_));
     bars = position.bars;
     beats = position.beats;
     ticks = position.ticks;
 }
 
 double BarsBeatsTicksLabel::recompose(int bars, int beats, int ticks) const {
-    return fromBarsBeatsTicks({bars, beats, ticks}, numerator_, denominator_);
+    return signatures_.fromBarsBeatsTicks({bars, beats, ticks});
 }
 
 void BarsBeatsTicksLabel::onSegmentChanged() {
@@ -419,8 +422,13 @@ void BarsBeatsTicksLabel::SegmentLabel::mouseDrag(const juce::MouseEvent& e) {
         return;
     dragAccumulator_ -= steps;
 
-    double increment = getDefaultIncrement(shift);
-    double delta = steps * increment;
+    double delta = steps * getDefaultIncrement(shift);
+    if (type_ == SegmentType::Bars && !shift) {
+        // Whole bars, whose length may change on the way.
+        const auto& signatures = owner_.signatures_;
+        const int bar = signatures.barAt(owner_.value_);
+        delta = signatures.barStart(bar + steps) - signatures.barStart(bar);
+    }
 
     double newValue = juce::jlimit(owner_.minValue_, owner_.maxValue_, owner_.value_ + delta);
     owner_.setValue(newValue);
@@ -448,15 +456,14 @@ void BarsBeatsTicksLabel::SegmentLabel::mouseWheelMove(const juce::MouseEvent& e
 }
 
 double BarsBeatsTicksLabel::SegmentLabel::getDefaultIncrement(bool shift) const {
+    const auto& signature = owner_.signatures_.at(owner_.value_);
     switch (type_) {
         case SegmentType::Bars:
-            return shift ? signatureBeatLength(owner_.denominator_)
-                         : beatsPerBar(owner_.numerator_, owner_.denominator_);
+            return shift ? signature.beatLength() : signature.barLength();
         case SegmentType::Beats:
-            return shift ? 0.25 : signatureBeatLength(owner_.denominator_);
+            return shift ? 0.25 : signature.beatLength();
         case SegmentType::Ticks:
-            return shift ? signatureBeatLength(owner_.denominator_) / TICKS_PER_SIGNATURE_BEAT
-                         : 0.25;
+            return shift ? signature.beatLength() / TICKS_PER_SIGNATURE_BEAT : 0.25;
         default:
             return 1.0;
     }

@@ -156,7 +156,6 @@ class TrackContentPanel : public juce::Component,
     double getTempo() const {
         return tempoBPM;
     }
-    void setTimeSignature(int numerator, int denominator);
 
     // Get total height of all tracks
     int getTotalTracksHeight() const;
@@ -376,8 +375,7 @@ class TrackContentPanel : public juce::Component,
     // Time display mode and tempo (for grid drawing)
     TimeDisplayMode displayMode = TimeDisplayMode::BarsBeats;
     double tempoBPM = DEFAULT_BPM;
-    int timeSignatureNumerator = DEFAULT_TIME_SIGNATURE_NUMERATOR;
-    int timeSignatureDenominator = DEFAULT_TIME_SIGNATURE_DENOMINATOR;
+    TimeSignatureMap timeSignatures_;
     std::vector<TimelineMarker> markers_;
 
     // Repaint only the visible viewport area (avoids invalidating 65000+ px at high zoom)

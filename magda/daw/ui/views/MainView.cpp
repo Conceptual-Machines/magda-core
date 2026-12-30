@@ -895,16 +895,7 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
             onTempoChanged(state.tempo.bpm);
         }
         if (onTimeSignatureChanged) {
-            onTimeSignatureChanged(state.tempo.timeSignatureNumerator,
-                                   state.tempo.timeSignatureDenominator);
-        }
-        if (timeline) {
-            timeline->setTimeSignature(state.tempo.timeSignatureNumerator,
-                                       state.tempo.timeSignatureDenominator);
-        }
-        if (trackContentPanel) {
-            trackContentPanel->setTimeSignature(state.tempo.timeSignatureNumerator,
-                                                state.tempo.timeSignatureDenominator);
+            onTimeSignatureChanged(state.tempo.timeSignatures());
         }
     }
 

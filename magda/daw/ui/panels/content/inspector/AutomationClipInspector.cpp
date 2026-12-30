@@ -249,21 +249,24 @@ void AutomationClipInspector::refreshDisplay() {
         colourSwatch_->setVisible(colourSwatch_->hasColour());
         resized();
     }
-    const auto& project = magda::ProjectManager::getInstance().getCurrentProjectInfo();
+    const auto signatures =
+        magda::ProjectManager::getInstance().getCurrentProjectInfo().timeSignatures();
+    const auto& signature = signatures.at(clip->startBeats);
 
     juce::StringArray parts{"Automation"};
     if (const auto* lane = magda::AutomationManager::getInstance().getLane(selection_.laneId))
         parts.add(magda::getDisplayNameForTarget(lane->target));
-    const double bars = clip->lengthBeats / juce::jmax(1, project.timeSignatureNumerator);
+    const double bars = clip->lengthBeats / signature.barLength();
     const bool wholeBars = std::abs(bars - std::round(bars)) < 0.01;
     parts.add((wholeBars ? juce::String(juce::roundToInt(bars)) : juce::String(bars, 2)) +
               (wholeBars && juce::roundToInt(bars) == 1 ? " bar" : " bars"));
     subline_.setText(parts.joinIntoString(juce::String::fromUTF8(" \xc2\xb7 ")),
                      juce::dontSendNotification);
 
-    for (auto* label :
-         {startValue_.get(), endValue_.get(), lengthValue_.get(), loopLengthValue_.get()})
-        label->setTimeSignature(project.timeSignatureNumerator, project.timeSignatureDenominator);
+    for (auto* label : {startValue_.get(), endValue_.get()})
+        label->setTimeSignatures(signatures);
+    for (auto* label : {lengthValue_.get(), loopLengthValue_.get()})
+        label->setTimeSignature(signature.numerator, signature.denominator);
     startValue_->setValue(clip->startBeats, juce::dontSendNotification);
     endValue_->setValue(clip->getEndBeats(), juce::dontSendNotification);
     lengthValue_->setValue(clip->lengthBeats, juce::dontSendNotification);

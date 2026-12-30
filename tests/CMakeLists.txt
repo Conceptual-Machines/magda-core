@@ -239,6 +239,7 @@ set(TEST_SOURCES
     ui/test_velocity_lane_utils.cpp
     ui/test_circle_of_fifths.cpp
     utilities/test_grid_constants.cpp
+    utilities/test_time_signature_map.cpp
     utilities/test_ui_scale.cpp
     media/test_media_explorer_preview_state.cpp
     ui/test_timeline_loop_activation.cpp
@@ -1193,7 +1194,9 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/chain/params/ParamLinkMenu.cpp
     ../magda/daw/ui/components/chain/params/ModulationBakeAction.cpp
     ../magda/daw/ui/components/chain/params/ParamModulationPainter.cpp
+    ../magda/daw/ui/components/common/GridOverlayComponent.cpp
     ui/test_timeline_extreme_zoom_paint_juce.cpp
+    ui/test_time_signature_grid_juce.cpp
     ui/test_repaint_invariance_juce.cpp
     ui/test_arrange_beat_native_juce.cpp
     # The lane header's value axis: eight label sources picked by scale and

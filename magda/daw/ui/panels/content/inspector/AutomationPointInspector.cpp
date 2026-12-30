@@ -199,9 +199,7 @@ void AutomationPointInspector::refreshDisplay() {
     if (selection_.isSinglePoint()) {
         valueValue_->clearTextOverride();
         if (auto* controller = magda::TimelineController::getCurrent()) {
-            const auto& tempo = controller->getState().tempo;
-            posValue_->setTimeSignature(tempo.timeSignatureNumerator,
-                                        tempo.timeSignatureDenominator);
+            posValue_->setTimeSignatures(controller->getState().tempo.timeSignatures());
         }
         posValue_->setValue(rep->beatPosition, juce::dontSendNotification);
         posDragStart_ = rep->beatPosition;

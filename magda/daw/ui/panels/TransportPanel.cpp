@@ -52,7 +52,7 @@ std::unique_ptr<juce::Drawable> overflowIcon(const TransportButton& button) {
 // The punch range, edited from a right-click on either punch toggle.
 class PunchRangePopup final : public juce::Component {
   public:
-    PunchRangePopup(double startBeats, double endBeats, int numerator, int denominator,
+    PunchRangePopup(double startBeats, double endBeats, const TimeSignatureMap& signatures,
                     int boxWidth, std::function<void(double, double)> onEdit)
         : onEdit_(std::move(onEdit)) {
         const auto colour = ActiveTheme::getColour(ActiveTheme::ACCENT_MODULATION);
@@ -63,7 +63,7 @@ class PunchRangePopup final : public juce::Component {
             label->setDrawBackground(false);
             label->setPacked(true);
             label->setFontSize(transport::kRowTimecodeFontSize);
-            label->setTimeSignature(numerator, denominator);
+            label->setTimeSignatures(signatures);
             label->setTextColour(colour);
             label->onValueChange = [this]() { onEdit_(start_.getValue(), end_.getValue()); };
             addAndMakeVisible(*label);
@@ -483,7 +483,7 @@ void TransportPanel::resized() {
     }
     layout_ =
         transport::compute(getWidth(), getHeight(),
-                           transport::measureTextWidths(timecodeBarDigits_, timeSignatureNumerator),
+                           transport::measureTextWidths(timecodeBarDigits_, mostBeatsPerBar()),
                            LayoutConfig::getInstance().densityScale, extensionSlots);
     const auto& l = layout_;
 
@@ -955,10 +955,10 @@ void TransportPanel::setupTransportButtons() {
 
 void TransportPanel::showPunchRangePopup() {
     const auto boxWidth =
-        transport::measureTextWidths(timecodeBarDigits_, timeSignatureNumerator).timecodeBox;
+        transport::measureTextWidths(timecodeBarDigits_, mostBeatsPerBar()).timecodeBox;
     auto popup = std::make_unique<PunchRangePopup>(
-        juce::jmax(0.0, cachedPunchStart), juce::jmax(0.0, cachedPunchEnd), timeSignatureNumerator,
-        timeSignatureDenominator, boxWidth, [this](double startBeats, double endBeats) {
+        juce::jmax(0.0, cachedPunchStart), juce::jmax(0.0, cachedPunchEnd), timeSignatures_,
+        boxWidth, [this](double startBeats, double endBeats) {
             if (onPunchRegionEdit)
                 onPunchRegionEdit(startBeats, endBeats);
         });
@@ -1457,9 +1457,15 @@ void TransportPanel::setPunchRegion(double startBeats, double endBeats, bool pun
     refitTimecodes();
 }
 
-void TransportPanel::setTimeSignature(int numerator, int denominator) {
-    timeSignatureNumerator = clampTimeSignatureValue(numerator);
-    timeSignatureDenominator = clampTimeSignatureValue(denominator);
+int TransportPanel::mostBeatsPerBar() const {
+    return std::ranges::max(timeSignatures_.sections(), {}, &TimeSignatureSection::numerator)
+        .numerator;
+}
+
+void TransportPanel::setTimeSignatures(const TimeSignatureMap& signatures) {
+    timeSignatures_ = signatures;
+    timeSignatureNumerator = signatures.sections().front().numerator;
+    timeSignatureDenominator = signatures.sections().front().denominator;
 
     // Update time signature display
     timeSigNumeratorLabel->setValue(static_cast<double>(timeSignatureNumerator),
@@ -1470,7 +1476,7 @@ void TransportPanel::setTimeSignature(int numerator, int denominator) {
     for (auto* label :
          {playheadPositionLabel.get(), editCursorLabel.get(), selectionStartLabel.get(),
           selectionEndLabel.get(), loopStartLabel.get(), loopEndLabel.get()})
-        label->setTimeSignature(timeSignatureNumerator, timeSignatureDenominator);
+        label->setTimeSignatures(timeSignatures_);
 
     // Refresh all displays with new time signature
     setPlayheadPosition(cachedPlayheadBeats, cachedPlayheadSeconds);
@@ -1567,7 +1573,7 @@ void TransportPanel::refitTimecodes() {
         {playheadPositionLabel->getValue(), cachedPunchStart, cachedPunchEnd,
          selectionStartLabel->getValue(), selectionEndLabel->getValue(), loopStartLabel->getValue(),
          loopEndLabel->getValue()},
-        timeSignatureNumerator, timeSignatureDenominator);
+        timeSignatures_);
     if (digits == timecodeBarDigits_)
         return;
     timecodeBarDigits_ = digits;

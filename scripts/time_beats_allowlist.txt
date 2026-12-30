@@ -175,7 +175,6 @@ magda/daw/ui/components/timeline/TimelineComponent.cpp | int x = beatToX(seconds
 magda/daw/ui/components/timeline/TimelineComponent.cpp | intervalBeats = secondsToBeats(getSnapInterval());
 magda/daw/ui/components/timeline/TimelineComponent.cpp | juce::jmin(timelineLength, beatsToSeconds(pixelToBeats(clipBounds.getRight())));
 magda/daw/ui/components/timeline/TimelineComponent.cpp | return beats * 60.0 / tempoBPM;
-magda/daw/ui/components/timeline/TimelineComponent.cpp | return beats * 60.0 / tempoBPM;
 magda/daw/ui/components/timeline/TimelineComponent.cpp | return timeInSeconds * tempoBPM / 60.0;
 magda/daw/ui/components/timeline/TimelineComponent.hpp | double beatsToSeconds(double beats) const;
 magda/daw/ui/components/timeline/TimelineComponent.hpp | double secondsToBeats(double timeInSeconds) const;

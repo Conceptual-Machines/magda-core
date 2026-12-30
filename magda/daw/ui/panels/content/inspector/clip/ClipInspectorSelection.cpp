@@ -60,14 +60,7 @@ void ClipInspector::clipPropertyChanged(magda::ClipId clipId) {
         if (clip && clip->isAudio()) {
             updateAudioSourceValueDisplays(*clip);
             double projectBPM = projectBpm();
-            int numerator = magda::DEFAULT_TIME_SIGNATURE_NUMERATOR;
-            int denominator = magda::DEFAULT_TIME_SIGNATURE_DENOMINATOR;
-            if (timelineController_) {
-                const auto& state = timelineController_->getState();
-                numerator = state.tempo.timeSignatureNumerator;
-                denominator = state.tempo.timeSignatureDenominator;
-            }
-            updateLoopValueDisplays(*clip, projectBPM, numerator, denominator);
+            updateLoopValueDisplays(*clip, projectBPM);
 
             // PitchChange affects effective mode.
             stretchModeCombo_.setSelectedId(
