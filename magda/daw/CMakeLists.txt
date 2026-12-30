@@ -3,8 +3,9 @@
 # and the magda_plugin_scanner helper. Per-directory CMakeLists.txt files
 # under this tree contribute their own sources via target_sources().
 
-# The only file that holds the version, so a new commit recompiles nothing else.
-set(MAGDA_VERSION_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/generated/version.cpp")
+# The only file that holds the version, so a new commit recompiles nothing else. Not in generated/:
+# older build folders have a version.hpp there, which it would include instead of the real one.
+set(MAGDA_VERSION_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/version.cpp")
 configure_file(version.cpp.in "${MAGDA_VERSION_SOURCE}" @ONLY)
 
 # Safety net: detect git-lfs pointer files before juce_add_binary_data embeds
