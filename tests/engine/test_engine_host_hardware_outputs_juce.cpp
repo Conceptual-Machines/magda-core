@@ -11,6 +11,7 @@
 
 #include "JuceTestStateGuard.hpp"
 #include "magda/daw/audio/io/AudioIOService.hpp"
+#include "magda/daw/audio/monitor/CorrectionProfiles.hpp"
 #include "magda/daw/audio/plugins/compiled/MagdaPolySynthCompiledPlugin.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/engine/host/EngineHost.hpp"
@@ -210,6 +211,7 @@ class EngineHostHardwareOutputTest final : public juce::UnitTest {
         magda::test::runWithCleanJuceState([this] { routesToPackedHardwareChannels(); });
         magda::test::runWithCleanJuceState([this] { followsTheAudioInterface(); });
         magda::test::runWithCleanJuceState([this] { insertSendsToItsChannels(); });
+        magda::test::runWithCleanJuceState([this] { correctsTheMonitorsInUse(); });
     }
 
   private:
@@ -367,6 +369,83 @@ class EngineHostHardwareOutputTest final : public juce::UnitTest {
 
         host.stop();
         devices.closeAudioDevice();
+    }
+
+    /// What the master plays on @p channel while a clip-free project sounds @p track.
+    static float heard(magda::daw::engine_host::EngineHost& host, OutputPumpDevice& device,
+                       magda::TrackId track, int channel) {
+        // Past the correction's own warm-up and fade.
+        for (auto block = 0; block < 40; ++block)
+            device.pump();
+        return sound(host, device, track)[static_cast<std::size_t>(channel)];
+    }
+
+    void correctsTheMonitorsInUse() {
+        beginTest("the master's correction is the profile of the device and pair it plays to");
+
+        namespace monitor = magda::daw::audio::monitor;
+        auto& profiles = monitor::CorrectionProfiles::getInstance();
+        const auto quieter = [&profiles](const juce::String& device, std::vector<int> channels,
+                                         float gain, int latency) {
+            profiles.setCurrentOutput({device, std::move(channels)});
+            monitor::Correction correction;
+            for (auto& speaker : correction.speakers) {
+                speaker.taps.assign(static_cast<std::size_t>(latency) + 1, 0.0f);
+                speaker.taps.back() = gain;
+                speaker.tapRate = 48000.0;
+            }
+            return !profiles.setCorrection(correction).has_value();
+        };
+
+        OutputPumpManager devices;
+        expect(devices.initialise(0, kPhysicalOutputs, nullptr, true).isEmpty());
+        if (devices.device == nullptr)
+            return;
+
+        auto& tracks = magda::TrackManager::getInstance();
+        const auto track = tracks.createTrack("Played");
+        tracks.getTrack(track)->chain.fxChainElements.emplace_back(polySynth(1));
+        magda::DeviceInfo correction;
+        correction.name = "Monitor Correction";
+        correction.pluginId = "magda_monitor_correction";
+        correction.format = magda::PluginFormat::Internal;
+        const auto deviceId = tracks.addDeviceToPostFx(magda::MASTER_TRACK_ID, correction);
+        expect(deviceId != magda::INVALID_DEVICE_ID);
+
+        magda::daw::engine_host::EngineHost host;
+        host.start(devices);
+        settle(host);
+        expect(profiles.currentOutput() == monitor::MonitorOutput{"Output Pump", {0, 1}});
+        const auto uncorrected = heard(host, *devices.device, track, 0);
+        expect(uncorrected > 0.001f, "no profile passes the mix through");
+
+        expect(quieter("Output Pump", {2, 3}, 0.25f, 100));
+        expect(quieter("Output Pump", {0, 1}, 0.5f, 300));
+        settle(host);
+        expectWithinAbsoluteError(heard(host, *devices.device, track, 0), uncorrected * 0.5f,
+                                  uncorrected * 0.05f);
+
+        tracks.setTrackAudioOutput(magda::MASTER_TRACK_ID, "stereo:Out 3");
+        settle(host);
+        expect(profiles.currentOutput() == monitor::MonitorOutput{"Output Pump", {2, 3}});
+        expectWithinAbsoluteError(heard(host, *devices.device, track, 2), uncorrected * 0.25f,
+                                  uncorrected * 0.05f);
+
+        auto setup = devices.getAudioDeviceSetup();
+        setup.outputDeviceName = "Output Pump B";
+        expect(devices.setAudioDeviceSetup(setup, true).isEmpty());
+        settle(host);
+        expectEquals(profiles.currentOutput().device, juce::String("Output Pump B"));
+        expect(profiles.current() == nullptr, "another interface has no correction yet");
+
+        host.stop();
+        devices.closeAudioDevice();
+        for (const auto& output : {monitor::MonitorOutput{"Output Pump", {0, 1}},
+                                   monitor::MonitorOutput{"Output Pump", {2, 3}}}) {
+            profiles.setCurrentOutput(output);
+            expect(!profiles.setCorrection({}).has_value());
+        }
+        profiles.setCurrentOutput({});
     }
 
     /** @brief The native engine's wiring: routes named as saved, masks from what is open. */

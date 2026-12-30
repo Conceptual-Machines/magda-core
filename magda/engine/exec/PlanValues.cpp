@@ -458,6 +458,7 @@ void Resolver::resolveOp(OpId id, OpValue& value) {
                 break;
             }
             value.listensToSidechain = device->sidechain.listensToKey();
+            value.bypassed = device->bypassed;
             break;
         }
 

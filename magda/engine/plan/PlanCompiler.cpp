@@ -286,6 +286,8 @@ class Compiler {
 
     /// The master path and each audition source, aligned, into the select and its meter.
     PortRef emitOutputSelect(PortRef master);
+    /// The master's output stages (#3831), heard and never captured.
+    PortRef emitOutputStages(const TrackInfo& master, PortRef out);
     HardwareOutputRoute masterHardwareOutput(const TrackInfo& master);
 
     /// The Pad track that is pad @p padId's channel on grid @p gridId, or null.
@@ -1197,6 +1199,14 @@ ChainSignal Compiler::emitInsert(const DeviceInfo& device, const ChainSite& site
 
 ChainSignal Compiler::emitDevice(const DeviceInfo& device, const ChainSite& site,
                                  ChainSignal signal) {
+    if (device.masterOutputStage &&
+        (site.trackId != master_.id || site.segment != ChainSegment::PostFx)) {
+        diagnose("device " + std::to_string(device.id) + " on track " +
+                 std::to_string(site.trackId) +
+                 ": an output stage runs only in the master's post-FX, not compiled");
+        return signal;
+    }
+
     // An insert is not a device in the plan (#2245). Ahead of the bypass check
     // below because bypass means the same thing for both and is handled the
     // same way: the pair is simply not emitted, and the chain flows past.
@@ -1229,7 +1239,8 @@ ChainSignal Compiler::emitDevice(const DeviceInfo& device, const ChainSite& site
     const auto targets = multiOutTargets_.find({site.trackId, device.id});
     const bool hasTargets = ownsMultiOutPairs && targets != multiOutTargets_.end();
 
-    if (device.bypassed) {
+    // An output stage stays in the plan and fades to its own dry signal (#3831).
+    if (device.bypassed && !device.masterOutputStage) {
         // Bypass removes the device from the plan, so there is no output to
         // measure a difference against and the chain passes through unchanged,
         // which is what the current engine does: bypass reaches it as
@@ -2177,6 +2188,8 @@ PortRef Compiler::emitStrip(const TrackInfo& track, ChainSignal signal) {
         const ChainSite postFxSite{track.id, INVALID_RACK_ID, INVALID_CHAIN_ID,
                                    ChainSegment::PostFx};
         for (const auto& element : track.chain.postFxChainElements) {
+            if (isMaster && element.device.masterOutputStage)
+                continue;  // routeOutput() puts it behind the output select
             in = emitDevice(element.device, postFxSite, in);
             addMidiOutPoint(postFxSite, INVALID_RACK_ID, element.device.id, in.midi);
         }
@@ -2262,13 +2275,11 @@ PortRef Compiler::emitStrip(const TrackInfo& track, ChainSignal signal) {
 
 // A pair that is not open falls back to the first open pair: the master never goes silent.
 HardwareOutputRoute Compiler::masterHardwareOutput(const TrackInfo& master) {
-    const auto name = master.audioOutputDevice.toStdString();
-    if (name.empty() || name == "master")
-        return {};
-    const auto found = options_.hardwareOutputs.find(name);
-    if (found != options_.hardwareOutputs.end() && found->second.valid())
-        return found->second;
-    diagnose("master: hardware output '" + name + "' is unavailable, playing to the first outputs");
+    if (const auto open = openMasterOutput(master, options_.hardwareOutputs))
+        return *open;
+    if (const auto name = master.audioOutputDevice.toStdString(); !name.empty() && name != "master")
+        diagnose("master: hardware output '" + name +
+                 "' is unavailable, playing to the first outputs");
     return {};
 }
 
@@ -2276,8 +2287,15 @@ void Compiler::routeOutput(const TrackInfo& track, PortRef out) {
     const auto isMaster = track.id == master_.id;
 
     if (isMaster) {
-        if (!options_.auditionTracks.empty())
+        // The select is where the master is captured, so a stage behind it is never recorded.
+        const bool hasOutputStages =
+            std::ranges::any_of(track.chain.postFxChainElements, [](const auto& element) {
+                return element.device.masterOutputStage;
+            });
+        if (!options_.auditionTracks.empty() || hasOutputStages)
             out = emitOutputSelect(out);
+        if (hasOutputStages)
+            out = emitOutputStages(track, out);
         const OpKey outputKey{track.id,          INVALID_RACK_ID,        INVALID_CHAIN_ID,
                               INVALID_DEVICE_ID, OpRole::HardwareOutput, 0};
         const auto output = addOp(OpKind::Output, outputKey, {out}, {});
@@ -2361,8 +2379,20 @@ PortRef Compiler::emitOutputSelect(PortRef master) {
         addOp(OpKind::OutputSelect, selectKey,
               alignInputs(selectKey, OpKind::OutputSelect, std::move(inputs)), {SignalKind::Audio});
 
+    // With nothing to audition, the master's own meter reads the same signal.
+    if (options_.auditionTracks.empty())
+        return PortRef{select, 0};
     return PortRef{
         addOp(OpKind::Meter, outputMeterKey(), {PortRef{select, 0}}, {SignalKind::Audio}), 0};
+}
+
+PortRef Compiler::emitOutputStages(const TrackInfo& master, PortRef out) {
+    const ChainSite site{master.id, INVALID_RACK_ID, INVALID_CHAIN_ID, ChainSegment::PostFx};
+    ChainSignal signal{.audio = out};
+    for (const auto& element : master.chain.postFxChainElements)
+        if (element.device.masterOutputStage)
+            signal = emitDevice(element.device, site, signal);
+    return signal.audio;
 }
 
 void Compiler::emitModulationTaps() {
@@ -2525,6 +2555,14 @@ RenderPlan Compiler::run() {
 }
 
 }  // namespace
+
+std::optional<HardwareOutputRoute> openMasterOutput(
+    const TrackInfo& master, const std::map<std::string, HardwareOutputRoute>& hardwareOutputs) {
+    const auto found = hardwareOutputs.find(master.audioOutputDevice.toStdString());
+    if (found == hardwareOutputs.end() || !found->second.valid())
+        return std::nullopt;
+    return found->second;
+}
 
 RenderPlan compileRenderPlan(const std::vector<TrackInfo>& tracks, const TrackInfo& master,
                              const CompileOptions& options) {

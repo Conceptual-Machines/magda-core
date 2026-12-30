@@ -43,15 +43,18 @@ class PopupFrame : public juce::Component {
 namespace {
 
 /// The device's own type decides, as TrackManager checks it, not the browser's category override.
-bool postFaderAccepts(const PluginBrowserInfo& entry) {
+bool postFaderAccepts(const magda::ChainNodePath& chainPath, const PluginBrowserInfo& entry) {
     const bool sidechain =
         !entry.isExternal && audio::internalPluginHasTag(entry.uniqueId, "sidechain");
-    return entry.category != "Instrument" && !isRackBrowserEntry(entry) && !sidechain;
+    const auto masterOutput = magda::TrackManager::getInstance().checkMasterOutputDevice(
+        chainPath, entry.isExternal ? juce::String() : entry.uniqueId);
+    return entry.category != "Instrument" && !isRackBrowserEntry(entry) && !sidechain &&
+           masterOutput == magda::PlacementRefusal::Allowed;
 }
 
 bool chainAccepts(const magda::ChainNodePath& chainPath, const PluginBrowserInfo& entry) {
     if (chainPath.isPostFx())
-        return postFaderAccepts(entry);
+        return postFaderAccepts(chainPath, entry);
     // Judging a rack preset would load its file, for every preset on every refresh.
     return isRackBrowserEntry(entry) ||
            magda::TrackManager::getInstance().checkNewDevice(chainPath, deviceForPlugin(entry)) ==

@@ -784,18 +784,30 @@ bool chainPathContainsRack(const ChainNodePath& destinationChainPath,
                       destinationChainPath.steps.begin());
 }
 
-bool elementContainsInstrument(const ChainElement& element) {
+/// Whether any device of @p element's subtree, outside pads, answers to @p matches.
+template <typename Predicate>
+bool elementContains(const ChainElement& element, const Predicate& matches) {
     if (magda::isDevice(element))
-        return magda::getDevice(element).isInstrument;
+        return matches(magda::getDevice(element));
 
     const auto& rack = magda::getRack(element);
     for (const auto& chain : rack.chains) {
         for (const auto& child : chain.elements) {
-            if (elementContainsInstrument(child))
+            if (elementContains(child, matches))
                 return true;
         }
     }
     return false;
+}
+
+bool elementContainsInstrument(const ChainElement& element) {
+    return elementContains(element, [](const DeviceInfo& device) { return device.isInstrument; });
+}
+
+bool elementContainsMasterOutputDevice(const ChainElement& element) {
+    return elementContains(element, [](const DeviceInfo& device) {
+        return daw::audio::isMasterOutputDevice(device.pluginId);
+    });
 }
 }  // namespace
 
@@ -848,6 +860,10 @@ PlacementRefusal TrackManager::checkPlacement(const PlacementRequest& request) c
         return PlacementRefusal::DestinationCannotHostInstrument;
     }
 
+    // Every destination asked about here is a chain, and post-FX is not one.
+    if (elementContainsMasterOutputDevice(*request.subtree))
+        return PlacementRefusal::OnlyInMasterPostFx;
+
     // A multi-out pair's child track names the track the device stands on, so
     // moving the device strands the link, and a device off the top level has no
     // output instance to carry a pair at all (#2220).
@@ -872,7 +888,23 @@ PlacementRefusal TrackManager::checkNewDevice(const ChainNodePath& chainPath,
         return PlacementRefusal::DestinationCannotHostInstrument;
     if (device.isInstrument && (chainPath.isPostFx() || !track->canHostInstrument()))
         return PlacementRefusal::DestinationCannotHostInstrument;
-    return PlacementRefusal::Allowed;
+    return checkMasterOutputDevice(chainPath, device.pluginId);
+}
+
+PlacementRefusal TrackManager::checkMasterOutputDevice(const ChainNodePath& chainPath,
+                                                       const juce::String& pluginId,
+                                                       DeviceId replacing) const {
+    if (!daw::audio::isMasterOutputDevice(pluginId))
+        return PlacementRefusal::Allowed;
+    if (chainPath.trackId != MASTER_TRACK_ID || !chainPath.isPostFx())
+        return PlacementRefusal::OnlyInMasterPostFx;
+    const auto isAnother = [&](const PostFxChainElement& element) {
+        return element.device.id != replacing &&
+               daw::audio::isMasterOutputDevice(element.device.pluginId);
+    };
+    return std::ranges::any_of(masterTrack_.chain.postFxChainElements, isAnother)
+               ? PlacementRefusal::AlreadyInMasterPostFx
+               : PlacementRefusal::Allowed;
 }
 
 bool TrackManager::moveChainElement(const ChainNodePath& sourceElementPath,
@@ -1043,6 +1075,9 @@ DeviceId TrackManager::stageFlatSectionReplacement(const ChainNodePath& devicePa
 
     const bool postFx = devicePath.isPostFx();
     if (postFx && daw::audio::internalPluginHasTag(device.pluginId, "sidechain"))
+        return INVALID_DEVICE_ID;
+    if (checkMasterOutputDevice(devicePath, device.pluginId, devicePath.getDeviceId()) !=
+        PlacementRefusal::Allowed)
         return INVALID_DEVICE_ID;
 
     auto& section = postFx ? track->chain.postFxChainElements : track->chain.mixerAnalysisElements;
@@ -2339,7 +2374,10 @@ std::optional<TrackInfo> TrackManager::prepareTrackPresetState(TrackId trackId,
         const auto& device = element.device;
         if (device.isInstrument || daw::audio::internalPluginHasTag(device.pluginId, "sidechain"))
             return std::nullopt;
-        if (!daw::audio::isInternalAnalysisPlugin(device.pluginId))
+        const bool masterOutput = daw::audio::isMasterOutputDevice(device.pluginId);
+        if (masterOutput && trackId != MASTER_TRACK_ID)
+            return std::nullopt;
+        if (!masterOutput && !daw::audio::isInternalAnalysisPlugin(device.pluginId))
             continue;
         if (std::ranges::contains(analysisPlugins, device.pluginId))
             return std::nullopt;

@@ -57,6 +57,7 @@
 #include "custom_ui/ImpulseResponseUI.hpp"
 #include "custom_ui/LevelsUI.hpp"
 #include "custom_ui/MateriaUI.hpp"
+#include "custom_ui/MonitorCorrectionUI.hpp"
 #include "custom_ui/NimbusUI.hpp"
 #include "custom_ui/OscilloscopeUI.hpp"
 #include "custom_ui/PolyStepSequencerUI.hpp"
@@ -1203,6 +1204,9 @@ void registerBuiltInFaceplates() {
     static const bool registered = [] {
         registerDeviceFaceplate(
             HaloUI::kPluginId, [](const magda::DeviceInfo&) { return std::make_unique<HaloUI>(); });
+        registerDeviceFaceplate(MonitorCorrectionUI::kPluginId, [](const magda::DeviceInfo&) {
+            return std::make_unique<MonitorCorrectionUI>();
+        });
         return true;
     }();
     juce::ignoreUnused(registered);

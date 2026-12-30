@@ -134,6 +134,7 @@ juce_add_binary_data(MagdaAssets
     ../../assets/icons/general/server_stop.svg
     ../../assets/icons/general/open_in_new.svg
     ../../assets/icons/general/power.svg
+    ../../assets/icons/general/monitor_correction.svg
     ../../assets/icons/general/toggle_off.svg
     ../../assets/icons/general/toggle_on.svg
     ../../assets/icons/general/input-output.svg

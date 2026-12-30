@@ -486,6 +486,10 @@ void MasterChannelStrip::setupControls() {
     };
     addAndMakeVisible(*speakerButton);
 
+    correctionButton_ = std::make_unique<MonitorCorrectionButton>();
+    correctionButton_->onShownChanged = [this] { resized(); };
+    addChildComponent(*correctionButton_);
+
     outputSelector_ = std::make_unique<RoutingSelector>(RoutingSelector::Type::AudioOut);
     outputSelector_->setFieldStyle(true);
     outputSelector_->setTooltip(tr("tracks.master_output.tooltip"));
@@ -636,7 +640,12 @@ void MasterChannelStrip::resized() {
 
         // Mute at the bottom.
         bounds.removeFromBottom(2);
-        speakerButton->setBounds(bounds.removeFromBottom(20));
+        auto muteRow = bounds.removeFromBottom(20);
+        if (correctionButton_->isVisible()) {
+            correctionButton_->setBounds(muteRow.removeFromRight((muteRow.getWidth() - 2) / 2));
+            muteRow.removeFromRight(2);
+        }
+        speakerButton->setBounds(muteRow);
         bounds.removeFromBottom(2);  // Gap between mute row and readout
 
         // The output above it, the track strips' field (#3424).
@@ -684,6 +693,8 @@ void MasterChannelStrip::resized() {
 
         // Mute button
         speakerButton->setBounds(bounds.removeFromLeft(28).withSizeKeepingCentre(18, 18));
+        if (correctionButton_->isVisible())
+            correctionButton_->setBounds(bounds.removeFromLeft(24).withSizeKeepingCentre(18, 18));
         bounds.removeFromLeft(8);
 
         // Value label above meter

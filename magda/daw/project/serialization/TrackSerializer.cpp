@@ -29,6 +29,9 @@ void enforcePostFxAnalysisDeviceOrder(std::vector<PostFxChainElement>& elements)
     auto spectrum = findAnalysis(1);
     if (osc != elements.end() && spectrum != elements.end() && spectrum < osc)
         std::iter_swap(osc, spectrum);
+    std::ranges::stable_partition(elements, [](const PostFxChainElement& element) {
+        return !daw::audio::isMasterOutputDevice(element.device.pluginId);
+    });
 }
 
 }  // namespace

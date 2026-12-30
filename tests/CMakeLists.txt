@@ -98,6 +98,7 @@ set(TEST_SOURCES
     devices/test_preset_drops.cpp
     # Racks listed and dropped as devices from the browser (#3417)
     devices/test_rack_devices.cpp
+    devices/test_monitor_correction_placement.cpp
     devices/test_device_state_hydration.cpp
     devices/test_internal_plugin_registry.cpp
     # Engine-neutral internal device state schema v2 (issue #1887)
@@ -766,6 +767,7 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES engine/test_engine_device_layer.cpp)
     list(APPEND TEST_SOURCES engine/test_device_state_native.cpp)
     list(APPEND TEST_SOURCES devices/test_convolution_device.cpp)
+    list(APPEND TEST_SOURCES devices/test_monitor_correction.cpp)
     list(APPEND TEST_SOURCES devices/test_device_param_schema_native.cpp)
     list(APPEND TEST_SOURCES dsp/test_faust_instrument_voice_modes.cpp)
     list(APPEND TEST_SOURCES dsp/test_faust_instrument_tempo.cpp)
@@ -1104,6 +1106,11 @@ target_sources(magda_juce_tests PRIVATE
     ui/test_midi_out_selector_juce.cpp
     # The master's output selector lists device pairs only (#3424)
     ui/test_master_output_selector_juce.cpp
+    # The mixer's Monitor Correction bypass, and the device's faceplate (#3831)
+    ui/test_monitor_correction_ui_juce.cpp
+    ../magda/daw/ui/components/mixer/MonitorCorrectionButton.cpp
+    ../magda/daw/ui/components/chain/custom_ui/MonitorCorrectionUI.cpp
+    ../magda/daw/ui/components/chain/slot/DeviceFaceplateRegistry.cpp
     # The audio editor's grid is its clip's, not the arrangement's (#3694)
     ui/test_waveform_editor_grid_juce.cpp
     ../magda/daw/ui/panels/content/WaveformEditorContent.cpp

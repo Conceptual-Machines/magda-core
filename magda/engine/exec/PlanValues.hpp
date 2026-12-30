@@ -69,6 +69,9 @@ struct OpValue {
     /// should sound like.
     bool listensToSidechain = false;
 
+    /// DeviceProcess: the slot is bypassed and the device takes the bypass itself (#3831).
+    bool bypassed = false;
+
     /// Whether this op contributes to an observable result or owns state that
     /// must continue advancing. Resolved off the audio thread; true is the
     /// conservative default for absent, stale and hand-built value tables.

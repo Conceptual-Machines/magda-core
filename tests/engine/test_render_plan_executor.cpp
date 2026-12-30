@@ -3006,6 +3006,114 @@ TEST_CASE("The master tap hears the master path whatever the select lets through
     CHECK(tap.getSample(0, 0) == approx(0.5f));
 }
 
+namespace {
+
+/// Track 1 into a master whose post-FX is an ordinary device, then an output stage (#3831).
+Harness outputStageHarness(bool bypassed = false, CompileOptions options = {},
+                           std::vector<TrackInfo> tracks = {makeTrack(1)}) {
+    auto master = makeMaster();
+    auto stage = makeEffect(8);
+    stage.masterOutputStage = true;
+    stage.bypassed = bypassed;
+    // First in the model, and still last in the plan.
+    master.chain.postFxChainElements = {PostFxChainElement{stage},
+                                        PostFxChainElement{makeEffect(7)}};
+    return Harness(std::move(tracks), master, options);
+}
+
+const DeviceKey kOutputStage{ChainSegment::PostFx, 8};
+const DeviceKey kPostFx{ChainSegment::PostFx, 7};
+
+/// Halves the signal unless its slot is bypassed, as a device taking its own bypass does.
+class SelfBypassingDevice final : public EngineDevice {
+  public:
+    void process(DeviceBlock& block) override {
+        if (!block.bypassed)
+            block.audio.multiplyBy(0.5f);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("The master's output stage is heard, and not captured or metered",
+          "[engine][exec][output-stage][3831]") {
+    for (const bool bypassed : {false, true}) {
+        CAPTURE(bypassed);
+        auto harness = outputStageHarness(bypassed);
+        CHECK(harness.plan.diagnostics.empty());
+        ConstantSource mix(1.0f);
+        GainDevice postFx(0.8f);
+        SelfBypassingDevice stage;
+        harness.bindings.clipAudio[1] = &mix;
+        harness.bindings.devices[kPostFx] = &postFx;
+        harness.bindings.devices[kOutputStage] = &stage;
+        harness.prepareCleanly();
+        juce::AudioBuffer<float> tap(2, kBlockSize);
+        tap.clear();
+        harness.executor.setMasterTap(&tap);
+        harness.render();
+
+        CHECK(harness.outputSample(0) == approx(bypassed ? 0.8f : 0.4f));
+        CHECK(harness.outputSample(1) == approx(bypassed ? 0.8f : 0.4f));
+        CHECK(tap.getSample(0, 0) == approx(0.8f));
+        CHECK(tap.getSample(1, kBlockSize - 1) == approx(0.8f));
+        CHECK(harness.takeMeterFor(OpRole::TrackMeter, MASTER_TRACK_ID) == approx(0.8f));
+    }
+}
+
+TEST_CASE("Bypassing the output stage changes no op, and its latency is the plan's",
+          "[engine][exec][output-stage][3831]") {
+    const auto on = outputStageHarness(false);
+    const auto off = outputStageHarness(true);
+    REQUIRE(on.plan.ops.size() == off.plan.ops.size());
+    for (std::size_t i = 0; i < on.plan.ops.size(); ++i)
+        CHECK(on.plan.ops[i].key == off.plan.ops[i].key);
+
+    auto harness = outputStageHarness();
+    ConstantSource mix(1.0f);
+    GainDevice postFx(1.0f);
+    LatentDevice stage(48);
+    harness.bindings.clipAudio[1] = &mix;
+    harness.bindings.devices[kPostFx] = &postFx;
+    harness.bindings.devices[kOutputStage] = &stage;
+    harness.prepareCleanly();
+    CHECK(harness.executor.latencySamples() == 48);
+}
+
+TEST_CASE("An audition source goes through the output stage too",
+          "[engine][exec][output-stage][3831]") {
+    CompileOptions options;
+    options.auditionTracks = {9};
+    auto harness = outputStageHarness(false, options, {makeTrack(1), makeTrack(9)});
+    ConstantSource mix(1.0f);
+    ConstantSource reference(0.2f);
+    GainDevice postFx(1.0f);
+    GainDevice stage(0.5f);
+    harness.bindings.clipAudio[1] = &mix;
+    harness.bindings.clipAudio[9] = &reference;
+    harness.bindings.devices[kPostFx] = &postFx;
+    harness.bindings.devices[kOutputStage] = &stage;
+    harness.prepareCleanly();
+    magda::engine::selectHeardInput(harness.plan, 1, harness.values);
+    renderStream(harness, 20);
+    CHECK(harness.outputSample() == approx(0.1f));
+    CHECK(harness.takeMeterFor(OpRole::OutputMeter, MASTER_TRACK_ID) > 0.19f);
+}
+
+TEST_CASE("An output stage anywhere but the master's post-FX is left out and reported",
+          "[engine][exec][output-stage][3831]") {
+    auto stage = makeEffect(8);
+    stage.masterOutputStage = true;
+    auto track = makeTrack(1);
+    track.chain.fxChainElements.push_back(makeDeviceElement(stage));
+    auto master = makeMaster();
+    master.chain.fxChainElements.push_back(makeDeviceElement(stage));
+    const auto plan = magda::engine::compileRenderPlan({track}, master);
+    CHECK(plan.diagnostics.size() == 2);
+    CHECK(std::ranges::none_of(
+        plan.ops, [](const auto& op) { return op.kind == magda::engine::OpKind::Device; }));
+}
+
 TEST_CASE("A soloed track does not silence an audition source",
           "[engine][exec][output-select][3081]") {
     auto audition = makeTrack(9);

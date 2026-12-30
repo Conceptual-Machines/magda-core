@@ -6,6 +6,7 @@ target_sources(magda_daw_app PRIVATE
     MiniChainRow.cpp
     MixAnalysisModal.cpp
     MixerToggleRail.cpp
+    MonitorCorrectionButton.cpp
     MonitorSelector.cpp
     RoutingSelector.cpp
     SendRowControls.cpp
@@ -19,6 +20,7 @@ target_sources(magda_daw_app PRIVATE
     MiniChainRow.hpp
     MixAnalysisModal.hpp
     MixerToggleRail.hpp
+    MonitorCorrectionButton.hpp
     MonitorSelector.hpp
     RoutingSelector.hpp
     SendRowControls.hpp
