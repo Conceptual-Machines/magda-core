@@ -1680,6 +1680,7 @@ void DeviceSlotComponent::deviceParameterChanged(const magda::ChainNodePath& dev
                                      [this]() {
                                          updateParameterSlots();
                                          updateParamModulation();
+                                         refreshPageControls();
                                      });
 
     // In the units the slot is drawn against, not the model's: a hosted

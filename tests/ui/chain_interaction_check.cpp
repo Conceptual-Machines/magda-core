@@ -1138,6 +1138,18 @@ int runCheck() {
                     press(button(slot, "Previous page"));
                     juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
                     check(grid->getCurrentPage() == 0, "the previous arrow didn't turn the page");
+
+                    // Locate jumps to a touched parameter's page, and the arrows follow it there.
+                    grid->setLearnMode(true);
+                    static_cast<TrackManagerListener&>(slot).deviceParameterChanged(path, 13, 0.9f);
+                    grid->setLearnMode(false);
+                    check(grid->getCurrentPage() == 1, "Locate didn't jump to the parameter");
+                    check(button(slot, "Previous page").isEnabled() &&
+                              !button(slot, "Next page").isEnabled(),
+                          "the page arrows missed Locate's jump");
+                    press(button(slot, "Previous page"));
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+                    check(grid->getCurrentPage() == 0, "can't page back after Locate's jump");
                 }
                 // The strip stays at the left edge, so a panel never moves its own button.
                 auto& macro = button(slot, "Macro");
