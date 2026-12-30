@@ -85,6 +85,8 @@ HandlerResult markersSetAll(MagdaApi&, const juce::var&, const RequestContext&);
 // Images of the session (#3699)
 HandlerResult timelineImage(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult uiScreenshot(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult viewGet(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult viewSet(MagdaApi&, const juce::var&, const RequestContext&);
 
 // Saved track-chain presets
 HandlerResult trackPresetsList(MagdaApi&, const juce::var&, const RequestContext&);
@@ -226,6 +228,7 @@ HandlerResult transportPlay(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult transportStop(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult transportSetRecording(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult transportSetLoopEnabled(MagdaApi&, const juce::var&, const RequestContext&);
+HandlerResult transportSetMetronomeEnabled(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult transportSeek(MagdaApi&, const juce::var&, const RequestContext&);
 HandlerResult transportSeekRelative(MagdaApi&, const juce::var&, const RequestContext&);
 

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../core/ClipTypes.hpp"
+#include "../core/ViewModeState.hpp"
 
 namespace magda {
 
@@ -62,10 +63,10 @@ struct WindowCapture {
 };
 
 /**
- * @brief What the session looks like: the arrangement drawn from the model, and the app's
- *        windows as they are on screen (#3699).
+ * @brief What the session looks like: the arrangement drawn from the model, the app's
+ *        windows as they are on screen (#3699), and which view the main window shows.
  *
- * Both need the app's UI, so they are empty without it (tests, a headless engine).
+ * The images need the app's UI, so they are empty without it (tests, a headless engine).
  */
 class ViewApi {
   public:
@@ -74,6 +75,11 @@ class ViewApi {
     virtual std::optional<TimelineImage> timelineImage(const TimelineImageRequest& request) = 0;
     virtual std::optional<WindowCapture> captureWindows(bool allWindows, int maxWidth) = 0;
     virtual std::optional<ClipImage> clipImage(const ClipImageRequest& request) = 0;
+
+    virtual ViewMode viewMode() const = 0;
+    /** @brief False when the current mode has to be left first (ViewModeController::canSwitchTo).
+     */
+    virtual bool setViewMode(ViewMode mode) = 0;
 };
 
 }  // namespace magda

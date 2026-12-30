@@ -243,11 +243,10 @@ class PianoRollGridComponent : public juce::Component,
     std::function<void(ClipId, size_t, double, int)>
         onNoteMoved;  // clipId, index, newBeat, newNoteNumber
     std::function<void(ClipId, size_t, double, int)>
-        onNoteCopied;  // clipId, index, destBeat, destNoteNumber
-    std::function<void(ClipId, size_t, double)> onNoteResized;  // clipId, index, newLength
-    std::function<void(ClipId, size_t)> onNoteDeleted;          // clipId, index
-    std::function<void(ClipId, size_t, bool)> onNoteSelected;   // clipId, index, isAdditive
-    std::function<void(ClipId, size_t)> onNoteRangeSelected;    // clipId, index
+        onNoteCopied;                                   // clipId, index, destBeat, destNoteNumber
+    std::function<void(ClipId, size_t)> onNoteDeleted;  // clipId, index
+    std::function<void(ClipId, size_t, bool)> onNoteSelected;  // clipId, index, isAdditive
+    std::function<void(ClipId, size_t)> onNoteRangeSelected;   // clipId, index
 
     // Note preview (audition): fires note-on/off as a note is pressed/released so
     // the host can play it through the track instrument (#1705). Carries the
@@ -275,10 +274,8 @@ class PianoRollGridComponent : public juce::Component,
     // Callbacks for multi-note operations (single undo step)
     std::function<void(ClipId, std::vector<MoveMultipleMidiNotesCommand::NoteMove>)>
         onMultipleNotesMoved;
-    std::function<void(ClipId, std::vector<std::pair<size_t, double>>)> onMultipleNotesResized;
-    std::function<void(ClipId, std::vector<MoveMultipleMidiNotesCommand::NoteMove>,
-                       std::vector<std::pair<size_t, double>>)>
-        onLeftResizeMultipleNotes;  // compound move+resize for left-edge resize
+    std::function<void(ClipId, std::vector<size_t>, double, bool)>
+        onNotesResized;  // clipId, note indices, change in length, from the left edge
 
     // Callbacks for edit operations from context menu
     std::function<void(ClipId, std::vector<size_t>, QuantizeMode, double gridBeats)>

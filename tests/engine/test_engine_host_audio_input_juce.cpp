@@ -242,7 +242,8 @@ class EngineHostAudioInputTest final : public juce::UnitTest {
         return tempo->timeToBeat(seconds) - tempo->timeToBeat(0.0);
     }
 
-    /// The track meter's next reading after @p device has rendered.
+    /// The track meter's loudest reading once @p device has rendered. Loudest, because reading a
+    /// meter empties it and a stalled machine delivers two readings in one dispatch.
     static float meterAfter(std::map<magda::TrackId, float>& meters, magda::TrackId track,
                             InputPumpDevice& device) {
         meters.erase(track);
@@ -308,7 +309,7 @@ class EngineHostAudioInputTest final : public juce::UnitTest {
         Host host;
         host.setHardwareInputProvider([] { return loopbackCatalog(); });
         host.meterInto([&meters](magda::TrackId id, float left, float right) {
-            meters[id] = std::max(left, right);
+            meters[id] = std::max({meters[id], left, right});
         });
         host.start(devices);
         settle(host);
@@ -346,7 +347,7 @@ class EngineHostAudioInputTest final : public juce::UnitTest {
         Host host;
         host.setHardwareInputProvider([] { return loopbackCatalog(); });
         host.meterInto([&meters](magda::TrackId id, float left, float right) {
-            meters[id] = std::max(left, right);
+            meters[id] = std::max({meters[id], left, right});
         });
         host.start(devices);
         settle(host);

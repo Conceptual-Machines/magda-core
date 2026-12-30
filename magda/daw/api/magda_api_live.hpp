@@ -124,6 +124,9 @@ class MagdaApiLive : public MagdaApi {
     void setTransportLoopDispatcher(std::function<void(bool)> fn) {
         transport_.setLoopDispatcher(std::move(fn));
     }
+    void setTransportMetronomeDispatcher(std::function<void(bool)> fn) {
+        transport_.setMetronomeDispatcher(std::move(fn));
+    }
     void setTransportSeekDispatcher(std::function<void(double)> fn) {
         transport_.setSeekDispatcher(std::move(fn));
     }

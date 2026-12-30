@@ -1469,6 +1469,13 @@ class MockTransportApi : public TransportApi {
     void setLoopEnabled(bool e) override {
         loopEnabled = e;
     }
+    bool metronomeEnabled = false;
+    bool isMetronomeEnabled() const override {
+        return metronomeEnabled;
+    }
+    void setMetronomeEnabled(bool e) override {
+        metronomeEnabled = e;
+    }
     double getPositionBeats() const override {
         return positionBeats;
     }

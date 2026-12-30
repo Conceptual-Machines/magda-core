@@ -148,6 +148,8 @@ constexpr ScopePolicy kWriteScopes[] = {
     {"devices.openEditor", Scope::Edit},
     {"devices.closeEditor", Scope::Edit},
     {"selection.set", Scope::Edit},
+    // Like the selection: nothing durable, but it changes what the user is looking at.
+    {"view.set", Scope::Edit},
     {"automation.createLane", Scope::Edit},
     {"automation.addPoint", Scope::Edit},
     {"automation.setPoints", Scope::Edit},
@@ -173,6 +175,7 @@ constexpr ScopePolicy kWriteScopes[] = {
     {"transport.stop", Scope::Transport},
     {"transport.setRecording", Scope::Transport},
     {"transport.setLoopEnabled", Scope::Transport},
+    {"transport.setMetronomeEnabled", Scope::Transport},
     {"transport.seek", Scope::Transport},
     {"transport.seekRelative", Scope::Transport},
 

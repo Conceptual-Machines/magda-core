@@ -54,6 +54,8 @@ class TransportPanel : public juce::Component,
 
     /** @brief Flip the metronome button and report it, as a click does. */
     void toggleMetronome();
+    /** @brief Set the metronome button and report it. */
+    void setMetronomeEnabled(bool enabled);
 
     // Transport control callbacks
     std::function<void()> onPlay;

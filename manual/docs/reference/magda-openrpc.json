@@ -4990,6 +4990,132 @@
       "x-transport-scoped": false
     },
     {
+      "name": "view.get",
+      "summary": "Get which view MAGDA's main window shows",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "view": {
+              "type": "string",
+              "enum": [
+                "session",
+                "arrange",
+                "mix",
+                "master"
+              ]
+            }
+          },
+          "required": [
+            "view"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "read",
+      "x-required-scope": "read",
+      "x-transport-scoped": false
+    },
+    {
+      "name": "view.set",
+      "summary": "Switch MAGDA's main window to the session, arrange or mix view",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "view",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "session",
+              "arrange",
+              "mix"
+            ],
+            "maxLength": 16384
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "view": {
+              "type": "string",
+              "enum": [
+                "session",
+                "arrange",
+                "mix",
+                "master"
+              ]
+            }
+          },
+          "required": [
+            "view"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "write",
+      "x-required-scope": "edit",
+      "x-transport-scoped": false
+    },
+    {
       "name": "ui.screenshot",
       "summary": "A screenshot (JPEG) of MAGDA's main window, or with windows all of every open MAGDA window, plugin editors included (at most 8)",
       "paramStructure": "by-name",
@@ -62134,13 +62260,17 @@
             "positionBeats": {
               "type": "number",
               "minimum": 0
+            },
+            "metronomeEnabled": {
+              "type": "boolean"
             }
           },
           "required": [
             "playing",
             "recording",
             "loopEnabled",
-            "positionBeats"
+            "positionBeats",
+            "metronomeEnabled"
           ],
           "additionalProperties": false
         }
@@ -62197,13 +62327,17 @@
             "positionBeats": {
               "type": "number",
               "minimum": 0
+            },
+            "metronomeEnabled": {
+              "type": "boolean"
             }
           },
           "required": [
             "playing",
             "recording",
             "loopEnabled",
-            "positionBeats"
+            "positionBeats",
+            "metronomeEnabled"
           ],
           "additionalProperties": false
         }
@@ -62260,13 +62394,17 @@
             "positionBeats": {
               "type": "number",
               "minimum": 0
+            },
+            "metronomeEnabled": {
+              "type": "boolean"
             }
           },
           "required": [
             "playing",
             "recording",
             "loopEnabled",
-            "positionBeats"
+            "positionBeats",
+            "metronomeEnabled"
           ],
           "additionalProperties": false
         }
@@ -62331,13 +62469,17 @@
             "positionBeats": {
               "type": "number",
               "minimum": 0
+            },
+            "metronomeEnabled": {
+              "type": "boolean"
             }
           },
           "required": [
             "playing",
             "recording",
             "loopEnabled",
-            "positionBeats"
+            "positionBeats",
+            "metronomeEnabled"
           ],
           "additionalProperties": false
         }
@@ -62402,13 +62544,92 @@
             "positionBeats": {
               "type": "number",
               "minimum": 0
+            },
+            "metronomeEnabled": {
+              "type": "boolean"
             }
           },
           "required": [
             "playing",
             "recording",
             "loopEnabled",
-            "positionBeats"
+            "positionBeats",
+            "metronomeEnabled"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/validation_failed"
+        },
+        {
+          "$ref": "#/components/errors/internal_error"
+        },
+        {
+          "$ref": "#/components/errors/not_found"
+        },
+        {
+          "$ref": "#/components/errors/conflict"
+        },
+        {
+          "$ref": "#/components/errors/timeout"
+        },
+        {
+          "$ref": "#/components/errors/cancelled"
+        },
+        {
+          "$ref": "#/components/errors/too_many_requests"
+        },
+        {
+          "$ref": "#/components/errors/permission_denied"
+        }
+      ],
+      "x-access": "write",
+      "x-required-scope": "transport",
+      "x-transport-scoped": false
+    },
+    {
+      "name": "transport.setMetronomeEnabled",
+      "summary": "Turn the metronome on or off",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "enabled",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "playing": {
+              "type": "boolean"
+            },
+            "recording": {
+              "type": "boolean"
+            },
+            "loopEnabled": {
+              "type": "boolean"
+            },
+            "positionBeats": {
+              "type": "number",
+              "minimum": 0
+            },
+            "metronomeEnabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "playing",
+            "recording",
+            "loopEnabled",
+            "positionBeats",
+            "metronomeEnabled"
           ],
           "additionalProperties": false
         }
@@ -62474,13 +62695,17 @@
             "positionBeats": {
               "type": "number",
               "minimum": 0
+            },
+            "metronomeEnabled": {
+              "type": "boolean"
             }
           },
           "required": [
             "playing",
             "recording",
             "loopEnabled",
-            "positionBeats"
+            "positionBeats",
+            "metronomeEnabled"
           ],
           "additionalProperties": false
         }
@@ -62554,13 +62779,17 @@
             "positionBeats": {
               "type": "number",
               "minimum": 0
+            },
+            "metronomeEnabled": {
+              "type": "boolean"
             }
           },
           "required": [
             "playing",
             "recording",
             "loopEnabled",
-            "positionBeats"
+            "positionBeats",
+            "metronomeEnabled"
           ],
           "additionalProperties": false
         }
@@ -71616,7 +71845,7 @@
           "schema": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 11,
+            "maxItems": 13,
             "items": {
               "type": "string",
               "enum": [
@@ -71629,6 +71858,8 @@
                 "session",
                 "automation",
                 "jobs",
+                "focused",
+                "view",
                 "meters",
                 "playhead"
               ],
@@ -71743,7 +71974,7 @@
           "schema": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 11,
+            "maxItems": 13,
             "items": {
               "type": "string",
               "enum": [
@@ -71756,6 +71987,8 @@
                 "session",
                 "automation",
                 "jobs",
+                "focused",
+                "view",
                 "meters",
                 "playhead"
               ],
@@ -71888,7 +72121,7 @@
           "schema": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 11,
+            "maxItems": 13,
             "items": {
               "type": "string",
               "enum": [
@@ -71901,6 +72134,8 @@
                 "session",
                 "automation",
                 "jobs",
+                "focused",
+                "view",
                 "meters",
                 "playhead"
               ],

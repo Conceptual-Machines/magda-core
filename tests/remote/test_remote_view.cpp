@@ -8,6 +8,7 @@
 #include "RemoteTestScopes.hpp"
 #include "magda/daw/api/remote_mcp.hpp"
 #include "magda/daw/api/remote_service.hpp"
+#include "magda/daw/core/ViewModeController.hpp"
 
 using namespace magda;
 using namespace magda::remote;
@@ -280,4 +281,54 @@ TEST_CASE("MCP sends a result's image as image content, and its text without the
     CHECK(decoded(content[1]).getWidth() == 64);
     CHECK(reply.result["structuredContent"]["image"]["data"].toString() ==
           "(sent as MCP image content)");
+}
+
+namespace {
+
+/// Leaves the view mode singleton as it found it.
+struct ViewModeRestorer {
+    ViewModeController& controller = ViewModeController::getInstance();
+    ViewMode before = controller.getViewMode();
+    ~ViewModeRestorer() {
+        controller.setExclusive(ViewMode::Master, false);
+        controller.setViewMode(before);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("view.set switches the main window's view without a new revision", "[remote][view]") {
+    const ScopedMessageThreadAssertionDisabler relaxation;
+    ViewModeRestorer modes;
+    modes.controller.setViewMode(ViewMode::Arrange);
+    MockMagdaApi api;
+    RemoteApiService service(api);
+    const auto before = service.currentRevision();
+
+    CHECK(run(service, "view.get", object({})).result["view"].toString() == "arrange");
+    const auto response = run(service, "view.set", object({{"view", "session"}}));
+    REQUIRE(response.ok);
+    CHECK(response.result["view"].toString() == "session");
+    CHECK(modes.controller.getViewMode() == ViewMode::Live);
+    CHECK(service.currentRevision() == before);
+
+    REQUIRE(run(service, "view.set", object({{"view", "mix"}})).ok);
+    CHECK(run(service, "view.get", object({})).result["view"].toString() == "mix");
+}
+
+TEST_CASE("view.set leaves an exclusive mode alone", "[remote][view]") {
+    const ScopedMessageThreadAssertionDisabler relaxation;
+    ViewModeRestorer modes;
+    modes.controller.setExclusive(ViewMode::Master, true);
+    modes.controller.setViewMode(ViewMode::Master);
+    MockMagdaApi api;
+    RemoteApiService service(api);
+
+    const auto refused = run(service, "view.set", object({{"view", "mix"}}));
+    REQUIRE_FALSE(refused.ok);
+    CHECK(refused.error.code == ErrorCode::Conflict);
+    CHECK(run(service, "view.get", object({})).result["view"].toString() == "master");
+
+    const auto invalid = run(service, "view.set", object({{"view", "master"}}));
+    CHECK(invalid.error.code == ErrorCode::ValidationFailed);
 }

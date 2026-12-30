@@ -66,6 +66,15 @@ void TransportApiLive::setLoopEnabled(bool enabled) {
         loopDispatch_(enabled);
 }
 
+bool TransportApiLive::isMetronomeEnabled() const {
+    return engineState_.metronome && engineState_.metronome();
+}
+
+void TransportApiLive::setMetronomeEnabled(bool enabled) {
+    if (metronomeDispatch_)
+        metronomeDispatch_(enabled);
+}
+
 double TransportApiLive::getPositionBeats() const {
     return engineState_.positionBeats ? engineState_.positionBeats() : 0.0;
 }

@@ -142,7 +142,9 @@ class PianoRollNotesOutsideClipTest final : public juce::UnitTest {
                 movedTo = beat;
                 movedPitch = pitch;
             };
-            bentGrid.onNoteResized = [&](ClipId, size_t, double) { resized = true; };
+            bentGrid.onNotesResized = [&](ClipId, const std::vector<size_t>&, double, bool) {
+                resized = true;
+            };
             bentGrid.setSnapEnabled(false);
             const auto down = mark.getTopLeft().translated(1, 2);
             bentGrid.mouseDown(eventAt(down, down));

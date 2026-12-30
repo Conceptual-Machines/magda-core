@@ -77,6 +77,20 @@ if(CCACHE_PROGRAM)
     endforeach()
 endif()
 
+# GNU ld takes up to 5 GiB on a debug link, and a cached build reaches every link at once: allow
+# one per 6 GiB of memory. Only Ninja has pools; a configure that names its own link pool keeps it.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT DEFINED CMAKE_JOB_POOL_LINK)
+    cmake_host_system_information(RESULT _magda_memory_mib QUERY TOTAL_PHYSICAL_MEMORY)
+    math(EXPR _magda_link_jobs "${_magda_memory_mib} / 6144")
+    if(_magda_link_jobs LESS 1)
+        set(_magda_link_jobs 1)
+    endif()
+    set_property(GLOBAL APPEND PROPERTY JOB_POOLS magda_link=${_magda_link_jobs})
+    set(CMAKE_JOB_POOL_LINK magda_link)
+    unset(_magda_memory_mib)
+    unset(_magda_link_jobs)
+endif()
+
 # Set C++ standard (milestone 28: the declarative lane needs ranges::to)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

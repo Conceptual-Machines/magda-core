@@ -187,7 +187,10 @@ TransportPanel::~TransportPanel() {
 }
 
 void TransportPanel::toggleMetronome() {
-    const bool enabled = !metronomeButton->isActive();
+    setMetronomeEnabled(!metronomeButton->isActive());
+}
+
+void TransportPanel::setMetronomeEnabled(bool enabled) {
     metronomeButton->setActive(enabled);
     if (onMetronomeToggle)
         onMetronomeToggle(enabled);
