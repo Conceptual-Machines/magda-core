@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "../../interaction/ArrangementHitTester.hpp"
+#include "../../interaction/SnapBypass.hpp"
 #include "core/ClipInfo.hpp"
 #include "core/ClipManager.hpp"
 #include "core/ClipOcclusion.hpp"
@@ -244,6 +245,7 @@ class ClipComponent : public juce::Component,
     // Alt+drag duplicate state
     bool isDuplicating_ = false;
     bool isDuplicatingGhost_ = false;  // Alt+Shift: the copy joins the link group
+    interaction::SnapBypass snapBypass_;
     ClipId duplicateClipId_ = INVALID_CLIP_ID;
 
     // Magnetic snap threshold in pixels (higher = snappier)

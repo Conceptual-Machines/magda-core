@@ -246,7 +246,7 @@ class TrackContentPanel : public juce::Component,
         getGridSpacingBeats;  // Returns current grid spacing in beats (for line stamp tool)
     // Multi-clip drag methods (public for ClipComponent access)
     void startMultiClipDrag(ClipId anchorClipId, const juce::Point<int>& startPos);
-    void updateMultiClipDrag(const juce::Point<int>& currentPos);
+    void updateMultiClipDrag(const juce::Point<int>& currentPos, bool snaps = true);
     /// @p keepsOverlap: Cmd at the drop, so what the clips land on is kept (#3664).
     void finishMultiClipDrag(bool keepsOverlap = false);
 
