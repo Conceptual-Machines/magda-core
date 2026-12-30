@@ -283,7 +283,8 @@ TEST_CASE("A dragged change lands on the nearest bar that is free", "[time_signa
 TEST_CASE("A typed time signature is read or refused", "[time_signature][edit]") {
     CHECK(parseTimeSignature("7/8") == TimeSignatureValue{7, 8});
     CHECK(parseTimeSignature(" 12 / 16 ") == TimeSignatureValue{12, 16});
-    for (const auto* text : {"", "7", "7/", "/8", "0/4", "4/0", "17/4", "4/32", "7/8/9", "a/4"})
+    for (const auto* text :
+         {"", "7", "7/", "/8", "0/4", "4/0", "17/4", "4/32", "7/6", "4/3", "7/8/9", "a/4"})
         CHECK(parseTimeSignature(text) == std::nullopt);
 }
 

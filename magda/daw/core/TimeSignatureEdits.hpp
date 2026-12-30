@@ -6,6 +6,7 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <optional>
 #include <vector>
@@ -67,7 +68,7 @@ struct TimeSignatureValue {
     bool operator==(const TimeSignatureValue&) const = default;
 };
 
-/// "7/8" as typed; nothing when it is no signature a project can have.
+/// "7/8" as typed; nothing when it is no signature project.setTimeSignatureChanges would take.
 inline std::optional<TimeSignatureValue> parseTimeSignature(const juce::String& text) {
     const auto parts = juce::StringArray::fromTokens(text, "/", {});
     if (parts.size() != 2)
@@ -80,7 +81,8 @@ inline std::optional<TimeSignatureValue> parseTimeSignature(const juce::String& 
     };
     const TimeSignatureValue parsed{value(parts[0]), value(parts[1])};
     if (clampTimeSignatureValue(parsed.numerator) != parsed.numerator ||
-        clampTimeSignatureValue(parsed.denominator) != parsed.denominator)
+        clampTimeSignatureValue(parsed.denominator) != parsed.denominator ||
+        !std::has_single_bit(static_cast<unsigned>(parsed.denominator)))
         return std::nullopt;
     return parsed;
 }
