@@ -55,7 +55,7 @@ Displayed in the bottom panel when a MIDI clip is selected. Provides a grid for 
 
 ## Edit Tools
 
-Pick a tool in the toolbar, or press its number key. Holding the key switches tool only while it is held, and holding ++alt++ switches to the Pencil.
+Pick a tool in the toolbar, or press its key. You can change the keys in [Settings > Shortcuts](../interface/preferences.md#shortcuts). Holding the key switches tool only while it is held, and holding ++alt++ switches to the Pencil.
 
 | Tool | Key | What it does |
 |------|-----|--------------|

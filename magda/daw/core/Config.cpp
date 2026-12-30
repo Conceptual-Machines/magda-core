@@ -507,6 +507,8 @@ juce::var Config::toVar() const {
     // Keyboard-shortcut overrides (#20) and mouse-gesture overrides (#21)
     if (!keyboardBindings_.isVoid())
         root->setProperty("keyboardBindings", keyboardBindings_);
+    if (!editToolKeys_.isVoid())
+        root->setProperty("editToolKeys", editToolKeys_);
     if (!gestureBindings_.isVoid())
         root->setProperty("gestureBindings", gestureBindings_);
 
@@ -1078,6 +1080,8 @@ void Config::fromVar(const juce::var& parsed) {
     // Keyboard-shortcut overrides (#20) and mouse-gesture overrides (#21)
     if (obj->hasProperty("keyboardBindings"))
         keyboardBindings_ = obj->getProperty("keyboardBindings");
+    if (obj->hasProperty("editToolKeys"))
+        editToolKeys_ = obj->getProperty("editToolKeys");
     if (obj->hasProperty("gestureBindings"))
         gestureBindings_ = obj->getProperty("gestureBindings");
 

@@ -14,14 +14,14 @@ namespace magda {
 
 /// The arrangement's tool tooltips, Pointer to Erase.
 inline constexpr std::array<const char*, 5> kArrangementToolTooltips{
-    "Pointer (1)",
-    "Pencil: draw a MIDI clip on an empty lane (2)",
-    "Slice: split a clip where you click (3)",
-    "Glue: join a clip to the next one on its track (4)",
-    "Erase: click or sweep over clips (5)",
+    "Pointer",
+    "Pencil: draw a MIDI clip on an empty lane",
+    "Slice: split a clip where you click",
+    "Glue: join a clip to the next one on its track",
+    "Erase: click or sweep over clips",
 };
 
-/** @brief Opens the five tools in a popup over @p screenArea; a pick or a 1-5 key closes it. */
+/** @brief Opens the five tools in a popup over @p screenArea; a pick or a tool key closes it. */
 void showEditToolPalette(EditToolState& state, const std::array<const char*, 5>& tooltips,
                          juce::Rectangle<int> screenArea);
 
