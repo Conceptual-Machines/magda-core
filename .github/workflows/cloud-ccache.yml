@@ -9,9 +9,10 @@ on:
     paths-ignore: [ 'lang/**', 'manual/**', 'docs/**', '**/*.md' ]
   workflow_dispatch:
 
+# A newer push waits. The first fill takes about 85 minutes, and a cancelled one saves nothing.
 concurrency:
   group: cloud-ccache
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -58,6 +59,7 @@ jobs:
     # The compiler by its version, not its file time, which differs between machines. The
     # setting sits in the cache directory, so it reaches the sessions with the cache.
     - name: Build
+      timeout-minutes: 100
       working-directory: /home/user/magda-core
       run: |
         mkdir -p .cache/ccache
@@ -65,7 +67,9 @@ jobs:
         CCACHE_DIR=$PWD/.cache/ccache ccache --zero-stats
         make debug
 
+    # A build that failed or ran out of time still saves what it compiled for the next one.
     - name: Push the cache
+      if: ${{ !cancelled() }}
       working-directory: /home/user/magda-core
       run: |
         export CCACHE_DIR=$PWD/.cache/ccache
