@@ -11,6 +11,7 @@
 #include <ranges>
 #include <utility>
 
+#include "../../themes/ActiveTheme.hpp"
 #include "AutomationLaneComponent.hpp"
 #include "core/AutomationInfo.hpp"
 #include "core/RangesHelpers.hpp"
@@ -129,6 +130,14 @@ void PinnedAutomationHeaderPanel::paint(juce::Graphics& g) {
             continue;
         int h = fittedLaneHeight(*lane, verticalZoom_, y, heightLimit_);
         paintAutomationLaneHeader(g, *lane, y, getWidth(), h, headerInset(band_));
+        if (resizesAtTop(band_)) {
+            // The lane's top edge, as its content draws it.
+            const int edge = AutomationLaneComponent::RESIZE_HANDLE_HEIGHT;
+            g.setColour(ActiveTheme::getColour(ActiveTheme::AUTOMATION_DIVIDER));
+            g.fillRect(0, y, getWidth(), edge);
+            g.setColour(ActiveTheme::getColour(ActiveTheme::AUTOMATION_DIVIDER_LIGHT));
+            g.drawHorizontalLine(y + edge - 1, 0.0f, static_cast<float>(getWidth()));
+        }
         y += h;
     }
 }

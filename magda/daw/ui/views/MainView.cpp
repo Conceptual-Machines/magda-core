@@ -1118,15 +1118,15 @@ MainView::ArrangementLayout MainView::computeArrangementLayout() const {
         return area;
     };
 
-    // Carved after the master row, so it sits just above it.
-    if (masterBand_.height > 0)
-        result.masterBand = bandArea(bounds.removeFromBottom(masterBand_.height));
-
     const auto rowHandle = [this, &bounds] {
         return bounds.removeFromBottom(ROW_RESIZE_HANDLE_HEIGHT).withX(0).withWidth(getWidth());
     };
+    // Between the master and its lanes: above them it would sit on the top lane's own edge.
     if (masterVisible_)
         result.masterResizeHandleArea = rowHandle();
+
+    if (masterBand_.height > 0)
+        result.masterBand = bandArea(bounds.removeFromBottom(masterBand_.height));
 
     // A tall tempo lane leaves room for a track, so its resize handle stays in reach.
     const int tempoRoom = bounds.getHeight() - getTimelineHeight() - layout.defaultTrackHeight;
