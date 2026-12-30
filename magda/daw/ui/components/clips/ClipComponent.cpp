@@ -58,7 +58,7 @@ namespace {
 /// A seconds grid's lines are seconds: its step in beats is taken where the clip starts.
 double sliceGridBeats(const TimelineState& state, double clipStartBeat) {
     if (!state.usesSecondsGrid())
-        return state.getSnapBeatFraction();
+        return state.getSnapBeatFraction(clipStartBeat);
     const double startSeconds = state.beatsToSeconds(clipStartBeat);
     return state.secondsToBeats(startSeconds + state.getSnapInterval()) - clipStartBeat;
 }

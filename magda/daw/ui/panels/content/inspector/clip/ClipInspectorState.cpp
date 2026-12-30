@@ -55,6 +55,14 @@ juce::String takeLabel(const magda::ClipInfo& clip) {
 
 }  // namespace
 
+magda::TimeSignatureSection ClipInspector::signatureOf(const magda::ClipInfo& clip) const {
+    if (timelineController_ == nullptr)
+        return {};
+    // A Session clip plays anywhere, so it counts in the project's own signature.
+    const double beat = clip.view == magda::ClipView::Session ? 0.0 : clip.placement.startBeat;
+    return timelineController_->getState().tempo.timeSignatures().at(beat);
+}
+
 juce::String ClipInspector::sublineFor(const magda::ClipInfo& clip) const {
     juce::StringArray parts;
     parts.add(isChordTrackClip(clip) ? "Chord" : clip.isAudio() ? "Audio" : "MIDI");
@@ -63,10 +71,7 @@ juce::String ClipInspector::sublineFor(const magda::ClipInfo& clip) const {
     if (clip.isAudio())
         parts.addIfNotAlreadyThere(takeLabel(clip));
 
-    const int numerator = timelineController_
-                              ? timelineController_->getState().tempo.timeSignatureNumerator
-                              : magda::DEFAULT_TIME_SIGNATURE_NUMERATOR;
-    const double bars = clip.getLengthInBeats() / juce::jmax(1, numerator);
+    const double bars = clip.getLengthInBeats() / signatureOf(clip).barLength();
     const bool wholeBars = std::abs(bars - std::round(bars)) < 0.01;
     const auto barsText = wholeBars ? juce::String(juce::roundToInt(bars)) : juce::String(bars, 2);
     parts.add(barsText + (wholeBars && juce::roundToInt(bars) == 1 ? " bar" : " bars"));
@@ -130,14 +135,14 @@ double ClipInspector::beatOneOffsetBeats(const magda::ClipInfo& clip, double pro
     return magda::TimelineUtils::secondsToBeats(info.beatOnePositionSeconds, projectBPM);
 }
 
-void ClipInspector::updateLoopValueDisplays(const magda::ClipInfo& clip, double projectBPM,
-                                            int numerator, int denominator) {
+void ClipInspector::updateLoopValueDisplays(const magda::ClipInfo& clip, double projectBPM) {
     if (!clipLoopStartValue_ || !clipLoopEndValue_ || !clipLoopPhaseValue_)
         return;
 
-    clipLoopStartValue_->setTimeSignature(numerator, denominator);
-    clipLoopEndValue_->setTimeSignature(numerator, denominator);
-    clipLoopPhaseValue_->setTimeSignature(numerator, denominator);
+    const auto signature = signatureOf(clip);
+    for (auto* value :
+         {clipLoopStartValue_.get(), clipLoopEndValue_.get(), clipLoopPhaseValue_.get()})
+        value->setTimeSignature(signature.numerator, signature.denominator);
 
     double loopBpm = magda::isValidBpm(projectBPM) ? projectBPM : magda::DEFAULT_BPM;
     // Loop positions count from the clip's beat 1, so those before it read negative.
@@ -215,13 +220,11 @@ void ClipInspector::updateFromSelectedClip() {
     const auto& event = magda::audioEventRef(*clip);
 
     double bpm = 120.0;
-    int numerator = magda::DEFAULT_TIME_SIGNATURE_NUMERATOR;
-    int denominator = magda::DEFAULT_TIME_SIGNATURE_DENOMINATOR;
+    magda::TimeSignatureMap signatures;
     if (timelineController_) {
         const auto& state = timelineController_->getState();
         bpm = state.tempo.bpm;
-        numerator = state.tempo.timeSignatureNumerator;
-        denominator = state.tempo.timeSignatureDenominator;
+        signatures = state.tempo.timeSignatures();
     }
 
     // ---- Header ----------------------------------------------------------
@@ -285,9 +288,13 @@ void ClipInspector::updateFromSelectedClip() {
              &clipRowLabel_, clipStartValue_.get(), clipEndValue_.get(), clipLengthValue_.get()})
         c->setVisible(showPosition);
 
-    clipStartValue_->setTimeSignature(numerator, denominator);
-    clipEndValue_->setTimeSignature(numerator, denominator);
-    clipLengthValue_->setTimeSignature(numerator, denominator);
+    const auto signature = signatureOf(*clip);
+    for (auto* value : {clipStartValue_.get(), clipEndValue_.get(), clipLengthValue_.get()})
+        value->setTimeSignature(signature.numerator, signature.denominator);
+    if (!isSession) {
+        clipStartValue_->setTimeSignatures(signatures);
+        clipEndValue_->setTimeSignatures(signatures);
+    }
     const bool spanRests = sessionMidi && clip->loopEnabled;
     for (auto* value : {clipEndValue_.get(), clipLengthValue_.get()}) {
         value->setEnabled(!spanRests);
@@ -319,7 +326,7 @@ void ClipInspector::updateFromSelectedClip() {
     }
 
     clipLoopSwitch_.setOn(clip->loopEnabled);
-    updateLoopValueDisplays(*clip, bpm, numerator, denominator);
+    updateLoopValueDisplays(*clip, bpm);
     // Loop off: start and end show but rest; the offset stays editable.
     const bool loopOn = isSession || clip->loopEnabled;
     for (auto* value : {clipLoopStartValue_.get(), clipLoopEndValue_.get()}) {

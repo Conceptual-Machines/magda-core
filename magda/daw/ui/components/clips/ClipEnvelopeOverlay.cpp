@@ -82,8 +82,11 @@ double ClipEnvelopeOverlay::snapToGrid(double x) const {
     return panel_->snapBeatsToGrid(start + x) - start;
 }
 
-double ClipEnvelopeOverlay::gridSpacing() const {
-    return panel_ != nullptr && panel_->getGridSpacingBeats ? panel_->getGridSpacingBeats() : 0.0;
+double ClipEnvelopeOverlay::gridSpacing(double atX) const {
+    const auto* info = clip();
+    if (panel_ == nullptr || !panel_->getGridSpacingBeats || info == nullptr)
+        return 0.0;
+    return panel_->getGridSpacingBeats(info->placement.startBeat + atX);
 }
 
 bool ClipEnvelopeOverlay::keepsPress(int x, int y) const {

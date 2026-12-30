@@ -133,7 +133,7 @@ juce::String DraggableValueLabel::formatValue(double val) const {
         }
 
         case Format::BarsBeats: {
-            const auto position = toBarsBeatsTicks(val, numerator_, denominator_);
+            const auto position = signatures_.toBarsBeatsTicks(val);
             int offset = barsBeatsIsPosition_ ? 1 : 0;
             char buffer[32];
             std::snprintf(buffer, sizeof(buffer), "%d.%d.%03d", position.bars + offset,
@@ -257,7 +257,7 @@ double DraggableValueLabel::parseValue(const juce::String& text) const {
             bar = std::max(bar, 0);
             beat = std::max(beat, 0);
             ticks = std::max(ticks, 0);
-            return fromBarsBeatsTicks({bar, beat, ticks}, numerator_, denominator_);
+            return signatures_.fromBarsBeatsTicks({bar, beat, ticks});
         }
 
         case Format::Raw:

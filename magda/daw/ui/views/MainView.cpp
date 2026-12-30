@@ -895,16 +895,7 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
             onTempoChanged(state.tempo.bpm);
         }
         if (onTimeSignatureChanged) {
-            onTimeSignatureChanged(state.tempo.timeSignatureNumerator,
-                                   state.tempo.timeSignatureDenominator);
-        }
-        if (timeline) {
-            timeline->setTimeSignature(state.tempo.timeSignatureNumerator,
-                                       state.tempo.timeSignatureDenominator);
-        }
-        if (trackContentPanel) {
-            trackContentPanel->setTimeSignature(state.tempo.timeSignatureNumerator,
-                                                state.tempo.timeSignatureDenominator);
+            onTimeSignatureChanged(state.tempo.timeSignatures());
         }
     }
 
@@ -2228,16 +2219,16 @@ void MainView::setupSelectionCallbacks() {
     trackContentPanel->snapBeatsToGrid = [this](double beats) {
         return timelineController->getState().snapBeatsToGrid(beats);
     };
-    trackContentPanel->getGridSpacingBeats = [this]() -> double {
-        return timelineController->getState().getSnapBeatFraction();
+    trackContentPanel->getGridSpacingBeats = [this](double atBeat) -> double {
+        return timelineController->getState().gridCellAt(atBeat).getLength();
     };
     // Master automation band (tempo, master volume) snaps to the same grid.
     if (masterAutomationContentPanel) {
         masterAutomationContentPanel->snapBeatToGrid = [this](double beats) {
             return timelineController->getState().snapBeatsToGrid(beats);
         };
-        masterAutomationContentPanel->getGridSpacingBeats = [this]() -> double {
-            return timelineController->getState().getSnapBeatFraction();
+        masterAutomationContentPanel->getGridSpacingBeats = [this](double atBeat) -> double {
+            return timelineController->getState().gridCellAt(atBeat).getLength();
         };
     }
 

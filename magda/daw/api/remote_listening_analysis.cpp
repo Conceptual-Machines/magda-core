@@ -140,12 +140,12 @@ void findNotes(ListeningWork& work) {
 }
 
 /// A position as timeline.image gives one: the beat, its bar, and the beat in that bar.
-juce::var position(double beat, double beatsPerBar) {
-    const auto bar = std::floor(beat / beatsPerBar);
+juce::var position(double beat, const TimeSignatureMap& signatures) {
+    const int bar = signatures.barAt(beat);
     auto result = object();
     put(result, "beat", rounded(beat, 4));
-    put(result, "bar", static_cast<int>(bar) + 1);
-    put(result, "beatInBar", rounded(beat - bar * beatsPerBar + 1.0, 3));
+    put(result, "bar", bar + 1);
+    put(result, "beatInBar", rounded(beat - signatures.barStart(bar) + 1.0, 3));
     return result;
 }
 
@@ -317,11 +317,7 @@ HandlerResult clipsAnalyzeTransients(MagdaApi& api, const juce::var& input,
     return runJob(
         api, context, "clips.analyzeTransients", work, &findTransients,
         [grid, tolerance, limit](MagdaApi& live, const ClipInfo& clip, const ListeningWork& done) {
-            const auto& info = live.project().getCurrentProjectInfo();
-            const double beatsPerBar = info.beatsPerBar();
-            // Offsets in the ticks the transport shows, 480 to a signature beat.
-            const double ticksPerBeat =
-                TICKS_PER_SIGNATURE_BEAT / signatureBeatLength(info.timeSignatureDenominator);
+            const auto signatures = live.project().getCurrentProjectInfo().timeSignatures();
             const auto tempo = clipTempo(live, clip);
             juce::Array<juce::var> onsets;
             std::vector<double> offsets;
@@ -331,10 +327,12 @@ HandlerResult clipsAnalyzeTransients(MagdaApi& api, const juce::var& input,
                     const auto beat = segmentBeat(clip, done.segments[s], seconds, tempo);
                     if (!beat)
                         continue;
-                    const double barStart = std::floor(*beat / beatsPerBar) * beatsPerBar;
+                    const double barStart = signatures.barStart(signatures.barAt(*beat));
                     const double gridBeat = barStart + std::round((*beat - barStart) / grid) * grid;
-                    const double ticks = (*beat - gridBeat) * ticksPerBeat;
-                    auto entry = position(*beat, beatsPerBar);
+                    // Offsets in the ticks the transport shows, 480 to a signature beat.
+                    const double ticks = (*beat - gridBeat) * TICKS_PER_SIGNATURE_BEAT /
+                                         signatures.at(*beat).beatLength();
+                    auto entry = position(*beat, signatures);
                     put(entry, "gridBeat", rounded(gridBeat, 4));
                     put(entry, "offsetTicks", rounded(ticks, 1));
                     offsets.push_back(ticks);
@@ -394,7 +392,7 @@ HandlerResult clipsAnalyzePitch(MagdaApi& api, const juce::var& input,
     return runJob(
         api, context, "clips.analyzePitch", work, &findNotes,
         [instrument, limit](MagdaApi& live, const ClipInfo& clip, const ListeningWork& done) {
-            const double beatsPerBar = live.project().getCurrentProjectInfo().beatsPerBar();
+            const auto signatures = live.project().getCurrentProjectInfo().timeSignatures();
             const auto tempo = clipTempo(live, clip);
             juce::Array<juce::var> notes;
             std::vector<double> cents;
@@ -405,7 +403,7 @@ HandlerResult clipsAnalyzePitch(MagdaApi& api, const juce::var& input,
                     const auto end = segmentBeat(clip, done.segments[s], note.end, tempo);
                     if (!start || !end)
                         continue;
-                    auto entry = position(*start, beatsPerBar);
+                    auto entry = position(*start, signatures);
                     put(entry, "lengthBeats", rounded(*end - *start, 4));
                     put(entry, "note", juce::String(audio::noteName(note.midi)));
                     put(entry, "midi", note.midi);

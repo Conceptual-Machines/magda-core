@@ -517,7 +517,7 @@ void AutomationClipEditorContent::rebuildEditor() {
             return beats;
         return std::round(beats / res) * res;
     };
-    editor_->getGridSpacingBeats = [this]() { return gridResolutionBeats(); };
+    editor_->getGridSpacingBeats = [this](double /*atBeat*/) { return gridResolutionBeats(); };
     editor_->snapValueToGrid = [this](double value) {
         const auto* clip = getClip();
         if (clip == nullptr || !clip->snapYEnabled)

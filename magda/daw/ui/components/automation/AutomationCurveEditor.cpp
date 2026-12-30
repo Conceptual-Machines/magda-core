@@ -48,9 +48,9 @@ AutomationCurveEditor::AutomationCurveEditor(AutomationLaneId laneId) : laneId_(
         return applyValueSnap(y);
     };
 
-    CurveEditorBase::getGridSpacingX = [this]() -> double {
+    CurveEditorBase::getGridSpacingX = [this](double atBeat) -> double {
         if (getGridSpacingBeats) {
-            return getGridSpacingBeats();
+            return getGridSpacingBeats(atBeat);
         }
         return 1.0;  // Default: 1 beat
     };
@@ -215,7 +215,7 @@ void AutomationCurveEditor::paintGrid(juce::Graphics& g) {
     // Vertical gridlines at the current quantization, on the same pixel
     // columns as the ruler ticks (xToPixel mirrors the ruler's rounding).
     if (showBeatGrid_ && getGridSpacingBeats && pixelsPerBeat_ > 0.0) {
-        const double res = getGridSpacingBeats();
+        const double res = getGridSpacingBeats(pixelToX(0));
         if (res > 0.0 && res * pixelsPerBeat_ >= 4.0) {
             const double domainStart = pixelToX(0);
             const double domainEnd = pixelToX(getWidth());

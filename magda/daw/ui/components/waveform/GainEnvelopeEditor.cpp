@@ -68,7 +68,7 @@ GainEnvelopeEditor::GainEnvelopeEditor(GainEnvelopeHost& host) : host_(host) {
         const auto snaps = host_.snapsToGrid() || tool() == magda::EditTool::Flat;
         return snaps ? host_.snapToGrid(x) : x;
     };
-    getGridSpacingX = [this] { return host_.gridSpacing(); };
+    getGridSpacingX = [this](double atX) { return host_.gridSpacing(atX); };
 
     magda::EditToolState::audioEditor().addChangeListener(this);
     updateCursorForModifiers(juce::ModifierKeys::currentModifiers);

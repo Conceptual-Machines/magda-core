@@ -687,9 +687,12 @@ std::optional<double> parseRenderBeat(const juce::String& text, const magda::Pro
     for (const auto* suffix : {"bars", "bar"})
         if (token.endsWith(suffix)) {
             const auto bars = parseDouble(token.dropLastCharacters(juce::String(suffix).length()));
-            return bars ? std::optional(*bars * magda::beatsPerBar(info.timeSignatureNumerator,
-                                                                   info.timeSignatureDenominator))
-                        : std::nullopt;
+            if (!bars)
+                return std::nullopt;
+            const auto signatures = info.timeSignatures();
+            const int whole = static_cast<int>(std::floor(*bars));
+            return signatures.barStart(whole) +
+                   (*bars - whole) * signatures.atBar(whole).barLength();
         }
 
     for (const auto* suffix : {"beats", "beat"})
@@ -707,9 +710,7 @@ double defaultRenderEndBeat(magda::AudioEngine& engine, const magda::ProjectInfo
     if (const auto editLength = engine.getEditLengthBeats(); editLength.value > 0.0)
         return editLength.value;
 
-    return juce::jmax(
-        1.0, static_cast<double>(info.timelineLengthBars) *
-                 magda::beatsPerBar(info.timeSignatureNumerator, info.timeSignatureDenominator));
+    return juce::jmax(1.0, info.timeSignatures().barStart(info.timelineLengthBars));
 }
 
 std::optional<magda::OfflineRenderDither> parseDither(const juce::String& text) {

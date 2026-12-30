@@ -123,12 +123,13 @@ void SongNavigatorPanel::paint(juce::Graphics& g) {
     // Mini ruler band along the top, plus faint bar gridlines down the strip so
     // the navigator carries its own scale (no need to read it against the main
     // ruler above, which has a different zoom).
-    const double beatsPerBar = controller_ ? controller_->getState().tempo.beatsPerBar() : 4.0;
-    const double totalBars = totalBeats() / beatsPerBar;
     if (!compact_) {
+        const auto signatures =
+            controller_ ? controller_->getState().tempo.timeSignatures() : TimeSignatureMap();
+        const int totalBars = signatures.barAt(totalBeats());
         // Pick a "nice" bar step so labels stay readable (~one per 70px).
         const int maxLabels = juce::jmax(1, getWidth() / 70);
-        const double rawStep = totalBars / maxLabels;
+        const double rawStep = static_cast<double>(totalBars) / maxLabels;
         const int niceSteps[] = {1, 2, 4, 8, 16, 32, 64, 128, 256, 512};
         int barStep = niceSteps[0];
         for (int s : niceSteps) {
@@ -157,15 +158,15 @@ void SongNavigatorPanel::paint(juce::Graphics& g) {
 
         // The end of the project is bar (totalBars + 1) at the content's right
         // edge (just before the gutter).
-        const int endBar = static_cast<int>(totalBars) + 1;
+        const int endBar = totalBars + 1;
         for (int bar = 1; bar < endBar; bar += barStep) {
             // Don't crowd the final boundary label drawn below.
             if (endBar - bar < barStep) {
                 continue;
             }
-            drawTick(bar, (bar - 1) * beatsPerBar);
+            drawTick(bar, signatures.barStart(bar - 1));
         }
-        drawTick(endBar, totalBars * beatsPerBar);
+        drawTick(endBar, totalBeats());
     }
 
     // Height is limited, so merge tracks onto a few lanes rather than one thin

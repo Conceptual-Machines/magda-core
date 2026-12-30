@@ -12,6 +12,7 @@
 
 #include "../core/DefaultColourPalette.hpp"
 #include "../core/TempoUtils.hpp"
+#include "../core/TimeSignatureMap.hpp"
 #include "../core/TypeIds.hpp"
 #include "version.hpp"
 
@@ -23,31 +24,6 @@ struct ProjectTimelineMarker {
     juce::String name;
     std::uint32_t colourArgb = 0xFFFFC857;
 };
-
-/// A time signature from the start of a bar until the next change (#3858). Numbered as the ruler
-/// numbers bars: bar 1 has the project's own signature, so a change sits on bar 2 or later. The
-/// bar is stored rather than a beat, so a change keeps its bar when an earlier one moves.
-struct ProjectTimeSignatureChange {
-    int bar = 2;
-    int numerator = DEFAULT_TIME_SIGNATURE_NUMERATOR;
-    int denominator = DEFAULT_TIME_SIGNATURE_DENOMINATOR;
-
-    bool operator==(const ProjectTimeSignatureChange&) const = default;
-};
-
-/// @p changes in bar order with values in range; one before bar 2 or on a taken bar is dropped.
-inline std::vector<ProjectTimeSignatureChange> normalizedTimeSignatureChanges(
-    std::vector<ProjectTimeSignatureChange> changes) {
-    std::erase_if(changes, [](const auto& change) { return change.bar < 2; });
-    std::ranges::stable_sort(changes, {}, &ProjectTimeSignatureChange::bar);
-    const auto repeated = std::ranges::unique(changes, {}, &ProjectTimeSignatureChange::bar);
-    changes.erase(repeated.begin(), repeated.end());
-    for (auto& change : changes) {
-        change.numerator = clampTimeSignatureValue(change.numerator);
-        change.denominator = clampTimeSignatureValue(change.denominator);
-    }
-    return changes;
-}
 
 inline constexpr int kDefaultSessionSceneCount = 8;
 
@@ -215,6 +191,10 @@ struct ProjectInfo {
     /// Quarter-note beats in a bar of the project's time signature.
     double beatsPerBar() const {
         return magda::beatsPerBar(timeSignatureNumerator, timeSignatureDenominator);
+    }
+    TimeSignatureMap timeSignatures() const {
+        return TimeSignatureMap(timeSignatureNumerator, timeSignatureDenominator,
+                                timeSignatureChanges);
     }
     double projectLength = 240.0;  // seconds (legacy; derived from timelineLengthBars)
     double sampleRate = 44100.0;   // project working/render sample rate

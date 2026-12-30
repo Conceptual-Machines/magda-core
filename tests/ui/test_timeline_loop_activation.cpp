@@ -399,7 +399,9 @@ TEST_CASE("Project restore does not borrow an invalid timeline length from the o
     outgoing.timelineLengthBars = 777;
 
     magda::TimelineController controller;
-    controller.restoreProjectState(120.0, 4, 4, false, 0.0, 0.0, {}, 0);
+    magda::ProjectInfo invalid;
+    invalid.timelineLengthBars = 0;
+    controller.restoreProjectState(invalid);
 
     const auto expectedBars = magda::kDefaultTimelineLengthBars;
     REQUIRE(controller.getState().timelineLengthBeats == Catch::Approx(expectedBars * 4.0));

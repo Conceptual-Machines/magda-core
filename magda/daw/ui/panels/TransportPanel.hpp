@@ -96,7 +96,7 @@ class TransportPanel : public juce::Component,
     void setTempo(double bpm);
     // Display-only: updates just the BPM readout, e.g. to follow a tempo curve during playback.
     void setLiveTempoDisplay(double bpm);
-    void setTimeSignature(int numerator, int denominator);
+    void setTimeSignatures(const TimeSignatureMap& signatures);
     void setSnapEnabled(bool enabled);
     void setCountInMode(int mode);
     void setGridQuantize(bool autoGrid, int numerator, int denominator, bool isBars = false);
@@ -309,6 +309,9 @@ class TransportPanel : public juce::Component,
     double currentTempo = DEFAULT_BPM;
     int timeSignatureNumerator = DEFAULT_TIME_SIGNATURE_NUMERATOR;
     int timeSignatureDenominator = DEFAULT_TIME_SIGNATURE_DENOMINATOR;
+    TimeSignatureMap timeSignatures_;
+    /// The most beats a bar of the project has, which the readouts make room for.
+    int mostBeatsPerBar() const;
     int countInMode_ = 0;  // 0=none, 1=1bar, 2=2bars, 3=2beats, 4=1beat
 
     // The playhead in seconds, drawn beside the headline readout.

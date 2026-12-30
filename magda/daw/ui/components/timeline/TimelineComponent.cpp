@@ -73,8 +73,7 @@ void TimelineComponent::setController(TimelineController* controller) {
         playheadPositionBeats = state.playhead.getCurrentPositionBeats();
         displayMode = state.display.timeDisplayMode;
         tempoBPM = state.tempo.bpm;
-        timeSignatureNumerator = state.tempo.timeSignatureNumerator;
-        timeSignatureDenominator = state.tempo.timeSignatureDenominator;
+        timeSignatures_ = state.tempo.timeSignatures();
         snapEnabled = state.display.snapEnabled;
         arrangementLocked = state.display.arrangementLocked;
         gridQuantize = state.display.gridQuantize;
@@ -169,8 +168,10 @@ void TimelineComponent::timelineStateChanged(const TimelineState& state, ChangeF
     if (hasFlag(changes, ChangeFlags::Playhead))
         playheadPositionBeats = state.playhead.getCurrentPositionBeats();
     tempoBPM = state.tempo.bpm;
-    timeSignatureNumerator = state.tempo.timeSignatureNumerator;
-    timeSignatureDenominator = state.tempo.timeSignatureDenominator;
+    if (hasFlag(changes, ChangeFlags::Tempo)) {
+        timeSignatures_ = state.tempo.timeSignatures();
+        needsRepaint = true;
+    }
 
     if (needsRepaint)
         repaint();
@@ -281,12 +282,6 @@ void TimelineComponent::setTempo(double bpm) {
     tempoBPM = clampBpm(bpm);
 }
 
-void TimelineComponent::setTimeSignature(int numerator, int denominator) {
-    timeSignatureNumerator = clampTimeSignatureValue(numerator);
-    timeSignatureDenominator = clampTimeSignatureValue(denominator);
-    repaint();
-}
-
 juce::String TimelineComponent::getTooltip() {
     const auto& layout = LayoutConfig::getInstance();
     const auto at = getMouseXYRelative();
@@ -345,7 +340,7 @@ void TimelineComponent::mouseDown(const juce::MouseEvent& event) {
                 // of the click, otherwise it sits a bar away. Setting a range
                 // with neither toggle on arms both, so the other one is put back.
                 const auto punch = tc->getState().punch;
-                const double bar = safeThis->getBeatsPerBar();
+                const double bar = tc->getState().tempo.barLengthAt(beats);
                 if (result == IdAddMarker) {
                     tc->dispatch(AddMarkerBeatsEvent{beats});
                 } else if (result == IdPunchIn) {
@@ -807,8 +802,7 @@ double TimelineComponent::pixelToBeats(int pixel) const {
 
 bool TimelineComponent::isTickInView(int x) const {
     // A tick just outside still shows half its centred label.
-    constexpr int labelHalfWidth = 35;
-    return x >= -labelHalfWidth && x < getWidth() + labelHalfWidth;
+    return x >= -kLabelHalfWidth && x < getWidth() + kLabelHalfWidth;
 }
 
 double TimelineComponent::secondsToBeats(double timeInSeconds) const {
@@ -829,12 +823,14 @@ double TimelineComponent::snapBeatsToGrid(double beats) const {
     if (!snapEnabled)
         return beats;
 
-    // The step in beats, so a snapped beat is exact; only a seconds grid goes through seconds.
-    double intervalBeats = getSnapBeats();
-    if (intervalBeats <= 0.0)
+    // Only a seconds grid goes through seconds, so a beat snapped to any other is exact.
+    double intervalBeats = 0.0;
+    if (displayMode == TimeDisplayMode::Seconds && gridQuantize.autoGrid)
         intervalBeats = secondsToBeats(getSnapInterval());
     if (intervalBeats <= 0.0)
-        return beats;
+        return GridConstants::nearestGridLine(timeSignatures_, gridQuantize, pixelsPerBeat,
+                                              LayoutConfig::getInstance().minGridPixelSpacing,
+                                              beats);
 
     return std::round(beats / intervalBeats) * intervalBeats;
 }
@@ -1066,203 +1062,225 @@ void TimelineComponent::drawTimeMarkers(juce::Graphics& g) {
     } else {
         // ===== BARS/BEATS MODE =====
         // Everything in beats — zoom is pixels per beat (ppb)
-        const double barLengthBeats = getBeatsPerBar();
-        const double sigBeat = getSignatureBeatLength();
-        double markerIntervalBeats = GridConstants::computeGridInterval(
-            gridQuantize, pixelsPerBeat, barLengthBeats, sigBeat, minPixelSpacing);
-
-        // Check if grid interval aligns with bar and beat boundaries
-        bool alignsWithBars =
-            GridConstants::gridAlignsWithBars(markerIntervalBeats, barLengthBeats);
-        bool alignsWithBeats = GridConstants::gridAlignsWithBeats(markerIntervalBeats, sigBeat);
-        bool gridAligned = alignsWithBars && alignsWithBeats;
-
-        // Pixel spacings directly from zoom (no seconds conversion)
-        double beatPixelSpacing = pixelsPerBeat * sigBeat;
-        double pixelsPerBar = pixelsPerBeat * barLengthBeats;
-        double pixelsPerSubdiv = pixelsPerBeat * markerIntervalBeats;
-
-        // Determine bar label interval: show a label at every grid line that
-        // falls on a bar boundary.  When the grid interval spans multiple bars
-        // (e.g. 2 bars, 4 bars) we use that as the label interval so every
-        // visible grid line gets a label.
-        int gridBarMultiple = 1;
-        if (markerIntervalBeats >= barLengthBeats)
-            gridBarMultiple = static_cast<int>(std::round(markerIntervalBeats / barLengthBeats));
-
-        int barLabelInterval = gridBarMultiple;
-        // If individual bars are very narrow and the grid is at single-bar
-        // resolution, thin out labels to avoid overlap
-        if (gridBarMultiple <= 1) {
-            if (pixelsPerBar < 20)
-                barLabelInterval = 8;
-            else if (pixelsPerBar < 30)
-                barLabelInterval = 4;
-            else if (pixelsPerBar < 40)
-                barLabelInterval = 2;
-        }
-
-        // Format a bar's absolute beat position as m:ss for the optional seconds
-        // sub-label. Precision adapts to the spacing between labelled bars so
-        // adjacent labels never read identical at high zoom.
-        const double secLabelStep =
-            barLabelInterval * barLengthBeats * 60.0 / juce::jmax(1.0, tempoBPM);
-        const int secDecimals = secLabelStep >= 10.0 ? 0 : (secLabelStep >= 1.0 ? 1 : 2);
-        auto secondsLabelFor = [this, showSecondsRow,
-                                secDecimals](double beatValue) -> juce::String {
-            if (!showSecondsRow)
-                return {};
-            const double t = beatValue * 60.0 / juce::jmax(1.0, tempoBPM);
-            if (secDecimals == 0) {
-                const int total = static_cast<int>(std::llround(t));
-                return juce::String::formatted("%d:%02d", total / 60, total % 60);
-            }
-            const int mins = static_cast<int>(t / 60.0);
-            const double secs = t - mins * 60.0;
-            juce::String ss = juce::String(secs, secDecimals);
-            if (secs < 10.0)
-                ss = "0" + ss;
-            return juce::String(mins) + ":" + ss;
-        };
-
-        // Compute visible beat range from clip bounds — native beats, no seconds
-        auto clipBoundsRect = g.getClipBounds();
-        const double totalTimelineBeats = timelineLengthBeats_;
-        double visStartBeat = juce::jmax(0.0, pixelToBeats(clipBoundsRect.getX()));
-        double visEndBeat = juce::jmin(totalTimelineBeats, pixelToBeats(clipBoundsRect.getRight()));
-        double startBeat = std::floor(visStartBeat / markerIntervalBeats) * markerIntervalBeats;
-        double endBeat = juce::jmin(totalTimelineBeats, visEndBeat + markerIntervalBeats);
-
-        // Between multi-bar grid lines, dim quarter ticks so a position reads between labels.
-        if (markerIntervalBeats >= barLengthBeats) {
-            const double quarter = markerIntervalBeats / 4.0;
-            if (quarter * pixelsPerBeat >= 10.0) {
-                g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DIM).withAlpha(0.6f));
-                for (double beat = startBeat; beat <= endBeat; beat += quarter) {
-                    const int x = beatToX(beat);
-                    if (isTickInView(x))
-                        g.drawLine(static_cast<float>(x),
-                                   static_cast<float>(tickBottom - minorTickHeight),
-                                   static_cast<float>(x), static_cast<float>(tickBottom), 1.0f);
-                }
-            }
-        }
-
-        // Pass 1: Draw grid ticks — iterate in beats
-        for (double beat = startBeat; beat <= endBeat; beat += markerIntervalBeats) {
-            int x = beatToX(beat);
-            if (!isTickInView(x))
+        const auto clipBounds = g.getClipBounds().expanded(kLabelHalfWidth, 0);
+        const double clipStartBeat = juce::jmax(0.0, pixelToBeats(clipBounds.getX()));
+        const double clipEndBeat = pixelToBeats(clipBounds.getRight());
+        for (const auto& section : timeSignatures_.sections()) {
+            // Compute visible beat range from clip bounds — native beats, no seconds
+            const double visStartBeat = juce::jmax(section.startBeat, clipStartBeat);
+            const double visEndBeat = juce::jmin(timelineLengthBeats_, clipEndBeat);
+            if (visStartBeat >= section.endBeat || visEndBeat < section.startBeat)
                 continue;
+            // The next section draws the bar it starts on.
+            const auto inSection = [&section](double beat) {
+                return beat > section.startBeat - 1.0e-6 && beat < section.endBeat - 1.0e-6;
+            };
 
-            if (gridAligned) {
-                // Grid aligns — classify and draw with hierarchy
-                double totalBeats = beat;
-                double beatInBarFractional = std::fmod(totalBeats, barLengthBeats);
+            const double barLengthBeats = section.barLength();
+            const double sigBeat = section.beatLength();
+            double markerIntervalBeats = GridConstants::computeGridInterval(
+                gridQuantize, pixelsPerBeat, section, minPixelSpacing);
 
-                const double eps = GridConstants::toleranceFor(markerIntervalBeats);
-                auto [isBarStart, isBeatStart] = GridConstants::classifyBeatPosition(
-                    beatInBarFractional, barLengthBeats, sigBeat, eps);
+            // Check if grid interval aligns with bar and beat boundaries
+            bool alignsWithBars =
+                GridConstants::gridAlignsWithBars(markerIntervalBeats, barLengthBeats);
+            bool alignsWithBeats = GridConstants::gridAlignsWithBeats(markerIntervalBeats, sigBeat);
+            bool gridAligned = alignsWithBars && alignsWithBeats;
 
-                int bar = static_cast<int>(totalBeats / barLengthBeats) + 1;
-                int beatInBar = static_cast<int>(beatInBarFractional / sigBeat) + 1;
-                if (beatInBarFractional > (barLengthBeats - eps)) {
-                    bar += 1;
-                    beatInBar = 1;
-                }
+            // Pixel spacings directly from zoom (no seconds conversion)
+            double beatPixelSpacing = pixelsPerBeat * sigBeat;
+            double pixelsPerBar = pixelsPerBeat * barLengthBeats;
+            double pixelsPerSubdiv = pixelsPerBeat * markerIntervalBeats;
 
-                bool isMajor = isBarStart;
-                bool isMedium = !isBarStart && isBeatStart;
-                int tickHeight =
-                    isMajor ? majorTickHeight : (isMedium ? mediumTickHeight : minorTickHeight);
+            // Determine bar label interval: show a label at every grid line that
+            // falls on a bar boundary.  When the grid interval spans multiple bars
+            // (e.g. 2 bars, 4 bars) we use that as the label interval so every
+            // visible grid line gets a label.
+            int gridBarMultiple = 1;
+            if (markerIntervalBeats >= barLengthBeats)
+                gridBarMultiple =
+                    static_cast<int>(std::round(markerIntervalBeats / barLengthBeats));
 
-                if (isMajor) {
-                    g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
-                } else if (isMedium) {
-                    g.setColour(
-                        ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY).withAlpha(0.7f));
-                } else {
-                    g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
-                }
-                g.drawLine(static_cast<float>(x), static_cast<float>(tickBottom - tickHeight),
-                           static_cast<float>(x), static_cast<float>(tickBottom), 1.0f);
-
-                // Labels: bar.beat.16th — fixed 16th-note resolution
-                // Only bars, beats, and 16th notes get labels. Finer ticks = no label.
-                constexpr double k16th = 0.25;
-                double subdivInBeat = std::fmod(beatInBarFractional, sigBeat);
-
-                // Check if this tick falls on a 16th-note boundary
-                double pos16th = subdivInBeat / k16th;
-                int sixteenth = static_cast<int>(std::round(pos16th));
-                bool isOn16th = std::abs(pos16th - sixteenth) < eps / k16th && sixteenth > 0;
-
-                if (isBarStart && (bar - 1) % barLabelInterval == 0) {
-                    drawBarNumberLabel(g, juce::String(bar), x, labelY, labelHeight,
-                                       (bar - 1) % (barLabelInterval * 4) == 0);
-                    if (showSecondsRow)
-                        drawSecondsBandLabel(g, x, secondsLabelFor(beat), bar == 1);
-                } else if (isBeatStart && !isBarStart && beatPixelSpacing >= 50) {
-                    g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
-                    g.setFont(FontManager::getInstance().getUIFont(10.0f));
-                    g.drawText(juce::String(bar) + "." + juce::String(beatInBar), x - 25, labelY,
-                               50, labelHeight, juce::Justification::centredTop);
-                } else if (isOn16th && pixelsPerSubdiv >= 30) {
-                    g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
-                    g.setFont(FontManager::getInstance().getUIFont(8.0f));
-                    g.drawText(juce::String(bar) + "." + juce::String(beatInBar) + "." +
-                                   juce::String(sixteenth + 1),
-                               x - 30, labelY + 2, 60, labelHeight,
-                               juce::Justification::centredTop);
-                }
-                // Finer ticks (32nd, 64th, etc.) get tick marks but no labels
-            } else {
-                // Grid doesn't align with bars/beats — draw minor ticks only
-                g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
-                g.drawLine(static_cast<float>(x), static_cast<float>(tickBottom - minorTickHeight),
-                           static_cast<float>(x), static_cast<float>(tickBottom), 1.0f);
+            int barLabelInterval = gridBarMultiple;
+            // If individual bars are very narrow and the grid is at single-bar
+            // resolution, thin out labels to avoid overlap
+            if (gridBarMultiple <= 1) {
+                if (pixelsPerBar < 20)
+                    barLabelInterval = 8;
+                else if (pixelsPerBar < 30)
+                    barLabelInterval = 4;
+                else if (pixelsPerBar < 40)
+                    barLabelInterval = 2;
             }
-        }
 
-        // Pass 2: For non-aligned grids, draw bar/beat reference ticks and labels on top
-        if (!gridAligned) {
-            double refStartBeat = std::floor(visStartBeat / sigBeat) * sigBeat;
-            double refEndBeat = std::ceil(visEndBeat);
-            for (double beat = refStartBeat; beat <= refEndBeat; beat += sigBeat) {
+            // Format a bar's absolute beat position as m:ss for the optional seconds
+            // sub-label. Precision adapts to the spacing between labelled bars so
+            // adjacent labels never read identical at high zoom.
+            const double secLabelStep =
+                barLabelInterval * barLengthBeats * 60.0 / juce::jmax(1.0, tempoBPM);
+            const int secDecimals = secLabelStep >= 10.0 ? 0 : (secLabelStep >= 1.0 ? 1 : 2);
+            auto secondsLabelFor = [this, showSecondsRow,
+                                    secDecimals](double beatValue) -> juce::String {
+                if (!showSecondsRow)
+                    return {};
+                const double t = beatValue * 60.0 / juce::jmax(1.0, tempoBPM);
+                if (secDecimals == 0) {
+                    const int total = static_cast<int>(std::llround(t));
+                    return juce::String::formatted("%d:%02d", total / 60, total % 60);
+                }
+                const int mins = static_cast<int>(t / 60.0);
+                const double secs = t - mins * 60.0;
+                juce::String ss = juce::String(secs, secDecimals);
+                if (secs < 10.0)
+                    ss = "0" + ss;
+                return juce::String(mins) + ":" + ss;
+            };
+
+            const double origin = section.gridOrigin(markerIntervalBeats);
+            const double startBeat =
+                origin +
+                std::floor((visStartBeat - origin) / markerIntervalBeats) * markerIntervalBeats;
+            const double endBeat =
+                juce::jmin(timelineLengthBeats_, visEndBeat + markerIntervalBeats);
+
+            // Between multi-bar grid lines, dim quarter ticks so a position reads between labels.
+            if (markerIntervalBeats >= barLengthBeats) {
+                const double quarter = markerIntervalBeats / 4.0;
+                if (quarter * pixelsPerBeat >= 10.0) {
+                    g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DIM).withAlpha(0.6f));
+                    for (double beat = startBeat; beat <= endBeat; beat += quarter) {
+                        const int x = beatToX(beat);
+                        if (inSection(beat) && isTickInView(x))
+                            g.drawLine(static_cast<float>(x),
+                                       static_cast<float>(tickBottom - minorTickHeight),
+                                       static_cast<float>(x), static_cast<float>(tickBottom), 1.0f);
+                    }
+                }
+            }
+
+            // Pass 1: Draw grid ticks — iterate in beats
+            for (double beat = startBeat; beat <= endBeat; beat += markerIntervalBeats) {
                 int x = beatToX(beat);
-                if (!isTickInView(x))
+                if (!inSection(beat) || !isTickInView(x))
                     continue;
 
-                double barRemainder = std::fmod(beat, barLengthBeats);
-                bool isBarStart = barRemainder < 0.001 || barRemainder > barLengthBeats - 0.001;
-                int bar = static_cast<int>((beat + 0.001) / barLengthBeats) + 1;
-                int beatInBar = static_cast<int>(std::round(barRemainder / sigBeat)) + 1;
+                if (gridAligned) {
+                    // Grid aligns — classify and draw with hierarchy
+                    double totalBeats = beat - section.startBeat;
+                    double beatInBarFractional = std::fmod(totalBeats, barLengthBeats);
 
-                if (isBarStart) {
-                    g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
-                    g.drawLine(static_cast<float>(x),
-                               static_cast<float>(tickBottom - majorTickHeight),
+                    const double eps = GridConstants::toleranceFor(markerIntervalBeats);
+                    auto [isBarStart, isBeatStart] = GridConstants::classifyBeatPosition(
+                        beatInBarFractional, barLengthBeats, sigBeat, eps);
+
+                    int bar = section.firstBar + static_cast<int>(totalBeats / barLengthBeats) + 1;
+                    int beatInBar = static_cast<int>(beatInBarFractional / sigBeat) + 1;
+                    if (beatInBarFractional > (barLengthBeats - eps)) {
+                        bar += 1;
+                        beatInBar = 1;
+                    }
+
+                    bool isMajor = isBarStart;
+                    bool isMedium = !isBarStart && isBeatStart;
+                    int tickHeight =
+                        isMajor ? majorTickHeight : (isMedium ? mediumTickHeight : minorTickHeight);
+
+                    if (isMajor) {
+                        g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
+                    } else if (isMedium) {
+                        g.setColour(
+                            ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY).withAlpha(0.7f));
+                    } else {
+                        g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
+                    }
+                    g.drawLine(static_cast<float>(x), static_cast<float>(tickBottom - tickHeight),
                                static_cast<float>(x), static_cast<float>(tickBottom), 1.0f);
-                } else {
-                    g.setColour(
-                        ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY).withAlpha(0.7f));
-                    int mediumTickH = mediumTickHeight;
-                    g.drawLine(static_cast<float>(x), static_cast<float>(tickBottom - mediumTickH),
-                               static_cast<float>(x), static_cast<float>(tickBottom), 1.0f);
-                }
-                // Labels
-                if (isBarStart) {
-                    if ((bar - 1) % barLabelInterval == 0) {
+
+                    // Labels: bar.beat.16th — fixed 16th-note resolution
+                    // Only bars, beats, and 16th notes get labels. Finer ticks = no label.
+                    constexpr double k16th = 0.25;
+                    double subdivInBeat = std::fmod(beatInBarFractional, sigBeat);
+
+                    // Check if this tick falls on a 16th-note boundary
+                    double pos16th = subdivInBeat / k16th;
+                    int sixteenth = static_cast<int>(std::round(pos16th));
+                    bool isOn16th = std::abs(pos16th - sixteenth) < eps / k16th && sixteenth > 0;
+
+                    if (isBarStart && (bar - 1) % barLabelInterval == 0) {
                         drawBarNumberLabel(g, juce::String(bar), x, labelY, labelHeight,
                                            (bar - 1) % (barLabelInterval * 4) == 0);
                         if (showSecondsRow)
                             drawSecondsBandLabel(g, x, secondsLabelFor(beat), bar == 1);
-                    }
-                } else {
-                    if (beatPixelSpacing >= 50) {
+                    } else if (isBeatStart && !isBarStart && beatPixelSpacing >= 50) {
                         g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
                         g.setFont(FontManager::getInstance().getUIFont(10.0f));
                         g.drawText(juce::String(bar) + "." + juce::String(beatInBar), x - 25,
                                    labelY, 50, labelHeight, juce::Justification::centredTop);
+                    } else if (isOn16th && pixelsPerSubdiv >= 30) {
+                        g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
+                        g.setFont(FontManager::getInstance().getUIFont(8.0f));
+                        g.drawText(juce::String(bar) + "." + juce::String(beatInBar) + "." +
+                                       juce::String(sixteenth + 1),
+                                   x - 30, labelY + 2, 60, labelHeight,
+                                   juce::Justification::centredTop);
+                    }
+                    // Finer ticks (32nd, 64th, etc.) get tick marks but no labels
+                } else {
+                    // Grid doesn't align with bars/beats — draw minor ticks only
+                    g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
+                    g.drawLine(static_cast<float>(x),
+                               static_cast<float>(tickBottom - minorTickHeight),
+                               static_cast<float>(x), static_cast<float>(tickBottom), 1.0f);
+                }
+            }
+
+            // Pass 2: For non-aligned grids, draw bar/beat reference ticks and labels on top
+            if (!gridAligned) {
+                const double refStartBeat =
+                    section.startBeat +
+                    std::floor((visStartBeat - section.startBeat) / sigBeat) * sigBeat;
+                double refEndBeat = std::ceil(visEndBeat);
+                for (double beat = refStartBeat; beat <= refEndBeat && inSection(beat);
+                     beat += sigBeat) {
+                    int x = beatToX(beat);
+                    if (!isTickInView(x))
+                        continue;
+
+                    const double totalBeats = beat - section.startBeat;
+                    double barRemainder = std::fmod(totalBeats, barLengthBeats);
+                    bool isBarStart = barRemainder < 0.001 || barRemainder > barLengthBeats - 0.001;
+                    int bar = section.firstBar +
+                              static_cast<int>((totalBeats + 0.001) / barLengthBeats) + 1;
+                    int beatInBar = static_cast<int>(std::round(barRemainder / sigBeat)) + 1;
+
+                    if (isBarStart) {
+                        g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
+                        g.drawLine(static_cast<float>(x),
+                                   static_cast<float>(tickBottom - majorTickHeight),
+                                   static_cast<float>(x), static_cast<float>(tickBottom), 1.0f);
+                    } else {
+                        g.setColour(
+                            ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY).withAlpha(0.7f));
+                        int mediumTickH = mediumTickHeight;
+                        g.drawLine(static_cast<float>(x),
+                                   static_cast<float>(tickBottom - mediumTickH),
+                                   static_cast<float>(x), static_cast<float>(tickBottom), 1.0f);
+                    }
+                    // Labels
+                    if (isBarStart) {
+                        if ((bar - 1) % barLabelInterval == 0) {
+                            drawBarNumberLabel(g, juce::String(bar), x, labelY, labelHeight,
+                                               (bar - 1) % (barLabelInterval * 4) == 0);
+                            if (showSecondsRow)
+                                drawSecondsBandLabel(g, x, secondsLabelFor(beat), bar == 1);
+                        }
+                    } else {
+                        if (beatPixelSpacing >= 50) {
+                            g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
+                            g.setFont(FontManager::getInstance().getUIFont(10.0f));
+                            g.drawText(juce::String(bar) + "." + juce::String(beatInBar), x - 25,
+                                       labelY, 50, labelHeight, juce::Justification::centredTop);
+                        }
                     }
                 }
             }
@@ -1468,26 +1486,7 @@ void TimelineComponent::initLoopInteraction() {
     loopInteraction_.setHost(std::move(host));
 }
 
-double TimelineComponent::getSnapBeats() const {
-    if (!gridQuantize.autoGrid)
-        return gridQuantize.toBeatFraction();
-    if (displayMode == TimeDisplayMode::Seconds)
-        return 0.0;
-
-    const int minPixelSpacing = LayoutConfig::getInstance().minGridPixelSpacing;
-    const double frac = GridConstants::findBeatSubdivision(pixelsPerBeat, getSignatureBeatLength(),
-                                                           minPixelSpacing);
-    if (frac > 0)
-        return frac;
-    const int mult =
-        GridConstants::findBarMultiple(pixelsPerBeat, getBeatsPerBar(), minPixelSpacing);
-    return getBeatsPerBar() * mult;
-}
-
 double TimelineComponent::getSnapInterval() const {
-    if (const double beats = getSnapBeats(); beats > 0.0)
-        return beats * 60.0 / tempoBPM;
-
     // Seconds mode - snap to time divisions
     const int minPixelSpacing = LayoutConfig::getInstance().minGridPixelSpacing;
     const double intervals[] = {0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1,  0.2, 0.25,

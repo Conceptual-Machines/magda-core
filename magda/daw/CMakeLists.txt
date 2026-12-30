@@ -423,6 +423,7 @@ add_library(magda_types STATIC
     core/MacroInfo.hpp
     core/ModInfo.hpp
     core/TempoUtils.hpp
+    core/TimeSignatureMap.hpp
     version.hpp
 )
 target_compile_features(magda_types PUBLIC cxx_std_23)

@@ -68,6 +68,22 @@ void installHooks(MockMagdaApi& api, TimelineImageRequest* seen = nullptr) {
 
 }  // namespace
 
+TEST_CASE("timeline.image counts bars across time signature changes (#3858)", "[remote][view]") {
+    const ScopedMessageThreadAssertionDisabler relaxation;
+    MockMagdaApi api;
+    TimelineImageRequest seen;
+    installHooks(api, &seen);
+    api.project().setTimeSignatureChanges({{3, 7, 8}});
+    RemoteApiService service(api);
+
+    const auto response =
+        run(service, "timeline.image", object({{"startBeat", 6.0}, {"endBeat", 12.0}}));
+    REQUIRE(response.ok);
+    CHECK(static_cast<int>(response.result["start"]["bar"]) == 2);
+    CHECK(static_cast<int>(response.result["end"]["bar"]) == 4);
+    CHECK(static_cast<double>(response.result["end"]["beatInBar"]) == 1.5);
+}
+
 TEST_CASE("timeline.image returns the drawn arrangement with its positions in bars (#3699)",
           "[remote][view]") {
     const ScopedMessageThreadAssertionDisabler relaxation;

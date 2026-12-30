@@ -33,14 +33,11 @@ juce::String clockText(double seconds) {
     return juce::String(mins) + ":" + pad(secs, 2) + "." + pad(ms, 3);
 }
 
-int timecodeBarDigits(std::initializer_list<double> beats, int numerator, int denominator) {
-    const double barLength = beatsPerBar(numerator, denominator);
+int timecodeBarDigits(std::initializer_list<double> beats, const TimeSignatureMap& signatures) {
     int digits = kMinTimecodeBarDigits;
-    for (double value : beats) {
-        const auto bar =
-            static_cast<juce::int64>(std::floor(juce::jmax(0.0, value) / barLength)) + 1;
-        digits = juce::jmax(digits, juce::String(bar).length());
-    }
+    for (double value : beats)
+        digits =
+            juce::jmax(digits, juce::String(signatures.barAt(juce::jmax(0.0, value)) + 1).length());
     return digits;
 }
 

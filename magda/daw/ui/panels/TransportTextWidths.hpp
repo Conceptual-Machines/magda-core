@@ -7,7 +7,7 @@
 #include <initializer_list>
 
 #include "TransportLayout.hpp"
-#include "core/TempoUtils.hpp"
+#include "core/TimeSignatureMap.hpp"
 
 namespace magda::daw::ui::transport {
 
@@ -75,7 +75,7 @@ inline constexpr int kMinTimecodeBarDigits = 3;
 
 /** Digits in the largest one-indexed bar number among `beats`, never fewer than
  *  kMinTimecodeBarDigits. */
-int timecodeBarDigits(std::initializer_list<double> beats, int numerator, int denominator);
+int timecodeBarDigits(std::initializer_list<double> beats, const TimeSignatureMap& signatures);
 
 /** Measures the widest string each text-sized section of the transport has to
  *  hold, in the font that section actually draws with. The timecode readouts

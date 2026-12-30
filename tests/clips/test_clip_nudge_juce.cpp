@@ -97,6 +97,7 @@ class ClipNudgeJuceTest final : public juce::UnitTest {
         testSecondsModeFollowsTheDisplayedGrid();
         testSecondsModeFixedGridStepsInBeats();
         testHorizontalNudgeMovesSelection();
+        testHorizontalNudgeFollowsTimeSignatureChanges();
         testHorizontalNudgeKeepsSelectionSpacing();
         testHorizontalNudgeIsOneUndoStepPerPress();
         testUnselectedClipsStayPut();
@@ -259,6 +260,27 @@ class ClipNudgeJuceTest final : public juce::UnitTest {
 
             expect(f.panel.nudgeSelectedClipsHorizontally(-1), "nudge earlier reported no move");
             expectNear(*this, startBeatOf(clip), 8.0, "start after nudging back");
+        });
+    }
+
+    void testHorizontalNudgeFollowsTimeSignatureChanges() {
+        beginTest("A nudge lands on the grid lines after a time signature change (#3858)");
+
+        magda::test::runWithCleanJuceState([this] {
+            NudgeFixture f;
+            // Whole bars at this zoom: lines at 0, 4, 7 and 10.
+            f.controller.dispatch(SetTimeSignatureChangesEvent{{{2, 3, 4}}});
+            f.controller.dispatch(SetZoomEvent{20.0});
+            f.controller.dispatch(SetGridQuantizeEvent{true, 1, 4});
+            const ClipId clip = f.addClip(f.topTrack, 4.0);
+            SelectionManager::getInstance().selectClips({clip});
+
+            expect(f.panel.nudgeSelectedClipsHorizontally(1), "nudge later reported no move");
+            expectNear(*this, startBeatOf(clip), 7.0, "start after nudging later");
+            f.panel.nudgeSelectedClipsHorizontally(-1);
+            f.panel.nudgeSelectedClipsHorizontally(-1);
+            expectNear(*this, startBeatOf(clip), 0.0, "start after nudging back over the change");
+            f.controller.dispatch(SetTimeSignatureChangesEvent{});
         });
     }
 

@@ -61,12 +61,12 @@ juce::var viewJson(MagdaApi& api) {
     return result;
 }
 
-juce::var position(double beat, double beatsPerBar) {
-    const auto bar = static_cast<int>(std::floor(beat / beatsPerBar));
+juce::var position(double beat, const TimeSignatureMap& signatures) {
+    const int bar = signatures.barAt(beat);
     auto result = object();
     put(result, "beat", beat);
     put(result, "bar", bar + 1);
-    put(result, "beatInBar", beat - bar * beatsPerBar + 1.0);
+    put(result, "beatInBar", beat - signatures.barStart(bar) + 1.0);
     return result;
 }
 
@@ -120,11 +120,11 @@ HandlerResult clipImage(MagdaApi& api, const juce::var& input, ClipImageKind kin
     if (drawn->unreadable)
         return HandlerResult::fail(ErrorCode::InternalError,
                                    "clip " + juce::String(clipId) + "'s audio file cannot be read");
-    const double beatsPerBar = api.project().getCurrentProjectInfo().beatsPerBar();
+    const auto signatures = api.project().getCurrentProjectInfo().timeSignatures();
     auto result = object();
     put(result, "clipId", clipId);
-    put(result, "start", position(request.startBeat, beatsPerBar));
-    put(result, "end", position(request.endBeat, beatsPerBar));
+    put(result, "start", position(request.startBeat, signatures));
+    put(result, "end", position(request.endBeat, signatures));
     put(result, "pending", drawn->pending);
     put(result, "image", imageJson(drawn->image, 0.0f));
     return HandlerResult::unchanged(result);
@@ -156,10 +156,10 @@ HandlerResult timelineImage(MagdaApi& api, const juce::var& input, const Request
     if (!drawn)
         return noUi();
 
-    const double beatsPerBar = api.project().getCurrentProjectInfo().beatsPerBar();
+    const auto signatures = api.project().getCurrentProjectInfo().timeSignatures();
     auto result = object();
-    put(result, "start", position(drawn->startBeat, beatsPerBar));
-    put(result, "end", position(drawn->endBeat, beatsPerBar));
+    put(result, "start", position(drawn->startBeat, signatures));
+    put(result, "end", position(drawn->endBeat, signatures));
     put(result, "trackRows", drawn->trackRows);
     put(result, "clipCount", drawn->clipCount);
     juce::Array<juce::var> pending;

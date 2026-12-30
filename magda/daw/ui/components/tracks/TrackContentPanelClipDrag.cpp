@@ -636,9 +636,18 @@ bool TrackContentPanel::nudgeSelectedClipsHorizontally(int direction) {
         if (deltaSeconds == 0.0)
             return false;
         deltaBeats = secondsToBeats(anchorSeconds + deltaSeconds) - anchorStartBeat;
+    } else if (nudge.snapToGrid) {
+        // To the next drawn line. The margin keeps an anchor a rounding error off its own line
+        // from counting that line as the next one.
+        const double margin = 1.0e-6 * state.getSnapBeatFraction(anchorStartBeat);
+        const auto cell = state.gridCellAt(anchorStartBeat + direction * margin);
+        if (cell.isEmpty())
+            return false;
+        deltaBeats =
+            juce::jmax(0.0, direction > 0 ? cell.getEnd() : cell.getStart()) - anchorStartBeat;
     } else {
         nudge.anchorPosition = anchorStartBeat;
-        nudge.gridStep = state.getSnapBeatFraction();
+        nudge.gridStep = state.getSnapBeatFraction(anchorStartBeat);
         deltaBeats = interaction::horizontalDelta(nudge);
     }
 

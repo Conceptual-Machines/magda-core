@@ -60,7 +60,7 @@ class PlainHost final : public daw::ui::GainEnvelopeHost {
     double snapToGrid(double x) const override {
         return x;
     }
-    double gridSpacing() const override {
+    double gridSpacing(double /*atX*/) const override {
         return 1.0;
     }
 };

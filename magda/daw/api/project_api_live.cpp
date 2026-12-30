@@ -271,6 +271,10 @@ void ProjectApiLive::setTimeSignature(int numerator, int denominator) {
 }
 
 void ProjectApiLive::setTimeSignatureChanges(std::vector<ProjectTimeSignatureChange> changes) {
+    if (timeSignatureChangesDispatch_) {
+        timeSignatureChangesDispatch_(std::move(changes));
+        return;
+    }
     // The engine follows the project itself.
     ProjectManager::getInstance().setTimeSignatureChanges(std::move(changes));
 }
@@ -333,9 +337,11 @@ void ProjectApiLive::setLoopRangeDispatcher(std::function<void(double, double)> 
 }
 
 void ProjectApiLive::setMeterDispatchers(std::function<void(double)> tempo,
-                                         std::function<void(int, int)> timeSignature) {
+                                         std::function<void(int, int)> timeSignature,
+                                         TimeSignatureChangesFn timeSignatureChanges) {
     tempoDispatch_ = std::move(tempo);
     timeSignatureDispatch_ = std::move(timeSignature);
+    timeSignatureChangesDispatch_ = std::move(timeSignatureChanges);
 }
 
 void ProjectApiLive::setEngineTempoMap(std::function<const TempoMap*()> getter) {

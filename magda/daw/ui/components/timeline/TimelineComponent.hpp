@@ -80,19 +80,6 @@ class TimelineComponent : public juce::Component,
     double getTempo() const {
         return tempoBPM;
     }
-    void setTimeSignature(int numerator, int denominator);
-    int getTimeSignatureNumerator() const {
-        return timeSignatureNumerator;
-    }
-    int getTimeSignatureDenominator() const {
-        return timeSignatureDenominator;
-    }
-    double getBeatsPerBar() const {
-        return beatsPerBar(timeSignatureNumerator, timeSignatureDenominator);
-    }
-    double getSignatureBeatLength() const {
-        return signatureBeatLength(timeSignatureDenominator);
-    }
 
     // Mouse interaction
     void mouseDown(const juce::MouseEvent& event) override;
@@ -139,8 +126,7 @@ class TimelineComponent : public juce::Component,
     bool isSnapEnabled() const {
         return snapEnabled;
     }
-    double getSnapInterval() const;  // Returns current snap interval based on zoom and display mode
-    double getSnapBeats() const;     // The same interval in beats; 0 on a seconds grid
+    double getSnapInterval() const;  // The step of a seconds grid, based on zoom
 
     // Time selection (for visual feedback in ruler area)
     void setTimeSelectionBeats(double startBeats, double endBeats);
@@ -185,8 +171,7 @@ class TimelineComponent : public juce::Component,
     // Time display mode and tempo
     TimeDisplayMode displayMode = TimeDisplayMode::BarsBeats;
     double tempoBPM = DEFAULT_BPM;
-    int timeSignatureNumerator = DEFAULT_TIME_SIGNATURE_NUMERATOR;
-    int timeSignatureDenominator = DEFAULT_TIME_SIGNATURE_DENOMINATOR;
+    TimeSignatureMap timeSignatures_;
     std::vector<TimelineMarker> markers_;
 
     // Arrangement sections
@@ -231,6 +216,7 @@ class TimelineComponent : public juce::Component,
     int beatToX(double beats) const;
     double pixelToBeats(int pixel) const;
     bool isTickInView(int x) const;
+    static constexpr int kLabelHalfWidth = 35;
 
     // True if x (component-local) is on a time-selection endpoint handle; sets
     // isEndEdge to which edge (true = end, false = start).
