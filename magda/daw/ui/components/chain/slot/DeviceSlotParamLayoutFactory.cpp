@@ -33,9 +33,7 @@ std::unique_ptr<DeviceParamLayout> createDeviceSlotParamLayout(const DeviceSlotT
             spec->knobLabels, spec->knobPageNames);
     }
 
-    return std::make_unique<StandardDeviceLayout>(internalDevice
-                                                      ? StandardDeviceLayout::kCellsPerRow
-                                                      : StandardDeviceLayout::kPluginCellsPerRow);
+    return std::make_unique<StandardDeviceLayout>(!internalDevice);
 }
 
 }  // namespace magda::daw::ui

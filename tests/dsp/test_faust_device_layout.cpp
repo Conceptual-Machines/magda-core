@@ -292,7 +292,7 @@ TEST_CASE("The Faust instrument's voice mode sits on its Voice page, not in the 
     REQUIRE(faceplateShowsVoiceMode("faust-instrument"));
 }
 
-TEST_CASE("A hosted plug-in's grid is two columns, an internal device's four",
+TEST_CASE("A hosted plug-in's grid widens to four columns once two are full",
           "[device][layout][3827]") {
     const DeviceSlotTraits traits;
     magda::DeviceInfo device;
@@ -309,15 +309,38 @@ TEST_CASE("A hosted plug-in's grid is two columns, an internal device's four",
     CHECK(internal->totalPages(device) == 1);
 
     const auto hosted = createDeviceSlotParamLayout(traits, false);
-    CHECK(hosted->slotColumns() == 2);
-    CHECK(hosted->maxCellCount() == 8);
-    CHECK(hosted->totalPages(device) == 2);
-    CHECK(hosted->pageForParameter(device, 8) == 1);
+    CHECK(hosted->maxCellCount() == 16);
+    device.format = magda::PluginFormat::VST3;
 
-    // Every control style asks for more columns than a plug-in has.
-    for (const int styleColumns : {3, 4}) {
-        REQUIRE(hosted->setShape(styleColumns, 3));
-        CHECK(hosted->cellsPerRow() == 2);
-        CHECK(hosted->cellCount() == 6);
+    const auto expose = [&](int count) {
+        device.visibleParameters.clear();
+        for (int i = 0; i < count; ++i)
+            device.visibleParameters.push_back(i);
+        hosted->fitColumns(device, true);
+    };
+
+    for (const int rows : {2, 3, 4}) {
+        CAPTURE(rows);
+        REQUIRE(hosted->setShape(4, rows));
+        for (const int count : {0, 1, 2 * rows}) {
+            expose(count);
+            CHECK(hosted->slotColumns() == 2);
+            CHECK(hosted->cellCount() == 2 * rows);
+            CHECK(hosted->totalPages(device) == 1);
+            CHECK_FALSE(hosted->compactText());
+        }
+        expose(2 * rows + 1);
+        CHECK(hosted->slotColumns() == 4);
+        CHECK(hosted->cellCount() == 4 * rows);
+        CHECK(hosted->cellCount() >= 8);
+        CHECK(hosted->totalPages(device) == 1);
+        CHECK(hosted->compactText());
     }
+
+    // The Sliders style's three columns apply once the grid is wide.
+    REQUIRE(hosted->setShape(3, 3));
+    expose(6);
+    CHECK(hosted->cellsPerRow() == 2);
+    expose(7);
+    CHECK(hosted->cellsPerRow() == 3);
 }

@@ -41,6 +41,7 @@
 #include "layout/DeviceSlotHeaderLayout.hpp"
 #include "layout/FaceplateBelowGeometry.hpp"
 #include "layout/NodeHeaderStyles.hpp"
+#include "layout/StandardDeviceLayout.hpp"
 #include "layout/VoiceModeParam.hpp"
 #include "modulation/DeviceLinkCallbacks.hpp"
 #include "modulation/MacroPanelComponent.hpp"
@@ -677,6 +678,7 @@ DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
     paramGrid_->onShapeChanged = [this]() {
         updateParameterPagination();
         updateParameterSlots();
+        updateParamModulation();  // a grown grid shows cells that missed earlier updates
         resized();
         // A curated grid's columns set the slot's width.
         if (onDeviceLayoutChanged)
@@ -725,6 +727,9 @@ DeviceSlotComponent::DeviceSlotComponent(const magda::DeviceInfo& device)
             };
     }
 
+    // Before the slots load, so that refit has no layout to redo while the slot is half built.
+    if (!isInternalDevice())
+        paramGrid_->fitColumnsToControls(device_, true);
     updateParameterPagination();
 
     // Load parameters for current page
@@ -767,7 +772,8 @@ void DeviceSlotComponent::paintNodeFrame(juce::Graphics& g, juce::Rectangle<int>
                               .sidebar = sidebarArea_,
                               .sideStrip = sideStripArea_,
                               .midiLed = midiLedArea_,
-                              .headerWidth = drumGridHeaderWidth_},
+                              .headerLeft = headerLeft_,
+                              .headerRight = drumGridHeaderRight_},
                              {}, midiLed_.isLit());
     if (!sidebarRule_.isEmpty()) {
         g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_LINE));
@@ -1843,7 +1849,11 @@ int DeviceSlotComponent::getPreferredWidth() const {
             kHeaderMinWidth, (paramsShown() ? contentWidth : 0) +
                                  (device_.vizShown ? faustCustomView_->getPreferredWidth() : 0));
     else if (!isInternalDevice())
-        contentWidth = PLUGIN_SLOT_WIDTH - meterExtra;
+        contentWidth =
+            (paramGrid_->getLayout().slotColumns() > StandardDeviceLayout::kNarrowCellsPerRow
+                 ? WIDE_PLUGIN_SLOT_WIDTH
+                 : PLUGIN_SLOT_WIDTH) -
+            meterExtra;
     return getTotalWidth(contentWidth) + meterExtra;
 }
 
@@ -2306,16 +2316,16 @@ void DeviceSlotComponent::resizedContent(juce::Rectangle<int> contentArea) {
 // starts; a changed header width lays the slot out once more.
 void DeviceSlotComponent::layoutDrumGridChainColumn() {
     auto* drumGrid = customUI_.getDrumGridUI();
-    int headerWidth = 0;
+    int headerRight = 0;
     if (drumGrid != nullptr && drumGrid->isVisible() && !collapsed_) {
         const auto body = drumGrid->getBounds();
         drumGrid->setHeaderInset(body.getY() - 1);
         drumGrid->setBounds(body.withTop(1));
         if (drumGrid->getChainX() < drumGrid->getWidth())
-            headerWidth = drumGrid->getX() + drumGrid->getChainX();
+            headerRight = drumGrid->getX() + drumGrid->getChainX();
     }
-    if (headerWidth != drumGridHeaderWidth_) {
-        drumGridHeaderWidth_ = headerWidth;
+    if (headerRight != drumGridHeaderRight_) {
+        drumGridHeaderRight_ = headerRight;
         resized();
         repaint();
     }
@@ -2619,9 +2629,12 @@ void DeviceSlotComponent::onMacroPageRemoveRequested(int /*itemsToRemove*/) {
 }
 
 void DeviceSlotComponent::updateParameterSlots() {
-    // Beside a custom view the grid takes only the columns its controls fill (#3213).
-    const bool refitted = faustUI_ != nullptr &&
-                          paramGrid_->fitColumnsToControls(device_, faustCustomView_ != nullptr);
+    // Beside a custom view the grid takes only the columns its controls fill (#3213); a hosted
+    // plug-in's grows once its narrow page is full.
+    const bool hosted = !isInternalDevice();
+    const bool refitted =
+        (hosted || faustUI_ != nullptr) &&
+        paramGrid_->fitColumnsToControls(device_, hosted || faustCustomView_ != nullptr);
     if (refitted)
         updateParameterPagination();
     updateDeviceSlotParameterSlots(

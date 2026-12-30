@@ -200,12 +200,12 @@ class NodeComponent : public juce::Component,
     void styleHeaderPower();
     virtual void resizedContent(juce::Rectangle<int> contentArea);
 
-    /// True for a v1 shell, whose side panels sit between its header and its footer, inside
-    /// the frame. Otherwise they take the node's full height beside it.
+    /// True for a v1 shell, whose side panels stand inside its frame, beside the header and body.
+    /// Otherwise they stand outside the node's frame.
     virtual bool sidePanelsInsideShell() const {
         return false;
     }
-    /// The shell's footer, laid out across the side panels and the body alike.
+    /// The shell's footer, laid out under the body.
     virtual int getShellFooterHeight() const {
         return 0;
     }
@@ -215,7 +215,7 @@ class NodeComponent : public juce::Component,
         return 0;
     }
     virtual void resizedShellStrip(juce::Rectangle<int> /*strip*/) {}
-    /// A strip down the shell's left edge, under the header. The side panels open to its right,
+    /// A strip down the shell's left edge, full height. The side panels open to its right,
     /// so buttons in it stay put when they toggle a panel (#3827).
     virtual int getShellLeadingWidth() const {
         return 0;
@@ -326,6 +326,7 @@ class NodeComponent : public juce::Component,
     bool mouseDownForSelection_ = false;
     // Collapsed state (show header only)
     bool collapsed_ = false;
+    int headerLeft_ = 0;  // where the header starts, right of a shell's strip and side panels
     juce::Rectangle<int> collapsedTextArea_;   // Area for rotated name when collapsed
     juce::Rectangle<int> collapsedMeterArea_;  // Area for meter strip when collapsed
 

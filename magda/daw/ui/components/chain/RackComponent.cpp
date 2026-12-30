@@ -648,7 +648,7 @@ void RackComponent::showContextMenu() {
     });
 }
 
-int RackComponent::headerWidth() const {
+int RackComponent::headerRight() const {
     // Content padding: NodeComponent insets the content 2px each side.
     if (collapsed_ || !chainShown_)
         return 0;
@@ -664,13 +664,14 @@ bool RackComponent::headerTooNarrow() const {
 }
 
 juce::Rectangle<int> RackComponent::getHeaderInnerArea(juce::Rectangle<int> header) const {
-    if (const int width = headerWidth(); width > 0)
-        header.setWidth(width);
+    if (const int right = headerRight(); right > 0)
+        header.setRight(right);
     return header.reduced(10, 0);
 }
 
 void RackComponent::paintNodeFrame(juce::Graphics& g, juce::Rectangle<int> bounds,
                                    int headerHeight) {
+    shellRows_.headerLeft = headerLeft_;
     device_shell::paintFrame(g, bounds, headerHeight, shellRows_, {}, midiLed_.isLit());
 }
 
@@ -717,7 +718,7 @@ void RackComponent::paintContent(juce::Graphics& g, juce::Rectangle<int> /*conte
 
 void RackComponent::resizedContent(juce::Rectangle<int> contentArea) {
     viewportArea_ = chainTabsArea_ = {};
-    shellRows_.headerWidth = headerWidth();
+    shellRows_.headerRight = headerRight();
 
     // When collapsed, hide content controls only (buttons handled by resizedCollapsed)
     // NOTE: Side panels (macro/mods) visibility is managed by base class
@@ -851,6 +852,8 @@ void RackComponent::layoutSideStrip(juce::Rectangle<int> strip) {
 
 void RackComponent::layoutSidebar(juce::Rectangle<int> bar) {
     auto area = bar.reduced(0, 6);
+    if (headerTooNarrow())
+        shellRows_.midiLed = area.removeFromBottom(12).withSizeKeepingCentre(7, 7);
     // A short rack with many views tightens its buttons rather than running past its foot.
     constexpr int kRuleHeight = 9, kSelectorHeight = 16;
     const auto views = static_cast<int>(viewToggles_.size());
@@ -895,11 +898,10 @@ void RackComponent::layoutSidebar(juce::Rectangle<int> bar) {
 
 void RackComponent::resizedHeaderExtra(juce::Rectangle<int>& headerArea) {
     shellRows_.headerSeparatorPreset = {};
-    // An open side panel widens the header enough for the preset box and the name.
-    const bool roomForPreset = !headerTooNarrow() || getLeftPanelsWidth() > 0;
+    const bool roomForPreset = !headerTooNarrow();
     presetSelector_->setVisible(roomForPreset);
     if (!roomForPreset) {
-        shellRows_.midiLed = headerArea.withSizeKeepingCentre(7, 7);
+        shellRows_.midiLed = {};  // the sidebar holds it
         headerArea = {};
         return;
     }

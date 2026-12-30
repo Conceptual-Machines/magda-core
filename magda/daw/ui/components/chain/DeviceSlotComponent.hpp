@@ -78,7 +78,8 @@ class DeviceSlotComponent : public NodeComponent,
     static constexpr int POWER_STRIP_WIDTH = 32;  // a strip with no meter, power alone
     static constexpr int SIDEBAR_WIDTH = 32;
     static constexpr int SHELL_INSET = 2;  // the frame's margin, which the sidebar paints over
-    static constexpr int PLUGIN_SLOT_WIDTH = 292;  // both strips included (#3827)
+    static constexpr int PLUGIN_SLOT_WIDTH = 292;       // both strips included (#3827)
+    static constexpr int WIDE_PLUGIN_SLOT_WIDTH = 366;  // once two columns are full
     /// A faceplate stands beside the parameters at the multiband rack's width.
     static constexpr int FACEPLATE_WIDTH = 380;
     DeviceSlotComponent(const magda::DeviceInfo& device);
@@ -141,8 +142,8 @@ class DeviceSlotComponent : public NodeComponent,
         return true;
     }
     juce::Rectangle<int> getHeaderInnerArea(juce::Rectangle<int> header) const override {
-        if (drumGridHeaderWidth_ > 0)
-            header.setWidth(drumGridHeaderWidth_);
+        if (drumGridHeaderRight_ > 0)
+            header.setRight(drumGridHeaderRight_);
         return header.reduced(10, 0);
     }
     juce::Point<int> getHeaderButtonSize() const override {
@@ -313,7 +314,7 @@ class DeviceSlotComponent : public NodeComponent,
     juce::Rectangle<int> sidebarRule_;  // under the macro and modulator buttons
     /// The header's width over a Drum Grid's pads and mix, whose pad chain stands beside it at
     /// full height; 0 spans the slot.
-    int drumGridHeaderWidth_ = 0;
+    int drumGridHeaderRight_ = 0;
     void layoutDrumGridChainColumn();
     std::unique_ptr<juce::Button> pagePrevButton_, pageNextButton_;
     juce::Label pageLabel_;
