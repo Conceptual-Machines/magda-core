@@ -11,8 +11,8 @@ namespace {
 
 /** @brief A key as the window sends it, with its character. */
 juce::KeyPress typed(char c, int modifiers = 0) {
-    return {juce::CharacterFunctions::toUpperCase(c), juce::ModifierKeys(modifiers),
-            static_cast<juce::juce_wchar>(c)};
+    return {static_cast<int>(juce::CharacterFunctions::toUpperCase(c)),
+            juce::ModifierKeys(modifiers), static_cast<juce::juce_wchar>(c)};
 }
 
 }  // namespace
