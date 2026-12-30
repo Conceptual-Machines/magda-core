@@ -62,21 +62,20 @@ bool everythingShowing(const Layout& l) {
 
 // Nothing has gone into the overflow menu; collapsed sections still show.
 bool nothingDropped(const Layout& l) {
-    return l.navVisible && l.loopBackVisible && l.punchVisible && l.selLoopTimesVisible &&
+    return l.navVisible && l.loopVisible && l.punchVisible && l.selLoopTimesVisible &&
            l.gridVisible && l.rightClusterVisible && !l.overflowVisible;
 }
 
 // The horizontal extent of every group on screen, in left-to-right order.
 std::vector<juce::Rectangle<int>> groupsOf(const Layout& l) {
     juce::Rectangle<int> buttons = l.play;
-    for (const auto& r :
-         {l.home, l.prev, l.next, l.stop, l.record, l.automationWrite, l.loop, l.backToArrangement})
+    for (const auto& r : {l.home, l.prev, l.next, l.stop, l.record, l.automationWrite, l.loop})
         if (!r.isEmpty())
             buttons = buttons.getUnion(r);
 
     std::vector<juce::Rectangle<int>> groups{buttons};
     for (const auto& r : {l.punchFrame, l.tempoFrame, l.cursorFrame, l.selectionFrame, l.loopFrame,
-                          l.gridFrame, l.memoryFrame, l.qwerty, l.cpu, l.overflow})
+                          l.aiConsole, l.gridFrame, l.memoryFrame, l.qwerty, l.cpu, l.overflow})
         if (!r.isEmpty())
             groups.push_back(r);
     std::sort(groups.begin(), groups.end(),
@@ -254,7 +253,7 @@ TEST_CASE("The time and tempo groups are centred in the slack", "[ui][transport-
     const int leftEdge = l.punchFrame.getRight();
     const int centreStart = l.tempoFrame.getX();
     const int centreEnd = l.loopFrame.getRight();
-    const int rightEdge = l.gridFrame.getX();
+    const int rightEdge = l.aiConsole.getX();
     REQUIRE(std::abs((centreStart - leftEdge) - (rightEdge - centreEnd)) <= 1);
     REQUIRE(centreStart - leftEdge > 20);
 }
@@ -300,6 +299,74 @@ TEST_CASE("MEM switches from its dot and caption, not its meter", "[ui][transpor
     REQUIRE_FALSE(target.intersects(l.capture));
 
     REQUIRE(memorySwitch(at(400)).isEmpty());
+}
+
+// ---------------------------------------------------------------------------
+// The AI console's button, stacked punch and the floating Back to Arrangement (#3836).
+// ---------------------------------------------------------------------------
+
+TEST_CASE("The AI console button leads the right segment at every width",
+          "[ui][transport-layout][ai-console]") {
+    for (int width = 600; width <= kWide; width += 7) {
+        const auto l = at(width);
+        INFO("width " << width);
+        REQUIRE_FALSE(l.aiConsole.isEmpty());
+        REQUIRE(l.aiConsole.getRight() <= width);
+        const auto& next = l.gridVisible           ? l.gridFrame
+                           : l.rightClusterVisible ? l.memoryFrame
+                                                   : l.overflow;
+        REQUIRE(l.aiConsole.getRight() < next.getX());
+        REQUIRE(l.aiConsole.getX() >= l.cursorFrame.getRight());
+    }
+}
+
+TEST_CASE("With the AI console off its button takes no space",
+          "[ui][transport-layout][ai-console]") {
+    const auto without =
+        compute(kWide, defaultTransportHeight(), nominalText(), 1.0f, {}, /*aiConsole=*/false);
+    REQUIRE(without.aiConsole.isEmpty());
+    REQUIRE(without.gridFrame == at(kWide).gridFrame);
+
+    bool gaveRoomBack = false;
+    for (int width = 300; width <= kWide; ++width) {
+        const auto off = compute(width, defaultTransportHeight(), nominalText(), 1.0f, {}, false);
+        gaveRoomBack |= off.rightClusterVisible && !at(width).rightClusterVisible;
+    }
+    REQUIRE(gaveRoomBack);
+}
+
+TEST_CASE("Punch in is stacked above punch out", "[ui][transport-layout]") {
+    const auto l = at(kWide);
+    REQUIRE(l.punchIn.getX() == l.punchOut.getX());
+    REQUIRE(l.punchIn.getBottom() <= l.punchOut.getY());
+    REQUIRE(l.punchFrame.contains(l.punchIn));
+    REQUIRE(l.punchFrame.contains(l.punchOut));
+}
+
+TEST_CASE("Back to Arrangement floats after punch, and over it when there is no gap",
+          "[ui][transport-layout]") {
+    bool floated = false;
+    bool covered = false;
+    for (int width = 400; width <= kWide; ++width) {
+        const auto l = at(width);
+        INFO("width " << width);
+        if (l.backToArrangement.isEmpty()) {
+            REQUIRE_FALSE(l.punchVisible);
+            continue;
+        }
+        REQUIRE_FALSE(l.backToArrangement.intersects(l.tempoFrame));
+        if (l.punchVisible && l.backToArrangement.intersects(l.punchFrame)) {
+            covered = true;
+            REQUIRE(l.backToArrangement.contains(l.punchIn));
+            REQUIRE(l.backToArrangement.contains(l.punchOut));
+        } else if (l.punchVisible) {
+            floated = true;
+            REQUIRE(l.backToArrangement.getX() > l.punchFrame.getRight());
+        }
+        REQUIRE_FALSE(l.backToArrangement.intersects(l.automationWriteLabel));
+    }
+    REQUIRE(floated);
+    REQUIRE(covered);
 }
 
 // ---------------------------------------------------------------------------

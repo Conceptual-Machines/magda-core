@@ -174,6 +174,7 @@ TransportPanel::TransportPanel() {
         {nextButton.get(), CommandIDs::goToEnd},
         {metronomeButton.get(), CommandIDs::toggleMetronome},
         {captureButton.get(), CommandIDs::captureRecentAudio},
+        {aiConsoleButton.get(), CommandIDs::toggleAIConsole},
     };
     for (const auto& [button, commandId] : commandButtons)
         if (button != nullptr)
@@ -485,10 +486,10 @@ void TransportPanel::resized() {
         extensionSlots.push_back(registered != nullptr ? registered->slot
                                                        : TransportSlot::BeforeMemory);
     }
-    layout_ =
-        transport::compute(getWidth(), getHeight(),
-                           transport::measureTextWidths(timecodeBarDigits_, mostBeatsPerBar()),
-                           LayoutConfig::getInstance().densityScale, extensionSlots);
+    layout_ = transport::compute(
+        getWidth(), getHeight(),
+        transport::measureTextWidths(timecodeBarDigits_, mostBeatsPerBar()),
+        LayoutConfig::getInstance().densityScale, extensionSlots, aiConsoleAvailable_);
     const auto& l = layout_;
 
     // Visibility first: a dropped section keeps the empty rectangle the layout
@@ -496,8 +497,7 @@ void TransportPanel::resized() {
     homeButton->setVisible(l.navVisible);
     prevButton->setVisible(l.navVisible);
     nextButton->setVisible(l.navVisible);
-    loopButton->setVisible(l.loopBackVisible);
-    backToArrangementButton->setVisible(l.loopBackVisible);
+    loopButton->setVisible(l.loopVisible);
     punchInButton->setVisible(l.punchVisible);
     punchOutButton->setVisible(l.punchVisible);
     gridDivisionButton->setVisible(l.gridVisible);
@@ -520,7 +520,6 @@ void TransportPanel::resized() {
     recordButton->setBounds(l.record);
     automationWriteButton->setBounds(l.automationWrite);
     loopButton->setBounds(l.loop);
-    backToArrangementButton->setBounds(l.backToArrangement);
 
     punchInButton->setBounds(l.punchIn);
     punchOutButton->setBounds(l.punchOut);
@@ -542,6 +541,9 @@ void TransportPanel::resized() {
     loopStartLabel->setBounds(l.loopStart);
     loopEndLabel->setBounds(l.loopEnd);
 
+    aiConsoleButton->setVisible(!l.aiConsole.isEmpty());
+    fitTileButton(*aiConsoleButton, l.aiConsole);
+
     gridDivisionButton->setBounds(l.gridDivision);
     autoGridButton->setBounds(l.autoGrid);
     snapButton->setBounds(l.snap);
@@ -558,12 +560,24 @@ void TransportPanel::resized() {
         auto& button = *extensionButtons_[i].button;
         const auto bounds = i < l.extensions.size() ? l.extensions[i] : juce::Rectangle<int>();
         button.setVisible(!bounds.isEmpty());
-        button.setBounds(bounds);
-        // The tile and glyph proportions of the built-in 56 px transport icons.
-        button.setCornerRadius(static_cast<float>(bounds.getWidth()) * 12.0f / 56.0f);
-        button.setIconPadding(static_cast<float>(bounds.getWidth()) * 0.25f);
+        fitTileButton(button, bounds);
     }
+    updateBackToArrangement();
     repaint();
+}
+
+void TransportPanel::fitTileButton(SvgButton& button, juce::Rectangle<int> bounds) {
+    button.setBounds(bounds);
+    // The tile and glyph proportions of the built-in 56 px transport icons.
+    button.setCornerRadius(static_cast<float>(bounds.getWidth()) * 12.0f / 56.0f);
+    button.setIconPadding(static_cast<float>(bounds.getWidth()) * 0.25f);
+}
+
+void TransportPanel::updateBackToArrangement() {
+    const auto& bounds = layout_.backToArrangement;
+    backToArrangementButton->setBounds(bounds);
+    backToArrangementButton->setVisible(anyTrackInSession_ && !bounds.isEmpty());
+    backToArrangementButton->toFront(false);
 }
 
 // Once the ends collapse, the starts' tooltips carry them.
@@ -613,9 +627,12 @@ void TransportPanel::showOverflowMenu() {
         extensionIds.add(source.id);
     }
 
-    if (!layout_.loopBackVisible) {
+    if (!layout_.loopVisible) {
         menu.addSeparator();
         menu.addItem(IdLoop, "Loop", true, isLooping);
+    }
+    if (anyTrackInSession_ && layout_.backToArrangement.isEmpty()) {
+        menu.addSeparator();
         menu.addItem(IdBackToArr, "Back to Arrangement");
     }
     if (!layout_.punchVisible) {
@@ -714,13 +731,7 @@ void TransportPanel::syncExtensionButtons() {
             entry.button =
                 std::make_unique<SvgButton>(source.id, icon.toRawUTF8(), icon.getNumBytesAsUTF8());
             auto& button = *entry.button;
-            button.setNormalColor(ActiveTheme::TEXT_SECONDARY);
-            button.setHoverColor(ActiveTheme::TEXT_PRIMARY);
-            button.setPressedColor(ActiveTheme::ACCENT_PRIMARY);
-            button.setNormalBackgroundColor(ActiveTheme::TRANSPORT_TILE);
-            button.setHoverBackgroundColor(ActiveTheme::TRANSPORT_TILE);
-            button.setBorderColor(ActiveTheme::TRANSPORT_WELL_BORDER);
-            button.setBorderThickness(1.0f);
+            styleTileButton(button);
             button.onClick = [this, id = source.id] {
                 const auto* registered = TransportExtensions::getInstance().find(id);
                 for (const auto& placed : extensionButtons_)
@@ -737,6 +748,16 @@ void TransportPanel::syncExtensionButtons() {
             removeChildComponent(dropped.button.get());
     extensionButtons_ = std::move(next);
     resized();
+}
+
+void TransportPanel::styleTileButton(SvgButton& button) {
+    button.setNormalColor(ActiveTheme::TEXT_SECONDARY);
+    button.setHoverColor(ActiveTheme::TEXT_PRIMARY);
+    button.setPressedColor(ActiveTheme::ACCENT_PRIMARY);
+    button.setNormalBackgroundColor(ActiveTheme::TRANSPORT_TILE);
+    button.setHoverBackgroundColor(ActiveTheme::TRANSPORT_TILE);
+    button.setBorderColor(ActiveTheme::TRANSPORT_WELL_BORDER);
+    button.setBorderThickness(1.0f);
 }
 
 void TransportPanel::changeListenerCallback(juce::ChangeBroadcaster*) {
@@ -911,7 +932,21 @@ void TransportPanel::setupTransportButtons() {
         if (onBackToArrangement)
             onBackToArrangement();
     };
-    addAndMakeVisible(*backToArrangementButton);
+    backToArrangementButton->setActive(true);
+    backToArrangementButton->setTooltip(tr("transport.back_to_arrangement.tooltip"));
+    addChildComponent(*backToArrangementButton);
+
+    aiConsoleButton = std::make_unique<SvgButton>("AIConsole", BinaryData::aisounddesigner_svg,
+                                                  BinaryData::aisounddesigner_svgSize);
+    styleTileButton(*aiConsoleButton);
+    aiConsoleButton->setActiveColor(ActiveTheme::TEXT_BRIGHT);
+    aiConsoleButton->setActiveBackgroundColor(ActiveTheme::ACCENT_PRIMARY);
+    aiConsoleButton->setTooltip(tr("transport.ai_console.tooltip"));
+    aiConsoleButton->onClick = [this]() {
+        if (onAIConsole)
+            onAIConsole();
+    };
+    addAndMakeVisible(*aiConsoleButton);
 
     // QWERTY MIDI keyboard toggle
     qwertyKeyboardButton = std::make_unique<SvgButton>(
@@ -1589,7 +1624,19 @@ void TransportPanel::refitTimecodes() {
 }
 
 void TransportPanel::setAnyTrackInSessionMode(bool anyInSession) {
-    backToArrangementButton->setActive(anyInSession);
+    anyTrackInSession_ = anyInSession;
+    updateBackToArrangement();
+}
+
+void TransportPanel::setAIConsoleAvailable(bool available) {
+    if (aiConsoleAvailable_ == available)
+        return;
+    aiConsoleAvailable_ = available;
+    resized();
+}
+
+void TransportPanel::setAIConsoleOpen(bool open) {
+    aiConsoleButton->setActive(open);
 }
 
 void TransportPanel::lookAndFeelChanged() {

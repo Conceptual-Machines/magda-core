@@ -83,6 +83,10 @@ class PanelContent : public juce::Component {
      */
     virtual void onPanelExpanded() {}
 
+    /** @brief Set by a host that closes on Esc. The content calls it for an Esc it has no use for;
+     *  returns whether the host took it. */
+    std::function<bool()> onUnusedEscape;
+
     /**
      * @brief Whether this content wants the parent panel to show a header bar
      */

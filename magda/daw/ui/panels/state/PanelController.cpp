@@ -124,6 +124,59 @@ bool moveTab(PanelState& from, PanelState& to, PanelContentType type, int insert
     return true;
 }
 
+namespace {
+
+/// Keeps the front tab in front; when that is the one erased, a neighbour takes its place.
+void eraseTab(PanelState& panel, PanelContentType type) {
+    const auto front = panel.getActiveContentType();
+    std::erase(panel.tabs, type);
+    const int last = std::max(static_cast<int>(panel.tabs.size()) - 1, 0);
+    panel.activeTabIndex =
+        front == type ? std::min(panel.activeTabIndex, last) : panel.getTabIndex(front);
+}
+
+/// Refill an emptied side panel with a tab whose default place it is, or any the other can spare.
+void refillSidePanel(PanelState& empty, PanelState& other) {
+    const auto defaults = getDefaultPanelStates();
+    const auto& home = defaults.getPanel(empty.location).tabs;
+    const auto wanted = std::ranges::find_if(
+        home, [&other](PanelContentType type) { return other.hasContentType(type); });
+    if (other.tabs.size() > 1)
+        moveTab(other, empty, wanted != home.end() ? *wanted : other.tabs.back());
+}
+
+}  // namespace
+
+std::optional<PanelLocation> removeSideTab(AllPanelStates& states, PanelContentType type) {
+    for (const auto location : {PanelLocation::Left, PanelLocation::Right}) {
+        auto& panel = states.getPanel(location);
+        if (!panel.hasContentType(type))
+            continue;
+        eraseTab(panel, type);
+        if (panel.tabs.empty())
+            refillSidePanel(panel,
+                            states.getPanel(location == PanelLocation::Left ? PanelLocation::Right
+                                                                            : PanelLocation::Left));
+        return location;
+    }
+    return std::nullopt;
+}
+
+void addSideTab(AllPanelStates& states, PanelContentType type, PanelLocation preferred) {
+    auto& left = states.leftPanel;
+    auto& right = states.rightPanel;
+    if (left.hasContentType(type) || right.hasContentType(type))
+        return;
+    auto& first = preferred == PanelLocation::Left ? left : right;
+    auto& second = preferred == PanelLocation::Left ? right : left;
+    for (auto* panel : {&first, &second}) {
+        if (static_cast<int>(panel->tabs.size()) < kMaxPanelTabs) {
+            panel->tabs.push_back(type);
+            return;
+        }
+    }
+}
+
 void applyPersistedActiveTab(PanelState& panel, const std::string& savedActiveTab) {
     if (savedActiveTab.empty())
         return;
@@ -160,6 +213,38 @@ void PanelController::restoreFromConfig() {
     // until the user next selects something.
     applyPersistedActiveTab(state_.leftPanel, config.getLeftPanelTabs().activeTab);
     applyPersistedActiveTab(state_.rightPanel, config.getRightPanelTabs().activeTab);
+
+    applyAIConsoleMode();
+}
+
+void PanelController::applyAIConsoleMode() {
+    auto& config = magda::Config::getInstance();
+    if (config.getAIConsoleMode() == magda::AIConsoleMode::Docked) {
+        addSideTab(state_, PanelContentType::AIChatConsole,
+                   config.getAIConsoleDock() == "left" ? PanelLocation::Left
+                                                       : PanelLocation::Right);
+        return;
+    }
+    // The saved layout names its last panel only while the console is docked.
+    const auto consoleId = getContentTypeId(PanelContentType::AIChatConsole).toStdString();
+    if (std::ranges::contains(config.getLeftPanelTabs().tabOrder, consoleId))
+        config.setAIConsoleDock("left");
+    else if (std::ranges::contains(config.getRightPanelTabs().tabOrder, consoleId))
+        config.setAIConsoleDock("right");
+    removeSideTab(state_, PanelContentType::AIChatConsole);
+}
+
+void PanelController::syncAIConsoleTab() {
+    applyAIConsoleMode();
+    notifyPanelChanged(PanelLocation::Left);
+    notifyPanelChanged(PanelLocation::Right);
+}
+
+std::optional<PanelLocation> PanelController::sidePanelWith(PanelContentType type) const {
+    for (const auto location : {PanelLocation::Left, PanelLocation::Right})
+        if (state_.getPanel(location).hasContentType(type))
+            return location;
+    return std::nullopt;
 }
 
 void PanelController::persistToConfig(PanelLocation location) {
@@ -422,6 +507,7 @@ void PanelController::handleMoveTab(const MoveTabEvent& event) {
 
 void PanelController::handleResetToDefaults(const ResetPanelsToDefaultEvent& /*event*/) {
     state_ = getDefaultPanelStates();
+    applyAIConsoleMode();
     notifyPanelChanged(PanelLocation::Left);
     notifyPanelChanged(PanelLocation::Right);
     notifyPanelChanged(PanelLocation::Bottom);

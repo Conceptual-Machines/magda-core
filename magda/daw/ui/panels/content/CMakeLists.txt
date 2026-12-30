@@ -30,6 +30,7 @@ target_sources(magda_daw_app PRIVATE
     VersionsContent.cpp
     PanelContent.hpp
     PanelContentFactory.hpp
+    PanelContentHost.hpp
     PluginBrowserContent.hpp
     PluginBrowserOrder.hpp
     PluginBrowserIcons.hpp

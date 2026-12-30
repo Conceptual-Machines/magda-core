@@ -1155,6 +1155,7 @@ target_sources(magda_juce_tests PRIVATE
     ui/test_clip_file_import_juce.cpp
     # Mods and macros panels and folded inspector sections start hidden
     ui/test_panel_defaults_juce.cpp
+    ui/test_panel_content_host_juce.cpp
     # Files dropped straight onto a Drum Grid track (#2172)
     ui/test_drum_grid_file_drop_juce.cpp
     # Dragging a drum note's edge commits what the drag previews

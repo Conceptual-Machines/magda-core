@@ -42,6 +42,7 @@
 #include "../../../core/ParameterUtils.hpp"
 #include "../../../core/PresetManager.hpp"
 #include "../../../core/SelectionManager.hpp"
+#include "../../../core/StringTable.hpp"
 #include "../../../core/TrackManager.hpp"
 #include "../../../core/aliases/AliasRegistry.hpp"
 #include "../../../core/aliases/ParamNameNormalize.hpp"
@@ -1096,7 +1097,7 @@ void AIChatConsoleContent::RequestThread::run() {
             safeThis->processing_ = false;
             safeThis->chatHistory_.setActivity({});
             safeThis->restoreSendIcon();
-            safeThis->inputBox_->grabKeyboardFocus();
+            safeThis->refocusInput();
             juce::MouseCursor::hideWaitCursor();
         });
 }
@@ -1247,6 +1248,24 @@ AIChatConsoleContent::AIChatConsoleContent() {
         juce::SystemClipboard::copyTextToClipboard(chatHistory_.getPlainText());
     };
     addAndMakeVisible(copyButton_);
+
+    dockButton_ = std::make_unique<magda::SvgButton>("Dock", BinaryData::open_in_new_svg,
+                                                     BinaryData::open_in_new_svgSize);
+    dockButton_->setNormalColor(ActiveTheme::TEXT_SECONDARY);
+    dockButton_->setHoverColor(ActiveTheme::TEXT_PRIMARY);
+    dockButton_->setIconPadding(4.0f);
+    dockButton_->onClick = [] {
+        // Deferred: the change reparents the console, and its button is still in its own click.
+        juce::MessageManager::callAsync([] {
+            auto& config = magda::Config::getInstance();
+            config.setAIConsoleMode(config.getAIConsoleMode() == magda::AIConsoleMode::Docked
+                                        ? magda::AIConsoleMode::Floating
+                                        : magda::AIConsoleMode::Docked);
+            config.save();
+        });
+    };
+    addAndMakeVisible(*dockButton_);
+    updateDockButton();
 
     // Config status bar
     configStatusLabel_.setFont(FontManager::getInstance().getMonoFont(10.0f));
@@ -1538,8 +1557,15 @@ void AIChatConsoleContent::cancelRequest() {
 
     appendToChat("[cancelled]\n");
     inputBox_->setEnabled(true);
-    inputBox_->grabKeyboardFocus();
+    refocusInput();
     restoreSendIcon();
+}
+
+// A request can end while the user works in another window, or with the console hidden.
+void AIChatConsoleContent::refocusInput() {
+    const auto* peer = getPeer();
+    if (isShowing() && peer != nullptr && peer->isFocused())
+        inputBox_->grabKeyboardFocus();
 }
 
 void AIChatConsoleContent::restoreSendIcon() {
@@ -1763,9 +1789,11 @@ void AIChatConsoleContent::paintKeyHints(juce::Graphics& g) const {
 void AIChatConsoleContent::resized() {
     auto bounds = getLocalBounds();
 
-    // Header: MAGDA, the model chip (opens AI settings), copy and clear.
+    // Header: MAGDA, the model chip (opens AI settings), clear, copy and dock.
     headerBounds_ = bounds.removeFromTop(40);
     auto header = headerBounds_.reduced(12, 8);
+    dockButton_->setBounds(header.removeFromRight(24));
+    header.removeFromRight(4);
     copyButton_.setBounds(header.removeFromRight(24));
     header.removeFromRight(4);
     clearButton_.setBounds(header.removeFromRight(24));
@@ -1871,6 +1899,22 @@ void AIChatConsoleContent::resetForProjectBoundary() {
 
 void AIChatConsoleContent::configChanged() {
     updateConfigStatus();
+    updateDockButton();
+}
+
+void AIChatConsoleContent::updateDockButton() {
+    const auto mode = magda::Config::getInstance().getAIConsoleMode();
+    if (dockButtonMode_ == mode)
+        return;
+    dockButtonMode_ = mode;
+    if (mode == magda::AIConsoleMode::Docked) {
+        dockButton_->updateSvgData(BinaryData::open_in_new_svg, BinaryData::open_in_new_svgSize);
+        dockButton_->setTooltip(magda::tr("ai_console.undock.tooltip"));
+    } else {
+        dockButton_->updateSvgData(BinaryData::iconpanelrightopenboldm_svg,
+                                   BinaryData::iconpanelrightopenboldm_svgSize);
+        dockButton_->setTooltip(magda::tr("ai_console.dock.tooltip"));
+    }
 }
 
 void AIChatConsoleContent::viewModeChanged(magda::ViewMode mode, const magda::AudioEngineProfile&) {
@@ -2543,10 +2587,14 @@ void AIChatConsoleContent::showAutocomplete(const juce::String& filter) {
         return;
     }
 
-    // Position above the input box
-    int popupHeight = autocompletePopup_->getHeight();
-    autocompletePopup_->setBounds(inputBounds.getX(), inputBounds.getY() - popupHeight, popupWidth,
-                                  popupHeight);
+    placeAutocomplete();
+}
+
+// Above the input box, and no taller than the room there.
+void AIChatConsoleContent::placeAutocomplete() {
+    const auto input = inputBox_->getBounds();
+    const int height = juce::jmin(autocompletePopup_->getHeight(), input.getY());
+    autocompletePopup_->setBounds(input.getX(), input.getY() - height, input.getWidth(), height);
     autocompletePopup_->setVisible(true);
     autocompletePopup_->toFront(false);
 }
@@ -2612,11 +2660,7 @@ void AIChatConsoleContent::showParamAutocomplete(const juce::String& pluginAlias
         return;
     }
 
-    int popupHeight = autocompletePopup_->getHeight();
-    autocompletePopup_->setBounds(inputBounds.getX(), inputBounds.getY() - popupHeight, popupWidth,
-                                  popupHeight);
-    autocompletePopup_->setVisible(true);
-    autocompletePopup_->toFront(false);
+    placeAutocomplete();
 }
 
 void AIChatConsoleContent::insertParamAlias(const juce::String& pluginAlias,
@@ -2694,7 +2738,7 @@ bool AIChatConsoleContent::keyPressed(const juce::KeyPress& key, juce::Component
             hideAutocomplete();
             return true;
         }
-        return false;
+        return onUnusedEscape != nullptr && onUnusedEscape();
     }
 
     // Enter (no shift) — accept the autocomplete entry if visible, otherwise
@@ -3084,11 +3128,7 @@ void AIChatConsoleContent::showSlashAutocomplete(const juce::String& filter) {
         return;
     }
 
-    int popupHeight = autocompletePopup_->getHeight();
-    autocompletePopup_->setBounds(inputBounds.getX(), inputBounds.getY() - popupHeight, popupWidth,
-                                  popupHeight);
-    autocompletePopup_->setVisible(true);
-    autocompletePopup_->toFront(false);
+    placeAutocomplete();
 }
 
 void AIChatConsoleContent::insertSlashCommand(const juce::String& command) {

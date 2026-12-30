@@ -74,6 +74,9 @@ struct RemoteApiSwitches {
  */
 RemoteApiSwitches remoteApiSwitchesFrom(const juce::var& remoteApiObject);
 
+/// Where the AI console lives (#3834). Off hides every way in to it.
+enum class AIConsoleMode { Floating, Docked, Off };
+
 class Config {
   public:
     static Config& getInstance();
@@ -272,6 +275,29 @@ class Config {
     }
     void setBottomPanelTabs(PanelTabsConfig tabs) {
         bottomPanelTabs = std::move(tabs);
+    }
+
+    AIConsoleMode getAIConsoleMode() const {
+        return aiConsoleMode;
+    }
+    void setAIConsoleMode(AIConsoleMode mode) {
+        aiConsoleMode = mode;
+    }
+
+    /// The side panel that last held the docked AI console, by its panelTabs key.
+    const std::string& getAIConsoleDock() const {
+        return aiConsoleDock;
+    }
+    void setAIConsoleDock(std::string panel) {
+        aiConsoleDock = panel == "left" ? "left" : "right";
+    }
+
+    /// The floating AI console's bounds as juce::Rectangle writes them; empty until it has opened.
+    const std::string& getAIConsoleBounds() const {
+        return aiConsoleBounds;
+    }
+    void setAIConsoleBounds(std::string bounds) {
+        aiConsoleBounds = std::move(bounds);
     }
 
     // Track-height presets behind the arranger's S / M / L buttons (#2066)
@@ -1700,6 +1726,10 @@ class Config {
     PanelTabsConfig leftPanelTabs;
     PanelTabsConfig rightPanelTabs;
     PanelTabsConfig bottomPanelTabs;
+
+    AIConsoleMode aiConsoleMode = AIConsoleMode::Floating;
+    std::string aiConsoleDock = "right";
+    std::string aiConsoleBounds;
 
     // Track deletion settings
     bool confirmTrackDelete = true;  // Show confirmation dialog before deleting a track

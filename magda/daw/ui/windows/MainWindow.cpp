@@ -50,6 +50,7 @@
 #include "../views/MainView.hpp"
 #include "../views/MixerView.hpp"
 #include "../views/SessionView.hpp"
+#include "AIConsoleHost.hpp"
 #include "AppShortcuts.hpp"
 #include "CpuLoadWindow.hpp"
 #include "FloatingWindows.hpp"
@@ -1098,6 +1099,7 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
     setupViewModeListener();
     setupAudioEngineCallbacks(externalEngine);
     setupLoadingOverlay();
+    setupAIConsole();
 
     // Sync persisted collapse state to PanelController so TabbedPanel UI matches
     // Note: LeftPanel uses PanelLocation::Right and RightPanel uses PanelLocation::Left
@@ -1145,6 +1147,39 @@ MainWindow::MainComponent::MainComponent(AudioEngine* externalEngine) {
     // Select master channel by default so the inspector isn't empty on startup
     SelectionManager::getInstance().selectTrack(MASTER_TRACK_ID);
     juce::Logger::writeToLog("[MainComponent] Constructor complete");
+}
+
+void MainWindow::MainComponent::setupAIConsole() {
+    using daw::ui::PanelLocation;
+    // LeftPanel is PanelLocation::Right and RightPanel is PanelLocation::Left.
+    const auto shownFlag = [this](PanelLocation location) -> bool& {
+        return location == PanelLocation::Right ? leftPanelVisible : rightPanelVisible;
+    };
+    daw::ui::AIConsoleHost::SidePanels panels;
+    panels.at = [this](PanelLocation location) -> daw::ui::TabbedPanel& {
+        if (location == PanelLocation::Right)
+            return *leftPanel;
+        return *rightPanel;
+    };
+    panels.isShown = shownFlag;
+    panels.show = [this, shownFlag](PanelLocation location) {
+        if (shownFlag(location))
+            return;
+        shownFlag(location) = true;
+        resized();
+        selectionTypeChanged(SelectionManager::getInstance().getSelectionType());
+    };
+
+    aiConsole_ = std::make_unique<daw::ui::AIConsoleHost>(std::move(panels));
+    const auto showButton = [this](AIConsoleMode mode) {
+        transportPanel->setAIConsoleAvailable(mode != AIConsoleMode::Off);
+        commandManager.commandStatusChanged();
+    };
+    aiConsole_->onModeChanged = showButton;
+    aiConsole_->onOpenChanged = [this](bool open) { transportPanel->setAIConsoleOpen(open); };
+    transportPanel->onAIConsole = [this] { aiConsole_->toggle(); };
+    showButton(Config::getInstance().getAIConsoleMode());
+    aiConsole_->refresh();
 }
 
 void MainWindow::MainComponent::setupResizeHandles() {
@@ -1610,6 +1645,7 @@ MainWindow::MainComponent::~MainComponent() {
     SettingsWindow::setContext(nullptr, nullptr);
     focusTracker_.reset();
     cpuLoadWindow_.reset();
+    aiConsole_.reset();
 
     // The stem service outlives us (static singleton); drop its reference to
     // this before members die.
@@ -1773,6 +1809,9 @@ void MainWindow::MainComponent::resized() {
         const juce::ScopedValueSetter<bool> once(relayingOut_, true);
         resized();
     }
+
+    if (aiConsole_ != nullptr)
+        aiConsole_->refresh();
 }
 
 void MainWindow::MainComponent::toggleCapturePanel() {
