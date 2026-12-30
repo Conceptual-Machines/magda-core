@@ -34,6 +34,10 @@ const char* toString(Topic topic) {
             return "automation";
         case Topic::Jobs:
             return "jobs";
+        case Topic::Focused:
+            return "focused";
+        case Topic::View:
+            return "view";
         case Topic::Meters:
             return "meters";
         case Topic::Playhead:
@@ -48,7 +52,7 @@ bool isContinuousTopic(Topic topic) {
 
 bool isContentTopic(Topic topic) {
     return !isContinuousTopic(topic) && topic != Topic::Selection && topic != Topic::Transport &&
-           topic != Topic::Jobs;
+           topic != Topic::Jobs && topic != Topic::Focused && topic != Topic::View;
 }
 
 std::optional<Topic> parseTopic(juce::StringRef topic) {

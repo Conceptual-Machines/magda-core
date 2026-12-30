@@ -397,6 +397,9 @@ void OscFeedbackProjector::onChanges(const std::vector<remote::ChangeSource::Cha
                 macrosDirty_ = true;
                 bindingsDirty_ = true;
                 break;
+            case remote::Topic::Focused:
+                macrosDirty_ = true;
+                break;
             case remote::Topic::Selection:
                 // Which device is focused is a selection, and the focused macros
                 // are addressed by focus rather than by identity.
@@ -439,6 +442,7 @@ void OscFeedbackProjector::onChanges(const std::vector<remote::ChangeSource::Cha
                 scheduleSession(withTracks ? kSessionDelayTicks : 0);
                 break;
             case remote::Topic::Jobs:
+            case remote::Topic::View:
             case remote::Topic::Meters:
             case remote::Topic::Playhead:
                 break;

@@ -5,11 +5,12 @@
 
 #include <functional>
 
+#include "../core/ViewModeController.hpp"
 #include "view_api.hpp"
 
 namespace magda {
 
-/** @brief ViewApi over hooks the main window installs; empty until it does. */
+/** @brief ViewApi over ViewModeController and the image hooks the main window installs. */
 class ViewApiLive : public ViewApi {
   public:
     using TimelineFn = std::function<std::optional<TimelineImage>(const TimelineImageRequest&)>;
@@ -32,6 +33,17 @@ class ViewApiLive : public ViewApi {
     }
     std::optional<ClipImage> clipImage(const ClipImageRequest& request) override {
         return clipImage_ ? clipImage_(request) : std::nullopt;
+    }
+
+    ViewMode viewMode() const override {
+        return ViewModeController::getInstance().getViewMode();
+    }
+    bool setViewMode(ViewMode mode) override {
+        auto& controller = ViewModeController::getInstance();
+        if (!controller.canSwitchTo(mode))
+            return false;
+        controller.setViewMode(mode);
+        return true;
     }
 
   private:

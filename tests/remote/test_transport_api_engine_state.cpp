@@ -229,3 +229,16 @@ TEST_CASE("The engine's reason for refusing Record reaches the transport",
     transport.setEngineState(std::move(state));
     CHECK(transport.recordingBlocker() == "No track is armed for recording.");
 }
+
+TEST_CASE("The metronome reads the engine and writes through its dispatcher",
+          "[remote][transport]") {
+    magda::TransportApiLive transport;
+    transport.setMetronomeEnabled(true);
+    CHECK_FALSE(transport.isMetronomeEnabled());
+
+    bool metronome = false;
+    transport.setEngineState({.metronome = [&] { return metronome; }});
+    transport.setMetronomeDispatcher([&](bool enabled) { metronome = enabled; });
+    transport.setMetronomeEnabled(true);
+    CHECK(transport.isMetronomeEnabled());
+}

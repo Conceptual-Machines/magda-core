@@ -6,6 +6,7 @@
 #include "../core/SelectionManager.hpp"
 #include "../core/TrackManager.hpp"
 #include "../core/UndoManager.hpp"
+#include "../core/ViewModeController.hpp"
 #include "../project/ProjectManager.hpp"
 #include "remote_model_bridge.hpp"
 #include "remote_service.hpp"
@@ -36,6 +37,7 @@ class ModelChangeBridge::Impl final : public TrackManagerListener,
                                       public ClipManagerListener,
                                       public AutomationManagerListener,
                                       public SelectionManagerListener,
+                                      public ViewModeListener,
                                       public ProjectManagerListener {
   public:
     explicit Impl(RemoteApiService& service, TransportApi* transport)
@@ -51,6 +53,7 @@ class ModelChangeBridge::Impl final : public TrackManagerListener,
         ClipManager::getInstance().addListener(this);
         AutomationManager::getInstance().addListener(this);
         SelectionManager::getInstance().addListener(this);
+        ViewModeController::getInstance().addListener(this);
         UndoManager::getInstance().setStampSource([this] { return service_.noteUndoStep(); });
         UndoManager::getInstance().setHistoryObserver(
             [this](const UndoManager::HistoryEvent& event) { service_.edits().record(event); });
@@ -71,6 +74,7 @@ class ModelChangeBridge::Impl final : public TrackManagerListener,
             transport_->removeStateListener(transportListener_);
         UndoManager::getInstance().setHistoryObserver({});
         UndoManager::getInstance().setStampSource({});
+        ViewModeController::getInstance().removeListener(this);
         SelectionManager::getInstance().removeListener(this);
         AutomationManager::getInstance().removeListener(this);
         ClipManager::getInstance().removeListener(this);
@@ -100,19 +104,19 @@ class ModelChangeBridge::Impl final : public TrackManagerListener,
             service_.noteModelChanged(Topic::Tracks);
     }
     void trackSelectionChanged(TrackId) override {
-        service_.noteModelChanged(Topic::Selection);
+        selectionChanged();
     }
     void trackDevicesChanged(TrackId) override {
-        service_.noteModelChanged(Topic::Devices);
+        service_.noteModelChanged({Topic::Devices, Topic::Focused});
     }
     void deviceModifiersChanged(TrackId) override {
-        service_.noteModelChanged(Topic::Devices);
+        service_.noteModelChanged({Topic::Devices, Topic::Focused});
     }
     void modulationNamesChanged(TrackId) override {
-        service_.noteModelChanged(Topic::Devices);
+        service_.noteModelChanged({Topic::Devices, Topic::Focused});
     }
     void devicePropertyChanged(const ChainNodePath&) override {
-        service_.noteModelChanged(Topic::Devices);
+        service_.noteModelChanged({Topic::Devices, Topic::Focused});
     }
     void deviceAdded(const ChainNodePath&, const DeviceInfo&) override {
         service_.noteModelChanged(Topic::Devices);
@@ -122,6 +126,7 @@ class ModelChangeBridge::Impl final : public TrackManagerListener,
     }
     void macroValueChanged(TrackId, ChainScope, int, int, float) override {
         service_.noteModelActivity(Topic::Devices);
+        service_.noteModelActivity(Topic::Focused);
     }
     void modParameterChanged(TrackId, const ChainNodePath&, ModId, int, float) override {
         service_.noteModelActivity(Topic::Devices);
@@ -190,25 +195,31 @@ class ModelChangeBridge::Impl final : public TrackManagerListener,
     // ---- SelectionManagerListener ---------------------------------------
 
     void selectionTypeChanged(SelectionType) override {
-        service_.noteModelChanged(Topic::Selection);
+        selectionChanged();
     }
     void multiTrackSelectionChanged(const std::unordered_set<TrackId>&) override {
-        service_.noteModelChanged(Topic::Selection);
+        selectionChanged();
     }
     void multiClipSelectionChanged(const std::unordered_set<ClipId>&) override {
-        service_.noteModelChanged(Topic::Selection);
+        selectionChanged();
     }
     void noteSelectionChanged(const NoteSelection&) override {
-        service_.noteModelChanged(Topic::Selection);
+        selectionChanged();
     }
     void chainNodeSelectionChanged(const ChainNodePath&) override {
-        service_.noteModelChanged(Topic::Selection);
+        selectionChanged();
     }
     void automationLaneSelectionChanged(const AutomationLaneSelection&) override {
-        service_.noteModelChanged(Topic::Selection);
+        selectionChanged();
     }
     void automationClipSelectionChanged(const AutomationClipSelection&) override {
-        service_.noteModelChanged(Topic::Selection);
+        selectionChanged();
+    }
+
+    // ---- ViewModeListener -----------------------------------------------
+
+    void viewModeChanged(ViewMode, const AudioEngineProfile&) override {
+        service_.noteModelActivity(Topic::View);
     }
 
     // ---- ProjectManagerListener -----------------------------------------
@@ -242,6 +253,11 @@ class ModelChangeBridge::Impl final : public TrackManagerListener,
     }
 
   private:
+    /// The focused device is the selected chain node, which `selection.get` does not carry.
+    void selectionChanged() {
+        service_.noteModelChanged({Topic::Selection, Topic::Focused});
+    }
+
     RemoteApiService& service_;
     TransportApi* transport_ = nullptr;
     int transportListener_ = 0;

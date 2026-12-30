@@ -612,6 +612,7 @@ struct TransportDto {
     bool recording = false;
     bool loopEnabled = false;
     double positionBeats = 0.0;
+    bool metronomeEnabled = false;
 
     bool operator==(const TransportDto&) const = default;
 };

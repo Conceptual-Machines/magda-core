@@ -3095,3 +3095,18 @@ TEST_CASE("An agent write skips a control the user is holding (#3489)", "[remote
         REQUIRE(run(service, "tracks.update", object({{"trackId", 7}, {"volume", 0.5}})).ok);
     }
 }
+
+TEST_CASE("transport.setMetronomeEnabled answers with the metronome's state",
+          "[remote][service][transport]") {
+    const MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    RemoteApiService service(api);
+
+    CHECK_FALSE(
+        static_cast<bool>(run(service, "transport.get", emptyInput()).result["metronomeEnabled"]));
+    const auto response =
+        run(service, "transport.setMetronomeEnabled", object({{"enabled", true}}));
+    REQUIRE(response.ok);
+    CHECK(static_cast<bool>(response.result["metronomeEnabled"]));
+    CHECK(api.transport_.metronomeEnabled);
+}

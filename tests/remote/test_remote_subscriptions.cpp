@@ -1238,3 +1238,27 @@ TEST_CASE("Several refusals in one flush are one flush", "[remote][subscriptions
     REQUIRE(recorder.disconnects == 0);
     REQUIRE(hub.clientCount() == 1);
 }
+
+TEST_CASE("Focusing another device is a focused event and not a selection one",
+          "[remote][subscriptions][focused]") {
+    MessageThreadRelaxation relaxation;
+    MockMagdaApi api;
+    api.focused_.focused = true;
+    api.focused_.focusedName = "Filter";
+    RemoteApiService service(api);
+    Recorder recorder;
+    SubscriptionHub hub(api, service);
+    const auto client = hub.addClient(recorder.sink(), recorder.disconnect());
+    const auto response = subscribe(hub, client, {"selection", "focused"});
+    REQUIRE(response.result["snapshots"][1]["payload"]["name"].toString() == "Filter");
+
+    api.focused_.focusedName = "Delay";
+    service.noteModelChanged({Topic::Selection, Topic::Focused});
+    service.changes().flush();
+
+    CHECK(recorder.forTopic(Topic::Selection).empty());
+    const auto focused = recorder.forTopic(Topic::Focused);
+    REQUIRE(focused.size() == 1);
+    CHECK(focused[0].type == SubscriptionEvent::Type::Delta);
+    CHECK(focused[0].payload["name"].toString() == "Delay");
+}
