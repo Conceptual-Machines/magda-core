@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <ranges>
+#include <utility>
 
 #include "../../core/ClipManager.hpp"
 #include "../../core/GridDivision.hpp"
@@ -894,11 +895,12 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
     auto changes = normalizedTimeSignatureChanges(e.changes);
     // The engine follows the project itself.
     ProjectManager::getInstance().setTimeSignatureChanges(changes);
+    // An edit from elsewhere ends a drag, even one that leaves what the drag was showing.
+    const bool wasMoving = std::exchange(state.tempo.movingChangeBar, 0) != 0;
     if (changes == state.tempo.timeSignatureChanges)
-        return ChangeFlags::None;
+        return wasMoving ? ChangeFlags::Tempo : ChangeFlags::None;
 
     state.tempo.timeSignatureChanges = std::move(changes);
-    state.tempo.movingChangeBar = 0;  // An edit from elsewhere ends a drag.
     return ChangeFlags::Tempo | refitTimelineLength();
 }
 

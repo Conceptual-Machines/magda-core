@@ -315,12 +315,20 @@ class TimeSignatureGridTests final : public juce::UnitTest {
             expect(!editor.isVisible(), "opening a project closes the editor");
         }
 
+        beginTest("The editor stays in view when its bar starts off screen");
+        {
+            EditableRuler ruler(changes);
+            ruler.view.scrollToBar(5, 200.0);
+            ruler.view.ruler.editTimeSignatureAt(4);
+            expect(ruler.view.ruler.getLocalBounds().contains(ruler.editor().getBounds()));
+        }
+
         beginTest("Undoing during a drag ends it");
         {
             EditableRuler ruler(changes);
             auto& view = ruler.view;
-            // Bar 4 at beat 12, and bar 3's change back at beat 8 once this is undone.
-            view.ruler.onTimeSignatureChangesEdited({{4, 7, 8}, {6, 4, 4}});
+            // Bar 4 is at beat 12. Dragged to beat 8 it shows what undoing brings back.
+            view.ruler.onTimeSignatureChangesEdited({{4, 7, 8}, {5, 4, 4}});
             view.ruler.mouseDown(ruler.mouse(12.0, 12.0));
             view.ruler.mouseDrag(ruler.mouse(12.0, 8.0));
             expect(undo.undo());

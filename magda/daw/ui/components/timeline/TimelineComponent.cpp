@@ -196,10 +196,12 @@ void TimelineComponent::timelineStateChanged(const TimelineState& state, ChangeF
         if (signatures != timeSignatures_ || hasFlag(changes, ChangeFlags::Project)) {
             ++changesRevision_;
             closeSignatureEditor();
-            if (state.tempo.movingChangeBar == 0) {
+            if (!isDraggingChange_)
                 pressedChangeBar_ = 0;
-                isDraggingChange_ = false;
-            }
+        }
+        if (isDraggingChange_ && state.tempo.movingChangeBar == 0) {
+            pressedChangeBar_ = 0;
+            isDraggingChange_ = false;
         }
         timeSignatures_ = std::move(signatures);
         needsRepaint = true;
@@ -1605,7 +1607,9 @@ void TimelineComponent::placeSignatureEditor() {
     const auto tag =
         signatureTagBounds({.startBeat = timeSignatures_.barStart(bar), .firstBar = bar});
     constexpr int kWidth = 46;
-    signatureEditor_.setBounds(tag.withWidth(kWidth).expanded(0, 1));
+    // The bar can start off screen when the click was further into it.
+    const int x = juce::jlimit(0, juce::jmax(0, getWidth() - kWidth), tag.getX());
+    signatureEditor_.setBounds(tag.withX(x).withWidth(kWidth).expanded(0, 1));
 }
 
 bool TimelineComponent::commitSignatureEditor() {
