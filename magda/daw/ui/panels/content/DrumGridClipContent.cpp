@@ -42,6 +42,7 @@
 #include "ui/components/pianoroll/VelocityReadout.hpp"
 #include "ui/components/timeline/PlayheadStyle.hpp"
 #include "ui/components/timeline/TimeRuler.hpp"
+#include "ui/interaction/SnapBypass.hpp"
 #include "ui/layout/LayoutConfig.hpp"
 #include "ui/state/TimelineController.hpp"
 #include "ui/state/TimelineEvents.hpp"
@@ -184,7 +185,8 @@ class DrumGridClipGrid : public juce::Component,
     std::function<void(magda::ClipId, double, int, double, int)> onNoteAdded;
     std::function<void(magda::ClipId, size_t)> onNoteDeleted;
     std::function<void(magda::ClipId, size_t, double, int)> onNoteMoved;
-    std::function<void(magda::ClipId, size_t, double)> onNoteResized;
+    // clipId, note indices, change in length, from the left edge
+    std::function<void(magda::ClipId, std::vector<size_t>, double, bool)> onNotesResized;
     std::function<void(magda::ClipId, size_t, double, int)> onNoteCopied;
     std::function<void(magda::ClipId, size_t, bool)> onNoteSelected;
     std::function<void(magda::ClipId, std::vector<size_t>)> onNoteSelectionChanged;
@@ -436,7 +438,6 @@ class DrumGridClipGrid : public juce::Component,
         const auto* clip = magda::ClipManager::getInstance().getClip(dragClipId);
         if (!clip)
             return;
-        constexpr double MIN_LENGTH = 1.0 / 16.0;
 
         for (auto& nc : noteComponents_) {
             if (nc.get() == draggedNote || !nc->isSelected())
@@ -447,8 +448,8 @@ class DrumGridClipGrid : public juce::Component,
             if (idx >= clip->midiNotes.size())
                 continue;
             const auto& note = clip->midiNotes[idx];
-            double newLength = juce::jmax(MIN_LENGTH, note.lengthBeats + lengthDelta);
-            updateNotePosition(nc.get(), note.startBeat, note.noteNumber, newLength);
+            const auto resized = magda::resizedMidiNote(note, lengthDelta, false);
+            updateNotePosition(nc.get(), resized.startBeat, note.noteNumber, resized.lengthBeats);
         }
     }
 
@@ -460,8 +461,6 @@ class DrumGridClipGrid : public juce::Component,
         const auto* clip = magda::ClipManager::getInstance().getClip(dragClipId);
         if (!clip)
             return;
-        constexpr double MIN_LENGTH = 1.0 / 16.0;
-        double beatDelta = -lengthDelta;
 
         for (auto& nc : noteComponents_) {
             if (nc.get() == draggedNote || !nc->isSelected())
@@ -472,9 +471,8 @@ class DrumGridClipGrid : public juce::Component,
             if (idx >= clip->midiNotes.size())
                 continue;
             const auto& note = clip->midiNotes[idx];
-            double newLength = juce::jmax(MIN_LENGTH, note.lengthBeats + lengthDelta);
-            double newStart = juce::jmax(0.0, note.startBeat + beatDelta);
-            updateNotePosition(nc.get(), newStart, note.noteNumber, newLength);
+            const auto resized = magda::resizedMidiNote(note, lengthDelta, true);
+            updateNotePosition(nc.get(), resized.startBeat, note.noteNumber, resized.lengthBeats);
         }
     }
 
@@ -704,6 +702,8 @@ class DrumGridClipGrid : public juce::Component,
 
     void modifierKeysChanged(const juce::ModifierKeys& modifiers) override {
         magda::EditToolState::midiEditor().setAltHeld(modifiers.isAltDown());
+        if (pressedMark_ != nullptr)
+            magda::interaction::replayDrag();
     }
 
     void mouseExit(const juce::MouseEvent& e) override {
@@ -1657,9 +1657,17 @@ class DrumGridClipGrid : public juce::Component,
             };
 
             noteComp->onNoteResized = [this](size_t index, double newLength, bool fromStart) {
-                (void)fromStart;
-                if (onNoteResized)
-                    onNoteResized(clipId_, index, newLength);
+                const auto* srcClip = magda::ClipManager::getInstance().getClip(clipId_);
+                if (!srcClip || index >= srcClip->midiNotes.size() || !onNotesResized)
+                    return;
+
+                std::vector<size_t> indices{index};
+                for (const auto& nc : noteComponents_)
+                    if (nc->isSelected() && nc->getNoteIndex() != index)
+                        indices.push_back(nc->getNoteIndex());
+
+                onNotesResized(clipId_, std::move(indices),
+                               newLength - srcClip->midiNotes[index].lengthBeats, fromStart);
             };
 
             noteComp->onNoteDeleted = [this](size_t index) {
@@ -2427,9 +2435,10 @@ DrumGridClipContent::DrumGridClipContent() {
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
     };
 
-    gridComponent_->onNoteResized = [](magda::ClipId clipId, size_t noteIndex, double newLength) {
-        auto cmd = std::make_unique<magda::ResizeMidiNoteCommand>(clipId, noteIndex, newLength);
-        magda::UndoManager::getInstance().executeCommand(std::move(cmd));
+    gridComponent_->onNotesResized = [](magda::ClipId clipId,
+                                        const std::vector<size_t>& noteIndices, double lengthDelta,
+                                        bool fromStart) {
+        magda::resizeMidiNotesWithUndo(clipId, noteIndices, lengthDelta, fromStart);
     };
 
     gridComponent_->onNoteCopied = [](magda::ClipId clipId, size_t noteIndex, double destBeat,

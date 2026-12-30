@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../../interaction/ArrangementHitTester.hpp"
+#include "../../interaction/SnapBypass.hpp"
 #include "../../layout/LayoutConfig.hpp"
 #include "../../state/TimelineController.hpp"
 #include "../../state/TrackRowExtensions.hpp"
@@ -246,7 +247,10 @@ class TrackContentPanel : public juce::Component,
         getGridSpacingBeats;  // Returns current grid spacing in beats (for line stamp tool)
     // Multi-clip drag methods (public for ClipComponent access)
     void startMultiClipDrag(ClipId anchorClipId, const juce::Point<int>& startPos);
-    void updateMultiClipDrag(const juce::Point<int>& currentPos);
+    void updateMultiClipDrag(const juce::Point<int>& currentPos, bool snaps = true);
+    bool isCopyingMultipleClips() const {
+        return isMovingMultipleClips_ && isMultiClipDuplicating_;
+    }
     /// @p keepsOverlap: Cmd at the drop, so what the clips land on is kept (#3664).
     void finishMultiClipDrag(bool keepsOverlap = false);
 
@@ -437,6 +441,7 @@ class TrackContentPanel : public juce::Component,
     bool needsSplitOnFirstDrag_ = false;
     /// The copy-drag modifier turns a selection move into a copy of the selected slice (#3308).
     bool isCopyingSelection_ = false;
+    interaction::SnapBypass snapBypass_;
     void splitClipsAtSelectionBoundaries();
     void captureClipsInTimeSelection();
     void moveClipsWithTimeSelection(double deltaBeats);

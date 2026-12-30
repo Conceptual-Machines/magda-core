@@ -33,6 +33,7 @@ set(TEST_SOURCES
     midi/test_midi_legato.cpp
     midi/test_midi_split_glue.cpp
     midi/test_midi_note_mute.cpp
+    midi/test_midi_note_resize.cpp
     midi/test_midi_key_scale.cpp
     midi/test_midi_offset.cpp
     midi/test_midi_export_range.cpp
@@ -1133,6 +1134,7 @@ target_sources(magda_juce_tests PRIVATE
     clips/test_clip_inspector_juce.cpp
     clips/test_multi_clip_resize_preview_juce.cpp
     clips/test_clip_volume_handle_juce.cpp
+    clips/test_drag_snap_bypass_juce.cpp
     clips/test_clip_paint_juce.cpp
     # The clip span decides what plays, not which notes the piano roll shows.
     ui/test_piano_roll_notes_outside_clip_juce.cpp
@@ -1154,6 +1156,17 @@ target_sources(magda_juce_tests PRIVATE
     ui/test_panel_defaults_juce.cpp
     # Files dropped straight onto a Drum Grid track (#2172)
     ui/test_drum_grid_file_drop_juce.cpp
+    # Dragging a drum note's edge commits what the drag previews
+    ui/test_drum_grid_note_resize_juce.cpp
+    ../magda/daw/ui/panels/content/DrumGridClipContent.cpp
+    ../magda/daw/ui/panels/content/MidiEditorContent.cpp
+    ../magda/daw/ui/components/pianoroll/CCLaneComponent.cpp
+    ../magda/daw/ui/components/pianoroll/MidiDrawerComponent.cpp
+    ../magda/daw/ui/components/pianoroll/MidiTakeLanesComponent.cpp
+    ../magda/daw/ui/components/pianoroll/NoteExpressionLaneComponent.cpp
+    ../magda/daw/ui/components/pianoroll/ProgramChangeLaneComponent.cpp
+    ../magda/daw/ui/components/pianoroll/VelocityLaneComponent.cpp
+    ../magda/daw/ui/components/common/EditorRail.cpp
     ui/test_multiband_curve_view_juce.cpp
     # A released curve point outlives the rebuild its move commits
     ui/test_curve_editor_rebuild_juce.cpp
