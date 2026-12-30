@@ -1521,6 +1521,7 @@ void ClipComponent::captureMultiResizeSnapshots() {
 }
 
 void ClipComponent::mouseDown(const juce::MouseEvent& e) {
+    snapBypass_.press(e.mods);
     const auto* clip = getClipInfo();
     if (!clip) {
         return;
@@ -1997,17 +1998,19 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
     if (isMultiDrag) {
         // Delegate to parent for coordinated multi-clip movement
         if (!isDragging_) {
-            // First drag event - start multi-clip drag
-            parentPanel_->startMultiClipDrag(clipId_,
-                                             e.getEventRelativeTo(parentPanel_).getPosition());
+            // Copy or move is decided here, so Alt held now means copy, not ignore the grid.
+            snapBypass_.press(e.mods);
+            parentPanel_->startMultiClipDrag(
+                clipId_, e.getEventRelativeTo(parentPanel_).getMouseDownPosition());
             isDragging_ = true;
-        } else {
-            // Continue multi-clip drag
-            parentPanel_->updateMultiClipDrag(e.getEventRelativeTo(parentPanel_).getPosition());
         }
+        parentPanel_->updateMultiClipDrag(e.getEventRelativeTo(parentPanel_).getPosition(),
+                                          snapBeatsToGrid && !snapBypass_.update(e.mods));
         updateDragCursor(e.mods);
         return;
     }
+
+    const bool snaps = snapBeatsToGrid && !snapBypass_.update(e.mods);
 
     // Single clip drag logic. Drawn on top while it moves; a click alone keeps the order that
     // plays (#3664).
@@ -2037,7 +2040,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             double finalBeats = rawStartBeats;
 
             // Magnetic snap: if close to grid, snap to it
-            if (snapBeatsToGrid) {
+            if (snaps) {
                 const double snappedBeats = snapBeatsToGrid(rawStartBeats);
                 if (std::abs(snappedBeats - rawStartBeats) * pixelsPerBeat <=
                     SNAP_THRESHOLD_PIXELS) {
@@ -2118,7 +2121,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             const double endBeats = startPlacement.endBeat();
             const double rawStartBeats = juce::jmax(0.0, startPlacement.startBeat + deltaBeats);
             double finalStartBeats = rawStartBeats;
-            if (snapBeatsToGrid) {
+            if (snaps) {
                 const double snappedBeats = snapBeatsToGrid(rawStartBeats);
                 if (std::abs(snappedBeats - rawStartBeats) * pixelsPerBeat <= SNAP_THRESHOLD_PIXELS)
                     finalStartBeats = snappedBeats;
@@ -2202,7 +2205,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             const double beatsPerSecond = tempoBPM / 60.0;
             const double rawEndBeats = startPlacement.endBeat() + deltaBeats;
             double finalEndBeats = rawEndBeats;
-            if (snapBeatsToGrid) {
+            if (snaps) {
                 const double snappedEndBeats = snapBeatsToGrid(rawEndBeats);
                 if (std::abs(snappedEndBeats - rawEndBeats) * pixelsPerBeat <=
                     SNAP_THRESHOLD_PIXELS)
@@ -2269,7 +2272,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             const double rawEndBeats = startPlacement.endBeat() + deltaBeats;
             double finalEndBeats = rawEndBeats;
 
-            if (snapBeatsToGrid) {
+            if (snaps) {
                 const double snappedEndBeats = snapBeatsToGrid(rawEndBeats);
                 if (std::abs(snappedEndBeats - rawEndBeats) * pixelsPerBeat <=
                     SNAP_THRESHOLD_PIXELS) {
@@ -2444,7 +2447,7 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             const double rawStartBeats = juce::jmax(0.0, startPlacement.startBeat + deltaBeats);
             double finalStartBeats = rawStartBeats;
 
-            if (snapBeatsToGrid) {
+            if (snaps) {
                 const double snappedBeats = snapBeatsToGrid(rawStartBeats);
                 if (std::abs(snappedBeats - rawStartBeats) * pixelsPerBeat <=
                     SNAP_THRESHOLD_PIXELS) {
@@ -2581,6 +2584,7 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
         const double commitTempoBPM = parentPanel_ ? parentPanel_->getTempo() : 120.0;
         // Cmd at the drop keeps what the clip lands on, both playing (#3664).
         const bool keepsOverlap = e.mods.isCommandDown();
+        const bool snaps = snapBeatsToGrid && !snapBypass_.update(e.mods);
 
         // SafePointer guard: any commit below can trigger rebuildClipComponents()
         // (overlap resolution, model listeners relayouting the arrangement),
@@ -2592,7 +2596,7 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
         switch (savedDragMode) {
             case DragMode::Move: {
                 double finalStartBeats = previewStartBeats_;
-                if (snapBeatsToGrid)
+                if (snaps)
                     finalStartBeats = snapBeatsToGrid(finalStartBeats);
                 finalStartBeats = juce::jmax(0.0, finalStartBeats);
 
@@ -2663,7 +2667,7 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                 const auto& startPlacement = dragStartClipSnapshot_.placement;
                 const double endBeats = startPlacement.startBeat + startPlacement.lengthBeats;
                 double finalStartBeats = previewStartBeats_;
-                if (snapBeatsToGrid)
+                if (snaps)
                     finalStartBeats = snapBeatsToGrid(finalStartBeats);
                 finalStartBeats = juce::jmax(0.0, finalStartBeats);
                 const double finalLengthBeats =
@@ -2695,7 +2699,7 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                 resizeThrottle_.reset();
                 const double startBeat = dragStartClipSnapshot_.placement.startBeat;
                 double endBeats = startBeat + previewLengthBeats_;
-                if (snapBeatsToGrid)
+                if (snaps)
                     endBeats = snapBeatsToGrid(endBeats);
                 const double finalLengthBeats = juce::jmax(
                     ClipOperations::MIN_CLIP_LENGTH * commitTempoBPM / 60.0, endBeats - startBeat);
@@ -2925,7 +2929,7 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
 
                 const auto& startPlacement = dragStartClipSnapshot_.placement;
                 double endBeats = startPlacement.startBeat + previewLengthBeats_;
-                if (snapBeatsToGrid)
+                if (snaps)
                     endBeats = snapBeatsToGrid(endBeats);
 
                 // Clamp stretch ratio
@@ -2963,7 +2967,7 @@ void ClipComponent::mouseUp(const juce::MouseEvent& e) {
                 const auto& startPlacement = dragStartClipSnapshot_.placement;
                 const double endBeats = startPlacement.endBeat();
                 double finalStartBeats = previewStartBeats_;
-                if (snapBeatsToGrid)
+                if (snaps)
                     finalStartBeats = snapBeatsToGrid(finalStartBeats);
 
                 // Clamp stretch ratio
@@ -3052,13 +3056,16 @@ juce::String ClipComponent::getTooltip() {
         case Zone::Volume:
             return "Volume of the clip: drag up or down. Shift-drag to change the gain.";
         case Zone::EdgeLeft:
-            return araPlayed ? "Drag to change where the clip starts."
-                             : "Drag to change where the clip starts. Shift-drag to stretch the "
-                               "clip.";
+            return helpText(araPlayed ? "Drag to change where the clip starts. Press Alt while "
+                                        "dragging to ignore the grid."
+                                      : "Drag to change where the clip starts. Shift-drag to "
+                                        "stretch the clip. Press Alt while dragging to ignore the "
+                                        "grid.");
         case Zone::EdgeRight:
-            return araPlayed
-                       ? "Drag to change where the clip ends."
-                       : "Drag to change where the clip ends. Shift-drag to stretch the clip.";
+            return helpText(araPlayed ? "Drag to change where the clip ends. Press Alt while "
+                                        "dragging to ignore the grid."
+                                      : "Drag to change where the clip ends. Shift-drag to stretch "
+                                        "the clip. Press Alt while dragging to ignore the grid.");
         case Zone::LowerHalf:
             return "Drag to select a time range. Double-click to open or close the clip editor. "
                    "Right-click for the clip menu.";
@@ -3068,12 +3075,15 @@ juce::String ClipComponent::getTooltip() {
     // The copy modifier can be changed in Preferences.
     const bool altCopies = GestureRouter::getInstance().isDuplicateOnDrag(
         GestureContext::Arrangement, juce::ModifierKeys(juce::ModifierKeys::altModifier));
-    return helpText(altCopies ? "Drag to move the clip. Alt-drag to copy it. Cmd-click to select "
-                                "several clips. Double-click to open or close the clip editor. "
-                                "Right-click for the clip menu."
-                              : "Drag to move the clip. Cmd-click to select several clips. "
-                                "Double-click to open or close the clip editor. Right-click for "
-                                "the clip menu.");
+    return helpText(altCopies
+                        ? "Drag to move the clip. Alt-drag to copy it. Press Alt while dragging "
+                          "to ignore the grid. Cmd-click to select "
+                          "several clips. Double-click to open or close the clip editor. "
+                          "Right-click for the clip menu."
+                        : "Drag to move the clip. Press Alt while dragging to ignore the grid. "
+                          "Cmd-click to select several clips. "
+                          "Double-click to open or close the clip editor. Right-click for "
+                          "the clip menu.");
 }
 
 void ClipComponent::mouseMove(const juce::MouseEvent& e) {
@@ -3135,6 +3145,8 @@ void ClipComponent::modifierKeysChanged(const juce::ModifierKeys& mods) {
     if (mouseIsOver_ && !juce::Component::isMouseButtonDownAnywhere())
         updateCursor(mods);
     updateDragCursor(mods);
+    if (isDragging_)
+        interaction::replayDrag();
     if (mouseIsOver_)
         repaintVolumeHandle();
     juce::Component::modifierKeysChanged(mods);
@@ -3370,12 +3382,20 @@ bool ClipComponent::updateDragCursor(const juce::ModifierKeys& mods) {
         if (parentPanel_ != nullptr && clip != nullptr)
             parentPanel_->repaintClipsOnTrack(clip->trackId);
     }
+    if (isDragging_ && isDuplicating_) {
+        setMouseCursor(interaction::toJuceCursor(isDuplicatingGhost_
+                                                     ? interaction::CursorKind::GhostCopy
+                                                     : interaction::CursorKind::Copying));
+        return true;
+    }
     if (!placing)
         return false;
     if (mods.isCommandDown())
         setMouseCursor(interaction::toJuceCursor(interaction::CursorKind::Overlap));
+    else if (parentPanel_ != nullptr && parentPanel_->isCopyingMultipleClips())
+        setMouseCursor(interaction::toJuceCursor(interaction::CursorKind::Copying));
     else
-        updateCursor(mods);
+        updateCursor(mods.withoutFlags(juce::ModifierKeys::altModifier));  // not a copy
     return true;
 }
 

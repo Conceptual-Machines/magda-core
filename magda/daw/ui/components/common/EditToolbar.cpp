@@ -154,17 +154,19 @@ EditToolButtons::EditToolButtons(EditToolState& state,
         const auto [svg, svgSize] = editToolIcon(tool);
         auto button = std::make_unique<SvgButton>(kNames[static_cast<size_t>(tool)], svg,
                                                   static_cast<size_t>(svgSize));
-        button->setTooltip(tooltip);
         edit_toolbar::styleButton(*button);
         button->onClick = [this, tool]() { state_.setTool(tool); };
         addAndMakeVisible(button.get());
-        buttons_.emplace_back(tool, std::move(button));
+        buttons_.push_back({tool, tooltip, std::move(button)});
     }
     state_.addChangeListener(this);
+    EditToolKeys::getInstance().addChangeListener(this);
     syncButtons();
+    syncTooltips();
 }
 
 EditToolButtons::~EditToolButtons() {
+    EditToolKeys::getInstance().removeChangeListener(this);
     state_.removeChangeListener(this);
 }
 
@@ -174,25 +176,50 @@ void EditToolButtons::paint(juce::Graphics& g) {
 
 void EditToolButtons::resized() {
     int x = edit_toolbar::kWellPad;
-    for (auto& [tool, button] : buttons_) {
+    for (auto& [tool, tooltip, button] : buttons_) {
         button->setBounds(x, edit_toolbar::kWellPad, edit_toolbar::kButton, edit_toolbar::kButton);
         x += edit_toolbar::kButton + edit_toolbar::kGap;
     }
 }
 
 void EditToolButtons::setToolEnabled(EditTool tool, bool enabled) {
-    for (auto& [each, button] : buttons_)
+    for (auto& [each, tooltip, button] : buttons_)
         if (each == tool)
             button->setEnabled(enabled);
 }
 
-void EditToolButtons::changeListenerCallback(juce::ChangeBroadcaster*) {
-    syncButtons();
+bool EditToolButtons::handleKeyPressed(const juce::KeyPress& key) {
+    const auto picked = EditToolKeys::getInstance().get().toolFor(state_.getSurface(), key);
+    for (const auto& [tool, tooltip, button] : buttons_)
+        if (tool == picked && !button->isEnabled())
+            return true;
+    return state_.handleKeyPressed(key);
+}
+
+void EditToolButtons::handleKeyStateChanged() {
+    state_.handleKeyStateChanged();
+}
+
+void EditToolButtons::changeListenerCallback(juce::ChangeBroadcaster* source) {
+    if (source == &state_)
+        syncButtons();
+    else
+        syncTooltips();
 }
 
 void EditToolButtons::syncButtons() {
-    for (auto& [tool, button] : buttons_)
+    for (auto& [tool, tooltip, button] : buttons_)
         button->setActive(state_.getTool() == tool);
+}
+
+void EditToolButtons::syncTooltips() {
+    for (auto& [tool, tooltip, button] : buttons_) {
+        const auto& keys = EditToolKeys::getInstance().get().keysFor(state_.getSurface(), tool);
+        juce::String text(tooltip);
+        if (!keys.empty())
+            text << " (" << keys.front().getTextDescriptionWithIcons() << ")";
+        button->setTooltip(text);
+    }
 }
 
 }  // namespace magda

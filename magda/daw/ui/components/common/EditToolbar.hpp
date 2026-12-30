@@ -86,7 +86,7 @@ class EditToolButtons : public juce::Component, private juce::ChangeListener {
         edit_toolbar::kButton * 5 + edit_toolbar::kGap * 4 + edit_toolbar::kWellPad * 2;
     static constexpr int kHeight = edit_toolbar::kButton + edit_toolbar::kWellPad * 2;
 
-    /** @p tooltips are in tool order, Pointer to Erase. */
+    /** @p tooltips are in tool order, Pointer to Erase; each tool's key is added to its own. */
     EditToolButtons(EditToolState& state, const std::array<const char*, 5>& tooltips);
     /** Only @p tools, in that order, each with its tooltip. */
     EditToolButtons(EditToolState& state,
@@ -95,6 +95,11 @@ class EditToolButtons : public juce::Component, private juce::ChangeListener {
 
     /** Greys out @p tool's button; it stays where it is. */
     void setToolEnabled(EditTool tool, bool enabled);
+
+    /** @brief EditToolState::handleKeyPressed(), but a greyed-out tool's key does nothing. */
+    bool handleKeyPressed(const juce::KeyPress& key);
+    /** Call from keyStateChanged so a held tool key reverts on release. */
+    void handleKeyStateChanged();
 
     int getNumTools() const {
         return static_cast<int>(buttons_.size());
@@ -111,9 +116,16 @@ class EditToolButtons : public juce::Component, private juce::ChangeListener {
   private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void syncButtons();
+    void syncTooltips();
+
+    struct ToolButton {
+        EditTool tool;
+        const char* tooltip;
+        std::unique_ptr<SvgButton> button;
+    };
 
     EditToolState& state_;
-    std::vector<std::pair<EditTool, std::unique_ptr<SvgButton>>> buttons_;
+    std::vector<ToolButton> buttons_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(EditToolButtons)
 };

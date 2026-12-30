@@ -7,16 +7,14 @@
 
 #include <optional>
 
-namespace magda {
+#include "../../state/EditToolKeys.hpp"
 
-/// Keys 1-5 pick the first five; Line and Flat are the gain envelope's (#3064), Marker places
-/// the audio editor's warp markers and Label its label regions (#2316).
-enum class EditTool { Pointer, Pencil, Slice, Glue, Erase, Line, Flat, Marker, Label };
+namespace magda {
 
 /**
  * @brief One surface's active edit tool: the MIDI editor and the arrangement each own one.
  *
- * Keys 1-5 pick a tool; holding the key past kHoldMs makes the swap temporary.
+ * EditToolKeys holds the keys that pick one; holding a key past kHoldMs makes the swap temporary.
  */
 class EditToolState : public juce::ChangeBroadcaster {
   public:
@@ -28,12 +26,18 @@ class EditToolState : public juce::ChangeBroadcaster {
     /** The audio editor's sample view: the pointer, the warp-marker and the label tools. */
     static EditToolState& sampleEditor();
 
+    explicit EditToolState(EditSurface surface) : surface_(surface) {}
+
+    EditSurface getSurface() const {
+        return surface_;
+    }
+
     EditTool getTool() const {
         return tool_;
     }
     void setTool(EditTool tool);
 
-    /** Returns true when @p key is one of the tool keys. */
+    /** Returns true when @p key is one of the surface's tool keys. */
     bool handleKeyPressed(const juce::KeyPress& key);
     /** Call from keyStateChanged so a held tool key reverts on release. */
     void handleKeyStateChanged();
@@ -43,6 +47,7 @@ class EditToolState : public juce::ChangeBroadcaster {
   private:
     static constexpr juce::uint32 kHoldMs = 350;
 
+    const EditSurface surface_;
     EditTool tool_ = EditTool::Pointer;
     EditTool toolBeforeHold_ = EditTool::Pointer;
     int heldKeyCode_ = 0;

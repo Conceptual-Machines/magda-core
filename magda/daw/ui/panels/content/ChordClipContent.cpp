@@ -314,6 +314,7 @@ void ChordClipContent::beginBlockDrag(int annIndex, BlockDrag mode, int mouseX) 
     const auto& a = clip->chordAnnotations[static_cast<size_t>(annIndex)];
 
     blockDrag_ = mode;
+    blockDragged_ = false;
     dragAnnIndex_ = annIndex;
     selectChordGroup(a.chordGroup);
     dragStartMouseBeat_ = chordRowBeatForX(mouseX);
@@ -331,7 +332,7 @@ void ChordClipContent::beginBlockDrag(int annIndex, BlockDrag mode, int mouseX) 
     repaint();
 }
 
-void ChordClipContent::updateBlockDrag(int mouseX) {
+void ChordClipContent::updateBlockDrag(int mouseX, bool ignoresGrid) {
     auto* clip = magda::ClipManager::getInstance().getClip(getEditingClipId());
     if (clip == nullptr || dragAnnIndex_ < 0 ||
         dragAnnIndex_ >= static_cast<int>(clip->chordAnnotations.size()))
@@ -341,7 +342,9 @@ void ChordClipContent::updateBlockDrag(int mouseX) {
     // bar. Snap disabled = free drag.
     const double rawDelta = chordRowBeatForX(mouseX) - dragStartMouseBeat_;
     const double minLen = std::max(0.0625, getGridResolutionBeats());
-    auto snap = [this](double beat) { return snapEnabled_ ? snapBeatToGrid(beat) : beat; };
+    auto snap = [this, ignoresGrid](double beat) {
+        return snapEnabled_ && !ignoresGrid ? snapBeatToGrid(beat) : beat;
+    };
 
     switch (blockDrag_) {
         case BlockDrag::Move:
@@ -445,9 +448,11 @@ juce::String ChordClipContent::getTooltip() {
     if (index < 0)
         return "Click to add a chord.";
     if (dragModeForBlock(index, at.x) != BlockDrag::Move)
-        return "Drag to change the length of the chord.";
-    return "Click to hear the chord. Drag to move it. Alt-drag to copy it. Double-click to edit "
-           "it. "
+        return "Drag to change the length of the chord. Press Alt while dragging to ignore the "
+               "grid.";
+    return "Click to hear the chord. Drag to move it. Alt-drag to copy it. Press Alt while "
+           "dragging to "
+           "ignore the grid. Double-click to edit it. "
            "Right-click for the chord menu.";
 }
 
@@ -473,6 +478,7 @@ void ChordClipContent::mouseMove(const juce::MouseEvent& e) {
 }
 
 void ChordClipContent::mouseDown(const juce::MouseEvent& e) {
+    snapBypass_.press(e.mods);
     const bool onLane =
         e.y >= chordRowTop() && e.y < chordRowTop() + chordRowHeight() && e.x >= chordLaneLeftX();
     const int idx = onLane ? annotationIndexAtBeat(chordRowBeatForX(e.x)) : -1;
@@ -516,10 +522,19 @@ void ChordClipContent::mouseDrag(const juce::MouseEvent& e) {
         return;
     }
     if (blockDrag_ != BlockDrag::None) {
-        updateBlockDrag(e.x);
+        blockDragged_ = true;
+        // A copy always lands on a bar.
+        const bool ignoresGrid = snapBypass_.update(e.mods) && !copyDrag_;
+        updateBlockDrag(e.x, ignoresGrid);
         return;
     }
     PianoRollContent::mouseDrag(e);
+}
+
+void ChordClipContent::modifierKeysChanged(const juce::ModifierKeys& modifiers) {
+    if (blockDrag_ != BlockDrag::None && blockDragged_)
+        magda::interaction::replayDrag();
+    PianoRollContent::modifierKeysChanged(modifiers);
 }
 
 bool ChordClipContent::keyPressed(const juce::KeyPress& key) {

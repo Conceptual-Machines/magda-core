@@ -56,7 +56,7 @@ The three track-height buttons sit above the vertical scrollbar, beside the rule
 
 ### Edit Tools
 
-Press ++t++ to open the five edit tools at the mouse, or click the tool button in the corner. Pick one with a click or its number key:
+Press ++t++ to open the five edit tools at the mouse, or click the tool button in the corner. Pick one with a click or its key, which you can change in [Settings > Shortcuts](interface/preferences.md#shortcuts):
 
 | Tool | Key | What it does |
 |---|---|---|

@@ -1593,6 +1593,14 @@ class Config {
         keyboardBindings_ = b;
     }
 
+    /** @brief The user's edit-tool keys, an EditToolKeyMap::toVar(); void means the defaults. */
+    juce::var getEditToolKeys() const {
+        return editToolKeys_;
+    }
+    void setEditToolKeys(const juce::var& keys) {
+        editToolKeys_ = keys;
+    }
+
     // User mouse-gesture overrides (serialized to/from config.json
     // "gestureBindings" key). Opaque blob owned by GestureRouter (see #21):
     // GestureRouter::toVar() produces it, loadFromVar() restores it. Void
@@ -1975,6 +1983,9 @@ class Config {
     // User keyboard-shortcut overrides (opaque KeyPressMappingSet XML string,
     // managed by the command registry; see #20)
     juce::var keyboardBindings_;
+
+    /// Written by EditToolKeyMap (#3871).
+    juce::var editToolKeys_;
 
     // User mouse-gesture overrides (opaque JSON blob, managed by GestureRouter;
     // see #21)
