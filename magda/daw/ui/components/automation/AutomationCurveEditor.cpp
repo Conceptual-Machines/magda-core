@@ -338,7 +338,8 @@ juce::String AutomationCurveEditor::formatValueLabel(double y) const {
 
 juce::String AutomationCurveEditor::getTooltip() {
     return helpText("Click to add a point. Drag to select points. Cmd-drag to draw freehand. "
-                    "Shift-click to set one grid step. Right-click for the curve menu.");
+                    "Shift-click to set one grid step. Right-click to simplify the selected "
+                    "points, or a point to type its value.");
 }
 
 juce::String AutomationCurveEditor::pointTooltip() const {
@@ -348,9 +349,7 @@ juce::String AutomationCurveEditor::pointTooltip() const {
 void AutomationCurveEditor::mouseDown(const juce::MouseEvent& e) {
     if (e.mods.isPopupMenu()) {
         isRightClickPending_ = true;
-        rightClickX_ = e.x;
-        // Right-click ON a point edits its value; right-click on a segment /
-        // empty area opens the segment menu.
+        // On a point it edits the value; elsewhere it opens the menu.
         const uint32_t pid = pointIdAt(e.x, e.y);
         if (pid != INVALID_CURVE_POINT_ID)
             showPointValueEditor(pid);
@@ -419,6 +418,7 @@ void AutomationCurveEditor::showPointValueEditor(uint32_t pointId) {
     valueEditor_->setVisible(true);
     valueEditor_->grabKeyboardFocus();
     valueEditor_->selectAll();
+    repaint();
 }
 
 void AutomationCurveEditor::commitPointValueEdit() {
@@ -430,6 +430,7 @@ void AutomationCurveEditor::commitPointValueEdit() {
     const juce::String text = valueEditor_->getText();
     valueEditPointId_ = INVALID_CURVE_POINT_ID;
     valueEditor_->setVisible(false);
+    repaint();
 
     const auto* lane = AutomationManager::getInstance().getLane(laneId_);
     const CurvePoint* found = nullptr;
@@ -451,6 +452,7 @@ void AutomationCurveEditor::hidePointValueEditor() {
     valueEditPointId_ = INVALID_CURVE_POINT_ID;
     if (valueEditor_)
         valueEditor_->setVisible(false);
+    repaint();
 }
 
 void AutomationCurveEditor::mouseUp(const juce::MouseEvent& e) {
@@ -498,7 +500,9 @@ void AutomationCurveEditor::paintOverChildren(juce::Graphics& g) {
         }
     }
 
-    CurveEditorBase::paintOverChildren(g);
+    // The point's value readout would cover the box its value is being typed into.
+    if (valueEditor_ == nullptr || !valueEditor_->isVisible())
+        CurveEditorBase::paintOverChildren(g);
 }
 
 void AutomationCurveEditor::paintOverrideOverlay(juce::Graphics& g) {
@@ -543,55 +547,53 @@ void AutomationCurveEditor::paintOverrideOverlay(juce::Graphics& g) {
     g.drawText(label, labelRect, juce::Justification::centred, false);
 }
 
-void AutomationCurveEditor::showContextMenu() {
-    juce::PopupMenu menu;
-    enum { HardCornerItem = 1, SimplifyItem = 2 };
+void AutomationCurveEditor::selectPointsInRange(double startBeat, double endBeat) {
+    std::vector<uint32_t> ids;
+    for (const auto& point : getPoints())
+        if (point.x >= startBeat && point.x <= endBeat)
+            ids.push_back(point.id);
 
-    const auto& selectedIds = getSelectedPointIds();
-    const bool hasSelection = !selectedIds.empty();
-
-    // Hard corner toggles the segment under the cursor between a smooth/linear
-    // curve and a sharp kink. A segment is owned by its left point.
-    const uint32_t segId = findSegmentOwnerAt(pixelToX(rightClickX_));
-    bool isHardCorner = false;
-    if (segId != INVALID_CURVE_POINT_ID)
-        for (const auto& p : getPoints())
-            if (p.id == segId) {
-                isHardCorner = p.curveType == CurveType::HardCorner;
-                break;
-            }
-    if (segId != INVALID_CURVE_POINT_ID)
-        menu.addItem(HardCornerItem, "Hard Corner", true, isHardCorner);
-
-    // Simplify only applies to a selection of points (3+ for RDP to do anything).
-    if (hasSelection && selectedIds.size() > 2)
-        menu.addItem(SimplifyItem, "Simplify Selected Points");
-
-    if (menu.getNumItems() == 0)
+    if (std::set<uint32_t>(ids.begin(), ids.end()) == getSelectedPointIds())
         return;
+    if (ids.empty())
+        SelectionManager::getInstance().selectAutomationLane(laneId_);
+    else
+        onPointsSelected(ids);
+}
 
-    auto laneId = laneId_;
-    std::set<uint32_t> selectionCopy(selectedIds.begin(), selectedIds.end());
-    juce::Component::SafePointer<AutomationCurveEditor> safe(this);
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
-                       [safe, laneId, selectionCopy, segId, isHardCorner](int result) {
-                           if (result == HardCornerItem) {
-                               if (safe && segId != INVALID_CURVE_POINT_ID) {
-                                   safe->onPointCurveTypeChanged(
-                                       segId,
-                                       isHardCorner ? CurveType::Linear : CurveType::HardCorner);
-                                   safe->updatePointPositions();
-                                   safe->repaint();
-                               }
-                           } else if (result == SimplifyItem) {
-                               juce::MessageManager::callAsync([laneId, selectionCopy]() {
-                                   std::vector<AutomationPointId> ids;
-                                   ids.reserve(selectionCopy.size());
-                                   for (auto id : selectionCopy)
-                                       ids.push_back(static_cast<AutomationPointId>(id));
+void AutomationCurveEditor::showRangeLasso(double startBeat, double endBeat) {
+    const int left = juce::jmax(0, xToPixel(startBeat));
+    const int right = juce::jmin(getWidth(), xToPixel(endBeat));
+    isLassoActive_ = true;
+    lassoRect_ = {left, 0, juce::jmax(0, right - left), getHeight()};
+    repaint();
+}
+
+void AutomationCurveEditor::hideRangeLasso() {
+    isLassoActive_ = false;
+    lassoRect_ = {};
+    repaint();
+}
+
+void AutomationCurveEditor::showContextMenu() {
+    const auto& selectedIds = getSelectedPointIds();
+    // Simplify works on the lane's own points, and needs three to have one to drop.
+    const bool canSimplify = clipId_ == INVALID_AUTOMATION_CLIP_ID && selectedIds.size() > 2;
+
+    juce::PopupMenu menu;
+    enum { SimplifyItem = 1 };
+    menu.addItem(SimplifyItem, "Simplify Selected Points", canSimplify);
+
+    std::vector<AutomationPointId> ids;
+    ids.reserve(selectedIds.size());
+    for (auto id : selectedIds)
+        ids.push_back(static_cast<AutomationPointId>(id));
+    menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition(),
+                       [laneId = laneId_, ids](int result) {
+                           if (result == SimplifyItem)
+                               juce::MessageManager::callAsync([laneId, ids]() {
                                    AutomationLaneComponent::simplifyLane(laneId, 0.01, ids);
                                });
-                           }
                        });
 }
 
