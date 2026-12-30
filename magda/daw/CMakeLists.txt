@@ -3,8 +3,10 @@
 # and the magda_plugin_scanner helper. Per-directory CMakeLists.txt files
 # under this tree contribute their own sources via target_sources().
 
-# Generate version header from project version
-configure_file(version.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/generated/version.hpp" @ONLY)
+# The only file that holds the version, so a new commit recompiles nothing else. Not in generated/:
+# older build folders have a version.hpp there, which it would include instead of the real one.
+set(MAGDA_VERSION_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/version.cpp")
+configure_file(version.cpp.in "${MAGDA_VERSION_SOURCE}" @ONLY)
 
 # Safety net: detect git-lfs pointer files before juce_add_binary_data embeds
 # them. Without this, a clone without git-lfs would build successfully but
@@ -376,6 +378,7 @@ juce_add_binary_data(MagdaAssets
 # physically in core/ for now; relocating them into their own directory (and the
 # include-boundary guard) lands with the device-library carve (#1834).
 add_library(magda_types STATIC
+    "${MAGDA_VERSION_SOURCE}"
     core/ParameterDescriptorAdapter.cpp
     core/ParameterUtils.cpp
     # The shape of an automation lane, on its own, so the engine bakes a curve
@@ -420,6 +423,7 @@ add_library(magda_types STATIC
     core/MacroInfo.hpp
     core/ModInfo.hpp
     core/TempoUtils.hpp
+    version.hpp
 )
 target_compile_features(magda_types PUBLIC cxx_std_23)
 # juce_graphics as well as juce_core: ClipInfo names juce::Colour. Headers and
@@ -540,6 +544,7 @@ juce_add_console_app(magda_plugin_scanner
 
 target_sources(magda_plugin_scanner PRIVATE
     engine/plugin_scanner_main.cpp
+    "${MAGDA_VERSION_SOURCE}"
 )
 
 # Headless CLI for e2e project round-trips.
@@ -841,7 +846,6 @@ target_include_directories(magda_daw
     ${CMAKE_CURRENT_SOURCE_DIR}/engine
     ${CMAKE_CURRENT_SOURCE_DIR}/project
     ${CMAKE_CURRENT_SOURCE_DIR}/profiling
-    ${CMAKE_CURRENT_BINARY_DIR}/generated
     PRIVATE
     ${CMAKE_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/third_party/faust/architecture
@@ -913,7 +917,6 @@ target_include_directories(magda_plugin_scanner
     PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/engine
-    ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
 
 target_link_libraries(magda_cli
@@ -943,7 +946,6 @@ target_include_directories(magda_cli
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/engine
     ${CMAKE_CURRENT_SOURCE_DIR}/project
-    ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
 
 if(APPLE)

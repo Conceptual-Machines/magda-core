@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: Conceptual Machines
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Generated from version.cpp.in by CMake; do not edit.
+#include "version.hpp"
+
+const char* const MAGDA_VERSION = "@MAGDA_FULL_VERSION@";
