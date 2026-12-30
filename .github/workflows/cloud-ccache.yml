@@ -56,14 +56,16 @@ jobs:
       working-directory: /home/user/magda-core
       run: make ccache-pull
 
-    # The compiler by its version, not its file time, which differs between machines. The
-    # setting sits in the cache directory, so it reaches the sessions with the cache.
+    # The compiler by its bare version: its file time and Ubuntu package revision differ between
+    # machines. The locale is left out, since a session sets no LANG and the runner does. The
+    # settings sit in the cache directory, so they reach the sessions with the cache.
     - name: Build
       timeout-minutes: 100
       working-directory: /home/user/magda-core
       run: |
         mkdir -p .cache/ccache
-        CCACHE_DIR=$PWD/.cache/ccache ccache --set-config='compiler_check=%compiler% --version'
+        CCACHE_DIR=$PWD/.cache/ccache ccache --set-config='compiler_check=%compiler% -dumpfullversion'
+        CCACHE_DIR=$PWD/.cache/ccache ccache --set-config=sloppiness=locale
         CCACHE_DIR=$PWD/.cache/ccache ccache --zero-stats
         make debug
 
