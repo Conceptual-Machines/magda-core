@@ -426,10 +426,11 @@ void NodeComponent::paint(juce::Graphics& g) {
         }
         const int headerHeight = getHeaderHeight();
         paintNodeFrame(g, bounds, headerHeight);
-        auto band = bounds.withTrimmedTop(headerHeight).withTrimmedBottom(getShellFooterHeight());
-        band.removeFromLeft(getShellLeadingWidth());
+        auto band = bounds.withTrimmedLeft(getShellLeadingWidth()).reduced(0, 1);
         paintSidePanelsInShell(g, band);
-        paintContent(g, band);
+        paintContent(g, bounds.withLeft(band.getX())
+                            .withTrimmedTop(headerHeight)
+                            .withTrimmedBottom(getShellFooterHeight()));
         return;
     }
 
@@ -652,7 +653,7 @@ void NodeComponent::resized() {
         return;
     }
 
-    // Shell-hosted panels sit under the header and over the footer, left of the full-height strip.
+    // Shell-hosted panels take the full height between the leading strip and the header.
     if (sidePanelsInsideShell()) {
         if (gainPanelVisible_)
             resizedGainPanel(bounds.removeFromRight(getGainPanelWidth()));
@@ -667,11 +668,12 @@ void NodeComponent::resized() {
             }
             resizedShellStrip(strip);
         }
-        layoutHeader(bounds.removeFromTop(getHeaderHeight()));
-        const auto footer = bounds.removeFromBottom(getShellFooterHeight());
         resizedShellLeading(bounds.removeFromLeft(getShellLeadingWidth()));
-        layoutSidePanels(bounds);
-        resizedShellFooter(footer);
+        auto panels = bounds.reduced(0, 1);  // clear of the frame's border
+        layoutSidePanels(panels);
+        bounds.setLeft(panels.getX());
+        layoutHeader(bounds.removeFromTop(getHeaderHeight()));
+        resizedShellFooter(bounds.removeFromBottom(getShellFooterHeight()));
         // A leading strip already takes the inset on the left.
         resizedContent(bounds.reduced(0, 1).withTrimmedRight(2).withTrimmedLeft(
             getShellLeadingWidth() > 0 ? 0 : 2));
@@ -784,6 +786,7 @@ void NodeComponent::layoutSidePanels(juce::Rectangle<int>& bounds) {
 }
 
 void NodeComponent::layoutHeader(juce::Rectangle<int> headerStrip) {
+    headerLeft_ = headerStrip.getX();
     // === HEADER: [B] Name ... [X] === (only if header visible)
     if (!headerStrip.isEmpty()) {
         auto headerArea = getHeaderInnerArea(headerStrip);

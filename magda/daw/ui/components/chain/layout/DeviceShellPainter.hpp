@@ -14,8 +14,9 @@ struct ShellRows {
     juce::Rectangle<int> headerSeparatorLeft, headerSeparatorRouting, headerSeparatorPreset;
     juce::Rectangle<int> sidebar, sideStrip, footer;
     juce::Rectangle<int> footerSeparator, footerInfo, midiLed;
-    /// The header band's width; 0 spans the frame (a rack's stops at its chain's devices).
-    int headerWidth = 0;
+    /// The header band's edges: it starts right of the strip and side panels, and a rack's stops
+    /// at its chain's devices. A right edge of 0 runs to the frame's.
+    int headerLeft = 0, headerRight = 0;
 };
 
 /** @brief Frame, header band, side strip and footer of a device or rack shell. */

@@ -211,8 +211,10 @@ bool ParamHostComponent::fitColumnsToControls(const magda::DeviceInfo& device, b
         return false;
     cellCount_ = layout_->cellCount();
     cellsPerRow_ = layout_->cellsPerRow();
-    for (int i = 0; i < allocatedCells_; ++i)
+    for (int i = 0; i < allocatedCells_; ++i) {
+        paramSlots_[i]->setCompactText(layout_->compactText());
         paramSlots_[i]->setVisible(i < cellCount_);
+    }
     return true;
 }
 
@@ -498,8 +500,8 @@ void ParamHostComponent::applyControlStyle() {
     }
     layout_->setControlStyle(style);
 
-    // Standard grids: 4 columns in Text and Knobs, 3 in Sliders, 2 for plug-ins in any style, in as
-    // many rows as the height holds up to the style's 4 or 3 (#3201, #3827). Curated native
+    // Standard grids: 4 columns in Text and Knobs, 3 in Sliders, or 2 for a plug-in until those are
+    // full, in as many rows as the height holds up to the style's 4 or 3 (#3201). Curated native
     // layouts: balanced rows of at most the layout's columns, sized as those rows, and wider rather
     // than taller than the height holds.
     const bool sliders = style == ParamControlStyle::Sliders;

@@ -130,7 +130,7 @@ class RackComponent : public NodeComponent, public juce::Timer {
     void showContextMenu();
     /// The header band's width: the rack's own panel when its chain's devices stand beside it,
     /// else 0 for the full width.
-    int headerWidth() const;
+    int headerRight() const;
     /// True when nothing but the sidebar stands under the header: no room for the preset box or
     /// the name (#3792).
     bool headerTooNarrow() const;

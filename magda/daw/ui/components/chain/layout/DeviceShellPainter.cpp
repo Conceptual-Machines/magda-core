@@ -21,16 +21,20 @@ constexpr float kRadius = 7.0f;
 
 void paintHeader(juce::Graphics& g, juce::Rectangle<float> frame, int headerHeight,
                  const ShellRows& rows) {
-    // The header band keeps the frame's top corners and squares its bottom.
-    const bool full = rows.headerWidth <= 0;
-    const float width = full ? frame.getWidth() : static_cast<float>(rows.headerWidth);
+    // The header band keeps the frame's top corners it reaches and squares its bottom.
+    const bool toFrameRight = rows.headerRight <= 0;
+    const float left = static_cast<float>(rows.headerLeft);
+    const float right = toFrameRight ? frame.getRight() : static_cast<float>(rows.headerRight);
+    const float width = right - left;
+    if (width <= 0.0f)
+        return;
     juce::Path header;
-    header.addRoundedRectangle(frame.getX(), frame.getY(), width, static_cast<float>(headerHeight),
-                               kRadius, kRadius, true, full, false, false);
+    header.addRoundedRectangle(left, frame.getY(), width, static_cast<float>(headerHeight), kRadius,
+                               kRadius, rows.headerLeft <= 0, toFrameRight, false, false);
     g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_HEAD));
     g.fillPath(header);
     g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_LINE));
-    g.fillRect(frame.getX(), frame.getY() + static_cast<float>(headerHeight) - 1.0f, width, 1.0f);
+    g.fillRect(left, frame.getY() + static_cast<float>(headerHeight) - 1.0f, width, 1.0f);
 
     g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_LINE2));
     for (const auto& separator :
@@ -42,13 +46,16 @@ void paintHeader(juce::Graphics& g, juce::Rectangle<float> frame, int headerHeig
 void paintSideStrip(juce::Graphics& g, juce::Rectangle<float> frame, const ShellRows& rows) {
     const auto line = ActiveTheme::getColour(ActiveTheme::DEVICE_LINE);
 
-    // The sidebar fills the content inset on its left, like the strip does on its right.
+    // The sidebar runs the frame's full height too, so it keeps the frame's left corners.
     if (!rows.sidebar.isEmpty()) {
-        const auto bar = rows.sidebar.withLeft(rows.sidebar.getX() - 2).toFloat();
+        const auto right = static_cast<float>(rows.sidebar.getRight());
+        juce::Path bar;
+        bar.addRoundedRectangle(frame.getX(), frame.getY(), right - frame.getX(), frame.getHeight(),
+                                kRadius, kRadius, true, false, true, false);
         g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_HEAD2));
-        g.fillRect(bar);
+        g.fillPath(bar);
         g.setColour(line);
-        g.fillRect(bar.getRight() - 1.0f, bar.getY(), 1.0f, bar.getHeight());
+        g.fillRect(right - 1.0f, frame.getY(), 1.0f, frame.getHeight());
     }
 
     // The strip runs the frame's full height, so it keeps the frame's right corners.

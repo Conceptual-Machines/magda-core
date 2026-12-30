@@ -48,6 +48,17 @@ bool gateEnabled(const magda::DeviceInfo& device, const magda::ParameterInfo& pa
 
 }  // namespace
 
+bool StandardDeviceLayout::fitColumns(const magda::DeviceInfo& device, bool fit) {
+    const bool narrow =
+        widensWhenFull_ && fit && visibleCountFor(device) <= kNarrowCellsPerRow * rows_;
+    const int columns = narrow ? kNarrowCellsPerRow : kCellsPerRow;
+    if (columns == columns_)
+        return false;
+    columns_ = columns;
+    cellsPerRow_ = std::min(columns_, styleColumns_);
+    return true;
+}
+
 int StandardDeviceLayout::totalPages(const magda::DeviceInfo& device) const {
     const int perPage = cellCount();
     const int total = std::max(1, (visibleCountFor(device) + perPage - 1) / perPage);

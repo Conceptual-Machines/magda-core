@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "layout/DeviceParamLayout.hpp"
 
 namespace magda::daw::ui {
@@ -18,12 +20,14 @@ namespace magda::daw::ui {
 class StandardDeviceLayout final : public DeviceParamLayout {
   public:
     static constexpr int kCellsPerRow = 4;
-    /// A hosted plug-in starts with no knobs, so its grid is half as wide (#3827).
-    static constexpr int kPluginCellsPerRow = 2;
+    /// A hosted plug-in keeps this many columns until they are full, then takes them all.
+    static constexpr int kNarrowCellsPerRow = 2;
     static constexpr int kRows = 4;
 
-    explicit StandardDeviceLayout(int columns = kCellsPerRow)
-        : columns_(columns), cellsPerRow_(columns) {}
+    explicit StandardDeviceLayout(bool widensWhenFull = false)
+        : widensWhenFull_(widensWhenFull),
+          columns_(widensWhenFull ? kNarrowCellsPerRow : kCellsPerRow),
+          cellsPerRow_(columns_) {}
 
     int cellCount() const override {
         return cellsPerRow_ * rows_;
@@ -32,16 +36,22 @@ class StandardDeviceLayout final : public DeviceParamLayout {
         return cellsPerRow_;
     }
     int maxCellCount() const override {
-        return columns_ * kRows;
+        return kCellsPerRow * kRows;
     }
     int slotColumns() const override {
         return columns_;
     }
+    /// A widened plug-in's cells are too narrow for full-size names.
+    bool compactText() const override {
+        return widensWhenFull_ && columns_ == kCellsPerRow;
+    }
     bool setShape(int cellsPerRow, int rows) override {
-        cellsPerRow_ = juce::jlimit(1, columns_, cellsPerRow);
+        styleColumns_ = juce::jlimit(1, kCellsPerRow, cellsPerRow);
+        cellsPerRow_ = std::min(columns_, styleColumns_);
         rows_ = juce::jlimit(1, kRows, rows);
         return true;
     }
+    bool fitColumns(const magda::DeviceInfo& device, bool fit) override;
     bool wantsPagination() const override {
         return true;
     }
@@ -51,8 +61,10 @@ class StandardDeviceLayout final : public DeviceParamLayout {
                       int currentPage) const override;
 
   private:
+    bool widensWhenFull_;
     int columns_;
     int cellsPerRow_;
+    int styleColumns_ = kCellsPerRow;
     int rows_ = kRows;
 };
 
