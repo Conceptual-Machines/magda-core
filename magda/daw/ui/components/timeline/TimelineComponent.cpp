@@ -152,7 +152,8 @@ void TimelineComponent::timelineStateChanged(const TimelineState& state, ChangeF
         needsRepaint = true;
     }
 
-    if (hasFlag(changes, ChangeFlags::Punch) || hasFlag(changes, ChangeFlags::Project)) {
+    // Compared, since a new timeline length moves punch without the Punch flag.
+    if (punch_ != state.punch) {
         punch_ = state.punch;
         needsRepaint = true;
     }
@@ -1918,7 +1919,7 @@ void TimelineComponent::dragPunch(const juce::MouseEvent& event) {
     const auto movedFrom = [&](double beats) {
         if (std::abs(moved) <= DRAG_THRESHOLD)
             return beats;
-        const double to = pixelToBeats(beatToX(beats) + moved);
+        const double to = beats + moved / pixelsPerBeat;
         return snapEnabled && !event.mods.isAltDown() ? snapBeatsToGrid(to) : to;
     };
     const double songEnd = getTimelineLengthBeats();
@@ -1939,8 +1940,13 @@ void TimelineComponent::dragPunch(const juce::MouseEvent& event) {
         end = start + length;
     }
     // With both on, an end stops short of the other one.
-    if (end > start && (start != punch_.startBeats || end != punch_.endBeats))
-        controller->dispatch(SetPunchRegionBeatsEvent{start, end});
+    if (end <= start || (start == punch_.startBeats && end == punch_.endBeats))
+        return;
+    const auto before = punch_;
+    controller->dispatch(SetPunchRegionBeatsEvent{start, end});
+    // Too short a range is lengthened at its end, which moving punch in must not do.
+    if (draggedPunch_ == PunchPart::In && punch_.punchOutEnabled && punch_.endBeats > end)
+        controller->dispatch(SetPunchRegionBeatsEvent{before.startBeats, before.endBeats});
 }
 
 void TimelineComponent::initLoopInteraction() {

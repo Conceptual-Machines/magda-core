@@ -349,6 +349,43 @@ class TimeSignatureGridTests final : public juce::UnitTest {
         controller.dispatch(SetPunchOutEnabledEvent{false});
         drag(16.0, 28.0, kOnPunch);
         expectPunch(28.0, 32.0, "in past an out that is off");
+
+        // 100 px a beat from here, with snap off.
+        controller.dispatch(SetPunchOutEnabledEvent{true});
+        controller.dispatch(SetSnapEnabledEvent{false});
+        controller.dispatch(SetZoomAnchoredBeatsEvent{100.0, 0.0, 0});
+        const auto dragPixels = [&](float from, float to) {
+            const auto y = static_cast<float>(loopTop + kOnPunch);
+            const auto at = [&](float x) {
+                return ruler.mouse(0.0, 0.0).withNewPosition(juce::Point<float>(x, y));
+            };
+            ruler.view.ruler.mouseDown(at(from));
+            ruler.view.ruler.mouseDrag(at(to));
+            ruler.view.ruler.mouseUp(at(to));
+        };
+        constexpr auto kPadding = static_cast<float>(LayoutConfig::TIMELINE_LEFT_PADDING);
+
+        controller.dispatch(SetScrollPositionEvent{0.0, 0});
+        controller.dispatch(SetPunchRegionBeatsEvent{2.0, 2.2});
+        dragPixels(kPadding + 200.0f, kPadding + 219.0f);
+        expectWithinAbsoluteError(punch().endBeats, 2.2, 1e-6, "punch in pushed punch out");
+
+        controller.dispatch(SetPunchRegionBeatsEvent{8.0, 128.0});
+        controller.dispatch(SetScrollPositionEvent{8000.0, 0});
+        dragPixels(300.0f, 400.0f);
+        expectPunch(9.0, 129.0, "the line with punch in far off screen");
+
+        controller.dispatch(SetScrollPositionEvent{0.0, 0});
+        controller.dispatch(SetPunchRegionBeatsEvent{2.0, 6.0});
+        controller.dispatch(SetTimelineLengthBeatsEvent{4.0});
+        controller.dispatch(SetTimelineLengthBeatsEvent{400.0});
+        expectPunch(2.0, 4.0, "a shorter song");
+        // The short song zoomed in.
+        controller.dispatch(SetZoomAnchoredBeatsEvent{100.0, 0.0, 0});
+        controller.dispatch(SetScrollPositionEvent{0.0, 0});
+        const auto kept = punch();
+        dragPixels(kPadding + 600.0f, kPadding + 700.0f);
+        expect(punch() == kept, "punch out can still be grabbed where it was");
     }
 
     // 7/8 on bar 3 (beat 8), 4/4 again on bar 5 (beat 15).
