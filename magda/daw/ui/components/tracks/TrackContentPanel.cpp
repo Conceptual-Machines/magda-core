@@ -3542,6 +3542,7 @@ void TrackContentPanel::updateAutomationLanePositions() {
 
             for (auto& entry : automationLaneComponents_) {
                 if (entry.trackId == trackId && entry.laneId == laneId) {
+                    entry.component->setVerticalZoom(verticalZoom);
                     entry.component->setBounds(0, y, getWidth(), height);
                     entry.component->setPixelsPerBeat(currentZoom);
                     entry.component->setScrollX(scrollX_);

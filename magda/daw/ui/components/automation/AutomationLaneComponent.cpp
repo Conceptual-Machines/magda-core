@@ -168,7 +168,7 @@ void AutomationLaneComponent::mouseDown(const juce::MouseEvent& e) {
         // drag, so a component-local delta would collapse to zero.
         resizeStartScreenY_ = e.getScreenPosition().y;
         const auto* lane = getLaneInfo();
-        resizeStartHeight_ = lane ? lane->height : DEFAULT_LANE_HEIGHT;
+        resizeStartHeight_ = juce::jmin(heightCap_, lane ? lane->height : DEFAULT_LANE_HEIGHT);
         setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
         return;
     }
@@ -261,7 +261,9 @@ void AutomationLaneComponent::mouseDrag(const juce::MouseEvent& e) {
         // A top-edge handle grows the lane as the pointer moves up.
         if (resizeHandleAtTop_)
             deltaY = -deltaY;
-        int newHeight = juce::jlimit(MIN_LANE_HEIGHT, MAX_LANE_HEIGHT, resizeStartHeight_ + deltaY);
+        const int newHeight =
+            juce::jlimit(MIN_LANE_HEIGHT, MAX_LANE_HEIGHT,
+                         resizeStartHeight_ + juce::roundToInt(deltaY / verticalZoom_));
 
         // Update lane height in AutomationManager
         AutomationManager::getInstance().setLaneHeight(laneId_, newHeight);

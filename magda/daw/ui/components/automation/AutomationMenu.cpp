@@ -8,14 +8,59 @@
 #include <vector>
 
 #include "audio/DeviceParameterList.hpp"
+#include "core/AutomationCommands.hpp"
 #include "core/AutomationInfo.hpp"
 #include "core/AutomationManager.hpp"
 #include "core/ChainNodePath.hpp"
 #include "core/DeviceInfo.hpp"
 #include "core/RackInfo.hpp"
 #include "core/TrackManager.hpp"
+#include "core/UndoManager.hpp"
 
 namespace magda {
+
+namespace {
+
+void toggleLaneBypass(AutomationLaneId laneId) {
+    auto& manager = AutomationManager::getInstance();
+    if (const auto* lane = manager.getLane(laneId))
+        manager.setLaneEnabled(laneId, isAutomationPersistentlyDisabled(lane->authorityState));
+}
+
+void deleteLaneUndoably(AutomationLaneId laneId) {
+    UndoManager::getInstance().executeCommand(
+        std::make_unique<DeleteAutomationLaneCommand>(laneId));
+}
+
+}  // namespace
+
+juce::PopupMenu automationLaneMenu(const ControlTarget& target) {
+    auto& manager = AutomationManager::getInstance();
+    const auto laneId = manager.getLaneForTarget(target);
+    const auto* lane = manager.getLane(laneId);
+
+    juce::PopupMenu menu;
+    if (lane != nullptr && lane->visible && manager.isGlobalLaneVisibilityEnabled()) {
+        menu.addItem("Hide Automation Lane",
+                     [laneId] { AutomationManager::getInstance().setLaneVisible(laneId, false); });
+    } else {
+        menu.addItem("Show Automation Lane", [target] {
+            auto& lanes = AutomationManager::getInstance();
+            lanes.setLaneVisible(lanes.getOrCreateLane(target, AutomationLaneType::Absolute), true);
+            // "Hide All Automation Lanes" would keep it off screen.
+            if (!lanes.isGlobalLaneVisibilityEnabled())
+                lanes.setGlobalLaneVisibility(true);
+        });
+    }
+    if (lane != nullptr) {
+        menu.addSeparator();
+        menu.addItem("Bypass Automation", true,
+                     isAutomationPersistentlyDisabled(lane->authorityState),
+                     [laneId] { toggleLaneBypass(laneId); });
+        menu.addItem("Delete Automation Lane", [laneId] { deleteLaneUndoably(laneId); });
+    }
+    return menu;
+}
 
 void showAutomationMenu(
     TrackId trackId, juce::Component* relativeTo,
@@ -28,11 +73,26 @@ void showAutomationMenu(
     menu.addSeparator();
 
     // Get existing lanes for this track. The master also owns the edit-scoped
-    // lanes (Tempo), which render in its band — list them so they can be toggled.
+    // lanes (Tempo), which render under the ruler — list them so they can be toggled.
     auto existingLanes = automationManager.getLanesForTrack(trackId);
     if (trackId == MASTER_TRACK_ID) {
         for (auto laneId : automationManager.getEditScopedLanes())
             existingLanes.push_back(laneId);
+    }
+
+    // The master's own two are always listed, so its menu never opens on an empty heading.
+    if (trackId == MASTER_TRACK_ID) {
+        ControlTarget volume;
+        volume.kind = ControlTarget::Kind::TrackVolume;
+        volume.devicePath = ChainNodePath::trackLevel(MASTER_TRACK_ID);
+        const auto offer = [&](int itemId, const ControlTarget& target) {
+            if (automationManager.getLaneForTarget(target) == INVALID_AUTOMATION_LANE_ID)
+                menu.addItem(itemId, getDisplayNameForTarget(target));
+        };
+        offer(1, volume);
+        offer(3, ControlTarget::tempo());
+        if (existingLanes.empty())
+            menu.addSeparator();
     }
 
     // Add existing lanes first (with toggle indicator)
@@ -50,6 +110,22 @@ void showAutomationMenu(
         // Per-track convenience: hide every lane on THIS track at once. The
         // global show/hide toggle lives on the arrangement toolbar instead.
         menu.addItem(9998, "Hide All Lanes on This Track", anyVisibleOnTrack, false);
+        if (trackId == MASTER_TRACK_ID) {
+            juce::PopupMenu bypassMenu;
+            juce::PopupMenu deleteMenu;
+            for (auto laneId : existingLanes) {
+                const auto* lane = automationManager.getLane(laneId);
+                if (lane == nullptr)
+                    continue;
+                bypassMenu.addItem(lane->getDisplayName(), true,
+                                   isAutomationPersistentlyDisabled(lane->authorityState),
+                                   [laneId] { toggleLaneBypass(laneId); });
+                deleteMenu.addItem(lane->getDisplayName(),
+                                   [laneId] { deleteLaneUndoably(laneId); });
+            }
+            menu.addSubMenu("Bypass Automation", bypassMenu);
+            menu.addSubMenu("Delete Automation Lane", deleteMenu);
+        }
         menu.addSeparator();
     }
 
@@ -84,8 +160,7 @@ void showAutomationMenu(
     }
 
     // Tempo — edit-scoped/global, so it is offered only on the master channel.
-    // The lane edits the tempo map and renders in the master
-    // automation band alongside master volume.
+    // The lane edits the tempo map and renders under the ruler.
     if (trackId == MASTER_TRACK_ID) {
         addNewMenu.addItem(3, "Tempo", true, isTargetShown(ControlTarget::tempo()));
     }
@@ -420,7 +495,7 @@ void showAutomationMenu(
                 onShowAutomationLane(trackId, laneId);
             }
         } else if (result == 3) {
-            // Create the edit-scoped Tempo lane (master automation band).
+            // Create the edit-scoped Tempo lane (under the ruler).
             // TempoLaneSync binds it to the tempo map.
             auto laneId = automationManager.getOrCreateLane(ControlTarget::tempo(),
                                                             AutomationLaneType::Absolute);

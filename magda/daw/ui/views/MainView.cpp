@@ -13,7 +13,7 @@
 #include <utility>
 
 #include "../components/automation/AutomationMenu.hpp"
-#include "../components/automation/MasterAutomationLanes.hpp"
+#include "../components/automation/PinnedAutomationLanes.hpp"
 #include "../components/common/EditToolPalette.hpp"
 #include "../components/common/MasterSpeakerButton.hpp"
 #include "../components/common/SideColumn.hpp"
@@ -272,16 +272,9 @@ void MainView::setupComponents() {
     masterContentPanel->setController(timelineController.get());
     addAndMakeVisible(*masterContentPanel);
 
-    // Master automation band (above the master strip): fixed header column +
-    // a content viewport scroll-synced to the arrangement.
-    masterAutomationHeaderPanel = std::make_unique<MasterAutomationHeaderPanel>();
-    addAndMakeVisible(*masterAutomationHeaderPanel);
-    masterAutomationViewport = std::make_unique<juce::Viewport>();
-    masterAutomationContentPanel = std::make_unique<MasterAutomationContentPanel>();
-    masterAutomationViewport->setViewedComponent(masterAutomationContentPanel.get(), false);
-    masterAutomationViewport->setScrollBarsShown(false, false);
-    addAndMakeVisible(*masterAutomationViewport);
-    // The time grid and the playhead line both extend down through this band, so
+    createAutomationBand(tempoBand_, PinnedBand::Project);
+    createAutomationBand(masterBand_, PinnedBand::Master);
+    // The time grid and the playhead line both extend through these bands, so
     // re-raise them above the band components (created after them). Both are
     // click-through, so they do not block lane editing. Grid first, playhead on
     // top of it.
@@ -297,13 +290,6 @@ void MainView::setupComponents() {
         repaint();
     };
     addChildComponent(*faceplateHost_);
-    // A lane added / removed / resized changes the band height: re-run the
-    // arrangement layout so the band and the tracks above it resize.
-    masterAutomationContentPanel->onBandHeightChanged = [this]() {
-        resized();
-        repaint();
-    };
-
     scrollContainer_ =
         std::make_unique<MainViewScrollContainer>(ZoomScrollBar::InteractionMode::ScrollAndZoom,
                                                   ZoomScrollBar::InteractionMode::ScrollAndZoom);
@@ -768,8 +754,8 @@ void MainView::timelineStateChanged(const TimelineState& state, ChangeFlags chan
         // off the tracks when zooming in near the right edge.
         updateContentSizes();
 
-        if (masterAutomationContentPanel)
-            masterAutomationContentPanel->setScrollX(state.zoom.scrollX);
+        for (auto* band : {&tempoBand_, &masterBand_})
+            band->content->setScrollX(state.zoom.scrollX);
 
         updateHorizontalZoomScrollBar();
         updateVerticalZoomScrollBar();
@@ -993,8 +979,10 @@ void MainView::updateModeContent() {
     if (replaced) {
         auxHeadersViewport_->setVisible(false);
         auxContentPanel->setVisible(false);
-        masterAutomationHeaderPanel->setVisible(false);
-        masterAutomationViewport->setVisible(false);
+        for (auto* band : {&tempoBand_, &masterBand_}) {
+            band->header->setVisible(false);
+            band->viewport->setVisible(false);
+        }
     }
 }
 
@@ -1022,8 +1010,8 @@ bool MainView::trackAreaReplaced() const {
 juce::Rectangle<int> MainView::trackAreaBounds(const ArrangementLayout& layout) const {
     auto area = layout.trackHeadersArea.getUnion(layout.trackContentArea);
     for (const auto& part :
-         {layout.masterHeaderArea, layout.masterContentArea, layout.masterAutomationHeaderArea,
-          layout.masterAutomationContentArea, layout.auxHeadersArea, layout.auxContentArea})
+         {layout.masterHeaderArea, layout.masterContentArea, layout.masterBand.header,
+          layout.masterBand.content, layout.auxHeadersArea, layout.auxContentArea})
         if (!part.isEmpty())
             area = area.getUnion(part);
     return area;
@@ -1122,26 +1110,32 @@ MainView::ArrangementLayout MainView::computeArrangementLayout() const {
         result.masterContentArea = masterRowArea;
     }
 
-    // Master automation band: pinned directly above the master strip. Carved
-    // after the master row (removeFromBottom) so it sits just above it.
-    const int effectiveMasterAutomationHeight =
-        masterVisible_ ? juce::jmax(0, masterAutomationHeight) : 0;
-    if (effectiveMasterAutomationHeight > 0) {
-        auto bandRow = bounds.removeFromBottom(effectiveMasterAutomationHeight);
-        result.masterAutomationHeaderArea =
-            mainHeaderPart(headerColumn.removeFrom(bandRow, headerColumnWidth()));
-        headerColumn.removeSpacing(bandRow, layout.componentSpacing);
-        result.masterAutomationContentArea = bandRow;
-    }
+    const auto bandArea = [&](juce::Rectangle<int> row) {
+        AutomationBandArea area;
+        area.header = mainHeaderPart(headerColumn.removeFrom(row, headerColumnWidth()));
+        headerColumn.removeSpacing(row, layout.componentSpacing);
+        area.content = row;
+        return area;
+    };
 
     const auto rowHandle = [this, &bounds] {
         return bounds.removeFromBottom(ROW_RESIZE_HANDLE_HEIGHT).withX(0).withWidth(getWidth());
     };
+    // Between the master and its lanes: above them it would sit on the top lane's own edge.
     if (masterVisible_)
         result.masterResizeHandleArea = rowHandle();
 
+    if (masterBand_.height > 0)
+        result.masterBand = bandArea(bounds.removeFromBottom(masterBand_.height));
+
+    // A tall tempo lane leaves room for a track, so its resize handle stays in reach.
+    const int tempoRoom = bounds.getHeight() - getTimelineHeight() - layout.defaultTrackHeight;
+    const int tempoHeight =
+        juce::jmin(tempoBand_.height, juce::jmax(minPinnedBandHeight(), tempoRoom));
+
     if (auxVisible_) {
-        const int available = bounds.getHeight() - getTimelineHeight() - ROW_RESIZE_HANDLE_HEIGHT;
+        const int available =
+            bounds.getHeight() - getTimelineHeight() - tempoHeight - ROW_RESIZE_HANDLE_HEIGHT;
         const int tallest = juce::jmin(auxRowsHeight_, MAX_VISIBLE_AUX_ROWS * AUX_ROW_HEIGHT);
         const auto limits = pinned_section::sizeLimits(tallest, available, AUX_ROW_HEIGHT,
                                                        layout.defaultTrackHeight);
@@ -1161,6 +1155,8 @@ MainView::ArrangementLayout MainView::computeArrangementLayout() const {
     result.verticalScrollBarArea.setBottom(bounds.getBottom());
     result.trackHeightButtonsArea = result.verticalScrollBarArea.removeFromTop(getTimelineHeight())
                                         .withTrimmedTop(getMarkerLaneHeight());
+    // The bar scrolls the tracks, so it starts beside them.
+    result.verticalScrollBarArea.removeFromTop(tempoHeight);
     if (result.verticalScrollBarArea.getWidth() > 2)
         result.verticalScrollBarArea = result.verticalScrollBarArea.reduced(1, 0);
 
@@ -1170,6 +1166,10 @@ MainView::ArrangementLayout MainView::computeArrangementLayout() const {
     headerColumn.removeSpacing(timelineStripArea, layout.componentSpacing);
     result.markerLaneArea = timelineStripArea.removeFromTop(getMarkerLaneHeight());
     result.timelineArea = timelineStripArea;
+
+    if (tempoHeight > 0)
+        result.tempoBand = bandArea(bounds.removeFromTop(tempoHeight));
+
     result.trackHeadersArea = headerColumn.removeFrom(bounds, headerColumnWidth());
     headerColumn.removeSpacing(bounds, layout.componentSpacing);
 
@@ -1179,10 +1179,10 @@ MainView::ArrangementLayout MainView::computeArrangementLayout() const {
                                          LayoutConfig::getInstance().playheadRowHeight);
 
     // Extend the playhead line down through the master automation band so it
-    // tracks the tempo / master lanes too (the band was carved off the bottom
+    // tracks the master's lanes too (the band was carved off the bottom
     // before this, so the playhead would otherwise stop above it).
-    if (!result.masterAutomationContentArea.isEmpty())
-        result.playheadArea.setBottom(result.masterAutomationContentArea.getBottom());
+    if (!result.masterBand.content.isEmpty())
+        result.playheadArea.setBottom(result.masterBand.content.getBottom());
 
     return result;
 }
@@ -1191,9 +1191,10 @@ void MainView::resized() {
     scrollContainer_->setBounds(getLocalBounds());
     scrollContainer_->setAutoHideEnabled(Config::getInstance().getMainViewScrollbarsAutoHide());
 
-    // Band height must be known before computeArrangementLayout carves the
-    // band area above the master strip.
-    masterAutomationHeight = masterVisible_ ? masterAutomationBandHeight(verticalZoom) : 0;
+    // Band heights must be known before computeArrangementLayout carves their areas.
+    tempoBand_.height =
+        trackAreaReplaced() ? 0 : pinnedBandHeight(PinnedBand::Project, verticalZoom);
+    masterBand_.height = masterVisible_ ? pinnedBandHeight(PinnedBand::Master, verticalZoom) : 0;
 
     auto arrangementLayout = computeArrangementLayout();
     auto& layout = LayoutConfig::getInstance();
@@ -1257,19 +1258,10 @@ void MainView::resized() {
         showMasterButton->toFront(false);
     }
 
-    const bool bandVisible = masterVisible_ && masterAutomationHeight > 0 && !trackAreaReplaced();
-    masterAutomationHeaderPanel->setVisible(bandVisible);
-    masterAutomationViewport->setVisible(bandVisible);
-    if (bandVisible) {
-        masterAutomationHeaderPanel->setBounds(arrangementLayout.masterAutomationHeaderArea);
-        masterAutomationViewport->setBounds(arrangementLayout.masterAutomationContentArea);
-        masterAutomationHeaderPanel->setVerticalZoom(verticalZoom);
-        masterAutomationContentPanel->setVerticalZoom(verticalZoom);
-        masterAutomationContentPanel->setPixelsPerBeat(horizontalZoom);
-        masterAutomationContentPanel->setTempoBPM(trackContentPanel->getTempo());
-        masterAutomationContentPanel->setTimelineWidth(masterAutomationViewport->getWidth());
-        masterAutomationContentPanel->setScrollX(timelineController->getState().zoom.scrollX);
-    }
+    tempoBand_.header->setHeightLimit(arrangementLayout.tempoBand.content.getHeight());
+    tempoBand_.content->setHeightLimit(arrangementLayout.tempoBand.content.getHeight());
+    layoutAutomationBand(tempoBand_, arrangementLayout.tempoBand);
+    layoutAutomationBand(masterBand_, arrangementLayout.masterBand);
 
     if (auxVisible_) {
         const auto headersArea = arrangementLayout.auxHeadersArea;
@@ -1420,12 +1412,14 @@ void MainView::resized() {
     }
 
     // Grid overlay (bottom layer - draws vertical time grid lines)
-    // Extend the time grid down through the master automation band so its lanes
-    // get the same vertical bar/beat lines as the tracks (the band is a separate
-    // viewport scroll-synced to the arrangement, so the grid stays aligned).
+    // Extend the time grid through the pinned automation bands so their lanes get
+    // the same vertical bar/beat lines as the tracks (separate viewports, scroll-synced
+    // to the arrangement, so the grid stays aligned).
     auto gridArea = arrangementLayout.overlayArea;
-    if (!arrangementLayout.masterAutomationContentArea.isEmpty())
-        gridArea.setBottom(arrangementLayout.masterAutomationContentArea.getBottom());
+    if (!arrangementLayout.tempoBand.content.isEmpty())
+        gridArea.setTop(arrangementLayout.tempoBand.content.getY());
+    if (!arrangementLayout.masterBand.content.isEmpty())
+        gridArea.setBottom(arrangementLayout.masterBand.content.getBottom());
     gridOverlay->setBounds(gridArea);
 
     // Selection overlay (above grid)
@@ -1447,6 +1441,38 @@ void MainView::resized() {
     }
 
     updateContentSizes();
+}
+
+void MainView::createAutomationBand(AutomationBand& band, PinnedBand kind) {
+    band.header = std::make_unique<PinnedAutomationHeaderPanel>(kind);
+    addAndMakeVisible(*band.header);
+    band.viewport = std::make_unique<juce::Viewport>();
+    band.content = std::make_unique<PinnedAutomationContentPanel>(kind);
+    band.viewport->setViewedComponent(band.content.get(), false);
+    band.viewport->setScrollBarsShown(false, false);
+    addAndMakeVisible(*band.viewport);
+    // The tracks give up or take back the height.
+    band.content->onBandHeightChanged = [this]() {
+        resized();
+        repaint();
+    };
+}
+
+void MainView::layoutAutomationBand(AutomationBand& band, const AutomationBandArea& area) {
+    const bool visible = band.height > 0 && !trackAreaReplaced();
+    band.header->setVisible(visible);
+    band.viewport->setVisible(visible);
+    if (!visible)
+        return;
+
+    band.header->setBounds(area.header);
+    band.viewport->setBounds(area.content);
+    band.header->setVerticalZoom(verticalZoom);
+    band.content->setVerticalZoom(verticalZoom);
+    band.content->setPixelsPerBeat(horizontalZoom);
+    band.content->setTempoBPM(trackContentPanel->getTempo());
+    band.content->setTimelineWidth(band.viewport->getWidth());
+    band.content->setScrollX(timelineController->getState().zoom.scrollX);
 }
 
 void MainView::applyInitialZoomForProject(const ProjectInfo& info) {
@@ -1678,10 +1704,10 @@ void MainView::updateContentSizes() {
     trackHeadersPanel->setSize(headerColumnWidth(), contentHeight);
     trackHeadersPanel->setVerticalZoom(verticalZoom);
 
-    // resized() only runs on a relayout, so the band takes every zoom change here.
-    if (masterAutomationContentPanel) {
-        masterAutomationContentPanel->setPixelsPerBeat(horizontalZoom);
-        masterAutomationContentPanel->setTimelineWidth(masterAutomationViewport->getWidth());
+    // resized() only runs on a relayout, so the bands take every zoom change here.
+    for (auto* band : {&tempoBand_, &masterBand_}) {
+        band->content->setPixelsPerBeat(horizontalZoom);
+        band->content->setTimelineWidth(band->viewport->getWidth());
     }
 
     // Update both zoom scroll bars
@@ -2125,7 +2151,9 @@ juce::Rectangle<int> MainView::getResizeHandleArea() const {
     // Starts below the corner toolbar / timeline area
     auto& layout = LayoutConfig::getInstance();
     auto arrangementLayout = computeArrangementLayout();
-    int top = arrangementLayout.trackHeadersArea.getY();
+    const auto& tempoHeader = arrangementLayout.tempoBand.header;
+    const int top =
+        tempoHeader.isEmpty() ? arrangementLayout.trackHeadersArea.getY() : tempoHeader.getY();
     int x = arrangementLayout.swapped
                 ? arrangementLayout.trackHeadersArea.getX() - layout.componentSpacing
                 : arrangementLayout.trackHeadersArea.getRight();
@@ -2227,14 +2255,10 @@ void MainView::setupSelectionCallbacks() {
     trackContentPanel->getGridSpacingBeats = [this](double atBeat) -> double {
         return timelineController->getState().gridCellAt(atBeat).getLength();
     };
-    // Master automation band (tempo, master volume) snaps to the same grid.
-    if (masterAutomationContentPanel) {
-        masterAutomationContentPanel->snapBeatToGrid = [this](double beats) {
-            return timelineController->getState().snapBeatsToGrid(beats);
-        };
-        masterAutomationContentPanel->getGridSpacingBeats = [this](double atBeat) -> double {
-            return timelineController->getState().gridCellAt(atBeat).getLength();
-        };
+    // The pinned automation lanes (tempo, master) snap to the same grid.
+    for (auto* band : {&tempoBand_, &masterBand_}) {
+        band->content->snapBeatToGrid = trackContentPanel->snapBeatsToGrid;
+        band->content->getGridSpacingBeats = trackContentPanel->getGridSpacingBeats;
     }
 
     // Set up render callbacks (bubble up to MainWindow)
@@ -2675,7 +2699,14 @@ void MainView::MasterHeaderPanel::setupControls() {
         UndoManager::getInstance().executeCommand(
             std::make_unique<SetMasterVolumeCommand>(dbToGain(db)));
     };
-    volumeLabel->setTooltip(tr("tracks.master_volume.tooltip"));
+    volumeLabel->onRightClick = [this]() {
+        ControlTarget target;
+        target.kind = ControlTarget::Kind::TrackVolume;
+        target.devicePath = ChainNodePath::trackLevel(MASTER_TRACK_ID);
+        automationLaneMenu(target).showMenuAsync(
+            juce::PopupMenu::Options().withTargetComponent(volumeLabel.get()));
+    };
+    volumeLabel->setTooltip(tr("tracks.master_header_volume.tooltip"));
     addAndMakeVisible(*volumeLabel);
 
     peakMeter = std::make_unique<LevelMeter>();

@@ -406,11 +406,16 @@ void AutomationManager::setLaneState(AutomationLaneInfo state,
         lane != nullptr && automationAuthorityForPersistence(lane->authorityState) == saved
             ? lane->authorityState
             : saved;
-    if (lane != nullptr)
+    if (lane != nullptr) {
         *lane = std::move(state);
-    else
+    } else {
+        // Showing the target again after a delete made a stand-in; the restored lane replaces it.
+        if (const auto standIn = getLaneForTarget(state.target);
+            standIn != INVALID_AUTOMATION_LANE_ID)
+            deleteLane(standIn);
         lanes_.insert(lanes_.begin() + static_cast<std::ptrdiff_t>(std::min(index, lanes_.size())),
                       std::move(state));
+    }
 
     std::erase_if(clips_, [&](const AutomationClipInfo& clip) {
         return clip.laneId == laneId &&

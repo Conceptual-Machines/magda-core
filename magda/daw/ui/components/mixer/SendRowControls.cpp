@@ -7,9 +7,9 @@
 
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/FontManager.hpp"
+#include "../automation/AutomationMenu.hpp"
 #include "../chain/layout/NodeHeaderStyles.hpp"
 #include "LevelMeterScale.hpp"
-#include "core/AutomationManager.hpp"
 #include "core/StringTable.hpp"
 #include "core/TrackPropertyCommands.hpp"
 #include "core/UndoManager.hpp"
@@ -27,26 +27,6 @@ AutomationTarget sendLevelTarget(TrackId trackId, int busIndex) {
     target.devicePath = ChainNodePath::trackLevel(trackId);
     target.sendBusIndex = busIndex;
     return target;
-}
-
-void showAutomationMenu(const AutomationTarget& target) {
-    const bool hasLane =
-        AutomationManager::getInstance().getLaneForTarget(target) != INVALID_AUTOMATION_LANE_ID;
-
-    juce::PopupMenu menu;
-    menu.addItem(1, hasLane ? "Show Automation Lane" : "Add Automation Lane");
-    if (hasLane)
-        menu.addItem(2, "Delete Automation Lane");
-    menu.showMenuAsync(juce::PopupMenu::Options(), [target](int result) {
-        auto& manager = AutomationManager::getInstance();
-        if (result == 1) {
-            manager.setLaneVisible(manager.getOrCreateLane(target, AutomationLaneType::Absolute),
-                                   true);
-        } else if (result == 2) {
-            if (const auto id = manager.getLaneForTarget(target); id != INVALID_AUTOMATION_LANE_ID)
-                manager.deleteLane(id);
-        }
-    });
 }
 
 }  // namespace
@@ -72,7 +52,7 @@ std::unique_ptr<DraggableValueLabel> makeSendLevelLabel(TrackId trackId, int bus
 
     const auto target = sendLevelTarget(trackId, busIndex);
     label->setAutomationTarget(target);
-    label->onRightClick = [target]() { showAutomationMenu(target); };
+    label->onRightClick = [target]() { automationLaneMenu(target).showMenuAsync({}); };
     return label;
 }
 
