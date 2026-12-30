@@ -574,11 +574,11 @@ void PianoRollContent::setupGridCallbacks() {
         }
     };
 
-    // Handle note resizing
-    gridComponent_->onNoteResized = [](magda::ClipId clipId, size_t noteIndex, double newLength) {
-        auto cmd = std::make_unique<magda::ResizeMidiNoteCommand>(clipId, noteIndex, newLength);
-        magda::UndoManager::getInstance().executeCommand(std::move(cmd));
-        // Note: UI refresh handled via ClipManagerListener::clipPropertyChanged()
+    // Handle note resizing (single undo step)
+    gridComponent_->onNotesResized = [](magda::ClipId clipId,
+                                        const std::vector<size_t>& noteIndices, double lengthDelta,
+                                        bool fromStart) {
+        magda::resizeMidiNotesWithUndo(clipId, noteIndices, lengthDelta, fromStart);
     };
 
     // Handle note deletion
@@ -594,27 +594,6 @@ void PianoRollContent::setupGridCallbacks() {
             auto cmd =
                 std::make_unique<magda::MoveMultipleMidiNotesCommand>(clipId, std::move(moves));
             magda::UndoManager::getInstance().executeCommand(std::move(cmd));
-        };
-
-    // Handle batch note resize (single undo step)
-    gridComponent_->onMultipleNotesResized =
-        [](magda::ClipId clipId, std::vector<std::pair<size_t, double>> noteLengths) {
-            auto cmd = std::make_unique<magda::ResizeMultipleMidiNotesCommand>(
-                clipId, std::move(noteLengths));
-            magda::UndoManager::getInstance().executeCommand(std::move(cmd));
-        };
-
-    // Handle left-edge resize for multi-selection (compound move+resize as single undo step)
-    gridComponent_->onLeftResizeMultipleNotes =
-        [](magda::ClipId clipId, std::vector<magda::MoveMultipleMidiNotesCommand::NoteMove> moves,
-           std::vector<std::pair<size_t, double>> noteLengths) {
-            magda::CompoundOperationScope scope("Resize Notes From Left");
-            auto moveCmd =
-                std::make_unique<magda::MoveMultipleMidiNotesCommand>(clipId, std::move(moves));
-            magda::UndoManager::getInstance().executeCommand(std::move(moveCmd));
-            auto resizeCmd = std::make_unique<magda::ResizeMultipleMidiNotesCommand>(
-                clipId, std::move(noteLengths));
-            magda::UndoManager::getInstance().executeCommand(std::move(resizeCmd));
         };
 
     // Handle note selection - update SelectionManager

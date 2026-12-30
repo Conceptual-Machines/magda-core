@@ -1731,8 +1731,6 @@ void PianoRollGridComponent::updateSelectedNoteLengths(NoteComponent* draggedNot
     if (!clip)
         return;
 
-    constexpr double MIN_LENGTH = 1.0 / 16.0;
-
     for (auto& nc : noteComponents_) {
         if (nc.get() == draggedNote)
             continue;
@@ -1746,8 +1744,8 @@ void PianoRollGridComponent::updateSelectedNoteLengths(NoteComponent* draggedNot
             continue;
 
         const auto& note = clip->midiNotes[idx];
-        double newLength = juce::jmax(MIN_LENGTH, note.lengthBeats + lengthDelta);
-        updateNotePosition(nc.get(), note.startBeat, note.noteNumber, newLength);
+        const auto resized = resizedMidiNote(note, lengthDelta, false);
+        updateNotePosition(nc.get(), resized.startBeat, note.noteNumber, resized.lengthBeats);
     }
     rebuildSelectedPitchRows();
 }
@@ -1762,9 +1760,6 @@ void PianoRollGridComponent::updateSelectedNoteLeftResize(NoteComponent* dragged
     if (!clip)
         return;
 
-    constexpr double MIN_LENGTH = 1.0 / 16.0;
-    double beatDelta = -lengthDelta;  // Start shifts opposite to length change
-
     for (auto& nc : noteComponents_) {
         if (nc.get() == draggedNote)
             continue;
@@ -1778,9 +1773,8 @@ void PianoRollGridComponent::updateSelectedNoteLeftResize(NoteComponent* dragged
             continue;
 
         const auto& note = clip->midiNotes[idx];
-        double newLength = juce::jmax(MIN_LENGTH, note.lengthBeats + lengthDelta);
-        double newStart = juce::jmax(0.0, note.startBeat + beatDelta);
-        updateNotePosition(nc.get(), newStart, note.noteNumber, newLength);
+        const auto resized = resizedMidiNote(note, lengthDelta, true);
+        updateNotePosition(nc.get(), resized.startBeat, note.noteNumber, resized.lengthBeats);
     }
     rebuildSelectedPitchRows();
 }
@@ -2401,71 +2395,17 @@ void PianoRollGridComponent::createNoteComponents() {
             noteComp->onNoteResized = [this, clipId](size_t index, double newLength,
                                                      bool fromStart) {
                 const auto* srcClip = ClipManager::getInstance().getClip(clipId);
-                if (!srcClip || index >= srcClip->midiNotes.size()) {
-                    if (onNoteResized)
-                        onNoteResized(clipId, index, newLength);
+                if (!srcClip || index >= srcClip->midiNotes.size() || !onNotesResized)
                     return;
-                }
 
-                // Compute length delta from the dragged note
-                double lengthDelta = newLength - srcClip->midiNotes[index].lengthBeats;
-                constexpr double MIN_LENGTH = 1.0 / 16.0;
+                std::vector<size_t> indices{index};
+                for (const auto& nc : noteComponents_)
+                    if (nc->getSourceClipId() == clipId && nc->isSelected() &&
+                        nc->getNoteIndex() != index)
+                        indices.push_back(nc->getNoteIndex());
 
-                // Collect all selected notes into a batch resize
-                std::vector<std::pair<size_t, double>> resizes;
-                resizes.emplace_back(index, newLength);
-
-                // For left-resize, also collect start position moves
-                // (start shifts by -lengthDelta to keep the right edge fixed)
-                std::vector<MoveMultipleMidiNotesCommand::NoteMove> moves;
-                if (fromStart) {
-                    double beatDelta = -lengthDelta;
-                    const auto& draggedNote = srcClip->midiNotes[index];
-                    moves.push_back({index, juce::jmax(0.0, draggedNote.startBeat + beatDelta),
-                                     draggedNote.noteNumber});
-                }
-
-                for (auto& nc : noteComponents_) {
-                    if (nc->getSourceClipId() != clipId)
-                        continue;
-                    if (nc->getNoteIndex() == index)
-                        continue;
-                    if (!nc->isSelected())
-                        continue;
-
-                    size_t otherIndex = nc->getNoteIndex();
-                    if (otherIndex >= srcClip->midiNotes.size())
-                        continue;
-
-                    double otherNewLength = juce::jmax(
-                        MIN_LENGTH, srcClip->midiNotes[otherIndex].lengthBeats + lengthDelta);
-                    resizes.emplace_back(otherIndex, otherNewLength);
-
-                    if (fromStart) {
-                        double beatDelta = -lengthDelta;
-                        const auto& otherNote = srcClip->midiNotes[otherIndex];
-                        moves.push_back({otherIndex,
-                                         juce::jmax(0.0, otherNote.startBeat + beatDelta),
-                                         otherNote.noteNumber});
-                    }
-                }
-
-                if (fromStart && !moves.empty() && resizes.size() > 1) {
-                    // Left-resize with multi-selection: compound move+resize as one undo step
-                    if (onLeftResizeMultipleNotes)
-                        onLeftResizeMultipleNotes(clipId, std::move(moves), std::move(resizes));
-                } else if (fromStart && resizes.size() == 1) {
-                    // Left-resize single note: compound move+resize
-                    if (!moves.empty() && onNoteMoved)
-                        onNoteMoved(clipId, moves[0].noteIndex, moves[0].newStartBeat,
-                                    moves[0].newNoteNumber);
-                    if (onNoteResized)
-                        onNoteResized(clipId, index, newLength);
-                } else if (resizes.size() > 1 && onMultipleNotesResized) {
-                    onMultipleNotesResized(clipId, std::move(resizes));
-                } else if (onNoteResized) {
-                    onNoteResized(clipId, index, newLength);
-                }
+                onNotesResized(clipId, std::move(indices),
+                               newLength - srcClip->midiNotes[index].lengthBeats, fromStart);
             };
 
             noteComp->onNoteDeleted = [this, clipId](size_t index) {

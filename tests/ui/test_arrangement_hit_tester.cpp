@@ -229,11 +229,11 @@ TEST_CASE("Clip: resize edges and the lower-half band", "[hit-tester]") {
     REQUIRE_FALSE(lowerEdge.lowerHalf);
     REQUIRE(lowerEdge.zone == ClipZone::EdgeLeft);
 
-    // Edge cursors: resize when selected, stretch with Shift, nothing when
-    // unselected (click to select first).
+    // Edge cursors: resize, stretch with Shift, whether or not the clip is selected (#3869).
     REQUIRE(clipCursor(lowerEdge, true, NO_MODS) == CursorKind::LeftRightResize);
     REQUIRE(clipCursor(lowerEdge, true, SHIFT) == CursorKind::UpDownLeftRightResize);
-    REQUIRE(clipCursor(lowerEdge, false, NO_MODS) == CursorKind::Normal);
+    REQUIRE(clipCursor(lowerEdge, false, NO_MODS) == CursorKind::LeftRightResize);
+    REQUIRE(clipCursor(lowerEdge, false, SHIFT) == CursorKind::UpDownLeftRightResize);
     // The lower band is an I-beam regardless of selection.
     REQUIRE(clipCursor(lower, true, NO_MODS) == CursorKind::IBeam);
     REQUIRE(clipCursor(lower, false, NO_MODS) == CursorKind::IBeam);

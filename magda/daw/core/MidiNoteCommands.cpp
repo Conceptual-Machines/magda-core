@@ -126,6 +126,33 @@ void setMidiNotesMutedWithUndo(ClipId clipId, const std::vector<size_t>& noteInd
             clipId, std::move(before), std::move(*after), muted ? "Mute Notes" : "Unmute Notes"));
 }
 
+MidiNote resizedMidiNote(MidiNote note, double lengthDelta, bool fromStart) {
+    constexpr double kMinLengthBeats = ClipOperations::MIN_MIDI_NOTE_LENGTH_BEATS;
+    const double endBeat = note.startBeat + note.lengthBeats;
+    note.lengthBeats = std::max(kMinLengthBeats, note.lengthBeats + lengthDelta);
+    if (fromStart) {
+        note.startBeat = std::max(0.0, endBeat - note.lengthBeats);
+        note.lengthBeats = std::max(kMinLengthBeats, endBeat - note.startBeat);
+    }
+    return note;
+}
+
+void resizeMidiNotesWithUndo(ClipId clipId, const std::vector<size_t>& noteIndices,
+                             double lengthDelta, bool fromStart) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    if (clip == nullptr || !clip->isMidi())
+        return;
+    auto before = clip->midiEventState();
+    auto after = before;
+    for (const auto index : noteIndices)
+        if (index < after.notes.size())
+            after.notes[index] = resizedMidiNote(before.notes[index], lengthDelta, fromStart);
+    if (after == before)
+        return;
+    UndoManager::getInstance().executeCommand(std::make_unique<SetMidiEventStateCommand>(
+        clipId, std::move(before), std::move(after), "Resize Notes"));
+}
+
 std::optional<MidiEventState> glueMidiNoteToNext(const MidiEventState& state, size_t noteIndex) {
     if (noteIndex >= state.notes.size())
         return std::nullopt;
