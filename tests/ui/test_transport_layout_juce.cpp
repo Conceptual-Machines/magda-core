@@ -65,7 +65,7 @@ class TransportLayoutFontsTest final : public juce::UnitTest {
                 collapsed.add(juce::String(static_cast<int>(section)));
         logMessage("collapsed at the default width: " + collapsed.joinIntoString(", "));
         expect(l.navVisible, "navigation buttons collapsed");
-        expect(l.loopBackVisible, "loop / back-to-arrangement collapsed");
+        expect(l.loopVisible, "loop collapsed");
         expect(l.punchVisible, "punch collapsed");
         expect(l.selLoopTimesVisible, "selection / loop readouts collapsed");
         expect(l.gridVisible, "grid cluster collapsed");

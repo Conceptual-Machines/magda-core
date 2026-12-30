@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -79,6 +80,22 @@ void applyPersistedSideLayout(PanelState& left, PanelState& right,
 bool moveTab(PanelState& from, PanelState& to, PanelContentType type, int insertIndex = -1);
 
 /**
+ * @brief Take a tab out of whichever side panel holds it.
+ *
+ * A panel it leaves empty gets one of its default tabs back from the other side.
+ *
+ * @return the panel it was in, or nullopt when neither has it
+ */
+std::optional<PanelLocation> removeSideTab(AllPanelStates& states, PanelContentType type);
+
+/**
+ * @brief Add a tab at the end of a side panel, or of the other one when that is full.
+ *
+ * Does nothing when a side panel already has it. The front tabs stay in front.
+ */
+void addSideTab(AllPanelStates& states, PanelContentType type, PanelLocation preferred);
+
+/**
  * @brief Singleton controller for managing panel state
  *
  * Follows the ViewModeController pattern. Manages the state of all panels,
@@ -144,6 +161,12 @@ class PanelController {
     void moveTab(PanelLocation from, PanelLocation to, PanelContentType contentType,
                  int insertIndex = -1);
 
+    /** @brief Give the AI console a tab when Config docks it, and none otherwise (#3837). */
+    void syncAIConsoleTab();
+
+    /** @brief The side panel that has @p type as a tab, if one does. */
+    std::optional<PanelLocation> sidePanelWith(PanelContentType type) const;
+
     /**
      * @brief Reset all panels to default configuration
      */
@@ -172,6 +195,9 @@ class PanelController {
      *  defaults already in state_. Anything the config does not name, or
      *  names with an id this build does not know, keeps its default. */
     void restoreFromConfig();
+
+    /** Bring state_ in line with Config's AI console mode, without notifying. */
+    void applyAIConsoleMode();
 
     /** Write this panel's tab order and front tab back to Config and flush.
      *  No-op when nothing the config holds has actually changed, so the

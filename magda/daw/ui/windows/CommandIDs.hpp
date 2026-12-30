@@ -99,6 +99,7 @@ enum {
     showArrangeView = 0x400A,            // F2
     showMixView = 0x400B,                // F3
     showToolPalette = 0x400C,            // T: the arrangement's edit tools at the mouse
+    toggleAIConsole = 0x400D,            // Cmd/Ctrl+K (#3836)
 
     // Help menu
     showHelp = 0x5000,

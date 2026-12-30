@@ -12,6 +12,7 @@
 #include "PanelTabBar.hpp"
 #include "content/PanelContent.hpp"
 #include "content/PanelContentFactory.hpp"
+#include "content/PanelContentHost.hpp"
 #include "state/PanelController.hpp"
 
 namespace magda {
@@ -28,7 +29,7 @@ namespace magda::daw::ui {
  * lazily via PanelContentFactory and cached for reuse.
  * Listens to PanelController for state changes.
  */
-class TabbedPanel : public juce::Component, public PanelStateListener {
+class TabbedPanel : public juce::Component, public PanelStateListener, private PanelContentHost {
   public:
     explicit TabbedPanel(PanelLocation location);
     ~TabbedPanel() override;
@@ -137,7 +138,7 @@ class TabbedPanel : public juce::Component, public PanelStateListener {
 
     void setupExpandButton();
     void updateFromState();
-    std::unique_ptr<PanelContent> takeContentFromOtherPanel(PanelContentType type);
+    std::unique_ptr<PanelContent> releaseContent(PanelContentType type) override;
     void switchToContent(PanelContentType type);
     PanelContent* getOrCreateContent(PanelContentType type);
 

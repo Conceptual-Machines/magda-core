@@ -259,6 +259,14 @@ class GeneralPage : public juce::Component {
                         tr("preferences.slider.medium_track_width"), 80.0, 180.0, 1.0);
         setupTextSlider(*this, wideTrackWidthSlider, wideTrackWidthLabel,
                         tr("preferences.slider.wide_track_width"), 80.0, 180.0, 1.0);
+        setupComboLabel(*this, aiConsoleLabel, tr("preferences.ai_console.label"));
+        styleCombo(aiConsoleCombo);
+        for (const auto& [mode, key] :
+             {std::pair{AIConsoleMode::Floating, "preferences.ai_console.floating"},
+              std::pair{AIConsoleMode::Docked, "preferences.ai_console.docked"},
+              std::pair{AIConsoleMode::Off, "preferences.ai_console.off"}})
+            aiConsoleCombo.addItem(tr(key), aiConsoleItemId(mode));
+        addAndMakeVisible(aiConsoleCombo);
 
         setupSectionHeader(*this, behaviorHeader, tr("preferences.section.behavior"));
         setupToggle(*this, confirmTrackDeleteToggle, tr("preferences.toggle.confirm_track_delete"));
@@ -337,6 +345,7 @@ class GeneralPage : public juce::Component {
         setHelp({&narrowTrackWidthSlider, &narrowTrackWidthLabel, &mediumTrackWidthSlider,
                  &mediumTrackWidthLabel, &wideTrackWidthSlider, &wideTrackWidthLabel},
                 tr("preferences.track_width.tooltip"));
+        setHelp({&aiConsoleCombo, &aiConsoleLabel}, tr("preferences.ai_console.tooltip"));
         setHelp({&autoMonitorToggle}, tr("preferences.toggle.auto_monitor.tooltip"));
         setHelp({&duplicateLoopGrowsToggle}, tr("preferences.toggle.duplicate_loop_grows.tooltip"));
         setHelp({&showTooltipsToggle}, tr("preferences.toggle.show_tooltips.tooltip"));
@@ -406,6 +415,8 @@ class GeneralPage : public juce::Component {
         narrowTrackWidthSlider.setValue(config.getNarrowTrackWidth(), juce::dontSendNotification);
         mediumTrackWidthSlider.setValue(config.getMediumTrackWidth(), juce::dontSendNotification);
         wideTrackWidthSlider.setValue(config.getWideTrackWidth(), juce::dontSendNotification);
+        aiConsoleCombo.setSelectedId(aiConsoleItemId(config.getAIConsoleMode()),
+                                     juce::dontSendNotification);
         autoHideScrollbarsToggle.setToggleState(config.getMainViewScrollbarsAutoHide(),
                                                 juce::dontSendNotification);
         confirmTrackDeleteToggle.setToggleState(config.getConfirmTrackDelete(),
@@ -478,6 +489,7 @@ class GeneralPage : public juce::Component {
         config.setNarrowTrackWidth(static_cast<int>(narrowTrackWidthSlider.getValue()));
         config.setMediumTrackWidth(static_cast<int>(mediumTrackWidthSlider.getValue()));
         config.setWideTrackWidth(static_cast<int>(wideTrackWidthSlider.getValue()));
+        config.setAIConsoleMode(static_cast<AIConsoleMode>(aiConsoleCombo.getSelectedId() - 1));
         config.setConfirmTrackDelete(confirmTrackDeleteToggle.getToggleState());
         config.setAutoMonitorSelectedTrack(autoMonitorToggle.getToggleState());
         config.setDuplicateLoopGrows(duplicateLoopGrowsToggle.getToggleState());
@@ -511,6 +523,10 @@ class GeneralPage : public juce::Component {
     static constexpr int kTwoColumnMinWidth =
         1100;  // one column in a default-sized Settings window (#3162)
 
+    static int aiConsoleItemId(AIConsoleMode mode) {
+        return static_cast<int>(mode) + 1;
+    }
+
     static bool shouldUseSingleColumnLayout(int width) {
         return width < kTwoColumnMinWidth;
     }
@@ -525,7 +541,7 @@ class GeneralPage : public juce::Component {
         return padding + headerH + 4 + (rowH * 2) + 4 + secGap + headerH + 4 + rowH + secGap +
                headerH + 4 + rowH + 4 + rowH + secGap + headerH + secGap + headerH + 4 + rowH +
                secGap + headerH + 4 + (rowH * 12) + 44 + secGap + headerH + 4 + rowH + 18 + 4 +
-               rowH + padding + 6 * (4 + rowH)  // Layout's track-height and track-width rows
+               rowH + padding + 7 * (4 + rowH)  // Layout's track-height, track-width and AI rows
                + 5 * (4 + rowH);  // Engine's capture, unload-on-freeze and render-ahead rows
     }
 
@@ -550,8 +566,8 @@ class GeneralPage : public juce::Component {
         constexpr int headerH = 28;
         constexpr int secGap = 12;
 
-        return padding + headerH + 4 + rowH + 4 + rowH    // Layout
-               + 6 * (4 + rowH)                           // Layout: height and width presets
+        return padding + headerH + 4 + rowH + 4 + rowH  // Layout
+               + 7 * (4 + rowH)  // Layout: height and width presets, AI console
                + secGap + headerH + 4 + (rowH * 12) + 44  // Behaviour: 12 toggles, 4px apart
                + padding;
     }
@@ -613,6 +629,8 @@ class GeneralPage : public juce::Component {
         layoutTextSliderRow(bounds, mediumTrackWidthLabel, mediumTrackWidthSlider, rowH, sliderH);
         bounds.removeFromTop(4);
         layoutTextSliderRow(bounds, wideTrackWidthLabel, wideTrackWidthSlider, rowH, sliderH);
+        bounds.removeFromTop(4);
+        layoutComboRow(bounds, aiConsoleLabel, aiConsoleCombo, rowH);
         bounds.removeFromTop(secGap);
 
         // Behaviour
@@ -725,6 +743,8 @@ class GeneralPage : public juce::Component {
         layoutTextSliderRow(right, mediumTrackWidthLabel, mediumTrackWidthSlider, rowH, sliderH);
         right.removeFromTop(4);
         layoutTextSliderRow(right, wideTrackWidthLabel, wideTrackWidthSlider, rowH, sliderH);
+        right.removeFromTop(4);
+        layoutComboRow(right, aiConsoleLabel, aiConsoleCombo, rowH);
         right.removeFromTop(secGap);
 
         // Behaviour
@@ -775,6 +795,8 @@ class GeneralPage : public juce::Component {
         largeTrackHeightSlider;
     juce::Label narrowTrackWidthLabel, mediumTrackWidthLabel, wideTrackWidthLabel;
     magda::daw::ui::TextSlider narrowTrackWidthSlider, mediumTrackWidthSlider, wideTrackWidthSlider;
+    juce::Label aiConsoleLabel;
+    juce::ComboBox aiConsoleCombo;
     juce::ToggleButton confirmTrackDeleteToggle, autoMonitorToggle;
     juce::ToggleButton duplicateLoopGrowsToggle;
     juce::ToggleButton showTooltipsToggle;

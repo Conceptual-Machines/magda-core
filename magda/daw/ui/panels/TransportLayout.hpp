@@ -49,14 +49,14 @@ enum class Section : std::uint8_t {
     RightCluster,   // memory, QWERTY toggle, CPU and extension buttons; overflow replaces them
     Grid,           // grid division + AUTO/SNAP
     Punch,          // punch in/out
-    LoopBack,       // loop + back-to-arrangement
+    Loop,           // the loop button
     Nav,            // home / prev / next
     SelLoopTimes,   // selection + loop readouts
 };
 
 inline constexpr std::array<Section, 10> kDropOrder{
     Section::MemoryMeter,  Section::Clock,        Section::LinkLettering, Section::RangeEnd,
-    Section::RightCluster, Section::Grid,         Section::Punch,         Section::LoopBack,
+    Section::RightCluster, Section::Grid,         Section::Punch,         Section::Loop,
     Section::Nav,          Section::SelLoopTimes,
 };
 
@@ -65,7 +65,7 @@ inline constexpr std::array<Section, 10> kDropOrder{
  */
 struct Layout {
     bool navVisible = true;
-    bool loopBackVisible = true;
+    bool loopVisible = true;
     bool punchVisible = true;
     bool linkLetteringVisible = true;
     bool clockVisible = true;
@@ -84,7 +84,11 @@ struct Layout {
         memoryFrame;
 
     juce::Rectangle<int> home, prev, next;
-    juce::Rectangle<int> play, stop, record, automationWrite, loop, backToArrangement;
+    juce::Rectangle<int> play, stop, record, automationWrite, loop;
+    /// Floats over the bar after punch in/out, or on it when there is no gap to float in; empty
+    /// when there is neither (#3836).
+    juce::Rectangle<int> backToArrangement;
+    juce::Rectangle<int> aiConsole;          // empty while the console is off
     juce::Rectangle<int> punchIn, punchOut;  // the range itself is in a popup
     juce::Rectangle<int> link;               // the Ableton Link chip
     juce::Rectangle<int> tempo, countIn, timeSigNumerator, timeSigDenominator, metronome;
@@ -124,10 +128,11 @@ inline int ledOnlyWidthForHeight(int height) {
  *  places it, collapses and drops sections in kDropOrder until the survivors
  *  fit, then centres the time and tempo groups in the slack. densityScale is
  *  the user's spacing density (LayoutConfig); extensionSlots holds the slot of
- *  each button extensions have added, in their order (#3673, #3714).
+ *  each button extensions have added, in their order (#3673, #3714). aiConsole gives the AI
+ *  console's button its place, which no width takes away (#3836).
  */
 Layout compute(int width, int height, const TextWidths& text, float densityScale,
-               const std::vector<TransportSlot>& extensionSlots = {});
+               const std::vector<TransportSlot>& extensionSlots = {}, bool aiConsole = true);
 
 /// What turns the capture buffer on and off: MEM's dot and caption, not the meter beside them.
 juce::Rectangle<int> memorySwitch(const Layout& layout);

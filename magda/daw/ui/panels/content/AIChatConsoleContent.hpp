@@ -131,6 +131,7 @@ class AIChatConsoleContent : public PanelContent,
     void cancelRequest();
     void resetForProjectBoundary();
     void restoreSendIcon();
+    void refocusInput();
     static void setThemedButtonIcon(juce::DrawableButton& button, const void* svgData,
                                     std::size_t svgDataSize);
     void appendToChat(const juce::String& text);
@@ -192,6 +193,9 @@ class AIChatConsoleContent : public PanelContent,
     juce::DrawableButton sendButton_{"send", juce::DrawableButton::ImageFitted};
     juce::DrawableButton clearButton_{"clear", juce::DrawableButton::ImageFitted};
     juce::DrawableButton copyButton_{"copy", juce::DrawableButton::ImageFitted};
+    std::unique_ptr<magda::SvgButton> dockButton_;  ///< docks or floats the console (#3837)
+    std::optional<magda::AIConsoleMode> dockButtonMode_;
+    void updateDockButton();
     // Painted chrome placed by resized().
     juce::Rectangle<int> headerBounds_;
     juce::Rectangle<int> modelChipBounds_;
@@ -354,6 +358,7 @@ class AIChatConsoleContent : public PanelContent,
     void insertSlashCommand(const juce::String& command);
     void showAutocomplete(const juce::String& filter);
     void showParamAutocomplete(const juce::String& pluginAlias, const juce::String& filter);
+    void placeAutocomplete();
     void hideAutocomplete();
     void insertAlias(const juce::String& alias);
     void insertParamAlias(const juce::String& pluginAlias, const juce::String& paramAlias);

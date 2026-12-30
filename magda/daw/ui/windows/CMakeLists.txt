@@ -7,9 +7,13 @@ target_sources(magda_daw_app PRIVATE
     MenuManager.cpp
     FloatingWindows.cpp
     CpuLoadWindow.cpp
+    AIConsoleHost.cpp
+    AIConsoleWindow.cpp
     AppShortcuts.hpp
     FloatingWindows.hpp
     CpuLoadWindow.hpp
+    AIConsoleHost.hpp
+    AIConsoleWindow.hpp
     MainWindow.hpp
     WindowCapture.hpp
     MenuManager.hpp

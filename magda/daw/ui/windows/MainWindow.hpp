@@ -48,6 +48,7 @@ class KeyMappingStore;
 namespace daw::ui {
 class PanelFocusTracker;
 class CpuLoadWindow;
+class AIConsoleHost;
 }  // namespace daw::ui
 
 class MainWindow : public juce::DocumentWindow,
@@ -322,6 +323,10 @@ class MainWindow::MainComponent : public juce::Component,
 
     // The CPU readout expanded (#3357), made on its first click.
     std::unique_ptr<daw::ui::CpuLoadWindow> cpuLoadWindow_;
+
+    // Opens the AI console in its window or its side panel (#3834)
+    std::unique_ptr<daw::ui::AIConsoleHost> aiConsole_;
+    void setupAIConsole();
 
     // Plugin load failures that arrived in the same turn, warned about in one dialog (#3150).
     juce::StringArray pendingLoadFailures_;

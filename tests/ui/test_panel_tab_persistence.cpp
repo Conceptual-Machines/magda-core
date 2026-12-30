@@ -4,14 +4,16 @@
 // Tests for restoring a persisted panel tab layout (#2103). The panel's tab
 // order and front tab are saved as stable content-type ids, so the restore has
 // to survive a config written by a build whose tab set differs from this one.
-// Pure state manipulation, no Config and no UI.
+// State manipulation, no UI. The AI console's cases at the end go through Config.
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <set>
 
+#include "magda/daw/core/Config.hpp"
 #include "magda/daw/ui/panels/state/PanelController.hpp"
 
+using magda::daw::ui::addSideTab;
 using magda::daw::ui::allContentTypes;
 using magda::daw::ui::applyPersistedActiveTab;
 using magda::daw::ui::applyPersistedSideLayout;
@@ -21,7 +23,10 @@ using magda::daw::ui::getContentTypeId;
 using magda::daw::ui::getDefaultPanelStates;
 using magda::daw::ui::moveTab;
 using magda::daw::ui::PanelContentType;
+using magda::daw::ui::PanelController;
+using magda::daw::ui::PanelLocation;
 using magda::daw::ui::PanelState;
+using magda::daw::ui::removeSideTab;
 
 namespace {
 
@@ -318,4 +323,98 @@ TEST_CASE("A side layout keeps each panel's front tab by type", "[panels]") {
                              {"versions", "aiChatConsole", "inspector"});
 
     CHECK(states.rightPanel.getActiveContentType() == PanelContentType::AIChatConsole);
+}
+
+// The AI console's tab comes and goes with its mode (#3837).
+
+TEST_CASE("Taking a side tab out says which panel had it", "[panels][ai-console]") {
+    auto states = getDefaultPanelStates();
+    states.rightPanel.activeTabIndex = 2;  // Versions in front
+
+    CHECK(removeSideTab(states, PanelContentType::AIChatConsole) == PanelLocation::Right);
+    CHECK(idsOf(states.rightPanel) == std::vector<std::string>{"inspector", "versions"});
+    CHECK(states.rightPanel.getActiveContentType() == PanelContentType::Versions);
+
+    CHECK_FALSE(removeSideTab(states, PanelContentType::AIChatConsole).has_value());
+}
+
+TEST_CASE("Taking the front tab out puts a neighbour in front", "[panels][ai-console]") {
+    auto states = getDefaultPanelStates();
+    states.rightPanel.activeTabIndex = 1;
+
+    removeSideTab(states, PanelContentType::AIChatConsole);
+
+    CHECK(states.rightPanel.getActiveContentType() == PanelContentType::Versions);
+}
+
+TEST_CASE("A panel left empty gets a default tab back", "[panels][ai-console]") {
+    auto states = getDefaultPanelStates();
+    applyPersistedSideLayout(states.leftPanel, states.rightPanel,
+                             {"pluginBrowser", "mediaExplorer", "inspector", "versions"},
+                             {"aiChatConsole"});
+
+    CHECK(removeSideTab(states, PanelContentType::AIChatConsole) == PanelLocation::Right);
+    CHECK(idsOf(states.rightPanel) == std::vector<std::string>{"inspector"});
+    CHECK(idsOf(states.leftPanel) ==
+          std::vector<std::string>{"pluginBrowser", "mediaExplorer", "versions"});
+}
+
+TEST_CASE("A side tab put back goes to the panel asked for, behind its front tab",
+          "[panels][ai-console]") {
+    auto states = getDefaultPanelStates();
+    removeSideTab(states, PanelContentType::AIChatConsole);
+
+    addSideTab(states, PanelContentType::AIChatConsole, PanelLocation::Left);
+    CHECK(idsOf(states.leftPanel) ==
+          std::vector<std::string>{"pluginBrowser", "mediaExplorer", "aiChatConsole"});
+    CHECK(states.leftPanel.getActiveContentType() == PanelContentType::PluginBrowser);
+
+    addSideTab(states, PanelContentType::AIChatConsole, PanelLocation::Right);
+    CHECK_FALSE(states.rightPanel.hasContentType(PanelContentType::AIChatConsole));
+}
+
+TEST_CASE("The AI console's mode and place are remembered", "[panels][ai-console][config]") {
+    using magda::AIConsoleMode;
+    auto saved = magda::Config::createDetached();
+    CHECK(saved->getAIConsoleMode() == AIConsoleMode::Floating);
+    CHECK(saved->getAIConsoleDock() == "right");
+
+    for (const auto mode : {AIConsoleMode::Docked, AIConsoleMode::Off, AIConsoleMode::Floating}) {
+        saved->setAIConsoleMode(mode);
+        saved->setAIConsoleDock("left");
+        saved->setAIConsoleBounds("10 20 460 560");
+        const auto restored = saved->clone();
+        CHECK(restored->getAIConsoleMode() == mode);
+        CHECK(restored->getAIConsoleDock() == "left");
+        CHECK(restored->getAIConsoleBounds() == "10 20 460 560");
+    }
+}
+
+TEST_CASE("The AI console has a tab only while docked, in the panel that last held it",
+          "[panels][ai-console]") {
+    using magda::AIConsoleMode;
+    constexpr auto kConsole = PanelContentType::AIChatConsole;
+    auto& config = magda::Config::getInstance();
+    auto& controller = PanelController::getInstance();
+    const auto setMode = [&](AIConsoleMode mode) {
+        config.setAIConsoleMode(mode);
+        controller.syncAIConsoleTab();
+    };
+
+    setMode(AIConsoleMode::Floating);
+    CHECK_FALSE(controller.sidePanelWith(kConsole).has_value());
+
+    setMode(AIConsoleMode::Docked);
+    CHECK(controller.sidePanelWith(kConsole) == PanelLocation::Right);
+
+    controller.moveTab(PanelLocation::Right, PanelLocation::Left, kConsole);
+    setMode(AIConsoleMode::Off);
+    CHECK_FALSE(controller.sidePanelWith(kConsole).has_value());
+
+    setMode(AIConsoleMode::Docked);
+    CHECK(controller.sidePanelWith(kConsole) == PanelLocation::Left);
+
+    setMode(AIConsoleMode::Floating);
+    controller.resetToDefaults();
+    CHECK_FALSE(controller.sidePanelWith(kConsole).has_value());
 }
