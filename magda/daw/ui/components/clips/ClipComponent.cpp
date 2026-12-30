@@ -1989,8 +1989,6 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
         }
     }
 
-    const bool snaps = snapBeatsToGrid && !snapBypass_.update(e.mods);
-
     // Check if this is a multi-clip drag
     auto& selectionManager = SelectionManager::getInstance();
     bool isMultiDrag = dragMode_ == DragMode::Move && selectionManager.getSelectedClipCount() > 1 &&
@@ -2004,14 +2002,14 @@ void ClipComponent::mouseDrag(const juce::MouseEvent& e) {
             parentPanel_->startMultiClipDrag(
                 clipId_, e.getEventRelativeTo(parentPanel_).getMouseDownPosition());
             isDragging_ = true;
-        } else {
-            // Continue multi-clip drag
-            parentPanel_->updateMultiClipDrag(e.getEventRelativeTo(parentPanel_).getPosition(),
-                                              snaps);
         }
+        parentPanel_->updateMultiClipDrag(e.getEventRelativeTo(parentPanel_).getPosition(),
+                                          snapBeatsToGrid && !snapBypass_.update(e.mods));
         updateDragCursor(e.mods);
         return;
     }
+
+    const bool snaps = snapBeatsToGrid && !snapBypass_.update(e.mods);
 
     // Single clip drag logic. Drawn on top while it moves; a click alone keeps the order that
     // plays (#3664).
@@ -3146,6 +3144,8 @@ void ClipComponent::modifierKeysChanged(const juce::ModifierKeys& mods) {
     if (mouseIsOver_ && !juce::Component::isMouseButtonDownAnywhere())
         updateCursor(mods);
     updateDragCursor(mods);
+    if (isDragging_)
+        interaction::replayDrag();
     if (mouseIsOver_)
         repaintVolumeHandle();
     juce::Component::modifierKeysChanged(mods);
@@ -3381,14 +3381,20 @@ bool ClipComponent::updateDragCursor(const juce::ModifierKeys& mods) {
         if (parentPanel_ != nullptr && clip != nullptr)
             parentPanel_->repaintClipsOnTrack(clip->trackId);
     }
+    if (isDragging_ && isDuplicating_) {
+        setMouseCursor(interaction::toJuceCursor(isDuplicatingGhost_
+                                                     ? interaction::CursorKind::GhostCopy
+                                                     : interaction::CursorKind::Copying));
+        return true;
+    }
     if (!placing)
         return false;
     if (mods.isCommandDown())
         setMouseCursor(interaction::toJuceCursor(interaction::CursorKind::Overlap));
+    else if (parentPanel_ != nullptr && parentPanel_->isCopyingMultipleClips())
+        setMouseCursor(interaction::toJuceCursor(interaction::CursorKind::Copying));
     else
-        updateCursor(snapBypass_.update(mods)
-                         ? mods.withoutFlags(juce::ModifierKeys::altModifier)  // not a copy
-                         : mods);
+        updateCursor(mods.withoutFlags(juce::ModifierKeys::altModifier));  // not a copy
     return true;
 }
 

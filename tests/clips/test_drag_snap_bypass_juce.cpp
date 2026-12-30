@@ -18,6 +18,8 @@
 #include "magda/daw/ui/components/pianoroll/NoteComponent.hpp"
 #include "magda/daw/ui/components/pianoroll/NoteGridHost.hpp"
 #include "magda/daw/ui/components/tracks/TrackContentPanel.hpp"
+#include "magda/daw/ui/state/TimelineController.hpp"
+#include "magda/daw/ui/state/TimelineEvents.hpp"
 
 /**
  * Alt pressed after a drag starts ignores the grid (#3870), through the real press/drag/release of
@@ -110,6 +112,38 @@ struct ClipFixture {
     }
 };
 
+/// A 4-beat clip at beat 4, all of it inside a time selection.
+struct SelectionFixture {
+    TimelineController controller;
+    TrackContentPanel panel;
+    ClipId clipId = INVALID_CLIP_ID;
+
+    SelectionFixture() {
+        const auto track = TrackManager::getInstance().createTrack("Lane", TrackType::Media);
+        panel.setSize(2000, 400);
+        panel.setTempo(120.0);
+        panel.setController(&controller);
+        controller.dispatch(SetZoomEvent{kPixelsPerBeat});
+        panel.snapBeatsToGrid = wholeBeat;
+        clipId =
+            ClipManager::getInstance().createMidiClipBeats(track, 4.0, 4.0, ClipView::Arrangement);
+        controller.dispatch(SetTimeSelectionBeatsEvent{4.0, 8.0, {0}});
+    }
+
+    const ClipPlacement& drag(double fromBeat, int pixels, juce::ModifierKeys after) {
+        const juce::Point<int> from{panel.beatsToPixel(fromBeat),
+                                    panel.getTrackYPosition(0) +
+                                        panel.getTrackTotalHeight(0) * 3 / 4};
+        const auto to = from.translated(pixels, 0);
+        juce::Component& target = panel;  // the panel's own handlers are private
+        target.mouseDown(mouseEvent(panel, from, from, kPlain));
+        target.mouseDrag(mouseEvent(panel, from.translated(pixels / 2, 0), from, kPlain));
+        target.mouseDrag(mouseEvent(panel, to, from, after));
+        target.mouseUp(mouseEvent(panel, to, from, after));
+        return ClipManager::getInstance().getClip(clipId)->placement;
+    }
+};
+
 struct NoteHost final : NoteGridHost {
     double getPixelsPerBeat() const override {
         return kPixelsPerBeat;
@@ -186,6 +220,20 @@ class DragSnapBypassJuceTest final : public juce::UnitTest {
                 expectWithinAbsoluteError(made->placement.startBeat, 6.0, 1e-6);
         });
 
+        beginTest("Releasing Alt mid-drag keeps the clip's copy cursor");
+        clip([&](ClipFixture& f) {
+            const auto at = [&](int dx, juce::ModifierKeys mods) {
+                return mouseEvent(*f.component, clipBody.translated(dx, 0), clipBody, mods);
+            };
+            f.component->mouseDown(at(0, kAlt));
+            f.component->mouseDrag(at(20, kAlt));
+            f.component->mouseDrag(at(kDrag, kPlain));
+            expect(f.component->getMouseCursor() ==
+                   juce::MouseCursor(juce::MouseCursor::CopyingCursor));
+            f.component->mouseUp(at(kDrag, kPlain));
+            expectEquals(clipCount(f), 2);
+        });
+
         beginTest("Trimming either edge of a clip ignores the grid with Alt");
         for (const auto& [mods, left, right] :
              {std::tuple{kPlain, 2.0, 6.0}, std::tuple{kAlt, 2.25, 5.75}}) {
@@ -235,6 +283,33 @@ class DragSnapBypassJuceTest final : public juce::UnitTest {
                        "no clip at beat " + juce::String(expected));
         });
 
+        beginTest("One quick movement drags several clips as far as the pointer went");
+        clip([&](ClipFixture& f) {
+            SelectionManager::getInstance().selectClips({f.clipId, f.addClip(20.0)});
+            const auto at = f.component->getPosition() + clipBody;
+            const auto local = [&](int dx) { return clipBody.translated(dx, 0); };
+            f.component->mouseDown(mouseEvent(*f.component, clipBody, clipBody, kPlain));
+            f.component->mouseDrag(mouseEvent(*f.component, local(kDrag), clipBody, kPlain));
+            const auto origin = f.component->getPosition();
+            f.component->mouseUp(
+                mouseEvent(*f.component, at.translated(kDrag, 0) - origin, at - origin, kPlain));
+            expectWithinAbsoluteError(
+                ClipManager::getInstance().getClip(f.clipId)->placement.startBeat, 6.0, 1e-6);
+        });
+
+        beginTest("Clips moved or trimmed by a time selection ignore the grid with Alt");
+        for (const auto& [mods, start, end] :
+             {std::tuple{kPlain, 6.0, 6.0}, std::tuple{kAlt, 5.75, 6.25}}) {
+            magda::test::runWithCleanJuceState([&] {
+                SelectionFixture f;
+                expectWithinAbsoluteError(f.drag(6.0, kDrag, mods).startBeat, start, 1e-6);
+            });
+            magda::test::runWithCleanJuceState([&] {
+                SelectionFixture f;
+                expectWithinAbsoluteError(f.drag(8.0, -kDrag, mods).endBeat(), end, 1e-6);
+            });
+        }
+
         const juce::Point<int> noteBody{60, 5}, noteLeft{2, 5}, noteRight{158, 5};
 
         beginTest("A note lands on the grid, or where it is dropped with Alt");
@@ -254,6 +329,25 @@ class DragSnapBypassJuceTest final : public juce::UnitTest {
             expectBeat(f.copiedTo, 6.0);
             expect(!f.movedTo.has_value());
         });
+
+        beginTest("A copy drag that ignores the grid still shows the copy cursor");
+        for (const bool copies : {false, true}) {
+            note([&](NoteFixture& f) {
+                const auto at = [&](int dx, juce::ModifierKeys mods) {
+                    return mouseEvent(f.note, noteBody.translated(dx, 0), noteBody, mods);
+                };
+                f.note.mouseDown(at(0, copies ? kAlt : kPlain));
+                f.note.mouseDrag(at(20, kPlain));
+                f.note.mouseDrag(at(kDrag, kAlt));
+                const juce::ScopedValueSetter<juce::ModifierKeys> held(
+                    juce::ModifierKeys::currentModifiers, kAlt);
+                f.note.modifierKeysChanged(kAlt);
+                expect((f.note.getMouseCursor() ==
+                        juce::MouseCursor(juce::MouseCursor::CopyingCursor)) == copies);
+                f.note.mouseUp(at(kDrag, kAlt));
+                expectBeat(copies ? f.copiedTo : f.movedTo, 5.75);
+            });
+        }
 
         beginTest("Resizing either end of a note ignores the grid with Alt");
         for (const auto& [mods, left, right] :

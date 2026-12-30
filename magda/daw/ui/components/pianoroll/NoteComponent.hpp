@@ -63,6 +63,7 @@ class NoteComponent : public juce::Component, public juce::TooltipClient, privat
     void mouseExit(const juce::MouseEvent& e) override;
     void mouseDoubleClick(const juce::MouseEvent& e) override;
     void mouseEnter(const juce::MouseEvent& e) override;
+    void modifierKeysChanged(const juce::ModifierKeys& modifiers) override;
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
 
     // Selection state

@@ -500,6 +500,14 @@ void NoteComponent::mouseEnter(const juce::MouseEvent& /*e*/) {
     updateCursor();
 }
 
+void NoteComponent::modifierKeysChanged(const juce::ModifierKeys& modifiers) {
+    if (isDragging_) {
+        updateCursor();
+        interaction::replayDrag();
+    }
+    juce::Component::modifierKeysChanged(modifiers);
+}
+
 void NoteComponent::setSelected(bool selected) {
     if (isSelected_ != selected) {
         isSelected_ = selected;
@@ -604,8 +612,8 @@ void NoteComponent::updateCursor() {
     }
     if (mods.isShiftDown() && mods.isCtrlDown()) {
         setMouseCursor(CursorManager::getInstance().getEraseCursor());
-    } else if (mods.isAltDown() && !mods.isCommandDown() && !mods.isShiftDown() &&
-               !(isDragging_ && snapBypass_.update(mods))) {
+    } else if (isDragging_ ? isCopyDrag_
+                           : mods.isAltDown() && !mods.isCommandDown() && !mods.isShiftDown()) {
         setMouseCursor(juce::MouseCursor::CopyingCursor);
     } else if (hoverLeftEdge_ || hoverRightEdge_) {
         setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);

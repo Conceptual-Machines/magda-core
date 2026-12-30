@@ -42,6 +42,7 @@
 #include "ui/components/pianoroll/VelocityReadout.hpp"
 #include "ui/components/timeline/PlayheadStyle.hpp"
 #include "ui/components/timeline/TimeRuler.hpp"
+#include "ui/interaction/SnapBypass.hpp"
 #include "ui/layout/LayoutConfig.hpp"
 #include "ui/state/TimelineController.hpp"
 #include "ui/state/TimelineEvents.hpp"
@@ -704,6 +705,8 @@ class DrumGridClipGrid : public juce::Component,
 
     void modifierKeysChanged(const juce::ModifierKeys& modifiers) override {
         magda::EditToolState::midiEditor().setAltHeld(modifiers.isAltDown());
+        if (pressedMark_ != nullptr)
+            magda::interaction::replayDrag();
     }
 
     void mouseExit(const juce::MouseEvent& e) override {

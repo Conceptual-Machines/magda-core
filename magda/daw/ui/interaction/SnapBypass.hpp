@@ -30,4 +30,10 @@ class SnapBypass {
     bool armed_ = false;
 };
 
+/** @brief Repeats the drag at the pointer: a modifier change alone sends no drag event. */
+inline void replayDrag() {
+    if (juce::Component::isMouseButtonDownAnywhere())
+        juce::Desktop::getInstance().getMainMouseSource().triggerFakeMove();
+}
+
 }  // namespace magda::interaction

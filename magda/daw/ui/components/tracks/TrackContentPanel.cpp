@@ -1275,6 +1275,8 @@ bool TrackContentPanel::tryBeginTimeSelectionGrab(const juce::MouseEvent& event)
 }
 
 void TrackContentPanel::mouseDown(const juce::MouseEvent& event) {
+    snapBypass_.press(event.mods);
+
     // Grab keyboard focus so we can receive key events (like 'B' for blade)
     grabKeyboardFocus();
 
@@ -1491,7 +1493,7 @@ void TrackContentPanel::mouseDrag(const juce::MouseEvent& event) {
         double currentBeats = pixelToBeats(event.x);
 
         // Apply snap to grid if callback is set
-        if (snapBeatsToGrid) {
+        if (snapBeatsToGrid && !snapBypass_.update(event.mods)) {
             currentBeats = snapBeatsToGrid(currentBeats);
         }
 
@@ -1530,7 +1532,7 @@ void TrackContentPanel::mouseDrag(const juce::MouseEvent& event) {
         double newEnd = moveSelectionOriginalEndBeats + deltaBeats;
 
         // Apply snap to grid if callback is set
-        if (snapBeatsToGrid) {
+        if (snapBeatsToGrid && !snapBypass_.update(event.mods)) {
             double snappedStart = snapBeatsToGrid(newStart);
             double snapDelta = snappedStart - newStart;
             newStart = snappedStart;
@@ -1681,7 +1683,7 @@ void TrackContentPanel::mouseUp(const juce::MouseEvent& event) {
         currentDragType_ == DragType::ResizeSelectionRight) {
         // Finalize time selection resize and trim clips
         double currentBeats = pixelToBeats(event.x);
-        if (snapBeatsToGrid) {
+        if (snapBeatsToGrid && !snapBypass_.update(event.mods)) {
             currentBeats = snapBeatsToGrid(currentBeats);
         }
 
@@ -1769,7 +1771,7 @@ void TrackContentPanel::mouseUp(const juce::MouseEvent& event) {
 
         // Apply same snap logic as in mouseDrag
         double newStart = moveSelectionOriginalStartBeats + deltaBeats;
-        if (snapBeatsToGrid) {
+        if (snapBeatsToGrid && !snapBypass_.update(event.mods)) {
             double snappedStart = snapBeatsToGrid(newStart);
             double snapDelta = snappedStart - newStart;
             deltaBeats += snapDelta;
@@ -2577,13 +2579,20 @@ void TrackContentPanel::modifierKeysChanged(const juce::ModifierKeys& modifiers)
     EditToolState::arrangement().setAltHeld(modifiers.isAltDown());
     refreshCursorFromMouse();
 
+    // The first drag of a move splits the clips, so it takes a real one.
+    if ((isMovingSelection && !needsSplitOnFirstDrag_) ||
+        currentDragType_ == DragType::ResizeSelectionLeft ||
+        currentDragType_ == DragType::ResizeSelectionRight)
+        interaction::replayDrag();
+
     // Cmd on a time-selection move or copy keeps what it lands on (#3664).
     if (isMovingSelection && juce::Component::isMouseButtonDownAnywhere()) {
         if (modifiers.isCommandDown()) {
             setMouseCursor(interaction::toJuceCursor(interaction::CursorKind::Overlap));
         } else {
-            const auto pos = getMouseXYRelative();
-            updateCursorForPosition(pos.x, pos.y);
+            setMouseCursor(interaction::toJuceCursor(isCopyingSelection_
+                                                         ? interaction::CursorKind::Copying
+                                                         : interaction::CursorKind::DraggingHand));
         }
     }
 }
