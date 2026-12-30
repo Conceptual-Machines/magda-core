@@ -347,11 +347,11 @@ BottomPanel::BottomPanel() : TabbedPanel(daw::ui::PanelLocation::Bottom) {
 
     toolButtons_ = std::make_unique<EditToolButtons>(
         EditToolState::midiEditor(), std::array<const char*, 5>{
-                                         "Pointer (1)",
-                                         "Pencil: draw notes (2)",
-                                         "Slice: cut a note where you click (3)",
-                                         "Glue: join a note to the next one of its pitch (4)",
-                                         "Erase: click or sweep over notes (5)",
+                                         "Pointer",
+                                         "Pencil: draw notes",
+                                         "Slice: cut a note where you click",
+                                         "Glue: join a note to the next one of its pitch",
+                                         "Erase: click or sweep over notes",
                                      });
     headerBar_->addChildComponent(toolButtons_.get());
 
@@ -1641,6 +1641,26 @@ void BottomPanel::syncGainEnvelopeButtonState() {
         sampleToolButtons_->setVisible(sampleTools);
         resized();
     }
+}
+
+EditToolButtons* BottomPanel::shownAudioTools() const {
+    for (auto* tools : {envelopeToolButtons_.get(), sampleToolButtons_.get()})
+        if (tools != nullptr && tools->isShowing())
+            return tools;
+    return nullptr;
+}
+
+bool BottomPanel::keyPressed(const juce::KeyPress& key) {
+    auto* tools = shownAudioTools();
+    return tools != nullptr && tools->handleKeyPressed(key);
+}
+
+bool BottomPanel::keyStateChanged(bool /*isKeyDown*/) {
+    // Both, so a key held while the toolbox switches still reverts.
+    for (auto* tools : {envelopeToolButtons_.get(), sampleToolButtons_.get()})
+        if (tools != nullptr)
+            tools->handleKeyStateChanged();
+    return false;
 }
 
 void BottomPanel::syncClipEnabledButtonState() {

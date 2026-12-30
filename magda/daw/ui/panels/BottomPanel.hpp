@@ -60,6 +60,9 @@ class BottomPanel : public daw::ui::TabbedPanel,
     void paint(juce::Graphics& g) override;
     void paintOverChildren(juce::Graphics& g) override;
     void resized() override;
+    /** The audio editor's tool keys; the MIDI editors take their own. */
+    bool keyPressed(const juce::KeyPress& key) override;
+    bool keyStateChanged(bool isKeyDown) override;
     // Re-applies themed colours to the editor-header controls that capture a
     // resolved juce::Colour at construction (the plain TextButtons and grid
     // labels), so a runtime theme change takes effect without a rebuild. The
@@ -182,6 +185,8 @@ class BottomPanel : public daw::ui::TabbedPanel,
     // Reflect the active clip's source-loop state on the header loop toggle.
     void syncLoopButtonState();
     void syncGainEnvelopeButtonState();
+    /** The audio editor toolbox on screen, or null. */
+    EditToolButtons* shownAudioTools() const;
     void setGridDivisionFromPicker(int numerator, int denominator);
     /// The open editor's own grid for a clip editor; the arrangement's otherwise (#3694).
     void sendGridToActiveEditor();

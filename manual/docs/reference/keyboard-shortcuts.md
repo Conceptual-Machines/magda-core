@@ -71,13 +71,23 @@ Everything below is the **default** mapping, with ++cmd++ on macOS and ++ctrl++ 
 | ++cmd+alt+s++ | [Commit a version](../project-versions.md) |
 | ++cmd+comma++ | Open [Settings](../interface/preferences.md) |
 
+## Edit tools
+
+Each editor has its own tool keys, so the same key can pick a different tool in each one. They work while that editor has focus. Hold a key to use the tool only while it is held.
+
+| Editor | ++1++ | ++2++ | ++3++ | ++4++ | ++5++ |
+|--------|-------|-------|-------|-------|-------|
+| Arrangement | Pointer | Pencil | Slice | Glue | Erase |
+| Piano Roll and Drum Grid | Pointer | Pencil | Slice | Glue | Erase |
+| Audio clip editor | Pointer | Label | Marker | | |
+| Gain envelope, in the audio clip editor | Line | Pen | Flat | | |
+
 ## Arrangement keys
 
 These keys are built into the arrangement and are not listed on the Shortcuts tab.
 
 | Shortcut | Action |
 |----------|--------|
-| ++1++ to ++5++ | Pick an edit tool: Pointer, Pencil, Slice, Glue, Erase. Hold the key to use the tool only while it is held |
 | ++l++ | Set the loop from the time selection, or from the selected clip |
 | ++cmd+0++ | Zoom to fit the timeline |
 
