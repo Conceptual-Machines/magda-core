@@ -898,6 +898,7 @@ TimelineController::ChangeFlags TimelineController::handleEvent(
         return ChangeFlags::None;
 
     state.tempo.timeSignatureChanges = std::move(changes);
+    state.tempo.movingChangeBar = 0;  // An edit from elsewhere ends a drag.
     return ChangeFlags::Tempo | refitTimelineLength();
 }
 
@@ -1346,7 +1347,8 @@ void TimelineController::restoreProjectState(const ProjectInfo& info) {
     }
 
     // Notify UI listeners
-    notifyListeners(ChangeFlags::Tempo | ChangeFlags::Loop | ChangeFlags::Markers);
+    notifyListeners(ChangeFlags::Tempo | ChangeFlags::Loop | ChangeFlags::Markers |
+                    ChangeFlags::Project);
 }
 
 // ===== Notification Helpers =====

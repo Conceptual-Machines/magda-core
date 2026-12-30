@@ -37,22 +37,21 @@ inline TimeSignatureChanges withChange(TimeSignatureChanges changes,
     return normalizedTimeSignatureChanges(std::move(changes));
 }
 
-/// Where a change dragged to @p beat lands: the bar (from 1) starting nearest to it, before
-/// @p endBeat, that is neither bar 1 nor taken. @p others are the changes that stay put.
+/// Where a change dragged to @p beat lands: the bar (from 1) starting nearest to it, up to
+/// @p lastBar, that is neither bar 1 nor taken. @p others are the changes that stay put.
 inline std::optional<int> nearestFreeBar(int numerator, int denominator,
                                          const TimeSignatureChanges& others, double beat,
-                                         double endBeat) {
+                                         int lastBar) {
     const TimeSignatureMap map(numerator, denominator, others);
-    const int under = map.barAt(beat) + 1;
+    const int under = std::min(map.barAt(beat) + 1, lastBar);
     // Every taken bar can push the answer one further, so this many either way always suffices.
     const int reach = static_cast<int>(others.size()) + 2;
     std::optional<int> nearest;
     double nearestDistance = 0.0;
     for (int bar = std::max(2, under - reach); bar <= std::max(2, under) + reach; ++bar) {
-        const double start = map.barStart(bar - 1);
-        if (start >= endBeat || changeOnBar(others, bar) != nullptr)
+        if (bar > lastBar || changeOnBar(others, bar) != nullptr)
             continue;
-        const double distance = std::abs(start - beat);
+        const double distance = std::abs(map.barStart(bar - 1) - beat);
         if (!nearest || distance < nearestDistance) {
             nearest = bar;
             nearestDistance = distance;

@@ -111,6 +111,10 @@ struct EditableRuler {
 
     juce::TextEditor& openEditor(double beat) {
         view.ruler.mouseDoubleClick(mouse(beat, beat, 2));
+        return editor();
+    }
+
+    juce::TextEditor& editor() {
         return *dynamic_cast<juce::TextEditor*>(view.ruler.findChildWithID("timeSignatureEditor"));
     }
 };
@@ -289,6 +293,65 @@ class TimeSignatureGridTests final : public juce::UnitTest {
             again.onEscapeKey();
             expect(!again.isVisible(), "escape closes it");
             expect(EditableRuler::saved() == changes, "and keeps the signature");
+        }
+
+        beginTest("A new change starts as a copy of the signature in force on its bar");
+        {
+            EditableRuler ruler(changes);
+            ruler.view.ruler.editTimeSignatureAt(4);
+            auto& editor = ruler.editor();
+            expectEquals(editor.getText(), juce::String("7/8"));
+            expect(EditableRuler::saved() == changes, "nothing is added until it is confirmed");
+            editor.setText("2/4");
+            editor.onReturnKey();
+            expect(EditableRuler::saved() == TimeSignatureChanges{{3, 7, 8}, {4, 2, 4}, {5, 4, 4}});
+            expect(undo.undo());
+            expect(EditableRuler::saved() == changes);
+
+            ruler.view.ruler.editTimeSignatureAt(4);
+            ProjectInfo other;
+            other.timeSignatureChanges = changes;
+            ruler.view.controller.restoreProjectState(other);
+            expect(!editor.isVisible(), "opening a project closes the editor");
+        }
+
+        beginTest("Undoing during a drag ends it");
+        {
+            EditableRuler ruler(changes);
+            auto& view = ruler.view;
+            // Bar 4 at beat 12, and bar 3's change back at beat 8 once this is undone.
+            view.ruler.onTimeSignatureChangesEdited({{4, 7, 8}, {6, 4, 4}});
+            view.ruler.mouseDown(ruler.mouse(12.0, 12.0));
+            view.ruler.mouseDrag(ruler.mouse(12.0, 8.0));
+            expect(undo.undo());
+            view.ruler.mouseDrag(ruler.mouse(12.0, 4.0));
+            view.ruler.mouseUp(ruler.mouse(12.0, 4.0));
+            expect(EditableRuler::saved() == changes, "the changes stay as undo left them");
+            expect(view.controller.getState().tempo.timeSignatureChanges == changes);
+            expect(undo.canRedo(), "and can be redone");
+        }
+
+        beginTest("A change cannot be dragged past the last bar");
+        {
+            // The long bars make the timeline longer than it is without them.
+            EditableRuler ruler({{2, 16, 4}});
+            auto& view = ruler.view;
+            const int bars =
+                ProjectManager::getInstance().getCurrentProjectInfo().timelineLengthBars;
+            const double end = view.controller.getState().timelineLengthBeats;
+            view.ruler.mouseDown(ruler.mouse(4.0, 4.0));
+            view.ruler.mouseDrag(ruler.mouse(4.0, end));
+            view.ruler.mouseUp(ruler.mouse(4.0, end));
+            expect(EditableRuler::saved() == TimeSignatureChanges{{bars, 16, 4}});
+        }
+
+        beginTest("Where two changes nearly touch, the number that shows is the one clicked");
+        {
+            EditableRuler ruler({{3, 1, 16}, {4, 4, 4}});
+            constexpr double kFarOut = 4.0;
+            ruler.view.scrollToBar(1, kFarOut);
+            expectEquals(ruler.openEditor(8.0 * kFarOut / EditableRuler::kZoom).getText(),
+                         juce::String("1/16"));
         }
 
         beginTest("Dragging a change moves it to another bar when it is dropped");

@@ -267,7 +267,7 @@ TEST_CASE("A change replaces the one on its bar, and taking it out leaves the re
 TEST_CASE("A dragged change lands on the nearest bar that is free", "[time_signature][edit]") {
     // 7/8 taken from bar 3: 4/4 bars to beat 20, then 3/4.
     const auto others = withoutChange(kChanges, 3);
-    const auto landing = [&](double beat) { return nearestFreeBar(4, 4, others, beat, 100.0); };
+    const auto landing = [&](double beat) { return nearestFreeBar(4, 4, others, beat, 40); };
     CHECK(landing(8.0) == 3);
     CHECK(landing(9.9) == 3);
     CHECK(landing(10.1) == 4);
@@ -275,8 +275,9 @@ TEST_CASE("A dragged change lands on the nearest bar that is free", "[time_signa
     CHECK(landing(-50.0) == 2);
     CHECK(landing(19.0) == 5);  // bar 6 is taken; its near side is bar 5
     CHECK(landing(22.0) == 7);  // and its far side bar 7
-    CHECK(landing(1000.0) == std::nullopt);
-    CHECK(nearestFreeBar(4, 4, others, 14.0, 12.0) == 3);  // the timeline ends at bar 4
+    CHECK(landing(1000.0) == 40);
+    CHECK(nearestFreeBar(4, 4, others, 80.0, 6) == 5);  // the timeline ends with bar 6
+    CHECK(nearestFreeBar(4, 4, {}, 0.0, 1) == std::nullopt);
 }
 
 TEST_CASE("A typed time signature is read or refused", "[time_signature][edit]") {

@@ -192,8 +192,15 @@ void TimelineComponent::timelineStateChanged(const TimelineState& state, ChangeF
     tempoBPM = state.tempo.bpm;
     if (hasFlag(changes, ChangeFlags::Tempo)) {
         auto signatures = state.tempo.timeSignatures();
-        if (signatures != timeSignatures_)
-            closeSignatureEditor();  // The bar it was opened on may be another by now.
+        // Another project can have the same signatures.
+        if (signatures != timeSignatures_ || hasFlag(changes, ChangeFlags::Project)) {
+            ++changesRevision_;
+            closeSignatureEditor();
+            if (state.tempo.movingChangeBar == 0) {
+                pressedChangeBar_ = 0;
+                isDraggingChange_ = false;
+            }
+        }
         timeSignatures_ = std::move(signatures);
         needsRepaint = true;
     }
@@ -343,6 +350,7 @@ void TimelineComponent::mouseDown(const juce::MouseEvent& event) {
         if (event.mods.isPopupMenu()) {
             showTimeSignatureChangeMenu(changeBar, event.getScreenPosition());
         } else {
+            isChangePress_ = true;
             pressedChangeBar_ = changeBar;
             changesAtPress_ = timeSignatureChanges();
             mouseDownX = event.x;
@@ -381,7 +389,7 @@ void TimelineComponent::mouseDown(const juce::MouseEvent& event) {
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(
                                {event.getScreenX(), event.getScreenY(), 1, 1}),
                            [safeThis = juce::Component::SafePointer<TimelineComponent>(this), beats,
-                            bar](int result) {
+                            bar, revision = changesRevision_](int result) {
                                auto* tc = safeThis != nullptr ? safeThis->getController() : nullptr;
                                if (tc == nullptr)
                                    return;
@@ -389,22 +397,23 @@ void TimelineComponent::mouseDown(const juce::MouseEvent& event) {
                                // of the click, otherwise it sits a bar away. Setting a range
                                // with neither toggle on arms both, so the other one is put back.
                                const auto punch = tc->getState().punch;
-                               const double bar = tc->getState().tempo.barLengthAt(beats);
+                               const double barLength = tc->getState().tempo.barLengthAt(beats);
                                if (result == IdAddMarker) {
                                    tc->dispatch(AddMarkerBeatsEvent{beats});
                                } else if (result == IdAddSignature) {
-                                   safeThis->editTimeSignatureAt(bar);
+                                   if (safeThis->changesRevision_ == revision)
+                                       safeThis->editTimeSignatureAt(bar);
                                } else if (result == IdPunchIn) {
                                    const double end = punch.isValid() && punch.endBeats > beats
                                                           ? punch.endBeats
-                                                          : beats + bar;
+                                                          : beats + barLength;
                                    tc->dispatch(SetPunchRegionBeatsEvent{beats, end});
                                    tc->dispatch(SetPunchInEnabledEvent{true});
                                    tc->dispatch(SetPunchOutEnabledEvent{punch.punchOutEnabled});
                                } else if (result == IdPunchOut) {
                                    const double start = punch.isValid() && punch.startBeats < beats
                                                             ? punch.startBeats
-                                                            : juce::jmax(0.0, beats - bar);
+                                                            : juce::jmax(0.0, beats - barLength);
                                    tc->dispatch(SetPunchRegionBeatsEvent{start, beats});
                                    tc->dispatch(SetPunchOutEnabledEvent{true});
                                    tc->dispatch(SetPunchInEnabledEvent{punch.punchInEnabled});
@@ -569,7 +578,7 @@ void TimelineComponent::mouseMove(const juce::MouseEvent& event) {
 }
 
 void TimelineComponent::mouseDrag(const juce::MouseEvent& event) {
-    if (pressedChangeBar_ != 0) {
+    if (isChangePress_) {
         dragTimeSignatureChange(event);
         return;
     }
@@ -758,7 +767,7 @@ void TimelineComponent::mouseDoubleClick(const juce::MouseEvent& event) {
 }
 
 void TimelineComponent::mouseUp(const juce::MouseEvent& event) {
-    if (pressedChangeBar_ != 0) {
+    if (std::exchange(isChangePress_, false)) {
         dropTimeSignatureChange();
         return;
     }
@@ -1224,9 +1233,7 @@ void TimelineComponent::drawTimeMarkers(juce::Graphics& g) {
                 g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
                 g.drawLine(static_cast<float>(x), static_cast<float>(tickBottom - majorTickHeight),
                            static_cast<float>(x), static_cast<float>(tickBottom), 1.0f);
-                const auto* previous = &section - 1;
-                if (previous->firstBar == 0 ||
-                    x - beatToX(previous->startBeat) >= kChangeLabelClearance) {
+                if (showsChangeNumber(section)) {
                     drawBarNumberLabel(g, juce::String(section.firstBar + 1), x, labelY,
                                        labelHeight, section.firstBar % (barLabelInterval * 4) == 0);
                     if (showSecondsRow)
@@ -1403,6 +1410,12 @@ int TimelineComponent::barLabelY() const {
     return rows.barsTop + juce::jmax(0, (rows.barsBottom - rows.barsTop - height) / 2);
 }
 
+bool TimelineComponent::showsChangeNumber(const TimeSignatureSection& section) const {
+    const auto& previous = timeSignatures_.atBar(section.firstBar - 1);
+    return previous.firstBar == 0 ||
+           beatToX(section.startBeat) - beatToX(previous.startBeat) >= kChangeLabelClearance;
+}
+
 bool TimelineComponent::isCrowdedByChange(int x) const {
     return std::ranges::any_of(timeSignatures_.sections(), [this, x](const auto& section) {
         return section.firstBar > 0 &&
@@ -1427,22 +1440,29 @@ int TimelineComponent::changeBarAt(juce::Point<int> position) const {
     if (!showsTimeSignatureChanges() || position.y < rows.barsTop || position.y >= rows.barsBottom)
         return 0;
 
-    // The number and its dot; the whole signature once it is showing, and it is then on top.
-    int bar = 0;
+    // The signature under the mouse is on top; then a number; then the nearest dot.
+    int nearestDot = 0;
+    int dotDistance = kSignatureDotSpace;
+    int numberBar = 0;
     for (const auto& section : timeSignatures_.sections()) {
         if (section.firstBar == 0)
             continue;
+        const int bar = section.firstBar + 1;
         const auto tag = signatureTagBounds(section);
-        const int x = beatToX(section.startBeat);
-        const bool showing = hoveredChangeBar_ == section.firstBar + 1;
-        const int right = showing ? tag.getRight() : tag.getX() + kSignatureDotSpace;
-        if (position.x < 2 * x - tag.getX() || position.x >= right)
-            continue;
-        if (showing)
-            return hoveredChangeBar_;
-        bar = section.firstBar + 1;
+        const int numberLeft = 2 * beatToX(section.startBeat) - tag.getX();
+        const bool numberShown = showsChangeNumber(section);
+        if (hoveredChangeBar_ == bar && position.x < tag.getRight() &&
+            position.x >= (numberShown ? numberLeft : tag.getX()))
+            return bar;
+        if (numberShown && position.x >= numberLeft && position.x < tag.getX())
+            numberBar = bar;
+        const int distance = std::abs(position.x - (tag.getX() + 3));
+        if (position.x >= tag.getX() && distance < dotDistance) {
+            nearestDot = bar;
+            dotDistance = distance;
+        }
     }
-    return bar;
+    return numberBar != 0 ? numberBar : nearestDot;
 }
 
 void TimelineComponent::setHoveredChange(int bar) {
@@ -1501,8 +1521,9 @@ void TimelineComponent::dragTimeSignatureChange(const juce::MouseEvent& event) {
     auto moved = *dragged;
     const auto others = withoutChange(changes, pressedChangeBar_);
     const auto& first = timeSignatures_.sections().front();
-    const auto bar = nearestFreeBar(first.numerator, first.denominator, others,
-                                    pixelToBeats(event.x), getTimelineLengthBeats());
+    const auto bar =
+        nearestFreeBar(first.numerator, first.denominator, others, pixelToBeats(event.x),
+                       timeSignatures_.firstBarFrom(getTimelineLengthBeats()));
     if (!bar)
         return;
     moved.bar = *bar;
@@ -1538,8 +1559,9 @@ void TimelineComponent::showTimeSignatureChangeMenu(int bar, juce::Point<int> sc
     menu.addItem(IdDelete, "Delete Time Signature");
     menu.showMenuAsync(
         juce::PopupMenu::Options().withTargetScreenArea({screenPosition.x, screenPosition.y, 1, 1}),
-        [safeThis = juce::Component::SafePointer<TimelineComponent>(this), bar](int result) {
-            if (safeThis == nullptr)
+        [safeThis = juce::Component::SafePointer<TimelineComponent>(this), bar,
+         revision = changesRevision_](int result) {
+            if (safeThis == nullptr || safeThis->changesRevision_ != revision)
                 return;
             if (result == IdEdit)
                 safeThis->editTimeSignatureAt(bar);

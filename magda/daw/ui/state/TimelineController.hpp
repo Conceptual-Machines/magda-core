@@ -33,6 +33,7 @@ enum class ChangeFlags : uint32_t {
     Punch = 1 << 9,
     Markers = 1 << 10,
     VerticalZoom = 1 << 11,
+    Project = 1 << 12,  ///< The state is another project's
     All = 0xFFFFFFFF
 };
 

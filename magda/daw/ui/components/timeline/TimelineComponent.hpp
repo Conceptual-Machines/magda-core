@@ -158,6 +158,10 @@ class TimelineComponent : public juce::Component,
     std::function<void(double, double)>
         onZoomToFitBeatsRequested;  // Callback to zoom to fit a beat range (startBeats, endBeats)
 
+    /// Opens the inline editor on @p bar (from 1), where a new change starts as a copy of the
+    /// signature in force.
+    void editTimeSignatureAt(int bar);
+
   private:
     // RAII listener guard — destroyed before cached state below
     ScopedListener<TimelineController, TimelineStateListener> timelineListener_{this};
@@ -207,10 +211,12 @@ class TimelineComponent : public juce::Component,
     // Time signature changes: a dot after the bar number that shows its signature under the mouse.
     // Bars count from 1 as the ruler numbers them, and 0 is none.
     int hoveredChangeBar_ = 0;
+    bool isChangePress_ = false;     // The mouse went down on a change, so the gesture is its own
     int pressedChangeBar_ = 0;       // Where the dragged change is now
     bool isDraggingChange_ = false;  // The press has moved far enough to be a drag
     TimeSignatureChanges changesAtPress_;
     int editedChangeBar_ = 0;
+    int changesRevision_ = 0;  // An open menu is for the changes as they were
     juce::TextEditor signatureEditor_;
 
     bool showsTimeSignatureChanges() const {
@@ -218,6 +224,8 @@ class TimelineComponent : public juce::Component,
     }
     TimeSignatureChanges timeSignatureChanges() const;
     int barLabelY() const;
+    /// False when the change before it is too near for both numbers; it then has only its dot.
+    bool showsChangeNumber(const TimeSignatureSection& section) const;
     /// Too close to a change's bar number for another label at @p x.
     bool isCrowdedByChange(int x) const;
     /// The signature that replaces the dot of the change starting @p section.
@@ -229,7 +237,6 @@ class TimelineComponent : public juce::Component,
     void dropTimeSignatureChange();
     void applyTimeSignatureChanges(TimeSignatureChanges changes);
     void showTimeSignatureChangeMenu(int bar, juce::Point<int> screenPosition);
-    void editTimeSignatureAt(int bar);
     void placeSignatureEditor();
     /// False, with the text marked, when it is no signature.
     bool commitSignatureEditor();
