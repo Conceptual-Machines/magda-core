@@ -11,8 +11,10 @@
 #include "magda/daw/api/remote_model_bridge.hpp"
 #include "magda/daw/api/remote_service.hpp"
 #include "magda/daw/core/ClipManager.hpp"
+#include "magda/daw/core/SelectionManager.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/core/UndoManager.hpp"
+#include "magda/daw/core/ViewModeController.hpp"
 
 using namespace magda;
 using namespace magda::remote;
@@ -207,4 +209,31 @@ TEST_CASE("Playback-mode handoff reaches session subscribers without advancing r
     REQUIRE(fixture.sawTopic(Topic::Session));
     REQUIRE_FALSE(fixture.sawTopic(Topic::Tracks));
     REQUIRE(fixture.service.currentRevision() == before);
+}
+
+TEST_CASE("Focusing a device reaches focused subscribers", "[remote][bridge][focused]") {
+    BridgeFixture fixture;
+    const auto trackId = TrackManager::getInstance().createTrack("FX", TrackType::Media);
+    fixture.service.changes().flush();
+    fixture.seen.clear();
+
+    SelectionManager::getInstance().selectChainNode(ChainNodePath::topLevelDevice(trackId, 1));
+    fixture.service.changes().flush();
+
+    CHECK(fixture.sawTopic(Topic::Focused));
+    SelectionManager::getInstance().clearSelection();
+}
+
+TEST_CASE("Switching the view reaches subscribers without advancing the revision",
+          "[remote][bridge][view]") {
+    BridgeFixture fixture;
+    auto& modes = ViewModeController::getInstance();
+    const auto mode = modes.getViewMode();
+    const auto before = fixture.service.currentRevision();
+
+    modes.setViewMode(mode == ViewMode::Mix ? ViewMode::Arrange : ViewMode::Mix);
+    fixture.service.changes().flush();
+    CHECK(fixture.sawTopic(Topic::View));
+    CHECK(fixture.service.currentRevision() == before);
+    modes.setViewMode(mode);
 }

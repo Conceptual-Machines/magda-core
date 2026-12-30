@@ -4244,6 +4244,12 @@ HandlerResult transportSetLoopEnabled(MagdaApi& api, const juce::var& input,
     return HandlerResult::ok(toJson(makeTransportDto(api)));
 }
 
+HandlerResult transportSetMetronomeEnabled(MagdaApi& api, const juce::var& input,
+                                           const RequestContext&) {
+    api.transport().setMetronomeEnabled(static_cast<bool>(input["enabled"]));
+    return HandlerResult::ok(toJson(makeTransportDto(api)));
+}
+
 HandlerResult transportSeek(MagdaApi& api, const juce::var& input, const RequestContext&) {
     api.transport().setPositionBeats(static_cast<double>(input["positionBeats"]));
     return HandlerResult::ok(toJson(makeTransportDto(api)));

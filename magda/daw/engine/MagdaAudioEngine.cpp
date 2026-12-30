@@ -81,11 +81,13 @@ MagdaAudioEngine::MagdaAudioEngine(AudioEngineOptions options) : headless_(optio
     api_->setProjectLoopEnabledWriter([this](bool enabled) { setLooping(enabled); });
     api_->setProjectTempoMap([this] { return tempoMap(); });
     SamplerMedia::getInstance().setProvider(modelSamplerMedia);
+    api_->setTransportMetronomeDispatcher([this](bool enabled) { setMetronomeEnabled(enabled); });
     api_->setTransportEngineState({
         .playing = [this] { return isPlaying(); },
         .recording = [this] { return isRecording(); },
         .recordingBlocker = [this] { return host_->recordingBlocker().toStdString(); },
         .looping = [this] { return isLooping(); },
+        .metronome = [this] { return isMetronomeEnabled(); },
         .positionBeats = [this] { return host_->positionBeats(); },
         .beatsPerBar =
             [this] {
@@ -408,6 +410,7 @@ BeatRange MagdaAudioEngine::getLoopRegionBeats() const {
 }
 void MagdaAudioEngine::setMetronomeEnabled(bool enabled) {
     host_->setMetronomeEnabled(enabled);
+    api_->notifyTransportStateChanged();
 }
 bool MagdaAudioEngine::isMetronomeEnabled() const {
     return host_->isMetronomeEnabled();

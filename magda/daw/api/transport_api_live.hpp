@@ -32,6 +32,7 @@ class TransportApiLive : public TransportApi {
         std::function<bool()> recording;
         std::function<std::string()> recordingBlocker;
         std::function<bool()> looping;
+        std::function<bool()> metronome;
         std::function<double()> positionBeats;
         std::function<double()> beatsPerBar;
     };
@@ -49,7 +50,7 @@ class TransportApiLive : public TransportApi {
         recordDispatch_ = std::move(fn);
     }
 
-    /** Report an engine-owned play, stop, record, or loop change. */
+    /** Report an engine-owned play, stop, record, loop, or metronome change. */
     void notifyStateChanged() {
         notifyStateListeners();
     }
@@ -70,6 +71,11 @@ class TransportApiLive : public TransportApi {
         loopDispatch_ = std::move(fn);
     }
 
+    /** Route the metronome through the transport panel, so its button follows, or the engine. */
+    void setMetronomeDispatcher(std::function<void(bool)> fn) {
+        metronomeDispatch_ = std::move(fn);
+    }
+
     void play() override;
     void stop() override;
     void setRecording(bool recording) override;
@@ -80,6 +86,8 @@ class TransportApiLive : public TransportApi {
     }
     bool isLoopEnabled() const override;
     void setLoopEnabled(bool enabled) override;
+    bool isMetronomeEnabled() const override;
+    void setMetronomeEnabled(bool enabled) override;
     double getPositionBeats() const override;
     void setPositionBeats(double beats) override;
     double beatsAtBarOffset(double beats, int deltaBars) const override;
@@ -97,6 +105,7 @@ class TransportApiLive : public TransportApi {
     TransportFn playDispatch_;
     TransportFn stopDispatch_;
     std::function<void(bool)> loopDispatch_;
+    std::function<void(bool)> metronomeDispatch_;
     std::function<void(double)> seekDispatch_;
     std::function<void(bool)> recordDispatch_;
     EngineState engineState_;

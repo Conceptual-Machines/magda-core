@@ -1302,6 +1302,10 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
             // just because the user happens to have a time selection active.
             mainView->getTimelineController().dispatch(SetLoopEnabledEvent{enabled});
         });
+        live->setTransportMetronomeDispatcher([this](bool enabled) {
+            if (transportPanel)
+                transportPanel->setMetronomeEnabled(enabled);
+        });
         // While playing, the edit position is only the return point, so the engine moves too.
         live->setTransportSeekDispatcher([this, engine](double beats) {
             auto& timeline = mainView->getTimelineController();

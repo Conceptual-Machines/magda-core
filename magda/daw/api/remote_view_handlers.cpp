@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <utility>
 
 #include "../core/ClipInfo.hpp"
 #include "../project/ProjectInfo.hpp"
@@ -39,6 +41,23 @@ juce::var imageJson(const juce::Image& image, float jpegQuality) {
     put(result, "width", image.getWidth());
     put(result, "height", image.getHeight());
     put(result, "data", juce::Base64::toBase64(encoded.getData(), encoded.getDataSize()));
+    return result;
+}
+
+/// ViewMode under the names the view buttons show.
+constexpr std::array<std::pair<ViewMode, const char*>, 4> kViewNames{{
+    {ViewMode::Live, "session"},
+    {ViewMode::Arrange, "arrange"},
+    {ViewMode::Mix, "mix"},
+    {ViewMode::Master, "master"},
+}};
+
+juce::var viewJson(MagdaApi& api) {
+    auto result = object();
+    const auto mode = api.view().viewMode();
+    for (const auto& [candidate, name] : kViewNames)
+        if (candidate == mode)
+            put(result, "view", name);
     return result;
 }
 
@@ -173,6 +192,21 @@ HandlerResult uiScreenshot(MagdaApi& api, const juce::var& input, const RequestC
     put(result, "uncapturedWindowNames", missed);
     put(result, "images", images);
     return HandlerResult::unchanged(result);
+}
+
+HandlerResult viewGet(MagdaApi& api, const juce::var&, const RequestContext&) {
+    return HandlerResult::ok(viewJson(api));
+}
+
+HandlerResult viewSet(MagdaApi& api, const juce::var& input, const RequestContext&) {
+    const auto name = input["view"].toString();
+    const auto entry = std::ranges::find_if(
+        kViewNames, [&name](const auto& candidate) { return name == candidate.second; });
+    if (!api.view().setViewMode(entry->first))
+        return HandlerResult::fail(ErrorCode::Conflict,
+                                   "the current view has to be closed in MAGDA first");
+    // What is on screen is not project state, so the revision stays put.
+    return HandlerResult::unchanged(viewJson(api));
 }
 
 }  // namespace magda::remote::handlers

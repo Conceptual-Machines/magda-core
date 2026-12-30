@@ -46,6 +46,9 @@ class TransportApi {
     virtual bool isLoopEnabled() const = 0;
     virtual void setLoopEnabled(bool enabled) = 0;
 
+    virtual bool isMetronomeEnabled() const = 0;
+    virtual void setMetronomeEnabled(bool enabled) = 0;
+
     /** Edit position in beats. Returns 0 if no engine is attached. */
     virtual double getPositionBeats() const = 0;
     virtual void setPositionBeats(double beats) = 0;
@@ -62,7 +65,7 @@ class TransportApi {
     virtual double beatsAtBarOffset(double beats, int deltaBars) const = 0;
 
     /**
-     * Observe discrete play/stop/record/loop state changes.
+     * Observe discrete play/stop/record/loop/metronome state changes.
      *
      * Live implementations deliver on the message thread. The default no-op
      * keeps headless facades free of JUCE/engine listener machinery.

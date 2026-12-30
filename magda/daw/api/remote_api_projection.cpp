@@ -848,7 +848,7 @@ TransportDto makeTransportDto(MagdaApi& api) {
 
     const auto& transport = api.transport();
     return {transport.isPlaying(), transport.isRecording(), transport.isLoopEnabled(),
-            transport.getPositionBeats()};
+            transport.getPositionBeats(), transport.isMetronomeEnabled()};
 }
 
 FocusedDto makeFocusedDto(MagdaApi& api) {

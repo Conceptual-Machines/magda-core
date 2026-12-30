@@ -1146,9 +1146,10 @@ const juce::var& transportSchema() {
             "playing":{"type":"boolean"},
             "recording":{"type":"boolean"},
             "loopEnabled":{"type":"boolean"},
-            "positionBeats":{"type":"number","minimum":0}
+            "positionBeats":{"type":"number","minimum":0},
+            "metronomeEnabled":{"type":"boolean"}
         },
-        "required":["playing","recording","loopEnabled","positionBeats"],
+        "required":["playing","recording","loopEnabled","positionBeats","metronomeEnabled"],
         "additionalProperties":false
     })json");
     return value;
@@ -1428,10 +1429,10 @@ const juce::var& remoteJobSchema() {
 /// The topic names, spelled once. Kept in step with `magda::remote::Topic` by
 /// the round-trip test over `parseTopic`, which fails the moment the two drift.
 const char* kTopicEnumJson =
-    R"json({"type":"array","minItems":1,"maxItems":11,
+    R"json({"type":"array","minItems":1,"maxItems":13,
             "items":{"type":"string","enum":["project","tracks","clips","devices","selection",
-                                             "transport","session","automation","jobs","meters",
-                                             "playhead"]}})json";
+                                             "transport","session","automation","jobs","focused",
+                                             "view","meters","playhead"]}})json";
 
 juce::var topicListSchema() {
     return parseSchema(kTopicEnumJson);
@@ -2340,6 +2341,7 @@ juce::var toJson(const TransportDto& dto) {
     object->setProperty("recording", dto.recording);
     object->setProperty("loopEnabled", dto.loopEnabled);
     object->setProperty("positionBeats", dto.positionBeats);
+    object->setProperty("metronomeEnabled", dto.metronomeEnabled);
     return object;
 }
 
@@ -3399,6 +3401,18 @@ OperationRegistry::OperationRegistry() {
             },"additionalProperties":false
         })json"),
         timelineImageResult);
+    const auto viewResult = parseSchema(R"json({"type":"object","properties":{
+        "view":{"type":"string","enum":["session","arrange","mix","master"]}
+    },"required":["view"],"additionalProperties":false})json");
+    add("view.get", "Get which view MAGDA's main window shows", OperationAccess::Read,
+        &handlers::viewGet, emptyObjectSchema(), viewResult);
+    add("view.set", "Switch MAGDA's main window to the session, arrange or mix view",
+        OperationAccess::Write, &handlers::viewSet, operationInputSchema(R"json({
+            "type":"object","properties":{
+                "view":{"type":"string","enum":["session","arrange","mix"]}
+            },"required":["view"],"additionalProperties":false
+        })json"),
+        viewResult);
     auto screenshotResult = parseSchema(R"json({"type":"object","properties":{
         "windowNames":{"type":"array","items":{"type":"string"}},
         "uncapturedWindowNames":{"type":"array","items":{"type":"string"}}
@@ -4812,6 +4826,12 @@ OperationRegistry::OperationRegistry() {
         transportSchema());
     add("transport.setLoopEnabled", "Set transport loop state", OperationAccess::Write,
         &handlers::transportSetLoopEnabled, operationInputSchema(R"json({
+            "type":"object","properties":{"enabled":{"type":"boolean"}},
+            "required":["enabled"],"additionalProperties":false
+        })json"),
+        transportSchema());
+    add("transport.setMetronomeEnabled", "Turn the metronome on or off", OperationAccess::Write,
+        &handlers::transportSetMetronomeEnabled, operationInputSchema(R"json({
             "type":"object","properties":{"enabled":{"type":"boolean"}},
             "required":["enabled"],"additionalProperties":false
         })json"),

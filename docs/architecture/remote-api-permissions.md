@@ -53,8 +53,8 @@ Six words, shared by both transports. An operation requires exactly one of the f
 | Scope | Covers |
 | --- | --- |
 | `read` | Every read operation, and subscribing to any topic. Every client has this — it is what being admitted means. |
-| `edit` | Project content and lifecycle: new, open, close, save, Save As, rendering and capture, tempo, time signature, tracks, routing and sends, clips, notes, session clip launch settings, devices, racks, grooves, automation, and the user's selection. Device parameter writes, focused-macro writes, and opening plugin editor windows are edits too. |
-| `transport` | The timeline: play, stop, record-arm, loop, seek. |
+| `edit` | Project content and lifecycle: new, open, close, save, Save As, rendering and capture, tempo, time signature, tracks, routing and sends, clips, notes, session clip launch settings, devices, racks, grooves, automation, the user's selection, and the view on screen. Device parameter writes, focused-macro writes, and opening plugin editor windows are edits too. |
+| `transport` | The timeline: play, stop, record-arm, loop, metronome, seek. |
 | `session` | Launching and stopping session clips and scenes, including returning tracks to arrangement playback. |
 | `hardware-midi` | Physical MIDI ports: `midi.send` and `midi.sendSysEx`. |
 | `all-params` | Every parameter of a hosted plug-in for `devices.setParameter`, `devices.setParameters` and mod and macro links, not only those Configure Parameters selects for agents (#3623). No operation requires it. |
@@ -67,7 +67,7 @@ changes no project content and does not move the playhead.
 
 `selection.set` is an `edit`. It changes nothing durable, but it changes what the
 user is looking at and what their next keystroke acts on, which is not something
-a read-only client should reach.
+a read-only client should reach. `view.set` is one for the same reason.
 
 `jobs.list` and `jobs.get` use `read`. `jobs.cancel` is a special control action:
 it first requires ownership, then dynamically requires the scope captured when

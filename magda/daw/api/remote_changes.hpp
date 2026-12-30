@@ -21,7 +21,8 @@ namespace magda::remote {
 /**
  * @brief Subscription topics for state change notifications.
  *
- * The first eight partition the project model. `Meters` and `Playhead` are
+ * The first eight partition the project model. `Focused` is the focused device
+ * and its macros, `View` the main window's view. `Meters` and `Playhead` are
  * separate because they are continuous rather than discrete: they change every
  * audio block, so a subscriber opts into them explicitly and receives sampled
  * values rather than a faithful history.
@@ -36,11 +37,13 @@ enum class Topic {
     Session,
     Automation,
     Jobs,
+    Focused,
+    View,
     Meters,
     Playhead,
 };
 
-inline constexpr std::size_t TOPIC_COUNT = 11;
+inline constexpr std::size_t TOPIC_COUNT = 13;
 
 const char* toString(Topic topic);
 std::optional<Topic> parseTopic(juce::StringRef topic);
@@ -51,11 +54,12 @@ std::optional<Topic> parseTopic(juce::StringRef topic);
  * The two that are sampled rather than published. Nothing in the model marks
  * them — the playhead moves without notifying anyone — so they are never part of
  * a "everything changed" sweep and never carry a revisioned delta. Callers that
- * iterate every topic almost always mean the eight discrete ones.
+ * iterate every topic almost always mean the discrete ones.
  */
 bool isContinuousTopic(Topic topic);
 
-/// True for the topics that describe the project's content: not selection, transport or jobs.
+/// True for the topics that describe the project's content: not selection, transport, jobs,
+/// focus or view.
 bool isContentTopic(Topic topic);
 
 /**

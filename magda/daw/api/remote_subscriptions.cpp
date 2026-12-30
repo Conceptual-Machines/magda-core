@@ -98,6 +98,8 @@ std::vector<const char*> keyFieldsFor(Topic topic) {
         case Topic::Selection:
         case Topic::Transport:
         case Topic::Jobs:
+        case Topic::Focused:
+        case Topic::View:
         case Topic::Meters:
         case Topic::Playhead:
             break;
@@ -228,6 +230,10 @@ const char* snapshotOperationFor(Topic topic) {
             return "automation.listLanes";
         case Topic::Jobs:
             return "jobs.list";
+        case Topic::Focused:
+            return "focused.get";
+        case Topic::View:
+            return "view.get";
         case Topic::Meters:
         case Topic::Playhead:
             break;

@@ -69,6 +69,12 @@ std::vector<Topic> topicsFor(const juce::String& operationName) {
         return {Topic::Devices};
     if (operationName.startsWith("selection."))
         return {Topic::Selection};
+    if (operationName == "focused.setMacro")
+        return {Topic::Devices, Topic::Focused};
+    if (operationName.startsWith("focused."))
+        return {Topic::Selection, Topic::Focused};
+    if (operationName.startsWith("view."))
+        return {Topic::View};
     if (operationName.startsWith("transport."))
         return {Topic::Transport};
     if (operationName == "session.createScene" || operationName == "session.moveScene" ||
