@@ -23,6 +23,8 @@
 #include "../../themes/MixerMetrics.hpp"
 #include "../../themes/SmallButtonLookAndFeel.hpp"
 #include "DeviceAddPopup.hpp"
+#include "audio/plugins/InternalPluginRegistry.hpp"
+#include "audio/plugins/MonitorCorrectionPlugin.hpp"
 #include "core/AutomationInfo.hpp"
 #include "core/Config.hpp"
 #include "core/DeviceInfo.hpp"
@@ -886,29 +888,31 @@ TrackChainContent::TrackChainContent()
     addChildComponent(*gainStagingButton_);
     refreshGainStagingButton();
 
-    // Analysis-device toggles: one-click add/remove of an analyser in this track's post-fx,
-    // lit while it is present (the model keeps one per kind).
-    auto setupAnalysisToggle = [this](std::unique_ptr<magda::SvgButton>& button, const char* name,
-                                      const char* svg, size_t svgSize, const juce::String& tooltip,
-                                      const juce::String& pluginId,
-                                      const juce::String& displayName) {
+    // One-click add/remove of a post-fx device the model keeps one of, lit while it is present.
+    auto setupPostFxToggle = [this](std::unique_ptr<magda::SvgButton>& button, const char* name,
+                                    const char* svg, size_t svgSize, const juce::String& tooltip,
+                                    const juce::String& pluginId, const juce::String& displayName) {
         button = std::make_unique<magda::SvgButton>(name, svg, svgSize);
         applyChainHeaderIconStyle(*button, false);
         button->setTooltip(tooltip);
         button->onClick = [this, pluginId, displayName]() {
-            togglePostFxAnalysisDevice(pluginId, displayName);
+            togglePostFxDevice(pluginId, displayName);
         };
         addChildComponent(*button);
     };
-    setupAnalysisToggle(oscToggleButton_, "Oscilloscope", BinaryData::oscilloscope3_svg,
-                        BinaryData::oscilloscope3_svgSize, "Oscilloscope (post-FX)", "oscilloscope",
-                        "Oscilloscope");
-    setupAnalysisToggle(specToggleButton_, "Spectrum", BinaryData::iconspectrumboldm_svg,
-                        BinaryData::iconspectrumboldm_svgSize, "Spectrum Analyzer (post-FX)",
-                        "spectrumanalyzer", "Spectrum Analyzer");
-    setupAnalysisToggle(levelsToggleButton_, "Levels", BinaryData::iconlevelsboldm_svg,
-                        BinaryData::iconlevelsboldm_svgSize, "Levels meter (post-FX)", "levels",
-                        "Levels");
+    setupPostFxToggle(oscToggleButton_, "Oscilloscope", BinaryData::oscilloscope3_svg,
+                      BinaryData::oscilloscope3_svgSize, "Oscilloscope (post-FX)", "oscilloscope",
+                      "Oscilloscope");
+    setupPostFxToggle(specToggleButton_, "Spectrum", BinaryData::iconspectrumboldm_svg,
+                      BinaryData::iconspectrumboldm_svgSize, "Spectrum Analyzer (post-FX)",
+                      "spectrumanalyzer", "Spectrum Analyzer");
+    setupPostFxToggle(levelsToggleButton_, "Levels", BinaryData::iconlevelsboldm_svg,
+                      BinaryData::iconlevelsboldm_svgSize, "Levels meter (post-FX)", "levels",
+                      "Levels");
+    setupPostFxToggle(correctionToggleButton_, "MonitorCorrection",
+                      BinaryData::monitor_correction_svg, BinaryData::monitor_correction_svgSize,
+                      "Monitor Correction (post-FX)", audio::MonitorCorrectionPlugin::xmlTypeName,
+                      "Monitor Correction");
 
     // Post-FX panel show/hide toggle. The panel itself lives in BottomPanel,
     // which wires onPostFxPanelToggled / setPostFxPanelOpen.
@@ -1903,8 +1907,8 @@ void TrackChainContent::trackDevicesChanged(magda::TrackId trackId) {
     }
 }
 
-void TrackChainContent::togglePostFxAnalysisDevice(const juce::String& pluginId,
-                                                   const juce::String& displayName) {
+void TrackChainContent::togglePostFxDevice(const juce::String& pluginId,
+                                           const juce::String& displayName) {
     if (selectedTrackId_ == magda::INVALID_TRACK_ID)
         return;
 
@@ -1922,14 +1926,15 @@ void TrackChainContent::togglePostFxAnalysisDevice(const juce::String& pluginId,
         device.name = displayName;
         device.manufacturer = "MAGDA";
         device.pluginId = pluginId;
-        device.deviceType = magda::DeviceType::Analysis;
+        device.deviceType = audio::isInternalAnalysisPlugin(pluginId) ? magda::DeviceType::Analysis
+                                                                      : magda::DeviceType::Effect;
         device.format = magda::PluginFormat::Internal;
         // Both directions on the stack. Only the removal being undoable would
         // mean Cmd+Z after turning a toggle on undid something else entirely.
         magda::UndoManager::getInstance().executeCommand(
             std::make_unique<magda::AddDeviceByPathCommand>(
                 magda::ChainNodePath::postFxSection(selectedTrackId_), device));
-        // Reveal the panel so the analyzer you just added is visible.
+        // Reveal the panel so the device you just added is visible.
         if (onPostFxPanelToggled)
             onPostFxPanelToggled(true);
     }
@@ -1946,7 +1951,7 @@ void TrackChainContent::setPostFxPanelOpen(bool open) {
 }
 
 void TrackChainContent::refreshAnalysisToggles() {
-    if (!oscToggleButton_ || !specToggleButton_ || !levelsToggleButton_)
+    if (!oscToggleButton_ || !specToggleButton_ || !levelsToggleButton_ || !correctionToggleButton_)
         return;
     auto& tm = magda::TrackManager::getInstance();
     const bool hasTrack = selectedTrackId_ != magda::INVALID_TRACK_ID;
@@ -1957,6 +1962,10 @@ void TrackChainContent::refreshAnalysisToggles() {
                                      magda::INVALID_DEVICE_ID);
     levelsToggleButton_->setActive(hasTrack && tm.findPostFxDevice(selectedTrackId_, "levels") !=
                                                    magda::INVALID_DEVICE_ID);
+    correctionToggleButton_->setActive(
+        hasTrack &&
+        tm.findPostFxDevice(selectedTrackId_, audio::MonitorCorrectionPlugin::xmlTypeName) !=
+            magda::INVALID_DEVICE_ID);
 }
 
 void TrackChainContent::modulationNamesChanged(magda::TrackId trackId) {
@@ -2318,6 +2327,7 @@ void TrackChainContent::updateFromSelectedTrack() {
             oscToggleButton_->setVisible(showChainTools);
             specToggleButton_->setVisible(showChainTools);
             levelsToggleButton_->setVisible(showChainTools);
+            correctionToggleButton_->setVisible(isMaster);
             if (showChainTools) {
                 refreshAnalysisToggles();
                 refreshGainStagingButton();
@@ -2389,6 +2399,7 @@ void TrackChainContent::populateHeader(juce::Component& headerBar) {
     headerBar.addAndMakeVisible(oscToggleButton_.get());
     headerBar.addAndMakeVisible(specToggleButton_.get());
     headerBar.addAndMakeVisible(levelsToggleButton_.get());
+    headerBar.addChildComponent(correctionToggleButton_.get());
     headerBar.addAndMakeVisible(headerDividers_);
     headerDividers_.toBack();
     headerBar.addAndMakeVisible(trackTitle_);
@@ -2420,6 +2431,7 @@ void TrackChainContent::depopulateHeader(juce::Component& /*headerBar*/) {
     addChildComponent(oscToggleButton_.get());
     addChildComponent(specToggleButton_.get());
     addChildComponent(levelsToggleButton_.get());
+    addChildComponent(correctionToggleButton_.get());
     addChildComponent(&trackTitle_);
     addChildComponent(&headerDividers_);
     addChildComponent(&midiLed_);
@@ -2516,6 +2528,8 @@ void TrackChainContent::layoutHeader(juce::Rectangle<int> headerBounds) {
     soloButton_.setVisible(!isMaster);
     panField_.setVisible(!isMaster);
     dividerRight();
+    if (isMaster)
+        placeRight(*correctionToggleButton_);
     placeRight(*levelsToggleButton_);
     placeRight(*specToggleButton_);
     placeRight(*oscToggleButton_);
@@ -2540,6 +2554,7 @@ void TrackChainContent::hideHeaderControls() {
     oscToggleButton_->setVisible(false);
     specToggleButton_->setVisible(false);
     levelsToggleButton_->setVisible(false);
+    correctionToggleButton_->setVisible(false);
     // Hide panels
     if (globalModsPanel_)
         globalModsPanel_->setVisible(false);

@@ -33,6 +33,7 @@ constexpr int kSpeakersW = 270;
 constexpr int kResponseW = 300;
 constexpr int kCurvePoints = 256;
 constexpr float kCurveRangeDb = 24.0f;
+constexpr float kFrequencyLabelH = 12.0f;
 constexpr const char* kFilePatterns = "*.wav;*.wave;*.txt;*.req";
 
 constexpr ColourRole kSpeakerColours[] = {ActiveTheme::DEVICE_BLUE, ActiveTheme::DEVICE_AMBER};
@@ -46,6 +47,22 @@ void paintPanel(juce::Graphics& g, juce::Rectangle<int> panel) {
     g.fillRoundedRectangle(panel.toFloat(), 6.0f);
     g.setColour(colour(ActiveTheme::DEVICE_LINE));
     g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 6.0f, 1.0f);
+}
+
+/// Names the graph's frequencies, 20 Hz to 20 kHz across @p row.
+void paintFrequencyLabels(juce::Graphics& g, juce::Rectangle<float> row) {
+    constexpr float kLabelW = 28.0f;
+    for (const int hz : {20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000}) {
+        const float x = row.getX() + (row.getWidth() * std::log10(hz / 20.0f) / 3.0f);
+        const auto label = juce::Rectangle<float>(kLabelW, row.getHeight())
+                               .withCentre({x, row.getCentreY()})
+                               .constrainedWithin(row);
+        const auto justification = hz == 20      ? juce::Justification::centredLeft
+                                   : hz == 20000 ? juce::Justification::centredRight
+                                                 : juce::Justification::centred;
+        g.drawText(hz < 1000 ? juce::String(hz) : juce::String(hz / 1000) + "k", label,
+                   justification, false);
+    }
 }
 
 void paintTitle(juce::Graphics& g, juce::Rectangle<int> area, const juce::String& title,
@@ -265,7 +282,8 @@ void MonitorCorrectionUI::paintResponse(juce::Graphics& g) const {
     g.setColour(colour(ActiveTheme::DEVICE_FIELD_BORDER));
     g.drawRoundedRectangle(field.reduced(0.5f), 4.0f, 1.0f);
 
-    const auto plot = field.reduced(4.0f, 3.0f);
+    auto plot = field.reduced(4.0f, 3.0f);
+    const auto frequencyRow = plot.removeFromBottom(kFrequencyLabelH);
     const auto xFor = [&plot](float hz) {
         return plot.getX() + (plot.getWidth() * std::log10(hz / 20.0f) / 3.0f);
     };
@@ -275,7 +293,7 @@ void MonitorCorrectionUI::paintResponse(juce::Graphics& g) const {
     };
 
     g.setColour(colour(ActiveTheme::DEVICE_LINE).withAlpha(0.5f));
-    for (const float hz : {100.0f, 1000.0f, 10000.0f})
+    for (const float hz : {50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f})
         g.drawVerticalLine(juce::roundToInt(xFor(hz)), plot.getY(), plot.getBottom());
     for (const float db : {-12.0f, 0.0f, 12.0f})
         g.drawHorizontalLine(juce::roundToInt(yFor(db)), plot.getX(), plot.getRight());
@@ -285,6 +303,7 @@ void MonitorCorrectionUI::paintResponse(juce::Graphics& g) const {
         g.drawText((db > 0 ? "+" : "") + juce::String(juce::roundToInt(db)) + " dB",
                    juce::Rectangle<float>(plot.getX() + 2.0f, yFor(db) - 11.0f, 40.0f, 10.0f),
                    juce::Justification::centredLeft);
+    paintFrequencyLabels(g, frequencyRow);
 
     const auto& frequencies = curveFrequencies();
     for (std::size_t speaker = 0; speaker < rows_.size(); ++speaker) {
